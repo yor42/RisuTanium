@@ -59,7 +59,9 @@ export interface NodeServerFixture {
      * SIGKILL (no shutdown handlers run); otherwise the default termination
      * signal. Safe to call when the process is already gone.
      */
-    halt(mode?: 'graceful' | 'hard'): Promise<void>
+    halt(mode?: 'graceful' | 'hard' | NodeJS.Signals): Promise<void>
+    /** How the most recent run ended (`code` or `signal`); undefined while it still runs or before the first launch. */
+    exitStatus(): { code: number | null, signal: NodeJS.Signals | null } | undefined
     /**
      * Starts the server again on the same working directory and port (ending
      * a running process first). Each of `env` and `nodeArgs` replaces the one
@@ -110,6 +112,13 @@ export interface NodeServerOptions extends NodeServerLaunchOptions {
      * know.
      */
     provisioned?: boolean
+    /**
+     * Runs the server in this existing directory instead of a fresh temp one, so a
+     * second process can share the first one's `save/` directory. The fixture
+     * never removes it. A password that is already set is kept: the fixture only
+     * registers its own key pair.
+     */
+    workDir?: string
     /**
      * Runs this file instead of the repository's `server/node/server.cjs`, for a
      * test against an earlier build of the server extracted outside the tree. The
@@ -180,7 +189,7 @@ export function createReplyDropper(plan: ReplyDropPlan): ReplyDropper {
 }
 
 export async function startNodeServer(options: NodeServerOptions = {}): Promise<NodeServerFixture> {
-    const workDir = await mkdtemp(join(tmpdir(), 'risu-node-store-'))
+    const workDir = options.workDir ?? await mkdtemp(join(tmpdir(), 'risu-node-store-'))
     // Fixed once the first launch has bound; a restart reuses it so the base URL stays.
     const nextPort = options.portSource ?? freePort
     let port = await nextPort()
@@ -189,6 +198,7 @@ export async function startNodeServer(options: NodeServerOptions = {}): Promise<
     let exited: Promise<void> | undefined
     let stopped = false
     let output = ''
+    let lastExit: { code: number | null, signal: NodeJS.Signals | null } | undefined
 
     let launchOptions: NodeServerLaunchOptions = { env: options.env, nodeArgs: options.nodeArgs }
 
@@ -200,8 +210,8 @@ export async function startNodeServer(options: NodeServerOptions = {}): Promise<
     const exitHook = () => killChild()
     process.once('exit', exitHook)
 
-    const halt = async (mode: 'graceful' | 'hard' = 'graceful') => {
-        killChild(mode === 'hard' ? 'SIGKILL' : undefined)
+    const halt = async (mode: 'graceful' | 'hard' | NodeJS.Signals = 'graceful') => {
+        killChild(mode === 'hard' ? 'SIGKILL' : mode === 'graceful' ? undefined : mode)
         if (exited !== undefined) {
             await Promise.race([exited, new Promise<void>((resolve) => setTimeout(resolve, EXIT_TIMEOUT_MS))])
         }
@@ -222,7 +232,9 @@ export async function startNodeServer(options: NodeServerOptions = {}): Promise<
                 await Promise.race([exited, new Promise<void>((resolve) => setTimeout(resolve, EXIT_TIMEOUT_MS))])
             }
         }
-        await rm(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+        if (options.workDir === undefined) {
+            await rm(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+        }
     }
 
     // The server listens on all interfaces, but another socket can hold the same
@@ -252,7 +264,11 @@ export async function startNodeServer(options: NodeServerOptions = {}): Promise<
             stdio: ['ignore', 'pipe', 'pipe'],
         })
         const running = child
-        exited = new Promise<void>((resolve) => running.once('exit', () => resolve()))
+        lastExit = undefined
+        exited = new Promise<void>((resolve) => running.once('exit', (code, signal) => {
+            lastExit = { code, signal }
+            resolve()
+        }))
         await new Promise<void>((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error(`The Node server did not start within ${READY_TIMEOUT_MS} ms.\n${output}`)), READY_TIMEOUT_MS)
             const onData = (chunk: Buffer) => {
@@ -329,7 +345,8 @@ export async function startNodeServer(options: NodeServerOptions = {}): Promise<
             const digest = await (await jsonPost('/api/crypto', { data: 'fixture-password' })).text()
             const setResponse = await jsonPost('/api/set_password', { password: digest })
             const loginResponse = await jsonPost('/api/login', { password: digest, publicKey: publicJwk })
-            if (!setResponse.ok || !loginResponse.ok) {
+            // A shared work directory already holds the first process's password.
+            if ((!setResponse.ok && options.workDir === undefined) || !loginResponse.ok) {
                 throw new Error(`The Node server refused the fixture login (${setResponse.status}, ${loginResponse.status}).`)
             }
         }
@@ -348,6 +365,7 @@ export async function startNodeServer(options: NodeServerOptions = {}): Promise<
                 }
             },
             halt,
+            exitStatus: () => lastExit,
             async restart(restartOptions) {
                 await halt()
                 launchOptions = {

@@ -139,6 +139,7 @@ describe('a stalled unauthenticated body is answered without being read', { time
         ['S3-T1e /proxy-stream-jobs', 'POST', '/proxy-stream-jobs', () => ({ 'content-type': 'application/json' })],
         ['S3-T1f /api/env-secret', 'POST', '/api/env-secret', () => ({ 'content-type': 'application/json' })],
         ['S3-T1g GET /api/list with a json content type', 'GET', '/api/list', () => ({ 'content-type': 'application/json' })],
+        ['S1 PUT /api/schedule/state', 'PUT', '/api/schedule/state', () => ({ 'content-type': 'application/json' })],
     ]
     test.each(cases)('%s', async (_name, method, path, headers) => {
         const answer = await stalledRequest(main.baseUrl, method, path, headers())

@@ -242,21 +242,38 @@ describe.skipIf(process.platform === 'win32')('diagnostic: stop() ends a child t
         const dir = await scratchDir()
         const pidFile = join(dir, 'child.pid')
         const script = join(dir, 'ignoreTerm.cjs')
-        await writeFile(script, `process.on('SIGTERM', () => {})\nrequire('node:fs').writeFileSync(process.env.PID_FILE, String(process.pid))\n`)
+        // The server installs its own SIGTERM handler that exits, so the preload also
+        // drops every later 'SIGTERM' registration: the child then ignores the signal.
+        await writeFile(script, [
+            `process.on('SIGTERM', () => {})`,
+            `for (const name of ['on', 'addListener', 'once', 'prependListener', 'prependOnceListener']) {`,
+            `    const original = process[name]`,
+            `    process[name] = function (event, ...rest) {`,
+            `        if (event === 'SIGTERM') return this`,
+            `        return original.call(this, event, ...rest)`,
+            `    }`,
+            `}`,
+            `require('node:fs').writeFileSync(process.env.PID_FILE, String(process.pid))`,
+            ``,
+        ].join('\n'))
         fixture = await startNodeServer({ env: { PID_FILE: pidFile }, nodeArgs: ['--require', script] })
         const pid = Number(await readFile(pidFile, 'utf-8'))
         const workDir = join(fixture.saveDir, '..')
-        await fixture.stop()
-        fixture = undefined
-        const alive = (() => {
+        const isAlive = () => {
             try {
                 process.kill(pid, 0)
                 return true
             } catch {
                 return false
             }
-        })()
-        expect(alive).toBe(false)
+        }
+        // A bare SIGTERM does not end the child, so the later stop() is what ends it.
+        process.kill(pid, 'SIGTERM')
+        await new Promise<void>((resolve) => setTimeout(resolve, 1000))
+        expect(isAlive()).toBe(true)
+        await fixture.stop()
+        fixture = undefined
+        expect(isAlive()).toBe(false)
         expect(existsSync(workDir)).toBe(false)
     })
 })
