@@ -43,7 +43,7 @@ export interface PluginWriteYieldHooks {
     skip?: () => boolean
 }
 
-const DATABASE_WRITE_METHODS: ReadonlySet<string> = new Set(['setDatabase', 'setDatabaseLite'])
+const DATABASE_WRITE_METHODS: ReadonlySet<string> = new Set(['setDatabase', 'setDatabaseLite', 'patchDatabase'])
 
 let writeTail: Promise<void> = Promise.resolve()
 /** The turns not yet handed on: open, waiting for their predecessor, or waiting for their own hand-on yield. */

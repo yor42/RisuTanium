@@ -598,7 +598,7 @@ describe('surface and outcomes', () => {
         'getCurrentCharacterIndex', 'getCurrentChatIndex', 'getCurrentLorebookEntries', 'getDatabase',
         'getFetchLogs', 'getLightCharacters', 'getLocalPluginStorage', 'getRootDocument', 'getRuntimeInfo',
         'getTextTheme', 'getTranslationCache', 'hideContainer', 'installPlugin', 'loadPlugins', 'log',
-        'nativeFetch', 'onUnload', 'parseRisuChat', 'postPluginChannelMessage', 'readImage', 'readInlay',
+        'nativeFetch', 'onUnload', 'parseRisuChat', 'patchDatabase', 'postPluginChannelMessage', 'readImage', 'readInlay',
         'registerBodyIntercepter', 'registerButton', 'registerMCP', 'registerSetting', 'removeRisuChatListener',
         'removeRisuReplacer', 'removeRisuScriptHandler', 'requestPluginPermission', 'risuFetch', 'runLLMModel',
         'saveAsset', 'saveSecretHeader', 'searchTranslationCache', 'sendChat', 'setArg', 'setArgument', 'setChar',

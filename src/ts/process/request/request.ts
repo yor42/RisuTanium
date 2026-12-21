@@ -1249,6 +1249,7 @@ async function requestPlugin(arg:RequestDataArgumentExtended):Promise<requestDat
             return {
                 type: 'fail',
                 result: d.content instanceof ReadableStream ? await (new Response(d.content)).text() : d.content,
+                noRetry: d.noRetry === true,
                 model: responseModel
             }
         }

@@ -461,6 +461,39 @@ interface DatabaseSubset {
     guiHTML?: string;
     /** Color scheme name */
     colorSchemeName?: string;
+    /**
+     * Set by `getDatabase` when `include` or `exclude` dropped a field of a
+     * key: the keys whose value is partial. `setDatabase` and `setDatabaseLite`
+     * leave those keys out when you hand the result back (with a console
+     * warning); use `patchDatabase` to change part of them. A spread or a clone of
+     * the result keeps this field, but a new object you build from the filtered
+     * values (for example `{ characters: db.characters }`) does not, and what it
+     * holds then replaces the full data.
+     */
+    __partialKeys?: string[];
+}
+
+/**
+ * Field filter of `getDatabase`. `include` lists, per database key, the fields
+ * to keep; `exclude` lists the fields to drop. `include` wins when both name
+ * the same key. For `characters` and `modules` the id fields (`chaId`, `id`)
+ * are always kept, and `coldstorage` for `characters`.
+ */
+interface DatabaseFieldFilter {
+    include?: {[key: string]: string[]};
+    exclude?: {[key: string]: string[]};
+}
+
+/**
+ * One `patchDatabase` operation. `path` is a list of field names and array
+ * indexes from a database key, for example `['characters', 0, 'name']`.
+ * `replace` sets the value at `path`; `test` requires the value at `path` to
+ * deep-equal `value` (`undefined` when the field is absent).
+ */
+interface DatabasePatchOperation {
+    op: 'replace' | 'test';
+    path: (string | number)[];
+    value?: any;
 }
 
 // ============================================================================
@@ -1247,6 +1280,12 @@ interface ProviderResponse {
     success: boolean;
     /** Generated content (string or stream) */
     content: string | ReadableStream<string>;
+    /**
+     * Set to `true` on a failed response (`success: false`) to stop Risuai from
+     * retrying the request, for errors a retry cannot fix (e.g. an invalid request).
+     * Defaults to `false`: failures are retried up to the user's request retry count.
+     */
+    noRetry?: boolean;
 }
 
 /**
@@ -1682,7 +1721,13 @@ interface RisuaiPluginAPI {
     /**
      * Gets the database with limited access
      * @param includeOnly - Array of keys to include or 'all' for all allowed keys. defaults to 'all'.
+     * @param options - Optional field filter, `{ include?, exclude? }`: per database key, the fields to keep or drop.
      * @returns DatabaseSubset object (limited to allowed keys) or null if consent not given
+     *
+     * A malformed `options` throws before any permission prompt. A key that lost a field
+     * is named in `__partialKeys` of the result; hand the result to `setDatabase` and those
+     * keys are left out. `setCharacter` and `setCharacterToIndex` have no such protection:
+     * never pass them a character read with a field filter. Use `patchDatabase` to change part of a key.
      *
      * Allowed keys: characters, modules, enabledModules, moduleIntergration,
      * pluginV2, personas, plugins, pluginCustomStorage, temperature, askRemoval,
@@ -1719,8 +1764,13 @@ interface RisuaiPluginAPI {
      * is turned on). Do not rely on the fork-only fields being present. Treat
      * any element with `coldstorage` set as a placeholder, and call
      * `getCharacterFromIndex` for its full data.
+     *
+     * **Fork-specific note (not upstream RisuAI):** the field filter is applied
+     * to the live value before the copy is made, and the alternative replies of
+     * a chat are never part of the result, filtered or not. `modules` always
+     * come back as full modules, so a filter drops fields of the full module.
      */
-    getDatabase(includeOnly:string[]|'all' = 'all'): Promise<DatabaseSubset|null>;
+    getDatabase(includeOnly:string[]|'all' = 'all', options?: DatabaseFieldFilter): Promise<DatabaseSubset|null>;
 
     /**
      * **Fork-specific (not upstream RisuAI; on upstream the call rejects with
@@ -1882,6 +1932,58 @@ interface RisuaiPluginAPI {
      * `undefined` as no counts.
      */
     setDatabase(db: DatabaseSubset): Promise<PluginLightWriteCounts>;
+
+    /**
+     * Changes parts of the database by path, all or nothing: every operation is
+     * checked, and every `test` is evaluated on the state before the patch, before
+     * anything is written. A failed `test`, an invalid operation or a refused path
+     * rejects and writes nothing.
+     * @param operations - `replace` and `test` operations, see `DatabasePatchOperation`
+     * @returns `true` once the patch is applied
+     *
+     * Paths start at an allowed database key (see `getDatabase`). Two operations of
+     * one patch may not write the same place or a place and a part of it. A value must
+     * be encodable as JSON. `__proto__`, `constructor` and `prototype` are never valid
+     * path segments, and `plugins` and the plugin storage index are read-only.
+     *
+     * @example
+     * ```typescript
+     * const db = await risuai.getDatabase(['characters'], {
+     *   include: { characters: ['chaId', 'coldstorage', 'modules'] },
+     * });
+     * const index = 0;
+     * await risuai.patchDatabase([
+     *   { op: 'test', path: ['characters', index, 'chaId'], value: db.characters[index].chaId },
+     *   { op: 'replace', path: ['characters', index, 'modules'], value: ['module-id'] },
+     * ]);
+     * ```
+     *
+     * **Fork-specific note (not upstream RisuAI):** needs both `'db'` and
+     * `'dbWrite'` permissions, checked in that order, whether or not the patch
+     * holds a `test`. When either is denied the promise rejects with an `Error`
+     * naming that permission and nothing is written. A malformed patch rejects
+     * before any permission prompt.
+     *
+     * **Fork-specific note (not upstream RisuAI):** a patch may not write where
+     * a setter carries or refuses something, and the rejection names the setter
+     * to use. Refused: a whole `characters` or `modules` list or entry; the
+     * `chaId`, `id`, `chatId`, `coldstorage`, `lightEntry`, `alt` and asset
+     * history fields; a module's `assets`; a whole chat list, chat, message
+     * list or single message; anything inside an archived character or chat or a module stub; the
+     * plugin list and the plugin storage units. A `test` is refused where its
+     * value would hold chat alternatives (`characters` and character, `chats`
+     * and chat paths, and at or under `alt`) and on a module stub beyond its `id`, and on the whole `modules` list while any module is a stub.
+     * Leaf fields, such as a character's `name` or a message's `data`, are
+     * allowed. The refusal is decided from the path and the entry's markers, never
+     * from the operation's value.
+     *
+     * **Fork-specific note (not upstream RisuAI):** the patch runs in the plugin
+     * write queue behind earlier `setDatabase` calls, and every character it
+     * wrote is saved whole. A `Map`, `Set` or `Date` value is stored as JSON
+     * (`{}` for a `Map` or `Set`, an ISO string for a `Date`), as `setDatabase`
+     * stores it.
+     */
+    patchDatabase(operations: DatabasePatchOperation[]): Promise<boolean>;
 
     // ========== Color Scheme APIs ==========
 
@@ -2529,6 +2631,8 @@ interface RisuaiPluginAPI {
      *   the user's plugin-supplied main or auxiliary model (e.g. a TTS
      *   preprocessor rewriting text with the configured otherAx model).
      *   Loop avoidance becomes the opting-in plugin's responsibility.
+     * @param options.abortSignal - Optional AbortSignal. Aborting it cancels
+     *   the in-flight request, the same way the chat stop button does.
      * @returns The model's response, which may be a string or a stream depending on the mode
      */
     runLLMModel(options: {
@@ -2536,6 +2640,7 @@ interface RisuaiPluginAPI {
         staticModel?: string;
         mode: string;
         allowPlugins?: boolean;
+        abortSignal?: AbortSignal;
     }): Promise<any>;
 
     /**
