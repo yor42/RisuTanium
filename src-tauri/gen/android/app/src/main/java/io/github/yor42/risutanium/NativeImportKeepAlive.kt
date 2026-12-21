@@ -1,9 +1,11 @@
 package io.github.yor42.risutanium
 
-// Plain Kotlin with no android imports, so the rules run in JVM tests. While a native import copies or a
-// native export writes, the process holds a partial wake lock so a screen-off suspend cannot stall the job,
-// and a page stop that would end the keep-alive service is deferred until the job has ended. Only the Rust
-// job's own state (copiedBytes) decides either: no page input takes the lock. Main thread only.
+// Plain Kotlin with no android imports, so the rules run in JVM tests. While a native import copies, a
+// native export writes or a native .rtb restore copies, the process holds a partial wake lock so a
+// screen-off suspend cannot stall the job, and a page stop that would end the keep-alive service is deferred
+// until the job has ended. Only the Rust job's own state (copiedBytes) decides either: no page input takes
+// the lock. For the native restore job this amends MC-5419 and MC-1501 (MC-14291): the job's own counter
+// takes the lock, and no page input does. Main thread only.
 
 // How often the service polls the copy's progress.
 const val NATIVE_IMPORT_POLL_MS = 15_000L
@@ -23,16 +25,21 @@ interface ImportWakeLock {
   fun release()
 }
 
-// The one byte count the policy watches while an import copy and an export write may overlap: -1 when
-// neither runs, else the sum of the non-negative counts (0 counts as running), saturating at Long.MAX_VALUE.
-// A sum, so a change in either job's count is progress and the stall release needs both to stand still.
-fun nativeJobBytes(importBytes: Long, exportBytes: Long): Long {
-  if (importBytes < 0L && exportBytes < 0L) {
+// The one byte count the policy watches while an import copy, an export write and a native restore copy may
+// overlap: -1 when none runs, else the saturating sum (at Long.MAX_VALUE) of the non-negative counts (0
+// counts as running). A sum, so a change in any job's count is progress and the stall release needs all of
+// them to stand still. The three parameters have no default, so a caller cannot omit the restore term.
+fun nativeJobBytes(importBytes: Long, exportBytes: Long, restoreBytes: Long): Long {
+  if (importBytes < 0L && exportBytes < 0L && restoreBytes < 0L) {
     return -1L
   }
-  val a = if (importBytes < 0L) 0L else importBytes
-  val b = if (exportBytes < 0L) 0L else exportBytes
-  return if (a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
+  var sum = 0L
+  for (term in longArrayOf(importBytes, exportBytes, restoreBytes)) {
+    if (term > 0L) {
+      sum = if (sum > Long.MAX_VALUE - term) Long.MAX_VALUE else sum + term
+    }
+  }
+  return sum
 }
 
 // STOP is the page's stop(). LINGER is every stop the page schedules (stopAfter, stopAfterWithOutcome, the
@@ -41,7 +48,8 @@ enum class PageStop { STOP, LINGER }
 
 // now must count time the device spends in deep sleep (SystemClock.elapsedRealtime on Android), so the tap
 // window and the lock deadline do not stretch while the device sleeps. copiedBytes is the bytes the running
-// native import copy or native export write has produced (see nativeJobBytes), or -1 when no job runs.
+// native import copy, native export write or native restore copy has produced (see nativeJobBytes), or -1
+// when no job runs.
 class NativeImportKeepAlive(
   private val now: () -> Long,
   private val lock: ImportWakeLock,

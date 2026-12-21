@@ -5,7 +5,9 @@ package io.github.yor42.risutanium
 // the plan run in JVM tests; KeepAliveService only applies a plan to a notification builder.
 //
 // The page owns what the notice says and sends every title already localised, so native holds no
-// strings of its own. Native owns exactly one thing: the Stopping state, which begins on the Stop tap
+// strings of its own, except the native restore line, whose two Android resources the service formats
+// (restoreNoticePlan takes the title as given). Native owns two things: the native restore card (below) and
+// the Stopping state, which begins on the Stop tap
 // itself (no round trip to the page) and ends when the page reports the stoppable work gone. While the
 // app is in the foreground a timeout also ends it, so a Stop that did not take never leaves a user who
 // can see the app without a control; in the background Stopping has no timeout. When native itself
@@ -523,6 +525,9 @@ data class PublicPlan(
   val authRequired: Boolean
 )
 
+// The progress bar of a notification: determinate at value of max, or indeterminate.
+data class NoticeProgress(val max: Int, val value: Int, val indeterminate: Boolean)
+
 data class NoticePlan(
   val title: String,
   val text: String,
@@ -536,7 +541,9 @@ data class NoticePlan(
   val largeIconKey: String?,
   val target: NoticeTarget?,
   // The expanded text: the state line, then the live numbers line. Null when there are no numbers.
-  val bigText: String?
+  val bigText: String?,
+  // The bar the card shows; null for every page plan.
+  val progress: NoticeProgress? = null
 )
 
 fun authRequiredFor(sdk: Int): Boolean = sdk >= AUTHENTICATED_ACTION_SDK
@@ -624,4 +631,100 @@ fun noticePlan(
     target = if (replyState) notice.target else null,
     bigText = bigText
   )
+}
+
+// The native restore line (MC-14440 to MC-14444): while a native .rtb restore copies, the card is this
+// title-only plan whatever the page mirror holds. It is read from the restore job's own counters at every
+// build and has no action, so the reply card and its Stop are hidden until the copy ends.
+
+// The delay between two checks of the restore line while one is shown.
+const val RESTORE_LINE_MS = 2_000L
+
+// The bar's range: one step per percent.
+const val RESTORE_BAR_MAX = 100
+
+// The line a restore copy shows; percent is null while the planned bytes are not known.
+data class RestoreLine(val percent: Int?)
+
+// The percent of planned bytes read and checked so far, floored so the card never reads 100 while bytes
+// remain unread. Evaluated in this order: no value without a read count and a positive plan; 100 once the
+// copy has read the plan; the exact floor while copied * 100 cannot overflow; otherwise the quotient by
+// planned / 100, which is within one of the floor and capped at 99. In that last branch planned > copied >
+// Long.MAX_VALUE / 100, so planned / 100 is at least 1.
+fun restorePercent(copied: Long, planned: Long): Int? {
+  if (copied < 0L || planned <= 0L) return null
+  if (copied >= planned) return 100
+  if (copied <= Long.MAX_VALUE / 100L) return (copied * 100L / planned).toInt()
+  return minOf(99L, copied / (planned / 100L)).toInt()
+}
+
+// The line for the restore job's counters; null when no restore copies (copied is -1).
+fun restoreLineOf(copied: Long, planned: Long): RestoreLine? =
+  if (copied < 0L) null else RestoreLine(restorePercent(copied, planned))
+
+// The whole plan of the restore card: the title is the line and everything else is absent. The public
+// version has the same title, no action and no bar. The bar is determinate with a percent and
+// indeterminate without one.
+fun restoreNoticePlan(line: RestoreLine, title: String, sdk: Int): NoticePlan {
+  val percent = line.percent
+  val authRequired = authRequiredFor(sdk)
+  return NoticePlan(
+    title = title,
+    text = "",
+    chronometer = false,
+    whenMs = 0L,
+    actionLabel = null,
+    authRequired = authRequired,
+    publicVersion = PublicPlan(title, false, 0L, null, authRequired),
+    largeIconKey = null,
+    target = null,
+    bigText = null,
+    progress = if (percent != null) {
+      NoticeProgress(RESTORE_BAR_MAX, percent, false)
+    } else {
+      NoticeProgress(RESTORE_BAR_MAX, 0, true)
+    }
+  )
+}
+
+// What the card shows: the restore plan while a line exists (MC-14444), else the page's own plan, which
+// is computed only then.
+fun shownNoticePlan(
+  restore: RestoreLine?,
+  restoreTitle: (RestoreLine) -> String,
+  sdk: Int,
+  pagePlan: () -> NoticePlan?
+): NoticePlan? =
+  if (restore != null) restoreNoticePlan(restore, restoreTitle(restore), sdk) else pagePlan()
+
+// Whether the card is reposted for the restore line: only while posting is allowed and the line the
+// built card shows differs from the current one.
+fun restoreLineRepostWanted(allowed: Boolean, shown: RestoreLine?, now: RestoreLine?): Boolean =
+  allowed && shown != now
+
+// The delay of the next restore check: one is pending exactly while posting is allowed and the last
+// built card shows a line.
+fun restoreLineDelayMs(allowed: Boolean, shown: RestoreLine?): Long? =
+  if (allowed && shown != null) RESTORE_LINE_MS else null
+
+// Whether the service may post its notification: only from the successful foreground start up to the
+// instance's first stop request. A stop request closes the gate for good, because the service ends after
+// it, and a notify between the request and onDestroy would post a card nothing could remove. Main thread
+// only.
+class NoticePostGate {
+  private var started = false
+  private var stopped = false
+
+  val allowed: Boolean
+    get() = started && !stopped
+
+  // Opens the gate unless a stop was already requested.
+  fun foregroundStarted() {
+    started = true
+  }
+
+  // Closes the gate for the rest of the instance.
+  fun stopRequested() {
+    stopped = true
+  }
 }

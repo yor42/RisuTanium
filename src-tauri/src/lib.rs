@@ -831,6 +831,29 @@ pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_nativeExpor
     std::panic::catch_unwind(native_export::active_bytes).unwrap_or(-1)
 }
 
+// The native restore's keep-alive poll, with the same shape: the body bytes the
+// running restore has copied, or -1 when no restore copies. Atomics only: no
+// lock, no I/O, so a copy in flight never blocks the poll. A panic answers -1.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_nativeRestoreCopiedBytes(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+) -> i64 {
+    std::panic::catch_unwind(native_rtb_restore::copied_bytes).unwrap_or(-1)
+}
+
+// The restore's planned total, read the same way: the sum of the queued sizes
+// while a restore copies, or -1 when none does or on panic. Atomics only.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_nativeRestorePlannedBytes(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+) -> i64 {
+    std::panic::catch_unwind(native_rtb_restore::planned_bytes).unwrap_or(-1)
+}
+
 // The binary stage (#1696, #1709). The exports exist in every Android build; a
 // build whose library lacks them answers `UnsatisfiedLinkError`, which the Kotlin
 // probe turns into "unavailable". `stageChunk` copies the frame

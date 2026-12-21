@@ -2,4 +2,6 @@
 <resources>
     <string name="sched_channel_name">Phản hồi theo lịch</string>
     <string name="sched_channel_description">Một phản hồi theo lịch đã hoàn tất khi ứng dụng đang chạy nền.</string>
+    <string name="keepalive_restore_percent">Đang khôi phục bản sao lưu: %1$d%%</string>
+    <string name="keepalive_restore">Đang khôi phục bản sao lưu</string>
 </resources>

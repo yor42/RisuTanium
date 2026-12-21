@@ -30,7 +30,9 @@ import androidx.lifecycle.ProcessLifecycleOwner
 //
 // The running instance is the only thing that posts its notification, so a notification can never
 // outlive the service: the page's updates and outcomes reach the instance through the static reference
-// below, which is set in onCreate and cleared in onDestroy. A message the instance cannot apply yet (no
+// below, which is set in onCreate and cleared in onDestroy. No notification is posted before the
+// foreground start succeeds or after the instance's first stop request (NoticePostGate), because the
+// service ends after a stop request and a card posted in between would outlive it. A message the instance cannot apply yet (no
 // instance, or one whose latest start command is still pending) is held and replayed in arrival order
 // when that start's command is handled, so the start's own notice never overwrites it (MC-1517, MC-091;
 // KeepAliveHandOff). The old page's refresh() still does nothing without an instance. Every field here
@@ -53,7 +55,9 @@ import androidx.lifecycle.ProcessLifecycleOwner
 //
 // While the app is hidden, a count line the page has not refreshed for a few seconds is dropped by a
 // single count check (MC-1450). Every change to the display goes through changeDisplay, which ends by
-// bringing the one Stopping timer and the one count check in line with the display.
+// bringing the one Stopping timer and the one count check in line with the display. The one exception
+// is the native restore line: it is not display state, buildNotification reads it from the restore job
+// at every build, and its own check reposts when it changes.
 class KeepAliveService : Service() {
   private var title = ""
   private var stopLabel = ""
@@ -61,6 +65,13 @@ class KeepAliveService : Service() {
 
   // The count line the last built notification showed; null before the first build.
   private var shownCountLine: CountLine? = null
+
+  // The native restore line the last built notification showed; null when it showed none.
+  private var shownRestore: RestoreLine? = null
+
+  // Posting is allowed from the foreground start to the first stop request.
+  private val postGate = NoticePostGate()
+  private var postSkipLogged = false
 
   // The state of the page's previous update notice, so the diagnostic log names a state only when it
   // changes. It holds a state name only, never a title or text.
@@ -90,7 +101,7 @@ class KeepAliveService : Service() {
     syncCountTimer()
   }
 
-  // The native job poll: it keeps the wake lock in line with a native import copy or export write and runs
+  // The native job poll: it keeps the wake lock in line with a native import copy, export write or native restore copy and runs
   // a page stop that was deferred while the job ran. It reschedules before it can stop, and every post goes through
   // schedulePoll, so exactly one chain is pending.
   private val nativeImportPoll = Runnable {
@@ -99,10 +110,58 @@ class KeepAliveService : Service() {
       Log.i(TAG, "Deferred stop run (native job ended)")
       try {
         KeepAliveService.stop(applicationContext)
+        markStopRequested()
       } catch (error: Exception) {
         Log.w(TAG, "deferred stop failed", error)
       }
+    } else {
+      // The first sight of a restore line that no build has shown yet, within one poll.
+      restoreLineCheck.run()
     }
+  }
+
+  // Fires while the last built card shows a restore line and posting is allowed; it reposts only when
+  // the line changed and always re-arms through syncRestoreTimer, so one chain is pending.
+  private val restoreLineCheck = Runnable {
+    repostIfRestoreLineChanged()
+    syncRestoreTimer()
+  }
+
+  // One restore check is pending exactly when restoreLineDelayMs wants one; every repost and every check
+  // re-arms it, and a stop request clears it.
+  private fun syncRestoreTimer() {
+    mainHandler.removeCallbacks(restoreLineCheck)
+    val delay = restoreLineDelayMs(postGate.allowed, shownRestore) ?: return
+    mainHandler.postDelayed(restoreLineCheck, delay)
+  }
+
+  private fun repostIfRestoreLineChanged() {
+    if (restoreLineRepostWanted(postGate.allowed, shownRestore, readRestoreLine())) {
+      repost()
+    }
+  }
+
+  // The restore job's counters, read at every build and every check; -1 without a restore copy.
+  private fun readRestoreLine(): RestoreLine? =
+    restoreLineOf(
+      NativeStreams.nativeRestoreCopiedBytesOrNone(),
+      NativeStreams.nativeRestorePlannedBytesOrNone()
+    )
+
+  private fun restoreTitle(line: RestoreLine): String {
+    val percent = line.percent
+    return if (percent != null) {
+      getString(R.string.keepalive_restore_percent, percent)
+    } else {
+      getString(R.string.keepalive_restore)
+    }
+  }
+
+  // Runs in the main-thread turn of every stop this instance issues: nothing posts after it, and the
+  // restore chain is cleared.
+  private fun markStopRequested() {
+    postGate.stopRequested()
+    mainHandler.removeCallbacks(restoreLineCheck)
   }
 
   private fun schedulePoll(delayMs: Long) {
@@ -150,6 +209,7 @@ class KeepAliveService : Service() {
     nativeImportPolicy(applicationContext).serviceGone()
     mainHandler.removeCallbacks(stoppingTimeout)
     mainHandler.removeCallbacks(countLineCheck)
+    mainHandler.removeCallbacks(restoreLineCheck)
     if (live === this) {
       live = null
       // Held messages stay for the next instance of the same start.
@@ -231,9 +291,14 @@ class KeepAliveService : Service() {
       }
     } catch (error: Exception) {
       Log.w(TAG, "startForeground refused; ending the keep-alive service", error)
+      markStopRequested()
       stopSelf()
       return false
     }
+    // The gate opens only after the system took the foreground start, and the restore chain arms from
+    // the card just built.
+    postGate.foregroundStarted()
+    syncRestoreTimer()
     return true
   }
 
@@ -255,6 +320,7 @@ class KeepAliveService : Service() {
     }
     if (delivery == StopDelivery.NO_PAGE) {
       // No live page can act on the stop, so nothing is left to keep alive.
+      markStopRequested()
       stopSelf()
     } else if (delivery == StopDelivery.CONFIRMED) {
       repost()
@@ -335,6 +401,7 @@ class KeepAliveService : Service() {
       return
     }
     if (stopSelfResult(lastStartId)) {
+      markStopRequested()
       Log.i(TAG, "Early end at $site")
     } else {
       Log.i(TAG, "Early end deferred")
@@ -367,14 +434,23 @@ class KeepAliveService : Service() {
     }
   }
 
+  // The only place the service notifies. Nothing posts before the foreground start or after a stop
+  // request; either way the restore chain is brought in line (cleared when posting is not allowed).
   private fun repost() {
-    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+    if (postGate.allowed) {
+      getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+    } else if (!postSkipLogged) {
+      postSkipLogged = true
+      Log.i(TAG, "Post skipped: not started or stop requested")
+    }
+    syncRestoreTimer()
   }
 
   // The system's time limit for a dataSync service (API 35): the service must end within seconds
   // or the app is stopped. The page is told so its state matches.
   override fun onTimeout(startId: Int, fgsType: Int) {
     nativeImportPolicy(applicationContext).serviceGone()
+    markStopRequested()
     stopSelf()
     MainActivity.deliverKeepAliveTimeout()
   }
@@ -467,11 +543,18 @@ class KeepAliveService : Service() {
     val notice = display.current()
     val line = display.countLine()
     shownCountLine = line
-    val plan = if (notice != null) {
-      noticePlan(notice, display.stopping, Build.VERSION.SDK_INT, display.cancelConfirmed, line)
-    } else {
-      null
+    val restore = readRestoreLine()
+    val plan = shownNoticePlan(restore, { restoreTitle(it) }, Build.VERSION.SDK_INT) {
+      if (notice != null) {
+        noticePlan(notice, display.stopping, Build.VERSION.SDK_INT, display.cancelConfirmed, line)
+      } else {
+        null
+      }
     }
+    if ((shownRestore == null) != (restore == null)) {
+      Log.i(TAG, if (restore != null) "Restore line shown" else "Restore line ended")
+    }
+    shownRestore = restore
     val shownTitle = plan?.title ?: title
     val builder = NotificationCompat.Builder(this, CHANNEL_ID)
       .setSmallIcon(R.drawable.ic_stat_risutanium)
@@ -500,6 +583,7 @@ class KeepAliveService : Service() {
       if (plan.chronometer) {
         builder.setWhen(plan.whenMs)
       }
+      plan.progress?.let { builder.setProgress(it.max, it.value, it.indeterminate) }
       builder
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setPublicVersion(buildPublicVersion(plan.publicVersion))
@@ -556,7 +640,7 @@ class KeepAliveService : Service() {
       return intent
     }
 
-    // The process-wide native job policy (import copy and export write); main thread only. Its clock is elapsedRealtime because deep
+    // The process-wide native job policy (import copy, export write and native restore copy); main thread only. Its clock is elapsedRealtime because deep
     // sleep must count toward the tap window and the lock deadline.
     private var nativeImport: NativeImportKeepAlive? = null
 
@@ -568,7 +652,8 @@ class KeepAliveService : Service() {
         {
           nativeJobBytes(
             NativeStreams.nativeImportCopiedBytesOrNone(),
-            NativeStreams.nativeExportActiveBytesOrNone()
+            NativeStreams.nativeExportActiveBytesOrNone(),
+            NativeStreams.nativeRestoreCopiedBytesOrNone()
           )
         }
       )
@@ -586,7 +671,7 @@ class KeepAliveService : Service() {
       nativeImportPolicy(context).pageStarted()
     }
 
-    // The PARTIAL wake lock of a native import or export. It is not reference counted, and a failure to acquire or
+    // The PARTIAL wake lock of a native import, export or restore copy. It is not reference counted, and a failure to acquire or
     // release is logged and never reaches the caller.
     private class PowerImportWakeLock(context: Context) : ImportWakeLock {
       private val wakeLock: PowerManager.WakeLock? =
@@ -683,6 +768,7 @@ class KeepAliveService : Service() {
         Log.i(TAG, "Held dropped: stop")
       }
       context.stopService(Intent(context, KeepAliveService::class.java))
+      live?.markStopRequested()
     }
   }
 }

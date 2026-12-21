@@ -47,6 +47,34 @@ object NativeStreams {
       -1L
     }
 
+  // The native .rtb restore's progress (Rust, in memory): the bytes the running copy has read and checked,
+  // and the bytes it plans to copy, or -1 when no restore copies. Each reads atomics, takes no lock and does
+  // no I/O, so it is safe on the main thread.
+  @JvmStatic
+  external fun nativeRestoreCopiedBytes(): Long
+
+  @JvmStatic
+  external fun nativeRestorePlannedBytes(): Long
+
+  // One warning per process for the pair; every call still answers -1 when the library or the symbol is missing,
+  // so nothing then holds the wake lock, defers a stop or shows the restore line.
+  private var restoreProgressWarned = false
+
+  fun nativeRestoreCopiedBytesOrNone(): Long = restoreCall("copied") { nativeRestoreCopiedBytes() }
+
+  fun nativeRestorePlannedBytesOrNone(): Long = restoreCall("planned") { nativeRestorePlannedBytes() }
+
+  private fun restoreCall(name: String, call: () -> Long): Long =
+    try {
+      call()
+    } catch (error: UnsatisfiedLinkError) {
+      if (!restoreProgressWarned) {
+        restoreProgressWarned = true
+        Log.w("KeepAliveService", "Native restore progress unavailable ($name)", error)
+      }
+      -1L
+    }
+
   // The reply-notice hub (Rust, in memory). setHostVisibility takes 0 unknown, 1 visible, 2 hidden.
   // armReplyNotice takes flags >= 0 (bit 0: a notification may be posted) to arm a token and -1 to
   // disarm it; it answers the token's poll answer without consuming it. pollReplyOutcome answers

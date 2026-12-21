@@ -2,4 +2,6 @@
 <resources>
     <string name="sched_channel_name">Respuestas programadas</string>
     <string name="sched_channel_description">Una respuesta programada terminó mientras la app estaba en segundo plano.</string>
+    <string name="keepalive_restore_percent">Restaurando respaldo: %1$d%%</string>
+    <string name="keepalive_restore">Restaurando respaldo</string>
 </resources>

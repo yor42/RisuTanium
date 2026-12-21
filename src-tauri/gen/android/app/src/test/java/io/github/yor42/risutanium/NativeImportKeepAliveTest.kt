@@ -255,25 +255,113 @@ class NativeImportKeepAliveTest {
     assertTrue(env.lock.held)
   }
 
-  // The service feeds the policy nativeJobBytes of the import and export readers.
+  // The service feeds the policy nativeJobBytes of the import, export and restore readers.
   private class JobEnv {
     var clock = 1_000L
     var importBytes = -1L
     var exportBytes = -1L
+    var restoreBytes = -1L
     val lock = FakeLock()
-    val policy = NativeImportKeepAlive({ clock }, lock, { nativeJobBytes(importBytes, exportBytes) })
+    val policy = NativeImportKeepAlive({ clock }, lock, { nativeJobBytes(importBytes, exportBytes, restoreBytes) })
   }
 
   @Test
   fun job_bytes_is_minus_one_only_when_neither_job_runs_and_otherwise_sums_with_saturation() {
-    assertEquals(-1L, nativeJobBytes(-1, -1))
-    assertEquals(5L, nativeJobBytes(5, -1))
-    assertEquals(7L, nativeJobBytes(-1, 7))
-    assertEquals(0L, nativeJobBytes(0, -1))
-    assertEquals(0L, nativeJobBytes(-1, 0))
-    assertEquals(12L, nativeJobBytes(5, 7))
-    assertEquals(Long.MAX_VALUE, nativeJobBytes(Long.MAX_VALUE, 1))
-    assertEquals(Long.MAX_VALUE, nativeJobBytes(-1, Long.MAX_VALUE))
+    assertEquals(-1L, nativeJobBytes(-1, -1, -1))
+    assertEquals(5L, nativeJobBytes(5, -1, -1))
+    assertEquals(7L, nativeJobBytes(-1, 7, -1))
+    assertEquals(0L, nativeJobBytes(0, -1, -1))
+    assertEquals(0L, nativeJobBytes(-1, 0, -1))
+    assertEquals(12L, nativeJobBytes(5, 7, -1))
+    assertEquals(Long.MAX_VALUE, nativeJobBytes(Long.MAX_VALUE, 1, -1))
+    assertEquals(Long.MAX_VALUE, nativeJobBytes(-1, Long.MAX_VALUE, -1))
+  }
+
+  @Test
+  fun job_bytes_sums_three_terms_minus_one_only_when_none_runs() {
+    assertEquals(-1L, nativeJobBytes(-1, -1, -1))
+    assertEquals(0L, nativeJobBytes(-1, -1, 0))
+    assertEquals(9L, nativeJobBytes(-1, -1, 9))
+    assertEquals(21L, nativeJobBytes(5, 7, 9))
+    assertEquals(Long.MAX_VALUE, nativeJobBytes(Long.MAX_VALUE, -1, 1))
+    assertEquals(Long.MAX_VALUE, nativeJobBytes(-1, 1, Long.MAX_VALUE))
+  }
+
+  @Test
+  fun a_restore_only_count_takes_the_lock_and_progress_retakes_it() {
+    val env = JobEnv()
+    env.restoreBytes = 0
+    assertFalse(env.policy.poll())
+    assertTrue(env.lock.held)
+    assertEquals(listOf(timeout), env.lock.acquires)
+    env.restoreBytes = 4_096
+    env.policy.poll()
+    assertEquals(listOf(timeout, timeout), env.lock.acquires)
+    assertTrue(env.lock.held)
+  }
+
+  @Test
+  fun a_restore_end_releases_the_lock() {
+    val env = JobEnv()
+    env.restoreBytes = 10
+    env.policy.poll()
+    assertTrue(env.lock.held)
+    env.restoreBytes = -1
+    assertFalse(env.policy.poll())
+    assertFalse(env.lock.held)
+  }
+
+  @Test
+  fun a_stalled_restore_releases_after_the_timeout_and_keeps_the_stop_deferred() {
+    val env = JobEnv()
+    env.restoreBytes = 100
+    env.policy.poll()
+    assertTrue(env.lock.held)
+    env.clock += timeout
+    env.policy.poll()
+    assertFalse(env.lock.held)
+    assertFalse(env.policy.pageStop(PageStop.LINGER))
+    env.restoreBytes = -1
+    assertTrue(env.policy.poll())
+  }
+
+  @Test
+  fun a_page_stop_during_a_restore_is_deferred_and_runs_once_when_it_ends() {
+    val env = JobEnv()
+    env.restoreBytes = 50
+    env.policy.poll()
+    assertFalse(env.policy.pageStop(PageStop.STOP))
+    env.restoreBytes = -1
+    assertTrue(env.policy.poll())
+    assertFalse(env.policy.poll())
+
+    env.restoreBytes = 60
+    env.policy.poll()
+    assertFalse(env.policy.pageStop(PageStop.LINGER))
+    env.restoreBytes = -1
+    assertTrue(env.policy.poll())
+    assertFalse(env.policy.poll())
+  }
+
+  @Test
+  fun overlapping_restore_and_export_hold_until_both_end() {
+    val env = JobEnv()
+    env.restoreBytes = 50
+    env.exportBytes = 10
+    env.policy.poll()
+    assertTrue(env.lock.held)
+    assertFalse(env.policy.pageStop(PageStop.LINGER))
+    env.exportBytes = -1
+    env.restoreBytes = 60
+    assertFalse(env.policy.poll())
+    assertTrue(env.lock.held)
+    env.restoreBytes = -1
+    env.exportBytes = 20
+    assertFalse(env.policy.poll())
+    assertTrue(env.lock.held)
+    env.exportBytes = -1
+    assertTrue(env.policy.poll())
+    assertFalse(env.lock.held)
   }
 
   @Test
