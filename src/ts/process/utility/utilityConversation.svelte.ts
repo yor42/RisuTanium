@@ -3,7 +3,7 @@ import { getModelInfo, LLMFormat } from '../../model/modellist'
 import type { Database } from '../../storage/database.svelte'
 import { getPageStorageMode } from '../../storage/pageStorageMode'
 import { isAndroidTransport, isDesktopTransport } from '../../storage/tauriByteTransport'
-import { DBState } from '../../stores.svelte'
+import { DBState, selIdState } from '../../stores.svelte'
 import type { OpenAIChat } from '../index.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import type { UsageSinkEntry } from '../../usage/usageCapture'
@@ -53,6 +53,9 @@ import {
 } from './conversations/conversationStore'
 import { checklistPromptBlock, readChecklist, type ChecklistItem, type ChecklistState } from './conversations/checklist'
 import { registerChecklistSink } from '../mcp/checklistSink'
+import { registerAppDataRun, type AppDataRunInput } from '../mcp/appdata/appDataRun'
+import { appDataTargetOfEntry } from '../mcp/appdata/appDataTarget'
+import { createAppDataAsker } from './appDataAsker'
 import { createReminderSink, registerReminderSink, type ReminderSink } from '../mcp/reminderSink'
 import { REMINDER_CARDS_KEY, reminderCardsMember, type ReminderCard } from './conversations/reminderCards'
 import { reminderNotes } from './conversations/reminderNote'
@@ -1654,6 +1657,11 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
     return result
 }
 
+/** Whether the assistant is still there, accepts work and has the app-data switch on now. */
+function readsAppDataFor(assistantId: string): boolean {
+    return assistantAcceptsWork(assistantId) && findAssistant(assistantId)?.readsAppData === true
+}
+
 async function runSendWith(
     presetId: string,
     text: string,
@@ -1696,6 +1704,8 @@ async function runSendWith(
     // await, so a later update or a switch of conversation cannot change what this send carries or offers.
     const checklistAtStart: ChecklistState = { items: utilityConversation.checklist.items.map((item) => ({ ...item })), ...(utilityConversation.checklist.unreadable === true ? { unreadable: true as const } : {}) }
     const checklistBlock = checklistPromptBlock(checklistAtStart)
+    // The open character this reply starts from, read in the same stretch: a later selection changes the next send, never this run.
+    const appDataTargetAtStart = appDataTargetOfEntry(DBState.db.characters?.[selIdState.selId])
     const workspaceId = getUtilityWorkspace()
     const db = DBState.db
     // The pin belongs to this run alone: taken here, so it is gone however the run ends.
@@ -1917,8 +1927,22 @@ async function runSendWith(
             const delegate = pure && subTasksEnabled()
             // Reminders are proposed only where the pure tools are and this page can notify.
             const remind = pure && canNotify().ok
-            const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate })
+            // Only a run bound to an assistant whose app-data switch is on is an app-data run. The read tools are advertised and the
+            // loop registered in this one synchronous step, so a call never meets one without the other; `allowed` re-reads the switch
+            // at every call, so turning it off, or deleting the assistant, refuses the run's next call.
+            const assistantId = prepared.assistantId
+            const appDataInput: AppDataRunInput | null = assistantId !== null && readsAppDataFor(assistantId)
+                ? {
+                    target: appDataTargetAtStart,
+                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsAppDataFor(assistantId) }),
+                    allowed: () => readsAppDataFor(assistantId),
+                }
+                : null
+            const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate, appData: appDataInput !== null })
             applyTurnScope(toolLoop, scope)
+            if (appDataInput !== null) {
+                registerAppDataRun(toolLoop, appDataInput)
+            }
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
             // The same for a sub-task's request in flight; it is zeroed when that request's usage lands in the conversation.

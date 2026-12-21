@@ -1,9 +1,10 @@
 /**
  * The app-data client: read tools over the characters, modules and presets of the user's app, and one that moves the run's target. The
- * client lists no tools itself (`getToolList` is empty), so nothing advertises it until a later stage sets the
- * `appData` flag of `advertisedFor`. A call reads only through the run's registration (`registerAppDataRun`): a loop
- * with none, or one that does not skip plugin interceptors, or a call with no loop (the Playground), is refused before
- * any argument is read. Every character, module and preset field reaches the model through `partText`, which takes only an
+ * client lists no tools itself (`getToolList` is empty); a run offers the read tools only through the `appData` flag of
+ * `advertisedFor`. A call reads only through the run's registration (`registerAppDataRun`): a loop
+ * with none, or one that does not skip plugin interceptors, or a call with no loop (the Playground), or one whose run
+ * was revoked, is refused before any argument is read. A private character's content, its chat and its attached modules
+ * are read only after the user confirmed that character in the run. Every character, module and preset field reaches the model through `partText`, which takes only an
  * admitted source. A module is readable only when the open character holds it; every module and preset with its own id is listed.
  */
 import { MCPClientLike } from '../internalmcp'
@@ -18,7 +19,7 @@ import {
     admitItem, listableItems, listableModules, listablePresets, loadAdmitted, loadAdmittedModule, loadAdmittedPreset,
     type AdmittedCharacterSource, type AdmittedItem, type AdmittedModule, type AdmittedSource, type AppDataPart, type LoadOptions, type LoadResult, type Slot,
 } from './appDataAdmit'
-import { moduleScopeOf } from './appDataModules'
+import { moduleScopeDetail } from './appDataModules'
 import { buildRedactor } from './appDataRedact'
 import { entryCount, isTextPart, partText, searchOffsets } from './appDataText'
 import {
@@ -26,8 +27,9 @@ import {
 } from './appDataPage'
 import { resolveCharacter, resolveModule, resolvePreset } from './appDataResolve'
 import {
-    APPDATA_URL, CHAT_NOT_LOADED, FAILED, MODULE_SCOPE, NOT_LOADED, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE,
-    askerOf, auditAppData, auditRefusalOnce, finishResult, grantOnce, initialTargetOf, isAppDataRun, refusal, scopeOf, targetChaIdOf,
+    APPDATA_URL, CHAT_NOT_LOADED, FAILED, MODULE_PRIVATE, MODULE_SCOPE, NOT_LOADED, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE,
+    askerOf, auditAppData, auditRefusalOnce, finishResult, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, privateGrantsOf, refusal, scopeOf, stillAllowed,
+    targetChaIdOf, type AppDataQuestion,
 } from './appDataRun'
 
 export { APPDATA_URL }
@@ -179,14 +181,19 @@ export class AppDataClient extends MCPClientLike {
         }
     }
 
-    private loadOptions(): LoadOptions {
-        return { db: DBState.db, readCold: this.deps.readCold }
+    /** The load options of a call on `loop`: the private characters the user confirmed in this run are readable. */
+    private loadOptions(loop: ToolLoopState): LoadOptions {
+        return { db: DBState.db, readCold: this.deps.readCold, privateGranted: privateGrantsOf(loop) }
     }
 
     private async handle(toolName: string, args: unknown, ctx?: CallContext): Promise<RPCToolCallContent[]> {
         const loop = ctx?.toolLoop
         // Steps 1 and 2: a registered run that also skips plugin interceptors; nothing else is read first.
         if (!isAppDataRun(loop) || !interceptorsSuppressed(loop.signal)) {
+            return refusal(UNAVAILABLE)
+        }
+        // Step 3: a run whose switch was turned off, or whose assistant is gone, reads nothing more.
+        if (!stillAllowed(loop)) {
             return refusal(UNAVAILABLE)
         }
         const given = isRecord(args) ? args : {}
@@ -229,14 +236,7 @@ export class AppDataClient extends MCPClientLike {
                     auditRefusalOnce(loop, tool, { kind: 'character', id: listed.chaId })
                     return { answer: refusal(SCOPE) }
                 }
-                let granted = false
-                try {
-                    granted = await asker({ kind: 'character', id: listed.chaId, name: listed.name }) === true
-                } catch {
-                    granted = false
-                }
-                auditAppData(loop, tool, { kind: 'character', id: listed.chaId }, granted ? { dec: 'once', src: 'dialog' } : { dec: 'deny', src: 'dialog' })
-                if (!granted) {
+                if (!await this.ask(loop, tool, asker, { kind: 'character', id: listed.chaId, name: listed.name })) {
                     return { answer: refusal(SCOPE) }
                 }
                 grantOnce(loop, listed.chaId)
@@ -244,6 +244,36 @@ export class AppDataClient extends MCPClientLike {
                 return admitted ? { item: admitted } : { answer: refusal(REFUSAL) }
             }
         }
+    }
+
+    /**
+     * Puts one question to the run's asker and audits the decision. An answer that arrives after the run was aborted or
+     * revoked is a refusal, audited as such, whatever it says.
+     */
+    private async ask(loop: ToolLoopState, tool: string, asker: NonNullable<ReturnType<typeof askerOf>>, question: AppDataQuestion): Promise<boolean> {
+        let answer = false
+        try {
+            answer = await asker(question) === true
+        } catch {
+            answer = false
+        }
+        const target = { kind: 'character' as const, id: question.id }
+        if (loop.signal?.aborted === true || !stillAllowed(loop)) {
+            auditAppData(loop, tool, target, { dec: 'refused', src: 'run' })
+            return false
+        }
+        auditAppData(loop, tool, target, answer ? { dec: 'once', src: 'dialog' } : { dec: 'deny', src: 'dialog' })
+        return answer
+    }
+
+    /** Asks whether the run may read the content of the private character `item`; with no asker, or on a no, it may not. */
+    private async confirmPrivate(loop: ToolLoopState, tool: string, item: AdmittedItem): Promise<boolean> {
+        const asker = askerOf(loop)
+        if (asker === undefined || !await this.ask(loop, tool, asker, { kind: 'private-character', id: item.chaId, name: item.name })) {
+            return false
+        }
+        grantPrivateOnce(loop, item.chaId)
+        return true
     }
 
     private ambiguous(what: string, candidates: readonly string[]): RPCToolCallContent[] {
@@ -274,8 +304,8 @@ export class AppDataClient extends MCPClientLike {
             return { answer: refusal(REFUSAL) }
         }
         const modules = this.moduleList()
-        const scope = await moduleScopeOf(loop, this.slots(), modules, this.loadOptions())
-        const resolved = resolveModule(given, modules, scope)
+        const detail = await moduleScopeDetail(loop, this.slots(), modules, this.loadOptions(loop))
+        const resolved = resolveModule(given, modules, detail.scope)
         switch (resolved.status) {
             case 'none':
                 return { answer: refusal(REFUSAL) }
@@ -284,9 +314,10 @@ export class AppDataClient extends MCPClientLike {
                 return { answer: this.ambiguous('modules', resolved.ids) }
             case 'out-of-scope':
                 auditRefusalOnce(loop, tool, { kind: 'module', id: resolved.listed.id })
-                return { answer: refusal(MODULE_SCOPE) }
+                // An unconfirmed private target may hold this module; the answer never says whether it does.
+                return { answer: refusal(detail.privatePending ? MODULE_PRIVATE : MODULE_SCOPE) }
             case 'in-scope': {
-                const loaded = loadAdmittedModule(resolved.item, this.loadOptions())
+                const loaded = loadAdmittedModule(resolved.item, this.loadOptions(loop))
                 return loaded.status === 'ok' ? { source: loaded.source } : { answer: loadFailure(loaded.status) }
             }
         }
@@ -310,8 +341,12 @@ export class AppDataClient extends MCPClientLike {
         }
     }
 
-    private async sourceOf(item: AdmittedItem, part: AppDataPart, chatOf?: LoadOptions['chatOf']): Promise<{ source: AdmittedCharacterSource } | { answer: RPCToolCallContent[] }> {
-        const loaded = await loadAdmitted(item, part, { ...this.loadOptions(), chatOf })
+    /** Loads `item` for `part`; a private character is loaded again after the user confirms it in this run. */
+    private async sourceOf(loop: ToolLoopState, tool: string, item: AdmittedItem, part: AppDataPart, chatOf?: LoadOptions['chatOf']): Promise<{ source: AdmittedCharacterSource } | { answer: RPCToolCallContent[] }> {
+        let loaded = await loadAdmitted(item, part, { ...this.loadOptions(loop), chatOf })
+        if (loaded.status === 'private' && await this.confirmPrivate(loop, tool, item)) {
+            loaded = await loadAdmitted(item, part, { ...this.loadOptions(loop), chatOf })
+        }
         return loaded.status === 'ok' ? { source: loaded.source } : { answer: loadFailure(loaded.status) }
     }
 
@@ -389,7 +424,7 @@ export class AppDataClient extends MCPClientLike {
             if (!item) {
                 continue
             }
-            const loaded = await loadAdmitted(item, 'info', this.loadOptions())
+            const loaded = await loadAdmitted(item, 'info', this.loadOptions(loop))
             if (loaded.status === 'private' || loaded.status === 'group') {
                 continue
             }
@@ -470,7 +505,7 @@ export class AppDataClient extends MCPClientLike {
             case 'preset': return await this.presetSourceOf(given)
             case 'character': {
                 const admitted = await this.admitGiven(loop, APPDATA_READ_TOOL, given)
-                return 'answer' in admitted ? admitted : await this.sourceOf(admitted.item, part)
+                return 'answer' in admitted ? admitted : await this.sourceOf(loop, APPDATA_READ_TOOL, admitted.item, part)
             }
         }
     }
@@ -499,7 +534,7 @@ export class AppDataClient extends MCPClientLike {
                 return resolved && resolved.owner === loaded ? resolved.chat : null
             }
             : undefined
-        const sourced = await this.sourceOf(item, 'chat', chatOf)
+        const sourced = await this.sourceOf(loop, APPDATA_READ_CHAT_TOOL, item, 'chat', chatOf)
         if ('answer' in sourced) {
             return sourced.answer
         }

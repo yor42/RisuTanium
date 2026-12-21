@@ -1,13 +1,14 @@
 /**
- * The app-data state of one run. A run is registered on its tool loop with the subject it reads for, its initial target,
- * the characters the user granted for this run only, and an optional asker; a tool call from a loop with no registration
- * has no app-data access. The grants live here and nowhere else, keyed by the loop, so no run sees another run's grants.
- * Also the fixed texts of the family and `finishResult`, the one place a result becomes the envelope the model reads.
+ * The app-data state of one run. A run is registered on its tool loop with its initial target (or none), the characters
+ * the user granted for this run only, the private characters the user confirmed for this run only, an optional asker and
+ * an optional revocation check; a tool call from a loop with no registration has no app-data access. The grants live here
+ * and nowhere else, keyed by the loop, so no run sees another run's grants. A revocation is latched: once the run is
+ * found revoked it stays refused and holds no grant. Also the fixed texts of the family and `finishResult`, the one place
+ * a result becomes the envelope the model reads.
  */
 import type { RPCToolCallContent } from '../mcplib'
-import type { RunSubject } from '../../chatOrigin'
 import type { ToolLoopState } from '../../request/toolLoop'
-import { irisTargetFromSubject, irisTargetOf, registerIrisTarget, type IrisTarget } from '../../../iris/irisTarget'
+import { irisTargetOf, registerIrisTarget, type IrisTarget } from '../../../iris/irisTarget'
 import { capResult } from '../serverToolText'
 import { appendAudit, type AuditInput } from '../toolAudit'
 
@@ -20,6 +21,8 @@ export const REFUSAL = 'Error: that is not available.'
 export const SCOPE = 'Error: that character is not in the granted scope; ask the user to open it.'
 export const MODULE_SCOPE = 'Error: that module is not attached to the open character.'
 export const PRIVATE = 'Error: that character is private and its content is not readable.'
+/** Said for a module read that an unconfirmed private target blocks; it never says whether the card holds that module. */
+export const MODULE_PRIVATE = 'Error: the open character is private. Reading it asks the user; its attached modules are readable after a yes.'
 export const NOT_LOADED = 'Error: that could not be loaded.'
 export const CHAT_NOT_LOADED = 'Error: the chat is not loaded.'
 export const UNAVAILABLE = 'Error: app data is not available in this run.'
@@ -38,41 +41,72 @@ export function finishResult(result: unknown): RPCToolCallContent[] {
     return capResult([{ type: 'text', text: JSON.stringify({ notice: APPDATA_NOTICE, result }) }])
 }
 
-/** What the asker is told about the character a run wants to widen its scope to. */
+/**
+ * What the asker is told about the character a run wants to read: `character` widens the scope to a listable character,
+ * `private-character` lets the run read the content of a private one.
+ */
 export interface AppDataQuestion {
-    readonly kind: 'character'
+    readonly kind: 'character' | 'private-character'
     readonly id: string
     readonly name: string
 }
 
-/** Answers whether the user lets this run read one more character, for this run only. */
+/** Answers whether the user lets this run do what the question names, for this run only. */
 export type AppDataAsker = (question: AppDataQuestion) => Promise<boolean>
 
 export interface AppDataRunInput {
-    readonly subject: RunSubject
-    /** Defaults to the run's subject as a `character` target. */
-    readonly target?: IrisTarget
+    /** The run's initial target, or null when it has none; no other source names one. */
+    readonly target: IrisTarget | null
     readonly asker?: AppDataAsker
+    /** Whether the run may still read app data; a false or a throw revokes the run for good. */
+    readonly allowed?: () => boolean
 }
 
 interface RunRecord {
-    readonly subject: RunSubject
-    readonly initial: IrisTarget
+    readonly initial: IrisTarget | null
     readonly once: Set<string>
+    readonly privateOnce: Set<string>
     readonly audited: Set<string>
     readonly asker: AppDataAsker | undefined
+    readonly allowed: (() => boolean) | undefined
+    revoked: boolean
 }
 
 const runs = new WeakMap<ToolLoopState, RunRecord>()
 
 /**
- * Registers `loop` as an app-data run and its initial target as the run's Iris target. Nothing in production calls this
- * yet: a run that is never registered is refused by every app-data tool.
+ * Registers `loop` as an app-data run and its initial target as the run's Iris target. A run that is never registered
+ * is refused by every app-data tool.
  */
 export function registerAppDataRun(loop: ToolLoopState, input: AppDataRunInput): void {
-    const initial = input.target ?? irisTargetFromSubject(input.subject)
-    runs.set(loop, { subject: input.subject, initial, once: new Set(), audited: new Set(), asker: input.asker })
-    registerIrisTarget(loop, initial)
+    runs.set(loop, {
+        initial: input.target, once: new Set(), privateOnce: new Set(), audited: new Set(), asker: input.asker, allowed: input.allowed, revoked: false,
+    })
+    registerIrisTarget(loop, input.target)
+}
+
+/**
+ * Whether the run may still read app data. A check that returns anything but true, or throws, revokes the run: it stays
+ * refused afterwards and every grant it held is cleared, so a switch turned off and on again does not restore them.
+ */
+export function stillAllowed(loop: ToolLoopState): boolean {
+    const record = runs.get(loop)
+    if (!record) {
+        return true
+    }
+    if (!record.revoked && record.allowed !== undefined) {
+        try {
+            record.revoked = record.allowed() !== true
+        } catch {
+            record.revoked = true
+        }
+    }
+    if (record.revoked) {
+        record.once.clear()
+        record.privateOnce.clear()
+        return false
+    }
+    return true
 }
 
 export function isAppDataRun(loop: ToolLoopState | undefined): loop is ToolLoopState {
@@ -134,6 +168,16 @@ export function askerOf(loop: ToolLoopState): AppDataAsker | undefined {
 /** Grants one more character for this run only. */
 export function grantOnce(loop: ToolLoopState, chaId: string): void {
     runs.get(loop)?.once.add(chaId)
+}
+
+/** Confirms that this run may read the content of one private character, for this run only. */
+export function grantPrivateOnce(loop: ToolLoopState, chaId: string): void {
+    runs.get(loop)?.privateOnce.add(chaId)
+}
+
+/** The private characters the user confirmed for this run; empty for a loop with no registration. */
+export function privateGrantsOf(loop: ToolLoopState): ReadonlySet<string> {
+    return new Set(runs.get(loop)?.privateOnce)
 }
 
 /** What an audit row names: the kind of the item and its id, never a name or an argument. */

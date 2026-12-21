@@ -43,10 +43,10 @@ import { language } from '../../lang'
 import { LLMFormat } from '../model/types'
 import { setPageStorageMode } from '../storage/pageStorageMode'
 import { DBState } from '../stores.svelte'
-import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS } from '../process/utility/assistants/assistantModel'
+import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS, readAssistants } from '../process/utility/assistants/assistantModel'
 import { registerAssistantDeleteStep, resetAssistantDeleteSteps, assistantDeleteConfirmText } from '../process/utility/assistants/assistantLifecycle'
 import {
-    createAssistant, duplicateAssistant, renameAssistant, setAssistantPersona, setAssistantPreset, type AssistantRefusal,
+    createAssistant, duplicateAssistant, renameAssistant, setAssistantPersona, setAssistantPreset, setAssistantReadsAppData, type AssistantRefusal,
 } from '../process/utility/assistants/assistantStore'
 import { resetConversationWriter, setConversationHooks } from '../process/utility/conversations/conversationStore'
 import { newUtilityConversation, utilityConversation, utilitySelection } from '../process/utility/utilityConversation.svelte'
@@ -177,6 +177,46 @@ describe('duplicate', () => {
 
         // The copy of the copy takes the next free number.
         expect(assistantCopyName((made as { id: string }).id)).toBe('Alpha (Copy 2)')
+    })
+
+    test('T-DUP1: the copy of an assistant that reads app data starts with the switch off', () => {
+        const source = makeAssistant('p1', 'Alpha')
+        ;(db().utilityAssistants![0] as Record<string, unknown>).readsAppData = true
+
+        const made = duplicateFromManager(source)
+
+        expect(made.ok).toBe(true)
+        const copy = db().utilityAssistants![1] as Record<string, unknown>
+        expect(Object.hasOwn(copy, 'readsAppData')).toBe(false)
+        expect(findAssistant((made as { id: string }).id)?.readsAppData).toBe(false)
+    })
+
+    test('T-VIEW1: the view reads the app-data switch as true only for a stored true', () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const raw = db().utilityAssistants![0] as Record<string, unknown>
+        expect(findAssistant(id)?.readsAppData).toBe(false)
+        raw.readsAppData = true
+        expect(findAssistant(id)?.readsAppData).toBe(true)
+        for (const bad of ['true', 1, 'yes', {}, [true], null, false]) {
+            raw.readsAppData = bad
+            expect(findAssistant(id)?.readsAppData, String(bad)).toBe(false)
+        }
+    })
+
+    test('T-FMT1: the setter writes the flag only; a rename keeps it and a future key; the record survives a JSON round trip', () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const raw = db().utilityAssistants![0] as Record<string, unknown>
+        raw.futureKey = { n: 1 }
+        expect(setAssistantReadsAppData(id, true)).toEqual({ ok: true, id })
+        expect(db().utilityAssistants![0]).toMatchObject({ v: 1, id, presetId: 'p1', readsAppData: true, futureKey: { n: 1 } })
+        expect(renameAssistant(id, 'Named').ok).toBe(true)
+        expect(db().utilityAssistants![0]).toMatchObject({ name: 'Named', readsAppData: true, futureKey: { n: 1 } })
+        const back = JSON.parse(JSON.stringify(db().utilityAssistants)) as unknown[]
+        expect(readAssistants(back)[0].readsAppData).toBe(true)
+        expect(back[0]).toMatchObject({ futureKey: { n: 1 } })
+        expect(setAssistantReadsAppData(id, false).ok).toBe(true)
+        expect(db().utilityAssistants![0]).toMatchObject({ readsAppData: false, futureKey: { n: 1 } })
+        expect(setAssistantReadsAppData('nobody', true)).toEqual({ ok: false, reason: 'absent' })
     })
 
     test('T3.6: an unnamed assistant is copied under its preset name; a gone one is refused with its own text', () => {

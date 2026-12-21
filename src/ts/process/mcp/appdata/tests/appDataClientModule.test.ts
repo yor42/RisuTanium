@@ -15,7 +15,7 @@ vi.mock('../../../../storage/store2/moduleAcquire', async (importOriginal) => ({
 
 import { DBState } from 'src/ts/stores.svelte'
 import { AppDataClient } from '../appDataClient'
-import { APPDATA_NOTICE, MODULE_SCOPE, NOT_LOADED, REFUSAL } from '../appDataRun'
+import { APPDATA_NOTICE, MODULE_PRIVATE, MODULE_SCOPE, NOT_LOADED, REFUSAL, type AppDataQuestion } from '../appDataRun'
 import { CONNECTION_KEY, PRESET_KEY, makeCharacter } from './fixtures'
 import { install, keysOf, resultOf, startRun, textOf } from './clientFixtures'
 import { SYNTH_MODULE_KEYS, makeLoadedModule, makeLore, makeModule, stubOfModule } from './moduleFixtures'
@@ -192,17 +192,39 @@ describe('T-MOD6 a stub is not loaded', () => {
 })
 
 describe('T-MOD7 the scope follows the admitted target', () => {
-    test('a private target holds no modules; an opened public target holds its own', async () => {
+    test('an unconfirmed private target holds no modules; an opened public target holds its own', async () => {
         const mA = makeModule({ id: 'm-a' })
         const mB = makeModule({ id: 'm-b' })
         const alice = makeCharacter({ name: 'Alice', modules: ['m-a'], license: 'private' })
         const bob = makeCharacter({ name: 'Bob', modules: ['m-b'] })
         install([alice, bob], { modules: [mA, mB] })
-        const run = startRun(alice, { asker: async () => true })
-        expect(textOf(await read(run, 'm-a', 'info'))).toBe(MODULE_SCOPE)
+        const asker = vi.fn(async (_question: AppDataQuestion) => true)
+        const run = startRun(alice, { asker })
+        expect(textOf(await read(run, 'm-a', 'info'))).toBe(MODULE_PRIVATE)
         expect(textOf(await client.callTool('app_open_character', { id: 'Bob' }, run))).toContain('"opened"')
         expect(textOf(await read(run, 'm-b', 'info'))).toContain('name: ')
-        expect(textOf(await read(run, 'm-a', 'info'))).toBe(MODULE_SCOPE)
+        expect(textOf(await read(run, 'm-a', 'info'))).toBe(MODULE_PRIVATE)
+        // A module read never asks, whatever the target.
+        expect(asker.mock.calls.map(([question]) => question.kind)).toEqual(['character'])
+    })
+
+    test('T-MPRV a module read of a private target answers MODULE_PRIVATE for held and unheld modules alike, and MODULE_SCOPE only after the confirm', async () => {
+        const mA = makeModule({ id: 'm-a' })
+        const mX = makeModule({ id: 'm-x' })
+        const alice = makeCharacter({ name: 'Alice', modules: ['m-a'], license: 'private', desc: 'ALICE-DESC' })
+        install([alice], { modules: [mA, mX] })
+        const run = startRun(alice, { asker: async () => true })
+        expect(textOf(await read(run, 'm-a', 'info'))).toBe(MODULE_PRIVATE)
+        expect(textOf(await read(run, 'm-x', 'info'))).toBe(MODULE_PRIVATE)
+        expect(textOf(await client.callTool('app_read', { kind: 'character', id: alice.chaId, part: 'info' }, run))).toContain('ALICE-DESC')
+        expect(textOf(await read(run, 'm-a', 'info'))).toContain('name: ')
+        expect(textOf(await read(run, 'm-x', 'info'))).toBe(MODULE_SCOPE)
+    })
+
+    test('T-MPRV a miss of a public target stays MODULE_SCOPE', async () => {
+        const alice = makeCharacter({ name: 'Alice', modules: ['m-a'] })
+        install([alice], { modules: [makeModule({ id: 'm-a' }), makeModule({ id: 'm-x' })] })
+        expect(textOf(await read(startRun(alice, { asker: async () => true }), 'm-x', 'info'))).toBe(MODULE_SCOPE)
     })
 })
 
