@@ -60,7 +60,7 @@ const FLAGS: Readonly<Record<CapabilityClass, CapabilityFlags>> = {
     'folder-read': NO_PROMPT,
     'workspace-write': { prompt: true, always: true, elevate: true, autoApprove: true, auditRequired: false },
     'workspace-delete': { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false },
-    'folder-write': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
+    'folder-write': { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: true },
     'folder-delete': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
     'instruction-write': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
     'overwrite-move': STRICTEST,
@@ -161,7 +161,7 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
         ...rows('workspace-write', ['write_file', 'edit_file', 'move_file']),
         ...rows('workspace-delete', ['delete_file']),
     },
-    // The real folder bound to a workspace: reads, then writes that always ask and never reach an "always" grant.
+    // The real folder bound to a workspace: reads, then writes (create, modify, move) that ask unless a saved folder-tier row or a reply allowance covers them; deletes always ask.
     'internal:folder': {
         ...rows('folder-read', ['folder_list', 'folder_read', 'folder_search']),
         ...rows('folder-write', ['folder_write', 'folder_edit', 'folder_move']),

@@ -32,6 +32,10 @@ export type ToolApprovalRequest = {
         runClass?: ToolApprovalRunClass
         /** Set for a write to a real folder: the card of what changes. */
         folder?: ToolApprovalFolderCard
+        /** Set on a folder card that asks because the reply's count of changes allowed without asking is spent. */
+        capReached?: number
+        /** Set on a folder card that offers the file-changes answers: the reply's count the note names. */
+        changeLimit?: number
     }
 }
 

@@ -8,11 +8,23 @@
     import { readServerList } from "src/ts/process/mcp/library/mcpServerRecord";
     import { defHash } from "src/ts/process/mcp/library/mcpServerHash";
     import Button from "src/lib/UI/GUI/Button.svelte";
+    import { FOLDER_CHANGE_LIMIT_MAX, FOLDER_CHANGE_LIMIT_MIN, FOLDER_TIER_KEY, FOLDER_TIER_URL, readFolderChangeLimit, writeFolderChangeLimit } from "src/ts/process/mcp/folder/folderTier";
 
     const text = $derived(language.utility.toolGrants);
 
     let rows = $state<ToolGrantRow[]>([]);
     let failed = $state(false);
+    // The root key of each workspace's folder now, so a saved file-changes row given for another folder reads "No longer applies".
+    let folderRoots = $state<Record<string, string | null>>({});
+    let changeLimit = $state<number>(20);
+
+    function isTierRow(row: ToolGrantRow): boolean {
+        return row.url === FOLDER_TIER_URL && row.tool === FOLDER_TIER_KEY;
+    }
+
+    function tierNoLongerApplies(row: ToolGrantRow): boolean {
+        return isTierRow(row) && (row.root === undefined || row.root !== folderRoots[row.workspaceId]);
+    }
 
     const groups = $derived.by(() => {
         const byWorkspace = new Map<string, ToolGrantRow[]>();
@@ -29,7 +41,40 @@
     });
 
     async function refresh() {
-        rows = await listToolGrants();
+        const listed = await listToolGrants();
+        const roots: Record<string, string | null> = {};
+        const tierWorkspaces = [...new Set(listed.filter(isTierRow).map((row) => row.workspaceId))];
+        if (tierWorkspaces.length > 0) {
+            const [{ getFolderConsent }, { folderRootKey }] = await Promise.all([
+                import("src/ts/process/mcp/folder/folderConsent"),
+                import("src/ts/process/mcp/folder/folderUndo"),
+            ]);
+            for (const workspaceId of tierWorkspaces) {
+                const canon = await getFolderConsent(workspaceId);
+                roots[workspaceId] = canon === null ? null : await folderRootKey(canon);
+            }
+        }
+        folderRoots = roots;
+        rows = listed;
+    }
+
+    async function loadLimit() {
+        changeLimit = await readFolderChangeLimit();
+    }
+
+    async function saveLimit(event: Event) {
+        const input = event.currentTarget as HTMLInputElement;
+        const value = Number(input.value);
+        if (!Number.isFinite(value)) {
+            input.value = String(changeLimit);
+            return;
+        }
+        const next = Math.min(FOLDER_CHANGE_LIMIT_MAX, Math.max(FOLDER_CHANGE_LIMIT_MIN, Math.trunc(value)));
+        // A limit that could not be saved leaves the field showing the value that still applies.
+        if (await writeFolderChangeLimit(next)) {
+            changeLimit = next;
+        }
+        input.value = String(changeLimit);
     }
 
     async function revoke(row: ToolGrantRow) {
@@ -78,6 +123,7 @@
             case "workspace-delete": return text.classWorkspaceDelete;
             case "network-mcp": return text.classNetworkServer;
             case "stdio-call": return text.classServerProgram;
+            case "folder-write": return text.classFolderChanges;
             default: return null;
         }
     }
@@ -86,7 +132,10 @@
         return at > 0 ? new Date(at).toLocaleDateString() : "";
     }
 
-    onMount(refresh);
+    onMount(() => {
+        void loadLimit();
+        void refresh();
+    });
 </script>
 
 <div class="mb-4 flex flex-col gap-2 text-textcolor" data-testid="tool-grants">
@@ -95,6 +144,23 @@
     {#if failed}
         <span class="text-sm text-draculared" role="alert" data-testid="tool-grants-failed">{text.revokeFailed}</span>
     {/if}
+    <div class="flex flex-col gap-1" data-testid="tool-grants-change-limit">
+        <label class="text-sm font-bold" for="tool-grants-change-limit-input">{text.changeLimitLabel}</label>
+        <input
+            id="tool-grants-change-limit-input"
+            type="number"
+            inputmode="numeric"
+            min={FOLDER_CHANGE_LIMIT_MIN}
+            max={FOLDER_CHANGE_LIMIT_MAX}
+            step="1"
+            class="min-h-11 w-28 rounded-md border border-darkborderc bg-darkbg px-3 text-textcolor risu-focus-ring"
+            value={changeLimit}
+            aria-describedby="tool-grants-change-limit-help"
+            data-testid="tool-grants-change-limit-input"
+            onchange={saveLimit}
+        />
+        <span id="tool-grants-change-limit-help" class="text-sm text-textcolor2">{text.changeLimitHelp}</span>
+    </div>
     {#if groups.length === 0}
         <span class="text-textcolor2" data-testid="tool-grants-empty">{text.empty}</span>
     {:else}
@@ -111,8 +177,16 @@
                         {@const info = serverInfo(row.url)}
                         <li class="flex flex-wrap items-center gap-2" data-testid="tool-grants-row">
                             <div class="flex min-w-0 flex-1 flex-col">
-                                <bdi class="break-all" data-testid="tool-grants-tool">{row.tool}</bdi>
-                                {#if row.cap !== null}
+                                {#if isTierRow(row)}
+                                    <span class="break-words" data-testid="tool-grants-tool">{text.classFolderChanges}</span>
+                                    <span class="text-sm text-textcolor2" data-testid="tool-grants-folder-scope">{text.folderScope}</span>
+                                    {#if tierNoLongerApplies(row)}
+                                        <span class="text-sm text-draculared" data-testid="tool-grants-no-longer">{text.noLongerApplies}</span>
+                                    {/if}
+                                {:else}
+                                    <bdi class="break-all" data-testid="tool-grants-tool">{row.tool}</bdi>
+                                {/if}
+                                {#if row.cap !== null && !isTierRow(row)}
                                     <span class="text-sm text-textcolor2" data-testid="tool-grants-class">
                                         {#if classText(row.cap) !== null}{classText(row.cap)}{:else}<bdi class="break-all">{row.cap}</bdi>{/if}
                                     </span>
@@ -127,7 +201,7 @@
                                         <span class="text-sm text-draculared" data-testid="tool-grants-no-longer">{text.noLongerApplies}</span>
                                     {/if}
                                 {/if}
-                                {#if row.status === "stale" && !(info?.noLongerApplies ?? false)}
+                                {#if row.status === "stale" && !(info?.noLongerApplies ?? false) && !tierNoLongerApplies(row)}
                                     <span class="text-sm text-draculared" data-testid="tool-grants-stale">{text.stale}</span>
                                 {/if}
                                 {#if row.exp !== null}
@@ -139,7 +213,7 @@
                             </div>
                             <Button className="min-h-11 min-w-11" styled="danger" onclick={() => revoke(row)}>
                                 <span aria-hidden="true">{text.revoke}</span>
-                                <span class="sr-only">{text.revokeLabel(row.tool, group.name ?? text.deletedWorkspace)}</span>
+                                <span class="sr-only">{text.revokeLabel(isTierRow(row) ? text.classFolderChanges : row.tool, group.name ?? text.deletedWorkspace)}</span>
                             </Button>
                         </li>
                     {/each}

@@ -355,12 +355,29 @@ export async function bindFolder(workspaceId: string, canon: string, workspaceEx
             }
         }
         state.bindings = next
+        await dropFolderTierRow(workspaceId)
         const dropped = [...(own === undefined ? [] : [own]), ...orphans.map((id) => fresh[id].canon)]
         for (const old of dropped) {
             await narrowSet(state, old, next)
         }
         return { ok: true, persisted: state.mode === 'loaded' }
     }, { ok: false, reason: 'not-saved' })
+}
+
+/**
+ * Ends the workspace's saved "always" for file changes (#2411) once its folder was replaced or removed. The row also carries the
+ * root key of the folder it was given for, so a removal that fails is logged without a path and the row stays unhonoured for
+ * any other folder (fail closed).
+ */
+async function dropFolderTierRow(workspaceId: string): Promise<void> {
+    try {
+        const { removeFolderTierGrant } = await import('../toolGrants')
+        if (!(await removeFolderTierGrant(workspaceId))) {
+            console.warn('Folder: the saved approval for file changes could not be removed')
+        }
+    } catch {
+        console.warn('Folder: the saved approval for file changes could not be removed')
+    }
 }
 
 /** Whether the workspace is kept: true when no check was given or the check throws, so a failing check never drops a binding. */
@@ -402,6 +419,7 @@ function dropBinding(workspaceId: string): Promise<FolderUnbindResult> {
             }
         }
         state.bindings = next
+        await dropFolderTierRow(workspaceId)
         await narrowSet(state, old, next)
         return { ok: true, persisted: state.mode === 'loaded' }
     }, { ok: false, reason: 'not-saved' })

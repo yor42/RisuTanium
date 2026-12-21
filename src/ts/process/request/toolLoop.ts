@@ -5,6 +5,7 @@ import type { FolderGrantDuration, GrantSubject } from '../mcp/folder/folderGran
 import type { FolderRight } from '../mcp/folder/folderRights'
 import { escapeBidiControls } from '../mcp/bidiEscape'
 import { workspacePathTarget } from '../mcp/toolPathArgs'
+import type { CapabilityClass } from '../mcp/toolCapability'
 import type { RequestDataArgumentExtended, requestDataResponse } from './request'
 
 /** The most tool rounds one user turn may spend, across every loop, retry, fallback and nested call. */
@@ -104,6 +105,12 @@ export type ToolLoopState = {
     dispatchGate?: () => 'go' | 'stop'
     /** The changed-file refusals of each folder path in this reply (G12, `folderApproval.ts`); created on first use. */
     folderChanged?: Map<string, number>
+    /**
+     * Asked before each cover and each offer of the file-changes tier of a workspace folder (`folderTier.ts`); it can only take
+     * a cover or an offer away: false, or a throw, is a no and true adds nothing. No run sets it yet, so every run is judged
+     * as if it said yes.
+     */
+    authorityCeiling?: (request: { cap: CapabilityClass, url: string, ws: string }) => boolean
 }
 
 export type ToolLoopWorkspace = {

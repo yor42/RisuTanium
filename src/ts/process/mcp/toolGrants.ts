@@ -1,8 +1,9 @@
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { baseCapability, capabilityFlags, classifiedInternalUrls, isCapabilityClass } from './toolCapability'
-import { bumpAllowanceEpoch } from './toolAllowance.svelte'
+import { bumpAllowanceEpoch, endAllowancesFor } from './toolAllowance.svelte'
 import { clearServerConversationGrants } from './serverConversationGrants'
 import { parseWorkspaceServerUrl } from './workspaceServerUrl'
+import { FOLDER_TIER_KEY, FOLDER_TIER_URL, folderTierAllowanceKey } from './folder/folderTier'
 
 /**
  * "Always for this workspace" grants (MC-3371, MC-3409, MC-7195): one mutating tool of one client in one workspace, keyed
@@ -12,6 +13,11 @@ import { parseWorkspaceServerUrl } from './workspaceServerUrl'
  * File v2: `{v:2, grants:{workspaceId:{url:{tool:{at, cap, exp}}}}}`. `cap` is the tool's base class when the grant was
  * written and `exp` an expiry in ms or null. The reader also accepts v1 (`{workspaceId:{tool:{at}}}`), whose entries
  * belong to `internal:workspace` and are stamped with the current base class; every write is v2.
+ *
+ * One more row lives here: the file-changes tier of a workspace folder (#2411), at `grants[workspaceId]['internal:folder']['folder-write']`
+ * as `{at, cap:'folder-write', exp:null, root}`, `root` being the 64-hex key of the folder it was given for. No folder tool is
+ * named `folder-write`, and the row has a key an older build does not know, so an older build reads it as a stale row, lists it
+ * and never honours it. This build honours it only while the workspace's folder still has that root key.
  */
 export const WORKSPACE_TOOL_GRANTS_KEY = 'consent/workspace-tool-grants.json'
 
@@ -21,6 +27,8 @@ const LEGACY_FORMAT_VERSION = 1
 const LEGACY_URL = 'internal:workspace'
 /** The keys of an entry this build understands; an entry with any other key is read as stale and kept as it is. */
 const ENTRY_KEYS: readonly string[] = ['at', 'cap', 'exp']
+/** The keys of the folder tier's row: the ordinary ones and the root key of the folder it was given for. */
+const FOLDER_TIER_ENTRY_KEYS: readonly string[] = ['at', 'cap', 'exp', 'root']
 
 /** The page's byte store, loaded on demand: a model-level importer of this file (the workspace model) must not pull in the storage layer. */
 async function getAppStore(): Promise<ByteStore> {
@@ -147,6 +155,11 @@ export function mayHoldAlwaysGrant(url: string): boolean {
     return classifiedInternalUrls().includes(url) || parseWorkspaceServerUrl(url) !== null
 }
 
+/** Whether `value` is the key of a folder: the 64 lower-case hex digits of a sha256. */
+function isRootKey(value: unknown): value is string {
+    return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+}
+
 function validKey(workspaceId: string, url: string, tool: string): boolean {
     return typeof workspaceId === 'string' && workspaceId !== ''
         && typeof url === 'string' && url !== ''
@@ -188,13 +201,16 @@ export type ToolGrantRow = {
     cap: string | null
     exp: number | null
     status: ToolGrantStatus
+    /** The root key of the folder a folder tier row was given for; set only on that row, when it holds a well-formed one. */
+    root?: string
 }
 
-type EntryView = { at: number, cap: string | null, exp: number | null, status: ToolGrantStatus }
+type EntryView = { at: number, cap: string | null, exp: number | null, status: ToolGrantStatus, root?: string }
 
 /**
  * Reads one stored entry, argument-free. It is `active` only when it has no key this build does not know, its `cap` is a
- * known class equal to the tool's base class now, that class allows "always", and `exp` is null or still ahead.
+ * known class equal to the tool's base class now, that class allows "always", and `exp` is null or still ahead. Under
+ * `internal:folder` only the tier's own slot can be active, and only with a well-formed root key; a per-tool row there is stale.
  */
 function viewEntry(url: string, tool: string, entry: unknown, now: number): EntryView {
     if (!isRecord(entry)) {
@@ -205,6 +221,17 @@ function viewEntry(url: string, tool: string, entry: unknown, now: number): Entr
     const expIsNull = entry.exp === null
     const exp = typeof entry.exp === 'number' && Number.isFinite(entry.exp) ? entry.exp : null
     const expValid = expIsNull || exp !== null
+    if (url === FOLDER_TIER_URL) {
+        const tier = tool === FOLDER_TIER_KEY
+        const root = tier && isRootKey(entry.root) ? entry.root : undefined
+        const tierActive = tier
+            && Object.keys(entry).every(key => FOLDER_TIER_ENTRY_KEYS.includes(key))
+            && cap === FOLDER_TIER_KEY
+            && root !== undefined
+            && expValid
+            && (exp === null || exp > now)
+        return { at, cap, exp, status: tierActive ? 'active' : 'stale', ...(root === undefined ? {} : { root }) }
+    }
     const known = Object.keys(entry).every(key => ENTRY_KEYS.includes(key))
     const active = known
         && cap !== null && isCapabilityClass(cap)
@@ -254,6 +281,34 @@ export async function lookupToolGrant(workspaceId: string, url: string, tool: st
 }
 
 /**
+ * One fresh read of the file-changes tier's row of a workspace, held to the folder the caller's run holds: `active` when the
+ * row is honoured and was given for exactly `rootKey`, `stale` when a row is stored but is not honoured now (another folder, a
+ * malformed or unknown shape, expired), `none` when there is no row, the grants cannot be read, or a restore holds the seal.
+ * Never throws.
+ */
+export async function lookupFolderTierGrant(workspaceId: string, rootKey: string): Promise<'active' | 'stale' | 'none'> {
+    try {
+        if (sealed || !validKey(workspaceId, FOLDER_TIER_URL, FOLDER_TIER_KEY)) {
+            return 'none'
+        }
+        const state = await loadState()
+        const grants = await freshGrants(state)
+        if (sealed || grants === null) {
+            return 'none'
+        }
+        const tools = Object.hasOwn(grants, workspaceId) && Object.hasOwn(grants[workspaceId], FOLDER_TIER_URL) ? grants[workspaceId][FOLDER_TIER_URL] : undefined
+        if (tools === undefined || !Object.hasOwn(tools, FOLDER_TIER_KEY)) {
+            return 'none'
+        }
+        const view = viewEntry(FOLDER_TIER_URL, FOLDER_TIER_KEY, tools[FOLDER_TIER_KEY], Date.now())
+        return view.status === 'active' && view.root === rootKey ? 'active' : 'stale'
+    } catch (error) {
+        console.error(error)
+        return 'none'
+    }
+}
+
+/**
  * A grant end made in settings or by a workspace delete, for the approval log. The log module is loaded on demand and
  * nothing here waits for it or fails because of it, so the grants keep their static graph.
  */
@@ -264,7 +319,9 @@ function logRevoked(fields: { workspaceId: string | null, url: string | null, to
         ws: fields.workspaceId,
         url: fields.url,
         tool: fields.tool,
-        cap: fields.url !== null && fields.tool !== null ? baseCapability(fields.url, fields.tool) : null,
+        cap: fields.url === FOLDER_TIER_URL && fields.tool === FOLDER_TIER_KEY
+            ? FOLDER_TIER_KEY
+            : fields.url !== null && fields.tool !== null ? baseCapability(fields.url, fields.tool) : null,
     })).catch(() => { })
 }
 
@@ -340,7 +397,8 @@ function applyDelta(delta: Delta): Promise<boolean> {
  * not hold a grant (`mayHoldAlwaysGrant`), or the base class does not allow "always". Otherwise false when it was not recorded.
  */
 export function addToolGrant(workspaceId: string, url: string, tool: string): Promise<boolean> {
-    if (!validKey(workspaceId, url, tool) || !mayHoldAlwaysGrant(url)) {
+    // A folder row is the tier's alone, written by `addFolderTierGrant` with the folder it is given for.
+    if (!validKey(workspaceId, url, tool) || !mayHoldAlwaysGrant(url) || url === FOLDER_TIER_URL) {
         return Promise.resolve(false)
     }
     const cap = baseCapability(url, tool)
@@ -354,12 +412,42 @@ export function addToolGrant(workspaceId: string, url: string, tool: string): Pr
     })
 }
 
-/** Takes back one tool's grant of one client in one workspace. */
-export function revokeToolGrant(workspaceId: string, url: string, tool: string): Promise<boolean> {
-    if (!validKey(workspaceId, url, tool)) {
+/**
+ * Records "always" for the file-changes tier of one workspace's folder, stamped with the folder's root key and no expiry; a
+ * row of the same slot is replaced. False, writing nothing, when the key is invalid, `rootKey` is not 64 hex digits, or a
+ * restore holds the seal. Otherwise false when it was not recorded.
+ */
+export function addFolderTierGrant(workspaceId: string, rootKey: string): Promise<boolean> {
+    if (!validKey(workspaceId, FOLDER_TIER_URL, FOLDER_TIER_KEY) || !isRootKey(rootKey)) {
         return Promise.resolve(false)
     }
-    return revoked(applyDelta((grants) => {
+    return applyDelta((grants) => {
+        const urls = (grants[workspaceId] ??= emptyMap<Record<string, unknown>>())
+        const tools = (urls[FOLDER_TIER_URL] ??= emptyMap<unknown>())
+        tools[FOLDER_TIER_KEY] = { at: Date.now(), cap: FOLDER_TIER_KEY, exp: null, root: rootKey }
+    })
+}
+
+/**
+ * Takes back the file-changes tier's row of one workspace, whether it was given for this folder or another, and ends the
+ * permission held for a reply beside it at once, whatever the write's outcome.
+ */
+export async function removeFolderTierGrant(workspaceId: string): Promise<boolean> {
+    if (!validKey(workspaceId, FOLDER_TIER_URL, FOLDER_TIER_KEY)) {
+        return false
+    }
+    endAllowancesFor(folderTierAllowanceKey(workspaceId))
+    // A workspace with no row writes nothing; a store that cannot be read is written through the chain as any removal is.
+    const held = await freshGrants(await loadState())
+    if (held !== null && !(Object.hasOwn(held, workspaceId) && Object.hasOwn(held[workspaceId], FOLDER_TIER_URL) && Object.hasOwn(held[workspaceId][FOLDER_TIER_URL], FOLDER_TIER_KEY))) {
+        return !sealed
+    }
+    return await applyDelta(deleteSlot(workspaceId, FOLDER_TIER_URL, FOLDER_TIER_KEY))
+}
+
+/** The delta that removes one slot and the empty levels above it. */
+function deleteSlot(workspaceId: string, url: string, tool: string): Delta {
+    return (grants) => {
         const urls = grants[workspaceId]
         const tools = urls === undefined ? undefined : urls[url]
         if (tools === undefined) {
@@ -372,7 +460,19 @@ export function revokeToolGrant(workspaceId: string, url: string, tool: string):
         if (Object.keys(urls).length === 0) {
             delete grants[workspaceId]
         }
-    }), { workspaceId, url, tool })
+    }
+}
+
+/** Takes back one tool's grant of one client in one workspace. */
+export function revokeToolGrant(workspaceId: string, url: string, tool: string): Promise<boolean> {
+    if (!validKey(workspaceId, url, tool)) {
+        return Promise.resolve(false)
+    }
+    if (url === FOLDER_TIER_URL && tool === FOLDER_TIER_KEY) {
+        // The permission held for a reply ends with the saved row it sits beside, in every run.
+        endAllowancesFor(folderTierAllowanceKey(workspaceId))
+    }
+    return revoked(applyDelta(deleteSlot(workspaceId, url, tool)), { workspaceId, url, tool })
 }
 
 /** Takes back every grant. In `unwritable` mode this empties the in-memory hold only; the stored bytes are kept. */
@@ -392,6 +492,7 @@ export function removeWorkspaceToolGrants(workspaceId: string): Promise<boolean>
     if (typeof workspaceId !== 'string' || workspaceId === '') {
         return Promise.resolve(false)
     }
+    endAllowancesFor(folderTierAllowanceKey(workspaceId))
     return revoked(applyDelta((grants) => {
         delete grants[workspaceId]
     }), { workspaceId, url: null, tool: null })

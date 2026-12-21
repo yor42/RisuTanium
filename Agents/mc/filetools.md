@@ -44,3 +44,9 @@ Kind: scope cut
 Kind: product ruling
 
 - Ruling (maintainer): a sync-folder record that is corrupt, unreadable, written by a newer version or of an unknown kind does not make the assistant folder tools refuse; it counts as no sync folder. The record is kept untouched. Only an Ok record that names a root is honoured (amends the MC-14393 unreadable-record default to cover Newer and UnknownKind).
+
+### MC-14396 — #2411: the per-reply limit for covered file changes is a device-local setting, 2026-12-21
+
+Kind: product ruling
+
+- Ruling (maintainer): the per-reply limit (default 20, adjustable 1 to 50) is stored device-locally in `consent/folder-change-limit.json` beside the saved "always" rows it limits. It is never in the database, .bin or .rtb. A restore leaves it (it grants no authority); older builds ignore it.

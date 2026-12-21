@@ -120,12 +120,22 @@ describe('the folder write card', () => {
         expect(q(root, 'data-tool-approval-folder-undo')?.textContent).toBe(language.toolApprovalUndoAvailable)
     })
 
-    test('(NR) W1 the buttons are Allow once and Deny only', async () => {
+    test('(NR) W1 a delete has the buttons Allow once and Deny only', async () => {
+        rig.fake.file('a.md', 'x\n')
+
+        const root = await cardFor('folder_delete', { path: 'a.md' })
+
+        expect([...root.querySelectorAll('button')].map((button) => button.textContent?.trim())).toEqual([language.toolApprovalAllowOnce, language.toolApprovalDeny])
+    })
+
+    test('(NR) W1 a plain change adds this reply and always, worded for file changes', async () => {
         rig.fake.file('a.md', 'x\n')
 
         const root = await cardFor('folder_write', { path: 'a.md', text: 'y\n' })
 
-        expect([...root.querySelectorAll('button')].map((button) => button.textContent?.trim())).toEqual([language.toolApprovalAllowOnce, language.toolApprovalDeny])
+        expect([...root.querySelectorAll('button')].map((button) => button.textContent?.trim())).toEqual([
+            language.toolApprovalAllowOnce, language.toolApprovalAllowRunFileChanges, language.toolApprovalAllowAlwaysFileChanges, language.toolApprovalDeny,
+        ])
     })
 
     test('(NR) W1 a new file, an edit, a delete and a move each get their action sentence', async () => {

@@ -25,8 +25,8 @@ export interface ToolApprovalActionPart {
     path?: boolean
 }
 
-/** The classes "allow for this reply" can cover, the two workspace file classes and the two workspace server classes; the dialog words the button for the class. */
-export type ToolApprovalRunClass = 'workspace-write' | 'workspace-delete' | 'network-mcp' | 'stdio-call'
+/** The classes "allow for this reply" can cover, the two workspace file classes, the file changes of a workspace folder and the two workspace server classes; the dialog words the button for the class. */
+export type ToolApprovalRunClass = 'workspace-write' | 'workspace-delete' | 'folder-write' | 'network-mcp' | 'stdio-call'
 
 /** What a folder write does, with the paths it names (normalized, escaped and cut); the dialog words the line from it. */
 export type ToolApprovalFolderAction =
@@ -74,8 +74,12 @@ export interface ToolApprovalView {
     runClass?: ToolApprovalRunClass
     /** The text an edit puts in place of the matched text; null for any other call. Empty is shown as empty. */
     replacement: string | null
-    /** Set for a write to a real folder: the card shows what changes, and only once or deny is offered. */
+    /** Set for a write to a real folder: the card shows what changes; "this reply" and "always" are offered only while the change is eligible. */
     folder?: ToolApprovalFolderCard
+    /** Set on a folder card that asks because the reply has already made this many changes without asking; the dialog says so. */
+    capReached?: number
+    /** Set on a folder card that offers the file-changes answers: the per-reply count the note names. */
+    changeLimit?: number
 }
 
 /**

@@ -8,7 +8,8 @@ import { baseCapability, capabilityFlags, classifyCapability, isSideEffectFree, 
 import { denyPathMatches, getWorkspacePolicyView, type WorkspacePolicyView } from '../utility/workspace/workspacePolicy'
 import { hookRefuses, hookToolAuditKey, hookWorkspaceIdOf, type HookToolRefusal } from '../utility/workspace/hookEngine'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
-import { addToolGrant, lookupToolGrant, toolGrantsOffered } from './toolGrants'
+import { addFolderTierGrant, addToolGrant, lookupFolderTierGrant, lookupToolGrant, toolGrantsOffered } from './toolGrants'
+import { ceilingAllows, folderTierAllowanceKey, folderTierEligible, FOLDER_TIER_KEY, readFolderChangeLimit, reserveFolderCover } from './folder/folderTier'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
 import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
@@ -592,6 +593,57 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         }
         return stopped() ? stoppedBefore(name, cap) : goVia(src, { dec: 'covered', src, why: null, cap, target: planTarget })
     }
+    // The file-changes tier of the workspace's folder (#2411): a saved row or this reply's permission covers an eligible change
+    // (an Undo copy kept, nothing runnable, not an instruction file) while the reply's count has room. The previewed binding is
+    // the one the cover records, so what runs is exactly what was previewed; the arguments are compared with it synchronously
+    // after every await and right before the cover is recorded or the card asked.
+    const tierLoop = info.toolLoop
+    const tier = folderPlan?.ok === true && tierLoop !== undefined && folderTarget?.kind === 'root' && folderTierEligible(folderTarget, cap, base, folderPlan.binding, tierLoop)
+        ? { binding: folderPlan.binding, ws: folderTarget.folder.workspaceId, loop: tierLoop, key: folderTierAllowanceKey(folderTarget.folder.workspaceId) }
+        : null
+    let tierOffers = tier !== null
+    let tierSpent = false
+    let tierLimit = 0
+    if(tier !== null) {
+        // The limit is read before the row, so a revoke that lands between the two reads is seen by the second.
+        tierLimit = await readFolderChangeLimit()
+        const row = await lookupFolderTierGrant(tier.ws, tier.binding.rootKey)
+        if(row === 'stale') {
+            // A stored row that is not honoured for this folder is reported once per launch.
+            try {
+                appendAuditOnce(`${tier.ws}\n${url}\n${FOLDER_TIER_KEY}\nstale`, { dec: 'expired', src: 'grant', cap, tool: name, url, args, toolLoop: info.toolLoop })
+            } catch (error) {
+                console.error(error)
+            }
+        }
+        const src = row === 'active' ? 'grant' : hasAllowance(tier.loop, tier.key) ? 'run' : null
+        if(src !== null) {
+            // Synchronous from the comparison to the reservation: no call can take the slot between the check and the count.
+            if(folderArgsJson(args) !== tier.binding.argsJson) {
+                return folderRefusal(refused(folderArgsChangedText(name)), cap)
+            }
+            if(!ceilingAllows(tier.loop, { cap, url, ws: tier.ws })) {
+                tierOffers = false
+            } else if(!reserveFolderCover(tier.loop, tierLimit)) {
+                tierSpent = true
+            } else {
+                // The cover is logged first, awaited, like every class that requires its record; a reserved slot is never given back.
+                const written = await appendAuditAwaited({ dec: 'covered', src, cap, tool: name, url, args, toolLoop: info.toolLoop, target: null }, signal)
+                if(stopped()) {
+                    return stoppedBefore(name, cap)
+                }
+                if(!written) {
+                    auditBroken = true
+                } else {
+                    if(folderArgsJson(args) !== tier.binding.argsJson) {
+                        return folderRefusal(refused(folderArgsChangedText(name)), cap)
+                    }
+                    recordFolderApproval(args, tier.binding)
+                    return goVia(src)
+                }
+            }
+        }
+    }
     if(grantable) {
         const state = await lookupToolGrant(workspaceId, url, name, cap)
         if(state === 'active') {
@@ -670,16 +722,18 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             offerServer: true,
         }
     }
-    // Nothing awaits between the preview's last comparison and the question below for a folder write: the class is not grantable,
-    // the server key is null, and the slot is skipped. An await added here must compare the arguments with the snapshot again.
     if(folderPlan?.ok) {
-        // Once or deny only: the card shows one exact change, so no widening answer is offered.
+        // The card shows one exact change. A widening answer is offered only for an eligible change while the reply's count has
+        // room, and the ceiling is asked again here; an ineligible or spent card offers none, so "always" never seems to cover it.
+        const offers = tier !== null && tierOffers && !tierSpent && ceilingAllows(tier.loop, { cap, url, ws: tier.ws })
         request.view = {
             action: [],
             instructionTarget: cap === 'instruction-write',
             replacement: null,
-            offerAlways: false,
+            offerAlways: offers && toolGrantsOffered(),
             folder: folderPlan.card,
+            ...(offers ? { offerRun: true, runClass: 'folder-write' as const, changeLimit: tierLimit } : {}),
+            ...(tierSpent ? { capReached: tierLimit } : {}),
         }
     } else if(wsmcp) {
         // A workspace server's dialog names no file and offers no server-wide grant: once, this reply, always for this exact
@@ -702,6 +756,11 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             offerAlways: grantable && toolGrantsOffered(),
             ...(offerRun && (cap === 'workspace-write' || cap === 'workspace-delete') ? { offerRun: true, runClass: cap } : {}),
         }
+    }
+    // Nothing awaits between this comparison and the question: the previewed value is the value that is carded, and the
+    // awaits above (the tier's reads and its log entry) never leave a card for arguments that moved.
+    if(folderPlan?.ok && folderArgsJson(args) !== folderPlan.binding.argsJson) {
+        return folderRefusal(refused(folderArgsChangedText(name)), cap)
     }
     // The asking run's label is display-only: a label that throws leaves the request without one and the decision as is.
     try {
@@ -747,6 +806,24 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         // allowances it covered, and this answer, given after it, is a fresh one.
         grantAllowance(toolLoop, allowKey)
     }
+    if(decision === 'run' && tier !== null) {
+        grantAllowance(tier.loop, tier.key)
+    }
+    if(decision === 'always' && tier !== null && folderPlan?.ok) {
+        // The row is given for the folder this call previewed; a row that cannot be saved is a single approval, as for a workspace tool.
+        if(!(await addFolderTierGrant(tier.ws, tier.binding.rootKey))) {
+            const { queueNotice } = await import('src/ts/alertPrompts')
+            queueNotice(language.alerts.workspaceToolGrantNotSaved)
+            answered = 'once'
+        }
+        if(stopped()) {
+            return stoppedBefore(name, cap)
+        }
+        // The saving awaited: arguments that moved meanwhile are not run.
+        if(folderArgsJson(args) !== folderPlan.binding.argsJson) {
+            return folderRefusal(refused(folderArgsChangedText(name)), cap)
+        }
+    }
     if(decision === 'always' && grantable) {
         if(!(await addToolGrant(workspaceId, url, name))) {
             // The call still runs once; the user is told the approval will be asked for again.
@@ -772,7 +849,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         // Only the user's yes for this very arguments object lets the risuai client write.
         recordApproval(args, risuPlan.binding)
     }
-    if(folderPlan?.ok && decision === 'once') {
+    if(folderPlan?.ok && (decision === 'once' || decision === 'run' || decision === 'always')) {
         // Only the user's yes for this very arguments object lets the folder client write, and only the bytes the card showed.
         recordFolderApproval(args, folderPlan.binding)
     }
