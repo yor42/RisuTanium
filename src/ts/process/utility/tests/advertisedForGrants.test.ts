@@ -21,7 +21,7 @@ const gid = (n: number): string => n.toString(16).padStart(32, '0')
 let fw: FolderWire
 
 function wireRow(n: number, label: string, rights: string[], over: Record<string, unknown> = {}): Record<string, unknown> {
-    return { id: gid(n), subject: SUB, label, canon: `C:\\work\\${label}`, rights, duration: 'session', state: 'active', at: n, ...over }
+    return { id: gid(n), subject: SUB, label, canon: `C:\\work\\${label}`, rights, duration: 'session', state: 'active', at: n, name: null, auto: null, always: { changes: false, delete: null }, ...over }
 }
 
 async function viewsOf(rows: Array<Record<string, unknown>>): Promise<FolderGrantView[]> {

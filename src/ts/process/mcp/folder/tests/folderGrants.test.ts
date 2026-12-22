@@ -32,7 +32,7 @@ let store: MemoryByteStore
 let fw: FolderWire
 
 function grantView(id: string, kind: 'assistant' | 'utility-task', subjectId: string) {
-    return { id, subject: { kind, id: subjectId }, label: 'l', canon: X, rights: ['read'], duration: 'remembered', state: 'ok', at: 1 }
+    return { id, subject: { kind, id: subjectId }, label: 'l', canon: X, rights: ['read'], duration: 'remembered', state: 'ok', at: 1, name: null, auto: null, always: { changes: false, delete: null } }
 }
 
 type Replies = Partial<Record<string, unknown>>

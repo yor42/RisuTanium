@@ -1,0 +1,25 @@
+# #2672 stage handoff: Stage C, native grants file v2
+
+- **Completed:** branch `claude/folderC`, one commit on `origin/main` `26b1065e2` (Stage A #2671 already merged as PR #2693). The PR closes #2672 and refs #2510.
+- **Gates:** Gate 1 [REJECT] r1 (F1-F4: fixture portability, failed-write semantics, two weak tests) then [EDITORIAL] r2 (G1-G5, applied in implementation). A senior-advisor challenged the format before implementation: keep the v2 row shape and strict decode, reserve nothing, freeze the reader's name rule. Gate 2 [REJECT] r1 (R1, R2: test-only gaps, four reviewer mutants survived) then [EDITORIAL] r2 (EE1 blank line, fixed). Every reviewer was a fresh opus-reviewer. The plans and reports stay outside the repository (session scratch).
+- **Decisions:** MC-15010 (product ruling): an edited name is at most 128 bytes and is stored only when edited; an unedited grant shows the full label. Entry in `Agents/mc/folderC.md`.
+- **Architecture:**
+  - The native grants file reads v1 and v2 and always writes v2.
+  - Row keys `name` and `always {changes, delete}` are optional. `deny_unknown_fields` applies to the row and to `always`. A `null`, `false` or `{}` written where the writer never emits one is unreadable.
+  - A slot without its right is unreadable. `name` or `always` in a v1 file is unreadable.
+  - A rights narrow clears `always` in the same write. A re-pick drops it, and a revoke removes the row.
+  - A Session `always` is held in memory only.
+  - New commands: `folder_grant_always_set` (gated: live non-undo handle at the current rev, not Once, slot right, epoch for delete, and a readable held store for Remember, else `not-saved` with memory unchanged), `folder_grant_always_clear` (never gated) and `folder_grants_clear_delete_always`.
+  - `GrantView` and `FolderGrantView` carry `name`, `auto` and `always`. `grantAlias` returns `name ?? label` and feeds Stage A's `grantRunEntries`.
+- **Changed files:** `src-tauri/src/folder_fs/{grants_file,grants,commands}.rs`, `src-tauri/src/lib.rs`, the tests `src-tauri/src/folder_fs/{grants_file_tests,grant_tests,command_tests,sync_fence_tests}.rs` and `src-tauri/src/sync_folder/tests_pick.rs`, the fixtures `src-tauri/tests/fixtures/grants-v{1-empty,1-rows,2-rows}.json` (the v1 bytes come from main's unmodified writer, MC-329; `.gitattributes` pins them `-text`), `src/ts/process/mcp/folder/folderGrants.ts`, `src/ts/process/mcp/folder/tests/{folderGrantsV2,folderGrants,folderUndoGrant}.test.ts`, the view helpers in `src/ts/process/utility/tests/{advertisedForGrants.test.ts,utilityGrantRun.svelte.test.ts}`, and `Agents/mc/folderC.md`.
+- **Tests (Windows 11):**
+  - `cargo test --lib --locked folder_fs`: 367 passed after the Gate 2 fixes (the Gate 2 reviewer's own runs agree).
+  - `sync_folder`: 129 passed.
+  - vitest over `src/ts/process/mcp/folder` and `src/ts/process/utility/tests`: 2756 passed.
+  - `pnpm check`: 0 errors.
+  - The implementer killed 33 mutants with no survivor. Gate 2 killed RM1-RM5 plus RM2b and RM3b.
+  - Downgrade check: main `26b1065e2`'s v1-only reader, given the committed v2 fixture through `assert_file_kept`, reports unreadable, honours nothing and keeps the bytes (a scratch extract, never committed).
+  - Linux runs only in CI.
+- **Known limitation (MC-14943):** after this build runs, an older build sees the v2 file, including a fresh empty v2, as unreadable. It honours no remembered grants until revoke-all. The file is never corrupted.
+- **Unresolved:** none. The implementer's accepted deviations were these. The Windows rename count per held write is the literal `write_calls()`, 2 on Windows and 1 elsewhere; CI checks the non-Windows value. The Rust and TS C-T7 tests each hold the same native-shaped entry. `grant_always_clear` returns `FResult` only for an invalid slot.
+- **Next stage:** B #2673 (access manager) after A and C, and E1 #2676 (native auto-create counter) after C. Both build on `Grant.name` and `Grant.always`, and on the three commands and their TS wrappers in `folderGrants.ts`. B sends `name` at create and re-pick only when the user edited it (MC-15010). E1 serializes after C on `N/grants*.rs`, `commands.rs` and `lib.rs`.

@@ -91,7 +91,7 @@ const closes = () => fw.callsOf('folder_run_close').map((call) => call.args as {
 const subject = (): GrantSubject => ({ kind: 'assistant', id: assistantId })
 
 function row(n: number, label: string, over: Record<string, unknown> = {}): Record<string, unknown> {
-    return { id: gid(n), subject: { kind: 'assistant', id: assistantId }, label, canon: `C:\\work\\${label}`, rights: ['discover', 'read'], duration: 'session', state: 'active', at: n, ...over }
+    return { id: gid(n), subject: { kind: 'assistant', id: assistantId }, label, canon: `C:\\work\\${label}`, rights: ['discover', 'read'], duration: 'session', state: 'active', at: n, name: null, auto: null, always: { changes: false, delete: null }, ...over }
 }
 
 /** What the native open answers for every named grant that has a row: one handle each, with the row's rights. */
