@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
     answer: (async () => 'once') as () => Promise<'once' | 'deny'>,
     /** Runs while a client is being ensured, before its first call. */
     onEnsure: (() => {}) as () => void,
+    stops: [] as Array<{ label: string, onStop: () => void } | undefined>,
     approvals: [] as Array<{ tool: string, url: string, kind: string, summary: string }>,
 }))
 
@@ -52,8 +53,9 @@ vi.mock('../mcplib',() => ({ MCPClient: class {} }))
 vi.mock('../stdioApproval', () => ({ admitStdio: vi.fn(async () => { h.admissions++; return false }) }))
 vi.mock('../toolApproval', () => ({
     TOOL_SUMMARY_LIMIT: 800,
-    askToolApproval: vi.fn(async (request: { tool: string, url: string, kind: string, summary: string }) => {
+    askToolApproval: vi.fn(async (request: { tool: string, url: string, kind: string, summary: string }, options?: { stop?: { label: string, onStop: () => void } }) => {
         h.approvals.push(request)
+        h.stops.push(options?.stop)
         return await h.answer()
     }),
 }))
@@ -101,6 +103,7 @@ beforeEach(async () => {
     h.destroyed.length = 0
     h.calls.length = 0
     h.approvals.length = 0
+    h.stops.length = 0
     h.admissions = 0
     h.onEnsure = () => {}
     h.answer = async () => 'once'
@@ -546,5 +549,36 @@ describe('the run owner hears of a user wait (#2195)', () => {
         finally {
             vi.unstubAllGlobals()
         }
+    })
+})
+
+describe('the run owner can offer Stop on the approval card (#2560)', () => {
+    const WS = 'internal:workspace'
+    const make = () => {
+        const toolLoop = newToolLoop(null)
+        toolLoop.workspace = { id: 'ws-1' }
+        toolLoop.advertised = new Set([advertisedToolKey('delete_file', WS)])
+        return toolLoop
+    }
+
+    test('a root with onStop offers it; one without offers none', async () => {
+        const onStop = vi.fn()
+        const withStop = make()
+        withStop.onStop = onStop
+        h.answer = async () => 'deny'
+        await mcp.callMCPTool('delete_file', { path: 'a.md' }, { mcpURL: WS, toolLoop: withStop })
+        await mcp.callMCPTool('delete_file', { path: 'a.md' }, { mcpURL: WS, toolLoop: make() })
+        expect(h.stops[0]?.onStop).toBe(onStop)
+        expect(h.stops[0]?.label).toBe(language.utility.appDataAskStop)
+        expect(h.stops[1]).toBeUndefined()
+    })
+
+    test('a sub-task reads the root onStop', async () => {
+        const root = make()
+        root.onStop = vi.fn()
+        const child = { ...make(), parent: root } as ReturnType<typeof newToolLoop>
+        h.answer = async () => 'deny'
+        await mcp.callMCPTool('delete_file', { path: 'a.md' }, { mcpURL: WS, toolLoop: child })
+        expect(h.stops[0]?.onStop).toBe(root.onStop)
     })
 })

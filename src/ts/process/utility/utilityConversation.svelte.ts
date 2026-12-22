@@ -1944,6 +1944,7 @@ async function runSendWith(
             // The reply's round limit is read once, here: a later change of the setting moves the next send, never this run.
             toolLoop.maxRounds = readToolRounds(db)
             toolLoop.onUserWait = keepAlive.wait
+            toolLoop.onStop = () => { abortUtilityRun(run.id) }
             toolLoop.onToolCall = activity.toolCall
             allowanceState = toolLoop
             heldRun = { runId: run.id, state: toolLoop }
