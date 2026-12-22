@@ -128,8 +128,12 @@ export interface FolderBackend {
     readMany(at: string | FolderAddress, rels: string[], options: FolderReadOptions): Promise<FolderResult<{ files: FolderReadFile[], truncated: boolean }>>
     /** `mode` is the permission bits (`& 0o777`) on Unix and `null` where the file system has none. */
     hash(at: string | FolderAddress, rel: string): Promise<FolderResult<{ hash: string, size: number, mode: number | null }>>
-    /** Replaces the file when `expectPreHash` is a hash, creates it when it is `absent`; `mode` only with `absent`. */
-    write(at: string | FolderAddress, rel: string, bytes: Uint8Array, expectPreHash: string, tmp: string, mode?: number): Promise<FolderWriteResult<FolderFlushed>>
+    /**
+     * Replaces the file when `expectPreHash` is a hash, creates it when it is `absent`; `mode` only with `absent`. `auto: true`
+     * is an automatic create: by handle, with `absent`, no `mode` and no runnable name, and it spends one count of the handle's
+     * allowance. The key is sent only when true.
+     */
+    write(at: string | FolderAddress, rel: string, bytes: Uint8Array, expectPreHash: string, tmp: string, mode?: number, auto?: true): Promise<FolderWriteResult<FolderFlushed>>
     move(at: string | FolderAddress, from: string, to: string, expectPreHash: string, token: string): Promise<FolderWriteResult<FolderFlushed>>
     delete(at: string | FolderAddress, rel: string, expectPreHash: string, token: string): Promise<FolderWriteResult<FolderFlushed>>
     removeTemp(at: string | FolderAddress, dir: string, tmp: string, token: string): Promise<FolderWriteResult<{ removed: boolean, flushed: boolean }>>
@@ -370,10 +374,13 @@ export function createFolderBackend(): FolderBackend {
             }
             return { ok: true, hash: reply.hash, size: reply.size, mode }
         })),
-        write: (at, rel, bytes, expectPreHash, tmp, mode) => addressed(at, (address) => {
+        write: (at, rel, bytes, expectPreHash, tmp, mode, auto) => addressed(at, (address) => {
             const args: Record<string, unknown> = { ...address, rel, expectPreHash, tmp, size: bytes.byteLength }
             if (mode !== undefined) {
                 args.mode = mode
+            }
+            if (auto === true) {
+                args.auto = true
             }
             const headers = { [FOLDER_WRITE_ARGS_HEADER]: encodeURIComponent(JSON.stringify(args)) }
             // The Android bridge cannot carry a raw binary body, so a phone sends the bytes as one base64 text field.

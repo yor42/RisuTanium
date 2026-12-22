@@ -22,6 +22,7 @@ pub(crate) mod held_file;
 pub(crate) mod ident;
 pub(crate) mod outstanding;
 pub(crate) mod roots;
+pub(crate) mod runnable;
 pub(crate) mod sync_fence;
 pub(crate) mod walk;
 pub(crate) mod write;

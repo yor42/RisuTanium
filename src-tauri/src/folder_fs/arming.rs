@@ -9,6 +9,9 @@
 //! `ArmingFs` forwards the file-system seam and sets the arm's flag before it
 //! forwards a mutating primitive, so the flag means "a mutating primitive was
 //! called, success or not".
+//!
+//! An automatic create (`Need::AutoCreate`) builds no arm: it is never budgeted and a
+//! Once grant refuses it.
 
 use std::ffi::{OsStr, OsString};
 use std::io;

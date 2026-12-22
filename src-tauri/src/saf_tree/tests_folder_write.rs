@@ -176,6 +176,7 @@ fn write_args(rel: &str, expect: &str, size: usize) -> WriteArgs {
         tmp: format!(".rt-{TOKEN}.tmp"),
         size: size as u64,
         mode: None,
+        auto: false,
     }
 }
 
@@ -227,6 +228,14 @@ fn t_s3_r8_the_verify_reads_the_listing_after_the_write() {
     // A listing cached before the write would still say 5 bytes and fail the size check.
     let w = World::new();
     assert_eq!(w.replace("a.txt", b"hello", b"a much longer body"), FLUSHED);
+}
+
+#[test]
+fn t_s3_r2_an_automatic_create_is_invalid_with_no_tree_call() {
+    let w = World::new();
+    let args = WriteArgs { auto: true, ..write_args("new.txt", "absent", 1) };
+    assert_eq!(w.run(|fs| write_op(fs, false, &Fence::Open, &args, b"x")), code(Code::Invalid));
+    assert!(w.tree.calls().is_empty(), "an automatic create makes no tree call");
 }
 
 #[test]

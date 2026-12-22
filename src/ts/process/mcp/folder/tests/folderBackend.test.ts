@@ -558,6 +558,14 @@ describe('folder addresses', () => {
         expect(Object.keys(carriedHeader(options[0]))[0]).toBe('handle')
     })
 
+    test('E6 write_sends_auto_true_in_the_header_only_when_asked', async () => {
+        reply = () => ({ flushed: true })
+        await backend.write({ handle: HANDLE }, 'd/a.txt', new Uint8Array(4), 'absent', TMP, undefined, true)
+        expect(carriedHeader(options[0])).toEqual({ handle: HANDLE, rel: 'd/a.txt', expectPreHash: 'absent', tmp: TMP, size: 4, auto: true })
+        await backend.write({ handle: HANDLE }, 'd/a.txt', new Uint8Array(4), 'absent', TMP)
+        expect('auto' in (carriedHeader(options[1]) as Record<string, unknown>)).toBe(false)
+    })
+
     test('B3 root_object_and_string_send_the_same_args', async () => {
         for (const [cmd, run] of calls('/r')) {
             reply = () => ({})
