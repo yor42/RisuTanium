@@ -335,6 +335,10 @@ pub(crate) fn write_op<T: TreeIo<Dir = Vec<String>>>(
     args: &WriteArgs,
     body: &[u8],
 ) -> FResult<Settled> {
+    // Android has no grant that carries an allowance, so an automatic create is never honoured.
+    if args.auto {
+        return Err(Code::Invalid);
+    }
     let create = args.expect_pre_hash == "absent";
     if !create && !is_hash(&args.expect_pre_hash) {
         return Err(Code::Invalid);

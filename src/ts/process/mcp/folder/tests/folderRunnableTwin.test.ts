@@ -6,7 +6,7 @@ import { folderRunnable, RUNNABLE_EXTENSIONS } from '../folderTier'
 function nameBinding(rel: string): FolderBinding {
     return {
         tool: 'folder_write', op: 'create', rels: [rel], rootKey: 'a'.repeat(64), alias: null, handle: null, argsJson: '{}',
-        preHash: 'absent', preImage: null, preSize: null, preMode: null, afterBytes: new Uint8Array(0), undo: 'keep', replacements: null,
+        preHash: 'absent', preImage: null, preSize: null, preMode: null, afterBytes: new Uint8Array(0), undo: 'keep', inPlaceRoot: false, replacements: null,
     }
 }
 
