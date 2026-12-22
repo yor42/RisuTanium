@@ -25,6 +25,7 @@ pub(crate) mod ids;
 pub(crate) mod keys;
 pub(crate) mod pack;
 pub(crate) mod pick;
+pub(crate) mod policy;
 pub(crate) mod record;
 pub(crate) mod sink;
 pub(crate) mod sink_desktop;
@@ -40,6 +41,8 @@ mod tests_envelope;
 mod tests_pack;
 #[cfg(test)]
 mod tests_pick;
+#[cfg(test)]
+mod tests_policy;
 #[cfg(test)]
 mod tests_record;
 #[cfg(test)]

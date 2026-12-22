@@ -158,7 +158,7 @@ function dropOmitted(node: unknown, segments: readonly string[], index: number, 
  * record or any chunk is omitted: a single record Ref cannot be removed from its entry, and dropping one chunk Ref would
  * silently shorten the conversation.
  */
-function withoutOmitted<T extends UnitBody>(type: UnitType, body: T, omitted: ReadonlySet<string>): T {
+export function withoutOmitted<T extends UnitBody>(type: UnitType, body: T, omitted: ReadonlySet<string>): T {
     if (omitted.size === 0) {
         return body
     }

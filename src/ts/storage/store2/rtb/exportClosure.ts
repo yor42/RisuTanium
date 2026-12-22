@@ -88,6 +88,21 @@ export interface ExportClosureOptions {
     yield?: () => Promise<void>
     /** Tests only: the rows to walk in place of `WALK_TABLE`. */
     table?: readonly RefRow[]
+    /**
+     * Opt-in shortcut for a caller that already knows a leaf. Asked once for each fresh child that is not a parent type and
+     * is not named as a derived list (lists are always read, so the referenced set stays exact). A child it accepts is not
+     * read, judged or handed to `onUnits`; `onTrusted` reports it with the Ref that named it. Absent, every leaf is read.
+     */
+    trust?: (child: TrustedChild) => boolean
+    onTrusted?: (child: TrustedChild) => void
+}
+
+/** A leaf as the Ref that names it describes it: its tail, type, framed length and payload checksum. */
+export interface TrustedChild {
+    tail: string
+    type: UnitType
+    bytes: number
+    crc: number
 }
 
 interface Seen {
@@ -349,7 +364,18 @@ export async function exportClosure(backend: Store2Backend, options: ExportClosu
             }
         }
 
-        const leaves = fresh.filter(child => !WALK_PARENT_TYPES.has(child.type))
+        const leaves: Child[] = []
+        for (const child of fresh) {
+            if (WALK_PARENT_TYPES.has(child.type)) {
+                continue
+            }
+            const view: TrustedChild = { tail: child.tail, type: child.type, bytes: child.seen.bytes, crc: child.seen.crc }
+            if (options.trust !== undefined && !uses.has(child.tail) && options.trust(view)) {
+                options.onTrusted?.(view)
+                continue
+            }
+            leaves.push(child)
+        }
         const parents = fresh.filter(child => WALK_PARENT_TYPES.has(child.type))
         for (let start = 0; start < leaves.length; start += LEAF_BATCH) {
             const batch = leaves.slice(start, start + LEAF_BATCH)

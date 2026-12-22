@@ -295,6 +295,8 @@ pub(crate) enum AddErr {
     Full,
     /// A refused truncate already abandoned this writer.
     Dead,
+    /// An object is already open, or none is.
+    Sequence,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -313,6 +315,15 @@ pub(crate) struct Done {
     pub(crate) flushed: bool,
 }
 
+/// An object between `begin_object` and `end_object`.
+struct OpenObject {
+    sealer: Sealer,
+    oid: Id32,
+    kind: u8,
+    plain_len: u64,
+    chunk_size: u32,
+}
+
 /// Builds one pack in a sink temp. An object that fails to write is cut back out; if the
 /// cut is refused the temp is abandoned and nothing is appended to it again.
 pub(crate) struct PackWriter<'s, S: SyncSink> {
@@ -321,6 +332,7 @@ pub(crate) struct PackWriter<'s, S: SyncSink> {
     entries: Vec<Entry>,
     oids: HashSet<Id32>,
     len: u64,
+    open: Option<OpenObject>,
     /// Salt bytes derived from this base, one per sealed object, so a vector reproduces.
     #[cfg(test)]
     fixed_salts: Option<u8>,
@@ -335,6 +347,7 @@ impl<'s, S: SyncSink> PackWriter<'s, S> {
             entries: Vec::new(),
             oids: HashSet::new(),
             len: 0,
+            open: None,
             #[cfg(test)]
             fixed_salts: None,
         })
@@ -373,8 +386,22 @@ impl<'s, S: SyncSink> PackWriter<'s, S> {
 
     /// Seals `plain` as an in-pack object of `kind` whose declared oid is `oid`.
     pub(crate) fn add_object(&mut self, keys: &ObjKeys, kind: u8, oid: Id32, plain: &[u8], chunk_size: u32) -> Result<(), AddErr> {
+        self.begin_object(keys, kind, oid, plain.len() as u64, chunk_size)?;
+        for piece in plain.chunks(chunk_size as usize) {
+            self.write_part(piece)?;
+        }
+        self.end_object().map(|_| ())
+    }
+
+    /// Opens one in-pack object of `plain_len` plaintext bytes whose declared oid is `oid`.
+    /// Its parts follow through `write_part` and `end_object` seals it; until then no
+    /// other object can be opened, and `finish` abandons the pack.
+    pub(crate) fn begin_object(&mut self, keys: &ObjKeys, kind: u8, oid: Id32, plain_len: u64, chunk_size: u32) -> Result<(), AddErr> {
         if self.temp.is_none() {
             return Err(AddErr::Dead);
+        }
+        if self.open.is_some() {
+            return Err(AddErr::Sequence);
         }
         if self.oids.contains(&oid) {
             return Err(AddErr::Duplicate);
@@ -382,7 +409,7 @@ impl<'s, S: SyncSink> PackWriter<'s, S> {
         if self.entries.len() >= MAX_ENTRIES {
             return Err(AddErr::Full);
         }
-        let spec = SealSpec { kind, plain_len: plain.len() as u64, chunk_size, id: IdSpec::Oid(oid) };
+        let spec = SealSpec { kind, plain_len, chunk_size, id: IdSpec::Oid(oid) };
         #[cfg(test)]
         let made = match self.fixed_salts {
             Some(base) => Sealer::with_salt(keys, &spec, [base.wrapping_add(self.entries.len() as u8); envelope::SALT_LEN]),
@@ -390,17 +417,36 @@ impl<'s, S: SyncSink> PackWriter<'s, S> {
         };
         #[cfg(not(test))]
         let made = Sealer::new(keys, &spec);
-        let mut sealer = made.map_err(|e| AddErr::RolledBack(Cause::Seal(e)))?;
+        let sealer = made.map_err(|e| AddErr::RolledBack(Cause::Seal(e)))?;
+        self.open = Some(OpenObject { sealer, oid, kind, plain_len, chunk_size });
+        Ok(())
+    }
+
+    /// Seals and appends the next plaintext bytes of the open object. A failure cuts the
+    /// whole object back to where it began.
+    pub(crate) fn write_part(&mut self, data: &[u8]) -> Result<(), AddErr> {
+        let Some(open) = self.open.as_mut() else {
+            return Err(if self.temp.is_none() { AddErr::Dead } else { AddErr::Sequence });
+        };
+        let oid = open.oid;
         let mut out = Vec::new();
-        for piece in plain.chunks(chunk_size as usize) {
-            if let Err(e) = sealer.write(piece, &mut out) {
-                return Err(self.rollback(Cause::Seal(e), oid));
-            }
-            if let Err(e) = self.append(&out) {
-                return Err(self.rollback(Cause::Sink(e), oid));
-            }
-            out.clear();
+        if let Err(e) = open.sealer.write(data, &mut out) {
+            return Err(self.abort_object(Cause::Seal(e), oid));
         }
+        if let Err(e) = self.append(&out) {
+            return Err(self.abort_object(Cause::Sink(e), oid));
+        }
+        Ok(())
+    }
+
+    /// Seals the last chunk and records the object. A short plaintext or an oid that does
+    /// not match the declared one cuts the object back out.
+    pub(crate) fn end_object(&mut self) -> Result<Entry, AddErr> {
+        let Some(open) = self.open.take() else {
+            return Err(if self.temp.is_none() { AddErr::Dead } else { AddErr::Sequence });
+        };
+        let OpenObject { sealer, oid, kind, plain_len, chunk_size } = open;
+        let mut out = Vec::new();
         let sealed = match sealer.finish(&mut out) {
             Ok(sealed) => sealed,
             Err(e) => return Err(self.rollback(Cause::Seal(e), oid)),
@@ -408,10 +454,16 @@ impl<'s, S: SyncSink> PackWriter<'s, S> {
         if let Err(e) = self.append(&out) {
             return Err(self.rollback(Cause::Sink(e), oid));
         }
-        self.entries.push(Entry { oid, offset: self.len, len: sealed.len, plain_len: plain.len() as u64, chunk_size, kind });
+        let entry = Entry { oid, offset: self.len, len: sealed.len, plain_len, chunk_size, kind };
+        self.entries.push(entry);
         self.oids.insert(oid);
         self.len += sealed.len;
-        Ok(())
+        Ok(entry)
+    }
+
+    fn abort_object(&mut self, cause: Cause, oid: Id32) -> AddErr {
+        self.open = None;
+        self.rollback(cause, oid)
     }
 
     fn append(&mut self, bytes: &[u8]) -> Result<(), SinkError> {
@@ -426,6 +478,9 @@ impl<'s, S: SyncSink> PackWriter<'s, S> {
         let Some(temp) = self.temp.take() else {
             return Err(FinishErr::Dead);
         };
+        if self.open.is_some() {
+            return Err(FinishErr::Dead);
+        }
         if self.entries.is_empty() {
             return Err(FinishErr::Empty);
         }
