@@ -3,7 +3,15 @@ import type { alertData } from './alert'
 import { coversPage, escapeActionFor } from './alertEscape'
 import { alertStore } from './stores.svelte'
 import { taskShown } from './alertTask.svelte'
-import { STALE_ACCOUNT_NOTICE_ACK } from './alert'
+
+/**
+ * The `msg` written by the stale-account notice's own OK button
+ * (`AlertComp.svelte`) once the user acknowledges it -- the only value that
+ * resolves `alertStaleAccountNotice()`'s wait. Defined here, in the light
+ * module, so `alertPrompts.ts` never value-imports `alert.ts`; `alert.ts`
+ * re-exports it under the same name.
+ */
+export const STALE_ACCOUNT_NOTICE_ACK = 'stale-account-notice-acknowledged'
 
 /**
  * Prompts: the alerts whose caller waits for an answer. A prompt takes only its
