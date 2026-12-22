@@ -25,7 +25,7 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
 const MARKER = 'assistant-marker'
-const KEYS = ['utilityAssistants', 'defaultUtilityAssistantId'] as const
+const KEYS = ['utilityAssistants', 'defaultUtilityAssistantId', 'sideChatAssistantId'] as const
 
 describe('a settings-only .rtb and the Hybrid assistants', () => {
     test('T6 guard: the allowlist names neither key', () => {
@@ -42,7 +42,7 @@ describe('a settings-only .rtb and the Hybrid assistants', () => {
 
     test('T6 guard: the records built over a database with assistants carry no key or name, and neither key is read', () => {
         const db = realisticDb()
-        Object.assign(db, { utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: MARKER }], defaultUtilityAssistantId: 'a-1' })
+        Object.assign(db, { utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: MARKER }], defaultUtilityAssistantId: 'a-1', sideChatAssistantId: 'a-1' })
         const reads: string[] = []
         const { records } = buildSettingsRecords(sourceOf(db as Database, reads))
 

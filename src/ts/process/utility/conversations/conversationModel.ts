@@ -111,6 +111,8 @@ export interface ConversationRecord {
      * either to null: a present non-string `assistantId` reads as unreadable.
      */
     boundLater?: { v: 1, at: number, afterTurn?: string }
+    /** The side-chat key, written once at creation by `newConversationRecord` and never rewritten. Read through `readSideChatKey`. */
+    sideChatOf?: unknown
     [extra: string]: unknown
 }
 
@@ -124,6 +126,56 @@ export function readAssistantBinding(record: ConversationRecord): AssistantBindi
     }
     const stored = record.assistantId
     return typeof stored === 'string' && stored !== '' ? { kind: 'bound', id: stored } : { kind: 'unreadable' }
+}
+
+/** What a side chat is about: one character, one group, or no subject. Written once at creation and never rewritten. */
+export type SideChatKey = { k: 'character', id: string } | { k: 'group', id: string } | { k: 'general' }
+
+export const SIDE_CHAT_KEY = 'sideChatOf'
+
+/** How a record carries the side-chat key: absent, a key this build can read, or a value it cannot (a newer build's kind, a damaged id). */
+export type SideChatRead = { kind: 'none' } | { kind: 'key', key: SideChatKey } | { kind: 'unreadable' }
+
+/**
+ * The side-chat key of a record, read leniently; it never writes and never throws. `none` exactly when the member is
+ * absent. A present member is a side chat whether or not this build can read it: readability decides only which side
+ * chat it is, never whether it is one.
+ */
+export function readSideChatKey(record: ConversationRecord): SideChatRead {
+    if (!Object.hasOwn(record, SIDE_CHAT_KEY)) {
+        return { kind: 'none' }
+    }
+    const stored: unknown = record[SIDE_CHAT_KEY]
+    if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) {
+        return { kind: 'unreadable' }
+    }
+    const kind: unknown = Reflect.get(stored, 'k')
+    const id: unknown = Reflect.get(stored, 'id')
+    if (kind === 'general') {
+        return { kind: 'key', key: { k: 'general' } }
+    }
+    if ((kind === 'character' || kind === 'group') && typeof id === 'string' && id !== '') {
+        return { kind: 'key', key: { k: kind, id } }
+    }
+    return { kind: 'unreadable' }
+}
+
+/** The one definition of a side chat: the key member is present. */
+export function isSideChatRecord(record: ConversationRecord): boolean {
+    return readSideChatKey(record).kind !== 'none'
+}
+
+/** Two keys name the same subject: equal kind and, for a character or a group, equal id. */
+export function sameSideChatKey(a: SideChatKey, b: SideChatKey): boolean {
+    if (a.k !== b.k) {
+        return false
+    }
+    return a.k === 'general' || (b.k !== 'general' && a.id === b.id)
+}
+
+/** Side chats and Iris history imports neither count toward the conversation limit nor are offered for deletion by it. */
+export function exemptFromCount(record: ConversationRecord): boolean {
+    return isSideChatRecord(record) || Object.hasOwn(record, 'importedFrom')
 }
 
 export interface Conversation {

@@ -64,7 +64,7 @@ export interface StreamSource {
     onPrepared?(verdict: 'whole' | 'stream' | 'stop'): void
 }
 
-export interface StreamPrepareRequest extends Pick<ImportRequest, 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'irisToolRounds' | 'irisCardLimit' | 'irisHigherLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'> {
+export interface StreamPrepareRequest extends Pick<ImportRequest, 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'irisToolRounds' | 'irisCardLimit' | 'irisHigherLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'sideChatAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'> {
     stream: StreamSource
     /** Awaited after every chunk and every character of both passes. */
     yieldToMain: () => Promise<void>

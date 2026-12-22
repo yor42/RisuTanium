@@ -334,6 +334,7 @@ const SLASH_MARKER = 'custom slash commands'
 interface PageFields {
     utilityAssistants?: unknown
     defaultUtilityAssistantId?: unknown
+    sideChatAssistantId?: unknown
     slashCommands?: unknown
     taskPresets?: unknown
 }
@@ -393,6 +394,7 @@ const NEWER_BUILD_RECORD = { v: 2, id: 'future-1', presetId: 'p-2', future: { de
 
 const CANARY = 'Marker-helper-name'
 const DEFAULT_ID = 'default-id-marker-0001'
+const SIDE_CHAT_ID = 'side-chat-id-marker-0002'
 
 //#endregion
 
@@ -449,6 +451,15 @@ describe('T7 a .bin export carries neither assistant field', () => {
         const written = await decodedDatabase()
         expect(Object.hasOwn(written, 'defaultUtilityAssistantId')).toBe(false)
         expect((db as unknown as PageFields).defaultUtilityAssistantId).toBe(DEFAULT_ID)
+    }, 120_000)
+
+    test('E2b-T20 reproducer: the side-chat assistant id is left out of the written database, and the page keeps it', async () => {
+        const db = page({ utilityAssistants: [{ ...READABLE }], sideChatAssistantId: SIDE_CHAT_ID })
+        expect(await SaveLocalBackup()).toMatchObject({ status: 'saved' })
+        const written = await decodedDatabase()
+        expect(Object.hasOwn(written, 'sideChatAssistantId')).toBe(false)
+        expect(JSON.stringify(written)).not.toContain(SIDE_CHAT_ID)
+        expect((db as unknown as PageFields).sideChatAssistantId).toBe(SIDE_CHAT_ID)
     }, 120_000)
 
     test('reproducer: a container that is not an array is left out as well, and the page keeps it', async () => {

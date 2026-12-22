@@ -1,6 +1,6 @@
 /**
  * The opt-in startup resume: with the device preference on, the launch opens the default assistant's newest saved
- * workspace-free Hybrid chat, else a fresh Hybrid chat bound to it. It is only ever loaded dynamically by the launch
+ * workspace-free Hybrid chat that is never a side chat (MC-15371), else a fresh Hybrid chat bound to it. It is only ever loaded dynamically by the launch
  * (`startLaunchNavigation`, when the preference is on), so the conversation engine it imports costs a boot with the
  * preference off nothing.
  *
@@ -19,7 +19,7 @@ import '../../ts/alert'
 import './workspacePick'
 import { defaultAssistant, assistantAcceptsWork } from '../../ts/process/utility/assistants/assistantModel'
 import { canStartHybrid } from '../../ts/process/utility/assistants/hybridPersona'
-import { readAssistantBinding, readOnlyReason, type Conversation } from '../../ts/process/utility/conversations/conversationModel'
+import { isSideChatRecord, readAssistantBinding, readOnlyReason, type Conversation } from '../../ts/process/utility/conversations/conversationModel'
 import { getSavedConversation, readableConversations } from '../../ts/process/utility/conversations/conversationStore'
 import { utilityEngineIdle } from '../../ts/process/utility/utilityConversation.svelte'
 import { getPageStorageMode } from '../../ts/storage/pageStorageMode'
@@ -96,6 +96,10 @@ function newestEligible(assistantId: string, deps: StartupResumeDeps): string | 
             continue
         }
         if (record.workspaceId !== null && record.workspaceId !== undefined) {
+            continue
+        }
+        // A side chat is continued only from its own entry, readable key or not: the launch never lands on one (MC-15371).
+        if (isSideChatRecord(record)) {
             continue
         }
         if (readOnlyReason(conversation) !== null || deps.savedConversation(conversation.id) === undefined) {

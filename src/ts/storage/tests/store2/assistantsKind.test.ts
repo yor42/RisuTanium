@@ -87,6 +87,28 @@ describe('T9 the assistants in the store2 format', () => {
         expect([...KNOWN_REQ].sort()).toEqual(['chat-alt', 'task-presets', 'module-buckets', 'utility-workspaces', 'chat-drafts', 'utility-conversations', 'skill-library', 'mcp-servers'].sort())
     })
 
+    test('E2b-T30 G: the side-chat assistant id (string and non-string) and a record sideChatOf extra round-trip verbatim, with no requirement token', () => {
+        const base = encodeWith(buildSmall(2)).manifest.req
+        for (const pointer of ['a-1', 7]) {
+            const tree = encodeWith(withAssistants({ utilityAssistants: [READABLE], sideChatAssistantId: pointer }))
+            expect((bodyOf(unitOf(tree, 'config')).f as JsonObject).sideChatAssistantId).toBe(pointer)
+            expect(Reflect.get(assemble(tree), 'sideChatAssistantId')).toBe(pointer)
+            expect(tree.manifest.req).toEqual(base)
+        }
+        const turns = [turn('t1', 'user', 'hello'), turn('t2', 'assistant', 'hi')]
+        const readable = { k: 'character', id: 'c-1' }
+        const unknown = { k: 'module', id: 'm' }
+        const db = dbWith([
+            conversation('c1', turns, { mode: 'hybrid', assistantId: 'a-1', sideChatOf: readable }),
+            conversation('c2', turns, { mode: 'hybrid', assistantId: 'a-1', sideChatOf: unknown }),
+        ])
+        const tree = encodeWith(db)
+        expect(tree.manifest.req).toEqual(encodeWith(dbWith([conversation('c1', turns, { mode: 'hybrid', assistantId: 'a-1' })])).manifest.req)
+        const read = plain<Array<{ record: Obj }>>(assembled(tree))
+        expect(read[0].record.sideChatOf).toEqual(readable)
+        expect(read[1].record.sideChatOf).toEqual(unknown)
+    })
+
     test('G: the assistantId of a conversation record round-trips as a record extra, an unreadable value included', () => {
         const turns = [turn('t1', 'user', 'hello'), turn('t2', 'assistant', 'hi')]
         const db = dbWith([conversation('c1', turns, { mode: 'hybrid', assistantId: 'a-1' }), conversation('c2', turns, { mode: 'hybrid', assistantId: { nested: [1] } })])

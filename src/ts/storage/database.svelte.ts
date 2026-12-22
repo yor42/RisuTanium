@@ -1030,6 +1030,8 @@ export interface Database{
     utilityAssistants?:UtilityAssistantRecord[]
     /** The id of the default Hybrid assistant. Absent for none; a value that is not a known id reads as none and is kept as stored. Same carriage as `utilityAssistants`. */
     defaultUtilityAssistantId?:string
+    /** The id of the assistant side chats use. Absent for the built-in; a value that is not a known id reads as the built-in and is kept as stored. Carried like `defaultUtilityAssistantId`: not in a `.bin` export, left out of a settings-only `.rtb`, carried by the full `.rtb`, and kept on a `.bin` import. */
+    sideChatAssistantId?:string
     /**
      * The assistant memory: one open-JSON container `{v: 1, notes?, suppressed?, legacyChats?, recallCount?}`. Absent
      * until the first write; a config-root field (not partitioned) that no `.bin` and no settings-only `.rtb` carries, and that
