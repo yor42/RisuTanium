@@ -455,7 +455,7 @@ describe('T14: Compact now holds the keep-alive', () => {
 })
 
 describe('#2560: the owner of a run offers Stop on its approval card', () => {
-    test('(RR) the root loop carries onStop, and calling it aborts that run only', async () => {
+    test('(RR) the root loop carries onStop, and calling it aborts that run's signal', async () => {
         const seen: { offered: boolean, before: boolean, after: boolean }[] = []
         h.request.mockImplementation(async (arg: Arg, _kind: string, signal: AbortSignal) => {
             const stop = arg.toolLoop!.onStop
