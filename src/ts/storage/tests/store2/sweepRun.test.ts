@@ -219,6 +219,22 @@ describe('the two-pass age rule', () => {
         }
     })
 
+    // Compatibility guard (passes before and after the interrupted-restore marker, MC-350): the exact marker key under
+    // `derived/` is not an asset, so neither pass of the asset sweep lists or deletes it.
+    test('C1m: the marker key survives the recording pass and the sweeping pass that deletes the orphan', async () => {
+        const world = await libraryWorld(['orphan.png'])
+        const marker = 'derived/restore-interrupted/restore.flag'
+        world.store.files.set(marker, new Uint8Array([1]))
+
+        done(await runAssetSweep(world.env))
+        world.now += DAY + 1000
+        const second = done(await runAssetSweep(world.env))
+
+        expect(second).toMatchObject({ phase: 'swept', deleted: 1 })
+        expect(has(world, 'orphan.png')).toBe(false)
+        expect(world.store.files.has(marker)).toBe(true)
+        expect(world.store.deletes).not.toContain(marker)
+    })
     test('C2: assets only a retained or a pinned manifest names are kept, and the swept pass rewrites the record with the assets first seen now', async () => {
         const world = await libraryWorld(['orphan.png'])
         await recordThenAge(world)

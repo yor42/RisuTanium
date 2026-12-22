@@ -20,6 +20,7 @@ import { isTauri } from '../platform'
 import { foldAssetKey } from './assetBatchPipeline'
 import { NATIVE_PLAN_PAGE, NATIVE_POLL_MS, NativeRefusal, type NativeSource } from './nativeImport'
 import { setNativeRestoreJob } from './nativeRestoreFlag'
+import { clearAdoptedRestoreMarker, type SlotDecision } from './restoreMarker'
 import { unescAssetName } from './rtb/assetName'
 import { CRC32_INIT, crc32Final, crc32Update } from './rtb/crc32Running'
 import { cardRestoreProgress, nativeReattachCardDef } from './restoreProgress'
@@ -228,6 +229,37 @@ export async function assetCopyRunning(): Promise<boolean> {
         }
     }
     return false
+}
+
+/**
+ * Closes the job an earlier page left in the slot unless it is copying, as the native `install` does when a new open reaches
+ * it: a finished or never-started job nobody follows would otherwise show the interrupted text at the next start although the
+ * restore that found it landed (MC-15044). Reads the slot's status with no token; an empty slot, a copying job and a slot with
+ * no job token are left alone. Never throws and never refuses a run: a `busy` answer is a warning, a failed read or close is
+ * logged, and the slot's job then stays for the next start's follower. Off Tauri nothing is invoked, and a command that is
+ * not registered is a silent no-op.
+ */
+export async function closeEndedNativeRtbJob(): Promise<void> {
+    if (!isTauri) {
+        return
+    }
+    try {
+        const status = await rtbNativeStatus()
+        if (status.state === 'none' || status.state === 'copying' || status.job === null) {
+            return
+        }
+        if (await rtbNativeClose(status.job) === 'busy') {
+            console.warn('The native restore job of an earlier page was still copying; it was left in place.')
+            return
+        }
+        // A `closed` answer proves the slot is empty, so the flag that held the asset sweep for that job ends (flag contract).
+        setNativeRestoreJob(false)
+    } catch (error) {
+        if (refusalOf(error).reason === 'unavailable') {
+            return
+        }
+        console.error(error)
+    }
 }
 
 //#endregion
@@ -591,25 +623,29 @@ export async function followNativeRtbRestore(busy: BusyHandle, options: FollowOp
     if (progress !== null) {
         progress.leave()
         alertNormal(language.nativeImportReattachDone)
+        // Only after the text was shown: a kill before this point leaves the marker for the next start's one notice. The
+        // handover follower (no card) shows nothing and clears nothing; its shell cleared as the marker's owner.
+        await clearAdoptedRestoreMarker()
     }
 }
 
 /**
  * Runs at boot before anything that reads the job flag or the busy entries. A slot left holding a job before its copy began
  * is closed at once (nothing was written); a copy that runs or has ended is followed on the reattach card. Asks for the
- * status once and never throws.
+ * status once and never throws. Answers what it found, for the interrupted-restore check: `none` (empty slot), `closed` (a
+ * job that never began copying), `following` (a follower owns the text and the marker's clear) or `status-failed`.
  */
-export async function nativeRtbRestoreAtBoot(deps: { sleep?: (ms: number) => Promise<void> } = {}): Promise<void> {
+export async function nativeRtbRestoreAtBoot(deps: { sleep?: (ms: number) => Promise<void> } = {}): Promise<SlotDecision> {
     try {
         let status: RtbNativeStatus
         try {
             status = await rtbNativeStatus()
         } catch (error) {
             console.error(error)
-            return
+            return 'status-failed'
         }
         if (status.state === 'none') {
-            return
+            return 'none'
         }
         if (status.state === 'opened' || status.state === 'planned' || status.state === 'refused') {
             if (status.job !== null) {
@@ -619,14 +655,16 @@ export async function nativeRtbRestoreAtBoot(deps: { sleep?: (ms: number) => Pro
                     console.error(error)
                 }
             }
-            return
+            return 'closed'
         }
         // Both before this function returns, so the maintenance step and the launch drains below see them.
         setNativeRestoreJob(true)
         const busy = beginBusy('backupLoad')
         void followNativeRtbRestore(busy, { card: 'reattach', sleep: deps.sleep })
+        return 'following'
     } catch (error) {
         console.error(error)
+        return 'status-failed'
     }
 }
 

@@ -156,6 +156,8 @@ async function openBoot(): Promise<Boot> {
         },
     }))
     const bytes = new MemoryByteStore()
+    // The restore's marker asks the page's store for its kind; an injected store answers at once instead of selecting a real one.
+    ;(await import('src/ts/storage/store/appStore')).injectAppStore(bytes, 'tauri')
     vi.doMock('src/ts/storage/store/appStore', async (importOriginal) => ({
         ...await importOriginal<typeof import('src/ts/storage/store/appStore')>(),
         getAppStore: async () => bytes,
@@ -255,9 +257,22 @@ describe('rule 7 on the start-up restore (T21)', () => {
         const file = await producerFile(boot.k)
         const end = await restoreAtBoot(boot, file)
         expect(vi.mocked(boot.alert.alertError).mock.calls.map((call) => call[0])).toEqual([])
-        expect(nativeCommands()).toEqual(['native_rtb_restore_status', 'native_import_status'])
+        // Rule 7's two reads, then the closer's one status read of the empty slot (no close: nothing is there).
+        expect(nativeCommands()).toEqual(['native_rtb_restore_status', 'native_import_status', 'native_rtb_restore_status'])
         expect(end.kind).toBe('finished')
         expect(boot.bytes.files.get(`assets/${HASH}`)).toEqual(ASSET_BYTES)
-        expect(nativeCommands()).toEqual(['native_rtb_restore_status', 'native_import_status'])
+        expect(nativeCommands()).toEqual(['native_rtb_restore_status', 'native_import_status', 'native_rtb_restore_status'])
+    })
+
+    test('GK2: a run refused by rule 7 closes nothing, even when the restore slot holds a finished job (M34 closer above the checks; guard, passes before)', async () => {
+        const boot = await openBoot()
+        const file = await producerFile(boot.k)
+        script.answers.native_rtb_restore_status = () => ({ state: 'done', job: 'job-1', size: 0, plannedBytes: 0, counts: { written: 0, present: 0, invalid: 0 }, bytes: 0, invalid: [], invalidNext: null, flushFailed: false })
+        script.answers.native_import_status = () => ({ state: 'copying' })
+        const end = await restoreAtBoot(boot, file)
+        expect(end.kind).toBe('cancelled')
+        expect(nativeCommands().every((command) => command === 'native_rtb_restore_status' || command === 'native_import_status')).toBe(true)
+        expect(nativeCommands()).not.toContain('native_rtb_restore_close')
+        expect([...boot.bytes.files.keys()]).toEqual([])
     })
 })

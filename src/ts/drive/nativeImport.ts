@@ -23,6 +23,7 @@ import type { HeldAssetJudge } from './binAssetHeld'
 import { createNativeImportPlanner } from './nativeImportPlan'
 import { checkListedHeaders, nativeSampleRandom } from './nativeListingCheck'
 import { cardRestoreProgress, nativeReattachCardDef } from './restoreProgress'
+import { clearAdoptedRestoreMarker, type SlotDecision } from './restoreMarker'
 
 /** Where the native side reads the file from: a content link (Android) or a path the person picked in the desktop dialog. */
 export type NativeSource =
@@ -941,37 +942,41 @@ export async function followNativeImport(busy: BusyHandle, deps: FollowDeps = {}
     busy.end()
     progress.leave()
     alertNormal(language.nativeImportReattachDone)
+    await clearAdoptedRestoreMarker()
 }
 
 /**
  * Runs at boot before anything that reads the job flag or the busy entries. A slot left holding a job before its copy began
  * is closed at once (nothing was written); a copy that runs or has ended is followed on a card. It asks for the status once,
- * closes at once only a job that never started copying, and leaves a started copy to the follower; never throws.
+ * closes at once only a job that never started copying, and leaves a started copy to the follower; never throws. The answer
+ * tells the interrupted-restore check which slot state it found: `following` leaves the text and the marker clear to the follower.
  */
-export async function nativeImportAtBoot(deps: FollowDeps = {}): Promise<void> {
+export async function nativeImportAtBoot(deps: FollowDeps = {}): Promise<SlotDecision> {
     try {
         let status: NativeStatus
         try {
             status = await nativeStatus()
         } catch (error) {
             console.error(error)
-            return
+            return 'status-failed'
         }
         if (status.state === 'none') {
-            return
+            return 'none'
         }
         if (status.state === 'opened' || status.state === 'listed' || status.state === 'planned') {
             if (status.job !== null) {
                 await closeNativeJobQuietly(status.job)
             }
-            return
+            return 'closed'
         }
         // Both before this function returns, so the maintenance step and the launch drains below see them.
         setNativeImportJob(true)
         const busy = beginBusy('backupLoad')
         void followNativeImport(busy, deps)
+        return 'following'
     } catch (error) {
         console.error(error)
+        return 'status-failed'
     }
 }
 

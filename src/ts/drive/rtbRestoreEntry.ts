@@ -6,6 +6,7 @@ import type { NativeKeyHandoff } from './rtb/sealed/nativeKeyHandoff'
 import { beginBusy, type BusyHandle } from '../process/memory/busyActions'
 import { assetDeletionSettled } from '../storage/assetDeleteHold'
 import type { OperationOutcome } from './operationEnd'
+import { markRestoreEnded } from './restoreMarker'
 import { finishRtbRestore } from './rtbRestoreFinish'
 import { installRtbRestore, type RtbInstallCause, type RtbInstallEnd } from './rtbRestoreInstall'
 import { acquireRestoreHold } from './rtbRestoreHold'
@@ -177,6 +178,9 @@ export async function runRtbRestore(picked: PickedRtb, options: Partial<RtbResto
             }
             return { outcome: 'committed', cause: null }
         } finally {
+            // Every end the person was already told about; a no-op for a run that never set the marker. Before the entry ends,
+            // so a run that starts the moment the entry is free queues its own set behind this clear.
+            await markRestoreEnded(busy)
             try {
                 busy.end()
             } catch (error) {

@@ -551,6 +551,12 @@ vi.mock('src/ts/storage/assetDeleteHold', async (importOriginal) => {
     }
 })
 
+/** The interrupted-restore notices a boot check queued; the real queue is not needed to count them. */
+const noticeLog = vi.hoisted(() => ({ texts: [] as string[] }))
+vi.mock('src/ts/alertPrompts', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/alertPrompts')>()),
+    queueNotice: (msg: string) => { noticeLog.texts.push(msg) },
+}))
 //#endregion
 
 import { resetStore2ShellBox, store2ShellMock, useStore2RestorePage, type Store2ShellBox } from './store2ShellStub'
@@ -2204,5 +2210,195 @@ describe('the native route without the page walk (#1045)', () => {
         expect(index.names).toEqual(walk.names)
         expect(index.entries).toEqual(vector.entries.map((entry) => ({ headerOffset: entry.headerOffset, nameLength: entry.nameLength, dataLength: entry.dataLength, headerLength: entry.headerLength })))
         expect(index.routingNames).toEqual(vector.entries.map((entry) => entry.name))
+    })
+})
+
+describe('the interrupted-restore marker over a .bin import', () => {
+    const MARKER_KEY = 'derived/restore-interrupted/restore.flag'
+    const hasMarker = (): boolean => fakeFs.files.has(MARKER_KEY)
+
+    // A computed specifier keeps this file loadable on a tree without the marker module: a row that needs only the key
+    // fails at its own assertion there, and the rows that call the module fail when they load it.
+    const loadRestoreMarker = (): Promise<typeof import('src/ts/drive/restoreMarker')> => import(/* @vite-ignore */ ['src/ts/drive', 'restoreMarker'].join('/'))
+
+    /**
+     * The next app start as bootstrap runs it: a fresh module graph over the same persisted files, the real import boot check
+     * and the real interrupted-restore check. Resolves with the number of interrupted texts it queued.
+     */
+    async function nextBoot(): Promise<number> {
+        vi.resetModules()
+        noticeLog.texts.length = 0
+        const { setPageStorageMode } = await import('src/ts/storage/pageStorageMode')
+        setPageStorageMode({ kind: 'store2' })
+        const { nativeImportAtBoot } = await import('src/ts/drive/nativeImport')
+        const { restoreInterruptedAtBoot } = await loadRestoreMarker()
+        const binSlot = await nativeImportAtBoot()
+        await restoreInterruptedAtBoot([binSlot, 'none'])
+        return noticeLog.texts.filter((text) => text === language.nativeImportReattachDone).length
+    }
+
+    afterEach(() => {
+        wire.batchHold = null
+        wire.batchOutstanding = 0
+    })
+
+    // Regression reproducer (RB1/EB): on the pre-fix base no marker exists, so boot 1 shows nothing.
+    test('RB1: an in-page import abandoned in its first asset write shows the interrupted text once at the next start, then never', async () => {
+        arrangeVectors()
+        nativeFake.ctl.sizeOverride = 1
+        wire.batchHold = new Promise<never>(() => { })
+        void restoreOpenedBackup({ name: 'backup.bin', path: URI })
+        await vi.waitFor(() => { expect(wire.batchOutstanding).toBeGreaterThan(0) })
+        expect(hasMarker()).toBe(true)
+
+        expect(await nextBoot()).toBe(1)
+        expect(hasMarker()).toBe(false)
+        expect(await nextBoot()).toBe(0)
+    })
+
+    // Regression reproducer (RB2): the native copy is the one in flight, then the process dies with the slot empty.
+    test('RB2: a native import abandoned while Rust copies shows the interrupted text once at the next start with an empty slot', async () => {
+        arrangeVectors()
+        // The page's wait between status polls never ends: the process dies while Rust is still copying.
+        nativeFake.ctl.copyingPolls = 5
+        overrideNativePollSleepForTests(() => new Promise<void>(() => { }))
+        void restoreOpenedBackup({ name: 'backup.bin', path: URI })
+        await vi.waitFor(() => { expect(commandsCalled()).toContain('native_import_copy') })
+        expect(hasMarker()).toBe(true)
+        nativeFake.reset()
+
+        expect(await nextBoot()).toBe(1)
+        expect(hasMarker()).toBe(false)
+        expect(await nextBoot()).toBe(0)
+    })
+
+    // Post-fix behaviour test (loads the marker module, so it cannot run on the pre-fix base): a completed import leaves nothing for the next start.
+    test.each([
+        ['native route', false],
+        ['JS route', true],
+    ])('GB: a completed import on the %s leaves no marker and the next start shows nothing', async (_label, forceJs) => {
+        arrangeVectors()
+        if (forceJs) {
+            nativeFake.ctl.sizeOverride = 1
+        }
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+        expect(shell.commits).toHaveLength(1)
+        expect(hasMarker()).toBe(false)
+        expect(await nextBoot()).toBe(0)
+    })
+
+    // Post-fix behaviour (M21: the landed clear only in the finally, after the notices): the key is gone at the first notice.
+    test('GB1: the marker is already gone when the first notice after a landed import is shown', async () => {
+        arrangeVectors()
+        const seenAtNotice: boolean[] = []
+        alertNormalWaitMock.mockImplementation(async () => { seenAtNotice.push(hasMarker()) })
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+        expect(seenAtNotice.length).toBeGreaterThan(0)
+        expect(seenAtNotice.every((present) => !present)).toBe(true)
+    })
+
+    // Post-fix behaviour test (kills M23, the finally clear removed): every other reached end clears the marker.
+    test.each([
+        ['a refused commit', () => { shell.end = { kind: 'refused', cause: 'decode-failed' } }],
+        ['a commit that throws', () => { shell.decide = async () => { throw new Error('scratch: the commit threw') } }],
+    ])('GB3: %s leaves no marker and the next start shows nothing', async (_label, arrange) => {
+        arrangeVectors()
+        arrange()
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+        expect(hasMarker()).toBe(false)
+        expect(await nextBoot()).toBe(0)
+    })
+
+    // Post-fix behaviour (M20: the set above the refusals): a run refused at rule 7 neither sets nor clears an older marker.
+    test('RB6: a run refused because a native .rtb copy runs leaves an older marker standing, so the next start shows the text once', async () => {
+        const { markRestoreStarted } = await loadRestoreMarker()
+        const { beginBusy } = await import('src/ts/process/memory/busyActions')
+        const older = beginBusy('backupLoad')
+        await markRestoreStarted(older)
+        expect(hasMarker()).toBe(true)
+        older.end()
+        restoreStatusBox.answer = () => ({ state: 'copying' })
+        arrangeVectors()
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+        expect(alertErrorMock).toHaveBeenCalledWith(language.backupLoadWorkInProgress)
+        expect(hasMarker()).toBe(true)
+        restoreStatusBox.answer = null
+
+        expect(await nextBoot()).toBe(1)
+    })
+
+    // Post-fix behaviour (M24: the follower clears at give-up): a follower that gives up leaves the key for the next start.
+    test('GB8: a follower that gives up after repeated failed closes keeps the key, and the next start shows the text once', async () => {
+        const { markRestoreStarted } = await loadRestoreMarker()
+        const { beginBusy } = await import('src/ts/process/memory/busyActions')
+        const owner = beginBusy('backupLoad')
+        await markRestoreStarted(owner)
+        owner.end()
+        nativeFake.seedSlot({ state: 'done' })
+        nativeFake.ctl.refuse.set('native_import_close', 'internal')
+        vi.resetModules()
+        noticeLog.texts.length = 0
+        const { setPageStorageMode } = await import('src/ts/storage/pageStorageMode')
+        setPageStorageMode({ kind: 'store2' })
+        const { nativeImportAtBoot, overrideNativePollSleepForTests: overrideSleep } = await import('src/ts/drive/nativeImport')
+        overrideSleep(async () => { })
+        const busyActions = await import('src/ts/process/memory/busyActions')
+        const binSlot = await nativeImportAtBoot()
+        expect(binSlot).toBe('following')
+        await vi.waitFor(() => { expect(busyActions.isBusy()).toBe(false) })
+        expect(hasMarker()).toBe(true)
+        nativeFake.reset()
+
+        expect(await nextBoot()).toBe(1)
+    })
+    // Post-fix behaviour (M27/M28: a wrong slot decision): the decision the boot check reads names what the slot held.
+    test.each([
+        ['an empty slot', () => { }, 'none'],
+        ['a job that never started copying (closed at once)', () => { nativeFake.seedSlot({ state: 'opened' }) }, 'closed'],
+        ['a status that cannot be read', () => { nativeFake.ctl.refuse.set('native_import_status', 'internal') }, 'status-failed'],
+    ] as const)('SD: nativeImportAtBoot answers %s as %s', async (_label, arrange, expected) => {
+        arrange()
+        vi.resetModules()
+        const { nativeImportAtBoot } = await import('src/ts/drive/nativeImport')
+        expect(await nativeImportAtBoot()).toBe(expected)
+    })
+    // Post-fix behaviour (M20: the set above the refusals): a run refused at rule 7 sets nothing, so nothing is left to be told.
+    test('RB6b: a run refused because a native .rtb copy runs sets no marker and the next start shows nothing', async () => {
+        restoreStatusBox.answer = () => ({ state: 'copying' })
+        arrangeVectors()
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+        expect(alertErrorMock).toHaveBeenCalledWith(language.backupLoadWorkInProgress)
+        expect(hasMarker()).toBe(false)
+        restoreStatusBox.answer = null
+
+        expect(await nextBoot()).toBe(0)
+    })
+    // Post-fix behaviour test (kills M24/M25/M26): a follower that finished showing its text clears the key; the check stays silent.
+    test('GB4: a copying native import slot is followed; one text after the close, the key gone, the next start shows nothing', async () => {
+        const { markRestoreStarted } = await loadRestoreMarker()
+        const { beginBusy } = await import('src/ts/process/memory/busyActions')
+        const owner = beginBusy('backupLoad')
+        await markRestoreStarted(owner)
+        owner.end()
+        nativeFake.seedSlot({ state: 'copying', copyingPolls: 1 })
+        vi.resetModules()
+        noticeLog.texts.length = 0
+        const alerts = await import('src/ts/alert')
+        let atText: boolean | null = null
+        vi.mocked(alerts.alertNormal).mockImplementation(() => { atText = hasMarker() })
+        const { setPageStorageMode } = await import('src/ts/storage/pageStorageMode')
+        setPageStorageMode({ kind: 'store2' })
+        const { nativeImportAtBoot, overrideNativePollSleepForTests: overrideSleep } = await import('src/ts/drive/nativeImport')
+        overrideSleep(async () => { })
+        const { restoreInterruptedAtBoot } = await loadRestoreMarker()
+        const binSlot = await nativeImportAtBoot()
+        expect(binSlot).toBe('following')
+        await restoreInterruptedAtBoot([binSlot, 'none'])
+        expect(noticeLog.texts).toEqual([])
+        await vi.waitFor(() => { expect(vi.mocked(alerts.alertNormal)).toHaveBeenCalledWith(language.nativeImportReattachDone) })
+        // The key outlives the text: the follower deletes it only after the person was told.
+        expect(atText).toBe(true)
+        await vi.waitFor(() => { expect(hasMarker()).toBe(false) })
+        expect(await nextBoot()).toBe(0)
     })
 })

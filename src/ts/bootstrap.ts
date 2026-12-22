@@ -65,6 +65,7 @@ import { scheduleAfterFirstFrame } from "./storage/store2/afterFirstFrame";
 import { startStore2Maintenance } from "./storage/store2/maintenance";
 import { nativeImportAtBoot } from "./drive/nativeImport";
 import { nativeRtbRestoreAtBoot } from "./drive/nativeRtbRestore";
+import { restoreInterruptedAtBoot } from "./drive/restoreMarker";
 import { nativeExportAtBoot } from "./drive/nativeExport";
 import { rtbNativeAtBoot } from "./drive/rtbNative";
 import { clearBootScreen } from "./storage/store2/ui/bootScreen.svelte";
@@ -650,9 +651,11 @@ export async function loadData() {
             // its busy entry refuses a second restore, and both must stand before the maintenance step and the launch drains
             // below look. It asks the native side for its status once, closes a job that never started copying, and never throws.
             if (isTauri) {
-                await nativeImportAtBoot()
+                const binSlot = await nativeImportAtBoot()
                 // A native .rtb restore a previous page left copying is found next, for the same reason and before maintenance.
-                await nativeRtbRestoreAtBoot()
+                const rtbSlot = await nativeRtbRestoreAtBoot()
+                // A restore a previous process left unfinished shows its one text now, unless a native slot is still followed.
+                await restoreInterruptedAtBoot([binSlot, rtbSlot])
                 // The same rule for an export a previous page left writing: its flag keeps the asset sweep stopped.
                 await nativeExportAtBoot()
             }
