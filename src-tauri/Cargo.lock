@@ -3807,6 +3807,7 @@ dependencies = [
  "tauri-plugin-updater",
  "url",
  "uuid",
+ "windows-registry 0.6.1",
  "wry",
  "zeroize",
 ]

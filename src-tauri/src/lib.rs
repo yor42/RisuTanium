@@ -1015,6 +1015,8 @@ pub fn run() {
             quick_chat_shortcut::install(app.handle());
             #[cfg(desktop)]
             desktop_shell::setup(app.handle());
+            #[cfg(desktop)]
+            login_launch::repair_at_start(app.handle());
             #[cfg(target_os = "linux")]
             appimage_register::run(app.handle());
             // The write-temp walk starts with the process so that the boot does not wait on it.
