@@ -28,7 +28,7 @@ import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
 import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopGrants, type ToolLoopState, type ToolStep } from '../request/toolLoop'
 import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
-import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
+import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, utilityRunUnwinding, type UtilityRun } from './utilityRuns.svelte'
 import { createRunKeepAlive, type RunKeepAlive } from './runKeepAlive'
 import { beginRunActivity, countWaits, type ActivityHandle, type RunActivity } from './runActivity'
 import { cancelReplyNotification, notifyReply } from '../../android/replyNotifications.svelte'
@@ -2914,7 +2914,10 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
 /**
  * Delete one. `confirm` is asked first (`running` says a reply is in progress and will be stopped). On Yes, with no wait
  * in between: the conversation's runs are aborted, the open state is cleared if it is this one, and the writer tombstones
- * the id, assigns the list without it and requests a save, so a late settle or estimate of the aborted run does nothing.
+ * the id, assigns the list without it and requests a save, so a late settle or estimate of the aborted run does nothing
+ * while the tombstone stands. A peer's edit that restores the conversation after the run ended lifts the tombstone; the
+ * aborted run never settles a turn there, but its usage (estimated or reported, sub-tasks included) and, when the view was
+ * reopened, its last-prompt record may still land in the restored copy after that.
  */
 export async function deleteSavedConversation(id: string, confirm: (info: { title: string, running: boolean }) => Promise<boolean>): Promise<boolean> {
     const target = getSavedConversation(id)
@@ -2960,6 +2963,14 @@ export async function deleteAllSavedConversations(confirm: (info: { count: numbe
 export function conversationBusyHere(id: string): boolean {
     return utilityRunLive(id)
         || (utilityConversation.conversationId === id && (utilityConversation.preparing || utilityConversation.runId !== null))
+}
+
+/**
+ * Whether a run of the saved conversation `id` has not ended yet, aborted or not. The fast-forward waits on it before it
+ * lifts the tombstone of a deleted conversation: the aborted run's late settle would otherwise land in the restored copy.
+ */
+export function conversationUnwindingHere(id: string): boolean {
+    return utilityRunUnwinding(id)
 }
 
 /**

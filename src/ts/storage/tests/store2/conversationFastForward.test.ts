@@ -47,10 +47,10 @@ import { previousOfTree } from 'src/ts/storage/store2/previousOfTree'
 import { mulberry32, storeOf, unitOf, type Obj } from './codecFixtures'
 import { conversation, turn } from './conversationFixtures'
 import {
-    appendTurn, attempt, bigTurn, commit, conv, conversationHostState, dbAt, editTurn, encodeOver, ffSetup, ffTeardown, find, heldWorld, idsOf, insertAfter, leanTarget, listOf,
+    appendTurn, attempt, attemptReading, bigTurn, commit, conv, conversationHostState, dbAt, dupWorld, editTurn, encodeOver, ffSetup, ffTeardown, find, heldWorld, idsOf, insertAfter, leanTarget, listOf,
     mergeWorld, oldAt, OPS, P, parkReason, peerCommits, peerEditsY, peerRebootEdits, planOver, remove, repaged, retitle, sameList, savedOf, seedChain, sleepMs, sourceOf,
-    takeHead, turnsOf, scheduledImporter, conversationWaitsOf,
-    type Attempt, type Chain, type ScheduledImport,
+    takeHead, turnsOf, scheduledImporter, conversationWaitsOf, expectConversationOracle, mineBeforeOf,
+    type Attempt, type Chain, type ConversationHostState, type ScheduledImport,
 } from './ffFixtures'
 import { parsedKey } from './lineFixtures'
 /**
@@ -80,7 +80,9 @@ describe('R1-R4 a peer change to a conversation this page did not change is take
         const [keptA, keptB] = listOf(db)
         expect((await planOver(db, old, P)).unchanged).toBe(true)
         await commit(chain, list => appendTurn(list, 'A'))
+        const mine = await mineBeforeOf(db, old, P)
         const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
         const list = listOf(db)
         expect(list).toHaveLength(2)
         expect(list[1]).toBe(keptB)
@@ -100,7 +102,9 @@ describe('R1-R4 a peer change to a conversation this page did not change is take
             editTurn(list, 'B', 'peer edit of B')
             insertAfter(list, 'A', conv('N'))
         })
+        const mine = await mineBeforeOf(db, old, P)
         const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
         const list = listOf(db)
         expect(idsOf(db)).toEqual(['A', 'N', 'B', 'C'])
         expect(list[0]).toBe(keptA)
@@ -142,7 +146,9 @@ describe('R1-R4 a peer change to a conversation this page did not change is take
         editTurn(listOf(db), 'B', 'my edit of B')
         const keptB = listOf(db)[1]
         await commit(chain, list => editTurn(list, 'A', 'peer edit of A'))
+        const mine = await mineBeforeOf(db, old, P)
         const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
         const list = listOf(db)
         expect(list[1]).toBe(keptB)
         expect(turnsOf(list[1])[1].content).toBe('my edit of B')
@@ -192,7 +198,9 @@ describe('R10 R13 a placeholder this page holds stays out of the way of a peer c
     test('R10 an untouched placeholder after this page\'s own commit: a peer change to Y is taken', async () => {
         const world = await heldWorld()
         await peerEditsY(world, 'peer edit of Y')
+        const mine = await mineBeforeOf(world.db, world.ack, P)
         const run = takeHead(world.chain, world.db, world.ack)
+        await expectConversationOracle(world.chain, run, mine)
         expect(run.state?.events).toEqual(['taken:Y'])
         const held = listOf(world.db)[0]
         expect(held.storedEntry).toBeDefined()
@@ -241,7 +249,9 @@ describe('R11 R12 chunk counts that change', () => {
         const db = dbAt(chain)
         const old = oldAt(chain)
         await commit(chain, list => turnsOf(find(list, 'A')).push(bigTurn('A', 2)))
+        const mine = await mineBeforeOf(db, old, P)
         const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
         expect(run.next.units.has('uct:A:1')).toBe(true)
         expect(turnsOf(listOf(db)[0])).toHaveLength(2)
         expect((await planOver(db, run.next, P)).unchanged).toBe(true)
@@ -347,7 +357,9 @@ describe('R16 the merged list follows the peer\'s order, a conversation only thi
         const old = oldAt(chain)
         mine(listOf(db))
         await commit(chain, peer)
-        takeHead(chain, db, old)
+        const before = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, before)
         return idsOf(db)
     }
 
@@ -388,7 +400,9 @@ describe('R15 a seeded peer history over an unchanged page ends in the peer\'s t
                     OPS.apply(list, rng, `${trial}-${edit}`)
                 }
             })
+            const mine = await mineBeforeOf(db, old, P)
             const run = takeHead(chain, db, old)
+            await expectConversationOracle(chain, run, mine)
             expect(sameList(listOf(db), savedOf(chain)), `trial ${trial}`).toBe(true)
             expect((await planOver(db, run.next, P)).unchanged, `trial ${trial}`).toBe(true)
         }
@@ -417,30 +431,6 @@ describe('G the rows that park', () => {
         expect(JSON.stringify(listOf(db))).toBe(before)
     })
 
-    test('G2a this page deleted A, the peer edited it: parks', async () => {
-        const chain = seedChain([conv('A'), conv('B')])
-        const db = dbAt(chain)
-        const old = oldAt(chain)
-        remove(listOf(db), 'A')
-        // Record and chunk both change, so every unit of the peer's A is in the read source.
-        await commit(chain, (list) => {
-            retitle(list, 'A', 'theirs')
-            editTurn(list, 'A', 'theirs')
-        })
-        expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old) }))).toBe('conversations')
-        expect(idsOf(db)).toEqual(['B'])
-    })
-
-    test('G2b the peer removed A, this page edited it: parks', async () => {
-        const chain = seedChain([conv('A'), conv('B')])
-        const db = dbAt(chain)
-        const old = oldAt(chain)
-        editTurn(listOf(db), 'A', 'mine')
-        await commit(chain, list => remove(list, 'A'))
-        const run = attempt(chain, { db, old, target: leanTarget(chain, old) })
-        expect(parkReason(run)).toBe('conversations')
-        expect(run.state?.events).toEqual([])
-    })
 
     test('G6 both pages created C: parks', async () => {
         const reason = await parked(async (chain, db, old) => {
@@ -539,14 +529,22 @@ describe('G the rows that park', () => {
         expect(conversationWaitsOf(idle)).toBeNull()
     })
 
-    test('G10 a peer add of an id this page tombstoned: parks', async () => {
+    test('D-R4 SD2 a peer add of an id this page tombstoned (Flow 1b): taken, the tombstone is lifted; an id it did not tombstone is a plain take', async () => {
         const chain = seedChain([conv('A')])
         const old = oldAt(chain)
         await commit(chain, list => list.push(conv('Z')))
+        const db = dbAt(chain, 0)
         const state = conversationHostState()
         state.tombstoned.add('Z')
-        expect(parkReason(attempt(chain, { db: dbAt(chain, 0), old, target: leanTarget(chain, old), state }))).toBe('conversations')
-        expect(attempt(chain, { db: dbAt(chain, 0), old, target: leanTarget(chain, old) }).prepared.kind).toBe('ready')
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old, { state })
+        await expectConversationOracle(chain, run, mine)
+        expect(state.events).toEqual(['restored:Z', 'taken:Z'])
+        expect(state.tombstoned.has('Z')).toBe(false)
+        expect(idsOf(db)).toEqual(['A', 'Z'])
+        const plain = conversationHostState()
+        takeHead(chain, dbAt(chain, 0), old, { state: plain })
+        expect(plain.events).toEqual(['taken:Z'])
     })
 
     test('G11 a host without the conversation seam parks every change to a conversation', async () => {
@@ -618,6 +616,325 @@ describe('G the rows that park', () => {
         expect(heldEntry?.record[0]).toBe(peerEntry?.record[0])
         expect(heldEntry?.chunks[0][0]).not.toBe(peerEntry?.chunks[0][0])
         expect(parkReason(attempt(world.chain, { db: world.db, old: world.ack, target: leanTarget(world.chain, world.ack) }))).toBe('conversations')
+    })
+})
+
+// ---- placeholders that merge around: a duplicate-id twin and an unreadable conversation ----
+
+describe('U a conversation this page holds as a placeholder does not stop a change elsewhere', () => {
+    test('U-R1 SU1 a duplicate twin of A: the peer edits B, B is taken, the twin keeps its reference and its place', async () => {
+        const { chain, db, old } = await dupWorld()
+        const [keptA, twin, keptB, keptC] = listOf(db)
+        await commit(chain, list => editTurn(list, 'B', 'peer edit of B'))
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
+        expect(run.state?.events).toEqual(['taken:B'])
+        const list = listOf(db)
+        expect(list).toHaveLength(4)
+        expect(list[0]).toBe(keptA)
+        expect(list[1]).toBe(twin)
+        expect(list[2]).not.toBe(keptB)
+        expect(turnsOf(list[2])[1].content).toBe('peer edit of B')
+        expect(list[3]).toBe(keptC)
+        expect(sameList(list, savedOf(chain))).toBe(true)
+    })
+
+    test('U-R3 SU1 the peer inserts N between A and its twin: the merged list follows the peer\'s order', async () => {
+        const { chain, db, old } = await dupWorld()
+        const twin = listOf(db)[1]
+        await commit(chain, list => insertAfter(list, 'A', conv('N')))
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
+        expect(idsOf(db)).toEqual(['A', 'N', 'A', 'B', 'C'])
+        expect(listOf(db)[2]).toBe(twin)
+        expect(run.state?.events).toEqual(['taken:N'])
+    })
+
+    test('U-R4 SU1 this page adds M after the twin: M stays right after it while the peer edits B', async () => {
+        const { chain, db, old } = await dupWorld()
+        const twin = listOf(db)[1]
+        listOf(db).splice(2, 0, conv('M'))
+        const keptM = listOf(db)[2]
+        await commit(chain, list => editTurn(list, 'B', 'peer edit of B'))
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
+        expect(idsOf(db)).toEqual(['A', 'A', 'M', 'B', 'C'])
+        expect(listOf(db)[1]).toBe(twin)
+        expect(listOf(db)[2]).toBe(keptM)
+    })
+
+    test('U-R5 SU3 this page deleted A, the twin stays: the peer edits B, A is not re-created, the list length and the twin hold', async () => {
+        const { chain, db, old } = await dupWorld()
+        const twin = listOf(db)[1]
+        remove(listOf(db), 'A')
+        await commit(chain, list => editTurn(list, 'B', 'peer edit of B'))
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
+        expect(listOf(db)).toHaveLength(3)
+        expect(listOf(db)[0]).toBe(twin)
+        expect(idsOf(db)).toEqual(['A', 'B', 'C'])
+        expect(turnsOf(listOf(db)[1])[1].content).toBe('peer edit of B')
+    })
+
+    test('U-R6 SU3 the peer edits the readable A: it is taken once and the twin is kept', async () => {
+        const { chain, db, old } = await dupWorld()
+        const twin = listOf(db)[1]
+        await commit(chain, list => editTurn(list, 'A', 'peer edit of A'))
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
+        expect(idsOf(db)).toEqual(['A', 'A', 'B', 'C'])
+        expect(turnsOf(listOf(db)[0])[1].content).toBe('peer edit of A')
+        expect(listOf(db)[1]).toBe(twin)
+        expect(run.state?.events).toEqual(['taken:A'])
+    })
+
+    test('U-R7 SU3 this page deleted A and the peer edited it (Flow 2): A is restored and taken, the twin is kept', async () => {
+        const { chain, db, old } = await dupWorld()
+        const twin = listOf(db)[1]
+        remove(listOf(db), 'A')
+        const state = conversationHostState()
+        state.tombstoned.add('A')
+        await commit(chain, (list) => {
+            retitle(list, 'A', 'theirs')
+            editTurn(list, 'A', 'peer edit of A')
+        })
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old, { state })
+        await expectConversationOracle(chain, run, mine)
+        expect(state.events).toEqual(['restored:A', 'taken:A'])
+        expect(idsOf(db)).toEqual(['A', 'A', 'B', 'C'])
+        expect(turnsOf(listOf(db)[0])[1].content).toBe('peer edit of A')
+        expect(listOf(db)[1]).toBe(twin)
+    })
+
+    test('U-G1 SU4 the peer removes the twin: parks (compatibility guard: parks before and after)', async () => {
+        const { chain, db, old } = await dupWorld()
+        await commit(chain, (list) => { list.splice(1, 1) })
+        expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old) }))).toBe('conversations')
+    })
+
+    test('U-G3 a boot base whose chunk of X is damaged, the peer edits Y: taken (compatibility guard: also takes before the change)', async () => {
+        const chain = seedChain([conv('X'), conv('Y')])
+        const first = chain.trees[0]
+        const chunkKey = unitOf(first, 'uct:X:0').key
+        const db = dbAt(chain, 0, new Set([chunkKey]))
+        const old = previousOfTree({ manifestKey: first.manifestKey, manifest: first.manifest, source: { get: key => key === chunkKey ? undefined : sourceOf(chain).get(key) } })
+        expect(old.units.get('uct:X:0')?.digest).toBeUndefined()
+        const held = listOf(db)[0]
+        expect(held.storedEntry).toBeDefined()
+        await commit(chain, list => editTurn(list, 'Y', 'peer edit of Y'))
+        const run = takeHead(chain, db, old)
+        expect(run.state?.events).toEqual(['taken:Y'])
+        expect(listOf(db)[0]).toBe(held)
+        expect(turnsOf(listOf(db)[1])[1].content).toBe('peer edit of Y')
+    })
+})
+
+// ---- delete against edit: the edit wins ----
+
+describe('D a conversation one page deleted and the other changed keeps the change', () => {
+    const big = (id: string, count: number): Obj => conversation(id, Array.from({ length: count }, (_, index) => bigTurn(id, index + 1)), { title: id })
+
+    test('D-R1 SD1 the peer removed A and this page edited it (Flow 1): A stays this page\'s object, no hook runs, the next plan writes it', async () => {
+        const chain = seedChain([conv('A'), conv('B')])
+        const db = dbAt(chain)
+        const old = oldAt(chain)
+        editTurn(listOf(db), 'A', 'mine')
+        const keptA = listOf(db)[0]
+        await commit(chain, list => remove(list, 'A'))
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
+        expect(run.state?.events).toEqual([])
+        expect(idsOf(db)).toEqual(['A', 'B'])
+        expect(listOf(db)[0]).toBe(keptA)
+        expect(run.next.units.has('uc:A')).toBe(false)
+        expect((await planOver(db, run.next, P)).written.has('uc:A')).toBe(true)
+    })
+
+    test('D-R2 SD2 this page deleted A and the peer edited it (Flow 2): A is taken and the tombstone is lifted', async () => {
+        const chain = seedChain([conv('A'), conv('B')])
+        const db = dbAt(chain)
+        const old = oldAt(chain)
+        remove(listOf(db), 'A')
+        const state = conversationHostState()
+        state.tombstoned.add('A')
+        // Record and chunk both change, so every unit of the peer's A is in the read source.
+        await commit(chain, (list) => {
+            retitle(list, 'A', 'theirs')
+            editTurn(list, 'A', 'theirs')
+        })
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old, { state })
+        await expectConversationOracle(chain, run, mine)
+        expect(state.events).toEqual(['restored:A', 'taken:A'])
+        expect(state.tombstoned.has('A')).toBe(false)
+        expect(idsOf(db)).toEqual(['A', 'B'])
+        expect(turnsOf(listOf(db)[0])[1].content).toBe('theirs')
+        expect(sameList(listOf(db), savedOf(chain))).toBe(true)
+        expect((await planOver(db, run.next, P)).unchanged).toBe(true)
+    })
+
+    test('D-R3 SD2 a multi-chunk A the peer appended to: the prepare needs the unchanged units, then takes the peer\'s A', async () => {
+        const chain = seedChain([big('A', 3), conv('B')])
+        const db = dbAt(chain)
+        const old = oldAt(chain)
+        expect(old.units.has('uct:A:2')).toBe(true)
+        remove(listOf(db), 'A')
+        const state = conversationHostState()
+        state.tombstoned.add('A')
+        await commit(chain, list => turnsOf(find(list, 'A')).push(bigTurn('A', 4)))
+        const first = attempt(chain, { db, old, target: leanTarget(chain, old), state })
+        expect(first.prepared.kind).toBe('need')
+        const needed = first.prepared.kind === 'need' ? first.prepared.units.map(unit => keyOfRef(unit.ref)) : []
+        const oldKeys = new Set([...old.units.values()].map(unit => unit.key))
+        expect(needed.length).toBeGreaterThanOrEqual(3)
+        for (const index of [0, 1, 2]) {
+            expect(needed).toContain(old.units.get(`uct:A:${index}`)?.key)
+        }
+        expect(needed.every(key => oldKeys.has(key))).toBe(true)
+        expect(state.events).toEqual([])
+        expect(idsOf(db)).toEqual(['B'])
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old, { state })
+        await expectConversationOracle(chain, run, mine)
+        expect(state.events).toEqual(['restored:A', 'taken:A'])
+        expect(turnsOf(listOf(db)[0])).toHaveLength(4)
+        expect(sameList(listOf(db), savedOf(chain))).toBe(true)
+        expect(run.next.units.has('uct:A:3')).toBe(true)
+        expect((await planOver(db, run.next, P)).unchanged).toBe(true)
+    })
+
+    test('D-R7 SD3 a reply is running in the conversation this page deleted and the peer edited: the run waits, then takes', async () => {
+        const chain = seedChain([conv('A'), conv('B')])
+        const old = oldAt(chain)
+        await commit(chain, (list) => {
+            retitle(list, 'A', 'theirs')
+            editTurn(list, 'A', 'theirs')
+        })
+        const db = dbAt(chain, 0)
+        remove(listOf(db), 'A')
+        const state = conversationHostState()
+        state.tombstoned.add('A')
+        state.busy.add('A')
+        expect(conversationWaitsOf(attempt(chain, { db, old, target: leanTarget(chain, old), state }))).toEqual(['A'])
+        expect(idsOf(db)).toEqual(['B'])
+        expect(state.events).toEqual([])
+        expect(state.tombstoned.has('A')).toBe(true)
+        state.busy.clear()
+        takeHead(chain, db, old, { state })
+        expect(idsOf(db)).toEqual(['A', 'B'])
+        expect(state.events).toEqual(['restored:A', 'taken:A'])
+    })
+
+    test('D-G1 SD3 the peer removed A, this page edited it, a reply is running: waits and keeps A (compatibility guard: waits before and after)', async () => {
+        const chain = seedChain([conv('A'), conv('B')])
+        const db = dbAt(chain)
+        const old = oldAt(chain)
+        editTurn(listOf(db), 'A', 'mine')
+        await commit(chain, list => remove(list, 'A'))
+        const state = conversationHostState()
+        state.busy.add('A')
+        const run = attempt(chain, { db, old, target: leanTarget(chain, old), state })
+        expect(conversationWaitsOf(run)).toEqual(['A'])
+        expect(state.events).toEqual([])
+        expect(idsOf(db)).toEqual(['A', 'B'])
+    })
+
+    test('D-G2 SD4 a unit without a digest parks a delete against an edit (compatibility guard: parks before and after)', async () => {
+        const chain = seedChain([conv('A'), conv('B')])
+        const first = chain.trees[0]
+        const chunkKey = unitOf(first, 'uct:A:0').key
+        const old = previousOfTree({ manifestKey: first.manifestKey, manifest: first.manifest, source: { get: key => key === chunkKey ? undefined : sourceOf(chain).get(key) } })
+        const db = dbAt(chain)
+        remove(listOf(db), 'A')
+        await commit(chain, (list) => {
+            retitle(list, 'A', 'theirs')
+            editTurn(list, 'A', 'theirs')
+        })
+        expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old) }))).toBe('conversations')
+        expect(idsOf(db)).toEqual(['B'])
+    })
+
+    test('D-G3 the hooks run dropped, then restored, then taken, and one that throws does not stop the others', async () => {
+        const chain = seedChain([conv('X'), conv('Y'), conv('Z')])
+        const db = dbAt(chain)
+        const old = oldAt(chain)
+        await commit(chain, (list) => {
+            remove(list, 'X')
+            remove(list, 'Y')
+            editTurn(list, 'Z', 'peer edit')
+            list.push(conv('N'))
+        })
+        const state = conversationHostState()
+        state.tombstoned.add('N')
+        state.throwOn.add('X')
+        takeHead(chain, db, old, { state })
+        expect(state.events).toEqual(['dropped:X', 'dropped:Y', 'restored:N', 'taken:Z', 'taken:N'])
+    })
+
+    test('D-R5 SD1 SD2 one page edits A while the other deletes it and commits first: both end idle with the edit, in two commits', async () => {
+        interface Page {
+            db: Database
+            ack: PreviousEncoding
+            ackKey: string
+            state: ConversationHostState
+        }
+        const chain = seedChain([conv('A'), conv('B')])
+        const make = (): Page => ({ db: dbAt(chain), ack: oldAt(chain), ackKey: chain.trees[0].manifestKey, state: conversationHostState() })
+        const p = make()
+        const q = make()
+        editTurn(listOf(p.db), 'A', 'edit of A on P')
+        remove(listOf(q.db), 'A')
+        q.state.tombstoned.add('A')
+        let commits = 0
+        const step = async (page: Page): Promise<string> => {
+            const head = chain.trees[chain.trees.length - 1]
+            if (page.ackKey !== head.manifestKey) {
+                const run = attemptReading(chain, { db: page.db, old: page.ack, target: leanTarget(chain, page.ack), state: page.state })
+                if (run.prepared.kind !== 'ready') {
+                    return `park:${parkReason(run)}`
+                }
+                expect(applyVerified(run.prepared.steps).result).toBe('applied')
+                runAfter(run.prepared.steps)
+                page.ack = run.next
+                page.ackKey = head.manifestKey
+                return 'took'
+            }
+            if ((await planOver(page.db, page.ack, P)).unchanged) {
+                return 'idle'
+            }
+            const tree = await encodeOver(head, page.db, chain.params)
+            chain.trees.push(tree)
+            commits++
+            page.ack = previousFrom(tree)
+            page.ackKey = tree.manifestKey
+            return 'commit'
+        }
+        const run = async (page: Page, rounds: number): Promise<string[]> => {
+            const log: string[] = []
+            for (let round = 0; round < rounds; round++) {
+                log.push(await step(page))
+            }
+            return log
+        }
+        expect(await run(q, 1)).toEqual(['commit'])
+        expect(await run(p, 3)).toEqual(['took', 'commit', 'idle'])
+        expect(await run(q, 2)).toEqual(['took', 'idle'])
+        expect(commits).toBe(2)
+        expect(idsOf(p.db)).toEqual(['A', 'B'])
+        expect(idsOf(q.db)).toEqual(['A', 'B'])
+        expect(turnsOf(listOf(q.db)[0])[1].content).toBe('edit of A on P')
+        expect(sameList(listOf(q.db), listOf(p.db))).toBe(true)
+        expect(sameList(listOf(p.db), savedOf(chain))).toBe(true)
+        expect(q.state.events).toEqual(['restored:A', 'taken:A'])
+        expect(await run(p, 1)).toEqual(['idle'])
+        expect(await run(q, 1)).toEqual(['idle'])
     })
 })
 
@@ -762,7 +1079,9 @@ describe('B copies that differ only in the assistant turn time and the record ti
 
     async function expectTaken(world: Awaited<ReturnType<typeof race>>, id: string): Promise<Attempt> {
         const { chain, db, old } = world
+        const mine = await mineBeforeOf(db, old, P)
         const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
         expect(run.state?.events).toEqual([`taken:${id}`])
         expect(sameList(listOf(db), savedOf(chain))).toBe(true)
         expect((await planOver(db, run.next, P)).unchanged).toBe(true)
@@ -794,7 +1113,9 @@ describe('B copies that differ only in the assistant turn time and the record ti
         const target = leanTarget(world.chain, world.old)
         // The prefix chunk the peer's entry names under the acknowledged key is not in the lean source: this page supplies it.
         expect(target.source.get(world.old.units.get('uct:X:0')?.key ?? '')).toBeUndefined()
+        const mine = await mineBeforeOf(world.db, world.old, P)
         const run = takeHead(world.chain, world.db, world.old, { target })
+        await expectConversationOracle(world.chain, run, mine)
         expect(run.next.units.has('uct:X:2')).toBe(true)
         expect(run.state?.events).toEqual(['taken:X'])
         expect(sameList(listOf(world.db), savedOf(world.chain))).toBe(true)
@@ -839,6 +1160,34 @@ describe('B copies that differ only in the assistant turn time and the record ti
         expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old) }))).toBe('conversations')
     })
 
+    test('N1-R1 SN1 after a converge, a write of this page\'s pre-take copy hits Guard B on its unit identities', async () => {
+        const { chain, db, old } = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100, usageTokens: 7 }]], [['X', { key: 'k1', now: 200, usageTokens: 7 }]])
+        const preTake = structuredClone(listOf(db)[0])
+        const run = takeHead(chain, db, old)
+        const guard = run.prepared.kind === 'ready' ? run.prepared.guard : []
+        const armed = createGuardB(() => 0)
+        armed.arm(guard)
+        listOf(db)[0] = preTake
+        const revert = await planOver(db, run.next, P)
+        expect(revert.written.has('uc:X')).toBe(true)
+        const hit = armed.check(revert.written, () => undefined)
+        expect(hit?.entries.map(entry => entry.kind === 'unit' ? entry.identity : entry.path)).toContain('uc:X')
+    })
+
+    test('N1-G1 SN1 no hit for the taken copy\'s plan or for a later append to it (compatibility guard: also passes without the entries)', async () => {
+        const { chain, db, old } = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100, usageTokens: 7 }]], [['X', { key: 'k1', now: 200, usageTokens: 7 }]])
+        const run = takeHead(chain, db, old)
+        const armed = createGuardB(() => 0)
+        armed.arm(run.prepared.kind === 'ready' ? run.prepared.guard : [])
+        expect(armed.check((await planOver(db, run.next, P)).written, () => undefined)).toBeNull()
+        appendTurn(listOf(db), 'X')
+        const later = await planOver(db, run.next, P)
+        expect(later.written.has('uct:X:0')).toBe(true)
+        expect(armed.check(later.written, () => undefined)).toBeNull()
+    })
+
     test('B-G8 a converge while the conversation is busy waits instead', async () => {
         const { chain, db, old } = await race([conv('X'), conv('Y')],
             [['X', { key: 'k1', now: 100 }]], [['X', { key: 'k1', now: 200 }]])
@@ -850,6 +1199,64 @@ describe('B copies that differ only in the assistant turn time and the record ti
     })
 })
 
+// ---- the test-side conversation oracle: it fails on a wrong apply ----
+
+describe('N2-S SN2 the oracle fails on a wrong apply (diagnostic)', () => {
+    test('a taken copy overwritten with this page\'s pre-take copy after a converge fails clause (a)', async () => {
+        const importScheduled = await scheduledImporter()
+        const chain = seedChain([conv('X'), conv('Y')])
+        const old = oldAt(chain)
+        const db = dbAt(chain)
+        const peerDb = dbAt(chain)
+        importScheduled(peerDb, 'X', { key: 'k1', now: 200, usageTokens: 7 })
+        await commit(chain, () => { }, peerDb)
+        importScheduled(db, 'X', { key: 'k1', now: 100, usageTokens: 7 })
+        const mine = await mineBeforeOf(db, old, P)
+        const preTake = structuredClone(listOf(db)[0])
+        const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
+        listOf(db)[0] = preTake
+        await expect(expectConversationOracle(chain, run, mine)).rejects.toThrow(/conversation X/)
+    })
+
+    test('a Flow 2 take (this page deleted A, the peer changed it) overwritten with the deleted copy fails clause (a)', async () => {
+        const chain = seedChain([conv('A'), conv('B')])
+        const old = oldAt(chain)
+        const db = dbAt(chain)
+        const deleted = structuredClone(find(listOf(db), 'A'))
+        remove(listOf(db), 'A')
+        await commit(chain, (list) => {
+            retitle(list, 'A', 'theirs')
+            editTurn(list, 'A', 'peer edit of A')
+        })
+        const mine = await mineBeforeOf(db, old, P)
+        const run = takeHead(chain, db, old)
+        await expectConversationOracle(chain, run, mine)
+        listOf(db)[0] = deleted
+        await expect(expectConversationOracle(chain, run, mine)).rejects.toThrow(/conversation A/)
+    })
+
+    test('a placeholder replaced by a copy fails clause (b), and a kept changed conversation that is gone fails clause (c)', async () => {
+        const world = await heldWorld()
+        await peerEditsY(world, 'peer edit of Y')
+        const mine = await mineBeforeOf(world.db, world.ack, P)
+        const run = takeHead(world.chain, world.db, world.ack)
+        await expectConversationOracle(world.chain, run, mine)
+        listOf(world.db)[0] = structuredClone(listOf(world.db)[0])
+        await expect(expectConversationOracle(world.chain, run, mine)).rejects.toThrow(/placeholder keeps its reference/)
+
+        const chain = seedChain([conv('A'), conv('B')])
+        const db = dbAt(chain)
+        const old = oldAt(chain)
+        editTurn(listOf(db), 'B', 'my edit of B')
+        await commit(chain, list => editTurn(list, 'A', 'peer edit of A'))
+        const mineB = await mineBeforeOf(db, old, P)
+        const taken = takeHead(chain, db, old)
+        await expectConversationOracle(chain, taken, mineB)
+        listOf(db).splice(1, 1)
+        await expect(expectConversationOracle(chain, taken, mineB)).rejects.toThrow(/still this page's object/)
+    })
+})
 // ---- the loop ----
 
 describe('R6 the real save loop takes the peer\'s change and does not commit it back', () => {

@@ -43,7 +43,7 @@ import { pluginCallGate, withWriteTurn } from "src/ts/plugins/pluginWriteTurns";
 import { MEASURE } from "src/ts/process/memory/measureFlag";
 import { startPluginRecord, type PluginRecordBuilder } from "../pluginCostMeter";
 import { incomingCharacterRefusal } from "../stubDowngrade";
-import { characterChatsProblem, chatShapeProblem, singleCharacterProblem } from "../characterWriteCheck";
+import { replacementChatsProblem, chatShapeProblem, singleCharacterProblem } from "../characterWriteCheck";
 import { isCharacterEntry } from "src/ts/storage/characterIds";
 import { isLightEntry, lightCharacterEntries, LIGHT_ENTRY_SINGLE_MESSAGE, type LightWriteCounts } from "../lightCharacters";
 import { isColdChat } from "src/ts/process/coldstorageData";
@@ -1155,13 +1155,14 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         if(isLightEntry(char)){
             throw new Error(LIGHT_ENTRY_SINGLE_MESSAGE)
         }
-        // Before the restore: a character the save codec refuses leaves an archived target as it was.
-        const chatsProblem = isCharacterEntry(char) ? characterChatsProblem(char, 'character') : null
+        // Before the restore: a character the save codec refuses leaves an archived target as it was,
+        // unless the selected slot already holds that id with the same refused shape.
+        const selected = DBState.db.characters[get(selectedCharID)]
+        const chatsProblem = isCharacterEntry(char) ? replacementChatsProblem(char, selected, 'character') : null
         if(chatsProblem !== null){
             throw new Error(chatsProblem)
         }
         // A full character over the selected archived-character placeholder restores it first.
-        const selected = DBState.db.characters[get(selectedCharID)]
         if(overwritesPlaceholder(selected, char)){
             const problem = await restoreArchivedTargets([char.chaId])
             if(problem !== null){
@@ -1573,14 +1574,15 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             if(isLightEntry(char)){
                 throw new Error(LIGHT_ENTRY_SINGLE_MESSAGE)
             }
-            // Before the restore: a character the save codec refuses leaves an archived target as it was.
-            const chatsProblem = isCharacterEntry(char) ? characterChatsProblem(char, 'character') : null
+            // Before the restore: a character the save codec refuses leaves an archived target as it was,
+            // unless the slot already holds that id with the same refused shape.
+            const slotBefore = DBState.db.characters[Object.keys(DBState.db.characters)[index]]
+            const chatsProblem = isCharacterEntry(char) ? replacementChatsProblem(char, slotBefore, 'character') : null
             if(chatsProblem !== null){
                 throw new Error(chatsProblem)
             }
             // A full character over an archived-character placeholder restores it first; the slot is read
             // again afterwards, because the list may have changed while the restore waited.
-            const slotBefore = DBState.db.characters[Object.keys(DBState.db.characters)[index]]
             if(overwritesPlaceholder(slotBefore, char)){
                 const problem = await restoreArchivedTargets([char.chaId])
                 if(problem !== null){

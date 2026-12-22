@@ -1,7 +1,7 @@
 import type { JsonObject } from '../../blockFrame'
 import type { Database, botPreset } from '../../database.svelte'
 import { get } from 'svelte/store'
-import { plainObject, type ListDerivation, type PreviousEncoding } from '../codec'
+import { heldUnitKeysOf, plainObject, type ListDerivation, type PreviousEncoding } from '../codec'
 import type { Store2Backend } from '../backend/types'
 import type { Store2Read } from '../backend/types'
 import type { CommitKey, KeyEnv } from '../format'
@@ -138,9 +138,11 @@ function loadRealHost(): Promise<FastForwardHost> {
             ])
             return {
                 conversationBusyHere: session.conversationBusyHere,
+                conversationUnwindingHere: session.conversationUnwindingHere,
                 forgetConversationDeletedElsewhere: session.forgetConversationDeletedElsewhere,
                 reloadOpenConversation: session.reloadOpenConversation,
                 isConversationTombstoned: store.isConversationTombstoned,
+                untombstoneConversation: store.untombstoneConversation,
             }
         })
         return {
@@ -200,7 +202,7 @@ function waitBlocked(waits: WaitOn, host: FastForwardHost, port: FastForwardPort
     const owners = port.replyOwners?.() ?? new Set<string>()
     return waits.chars.some(chaId => writing.chars.has(chaId) || owners.has(chaId))
         || waits.chats.some(([chaId, chatId]) => writing.chats.get(chaId)?.has(chatId) === true)
-        || waits.conversations.some(id => host.conversations?.busy(id) === true)
+        || waits.conversations.some(id => host.conversations?.busy(id) === true || host.conversations?.unwinding(id) === true)
 }
 
 function hostOf(): Promise<FastForwardHost> {
@@ -249,9 +251,11 @@ export function createFastForward(options: FastForwardOptions): FastForward {
         if (cached !== null && cached.key === targetKey) {
             tree = cached.tree
         } else {
-            let read = await readPeerTree(options.backend, targetKey, encoder.acknowledged())
+            // The units this page's placeholders name are carried by reference: the read never asks the store for them.
+            const heldKeys = heldUnitKeysOf(port.getDatabase())
+            let read = await readPeerTree(options.backend, targetKey, encoder.acknowledged(), heldKeys)
             if (read.status === 'moved') {
-                read = await readPeerTree(options.backend, targetKey, encoder.acknowledged())
+                read = await readPeerTree(options.backend, targetKey, encoder.acknowledged(), heldKeys)
             }
             switch (read.status) {
                 case 'park':

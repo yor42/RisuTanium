@@ -138,6 +138,38 @@ function heldUnitsOf(entry: JsonObject): ReusableUnit[] | undefined {
 }
 
 /**
+ * The keys of every unit the page's placeholders name. It runs ahead of a peer read and never decides anything: a list or
+ * an entry that does not read contributes nothing (the merge parks a list it cannot read), and a readable conversation is
+ * never copied.
+ */
+export function heldUnitKeysOf(db: Database): Set<string> {
+    const keys = new Set<string>()
+    const list: unknown = db.utilityConversations
+    if (!Array.isArray(list)) {
+        return keys
+    }
+    for (const value of list) {
+        if (typeof value !== 'object' || value === null) {
+            continue
+        }
+        const { turns, storedEntry } = value as { turns?: unknown, storedEntry?: unknown }
+        if (Array.isArray(turns)) {
+            continue
+        }
+        try {
+            for (const unit of heldUnitsOf(plainObject(storedEntry, 'storedEntry')) ?? []) {
+                keys.add(unit.key)
+            }
+        } catch (error) {
+            if (!(error instanceof CodecInputError)) {
+                throw error
+            }
+        }
+    }
+    return keys
+}
+
+/**
  * The chunks of a turn list: sealed before the turn that would take the canonical list over `cap`, a larger turn alone
  * in its own chunk. Boundaries depend only on earlier turns, so an append rewrites the last chunk (or adds one) and
  * removing a tail moves no earlier boundary. No turns give no chunk.

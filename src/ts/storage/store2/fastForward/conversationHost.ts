@@ -7,11 +7,15 @@ export interface ConversationHostModules {
      * busy period of a conversation may await a commit: the wait has no cap, so that would deadlock the page's saves.
      */
     conversationBusyHere(id: string): boolean
+    /** A run of the conversation has not ended, aborted or not: its late settle may still write. */
+    conversationUnwindingHere(id: string): boolean
     /** Tombstones the id, aborts its runs and clears the open view when it shows this conversation. */
     forgetConversationDeletedElsewhere(id: string): void
     /** Re-derives the open view from the saved copy; false when nothing was reloaded. */
     reloadOpenConversation(id: string): boolean
     isConversationTombstoned(id: string): boolean
+    /** Lifts the tombstone of an id whose peer copy the fast-forward took back. */
+    untombstoneConversation(id: string): void
 }
 
 /**
@@ -28,7 +32,9 @@ export async function conversationHostOf(load: () => Promise<ConversationHostMod
     }
     return {
         busy: id => modules.conversationBusyHere(id),
+        unwinding: id => modules.conversationUnwindingHere(id),
         tombstoned: id => modules.isConversationTombstoned(id),
+        restored: id => modules.untombstoneConversation(id),
         taken: (id) => { modules.reloadOpenConversation(id) },
         dropped: id => modules.forgetConversationDeletedElsewhere(id),
     }

@@ -61,8 +61,15 @@ export interface ConversationFastForwardHost {
      * page's saves.
      */
     busy(id: string): boolean
-    /** This page deleted the id and a later send must not re-create it: a peer add of it parks. */
+    /**
+     * A run of this conversation has not ended, aborted or not: a take that lifts this page's tombstone of it waits until
+     * none is left, so the late settle of a run the deletion aborted is refused while the tombstone stands.
+     */
+    unwinding(id: string): boolean
+    /** This page deleted the id and a later send must not re-create it: a peer copy of it replaces the deletion. */
     tombstoned(id: string): boolean
+    /** The merge took the peer's copy of a conversation this page deleted: the id's tombstone is lifted. Runs before `taken`. */
+    restored(id: string): void
     /** The merge replaced or added this conversation (the open view reloads from the merged copy). */
     taken(id: string): void
     /** The merge removed this conversation (the id is tombstoned and the open view closes). */
@@ -1112,6 +1119,8 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     // change and parks the rest; a change to one a reply is running in makes the whole run wait (the merge then takes and
     // drops nothing). The writer parameters are those of this build unless a test names the peer's.
     const conversationWaits: string[] = []
+    /** Units of a taken conversation the peer's source lacks: they are read and the run decides again. */
+    const conversationNeeds: EntityUnit[] = []
     if (!sameKeyLists(baseObjects.manifest.fixed.utilityConversations, nextObjects.manifest.fixed.utilityConversations)) {
         const merged = mergeConversations({
             db, old, target, next, host: host.conversations, params: { ...DEFAULT_CONVERSATION_PARAMS, ...input.conversationParams },
@@ -1121,6 +1130,8 @@ export function prepareFastForward(input: PrepareInput): Prepared {
         }
         if (merged.kind === 'wait') {
             conversationWaits.push(...merged.ids)
+        } else if (merged.kind === 'need') {
+            conversationNeeds.push(...merged.units)
         } else {
             steps.push(...merged.steps)
             guard.push(...merged.guard)
@@ -1246,7 +1257,7 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     const removedSlots = new Set<Slot>()
     const replacedBy = new Map<Slot, Placed>()
     const oracle: Array<() => boolean> = []
-    const needUnits: EntityUnit[] = []
+    const needUnits: EntityUnit[] = [...conversationNeeds]
     const marked: string[] = []
     /** The characters this page removed whose peer-side change a row already decided (collect mode). */
     const handledHere = new Set<string>()
