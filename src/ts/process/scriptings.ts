@@ -29,6 +29,7 @@ import { clearSupaMemoryIfEmpty, withSupaRepoint } from "./memory/supaResume";
 import { clearAltOnFullClear, reattachOrphans } from "./chatTree";
 import { countLuaScripts } from "./luaScriptCount";
 import { detach } from "./abortRace";
+import { firstMessageOf } from "./firstMessage";
 import { MEASURE } from "./memory/measureFlag";
 import { noteLuaCall } from "./chatPhaseRing";
 import { noteEditDisplayCall, noteEditDisplayPass, type EditDisplaySink } from "./editDisplayMeasure";
@@ -1033,8 +1034,20 @@ export async function runScripted(code:string, arg:{
                 markWriteFor(ScriptingEngineState)
             })
 
-            declareAPI('getCharacterFirstMessage', (id:string) => {
-                return ownerFor(ScriptingEngineState)?.firstMessage
+            declareAPI('getCharacterFirstMessage', (id:string, index?:number|null) => {
+                const owner = ownerFor(ScriptingEngineState)
+                if(!owner){
+                    return undefined
+                }
+                if(index === undefined || index === null || index === -1){
+                    return owner.firstMessage
+                }
+                // Any other index must name an existing alternate greeting;
+                // an out-of-range or non-integer index reads as empty.
+                if(typeof index === 'number' && Number.isInteger(index)){
+                    return owner.alternateGreetings?.[index] ?? ''
+                }
+                return ''
             })
 
             declareAPI('setCharacterFirstMessage', (id:string, data:string) => {
@@ -1353,7 +1366,7 @@ export async function runScripted(code:string, arg:{
                     pointer--
                 }
 
-                return selchar?.firstMessage
+                return selchar ? firstMessageOf(selchar, chat) : undefined
             })
 
             declareAPI('getUserLastMessage', (id: string) => {

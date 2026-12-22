@@ -21,7 +21,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 })
 
 import { DBState } from 'src/ts/stores.svelte'
-import { movePlugin } from '../pluginOrder'
+import { movePlugin, movePluginTo } from '../pluginOrder'
 
 function entry(name: string, over: Partial<RisuPlugin> = {}): RisuPlugin {
     return {
@@ -97,5 +97,55 @@ describe('movePlugin', () => {
         flushSync()
         stop()
         expect(seen[seen.length - 1]).toEqual(['b', 'a'])
+    })
+})
+
+describe('movePluginTo', () => {
+    // Gap g is the line before row g: 0 is above the first row, the list length is below the last.
+    test.each([
+        ['first to the end', 0, 4, ['b', 'c', 'd', 'a']],
+        ['last to the start', 3, 0, ['d', 'a', 'b', 'c']],
+        ['a middle row down', 1, 3, ['a', 'c', 'b', 'd']],
+        ['a middle row up', 2, 1, ['a', 'c', 'b', 'd']],
+    ])('%s moves the same objects and drops nothing', (_label, from, gap, expected) => {
+        install([entry('a'), entry('b'), entry('c'), entry('d')])
+        const before = [...DBState.db.plugins]
+        expect(movePluginTo(DBState.db.plugins[from], gap)).toBe('moved')
+        expect(names()).toEqual(expected)
+        expect(DBState.db.plugins.every((plugin) => before.includes(plugin))).toBe(true)
+        expect(DBState.db.plugins).toHaveLength(4)
+        expect(reload.loadPlugins).not.toHaveBeenCalled()
+    })
+
+    test.each([
+        ['the gap above the row', 1, 1],
+        ['the gap below the row', 1, 2],
+        ['a gap past the end', 1, 5],
+        ['a negative gap', 1, -1],
+        ['a gap that is not a whole number', 1, 1.5],
+    ])('%s leaves the list as it is', (_label, from, gap) => {
+        install([entry('a'), entry('b'), entry('c'), entry('d')])
+        const list = DBState.db.plugins
+        expect(movePluginTo(DBState.db.plugins[from], gap)).toBe('unchanged')
+        expect(DBState.db.plugins).toBe(list)
+        expect(names()).toEqual(['a', 'b', 'c', 'd'])
+    })
+
+    test('an entry that is not listed is not moved', () => {
+        install([entry('a'), entry('b')])
+        expect(movePluginTo(entry('a'), 2)).toBe('unchanged')
+        expect(names()).toEqual(['a', 'b'])
+    })
+
+    test('the list is reassigned through the database object, so the change is observable', () => {
+        install([entry('a'), entry('b'), entry('c')])
+        const seen: string[][] = []
+        const stop = $effect.root(() => {
+            $effect(() => { seen.push(DBState.db.plugins.map((plugin) => plugin.name)) })
+        })
+        movePluginTo(DBState.db.plugins[0], 3)
+        flushSync()
+        stop()
+        expect(seen[seen.length - 1]).toEqual(['b', 'c', 'a'])
     })
 })

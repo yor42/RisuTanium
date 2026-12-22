@@ -17,14 +17,35 @@ export function movePlugin(target: RisuPlugin, step: -1 | 1): 'moved' | 'unchang
     if (!Array.isArray(plugins)) {
         return 'unchanged'
     }
-    const from = plugins.indexOf(target)
-    const to = from + step
-    if (from === -1 || to < 0 || to >= plugins.length) {
+    return place(plugins, target, plugins.indexOf(target) + step)
+}
+
+/**
+ * Moves `target` to the line before row `gap` (0 is above the first row, the list length is below the last), re-found by
+ * reference like `movePlugin`. A gap directly above or below the entry, outside the list or not a whole number, and an
+ * entry that is gone, are 'unchanged': nothing is written.
+ */
+export function movePluginTo(target: RisuPlugin, gap: number): 'moved' | 'unchanged' {
+    const plugins = DBState.db.plugins
+    if (!Array.isArray(plugins)) {
         return 'unchanged'
     }
-    const next = [...plugins]
-    next[from] = plugins[to]
-    next[to] = plugins[from]
+    const from = plugins.indexOf(target)
+    if (from === -1 || !Number.isInteger(gap) || gap < 0 || gap > plugins.length || gap === from || gap === from + 1) {
+        return 'unchanged'
+    }
+    return place(plugins, target, gap > from ? gap - 1 : gap)
+}
+
+// The one write both moves share: the same entry objects in a new array, assigned through the database proxy so the
+// plugins block is marked changed.
+function place(plugins: RisuPlugin[], target: RisuPlugin, to: number): 'moved' | 'unchanged' {
+    const from = plugins.indexOf(target)
+    if (from === -1 || to < 0 || to >= plugins.length || to === from) {
+        return 'unchanged'
+    }
+    const next = plugins.filter((entry) => entry !== target)
+    next.splice(to, 0, target)
     DBState.db.plugins = next
     return 'moved'
 }

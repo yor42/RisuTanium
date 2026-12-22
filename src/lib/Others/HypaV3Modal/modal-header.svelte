@@ -133,14 +133,14 @@
   }
 </script>
 
-<div data-part="modal-header" class="flex items-center justify-between mb-2 sm:mb-4">
+<div data-part="modal-header" class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-2 sm:mb-4">
   <!-- Modal Title -->
-  <h1 data-part="modal-title" class="text-lg font-semibold sm:text-2xl text-textcolor">
+  <h1 data-part="modal-title" class="min-w-0 break-words text-lg font-semibold sm:text-2xl text-textcolor">
     {language.hypaV3Modal.titleLabel}
   </h1>
 
   <!-- Buttons Container -->
-  <div data-part="modal-controls" class="flex items-center gap-2">
+  <div data-part="modal-controls" class="flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2 ml-auto">
     <!-- Open Search Button -->
     <button data-part="modal-action"
       class="p-2 transition-colors text-textcolor2 hover:text-textcolor"
@@ -286,7 +286,7 @@
 
     <!-- Close Modal Button -->
     <button data-part="modal-close"
-      class="p-2 transition-colors text-textcolor2 hover:text-textcolor"
+      class="shrink-0 p-2 transition-colors text-textcolor2 hover:text-textcolor"
       tabindex="-1"
       aria-label={language.uiCommon.close}
       onclick={closeModal}

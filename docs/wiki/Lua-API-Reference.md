@@ -38,7 +38,7 @@ These are the access levels, from the "permission tiers" section of [[Lua Script
 | `removeChat(id, index)` | index: number | Removes one message. **Fork difference:** It keeps the [[SupaMemory]] resume point valid. See [[SupaMemory#when-messages-are-removed]]. <!-- src/ts/process/scriptings.ts:355-366 --> | Safe |
 | `addChat(id, role, value)` | role (`'user'`, otherwise `'char'`), value: string | Appends a message | Safe |
 | `insertChat(id, index, role, value)` | index, role, value | Inserts a message at the index | Safe |
-| `getCharacterLastMessage(id)` | none | The text of the most recent `char`-role message in the chat of the call. If there is none, the first message of the owner of that chat. Inside a trigger run or `editInput`, "the chat of the call" is the own chat of the run. The app reads it fresh on every call. It does not hold it from the start of the call. Outside a run, it is the chat of the selected character. | None |
+| `getCharacterLastMessage(id)` | none | The text of the most recent `char`-role message in the chat of the call. If there is none, the first message the chat shows: its selected alternate greeting, or the owner's default first message. Inside a trigger run or `editInput`, "the chat of the call" is the own chat of the run. The app reads it fresh on every call. It does not hold it from the start of the call. Outside a run, it is the chat of the selected character. | None |
 | `getUserLastMessage(id)` | none | The text of the most recent `user`-role message, or `''` | None |
 | `getAuthorsNote(id)` | none | The author's note of the chat, or `''` | None |
 <!-- src/ts/process/scriptings.ts:52-57, 288-404, 406-416, 433-502, 882-884, 1149-1192, 1483-1497 -->
@@ -77,7 +77,7 @@ Edge cases:
 | `setName(id, name)` | name: string | Throws if it is not a string | Safe |
 | `getDescription(id)` | none | The description of the owner of the call, with the same origin rule as `getName`. Throws if the owner is a group. | Safe |
 | `setDescription(id, desc)` | desc: string | Throws if it is a group. Throws `'Invalid data type'` when `desc` is not a string. | Safe |
-| `getCharacterFirstMessage(id)` | none | The first message of the owner of the call, with the same origin rule as `getName` | None |
+| `getCharacterFirstMessage(id, index)` | none | The first message of the owner of the call, with the same origin rule as `getName`. `index` is optional: leave it out or pass `-1` for the default first message, or pass `0` or higher for that alternate greeting. An index with no alternate greeting (out of range, or not a whole number) returns an empty string. | None |
 | `setCharacterFirstMessage(id, data)` | data: string | `true` or `false` | Safe |
 | `getPersonaName(id)` | none | The display name of the active persona | None |
 | `getPersonaDescription(id)` | none | The persona prompt, parsed as CBS against the owner of the call. With an origin, that is the own owner of the run. Without one, it is the selected character. | None |
