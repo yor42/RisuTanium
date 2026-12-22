@@ -245,6 +245,17 @@ Test-Result 'CG-N2 --name non-ASCII' ($r.rc -eq '2' -and (Get-Calls).Count -eq 0
 $r = Invoke-Pick $pg[0] @('--name', 'nothing-here') $frontDui $adjDui $fxSel
 $r2 = Invoke-Pick $pg[0] @('--name', 'c850-card.png') $frontDui $adjDui $fxSel '0' -Keep
 Test-Result 'CG-N3 --name no-match then locked' ($r.rc -eq '3' -and $r2.rc -eq '98' -and (Get-Calls).Count -eq 0) ('-> ' + $r.rc + ' then ' + $r2.rc)
+# Recent-first picker (#2737): the file is not listed on Recent (no-match), but the same name is found once the search route has listed it
+# (pick --id option_menu_search, tap, input text, then pick --name). Compatibility guard: both outcomes are the existing --name behaviour.
+$leafRecentRow = New-Leaf 'local-20261222.rtb' 'android:id/title' '[189,871][526,938]'
+$leafSearchBtn = New-Leaf '' 'com.android.documentsui:id/option_menu_search' '[799,84][933,210]'
+$leafProbe = New-Leaf 'g2737-probe.rtb' 'android:id/title' '[189,871][526,938]'
+$fxRecent = Write-Fixture 'recent2737' @($leafSearchBtn, $leafRecentRow)
+$fxSearch = Write-Fixture 'search2737' @($leafProbe)
+$r = Invoke-Pick $pg[0] @('--name', 'g2737-probe.rtb') $frontDui $adjDui $fxRecent
+Test-Result 'N-2737 Recent dump without the file is a no-match' ($r.rc -eq '3' -and $r.out -match 'no-match') ('-> ' + $r.rc)
+$r = Invoke-Pick $pg[0] @('--name', 'g2737-probe.rtb') $frontDui $adjDui $fxSearch
+Test-Result 'N-2737 search-result dump matches the file' ($r.rc -eq '0' -and $r.out -match 'match bounds=\[189,871\]\[526,938\]') ('-> ' + $r.rc)
 
 # ---- RM: the README claim about rm ----
 function Invoke-Adb([string]$ser, [string[]]$adbArgs) {
