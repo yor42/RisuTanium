@@ -2,6 +2,7 @@ import { sha256Hex } from 'src/ts/assetHash'
 import { connectionKey, hasPendingConnectionKey, VaultKeyUnavailableError, wrappedOf } from 'src/ts/connections/keyVaultStore.svelte'
 import { slotConnection, type Connection } from 'src/ts/connections/connections'
 import { LLMFormat } from 'src/ts/model/modellist'
+import { isPluginModel } from 'src/ts/model/pluginModel'
 import { assertNoSecretRef } from 'src/ts/secretRef'
 import { canonicalJson } from 'src/ts/storage/store2/format/canonicalJson'
 import type { JsonObject } from 'src/ts/storage/blockFrame'
@@ -312,7 +313,7 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
         return refuse('unarmed')
     }
     const copy = resolved.copy
-    if (copy.model.startsWith('pluginmodel:::')) {
+    if (isPluginModel(copy.model)) {
         return refuse('needs-plugin')
     }
     const formated = promptMessages(copy, saved, text)

@@ -112,14 +112,15 @@ describe('A2-T9 the entry of each supported format', () => {
         expect(body.messages.slice(1).map((message) => message.content)).toEqual(['earlier question', 'earlier answer', 'good morning'])
     })
 
-    test('the preview is asked for exactly as a run asks: streaming, no tools, no plugins, previewBody, the reply cap', async () => {
+    test('S1 the preview is asked for exactly as a run asks: streaming, no tools, plugin models not blocked, previewBody, the reply cap', async () => {
         const seen: unknown[] = []
         await ready()
         p.script.seen = seen
         await prepare()
         const arg = seen[0] as Record<string, unknown>
-        expect(arg).toMatchObject({ previewBody: true, forceStreaming: true, useStreaming: true, tools: [], blockPlugins: true, noMultiGen: true, noJsonSchema: true, extractJson: '', usagePurpose: 'utility', maxTokens: 1000 })
+        expect(arg).toMatchObject({ previewBody: true, forceStreaming: true, useStreaming: true, tools: [], noMultiGen: true, noJsonSchema: true, extractJson: '', usagePurpose: 'utility', maxTokens: 1000 })
         expect(arg.usageSink).toBeUndefined()
+        expect(arg.blockPlugins).toBeUndefined()
         expect(rig.request).toHaveBeenCalledTimes(1)
     })
 

@@ -248,6 +248,11 @@ describe('IrisModal unsupported-model notice and controls', () => {
         expect(normalized(target)).toContain(languageKorean.iris.unsupportedModel)
     })
 
+    test('regression reproducer: the English unsupported-model line does not mention plugins', () => {
+        expect(languageEnglish.iris.unsupportedModel.toLowerCase()).not.toContain('plugin')
+        expect(languageEnglish.iris.pluginModelNoTools.toLowerCase()).toContain('plugin')
+    })
+
     test('guard: no unsupported-model line is shown for a supported model', async () => {
         const target = await mountIris('vi', 'supported-model')
         expect(normalized(target)).not.toContain(languageVietnamese.iris.unsupportedModel)

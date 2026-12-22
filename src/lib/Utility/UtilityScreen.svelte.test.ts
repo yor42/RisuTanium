@@ -55,7 +55,7 @@ vi.mock('src/ts/model/modellist', async () => {
         LLMFormat: types.LLMFormat,
         getModelInfo: (id: string) => ({
             id,
-            format: id.startsWith('pluginmodel:::') ? types.LLMFormat.Plugin : types.LLMFormat.OpenAICompatible,
+            format: id.startsWith('pluginmodel:::') ? types.LLMFormat.Plugin : id.startsWith('mistral') ? types.LLMFormat.Mistral : types.LLMFormat.OpenAICompatible,
         }),
         isResolvedModelId: () => true,
     }
@@ -295,11 +295,11 @@ describe('sending, stopping and errors', () => {
     })
 
     test('(R) a model refusal shows its text, keeps the typed input and adds no turn', async () => {
-        seed([{ ...GOOD, model: 'pluginmodel:::x' }])
+        seed([{ ...GOOD, model: 'mistral-x' }])
         const root = open(UtilityScreen)
 
         await pickAndSend(root, 'hello')
-        await vi.waitFor(() => expect(root.textContent).toContain('plugin'))
+        await vi.waitFor(() => expect(root.textContent).toContain(language.utility.refusalFormat))
         flushSync()
 
         expect(utilityConversation.turns).toEqual([])

@@ -239,13 +239,13 @@ describe('T21: the summary request and its golden prompts', () => {
         ])
         expect(summary).toMatchObject({
             staticModel: 'gpt4o',
-            blockPlugins: true,
             tools: [],
             useStreaming: false,
             noMultiGen: true,
             usagePurpose: 'utility',
             maxTokens: 8192,
         })
+        expect(summary.blockPlugins).toBeUndefined()
         expect(summary.toolLoop).toBeUndefined()
         expect(summary.temperatureOverride).toBeUndefined()
         expect(typeof summary.usageSink).toBe('function')
@@ -485,6 +485,70 @@ describe('T21: the summary request and its golden prompts', () => {
 
         expect(utilityConversation.compactionNote).toBe('failed')
         expect(utilityConversation.compaction).toBeNull()
+    })
+
+    describe('a plugin model answers the summary with a stream', () => {
+        const chunked = (chunks: Array<Record<string, string>>, failAfter: boolean): ReadableStream<Record<string, string>> => {
+            let index = 0
+            return new ReadableStream({
+                pull(controller) {
+                    if (index < chunks.length) {
+                        controller.enqueue(chunks[index])
+                        index += 1
+                        return
+                    }
+                    if (failAfter) {
+                        controller.error(new Error('provider dropped'))
+                        return
+                    }
+                    controller.close()
+                },
+            })
+        }
+
+        beforeEach(() => {
+            db().taskPresets[0].model = 'custom'
+            h.limit.mockReturnValue(undefined)
+        })
+
+        test('(R) the cumulative chunks are collected and the last text is stored, with the request not blocked', async () => {
+            await history(2)
+            h.limit.mockReturnValue(1000)
+            h.script.summary = async () => ({ type: 'streaming', result: chunked([{ '0': 'SUMM' }, { '0': 'SUMMARY STREAMED' }], false) })
+
+            await sendUtility('p1', 'q')
+
+            expect(argOf(summaryCalls()[0]).blockPlugins).toBeUndefined()
+            expect(utilityConversation.compaction?.summary).toBe('SUMMARY STREAMED')
+            expect(utilityConversation.compactionNote).toBe('compacted')
+            expect(utilityConversation.turns.at(-1)).toMatchObject({ state: 'done', content: 'reply' })
+        })
+
+        test('a stream that fails after its first chunk is a failed note and the turn still completes', async () => {
+            await history(2)
+            h.limit.mockReturnValue(1000)
+            h.script.summary = async () => ({ type: 'streaming', result: chunked([{ '0': 'SUMM' }, { '0': 'SUMMARY ST' }], true) })
+
+            await sendUtility('p1', 'q')
+
+            expect(utilityConversation.compactionNote).toBe('failed')
+            expect(utilityConversation.compaction).toBeNull()
+            expect(mainCalls()).toHaveLength(1)
+            expect(utilityConversation.turns.at(-1)).toMatchObject({ state: 'done', content: 'reply' })
+            expect(utilityConversation.runId).toBeNull()
+        })
+
+        test('a stream that closes with no chunk is a failed note', async () => {
+            await history(2)
+            h.limit.mockReturnValue(1000)
+            h.script.summary = async () => ({ type: 'streaming', result: chunked([], false) })
+
+            await sendUtility('p1', 'q')
+
+            expect(utilityConversation.compactionNote).toBe('failed')
+            expect(utilityConversation.compaction).toBeNull()
+            expect(mainCalls()).toHaveLength(1)
+        })
     })
 
     test('a stop during the summary request stores nothing, sends no main request and ends the turn stopped', async () => {

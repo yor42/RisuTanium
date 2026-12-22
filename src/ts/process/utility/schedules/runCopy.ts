@@ -153,13 +153,13 @@ export function outcomesNotKeptText(count: number): string {
 }
 
 /** The groups of refusals to prepare a run that a person is told about; the silent ones (`none` below) are the person's own choice or a full day. */
-export type PrepareGroup = 'key' | 'connection' | 'too-large' | 'conversation' | 'generic'
+export type PrepareGroup = 'key' | 'connection' | 'page-only' | 'too-large' | 'conversation' | 'generic'
 
 /** Every refusal reason in its group. A new reason fails the type check until it is placed here. */
 const PREPARE_GROUP: Readonly<Record<PrepareRefusal, PrepareGroup | 'none'>> = {
     'secret-ref': 'key', 'key-unknown': 'key', 'key-not-wrapped': 'key', 'key-reentry': 'key', 'multi-line-key': 'key',
     'key-mismatch': 'key', 'placement': 'key', 'tripwire': 'key',
-    'format': 'connection', 'vertex': 'connection', 'bedrock': 'connection', 'http': 'connection', 'needs-plugin': 'connection',
+    'format': 'connection', 'vertex': 'connection', 'bedrock': 'connection', 'http': 'connection', 'needs-plugin': 'page-only',
     'needs-tools': 'connection', 'header-control': 'connection',
     'too-large': 'too-large',
     'conversation': 'conversation',
@@ -177,6 +177,7 @@ export function prepareRefusedText(group: PrepareGroup): string {
     switch (group) {
         case 'key': return language.scheduledRuns.prepareRefusedKey
         case 'connection': return language.scheduledRuns.prepareRefusedConnection
+        case 'page-only': return language.scheduledRuns.prepareRefusedPageOnly
         case 'too-large': return language.scheduledRuns.prepareRefusedTooLarge
         case 'conversation': return language.scheduledRuns.prepareRefusedConversation
         case 'generic': return language.scheduledRuns.prepareRefusedGeneric

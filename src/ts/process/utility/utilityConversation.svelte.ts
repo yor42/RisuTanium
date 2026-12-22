@@ -1,5 +1,7 @@
 import { language } from 'src/lang'
-import { getModelInfo, LLMFormat } from '../../model/modellist'
+import { getModelInfo, isResolvedModelId, LLMFormat } from '../../model/modellist'
+import { isPluginModel } from '../../model/pluginModel'
+import { collectStreamText } from '../request/streamText'
 import type { Database } from '../../storage/database.svelte'
 import { getPageStorageMode } from '../../storage/pageStorageMode'
 import { isAndroidTransport, isDesktopTransport } from '../../storage/tauriByteTransport'
@@ -122,7 +124,8 @@ export async function resolveRunFolder(workspaceId: string): Promise<RunFolder> 
  * (`conversations/conversationStore.ts`). A conversation that runs unsaved is lost on reload. A send builds
  * its request from the preset and the turns alone and calls `requestChatDataMain` with a pinned model, so no chat,
  * character, persona, lorebook or trigger can reach the body. Calling `requestChatDataMain` directly skips the before and
- * after request hooks, and `blockPlugins` refuses plugin model providers. V3 body interceptors with the replacer grant
+ * after request hooks. A plugin model provider is accepted but its run is tool-free: no workspace, server, folder, built-in or
+ * app-data tool is advertised or registered, and a notice says so when the run would otherwise have had them. V3 body interceptors with the replacer grant
  * still see and can replace the body of an unbound Utility run without a workspace, but never of a run with a workspace, of a run bound to an assistant or of a Hybrid run. Without a workspace, only the pure
  * built-in tools are advertised, and only when the device switch is on and the model's format carries tools (`pureToolsAllowed`);
  * otherwise `tools` is `[]`. A run that advertises any tool is not streamed, and a run that advertises none streams.
@@ -534,10 +537,10 @@ export function utilityRefusal(preset: Pick<TaskPreset, 'model'>, db: Pick<Datab
     if (preset.model === '') {
         return language.utility.refusalNoModel
     }
-    const info = getModelInfo(preset.model)
-    if (preset.model.startsWith('pluginmodel:::') || info.format === LLMFormat.Plugin) {
-        return language.utility.refusalPluginModel
+    if (isPluginModel(preset.model)) {
+        return isResolvedModelId(preset.model) ? null : language.pluginProviderNotFound
     }
+    const info = getModelInfo(preset.model)
     const format = preset.model === 'reverse_proxy' ? effectiveProxyFormat(pin, db) : info.format
     if (format === undefined || !UTILITY_FORMATS.includes(format)) {
         return language.utility.refusalFormat
@@ -944,9 +947,9 @@ export function suppressesInterceptors(mode: UtilityMode, workspaceId: string | 
  */
 async function runCompaction(run: UtilityRun, conversationId: string, mode: UtilityMode, preset: PresetCopy, limits: UtilityLimits, target: CompactionTarget, input: CompactionInput): Promise<CompactionOutcome> {
     const summaryBytes = effectiveSummaryBytes(limits)
-    let result: requestDataResponse
+    let text: string | null
     try {
-        result = await requestWithPreset(preset, {
+        const result = await requestWithPreset(preset, {
             formated: assembleCompactionPrompt(input.previousSummary, input.turns),
             bias: {},
             tools: [],
@@ -955,10 +958,17 @@ async function runCompaction(run: UtilityRun, conversationId: string, mode: Util
             maxTokens: summaryMaxTokens(preset.maxTokens, summaryBytes),
             extractJson: '',
             noJsonSchema: true,
-            blockPlugins: true,
             usagePurpose: mode,
             usageSink: (entry) => addUsageTo(conversationId, entry),
         }, run.signal)
+        // A plugin provider answers with a stream whatever `useStreaming` says; reading it is part of this best-effort step, so a
+        // stream that fails mid-read ends here as a failed or aborted summary and never reaches the send.
+        if (result.type === 'streaming') {
+            text = await collectStreamText(result.result, run.signal)
+        }
+        else {
+            text = result.type === 'success' && typeof result.result === 'string' ? result.result : null
+        }
     }
     catch {
         return run.signal.aborted ? { status: 'aborted' } : { status: 'failed' }
@@ -966,10 +976,10 @@ async function runCompaction(run: UtilityRun, conversationId: string, mode: Util
     if (run.signal.aborted) {
         return { status: 'aborted' }
     }
-    if (result.type !== 'success' || typeof result.result !== 'string') {
+    if (text === null) {
         return { status: 'failed' }
     }
-    const checked = checkSummary(result.result, summaryBytes)
+    const checked = checkSummary(text, summaryBytes)
     if (!checked.ok) {
         return { status: 'failed' }
     }
@@ -1944,7 +1954,10 @@ async function runSendWith(
             // name. A script is offered only with a workspace, in Utility and in Hybrid alike.
             let serverTools: AdvertisedTool[] = []
             let scriptTools: AdvertisedTool[] = []
-            if (workspaceId !== null) {
+            // A plugin provider receives no tools, so nothing is listed, resolved or registered for it; the workspace's
+            // instructions and context rules still reach the prompt.
+            const toolFree = isPluginModel(preset.model)
+            if (workspaceId !== null && !toolFree) {
                 const scripts = await listWorkspaceScriptTools(workspaceId)
                 scriptTools = scripts.tools
                 const listing = await listWorkspaceServerTools({ mode, workspaceId, toolLoop, reservedNames: scripts.names })
@@ -1961,7 +1974,7 @@ async function runSendWith(
             // native root check, before any workspace text is read. A folder that is gone or unreadable gives one toast and
             // the run goes on without folder tools.
             let runFolder: ToolLoopFolder | null = null
-            if (workspaceId !== null) {
+            if (workspaceId !== null && !toolFree) {
                 const resolved = await resolveRunFolder(workspaceId)
                 if (run.signal.aborted) {
                     turn.state = 'stopped'
@@ -1989,7 +2002,7 @@ async function runSendWith(
             // loop registered in this one synchronous step, so a call never meets one without the other; `allowed` re-reads the switch
             // at every call, so turning it off, or deleting the assistant, refuses the run's next call.
             const assistantId = prepared.assistantId
-            const appDataInput: AppDataRunInput | null = assistantId !== null && readsAppDataFor(assistantId)
+            const appDataInput: AppDataRunInput | null = !toolFree && assistantId !== null && readsAppDataFor(assistantId)
                 ? {
                     target: appDataTargetAtStart,
                     asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsAppDataFor(assistantId), onStop: () => { abortUtilityRun(run.id) } }),
@@ -1997,8 +2010,15 @@ async function runSendWith(
                     ...(readingEpochAtStart === null ? {} : { targetHeld: () => readingEpoch() === readingEpochAtStart }),
                 }
                 : null
-            const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate, appData: appDataInput !== null })
+            const scope = toolFree
+                ? buildTurnScope({ mode, workspace: null })
+                : buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate, appData: appDataInput !== null })
             applyTurnScope(toolLoop, scope)
+            // The notice is shown only when the run would otherwise have had tools: a workspace, the built-in switch, or an
+            // assistant that reads app data.
+            if (toolFree && utilityConversation.runId === run.id && (workspaceId !== null || builtinToolsEnabled() || (assistantId !== null && readsAppDataFor(assistantId)))) {
+                utilityConversation.serverNotices = [{ key: 'plugin-model-no-tools', text: language.pluginModelNoTools }]
+            }
             if (appDataInput !== null) {
                 registerAppDataRun(toolLoop, appDataInput)
             }
@@ -2288,7 +2308,6 @@ async function runSendWith(
                 temperatureOverride: preset.temperature,
                 extractJson: '',
                 noJsonSchema: true,
-                blockPlugins: true,
                 usagePurpose: mode,
                 usageSink: applyUsage,
                 usageProgress: (soFar) => {

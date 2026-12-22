@@ -222,6 +222,25 @@ describe('T-UI1 the sheet is the default view', () => {
         expect(requests).toHaveLength(0)
     })
 
+    test('a plugin model shows the plugin notice, not the unsupported-model line, and Send stays disabled', async () => {
+        DBState.db = database('pluginmodel:::probe')
+        const target = await openSheet()
+        expect(target.textContent).toContain(language.iris.pluginModelNoTools)
+        expect(target.textContent).not.toContain(language.iris.unsupportedModel)
+        type(target, 'hello')
+        expect(buttonByText(target, language.uiCommon.send).disabled).toBe(true)
+        field(target).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        await settle()
+        expect(requests).toHaveLength(0)
+    })
+
+    test('guard: another unsupported format shows the unsupported-model line, not the plugin notice', async () => {
+        DBState.db = database('plugin-model')
+        const target = await openSheet()
+        expect(target.textContent).toContain(language.iris.unsupportedModel)
+        expect(target.textContent).not.toContain(language.iris.pluginModelNoTools)
+    })
+
     test('a reply shows as the plain text it is, parentheses and braces included', async () => {
         const target = await openSheet()
         const call = await ask(target, 'hello')

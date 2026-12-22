@@ -823,6 +823,11 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
         case LLMFormat.OobaLegacy:
             return requestOobaLegacy(targ)
         case LLMFormat.Plugin:
+            // A plugin provider is never offered tools; the main chat says so when it had some to offer.
+            if(targ.mainSend === true && !targ.previewBody && (targ.tools?.length ?? 0) > 0){
+                const { alertToast } = await import('../../alert')
+                alertToast(language.pluginModelNoTools)
+            }
             return requestPlugin(targ)
         case LLMFormat.Ooba:
             return requestOoba(targ)
@@ -1218,7 +1223,9 @@ async function requestPlugin(arg:RequestDataArgumentExtended):Promise<requestDat
         }, [
             'frequency_penalty','min_p','presence_penalty','repetition_penalty','top_k','top_p','temperature'
         ], {}, arg.mode, {
-            modelId: arg.aiModel
+            modelId: arg.aiModel,
+            temperature: arg.temperatureOverride,
+            parameterOverrides: arg.parameterOverrides
         }) as any, arg.abortSignal) : pluginProcess({
             bias: bias,
             prompt_chat: formated,
