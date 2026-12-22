@@ -9,10 +9,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
 import type { Database } from 'src/ts/storage/database.svelte'
+import { irisPersonaBlock } from '../../../../iris'
 import { DBState } from '../../../../stores.svelte'
+import { BUILTIN_IRIS_ID, BUILTIN_IRIS_PRESET_ID } from '../builtinIris'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS } from '../assistantModel'
 import {
-    clearDefaultAssistant, createAssistant, duplicateAssistant, renameAssistant, setAssistantPreset, setDefaultAssistant,
+    clearDefaultAssistant, createAssistant, duplicateAssistant, renameAssistant, seedBuiltinIris, setAssistantPreset, setDefaultAssistant,
 } from '../assistantStore'
 
 const PRESETS = [{ id: 'p-1', name: 'One' }, { id: 'p-2', name: 'Two' }]
@@ -145,6 +147,46 @@ describe('duplicateAssistant', () => {
         page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: 'Helper' }] })
         duplicateAssistant('a-1', 'Second')
         expect(listOf()[1].name).toBe('Second')
+    })
+})
+
+describe('E2-T5: duplicate of the built-in Iris', () => {
+    test('the copy has a new id and no readsAppData (compatibility guard: pins the existing rule)', () => {
+        page({ taskPresets: [{ id: BUILTIN_IRIS_PRESET_ID, name: 'Iris' }] })
+        expect(seedBuiltinIris({ readsAppData: true }).ok).toBe(true)
+        const copyId = idOf(duplicateAssistant(BUILTIN_IRIS_ID, 'Iris (Copy)'))
+        expect(copyId).not.toBe(BUILTIN_IRIS_ID)
+        const copy = listOf().find((entry) => entry.id === copyId)!
+        expect(Object.hasOwn(copy, 'readsAppData')).toBe(false)
+        expect(copy.presetId).toBe(BUILTIN_IRIS_PRESET_ID)
+    })
+})
+
+describe('E2-T5b: duplicate of the built-in stores the shipped persona (MC-15240)', () => {
+    // The base run substitutes a record shaped as `seedBuiltinIris` writes it, with the id literal repeated here.
+    const LITERAL_ID = '0f3c9a52-7d1e-4b8a-9c21-5e6f4a7b8c90'
+    const LITERAL_PRESET = '6a2d4e81-3b5c-4f97-a0d8-1c2e3f4a5b6d'
+    const literalRecord = { v: 1, id: LITERAL_ID, presetId: LITERAL_PRESET, name: 'Iris', readsAppData: true }
+
+    test('no own persona: the copy holds the shipped Iris persona', () => {
+        page({ taskPresets: [{ id: LITERAL_PRESET, name: 'Iris' }], utilityAssistants: [literalRecord] })
+        const copyId = idOf(duplicateAssistant(LITERAL_ID))
+        expect(listOf().find((entry) => entry.id === copyId)!.persona).toBe(irisPersonaBlock('iris'))
+    })
+
+    test('a blank own persona counts as none; an own persona is copied as it is', () => {
+        page({ taskPresets: [{ id: LITERAL_PRESET, name: 'Iris' }], utilityAssistants: [{ ...literalRecord, persona: '  ' }] })
+        const blankCopy = idOf(duplicateAssistant(LITERAL_ID))
+        expect(listOf().find((entry) => entry.id === blankCopy)!.persona).toBe(irisPersonaBlock('iris'))
+        page({ taskPresets: [{ id: LITERAL_PRESET, name: 'Iris' }], utilityAssistants: [{ ...literalRecord, persona: 'own' }] })
+        const ownCopy = idOf(duplicateAssistant(LITERAL_ID))
+        expect(listOf().find((entry) => entry.id === ownCopy)!.persona).toBe('own')
+    })
+
+    test('a non-built-in without a persona gets no persona key', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: 'Helper' }] })
+        const copyId = idOf(duplicateAssistant('a-1'))
+        expect(Object.hasOwn(listOf().find((entry) => entry.id === copyId)!, 'persona')).toBe(false)
     })
 })
 

@@ -238,6 +238,13 @@ export const accessibilitySettingsItems: SettingItem[] = [
         type: 'check',
         labelKey: 'settingsShellInputIris',
         bindKey: 'irisEnabled',
+        // Imported on change: the assistant store is not needed to list the settings. The reconcile reads the live flag.
+        setValue: (db, value) => {
+            db.irisEnabled = value
+            void import('../process/utility/assistants/builtinIrisReconcile')
+                .then((module) => module.irisToggled(value === true))
+                .catch((error: unknown) => console.error(error))
+        },
         helpKey: 'irisPrivacy',
         keywords: ['iris', 'assistant', 'airisu'],
     },

@@ -8,6 +8,7 @@ import {
     assistantAcceptsWork, assistantLabel, clearAssistantDeleting, findAssistant, isAssistantDeleting, markAssistantDeleting, type AssistantView,
 } from './assistantModel'
 import { removeAssistantRecord } from './assistantStore'
+import { isBuiltinIris } from './builtinIris'
 import { notifyAssistantDeleting, removeBindingAfterDelete } from '../speech/voiceStore'
 import {
     assistantDeleteStepsInOrder, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteNote, type AssistantDeleteStep,
@@ -45,7 +46,7 @@ export interface AssistantDeleteInfo {
 
 export type AssistantDeleteResult =
     | { ok: true, notes?: AssistantDeleteNote[] }
-    | { ok: false, reason: 'absent' | 'busy' | 'declined' }
+    | { ok: false, reason: 'absent' | 'busy' | 'declined' | 'builtin' }
     | { ok: false, reason: 'failed', failed: string }
 
 export { assistantAcceptsWork, assistantLabel }
@@ -88,7 +89,14 @@ export function assistantDeleteConfirmText(info: AssistantDeleteInfo): string {
     return parts.join('\n')
 }
 
+/**
+ * The built-in Iris is never deleted: its id is what its conversations, its history and the default bind to, and a re-seed
+ * after a delete would bring it back on every boot. The refusal comes before any lookup and before the confirm.
+ */
 export async function deleteAssistant(id: string, confirm: (info: AssistantDeleteInfo) => Promise<boolean>): Promise<AssistantDeleteResult> {
+    if (isBuiltinIris(id)) {
+        return { ok: false, reason: 'builtin' }
+    }
     const first = findAssistant(id)
     if (first === undefined) {
         return { ok: false, reason: 'absent' }

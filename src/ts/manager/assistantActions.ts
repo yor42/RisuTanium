@@ -59,6 +59,8 @@ export async function deleteFromManager(id: string, deleting: Set<string>): Prom
                 return { deleted: false, notice: language.utility.manager.deleteFailed(result.failed) }
             case 'declined':
                 return { deleted: false, notice: null }
+            case 'builtin':
+                return { deleted: false, notice: language.utility.manager.deleteBuiltin }
         }
     }
     finally {
