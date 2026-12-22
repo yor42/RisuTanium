@@ -53,10 +53,11 @@ vi.mock(import('src/ts/stores.svelte'), async () => {
 vi.mock(import('src/ts/model/modellist'), () => ({
     LLMFormat: { Anthropic: 1, OpenAICompatible: 2, VertexAIGemini: 3, GoogleCloud: 4, Other: 99 },
     getModelInfo: (id: string) => ({ id, name: `name-${id}`, format: id === 'supported' ? 1 : 99 }),
+    isResolvedModelId: (id: string) => id !== 'pluginmodel:::gone',
 }) as unknown as typeof import('src/ts/model/modellist'))
 
 type Captured = {
-    arg: { toolLoop?: ToolLoopState, subject?: unknown }
+    arg: { toolLoop?: ToolLoopState, subject?: unknown, tools?: unknown[], blockPlugins?: boolean }
     signal: AbortSignal | null | undefined
     resolve: (result: { type: 'success' | 'fail', result: string }) => void
 }
@@ -222,10 +223,24 @@ describe('T-UI1 the sheet is the default view', () => {
         expect(requests).toHaveLength(0)
     })
 
-    test('a plugin model shows the plugin notice, not the unsupported-model line, and Send stays disabled', async () => {
+    test('U1 a registered plugin model shows the plugin notice, Send is enabled, and the request goes out without tools', async () => {
         DBState.db = database('pluginmodel:::probe')
         const target = await openSheet()
         expect(target.textContent).toContain(language.iris.pluginModelNoTools)
+        expect(target.textContent).not.toContain(language.iris.unsupportedModel)
+        type(target, 'hello')
+        expect(buttonByText(target, language.uiCommon.send).disabled).toBe(false)
+        const call = await ask(target, 'hello')
+        expect(call.arg.tools).toEqual([])
+        expect('toolLoop' in call.arg).toBe(false)
+        expect(call.arg.blockPlugins).toBe(false)
+    })
+
+    test('Q1-T an unregistered plugin model shows the provider-not-found notice, not the plugin notice, and Send stays disabled', async () => {
+        DBState.db = database('pluginmodel:::gone')
+        const target = await openSheet()
+        expect(target.textContent).toContain(language.pluginProviderNotFound)
+        expect(target.textContent).not.toContain(language.iris.pluginModelNoTools)
         expect(target.textContent).not.toContain(language.iris.unsupportedModel)
         type(target, 'hello')
         expect(buttonByText(target, language.uiCommon.send).disabled).toBe(true)
@@ -540,6 +555,19 @@ describe('#1227 the sheet look', () => {
         expect(icon.getAttribute('aria-hidden')).toBe('true')
         expect(icon.hasAttribute('data-part')).toBe(false)
         expect((target.querySelector('[data-part="modal-title"]') as HTMLElement).textContent).toBe('Iris')
+    })
+
+    test('U2 the plugin notice is an info line: at least 4.5:1 text in both schemes, no red rule, a leading hidden glyph and a direct text node', async () => {
+        DBState.db = database('pluginmodel:::probe')
+        const target = await openSheet()
+        const notice = textPart(target, language.iris.pluginModelNoTools)
+        for (const values of SCHEMES) {
+            expect(textRatio(values, notice), values.name).toBeGreaterThanOrEqual(4.5)
+        }
+        expect(paintOf(notice).sideColours).not.toContain('draculared')
+        expect(notice.firstElementChild?.tagName.toLowerCase()).toBe('svg')
+        expect(notice.firstElementChild?.getAttribute('aria-hidden')).toBe('true')
+        expect(Array.from(notice.childNodes).some((node) => node.nodeType === 3 && node.textContent?.trim() === language.iris.pluginModelNoTools)).toBe(true)
     })
 
     test('guard: a notice keeps its text as a direct text node and gains only a leading alert glyph', async () => {
