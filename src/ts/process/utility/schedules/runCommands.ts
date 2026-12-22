@@ -3,7 +3,7 @@ import { toPlainJson } from 'src/ts/storage/store2/codec/normalize'
 import { randomUuid } from 'src/ts/util/randomUuid'
 import { DBState } from '../../../stores.svelte'
 import type { Database } from '../../../storage/database.svelte'
-import { findAssistant } from '../assistants/assistantModel'
+import { assistantLabel, findAssistant } from '../assistants/assistantModel'
 import { codePointLength } from '../assistants/memoryModel'
 import { readAssistantBinding, type ConversationRecord } from '../conversations/conversationModel'
 import { getSavedConversation } from '../conversations/conversationStore'
@@ -22,7 +22,10 @@ import { SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedules, runIdsOfConversation, typ
 import { beginCommand, revoke } from './scheduleRevoke'
 import type { RunNowRefusal, RunNowResult, RunNowTarget } from './scheduleRunNow'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
-import { markScheduleStop, patchScheduleState, writeScheduleArm, type ScheduleArmWrite } from './scheduleState'
+import { runOnExceptionOf, runToolsOf, type ScheduleOnException } from './scheduleRunRule'
+import {
+    ARM_AUTH_OFF, armAuthOf, markScheduleStop, patchScheduleState, writeScheduleArm, type ScheduleArmAuth, type ScheduleArmWrite,
+} from './scheduleState'
 import {
     createSchedule, deleteSchedule, setSchedulePaused, updateSchedule, type ScheduleRefusal, type ScheduleWrite,
 } from './scheduleStore'
@@ -66,7 +69,12 @@ export type RunRepeatInput =
     | { kind: 'daily' }
     | { kind: 'weekdays' }
     | { kind: 'weekly', days: number[] }
-export type RunInput = { text: string, h: number, m: number, repeat: RunRepeatInput }
+/**
+ * What the person allowed a run to do with tools. `undefined` on an input means this page sets no authority: a create writes no
+ * member, an edit keeps the item's members as they are. `files` counts only with `tools` on.
+ */
+export type RunAuthorityInput = { tools: boolean, files: boolean, onException: ScheduleOnException }
+export type RunInput = { text: string, h: number, m: number, repeat: RunRepeatInput, authority?: RunAuthorityInput }
 export type CreateRunInput = RunInput & { conversationId: string }
 
 export type RunFailureReason =
@@ -100,6 +108,9 @@ export type RunFields = {
     h: number
     m: number
     repeat: WallRepeat
+    /** Present on every field set `readRunFields` returns; optional so a hand-built set (a host that never sets tools) types. */
+    tools?: boolean
+    onException?: ScheduleOnException
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -124,7 +135,7 @@ export function readRunFields(raw: JsonObject): RunFields | null {
     }
     return {
         id: raw.id, conversationId: target.conversationId, presetId: run.presetId, text: raw.text, h: trigger.time.h, m: trigger.time.m,
-        repeat: trigger.repeat,
+        repeat: trigger.repeat, tools: runToolsOf(raw), onException: runOnExceptionOf(raw),
     }
 }
 
@@ -207,7 +218,8 @@ function refusalFailure(refusal: RunArmRefusal): RunFailure {
 
 // ---- The state file: read-only view ----
 
-export type RunViewRead = { armAt: number | null, entry: ScheduleRunEntry | 'opaque' | null }
+/** `auth` is the arm's tool authority, off unless the arm confirms the item's current hash. */
+export type RunViewRead = { armAt: number | null, auth: ScheduleArmAuth, entry: ScheduleRunEntry | 'opaque' | null }
 export type CapNote = 'default' | 'clamped' | null
 export type RunStateReadRefusal = 'sealed' | 'unsupported' | 'unreadable' | 'failed'
 export type RunStateRead =
@@ -258,7 +270,8 @@ export async function readRunState(items: readonly { id: string, armHash: string
                     entry = read.kind === 'run' ? read.entry : 'opaque'
                 }
             }
-            views.set(id, { armAt: isArmed(arm, armHash) ? arm.at : null, entry })
+            const armed = isArmed(arm, armHash)
+            views.set(id, { armAt: armed ? arm.at : null, auth: armed ? armAuthOf(arm) : ARM_AUTH_OFF, entry })
         }
         const capsShape = state.caps === undefined ? 'absent' : isRecord(state.caps) ? 'object' : 'unreadable'
         const stored = isRecord(state.caps) ? state.caps : {}
@@ -331,11 +344,13 @@ function storedRepeat(repeat: RunRepeatInput): JsonObject {
     }
 }
 
-export type RunEditValues = { text: string, h: number, m: number, repeat: RunRepeatInput, presetId: string }
+export type RunEditValues = { text: string, h: number, m: number, repeat: RunRepeatInput, presetId: string, authority?: RunAuthorityInput }
 
 /**
- * The assignments of an Edit, on a deep plain copy of the stored entry: text, time, repeat and preset. The repeat is edited in
- * place: its kind is set, the member of the old kind (`date` or `days`) goes when the kind changes, and every other member stays.
+ * The assignments of an Edit, on a deep plain copy of the stored entry: text, time, repeat, preset and, when the page sets an
+ * authority, the `tools`/`onException` members (tools off removes both). The repeat is edited in place: its kind is set, the
+ * member of the old kind (`date` or `days`) goes when the kind changes, and every other member stays. `files` is never written
+ * into the item: it lives only in the arm.
  */
 export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
     const trigger = plainObject(copy.trigger)
@@ -357,11 +372,25 @@ export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
     time.h = values.h
     time.m = values.m
     run.presetId = values.presetId
+    if (values.authority !== undefined) {
+        if (values.authority.tools) {
+            copy.tools = true
+            copy.onException = values.authority.onException
+        } else {
+            delete copy.tools
+            delete copy.onException
+        }
+    }
+}
+
+/** The arm authority a save writes: `tools` and `files` only with tools on, otherwise none. */
+function authorityAuth(authority: RunAuthorityInput | undefined): ScheduleArmAuth | undefined {
+    return authority?.tools === true ? { tools: true, files: authority.files } : undefined
 }
 
 /** A new raw `run` entry with the rule's members only (MC-13207): never a grant, handle, approval or alias. */
 function buildRunItem(id: string, conversationId: string, values: RunEditValues, now: number): JsonObject {
-    return {
+    const item: JsonObject = {
         v: 1,
         id,
         action: 'run',
@@ -372,6 +401,11 @@ function buildRunItem(id: string, conversationId: string, values: RunEditValues,
         createdAt: now,
         updatedAt: now,
     }
+    if (values.authority?.tools === true) {
+        item.tools = true
+        item.onException = values.authority.onException
+    }
+    return item
 }
 
 // ---- The list ----
@@ -415,9 +449,9 @@ function armFailure(written: Extract<ScheduleArmWrite, { ok: false }>): RunFailu
     }
 }
 
-/** Writes the arm of `id`; `armed` is false only for a page with no arm store. */
-async function writeArm(id: string, hash: string, at: number): Promise<{ ok: true, armed: boolean } | RunFailure> {
-    const written = await writeScheduleArm(id, makeArm(hash, at))
+/** Writes the arm of `id` (the only arm writer of runs); `armed` is false only for a page with no arm store. */
+async function writeArm(id: string, hash: string, at: number, auth?: ScheduleArmAuth): Promise<{ ok: true, armed: boolean } | RunFailure> {
+    const written = await writeScheduleArm(id, makeArm(hash, at, auth))
     if (written.ok === false) {
         return armFailure(written) ?? { ok: true, armed: false }
     }
@@ -482,7 +516,7 @@ async function createRunInner(input: CreateRunInput, partial?: Partial<RunDeps>)
         return fail('max-schedules', { max: pre.maxSchedules })
     }
     const id = deps.newId()
-    const values: RunEditValues = { text, h: input.h, m: input.m, repeat: input.repeat, presetId }
+    const values: RunEditValues = { text, h: input.h, m: input.m, repeat: input.repeat, presetId, authority: input.authority }
     const raw = buildRunItem(id, input.conversationId, values, deps.now())
     const derived = await runArmHashOf(DBState.db, raw)
     if (derived.refusal !== null) {
@@ -493,7 +527,7 @@ async function createRunInner(input: CreateRunInput, partial?: Partial<RunDeps>)
     }
     let armed = false
     if (pre.supported) {
-        const written = await writeArm(id, derived.hash, deps.now())
+        const written = await writeArm(id, derived.hash, deps.now(), authorityAuth(values.authority))
         if (written.ok === false) {
             return written
         }
@@ -558,7 +592,7 @@ async function editRunInner(view: ScheduleView, input: RunInput, partial?: Parti
     if (presetId === null) {
         return fail('no-preset')
     }
-    const values: RunEditValues = { text, h: input.h, m: input.m, repeat: input.repeat, presetId }
+    const values: RunEditValues = { text, h: input.h, m: input.m, repeat: input.repeat, presetId, authority: input.authority }
     let draft: JsonObject
     try {
         draft = plainObject(toPlainJson(live.raw))
@@ -583,7 +617,7 @@ async function editRunInner(view: ScheduleView, input: RunInput, partial?: Parti
     }
     let armed = false
     if (pre.supported) {
-        const written = await writeArm(fields.id, derived.hash, deps.now())
+        const written = await writeArm(fields.id, derived.hash, deps.now(), authorityAuth(values.authority))
         if (written.ok === false) {
             return written
         }
@@ -695,9 +729,10 @@ export async function disarmConversationRuns(conversationId: string): Promise<Ru
 
 // ---- The preview of the card ----
 
-export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps } | RunFailure
+/** `assistantName` is the conversation's bound assistant as the app labels it (never empty), or null with no assistant. */
+export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null } | RunFailure
 
-/** What the set-time card shows before Save: the preset a run would use now and the limits in force. Writes nothing. */
+/** What the set-time card shows before Save: the preset a run would use now, the assistant and the limits in force. Writes nothing. */
 export async function prepareRun(conversationId: string): Promise<PrepareRunResult> {
     const saved = getSavedConversation(conversationId)
     if (saved === undefined) {
@@ -716,7 +751,11 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
         return fail('arm-failed')
     }
     const read = await readRunState([])
-    return { ok: true, presetName: derived.presetName, caps: read.ok ? read.caps : capsOf(undefined) }
+    const assistant = scheduleBoundAssistant(saved.record)
+    return {
+        ok: true, presetName: derived.presetName, caps: read.ok ? read.caps : capsOf(undefined),
+        assistantName: assistant === undefined ? null : assistantLabel(assistant),
+    }
 }
 
 // ---- The limits ----
@@ -965,6 +1004,8 @@ export interface RunListEntry {
     /** The next slot or the slot due now; null where the state is not readable, a clock change stands, or the run does not wait. */
     nextAt: number | null
     last: ScheduleRunEntry | null
+    /** The tool authority the run's arm confirms; off for a row that is not confirmed or whose state is not read. */
+    auth?: ScheduleArmAuth
 }
 
 export interface RunListing {
@@ -991,7 +1032,7 @@ async function withHostView(state: RunStateRead, items: readonly { id: string, a
     const views = new Map<string, RunViewRead>()
     for (const [id, view] of state.views) {
         const host = snapshot.views.get(id)
-        views.set(id, { armAt: view.armAt, entry: host === undefined ? view.entry : host.entry })
+        views.set(id, { armAt: view.armAt, auth: view.auth, entry: host === undefined ? view.entry : host.entry })
     }
     return { ...state, switchOn: snapshot.switchOn, caps: snapshot.caps, views }
 }
@@ -1059,6 +1100,7 @@ export async function listRuns(partial?: Partial<RunDeps>): Promise<RunListing> 
         entries.push({
             view, fields, title: title === '' ? null : title, conversationGone: derived !== null && derived.conversationGone,
             presetName: derived === null ? null : derived.presetName, group, nextAt, last,
+            auth: read === undefined ? ARM_AUTH_OFF : read.auth,
         })
     }
     return { state, listUnreadable: list.kind === 'container', entries }

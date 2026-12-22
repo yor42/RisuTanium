@@ -30,6 +30,7 @@ import { isArmed } from './scheduleArmHash'
 import { endOfLocalDay, readWallTrigger, slotsWithin, startOfLocalDay, startOfNextLocalDay } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
 import { readSchedule } from './scheduleList'
+import { runToolsOf } from './scheduleRunRule'
 import { scheduleBoundAssistant, schedulePresetId } from './scheduleRunTarget'
 import { readScheduleArms } from './scheduleState'
 import { headersAreSendable, percentEncode, SCHED_KEY_PLACEHOLDER, tripwireHolds } from './scheduleTripwire'
@@ -308,6 +309,10 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     const saved = getSavedConversation(conversationId)
     if (saved === undefined || readOnlyReason(saved) !== null || typeof saved.record.workspaceId === 'string') {
         return refuse('conversation')
+    }
+    // A host without a tool runner never gets a tools-marked item: refused before the stamp, any key unwrap or preview.
+    if (runToolsOf(item.raw)) {
+        return refuse('tools-marked')
     }
 
     // 2. Stamp.

@@ -65,7 +65,7 @@ export type PrepareRefusal =
     | 'format' | 'vertex' | 'bedrock' | 'http'
     | 'secret-ref' | 'key-unknown' | 'key-pending' | 'key-not-wrapped' | 'key-unavailable' | 'key-changed' | 'key-reentry'
     | 'multi-line-key' | 'key-mismatch'
-    | 'needs-plugin' | 'needs-tools' | 'header-control'
+    | 'needs-plugin' | 'needs-tools' | 'tools-marked' | 'header-control'
     | 'placement' | 'tripwire' | 'too-large'
     | 'ledger-unreadable' | 'no-slots' | 'prepare-threw'
 

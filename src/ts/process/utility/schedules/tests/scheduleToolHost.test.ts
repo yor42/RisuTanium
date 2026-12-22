@@ -1,0 +1,65 @@
+/**
+ * T3b-34: the seam that says whether a page may offer tools to a scheduled run. REAL: the seam, the page storage mode and the Node
+ * backend's command gate. MOCKED: the app store module (its kind, or a throw). The mutants "the seam ignores the command gate",
+ * "the seam ignores the store kind" and "the seam value-imports the Node backend" turn these red.
+ */
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+const store = vi.hoisted(() => ({ kind: 'node' as string, fail: false }))
+
+vi.mock('src/ts/storage/store/appStore', () => ({
+    getAppStoreKind: async (): Promise<string> => {
+        if (store.fail) {
+            throw new Error('store')
+        }
+        return store.kind
+    },
+}))
+
+import { setPageStorageMode } from '../../../../storage/pageStorageMode'
+import { fileOperationsAvailable, scheduleToolHost } from '../scheduleToolHost'
+import { resetNodeScheduleForTests, setNodeCommandsOpenForTests } from '../scheduleStateNode'
+
+beforeEach(() => {
+    store.kind = 'node'
+    store.fail = false
+    setPageStorageMode({ kind: 'store2' })
+    setNodeCommandsOpenForTests(true)
+})
+
+afterEach(() => {
+    resetNodeScheduleForTests()
+    setPageStorageMode({ kind: 'unset' })
+})
+
+describe('scheduleToolHost', () => {
+    test('is true only on a Node page in store2 mode with the commands open', async () => {
+        expect(await scheduleToolHost()).toBe(true)
+    })
+
+    test('is false on a Tauri page', async () => {
+        store.kind = 'tauri'
+        expect(await scheduleToolHost()).toBe(false)
+    })
+
+    test('is false on a read-only or undecided page', async () => {
+        setPageStorageMode({ kind: 'read-only', reason: 'backend-unavailable' })
+        expect(await scheduleToolHost()).toBe(false)
+        setPageStorageMode({ kind: 'unset' })
+        expect(await scheduleToolHost()).toBe(false)
+    })
+
+    test('is false while the command gate is closed, as it is in production', async () => {
+        setNodeCommandsOpenForTests(null)
+        expect(await scheduleToolHost()).toBe(false)
+    })
+
+    test('is false when the store cannot answer', async () => {
+        store.fail = true
+        expect(await scheduleToolHost()).toBe(false)
+    })
+
+    test('file operations are not available yet', () => {
+        expect(fileOperationsAvailable()).toBe(false)
+    })
+})

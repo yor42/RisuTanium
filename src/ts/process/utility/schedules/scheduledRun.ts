@@ -36,6 +36,7 @@ import type { ScheduleAbortCause, ScheduleCaps, ScheduleOutcomeReport, ScheduleR
 import { readSchedules, type ScheduleView } from './scheduleList'
 import { notePageRun } from './pageRunMirror.svelte'
 import { emitScheduleRunEvent, reportOutcomes, type ScheduleRunEvent } from './scheduleRunEvents'
+import { runToolsOf } from './scheduleRunRule'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
 import { scheduleStateSealed } from './scheduleState'
 import { scheduledRequestRest } from './scheduledRequestRest'
@@ -56,7 +57,8 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * re-checks everything the claim could not and starts the run and appends the turn. The reply is stored, its commit confirmed
  * by the save loop and only then is the ledger written `done`, so a `done` entry never precedes a committed reply.
  *
- * A run is tool-free: no tool is offered, the tool loop is exhausted before the first round so a tool request ends the reply,
+ * A run is tool-free: an item marked `tools` is skipped as `tools-marked` before the claim on every page without the server runner,
+ * no tool is offered, the tool loop is exhausted before the first round so a tool request ends the reply,
  * the reply streams, plugin providers are refused, and a Hybrid run suppresses plugin body interceptors like an attended one.
  */
 
@@ -161,6 +163,8 @@ type Item = {
     copy: PresetCopy | null
     /** The canonical hash input the arm confirmed (null when the item can never be armed). */
     input: string | null
+    /** Whether the entry is marked to use tools; a page with no tool runner skips it before the claim. */
+    tools: boolean
 }
 
 type RunContext = {
@@ -211,6 +215,7 @@ function readItem(db: Database, view: ScheduleView): Item | null {
         id: envelope.id, raw, createdAt: envelope.createdAt, paused: envelope.paused, conversationId: target.conversationId, text: envelope.text,
         trigger, saved, mode, assistantId: assistant === undefined ? null : assistant.id, assistantRefused: !presetRead.ok, copy: resolved !== null && resolved.ok ? resolved.copy : null,
         input: model === null ? null : scheduleArmHashInput(raw, model),
+        tools: runToolsOf(raw),
     }
 }
 
@@ -289,6 +294,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         if (copy === null || item.input === null) {
             return 'preset'
+        }
+        // A page with no tool runner never runs a tools-marked item, armed or not: the remedy is the same after confirming.
+        if (item.tools && seams.nodeRunner === undefined) {
+            return 'tools-marked'
         }
         if (!armed) {
             return 'needs-confirmation'

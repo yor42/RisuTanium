@@ -32,8 +32,9 @@ vi.mock('src/ts/storage/store/appStore', () => {
     }
 })
 
+import { makeArm } from '../scheduleArmHash'
 import {
-    SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, patchScheduleState, readScheduleArms, resetScheduleStateForTests, scheduleStateSealed,
+    SCHEDULE_STATE_KEY, armAuthOf, clearScheduleArmsForRestore, patchScheduleState, readScheduleArms, resetScheduleStateForTests, scheduleStateSealed,
     updateScheduleState, writeScheduleArm,
 } from '../scheduleState'
 
@@ -246,6 +247,50 @@ describe('readScheduleArms', () => {
         rig.selection = 'store'
         store.failRead = () => new Error('disk')
         expect((await readScheduleArms()).mode).toBe('unreadable')
+    })
+})
+
+describe('T3b-9 the arm auth', () => {
+    test.each<[string, unknown, { tools: boolean, files: boolean }]>([
+        ['tools only', { tools: true }, { tools: true, files: false }],
+        ['tools and files', { tools: true, files: true }, { tools: true, files: true }],
+        ['tools and files false', { tools: true, files: false }, { tools: true, files: false }],
+        ['files alone', { files: true }, { tools: false, files: false }],
+        ['tools the string yes', { tools: 'yes' }, { tools: false, files: false }],
+        ['tools false', { tools: false, files: true }, { tools: false, files: false }],
+        ['files a string', { tools: true, files: 'x' }, { tools: false, files: false }],
+        ['a null auth', null, { tools: false, files: false }],
+        ['an array auth', [], { tools: false, files: false }],
+        ['a string auth', 'tools', { tools: false, files: false }],
+    ])('%s reads %j', (_name, auth, expected) => {
+        expect(armAuthOf({ hv: 1, hash: 'h', at: 1, auth })).toEqual(expected)
+    })
+
+    test('an arm that is not an object, or has no auth, reads off', () => {
+        for (const arm of [null, undefined, 'x', 4, [], { hv: 1 }]) {
+            expect(armAuthOf(arm)).toEqual({ tools: false, files: false })
+        }
+    })
+
+    test('the Tauri read returns auth only for a well-formed one and the write keeps it', async () => {
+        put(JSON.stringify({ v: 1, arms: {
+            a: { ...ARM, auth: { tools: true, files: true } }, b: { ...ARM, auth: { files: true } }, c: { ...ARM, auth: { tools: true, files: 'x' } }, d: ARM,
+        } }))
+        const read = await readScheduleArms()
+        expect(read.arms.get('a')).toEqual({ ...ARM, auth: { tools: true, files: true } })
+        expect(read.arms.get('b')).toEqual(ARM)
+        expect(read.arms.get('c')).toEqual(ARM)
+        expect(read.arms.get('d')).toEqual(ARM)
+        expect(await writeScheduleArm('e', makeArm('h2', 9, { tools: true, files: false }))).toEqual({ ok: true })
+        expect(parsed().arms).toMatchObject({ e: { hv: 1, hash: 'h2', at: 9, auth: { tools: true, files: false } } })
+        expect((await readScheduleArms()).arms.get('e')).toEqual({ hv: 1, hash: 'h2', at: 9, auth: { tools: true, files: false } })
+    })
+
+    test('a restore clear removes the auth with the arms', async () => {
+        put(JSON.stringify({ v: 1, arms: { a: { ...ARM, auth: { tools: true, files: true } } } }))
+        expect((await clearScheduleArmsForRestore()).ok).toBe(true)
+        expect(parsed().arms).toEqual({})
+        expect(JSON.stringify(parsed())).not.toContain('auth')
     })
 })
 

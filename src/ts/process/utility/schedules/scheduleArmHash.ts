@@ -1,7 +1,7 @@
 import { sha256Hex } from 'src/ts/assetHash'
 import { toPlainJson } from 'src/ts/storage/store2/codec/normalize'
 import { canonicalJson } from 'src/ts/storage/store2/format/canonicalJson'
-import type { ScheduleArm } from './scheduleState'
+import type { ScheduleArm, ScheduleArmAuth } from './scheduleState'
 
 /**
  * The hash that ties an arm to the definition the person confirmed.
@@ -64,6 +64,10 @@ export function isArmed(arm: unknown, hash: string | null): arm is ScheduleArm {
     return candidate.hv === HASH_VERSION && candidate.hash === hash && typeof candidate.at === 'number' && Number.isFinite(candidate.at)
 }
 
-export function makeArm(hash: string, at: number): ScheduleArm {
+/** `auth` rides beside the hash and never enters it; it is written only with `tools` on, and `files` only then too. */
+export function makeArm(hash: string, at: number, auth?: ScheduleArmAuth): ScheduleArm {
+    if (auth?.tools === true) {
+        return { hv: 1, hash, at, auth: { tools: true, files: auth.files === true } }
+    }
     return { hv: 1, hash, at }
 }

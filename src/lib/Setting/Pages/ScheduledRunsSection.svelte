@@ -11,6 +11,7 @@
     import { lastRunLine, runNowAction } from 'src/ts/process/utility/schedules/runNowAction'
     import type { WallRepeat } from 'src/ts/process/utility/schedules/scheduleDue'
     import type { ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
+    import type { ScheduleArmAuth } from 'src/ts/process/utility/schedules/scheduleState'
     import { runNowEligibility } from 'src/ts/process/utility/schedules/scheduleRunNow'
     import { currentRunnerStatus, onRunnerStatus } from 'src/ts/process/utility/schedules/scheduleRunnerStatus'
     import { pageStorageModeStore } from 'src/ts/storage/pageStorageMode'
@@ -29,7 +30,7 @@
     const WEEKDAYS = [1, 2, 3, 4, 5]
 
     let listing = $state<RunListing | null>(null)
-    let editing = $state<{ view: ScheduleView, fields: RunFields } | null>(null)
+    let editing = $state<{ view: ScheduleView, fields: RunFields, auth: ScheduleArmAuth } | null>(null)
     let actionError = $state('')
     let actionNote = $state('')
     // The run a Run now is in flight for. The command resolves only when the whole reply ends, so it does not hold the section-wide `busy`.
@@ -199,7 +200,7 @@
 
     function openCard(entry: RunListEntry): void {
         if (entry.fields !== null) {
-            editing = { view: entry.view, fields: entry.fields }
+            editing = { view: entry.view, fields: entry.fields, auth: entry.auth }
         }
     }
 </script>

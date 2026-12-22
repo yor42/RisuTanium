@@ -8,7 +8,7 @@ import { ScheduleRecordGuardError, introducedForbidden } from './scheduleRecordG
 /**
  * The device-local schedule state file (`consent/schedule-state.json`), never in the database, a `.bin` or a `.rtb`.
  *
- * File v1: `{v:1, arms:{id:{hv:1, hash, at}}}` plus members later features add (a ledger, a day, caps, reminder data). This
+ * File v1: `{v:1, arms:{id:{hv:1, hash, at, auth?}}}` (`auth` = `{tools:true, files}`, the device-local tool authority of a run) plus members later features add (a ledger, a day, caps, reminder data). This
  * module reads and writes `arms` itself; every other member is an opaque value that only a caller's step may change: the
  * scheduled-run claim port through `updateScheduleState` (the ledger entry and the day counters it owns) and the reminders
  * through `patchScheduleState` (one patch at a time); every other write keeps them. An arm is the person's confirmation of one
@@ -28,7 +28,10 @@ export const SCHEDULE_STATE_KEY = 'consent/schedule-state.json'
 const FORMAT_VERSION = 1
 const ARM_HASH_VERSION = 1
 
-export type ScheduleArm = { hv: 1, hash: string, at: number }
+/** What the person allowed a tool-using run on this device; never part of the hash and never in the schedule record. */
+export type ScheduleArmAuth = { tools: boolean, files: boolean }
+export const ARM_AUTH_OFF: ScheduleArmAuth = { tools: false, files: false }
+export type ScheduleArm = { hv: 1, hash: string, at: number, auth?: ScheduleArmAuth }
 export type ScheduleArmsRead = { mode: 'absent' | 'loaded' | 'unreadable', arms: ReadonlyMap<string, ScheduleArm> }
 export type ScheduleArmWrite = { ok: true } | { ok: false, reason: 'sealed' | 'unreadable' | 'unsupported' | 'failed' }
 
@@ -104,6 +107,21 @@ function isArm(value: unknown): value is ScheduleArm {
         && typeof value.at === 'number' && Number.isFinite(value.at)
 }
 
+/**
+ * The tool authority an arm carries: on only when `auth` is a plain object with `tools === true` and `files` absent or a boolean.
+ * `files` alone, a non-boolean `files` and every other shape read off.
+ */
+export function armAuthOf(arm: unknown): ScheduleArmAuth {
+    if (!isRecord(arm) || !isRecord(arm.auth)) {
+        return ARM_AUTH_OFF
+    }
+    const { tools, files } = arm.auth
+    if (tools !== true || (files !== undefined && typeof files !== 'boolean')) {
+        return ARM_AUTH_OFF
+    }
+    return { tools: true, files: files === true }
+}
+
 /** The arms of a loaded file; an entry that is not a well-formed arm reads unarmed and is left as stored. */
 function armsOf(raw: StateObject): Map<string, ScheduleArm> {
     const out = new Map<string, ScheduleArm>()
@@ -111,7 +129,8 @@ function armsOf(raw: StateObject): Map<string, ScheduleArm> {
         for (const id of Object.keys(raw.arms)) {
             const arm = raw.arms[id]
             if (isArm(arm)) {
-                out.set(id, { hv: 1, hash: arm.hash, at: arm.at })
+                const auth = armAuthOf(arm)
+                out.set(id, auth.tools ? { hv: 1, hash: arm.hash, at: arm.at, auth } : { hv: 1, hash: arm.hash, at: arm.at })
             }
         }
     }

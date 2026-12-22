@@ -200,6 +200,25 @@ describe('T2-3 two pages, one slot, one real server file', () => {
     })
 })
 
+describe('T3b-9 the arm auth on the real server file', () => {
+    test('an arm written with auth keeps it in the server doc and the restore clear removes it', async () => {
+        const fixture = await start()
+        await seed(fixture)
+        const { state } = await page(fixture, wire(fixture))
+        ;(await import('../scheduleStateNode')).setNodeCommandsOpenForTests(true)
+        const { makeArm } = await import('../scheduleArmHash')
+        expect(await state.writeScheduleArm('r3', makeArm('H3', NOW, { tools: true, files: true }))).toEqual({ ok: true })
+        expect((file(fixture).doc.arms as Doc).r3).toEqual({ hv: 1, hash: 'H3', at: NOW, auth: { tools: true, files: true } })
+        const cleared = await state.clearScheduleArmsForRestore()
+        expect(cleared.ok).toBe(true)
+        if (cleared.ok) {
+            cleared.release()
+        }
+        expect(file(fixture).doc.arms).toEqual({})
+        expect(JSON.stringify(file(fixture).doc)).not.toContain('"auth"')
+    })
+})
+
 describe('T2-5 the restore clear on the real file', () => {
     test('arms are emptied, restoreGen rises by one, and the ledger, cancels, notices and an unknown member are kept as they were', async () => {
         const fixture = await start()

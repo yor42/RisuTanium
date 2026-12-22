@@ -23,6 +23,7 @@ vi.mock(import('../../../ts/stores.svelte'), () => {
     return { DBState: state } as unknown as typeof import('../../../ts/stores.svelte')
 })
 
+const hostState = vi.hoisted(() => ({ tools: false }))
 const mocks = vi.hoisted(() => ({
     alertConfirm: vi.fn(async (_message: string) => true),
     alertToast: vi.fn(),
@@ -56,6 +57,12 @@ vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({
     resetRunCaps: mocks.resetRunCaps,
     setScheduleSwitch: mocks.setScheduleSwitch,
     runNow: mocks.runNow,
+}))
+// The card waits for the tool-host seam before Save; this suite is a page that offers no tools.
+vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
+    scheduleToolHost: async () => hostState.tools,
+    fileOperationsAvailable: () => hostState.tools,
+    fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }),
 }))
 // The seam keeps its real `lastRunLine`; its engine-facing dependencies load only when a tap reaches them, which this suite never does.
 vi.mock('../../../ts/process/utility/schedules/runNowAction', async (original) => ({
@@ -154,6 +161,7 @@ beforeEach(() => {
     resetRunnerStatusForTests()
     resetPageStorageModeForTests()
     DBState.db = { utilitySchedules: [] } as unknown as Database
+    hostState.tools = false
     mocks.isAndroid.mockReturnValue(false)
     mocks.setScheduleSwitch.mockResolvedValue({ ok: true })
     mocks.alertConfirm.mockResolvedValue(true)
@@ -412,6 +420,20 @@ describe('the actions', () => {
         press(byId(root, 'schedule-run-card')!, text.cardSave)
         await settle()
         expect(mocks.editRun).toHaveBeenCalledWith(target.view, { text: 'text c1', h: 7, m: 5, repeat: { kind: 'weekly', days: [2, 4] } })
+    })
+
+    test('T3b-14 Edit hands the card the item members and the arm auth of its row', async () => {
+        hostState.tools = true
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada' })
+        const target = row('t1', 'active')
+        target.fields = { ...target.fields!, tools: true, onException: 'notify' }
+        target.auth = { tools: true, files: true }
+        const root = await render(listing([target]))
+        press(root, text.edit)
+        await settle()
+        expect(root.querySelector<HTMLInputElement>('[data-testid="schedule-run-tools"] input')?.checked).toBe(true)
+        expect(root.querySelector<HTMLInputElement>('[data-testid="schedule-run-files"] input')?.checked).toBe(true)
+        expect(root.querySelector<HTMLInputElement>('[data-testid="schedule-run-exception-notify"]')?.checked).toBe(true)
     })
 
     test('T-W2 Edit opens the card and Cancel closes it', async () => {
