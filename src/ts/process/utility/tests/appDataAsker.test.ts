@@ -133,3 +133,36 @@ describe('T-STOP7 the stop button of the card', () => {
         expect(onStop).toHaveBeenCalledTimes(1)
     })
 })
+
+describe('E9 the conversation choice of the card', () => {
+    test('E9-T11 a wider answer on an offered character card is a conversation grant, and an abort then wider is false', async () => {
+        let seen: Parameters<AppDataConfirm>[1] | undefined
+        const ask = createAppDataAsker({ signal: new AbortController().signal, offerConversation: true, confirm: async (_text, options) => { seen = options; return 'wider' } })
+        expect(await ask(question)).toBe('conversation')
+        expect(seen?.wider?.label).toBe(language.utility.appDataAskConversation)
+        const controller = new AbortController()
+        const aborted = createAppDataAsker({ signal: controller.signal, offerConversation: true, confirm: async () => { controller.abort(); return 'wider' } })
+        expect(await aborted(question)).toBe(false)
+    })
+
+    test('E9-T11 a yes on an offered card stays a run grant, and a no stays a no', async () => {
+        const yes = createAppDataAsker({ signal: new AbortController().signal, offerConversation: true, confirm: async () => true })
+        expect(await yes(question)).toBe(true)
+        const no = createAppDataAsker({ signal: new AbortController().signal, offerConversation: true, confirm: async () => false })
+        expect(await no(question)).toBe(false)
+    })
+
+    test('E9-T11 without offerConversation the card carries no wider choice and a wider answer is no', async () => {
+        let seen: Parameters<AppDataConfirm>[1] | undefined
+        const ask = createAppDataAsker({ signal: new AbortController().signal, confirm: async (_text, options) => { seen = options; return 'wider' } })
+        expect(await ask(question)).toBe(false)
+        expect(seen).not.toHaveProperty('wider')
+    })
+
+    test('E9-T6b a private question never carries the wider choice, even when offered, and a wider answer is no', async () => {
+        let seen: Parameters<AppDataConfirm>[1] | undefined
+        const ask = createAppDataAsker({ signal: new AbortController().signal, offerConversation: true, confirm: async (_text, options) => { seen = options; return 'wider' } })
+        expect(await ask({ kind: 'private-character', id: 'c2', name: 'Bob' })).toBe(false)
+        expect(seen).not.toHaveProperty('wider')
+    })
+})

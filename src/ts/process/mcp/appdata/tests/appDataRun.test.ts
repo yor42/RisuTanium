@@ -10,8 +10,9 @@ vi.mock('src/ts/connections/keyVaultStore.svelte', () => ({ vaultKnownPlaintexts
 import { newToolLoop } from 'src/ts/process/request/toolLoop'
 import { irisTargetFromSubject, irisTargetOf, registerIrisTarget } from 'src/ts/iris/irisTarget'
 import {
-    APPDATA_NOTICE, askerOf, finishResult, grantOnce, initialTargetOf, isAppDataRun, registerAppDataRun, scopeOf, targetChaIdOf, targetChaIdsOf,
+    APPDATA_NOTICE, askerOf, finishResult, grantForConversation, grantOnce, initialTargetOf, isAppDataRun, registerAppDataRun, scopeOf, stillAllowed, targetChaIdOf, targetChaIdsOf,
 } from '../appDataRun'
+import { clearAssistantConversationGrants, conversationGrantsOf } from '../appDataSessionGrants'
 import { makeCharacter } from './fixtures'
 import { install, startRun, subjectOf, textOf } from './clientFixtures'
 
@@ -145,5 +146,78 @@ describe('targetHeld (the reading binding of the screen)', () => {
 describe('finishResult', () => {
     test('the envelope has the notice and the result and nothing else', () => {
         expect(JSON.parse(textOf(finishResult({ a: 1 })))).toEqual({ notice: APPDATA_NOTICE, result: { a: 1 } })
+    })
+})
+
+describe('conversation grants in the scope of a run', () => {
+    const start = (target: { kind: 'character-id', chaId: string } | null, grantKey: { conversationId: string, assistantId: string }, allowed?: () => boolean) => {
+        const loop = newToolLoop(null)
+        registerAppDataRun(loop, { target, grantKey, ...(allowed === undefined ? {} : { allowed }) })
+        return loop
+    }
+
+    test('E9-T4 a grant is read under its own assistant only, and a grant made under another assistant replaces it', () => {
+        const a = makeCharacter({ name: 'Alice' })
+        const bob = makeCharacter({ name: 'Bob' })
+        const carol = makeCharacter({ name: 'Carol' })
+        install([a, bob, carol])
+        const target = Object.freeze({ kind: 'character-id' as const, chaId: a.chaId })
+        const under = start(target, { conversationId: 'c-t4', assistantId: 'as-A' })
+        expect(grantForConversation(under, bob.chaId)).toBe(true)
+        expect(scopeOf(under).has(bob.chaId)).toBe(true)
+        expect(scopeOf(start(target, { conversationId: 'c-t4', assistantId: 'as-B' })).has(bob.chaId)).toBe(false)
+        expect(scopeOf(start(target, { conversationId: 'c-t4', assistantId: 'as-A' })).has(bob.chaId)).toBe(true)
+        expect(scopeOf(start(target, { conversationId: 'c-other', assistantId: 'as-A' })).has(bob.chaId)).toBe(false)
+        const other = start(target, { conversationId: 'c-t4', assistantId: 'as-B' })
+        expect(grantForConversation(other, carol.chaId)).toBe(true)
+        const again = scopeOf(start(target, { conversationId: 'c-t4', assistantId: 'as-A' }))
+        expect(again.has(bob.chaId)).toBe(false)
+        expect(again.has(carol.chaId)).toBe(false)
+        clearAssistantConversationGrants('as-A')
+        clearAssistantConversationGrants('as-B')
+    })
+
+    test('E9-T13 a conversation-granted character widens the scope but is never a target (compatibility guard)', () => {
+        const a = makeCharacter({ name: 'Alice' })
+        const bob = makeCharacter({ name: 'Bob' })
+        install([a, bob])
+        const loop = start(Object.freeze({ kind: 'character-id' as const, chaId: a.chaId }), { conversationId: 'c-t13', assistantId: 'as-A' })
+        expect(grantForConversation(loop, bob.chaId)).toBe(true)
+        expect(scopeOf(loop).has(bob.chaId)).toBe(true)
+        expect(targetChaIdsOf(loop)).toEqual(new Set([a.chaId]))
+        expect(initialTargetOf(loop)).toEqual({ kind: 'character-id', chaId: a.chaId })
+        clearAssistantConversationGrants('as-A')
+    })
+
+    test('a run with no grant key records nothing, and an aborted run records nothing', () => {
+        const a = makeCharacter({ name: 'Alice' })
+        install([a])
+        const plain = newToolLoop(null)
+        registerAppDataRun(plain, { target: null })
+        expect(grantForConversation(plain, 'x')).toBe(false)
+        const controller = new AbortController()
+        const loop = newToolLoop(controller.signal)
+        registerAppDataRun(loop, { target: null, grantKey: { conversationId: 'c-abort', assistantId: 'as-A' } })
+        controller.abort()
+        expect(grantForConversation(loop, 'x')).toBe(false)
+        expect([...conversationGrantsOf('c-abort', 'as-A')]).toEqual([])
+    })
+
+    test('E9-T2 (module level) the revocation latch ends every conversation grant of the assistant, and the run stays refused', () => {
+        const a = makeCharacter({ name: 'Alice' })
+        install([a])
+        let on = true
+        const target = Object.freeze({ kind: 'character-id' as const, chaId: a.chaId })
+        const loop = start(target, { conversationId: 'c-t2', assistantId: 'as-A' }, () => on)
+        const sibling = start(target, { conversationId: 'c-t2-sibling', assistantId: 'as-A' })
+        expect(grantForConversation(loop, 'bob')).toBe(true)
+        expect(grantForConversation(sibling, 'carol')).toBe(true)
+        on = false
+        expect(stillAllowed(loop)).toBe(false)
+        expect([...conversationGrantsOf('c-t2', 'as-A')]).toEqual([])
+        expect([...conversationGrantsOf('c-t2-sibling', 'as-A')]).toEqual([])
+        on = true
+        expect(grantForConversation(loop, 'bob')).toBe(false)
+        expect(scopeOf(loop).has('bob')).toBe(false)
     })
 })

@@ -16,10 +16,11 @@ import {
     appendUserTurn, bindConversationAssistant, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
     entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, pagesFit, placeholderConversations, readableConversations,
     resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storedAssistantTurn,
-    storedStep, totalSavedBytes, writeChecklist, writeRecordField, writeReminderCardOutcome,
+    storedStep, tombstoneConversation, totalSavedBytes, writeChecklist, writeRecordField, writeReminderCardOutcome,
 } from '../conversations/conversationStore'
 import * as conversationStoreExports from '../conversations/conversationStore'
 import { classifyTurns, fileContextBoundary } from '../conversations/memoryEligibility'
+import { conversationGrantsOf, recordConversationGrant } from '../../mcp/appdata/appDataSessionGrants'
 
 type Db = { utilityConversations?: Array<Conversation | Placeholder> }
 const db = () => DBState.db as unknown as Db
@@ -720,5 +721,42 @@ describe('T3: the Hybrid assistant binding on a record', () => {
         }
         expect(readAssistantBinding({ ...record, assistantId: 'a-1' })).toEqual({ kind: 'bound', id: 'a-1' })
         expect(Object.hasOwn(record, 'assistantId')).toBe(false)
+    })
+})
+
+describe('E9-T8 a conversation ends its conversation-long grants wherever it goes', () => {
+    const grantsOf = (id: string) => [...conversationGrantsOf(id, 'as-1')]
+    const seedGrants = () => {
+        seed(conversation('g1', [turn('u1', 'user', 'hi')]), conversation('g2', [turn('u2', 'user', 'hi')]))
+        recordConversationGrant('g1', 'as-1', 'bob')
+        recordConversationGrant('g2', 'as-1', 'bob')
+    }
+
+    test('E9-T8a deleteConversation', () => {
+        seedGrants()
+        expect(deleteConversation('g1')).toBe(true)
+        expect(grantsOf('g1')).toEqual([])
+        expect(grantsOf('g2')).toEqual(['bob'])
+    })
+
+    test('E9-T8b deleteAllConversations(only)', () => {
+        seedGrants()
+        expect(deleteAllConversations(new Set(['g1']))).toBe(1)
+        expect(grantsOf('g1')).toEqual([])
+        expect(grantsOf('g2')).toEqual(['bob'])
+    })
+
+    test('E9-T8c deleteOldest', () => {
+        seedGrants()
+        expect(deleteOldest(['g1'])).toBe(1)
+        expect(grantsOf('g1')).toEqual([])
+        expect(grantsOf('g2')).toEqual(['bob'])
+    })
+
+    test('E9-T8d tombstoneConversation (a peer\'s delete)', () => {
+        seedGrants()
+        tombstoneConversation('g1')
+        expect(grantsOf('g1')).toEqual([])
+        expect(grantsOf('g2')).toEqual(['bob'])
     })
 })

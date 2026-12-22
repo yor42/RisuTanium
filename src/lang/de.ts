@@ -6387,6 +6387,7 @@ export const languageGerman = {
         "appDataAskCharacter": (name: string) => `Soll dieser Assistent "${name}" für diese Antwort lesen dürfen?`,
         "appDataAskPrivate": (name: string) => `"${name}" ist privat. Soll dieser Assistent Inhalt, angehängte Module und Chat für diese Antwort lesen dürfen? Er kann außerdem Änderungen am geöffneten Charakter vorschlagen, die Sie selbst anwenden. Was er liest, kann in dieser Unterhaltung und im Gedächtnis des Assistenten gespeichert bleiben.`,
         "appDataAskStop": "Antwort stoppen",
+        "appDataAskConversation": "Für diese Unterhaltung erlauben",
         "appDataReading": "{name} wird gelesen",
         "appDataReadingClear": "{name} entfernen",
         "refusalTurnTooLong": "Diese Nachricht ist zu lang zum Speichern; kürzen Sie sie.",

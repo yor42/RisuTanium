@@ -2179,8 +2179,9 @@ async function runSendWith(
             const appDataInput: AppDataRunInput | null = !toolFree && assistantId !== null && readsAppDataFor(assistantId)
                 ? {
                     target: appDataTargetAtStart,
-                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsAppDataFor(assistantId), onStop: () => { abortUtilityRun(run.id) } }),
+                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsAppDataFor(assistantId), onStop: () => { abortUtilityRun(run.id) }, offerConversation: true }),
                     allowed: () => readsAppDataFor(assistantId),
+                    grantKey: { conversationId, assistantId },
                     ...(readingEpochAtStart === null ? {} : { targetHeld: () => readingEpoch() === readingEpochAtStart }),
                 }
                 : null

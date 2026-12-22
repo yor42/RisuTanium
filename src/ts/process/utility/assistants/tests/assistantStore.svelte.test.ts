@@ -15,8 +15,9 @@ import { BUILTIN_IRIS_ID, BUILTIN_IRIS_PRESET_ID } from '../builtinIris'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS, sideChatAssistant } from '../assistantModel'
 import {
     clearDefaultAssistant, clearSideChatAssistant, createAssistant, duplicateAssistant, removeAssistantRecord, renameAssistant, seedBuiltinIris,
-    setAssistantPreset, setDefaultAssistant, setSideChatAssistant,
+    setAssistantPreset, setAssistantReadsAppData, setDefaultAssistant, setSideChatAssistant,
 } from '../assistantStore'
+import { conversationGrantsOf, recordConversationGrant } from '../../../mcp/appdata/appDataSessionGrants'
 
 const PRESETS = [{ id: 'p-1', name: 'One' }, { id: 'p-2', name: 'Two' }]
 
@@ -266,5 +267,39 @@ describe('G1-1: an assistant whose deletion has begun accepts no edit', () => {
             clearAssistantDeleting('a-1')
         }
         expect(findAssistant('a-1')?.name).toBe('N')
+    })
+})
+
+describe('E9 conversation grants follow the assistant record', () => {
+    const seed = () => page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', readsAppData: true }, { v: 1, id: 'a-2', presetId: 'p-1', readsAppData: true }] })
+
+    test('E9-T4b: removing the record empties that assistant\'s entries and leaves another assistant\'s entry', () => {
+        seed()
+        recordConversationGrant('c-1', 'a-1', 'bob')
+        recordConversationGrant('c-2', 'a-2', 'bob')
+        removeAssistantRecord('a-1')
+        expect([...conversationGrantsOf('c-1', 'a-1')]).toEqual([])
+        expect([...conversationGrantsOf('c-2', 'a-2')]).toEqual(['bob'])
+        removeAssistantRecord('a-2')
+    })
+
+    test('E9-T14: turning another assistant off leaves these entries, and turning the switch on clears nothing (compatibility guard)', () => {
+        seed()
+        recordConversationGrant('c-1', 'a-1', 'bob')
+        expect(setAssistantReadsAppData('a-2', false).ok).toBe(true)
+        expect([...conversationGrantsOf('c-1', 'a-1')]).toEqual(['bob'])
+        expect(setAssistantReadsAppData('a-1', true).ok).toBe(true)
+        expect([...conversationGrantsOf('c-1', 'a-1')]).toEqual(['bob'])
+        expect(setAssistantReadsAppData('a-1', false).ok).toBe(true)
+        expect([...conversationGrantsOf('c-1', 'a-1')]).toEqual([])
+    })
+
+    test('E9-T14: a refused off-write still ends the grants of that id', () => {
+        seed()
+        recordConversationGrant('c-1', 'a-1', 'bob')
+        expect(setAssistantReadsAppData('a-1', false).ok).toBe(true)
+        recordConversationGrant('c-3', 'gone', 'bob')
+        expect(setAssistantReadsAppData('gone', false)).toEqual({ ok: false, reason: 'absent' })
+        expect([...conversationGrantsOf('c-3', 'gone')]).toEqual([])
     })
 })

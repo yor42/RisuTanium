@@ -8,7 +8,7 @@ import { language } from 'src/lang'
 import { consentLabelText } from '../mcp/consentLabel'
 import type { AppDataAsker, AppDataQuestion } from '../mcp/appdata/appDataRun'
 
-export type AppDataConfirm = (text: string, options: { signal: AbortSignal, stillWanted?: () => boolean, stop?: { label: string, onStop: () => void } }) => Promise<boolean>
+export type AppDataConfirm = (text: string, options: { signal: AbortSignal, stillWanted?: () => boolean, stop?: { label: string, onStop: () => void }, wider?: { label: string } }) => Promise<boolean | 'wider'>
 
 export interface AppDataAskerInput {
     readonly signal: AbortSignal
@@ -18,13 +18,16 @@ export interface AppDataAskerInput {
     readonly onUserWait?: () => () => void
     /** A card still queued is never shown once this says false. */
     readonly stillWanted?: () => boolean
+    /** Offers 'Allow for this conversation' on a character question; never on a private one. */
+    readonly offerConversation?: boolean
     /** Defaults to the page's confirm dialog, loaded when the first question is asked. */
     readonly confirm?: AppDataConfirm
 }
 
-async function pageConfirm(text: string, options: { signal: AbortSignal, stillWanted?: () => boolean, stop?: { label: string, onStop: () => void } }): Promise<boolean> {
+async function pageConfirm(text: string, options: { signal: AbortSignal, stillWanted?: () => boolean, stop?: { label: string, onStop: () => void }, wider?: { label: string } }): Promise<boolean | 'wider'> {
     const { alertConfirm } = await import('../../alert')
-    return await alertConfirm(text, options)
+    const { wider, ...plain } = options
+    return wider === undefined ? await alertConfirm(text, plain) : await alertConfirm(text, { ...plain, wider })
 }
 
 function messageOf(question: AppDataQuestion): string {
@@ -34,14 +37,14 @@ function messageOf(question: AppDataQuestion): string {
 
 export function createAppDataAsker(input: AppDataAskerInput): AppDataAsker {
     const confirm = input.confirm ?? pageConfirm
-    const open = new Map<string, Promise<boolean>>()
+    const open = new Map<string, Promise<boolean | 'conversation'>>()
     return (question) => {
         const key = `${question.kind}:${question.id}`
         const shared = open.get(key)
         if (shared !== undefined) {
             return shared
         }
-        const asked = (async (): Promise<boolean> => {
+        const asked = (async (): Promise<boolean | 'conversation'> => {
             let endWait: (() => void) | undefined
             try {
                 endWait = input.onUserWait?.()
@@ -49,12 +52,17 @@ export function createAppDataAsker(input: AppDataAskerInput): AppDataAsker {
                 endWait = undefined
             }
             try {
+                const offered = input.offerConversation === true && question.kind === 'character'
                 const answer = await confirm(messageOf(question), {
                     signal: input.signal,
                     ...(input.stillWanted === undefined ? {} : { stillWanted: input.stillWanted }),
                     ...(input.onStop === undefined ? {} : { stop: { label: language.utility.appDataAskStop, onStop: input.onStop } }),
+                    ...(offered ? { wider: { label: language.utility.appDataAskConversation } } : {}),
                 })
-                return answer === true && !input.signal.aborted
+                if (input.signal.aborted) {
+                    return false
+                }
+                return answer === 'wider' && offered ? 'conversation' : answer === true
             } finally {
                 open.delete(key)
                 try {

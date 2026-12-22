@@ -6357,6 +6357,7 @@ export const languageVietnamese = {
         appDataAskCharacter: (name: string) => `Cho phép trợ lý này đọc "${name}" cho câu trả lời này?`,
         appDataAskPrivate: (name: string) => `"${name}" ở chế độ riêng tư. Cho phép trợ lý này đọc nội dung, các mô-đun đính kèm và cuộc trò chuyện cho câu trả lời này? Trợ lý cũng có thể đề xuất thay đổi cho nhân vật đang mở, do bạn tự áp dụng. Nội dung đã đọc có thể được giữ lại trong cuộc trò chuyện này và trong bộ nhớ của trợ lý.`,
         appDataAskStop: "Dừng trả lời",
+        appDataAskConversation: "Cho phép trong cuộc trò chuyện này",
         appDataReading: "Đang đọc {name}",
         appDataReadingClear: "Xóa {name}",
         refusalTurnTooLong: "Tin nhắn này quá dài để lưu; hãy rút ngắn.",

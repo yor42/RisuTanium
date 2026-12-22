@@ -11,6 +11,7 @@ import type { ToolLoopState } from '../../request/toolLoop'
 import { irisTargetOf, registerIrisTarget, type IrisTarget } from '../../../iris/irisTarget'
 import { capResult } from '../serverToolText'
 import { appendAudit, type AuditInput } from '../toolAudit'
+import { clearAssistantConversationGrants, conversationGrantsOf, recordConversationGrant } from './appDataSessionGrants'
 
 export const APPDATA_URL = 'internal:appdata'
 
@@ -51,8 +52,11 @@ export interface AppDataQuestion {
     readonly name: string
 }
 
-/** Answers whether the user lets this run do what the question names, for this run only. */
-export type AppDataAsker = (question: AppDataQuestion) => Promise<boolean>
+/**
+ * Answers whether the user lets this run do what the question names: `true` for this run only, `'conversation'` for the
+ * whole conversation (offered on a `character` question only), anything else is a no.
+ */
+export type AppDataAsker = (question: AppDataQuestion) => Promise<boolean | 'conversation'>
 
 export interface AppDataRunInput {
     /** The run's initial target, or null when it has none; no other source names one. */
@@ -65,6 +69,8 @@ export interface AppDataRunInput {
      * drops the initial target for the rest of the run, for good; it never adds one.
      */
     readonly targetHeld?: () => boolean
+    /** Set only by the run owner: the conversation and assistant this run belongs to, so a conversation-long grant is read and made under them. */
+    readonly grantKey?: { readonly conversationId: string, readonly assistantId: string }
 }
 
 interface RunRecord {
@@ -75,6 +81,7 @@ interface RunRecord {
     readonly asker: AppDataAsker | undefined
     readonly allowed: (() => boolean) | undefined
     readonly targetHeld: (() => boolean) | undefined
+    readonly grantKey: { readonly conversationId: string, readonly assistantId: string } | undefined
     revoked: boolean
     targetDropped: boolean
 }
@@ -87,7 +94,7 @@ const runs = new WeakMap<ToolLoopState, RunRecord>()
  */
 export function registerAppDataRun(loop: ToolLoopState, input: AppDataRunInput): void {
     runs.set(loop, {
-        initial: input.target, once: new Set(), privateOnce: new Set(), audited: new Set(), asker: input.asker, allowed: input.allowed, targetHeld: input.targetHeld, revoked: false, targetDropped: false,
+        initial: input.target, once: new Set(), privateOnce: new Set(), audited: new Set(), asker: input.asker, allowed: input.allowed, targetHeld: input.targetHeld, grantKey: input.grantKey, revoked: false, targetDropped: false,
     })
     registerIrisTarget(loop, input.target)
 }
@@ -111,6 +118,9 @@ export function stillAllowed(loop: ToolLoopState): boolean {
     if (record.revoked) {
         record.once.clear()
         record.privateOnce.clear()
+        if (record.grantKey !== undefined) {
+            clearAssistantConversationGrants(record.grantKey.assistantId)
+        }
         return false
     }
     return true
@@ -188,6 +198,11 @@ export function scopeOf(loop: ToolLoopState): ReadonlySet<string> {
     for (const chaId of record.once) {
         scope.add(chaId)
     }
+    if (record.grantKey !== undefined && !record.revoked) {
+        for (const chaId of conversationGrantsOf(record.grantKey.conversationId, record.grantKey.assistantId)) {
+            scope.add(chaId)
+        }
+    }
     return scope
 }
 
@@ -216,6 +231,19 @@ export function askerOf(loop: ToolLoopState): AppDataAsker | undefined {
 /** Grants one more character for this run only. */
 export function grantOnce(loop: ToolLoopState, chaId: string): void {
     runs.get(loop)?.once.add(chaId)
+}
+
+/**
+ * Grants one more character for the whole conversation of the run. Records only for a registered run that has a grant key,
+ * is not aborted and is still allowed now; returns whether it recorded, so the caller audits what happened.
+ */
+export function grantForConversation(loop: ToolLoopState, chaId: string): boolean {
+    const record = runs.get(loop)
+    if (record === undefined || record.grantKey === undefined || record.revoked || loop.signal?.aborted === true || !stillAllowed(loop)) {
+        return false
+    }
+    recordConversationGrant(record.grantKey.conversationId, record.grantKey.assistantId, chaId)
+    return true
 }
 
 /** Confirms that this run may read the content of one private character, for this run only. */

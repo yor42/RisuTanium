@@ -3,6 +3,7 @@ import { DEFAULT_CONVERSATION_PARAMS, entryLengthBound, groupConversationPages, 
 import { utf8Length } from '../../../storage/store2/codec/normalize'
 import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import { DBState } from '../../../stores.svelte'
+import { clearConversationGrants } from '../../mcp/appdata/appDataSessionGrants'
 import { escapeBidiControls } from '../../mcp/bidiEscape'
 import {
     boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, exemptFromCount, isPlaceholder, PRESET_NAME_MAX, readAssistantBinding, readOnlyReason, SIDE_CHAT_KEY, STEP_NAME_MAX, STEP_SUMMARY_MAX,
@@ -672,6 +673,7 @@ export function deleteConversation(id: string): boolean {
         return false
     }
     tombstones.add(id)
+    clearConversationGrants(id)
     assign(currentList().filter(item => item.id !== id || isPlaceholder(item)))
     requestSaveNow()
     return true
@@ -683,6 +685,7 @@ export function deleteConversation(id: string): boolean {
  */
 export function tombstoneConversation(id: string): void {
     tombstones.add(id)
+    clearConversationGrants(id)
 }
 
 /**
@@ -701,6 +704,7 @@ export function deleteAllConversations(only?: ReadonlySet<string>): number {
     const removed = readableConversations().filter(conversation => only === undefined || only.has(conversation.id))
     for (const conversation of removed) {
         tombstones.add(conversation.id)
+        clearConversationGrants(conversation.id)
     }
     const doomed = new Set(removed.map(conversation => conversation.id))
     assign(currentList().filter(item => isPlaceholder(item) || !doomed.has(item.id)))
@@ -716,6 +720,7 @@ export function deleteOldest(ids: readonly string[]): number {
     }
     for (const id of doomed) {
         tombstones.add(id)
+        clearConversationGrants(id)
     }
     assign(currentList().filter(item => !doomed.has(item.id) || isPlaceholder(item)))
     requestSaveNow()

@@ -6369,6 +6369,7 @@ export const languageSpanish = {
         appDataAskCharacter: (name: string) => `¿Permitir que este asistente lea "${name}" para esta respuesta?`,
         appDataAskPrivate: (name: string) => `"${name}" es privado. ¿Permitir que este asistente lea su contenido, los módulos adjuntos y el chat para esta respuesta? Lo que lea puede conservarse en esta conversación y en la memoria del asistente.`,
         appDataAskStop: "Detener respuesta",
+        appDataAskConversation: "Permitir en esta conversación",
         appDataReading: "Leyendo {name}",
         appDataReadingClear: "Borrar {name}",
         refusalTurnTooLong: "Este mensaje es demasiado largo para guardarlo; acórtalo.",

@@ -6358,6 +6358,7 @@ export const languageKorean = {
         appDataAskCharacter: (name: string) => `이번 답변에 이 어시스턴트가 "${name}"을(를) 읽도록 허용할까요?`,
         appDataAskPrivate: (name: string) => `"${name}"은(는) 비공개입니다. 이번 답변에 이 어시스턴트가 내용, 연결된 모듈, 채팅을 읽도록 허용할까요? 읽은 내용은 이 대화와 어시스턴트의 메모리에 남을 수 있습니다.`,
         appDataAskStop: "답변 중지",
+        appDataAskConversation: "이 대화에서 허용",
         appDataReading: "{name} 읽는 중",
         appDataReadingClear: "{name} 해제",
         refusalTurnTooLong: "이 메시지가 너무 길어 저장할 수 없습니다. 줄여 주세요.",
