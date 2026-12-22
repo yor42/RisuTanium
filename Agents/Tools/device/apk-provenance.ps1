@@ -1,6 +1,6 @@
 # apk-provenance.ps1 -DistPath <absolute dist folder> [-ApkPath <absolute APK>] -Expect present|absent [-Marker <text>]
 # DIRTY-RC provenance check (plan r5 E4, r4 Bars): does the build's frontend contain the patched-Svelte marker?
-# The marker is the PATCH_ID prefix 'risu-proxy-patch svelte@5.57.3', which the install-time error-sink label keeps in every
+# The marker is the PATCH_ID prefix 'risu-proxy-patch svelte@5.61.1', which the install-time error-sink label keeps in every
 # build that has the hook. A base build must lack it (-Expect absent) and a branch build must contain it (-Expect present); a run
 # whose build has the wrong provenance is void.
 # A Tauri APK holds the frontend compressed inside its native library, so there is no JS to read in the APK (README "Confirm the
@@ -19,7 +19,7 @@ param(
     [Parameter(Mandatory = $true)][string]$DistPath,
     [string]$ApkPath,
     [Parameter(Mandatory = $true)][ValidateSet('present', 'absent')][string]$Expect,
-    [string]$Marker = 'risu-proxy-patch svelte@5.57.3'
+    [string]$Marker = 'risu-proxy-patch svelte@5.61.1'
 )
 
 $ErrorActionPreference = 'Stop'

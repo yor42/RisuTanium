@@ -2,7 +2,7 @@
 // The explicit write hook on its own and on the real DBState. Probe groups:
 // - hook reads leave Svelte reactivity as on the stock proxy (deletes of absent keys, foreign state values,
 //   read-only properties, freezing), checked against the raw `$state` root and, for literal values, against what
-//   unpatched Svelte 5.57.3 produces;
+//   unpatched Svelte 5.61.1 produces;
 // - the list rule and spread rule (a held reference after a spread clone, a deep move, a foreign character);
 // - the real `DBState` with the real change effects and save scheduler: identity, owner by identity after a splice,
 //   rename, spread clone, same value, snapshots, deletes, moves and `$state` over a db object.
@@ -106,7 +106,7 @@ describe('F1 hook reads leave Svelte reactivity unchanged', () => {
         const base = delAbsentReruns(false, true), hook = delAbsentReruns(true, true)
         expect(hook).toBe(base)
     })
-    it('DELDERIVED: delete of an absent key inside $derived does not throw where the raw proxy is silent', () => {
+    it('DELDERIVED: delete of an absent key inside $derived throws exactly as on the raw proxy', () => {
         const base = delInDerived(false), hook = delInDerived(true)
         expect(hook).toBe(base)
     })
@@ -177,7 +177,7 @@ describe('F1 second delete', () => {
     })
 })
 
-// The literal values below were produced by unpatched Svelte 5.57.3, so they pin parity with the stock proxy.
+// The literal values below were produced by unpatched Svelte 5.61.1, so they pin parity with the stock proxy.
 describe('stock-Svelte literals', () => {
     it('LITERALS: hooked results equal the stock base values', () => {
         const twice = () => {
@@ -194,7 +194,7 @@ describe('stock-Svelte literals', () => {
             return runs - r0
         }
         const got = { delAbsent: delAbsentReruns(true, false), delAbsentRead: delAbsentReruns(true, true), derived: delInDerived(true), foreign: foreign(true), ro: readOnlyNested(true), twice: twice() }
-        expect(got).toEqual({ delAbsent: 0, delAbsentRead: 1, derived: 'none', foreign: { reruns: 0, innerKept: true }, ro: 'ok', twice: 0 })
+        expect(got).toEqual({ delAbsent: 0, delAbsentRead: 1, derived: 'state_unsafe_mutation\nUpdating state ins', foreign: { reruns: 0, innerKept: true }, ro: 'ok', twice: 0 })
     })
 })
 

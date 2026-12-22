@@ -583,14 +583,13 @@ describe('cached copies across sends', () => {
 })
 
 describe('contexts that bypass the cache', () => {
-    test('guard: a scan started from an effect teardown sees flushed edits for all three kinds and touches no holder', async () => {
+    test('guard: a scan started from an effect teardown sees flushed edits for all three kinds', async () => {
         load()
         await send()
         charOf().globalLore[0].content = 'teardown character edit'
         chatOf().localLore[0].content = 'teardown chat edit'
         moduleAt(0).lorebook[0].content = 'teardown module edit'
         await macrotask()
-        const before = loreViewHolderCount()
         let started: Promise<Seen> | null = null
         const destroy = $effect.root(() => () => {
             started = send()
@@ -602,26 +601,48 @@ describe('contexts that bypass the cache', () => {
         expect(seen[7].content).toBe('teardown module edit')
         expectSameAsLive(seen)
         expectPlainCopy(seen)
-        expect(loreViewHolderCount()).toBe(before)
     })
 
-    test('invariant: scans from teardowns neither age nor sweep holders', async () => {
+    // A teardown that the write itself triggers reads the lists as the teardown sees them (the pre-write values);
+    // the scan must return exactly what direct reads of the live lists return in that same teardown, and must leave
+    // no wrong copy behind for later scans (the later-scan assertions are what detect a stale holder).
+    test('invariant: a teardown caused by a lorebook write scans what the live lists show there and leaves later scans correct', async () => {
         load()
-        const first = await send()
-        for (let i = 0; i < KEEP_SCANS + 1; i++) {
-            let started: Promise<Seen> | null = null
-            const destroy = $effect.root(() => () => {
-                started = send()
+        await send()
+        let started: Promise<Seen> | null = null
+        let direct: string[] = []
+        const destroy = $effect.root(() => {
+            $effect(() => {
+                void charOf().globalLore[0].content
+                void chatOf().localLore[0].content
+                void moduleAt(0).lorebook[0].content
+                return () => {
+                    direct = [charOf().globalLore[0].content, chatOf().localLore[0].content, moduleAt(0).lorebook[0].content]
+                    started = send()
+                }
             })
+        })
+        try {
+            flushSync()
+            charOf().globalLore[0].content = 'write before teardown'
+            chatOf().localLore[0].content = 'chat write before teardown'
+            moduleAt(0).lorebook[0].content = 'module write before teardown'
+            flushSync()
+            expect(started).not.toBeNull()
+            expect(direct).toHaveLength(3)
+            const seen = await started!
+            expect([seen[0].content, seen[5].content, seen[7].content]).toEqual(direct)
+            expectPlainCopy(seen)
+        } finally {
             destroy()
-            await started
         }
-        const again = await send()
-        for (let i = 0; i < TOTAL; i++) {
-            if (i !== CHILD) {
-                expect(again[i]).toBe(first[i])
-            }
-        }
+        const later = await send()
+        expect(later[0].content).toBe('write before teardown')
+        expectSameAsLive(later)
+        charOf().globalLore[0].content = 'write after teardown'
+        const last = await send()
+        expect(last[0].content).toBe('write after teardown')
+        expectSameAsLive(last)
     })
 
     test('guard: a scan inside a tracking effect re-runs it on a lorebook edit and creates no holder', async () => {

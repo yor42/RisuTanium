@@ -7,14 +7,14 @@
  * exist: a raw `addEventListener` listener runs on that stack and must defer its write (`createFocusSettle`); a
  * template handler (`onfocusout`, `onblur`) is run by Svelte outside the reactive context and may write at once.
  *
- * Two triggers remove the field. The effect trigger (`hide()`) writes the block's condition inside an effect, which
- * re-runs the block eagerly, so the removal stays on the block effect's stack. The direct trigger (`hideDirect()`)
- * writes it from an event-handler position: the async scheduler defers the removal to the batch commit, outside every
- * block effect.
+ * Two triggers remove the field. The effect trigger (`hide()`) writes the block's condition inside an effect; with
+ * the async scheduler the removal is deferred to the batch commit, outside every block effect, as it is for the direct
+ * trigger (`hideDirect()`), which writes from an event-handler position. The settle stays the guard for a runtime that
+ * removes the field on the block effect's stack.
  *
- * (D1) Positive control, a diagnostic that asserts the failure: a raw listener writing at once records
- * `state_unsafe_mutation` when the effect trigger removes the field, which proves the harness dispatches inside the
- * block and the other cases are not vacuous. Only the effect trigger asserts it.
+ * (D1) Framework pin, a diagnostic: a raw listener writing at once records no error when the effect trigger removes
+ * the field, and its write lands. The focus change is still dispatched during the removal, so the other cases are not
+ * vacuous. It fails if a Svelte upgrade again removes the field on the block effect's stack.
  * (G2) A raw listener writing through the settle records nothing, and the state is the final focus.
  * (G3) Framework pin: both template handler forms write at once without error. It fails if a Svelte upgrade drops the
  * handler-context rule that the audit of the commit-on-blur handlers rests on.
@@ -75,11 +75,11 @@ export function registerFocusSettleTeardownSuite(): void {
     const values = () => (app as unknown as Host).values()
 
     describe('focus listeners during block teardown', () => {
-        test('(D1) a raw listener writing state at once throws state_unsafe_mutation inside the block', async () => {
+        test('(D1) a raw listener writing state at once records no error and its write lands', async () => {
             removeWhileFocused('raw-sync', 'hide')
             await tick()
-            expect(errors.some((message) => message.includes('state_unsafe_mutation'))).toBe(true)
-            expect(values().rawSync).toBe('none')
+            expect(errors).toEqual([])
+            expect(values().rawSync).toBe('outside')
         })
 
         for (const trigger of ['hide', 'hideDirect'] as const) {

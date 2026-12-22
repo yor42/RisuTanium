@@ -11,7 +11,7 @@ const SCRATCH = resolve(process.env.APPLY_COST_SCRATCH ?? here)
 const req = createRequire(resolve(WORKTREE, 'package.json'))
 const { svelte } = await import(pathToFileURL(req.resolve('@sveltejs/vite-plugin-svelte')).href)
 const wasm = (await import(pathToFileURL(req.resolve('vite-plugin-wasm')).href)).default
-const { svelteProxyPatch } = await import(pathToFileURL(resolve(WORKTREE, 'patches/svelte-5.57.3/plugin.mjs')).href)
+const { svelteProxyPatch } = await import(pathToFileURL(resolve(WORKTREE, 'patches/svelte-5.61.1/plugin.mjs')).href)
 // NOLIGHT=1 builds a control with wantsLightBase forced false (the light proof jobs are never queued) into dist-nolight.
 // The descriptor's modes are not read by the apply path (the archive manifest is), so stripping them in entry.ts is no control.
 const nolight = { name: 'nolight', transform(code, id) {

@@ -39,8 +39,26 @@ vi.mock('./src/ts/themePack/bundledArchive', async (importOriginal) => {
 // completes outros on the test clock, so an element with an outro would stay in
 // the DOM and cancelled animations surface as unhandled rejections. Removing it
 // keeps the WAAPI-less environment that those components and tests assume.
+// Svelte's own transition runtime still calls `element.animate` for a zero-duration outro, so it alone is given a
+// completed no-op animation: the property reads as absent to every other caller, and a call with a non-zero duration
+// fails as it does without the API. A test that assigns or deletes the property replaces this accessor.
 if (typeof Element !== 'undefined') {
-  delete (Element.prototype as { animate?: unknown }).animate
+  const svelteCaller = /svelte\/src\/internal\/client\/dom\/elements\/transitions/
+  const zeroDurationAnimate = (_keyframes: unknown, options?: { duration?: number }) => {
+    if (options?.duration !== 0) {
+      throw new TypeError('element.animate is not a function')
+    }
+    return { cancel() {}, finish() {}, onfinish: null, playState: 'finished' }
+  }
+  Object.defineProperty(Element.prototype, 'animate', {
+    configurable: true,
+    get() {
+      return svelteCaller.test(new Error().stack ?? '') ? zeroDurationAnimate : undefined
+    },
+    set(value: unknown) {
+      Object.defineProperty(Element.prototype, 'animate', { configurable: true, writable: true, value })
+    },
+  })
 }
 
 // jsdom has no matchMedia (happy-dom does), and platform.ts calls it at import

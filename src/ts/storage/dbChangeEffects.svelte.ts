@@ -389,7 +389,7 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     //     case is `deepRead(message)` in the per-chat child.
     // The chat tree reads through `deepRead` (deepRead.ts), which calls the
     // same proxy traps `$state.snapshot` calls, in the same order (svelte
-    // 5.57.3, clone.js against the patched proxy's `has`, `ownKeys` and
+    // 5.61.1, clone.js against the patched proxy's `has`, `ownKeys` and
     // `getOwnPropertyDescriptor` traps), so it registers the same sources
     // without building the copy. Character fields and the settings-level
     // effects keep `$state.snapshot`.

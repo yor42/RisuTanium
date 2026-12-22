@@ -126,17 +126,21 @@ function sweep(): void {
  * from event handlers or async code, never synchronously from component initialisation, effect bodies or
  * `$effect.root` bodies.
  *
- * An untracked read of a cached copy re-validates it by comparing write versions. That is sound only in a live
- * context: not in an effect teardown, not under an inert or destroyed effect, and not inside a batch that is
- * replaying another batch's values. The per-scan check detects the first two kinds. When it fails, or when the caller
+ * An untracked read of a cached copy re-validates it against its dependencies. That is sound only in a context that
+ * answers a read after a write from the new value, and not inside a batch that is replaying another batch's values.
+ * The per-scan check detects a context that answers from the old value (an inert or destroyed parent). An effect
+ * teardown is not such a context on svelte 5.58 and later: a teardown scan is cached like any other, it ages and sweeps
+ * holders, and it returns the lists as the teardown itself reads them, which for a teardown caused by a lorebook write
+ * is the same content an uncached copy made there returns. When the check fails, or when the caller
  * is tracking, the whole scan copies every list uncached, in the caller's context, as a scan without a cache would:
  * it reads, creates and ages no cached copy, so a tracking caller registers the same dependencies as an uncached scan.
  * A scan started untracked during a multi-batch asynchronous flush (an explicit `untrack`, a component script, a block
  * branch or an `$effect.root` body) is not detected.
  */
 export function withLoreViews<R>(build: (view: LoreView) => R): R {
-    // The first read executes the fresh derived and must see 0; the read after the write must see 1. A teardown, an
-    // inert parent or a destroyed parent answers the second read from the old value. The order of the steps is the test.
+    // The first read executes the fresh derived and must see 0; the read after the write must see 1. An inert
+    // parent or a destroyed parent answers the second read from the old value (a teardown no longer does on svelte
+    // 5.58 and later). The order of the steps is the test.
     const cacheable = !$effect.tracking() && untrack(() => {
         let t = $state(0)
         const a = $derived(t)

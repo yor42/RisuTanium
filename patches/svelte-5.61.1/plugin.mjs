@@ -8,10 +8,10 @@ import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 const PATCH_DIR = fileURLToPath(new URL('.', import.meta.url))
-const PINNED_VERSION = '5.57.3'
+const PINNED_VERSION = '5.61.1'
 const ORIGINAL_SHA256 = {
-  proxy: 'ce6032b1b6bbed3241ad25bb05ba3bf37750eb2edbcd61ba0d9ce2d15e216bfa',
-  index: '5b16e981b8093b9c49512fc642c1b8364e8b1f4a3e3a4731446cc70032c523a9',
+  proxy: '987e06705a8a2bbc515bd1620fe6366daac2f8f747086f25aa8c09a91628776a',
+  index: '3530eb47f04ac4847e96dbf9a66255eeda01c152d37d841c094d7b5e7cfe4bc8',
 }
 
 const withoutQuery = (id) => id.replace(/\\/g, '/').split('?')[0]

@@ -1,5 +1,5 @@
 // node --expose-gc Agents/Tools/save-gen/dirty-hook-cost.bench.mjs [--reps 5] [--scale full|small] [--out <file>]
-// Run it from a checkout that has node_modules (svelte 5.57.3 and the app's dependencies are resolved from there); a tree
+// Run it from a checkout that has node_modules (svelte 5.61.1 and the app's dependencies are resolved from there); a tree
 // without them fails with ERR_MODULE_NOT_FOUND in the first child.
 // DIRTY-RC PC bench: what the explicit write hook and the patched Svelte proxy cost against stock Svelte (plan r4 "Bars", PC
 // bench; r5 B1 note; r6 B2 link-growth row; r3 B7-B9). Best-case hardware, never device proof. Plain node, not vitest: the
@@ -9,8 +9,8 @@
 // the A/A pass), so each runtime lives alone in its process (no cross-runtime heap or JIT interference). Every child runs under
 // the production condition (`--conditions=browser --conditions=production`) against the client runtime and prints esm-env `DEV`;
 // a child whose DEV is true voids the whole run, because dev branches such as inspectable_array and tag slow the base.
-//   base    stock Svelte 5.57.3 from node_modules, no hook (the stock app).
-//   branch  the same runtime files served from patches/svelte-5.57.3 through the plugin's own load() (version and hash checks
+//   base    stock Svelte 5.61.1 from node_modules, no hook (the stock app).
+//   branch  the same runtime files served from patches/svelte-5.61.1 through the plugin's own load() (version and hash checks
 //           included; a mismatch throws), with the application's dbWriteHook.ts installed the way stores.svelte.ts does it:
 //           installDbWriteHook(root, ...) on the root proxy before the db is assigned, the real markDbWrite sink with an
 //           installed tracker and a scheduler that restarts a timer on every mark like saveScheduler.schedule, and the
@@ -52,8 +52,8 @@ import path from 'node:path'
 
 const THIS_FILE = fileURLToPath(import.meta.url)
 const REPO_ROOT = path.resolve(path.dirname(THIS_FILE), '..', '..', '..')
-const PLUGIN_URL = pathToFileURL(path.join(REPO_ROOT, 'patches', 'svelte-5.57.3', 'plugin.mjs')).href
-const PATCH_MARKER = 'risu-proxy-patch svelte@5.57.3'
+const PLUGIN_URL = pathToFileURL(path.join(REPO_ROOT, 'patches', 'svelte-5.61.1', 'plugin.mjs')).href
+const PATCH_MARKER = 'risu-proxy-patch svelte@5.61.1'
 const RESULT_PREFIX = 'DHC_RESULT '
 const SMALL_REPLACEMENTS = 64
 
