@@ -12,7 +12,15 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { Kdf } from '../../rtb/sealed/kdf'
+import { encodeFrame, UNIT_TYPE } from 'src/ts/storage/store2/format'
+import { encodeSideLine } from '../../rtb/sideLines'
+import { ASSET_BUCKET_COUNT, INLAY_BUCKET_COUNT, KIND_ASSET, KIND_BUCKET, assetBucketOf, assetOidFromName, bucketOids, buildBuckets, inlayBucketOf } from '../buckets'
+import { encodeInlayPlain, inlayOid, KIND_INLAY } from '../inlayPlain'
 import { id32FromText, id32ToText, indexId32, oidOf, rootId32 } from '../objectIds'
+import { buildOmitted, encodeRoot, KIND_OMITTED_LIST, type RootBody } from '../snapshotRoot'
+import { stateDigest, stateText } from '../stateDigest'
+import { KIND_SIDE, unreadableSideOid } from '../syncSides'
+import { encodeSyncTable } from '../syncTable'
 import { buildSlotWith, classifySlot, deriveSyncKeys, mayDelete, wipeSyncKeys, type ParsedSlot, type Rng } from '../syncKeys'
 import {
     KIND_INDEX,
@@ -187,6 +195,118 @@ async function buildSlotsSection(): Promise<Obj> {
         ],
     }
 }
+const textBytes = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+/** The S3 builders' outputs the Rust side recomputes: buckets, the state digest with its side order and sentinel, the inlay and side plaintexts, a portable parent, the table and the root bytes. */
+function buildS3Section(kId: Uint8Array): Obj {
+    const filled = (seed: number): Uint8Array => new Uint8Array(32).fill(seed)
+    const assetItems = [
+        { key: 'assets/literal-a.png', oid: filled(0x11), size: 5 },
+        { key: 'assets/literal-b.png', oid: filled(0x12), size: 6 },
+        { key: '\u{1d4b3}', oid: filled(0x13), size: 7 },
+        { key: '～', oid: filled(0x14), size: 8 },
+    ]
+    const inlayItems = [{ key: 'inlay-one', oid: filled(0x21), size: 100 }, { key: 'inlay-two', oid: filled(0x22), size: 200 }]
+    const assets = buildBuckets(kId, 'assets', assetItems)
+    const inlays = buildBuckets(kId, 'inlays', inlayItems)
+    const populated = (set: ReturnType<typeof buildBuckets>, count: number): Json[] => set
+        .filter(bucket => bucket.body.length > 2)
+        .slice(0, count)
+        .map(bucket => ({ index: bucket.index, body: hex(bucket.body), oid: hex(bucket.oid) }))
+    const emptyAsset = assets.find(bucket => bucket.body.length === 2)
+    const emptyInlay = inlays.find(bucket => bucket.body.length === 2)
+    if (emptyAsset === undefined || emptyInlay === undefined) {
+        throw new Error('An empty bucket was expected.')
+    }
+
+    const hashBytes = textBytes('hash-named asset bytes')
+    const hashName = hex(sha256(hashBytes))
+
+    const sides: ReadonlyArray<readonly [string, Uint8Array]> = [
+        ['side.mcp-tool-calls', filled(0x33)],
+        ['side.iris', unreadableSideOid()],
+        ['side.é', filled(0x34)],
+        ['side.chromemory-vectors', filled(0x35)],
+    ]
+    const manifestOid = filled(0x01)
+    const digest = stateDigest(kId, { manifestOid, assetBuckets: bucketOids(assets), inlayBuckets: bucketOids(inlays), sides: new Map(sides) })
+
+    const inlayMeta = { id: 'inlay-one', repr: 'blob' as const, mime: 'image/png', fields: { name: 'a.png', w: 3 } }
+    const inlayBody = pattern(40, 17)
+    const inlayPlain = encodeInlayPlain(inlayMeta, inlayBody)
+
+    const sideLines = new Uint8Array([...encodeSideLine('a', { n: 1 }), ...encodeSideLine('b', { n: 2 })])
+
+    const parentFrame = encodeFrame(UNIT_TYPE.manifest, textBytes('{"portable":"parent"}'))
+    const parentOid = oidOf(kId, 2, parentFrame)
+    const parentRef = [id32ToText(parentOid), parentFrame.length, new DataView(parentFrame.buffer, parentFrame.byteOffset).getUint32(parentFrame.length - 4, true)]
+
+    const table = encodeSyncTable(new Map([
+        ['tail-b', { oid: filled(0x41), bytes: 77, crc: 0xdeadbeef, fmt: 1 }],
+        ['tail-a', { oid: filled(0x42), bytes: 78, crc: 0x01020304, fmt: 2 }],
+    ]))
+
+    const omitted = buildOmitted(kId, [
+        { kind: 'unit', ref: 'chat-1', reason: 'unreadable' },
+        { kind: 'asset', ref: 'assets/x.png', reason: 'too-large' },
+    ])
+    const omittedList = omitted.list
+    if (omittedList === null) {
+        throw new Error('An omittedList was expected.')
+    }
+    const root: RootBody = {
+        rts: 1,
+        snapId: 'tssnapshot0000000000000000',
+        folderId: 'tsvectorfolder0000000000ab',
+        parent: null,
+        lineage: [],
+        supersedes: [],
+        device: { label: 'Vector PC', platform: 'windows', tag: 'abcd1234' },
+        writer: 'risutanium-s3',
+        createdAt: 1_700_000_000_000,
+        committedAt: 1_700_000_000_500,
+        state: stateText(digest),
+        manifest: { oid: id32ToText(manifestOid), req: ['chat-alt'] },
+        max: { frameFmt: 1, codec: 0, unitTypes: [UNIT_TYPE.manifest], sideV: { 'side.iris': 1 } },
+        assets: bucketOids(assets).map(id32ToText),
+        inlays: bucketOids(inlays).map(id32ToText),
+        side: { 'side.mcp-tool-calls': id32ToText(filled(0x33)) },
+        omitted: { counts: omitted.counts, list: id32ToText(omittedList.oid) },
+        counts: { objects: 9, bytes: 4321 },
+    }
+    const rootBytes = encodeRoot(root)
+
+    return {
+        kinds: { asset: KIND_ASSET, bucket: KIND_BUCKET, inlay: KIND_INLAY, side: KIND_SIDE, omittedList: KIND_OMITTED_LIST },
+        buckets: {
+            assetCount: ASSET_BUCKET_COUNT,
+            inlayCount: INLAY_BUCKET_COUNT,
+            assetItems: assetItems.map(item => ({ key: item.key, oid: hex(item.oid), size: item.size, bucket: assetBucketOf(item.key) })),
+            inlayItems: inlayItems.map(item => ({ key: item.key, oid: hex(item.oid), size: item.size, bucket: inlayBucketOf(item.key) })),
+            assets: populated(assets, 4),
+            inlays: populated(inlays, 2),
+            emptyAsset: { index: emptyAsset.index, body: hex(emptyAsset.body), oid: hex(emptyAsset.oid) },
+            emptyInlay: { index: emptyInlay.index, body: hex(emptyInlay.body), oid: hex(emptyInlay.oid) },
+            assetOids: bucketOids(assets).map(hex),
+            inlayOids: bucketOids(inlays).map(hex),
+        },
+        hashNamed: { key: `assets/${hashName}.png`, bytes: hex(hashBytes), oid: hex(assetOidFromName(kId, `assets/${hashName}.png`) as Uint8Array) },
+        sentinel: hex(unreadableSideOid()),
+        state: {
+            manifestOid: hex(manifestOid),
+            sides: sides.map(([id, oid]) => ({ id, oid: hex(oid) })),
+            digest: hex(digest),
+            text: stateText(digest),
+        },
+        inlay: { meta: inlayMeta as unknown as Json, body: hex(inlayBody), plain: hex(inlayPlain), oid: hex(inlayOid(kId, inlayPlain)) },
+        side: { lines: hex(sideLines), oid: hex(oidOf(kId, KIND_SIDE, sideLines)) },
+        portableParent: { frame: hex(parentFrame), oid: hex(parentOid), ref: parentRef },
+        table: { bytes: hex(table), sha256: hex(sha256(table)) },
+        omittedList: { counts: omitted.counts as unknown as Json, body: hex(omittedList.body), oid: hex(omittedList.oid) },
+        root: { snapId: root.snapId, folderId: root.folderId, text: new TextDecoder().decode(rootBytes), sha256: hex(sha256(rootBytes)) },
+    }
+}
+
 /** The inputs and results the Rust side reproduces. */
 async function buildTsSection(): Promise<Obj> {
     const fk = Uint8Array.from({ length: 32 }, (_, i) => 0x40 + i)
@@ -211,6 +331,7 @@ async function buildTsSection(): Promise<Obj> {
         rootId: { snapId, id32: hex(rootId32(keys.id, snapId)) },
         indexId: { packId, id32: hex(indexId32(keys.id, packId)) },
         slots: await buildSlotsSection(),
+        s3: buildS3Section(keys.id),
     }
     wipeSyncKeys(keys)
     return section
@@ -246,6 +367,27 @@ describe('S2-VEC producer (ts section)', () => {
                 expect(pruneExpectation(list, str(run.keep)), str(set.name)).toEqual(run)
             }
         }
+    })
+})
+
+describe('S3-VEC producer (ts.s3 section)', () => {
+    const s3 = (): Obj => asObj(asObj(readVectors().ts).s3)
+
+    test('the sentinel is 32 zero bytes and the committed state digest ignores the order the sides were given in', () => {
+        const section = s3()
+        expect(str(section.sentinel)).toBe('00'.repeat(32))
+        const state = asObj(section.state)
+        const keys = deriveSyncKeys(fromHex(str(asObj(readVectors().ts).fk)), str(asObj(readVectors().ts).folderId))
+        const assets = asArr(asObj(section.buckets).assetOids).map(oid => fromHex(str(oid)))
+        const inlays = asArr(asObj(section.buckets).inlayOids).map(oid => fromHex(str(oid)))
+        const sides = asArr(state.sides).map(asObj).map(side => [str(side.id), fromHex(str(side.oid))] as const)
+        const digest = (order: ReadonlyArray<readonly [string, Uint8Array]>): string => hex(stateDigest(keys.id, {
+            manifestOid: fromHex(str(state.manifestOid)), assetBuckets: assets, inlayBuckets: inlays, sides: new Map(order),
+        }))
+        expect(digest(sides)).toBe(str(state.digest))
+        expect(digest([...sides].reverse())).toBe(str(state.digest))
+        expect(sides.some(([, oid]) => hex(oid) === str(section.sentinel))).toBe(true)
+        wipeSyncKeys(keys)
     })
 })
 

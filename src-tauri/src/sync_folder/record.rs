@@ -20,9 +20,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-#[cfg(test)]
-use std::sync::Arc;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::Serialize;
@@ -224,7 +222,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The managed state: one instance per process.
 pub(crate) struct SyncState {
-    inner: Mutex<Inner>,
+    inner: Arc<Mutex<Inner>>,
     /// Runs between the read and the decision of a read-modify-write.
     #[cfg(test)]
     test_hook: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -241,10 +239,35 @@ impl Drop for RunGuard<'_> {
     }
 }
 
+/// The run lock held across calls: it owns a handle to the lock state, so a session can
+/// keep it between IPC calls. Dropping it, also while unwinding, releases the run.
+pub(crate) struct OwnedRun {
+    inner: Arc<Mutex<Inner>>,
+}
+
+impl Drop for OwnedRun {
+    fn drop(&mut self) {
+        lock(&self.inner).run_held = false;
+    }
+}
+
+/// What the bind decision found in `folders`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Bind {
+    /// `folders` was empty: `{folderId:{}}` was written.
+    NewlyBound,
+    /// `folders` already names this folder: nothing was written.
+    Bound,
+    /// `folders` names another folder: nothing was written.
+    FolderChanged,
+    /// The root is no longer the one the run opened its sink on: nothing was written.
+    RootChanged,
+}
+
 impl SyncState {
     pub(crate) fn new() -> SyncState {
         SyncState {
-            inner: Mutex::new(Inner { run_held: false }),
+            inner: Arc::new(Mutex::new(Inner { run_held: false })),
             #[cfg(test)]
             test_hook: None,
         }
@@ -252,7 +275,7 @@ impl SyncState {
 
     #[cfg(test)]
     pub(crate) fn with_hook(hook: Arc<dyn Fn() + Send + Sync>) -> SyncState {
-        SyncState { inner: Mutex::new(Inner { run_held: false }), test_hook: Some(hook) }
+        SyncState { inner: Arc::new(Mutex::new(Inner { run_held: false })), test_hook: Some(hook) }
     }
 
     fn after_read(&self) {
@@ -336,6 +359,33 @@ impl SyncState {
         })
     }
 
+    /// The bind decision of a session, one read-modify-write that is allowed inside a
+    /// run. `at` is the root's `at` the run read when it opened its sink: a different
+    /// root now is `RootChanged`. Empty `folders` becomes `{folderId:{}}`; the same id is
+    /// `Bound`; another id is `FolderChanged`; the last two write nothing.
+    pub(crate) fn bind<O: FileOps>(&self, ops: &O, path: &Path, folder_id: &str, at: u64) -> Result<Bind, SyncCode> {
+        self.rmw(ops, path, Op::Update, |state| match state {
+            RecordState::ReadFailed => Err(SyncCode::Io),
+            RecordState::Ok(mut record) => {
+                if record.root.as_ref().map(|root| root.at) != Some(at) {
+                    return Ok((Bind::RootChanged, None));
+                }
+                if record.folders.contains_key(folder_id) {
+                    return Ok((Bind::Bound, None));
+                }
+                if !record.folders.is_empty() {
+                    return Ok((Bind::FolderChanged, None));
+                }
+                record.folders.insert(folder_id.to_owned(), Value::Object(Map::new()));
+                if !folders_valid(&record.folders) {
+                    return Err(SyncCode::Io);
+                }
+                Ok((Bind::NewlyBound, Some(record)))
+            }
+            _ => Err(SyncCode::NotHonoured),
+        })
+    }
+
     /// The device tag of an Ok record.
     #[cfg_attr(not(test), allow(dead_code))] // the first caller is a later stage
     pub(crate) fn device_tag<O: FileOps>(&self, ops: &O, path: &Path) -> Result<String, SyncCode> {
@@ -378,5 +428,15 @@ impl SyncState {
         }
         guard.run_held = true;
         Ok(RunGuard { state: self })
+    }
+
+    /// Takes the run lock for a session; a second call answers `busy`.
+    pub(crate) fn begin_owned_run(&self) -> Result<OwnedRun, SyncCode> {
+        let mut guard = lock(&self.inner);
+        if guard.run_held {
+            return Err(SyncCode::Busy);
+        }
+        guard.run_held = true;
+        Ok(OwnedRun { inner: Arc::clone(&self.inner) })
     }
 }

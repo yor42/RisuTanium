@@ -493,15 +493,21 @@ export async function initFolder(native: SyncNative, password: Uint8Array, optio
     }
     const { folderId, slotId } = begin
     const fk = rng(FK_LEN)
-    const slot = await buildSlotWith({ fk, folderId, slotId, replaces: null, created: BigInt(now()), password, kdf, aead, rng, cost: options.cost })
-    if (!await verifySlot(slot, slotId, folderId, password, fk, kdf, aead)) {
+    try {
+        const slot = await buildSlotWith({ fk, folderId, slotId, replaces: null, created: BigInt(now()), password, kdf, aead, rng, cost: options.cost })
+        if (!await verifySlot(slot, slotId, folderId, password, fk, kdf, aead)) {
+            fk.fill(0)
+            return { kind: 'failed', stage: 'verify' }
+        }
+        const done = await native.initCommit(slot, folderId, slotId)
+        if (done.state === 'created') {
+            return { kind: 'created', folderId, slotId, fk }
+        }
         fk.fill(0)
-        return { kind: 'failed', stage: 'verify' }
+        return { kind: 'commit', state: done.state }
+    } catch (error) {
+        // Every throw leaves no folder key behind; only a created folder hands it to the caller.
+        fk.fill(0)
+        throw error
     }
-    const done = await native.initCommit(slot, folderId, slotId)
-    if (done.state === 'created') {
-        return { kind: 'created', folderId, slotId, fk }
-    }
-    fk.fill(0)
-    return { kind: 'commit', state: done.state }
 }

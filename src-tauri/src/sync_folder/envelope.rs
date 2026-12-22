@@ -339,6 +339,43 @@ pub(crate) fn open_in_pack(keys: &ObjKeys, entry: &Entry, bytes: &[u8]) -> Resul
     Ok(Verified(plain))
 }
 
+/// Where chunk `index` of an in-pack envelope lies: its offset inside the envelope and its
+/// sealed length (plaintext and tag). `None` when the entry is not valid or the chunk is
+/// past the last one.
+pub(crate) fn pack_chunk_span(entry: &Entry, index: u64) -> Option<(u64, u64)> {
+    entry.validate().ok()?;
+    let n = chunk_count(entry.plain_len, entry.chunk_size);
+    if index >= n {
+        return None;
+    }
+    let size = u64::from(entry.chunk_size);
+    let plain = if index + 1 == n { entry.plain_len - index * size } else { size };
+    Some((SALT_LEN as u64 + index * (size + TAG_LEN as u64), plain + TAG_LEN as u64))
+}
+
+/// Authenticates one sealed chunk of an in-pack envelope: `salt` is the first `SALT_LEN`
+/// bytes of the envelope and `sealed` the bytes `pack_chunk_span` names. Only the chunk's
+/// authentication is checked, with the last-chunk flag it must carry; the oid binding needs
+/// the whole plaintext and is not checked. The opened bytes are wiped on return.
+pub(crate) fn open_pack_chunk(keys: &ObjKeys, entry: &Entry, salt: &[u8], index: u64, sealed: &[u8]) -> Result<(), EnvErr> {
+    entry.validate()?;
+    let Some((_, sealed_len)) = pack_chunk_span(entry, index) else {
+        return Err(damaged("chunk-index"));
+    };
+    if sealed.len() as u64 != sealed_len || salt.len() != SALT_LEN {
+        return Err(damaged("length"));
+    }
+    let mut salt16 = [0u8; SALT_LEN];
+    salt16.copy_from_slice(salt);
+    let header = Header { kind: entry.kind, chunk_size: entry.chunk_size, plain_len: entry.plain_len, salt: salt16, id32: entry.oid };
+    let key = object_key(keys, &header.encode()).map_err(|_| damaged("key"))?;
+    let last = index + 1 == chunk_count(entry.plain_len, entry.chunk_size);
+    let mut buf = Zeroizing::new(sealed.to_vec());
+    let nonce = Nonce::assume_unique_for_key(chunk_nonce(index, last));
+    key.open_in_place(nonce, Aad::empty(), &mut buf[..]).map_err(|_| damaged("auth"))?;
+    Ok(())
+}
+
 /// Which id binds the sealed object: the oid of an in-pack object (checked against the
 /// plaintext at `finish`), or the fixed id32 of a root or an index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

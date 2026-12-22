@@ -11,6 +11,11 @@
 //! - `slots`: the marker, the slot files, init, publish and prune of a sealed folder,
 //!   and their test-only commands.
 //! - `keys`: the key schedule and the wiped holder of the folder's derived keys.
+//! - `session`: the key session of a push, its run lock and its reload revoke.
+//! - `base`: the device's base record and table files.
+//! - `view`: the fresh view of the folder, the index cache, locations, `read_objects`
+//!   and `need`.
+//! - `push`: the state machine of a push and the commands that put objects into packs.
 //!
 //! Every error a command sends to the page is a bare code from `SyncCode::as_str`;
 //! no reply carries an absolute path, and the only path component it ever sends is
@@ -20,20 +25,27 @@ use std::fmt;
 
 use crate::folder_fs::Code;
 
+pub(crate) mod base;
 pub(crate) mod envelope;
 pub(crate) mod ids;
 pub(crate) mod keys;
 pub(crate) mod pack;
 pub(crate) mod pick;
+pub(crate) mod policy;
+pub(crate) mod push;
 pub(crate) mod record;
+pub(crate) mod session;
 pub(crate) mod sink;
 pub(crate) mod sink_desktop;
 pub(crate) mod slots;
+pub(crate) mod view;
 
 #[cfg(test)]
 mod test_mem_sink;
 #[cfg(test)]
 mod test_util;
+#[cfg(test)]
+mod tests_base;
 #[cfg(test)]
 mod tests_envelope;
 #[cfg(test)]
@@ -41,17 +53,25 @@ mod tests_pack;
 #[cfg(test)]
 mod tests_pick;
 #[cfg(test)]
+mod tests_policy;
+#[cfg(test)]
+mod tests_push;
+#[cfg(test)]
 mod tests_record;
 #[cfg(test)]
 mod tests_keys;
 #[cfg(test)]
 mod tests_scope;
 #[cfg(test)]
+mod tests_session;
+#[cfg(test)]
 mod tests_sink;
 #[cfg(test)]
 mod tests_slots;
 #[cfg(test)]
 mod tests_vectors;
+#[cfg(test)]
+mod tests_view;
 
 /// Every refusal a sync-folder command can answer. The strings are the wire codes.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -5,7 +5,7 @@
 use zeroize::Zeroizing;
 
 use super::envelope::{
-    chunk_nonce, obj_len, open_in_pack, open_self, parse_header, Class, Entry, EnvErr, Header, IdSpec, ObjKeys, SealErr, SealSpec,
+    chunk_nonce, obj_len, open_in_pack, open_pack_chunk, open_self, pack_chunk_span, parse_header, Class, Entry, EnvErr, Header, IdSpec, ObjKeys, SealErr, SealSpec,
     Sealer, HEADER_LEN, KIND_INDEX, KIND_ROOT, MAX_CHUNK, MIN_CHUNK,
 };
 use super::ids::{index_id32, oid_of, root_id32, Id32, OID_TEXT_LEN};
@@ -248,6 +248,42 @@ fn in_pack_objects_round_trip_at_every_chunk_boundary() {
             assert_eq!(opened.as_slice(), plain.as_slice(), "len {len}");
         }
     }
+}
+
+#[test]
+fn a_pack_chunk_opens_alone_by_its_span_and_only_with_its_own_index_and_last_flag() {
+    let k = keys();
+    for len in [0usize, 1, 64, 65, 200, 1000] {
+        let plain = plain_of(len, 9);
+        let (entry, bytes) = seal_obj(&k.obj(), 1, &plain, 64, 3);
+        let n = super::envelope::chunk_count(len as u64, 64);
+        let salt = &bytes[..16];
+        for index in 0..n {
+            let (at, sealed_len) = pack_chunk_span(&entry, index).expect("a span");
+            let sealed = &bytes[at as usize..(at + sealed_len) as usize];
+            assert_eq!(open_pack_chunk(&k.obj(), &entry, salt, index, sealed), Ok(()), "len {len} chunk {index}");
+            let mut flipped = sealed.to_vec();
+            flipped[0] ^= 1;
+            assert!(open_pack_chunk(&k.obj(), &entry, salt, index, &flipped).is_err(), "len {len} chunk {index} flip");
+            if n > 1 {
+                let other = (index + 1) % n;
+                let (_, other_len) = pack_chunk_span(&entry, other).unwrap();
+                if other_len == sealed_len {
+                    assert!(open_pack_chunk(&k.obj(), &entry, salt, other, sealed).is_err(), "another index's nonce");
+                }
+            }
+        }
+        assert_eq!(pack_chunk_span(&entry, n), None, "past the last chunk");
+        assert!(open_pack_chunk(&k.obj(), &entry, &[0u8; 16], 0, &bytes[16..16 + pack_chunk_span(&entry, 0).unwrap().1 as usize]).is_err(), "wrong salt");
+    }
+    // A full chunk sealed as a non-last chunk does not pass as the last one.
+    let plain = plain_of(128, 2);
+    let (entry, bytes) = seal_obj(&k.obj(), 1, &plain, 64, 3);
+    let (at0, len0) = pack_chunk_span(&entry, 0).unwrap();
+    let (_, len1) = pack_chunk_span(&entry, 1).unwrap();
+    assert_eq!(len0, len1);
+    let first = &bytes[at0 as usize..(at0 + len0) as usize];
+    assert!(open_pack_chunk(&k.obj(), &entry, &bytes[..16], 1, first).is_err(), "a truncation that moves the last flag fails");
 }
 
 #[test]

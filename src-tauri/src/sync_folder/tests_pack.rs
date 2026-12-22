@@ -382,3 +382,110 @@ fn an_index_opens_only_under_its_own_keys() {
     let err = open_self(&other.obj(), KIND_INDEX, &index_id32(&other.id, &pack_id()), &bytes).unwrap_err();
     assert_eq!(err.row, "id");
 }
+
+/// Deterministic noise, so a dropped or reordered chunk changes the sealed bytes.
+fn noise(len: usize) -> Vec<u8> {
+    let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+    (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 24) as u8
+        })
+        .collect()
+}
+
+const MIB: u32 = 1 << 20;
+
+#[test]
+fn s3_stream_a_streamed_object_equals_the_whole_buffer_object() {
+    let keys = keys();
+    let k = keys.obj();
+    let plain = noise(3 * MIB as usize + 12_345);
+    let oid = oid_of(k.id, 1, &plain);
+
+    let whole = MemSink::new();
+    let mut a = PackWriter::new(&whole).unwrap();
+    a.fix_salts(7);
+    a.add_object(&k, 1, oid, &plain, MIB).unwrap();
+    let done_a = a.finish(&k, &pack_id()).unwrap();
+
+    let streamed = MemSink::new();
+    let mut b = PackWriter::new(&streamed).unwrap();
+    b.fix_salts(7);
+    b.begin_object(&k, 1, oid, plain.len() as u64, MIB).unwrap();
+    // Parts that straddle chunk boundaries, ending on a short tail.
+    for part in plain.chunks(700_001) {
+        b.write_part(part).unwrap();
+    }
+    let entry = b.end_object().unwrap();
+    let done_b = b.finish(&k, &pack_id()).unwrap();
+
+    assert_eq!(entry, done_b.index.entries[0]);
+    assert_eq!(done_a.index, done_b.index);
+    assert_eq!(whole.get(&ObjName::Pack(pack_id())), streamed.get(&ObjName::Pack(pack_id())));
+    assert_eq!(whole.get(&ObjName::PackIndex(pack_id())), streamed.get(&ObjName::PackIndex(pack_id())));
+    let opened = read_object(&streamed, &k, &pack_id(), &entry).unwrap();
+    assert_eq!(opened.as_slice(), plain.as_slice());
+}
+
+#[test]
+fn s3_stream_a_mismatch_at_the_end_cuts_back_to_the_object_start() {
+    let keys = keys();
+    let k = keys.obj();
+    let sink = MemSink::new();
+    let mut writer = PackWriter::new(&sink).unwrap();
+    add(&mut writer, &k, 1, &plain_of(100, 1)).unwrap();
+    let kept = writer.len();
+    let plain = noise(200_000);
+    let wrong = oid_of(k.id, 1, &noise(200_001));
+    writer.begin_object(&k, 1, wrong, plain.len() as u64, 64 * 1024).unwrap();
+    for part in plain.chunks(50_000) {
+        writer.write_part(part).unwrap();
+    }
+    assert_eq!(writer.end_object().unwrap_err(), AddErr::RolledBack(Cause::Seal(SealErr::Mismatch)));
+    assert_eq!(writer.len(), kept);
+    assert_eq!(writer.count(), 1);
+    // The cut is real: the temp ends where the object began, and the writer takes the next object.
+    add(&mut writer, &k, 2, &plain_of(30, 2)).unwrap();
+    let done = writer.finish(&k, &pack_id()).unwrap();
+    assert_eq!(done.index.entries[1].offset, kept);
+    assert_eq!(classify(&sink, &k, &pack_id()), Pair::Complete(done.index));
+}
+
+#[test]
+fn s3_stream_a_failed_part_cuts_the_whole_object_and_calls_out_of_order_are_refused() {
+    let keys = keys();
+    let k = keys.obj();
+    let sink = MemSink::new();
+    let mut writer = PackWriter::new(&sink).unwrap();
+    assert_eq!(writer.write_part(&[1]).unwrap_err(), AddErr::Sequence);
+    assert_eq!(writer.end_object().unwrap_err(), AddErr::Sequence);
+    add(&mut writer, &k, 1, &plain_of(100, 1)).unwrap();
+    let kept = writer.len();
+    let plain = plain_of(192, 2);
+    let oid = oid_of(k.id, 2, &plain);
+    writer.begin_object(&k, 2, oid, 192, 64).unwrap();
+    assert_eq!(writer.begin_object(&k, 2, oid, 192, 64).unwrap_err(), AddErr::Sequence);
+    writer.write_part(&plain[..64]).unwrap();
+    sink.fail_append_in(1);
+    let err = writer.write_part(&plain[64..]).unwrap_err();
+    assert_eq!(err, AddErr::RolledBack(Cause::Sink(super::sink::SinkError(SinkCode::Io))));
+    assert_eq!(writer.len(), kept);
+    assert_eq!(writer.write_part(&[1]).unwrap_err(), AddErr::Sequence);
+    add(&mut writer, &k, 2, &plain).unwrap();
+    let done = writer.finish(&k, &pack_id()).unwrap();
+    assert_eq!(done.index.entries[1].offset, kept);
+}
+
+#[test]
+fn s3_stream_an_open_object_abandons_the_pack_at_finish() {
+    let keys = keys();
+    let k = keys.obj();
+    let sink = MemSink::new();
+    let mut writer = PackWriter::new(&sink).unwrap();
+    add(&mut writer, &k, 1, &plain_of(10, 1)).unwrap();
+    writer.begin_object(&k, 2, oid_of(k.id, 2, &plain_of(10, 2)), 10, 64).unwrap();
+    assert_eq!(writer.finish(&k, &pack_id()).unwrap_err(), FinishErr::Dead);
+}
