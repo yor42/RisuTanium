@@ -57220,37 +57220,53 @@ Kind: product ruling
 
 ## Pending IDs (block MC-14210..14219 used up)
 
-The entries below were recorded after the block ran out. Lane A assigns them IDs from a new block when it folds this file; until then cite them as d0design-P1..P8.
+The entries below were recorded after the block ran out. They were assigned MC-14855..14862 at the fold of 2026-12-22 (placeholders d0design-P1..P8, in file order).
 
-### d0design-P1 — An unattended Node run asks about tools exactly as an attended run does, and any signed-in page of the server may give every answer, 2026-12-21
+### MC-14855 — An unattended Node run asks about tools exactly as an attended run does, and any signed-in page of the server may give every answer, 2026-12-21
+
+Assigned MC-14855 at fold (placeholder MC-14855; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer rulings** (AskUserQuestion, #2395 D0 r2 NQ1, NQ3 and NQ4). Kind: product ruling. NQ1, offered "Every tool call (Recommended)" and "Same as attended runs", the maintainer chose "Same as attended runs": reads run without asking and saved grants (including "always for this workspace") apply to a scheduled run on the Node runner as on an attended page. NQ3 and NQ4, offered "Allow once/Deny, any page (Recommended)", "Allow once/Deny, marked pages" and "Full answers, any page", the maintainer chose "Full answers, any page": a remote approver may also answer "this reply" and "always for this workspace", which widens grants held by the runner's store, and any signed-in browser page of that server may answer. Nothing is ever auto-approved (MC-12894).
 
-### d0design-P2 — An approval waits until the run's own time limit; tool use is a per-schedule choice confirmed at set time, 2026-12-21
+### MC-14856 — An approval waits until the run's own time limit; tool use is a per-schedule choice confirmed at set time, 2026-12-21
+
+Assigned MC-14856 at fold (placeholder MC-14856; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer rulings** (AskUserQuestion, #2395 D0 r2 NQ2 and NQ-T; recommended option each time). Kind: product ruling. NQ2 "Run's own time limit": a run waiting for an approval ends as any limit stop when its minutes limit (1-15 min) runs out; no new caps member. NQ-T "Per-run 'may use tools'": an additive member in the schedule definition, confirmed by the set-time card; hosts that do not know it skip such a run; without it a Node run stays tool-free (MC-13207).
 
-### d0design-P3 — A server process that does not hold the schedule lock refuses every schedule change, Off and Stop included, 2026-12-21
+### MC-14857 — A server process that does not hold the schedule lock refuses every schedule change, Off and Stop included, 2026-12-21
+
+Assigned MC-14857 at fold (placeholder MC-14857; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 D0 r2 NQ5; recommended option). Kind: product ruling. "No, refuse all": on a non-holder process every schedule write is refused, switch Off and Stop included, as the restore is (MC-14219); the person uses the server that holds the lock. One writer per file.
 
-### d0design-P4 — Telling a person that a Node approval waits: web push later, not in this ticket, 2026-12-21
+### MC-14858 — Telling a person that a Node approval waits: web push later, not in this ticket, 2026-12-21
 
-**Maintainer ruling** (AskUserQuestion, #2395 Gate 1 r2 MQ1). Kind: scope cut, bounded to #2395. Offered "Open pages only (Recommended)", "Browser notification" and "Web push, later", the maintainer chose "Web push, later". Until a web push ticket ships, a waiting approval is seen only on an open page of the server and otherwise ends at the run's minutes limit (d0design-P2), stated as a known limitation. Deferred part: web push for waiting Node approvals; follow-up ticket proposed in `Agents/stages/2395/D0-DESIGN.md` section 9.
+Assigned MC-14858 at fold (placeholder MC-14858; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
-### d0design-P5 — The runner role and the approval channel ship as two stages, both before the Node gate opens, 2026-12-21
+**Maintainer ruling** (AskUserQuestion, #2395 Gate 1 r2 MQ1). Kind: scope cut, bounded to #2395. Offered "Open pages only (Recommended)", "Browser notification" and "Web push, later", the maintainer chose "Web push, later". Until a web push ticket ships, a waiting approval is seen only on an open page of the server and otherwise ends at the run's minutes limit (MC-14856), stated as a known limitation. Deferred part: web push for waiting Node approvals; follow-up ticket proposed in `Agents/stages/2395/D0-DESIGN.md` section 9.
+
+### MC-14859 — The runner role and the approval channel ship as two stages, both before the Node gate opens, 2026-12-21
+
+Assigned MC-14859 at fold (placeholder MC-14859; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 Gate 1 r2 MQ2; recommended option). Kind: product ruling. MC-14218's "Include in the runner stage" is met by two stages, S3a (runner role) and S3b (approval channel), each its own PR, both before S4 opens Utility and Hybrid on Node pages (MC-14217). Tool-using runs stay off until S3b ships.
 
-### d0design-P6 — A schedule lock not refreshed for 3 minutes is taken over, from any host, 2026-12-21
+### MC-14860 — A schedule lock not refreshed for 3 minutes is taken over, from any host, 2026-12-21
+
+Assigned MC-14860 at fold (placeholder MC-14860; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 Gate 1 r2 MQ4; recommended option). Kind: product ruling. The holder refreshes the lock about every minute; a new server process takes over a lock not refreshed for 3 minutes whatever host or container wrote it, and a holder re-checks the lock before every schedule write and stops writing once it has lost it. No manual step after a container recreate.
 
-### d0design-P7 — The Node runner targets the 4 GB host class; the S0 spike's memory bar is set for it, 2026-12-21
+### MC-14861 — The Node runner targets the 4 GB host class; the S0 spike's memory bar is set for it, 2026-12-21
+
+Assigned MC-14861 at fold (placeholder MC-14861; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 senior-advisor QM-2; recommended option). Kind: product ruling. "4 GB class": the headless runner must fit a Pi 4 or 5, a mini PC or a NAS with about 4 GB; the throwaway S0 spike measures against a bar for that class. The Pi 3 floor (MC-003, MC-690) is not a runner host; the server alone keeps its floor.
 
-### d0design-P8 — The Node schedule state stays a server-only file with its own routes, 2026-12-21
+### MC-14862 — The Node schedule state stays a server-only file with its own routes, 2026-12-21
+
+Assigned MC-14862 at fold (placeholder MC-14862; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 senior-advisor QM-1; recommended option). Kind: product ruling. Confirms MC-14211's reading for the headless-page runner: the state lives in the server-only `__` file reached through its own routes, not in the desktop's byte-store key through the shared save route.
 
@@ -57540,7 +57556,9 @@ Kind: product ruling.
 
 **What was decided (maintainer).** The guard presses Allow only right after its own proved "Use this folder" tap on an accepted folder: same serial and folder, at most 15 s old, used once, and that tap must be the last action line in the log. The Allow screen's own structural proof still applies. The first scripted Allow (#1920 D-8) also records the dialog's title and message, as input for a later tightening.
 
-### MC-(pending, block exhausted) — Ticket guardpick (#2436), 2026-12-21: guard enforcement against coordinate taps on the picker is not in this ticket
+### MC-14863 — Ticket guardpick (#2436), 2026-12-21: guard enforcement against coordinate taps on the picker is not in this ticket
+
+Assigned MC-14863 at fold (placeholder "MC-(pending, block exhausted)", guardpick entry 1 of 3 in file order; ids from lane A's request to the mcfold2 session).
 
 - Tag: decisions (maintainer, AskUserQuestion in the guardpick session; plan OI-1). Kind: scope cut. Date: 2026-12-21. Sweep ref: none. The id comes from lane A's next block for this session.
 - Deferred: refusing raw `input tap` and `locate-shot` + `tap` on Note 9s while a DocumentsUI picker is in front. Follow-up issue #2439. Not a "never".
@@ -57548,7 +57566,9 @@ Kind: product ruling.
 
 **What was decided (maintainer).** PR 1 enforces only its own confirm forms and closes the `pick --id` container hole. Coordinate taps on picker controls stay forbidden by rule on the Note 9s and are not enforced by the guard in this ticket.
 
-### MC-(pending, block exhausted) — Ticket guardpick (#2436), 2026-12-21: the Allow press folds into the tree-confirm call
+### MC-14864 — Ticket guardpick (#2436), 2026-12-21: the Allow press folds into the tree-confirm call
+
+Assigned MC-14864 at fold (placeholder "MC-(pending, block exhausted)", guardpick entry 2 of 3 in file order; ids from lane A's request to the mcfold2 session).
 
 - Tag: decisions (maintainer, AskUserQuestion in the guardpick session; plan OI-2). Kind: product ruling (security). Date: 2026-12-21. Sweep ref: none. The id comes from lane A's next block for this session.
 - Source: Gate 1 rounds 1 and 2 on the two-call chain (a saved chain record and its checks).
@@ -57557,7 +57577,9 @@ Kind: product ruling.
 
 **What was decided (maintainer).** Reading of MC-14179: the guard's own read-only dumps after its tree-confirm tap do not break "that tap must be the last action". One guard call presses "Use this folder", re-reads the screen, proves the Allow dialog and presses Allow, all in one process. Every screen proof stays. The saved chain record is dropped.
 
-### MC-(pending, block exhausted) — Ticket guardpick (#2436), 2026-12-21: folder_pick passes EXTRA_INITIAL_URI so D-8 can run fully scripted
+### MC-14865 — Ticket guardpick (#2436), 2026-12-21: folder_pick passes EXTRA_INITIAL_URI so D-8 can run fully scripted
+
+Assigned MC-14865 at fold (placeholder "MC-(pending, block exhausted)", guardpick entry 3 of 3 in file order; ids from lane A's request to the mcfold2 session).
 
 - Tag: decisions (maintainer, AskUserQuestion in the guardpick session after the D-8 run). Kind: product ruling. Date: 2026-12-21. Sweep ref: none. The id comes from lane A's next block for this session.
 - Source: the #1920 S1b D-8 run on Note 9 phone 1. The guard form `pick --confirm folder` pressed "Use this folder" and Allow. The picker had opened on the Downloads root, so the returned tree came through the Downloads provider, and `folder_pick` correctly refused it with `provider-unsupported`.
@@ -57594,7 +57616,7 @@ Kind: product ruling
 
 Kind: scope cut
 
-- Filed from the D0 design (#2395): S0 #2449, S1 #2450, S2 #2451, S3a #2452, S4a #2453, S3b #2454, S4b #2455, S5 #2456, workspace #2457, ledger pruning and approval audit #2458, web push for waiting approvals #2459 (d0design-P4 scope cut), Utility/Hybrid-on-Node readiness #2460, unattended Iris writes #2461. Order S0, S1, S2, S3a, S4a, (#2414 merged), S3b, S4b, S5; each stage plan accounts for MC-14240..14243. #2396 was closed by hand on the maintainer's instruction as shipped (option D #2431 plus B+G #2401); #2111 (slow restore rate on the Fold 7) is not resolved and stays open. Follow-ups #2430 (hidden/boot-started restores) and #2462 (probes F-P1/F0).
+- Filed from the D0 design (#2395): S0 #2449, S1 #2450, S2 #2451, S3a #2452, S4a #2453, S3b #2454, S4b #2455, S5 #2456, workspace #2457, ledger pruning and approval audit #2458, web push for waiting approvals #2459 (MC-14858 scope cut), Utility/Hybrid-on-Node readiness #2460, unattended Iris writes #2461. Order S0, S1, S2, S3a, S4a, (#2414 merged), S3b, S4b, S5; each stage plan accounts for MC-14240..14243. #2396 was closed by hand on the maintainer's instruction as shipped (option D #2431 plus B+G #2401); #2111 (slow restore rate on the Fold 7) is not resolved and stays open. Follow-ups #2430 (hidden/boot-started restores) and #2462 (probes F-P1/F0).
 
 ### MC-14285 — Option E (resume cursor) deferred, 2026-12-21
 
@@ -57773,7 +57795,7 @@ Kind: scope cut
 
 Kind: product ruling
 
-- Tag: decisions. Confirmed by the maintainer on 2026-12-21 (the 600/800/20 option, over a tighter 500/700/10 and a looser 750/1000/30). Bar for the headless runner on a 4 GB host (d0design-P7), measured as OS private bytes of the browser process tree, after the first 10 minutes: steady at most 600 MB, boot peak at most 800 MB, growth at most 20 MB per hour over at least 1 h, server process at most 150 MB, and the pair under 1 GB, leaving at least 3 GB for the OS and other services. Measured on an i9 PC (lower bound): 357 MB steady, 477 MB boot peak, +6 MB/h (minified build); the S5 Pi row must re-measure on real 4 GB hardware.
+- Tag: decisions. Confirmed by the maintainer on 2026-12-21 (the 600/800/20 option, over a tighter 500/700/10 and a looser 750/1000/30). Bar for the headless runner on a 4 GB host (MC-14861), measured as OS private bytes of the browser process tree, after the first 10 minutes: steady at most 600 MB, boot peak at most 800 MB, growth at most 20 MB per hour over at least 1 h, server process at most 150 MB, and the pair under 1 GB, leaving at least 3 GB for the OS and other services. Measured on an i9 PC (lower bound): 357 MB steady, 477 MB boot peak, +6 MB/h (minified build); the S5 Pi row must re-measure on real 4 GB hardware.
 
 ### MC-14372 — The S0 spike's numbers are best-case PC figures with a synthetic library; Docker rows are unmeasured, 2026-12-21
 
@@ -58884,7 +58906,7 @@ Kind: scope cut
 
 Kind: scope cut
 
-- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Not in this ticket, build later (Recommended)", "Build it in S3b" and "Never / not wanted", the maintainer chose "Not in this ticket, build later": S3b ships assistant-scoped authority, the per-schedule narrowing row and `onException` without the remote approval channel of MC-14218 (the "request additional authorization" outcome). MC-14218 and d0design-P1/P2 stay in force for that later ticket; nothing here refuses the asker. Until it ships, an operation outside a run's authority follows `onException` only (MC-14242). Deferred part: approvals store, routes, viewer dialog and the asker seam; follow-up: #2610, best paired with web push (#2459).
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Not in this ticket, build later (Recommended)", "Build it in S3b" and "Never / not wanted", the maintainer chose "Not in this ticket, build later": S3b ships assistant-scoped authority, the per-schedule narrowing row and `onException` without the remote approval channel of MC-14218 (the "request additional authorization" outcome). MC-14218 and MC-14855/P2 stay in force for that later ticket; nothing here refuses the asker. Until it ships, an operation outside a run's authority follows `onException` only (MC-14242). Deferred part: approvals store, routes, viewer dialog and the asker seam; follow-up: #2610, best paired with web push (#2459).
 
 ### MC-14693 — The per-schedule authority row is two switches: "May use tools" and "File operations", 2026-12-22
 
@@ -59053,7 +59075,7 @@ Kind: product ruling
 Kind: scope cut
 
 - Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Not in this ticket, build later (Recommended)", "In this build" and "Never / not wanted", the maintainer chose the first: #2457 ships Undo per reply and per step in the conversation (MC-14762) and no per-assistant history view. Deferred part: a per-assistant Undo history list for a Node workspace. Follow-up: #2624.
-The MC block is used up; the rulings below carry session-local IDs (as d0design-P1..P8 do). Lane A may renumber at fold.
+The MC block is used up; the rulings below carry session-local IDs (as MC-14855..14862 do). Lane A may renumber at fold.
 
 ### MC-14830 — A run's virtual-workspace deny rules and hooks also judge its assistant's Node folder calls, 2026-12-22
 
@@ -59086,3 +59108,883 @@ Assigned MC-14833 at fold (placeholder nodews-design-P4; block MC-14820..14839, 
 Kind: scope cut
 
 - Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), on request R-3 of the S3b/S4a plan (PLAN-S3b-S4a.md, PR #2614). Offered "Not in this ticket, build later (Recommended)", "Per-workspace caps in #2457" and "Never / not wanted", the maintainer chose the first: #2457 keeps the Undo journal's global caps (50 entries, 50 MiB, 30 days); a scheduled run can evict Undo copies an attended page pinned, and the MC-14762 copy and acceptance say Undo may no longer be available. Deferred part: per-workspace (per-root) journal caps on Node. Follow-up: #2626.
+
+### MC-14940 — A chat with a workspace folder uses only that folder; the assistant's grants apply in chats without one, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: #2636, #2510, MC-13378.
+- Asked: an assistant can hold folder grants and a chat can also have a workspace folder; a run holds one or the other. Offered "Workspace wins (Recommended)", "Both in one run", "Grants win", "Not in this ticket, build later". Answer: **Workspace wins.** A run in a chat with a workspace folder gets only that folder; the assistant's grants enter runs of chats with no workspace folder. The chat shows that the grants are paused in that chat. A run holding both is not built (no follow-up filed; it can be asked again if wanted).
+
+### MC-14941 — Auto-create ships on a small native per-run create counter; the plan ledger stays with D3, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: #2636, MC-12923, MC-12926, MC-12927, MC-12940, MC-12941, BATCH-GRANT-DESIGN.
+- Offered "Small counter now (Recommended)", "Full plan ledger first", "Not in this ticket, build later", "Never / not wanted". Answer: **Small counter now.** Auto-create (MC-12923: saved with Remember, cap 1..50, runnables always carded, never on Once) is honoured through a small native per-run create counter bound to the grant. The BG-1 plan ledger (batch approval, cross-root transfers) is not a prerequisite; it stays with D3 as its own later stage. MC-12927's layering (auto-create on BG-1) is amended in that part.
+
+### MC-14942 — A saved "always" for file changes on a grant lives in the grant's own row of the native grants file, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option; persisted format). Related: #2510, #2608, MC-14390, MC-14600.
+- Offered "In the grant row (Recommended)" and "In the tool-grants list". Answer: **In the grant row.** On desktop, the saved "always" for file changes (create, modify, move; the MC-14241 file-operations tier) on an assistant folder grant is one field of the remembered grant's row in the native grants file (v2). Narrowing, re-picking or revoking the grant ends it in the same write. Node (#2608) keeps its own store; the two models are not merged.
+
+### MC-14943 — The grants file moves to v2 and every save writes v2, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option; persisted format). Related: MC-350, MC-12940.
+- Offered "Always v2 (Recommended)" and "v1 until needed". Answer: **Always v2.** The new build reads v1 and v2 (forward migration: v1 rows load with the new fields absent) and writes v2 on every save. An older build that reads a v2 file keeps it byte for byte and honours no remembered grants until "revoke all", as today for an unreadable file.
+
+### MC-14944 — Assistant folder grants get the delete "this reply" and saved delete "always" now, under the delete switch, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option; persisted format). Related: MC-14392, MC-14398, MC-14942, MC-14943.
+- Offered "Yes, build now (Recommended)", "Not in this ticket, build later", "Never / not wanted". Answer: **build now.** Grant deletes get "this reply" and a saved delete "always" in the grant row (v2), only while the device-wide delete switch is on; turning the switch off clears them. A covered delete still runs only when Undo keeps a copy (MC-14392).
+
+### MC-14945 — Session "always", two counts and turning auto-create down, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answers (AskUserQuestion, three questions, each the recommended option). Related: MC-12923, MC-14391, MC-14941, MC-14942.
+- A Session grant may carry a saved "always" for file changes; it is held in memory and ends with the Session grant (restart or reload). Offered alternative: Remembered grants only.
+- On a grant with auto-create and a file-changes "always", an uncarded new file spends the grant's auto-create count first and never the shared per-reply count; once that is spent, the file-changes cover may cover it under its own count. Offered alternative: the shared count always.
+- Turning auto-create off or lowering it applies at the run's next create; the run keeps its access and a saved "always" stays (no file right was removed). Offered alternative: treat it as a narrow.
+
+### MC-14946 — Which chats get the grants, and what the chat and bind confirm say, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answers (AskUserQuestion, three questions, each the recommended option). Related: MC-14940, MC-14517, MC-14498, plugin-provider ruling of 2026-12-22.
+- A chat whose workspace folder is consented on this device counts as a workspace chat even while that folder is missing (the usual missing-folder notice; grants stay paused). A workspace with no folder on this device gets the grants. Offered alternative: grants take over while the folder is missing.
+- The bind confirm adds one line when the assistant holds folder access: this chat can use the assistant's folders unless it has a workspace folder. Offered alternative: no change.
+- A chat on a plugin-provided model: the plugin interface gives no tools (a technical limit, not a security refusal), so the chat's folder line says the model can't use tools and folder access is paused there; the reply runs as usual. Offered alternative: silence. Gate 1 of the run-producer stage confirms the no-tool-channel premise; if plugins can take tools, nothing refuses them for security reasons.
+
+### MC-14947 — The access manager: folder name the assistant sees, confirms, and where app-wide revoke-all lives, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answers (AskUserQuestion, three questions, each the recommended option). Related: MC-12540, MC-12541, D1-DESIGN section 10.
+- The name sent to the model (never the path) is shown as "Name the assistant sees", defaults to the folder's own name and is editable when adding. Offered alternatives: the folder name fixed; neutral names.
+- Remove and Narrow act at once with no dialog, with one line beforehand when they end a saved "always" or the Undo of past changes; only "Remove all" asks for confirmation. Offered alternative: confirm every removal.
+- Each assistant's manager has its own "Remove all"; the app-wide revoke-all appears only in the "saved folder access can't be read" notice, behind a confirm. Offered alternative: also a permanent Settings control.
+
+### MC-14948 — Access ended mid-reply refuses the next file call and the reply continues, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: MC-12541, MC-12544.
+- When folder access is narrowed or removed while a reply runs, the next file call is not run; its step says folder access changed, the model receives that refusal and finishes its reply. Offered alternative: stop the reply.
+
+### MC-14949 — Folder grants in scheduled runs and sub-tasks: not in this ticket, build later, 2026-12-22
+
+Kind: scope cut
+
+- Tag: maintainer answer (AskUserQuestion, recommended option "Later, say so now"; also offered "Later, no line" and "Never / not wanted").
+- Decided only to bound #2636: scheduled runs and sub-tasks stay grant-free in its stages, and the manager says folder access works in chats only. Deferred part: grants in scheduled runs and sub-tasks. Follow-up: #2679.
+
+### MC-14920 — Auto-suggest default prompt follows the conversation language, new default only
+
+Kind: product ruling
+
+Ruling 2026-12-22 (#2633, from #2448 Q3): the default auto-suggest prompt asks for the language of the conversation instead of English only (upstream 38ca749c7). Only the new default changes. A prompt already saved in `db.autoSuggestPrompt` or in a stored `botPresets` entry is never rewritten, and the upstream migrations 6696a0e5f and 9cf1f931a are not ported; saved data stays readable and unchanged (MC-350).
+
+### MC-14921 — Auto-suggest chips take a full-width column layout and the chat quote colors
+
+Kind: product ruling
+
+Ruling 2026-12-22 (#2633): port the cosmetic layout and quote styling of upstream 899a8aef0 (one full-width row per suggestion, wrapping long text, quote and blockquote marks colored as in chat) and the insert-into-input icon and tooltip of 081431381 / 29d224428. The tooltip reuses the fork's existing `suggestionToInput` key, so no `en.ts` key is added.
+
+### MC-14890 — Fourth local heavy-job slot D until 2027-01-03, 2026-12-22
+
+Kind: scope cut
+
+- Ruling: until 2027-01-03 inclusive, `docs/workflow/gates.md` allows a fourth local heavy-job run slot D (`%TEMP%\risu-b715\fullrun-slot-d`, same `mkdir` claim and `owner.txt` rules), claim order A, B, C, else D, so at most four heavy jobs at once; the 14 GB free-RAM floor stays per job and is the real limit on a 64 GB machine. Reason: account 1 is at 3% weekly quota after a reset, account 2 is exhausted but has a reset, and all resets expire 2026-12-25; wasting that quota is worse than the extra load. Deferred part: restoring two slots. Follow-up: the revert PR (recipe in MC-14892). Extends MC-14650.
+
+### MC-14891 — maxImplementationTracks 14 until 2027-01-03, 2026-12-22
+
+Kind: scope cut
+
+- Ruling: until 2027-01-03 inclusive, `maxImplementationTracks` in `.claude/workflow-policy.json` is 14 instead of 10 (and 6 permanently), same reason as MC-14890. `maxDeviceTracks` stays 2. Policy `revision` is not bumped, as in MC-14652. Deferred part: restoring 6. Follow-up: the revert PR (MC-14892). Extends MC-14651.
+
+### MC-14892 — Revert recipe now covers slot D, 2026-12-22
+
+Kind: scope cut
+
+- Lane A's scheduled task `trig_01KwxpKUpZrgcrDpfwyVzW9H` fires on or after 2027-01-04 and its revert recipe (MC-14654) must now ALSO delete the slot D wording: set `maxImplementationTracks` back to 6 (not 10), and delete every TEMPORARY sentence, "else slot C, else slot D" and "slots C and D" wording in `docs/workflow/gates.md`, `docs/workflow/live-checks.md`, `docs/workflow/routing.md` and `.claude/skills/ui-audit/SKILL.md` (search `TEMPORAR`, `slot C`, `slot D`, `MC-14650`, `MC-14890`). Lane A must update that scheduled task's prompt accordingly. Verify with `node --test .claude/scripts/workflow-parallel.test.mjs`. Remove a leftover `fullrun-slot-d` folder only if stale and unowned.
+
+### MC-14990 — #2577: the straddle refusal covers Chromium, Vivaldi, Thunderbird and Application Support root names, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Extends MC-14601. Offered "Yes, refuse those root names (Recommended)", "Linux/Flatpak only", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose "Yes, refuse those root names". A folder pick whose last component is exactly `Chromium`, `Vivaldi`, `Thunderbird` or `Application Support` answers `floor-dir` (folded on Windows, macOS and SAF; exact on Linux); binding one level lower works.
+- Applies at: `floor_dir` shapes for Windows/macOS Chromium, Vivaldi and Thunderbird layouts (#2577).
+
+### MC-14991 — #2577: gcloud name cover for CLOUDSDK_CONFIG relocation, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Include name cover (Recommended)", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose "Include name cover". The floor refuses the file names `credentials.db` and `access_tokens.db` and the tree `legacy_credentials` at any depth, because a path-name floor cannot follow the `CLOUDSDK_CONFIG` environment variable. The variable itself is not read.
+
+### MC-14992 — #2577: Flatpak Firefox tree is folded into the PR, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Include in this PR (Recommended)", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose "Include in this PR". Tree `org.mozilla.firefox` joins the floor, closing the #2511 Flatpak Firefox leftover.
+
+### MC-14610 — import-bin is ported to the guard's pick and tap in the #2439 batch, 2026-12-22
+
+Kind: product ruling
+
+- Tag: device-guard, import-bin. Question: the #2439 gate refuses import-bin's raw dump plus coordinate tap in the system picker; scope cut or port now?
+- Ruling (maintainer, "Port it in this batch"): import-bin's picker step uses the guard's `pick --name` then `tap`. The menu taps and both ConfirmTap taps stay, through the guard; a guard refusal (90 or 93) ends the run as `ui-tap-refused`.
+- Applies at: Agents/Tools/device/import-bin.ps1, lib.ps1.
+
+### MC-14611 — The picker gate does not cover sendevent, 2026-12-22
+
+Kind: product ruling
+
+- Tag: device-guard. Question: gate raw `sendevent` too?
+- Ruling (maintainer, "No, leave it out"): the gate covers the `input` pointer commands and the guard verbs only.
+- Applies at: Agents/Tools/device-guard/adbg.mjs.
+
+### MC-14612 — ConfirmTap keeps its two taps, 2026-12-22
+
+Kind: product ruling
+
+- Tag: device-guard, import-bin. Question: one confirm tap, two, or a probe-guarded second?
+- Ruling (maintainer, "Keep two taps"): two taps 3 s apart. The app's restore flow has two confirms before the chooser, so the picker opens after the second.
+- Applies at: import-bin.ps1.
+
+### MC-14613 — MC-2273 narrowed: swipe and hold over a picker need a pick locate, 2026-12-22
+
+Kind: product ruling
+
+- Tag: device-guard, security. Question: narrow MC-2273 (swipe/hold allowed with a picker in front) to pick locates?
+- Ruling (maintainer, "Yes, narrow it"): on the two Note 9 serials, tap, tap-home, swipe and hold on a locate that is not a pick locate are refused (93) while a picker is visible; an unreadable probe is 90. Pick-labelled locates keep the MC-2273 behaviour.
+- Applies at: adbg.mjs.
+
+### MC-14614 — Compound shell strings are an accepted residual, 2026-12-22
+
+Kind: product ruling
+
+- Tag: device-guard, security. Question: restrict coordinate input to one plain command per call, or accept the compound class as a residual?
+- Ruling (maintainer, "Accept as named residual"), with the maintainer's note that the Note 9s are empty playground phones (no SIM, no data) and the guard only keeps agents off contacts and unrelated online services: no failproof guard is wanted. Compound or wrapped shell texts, races, device-built strings and adj below 300 as a proxy are named residuals, not work.
+- Applies at: adbg.mjs header, device-guard README, live-checks.md.
+
+### MC-14615 — The file-chooser Download hint leaves exit 7 and the cap counting unchanged, 2026-12-22
+
+Kind: scope cut
+
+- Tag: device-guard, #2423. Decided only to bound the ticket: both MC-2724 roots stay; a page read-back rejection of a `/sdcard/Download` file adds a hint naming the app files directory. Dropping the Download root is deferred and not wanted at present.
+- Applies at: adbg.mjs, live-checks.md.
+
+### MC-14710 — Iris v2 design (#2376), 2026-12-22: the seeded built-in Iris starts with "Read app data" on
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "On for built-in Iris", recommended). Date: 2026-12-22. Sweep ref: none.
+- Decided: when turning Iris on seeds the built-in assistant (MC-13896 Q12), its record carries `readsAppData` on. Turning Iris on is the privacy opt-in and its help text names workspace reads. The user can switch it off on the record; a re-seed never switches it back on. Every other assistant keeps the default off (MC-14366).
+- Related: `MC-13896`, `MC-14366`.
+
+### MC-14711 — Iris v2 design (#2375), 2026-12-22: Apply for a character that is not open refuses with "open it to apply" and an Open chip
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Refuse, offer Open", recommended). Date: 2026-12-22. Sweep ref: none.
+- Decided: a card whose target is not the selected character cannot be applied; it shows that the character must be opened and offers the Open chip (MC-13892). After the user opens it, Apply works with the usual live re-read and stale check. The Studio History open-and-sole rule of stage E0 stays.
+- Related: `MC-13892`, `MC-13890`.
+
+### MC-14712 — Iris v2 design (#2376), 2026-12-22: side-chat conversations are kept one per character
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "One per character", recommended). Date: 2026-12-22. Sweep ref: none.
+- Decided: each character has its own side-chat conversation with the chosen side-chat assistant, bound to that character as its app-data target, like today's Iris buckets. Iris history imports one bucket to one conversation (MC-13896 Q11).
+- Related: `MC-13896`, `MC-14560`.
+
+### MC-14713 — Iris v2 design (#2375), 2026-12-22: the wider write kinds in this expansion are allow-listed settings, modules, presets and personas
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22, all four chosen). Date: 2026-12-22. Sweep ref: none.
+- Decided: stage E6 covers proposals for (1) allow-listed settings (a written-key allow-list, MC-13891 Q4; keys, plugins, grants, approval policy, MCP/stdio and sync never), (2) modules (info, lorebook, regex, background embedding; never `lowLevelAccess`), (3) presets (the MC-14361 non-secret field set; never keys, endpoints, plugin or proxy fields), (4) personas (name, description, note). All are propose-then-apply cards (MC-13892).
+- Related: `MC-13891`, `MC-14361`, `MC-13893`.
+
+### MC-14714 — Iris v2 design (census, #2377), 2026-12-22: the 13 `internal:risuai` write tools stay for module roleplay runs and are never offered to assistants
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Keep for modules only", recommended). Date: 2026-12-22. Sweep ref: none.
+- Decided: upstream ships these tools and upstream modules can call them (MC-175), so they are not retired. Module-side roleplay runs keep calling them with their existing structured approval; no assistant run advertises them. Amends MC-13890 Q1: "one write path" means the assistant path (Iris propose/apply cards) only.
+- Related: `MC-13890`, `MC-175`.
+
+### MC-14715 — Iris v2 design (E2a, #2376), 2026-12-22: seeding of the built-in Iris for existing profiles, its preset model and a failed seed
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answers via AskUserQuestion, 2026-12-22, all recommended). Date: 2026-12-22. Sweep ref: none.
+- Existing profiles ("Seed with reads off"): a profile that already has Iris on when E2a ships is seeded at boot with "Read app data" off and shown a one-time notice. A seed after a `.rtb` restore also starts off. Only the user's own Iris toggle seeds it on (narrows MC-14710 to that path).
+- Preset model ("Copy at seed time"): the bundled preset copies the current Iris model (`otherAx` slot, else the sub model) when seeded; the user edits it like any preset afterwards.
+- Failed seed ("Stay on, toast, retry"): if the record cannot be written (assistant limit, unreadable store), Iris stays on, a toast names the reason, and the next toggle or boot retries.
+- Related: `MC-14710`, `MC-13896`, `MC-6892`.
+
+### MC-14716 — Iris v2 design (E2b and #2385, #2376), 2026-12-22: one side chat per character and assistant; the VN theme uses no emotion call by default
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answers via AskUserQuestion, 2026-12-22, recommended). Date: 2026-12-22. Sweep ref: none.
+- Switching assistant ("One per character+assistant"): each (character, assistant) pair has its own side-chat conversation; switching back returns to the earlier one. Refines MC-14712.
+- Emotion method ("None by default, opt-in"): the side chat's VN theme shows status images and makes no extra model call by default; the user can opt in to the character emotion method (#2385).
+- Related: `MC-14712`, `MC-13897`.
+
+### MC-14717 — Iris v2 design (E3b, #2375), 2026-12-22: proposal cards come with the "Read app data" switch
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Same 'Read app data' switch", recommended). Date: 2026-12-22. Sweep ref: none.
+- Decided: an assistant with "Read app data" on may also propose changes; the switch's help text widens to say it suggests changes the user applies. Every apply stays a user tap (MC-13892). No separate switch.
+- Related: `MC-14366`, `MC-13892`.
+
+### MC-14718 — Iris v2 design (E5, #2375), 2026-12-22: the pending-delete and pending-create limits go up to 10 behind the higher-limits toggle
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "10 each"; not the recommended 3). Date: 2026-12-22. Sweep ref: none.
+- Decided: the limits default to 1 each (MC-13895) and become settings in E5 (the follow-up named by MC-14194); values above the default need the single higher-limits toggle (MC-14191), with an upper bound of 10 each.
+- Related: `MC-13895`, `MC-14191`, `MC-14194`.
+
+### MC-14719 — Iris v2 design (E7/E8, #2376), 2026-12-22: history import rules for unreadable, general and group buckets; the delete-all button lasts until E8
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answers via AskUserQuestion, 2026-12-22, all recommended). Date: 2026-12-22. Sweep ref: none.
+- Unreadable bucket ("Not imported, kept"): nothing is imported from it; it stays as it is, in `.rtb`, with the unreadable copy.
+- General and group buckets ("Import, unbound"): each becomes a built-in Iris conversation bound to no character.
+- "Delete all Iris conversations" ("Keep until shell retired"): kept as a settings button until E8 removes the sheet, then removed; the old store stays in `.rtb`.
+- Related: `MC-13896`, `MC-6896`.
+### MC-15050 — Iris v2 design (E2b/E7, #2376), 2026-12-22: side chats are exempt from the conversation count; one per group and one general; kept when their character is gone
+
+Assigned MC-15050 at fold (placeholder irisv2-P1; block MC-14710..14719 was full).
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answers via AskUserQuestion, 2026-12-22, all recommended). Date: 2026-12-22. Sweep ref: senior-advisor challenge P1, P3, P4.
+- Count ("Exempt from count"): side chats and imported Iris history do not count toward the saved-conversation limit and are never offered by delete-oldest; they still count toward total size.
+- Group and no character ("One per group, one general"): each group chat has its own side chat, plus one general side chat when no character is open.
+- Removed character ("Keep, marked removed"): side chats of a permanently deleted character stay as ordinary conversations, marked as belonging to a removed character.
+- Related: `MC-14712`, `MC-14716`, `MC-14719`.
+
+### MC-15051 — Iris v2 design (E3b, #2375), 2026-12-22: a decided card keeps its labels and outcome only
+
+Assigned MC-15051 at fold (placeholder irisv2-P2; block MC-14710..14719 was full).
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Labels and outcome only", recommended). Date: 2026-12-22. Sweep ref: senior-advisor challenge P2.
+- Decided: after a card is applied, refused or discarded, the turn keeps what was changed (field labels) and the outcome note; the full proposed text is dropped.
+- Related: `MC-13890`.
+
+### MC-15052 — Hybrid (#2150), 2026-12-22: plugin-added models are not refused on assistant runs; tools are dropped and everything else is sent
+
+Assigned MC-15052 at fold (placeholder irisv2-P3; block MC-14710..14719 was full).
+
+Kind: product ruling
+
+- Tag: decisions (maintainer ruling 2026-12-22 that guards must not refuse plugin-added providers, and answers via AskUserQuestion, 2026-12-22: "Own ticket, before E8" and "Everything", both recommended). Date: 2026-12-22. Sweep ref: Gate 1 round 1 finding F1.
+- Ruling: plugins are opt-in; refusing the user's explicit choice of a plugin-added provider or model for security reasons is a non-goal. A guard may refuse only for real technical impossibility and says so. Plugin requests cannot carry tools, so a plugin-model run gets no tools (no app-data reads, no cards) and is otherwise sent.
+- Content: the plugin receives the whole prompt, memory block and granted-file text included (the user opted in). Supersedes MC-7886 and MC-13550 on this point.
+- Delivery: a separate Hybrid ticket under #2150 lifts today's refusal (`utilityRefusal`, `blockPlugins` on assistant runs and the Iris sheet) and must merge before Iris v2 E8 retires the sheet.
+- Related: `MC-7886`, `MC-13550`, `MC-3378`, `MC-6895`.
+
+### MC-15053 — Iris v2 design (E2a, #2376), 2026-12-22: the built-in Iris is always named in the .bin warning; "Reset to bundled" restores the shipped persona text
+
+Assigned MC-15053 at fold (placeholder irisv2-P4; block MC-14710..14719 was full).
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answers via AskUserQuestion, 2026-12-22, both recommended). Date: 2026-12-22. Sweep ref: senior-advisor P5, P8; Gate 1 F5.
+- `.bin` ("Always named"): the fork-to-upstream warning names the built-in like any assistant; no "untouched" fingerprint.
+- Reset ("Text shipped in the build"): restores the persona text of the installed build, whatever preset the record points at.
+- Related: `MC-13896`, `MC-14715`.
+
+### MC-15054 — Iris v2 design (E6, E9, #2375), 2026-12-22: module cards apply only on an open module; session read grants come with the asker now
+
+Assigned MC-15054 at fold (placeholder irisv2-P5; block MC-14710..14719 was full).
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answers via AskUserQuestion, 2026-12-22, both recommended). Date: 2026-12-22. Sweep ref: senior-advisor P6, P7.
+- Module apply ("Open it to apply"): as MC-14711 for characters.
+- Grants ("Session now, remembered later"): grants that last the conversation are built with the asker in this expansion.
+- Related: `MC-14711`, `MC-14103`, `MC-14367`.
+
+### MC-15055 — Iris v2 design (E9, #2375), 2026-12-22: remembered read grants are left out of this expansion
+
+Assigned MC-15055 at fold (placeholder irisv2-P6; block MC-14710..14719 was full).
+
+Kind: scope cut
+
+- Tag: decisions (same answer as MC-15054). Date: 2026-12-22. Sweep ref: none.
+- Deferred, not refused: read grants remembered across conversations, and their list UI. Follow-up: a new issue under #2377, filed with this design's stage issues.
+- Related: `MC-14103`, `MC-14060`.
+### MC-15056 — Iris v2 design (E7, E9; #2376, #2375), 2026-12-22: imported character history is its own "Iris history" conversation; a session grant does not cover the private confirm
+
+Assigned MC-15056 at fold (placeholder irisv2-P7; block MC-14710..14719 was full).
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answers via AskUserQuestion, 2026-12-22, both recommended). Date: 2026-12-22. Sweep ref: design revision 2 Q-1, Q-2.
+- Import ("Own 'Iris history' chat"): a character bucket always imports into a separate conversation marked as Iris history, bound to the character for reading, with no side-chat key; an existing side chat is never rewritten.
+- Private ("No, private asks each reply"): a conversation-long read grant covers which characters may be read; a private-license card still asks every reply (MC-14364, MC-14367).
+- Related: `MC-14716`, `MC-14719`, `MC-14364`.
+### MC-15057 — Iris v2 design (E2b, #2376), 2026-12-22: a full side chat offers a fresh side chat
+
+Assigned MC-15057 at fold (placeholder irisv2-P8; block MC-14710..14719 was full).
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Offer a fresh side chat", recommended). Date: 2026-12-22. Sweep ref: senior-advisor re-check PQ-1.
+- Decided: when a side chat reaches its size limit, the side chat offers "Start a fresh side chat"; the full one stays in the list as an earlier side chat. Stored turns are never dropped or rewritten. The newest writable side chat of a (character, assistant) pair is the one the side chat opens.
+- Related: `MC-14716`, `MC-15050`.
+### MC-15058 — Hybrid plugin-model ticket (#2150), 2026-12-22: scheduled runs on a plugin-added model stay refused for now
+
+Assigned MC-15058 at fold (placeholder irisv2-P9; block MC-14710..14719 was full).
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Not in this ticket, build later", recommended). Date: 2026-12-22. Sweep ref: Gate 1 round 3 finding S1; senior-advisor escalation PQ-2.
+- Deferred, not refused: scheduled assistant runs on a plugin-added model (they could run only while the app is open; the Android background runner cannot run them). The plugin-model ticket (MC-15052) frees attended runs only; creating a scheduled run on a plugin model keeps its refusal, reworded to say it is not supported yet. Follow-up: a new issue under #2150 for app-open-only plugin schedules.
+- Related: `MC-15052`, `MC-14060`.
+### MC-15059 — Iris v2 design (E2a, #2376), 2026-12-22: turning Iris off also turns the built-in's reads off
+
+Assigned MC-15059 at fold (placeholder irisv2-P10; block MC-14710..14719 was full).
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Off also turns reads off", recommended). Date: 2026-12-22. Sweep ref: design revision 4 PQ-3.
+- Decided: switching the Iris setting off sets the built-in record's "Read app data" off and ends its conversation grants. The record, its conversations and its other settings stay. Turning Iris on again does not switch reads back on (no seed runs for an existing record); the user turns them on in Iris's settings.
+- Related: `MC-13896`, `MC-14710`, `MC-14715`.
+### MC-15060 — Iris v2 design (E4, #2375), 2026-12-22: the background-markup disclosure list is left out of E4
+
+Assigned MC-15060 at fold (placeholder irisv2-P11; block MC-14710..14719 was full).
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Tick + full text; list later", recommended). Date: 2026-12-22. Sweep ref: Gate 1 rounds 4 and 5 (R4-S1, R5-S1).
+- E4 ships the explicit confirm tick for every background-HTML change (MC-14193) and the card's full escaped text. Deferred, not refused: the list that classifies what the markup can do (scripts, iframes, remote styles, forms); it is designed and gated in a follow-up issue under #2375. The tick stays the control; the list was never one.
+- Related: `MC-13893`, `MC-14193`, `MC-14060`.
+
+### MC-14935 — The model picker neither fetches nor serves a cached list while the slot's saved key is temporarily unreadable, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer ruling "Fix it" on #2635 (2026-12-22), reversing the accepted limitation of #2547 (MC-14474..14477). Implements it in `ModelGridPicker`: while the OpenRouter, NanoGPT or Ollama Cloud key is wrapped and not yet readable, the picker reads and fills no list cache, starts no list request, shows the existing "Key temporarily unavailable" hint in place of the grid, and keeps manual input working. When the key becomes readable the list loads at once.
+- Why: the empty key reads as `''` both for "no key" and "not decrypted yet", so a list fetched with the real key could be stored under the no-key cache id for up to 10 minutes, and a no-key list could be shown while a key existed.
+- Unchanged: cache ids stay digest-only (MC-14477); no write path, persisted format or `.bin`/`.rtb` change (MC-3074, MC-3076 untouched).
+
+### MC-14936 — While the hint shows, the picker retries the saved key once per mount or mode switch, never on a timer, 2026-12-22
+
+Kind: product ruling
+
+- Tag: orchestrator disposition from Gate 1 (finding F1), recorded as the behaviour built. The hint says "Try again in a moment", so the gated picker starts one read of the key per effect run (mount, manual to list, connection edit). It does not retry on a timer, so a key that keeps failing causes no steady vault traffic. The picker never touches the list cache for this retry.
+
+### MC-14840 — MC-14694's location part is superseded by MC-14760 (nodews-design), 2026-12-22
+
+Kind: scope cut
+
+- Tag: orchestrator disposition (records). Source: MC-14760 as folded (its own text says it supersedes MC-14694 after the maintainer was asked again and kept MC-14760), and lane A's handoff `Agents/Handoffs/laneA-2026-12-20.md` (2026-12-22 conflict line).
+- Supersedes, in the part named here, MC-14694 ("The Node assistant workspace lives under an operator-set root outside save/, one subfolder per assistant"): the location part. MC-14760 (nodews-design, #2457 and #2460) places the workspace root under `save/`, its root overridable by the operator. MC-14694's other parts (one subfolder per assistant, unreachable through key routes, not in `.bin` or `.rtb`) agree and stand. Deferred part: none; the design follows nodews-design. Follow-up issue: #2457.
+
+### MC-14841 — MC-14691's design part yields to nodews-design, and the QW-1 caps answer is withdrawn in favour of MC-14764, 2026-12-22
+
+Kind: scope cut
+
+- Tag: orchestrator disposition (records). Source: the second bullet of MC-14691 as folded (it already states this), and lane A's handoff.
+- The ruling MC-14691 chose to design the Node assistant workspace (#2457) inside the S3b/S4a pass. The parallel session nodews-design designs it (`Agents/stages/2457/DESIGN.md`), so MC-14691's design part yields to it; its own deferred part (the workspace build) stays #2457. The QW-1 answer given in the nodes3b4a pass (fixed 1 MiB per file, 64 MiB, 2,000 files) is withdrawn; the maintainer confirmed MC-14764's caps (1 GiB and 10,000 files per workspace, settable by the operator) instead. This entry only makes the supersession findable from the log's index; it does not edit MC-14691.
+
+### MC-14842 — The approve hook (MC-14703) is not the authority seam; S3b owns the cover-level ceiling and the advertised-set rule, 2026-12-22
+
+Kind: product ruling
+
+- Tag: review finding (senior-advisor C6, `Agents/stages/2323/ADVISOR.md`) adopted by an orchestrator disposition. Source: that report, section C6, and lane A's handoff request "record ADVISOR C6 correction beside MC-14703".
+- Corrects MC-14703, whose stated purpose is half wrong: the `approve` hook (#2322) carries `onException` and the remote asker only. Grants act at the covers before the asker, so a schedule row cannot narrow a covered call from the asker; reads never reach the covers or the asker, so narrowing reads is a third point, the advertised set. S3b (#2454) therefore owns a cover-level ceiling (root-resolved, consulted in `covered()` and the folder tier) and an advertised-set rule for reads. No later designer cites the hook as the authority seam. `authorityCeiling` is not generalised in the hook ticket.
+
+### MC-14843 — MC-14602's deferred credential classes are issue #2577, 2026-12-22
+
+Kind: scope cut
+
+- Tag: orchestrator disposition (records). Source: lane A handoff (2026-12-22 "filed MC-14602 follow-up", "#2577 filed"); issue #2577 title "Assistant tool reads: deferred credential classes for the global floor (Chromium, Vivaldi, Opera, channels, Thunderbird, application_default_credentials.json, .kdb) (MC-14602)".
+- The ruling MC-14602 deferred more browsers and credential files. Its follow-up issue is #2577, open at the time of this fold. Deferred part: those classes; not a "never".
+
+### MC-14844 — Fold of 2026-12-22: id assignment and what stayed unassigned, 2026-12-22
+
+Kind: scope cut
+
+- Tag: orchestrator disposition (records). Source: this fold (`Agents/Maintainer-Context.md`, entries appended in merge order of the record files).
+- Ids from block MC-14820..14839 (lane A's request) were assigned in file order: unattended-design-P1..P3 = MC-14820..14822; nodes3b4a-P1..P7 = MC-14823..14829; nodews-design-P1..P4 = MC-14830..14833 (nodews-design merged as #2627 while this fold was open and was folded too). The folded headings were rewritten to the final id and carry an "Assigned MC-N at fold" line; no other entry text was changed. `runnowfix.md` held no entry and was deleted.
+- Left unassigned and folded under their placeholder headings, outside this request's scope: d0design-P1..P8 (8 entries, block exhausted in the original file) and 3 guardpick entries headed "MC-(pending, block exhausted)". Neither group matches the log's `### MC-NNN —` heading shape, so the index does not list them until lane A assigns ids. Deferred part: id assignment; follow-up: lane A, next records batch.
+- Update, fold of 2026-12-22 (mcfold2): the ids were assigned later: d0design-P1..P8 = MC-14855..14862; the three guardpick entries = MC-14863..14865 (file order); irisv2-design-P1..P11 = MC-15050..15060; the store2merge "MC-14672 addendum" = MC-14675. The headings were rewritten; no entry text was changed beyond an "Assigned MC-N at fold" line.
+
+### MC-14655 — The Node runner is unpaired by a server route for signed-in pages plus an operator path; the Settings button waits for S4b, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), answering SIZING-S3a Q1. Offered "Server route + operator path (Recommended)", "Operator only", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose the first: `DELETE /api/schedule/runner` for signed-in pages (never the runner key) and a documented operator path (stop the server, delete `save/__schedule-runner.json`, and remove the old key's hash from `__known_public_key_hashes.json` by hand; Gate 2 r1 F1). Waiting replies stay importable; `caps.scheduleRunner` turns false.
+
+### MC-14656 — The Node outbox has fixed limits of 256 replies and 64 MiB; a full outbox skips new scheduled runs, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), answering SIZING-S3a Q2. Offered fixed limits, operator-settable limits, "Not in this ticket, build later" and "Never / not wanted", the maintainer chose fixed limits: `GET /api/schedule/runner` reports `outboxFull` at exactly 256 records or 64 MiB (MC-14658), and the runner skips with a notice (page half, S3a-2). No environment override.
+
+### MC-14657 — A replaced or unpaired runner key's heartbeat verifies its signature and answers 403 `replaced`, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), answering Gate 1 r1 of S3a-1 (F2): `verifyJwt` refuses an unknown key with 400 before route logic, which contradicted D0 r6 T3-7/T3-13. The maintainer chose "Heartbeat checks signature, answers 403 replaced": the heartbeat route alone verifies a token for an unknown key and answers a byte-identical 403 for known-unbound and never-known keys; every other route keeps 400 `Unknown Public Key`.
+
+### MC-14658 — `outboxFull` is reported at exactly the caps, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option): `outboxFull` is true when `count >= 256` or `bytes >= 64 MiB`. An append that would cross 64 MiB is still refused (409 `schedule-outbox-full`) and that run then ends not delivered after spending its tokens. Alternative "report full when less than one default reply of room remains" not chosen.
+
+### MC-14659 — An unreadable or newer-format runner binding reads as not paired and is kept, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option): an unparseable or `v` newer `__schedule-runner.json` gives `paired:false`, `caps.scheduleRunner:false`, no runner key; the file is kept and logged and is replaced only by a new operator-started pairing, or removed by unpair (MC-350 keep-on-read). Residue: enrol over, or unpair of, an unreadable binding cannot name the previously bound key, which stays known with viewer rights until removed from the known-keys file by hand (limitation L-p).
+
+### MC-14660 — Session rulings for S3a-1 within the plan, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Orchestrator rulings inside existing decisions, no product trade-off: (1) a binding or outbox I/O error fails closed (runner and viewer routes 500 `schedule-runner-io`; `full()` true on an outbox I/O error; an absent outbox directory is empty); (2) enrol writes the known keys before the binding (deviation from D0 r6 section 2 consume step order, so a retry converges); (3) a body read of an unreadable outbox record answers 409; (4) the `restore-clear` epoch also renews on a put from an absent or unreadable doc (deviation from r6 section 4, which writes it only at `restore-clear`). Deferred, scope cuts: the runner-key storage-write backstop (S3a-2 after P-1; #2614 I-6/I-16 widens it), `substituteReferences` refusal for a paired runner (S3a-2 or S4b), allowing `kind:'exception-report'` and `needs` tokens in the server append (S3b, #2454, #2614 I-10), runner self-import (#2570), multi-page park merge (#2571).
+
+### MC-14925 — Plugin load-order drag exists only in Arrange mode
+
+Kind: product ruling. Ticket #2634 (2026-12-22): the drag grip on a plugin row appears only while the Plugins page is in Arrange mode, next to the existing up/down arrows. Normal mode has no grip, so page scrolling and the row toggle are never hijacked. The legacy PluginSettings.svelte page is left alone.
+
+### MC-14926 — Classic chat media drop targets the composer row only
+
+Kind: product ruling. Ticket #2634 (2026-12-22): files dropped on the classic chat composer row (`data-classic-composer`) attach like the shell composer, through shared code. The file strip and translate box are not drop targets. A locked composer swallows the drop.
+
+### MC-14927 — Classic chat paste stays images-only in #2634
+
+Kind: scope cut. Ticket #2634 (2026-12-22): widening the classic paste handler to every picker-supported type is deferred; the part left out is non-image paste. Follow-up: Classic chat paste: accept all picker file types (#2684). Also deferred: any mention of dragging in the plugin order note copy, and SKILL.md edits for the Lua API.
+
+### MC-14928 — Lua getCharacterFirstMessage returns an empty string for a bad index
+
+Kind: product ruling. Ticket #2634 (2026-12-22): `getCharacterFirstMessage(id, index)` returns the default first message for an absent index or -1, the alternate greeting for an integer index in range, and an empty string for anything else, matching upstream.
+
+### MC-14929 — HypaV3 header wraps its controls on narrow screens
+
+Kind: product ruling. Ticket #2634 (2026-12-22): the narrow-screen close button fix is a class-only wrap of the header and controls so the close button always stays inside the modal. The upstream overflow menu is not adopted, and the DOM vocabulary theme packs depend on stays unchanged.
+
+### MC-14740 — #410 S2: a PC that loses the init race joins the other PC's folder, 2026-12-22
+
+Kind: product ruling
+
+- Ruling: when two PCs set up the same empty sync folder at once and this PC finds the marker already present (local `exists` on the exclusive create), it removes its own half-written slot, tells the user the folder was just set up by another PC, and asks for that folder's password to unlock or join. No stop is recorded, because one marker exists.
+- Rejected: the G-b "set up twice" stop for this case; refusing with a plain error.
+
+### MC-14741 — #410 S2: a damaged marker stops with two ways out, 2026-12-22
+
+Kind: product ruling
+
+- Ruling: a torn or unparsable marker is a G-b class stop. The card says the folder's sync data is damaged and offers "Forget this folder and pick another", and says that emptying the folder (deleting its contents) or picking an empty folder starts over. Amended by MC-14744: the first wording, "deleting the file by hand starts the folder over", did not hold, because the old encrypted files stay behind.
+- Rejected: an in-app reset button that deletes the marker.
+
+### MC-14742 — #410 S2: after a crashed password change the old password works until the new one unlocks once, 2026-12-22
+
+Kind: product ruling
+
+- Ruling (security choice): when a password change crashed partway and both the old and the new slot exist, the old password keeps opening the folder until the new password unlocks once; that unlock deletes the old slot. A damaged new slot therefore locks no PC out.
+- Rejected: refusing at once any slot that a present slot `replaces`, which would lock every PC out if the new slot is damaged.
+
+### MC-14743 — #410 S2: objects inside a pack carry no plaintext header; per-object type and size stay hidden, 2026-12-22
+
+Kind: product ruling
+
+- Ruling (security choice): the cloud host must not see each object's kind, exact size or id inside a `.rtp` pack. An envelope inside a pack carries no plaintext header. Its header fields come from the sealed `.rti` index entry and are bound into the object key. Roots and the index stay self-describing envelopes. This keeps DESIGN.md section 3 "Visible metadata" and X8 ("pack-level sizes only") true, and leaves size padding possible later.
+- Rejected: keeping the plaintext per-object header and documenting type, exact size and id as visible.
+- Source: senior-advisor challenge C1 of PLAN-S2 (scratch report advisor-r1.md), asked through AskUserQuestion.
+
+### MC-14744 — #410 S2: starting over means emptying the folder; a folder with sync data and no marker stops, 2026-12-22
+
+Kind: product ruling
+
+- Ruling: setup still refuses a folder that holds old sync data (roots, packs, indexes or slots). The state "no marker, sync data present" is its own stop. Its advice is to delete the folder's contents or pick an empty folder, and it writes nothing. This amends MC-14741's copy.
+- Rejected: a setup that adopts the leftovers, finds them unreadable under the new key and offers the confirmed cleanup (more code, more ways to lose data by mistake).
+- Source: Gate 1 round 1 finding F2 of PLAN-S2, asked through AskUserQuestion.
+
+### MC-14745 — #410 S2: one password per folder; a finished password change removes every other slot, 2026-12-22
+
+Kind: product ruling
+
+- Ruling (security choice): when a new password unlocks for the first time (the step that deletes the replaced slot under MC-14742), it also deletes every other slot of the same folderId. After concurrent password changes, the last change to finish wins; the other PC's new password stops working and that PC asks again. MC-14742's crash rule stands: nothing is deleted before the new slot has unlocked once.
+- Rejected: several valid passwords per folder; deferring the cleanup to S6.
+- Fact for S7 copy: a password change does not change the folder key, so it does not revoke a PC that already unlocked the folder.
+- Source: Gate 1 round 1 maintainer question 1 of PLAN-S2, asked through AskUserQuestion.
+
+### MC-14746 — #410 S2: a folder that may still be arriving says "wait for your sync client" before "empty the folder", 2026-12-22
+
+Kind: product ruling
+
+- Ruling: sync clients deliver another PC's files in any order, so a freshly set-up folder can look like "sync data, no marker" (MC-14744) or "marker, slot not here yet". Both cards first say "If another PC set up this folder, wait for your sync client to finish, then try again". Emptying the folder or picking an empty one stays the second way out. A missing slot blocks only the current run; it is permanent only if the slot is lost or damaged. This amends MC-14744's copy.
+- Rejected: MC-14744's copy alone, which could lead a user to wipe another PC's folder through the sync client.
+- Source: PLAN-S2 r2 open item Q1, asked through AskUserQuestion. Copy lands in S7.
+
+### MC-14747 — #410 S2: in a password-change race the newest change wins; a prune never deletes a newer slot, 2026-12-22
+
+Kind: product ruling
+
+- Ruling (security choice; refines MC-14745): a first unlock with slot S deletes another slot T only when S names T as replaced, or when S's change is newer than T's by its recorded order (`created`, then slotId). The older of two concurrent new slots still unlocks, but its first unlock never deletes the newer one. Every PC reaches the same winner, and the folder never ends with no slot. MC-14742 stands: a slot that names another as replaced always wins over it.
+- Rejected: dropping MC-14745's extra cleanup so that concurrent changes leave several passwords.
+- Source: Gate 1 round 2 finding N1 of PLAN-S2 (two concurrent prunes could delete each other's slot and leave zero slots), asked through AskUserQuestion.
+
+### MC-14730 — S2: an Android restore clear treats a `folder-unsupported` forget as cleared, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22). Source: `Agents/stages/1920/S2_PLAN.md` OQ-1. Related: MC-14011 (A6), MC-8005.
+
+Question: on Android, a `.rtb`/`.bin` restore clears folder bindings; what happens when the native forget answers `folder-unsupported` because the SAF plugin failed to register at start?
+Answer (maintainer): **Treat as cleared** (recommended). The restore clear writes the empty binding record; the next load whose plugin works retains `[]`, which drops the native rows. Every other forget failure still writes nothing and surfaces the error, as on desktop.
+
+### MC-14731 — S2: the unreadable-store pick message points to removing the folder from each workspace, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22). Source: S2_PLAN OQ-2. Amends the copy tail of MC-13158(2).
+
+MC-13158(2)'s message ends "Use Forget all folders first", but no "Forget all folders" control exists. Answer (maintainer): **reword to an existing path** (recommended): the message tells the user to remove the folder from each workspace and try again. The behaviour of MC-13158(2) (no picker opens while the store is unreadable or newer) is unchanged. A dedicated control is MC-14732.
+
+### MC-14732 — S2 does not build a "Forget all folders" control, 2026-12-22
+
+- Kind: scope cut (decided only to bound S2; the deferred part is an Android "Forget all folders" control; follow-up issue #2593)
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22, option "reword", which recommended the control as build-later). Source: S2_PLAN OQ-2.
+
+### MC-14733 — S2: a revoked folder grant reads like a missing folder, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22). Source: S2_PLAN OQ-3. Related: SZ §7, MC-8009(4).
+
+When Android has removed access to a bound folder (`root-revoked`), the user sees the missing-folder text ("The folder can't be found. Choose it again."), not a distinct message. `folderApproval.ts` maps `root-revoked` like `root-missing`.
+
+### MC-14734 — #1920 closes with the S2 PR; S3 and S4 become their own issues, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22), applying lane A's relayed sizing-closure rule of 2026-12-22.
+
+The S2 PR carries `Closes #1920`. Stages S3 (writes and undo) and S4 (closeout) are filed as #2591 and #2592, which reference #1920 and depend on S2; the PR body lists them.
+
+### MC-14735 — S2 builds the Android "Forget all folders" control; supersedes MC-14731 and MC-14732, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22), after Gate 1 round 1 F1 (`Agents/stages/1920/S2_GATE1_r1.md`). Supersedes MC-14731 and MC-14732; #2593 is built in S2 and closes with the S2 PR.
+
+Gate 1 found that removing a folder from each workspace cannot repair an unreadable or newer native store: `forget`/`retain` refuse on such a store, and only `forget_all` replaces it. S2 therefore adds a "Forget all folders" control, with a confirm, in the Android workspace folder section; it runs `forget_all` and then reconciles bindings. The MC-13158(2) message points to it, as originally worded. Replacing a newer-version store through this explicit, confirmed user action is accepted (MC-13158(2) already named it).
+
+### MC-14810 — getModules memo follows row identity, id and namespace; #2539 split out, 2026-12-22
+
+Kind: scope cut
+
+- Tag: modules, plugins. Question: how does the `getModules` memo notice an in-place namespace or id edit (#2537)? Ruling (maintainer-delegated, tier 1, no product trade-off): the memo also compares every database row's object, id and namespace against a snapshot, so an in-place edit, a swapped row and a shrunk list all miss, while an untouched list still returns the same array.
+- Deferred part: the shared vector-cache cap (#2539) is not built here. It changes the persisted `HYPA_VECTOR_STORE` and needs an eviction ruling, so it gets its own session; it shares no file or contract with this ticket (MC-14550).
+- Applies at: `getModules` in `modules.ts`.
+
+### MC-14800 — A Studio OpenRouter pick writes the display name like the Settings picker, 2026-12-22
+
+Kind: product ruling
+
+- Tag: studio, presets. Question: behavior of a Studio preset-form OpenRouter pick for `openrouterRequestModelName`.
+- Ruling: mirror the Settings picker: every grid pick writes the picked item's display name (blank clears it), as one undo step with the model. Supersedes the scope cut MC-14475 for this part.
+- Applies at: `src/ts/studio/edit/presetOpenrouterPick.ts`, `StudioPresetAdvancedForm.svelte`.
+
+### MC-14801 — The name follows the model in the Studio restore sheet, 2026-12-22
+
+Kind: product ruling
+
+- Tag: studio, restore. Question: how the name behaves in the restore sheet.
+- Ruling (maintainer): the name follows the model: no extra row; restored or kept together with the model. When a restore point holds only the name (same model, different name) the name shows as its own row under the model's label.
+- Applies at: `historyModel.ts` follower rule, `StudioRestoreSheet.svelte`.
+
+### MC-14802 — The Studio grid shows the stored name as the fallback label, 2026-12-22
+
+Kind: product ruling
+
+- Tag: studio, presets. Question: label when the stored model is neither pinned nor listed.
+- Ruling (maintainer): show the preset's stored name (Settings picker parity).
+- Applies at: `StudioPresetOpenrouterModel.svelte`.
+
+### MC-14845 — Stop-hidden-by-question (#2560), 2026-12-22: the tool-approval card of a Utility run offers Stop reply
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Yes, Stop reply on tool approval only", recommended). Date: 2026-12-22. Sweep ref: none.
+- Decided: the tool-approval card of a Utility (Iris) run carries a Stop reply button. It stops the whole reply, denies that call and grants nothing; Back and Deny stay deny and the run goes on. The run owner supplies the stop (`toolLoop.onStop`, read from the root so a sub-task's card offers it); a run with no owner stop, such as plain chat, shows no button.
+- Related: `MC-14561`, `MC-14562`.
+
+### MC-14846 — Stop-hidden-by-question (#2560), 2026-12-22: the token-cap and delete-oldest questions get no Stop button
+
+Kind: product ruling
+
+- Tag: decisions (derived from source and the answer to MC-14845). Date: 2026-12-22. Sweep ref: none.
+- Decided: the in-run token-cap question already stops the run on No and its pre-send form sends nothing; the delete-oldest question is asked before any reply exists. Neither hides a running reply's Stop, so neither gets a third button.
+- Related: `MC-14845`.
+
+### MC-14665 — Conversation fast-forward merge takes a peer's change only where this page did not change the same conversation, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), at sizing of #2571 (`Agents/stages/2571/SIZING.md`). The store2 fast-forward takes a peer's change to a saved Utility conversation (added, removed, turns appended, record changed) when this page has not changed that conversation relative to the acknowledged encoding, instead of parking (MC-14635, D0 follow-up 18). No storage format change.
+
+### MC-14666 — A conversation both sides changed still parks; the keep-mine/theirs/copy row is not in this ticket, build later, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Park as today; ask-row later (Recommended)", "Add the conflict row in this ticket" and "Never ask; park always"; the maintainer chose the first. Deferred part: a conflict row (keep mine, keep theirs, keep both as a copy) for a conversation both pages changed. Follow-up issue: to be filed by lane A at fold.
+
+### MC-14667 — Delete versus edit of one conversation still parks; handling is not in this ticket, build later, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). A deletion by one page merges only when the other page did not change that conversation; delete-versus-edit parks as today. Deferred part: a rule for delete-versus-edit. Follow-up issue: to be filed by lane A at fold.
+
+### MC-14668 — A conversation this page holds as an unreadable placeholder, changed or removed by the peer, parks; the merged list keeps base order with peer-added conversations appended, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended options). Data a build cannot read is kept and never overwritten (MC-350), so such a conversation parks the fast-forward as today. After a merge the list keeps base order, peer-added conversations are appended at the end and conversations only this page added keep their place.
+
+### MC-14669 — After a take, the open conversation view reloads silently, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). When the fast-forward takes a peer's change to a conversation, the open view of that conversation reloads from the merged saved copy through the existing reload used for scheduled-run delivery, unless a reply is running or being prepared (then it stays until reopened). No new strings.
+
+### MC-14670 — Peer pages with an unreadable or duplicate conversation still park every conversation change; better handling is not in this ticket, build later, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Safe direction, same behaviour as today. Deferred part: merging around an unreadable or duplicate-id conversation. Follow-up issue: to be filed by lane A at fold.
+
+### MC-14671 — A conversation with a live run or a preparing view parks the merge for that conversation, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), after Gate 1 r1 of #2571 (F3, `Agents/stages/2571/g1-r1.md`, `adv-r1.md`). A conversation that has a reply running or being prepared on this page counts as changed on this page, so a peer change to it parks as today until the page is idle (the rule the schedule import already uses). Offered "Park while busy (Recommended)", "Wait, then merge" and "Take anyway". Waiting for the reply to end instead of parking is not in this ticket, build later.
+
+### MC-14672 — A taken peer deletion clears the open view like a local delete and blocks re-saving that id, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), after Gate 1 r1 (F1/F2). When the fast-forward takes a peer's deletion of a conversation that is open on this page, the view closes as for a local delete and the id is tombstoned so a later send cannot re-create it; a peer-added id this page has tombstoned parks. No new strings.
+
+### MC-14673 — Two pages importing the same scheduled reply on one revision still park the page that commits second; a turn-id convergence rule is not in this ticket, build later, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), after the Gate 1 challenge (F4). The merge ends the parks of non-racing imports only (D0 L-l is narrowed, not ended); S4b proceeds with the residual disclosed. Deferred part: a turn-id-based rule so racing identical imports converge. Follow-up issue: to be filed by lane A at fold.
+
+### MC-14674 — The merged conversation list follows the peer's order; a conversation only this page added keeps its place after its predecessor, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), after Gate 1 r3 of #2571 (F1, `Agents/stages/2571/g1-r3.md`). It amends the order wording of MC-14668 (base order, peer-added appended): with that rule two idle pages that each add a conversation within one save window keep committing mirror orders forever. The merged list takes the peer's order for every conversation the peer holds, and each conversation only this page added stays after its predecessor in this page's list, so a fast-forward over a peer-only change ends with no commit. Offered "Follow the peer's order (Recommended)", "Keep MC-14668 literally; park on concurrent adds" and "Keep MC-14668 literally anyway". Order is invisible to people (history sorts by update time).
+
+### MC-14675 — A confirmed single delete deletes the conversation as it is when the person answers; delete-all and delete-oldest delete only what was confirmed, 2026-12-22
+
+Assigned MC-14675 at fold (the entry was headed "MC-14672 addendum" because its block MC-14665..14674 was full). It amends MC-14672.
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), after the Gate 1 escalation (`Agents/stages/2571/adv2.md`, B2/MQ1). When a peer change to conversation X is merged while this page's "Delete X?" confirm is open and the person says Yes, X is deleted as it is now. Delete-all and delete-oldest re-read the list after their confirm, so they must not delete a conversation merged in during the dialog. The block MC-14665..14674 is full: lane A assigns an ID at fold (this entry is numbered by the main entry it amends).
+
+### MC-14895 — The MCP OAuth helper state is checked only when the helper returns one, 2026-12-22
+
+Kind: product ruling
+
+- Source: maintainer ruling on #2448 Q1 (2026-12-22), recorded on #2470, plus the null case decided in this session.
+- A helper response whose `state` differs from the one sent is rejected with `OAuth state mismatch` before any token request. A response with no `state`, or with `state: null`, is accepted as before, so existing helper logins keep working. Plugin-added providers are not touched (MC-14640).
+
+### MC-14896 — MCP SSE streams accept CRLF, CR and LF line ends, space-less `data:` and `event:`, and join data lines, 2026-12-22
+
+Kind: product ruling
+
+- Source: maintainer ruling on #2448 Q1 (2026-12-22). `connectSSE` parses events through a pure splitter: a CR at the end of a chunk waits for the next chunk, one optional space after the colon is dropped, several `data:` lines of one event join with newlines.
+
+### MC-14897 — Chat and Gemini stream lines accept `data:` with an optional space and a trailing CR; LF stays the only line end, 2026-12-22
+
+Kind: product ruling
+
+- Source: #2632 rider, narrowed after Gate 1 (the full event-aware rewrite would change what stored stream records replay to; `streamReplay` is a persisted-read path). `applyLine` (chat) strips one trailing CR and accepts `data:X` like `data: X`; `applyGeminiLine` accepts `data:`, and a line that is exactly `data:` is not a data line. Commit points, `[DONE]`, usage and the replay result of LF `data: ` records are unchanged. `responsesStreamTransform` is unchanged. Three rows of the frozen stream-equivalence corpus were re-baselined because they pinned the old behaviour (space-less data, a CRLF `[DONE]`); the new behaviour has its own tests.
+
+### MC-14898 — Multi-line `data:` join and bare-CR line ends for chat and Gemini streams are deferred, 2026-12-22
+
+Kind: scope cut
+
+- Decided only to bound this ticket (maintainer answer to "Not in this ticket, build later", 2026-12-22). Deferred: joining several `data:` lines of one event in the chat and Gemini parsers (upstream 04fe15a89), bare CR as a line end, and bare-CR event separators in `responsesStreamTransform`. No in-app provider emits multi-line data today. Follow-up issue: #2661. Not a "never".
+
+### MC-14899 — fetchNative logs the response on the userscript, proxy and plain routes through a capped, redacting pull pump, 2026-12-22
+
+Kind: product ruling
+
+- Source: #2632 rider (second half of upstream a035cef81): the maintainer ruled on 2026-12-22 that the rider logs responses with redaction. The row's response is written once, when the body ends, errors or is cancelled; the text is redacted first, then cut to 2 MiB counted in bytes, with the truncation marker appended after redaction. Binary content types store `[Binary Response]`; 204, 205, 304 and empty bodies store an empty string; status and success are set. Requests with `logFetch:false` stay unlogged (MC-8895).
+- Design choices of this session, not ruled by the maintainer: the upstream 2 MiB cap and `[Binary Response]` marker, and that the wrapped response keeps the status, statusText and headers it was given (the proxy route builds its response without a statusText, so that stays empty) but loses `url` and `redirected` (no `fetchNative` caller reads them, and the proxy route already lost them), and a body that errors keeps its partial redacted text with no error marker.
+
+### MC-14790 — No automatic refresh of the login entry's path; re-toggle repairs a moved app, 2026-12-22
+
+Kind: scope cut
+
+**Orchestrator delta, from the Gate 1 round 1 finding F1.** The planned launch-time rewrite of the login entry would re-point the user's entry to whichever release or measure copy ran last (and on Linux undo a desktop-level disable, because the crate's `is_enabled` only checks that the file exists). S3 does not rewrite the entry at launch. A moved app (portable folder, AppImage, macOS bundle) keeps a stale entry until the person turns the setting off and on. Deferred part: an automatic stale-path repair that rewrites only when the registered target no longer exists. Follow-up issue: #2668. Related: MC-14720, #2578.
+
+### MC-14791 — The hidden start gate is a literal false in this PR; the flip is a separate change, 2026-12-22
+
+Kind: scope cut
+
+**Orchestrator delta implementing MC-14722.** `HIDDEN_START_ENABLED` is a literal `false` and `hidden_start` is the only reader. The login trampoline runs on every `--autostart` start, so no running instance carries the flag, but the window is shown (MC-13305) until the unattached PC row (H1) passes and a change flips the const. Deferred part: running H1 with a build whose const is true and a measure-only page probe, then flipping the const. Follow-up issue: #2667. Related: MC-14722, #2194, #2580.
+
+### MC-14850 — A continued reply without stored generation info gets it, 2026-12-22
+
+Kind: product ruling
+
+- Tag: #2544 (follow-up of MC-14452). Question: a streamed Continue of a reply whose stored message has no `generationInfo` (imported from an upstream backup, or written before the badge existed) kept no stop reason, because `writeReplyGenerationInfo` only overwrote existing info. Should such a continue get a badge?
+- Ruling (maintainer, AskUserQuestion): yes. The continue attaches a full `generationInfo` (model, tokens, stop reason, truncated) like a fresh reply. `MessageGenerationInfo` is an existing upstream-readable field, so this adds no field upstream cannot read.
+- Applies at: `writeReplyGenerationInfo` in `index.svelte.ts` and the streamed continue path.
+
+### MC-14851 — A non-streamed Responses reply cut at the output limit is stored with the badge, 2026-12-22
+
+Kind: product ruling
+
+- Tag: #2544. Question: a non-streamed OpenAI Responses reply with `status: incomplete` is an error with no stored reply (upstream behaviour), while the streamed path keeps the partial reply. Should the non-streamed one keep the partial text?
+- Ruling (maintainer, AskUserQuestion): yes. When the incomplete reason is `max_output_tokens` and the reply has text, it is stored as a success with the truncated badge. Other incomplete reasons stay errors.
+- Applies at: the `status === 'incomplete'` branch of `requestHTTPResponsesAPI`.
+
+### MC-14852 — An Anthropic reply that exhausts the context window shows the badge, 2026-12-22
+
+Kind: product ruling
+
+- Tag: #2544. Question: should Anthropic `stop_reason: model_context_window_exceeded` show the truncated badge?
+- Ruling (maintainer, AskUserQuestion): yes; it is a limit cut, the same note applies.
+- Applies at: `isTruncatedFinishReason` in `finishReason.ts`.
+
+### MC-14853 — A stopped continue of a reply without generation info stays without it, 2026-12-22
+
+Kind: scope cut
+
+- Tag: #2544, reading of MC-14850 (decided by the session, not asked: nothing to show). A streamed Continue the person stops returns before `writeReplyGenerationInfo`, so an info-less message stays info-less. Deferred part: none wanted; no follow-up filed.
+- Applies at: `writeReplyGenerationInfo` in `index.svelte.ts`.
+
+### MC-14960 — The shared vector cache gets a 512 MiB soft cap, oldest evicted at boot, 2026-12-22
+
+Kind: product ruling
+
+- Tag: hypa-vector-cache, persisted-gc. Question: what size for the soft cap on HYPA_VECTOR_STORE (maintainer ruling of 2026-12-22 fixed soft cap, oldest first, number open)?
+- Ruling (maintainer, "512 MiB"): the estimated size of the store is held at or under 512 MiB. Eviction runs in the background at boot on a writable page, never on the write path; exceeding the cap never fails a write and never refuses a provider (MC-14640). Evicted vectors are embedded again on next use. The size is an estimate of the stored entries, not the on-disk size.
+- Applies at: src/ts/process/memory/hypaVectorCache.ts, src/ts/bootstrap.ts.
+
+### MC-14961 — "Oldest" means least recently used, 2026-12-22
+
+Kind: product ruling
+
+- Tag: hypa-vector-cache. Question: oldest write, or least recently used?
+- Ruling (maintainer, "Least recently used"): a cache hit refreshes the entry's age, at most once per key per page session, in the device-local age index only. The stored vector is never rewritten.
+- Applies at: hypaVectorCache.ts.
+
+### MC-14962 — The cap covers every entry, including values this build cannot interpret, 2026-12-22
+
+Kind: product ruling
+
+- Tag: hypa-vector-cache. Question: do entries of an unknown shape count toward the cap and age out?
+- Ruling (maintainer, "Yes, cap applies to everything"): every entry counts and is evicted by age as a whole key; the sweep never rewrites a value. The `.rtb` side.hypa-vector section and the stored key/value format are unchanged.
+- Applies at: hypaVectorCache.ts.
+
+### MC-14915 — Voyage tokenizer load failure counts the wave by UTF-8 bytes, warns once and proceeds, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer decision (AskUserQuestion, #2483 session). Source: `Agents/stages/2483/PLAN.md` Q1.
+- What the maintainer chose: when the vendored Voyage tokenizer cannot load while counting tokens to split an embedding request, that wave of texts is counted by UTF-8 bytes (an upper bound on token count, so batches stay within the request budget), one console warning is logged per wave, the embed proceeds, and the next wave retries the load. The embed is not rejected.
+- Not chosen: rejecting the embed with the load error (upstream's behaviour).
+
+### MC-14916 — Voyage Context 4 ships with no LORE_DENSE_FLOORS row until its floor is measured; the 4.7 MB tokenizer is accepted, 2026-12-22
+
+Kind: scope cut
+
+- Tag: ruling carried from #2448 Q6 (maintainer, 2026-12-22), applied in #2483. Deferred part: the dense-recall floor measurement for `voyageContext4` by the MC-8128 rule. Follow-up issue: recorded in the PR body (filed when the PR number exists).
+- Effect: with no floor row, `loreDenseFloor` returns null, lore for `voyageContext4` is keyword-only and shows the generic "Keywords only." status; no new en.ts key was added. The 4.7 MB vendored tokenizer is accepted as shipped; its measured cost is in the PR body.
+- Binds only this ticket. A later ticket may add the floor row once measured.
+
+### MC-14917 — Voyage counting applies to document embeds only; queries never load the tokenizer, 2026-12-22
+
+Kind: scope cut
+
+- Tag: Gate 1 round 2 disposition (reviewer finding F1, designer revision). Differs from upstream, which also counts query waves.
+- Decided only to keep the 4.7 MB tokenizer from loading on a search (including a `custom` model named `voyage-*`): query waves keep item-count chunking for every model. Deferred part: token-budget splitting of query waves, which are short; revisit only if a long-query provider limit is hit. No follow-up issue filed (no known failure).
+
+### MC-15070 — #2634 (H-4): the small upstream optionals ship as one batch; Pyodide removal stays parked, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling on #2448 Q7 (2026-12-22), recorded in the ticket comment on #2634. Port these as one batch (one Gate 1, one implementation, one Gate 2; MC-14550): Lua `getCharacterFirstMessage` alternates (upstream 4c6a8209e); the HypaV3 close button on narrow screens (4a80e7be5, redone against the fork's markup); plugin load-order drag (the arrows exist); media drop on the classic chat screen (the shell composer already has it); the non-service-worker `getFileSrc` empty-file caching check. Not included, skipped: Pyodide removal (parked, MC-12761).
+- Built in #2685; its session's own choices are MC-14925..14929. The fetch-log response logging and SSE multi-line `data:` parse that lane A's brief listed beside these four are not in the #2634 ticket comment: they were ruled with the H-1 batch (#2470, #2632) and are MC-14896 and MC-14899.
+- Related: `MC-14550`, `MC-12761`.
+
+### MC-15071 — #2573: tap-to-open of a .rtb from a file manager should work; capture Samsung My Files' intent first, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling, 2026-12-22, recorded in the ticket comment on #2573 (opening a .rtb from Samsung My Files finds no app, while Share works). Tap-to-open of a `.rtb` from a file manager should work. A session captures the intent Samsung My Files sends on tap (Note 9, leased, synthetic data), then widens the VIEW filter only as far as needed, in its own PR; the existing manifest edits are preserved and Share stays supported.
+- Status: the ticket was open at this fold; nothing is built by this entry.
+
+### MC-15072 — #2612: scheduled runs may call HTTP MCP tools behind a third schedule-row switch, "External services", off by default, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling, 2026-12-22, recorded in the ticket comment on #2612. Scheduled runs may call HTTP MCP tools behind a third schedule-row switch, "External services", off by default; each run's external transfer is visible in the report. It needs M1 #2619 and S3b-2 #2609 first.
+- Supersedes the "until ruled" cut of MC-14693 and MC-14241 (the row stays two switches, "May use tools" and "File operations", until this one is built) and the scope cut MC-14824 (HTTP MCP tools for scheduled runs: not in this ticket, build later). No code is built by this entry.
+
+### MC-15073 — #2461: unattended Iris app-data writes are allowed behind an opt-in, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling, 2026-12-22, recorded in the ticket comment on #2461. Allow unattended Iris app-data writes behind an opt-in: its own switch, off by default, reported on each run, under the 2026-12-21 autonomy direction (MC-14240..14243). It needs the Iris v2 W/T/S design (#2374, #2375, #2376) and the S3b stages first; size it then. It supersedes the "low priority" note of the issue; it is not scheduled yet.
+- Answers the deferred part of MC-14282 and MC-14244 item 2 ("Not in this ticket, build later": unattended Iris app-data writes). MC-13890 Q17 (scheduled and sub-task runs never advertise app-data write tools) stands until the opt-in ships.
+
+### MC-15074 — #2437: the Tab S9 Wi-Fi window is built behind a maintainer scope file; every run stays asked, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling, 2026-12-22, recorded in the ticket comment on #2437: build it. The Tab S9 Wi-Fi window sits behind a maintainer `--scope-file` class, with the same lease, cap, log and restore rules as the Note 9 window; every run stays asked (MC-2776: a Tab S9 run is asked, the Fold 7 is never touched).
+- Builds the part MC-14171 deferred ("no Wi-Fi window on the Tab S9 in this ticket"). Related: `MC-14170`, `MC-14176`.
+
+### MC-15075 — #2510: size the access manager and auto-create stages first; #2510 becomes one of their stage tickets, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling, 2026-12-22, recorded in the ticket comment on #2510 (file-changes authority on the assistant folder-grant path). Size the access manager (D1-4) and the auto-create stages first, in a new sizing issue; #2510 then becomes one of that sizing's stage tickets.
+- Done in #2680 (the #2636 sizing; stage issues #2671-#2678 per lane A's handoff); the session's own design rulings are MC-14940..14949.
+
+### MC-15076 — #2579 is built together with #2578: one Gate 1 and Gate 2, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling, 2026-12-22, recorded in the ticket comment on #2579 (tray Quick Chat item): treat voice as settled and build #2579 together with #2578 (launch at login), one Gate 1 and one Gate 2, because both change `desktop_shell.rs` and `trayNavigation.ts`. Supersedes the "Not in this ticket, build later" answer of the tray design (MC-14724; follow-up #2579). Related: `MC-13306`.
+- Merged together as #2669.
+
+### MC-15077 — Standing permission until 2027-01-03: lane A stages the next ready ticket after each merged PR without asking, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer standing permission, 2026-12-22, as lane A's handoff (`Agents/Handoffs/laneA-2026-12-20.md`, entry "MAINTAINER STANDING PERMISSION") records it: after each merged PR, stage the next ready ticket session automatically, with no AskUserQuestion for routine picks, while quota is loosened, until 2027-01-03. Keep about 12 live sessions and free RAM of at least 14 GB. Still asked: product, scope and security choices, protected paths, the Tab S9, a Svelte bump, destructive cleanup (the handoff also named the T1 and T14 triage, which the maintainer has since answered; MC-14895..14899, MC-14915..14917).
+- Extends the temporary caps MC-14650..14654 and MC-14890..14892 (heavy-job slots up to four, A to D; `maxImplementationTracks` 14), which end on the same date; they are not repeated here. Related: `MC-2744`, `MC-4187`.
+
+### MC-15078 — Same-origin small follow-ups are batched; scope questions offer "Include in this PR" before "build later", 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling, 2026-12-22, as lane A's handoff records it: collapse same-origin small follow-ups into batches (one unified Gate 1 and Gate 2), and future scope questions offer "Include in this PR (same area, small)" before "Not in this ticket, build later". "Not in this ticket, build later" stays apart from "Never / not wanted" (MC-14060, wording unchanged).
+- Applies the batch test of MC-14550 to follow-ups that already exist. Written into [gates](../docs/workflow/gates.md#before-gate-1-sizing-and-product-behavior) in the same PR as this entry.
