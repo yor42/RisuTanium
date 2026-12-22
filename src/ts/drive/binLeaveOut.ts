@@ -29,7 +29,7 @@ export type BinLeaveOutEntry =
     | { kind: 'taskParameters', presets: readonly string[], lines: readonly string[] }
     /** The Iris conversations: a `.bin` has no place for them, and they stay on this device. */
     | { kind: 'irisHistory', count: 1 }
-    /** The Iris limits a person set (`irisToolRounds`, `irisCardLimit`, `irisHigherLimits`): a `.bin` has no place for them, and they stay on this device. */
+    /** The Iris limits a person set (`irisToolRounds`, `irisCardLimit`, `irisHigherLimits`, `irisPendingDeleteLimit`, `irisPendingCreateLimit`): a `.bin` has no place for them, and they stay on this device. */
     | { kind: 'irisLimits', count: 1 }
     /** Saved Utility conversations (readable and unreadable) and the limits field: a `.bin` has no place for them, and they stay on this device. */
     | { kind: 'utilityConversations', count: number, unreadable: number, limits: boolean }

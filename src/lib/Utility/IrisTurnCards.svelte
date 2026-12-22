@@ -7,6 +7,7 @@
     import { changeCharOrAlert } from 'src/ts/characterPick'
     import { DBState, selIdState } from 'src/ts/stores.svelte'
     import IrisProposalCard from 'src/lib/Others/IrisProposalCard.svelte'
+    import IrisLifecycleCard from 'src/lib/Utility/IrisLifecycleCard.svelte'
 
     interface Props {
         /** The saved conversation the assistant turn belongs to. */
@@ -65,8 +66,10 @@
             }
             const live = await import('src/ts/iris/irisCardLive')
             const read = await live.readIrisCard(conversationId, turnId, shape.n)
-            const holder = live.holderOf(shape.item.target.id)
-            return { n: shape.n, kind: 'pending', read, chaId: shape.item.target.id, selected: holder.kind !== 'gone' && holder.selected }
+            // A lifecycle card carries its own selection (a delete) or has no character (a new one), so only a field card is classified here.
+            const chaId = shape.item.target.k === 'character' ? shape.item.target.id : ''
+            const holder = shape.item.target.k === 'character' && read.kind === 'live' ? live.holderOf(chaId) : null
+            return { n: shape.n, kind: 'pending', read, chaId, selected: read.kind === 'live-delete' ? read.selected : holder !== null && holder.kind !== 'gone' && holder.selected }
         })).then((next) => {
             if (current) {
                 rows = next
@@ -156,6 +159,25 @@
                     ondiscard={() => { void discard(row.n) }}
                 />
                 {#if !row.selected || notOpenN[row.n]}
+                    <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
+                        <span>{language.iris.hybridCardOpenToApply}</span>
+                        <button
+                            class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc bg-darkbutton px-4 text-sm text-textcolor"
+                            data-part="utility-iris-card-open"
+                            onclick={() => { openCharacter(row.chaId) }}
+                        >{language.iris.hybridCardOpen}</button>
+                    </div>
+                {/if}
+            {:else if row.read.kind === 'live-delete' || row.read.kind === 'live-create'}
+                <IrisLifecycleCard
+                    read={row.read}
+                    busy={busyN === row.n}
+                    applyingAny={busyN !== null}
+                    {running}
+                    onapply={() => { void apply(row.n) }}
+                    ondiscard={() => { void discard(row.n) }}
+                />
+                {#if row.read.kind === 'live-delete' && (!row.read.selected || notOpenN[row.n])}
                     <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
                         <span>{language.iris.hybridCardOpenToApply}</span>
                         <button

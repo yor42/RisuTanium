@@ -28,12 +28,24 @@ export const IRIS_CARD_TOOLS: readonly string[] = [
     'iris-propose-regex-edit',
     'iris-propose-greeting-edit',
     'iris-propose-script-edit',
+    'iris-propose-character-delete',
+    'iris-propose-character-create',
 ]
+
+export const IRIS_DELETE_TOOL = 'iris-propose-character-delete'
+export const IRIS_CREATE_TOOL = 'iris-propose-character-create'
+/** The tools whose card is about a character's life in the library, not a field of one; only the lifecycle sink path stores them. */
+export const IRIS_LIFECYCLE_TOOLS: readonly string[] = [IRIS_DELETE_TOOL, IRIS_CREATE_TOOL]
 
 /** The tool arguments of a field suggestion that name a field, in apply order. */
 const FIELD_ARGS: readonly string[] = ['name', 'description', 'greeting', 'replaceGlobalNote', 'backgroundEmbedding', 'creatorNotes']
 
-export type IrisCardTarget = { k: 'character', id: string }
+export type IrisCardTarget = { k: 'character', id: string } | { k: 'new-character' }
+
+/** A copy of `target` built by kind, so a new-character target never carries an `id` member (canonical JSON refuses `undefined`). */
+function copyTarget(target: IrisCardTarget): IrisCardTarget {
+    return target.k === 'character' ? { k: 'character', id: target.id } : { k: 'new-character' }
+}
 
 /** What a run stores for one suggestion. */
 export interface IrisCardDraft {
@@ -90,12 +102,19 @@ function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function readTarget(value: unknown): IrisCardTarget | null {
-    return isObject(value) && value.k === 'character' && typeof value.id === 'string' && value.id !== '' ? { k: 'character', id: value.id } : null
+/** The target of `tool`'s item: a create names a new character, every other tool an existing one; a mismatched kind reads as null. */
+function readTarget(value: unknown, tool: string): IrisCardTarget | null {
+    if (!isObject(value)) {
+        return null
+    }
+    if (tool === IRIS_CREATE_TOOL) {
+        return value.k === 'new-character' ? { k: 'new-character' } : null
+    }
+    return value.k === 'character' && typeof value.id === 'string' && value.id !== '' ? { k: 'character', id: value.id } : null
 }
 
 function readShape(value: Record<string, unknown>, n: number): IrisCardShape {
-    const target = readTarget(value.target)
+    const target = typeof value.tool === 'string' ? readTarget(value.target, value.tool) : null
     if (typeof value.tool !== 'string' || !IRIS_CARD_TOOLS.includes(value.tool) || target === null) {
         return { kind: 'unknown', n }
     }
@@ -152,7 +171,7 @@ export function irisCardsMember(drafts: readonly IrisCardDraft[]): JsonObject {
     return {
         v: 1,
         items: drafts.map((draft, index): JsonObject => ({
-            n: index + 1, state: 'pending', tool: draft.tool, target: { k: draft.target.k, id: draft.target.id }, args: draft.args, fp: draft.fp,
+            n: index + 1, state: 'pending', tool: draft.tool, target: copyTarget(draft.target), args: draft.args, fp: draft.fp,
         })),
     }
 }
@@ -170,6 +189,11 @@ export function irisCardReserve(turn: Turn): number {
 
 /** The pending items of every assistant turn of `conversation`. */
 export function pendingCount(conversation: Conversation): number {
+    return pendingCountOf(conversation)
+}
+
+/** The pending items of `conversation`; only those of `tool` when it is given. */
+export function pendingCountOf(conversation: Conversation, tool?: string): number {
     let count = 0
     for (const turn of conversation.turns) {
         if (turn.role !== 'assistant') {
@@ -177,7 +201,7 @@ export function pendingCount(conversation: Conversation): number {
         }
         const read = readIrisCardShapes(turn)
         if (read.kind === 'items') {
-            count += read.items.filter((item) => item.kind === 'pending').length
+            count += read.items.filter((item) => item.kind === 'pending' && (tool === undefined || item.item.tool === tool)).length
         }
     }
     return count
@@ -201,6 +225,12 @@ export function partsOf(tool: string, args: JsonObject): JsonObject {
         const count = (key: string): number => (Array.isArray(args[key]) ? (args[key] as unknown[]).length : 0)
         return { lua: typeof args.lua === 'string', count: count('edit') + count('add') + count('delete') }
     }
+    if (tool === IRIS_DELETE_TOOL) {
+        return {}
+    }
+    if (tool === IRIS_CREATE_TOOL) {
+        return { lore: Array.isArray(args.lorebook) ? args.lorebook.length : 0 }
+    }
     const list = tool === 'iris-propose-lorebook-edit' ? 'globalLore' : tool === 'iris-propose-regex-edit' ? 'customscript' : 'alternateGreetings'
     return { list, count: Array.isArray(args.changes) ? args.changes.length : 0 }
 }
@@ -209,15 +239,19 @@ export function partsOf(tool: string, args: JsonObject): JsonObject {
  * The decided form of a pending item: the tool, target, `parts` and the pair for `decision`, with no `args`, no `fp` and
  * none of the item's extra members (labels and outcome only).
  */
-export function decidedItem(pending: PendingIrisItem, decision: IrisDecision, at: number): DecidedIrisItem {
+export function decidedItem(pending: PendingIrisItem, decision: IrisDecision, at: number, extra?: { created?: string }): DecidedIrisItem {
     const pair = IRIS_DECISIONS[decision]
+    const parts = partsOf(pending.tool, pending.args)
+    if (pending.tool === IRIS_CREATE_TOOL && pair.outcome === 'applied' && extra?.created !== undefined) {
+        parts.created = extra.created
+    }
     return {
         n: pending.n,
         state: pair.state,
         at,
         tool: pending.tool,
-        target: { k: pending.target.k, id: pending.target.id },
-        parts: partsOf(pending.tool, pending.args),
+        target: copyTarget(pending.target),
+        parts,
         outcome: pair.outcome,
     }
 }

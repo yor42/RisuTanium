@@ -1008,8 +1008,15 @@ export interface Database{
      * through `readIrisCardLimit`. Carried like `irisToolRounds`.
      */
     irisCardLimit?:number
-    /** Allows `irisToolRounds` above 25 and `irisCardLimit` above 3. Only the boolean true counts as on. Carried like `irisToolRounds`. */
+    /** Allows `irisToolRounds` above 25, `irisCardLimit` above 3 and the two pending limits above 1. Only the boolean true counts as on. Carried like `irisToolRounds`. */
     irisHigherLimits?:boolean
+    /**
+     * Delete suggestions Iris may hold undecided at once. Absent reads as 1; above 1 only while `irisHigherLimits` is true. Read
+     * only through `readIrisPendingDeleteLimit`. Carried like `irisToolRounds`.
+     */
+    irisPendingDeleteLimit?:number
+    /** New-character suggestions Iris may hold undecided at once; read and carried like `irisPendingDeleteLimit`. */
+    irisPendingCreateLimit?:number
     /**
      * The skill library: one record per imported entry, whose zip archive is the `assets/sk-*.risuskill` file the record names.
      * Absent until the first import; a config-root field (not partitioned) that no `.bin` carries. A record this build cannot read

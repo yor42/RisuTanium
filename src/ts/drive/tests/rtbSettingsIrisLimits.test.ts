@@ -202,6 +202,32 @@ describe('S-I13 a settings-only .rtb and the tool rounds', () => {
         expect(readIrisToolRounds(DBState.db)).toBe(40)
     })
 
+    test('E5-T8c reproducer: the allowlist names both pending limits and the real writer carries them to a restore', async () => {
+        for (const name of ['irisPendingDeleteLimit', 'irisPendingCreateLimit']) {
+            expect((SETTINGS_FIELDS as readonly string[]).includes(name), name).toBe(true)
+        }
+        const source = realisticDb()
+        asRecord(source).irisPendingDeleteLimit = 5
+        asRecord(source).irisPendingCreateLimit = 4
+        const built = buildSettingsRecords(sourceOf(source))
+        expect(built.records.find((record) => record.key === 'irisPendingDeleteLimit')?.value).toBe(5)
+        expect(built.records.find((record) => record.key === 'irisPendingCreateLimit')?.value).toBe(4)
+        const input = await throughFile(source)
+        install(() => { })
+
+        await applySettingsRestore(input, {}, deps())
+
+        expect(asRecord(DBState.db).irisPendingDeleteLimit).toBe(5)
+        expect(asRecord(DBState.db).irisPendingCreateLimit).toBe(4)
+    })
+
+    test('guard: a pending limit of the wrong type is not carried', async () => {
+        install((db) => { asRecord(db).irisPendingDeleteLimit = 5 })
+
+        await applySettingsRestore(inputOf([{ key: 'irisPendingDeleteLimit', value: '9' }, { key: 'theme', value: 'waifu' }]), {}, deps())
+
+        expect(asRecord(DBState.db).irisPendingDeleteLimit).toBe(5)
+    })
     test('guard: a file without the card limit and the switch leaves the device\'s values unchanged', async () => {
         install((db) => { asRecord(db).irisCardLimit = 5; asRecord(db).irisHigherLimits = true })
 

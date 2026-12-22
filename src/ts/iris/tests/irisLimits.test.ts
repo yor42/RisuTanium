@@ -19,14 +19,19 @@ import {
     IRIS_CARD_LIMIT_DEFAULT,
     IRIS_CARD_LIMIT_MAX,
     IRIS_CARD_LIMIT_MIN,
+    IRIS_PENDING_LIMIT_DEFAULT,
+    IRIS_PENDING_LIMIT_MAX,
+    IRIS_PENDING_LIMIT_MIN,
     IRIS_TOOL_ROUNDS_DEFAULT,
     IRIS_TOOL_ROUNDS_MAX,
     IRIS_TOOL_ROUNDS_MIN,
     irisHigherLimitsOn,
     readIrisCardLimit,
+    readIrisPendingCreateLimit,
+    readIrisPendingDeleteLimit,
     readIrisToolRounds,
 } from '../irisLimits'
-import { setIrisCardLimit, setIrisToolRounds } from '../irisLimitsSet'
+import { setIrisCardLimit, setIrisPendingCreateLimit, setIrisPendingDeleteLimit, setIrisToolRounds } from '../irisLimitsSet'
 
 // The readers never write and never throw and reach above the defaults only with the switch exactly true; the two setters
 // store a whole number inside the range and refuse everything else without touching what is stored.
@@ -250,5 +255,50 @@ describe('setIrisCardLimit', () => {
         expect(setIrisCardLimit(5)).toEqual({ ok: false, reason: 'read-only' })
         expect(fields().irisCardLimit).toBe(7)
         expect(requestSaveNow).not.toHaveBeenCalled()
+    })
+})
+
+describe('E5-T6 the pending delete and create limits', () => {
+    test('the constants are 1..10 with 1', () => {
+        expect([IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT]).toEqual([1, 10, 1])
+    })
+
+    test('a stored 5 reads 1 with the toggle off and 5 with it on; 11 clamps to 10; junk and absent read 1; nothing is written', () => {
+        installDb({ irisPendingDeleteLimit: 5, irisPendingCreateLimit: 5 })
+        expect(readIrisPendingDeleteLimit(DBState.db)).toBe(1)
+        expect(readIrisPendingCreateLimit(DBState.db)).toBe(1)
+        installDb({ irisPendingDeleteLimit: 5, irisPendingCreateLimit: 5, irisHigherLimits: true })
+        expect(readIrisPendingDeleteLimit(DBState.db)).toBe(5)
+        expect(readIrisPendingCreateLimit(DBState.db)).toBe(5)
+        installDb({ irisPendingDeleteLimit: 11, irisPendingCreateLimit: 0, irisHigherLimits: true })
+        expect(readIrisPendingDeleteLimit(DBState.db)).toBe(10)
+        expect(readIrisPendingCreateLimit(DBState.db)).toBe(1)
+        installDb({ irisPendingDeleteLimit: 'x', irisHigherLimits: true })
+        expect(readIrisPendingDeleteLimit(DBState.db)).toBe(1)
+        expect(readIrisPendingCreateLimit(DBState.db)).toBe(1)
+        expect(fields().irisPendingDeleteLimit).toBe('x')
+    })
+
+    test('turning the toggle off clamps the read and keeps the stored number', () => {
+        installDb({ irisPendingDeleteLimit: 7, irisHigherLimits: true })
+        expect(readIrisPendingDeleteLimit(DBState.db)).toBe(7)
+        fields().irisHigherLimits = false
+        expect(readIrisPendingDeleteLimit(DBState.db)).toBe(1)
+        expect(fields().irisPendingDeleteLimit).toBe(7)
+    })
+
+    test('the setters refuse 11 and 0, and 2 without the toggle; with it they store and request a save', () => {
+        for (const [set, key] of [[setIrisPendingDeleteLimit, 'irisPendingDeleteLimit'], [setIrisPendingCreateLimit, 'irisPendingCreateLimit']] as const) {
+            installDb()
+            expect(set(11)).toEqual({ ok: false, reason: 'out-of-range' })
+            expect(set(0)).toEqual({ ok: false, reason: 'out-of-range' })
+            expect(set(2)).toEqual({ ok: false, reason: 'needs-opt-in' })
+            expect(fields()[key]).toBeUndefined()
+            requestSaveNow.mockReset()
+            installDb({ irisHigherLimits: true })
+            expect(set(2)).toEqual({ ok: true })
+            expect(fields()[key]).toBe(2)
+            expect(requestSaveNow).toHaveBeenCalledTimes(1)
+        }
     })
 })

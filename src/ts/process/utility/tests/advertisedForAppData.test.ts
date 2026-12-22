@@ -52,6 +52,7 @@ describe('T-ADV1 the flag', () => {
 const HYBRID_NAMES = [
     'iris-read-skill', 'iris-propose-character-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit',
     'iris-propose-script-edit', 'iris-read-lorebook-entries', 'iris-read-triggers',
+    'iris-propose-character-delete', 'iris-propose-character-create',
 ]
 
 function stringsOf(value: unknown): string[] {
@@ -68,7 +69,16 @@ function stringsOf(value: unknown): string[] {
 }
 
 describe('T1 and T27 the propose set', () => {
-    test('propose with appData adds the eight Iris tools and the open tool, after the five reads, and nothing from risuaccess', () => {
+    test('E5-T13 the propose set names the delete and the create tool', () => {
+        const proposed = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true, propose: true })
+        const names = proposed.tools.filter((tool) => tool.mcpURL === 'internal:iris').map((tool) => tool.name)
+        expect(names).toContain('iris-propose-character-delete')
+        expect(names).toContain('iris-propose-character-create')
+        const readOnly = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true, propose: false })
+        expect(readOnly.tools.some((tool) => tool.name === 'iris-propose-character-delete' || tool.name === 'iris-propose-character-create')).toBe(false)
+    })
+
+    test('propose with appData adds the ten Iris tools and the open tool, after the five reads, and nothing from risuaccess', () => {
         const base = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true })
         const proposed = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true, propose: true })
         const added = proposed.tools.slice(base.tools.length)
