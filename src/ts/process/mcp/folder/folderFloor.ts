@@ -22,6 +22,23 @@ const FLOOR_TREES: readonly string[] = [
     'google-chrome',
     'microsoft-edge',
     'microsoft edge',
+    'org.chromium.chromium',
+    'com.vivaldi.vivaldi',
+    'opera software',
+    'com.operasoftware.opera',
+    'com.operasoftware.operagx',
+    'com.opera.opera',
+    'google-chrome-beta',
+    'google-chrome-unstable',
+    'google-chrome-canary',
+    'microsoft edge beta',
+    'microsoft edge dev',
+    'microsoft edge canary',
+    'microsoft-edge-beta',
+    'microsoft-edge-dev',
+    '.thunderbird',
+    'legacy_credentials',
+    'org.mozilla.firefox',
 ]
 /** Floor subtrees named by a contiguous run of segments (vendor layouts whose first segment alone is no floor). */
 const FLOOR_SHAPES: readonly (readonly string[])[] = [
@@ -31,8 +48,23 @@ const FLOOR_SHAPES: readonly (readonly string[])[] = [
     ['.config', 'gcloud'],
     ['roaming', 'gcloud'],
     ['.config', 'mozilla'],
+    ['chromium', 'user data'],
+    ['application support', 'chromium'],
+    ['.config', 'chromium'],
+    ['vivaldi', 'user data'],
+    ['application support', 'vivaldi'],
+    ['.config', 'vivaldi'],
+    ['.config', 'opera'],
+    ['google', 'chrome beta'],
+    ['google', 'chrome dev'],
+    ['google', 'chrome sxs'],
+    ['google', 'chrome canary'],
+    ['microsoft', 'edge beta'],
+    ['microsoft', 'edge dev'],
+    ['microsoft', 'edge sxs'],
+    ['thunderbird', 'profiles'],
 ]
-const FLOOR_EXTENSIONS: readonly string[] = ['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.kdbx', '.ppk']
+const FLOOR_EXTENSIONS: readonly string[] = ['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.kdb', '.kdbx', '.ppk']
 const FLOOR_PREFIXES: readonly string[] = ['id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519']
 const FLOOR_NAMES: readonly string[] = [
     'keystore.properties',
@@ -44,6 +76,9 @@ const FLOOR_NAMES: readonly string[] = [
     'credentials.json',
     '.pgpass',
     'pgpass.conf',
+    'application_default_credentials.json',
+    'credentials.db',
+    'access_tokens.db',
 ]
 const ENV_TEMPLATES: readonly string[] = ['.env.example', '.env.sample', '.env.template']
 

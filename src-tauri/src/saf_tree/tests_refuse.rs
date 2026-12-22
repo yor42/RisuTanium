@@ -139,6 +139,25 @@ fn saf_floor_dir_covers_credential_trees_and_straddling_shape_roots() {
 }
 
 #[test]
+fn saf_floor_dir_covers_browser_mail_and_cloud_credential_roots() {
+    for floor in [
+        "primary:Download/Thunderbird",
+        "primary:Download/Opera Software",
+        "primary:Documents/.thunderbird",
+        "1A2B-3C4D:Home/Vivaldi",
+        "primary:Download/Chromium",
+        "primary:Download/Application Support",
+        "primary:Docs/legacy_credentials",
+        "primary:Docs/org.mozilla.firefox",
+    ] {
+        assert_eq!(pick(floor).unwrap_err(), PickRefusal::FloorDir, "{floor}");
+    }
+    for ok in ["primary:Download/Opera", "primary:Music/Vivaldi Concertos", "primary:Docs/Thunderbird Backup"] {
+        assert!(pick(ok).is_ok(), "{ok}");
+    }
+}
+
+#[test]
 fn saf_app_external_dir_equals_inside_or_contains() {
     for hit in [
         "primary:Android/data/io.github.yor42.risutanium",

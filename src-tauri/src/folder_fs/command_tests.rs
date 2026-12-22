@@ -714,6 +714,67 @@ fn folder_r21_credential_trees_and_straddling_shape_roots_are_floor_dir() {
 }
 
 #[test]
+fn folder_r21_more_browser_and_mail_roots_are_floor_dir() {
+    let f = Fake::new(FinalMode::Some);
+    // Every real spelling of a table entry is refused without folding: a
+    // lower-cased table entry would let the exact volume bind it.
+    let exact = [
+        "/p/Chromium",
+        "/p/Chromium/User Data",
+        "/p/Vivaldi",
+        "/p/Vivaldi/User Data",
+        "/p/Thunderbird",
+        "/p/Thunderbird/Profiles",
+        "/p/.thunderbird",
+        "/p/Opera Software",
+        "/p/Application Support",
+        "/p/Application Support/Chromium",
+        "/p/Application Support/Vivaldi",
+        "/p/Google/Chrome Beta",
+        "/p/Google/Chrome Dev",
+        "/p/Google/Chrome SxS",
+        "/p/Google/Chrome Canary",
+        "/p/Microsoft/Edge Beta",
+        "/p/Microsoft/Edge Dev",
+        "/p/Microsoft/Edge SxS",
+        "/p/Microsoft Edge Beta",
+        "/p/Microsoft Edge Dev",
+        "/p/Microsoft Edge Canary",
+        "/p/com.operasoftware.Opera",
+        "/p/com.operasoftware.OperaGX",
+        "/p/com.opera.Opera",
+        "/p/org.chromium.Chromium",
+        "/p/com.vivaldi.Vivaldi",
+        "/p/org.mozilla.firefox",
+        "/p/legacy_credentials",
+        "/p/google-chrome-beta",
+        "/p/microsoft-edge-dev",
+        "/p/.config/chromium",
+        "/p/.config/vivaldi",
+        "/p/.config/opera",
+    ];
+    let folded_only = ["/p/chromium", "/p/VIVALDI/user data", "/p/thunderbird", "/p/.THUNDERBIRD", "/p/opera software", "/p/application support"];
+    let allowed = ["/p/Opera", "/p/Docs/Chromium/src", "/p/Thunderbird Backup", "/p/Vivaldi Concertos", "/p/.config/operator"];
+    for dir in exact.iter().chain(&folded_only).chain(&allowed) {
+        f.dir(dir);
+    }
+    f.dir("/home/u").dir("/appdata/risu");
+    let env = env_of("/appdata/risu", "/appdata/risu", "/home/u");
+    for refused in exact {
+        assert_eq!(root_code(&f, &env, refused, false).err(), Some(Code::FloorDir), "{refused}");
+        assert_eq!(root_code(&f, &env, refused, true).err(), Some(Code::FloorDir), "{refused} folded");
+    }
+    for spelled in folded_only {
+        assert_eq!(root_code(&f, &env, spelled, true).err(), Some(Code::FloorDir), "{spelled} folded");
+        assert!(root_code(&f, &env, spelled, false).is_ok(), "{spelled} exact");
+    }
+    for ok in allowed {
+        assert!(root_code(&f, &env, ok, false).is_ok(), "{ok}");
+        assert!(root_code(&f, &env, ok, true).is_ok(), "{ok} folded");
+    }
+}
+
+#[test]
 fn folder_r29_a_mount_point_and_the_filesystem_root_are_drive_roots() {
     let f = Fake::new(FinalMode::Some);
     f.dir("/mnt/usb").dir("/work/proj").dir("/home/u").dir("/appdata/risu");
