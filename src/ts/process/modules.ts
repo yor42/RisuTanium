@@ -938,22 +938,39 @@ function getModuleById(id:string){
     return null
 }
 
-// The memo is keyed on the id list and on the list object that held the rows: a whole-list replacement with the same
-// ids (a plugin write) must not return rows of the replaced list.
+// The memo is keyed on the id list and on what the selection reads of every database row: the row object, its id and its
+// namespace. A whole-list replacement with the same ids (a plugin write), a row swapped at its position and an in-place
+// id or namespace edit (the Studio editor, a patchDatabase replace) all change the selection and must miss.
 let lastModules = ''
 let lastModuleList:RisuModule[] | undefined = undefined
+let lastModuleRows:RisuModule[] = []
+let lastModuleKeys:(string | undefined)[] = []
 let lastModuleData:RisuModule[] = []
+function moduleRowsUnchanged(list:RisuModule[]){
+    if(list.length !== lastModuleRows.length){
+        return false
+    }
+    for(let i=0;i<list.length;i++){
+        const row = list[i]
+        if(row !== lastModuleRows[i] || row?.id !== lastModuleKeys[i * 2] || row?.namespace !== lastModuleKeys[i * 2 + 1]){
+            return false
+        }
+    }
+    return true
+}
 export function getModules(subject?: RunSubject){
     const ids = moduleRefIdsOf(subject)
     const idsJoined = ids.join('-')
     const list = getDatabase().modules
-    if(lastModules === idsJoined && lastModuleList === list){
+    if(lastModules === idsJoined && lastModuleList === list && moduleRowsUnchanged(list)){
         return lastModuleData
     }
 
     let modules:RisuModule[] = moduleListOf(ids)
     lastModules = idsJoined
     lastModuleList = list
+    lastModuleRows = list.slice()
+    lastModuleKeys = list.flatMap((row) => [row?.id, row?.namespace])
     lastModuleData = modules
     return modules
 
