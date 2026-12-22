@@ -101,16 +101,27 @@ describe('F15 / F39 delete', () => {
         await vi.waitFor(() => expect(narrowing()).toEqual([['retain', []], ['forget', X], ['retain', []]]))
     })
 
-    test.each(['android', 'linux'] as const)('%s: only the desktop transports call the folder commands (android makes none, and no folder consent is read)', async (os) => {
-        useOs(os)
-        const reads = vi.spyOn(store, 'read')
+    test('linux: a delete with no binding removes the workspace', async () => {
+        useOs('linux')
 
         await deleteWorkspaceSettled('w1')
 
-        if (os === 'android') {
-            expect(fw.calls).toEqual([])
-            expect(reads.mock.calls.map((call) => call[0])).not.toContain(FOLDER_CONSENT_KEY)
-        }
+        expect(DBState.db.utilityWorkspaces?.map((workspace) => workspace.id)).toEqual(['w2'])
+    })
+
+    test('android (S2): a delete drops the saf binding, forgets its key, then retains the remaining ones', async () => {
+        const SAF_A = `saf:${'a1'.repeat(16)}`
+        const SAF_B = `saf:${'b2'.repeat(16)}`
+        useOs('android')
+        await bindFolder('w1', SAF_A)
+        await bindFolder('w2', SAF_B)
+        fw.calls.length = 0
+
+        expect(await deleteWorkspaceSettled('w1')).toBe(true)
+
+        expect(await getFolderConsent('w1')).toBeNull()
+        expect(await getFolderConsent('w2')).toBe(SAF_B)
+        expect(narrowing()).toEqual([['forget', SAF_A], ['retain', [SAF_B]]])
         expect(DBState.db.utilityWorkspaces?.map((workspace) => workspace.id)).toEqual(['w2'])
     })
 

@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest'
 import { FOLDER_CODES, type FolderCode } from '../folderBackend'
 import { newToolLoop, refusedToolContent, folderMissingToolContent, reportToolStep } from '../../../request/toolLoop'
 import {
-    FOLDER_IO_WRITE_TEXT, FOLDER_NOT_ALLOWED_TEXT, FOLDER_WRITE_NAMES, folderArgsJson, folderCodeTag, folderWriteCodeContent, recordFolderApproval, takeFolderAuthority, type FolderBinding,
+    FOLDER_IO_WRITE_TEXT, FOLDER_NOT_ALLOWED_TEXT, FOLDER_WRITE_NAMES, folderArgsJson, folderCodeTag, folderSharedCodeContent, folderWriteCodeContent, recordFolderApproval, takeFolderAuthority, type FolderBinding,
 } from '../folderApproval'
 
 const binding: FolderBinding = {
@@ -55,6 +55,7 @@ describe('the step tag of a coded refusal', () => {
         ['floor', { outcome: 'refused', reason: 'floor' }],
         ['invalid', { outcome: 'refused', reason: 'floor' }],
         ['root-missing', { outcome: 'refused', reason: 'folder-missing' }],
+        ['root-revoked', { outcome: 'refused', reason: 'folder-missing' }],
         ['not-consented', { outcome: 'refused', reason: 'no-folder' }],
         ['folder-unsupported', { outcome: 'refused', reason: 'no-folder' }],
         ['changed', { outcome: 'refused' }],
@@ -64,6 +65,12 @@ describe('the step tag of a coded refusal', () => {
         ['too-large', { outcome: 'error' }],
     ] as [FolderCode, unknown][])('(NR) %s', (code, tag) => {
         expect(folderCodeTag(code)).toEqual(tag)
+    })
+
+    test('T-S2f a revoked root reads like a missing folder in the tag and in the shared read content (MC-14733)', () => {
+        expect(folderCodeTag('root-revoked')).toEqual(folderCodeTag('root-missing'))
+        expect(folderSharedCodeContent('folder_read', 'root-revoked')).toEqual(folderMissingToolContent('folder_read'))
+        expect(folderSharedCodeContent('folder_read', 'root-revoked')).toEqual(folderSharedCodeContent('folder_read', 'root-missing'))
     })
 
     test('(NR) a changed file never counts toward the error cap and has no reason', () => {
