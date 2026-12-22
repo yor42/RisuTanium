@@ -4889,7 +4889,7 @@ export const languageJapanese = {
     restoreSavedReloadOrRestart: "バックアップは復元および保存されましたが、アプリを自動的に再読み込みできませんでした。完了するにはページを再読み込み（またはアプリを再起動）してください。",
     restoreAssetsSkipped: (count: number, names: string[]) =>
         `バックアップは復元されましたが、このアプリで保存できない名前の${count}件のアセットファイルは除外されました。該当するファイルを使用するキャラクターでは見つからない項目として表示されます。スキップ：\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
-    restoreOpenedBackupConfirm: (name: string) => `${name}を復元しますか？現在のデータはすべて置き換えられます。`,
+    restoreOpenedBackupConfirm: (name: string) => `${name}を復元しますか？現在のデータはすべて置き換えられます。復元中にアプリが終了した場合は、同じファイルをもう一度復元してください。コピー済みのファイルは保持されます。`,
     openedBackupNotAlone: (names: string[]) =>
         `復元されませんでした：バックアップは他のファイルと一緒ではなく、単独で開かれた場合のみ復元されます。バックアップ単体で再度開いてください。\n\n${names.join('\n')}`,
     openedBackupOneAtATime: (names: string[]) =>

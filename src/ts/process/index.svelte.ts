@@ -90,7 +90,7 @@ import { flushPageReplyEndWhenHidden } from "./saveOnHide";
 import { MEASURE } from "./memory/measureFlag";
 import { noteReplyArrived } from "../storage/saveRequestProbe";
 import { activeUnits, type ActiveUnitKey } from "./activeUnits";
-import { selectedChatKey, sendRefusalIn } from "./sendAdmission";
+import { newSendRefusalIn, selectedChatKey } from "./sendAdmission";
 import { beginWork, createSendSubject, isShownChat, registerWork, resolveOriginWithHint, type Origin, type OriginContext, type SendSubject, type WorkHandle, type WorkKind, type WorkStop } from "./chatOrigin";
 import { noteTurnReached, notifyChatReleased, publishUnit, releaseUnit, setProcessStage } from "./generationOwnership.svelte";
 import { addActiveStream, addReplySpeaker, noteStreamReceived, noteStreamText } from "./activeStreams";
@@ -397,7 +397,7 @@ export function sendTargetOf(arg: Pick<SendChatArg, 'origin'>): ActiveUnitKey | 
  * `enterSendChat` decides again, so nothing between the two may await.
  */
 function sendAdmissible(arg: SendChatArg): boolean {
-    return sendRefusalIn(sendTargetOf(arg)) === null
+    return newSendRefusalIn(sendTargetOf(arg)) === null
 }
 
 /**

@@ -6,6 +6,7 @@
  * engine mutates it, and a proxy would break its identity.
  */
 import { isTauri } from 'src/ts/platform'
+import { nativeRestoreJobActive } from 'src/ts/drive/nativeRestoreFlag'
 import type {
     ManualReading, ReadAloudResult, ReadingContext, ReadingEnd, ReadingSource,
 } from 'src/ts/process/utility/speech/voiceUiEntry'
@@ -239,6 +240,12 @@ export interface ReadAloudRequest {
 /** Starts reading one reply. Called by a click only; a second click while a start is still preparing does nothing. */
 export async function startReadAloud(request: ReadAloudRequest): Promise<void> {
     if (starting) return
+    // A press during the native restore copy is refused before anything changes; a reading already playing is untouched.
+    // The toast code loads only for the refusal, so this module stays light.
+    if (nativeRestoreJobActive()) {
+        const { refuseStartWhileNativeRestore } = await import('src/ts/process/restoreSendRefusal')
+        if (refuseStartWhileNativeRestore()) return
+    }
     starting = true
     takeFocusForStart(request.turn)
     setNotice(null)

@@ -11,6 +11,7 @@ import type { SendChatOriginHint } from './index.svelte'
 import { sleep } from '../util'
 import { language } from '../../lang'
 import { alertError, alertToast } from '../alert'
+import { refuseStartWhileNativeRestore } from './restoreSendRefusal'
 import sendSound from '../../etc/send.mp3'
 import { playUiSound } from '../uiSound/uiSound'
 import { sendCharacterMessage } from './sendCharacterMessage'
@@ -269,6 +270,10 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
     // chat that hasn't finished loading. This runs before the take, so the
     // composer is never touched at all.
     if(refuseColdSelectedChat()){
+        return
+    }
+    // A new send is refused while the native restore copy runs; the composer is not touched.
+    if(refuseStartWhileNativeRestore()){
         return
     }
 
@@ -1062,6 +1067,9 @@ export async function runAutoMode(source: ComposerActionsSource): Promise<void> 
     const char = DBState.db.characters[get(selectedCharID)]
     const chat = char?.chats?.[char.chatPage]
     if(!char || !chat){
+        return
+    }
+    if(refuseStartWhileNativeRestore()){
         return
     }
     if(starterRefusalIn(chatKeyOf(char, chat)) !== null){

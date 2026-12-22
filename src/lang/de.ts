@@ -4755,7 +4755,7 @@ export const languageGerman = {
     "restoreSavedReloadOrRestart": "Ihr Backup wurde wiederhergestellt und gespeichert, aber die App konnte nicht automatisch neu geladen werden. Bitte laden Sie die Seite neu (oder starten Sie die App neu), um den Vorgang abzuschließen.",
     "restoreAssetsSkipped": (count: number, names: string[]) =>
         `Das Backup wurde wiederhergestellt, mit Ausnahme von ${count} Asset-Datei(en), deren Namen diese App nicht speichern kann. Ein Charakter, der eine davon verwendet, zeigt sie als fehlend an. Übersprungen:\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
-    "restoreOpenedBackupConfirm": (name: string) => `${name} wiederherstellen? Alle aktuellen Daten werden ersetzt.`,
+    "restoreOpenedBackupConfirm": (name: string) => `${name} wiederherstellen? Alle aktuellen Daten werden ersetzt. Wenn die App während der Wiederherstellung geschlossen wird, stellen Sie dieselbe Datei erneut wieder her; bereits kopierte Dateien bleiben erhalten.`,
     "openedBackupNotAlone": (names: string[]) =>
         `Nicht wiederhergestellt: Ein Backup wird nur wiederhergestellt, wenn es allein geöffnet wird, nicht zusammen mit anderen Dateien. Öffnen Sie es erneut einzeln.\n\n${names.join('\n')}`,
     "openedBackupOneAtATime": (names: string[]) =>

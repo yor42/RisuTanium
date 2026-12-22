@@ -4795,7 +4795,7 @@ export const languageChineseTraditional = {
     "restoreSavedReloadOrRestart": "備份已復原並儲存，但應用程式無法自動重新載入。請重新載入頁面（或重新啟動應用程式）以完成。",
     "restoreAssetsSkipped": (count: number, names: string[]) =>
         `備份已復原，但有 ${count} 個資源檔案因其名稱無法被本應用程式儲存而未能復原。使用這些檔案的角色會將其顯示為遺失。已略過的檔案：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 個` : ''}`,
-    "restoreOpenedBackupConfirm": (name: string) => `要復原 ${name} 嗎？目前所有資料都將被取代。`,
+    "restoreOpenedBackupConfirm": (name: string) => `要復原 ${name} 嗎？目前所有資料都將被取代。如果復原過程中應用程式關閉，請再次復原同一個檔案；已複製的檔案會保留。`,
     "openedBackupNotAlone": (names: string[]) =>
         `未復原：只有單獨開啟備份時才會復原，與其他檔案一起開啟則不會。請單獨重新開啟該備份。\n\n${names.join('\n')}`,
     "openedBackupOneAtATime": (names: string[]) =>

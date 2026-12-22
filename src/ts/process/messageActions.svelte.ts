@@ -6,6 +6,7 @@ import { beginWork, originStatus, writeAt, type Origin } from './chatOrigin'
 import { markCharacterForSave } from '../storage/characterSaveMarks'
 import { alertConfirm, alertInput, alertSelect } from '../alert'
 import { language } from '../../lang'
+import { refuseStartWhileNativeRestore } from './restoreSendRefusal'
 import { v4 as uuidv4 } from 'uuid'
 import { capitalize, getUserIcon, getUserName, sleep } from '../util'
 import { runLuaButtonTrigger, runLuaInteractionTrigger } from './scriptings'
@@ -63,6 +64,9 @@ export function copyMessageText(text: string, report: (outcome: CopyOutcome) => 
 }
 
 export function playMessageTTS(translated: boolean, shownRoot: HTMLElement | null, text: string, character: ReturnType<typeof getCurrentCharacter>) {
+    if(refuseStartWhileNativeRestore()){
+        return
+    }
     return sayTTS(null, speakerSpeechText({ translated, shownRoot, original: stripThoughtsForCopy(text), character }))
 }
 

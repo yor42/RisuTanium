@@ -1,4 +1,5 @@
 import { language } from 'src/lang'
+import { nativeRestoreRefusesStart, restoreSendRefusalText } from 'src/ts/process/restoreSendRefusal'
 import { getModelInfo, isResolvedModelId, LLMFormat } from '../../model/modellist'
 import { isPluginModel } from '../../model/pluginModel'
 import { collectStreamText } from '../request/streamText'
@@ -1746,6 +1747,10 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
     // A run of another owner (a scheduled run) on the open conversation refuses the send here, before it is prepared or asks anything.
     if (utilityConversation.runId !== null || utilityConversation.preparing || utilityRunLive(utilityConversation.conversationId)) {
         return refused('busy', '')
+    }
+    // A new run waits for the native restore copy; the caller keeps the typed text and shows the line.
+    if (nativeRestoreRefusesStart()) {
+        return refused('busy', restoreSendRefusalText())
     }
     const keepAlive = createPageRunKeepAlive()
     // Read at the end: `turn` exists only once the run is past its refusals, so the end must not need it.
