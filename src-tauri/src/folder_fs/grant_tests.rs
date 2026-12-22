@@ -21,8 +21,8 @@ use super::commands::{addr_of, prepare_args, prepare_write, Addr, Ctx, PickReply
 use super::fake::{logical, Fail, Fake, FinalMode, Hold};
 use super::grants_file::Auto;
 use super::grants::{
-    lock_grants, new_state, CreateArgs, CreateReply, GrantPickReply, GrantState, GrantsLock, Now, RunOpenReply, SubjectArg, CLAIM_MAX,
-    CLAIM_TTL_MS, OPEN_GRANTS_MAX, RUN_MAX,
+    lock_grants, new_state, Always, CreateArgs, CreateReply, Duration, Grant, GrantPickReply, GrantState, GrantsLock, KeptReply, Now,
+    Rights, RunOpenReply, Subject, SubjectArg, SubjectKind, CLAIM_MAX, CLAIM_TTL_MS, OPEN_GRANTS_MAX, RUN_MAX,
 };
 use super::ident::{chain, classify_canon, DirIdent, DriveType, GrantClass, LocalVolume, NetView, CHAIN_MAX};
 use super::roots::{new_state as new_roots, roots_file_path, with_roots, EnvInput, Policy, RawEnv, RootsLock};
@@ -146,6 +146,7 @@ impl Rig {
             rights: strs(rights),
             duration: duration.to_owned(),
             run: run.map(str::to_owned),
+            name: None,
         };
         self.ctx().grant_create(&args, now)
     }
@@ -1124,6 +1125,7 @@ fn folder_grant_n16_remember_only_for_assistant() {
         rights: strs(&["discover"]),
         duration: "remembered".into(),
         run: None,
+        name: None,
     };
     assert_eq!(rig.ctx().grant_create(&args("utility-task"), NOW).err(), Some(Code::Invalid));
     assert_eq!(rig.ctx().grant_create(&args("assistant"), NOW).err(), Some(Code::NotSaved));
@@ -1618,6 +1620,7 @@ mod windows_real {
             rights: strs(&["discover"]),
             duration: "session".into(),
             run: None,
+            name: None,
         };
         ctx.grant_create(&args, NOW)
     }
@@ -2641,9 +2644,125 @@ fn folder_grant_n17_network_picks_and_create_hold_no_lock_across_io() {
         rights: strs(&["discover"]),
         duration: "session".into(),
         run: None,
+        name: None,
     };
     ctx.grant_create(&args, NOW).expect("the network grant is created");
     let seen = probe.seen.borrow();
     assert!(seen.len() > 20, "the probe saw the calls: {}", seen.len());
     assert!(seen.iter().all(|held| *held == (false, false)), "a lock was held across a file-system call");
+}
+
+// ---------------------------------------------------------------------------
+// Stage C: the "always" slots through a handle, and the list view
+// ---------------------------------------------------------------------------
+
+const EPOCH: &str = "0123456789abcdef0123456789abcdef";
+
+#[test]
+fn folder_grant_c6a_always_set_needs_a_live_handle_at_the_current_revision() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "session");
+    assert_eq!(rig.ctx().grant_always_set(&live.handle, "changes", None).ok(), Some(KeptReply { kept: true }));
+    let narrowed = rig.ctx().grant_narrow(&live.grant, &strs(&["discover", "read", "create"])).expect("narrowed");
+    assert!(narrowed.kept);
+    assert_eq!(narrowed.grant.always.changes, false, "a narrow clears the slots");
+    assert_eq!(rig.ctx().grant_always_set(&live.handle, "changes", None).err(), Some(Code::GrantExpired));
+    let fresh = rig.live("/work/other", &["discover", "read", "create"], "session");
+    rig.ctx().run_close(&fresh.run);
+    assert_eq!(rig.ctx().grant_always_set(&fresh.handle, "changes", None).err(), Some(Code::BadHandle));
+}
+
+#[test]
+fn folder_grant_c6b_always_set_refuses_once_undo_handle_missing_right_and_bad_shapes() {
+    let rig = Rig::new();
+    let run = rig.open_run();
+    let once = rig.try_grant("/work/proj", "a1", &["discover", "read", "create"], "once", Some(&run)).expect("a Once grant");
+    let once_handle = once.handle.expect("a handle");
+    assert_eq!(rig.ctx().grant_always_set(&once_handle, "changes", None).err(), Some(Code::Invalid), "a Once grant has no slot");
+
+    let session = rig.live("/work/other", &["discover", "read", "create"], "session");
+    let undo = rig.open_grants(&[&session.grant], true);
+    let undo_handle = undo.handles[0].handle.clone();
+    assert_eq!(rig.ctx().grant_always_set(&undo_handle, "changes", None).err(), Some(Code::BadHandle), "an undo handle");
+
+    let read_only = rig.live("/work/c1", &["discover", "read"], "session");
+    assert_eq!(rig.ctx().grant_always_set(&read_only.handle, "changes", None).err(), Some(Code::NoRight));
+    let no_delete = rig.live("/work/c2", &["discover", "read", "create"], "session");
+    assert_eq!(rig.ctx().grant_always_set(&no_delete.handle, "delete", Some(EPOCH)).err(), Some(Code::NoRight));
+
+    let good = rig.live("/work/c3", &["discover", "read", "create", "delete"], "session");
+    let set = |slot: &str, epoch: Option<&str>| rig.ctx().grant_always_set(&good.handle, slot, epoch).err();
+    assert_eq!(set("changes", Some(EPOCH)), Some(Code::Invalid));
+    assert_eq!(set("delete", None), Some(Code::Invalid));
+    assert_eq!(set("delete", Some("nope")), Some(Code::Invalid));
+    assert_eq!(set("delete", Some(&EPOCH.to_uppercase())), Some(Code::Invalid));
+    assert_eq!(set("both", None), Some(Code::Invalid));
+    assert_eq!(rig.ctx().grant_always_set("not-a-handle", "changes", None).err(), Some(Code::BadHandle));
+    assert_eq!(rig.ctx().grant_always_set(&"f".repeat(32), "changes", None).err(), Some(Code::BadHandle));
+    assert_eq!(set("changes", None), None);
+    assert_eq!(set("delete", Some(EPOCH)), None);
+}
+
+#[test]
+fn folder_grant_c6b_always_set_on_a_remembered_grant_of_an_unwritable_store_is_not_saved() {
+    let rig = Rig::new();
+    let (vol, file) = rig.fake.natural_ident("/work/proj");
+    let id = "e".repeat(32);
+    let grant = Grant {
+        id: id.clone(),
+        subject: Subject { kind: SubjectKind::Assistant, id: "a1".to_owned() },
+        canon: root_text(),
+        rights: Rights::parse(&strs(&["discover", "read", "create"])).expect("valid rights"),
+        duration: Duration::Remembered,
+        at: AT,
+        rev: 1,
+        state: GrantState::Ok,
+        ident: Some(DirIdent { vol, file: Some(file) }),
+        chain: None,
+        auto: None,
+        name: None,
+        always: Always::default(),
+    };
+    lock_grants(&rig.grants).grants.insert(id.clone(), grant);
+    let opened = rig.open_grants(&[&id], false);
+    assert_eq!(opened.handles.len(), 1, "{:?}", opened.refused.iter().map(|r| r.code).collect::<Vec<_>>());
+    assert_eq!(rig.ctx().grant_always_set(&opened.handles[0].handle, "changes", None).err(), Some(Code::NotSaved));
+    assert!(!lock_grants(&rig.grants).grants[&id].always.changes, "memory is unchanged");
+}
+
+#[test]
+fn folder_grant_c6b_the_clear_commands_need_no_run_and_no_handle() {
+    let rig = Rig::new();
+    assert_eq!(rig.ctx().grant_always_clear(&"9".repeat(32), None).ok(), Some(KeptReply { kept: true }));
+    assert_eq!(rig.ctx().grant_always_clear(&"9".repeat(32), Some("zzz")).err(), Some(Code::Invalid));
+    assert_eq!(rig.ctx().grants_clear_delete_always(), KeptReply { kept: true });
+    let live = rig.live("/work/proj", &["discover", "read", "create", "delete"], "session");
+    rig.ctx().grant_always_set(&live.handle, "delete", Some(EPOCH)).expect("set");
+    rig.ctx().run_close(&live.run);
+    assert_eq!(rig.ctx().grant_always_clear(&live.grant, Some("delete")).ok(), Some(KeptReply { kept: true }));
+    assert_eq!(rig.ctx().grants_list().grants[0].always.delete, None);
+}
+
+#[test]
+fn folder_grant_c7_list_view_carries_name_auto_always() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "session");
+    let value = serde_json::to_value(rig.ctx().grants_list()).expect("the list serializes");
+    let expected = serde_json::json!({
+        "grants": [{
+            "id": live.grant,
+            "subject": {"kind": "assistant", "id": "a1"},
+            "label": "proj",
+            "canon": root_text(),
+            "rights": ["discover", "read", "create"],
+            "duration": "session",
+            "state": "ok",
+            "at": AT,
+            "name": null,
+            "auto": null,
+            "always": {"changes": false, "delete": null}
+        }],
+        "store": "not-held"
+    });
+    assert_eq!(value, expected);
 }

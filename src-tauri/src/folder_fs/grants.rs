@@ -45,6 +45,18 @@ pub(crate) const RUN_MAX: usize = 32;
 pub(crate) const OPEN_GRANTS_MAX: usize = 32;
 const SUBJECT_ID_MAX: usize = 128;
 
+/// Frozen by grants file v2 (MC-15010): the reader's rule for a stored `name`. Never
+/// lower `NAME_MAX` or tighten `valid_name` without a version change, since that makes
+/// saved files unreadable (MC-350). A stricter create-time rule is a second function;
+/// uniqueness is never checked here.
+pub(crate) const NAME_MAX: usize = 128;
+const _: () = assert!(NAME_MAX >= 128);
+
+/// A grant's edited name: 1..=`NAME_MAX` bytes (not characters), no control character.
+pub(crate) fn valid_name(text: &str) -> bool {
+    (1..=NAME_MAX).contains(&text.len()) && !text.chars().any(char::is_control)
+}
+
 /// The managed state beside `RootsLock`.
 pub(crate) type GrantsLock = Mutex<GrantRegistry>;
 
@@ -263,6 +275,28 @@ pub(crate) enum GrantState {
 // The registry
 // ---------------------------------------------------------------------------
 
+/// The "always" slots of a grant: `changes` allows changes without asking, `delete`
+/// holds the epoch of the delete that is always allowed. Held in memory for every
+/// duration, written only for a Remembered grant.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Always {
+    pub(crate) changes: bool,
+    pub(crate) delete: Option<String>,
+}
+
+impl Always {
+    pub(crate) fn is_empty(&self) -> bool {
+        !self.changes && self.delete.is_none()
+    }
+}
+
+/// What a list reply carries of `Always`.
+#[derive(Debug, PartialEq, Serialize)]
+pub(crate) struct AlwaysView {
+    pub(crate) changes: bool,
+    pub(crate) delete: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Grant {
     pub(crate) id: String,
@@ -282,6 +316,10 @@ pub(crate) struct Grant {
     /// Stored and written back; honoured by nothing in this build and set by no
     /// command. Dropped when a narrow removes Create, absent after a replace.
     pub(crate) auto: Option<Auto>,
+    /// The user's edited name; `None` until edited (the label stands in then).
+    pub(crate) name: Option<String>,
+    /// Dropped when a narrow runs and absent after a replace.
+    pub(crate) always: Always,
 }
 
 #[derive(Debug)]
@@ -350,6 +388,9 @@ impl GrantRegistry {
             duration: grant.duration.name(),
             state: grant.state,
             at: grant.at,
+            name: grant.name.clone(),
+            auto: grant.auto,
+            always: AlwaysView { changes: grant.always.changes, delete: grant.always.delete.clone() },
         }
     }
 
@@ -449,6 +490,8 @@ impl GrantRegistry {
             ident: Some(claim_ident),
             chain: Some(claim_chain),
             auto: None,
+            name: new.name.map(str::to_owned),
+            always: Always::default(),
         };
         if matches!(grant.duration, Duration::Remembered) {
             let would_be = self.grants.values().filter(|other| other.id != id).chain(std::iter::once(&grant));
@@ -477,6 +520,8 @@ struct NewGrant<'a> {
     rights: Rights,
     kind: DurationKind,
     run: Option<&'a str>,
+    /// The edited name only; never derived from the label.
+    name: Option<&'a str>,
 }
 
 // ---------------------------------------------------------------------------
@@ -602,6 +647,9 @@ pub(crate) struct GrantView {
     pub(crate) duration: &'static str,
     pub(crate) state: GrantState,
     pub(crate) at: u64,
+    pub(crate) name: Option<String>,
+    pub(crate) auto: Option<Auto>,
+    pub(crate) always: AlwaysView,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -670,6 +718,8 @@ pub(crate) struct CreateArgs {
     pub(crate) rights: Vec<String>,
     pub(crate) duration: String,
     pub(crate) run: Option<String>,
+    /// The user's edited name; absent when the user did not edit it.
+    pub(crate) name: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -788,7 +838,10 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
         {
             return Err(Code::Invalid);
         }
-        let new = NewGrant { claim: &args.claim, subject, rights, kind, run: args.run.as_deref() };
+        if args.name.as_deref().is_some_and(|name| !valid_name(name)) {
+            return Err(Code::Invalid);
+        }
+        let new = NewGrant { claim: &args.claim, subject, rights, kind, run: args.run.as_deref(), name: args.name.as_deref() };
         let fold = self.policy.fold;
         // The snapshot and the names are read before any lock, and only for a Network claim.
         let network = lock_grants(self.grants).claims.iter().any(|claim| claim.id == args.claim && claim.net.is_some());
@@ -814,12 +867,111 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
             if !rights.has(Right::Create) {
                 found.auto = None;
             }
+            found.always = Always::default();
             found.rev = found.rev.wrapping_add(1);
             let remembered = matches!(found.duration, Duration::Remembered);
             let view = GrantRegistry::view(found);
             let kept = !remembered || registry.store.persist(registry.grants.values(), self.ops);
             Ok(NarrowReply { grant: view, kept })
         })
+    }
+
+    /// Sets one "always" slot of a grant through a live handle of its current revision.
+    /// `changes` takes no epoch; `delete` takes the epoch of the delete (32 lower-case
+    /// hex digits) and replaces an earlier one. A Remembered grant is written first and
+    /// changes in memory only when the write succeeded (`not-saved` otherwise, memory
+    /// unchanged); any other duration is memory only. The revision never moves, so a
+    /// live handle stays valid.
+    pub(crate) fn grant_always_set(&self, handle: &str, slot: &str, epoch: Option<&str>) -> FResult<KeptReply> {
+        match (slot, epoch) {
+            ("changes", None) => {}
+            ("delete", Some(epoch)) if is_id(epoch) => {}
+            _ => return Err(Code::Invalid),
+        }
+        if !is_id(handle) {
+            return Err(Code::BadHandle);
+        }
+        let needed = if slot == "changes" { None } else { Some(Right::Delete) };
+        with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
+            let entry = registry.handles.get(handle).ok_or(Code::BadHandle)?;
+            if entry.undo {
+                return Err(Code::BadHandle);
+            }
+            let (id, rev) = (entry.grant.clone(), entry.rev);
+            let found = registry.grants.get(&id).filter(|grant| grant.rev == rev).ok_or(Code::GrantExpired)?;
+            if matches!(found.duration, Duration::Once { .. }) {
+                return Err(Code::Invalid);
+            }
+            let allowed = match needed {
+                Some(right) => found.rights.has(right),
+                None => found.rights.has(Right::Create) || found.rights.has(Right::Modify) || found.rights.has(Right::Move),
+            };
+            if !allowed {
+                return Err(Code::NoRight);
+            }
+            let mut always = found.always.clone();
+            match epoch {
+                Some(epoch) => always.delete = Some(epoch.to_owned()),
+                None => always.changes = true,
+            }
+            if matches!(found.duration, Duration::Remembered) {
+                if !registry.store.writable() {
+                    return Err(Code::NotSaved);
+                }
+                let mut clone = found.clone();
+                clone.always = always;
+                let would_be = registry.grants.values().filter(|other| other.id != id).chain(std::iter::once(&clone));
+                if !registry.store.persist(would_be, self.ops) {
+                    return Err(Code::NotSaved);
+                }
+                if let Some(stored) = registry.grants.get_mut(&id) {
+                    stored.always = clone.always;
+                }
+            } else if let Some(stored) = registry.grants.get_mut(&id) {
+                stored.always = always;
+            }
+            Ok(KeptReply { kept: true })
+        })
+    }
+
+    /// Clears "always" slots of a grant (`None` clears both). No handle, no revision
+    /// move; an unknown grant is already clear. A Remembered grant that changed is
+    /// written, and a failed write leaves memory cleared and the write owed at exit
+    /// (`kept` is the write's result).
+    pub(crate) fn grant_always_clear(&self, grant: &str, slot: Option<&str>) -> FResult<KeptReply> {
+        if !matches!(slot, None | Some("changes") | Some("delete")) {
+            return Err(Code::Invalid);
+        }
+        Ok(with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
+            let Some(found) = registry.grants.get_mut(grant) else {
+                return KeptReply { kept: true };
+            };
+            let before = found.always.clone();
+            if slot != Some("delete") {
+                found.always.changes = false;
+            }
+            if slot != Some("changes") {
+                found.always.delete = None;
+            }
+            let changed = found.always != before && matches!(found.duration, Duration::Remembered);
+            let kept = !changed || registry.store.persist(registry.grants.values(), self.ops);
+            KeptReply { kept }
+        }))
+    }
+
+    /// Clears the `delete` slot of every grant and keeps `changes`; writes only when a
+    /// Remembered grant changed.
+    pub(crate) fn grants_clear_delete_always(&self) -> KeptReply {
+        let kept = with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
+            let mut changed = false;
+            for grant in registry.grants.values_mut() {
+                if grant.always.delete.take().is_some() && matches!(grant.duration, Duration::Remembered) {
+                    changed = true;
+                }
+            }
+            !changed || registry.store.persist(registry.grants.values(), self.ops)
+        });
+        KeptReply { kept }
     }
 
     /// An unknown grant is already gone.

@@ -16,9 +16,9 @@ import { FOLDER_RIGHTS, type FolderRight } from './folderRights'
  *
  * Authority is minted only through `gatedCall`: it refuses while the grants are sealed by a restore, for an assistant that no
  * longer accepts work, and on a page whose `folder_page_reset` has not succeeded. A failed reset is retried by the next gated
- * call. Removals and the list are never gated, since refusing a removal would keep authority. Gated: pick, create, run open and
- * undo run open. Not gated: narrow, single revoke, run close, revoke of a subject, revoke all and the list. `openUndoRun` is the
- * only door to undo-mode handles.
+ * call. Removals and the list are never gated, since refusing a removal would keep authority. Gated: pick, create, run open,
+ * undo run open and setting an "always" slot (it widens authority). Not gated: narrow, single revoke, run close, revoke of a
+ * subject, revoke all, clearing "always" slots and the list. `openUndoRun` is the only door to undo-mode handles.
  *
  * This module never changes the native allow set (no retain, forget or forget_all), and it must not import `folderConsent`,
  * which imports it. Log lines name the command and the code only, never a canon, a label or an id.
@@ -27,6 +27,9 @@ import { FOLDER_RIGHTS, type FolderRight } from './folderRights'
 export type GrantSubject = { kind: 'assistant' | 'utility-task', id: string }
 
 export type FolderGrantDuration = 'once' | 'session' | 'remembered'
+
+/** The "always" slots of a grant: `delete` holds the epoch of the delete that is always allowed. */
+export type FolderGrantAlways = { changes: boolean, delete: string | null }
 
 export type FolderGrantView = {
     id: string
@@ -37,6 +40,15 @@ export type FolderGrantView = {
     duration: FolderGrantDuration
     state: string
     at: number
+    /** The user's edited name, or null when never edited (the label stands in; see `grantAlias`). */
+    name: string | null
+    auto: { create: number } | null
+    always: FolderGrantAlways
+}
+
+/** The name the model and the UI address a granted folder by: the edited name, else the full label. */
+export function grantAlias(view: Pick<FolderGrantView, 'name' | 'label'>): string {
+    return view.name ?? view.label
 }
 
 /** A folder chosen in the native dialog: the claim is redeemed once by `createFolderGrant`; canon and label are for the UI only. */
@@ -122,7 +134,36 @@ function parseGrant(raw: unknown): FolderGrantView | null {
         || typeof at !== 'number' || !Number.isFinite(at)) {
         return null
     }
-    return { id, subject, label, canon, rights, duration, state, at }
+    const rawName = grant.name
+    const name = typeof rawName === 'string' ? rawName : rawName === null ? null : undefined
+    if (name === undefined) {
+        return null
+    }
+    const auto = parseAuto(grant.auto)
+    const always = parseAlways(grant.always)
+    if (auto === undefined || always === null) {
+        return null
+    }
+    return { id, subject, label, canon, rights, duration, state, at, name, auto, always }
+}
+
+/** `null` is a valid absent value; `undefined` marks a malformed one. */
+function parseAuto(raw: unknown): { create: number } | null | undefined {
+    if (raw === null) {
+        return null
+    }
+    const auto = asFields(raw)
+    return auto === null || !isCount(auto.create) ? undefined : { create: auto.create }
+}
+
+function parseAlways(raw: unknown): FolderGrantAlways | null {
+    const always = asFields(raw)
+    if (always === null || typeof always.changes !== 'boolean') {
+        return null
+    }
+    const rawEpoch = always.delete
+    const epoch = typeof rawEpoch === 'string' ? rawEpoch : rawEpoch === null ? null : undefined
+    return epoch === undefined ? null : { changes: always.changes, delete: epoch }
 }
 
 /** A malformed entry, or a store this build does not know, fails the whole reply: the boot reconcile revokes from this list. */
@@ -323,11 +364,6 @@ export function folderGrantRunCount(subject: GrantSubject): number {
 /** The most grants one run opens; it equals the native per-open cap, over which the native side refuses the whole open. */
 export const OPEN_GRANTS_MAX = 32
 
-/** The name the model addresses a granted folder by. */
-export function grantAlias(view: FolderGrantView): string {
-    return view.label
-}
-
 /**
  * The entries of an opened run, in the order of `views`. A handle whose grant has no view, or whose view belongs to another
  * subject, is skipped. Rights are narrowed to the known ones. A repeated alias gets " (2)", " (3)".
@@ -437,6 +473,8 @@ export type CreateFolderGrantInput = {
     duration: FolderGrantDuration
     /** The open run that gets a handle for the new grant; absent when the grant is only recorded. */
     run?: string
+    /** The user's edited name only (MC-15010), at most 128 bytes; never the default label. Sent only when defined. */
+    name?: string
 }
 
 /** Redeems a pick claim into a grant, and into a handle when `run` is given. */
@@ -450,6 +488,9 @@ export function createFolderGrant(input: CreateFolderGrantInput): Promise<Folder
         }
         if (input.run !== undefined) {
             args.run = input.run
+        }
+        if (input.name !== undefined) {
+            args.name = input.name
         }
         return grantCall('folder_grant_create', args, parseCreated)
     })
@@ -469,6 +510,40 @@ export function revokeFolderGrant(grant: string): Promise<FolderResult<{ kept: b
         return Promise.resolve(UNSUPPORTED)
     }
     return grantCall('folder_grant_revoke', { grant }, parseKept)
+}
+
+/**
+ * Sets one "always" slot through a live handle of `subject`: `changes` takes no epoch, `delete` takes the epoch of the delete
+ * that is always allowed. Gated like every call that widens authority.
+ */
+export function setFolderGrantAlways(subject: GrantSubject, handle: string, slot: 'changes' | 'delete', epoch?: string): Promise<FolderResult<{ kept: boolean }>> {
+    return gatedCall(subject, () => {
+        const args: Record<string, unknown> = { handle, slot }
+        if (epoch !== undefined) {
+            args.epoch = epoch
+        }
+        return grantCall('folder_grant_always_set', args, parseKept)
+    })
+}
+
+/** Clears one "always" slot of a grant, or both when `slot` is absent. Never gated: a clear only removes authority. */
+export function clearFolderGrantAlways(grant: string, slot?: 'changes' | 'delete'): Promise<FolderResult<{ kept: boolean }>> {
+    if (!grantsAvailable()) {
+        return Promise.resolve(UNSUPPORTED)
+    }
+    const args: Record<string, unknown> = { grant }
+    if (slot !== undefined) {
+        args.slot = slot
+    }
+    return grantCall('folder_grant_always_clear', args, parseKept)
+}
+
+/** Clears the `delete` slot of every grant and keeps `changes`. Never gated. */
+export function clearFolderGrantsDeleteAlways(): Promise<FolderResult<{ kept: boolean }>> {
+    if (!grantsAvailable()) {
+        return Promise.resolve(UNSUPPORTED)
+    }
+    return grantCall('folder_grants_clear_delete_always', undefined, parseKept)
 }
 
 /** Closes a run and drops its handles. Never gated. */

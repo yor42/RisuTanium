@@ -176,6 +176,8 @@ fn s1_path_a_pick_that_meets_a_root_or_a_grant_succeeds_with_overlap() {
         ident: None,
         chain: None,
         auto: None,
+        name: None,
+        always: Default::default(),
     };
     rig.grants.lock().unwrap().grants.insert(grant.id.clone(), grant);
     assert_eq!(rig.pick(LEAF).unwrap(), picked("Leaf", true, false, false));
@@ -257,6 +259,8 @@ fn grant_at(canon: &str, ident: Option<crate::folder_fs::ident::DirIdent>) -> Gr
         ident,
         chain: None,
         auto: None,
+        name: None,
+        always: Default::default(),
     }
 }
 

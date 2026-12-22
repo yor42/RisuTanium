@@ -824,14 +824,42 @@ pub(crate) async fn folder_grant_create(
     rights: Vec<String>,
     duration: String,
     run: Option<String>,
+    name: Option<String>,
 ) -> Result<CreateReply, String> {
-    let args = CreateArgs { claim, subject, rights, duration, run };
+    let args = CreateArgs { claim, subject, rights, duration, run, name };
     self::run(app, move |ctx| ctx.grant_create(&args, clock())).await
 }
 
 #[tauri::command]
 pub(crate) async fn folder_grant_narrow(app: AppHandle, grant: String, rights: Vec<String>) -> Result<NarrowReply, String> {
     run(app, move |ctx| ctx.grant_narrow(&grant, &rights)).await
+}
+
+/// Sets one "always" slot of a grant through a live handle.
+#[tauri::command]
+pub(crate) async fn folder_grant_always_set(
+    app: AppHandle,
+    handle: String,
+    slot: String,
+    epoch: Option<String>,
+) -> Result<KeptReply, String> {
+    run(app, move |ctx| ctx.grant_always_set(&handle, &slot, epoch.as_deref())).await
+}
+
+/// Clears one "always" slot of a grant, or both when `slot` is absent.
+#[tauri::command]
+pub(crate) async fn folder_grant_always_clear(
+    app: AppHandle,
+    grant: String,
+    slot: Option<String>,
+) -> Result<KeptReply, String> {
+    run(app, move |ctx| ctx.grant_always_clear(&grant, slot.as_deref())).await
+}
+
+/// Clears the `delete` "always" slot of every grant.
+#[tauri::command]
+pub(crate) async fn folder_grants_clear_delete_always(app: AppHandle) -> Result<KeptReply, String> {
+    run(app, |ctx| Ok(ctx.grants_clear_delete_always())).await
 }
 
 #[tauri::command]

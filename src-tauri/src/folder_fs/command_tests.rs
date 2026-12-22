@@ -2402,6 +2402,24 @@ fn folder_r57_the_exit_release_frees_the_file_and_keeps_the_state_not_held() {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn folder_c10_the_always_commands_run_through_the_gate_and_are_registered() {
+    let source = include_str!("commands.rs").replace("\r\n", "\n");
+    for name in ["folder_grant_always_set", "folder_grant_always_clear", "folder_grants_clear_delete_always"] {
+        let start = source.find(&format!("pub(crate) async fn {name}(")).unwrap_or_else(|| panic!("{name} is defined"));
+        let rest = &source[start..];
+        let end = rest.find("#[tauri::command]").unwrap_or(rest.len());
+        assert!(rest[..end].contains("run(app,"), "{name} goes through the gated run");
+    }
+    let lib = include_str!("../lib.rs").replace("\r\n", "\n");
+    let list = &lib[lib.find("generate_handler!").expect("the handler list")..];
+    let list = &list[..list.find(']').expect("the list end")];
+    for name in ["folder_grant_always_set", "folder_grant_always_clear", "folder_grants_clear_delete_always"] {
+        assert!(list.contains(&format!("folder_fs::commands::{name},")), "{name} is registered");
+    }
+    assert_eq!(super::platform_gate(false), Err(Code::FolderUnsupported));
+}
+
+#[test]
 fn android_handle_calls_stay_unsupported() {
     use super::commands::{android_pick_reply, android_root_of};
     use crate::saf_tree::authority::PickReply as SafPickReply;
