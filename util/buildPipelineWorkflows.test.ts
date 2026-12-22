@@ -59,6 +59,13 @@ describe('rust-check', () => {
         for (const step of cargo) expect(runOf(step), String(step.name)).toMatch(/(^|\s)--locked(\s|$)/)
     })
 
+    test('S2-VECPATH: both path lists hold the sync vectors file', () => {
+        const on = asObj(rust.on)
+        for (const trigger of ['push', 'pull_request']) {
+            expect(asArr(asObj(on[trigger]).paths), trigger).toContain('src/ts/drive/sync/tests/syncVectors.json')
+        }
+    })
+
     test('W2: the drift probe is scheduled, report only, writes its summary and says it is drift', () => {
         const probe = steps.find(step => runOf(step).includes('cargo update --dry-run'))
         expect(probe).toBeDefined()

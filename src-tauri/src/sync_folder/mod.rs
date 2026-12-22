@@ -17,13 +17,23 @@ use std::fmt;
 
 use crate::folder_fs::Code;
 
+pub(crate) mod envelope;
+pub(crate) mod ids;
+pub(crate) mod keys;
+pub(crate) mod pack;
 pub(crate) mod pick;
 pub(crate) mod record;
 pub(crate) mod sink;
 pub(crate) mod sink_desktop;
 
 #[cfg(test)]
+mod test_mem_sink;
+#[cfg(test)]
 mod test_util;
+#[cfg(test)]
+mod tests_envelope;
+#[cfg(test)]
+mod tests_pack;
 #[cfg(test)]
 mod tests_pick;
 #[cfg(test)]
@@ -32,6 +42,8 @@ mod tests_record;
 mod tests_scope;
 #[cfg(test)]
 mod tests_sink;
+#[cfg(test)]
+mod tests_vectors;
 
 /// Every refusal a sync-folder command can answer. The strings are the wire codes.
 #[derive(Clone, Copy, PartialEq, Eq)]
