@@ -3,7 +3,7 @@ import type { Database } from '../../database.svelte'
 import type { SavedConversation } from '../../../process/utility/conversations/conversationModel'
 import {
     assembleConversationEntry, CodecAssembleError, CodecInputError, conversationChunkBody, conversationEntryOf, conversationPageBody, conversationRecordBody,
-    groupConversationPages, IDENTITY_CONVERSATION, IDENTITY_CONVERSATION_CHUNK, normalizeConversations, sameJsonValue, sealTurnChunks, storedEntryOf,
+    groupConversationPages, IDENTITY_CONVERSATION, IDENTITY_CONVERSATION_CHUNK, isJsonObject, normalizeConversations, sameJsonValue, sealTurnChunks, storedEntryOf,
     toPlainJson, unitDigest,
     type ConversationParams, type HeldConversation, type PreviousEncoding, type ReadConversation, type UnitSource,
 } from '../codec'
@@ -14,12 +14,16 @@ import type { ConversationFastForwardHost, Step } from './prepare'
 
 /**
  * The saved Utility conversations of a peer's tree against this page's list. A conversation the peer changed, added or
- * removed and this page did not change is taken; every other case parks. Nothing here writes: the result is the steps and
- * the guard entries, or a park that leaves the database as it was.
+ * removed and this page did not change is taken; so is one both pages changed into the same content (equal turn ids in
+ * order, copies that differ only in turn `at` and record `updatedAt`); every other case parks. A change to a conversation
+ * a reply is running in here waits instead: the result then names the ids and takes and drops nothing, so the whole run
+ * decides again once they are idle. Another park wins over a wait. Nothing here writes: the result is the steps and the
+ * guard entries, a wait, or a park that leaves the database as it was.
  */
 
 export type ConversationMerge =
     | { kind: 'park' }
+    | { kind: 'wait', ids: string[] }
     | { kind: 'ok', steps: Step[], guard: GuardEntry[] }
 
 export interface ConversationMergeInput {
@@ -88,6 +92,53 @@ function unitBytesOf(item: ReadConversation, base: readonly BaseUnit[], params: 
         bytes.set(base[index + 1].key, encodeUnit(UNIT_TYPE.utilityTurnChunk, conversationChunkBody(turns)))
     })
     return bytes
+}
+
+/**
+ * The framed bytes of the units this page's conversation encodes to that are the very units the acknowledged encoding
+ * holds (equal digest at the same position), by the key it holds them under. Positions past the acknowledged encoding's
+ * units are left out: a conversation that grew a chunk has more units than `base`. A unit that differs is not offered, so
+ * the peer's entry is only ever checked against bytes the acknowledged encoding already vouches for.
+ */
+function matchingUnitBytesOf(item: ReadConversation, base: readonly BaseUnit[], params: ConversationParams): Map<string, Uint8Array> {
+    const bytes = new Map<string, Uint8Array>()
+    const offer = (position: number, framed: Uint8Array): void => {
+        if (position < base.length && unitDigest(framed) === base[position].digest) {
+            bytes.set(base[position].key, framed)
+        }
+    }
+    offer(0, encodeUnit(UNIT_TYPE.utilityConversationRecord, conversationRecordBody(item.record)))
+    sealTurnChunks(item.turns, params.chunkCapBytes).forEach((turns, index) => {
+        offer(index + 1, encodeUnit(UNIT_TYPE.utilityTurnChunk, conversationChunkBody(turns)))
+    })
+    return bytes
+}
+
+/** `value` without its own top-level member `name`. */
+function withoutMember(value: JsonObject, name: string): JsonObject {
+    const copy: JsonObject = { ...value }
+    delete copy[name]
+    return copy
+}
+
+/**
+ * Whether this page's copy and the peer's assembled copy of one conversation hold the same content: the turn ids equal in
+ * order, every turn equal apart from its `at`, and the records equal apart from `updatedAt`. Compared as plain JSON by
+ * value, never by key order. Two racing imports of one scheduled pair differ in exactly those two clocks.
+ */
+function sameContent(mine: ReadConversation, theirs: JsonObject): boolean {
+    const theirTurns = theirs.turns
+    const theirRecord = theirs.record
+    if (!Array.isArray(theirTurns) || !isJsonObject(theirRecord) || theirTurns.length !== mine.turns.length) {
+        return false
+    }
+    if (!sameJsonValue(withoutMember(mine.record, 'updatedAt'), withoutMember(theirRecord, 'updatedAt'))) {
+        return false
+    }
+    return mine.turns.every((turn, index) => {
+        const other = theirTurns[index]
+        return typeof turn.id === 'string' && isJsonObject(other) && other.id === turn.id && sameJsonValue(withoutMember(turn, 'at'), withoutMember(other, 'at'))
+    })
 }
 
 export function mergeConversations(input: ConversationMergeInput): ConversationMerge {
@@ -174,6 +225,8 @@ export function mergeConversations(input: ConversationMergeInput): ConversationM
     /** For a taken conversation this page held: the bytes of its units under the acknowledged keys. */
     const unchanged = new Map<string, ReadonlyMap<string, Uint8Array>>()
     const dropped: string[] = []
+    /** Changed ids a reply is running in here: the slot stays this page's own and the run waits. */
+    const waitIds = new Set<string>()
     const localDeletes = new Set<string>()
     const mineOnly = new Set<number>()
     const guard: GuardEntry[] = []
@@ -201,18 +254,44 @@ export function mergeConversations(input: ConversationMergeInput): ConversationM
                 return PARK
             }
             if (entry !== undefined) {
-                if (mine === undefined || host.busy(id) || !digestEqual(mine, base, params)) {
+                if (mine === undefined) {
                     return PARK
                 }
+                if (host.busy(id)) {
+                    waitIds.add(id)
+                    continue
+                }
+                if (digestEqual(mine, base, params)) {
+                    unchanged.set(id, unitBytesOf(mine, base, params))
+                } else {
+                    // Both pages changed it: only a copy that holds the same content as the peer's is taken.
+                    const offered = matchingUnitBytesOf(mine, base, params)
+                    let theirsCopy: JsonObject
+                    try {
+                        theirsCopy = assembleConversationEntry({ get: key => target.source.get(key) ?? offered.get(key) }, entry, `conversation ${id}`)
+                    } catch (error) {
+                        if (error instanceof CodecAssembleError) {
+                            return PARK
+                        }
+                        throw error
+                    }
+                    if (!sameContent(mine, theirsCopy)) {
+                        return PARK
+                    }
+                    unchanged.set(id, offered)
+                }
                 taken.set(id, entry)
-                unchanged.set(id, unitBytesOf(mine, base, params))
                 for (const unit of base) {
                     if (next.units.get(unit.identity)?.key !== unit.key) {
                         guard.push({ kind: 'unit', identity: unit.identity, digest: unit.digest as string })
                     }
                 }
             } else if (mine !== undefined) {
-                if (host.busy(id) || !digestEqual(mine, base, params)) {
+                if (host.busy(id)) {
+                    waitIds.add(id)
+                    continue
+                }
+                if (!digestEqual(mine, base, params)) {
                     return PARK
                 }
                 dropped.push(id)
@@ -221,8 +300,12 @@ export function mergeConversations(input: ConversationMergeInput): ConversationM
                 }
             }
         } else if (entry !== undefined) {
-            if (mine !== undefined || host.tombstoned(id) || host.busy(id)) {
+            if (mine !== undefined || host.tombstoned(id)) {
                 return PARK
+            }
+            if (host.busy(id)) {
+                waitIds.add(id)
+                continue
             }
             taken.set(id, entry)
         } else if (mine !== undefined) {
@@ -246,6 +329,9 @@ export function mergeConversations(input: ConversationMergeInput): ConversationM
     }
     const placed: Placed[] = (groups.get(null) ?? []).map((index): Placed => ({ kind: 'kept', index }))
     for (const id of order) {
+        if (waitIds.has(id)) {
+            continue
+        }
         const entry = taken.get(id)
         if (entry !== undefined) {
             let assembled: JsonObject
@@ -272,6 +358,10 @@ export function mergeConversations(input: ConversationMergeInput): ConversationM
         }
     }
 
+    // Every park above and in the placement wins; a wait carries no take, drop or guard entry.
+    if (waitIds.size > 0) {
+        return { kind: 'wait', ids: [...waitIds] }
+    }
     if (taken.size === 0 && dropped.length === 0 && placed.length === items.length && placed.every((place, index) => place.kind === 'kept' && place.index === index)) {
         return { kind: 'ok', steps: [], guard }
     }

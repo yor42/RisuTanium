@@ -817,6 +817,59 @@ export const savedOf = (chain: Chain): Obj[] => listOf(dbAt(chain))
 export const sameList = (a: Obj[], b: Obj[]): boolean => sameJsonValue(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)))
 
 
+export interface ScheduledImport {
+    /** The success key: the turn ids are `<key>/u` and `<key>/a`, as the intake builds them. */
+    key: string
+    /** The clock of the page that imports: the assistant turn's `at` and the record's `updatedAt`. */
+    now: number
+    /** The text of both turns; the default is a short one. */
+    text?: string
+    /** Estimated input tokens added to the record's usage after the import, as the intake's `addUsage` seam does. */
+    usageTokens?: number
+}
+
+/**
+ * What a scheduled run's intake writes into a page's saved conversation: the writer's own `importScheduledPair` (user turn
+ * at the slot time, assistant turn at the page's clock) and then the real `addUsage` into the record. Runs over `db` as
+ * the page's database; a test file mocks `stores.svelte` for this.
+ */
+export async function scheduledImporter(): Promise<(db: Database, id: string, options: ScheduledImport) => void> {
+    const { DBState } = await import('src/ts/stores.svelte')
+    const store = await import('src/ts/process/utility/conversations/conversationStore')
+    const { addUsage, readUsage, usageJson } = await import('src/ts/process/utility/conversations/conversationUsage')
+    return (db, id, options) => {
+        const holder = DBState as unknown as { db: Database }
+        const before = holder.db
+        holder.db = db
+        try {
+            const text = options.text ?? 'scheduled reply'
+            const user = { id: `${options.key}/u`, role: 'user', content: text, at: 1000, sched: { id: 'run-1', slot: '2026-12-19T07:00' } }
+            const assistant = { id: `${options.key}/a`, role: 'assistant', content: text, at: options.now, state: 'done' }
+            const written = store.importScheduledPair(id, user, assistant, null, 0)
+            if (written.ok === false) {
+                throw new Error(`The import of ${options.key} into ${id} answered ${written.reason}.`)
+            }
+            if (options.usageTokens !== undefined) {
+                const held = store.getSavedConversation(id)
+                if (held === undefined) {
+                    throw new Error(`No conversation ${id}.`)
+                }
+                const usage = addUsage(readUsage(held.record.usage), { modelKey: 'scheduled', reported: null, estimated: { input: options.usageTokens, output: 0 } })
+                store.writeRecordField(id, { key: 'usage', value: usageJson(usage) })
+            }
+        } finally {
+            holder.db = before
+        }
+    }
+}
+
+/** The ids a prepared fast-forward waits on for conversations; null when it does not wait at all. */
+export const conversationWaitsOf = (run: Attempt): string[] | null => {
+    const prepared = run.prepared
+    const waits = prepared.kind === 'ready' || prepared.kind === 'conflict' ? prepared.waits : null
+    return waits === null ? null : (waits as unknown as { conversations: string[] }).conversations
+}
+
 /** A page whose conversation X was left out as damaged at the boot, after its own commit; the peer then edits Y. */
 export async function heldWorld(): Promise<{ chain: Chain, db: Database, ack: PreviousEncoding, held: ReadonlySet<string>, xKeys: string[] }> {
     const chain = seedChain([conv('X'), conv('Y')])

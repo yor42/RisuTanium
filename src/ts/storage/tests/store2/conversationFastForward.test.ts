@@ -45,12 +45,12 @@ import { createGuardB } from 'src/ts/storage/store2/fastForward/guard'
 import { keyOfRef, readUnit, UNIT_TYPE, type ConversationPage, type Manifest } from 'src/ts/storage/store2/format'
 import { previousOfTree } from 'src/ts/storage/store2/previousOfTree'
 import { mulberry32, storeOf, unitOf, type Obj } from './codecFixtures'
-import { conversation } from './conversationFixtures'
+import { conversation, turn } from './conversationFixtures'
 import {
     appendTurn, attempt, bigTurn, commit, conv, conversationHostState, dbAt, editTurn, encodeOver, ffSetup, ffTeardown, find, heldWorld, idsOf, insertAfter, leanTarget, listOf,
     mergeWorld, oldAt, OPS, P, parkReason, peerCommits, peerEditsY, peerRebootEdits, planOver, remove, repaged, retitle, sameList, savedOf, seedChain, sleepMs, sourceOf,
-    takeHead, turnsOf,
-    type Attempt, type Chain,
+    takeHead, turnsOf, scheduledImporter, conversationWaitsOf,
+    type Attempt, type Chain, type ScheduledImport,
 } from './ffFixtures'
 import { parsedKey } from './lineFixtures'
 /**
@@ -182,7 +182,8 @@ describe('R7 the hooks run once the steps verified', () => {
         const parked = conversationHostState()
         parked.busy.add('C')
         const stuck = attempt(chain, { db: dbAt(chain, 0), old, target: leanTarget(chain, old), state: parked })
-        expect(parkReason(stuck)).toBe('conversations')
+        expect(parkReason(stuck)).toBe('ready')
+        expect(conversationWaitsOf(stuck)).toEqual(['C'])
         expect(parked.events).toEqual([])
     })
 })
@@ -522,16 +523,20 @@ describe('G the rows that park', () => {
         expect(parkReason(attempt(chain, { db, old, target }))).toBe('conversations')
     })
 
-    test('G9 a busy conversation the peer changed parks, a busy one it left alone does not', async () => {
+    test('G9 a busy conversation the peer changed waits, a busy one it left alone neither waits nor parks', async () => {
         const chain = seedChain([conv('A'), conv('B')])
         const old = oldAt(chain)
         await commit(chain, list => editTurn(list, 'A', 'peer edit'))
         const busyA = conversationHostState()
         busyA.busy.add('A')
-        expect(parkReason(attempt(chain, { db: dbAt(chain, 0), old, target: leanTarget(chain, old), state: busyA }))).toBe('conversations')
+        const waiting = attempt(chain, { db: dbAt(chain, 0), old, target: leanTarget(chain, old), state: busyA })
+        expect(waiting.prepared.kind).toBe('ready')
+        expect(conversationWaitsOf(waiting)).toEqual(['A'])
         const busyB = conversationHostState()
         busyB.busy.add('B')
-        expect(attempt(chain, { db: dbAt(chain, 0), old, target: leanTarget(chain, old), state: busyB }).prepared.kind).toBe('ready')
+        const idle = attempt(chain, { db: dbAt(chain, 0), old, target: leanTarget(chain, old), state: busyB })
+        expect(idle.prepared.kind).toBe('ready')
+        expect(conversationWaitsOf(idle)).toBeNull()
     })
 
     test('G10 a peer add of an id this page tombstoned: parks', async () => {
@@ -570,7 +575,7 @@ describe('G the rows that park', () => {
         expect(parkReason(attempt(chain, { db: dbAt(chain, 0), old, target }))).toBe('conversations')
     })
 
-    test('G14 a busy conversation the peer removed parks and drops nothing', async () => {
+    test('G14 a busy conversation the peer removed waits and drops nothing', async () => {
         const chain = seedChain([conv('A'), conv('B')])
         const old = oldAt(chain)
         await commit(chain, list => remove(list, 'A'))
@@ -578,7 +583,8 @@ describe('G the rows that park', () => {
         state.busy.add('A')
         const db = dbAt(chain, 0)
         const run = attempt(chain, { db, old, target: leanTarget(chain, old), state })
-        expect(parkReason(run)).toBe('conversations')
+        expect(parkReason(run)).toBe('ready')
+        expect(conversationWaitsOf(run)).toEqual(['A'])
         expect(state.events).toEqual([])
         expect(idsOf(db)).toEqual(['A', 'B'])
     })
@@ -612,6 +618,235 @@ describe('G the rows that park', () => {
         expect(heldEntry?.record[0]).toBe(peerEntry?.record[0])
         expect(heldEntry?.chunks[0][0]).not.toBe(peerEntry?.chunks[0][0])
         expect(parkReason(attempt(world.chain, { db: world.db, old: world.ack, target: leanTarget(world.chain, world.ack) }))).toBe('conversations')
+    })
+})
+
+// ---- the wait: a conversation busy here ----
+
+describe('W a conversation busy here: the whole run waits, nothing is applied, and it decides again once idle', () => {
+    const readySteps = (run: Attempt): number => run.prepared.kind === 'ready' ? run.prepared.steps.length : -1
+    const readyGuard = (run: Attempt): number => run.prepared.kind === 'ready' ? run.prepared.guard.length : -1
+
+    test('C-R1 SC1 a peer append to a busy conversation: ready with the wait, nothing applied, taken after idle', async () => {
+        const chain = seedChain([conv('A'), conv('B')])
+        const old = oldAt(chain)
+        await commit(chain, list => appendTurn(list, 'A'))
+        const db = dbAt(chain, 0)
+        const kept = [...listOf(db)]
+        const state = conversationHostState()
+        state.busy.add('A')
+        const run = attempt(chain, { db, old, target: leanTarget(chain, old), state })
+        expect(run.prepared.kind).toBe('ready')
+        expect(conversationWaitsOf(run)).toEqual(['A'])
+        expect(readySteps(run)).toBe(0)
+        expect(readyGuard(run)).toBe(0)
+        expect(listOf(db)).toEqual(kept)
+        expect(listOf(db).every((item, index) => item === kept[index])).toBe(true)
+        expect(state.events).toEqual([])
+        state.busy.clear()
+        const idle = takeHead(chain, db, old, { state })
+        expect(conversationWaitsOf(idle)).toBeNull()
+        expect(state.events).toEqual(['taken:A'])
+        expect(turnsOf(listOf(db)[0])).toHaveLength(3)
+    })
+
+    test('C-R3 SC2 a peer removal of a busy conversation: waits, then dropped with its tombstone hook once idle', async () => {
+        const chain = seedChain([conv('A'), conv('B')])
+        const old = oldAt(chain)
+        await commit(chain, list => remove(list, 'A'))
+        const db = dbAt(chain, 0)
+        const state = conversationHostState()
+        state.busy.add('A')
+        expect(conversationWaitsOf(attempt(chain, { db, old, target: leanTarget(chain, old), state }))).toEqual(['A'])
+        expect(idsOf(db)).toEqual(['A', 'B'])
+        state.busy.clear()
+        takeHead(chain, db, old, { state })
+        expect(idsOf(db)).toEqual(['B'])
+        expect(state.events).toEqual(['dropped:A'])
+    })
+
+    test('C-R3 SC2 a peer add of an id that is busy here: waits, then taken once idle', async () => {
+        const chain = seedChain([conv('A')])
+        const old = oldAt(chain)
+        await commit(chain, list => list.push(conv('Z')))
+        const db = dbAt(chain, 0)
+        const state = conversationHostState()
+        state.busy.add('Z')
+        expect(conversationWaitsOf(attempt(chain, { db, old, target: leanTarget(chain, old), state }))).toEqual(['Z'])
+        expect(idsOf(db)).toEqual(['A'])
+        state.busy.clear()
+        takeHead(chain, db, old, { state })
+        expect(idsOf(db)).toEqual(['A', 'Z'])
+        expect(state.events).toEqual(['taken:Z'])
+    })
+
+    test('C-G2 I3 while it waits no other change is taken or dropped, and the wait lists every busy id', async () => {
+        const chain = seedChain([conv('A'), conv('B'), conv('C'), conv('D')])
+        const old = oldAt(chain)
+        await commit(chain, (list) => {
+            editTurn(list, 'A', 'peer edit of A')
+            editTurn(list, 'B', 'peer edit of B')
+            editTurn(list, 'C', 'peer edit of C')
+            remove(list, 'D')
+        })
+        const db = dbAt(chain, 0)
+        const kept = [...listOf(db)]
+        const state = conversationHostState()
+        state.busy.add('A')
+        state.busy.add('D')
+        const run = attempt(chain, { db, old, target: leanTarget(chain, old), state })
+        expect(run.prepared.kind).toBe('ready')
+        expect([...(conversationWaitsOf(run) ?? [])].sort()).toEqual(['A', 'D'])
+        expect(readySteps(run)).toBe(0)
+        expect(readyGuard(run)).toBe(0)
+        expect(listOf(db).every((item, index) => item === kept[index])).toBe(true)
+        expect(listOf(db)).toHaveLength(4)
+        expect(state.events).toEqual([])
+    })
+
+    test('C-G1 SC3 this page changed the conversation during the wait: it parks once idle', async () => {
+        const chain = seedChain([conv('A'), conv('B')])
+        const old = oldAt(chain)
+        await commit(chain, list => editTurn(list, 'A', 'peer edit of A'))
+        const db = dbAt(chain, 0)
+        const state = conversationHostState()
+        state.busy.add('A')
+        expect(conversationWaitsOf(attempt(chain, { db, old, target: leanTarget(chain, old), state }))).toEqual(['A'])
+        editTurn(listOf(db), 'A', 'my edit of A')
+        state.busy.clear()
+        expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old), state }))).toBe('conversations')
+        expect(state.events).toEqual([])
+    })
+
+    test('C-G3 SC4 another conversation both pages changed parks while one waits: the park wins', async () => {
+        const chain = seedChain([conv('A'), conv('B')])
+        const old = oldAt(chain)
+        await commit(chain, (list) => {
+            editTurn(list, 'A', 'peer edit of A')
+            editTurn(list, 'B', 'peer edit of B')
+        })
+        const db = dbAt(chain, 0)
+        editTurn(listOf(db), 'B', 'my edit of B')
+        const state = conversationHostState()
+        state.busy.add('A')
+        expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old), state }))).toBe('conversations')
+        expect(state.events).toEqual([])
+    })
+})
+
+// ---- the convergence: both pages imported the same scheduled pair ----
+
+describe('B copies that differ only in the assistant turn time and the record time converge to the peer\'s copy', () => {
+    type Imports = Array<[string, ScheduledImport]>
+    const wide = (id: string): Obj => conversation(id, [
+        turn(`${id}1`, 'user', 'a'.repeat(70_000)),
+        turn(`${id}2`, 'assistant', 'b'.repeat(124_000)),
+    ], { title: id })
+
+    /** The peer imported `peerImports` and committed; this page then imported `mineImports` over the same base. */
+    async function race(base: Obj[], mineImports: Imports, peerImports: Imports) {
+        const importScheduled = await scheduledImporter()
+        const chain = seedChain(base)
+        const old = oldAt(chain)
+        const db = dbAt(chain)
+        const peerDb = dbAt(chain)
+        for (const [id, one] of peerImports) {
+            importScheduled(peerDb, id, one)
+        }
+        await commit(chain, () => { }, peerDb)
+        for (const [id, one] of mineImports) {
+            importScheduled(db, id, one)
+        }
+        return { chain, db, old }
+    }
+
+    async function expectTaken(world: Awaited<ReturnType<typeof race>>, id: string): Promise<Attempt> {
+        const { chain, db, old } = world
+        const run = takeHead(chain, db, old)
+        expect(run.state?.events).toEqual([`taken:${id}`])
+        expect(sameList(listOf(db), savedOf(chain))).toBe(true)
+        expect((await planOver(db, run.next, P)).unchanged).toBe(true)
+        return run
+    }
+
+    test('B-R1 SB1 one racing pair: this page takes the first committer\'s copy, and its next plan is unchanged', async () => {
+        const world = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100, usageTokens: 7 }]], [['X', { key: 'k1', now: 200, usageTokens: 7 }]])
+        const run = await expectTaken(world, 'X')
+        expect(turnsOf(listOf(world.db)[0]).map(item => item.at)).toContain(200)
+        expect((listOf(world.db)[0].record as Obj).updatedAt).toBe(200)
+        expect(run.prepared.kind).toBe('ready')
+    })
+
+    test('B-R2 SB1 two racing pairs in one pass', async () => {
+        const world = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100 }], ['X', { key: 'k2', now: 110 }]], [['X', { key: 'k1', now: 200 }], ['X', { key: 'k2', now: 210 }]])
+        await expectTaken(world, 'X')
+        expect(turnsOf(listOf(world.db)[0]).map(item => item.id)).toEqual(['X1', 'X2', 'k1/u', 'k1/a', 'k2/u', 'k2/a'])
+    })
+
+    test('B-R3 SB1 a multi-chunk conversation whose pair spills into a new chunk on both pages: the unchanged prefix chunk is mine\'s bytes', async () => {
+        const text = 'c'.repeat(4000)
+        const world = await race([wide('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100, text }]], [['X', { key: 'k1', now: 200, text }]])
+        expect(world.old.units.has('uct:X:1')).toBe(true)
+        expect(world.old.units.has('uct:X:2')).toBe(false)
+        const target = leanTarget(world.chain, world.old)
+        // The prefix chunk the peer's entry names under the acknowledged key is not in the lean source: this page supplies it.
+        expect(target.source.get(world.old.units.get('uct:X:0')?.key ?? '')).toBeUndefined()
+        const run = takeHead(world.chain, world.db, world.old, { target })
+        expect(run.next.units.has('uct:X:2')).toBe(true)
+        expect(run.state?.events).toEqual(['taken:X'])
+        expect(sameList(listOf(world.db), savedOf(world.chain))).toBe(true)
+        expect((await planOver(world.db, run.next, P)).unchanged).toBe(true)
+    })
+
+    test('B-R4 SB2 identical copies of both-changed pages: taken, no park', async () => {
+        const world = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 150, usageTokens: 3 }]], [['X', { key: 'k1', now: 150, usageTokens: 3 }]])
+        await expectTaken(world, 'X')
+    })
+
+    test('B-G1 SB3 a differing turn text parks', async () => {
+        const { chain, db, old } = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100, text: 'mine text' }]], [['X', { key: 'k1', now: 200, text: 'peer text' }]])
+        expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old) }))).toBe('conversations')
+    })
+
+    test('B-G2 SB3 a differing usage parks', async () => {
+        const { chain, db, old } = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100, usageTokens: 9 }]], [['X', { key: 'k1', now: 200, usageTokens: 7 }]])
+        expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old) }))).toBe('conversations')
+    })
+
+    test('B-G3 SB3 an extra local turn parks', async () => {
+        const { chain, db, old } = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100 }]], [['X', { key: 'k1', now: 200 }]])
+        appendTurn(listOf(db), 'X')
+        expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old) }))).toBe('conversations')
+    })
+
+    test('B-G6 SB3 different pairs of the same length park', async () => {
+        const { chain, db, old } = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100 }]], [['X', { key: 'k2', now: 200 }]])
+        expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old) }))).toBe('conversations')
+    })
+
+    test('B-G7 SB3 a differing record field other than the time parks', async () => {
+        const { chain, db, old } = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100 }]], [['X', { key: 'k1', now: 200 }]])
+        retitle(listOf(db), 'X', 'my title')
+        expect(parkReason(attempt(chain, { db, old, target: leanTarget(chain, old) }))).toBe('conversations')
+    })
+
+    test('B-G8 a converge while the conversation is busy waits instead', async () => {
+        const { chain, db, old } = await race([conv('X'), conv('Y')],
+            [['X', { key: 'k1', now: 100 }]], [['X', { key: 'k1', now: 200 }]])
+        const state = conversationHostState()
+        state.busy.add('X')
+        const run = attempt(chain, { db, old, target: leanTarget(chain, old), state })
+        expect(conversationWaitsOf(run)).toEqual(['X'])
+        expect(state.events).toEqual([])
     })
 })
 

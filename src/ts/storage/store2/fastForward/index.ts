@@ -191,12 +191,16 @@ function loadRealHost(): Promise<FastForwardHost> {
     return realHost
 }
 
-/** Whether a send still writes a record the peer changed: a character it writes into (or a reply owner) or a chat it writes. */
+/**
+ * Whether a send still writes a record the peer changed: a character it writes into (or a reply owner) or a chat it
+ * writes; or a reply is still running in a saved conversation the peer changed.
+ */
 function waitBlocked(waits: WaitOn, host: FastForwardHost, port: FastForwardPort): boolean {
     const writing = host.writingTargets()
     const owners = port.replyOwners?.() ?? new Set<string>()
     return waits.chars.some(chaId => writing.chars.has(chaId) || owners.has(chaId))
         || waits.chats.some(([chaId, chatId]) => writing.chats.get(chaId)?.has(chatId) === true)
+        || waits.conversations.some(id => host.conversations?.busy(id) === true)
 }
 
 function hostOf(): Promise<FastForwardHost> {
