@@ -272,7 +272,9 @@ function Test-GuardInstructionTarget([string]$Worktree, [string]$Path) {
     # Agent instruction files load at any depth, and a nested .claude directory carries agents, skills or settings.
     $separator = (Get-GuardPathRules).Separator
     $relativePath = $Path.Substring($Worktree.TrimEnd($separator).Length).TrimStart($separator)
-    return [IO.Path]::GetFileName($Path) -match '(?i)^(?:CLAUDE|CLAUDE\.local|AGENTS|GEMINI)\.md$' -or $relativePath -match '(?i)(?:^|[\\/])\.claude(?:[\\/]|$)' -or $relativePath -ieq '.mcp.json'
+    # The file name is cut at the family's separator: the native GetFileName does not split '\' on Unix.
+    $fileName = $Path.Substring($Path.LastIndexOf($separator) + 1)
+    return $fileName -match '(?i)^(?:CLAUDE|CLAUDE\.local|AGENTS|GEMINI)\.md$' -or $relativePath -match '(?i)(?:^|[\\/])\.claude(?:[\\/]|$)' -or $relativePath -ieq '.mcp.json'
 }
 function Test-GuardWorktreeGrant([string]$Role, [object]$Cwd, [string]$Path) {
     # MC-2750: an implementing writer role may write ordinary files inside the linked worktree its session's
