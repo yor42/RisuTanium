@@ -10,8 +10,10 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
+import { sha256 } from '@noble/hashes/sha2.js'
+import type { Kdf } from '../../rtb/sealed/kdf'
 import { id32FromText, id32ToText, indexId32, oidOf, rootId32 } from '../objectIds'
-import { deriveSyncKeys, wipeSyncKeys } from '../syncKeys'
+import { buildSlotWith, classifySlot, deriveSyncKeys, mayDelete, wipeSyncKeys, type ParsedSlot, type Rng } from '../syncKeys'
 import {
     KIND_INDEX,
     KIND_ROOT,
@@ -88,8 +90,105 @@ function pattern(len: number, seed: number): Uint8Array {
     return Uint8Array.from({ length: len }, (_, i) => (seed + i * 7) & 0xff)
 }
 
+/** A deterministic byte source, so a rebuilt slot is byte-equal to the committed one. */
+function seededRng(seed: string): Rng {
+    let counter = 0
+    return n => {
+        const out = new Uint8Array(n)
+        for (let at = 0; at < n; at += 32) {
+            const block = sha256(new TextEncoder().encode(`${seed}:${counter++}`))
+            out.set(block.subarray(0, Math.min(32, n - at)), at)
+        }
+        return out
+    }
+}
+
+/** A cheap KDF: the slot bytes' structure is what the vectors pin, not Argon2id's cost. */
+const vectorKdf: Kdf = async (password, salt) => sha256(Uint8Array.from([...password, ...salt]))
+
+const SLOT_FOLDER = 'tsvectorfolder0000000000ab'
+const SLOT_OTHER_FOLDER = 'tsvectorfolder0000000000ac'
+const SLOT_PASSWORD = new TextEncoder().encode('vector password')
+
+async function vectorSlot(slotId: string, replaces: string | null, created: number, folderId = SLOT_FOLDER): Promise<Uint8Array> {
+    const fk = Uint8Array.from({ length: 32 }, (_, i) => 0x40 + i)
+    return await buildSlotWith({ fk, folderId, slotId, replaces, created: BigInt(created), password: SLOT_PASSWORD, kdf: vectorKdf, cost: { m: 8, t: 1 }, rng: seededRng(slotId) })
+}
+
+function parsed(slotId: string, bytes: Uint8Array): ParsedSlot {
+    const got = classifySlot(slotId, bytes, bytes.length, SLOT_FOLDER)
+    if (got.class !== 'candidate') {
+        throw new Error('a candidate was expected')
+    }
+    return got.slot
+}
+
+/** What `slots_prune` must answer for `keep` over the slots, by the shared rule. */
+function pruneExpectation(slots: ReadonlyArray<readonly [string, Uint8Array]>, keep: string): Obj {
+    const all = slots.map(([slotId, bytes]) => parsed(slotId, bytes))
+    const keeper = all.find(s => s.slotId === keep)
+    if (keeper === undefined) {
+        return { keep, refused: 'keep-not-candidate' }
+    }
+    if (all.some(s => s.replaces === keep)) {
+        return { keep, refused: 'keep-named' }
+    }
+    const deleted = all.filter(s => s.slotId !== keep && mayDelete(keeper, s)).map(s => s.slotId).sort()
+    return { keep, deleted }
+}
+
+async function buildSlotsSection(): Promise<Obj> {
+    const a = 'a'.repeat(26)
+    const b = 'b'.repeat(26)
+    const c = 'c'.repeat(26)
+    const y = 's'.repeat(26)
+    const x = 't'.repeat(26)
+    const z = 'u'.repeat(26)
+    const good = await vectorSlot(a, null, 100)
+    const withBytes = (f: (bytes: Uint8Array) => void): Uint8Array => {
+        const copy = good.slice()
+        f(copy)
+        return copy
+    }
+    const cases: ReadonlyArray<readonly [string, Uint8Array, string]> = [
+        ['candidate', good, 'candidate'],
+        ['v2', withBytes(bytes => { bytes[8] = 2 }), 'newer'],
+        ['bad magic', withBytes(bytes => { bytes[0] ^= 1 }), 'damaged'],
+        ['219 bytes', good.slice(0, 219), 'damaged'],
+        ['reserved set', withBytes(bytes => { bytes[11] = 1 }), 'newer'],
+        ['kdf 2', withBytes(bytes => { bytes[10] = 2 }), 'newer'],
+        ['another folder', await vectorSlot(a, null, 100, SLOT_OTHER_FOLDER), 'foreign'],
+        ['renamed', good, 'damaged'],
+    ]
+    // Y, and X rewrapped from Y with a clock behind Y: created = Y.created + 1.
+    const yBytes = await vectorSlot(y, null, 1000)
+    const xBytes = await vectorSlot(x, y, 1001)
+    const zBytes = await vectorSlot(z, null, 750)
+    const raceSet: ReadonlyArray<readonly [string, Uint8Array]> = [
+        [a, good],
+        [b, await vectorSlot(b, a, 200)],
+        [c, await vectorSlot(c, a, 300)],
+    ]
+    const skewSet: ReadonlyArray<readonly [string, Uint8Array]> = [[y, yBytes], [x, xBytes], [z, zBytes]]
+    const hex2 = (slots: ReadonlyArray<readonly [string, Uint8Array]>): Json[] => slots.map(([slotId, bytes]) => ({ slotId, bytes: hex(bytes) }))
+    return {
+        folderId: SLOT_FOLDER,
+        cases: cases.map(([name, bytes, cls]) => ({
+            name,
+            // The `renamed` case is classified under another name than its slotId.
+            asName: name === 'renamed' ? 'b'.repeat(26) : a,
+            bytes: hex(bytes),
+            class: cls,
+        })),
+        sets: [
+            { name: 'race', slots: hex2(raceSet), runs: [b, c, a].map(keep => pruneExpectation(raceSet, keep)) },
+            { name: 'skew', slots: hex2(skewSet), runs: [x, y, z].map(keep => pruneExpectation(skewSet, keep)) },
+            { name: 'cycle-without-x', slots: hex2([[y, yBytes], [z, zBytes]]), runs: [pruneExpectation([[y, yBytes], [z, zBytes]], y)] },
+        ],
+    }
+}
 /** The inputs and results the Rust side reproduces. */
-function buildTsSection(): Obj {
+async function buildTsSection(): Promise<Obj> {
     const fk = Uint8Array.from({ length: 32 }, (_, i) => 0x40 + i)
     const folderId = 'tsvectorfolder0000000000ab'
     const keys = deriveSyncKeys(fk, folderId)
@@ -111,14 +210,15 @@ function buildTsSection(): Obj {
         }),
         rootId: { snapId, id32: hex(rootId32(keys.id, snapId)) },
         indexId: { packId, id32: hex(indexId32(keys.id, packId)) },
+        slots: await buildSlotsSection(),
     }
     wipeSyncKeys(keys)
     return section
 }
 
 describe('S2-VEC producer (ts section)', () => {
-    test('the ts section regenerates equal to the committed one', () => {
-        const built = sorted(buildTsSection())
+    test('the ts section regenerates equal to the committed one', async () => {
+        const built = sorted(await buildTsSection())
         if (process.env.SYNC_VECTORS_WRITE === '1') {
             let whole: Obj = {}
             try {
@@ -130,6 +230,22 @@ describe('S2-VEC producer (ts section)', () => {
             writeFileSync(VECTORS, `${JSON.stringify(sorted(whole), null, 2)}\n`)
         }
         expect(readVectors().ts).toEqual(built)
+    })
+
+    test('the committed slot cases classify as recorded, and the prune runs follow the shared rule', () => {
+        const slots = asObj(asObj(readVectors().ts).slots)
+        for (const raw of asArr(slots.cases)) {
+            const c = asObj(raw)
+            const bytes = fromHex(str(c.bytes))
+            expect(classifySlot(str(c.asName), bytes, bytes.length, str(slots.folderId)).class, str(c.name)).toBe(str(c.class))
+        }
+        for (const raw of asArr(slots.sets)) {
+            const set = asObj(raw)
+            const list = asArr(set.slots).map(asObj).map(s => [str(s.slotId), fromHex(str(s.bytes))] as const)
+            for (const run of asArr(set.runs).map(asObj)) {
+                expect(pruneExpectation(list, str(run.keep)), str(set.name)).toEqual(run)
+            }
+        }
     })
 })
 

@@ -1,24 +1,36 @@
 //! An in-memory `SyncSink` with injectable faults and an operation log, for the format
-//! tests. It follows `DesktopSink`'s contract: `publish` never replaces, `read_range`
-//! answers `past-eof` and `too-large`, a failed `append` poisons the temp until a
-//! `truncate`, and a listing classifies like the real one. Synthetic data only.
+//! tests. It follows `DesktopSink`'s contract: `publish` and `create_exclusive` never
+//! replace, `read_range` answers `past-eof` and `too-large`, a failed `append` poisons
+//! the temp until a `truncate`, and a listing fills the same buckets as the real one:
+//! the marker, its copies, valid objects (temps included, as `tmp/` entries match a
+//! pattern) and strays, each sorted like `classify`. Blocked own directories are not
+//! modelled. Synthetic data only.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::sync::Mutex;
 
 use super::sink::{
-    Capability, Deleted, Id26, Listing, ObjName, OwnDir, Published, SinkCode, SinkError, StrayRef, SyncSink, Tag8,
-    READ_RANGE_CAP,
+    Capability, Deleted, EntryKind, Id26, Listing, ObjName, OwnDir, Published, SinkCode, SinkError, StrayRef, SyncSink,
+    Tag8, READ_RANGE_CAP,
 };
 
 #[derive(Default)]
 struct State {
     files: BTreeMap<ObjName, Vec<u8>>,
+    /// Entries of own directories that match no pattern, and top-level marker copies.
+    strays: Vec<(StrayRef, Vec<u8>)>,
     next_temp: u64,
     appends: usize,
     /// The 1-based append call that fails, once.
     fail_append_at: Option<usize>,
     refuse_truncate: bool,
+    /// A file another PC delivers just before the next `create_exclusive` of its name.
+    race: Option<(ObjName, Vec<u8>)>,
+    /// A file that gains a byte just before the next `delete_if_size` of its name.
+    grow_on_delete: Option<ObjName>,
+    /// Every `read_range` call: the name and the length asked for.
+    reads: Vec<(ObjName, u64)>,
     log: Vec<String>,
 }
 
@@ -51,6 +63,31 @@ impl MemSink {
         self.state.lock().unwrap().files.insert(name, bytes.to_vec());
     }
 
+    /// Places an entry of an own directory that matches no pattern.
+    pub(super) fn put_stray(&self, dir: OwnDir, name: &str, bytes: &[u8]) {
+        self.put_listed(StrayRef {
+            dir,
+            name: OsString::from(name),
+            name_lossy: name.to_owned(),
+            kind: EntryKind::File,
+            size: bytes.len() as u64,
+        }, bytes);
+    }
+
+    /// Places a top-level file whose name starts with the marker's, as a sync client's
+    /// conflict copy.
+    pub(super) fn put_marker_copy(&self, name: &str, bytes: &[u8]) {
+        self.put_stray(OwnDir::Root, name, bytes);
+    }
+
+    fn put_listed(&self, stray: StrayRef, bytes: &[u8]) {
+        self.state.lock().unwrap().strays.push((stray, bytes.to_vec()));
+    }
+
+    pub(super) fn stray_count(&self) -> usize {
+        self.state.lock().unwrap().strays.len()
+    }
+
     pub(super) fn get(&self, name: &ObjName) -> Option<Vec<u8>> {
         self.state.lock().unwrap().files.get(name).cloned()
     }
@@ -71,6 +108,21 @@ impl MemSink {
         st.fail_append_at = Some(st.appends + n);
     }
 
+    /// Places `bytes` as `name` the moment a `create_exclusive` of `name` starts, once.
+    pub(super) fn plant_before_create(&self, name: ObjName, bytes: &[u8]) {
+        self.state.lock().unwrap().race = Some((name, bytes.to_vec()));
+    }
+
+    /// The lengths every `read_range` of `name` asked for, in order.
+    pub(super) fn read_lens(&self, name: &ObjName) -> Vec<u64> {
+        self.state.lock().unwrap().reads.iter().filter(|(n, _)| n == name).map(|(_, len)| *len).collect()
+    }
+
+    /// Makes `name` change size between a listing and its next delete, once.
+    pub(super) fn grow_before_delete(&self, name: ObjName) {
+        self.state.lock().unwrap().grow_on_delete = Some(name);
+    }
+
     pub(super) fn refuse_truncate(&self, refuse: bool) {
         self.state.lock().unwrap().refuse_truncate = refuse;
     }
@@ -89,6 +141,15 @@ impl SyncSink for MemSink {
                 other => out.valid.push((other.clone(), bytes.len() as u64)),
             }
         }
+        for (stray, _) in &st.strays {
+            if stray.dir == OwnDir::Root {
+                out.marker_copies.push(stray.clone());
+            } else {
+                out.strays.push(stray.clone());
+            }
+        }
+        out.strays.sort_by(|a, b| (&a.dir, &a.name).cmp(&(&b.dir, &b.name)));
+        out.marker_copies.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
 
@@ -156,8 +217,26 @@ impl SyncSink for MemSink {
         Ok(Published { via: Capability::NoReplace, flushed: true })
     }
 
+    fn create_exclusive(&self, to: &ObjName, bytes: &[u8]) -> Result<Published, SinkError> {
+        let mut st = self.state.lock().unwrap();
+        st.log.push("create_exclusive".to_owned());
+        if let Some((name, bytes)) = st.race.take() {
+            if name == *to {
+                st.files.insert(name, bytes);
+            } else {
+                st.race = Some((name, bytes));
+            }
+        }
+        if st.files.contains_key(to) {
+            return Err(code(SinkCode::Exists));
+        }
+        st.files.insert(to.clone(), bytes.to_vec());
+        Ok(Published { via: Capability::NoReplace, flushed: true })
+    }
+
     fn read_range(&self, name: &ObjName, off: u64, len: u64) -> Result<Vec<u8>, SinkError> {
-        let st = self.state.lock().unwrap();
+        let mut st = self.state.lock().unwrap();
+        st.reads.push((name.clone(), len));
         let file = st.files.get(name).ok_or(code(SinkCode::NotFound))?;
         if len > READ_RANGE_CAP {
             return Err(code(SinkCode::TooLarge));
@@ -171,6 +250,10 @@ impl SyncSink for MemSink {
     fn delete_if_size(&self, name: &ObjName, size: u64) -> Result<Deleted, SinkError> {
         let mut st = self.state.lock().unwrap();
         st.log.push("delete".to_owned());
+        if st.grow_on_delete.as_ref() == Some(name) {
+            st.grow_on_delete = None;
+            st.files.get_mut(name).expect("the file to grow").push(0);
+        }
         match st.files.get(name) {
             None => Ok(Deleted::Absent),
             Some(bytes) if bytes.len() as u64 != size => Ok(Deleted::SizeChanged),
@@ -181,8 +264,18 @@ impl SyncSink for MemSink {
         }
     }
 
-    fn delete_stray_if_size(&self, _stray: &StrayRef, _size: u64) -> Result<Deleted, SinkError> {
-        Ok(Deleted::Absent)
+    fn delete_stray_if_size(&self, stray: &StrayRef, size: u64) -> Result<Deleted, SinkError> {
+        let mut st = self.state.lock().unwrap();
+        st.log.push("delete".to_owned());
+        let at = st.strays.iter().position(|(s, _)| s.dir == stray.dir && s.name == stray.name);
+        match at {
+            None => Ok(Deleted::Absent),
+            Some(i) if st.strays[i].1.len() as u64 != size => Ok(Deleted::SizeChanged),
+            Some(i) => {
+                st.strays.remove(i);
+                Ok(Deleted::Deleted)
+            }
+        }
     }
 
     fn sync_dir(&self, _dir: &OwnDir) -> Result<(), SinkError> {

@@ -63,6 +63,8 @@ struct Inner {
     remove_faults: Mutex<VecDeque<io::Error>>,
     sync_dir_fails: AtomicBool,
     write_cut: Mutex<Option<usize>>,
+    /// A file delivered at this path the moment the link attempt starts, once.
+    plant_on_link: Mutex<Option<(PathBuf, Vec<u8>)>>,
 }
 
 /// The real OS calls with a log of the mutating and flush calls, injectable faults and
@@ -84,6 +86,7 @@ impl TestOs {
             remove_faults: Mutex::new(VecDeque::new()),
             sync_dir_fails: AtomicBool::new(false),
             write_cut: Mutex::new(None),
+            plant_on_link: Mutex::new(None),
         }))
     }
 
@@ -195,6 +198,9 @@ impl SinkOs for TestOs {
 
     fn hard_link(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.note("hard_link".to_owned());
+        if let Some((path, bytes)) = self.0.plant_on_link.lock().unwrap().take() {
+            fs::write(path, bytes).unwrap();
+        }
         if let Some(make) = *self.0.link_always.lock().unwrap() {
             return Err(make());
         }
@@ -849,4 +855,50 @@ fn s1_path_sink_errors_carry_only_a_code_never_a_path() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------- S2-MARKER: create_exclusive
+
+fn marker_path(root: &Path) -> PathBuf {
+    root.join("risutanium-sync.json")
+}
+
+#[test]
+fn s2_marker_create_exclusive_publishes_once_on_the_real_fs_and_never_replaces() {
+    let scratch = Scratch::new();
+    let root = make_root(&scratch);
+    let sink = DesktopSink::open(&root, tag()).unwrap();
+    let first = sink.create_exclusive(&ObjName::Marker, b"first").unwrap();
+    assert_eq!(first.via, Capability::NoReplace);
+    assert_eq!(fs::read(marker_path(&root)).unwrap(), b"first");
+    let err = sink.create_exclusive(&ObjName::Marker, b"second").unwrap_err();
+    assert_eq!(err.code(), SinkCode::Exists);
+    assert_eq!(fs::read(marker_path(&root)).unwrap(), b"first", "the existing file is unchanged");
+    assert!(tmp_files(&root).is_empty(), "a refused create leaves no temp");
+}
+
+#[test]
+fn s2_marker_create_exclusive_without_no_replace_or_link_creates_the_target_itself() {
+    let scratch = Scratch::new();
+    let root = make_root(&scratch);
+    let os = TestOs::new(&root);
+    *os.0.noreplace_always.lock().unwrap() = Some(unsupported);
+    *os.0.link_always.lock().unwrap() = Some(link_refused);
+    let sink = os.sink(&root);
+    // The target appears after the link attempt and before the create: the create loses.
+    *os.0.plant_on_link.lock().unwrap() = Some((marker_path(&root), b"theirs".to_vec()));
+    let err = sink.create_exclusive(&ObjName::Marker, b"mine").unwrap_err();
+    assert_eq!(err.code(), SinkCode::Exists);
+    assert_eq!(fs::read(marker_path(&root)).unwrap(), b"theirs", "the original is unchanged");
+    let log = os.log();
+    assert!(log.iter().any(|l| l == "create_new risutanium-sync.json"), "{log:?}");
+    assert!(!log.iter().any(|l| l == "rename_plain"), "no check-then-rename: {log:?}");
+    assert!(tmp_files(&root).is_empty());
+    assert_eq!(sink.capability(), Capability::Plain);
+
+    // With the target absent the fallback writes it.
+    fs::remove_file(marker_path(&root)).unwrap();
+    let made = sink.create_exclusive(&ObjName::Marker, b"mine").unwrap();
+    assert_eq!(made.via, Capability::Plain);
+    assert_eq!(fs::read(marker_path(&root)).unwrap(), b"mine");
 }

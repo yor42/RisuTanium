@@ -15,6 +15,7 @@ use super::ids::{index_id32, oid_of, root_id32};
 use super::keys::{derive_key, KeyLabel};
 use super::pack::PackWriter;
 use super::sink::{Id26, ObjName};
+use super::slots::{build_marker_at, classify_slot, slots_prune, SlotClass};
 use super::test_mem_sink::MemSink;
 use super::tests_envelope::{
     entry_cases, eval_entry, eval_header, fk, folder_id, header_cases, id26, keys, pack_id, plain_of, seal_obj, seal_self,
@@ -236,6 +237,52 @@ fn s2_vec_rust_reproduces_the_ts_section_keys_oids_and_ids() {
     assert_eq!(hex(root_id32(&k_id, &snap).as_bytes()), ts["rootId"]["id32"].as_str().unwrap());
     let pack = Id26::parse(ts["indexId"]["packId"].as_str().unwrap()).unwrap();
     assert_eq!(hex(index_id32(&k_id, &pack).as_bytes()), ts["indexId"]["id32"].as_str().unwrap());
+}
+
+/// The TS-built slots: Rust classifies each as recorded and answers every prune run the
+/// way the shared rule says, over a folder holding exactly that set.
+#[test]
+fn s2_vec_rust_classifies_the_ts_slots_and_prunes_the_ts_sets_as_recorded() {
+    let whole = read_file().expect("syncVectors.json exists and parses");
+    let slots = &whole["ts"]["slots"];
+    let folder = Id26::parse(slots["folderId"].as_str().unwrap()).unwrap();
+    let cases = slots["cases"].as_array().unwrap();
+    assert!(cases.len() >= 8);
+    for case in cases {
+        let bytes = unhex(case["bytes"].as_str().unwrap());
+        let name = Id26::parse(case["asName"].as_str().unwrap()).unwrap();
+        let got = match classify_slot(&name, bytes.len() as u64, &bytes, &folder) {
+            SlotClass::Candidate(_) => "candidate",
+            SlotClass::Newer => "newer",
+            SlotClass::Foreign => "foreign",
+            SlotClass::Damaged => "damaged",
+        };
+        assert_eq!(got, case["class"].as_str().unwrap(), "{}", case["name"]);
+    }
+    for set in slots["sets"].as_array().unwrap() {
+        let runs = set["runs"].as_array().unwrap();
+        assert!(!runs.is_empty());
+        for run in runs {
+            let sink = MemSink::new();
+            sink.put_raw(ObjName::Marker, &build_marker_at(&folder, 1));
+            for slot in set["slots"].as_array().unwrap() {
+                let id = Id26::parse(slot["slotId"].as_str().unwrap()).unwrap();
+                sink.put_raw(ObjName::Slot(id), &unhex(slot["bytes"].as_str().unwrap()));
+            }
+            let keep = Id26::parse(run["keep"].as_str().unwrap()).unwrap();
+            match (slots_prune(&sink, &keep), run.get("refused")) {
+                (Err(code), Some(refused)) => assert_eq!(code.as_str(), refused.as_str().unwrap(), "{}", set["name"]),
+                (Ok(reply), None) => {
+                    let mut got = reply.deleted.clone();
+                    got.sort();
+                    let want: Vec<String> =
+                        run["deleted"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
+                    assert_eq!(got, want, "{} keep {}", set["name"], run["keep"]);
+                }
+                (other, expected) => panic!("{}: {other:?} against {expected:?}", set["name"]),
+            }
+        }
+    }
 }
 
 #[test]

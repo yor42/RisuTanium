@@ -367,6 +367,53 @@ impl<O: SinkOs> DesktopSink<O> {
         }
     }
 
+    /// The publishes that never replace: a no-replace rename, then a hard link. `None`
+    /// means neither works on this volume (the capability is now `Plain`) and the temp is
+    /// untouched; `Exists` and every other failure leave the temp in place.
+    fn publish_strong(&self, temp: &Path, target: &Path, flushed: bool) -> Result<Option<Published>, SinkError> {
+        if self.capability_now() >= Capability::NoReplace {
+            match self.with_retry(|| self.os.rename_noreplace(temp, target)) {
+                Ok(()) => return Ok(Some(Published { via: Capability::NoReplace, flushed })),
+                Err(e) => match mark_of(&e) {
+                    Some(OsMark::Exists) => return Err(SinkError(SinkCode::Exists)),
+                    Some(OsMark::NoReplaceUnsupported) => self.lower_to(Capability::Link),
+                    _ => return Err(SinkError(SinkCode::Io)),
+                },
+            }
+        }
+        if self.capability_now() >= Capability::Link {
+            match self.os.hard_link(temp, target) {
+                Ok(()) => {
+                    self.remove_quietly(temp);
+                    return Ok(Some(Published { via: Capability::Link, flushed }));
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists || mark_of(&e) == Some(OsMark::Exists) => {
+                    return Err(SinkError(SinkCode::Exists));
+                }
+                Err(_) => self.lower_to(Capability::Plain),
+            }
+        }
+        Ok(None)
+    }
+
+    /// Writes the target itself with `create_new`, the last resort of `create_exclusive`
+    /// when the volume has neither a no-replace rename nor a hard link. A write failure
+    /// removes the file this call created.
+    fn create_new_target(&self, target: &Path, bytes: &[u8], flushed: bool) -> Result<Published, SinkError> {
+        let mut file = match self.os.create_new(target) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(SinkError(SinkCode::Exists)),
+            Err(e) => return Err(e.into()),
+        };
+        let written = self.os.write_all(&mut file, bytes).and_then(|()| self.os.sync_file(&mut file));
+        drop(file);
+        if written.is_err() {
+            self.remove_quietly(target);
+            return Err(SinkError(SinkCode::Io));
+        }
+        Ok(Published { via: Capability::Plain, flushed })
+    }
+
     /// Removes a temp that was published by another route; a failure leaves a stray
     /// in `tmp/`.
     fn remove_quietly(&self, path: &Path) {
@@ -460,27 +507,8 @@ impl<O: SinkOs> SyncSink for DesktopSink<O> {
         let made = self.ensure_dir(&to.dir())?;
         let flushed = flushed && made;
         let target = self.path_of(&to.components())?;
-        if self.capability_now() >= Capability::NoReplace {
-            match self.with_retry(|| self.os.rename_noreplace(&temp, &target)) {
-                Ok(()) => return Ok(Published { via: Capability::NoReplace, flushed }),
-                Err(e) => match mark_of(&e) {
-                    Some(OsMark::Exists) => return Err(SinkError(SinkCode::Exists)),
-                    Some(OsMark::NoReplaceUnsupported) => self.lower_to(Capability::Link),
-                    _ => return Err(SinkError(SinkCode::Io)),
-                },
-            }
-        }
-        if self.capability_now() >= Capability::Link {
-            match self.os.hard_link(&temp, &target) {
-                Ok(()) => {
-                    self.remove_quietly(&temp);
-                    return Ok(Published { via: Capability::Link, flushed });
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists || mark_of(&e) == Some(OsMark::Exists) => {
-                    return Err(SinkError(SinkCode::Exists));
-                }
-                Err(_) => self.lower_to(Capability::Plain),
-            }
+        if let Some(published) = self.publish_strong(&temp, &target, flushed)? {
+            return Ok(published);
         }
         match self.os.lstat(&target) {
             Ok(_) => return Err(SinkError(SinkCode::Exists)),
@@ -489,6 +517,42 @@ impl<O: SinkOs> SyncSink for DesktopSink<O> {
         }
         self.os.rename_plain(&temp, &target)?;
         Ok(Published { via: Capability::Plain, flushed })
+    }
+
+    fn create_exclusive(&self, to: &ObjName, bytes: &[u8]) -> Result<Published, SinkError> {
+        let mut temp = self.create_temp()?;
+        let temp_path = temp.path.clone();
+        let staged = self.append(&mut temp, bytes).and_then(|_| self.sync_all(temp));
+        let synced = match staged {
+            Ok(synced) => synced,
+            Err(e) => {
+                self.remove_quietly(&temp_path);
+                return Err(e);
+            }
+        };
+        let flushed = synced.flushed;
+        drop(synced.file);
+        let made = match self.ensure_dir(&to.dir()) {
+            Ok(made) => made,
+            Err(e) => {
+                self.remove_quietly(&temp_path);
+                return Err(e);
+            }
+        };
+        let flushed = flushed && made;
+        let target = self.path_of(&to.components())?;
+        let strong = self.publish_strong(&temp_path, &target, flushed);
+        match strong {
+            Ok(Some(published)) => Ok(published),
+            Ok(None) => {
+                self.remove_quietly(&temp_path);
+                self.create_new_target(&target, bytes, flushed)
+            }
+            Err(e) => {
+                self.remove_quietly(&temp_path);
+                Err(e)
+            }
+        }
     }
 
     fn read_range(&self, name: &ObjName, off: u64, len: u64) -> Result<Vec<u8>, SinkError> {
