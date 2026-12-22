@@ -6,6 +6,7 @@ import type { FolderRight } from '../mcp/folder/folderRights'
 import { escapeBidiControls } from '../mcp/bidiEscape'
 import { workspacePathTarget } from '../mcp/toolPathArgs'
 import type { CapabilityClass } from '../mcp/toolCapability'
+import type { ToolApprovalRequest } from '../mcp/toolApproval'
 import type { RequestDataArgumentExtended, requestDataResponse } from './request'
 
 /** The most tool rounds one user turn may spend, across every loop, retry, fallback and nested call. */
@@ -82,8 +83,9 @@ export type ToolLoopState = {
      */
     onStep?: (step: ToolStep) => void
     /**
-     * Called when a call waits for the user's answer (the approval card); returns the function that ends the wait. Set only by a
-     * run owner, which uses it to keep the app alive; it never changes the answer, and anything it throws is ignored.
+     * Called when a call waits for the user's answer (the approval card, or the run owner's approver); returns the function that
+     * ends the wait. Set only by a run owner, which uses it to keep the app alive; it never changes the answer, and anything it
+     * throws is ignored.
      */
     onUserWait?: () => () => void
     /**
@@ -108,6 +110,12 @@ export type ToolLoopState = {
      * that sets it ends itself when it answers 'stop'. Unset, every call dispatches.
      */
     dispatchGate?: () => 'go' | 'stop'
+    /**
+     * Answers the tool-approval ask in place of the page dialog. Set only by an unattended run owner, on a root; a child never
+     * sets it. Read only through `approverOf`. Unset, the page dialog asks. It is not an authority source: covers and refusals
+     * act before it, reads never reach it, and it can only approve one call or deny it (see `LoopAnswer`).
+     */
+    approve?: (ask: LoopAsk, options: { signal: AbortSignal | null }) => Promise<LoopAnswer>
     /** The changed-file refusals of each folder path in this reply (G12, `folderApproval.ts`); created on first use. */
     folderChanged?: Map<string, number>
     /**
@@ -117,6 +125,22 @@ export type ToolLoopState = {
      */
     authorityCeiling?: (request: { cap: CapabilityClass, url: string, ws: string }) => boolean
 }
+
+/**
+ * What the run owner's approver is asked: one kind per ask, `tool` only for now. `call.args` is the very value the gate
+ * received, not a copy; `call.cap` is the call's classified class and `call.url` the client it is routed to.
+ */
+export type LoopAsk = {
+    kind: 'tool'
+    request: ToolApprovalRequest
+    call: { name: string, url: string, cap: CapabilityClass, args: unknown }
+}
+
+/**
+ * What the approver answers. Only the user's own saved answer may carry `once`; a policy can only deny. The gate reads the
+ * named fields only, and any other answer, a throw, or a rejection is a policy refusal that grants nothing.
+ */
+export type LoopAnswer = { decision: 'once' | 'deny', by: 'user' } | { decision: 'deny', by: 'policy' }
 
 export type ToolLoopWorkspace = {
     readonly id: string
@@ -452,6 +476,14 @@ export function dispatchGateOf(loop: ToolLoopState | undefined): 'go' | 'stop' {
     catch{
         return 'stop'
     }
+}
+
+/**
+ * The approver that answers a tool-approval ask for this run, or undefined when the page dialog asks. A sub-task asks the
+ * root's: a child's own member is never read.
+ */
+export function approverOf(loop: ToolLoopState | undefined): ToolLoopState['approve'] {
+    return loop === undefined ? undefined : rootOf(loop).approve
 }
 
 /**

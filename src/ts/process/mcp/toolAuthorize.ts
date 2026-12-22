@@ -1,7 +1,7 @@
 import { language } from 'src/lang'
 import type { RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
-import { advertisedToolKey, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, rootOf, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
+import { advertisedToolKey, approverOf, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, rootOf, type LoopAsk, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
 import { baseCapability, capabilityFlags, classifyCapability, isSideEffectFree, SCRIPT_URL, type CapabilityClass } from './toolCapability'
@@ -22,6 +22,7 @@ import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
 import { recordApproval } from './risuaccess/approvalBinding'
 import { allowanceKey, grantAllowance, hasAllowance, type AllowanceKey } from './toolAllowance.svelte'
 import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, NO_APPROVAL_SLOT, slotEligible, snapshotArgs } from './approvalSlot'
+import { raceAbort } from '../abortRace'
 
 /** What an authorization needs to know about the call. */
 export type ToolCallInfo = {
@@ -187,6 +188,8 @@ function denyByPathRefuses(view: WorkspacePolicyView, url: string, name: string,
  * before or during the question runs nothing. In a bound workspace a saved "always" grant for the tool skips the
  * question when the class of the call is the tool's own class and allows "always" (never an instruction file or a
  * move that overwrites); an "always" answer saves a grant only there, and only when the dialog offered it.
+ * The run owner's approver, when set on the root, answers in place of the dialog: it can only approve once or deny, and its
+ * refusal is `refused`.
  * Returns the content to answer the model with when the call must not run, or null when it may.
  */
 export async function authorizeToolCall(name: string, args: unknown, info: ToolCallInfo): Promise<RPCToolCallContent[] | null> {
@@ -295,6 +298,15 @@ function refusal(content: RPCToolCallContent[], reason: Exclude<ToolRefusalReaso
  */
 function folderRefusal(content: RPCToolCallContent[], cap: string | null): ToolDecision {
     return { content, outcome: 'refused', audit: { dec: 'refused', src: null, why: null, cap } }
+}
+
+/**
+ * The refusal of a call whose approval the run's own approver did not give: the policy denied it, the approver threw or
+ * rejected, or it answered outside the contract. A run that stops first ends the call as stopped instead. Never attributed
+ * to the user: no reason, and the log shows `refused` with no source.
+ */
+function policyRefusal(name: string, cap: string | null): ToolDecision {
+    return { content: refused(`Tool ${name} was not run: it needs the user's approval, and this run cannot ask for it.`), outcome: 'refused', audit: { dec: 'refused', src: null, why: null, cap } }
 }
 
 /**
@@ -415,6 +427,31 @@ async function consultSlot(name: string, args: unknown, info: ToolCallInfo, cap:
 /** The parsed arguments with the granted folder's alias first, so the clipped summary of a grant call always names the folder. Display only. */
 function aliasFirst(parsed: unknown, alias: string): unknown {
     return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? { [FOLDER_GRANT_ARG]: alias, ...(parsed as Record<string, unknown>) } : parsed
+}
+
+/**
+ * Asks the run owner's approver and narrows its answer to the two a policy may give. Only the user's own `once` or `deny` pass;
+ * a throw, a rejection, a stop before it settles, and every other answer (an offered widening answer included) is 'refuse'.
+ * The named fields are each read once, so an answer that is not a plain object cannot widen anything.
+ */
+async function askApprover(approve: NonNullable<ToolLoopState['approve']>, ask: LoopAsk, signal: AbortSignal | null): Promise<'once' | 'deny' | 'refuse'> {
+    try {
+        const outcome = await raceAbort(signal, () => approve(ask, { signal }), { label: 'tool approval hook' })
+        if(!outcome.settled) {
+            return 'refuse'
+        }
+        const answer: unknown = outcome.value
+        if(answer === null || typeof answer !== 'object') {
+            return 'refuse'
+        }
+        const { decision, by } = answer as { decision?: unknown, by?: unknown }
+        if(by !== 'user') {
+            return 'refuse'
+        }
+        return decision === 'once' || decision === 'deny' ? decision : 'refuse'
+    } catch {
+        return 'refuse'
+    }
 }
 
 async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, folderTarget: FolderTarget | null): Promise<ToolDecision> {
@@ -818,10 +855,15 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     } catch {
         endWait = undefined
     }
-    let decision: Awaited<ReturnType<typeof askToolApproval>>
+    let decision: Awaited<ReturnType<typeof askToolApproval>> | 'refuse'
     try {
-        const rootStop = info.toolLoop === undefined ? undefined : rootOf(info.toolLoop).onStop
-        decision = await askToolApproval(request, { signal, ...(rootStop === undefined ? {} : { stop: { label: language.utility.appDataAskStop, onStop: rootStop } }) })
+        const approve = approverOf(info.toolLoop)
+        if(approve === undefined) {
+            const rootStop = info.toolLoop === undefined ? undefined : rootOf(info.toolLoop).onStop
+            decision = await askToolApproval(request, { signal, ...(rootStop === undefined ? {} : { stop: { label: language.utility.appDataAskStop, onStop: rootStop } }) })
+        } else {
+            decision = await askApprover(approve, { kind: 'tool', request, call: { name, url, cap, args } }, signal)
+        }
     } finally {
         try {
             endWait?.()
@@ -829,6 +871,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     }
     if(stopped()) {
         return stoppedBefore(name, cap)
+    }
+    if(decision === 'refuse') {
+        return policyRefusal(name, cap)
     }
     const why: AuditWhy | null = auditBroken ? 'audit-unwritable' : null
     const dialogAudit = (dec: AuditDecision): DecisionAudit => ({ dec, src: 'dialog', why, cap, target: planTarget })
