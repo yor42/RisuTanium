@@ -1,7 +1,7 @@
 import { language } from 'src/lang'
 import type { RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
-import { advertisedToolKey, approverOf, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, type LoopAsk, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
+import { advertisedToolKey, approverOf, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, rootOf, type LoopAsk, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
 import { baseCapability, capabilityFlags, classifyCapability, isSideEffectFree, SCRIPT_URL, type CapabilityClass } from './toolCapability'
@@ -859,7 +859,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     try {
         const approve = approverOf(info.toolLoop)
         if(approve === undefined) {
-            decision = await askToolApproval(request, { signal })
+            const rootStop = info.toolLoop === undefined ? undefined : rootOf(info.toolLoop).onStop
+            decision = await askToolApproval(request, { signal, ...(rootStop === undefined ? {} : { stop: { label: language.utility.appDataAskStop, onStop: rootStop } }) })
         } else {
             decision = await askApprover(approve, { kind: 'tool', request, call: { name, url, cap, args } }, signal)
         }

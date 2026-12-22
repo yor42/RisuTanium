@@ -103,6 +103,7 @@ fs.writeFileSync(path.join(FAKE, 'fake-adb.mjs'), [
   'function main() {',
   "if (a[0] === 'start-server') process.exit(mode.includes('noserver') ? 1 : 0)",
   "if (a[0] === 'get-state') { console.log('device'); process.exit(0) }",
+  "if (a[0] === 'shell' && /ADBG-PROBE-END/.test(a[1] || '')) { console.log('ADBG-PROBE-END'); process.exit(0) }",
   "if (a[0] === 'shell' && /^input keyevent/.test(a[1] || '')) process.exit(mode.includes('wakefail') ? 1 : 0)",
   "if (a[0] === 'shell' && a[1] === 'pidof') { if (mode.includes('noapp')) process.exit(1); console.log('4321'); process.exit(0) }",
   "if (a[0] === 'forward' && a[1] === '--list') { console.log(rows().join('\\n')); process.exit(0) }",

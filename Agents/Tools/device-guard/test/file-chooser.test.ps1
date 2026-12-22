@@ -616,6 +616,18 @@ try {
         $r = Invoke-Fc -Cdp @{ nonJsonFrame = $true }
         Chk 'FC-35 frames that do not parse, or are not objects, are ignored' $r '0' 'file-chooser ok' $seqOk 0
     }
+    Row 'FC-36' {
+        $rejectModel = @{ fileModel = @{ count = 1; name = 't38-encrypted.rtb'; size = 18524; mode = 'reject' } }
+        $r = Invoke-Fc -Cdp $rejectModel
+        Chk 'FC-36a Download read-back rejection names the app files folder' $r '7' 'push to /sdcard/Android/data/io.github.yor42.risutanium/files/t38-encrypted.rtb' $seqOk 1
+        Test-Result 'FC-36a the hint says why' ($r.text.Contains('not readable by the app on this phone (scoped storage)')) ''
+        $r = Invoke-Fc -Over @{ '--file' = $appFile } -Cdp $rejectModel
+        Chk 'FC-36b app files root rejection: rc 7, no Download hint' $r '7' 'read-back rejected by the page' $seqOk 1
+        Test-Result 'FC-36b no hint on the app files root' (-not $r.text.Contains('scoped storage')) ''
+        $r = Invoke-Fc -Cdp @{ fileModel = @{ count = 1; name = 't38-encrypted.rtb'; size = 18524; mode = 'short' } }
+        Chk 'FC-36b Download short read: rc 7, no hint' $r '7' 'read-back head mismatch' $seqOk 1
+        Test-Result 'FC-36b no hint on a short read' (-not $r.text.Contains('scoped storage')) ''
+    }
 }
 finally {
     foreach ($p in $script:procs) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }

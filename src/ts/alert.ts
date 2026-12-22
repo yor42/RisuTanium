@@ -72,6 +72,8 @@ export interface ToolApprovalView {
     /** "Allow this class for this reply" is offered, worded for `runClass`; never offered together with `offerServer`. */
     offerRun?: boolean
     runClass?: ToolApprovalRunClass
+    /** Set by `alertToolApproval` when the run owner can stop the reply: the card then offers a Stop button of this label. */
+    stopLabel?: string
     /** The text an edit puts in place of the matched text; null for any other call. Empty is shown as empty. */
     replacement: string | null
     /** Set for a write to a real folder: the card shows what changes; "this reply" and "always" are offered only while the change is eligible. */
@@ -422,13 +424,20 @@ export async function alertUpdateOffer(offer: UpdateOffer): Promise<'install' | 
  * `server`, including Escape, Back and a withdrawn prompt, is `deny`. The dialog shows `run` in place of `server`, so a
  * view that offers both honours only `run`.
  */
-export async function alertToolApproval(view: ToolApprovalView, options?: { signal?: AbortSignal | null }): Promise<'once' | 'always' | 'server' | 'run' | 'deny'>{
+export async function alertToolApproval(view: ToolApprovalView, options?: { signal?: AbortSignal | null, stop?: { label: string, onStop: () => void } }): Promise<'once' | 'always' | 'server' | 'run' | 'deny'>{
     const answer = await askPrompt({
         type: 'toolApproval',
         msg: '',
-        toolApproval: view,
+        toolApproval: options?.stop === undefined ? view : { ...view, stopLabel: options.stop.label },
         cancelAnswer: 'deny',
     }, options)
+    if(answer === 'stop' && options?.stop !== undefined){
+        // Only the Stop button runs `onStop`; the call itself is denied and nothing is granted.
+        try{
+            options.stop.onStop()
+        }catch{ /* a failing stop hook never turns the answer into an approval */ }
+        return 'deny'
+    }
     if(answer === 'once'){
         return 'once'
     }

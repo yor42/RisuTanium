@@ -10,12 +10,12 @@
      * The long parts (the call, an edit's replacement) show their first 400 code points until expanded and scroll inside
      * half the screen, so the buttons stay in view. Allow once answers `once`, the this-reply button (only when offered,
      * and shown in place of the server button) answers `run`, the always button (only when offered) answers `always`,
-     * Deny answers `deny`: at most three action buttons and Deny. A press inside the prompt's answer guard is discarded by the prompt queue.
+     * Deny answers `deny`: at most three action buttons and Deny. With `stopLabel`, a Stop button answers `stop` (the run owner stops the reply; the call is denied). A press inside the prompt's answer guard is discarded by the prompt queue.
      */
     interface Props {
         view: ToolApprovalView
         messageId: string
-        onanswer: (message: 'once' | 'always' | 'server' | 'run' | 'deny') => void
+        onanswer: (message: 'once' | 'always' | 'server' | 'run' | 'deny' | 'stop') => void
     }
 
     const PREVIEW_CODE_POINTS = 400
@@ -130,5 +130,8 @@
             <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-always onclick={() => onanswer('always')}>{alwaysLabel}</button>
         {/if}
         <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="secondary" data-tool-approval-deny onclick={() => onanswer('deny')}>{language.toolApprovalDeny}</button>
+        {#if view.stopLabel !== undefined}
+            <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="secondary" data-tool-approval-stop onclick={() => onanswer('stop')}>{view.stopLabel}</button>
+        {/if}
     </div>
 </div>

@@ -112,6 +112,8 @@ export const TOOL_SUMMARY_LIMIT = 800
 export type ToolApprovalOptions = {
     /** The run's Stop signal: a run that is already stopped is denied without asking. */
     signal?: AbortSignal | null
+    /** Offers Stop on the card: it denies the call and runs `onStop`. */
+    stop?: { label: string, onStop: () => void }
 }
 
 /**
@@ -130,11 +132,11 @@ export async function askToolApproval(request: ToolApprovalRequest, options?: To
             summary: request.summary,
             ...(run.length > 0 ? { run } : {}),
             ...request.view,
-        }, { signal: options?.signal ?? null })
+        }, { signal: options?.signal ?? null, ...(options?.stop === undefined ? {} : { stop: options.stop }) })
     }
     const base = language.mcpAccessPrompt
         .replace('{{tool}}', () => server)
         .replace('{{action}}', () => request.summary)
     const text = run.length > 0 ? run.join('\n') + '\n\n' + base : base
-    return (await alertConfirm(text, { signal: options?.signal ?? null })) ? 'once' : 'deny'
+    return (await alertConfirm(text, { signal: options?.signal ?? null, ...(options?.stop === undefined ? {} : { stop: options.stop }) })) ? 'once' : 'deny'
 }

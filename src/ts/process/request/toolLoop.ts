@@ -89,6 +89,11 @@ export type ToolLoopState = {
      */
     onUserWait?: () => () => void
     /**
+     * Stops the whole reply. Set only by a run owner on a root; an approval card then offers Stop, which denies that call,
+     * grants nothing and calls this once. Read from the root, so a sub-task's card offers it too.
+     */
+    onStop?: () => void
+    /**
      * Called when a model tool call begins; returns the function that ends it. Set only by a run owner that shows the
      * calls; display only: it never changes the call, and anything it throws is ignored. Read only through
      * `toolCallStartOf`, from the root so a sub-task's calls count on the turn.

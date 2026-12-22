@@ -4,15 +4,15 @@
  */
 import { describe, test, expect, vi, beforeEach } from 'vitest'
 
-const h = vi.hoisted(() => ({ asked: [] as string[], yes: true, structured: [] as unknown[], decision: 'always' as 'once' | 'always' | 'deny' }))
+const h = vi.hoisted(() => ({ asked: [] as string[], yes: true, structured: [] as unknown[], options: [] as unknown[], decision: 'always' as 'once' | 'always' | 'deny' }))
 
 const db = vi.hoisted(() => ({ state: { db: {} as Record<string, unknown> } }))
 
 vi.mock('src/ts/stores.svelte', () => ({ DBState: db.state }))
 
 vi.mock('src/ts/alert', () => ({
-    alertConfirm: vi.fn(async (text: string) => { h.asked.push(text); return h.yes }),
-    alertToolApproval: vi.fn(async (view: unknown) => { h.structured.push(view); return h.decision }),
+    alertConfirm: vi.fn(async (text: string, options?: unknown) => { h.asked.push(text); h.options.push(options); return h.yes }),
+    alertToolApproval: vi.fn(async (view: unknown, options?: unknown) => { h.structured.push(view); h.options.push(options); return h.decision }),
 }))
 
 import { askToolApproval, describeServer } from '../toolApproval'
@@ -25,6 +25,7 @@ const request = { tool: 'fs_write_file', url: 'internal:fs', kind: 'mutating' as
 beforeEach(() => {
     h.asked.length = 0
     h.structured.length = 0
+    h.options.length = 0
     h.yes = true
     h.decision = 'always'
 })
@@ -194,5 +195,20 @@ describe('T23 the server line of a workspace server comes from its record', () =
         await askToolApproval({ tool: 't', url, kind: 'third-party', summary: 't({})' })
         expect(h.asked[0]).toContain('Docs server (https://canary-mcp.invalid)')
         expect(h.asked[0]).not.toContain(HASH)
+    })
+})
+
+describe('the stop option (#2560)', () => {
+    const stop = { label: 'Stop reply', onStop: () => { } }
+
+    test('it reaches the structured dialog and the text prompt, and is absent when not given', async () => {
+        const view = { action: [], instructionTarget: false, replacement: null, offerAlways: false }
+        await askToolApproval({ ...request, view }, { stop })
+        await askToolApproval(request, { stop })
+        expect(h.options).toMatchObject([{ stop }, { stop }])
+        h.options.length = 0
+        await askToolApproval({ ...request, view })
+        await askToolApproval(request)
+        expect(h.options.map((o) => (o as { stop?: unknown }).stop)).toEqual([undefined, undefined])
     })
 })

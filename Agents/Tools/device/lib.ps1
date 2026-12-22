@@ -233,7 +233,8 @@ function Invoke-Adb {
 # either.
 # Single builder (TB-2): every guard argument list comes from Get-GuardArgList, which always puts --kit first. The guard
 # refuses a --kit call on any serial other than the two spare Note 9s before it sends anything, so a script that starts on
-# another serial stops at its first call, and a later call on another serial is refused the same way.
+# another serial stops at its first call, and a later call on another serial is refused the same way. The two verb calls (pick, tap)
+# are built by Invoke-GuardVerb, which carries no --kit and names only the serial the init accepted.
 $script:AdbInitReason = ''
 
 # Why the last Initialize-AdbGuard returned $false; empty after a successful init. Every routed script reports it as its failure reason.
@@ -253,7 +254,7 @@ function Get-GuardCallCap([int]$LeftSec) { return [math]::Min($LeftSec, 590) }
 # True when a finished call was refused by the guard itself (its exit codes plus its own stderr line), not by adb or the device.
 function Test-AdbGuardRefusal($Res) {
     if ($null -eq $Res -or $null -eq $Res.ExitCode) { return $false }
-    return ($Res.ExitCode -in @(2, 89, 92, 93, 95, 97, 98, 99) -and $Res.Err -cmatch '(?m)^adbg: ')
+    return ($Res.ExitCode -in @(2, 89, 90, 92, 93, 95, 97, 98, 99) -and $Res.Err -cmatch '(?m)^adbg: ')
 }
 
 # The only way to start adb calls: from here on every Invoke-Adb call runs through device-guard/adbg.mjs, which allows or
@@ -292,6 +293,7 @@ function Initialize-AdbGuard([string]$Dir, [string]$Serial, [string]$Log, [int[]
         $script:AdbInitReason = 'adb start-server failed (adbg exit ' + $p.ExitCode + ': ' + ($line -join '') + '; refusals are logged in ' + $Log + ')'
         return $false
     }
+    $script:AdbGuard.Serial = $Serial
     return $true
 }
 
@@ -300,6 +302,15 @@ function Initialize-AdbGuard([string]$Dir, [string]$Serial, [string]$Log, [int[]
 function Get-AdbInvocation([string]$Serial, [string[]]$AdbArgs) {
     Assert-DeviceSerial $Serial
     return @{ File = (Get-NodePath); Args = (Get-GuardArgList $Serial $AdbArgs) }
+}
+
+# One guard verb call (pick or tap) with its own --state file. A verb call takes no --kit (the guard exits 2 on a verb with it), so
+# the serial check here is the lock: only the serial a --kit init accepted can be named. The timeout is the caller's bound.
+function Invoke-GuardVerb([string]$Serial, [ValidateSet('pick', 'tap')][string]$Verb, [string]$StatePath, [string[]]$VerbArgs = @(), [int]$TimeoutSec = 20) {
+    if (-not $script:AdbGuard -or -not $script:AdbGuard.Serial) { throw 'Initialize-AdbGuard must succeed first' }
+    if ($Serial -cne $script:AdbGuard.Serial) { throw ('Invoke-GuardVerb: serial ' + $Serial + ' is not the serial the guard was started on') }
+    $a = @($script:AdbGuard.Path, $Verb, '--serial', $Serial, '--log', $script:AdbGuard.Log, '--state', $StatePath) + $VerbArgs
+    return (Invoke-Bounded -FilePath (Get-NodePath) -ArgumentList $a -TimeoutSec $TimeoutSec)
 }
 
 function Get-DeviceState([string]$Serial) {

@@ -453,3 +453,20 @@ describe('T14: Compact now holds the keep-alive', () => {
         expect(inFlightKinds()).toEqual([])
     })
 })
+
+describe('#2560: the owner of a run offers Stop on its approval card', () => {
+    test('(RR) the root loop carries onStop, and calling it aborts the signal of that run', async () => {
+        const seen: { offered: boolean, before: boolean, after: boolean }[] = []
+        h.request.mockImplementation(async (arg: Arg, _kind: string, signal: AbortSignal) => {
+            const stop = arg.toolLoop!.onStop
+            const before = signal.aborted
+            stop?.()
+            seen.push({ offered: stop !== undefined, before, after: signal.aborted })
+            return { type: 'success', result: 'reply' }
+        })
+
+        await sendUtility('p1', 'hello')
+
+        expect(seen).toEqual([{ offered: true, before: false, after: true }])
+    })
+})
