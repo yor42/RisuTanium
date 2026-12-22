@@ -95,6 +95,8 @@ vi.setConfig({ testTimeout: 240_000, hookTimeout: 60_000 })
 
 const NO_FACTS: RtbFinishLanded = { flushed: true, facts: { assetsWritten: 0, assetsPresent: 0, skippedAssets: [], inlays: { written: 0, skipped: [], changed: false } }, staged: null }
 const UNTOUCHED = 'database/untouched'
+// The interrupted-restore marker (MC-350): an exact key beside the vectors prefix that no export carries and no restore clear removes.
+const MARKER = 'derived/restore-interrupted/restore.flag'
 
 let world: RtbWorld
 
@@ -131,7 +133,7 @@ async function restoreInto(bytes: Uint8Array, target: ByteStore): Promise<{ vect
     const results: SideRestoreResult[] = []
     const notices: string[] = []
     const backends: SideBackends = { ...fakes.backends, vectors: async () => target }
-    await finishRtbRestore(await finishPlanOf(bytes), { release: async () => { } }, NO_FACTS, {
+    await finishRtbRestore(await finishPlanOf(bytes), { busy: { kind: 'backupLoad', end: () => { } }, release: async () => { } }, NO_FACTS, {
         sideBackends: backends,
         applySide: async (action, body, sideBackends) => {
             const result = await applySideAction(action, body, sideBackends)
@@ -174,7 +176,9 @@ async function carryWorld(kit: Kit): Promise<void> {
     await source.write(`${PREFIX}bound-record/head`, Uint8Array.of(1), 'unconditional')
     const sourceFull = await digestStore(source)
     expect(sourceFull.get(`${PREFIX}bound-record/c1`)?.length).toBe(MAX_RECORD_BYTES)
+    await source.write(MARKER, Uint8Array.of(7), 'unconditional')
     const bytes = await exportRtb(source)
+    expect(new TextDecoder('latin1').decode(bytes)).not.toContain('restore-interrupted')
 
     // The loader's view of the source is read before the source is replaced, as bit patterns.
     const sourceRows = new Map<string, Awaited<ReturnType<typeof loadRows>>>()
@@ -185,6 +189,7 @@ async function carryWorld(kit: Kit): Promise<void> {
     const target = await kit.fresh()
     const stale = await seedStale(target)
     expect(stale.length).toBeGreaterThan(3)
+    await target.write(MARKER, Uint8Array.of(8), 'unconditional')
     const run = await restoreInto(bytes, target)
 
     expect(run.vectors).toMatchObject({ status: 'ok', skipped: [] })
@@ -194,6 +199,8 @@ async function carryWorld(kit: Kit): Promise<void> {
         expect(await target.has(key), key).toBe(false)
     }
     expect((await target.read(UNTOUCHED)).bytes).toEqual(Uint8Array.of(4, 5, 6))
+    // Compatibility guard (passes before and after the marker): the vectors clear and the restore leave the target's own marker as it was.
+    expect((await target.read(MARKER)).bytes).toEqual(Uint8Array.of(8))
     for (const chat of seeded.chats) {
         const rows = await loadRows(target, chat)
         expect(rows.length).toBe(chat.spec.units)

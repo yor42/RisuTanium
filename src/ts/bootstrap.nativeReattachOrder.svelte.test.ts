@@ -168,6 +168,7 @@ vi.mock(import('src/ts/drive/nativeImport'), async (importOriginal) => ({
         world.events.push('native-boot-start')
         await Promise.resolve()
         world.events.push('native-boot-end')
+        return 'none' as const
     }),
 }))
 
@@ -179,6 +180,7 @@ vi.mock(import('src/ts/drive/nativeRtbRestore'), async (importOriginal) => ({
         // A timer, not a microtask: a boot that does not await this check reaches maintenance before it ends.
         await new Promise<void>((resolve) => setTimeout(resolve, 20))
         world.events.push('restore-boot-end')
+        return 'none' as const
     }),
 }))
 

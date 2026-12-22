@@ -171,6 +171,9 @@ const CANARY = new Float32Array(16).fill(0.1234567)
 const CANARY_BYTES = new Uint8Array(CANARY.buffer.slice(0))
 const BODY = 'lore-vector-canary-body-5d2c'
 
+/** The interrupted-restore marker (MC-350): a permanent key no export names and no sweep removes. */
+const MARKER_KEY = 'derived/restore-interrupted/restore.flag'
+
 async function exportsWithLoreVectors() {
     const locks = new FakeLockManagerCore()
     Object.defineProperty(window.navigator, 'locks', { value: new FakeTabLockManagerView(locks, 'this'), configurable: true })
@@ -198,12 +201,17 @@ async function exportsWithLoreVectors() {
     cache.add(MODEL, [{ textHash: rawHash(BODY), vec: CANARY }])
     await cache.persist()
     const stored = await store.list(LORE_PREFIX)
+    await store.write(MARKER_KEY, new Uint8Array([1]), 'unconditional')
+    const realList = store.list.bind(store)
+    const listedPrefixes: string[] = []
+    vi.spyOn(store, 'list').mockImplementation(async (prefix: string) => { listedPrefixes.push(prefix); return realList(prefix) })
     expect(stored.length).toBeGreaterThan(0)
 
     const dbBefore = JSON.stringify(h.db)
     const { sweepVectorsAtBoot } = await import('src/ts/process/memory/chroMemory/vectorPersist')
     await sweepVectorsAtBoot([])
     const afterSweep = await store.list(LORE_PREFIX)
+    const markerAfterSweep = (await realList('derived/')).includes(MARKER_KEY)
 
     const streamSaver = (await import('src/ts/vendor/streamSaver')).default
     const written: Uint8Array[] = []
@@ -229,7 +237,10 @@ async function exportsWithLoreVectors() {
         world: { store: unitStore, manifestKey: closure.manifestKey, refsByRow: new Map(closure.refRows.map((row) => [row, []])) },
         sides,
     })).bytes
-    return { bin, databaseText, rtb, sideIds: Object.keys(sides), stored, afterSweep, dbBefore, dbAfter: JSON.stringify(h.db) }
+    const { listRtbAssets } = await import('src/ts/drive/rtbExportSources')
+    const rtbAssetKeys = (await listRtbAssets(store, { listSized: async () => null } as Parameters<typeof listRtbAssets>[1], { mode: 'all' })).keys
+    const markerAfterExports = (await realList('derived/')).includes(MARKER_KEY)
+    return { bin, databaseText, rtb, sideIds: Object.keys(sides), stored, afterSweep, dbBefore, dbAfter: JSON.stringify(h.db), markerAfterSweep, markerAfterExports, listedPrefixes, rtbAssetKeys }
 }
 
 describe('the lore vector cache is in neither export format (MC-8074, MC-8123)', () => {
@@ -256,5 +267,25 @@ describe('the lore vector cache is in neither export format (MC-8074, MC-8123)',
         expect(result.sideIds.join(',')).not.toContain('lore')
 
         expect(result.afterSweep).toEqual(result.stored)
+    })
+})
+
+describe('the interrupted-restore marker key is in neither export and survives the boot sweep (MC-350)', () => {
+    // Compatibility guard (passes before and after this batch: the key is new): it turns red when an exporter or sweep
+    // starts listing a prefix that covers the exact key, such as `derived/` or the empty prefix.
+    test('G14 a .bin export and an .rtb file name no marker key and no export listing or boot sweep lists a prefix that covers it; the key stays', async () => {
+        const result = await exportsWithLoreVectors()
+        const latin1 = new TextDecoder('latin1')
+
+        for (const entry of result.bin) {
+            expect(entry.name).not.toContain('restore-interrupted')
+            expect(latin1.decode(entry.data)).not.toContain('restore-interrupted')
+        }
+        expect(latin1.decode(result.rtb)).not.toContain('restore-interrupted')
+        expect(result.listedPrefixes.length).toBeGreaterThan(0)
+        expect(result.listedPrefixes.filter((prefix) => MARKER_KEY.startsWith(prefix))).toEqual([])
+        expect(result.rtbAssetKeys).not.toContain(MARKER_KEY)
+        expect(result.markerAfterSweep).toBe(true)
+        expect(result.markerAfterExports).toBe(true)
     })
 })

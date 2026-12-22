@@ -443,6 +443,55 @@ describe('the start-up .bin import never writes a cold-storage unit (Gate 1 C1)'
         }
     })
 
+    const MARKER_KEY = 'derived/restore-interrupted/restore.flag'
+
+    // Post-fix behaviour (M19 set removed, M22 clear after the notices): the marker is set before the install writes anything and
+    // is gone when the first notice is shown.
+    test('new behaviour: a boot import sets the interrupted-restore marker before the install and clears it before the first notice', async () => {
+        const boot = await openBoot()
+        const { language } = await import('src/lang')
+        refuseBadName(boot)
+        const atNotice: boolean[] = []
+        vi.mocked(boot.alert.alertNormalWait).mockImplementation(async () => { atNotice.push(boot.w.store.peek(MARKER_KEY) !== null) })
+        const seen: Seen = { reads: new Map(), sourceHadTree: false }
+        let atInstall: boolean | null = null
+        const target = recordingTarget(seen, installedResult)
+        const install = target.install.bind(target)
+        target.install = async (...args: Parameters<typeof install>) => {
+            atInstall = boot.w.store.peek(MARKER_KEY) !== null
+            return install(...args)
+        }
+
+        const end = await pickAtBoot(target, withRefusedAsset())
+
+        expect(end).toEqual({ kind: 'finished', result: installedResult })
+        expect(boot.alert.alertNormalWait).toHaveBeenCalledWith(language.restoreAssetsSkipped(1, ['.badname']))
+        expect(atInstall).toBe(true)
+        expect(atNotice).toEqual([false])
+        expect(boot.w.store.peek(MARKER_KEY)).toBeNull()
+    })
+
+    // Post-fix behaviour (M23 finally clear removed): every other boot end clears the marker too.
+    test.each([
+        ['a blocked install', async () => ({ status: 'blocked' as const, reason: 'install-failed' as const, detail: 'recorded' })],
+        ['a declined install', async () => ({ status: 'declined' as const })],
+    ])('new behaviour: %s leaves no marker', async (_label, outcome) => {
+        const boot = await openBoot()
+        const target: BootImportTarget = { readColdStorageItem: async () => ({ status: 'missing' }), install: outcome }
+
+        await pickAtBoot(target, golden('upstream-full.bin'))
+
+        expect(boot.w.store.peek(MARKER_KEY)).toBeNull()
+    })
+
+    // Regression reproducer (RB3): on the base nothing marks the abandoned boot import.
+    test('reproducer: a boot import abandoned inside its install leaves the marker for the next start', async () => {
+        const boot = await openBoot()
+        const target: BootImportTarget = { readColdStorageItem: async () => ({ status: 'missing' }), install: () => new Promise<never>(() => { }) }
+        void pickAtBoot(target, golden('upstream-full.bin'))
+
+        await vi.waitFor(() => { expect(boot.w.store.peek(MARKER_KEY)).not.toBeNull() }, NOTICE_WAIT)
+    })
     test('guard: a cancelled boot import shows no skip notice', async () => {
         const boot = await openBoot()
         refuseBadName(boot)

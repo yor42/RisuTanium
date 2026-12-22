@@ -78,6 +78,23 @@ describe('sweepAllWriteTemps', () => {
         expect(temps()).toEqual([])
     })
 
+    // Compatibility guard (passes before and after the interrupted-restore marker, MC-350): `derived/` is swept for write
+    // temps only, so the exact marker key stays beside a temp that goes.
+    test('keeps the interrupted-restore marker key in derived/ while its temp goes, on the native command and the file plugin route', async () => {
+        const marker = 'derived/restore-interrupted/restore.flag'
+        for (const noOsPlugin of [false, true]) {
+            h.fs.reset()
+            h.desktop.reset()
+            h.switches.noOsPlugin = noOsPlugin
+            h.fs.plant(marker, BYTES)
+            h.fs.plant(`derived/restore-interrupted/${TEMP}`, BYTES)
+
+            await sweepAllWriteTemps()
+
+            expect(h.fs.files.has(marker)).toBe(true)
+            expect(temps()).toEqual([])
+        }
+    })
     test('removes the temp an interrupted write of the cached model data file left in modeldata', async () => {
         h.fs.plant(`modeldata/${TEMP}`, BYTES)
         h.fs.plant('modeldata/openrouter.json', BYTES)

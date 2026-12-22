@@ -123,7 +123,7 @@ async function restoreInto(bytes: Uint8Array, target: MemoryByteStore, opened?: 
     const log: string[] = []
     const backends: SideBackends = { ...fakes.backends, vectors: async () => target }
     const plan = await finishPlanOf(bytes, opened === undefined ? {} : { source: () => opened })
-    await finishRtbRestore(plan, { release: async () => { log.push('release') } }, NO_FACTS, {
+    await finishRtbRestore(plan, { busy: { kind: 'backupLoad', end: () => { } }, release: async () => { log.push('release') } }, NO_FACTS, {
         sideBackends: backends,
         applySide: async (action, body, sideBackends) => {
             const result = await applySideAction(action, body, sideBackends)
