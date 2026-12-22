@@ -375,7 +375,23 @@ $alBothSave = (Get-Content $fxAlBoth -Raw) -replace '</hierarchy>', ((N '' ($dui
 [IO.File]::WriteAllText($fxAlBoth, $alBothSave.TrimEnd(), (New-Object System.Text.UTF8Encoding($false)))
 $fxAlLit = Write-Dump 'allit' (Get-TreeBody $F ('ALLOW ACCESS TO "' + $F.ToUpperInvariant() + '"'))
 $fxAlSave = Write-Dump 'alsave' (Get-TreeBody $F (New-AllowLabel $F) -saveKids (N 'notes.bin' 'android:id/title' 'android.widget.EditText' '[100,300][1300,420]' -Leaf))
+# AL8 to AL10: Note 9 phone 2 writes the same button with the raw double quotes inside a single-quoted attribute, text='ALLOW ACCESS TO "NAME"' (#2723).
+function New-SqDump([string]$file, [string]$crumb, [string]$name, [string]$saveKids = '') {
+    $label = 'ALLOW ACCESS TO "' + $name.ToUpperInvariant() + '"'
+    $p = Write-Dump $file (Get-TreeBody $crumb $label -saveKids $saveKids)
+    $x = (Get-Content $p -Raw).Replace('text="' + $label + '"', 'text=''' + $label + '''')
+    [IO.File]::WriteAllText($p, $x, (New-Object System.Text.UTF8Encoding($false)))
+    $p
+}
+$fxSq = New-SqDump 'sq' $F $F
+$fxSqOther = New-SqDump 'sqother' $F 'adbg-synth-other'
+$fxSqSave = New-SqDump 'sqsave' $F $F (N 'notes.bin' 'android:id/title' 'android.widget.EditText' '[100,300][1300,420]' -Leaf)
 if (Want 'AL') {
+    $r = Invoke-Confirm $F @($fxSq, $fxAllow)
+    $taps = Get-TapCalls
+    Test-Result 'AL8 single-quoted Allow-access attribute (phone 2 dump): exit 0, tree tap on the button, Allow tap' ($r.rc -eq '0' -and $taps.Count -eq 2 -and $taps[0] -eq (Tap-Args $pg[0] '540' '2029') -and (Get-Backs) -eq 0) ('-> ' + $r.rc + ' taps=' + ($taps -join ' | '))
+    Test-TreeRefused 'AL9 another folder in the single-quoted form is refused' $fxSqOther
+    Test-TreeRefused 'AL10 single-quoted form on the save screen (filename field) is refused' $fxSqSave
     $r = Invoke-Confirm $F @($fxAl, $fxAllow)
     $taps = Get-TapCalls
     Test-Result 'AL1 Allow-access wording: exit 0, tree tap on the button, Allow tap, no Back' ($r.rc -eq '0' -and $taps.Count -eq 2 -and $taps[0] -eq (Tap-Args $pg[0] '540' '2029') -and $taps[1] -eq (Tap-Args $pg[0] '911' '1992') -and (Get-Backs) -eq 0) ('-> ' + $r.rc + ' taps=' + ($taps -join ' | '))
