@@ -22,6 +22,8 @@ export function refuseStartWhileNativeRestore(): boolean {
     }
     void Promise.all([import('../../lang'), import('../alert')]).then(([{ language }, { alertToast }]) => {
         alertToast(language.reminders.failSealed)
+    }).catch((error) => {
+        console.warn('The restore refusal could not be shown', error)
     })
     return true
 }
