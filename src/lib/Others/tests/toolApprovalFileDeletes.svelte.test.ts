@@ -79,3 +79,34 @@ describe('T17 the delete card', () => {
         expect(root.querySelector('[data-tool-approval-always]')?.textContent).toBe(language.toolApprovalAllowAlways)
     })
 })
+
+describe('D-T9 grant_card_names_alias_and_assistant: the delete card of an assistant folder grant', () => {
+    const offering = { offerRun: true, runClass: 'folder-delete' as const, offerAlways: true, changeLimit: 12 }
+
+    test('(NR) a Remembered grant card names the folder and words its answers and note for the folder and the assistant, with no Session line', () => {
+        const root = open(viewOf({ ...offering, grantFolder: 'Notes' }))
+
+        expect(root.querySelector('[data-tool-approval-grant-folder]')?.textContent).toBe(`${language.toolApprovalGrantFolder} Notes`)
+        expect(root.querySelector('[data-tool-approval-allow-run]')?.textContent).toBe(language.toolApprovalAllowRunGrantDeletes)
+        expect(root.querySelector('[data-tool-approval-always]')?.textContent).toBe(language.toolApprovalAllowAlwaysGrantDeletes)
+        const note = root.querySelector('[data-tool-approval-file-changes-note]')?.textContent
+        expect(note).toBe(language.toolApprovalGrantDeletesNote(12))
+        expect(note).toContain('Runnable files')
+        expect(root.querySelector('[data-tool-approval-grant-session]')).toBeNull()
+    })
+
+    test('(NR) a Session grant card that offers "always" adds the Session line', () => {
+        const root = open(viewOf({ ...offering, grantFolder: 'Notes', grantSession: true }))
+
+        expect(root.querySelector('[data-tool-approval-grant-session]')?.textContent).toBe(language.toolApprovalGrantSessionNote)
+    })
+
+    test('(CG) without a grant folder the workspace folder delete texts stay', () => {
+        const root = open(viewOf(offering))
+
+        expect(root.querySelector('[data-tool-approval-grant-folder]')).toBeNull()
+        expect(root.querySelector('[data-tool-approval-allow-run]')?.textContent).toBe(language.toolApprovalAllowRunDeletes)
+        expect(root.querySelector('[data-tool-approval-always]')?.textContent).toBe(language.toolApprovalAllowAlwaysFileDeletes)
+        expect(root.querySelector('[data-tool-approval-file-changes-note]')?.textContent).toBe(language.toolApprovalFileDeletesNote(12))
+    })
+})

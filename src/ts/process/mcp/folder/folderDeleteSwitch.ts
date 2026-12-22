@@ -1,17 +1,20 @@
 import type { ByteStore } from 'src/ts/storage/store/contract'
+import { isDesktopTransport } from '../../../storage/tauriByteTransport'
 import type { ToolLoopState } from '../../request/toolLoop'
-import { allowanceKey, endAllowancesOfClass, type AllowanceKey } from '../toolAllowance.svelte'
+import { allowanceKey, endAllowancesFor, endAllowancesOfClass, type AllowanceKey } from '../toolAllowance.svelte'
 import type { CapabilityClass } from '../toolCapability'
+import type { FolderTierSlot } from '../toolGrants'
 import type { FolderBinding, FolderTarget } from './folderApproval'
-import { ceilingAllows, FOLDER_DELETE_KEY, FOLDER_TIER_URL, isFolderDeleteEpoch } from './folderTier'
+import { ceilingAllows, FOLDER_DELETE_KEY, FOLDER_TIER_KEY, FOLDER_TIER_URL, folderGrantScope, folderRunnable, folderTierAllowanceKey, isFolderDeleteEpoch } from './folderTier'
 
 /**
- * The device-wide switch that lets a delete in a workspace's real folder be allowed for a reply or always. It is off by default
- * and grants nothing by itself: a delete is covered only while the switch is on, a saved row or this reply's permission holds,
- * and the delete has an Undo copy. Each turn-on mints a fresh random epoch that is stored with the switch; a saved delete row
- * carries the epoch it was granted under and covers a delete only while that epoch is the current one, so an "always" from an
- * earlier on-period never covers again, whatever the timing of the turn-offs and turn-ons around it. A leaf module for the gate,
- * the grants store and the settings page; the grants store is loaded on demand, only to take the saved rows back.
+ * The device-wide switch that lets a delete in a workspace's real folder or in an assistant's granted folder be allowed for a
+ * reply or always. It is off by default and grants nothing by itself: a delete is covered only while the switch is on, a saved
+ * row or this reply's permission holds, and the delete has an Undo copy. Each turn-on mints a fresh random epoch that is stored
+ * with the switch; a saved delete row carries the epoch it was granted under and covers a delete only while that epoch is the
+ * current one, so an "always" from an earlier on-period never covers again, whatever the timing of the turn-offs and turn-ons
+ * around it. A leaf module for the gate, the grants store and the settings page; the grants store is loaded on demand only to
+ * take the saved rows back, and the folder grants module only to clear the grants' saved delete slots natively at turn-off.
  */
 
 /** The device-local key of the switch. Never in the database, a `.bin` or a `.rtb`. */
@@ -106,6 +109,20 @@ export function endFolderDeleteCover(): void {
     endAllowancesOfClass(FOLDER_TIER_URL, FOLDER_DELETE_KEY)
 }
 
+/**
+ * Ends the "this reply" permissions of one assistant folder grant in every run: its file changes, its deletes, or both when `slot`
+ * is absent. Synchronous; the caller runs it right before the native call that removes the grant's saved approval or the grant.
+ */
+export function endFolderGrantAllowances(grant: string, slot?: FolderTierSlot): void {
+    const scope = folderGrantScope(grant)
+    if (slot === undefined || slot === FOLDER_TIER_KEY) {
+        endAllowancesFor(folderTierAllowanceKey(scope))
+    }
+    if (slot === undefined || slot === FOLDER_DELETE_KEY) {
+        endAllowancesFor(folderDeleteAllowanceKey(scope))
+    }
+}
+
 /** This page's switch goes off now, before anything is saved: the page reads off until it turns the switch on itself. Synchronous. */
 export function noteFolderDeleteSwitchOff(): void {
     heldOff = true
@@ -136,18 +153,38 @@ async function takeBackDeleteRows(exceptEpoch?: string): Promise<boolean> {
 }
 
 /**
+ * Clears the saved delete approval of every assistant folder grant natively; true when that was done or the page has no grants
+ * (off the desktop app the grants module is never loaded). Never throws.
+ */
+async function clearGrantDeleteRows(): Promise<boolean> {
+    if (!isDesktopTransport()) {
+        return true
+    }
+    try {
+        const { clearFolderGrantsDeleteAlways } = await import('./folderGrants')
+        const result = await clearFolderGrantsDeleteAlways()
+        return result.ok === false ? result.code === 'folder-unsupported' : result.kept
+    } catch (error) {
+        console.error('Folder: Failed to clear the saved file delete approvals of folder access:', error)
+        return false
+    }
+}
+
+/**
  * Turns the switch on or off from the settings page. Off takes effect at once in memory, ends every delete permission, saves
- * the off and takes the saved delete rows back; it reports false when the off or the removal could not be saved. On mints a fresh
- * epoch and queues its write at once, so it never waits for the grants store: an off or a reset requested after it writes later
- * and wins, and one requested before it makes it write nothing. Rows of earlier epochs are then taken back as cleanup; they never
- * cover a delete, so the cleanup's outcome does not change the result. False when the switch could not be saved or an off came first.
+ * the off, takes the saved delete rows back and clears the saved delete approvals of assistant folder grants; it reports false
+ * when the off, the removal or the clear could not be saved. On mints a fresh epoch and queues its write at once, so it never
+ * waits for the grants store: an off or a reset requested after it writes later and wins, and one requested before it makes it
+ * write nothing. Rows of earlier epochs are then taken back as cleanup; they never cover a delete, so the cleanup's outcome does
+ * not change the result. False when the switch could not be saved or an off came first.
  */
 export async function setFolderDeleteSwitch(on: boolean): Promise<boolean> {
     if (!on) {
         noteFolderDeleteSwitchOff()
         const saved = await serialized(() => writeSwitchNow(null))
         const removed = await takeBackDeleteRows()
-        return saved && removed
+        const cleared = await clearGrantDeleteRows()
+        return saved && removed && cleared
     }
     const startedAt = offs
     const epoch = mintEpoch()
@@ -195,9 +232,20 @@ export function writeFolderDeleteSwitchOff(store: ByteStore): Promise<boolean> {
 /**
  * Whether a delete may be covered or offered by the delete tier: the workspace's own folder, a call of the delete class (an
  * instruction file is escalated and never covered), an Undo copy kept, and the ceiling's yes. There is no runnable rule: the
- * Undo copy is the condition. The switch and the saved row are asked separately, at the gate.
+ * Undo copy is the condition. The switch and the saved row are asked separately, at the gate. An assistant folder grant is
+ * stricter: it also needs a grant that is not Once and holds the delete right, and a runnable file keeps its card.
  */
 export function folderDeleteEligible(target: FolderTarget, cap: CapabilityClass, base: CapabilityClass, binding: FolderBinding, toolLoop: ToolLoopState | undefined): boolean {
+    if (target.kind === 'grant') {
+        return cap === FOLDER_DELETE_KEY
+            && base === FOLDER_DELETE_KEY
+            && target.entry.duration !== 'once'
+            && target.entry.rights.includes('delete')
+            && binding.op === 'delete'
+            && binding.undo === 'keep'
+            && !folderRunnable(binding)
+            && ceilingAllows(toolLoop, { cap, url: FOLDER_TIER_URL, ws: folderGrantScope(target.entry.grant) })
+    }
     return target.kind === 'root'
         && cap === FOLDER_DELETE_KEY
         && base === FOLDER_DELETE_KEY

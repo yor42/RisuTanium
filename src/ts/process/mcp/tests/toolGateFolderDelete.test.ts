@@ -53,6 +53,7 @@ import { folderArgsChangedText } from '../folder/folderApproval'
 import { endFolderDeleteCover, FOLDER_DELETE_SWITCH_KEY, resetFolderDeleteSwitchForTests, setFolderDeleteSwitch } from '../folder/folderDeleteSwitch'
 import { NOT_APPROVED } from '../risuaccess/approvalBinding'
 import { addRoot, createRig, readIndexOf, type Rig } from '../folder/tests/folderUndoRig'
+import { RejectWith } from '../folder/tests/folderWire'
 
 const FOLDER = 'internal:folder'
 const ALL_TOOLS = ['folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_edit', 'folder_move', 'folder_delete']
@@ -1001,6 +1002,39 @@ describe('T-extra a row for another folder is stale and the unreachable grant pa
     test('(CG) the per-tool grant path never writes a delete row for the folder client', async () => {
         expect(await addToolGrant('ws1', FOLDER, 'folder_delete')).toBe(false)
         expect(await addToolGrant('ws1', FOLDER, 'folder-delete')).toBe(false)
+    })
+})
+
+describe('D-T5d switch_off_reports_native_clear: the off also clears the saved delete approvals of assistant folder grants', () => {
+    const clears = () => rig.fw.callsOf('folder_grants_clear_delete_always')
+
+    function answerClear(reply: unknown): void {
+        const inner = rig.fw.reply
+        rig.fw.reply = (cmd, args, options) => cmd === 'folder_grants_clear_delete_always' ? reply : inner(cmd, args, options)
+    }
+
+    test('(NR) a clear the native side did not keep reports failure', async () => {
+        setSwitch(ON_BYTES)
+        answerClear({ kept: false })
+
+        expect(await setFolderDeleteSwitch(false)).toBe(false)
+        expect(clears()).toHaveLength(1)
+    })
+
+    test('(NR) a clear the native side refused reports failure', async () => {
+        setSwitch(ON_BYTES)
+        answerClear(new RejectWith('io'))
+
+        expect(await setFolderDeleteSwitch(false)).toBe(false)
+        expect(clears()).toHaveLength(1)
+    })
+
+    test('(NR) a kept clear reports success, sent exactly once', async () => {
+        setSwitch(ON_BYTES)
+
+        expect(await setFolderDeleteSwitch(false)).toBe(true)
+        expect(clears()).toHaveLength(1)
+        expect(dec(rig.store.files.get(FOLDER_DELETE_SWITCH_KEY)!)).toBe(OFF_BYTES)
     })
 })
 

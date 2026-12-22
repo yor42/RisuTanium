@@ -36,6 +36,10 @@ export type ToolApprovalRequest = {
         capReached?: number
         /** Set on a folder card that offers the file-changes answers: the reply's count the note names. */
         changeLimit?: number
+        /** Display only. Set on every card of an assistant folder grant: the folder's alias, with its bidi controls escaped. */
+        grantFolder?: string
+        /** Display only. Set on a grant card of a Session grant that offers "always": that "always" ends with the session. */
+        grantSession?: boolean
     }
 }
 

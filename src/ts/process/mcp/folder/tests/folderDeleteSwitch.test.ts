@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
-import { newToolLoop } from '../../../request/toolLoop'
+import { newToolLoop, type ToolLoopGrantEntry } from '../../../request/toolLoop'
 import type { FolderBinding, FolderTarget } from '../folderApproval'
 
 const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
@@ -218,7 +218,12 @@ describe('T13 the clear writer', () => {
 
 describe('eligibility of a delete', () => {
     const root = { kind: 'root', folder: { workspaceId: 'ws1', canon: 'C:\\work\\proj' } } as FolderTarget
-    const grant = { kind: 'grant', entry: {} } as unknown as FolderTarget
+    const grantEntry = (over: Partial<ToolLoopGrantEntry> = {}): ToolLoopGrantEntry => ({
+        alias: 'docs', grant: 'g'.repeat(32), handle: 'h'.repeat(32), rights: ['discover', 'read', 'delete'], rootKey: 'r'.repeat(64), sub: { kind: 'assistant', id: 'asst1' }, duration: 'session', ...over,
+    })
+    const grantOf = (over: Partial<ToolLoopGrantEntry> = {}): FolderTarget => ({ kind: 'grant', entry: grantEntry(over) })
+    // A grant without the delete right: the root rules alone would let its delete through.
+    const grant = grantOf({ rights: ['discover', 'read'] })
     const binding = (over: Partial<FolderBinding> = {}) => ({ op: 'delete', undo: 'keep', ...over }) as FolderBinding
     const loop = newToolLoop(null)
 
@@ -245,6 +250,83 @@ describe('eligibility of a delete', () => {
         expect(a.folderDeleteEligible(root, 'folder-delete', 'folder-delete', binding({ rels: ['run.bat'] }), loop)).toBe(true)
         expect(a.folderDeleteEligible(root, 'folder-delete', 'folder-delete', binding(), ceilingNo)).toBe(false)
         expect(a.folderDeleteEligible(root, 'folder-delete', 'folder-delete', binding(), ceilingThrows)).toBe(false)
+    })
+
+    test('(NR) D-T3a once_never_covered: a Session or Remembered grant with the delete right is eligible, a Once grant never is', async () => {
+        const a = await page()
+
+        expect(a.folderDeleteEligible(grantOf(), 'folder-delete', 'folder-delete', binding({ afterBytes: null, rels: ['a.txt'] }), loop)).toBe(true)
+        expect(a.folderDeleteEligible(grantOf({ duration: 'remembered' }), 'folder-delete', 'folder-delete', binding({ afterBytes: null, rels: ['a.txt'] }), loop)).toBe(true)
+        expect(a.folderDeleteEligible(grantOf({ duration: 'once' }), 'folder-delete', 'folder-delete', binding({ afterBytes: null, rels: ['a.txt'] }), loop)).toBe(false)
+    })
+
+    test('(NR) D-T3b runnable_and_no_undo_copy_carded (delete slot): a runnable file, an execute bit, no Undo copy, an instruction file and a missing right each keep the card', async () => {
+        const a = await page()
+        const clean = binding({ afterBytes: null, rels: ['a.txt'] })
+
+        expect(a.folderDeleteEligible(grantOf(), 'folder-delete', 'folder-delete', clean, loop)).toBe(true)
+        expect(a.folderDeleteEligible(grantOf(), 'folder-delete', 'folder-delete', binding({ afterBytes: null, rels: ['x.sh'] }), loop)).toBe(false)
+        expect(a.folderDeleteEligible(grantOf(), 'folder-delete', 'folder-delete', binding({ afterBytes: null, rels: ['a.txt'], preMode: 0o755 }), loop)).toBe(false)
+        expect(a.folderDeleteEligible(grantOf(), 'folder-delete', 'folder-delete', binding({ afterBytes: null, rels: ['a.txt'], preMode: 0o644 }), loop)).toBe(true)
+        expect(a.folderDeleteEligible(grantOf(), 'folder-delete', 'folder-delete', binding({ afterBytes: null, rels: ['a.txt'], undo: 'no-copy' }), loop)).toBe(false)
+        expect(a.folderDeleteEligible(grantOf(), 'instruction-write', 'folder-delete', clean, loop)).toBe(false)
+        expect(a.folderDeleteEligible(grantOf({ rights: ['discover', 'read', 'modify'] }), 'folder-delete', 'folder-delete', clean, loop)).toBe(false)
+    })
+
+    test('(NR) the ceiling of a grant delete is asked for the grant scope', async () => {
+        const a = await page()
+        const asked: string[] = []
+        const ceiling = newToolLoop(null)
+        ceiling.authorityCeiling = (request) => {
+            asked.push(request.ws)
+            return false
+        }
+
+        expect(a.folderDeleteEligible(grantOf(), 'folder-delete', 'folder-delete', binding({ afterBytes: null, rels: ['a.txt'] }), ceiling)).toBe(false)
+        expect(asked).toEqual([`grant:${'g'.repeat(32)}`])
+    })
+})
+
+describe('the permissions of one assistant folder grant', () => {
+    test('(NR) ending one grant ends its file-changes and delete permissions in every run and leaves another grant and the workspace ones', async () => {
+        const a = await page()
+        const allowance = await import('../../toolAllowance.svelte')
+        const tier = await import('../folderTier')
+        const one = newToolLoop(null)
+        const two = newToolLoop(null)
+        const keys = (grant: string) => [tier.folderTierAllowanceKey(tier.folderGrantScope(grant)), a.folderDeleteAllowanceKey(tier.folderGrantScope(grant))]
+        for (const loop of [one, two]) {
+            for (const key of [...keys('g1'), ...keys('g2'), a.folderDeleteAllowanceKey('ws1')]) allowance.grantAllowance(loop, key)
+        }
+
+        a.endFolderGrantAllowances('g1', 'folder-write')
+        expect(allowance.hasAllowance(one, keys('g1')[0])).toBe(false)
+        expect(allowance.hasAllowance(one, keys('g1')[1])).toBe(true)
+
+        a.endFolderGrantAllowances('g1')
+        for (const loop of [one, two]) {
+            expect(keys('g1').map((key) => allowance.hasAllowance(loop, key))).toEqual([false, false])
+            expect(keys('g2').map((key) => allowance.hasAllowance(loop, key))).toEqual([true, true])
+            expect(allowance.hasAllowance(loop, a.folderDeleteAllowanceKey('ws1'))).toBe(true)
+        }
+    })
+})
+
+describe('D-T5d switch_off_reports_native_clear (off the desktop app)', () => {
+    test('(NR) off the desktop app the off succeeds without loading the grants module', async () => {
+        const loaded: string[] = []
+        vi.doMock('../folderGrants', () => {
+            loaded.push('folderGrants')
+            return { clearFolderGrantsDeleteAlways: async () => ({ ok: false, code: 'io' }) }
+        })
+        try {
+            const a = await page()
+
+            expect(await a.setFolderDeleteSwitch(false)).toBe(true)
+            expect(loaded).toEqual([])
+        } finally {
+            vi.doUnmock('../folderGrants')
+        }
     })
 })
 

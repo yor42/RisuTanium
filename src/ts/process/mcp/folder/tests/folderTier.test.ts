@@ -5,16 +5,18 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
-import { newToolLoop } from '../../../request/toolLoop'
-import type { FolderBinding } from '../folderApproval'
+import { newToolLoop, type ToolLoopGrantEntry } from '../../../request/toolLoop'
+import { folderWriteRightOf, type FolderBinding, type FolderTarget } from '../folderApproval'
+import type { FolderGrantView } from '../folderGrants'
+import type { FolderRight } from '../folderRights'
 
 const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
 
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
 
 import {
-    ceilingAllows, FOLDER_CHANGE_LIMIT_DEFAULT, FOLDER_CHANGE_LIMIT_KEY, folderChangeLimitOf, folderRunnable, folderTierEligible,
-    readFolderChangeLimit, reserveFolderCover, writeFolderChangeLimit,
+    ceilingAllows, FOLDER_CHANGE_LIMIT_DEFAULT, FOLDER_CHANGE_LIMIT_KEY, folderChangeLimitOf, folderGrantScope, folderRunnable, folderTierEligible,
+    folderTierRightOf, grantAlwaysState, readFolderChangeLimit, reserveFolderCover, writeFolderChangeLimit,
 } from '../folderTier'
 
 const enc = (text: string) => new TextEncoder().encode(text)
@@ -95,7 +97,6 @@ describe('the ceiling', () => {
     test('(D) eligibility needs the root target, the tier class, an Undo copy, nothing runnable and the ceiling', () => {
         const loop = newToolLoop(null)
         const root = { kind: 'root' as const, folder: { workspaceId: 'ws1', canon: 'C:\\x' } }
-        const grant = { kind: 'grant' as const, entry: { alias: 'a', handle: 'h', rootKey: 'r', duration: 'session' as const, rights: [], sub: { kind: 'chat' as const, id: '1' }, grant: 'g' } }
 
         expect(folderTierEligible(root, 'folder-write', 'folder-write', binding(), loop)).toBe(true)
         expect(folderTierEligible(root, 'instruction-write', 'folder-write', binding(), loop)).toBe(false)
@@ -106,7 +107,94 @@ describe('the ceiling', () => {
         expect(folderTierEligible(root, 'folder-write', 'folder-write', binding({ rels: ['a.bat'] }), loop)).toBe(false)
         loop.authorityCeiling = () => false
         expect(folderTierEligible(root, 'folder-write', 'folder-write', binding(), loop)).toBe(false)
-        expect(folderTierEligible(grant as never, 'folder-write', 'folder-write', binding(), newToolLoop(null))).toBe(false)
+    })
+})
+
+const EDIT_RIGHTS: readonly FolderRight[] = ['discover', 'read', 'create', 'modify', 'move', 'delete']
+
+function grantEntry(over: Partial<ToolLoopGrantEntry> = {}): ToolLoopGrantEntry {
+    return { alias: 'docs', grant: 'g'.repeat(32), handle: 'h'.repeat(32), rights: EDIT_RIGHTS, rootKey: 'r'.repeat(64), sub: { kind: 'assistant', id: 'asst1' }, duration: 'session', ...over }
+}
+
+const grantOf = (over: Partial<ToolLoopGrantEntry> = {}): FolderTarget => ({ kind: 'grant', entry: grantEntry(over) })
+
+describe('D-T3 the file-changes tier of an assistant folder grant', () => {
+    test('(NR) D-T3a once_never_covered: a Session or Remembered grant is eligible, a Once grant never is', () => {
+        const loop = newToolLoop(null)
+
+        expect(folderTierEligible(grantOf(), 'folder-write', 'folder-write', binding(), loop)).toBe(true)
+        expect(folderTierEligible(grantOf({ duration: 'remembered' }), 'folder-write', 'folder-write', binding(), loop)).toBe(true)
+        expect(folderTierEligible(grantOf({ duration: 'once' }), 'folder-write', 'folder-write', binding(), loop)).toBe(false)
+    })
+
+    test('(NR) D-T3b runnable_and_no_undo_copy_carded (changes slot): each case is not eligible and the matching clean binding is', () => {
+        const loop = newToolLoop(null)
+        const eligible = (target: FolderTarget, over: Partial<FolderBinding>, cap: 'folder-write' | 'instruction-write' = 'folder-write') => folderTierEligible(target, cap, 'folder-write', binding(over), loop)
+
+        expect(eligible(grantOf(), {})).toBe(true)
+        expect(eligible(grantOf(), { rels: ['x.sh'] })).toBe(false)
+        expect(eligible(grantOf(), { rels: ['x.txt'] })).toBe(true)
+        expect(eligible(grantOf(), { afterBytes: enc('#!/bin/sh\n') })).toBe(false)
+        expect(eligible(grantOf(), { op: 'replace', preMode: 0o755 })).toBe(false)
+        expect(eligible(grantOf(), { op: 'replace', preMode: 0o644 })).toBe(true)
+        expect(eligible(grantOf(), { undo: 'no-copy' })).toBe(false)
+        expect(eligible(grantOf(), { undo: 'off' })).toBe(false)
+        expect(eligible(grantOf(), {}, 'instruction-write')).toBe(false)
+        expect(eligible(grantOf({ rights: ['discover', 'read', 'modify'] }), {})).toBe(false)
+        expect(eligible(grantOf({ rights: ['discover', 'read', 'create'] }), {})).toBe(true)
+    })
+
+    test('(NR) D-T3c tier_right_of_matches_write_right_of: each op needs the same right as the write rule, and a create on a modify-only grant is not eligible', () => {
+        for (const op of ['create', 'replace', 'move', 'delete'] as const) {
+            expect(folderTierRightOf(op), op).toBe(folderWriteRightOf(op))
+        }
+        const loop = newToolLoop(null)
+        expect(folderTierEligible(grantOf({ rights: ['read', 'modify'] }), 'folder-write', 'folder-write', binding({ op: 'create' }), loop)).toBe(false)
+        expect(folderTierEligible(grantOf({ rights: ['read', 'modify'] }), 'folder-write', 'folder-write', binding({ op: 'replace' }), loop)).toBe(true)
+        expect(folderTierEligible(grantOf({ rights: ['read', 'create'] }), 'folder-write', 'folder-write', binding({ op: 'move', rels: ['a.txt', 'b.txt'], afterBytes: null }), loop)).toBe(false)
+    })
+
+    test('(NR) D-T1b ceiling_sees_grant_scope: the ceiling is asked for the grant scope, never a workspace, and its no ends the eligibility', () => {
+        const loop = newToolLoop(null)
+        const asked: string[] = []
+        loop.authorityCeiling = (request) => {
+            asked.push(request.ws)
+            return false
+        }
+
+        expect(folderTierEligible(grantOf(), 'folder-write', 'folder-write', binding(), loop)).toBe(false)
+        expect(asked).toEqual([folderGrantScope('g'.repeat(32))])
+        expect(folderGrantScope('abc')).toBe('grant:abc')
+    })
+})
+
+describe('the saved "always" of a grant (native row)', () => {
+    const EPOCH = 'e'.repeat(32)
+
+    function view(over: Partial<FolderGrantView> = {}): FolderGrantView {
+        return {
+            id: 'g'.repeat(32), subject: { kind: 'assistant', id: 'asst1' }, label: 'docs', canon: 'C:\\docs', rights: [...EDIT_RIGHTS], duration: 'session',
+            state: 'ok', at: 1, name: null, auto: null, always: { changes: true, delete: EPOCH }, ...over,
+        }
+    }
+
+    test('(NR) the changes slot is active only for this subject, an ok state, the needed right and no Once on either side', () => {
+        expect(grantAlwaysState(view(), grantEntry(), 'changes', 'modify', null)).toBe('active')
+        expect(grantAlwaysState(view({ always: { changes: false, delete: null } }), grantEntry(), 'changes', 'modify', null)).toBe('none')
+        expect(grantAlwaysState(undefined, grantEntry(), 'changes', 'modify', null)).toBe('none')
+        expect(grantAlwaysState(view({ subject: { kind: 'assistant', id: 'other' } }), grantEntry(), 'changes', 'modify', null)).toBe('none')
+        expect(grantAlwaysState(view({ subject: { kind: 'utility-task', id: 'asst1' } }), grantEntry(), 'changes', 'modify', null)).toBe('none')
+        expect(grantAlwaysState(view({ state: 'root-missing' }), grantEntry(), 'changes', 'modify', null)).toBe('none')
+        expect(grantAlwaysState(view({ rights: ['read', 'create'] }), grantEntry(), 'changes', 'modify', null)).toBe('none')
+        expect(grantAlwaysState(view({ duration: 'once' }), grantEntry(), 'changes', 'modify', null)).toBe('none')
+        expect(grantAlwaysState(view(), grantEntry({ duration: 'once' }), 'changes', 'modify', null)).toBe('none')
+    })
+
+    test('(NR) the delete slot is active under the same epoch, stale under another and none when unset', () => {
+        expect(grantAlwaysState(view(), grantEntry(), 'delete', 'delete', EPOCH)).toBe('active')
+        expect(grantAlwaysState(view(), grantEntry(), 'delete', 'delete', 'f'.repeat(32))).toBe('stale')
+        expect(grantAlwaysState(view({ always: { changes: true, delete: null } }), grantEntry(), 'delete', 'delete', EPOCH)).toBe('none')
+        expect(grantAlwaysState(view({ rights: ['read'] }), grantEntry(), 'delete', 'delete', EPOCH)).toBe('none')
     })
 })
 

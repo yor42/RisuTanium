@@ -1,12 +1,14 @@
-import type { ToolLoopState } from '../../request/toolLoop'
+import type { ToolLoopGrantEntry, ToolLoopState } from '../../request/toolLoop'
 import { allowanceKey, type AllowanceKey } from '../toolAllowance.svelte'
 import type { CapabilityClass } from '../toolCapability'
 import type { FolderBinding, FolderTarget } from './folderApproval'
+import type { FolderGrantView } from './folderGrants'
+import type { FolderRight } from './folderRights'
 
 /**
- * The file-changes tier of a workspace folder (#2411): what lets a change that has an Undo copy and is not runnable skip its
- * card, for one reply or from a saved row, up to a count per reply. A leaf module for the gate, the grants store and the
- * settings list; it loads no journal and no native backend.
+ * The file-changes tier of a workspace folder (#2411) and of an assistant's granted folder (#2510): what lets a change that has
+ * an Undo copy and is not runnable skip its card, for one reply or from a saved row, up to a count per reply. A leaf module for
+ * the gate, the grants store and the settings list; it loads no journal and no native backend.
  */
 
 /** The class of the tier and the slot of its saved row under `internal:folder`; no folder tool is named like it. */
@@ -33,6 +35,49 @@ export const FOLDER_CHANGE_LIMIT_MAX = 50
 /** The allowance of the tier in one workspace: the one a "this reply" answer holds. */
 export function folderTierAllowanceKey(workspaceId: string): AllowanceKey {
     return allowanceKey(workspaceId, FOLDER_TIER_KEY, FOLDER_TIER_URL)
+}
+
+/**
+ * The scope an assistant folder grant is covered, counted against the ceiling and keyed under: the one definition both tiers,
+ * their allowance keys and the stale-row report use for a grant, so a grant never answers for a workspace or for another grant.
+ */
+export function folderGrantScope(grant: string): string {
+    return `grant:${grant}`
+}
+
+/** The right a change of this op needs; kept equal to `folderWriteRightOf` so this module keeps only type imports from the folder modules. */
+export function folderTierRightOf(op: FolderBinding['op']): FolderRight {
+    switch (op) {
+        case 'create':
+            return 'create'
+        case 'replace':
+            return 'modify'
+        case 'move':
+            return 'move'
+        default:
+            return 'delete'
+    }
+}
+
+/**
+ * What a grant's saved "always" of one slot is worth for this call, read from the native list: `active` covers, `stale` is a
+ * delete slot stamped under another turn-on of the delete switch and covers nothing, `none` is no saved approval. Only the
+ * row of this very grant and subject, in state `ok`, with the right the change needs and neither side Once, can hold one.
+ */
+export function grantAlwaysState(view: FolderGrantView | undefined, entry: ToolLoopGrantEntry, slot: 'changes' | 'delete', right: FolderRight, epoch: string | null): 'active' | 'stale' | 'none' {
+    if (view === undefined || view.subject.kind !== entry.sub.kind || view.subject.id !== entry.sub.id) {
+        return 'none'
+    }
+    if (view.duration === 'once' || entry.duration === 'once' || view.state !== 'ok' || !view.rights.includes(right)) {
+        return 'none'
+    }
+    if (slot === 'changes') {
+        return view.always.changes ? 'active' : 'none'
+    }
+    if (view.always.delete === null) {
+        return 'none'
+    }
+    return view.always.delete === epoch ? 'active' : 'stale'
 }
 
 /** The extensions of a runnable name, lower case: programs and installers, scripts, shortcuts and the script hosts of Windows. */
@@ -94,9 +139,19 @@ export function ceilingAllows(state: ToolLoopState | undefined, request: { cap: 
 
 /**
  * Whether a change may be covered or offered by the tier: the workspace's own folder, a call of the tier's own class (an
- * instruction file is escalated and never covered), an Undo copy kept, nothing runnable, and the ceiling's yes.
+ * instruction file is escalated and never covered), an Undo copy kept, nothing runnable, and the ceiling's yes. An assistant
+ * folder grant also needs a grant that is not Once and holds the right the change needs; its ceiling is asked for the grant's scope.
  */
 export function folderTierEligible(target: FolderTarget, cap: CapabilityClass, base: CapabilityClass, binding: FolderBinding, toolLoop: ToolLoopState | undefined): boolean {
+    if (target.kind === 'grant') {
+        return cap === FOLDER_TIER_KEY
+            && base === FOLDER_TIER_KEY
+            && target.entry.duration !== 'once'
+            && target.entry.rights.includes(folderTierRightOf(binding.op))
+            && binding.undo === 'keep'
+            && !folderRunnable(binding)
+            && ceilingAllows(toolLoop, { cap, url: FOLDER_TIER_URL, ws: folderGrantScope(target.entry.grant) })
+    }
     return target.kind === 'root'
         && cap === FOLDER_TIER_KEY
         && base === FOLDER_TIER_KEY

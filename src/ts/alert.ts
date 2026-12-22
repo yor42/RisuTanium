@@ -86,6 +86,10 @@ export interface ToolApprovalView {
     capReached?: number
     /** Set on a folder card that offers the file-changes answers: the per-reply count the note names. */
     changeLimit?: number
+    /** Display only. Set on every card of an assistant folder grant: the folder's alias, escaped. The card names it and words its answers for it. */
+    grantFolder?: string
+    /** Display only. Set on a Session grant's card that offers "always": the card says that "always" ends with the session. */
+    grantSession?: boolean
 }
 
 /**
