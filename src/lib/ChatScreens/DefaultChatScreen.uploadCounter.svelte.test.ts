@@ -57,18 +57,6 @@ vi.mock('./Suggestion.svelte', () => ({ default: () => ({ destroy: () => {} }) }
 vi.mock('../UI/MainMenu.svelte', () => ({ default: () => ({ destroy: () => {} }) }))
 vi.mock('./CreatorQuote.svelte', () => ({ default: () => ({ destroy: () => {} }) }))
 
-class DeferredFileReader {
-    static instances: DeferredFileReader[] = []
-    static throwOnRead = false
-    onload: ((event: { target: { result: ArrayBuffer } }) => void) | null = null
-    onerror: (() => void) | null = null
-    onabort: (() => void) | null = null
-    constructor() { DeferredFileReader.instances.push(this) }
-    readAsArrayBuffer(_file: File): void {
-        if (DeferredFileReader.throwOnRead) throw new Error('read failed')
-    }
-}
-
 function deferred<T>() {
     let resolve!: (value: T) => void
     const promise = new Promise<T>((yes) => { resolve = yes })
@@ -96,13 +84,17 @@ function installChat(): void {
     selectedCharID.set(0)
 }
 
-function paste(target: HTMLElement): DeferredFileReader {
+function paste(target: HTMLElement, clipboard: { items: unknown[], types?: string[] }): Event {
     const textarea = target.querySelector<HTMLTextAreaElement>('textarea.text-input-area')!
     const event = new Event('paste', { bubbles: true, cancelable: true })
-    const file = new File([new Uint8Array([1])], 'image.png', { type: 'image/png' })
-    Object.defineProperty(event, 'clipboardData', { value: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }] } })
+    Object.defineProperty(event, 'clipboardData', { value: clipboard })
     textarea.dispatchEvent(event)
-    return DeferredFileReader.instances.at(-1)!
+    return event
+}
+
+function fileItem(name: string, type: string) {
+    const file = new File([new Uint8Array([1])], name, { type })
+    return { kind: 'file', type, getAsFile: () => file }
 }
 
 let target: HTMLElement
@@ -110,9 +102,6 @@ let instance: ReturnType<typeof mount>
 
 beforeEach(() => {
     installChat()
-    vi.stubGlobal('FileReader', DeferredFileReader)
-    DeferredFileReader.instances = []
-    DeferredFileReader.throwOnRead = false
     vi.mocked(postChatFile).mockReset()
     vi.mocked(postChatFile).mockResolvedValue([])
     target = document.createElement('div')
@@ -127,16 +116,13 @@ afterEach(async () => {
     vi.unstubAllGlobals()
 })
 
-describe('T20 paste upload counter at the real call site', () => {
-    it('blocks from reader start through the onload upload and settles in finally', async () => {
+describe('classic chat paste', () => {
+    it('blocks while a pasted image uploads and settles when it resolves', async () => {
         const gate = deferred<[]>()
         vi.mocked(postChatFile).mockReturnValueOnce(gate.promise)
-        const reader = paste(target)
+        paste(target, { items: [fileItem('image.png', 'image/png')] })
         expect(pendingChatFileUploads()).toBeGreaterThan(0)
         expect(shellFlipBlocker()?.reasonKey).toBe('chatShellFlipRefusedUploading')
-        reader.onload?.({ target: { result: new ArrayBuffer(1) } })
-        await tick()
-        expect(pendingChatFileUploads()).toBeGreaterThan(0)
         gate.resolve([])
         await tick()
         await tick()
@@ -144,22 +130,18 @@ describe('T20 paste upload counter at the real call site', () => {
         expect(shellFlipBlocker()).toBeNull()
     })
 
-    it.each(['onerror', 'onabort'] as const)('%s settles the reader count', (terminal) => {
-        const reader = paste(target)
-        expect(shellFlipBlocker()?.reasonKey).toBe('chatShellFlipRefusedUploading')
-        reader[terminal]?.()
-        expect(pendingChatFileUploads()).toBe(0)
+    it('attaches a pasted non-image file the picker supports', async () => {
+        const event = paste(target, { items: [fileItem('notes.txt', 'text/plain')], types: ['Files'] })
+        await tick()
+        expect(event.defaultPrevented).toBe(true)
+        expect(vi.mocked(postChatFile)).toHaveBeenCalledTimes(1)
+        expect(vi.mocked(postChatFile).mock.calls[0][0]).toMatchObject({ name: 'notes.txt' })
     })
 
-    it('settles the count when readAsArrayBuffer throws synchronously', () => {
-        DeferredFileReader.throwOnRead = true
-        const preventUncaught = (event: ErrorEvent) => event.preventDefault()
-        window.addEventListener('error', preventUncaught)
-        try {
-            paste(target)
-        } finally {
-            window.removeEventListener('error', preventUncaught)
-        }
-        expect(pendingChatFileUploads()).toBe(0)
+    it('leaves a paste with no files to the textarea', async () => {
+        const event = paste(target, { items: [{ kind: 'string', type: 'text/plain' }], types: ['text/plain'] })
+        await tick()
+        expect(event.defaultPrevented).toBe(false)
+        expect(vi.mocked(postChatFile)).not.toHaveBeenCalled()
     })
 })
