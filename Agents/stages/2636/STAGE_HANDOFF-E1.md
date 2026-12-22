@@ -38,4 +38,5 @@
   - If one `run_open` names a grant twice, only the first handle is armed, while TS `grantRunEntries` keeps the last handle per id. This is fail-safe: no card is skipped for it.
   - On Remembered, an unchanged auto-only lower answers `kept: true` without writing. Do not read `kept` from a no-op lower as "saved".
   - Recorded under AR-2 (MC-12926): `folder_write` creates missing parent folders, so an auto create under `X.app/...` makes a directory with a runnable-looking name. Nothing is made executable (MC-15190).
+- **Merge with main (Android SAF writes, #2591):** the Android SAF `write_op` refuses `auto: true` as `invalid` before any I/O, because Android has no grant with an allowance. A test pins it. An independent re-check of the merge passed, and the aarch64-linux-android `cargo check` ran clean.
 - **Next stage:** E2 #2677 (auto-create opt-in and card skip), after E1, D #2675 and G #2674. It consumes `HandleView.auto` and `folder_write auto:true`.
