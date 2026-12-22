@@ -16,6 +16,12 @@ const box = vi.hoisted(() => ({
     mobile: false,
     events: [] as ({ embed: number } | { yield: string[] })[],
     fetchInputs: [] as string[][],
+    customModel: '',
+}))
+
+// The Voyage counter is a seam: a test that counts through it sets the token count of each text here.
+const voyageBox = vi.hoisted(() => ({
+    countVoyageTokens: vi.fn(async (text: string) => text.length),
 }))
 
 const pipelineBox = vi.hoisted(() => ({
@@ -45,7 +51,10 @@ vi.mock('src/ts/storage/saveYield', () => ({
     },
 }))
 vi.mock('src/ts/storage/database.svelte', () => ({
-    getDatabase: () => ({ hypaModel: undefined, hypaCustomSettings: {}, supaMemoryKey: '' }),
+    getDatabase: () => ({ hypaModel: undefined, hypaCustomSettings: { model: box.customModel }, supaMemoryKey: '' }),
+}))
+vi.mock('src/ts/tokenizerInstance', () => ({
+    countVoyageTokens: (text: string) => voyageBox.countVoyageTokens(text),
 }))
 vi.mock('src/ts/globalApi.svelte', () => ({
     globalFetch: async (_url: string, args: { body: { input: string[] } }) => {
@@ -91,6 +100,8 @@ beforeEach(() => {
     box.mobile = false
     box.events.length = 0
     box.fetchInputs.length = 0
+    box.customModel = ''
+    voyageBox.countVoyageTokens.mockReset().mockImplementation(async (text: string) => text.length)
     store.items.clear()
     pipelineBox.extractor.mockClear()
     pipelineBox.pipeline.mockReset().mockImplementation(async () => Object.assign(pipelineBox.extractor, { dispose: async () => {} }))
@@ -223,6 +234,65 @@ describe('local embedding batches in HypaProcessorV2', () => {
         for (let i = 0; i < 7; i++) {
             expect(processor.vectors.get(`id${i}`)?.embedding[0]).toBe(i + 1)
         }
+    })
+})
+
+describe('remote document batches stay under the per-request token budget', () => {
+    // Distinct texts of 60,000 ASCII bytes: any two exceed the 110,000 budget, one never does.
+    const bigTexts = (count: number) => Array.from({ length: count }, (_, i) => `${i}`.padEnd(60_000, 'x'))
+    const items = (texts: string[]) => texts.map((content, i) => ({ id: `id${i}`, content }))
+
+    // regression reproducer: T6 (the base sends the three texts in one request of 50)
+    it('T6: a custom model with a non-Voyage name splits V2 documents at 110,000 bytes', async () => {
+        box.customModel = 'text-embedding-3-small'
+        const { HypaProcessorV2 } = await load()
+        await new HypaProcessorV2({ model: 'custom', customEmbeddingUrl: 'http://embed.invalid' }).addTexts(items(bigTexts(3)))
+        expect(box.fetchInputs.map((input) => input.length)).toEqual([1, 1, 1])
+    })
+
+    // regression reproducer: T7 (the base sends the three texts in one request of 50)
+    it('T7: V1 openai3small splits documents at 110,000 bytes and keeps each vector with its text', async () => {
+        const { HypaProcesser } = await load()
+        const processer = new HypaProcesser('openai3small')
+        await processer.addText(bigTexts(3))
+        expect(box.fetchInputs.map((input) => input.length)).toEqual([1, 1, 1])
+        expect(processer.vectors.map((vector) => vector.embedding[0]).sort()).toEqual([1, 2, 3])
+    })
+
+    // compatibility guard: T8, passes before and after (short texts keep the item limit of 50)
+    it('guard T8: short remote texts still go 50 per request in V1 and V2', async () => {
+        const { HypaProcesser, HypaProcessorV2 } = await load()
+        await new HypaProcesser('openai3small').addText(makeTexts(120))
+        expect(box.fetchInputs.map((input) => input.length)).toEqual([50, 50, 20])
+        box.fetchInputs.length = 0
+        store.items.clear()
+        await new HypaProcessorV2({ model: 'openai3small' }).addTexts(items(makeTexts(120)))
+        expect(box.fetchInputs.map((input) => input.length).sort((a, b) => b - a)).toEqual([50, 50, 20])
+    })
+
+    // new-rule: T10, no base counterpart (the base never counts)
+    it('T10: openai, a non-Voyage custom name and a local model never call the Voyage counter for documents', async () => {
+        box.customModel = 'text-embedding-3-small'
+        const { HypaProcesser, HypaProcessorV2 } = await load()
+        await new HypaProcesser('openai3small').addText(makeTexts(3))
+        await new HypaProcesser('custom', 'http://embed.invalid').addText(makeTexts(3))
+        await new HypaProcesser('MiniLM').addText(makeTexts(3))
+        await new HypaProcessorV2({ model: 'openai3small' }).addTexts(items(makeTexts(3)))
+        await new HypaProcessorV2({ model: 'custom', customEmbeddingUrl: 'http://embed.invalid' }).addTexts(items(makeTexts(3)))
+        await new HypaProcessorV2({ model: 'multiE5Small' }).addTexts(items(makeTexts(3)))
+        expect(voyageBox.countVoyageTokens).not.toHaveBeenCalled()
+    })
+
+    // new-rule: T22, passes on the base (which never counts); the positive control proves the counter is wired for documents
+    it('T22: a custom voyage-* model counts documents but never a search', async () => {
+        box.customModel = 'voyage-3'
+        const { HypaProcessorV2 } = await load()
+        const processor = new HypaProcessorV2({ model: 'custom', customEmbeddingUrl: 'http://embed.invalid' })
+        await processor.similaritySearchScored('hello')
+        expect(box.fetchInputs).toEqual([['hello']])
+        expect(voyageBox.countVoyageTokens).not.toHaveBeenCalled()
+        await processor.addTexts(items(['doc 1', 'doc 2']))
+        expect(voyageBox.countVoyageTokens).toHaveBeenCalledTimes(2)
     })
 })
 

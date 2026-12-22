@@ -92,6 +92,7 @@ export const LORE_REMOTE_PROVIDERS: Readonly<Record<string, string>> = {
     openai3small: 'OpenAI',
     openai3large: 'OpenAI',
     voyageContext3: 'Voyage AI',
+    voyageContext4: 'Voyage AI',
 }
 
 /**

@@ -1435,6 +1435,7 @@
             <OptionInput value="openai3large">OpenAI text-embedding-3-large</OptionInput>
             <OptionInput value="ada">OpenAI Ada</OptionInput>
             <OptionInput value="voyageContext3">Voyage Context 3</OptionInput>
+            <OptionInput value="voyageContext4">Voyage Context 4</OptionInput>
             <OptionInput value="custom">{language.settingsPage.customOpenAiCompatible}</OptionInput>
         </SelectInput>
 
@@ -1454,7 +1455,7 @@
             <TextInput labelId="{uid}-f36" size="sm" marginBottom bind:value={DBState.db.hypaCustomSettings.model}/>
         {/if}
 
-        {#if DBState.db.hypaModel === 'voyageContext3'}
+        {#if DBState.db.hypaModel === 'voyageContext3' || DBState.db.hypaModel === 'voyageContext4'}
             <span class="text-textcolor" id="{uid}-f37">{fillLang(language.settingsPage.nameApiKey, { name: 'Voyage' })}</span>
             <SlotKeyField keySlot={'voyageApiKey'} labelId="{uid}-f37" marginBottom />
             <ServiceConnectionRow service="voyageApiKey" />

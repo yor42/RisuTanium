@@ -282,6 +282,10 @@ describe('OtherBotSettings memory fields are named', () => {
         const voyage = await render({ hypaModel: 'voyageContext3' }, [])
         expect(fieldNames(voyage)).toEqual([...SPEECH_FIELDS, fillLang(language.settingsPage.nameApiKey, { name: 'Voyage' })])
         expect(unnamedControls(voyage, { fields: true })).toEqual([])
+        // regression reproducer: T14 (the base shows no key field for voyageContext4)
+        const voyage4 = await render({ hypaModel: 'voyageContext4' }, [])
+        expect(fieldNames(voyage4)).toEqual([...SPEECH_FIELDS, fillLang(language.settingsPage.nameApiKey, { name: 'Voyage' })])
+        expect(unnamedControls(voyage4, { fields: true })).toEqual([])
     })
 })
 

@@ -23,7 +23,11 @@ const h = vi.hoisted(() => ({
     failResolve: false,
     completionOk: true,
     resolveCalls: [] as string[],
+    countVoyageTokens: vi.fn(async (text: string) => text.length),
 }))
+
+// A Voyage document wave counts through the tokenizer; a spy shows whether a path reached the count.
+vi.mock('src/ts/tokenizerInstance', () => ({ countVoyageTokens: (text: string) => h.countVoyageTokens(text) }))
 
 vi.mock('localforage', () => ({
     default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}) }) },
@@ -122,6 +126,7 @@ beforeEach(() => {
     h.resolveCalls.length = 0
     h.failResolve = false
     h.completionOk = true
+    h.countVoyageTokens.mockClear()
     h.db = {
         supaMemoryKey: REF,
         supaModelType: 'instruct35',
@@ -331,10 +336,13 @@ describe('HypaProcessorV2 (hypamemoryv2.ts) embedding keys', () => {
     })
 })
 
-describe('Voyage contextual embedding key (voyageApiKey)', () => {
+describe.each([
+    { model: 'voyageContext3' as const, label: 'Voyage Context 3' },
+    { model: 'voyageContext4' as const, label: 'Voyage Context 4' },
+])('Voyage contextual embedding key (voyageApiKey) for $model', ({ model, label }) => {
     test('sends the resolved key for queries and documents, never the reference', async () => {
         h.db.voyageApiKey = REF
-        const provider = getContextProvider('voyageContext3')
+        const provider = getContextProvider(model)
         await provider.embedQueries(['hello'])
         await provider.embedDocumentGroups([['hello']])
         expect(h.calls).toHaveLength(2)
@@ -346,23 +354,36 @@ describe('Voyage contextual embedding key (voyageApiKey)', () => {
 
     test('guard: a plain key is sent byte-identical', async () => {
         h.db.voyageApiKey = ' pa-plain-key '
-        await getContextProvider('voyageContext3').embedQueries(['hello'])
+        await getContextProvider(model).embedQueries(['hello'])
         expect(h.calls[0].headers.Authorization).toBe('Bearer pa-plain-key')
         expect(h.resolveCalls).toEqual([])
     })
 
-    test('a failed resolution sends no request and rejects with the error message', async () => {
+    // The key check comes before counting, so a failed resolution never loads the tokenizer.
+    test('a failed resolution sends no request, counts nothing and rejects with the error message', async () => {
         h.db.voyageApiKey = REF
         h.failResolve = true
-        const provider = getContextProvider('voyageContext3')
+        const provider = getContextProvider(model)
         await expect(provider.embedQueries(['hello'])).rejects.toThrow('RISU_TEST_KEY')
         await expect(provider.embedDocumentGroups([['hello']])).rejects.toThrow('RISU_TEST_KEY')
         expect(h.calls).toEqual([])
+        expect(h.countVoyageTokens).not.toHaveBeenCalled()
     })
 
-    test('guard: an empty key still fails with the missing-key error and never consults the resolver', async () => {
-        const provider = getContextProvider('voyageContext3')
-        await expect(provider.embedQueries(['hello'])).rejects.toThrow('Voyage API Key')
+    // regression reproducer for v4 (the base has no provider), guard for v3: the message names the model
+    test('an empty key fails with the model-named missing-key error, never consults the resolver and counts nothing', async () => {
+        const provider = getContextProvider(model)
+        await expect(provider.embedQueries(['hello'])).rejects.toThrow(`${label} requires a Voyage API Key`)
+        await expect(provider.embedDocumentGroups([['hello']])).rejects.toThrow(`${label} requires a Voyage API Key`)
         expect(h.resolveCalls).toEqual([])
+        expect(h.countVoyageTokens).not.toHaveBeenCalled()
+    })
+
+    // regression reproducer for v4 (the base rejects with Unsupported model), guard for v3: a search never reaches the tokenizer
+    test('a V2 search with an empty key rejects with the key error, sends nothing and counts nothing', async () => {
+        const processor = new HypaProcessorV2<string>({ model })
+        await expect(processor.similaritySearchScored('hello')).rejects.toThrow('requires a Voyage API Key')
+        expect(h.calls).toEqual([])
+        expect(h.countVoyageTokens).not.toHaveBeenCalled()
     })
 })
