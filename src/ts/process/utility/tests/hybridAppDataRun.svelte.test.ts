@@ -41,6 +41,7 @@ import { AppDataClient } from '../../mcp/appdata/appDataClient'
 import { isAppDataRun, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE } from '../../mcp/appdata/appDataRun'
 import { makeCharacter } from '../../mcp/appdata/tests/fixtures'
 import { makePreset } from '../../mcp/appdata/tests/moduleFixtures'
+import { conversationGrantsOf } from '../../mcp/appdata/appDataSessionGrants'
 import { resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import type { ToolLoopState } from '../../request/toolLoop'
 import { createAssistant, removeAssistantRecord, setAssistantReadsAppData } from '../assistants/assistantStore'
@@ -603,5 +604,128 @@ describe('T-STOP6 the stop button of the app-data question', () => {
         expect(reads).toEqual([SCOPE, SCOPE])
         expect(abortedAtCall).toEqual([false, true])
         expect(utilityConversation.turns[utilityConversation.turns.length - 1]?.state).toBe('stopped')
+    })
+})
+
+describe('E9 conversation-long grants through the real engine, store and client', () => {
+    type Options = { wider?: { label: string } }
+    /** The dialog double: the character question is answered "for this conversation" when the card offers it, anything else yes. */
+    const widerForCharacter = async (_text: string, options: Options) => (options.wider === undefined ? true : 'wider')
+
+    /** Starts a new conversation bound to id and sends one reply, keeping the conversation; returns its id. */
+    async function startKept(id: string, during: (loop: ToolLoopState) => Promise<void>): Promise<string> {
+        await newUtilityConversation(async () => true)
+        utilityConversation.mode = 'hybrid'
+        expect(setUtilityAssistant(id)).toBe(true)
+        return await sendMore(during)
+    }
+
+    /** Sends one more reply in the open conversation. */
+    async function sendMore(during: (loop: ToolLoopState) => Promise<void>): Promise<string> {
+        h.request.mockImplementation(async (arg: Arg) => {
+            await during(arg.toolLoop!)
+            return { type: 'success', result: 'reply' }
+        })
+        expect((await sendUtility('p1', 'more')).status).toBe('sent')
+        return utilityConversation.conversationId
+    }
+
+    const readBob = (loop: ToolLoopState) => call(loop, 'app_read', { kind: 'character', id: bob.chaId, part: 'info' })
+
+    test('E9-T1 a conversation grant reads Bob unasked on the next reply of the same conversation, and another conversation asks', async () => {
+        h.confirm.mockImplementation(widerForCharacter)
+        const id = makeAssistant(true)
+        const reads: string[] = []
+        await startKept(id, async (loop) => { reads.push(await readBob(loop)) })
+        await sendMore(async (loop) => { reads.push(await readBob(loop)) })
+        expect(reads[0]).toContain('BOB-DESC')
+        expect(reads[1]).toContain('BOB-DESC')
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+        await startKept(id, async (loop) => { reads.push(await readBob(loop)) })
+        expect(reads[2]).toContain('BOB-DESC')
+        expect(h.confirm).toHaveBeenCalledTimes(2)
+    })
+
+    test('E9-T2 the switch going off without the setter refuses the run, ends this assistant\'s grants in every conversation, and the next reply asks', async () => {
+        h.confirm.mockImplementation(widerForCharacter)
+        const id = makeAssistant(true)
+        const other = await startKept(id, async (loop) => { await readBob(loop) })
+        expect([...conversationGrantsOf(other, id)]).toEqual([bob.chaId])
+        const flag = (on: boolean) => { db().utilityAssistants.find((record) => record.id === id)!.readsAppData = on }
+        const answers: string[] = []
+        const conversation = await startKept(id, async (loop) => {
+            answers.push(await readBob(loop))
+            flag(false)
+            answers.push(await readBob(loop))
+            flag(true)
+        })
+        expect(answers[0]).toContain('BOB-DESC')
+        expect(answers[1]).toBe(UNAVAILABLE)
+        expect([...conversationGrantsOf(conversation, id)]).toEqual([])
+        expect([...conversationGrantsOf(other, id)]).toEqual([])
+        expect(h.confirm).toHaveBeenCalledTimes(2)
+        let next = ''
+        await sendMore(async (loop) => { next = await readBob(loop) })
+        expect(next).toContain('BOB-DESC')
+        expect(h.confirm).toHaveBeenCalledTimes(3)
+    })
+
+    test('E9-T3 off then on through the setter with no run live ends the grant', async () => {
+        h.confirm.mockImplementation(widerForCharacter)
+        const id = makeAssistant(true)
+        const conversation = await startKept(id, async (loop) => { await readBob(loop) })
+        expect([...conversationGrantsOf(conversation, id)]).toEqual([bob.chaId])
+        expect(setAssistantReadsAppData(id, false).ok).toBe(true)
+        expect(setAssistantReadsAppData(id, true).ok).toBe(true)
+        await sendMore(async (loop) => { await readBob(loop) })
+        expect(h.confirm).toHaveBeenCalledTimes(2)
+    })
+
+    test('E9-T6 a private character asks the private question on every reply under a conversation grant, and a no gives PRIVATE', async () => {
+        ;(bob as unknown as { license: string }).license = 'private'
+        const privateText = language.utility.appDataAskPrivate('Bob')
+        const wider: Array<Options['wider']> = []
+        let privateAnswer: boolean = true
+        h.confirm.mockImplementation(async (text: string, options: Options) => {
+            if (text === privateText) {
+                wider.push(options.wider)
+                return privateAnswer
+            }
+            return options.wider === undefined ? true : 'wider'
+        })
+        const id = makeAssistant(true)
+        const reads: string[] = []
+        await startKept(id, async (loop) => { reads.push(await readBob(loop)) })
+        expect(reads[0]).toContain('BOB-DESC')
+        expect(h.confirm).toHaveBeenCalledTimes(2)
+        privateAnswer = false
+        await sendMore(async (loop) => { reads.push(await readBob(loop)) })
+        expect(reads[1]).toBe(PRIVATE)
+        expect(h.confirm).toHaveBeenCalledTimes(3)
+        expect(h.confirm.mock.calls[2][0]).toBe(privateText)
+        expect(wider).toEqual([undefined, undefined])
+    })
+
+    test('E9-T9 an answer that arrives after the switch went off grants nothing, and the next reply asks', async () => {
+        const id = makeAssistant(true)
+        let release: (answer: 'wider') => void = () => {}
+        h.confirm.mockImplementation(() => new Promise<'wider'>((resolve) => { release = resolve }))
+        let late = ''
+        const conversation = await startKept(id, async (loop) => {
+            const pending = readBob(loop)
+            await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+            expect(setAssistantReadsAppData(id, false).ok).toBe(true)
+            release('wider')
+            late = await pending
+            expect(setAssistantReadsAppData(id, true).ok).toBe(true)
+        })
+        expect(late).toBe(SCOPE)
+        expect([...conversationGrantsOf(conversation, id)]).toEqual([])
+        h.confirm.mockReset()
+        h.confirm.mockResolvedValue(false)
+        let next = ''
+        await sendMore(async (loop) => { next = await readBob(loop) })
+        expect(next).toBe(SCOPE)
+        expect(h.confirm).toHaveBeenCalledTimes(1)
     })
 })

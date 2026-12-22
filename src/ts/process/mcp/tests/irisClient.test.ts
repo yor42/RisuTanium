@@ -48,7 +48,8 @@ import { registerIrisProposalSink, irisSinkRefusalText } from 'src/ts/iris/irisP
 import { createIrisCardSink } from 'src/ts/iris/irisCardSink'
 import type { IrisAnyProposal } from 'src/ts/iris/irisProposal'
 import { suppressInterceptorsFor } from 'src/ts/process/request/interceptorSuppression'
-import { registerAppDataRun, type AppDataRunInput } from '../appdata/appDataRun'
+import { grantForConversation, registerAppDataRun, type AppDataRunInput } from '../appdata/appDataRun'
+import { clearConversationGrants } from '../appdata/appDataSessionGrants'
 import { RisuAccessClient } from '../risuaccess'
 import { IRIS_READ_TOOLS, IrisClient, irisToolList } from '../irisclient'
 
@@ -390,5 +391,21 @@ describe('E3b the Iris tools on an app-data run', () => {
         const sheet = registeredLoop(subjectOf(0))
         registerIrisProposalSink(sheet.toolLoop, () => true)
         expect(textOf(await new IrisClient().callTool('iris-propose-lorebook-edit', args, sheet))).toContain(SECRET)
+    })
+})
+
+describe('E9-T15 a conversation grant never opens a private character to the Iris tools (guard)', () => {
+    test('a granted private target\'s lorebook read is refused, and a granted public one reads (passes before and after the grant)', async () => {
+        const lore = [{ key: 'k', comment: 'entry', content: 'lore text', mode: 'normal', insertorder: 100, alwaysActive: false, selective: false, secondkey: '' }]
+        install([character('cha-a', 'Alice'), { ...character('cha-b', 'Bob'), globalLore: lore, license: 'private' }, { ...character('cha-c', 'Cara'), globalLore: lore }])
+        const grantKey = { conversationId: 'c-t15', assistantId: 'as-1' }
+        const { toolLoop } = appDataLoop({ kind: 'character-id', chaId: 'cha-a' }, { grantKey })
+        expect(grantForConversation(toolLoop, 'cha-b')).toBe(true)
+        expect(grantForConversation(toolLoop, 'cha-c')).toBe(true)
+        registerIrisTarget(toolLoop, { kind: 'character-id', chaId: 'cha-c' })
+        expect(textOf(await new IrisClient().callTool('iris-read-lorebook-entries', { indexes: [0] }, { toolLoop }))).toContain('lore text')
+        registerIrisTarget(toolLoop, { kind: 'character-id', chaId: 'cha-b' })
+        expect(textOf(await new IrisClient().callTool('iris-read-lorebook-entries', { indexes: [0] }, { toolLoop }))).toMatch(/^Error: /)
+        clearConversationGrants('c-t15')
     })
 })

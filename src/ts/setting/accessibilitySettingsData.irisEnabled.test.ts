@@ -17,6 +17,7 @@ import type { Database } from '../storage/database.svelte'
 import { resetPageStorageModeForTests, setPageStorageMode } from '../storage/pageStorageMode'
 import { DBState } from '../stores.svelte'
 import { createAssistant } from '../process/utility/assistants/assistantStore'
+import { conversationGrantsOf, recordConversationGrant } from '../process/mcp/appdata/appDataSessionGrants'
 import { accessibilitySettingsItems } from './accessibilitySettingsData'
 import type { SettingContext } from './types'
 import { setSettingValue } from './utils'
@@ -77,5 +78,17 @@ describe('E2-T16: turning Iris off through the real row', () => {
         expect(assistants()).toHaveLength(2)
         expect(assistants()[0].readsAppData).toBe(false)
         expect(presets()).toHaveLength(1)
+    })
+})
+
+describe('E9-T7: turning Iris off ends the built-in\'s conversation-long grants', () => {
+    test('the row reaches the assistant setter, so the built-in\'s grants are gone and another assistant\'s stay', async () => {
+        setSettingValue(row, true, ctx)
+        await vi.waitFor(() => expect(assistants()).toHaveLength(1))
+        recordConversationGrant('c-1', ID, 'x')
+        recordConversationGrant('c-2', 'another-assistant', 'x')
+        setSettingValue(row, false, ctx)
+        await vi.waitFor(() => expect([...conversationGrantsOf('c-1', ID)]).toEqual([]))
+        expect([...conversationGrantsOf('c-2', 'another-assistant')]).toEqual(['x'])
     })
 })

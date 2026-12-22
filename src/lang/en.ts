@@ -6526,6 +6526,7 @@ export const languageEnglish = {
         appDataAskCharacter: (name: string) => `Let this assistant read "${name}" for this reply?`,
         appDataAskPrivate: (name: string) => `"${name}" is private. Let this assistant read its content, attached modules and chat for this reply? What it reads may be kept in this conversation and in the assistant's memory.`,
         appDataAskStop: "Stop reply",
+        appDataAskConversation: "Allow for this conversation",
         appDataReading: "Reading {name}",
         appDataReadingClear: "Clear {name}",
         refusalTurnTooLong: "This message is too long to save; shorten it.",

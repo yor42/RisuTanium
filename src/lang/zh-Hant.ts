@@ -6402,6 +6402,7 @@ export const languageChineseTraditional = {
         "appDataAskCharacter": (name: string) => `讓此助手讀取 "${name}" 用於本次回覆嗎？`,
         "appDataAskPrivate": (name: string) => `"${name}" 為私密內容。允許此助手在本次回覆中讀取其內容、附加的模組和聊天記錄嗎？讀取的內容可能會保留在此對話和助手的記憶中。`,
         "appDataAskStop": "停止回覆",
+        "appDataAskConversation": "允許用於本次對話",
         "appDataReading": "正在讀取 {name}",
         "appDataReadingClear": "清除 {name}",
         "refusalTurnTooLong": "此訊息過長，無法儲存；請縮短。",
