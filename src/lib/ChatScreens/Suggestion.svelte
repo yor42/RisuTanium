@@ -300,5 +300,29 @@
         0% { transform: rotate(0deg); }
         100% { transform: rotate(360deg); }
     }
+
+    .suggestion-text :global(mark[risu-mark="quote1"]) {
+        background-color: transparent;
+        color: var(--FontColorQuote1);
+    }
+
+    .suggestion-text :global(mark[risu-mark="quote2"]) {
+        background-color: transparent;
+        color: var(--FontColorQuote2);
+    }
+
+    .suggestion-text :global(mark[risu-mark="blockquote1"]) {
+        border-left: 4px solid var(--FontColorQuote1);
+        background-color: color-mix(in srgb, transparent 90%, var(--FontColorQuote1) 10%);
+        padding: 0.5rem 1rem;
+        color: var(--FontColorQuote1);
+    }
+
+    .suggestion-text :global(mark[risu-mark="blockquote2"]) {
+        border-left: 4px solid var(--FontColorQuote2);
+        background-color: color-mix(in srgb, transparent 90%, var(--FontColorQuote2) 10%);
+        padding: 0.5rem 1rem;
+        color: var(--FontColorQuote2);
+    }
 </style>
 
