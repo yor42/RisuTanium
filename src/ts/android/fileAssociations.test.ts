@@ -70,8 +70,22 @@ describe('the Android manifest', () => {
         expect(activity.getAttribute('android:exported')).toBe('true')
     })
 
+    // Regression for #2573: Samsung My Files sends a content VIEW for a plain .rtb whose MIME type is an empty string, which only a wildcard type filter matches.
+    test('a content VIEW with an empty MIME type for .rtb is offered, and nothing wider than the .rtb name', () => {
+        const matching = filters.filter((f) => Array.from(f.getElementsByTagName('data')).some((d) => d.getAttribute('android:pathPattern') === '.*\\\\.rtb'))
+        expect(matching).toHaveLength(1)
+        const filter = matching[0]
+        expect(actionsOf(filter)).toEqual(['VIEW'])
+        expect(namesOf(filter, 'category')).toEqual(['android.intent.category.DEFAULT'])
+        const data = Array.from(filter.getElementsByTagName('data'))
+        expect(data.map((d) => d.getAttribute('android:scheme')).filter((s) => s !== null)).toEqual(['content'])
+        expect(data.map((d) => d.getAttribute('android:host')).filter((h) => h !== null)).toEqual(['*'])
+        expect(mimeTypesOf(filter)).toEqual(['*/*'])
+    })
+
     test('the generated block lists every base extension as a path pattern', () => {
-        const patterns = filters.flatMap((f) => Array.from(f.getElementsByTagName('data')).map((d) => d.getAttribute('android:pathPattern')).filter((p) => p !== null))
+        const generated = filters.filter((f) => !Array.from(f.getElementsByTagName('data')).some((d) => d.getAttribute('android:host') !== null))
+        const patterns = generated.flatMap((f) => Array.from(f.getElementsByTagName('data')).map((d) => d.getAttribute('android:pathPattern')).filter((p) => p !== null))
         expect(patterns.map((p) => p!.replace('.*\\\\.', '')).sort()).toEqual(ALL_EXTENSIONS)
     })
 })
