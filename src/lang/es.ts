@@ -6523,6 +6523,22 @@ export const languageSpanish = {
             casualNewer: "Este ajuste lo guardó una versión más reciente de la app y no se puede cambiar aquí.",
             casualExcludedDeletedAssistant: "Conversación de un asistente eliminado",
         },
+        bind: {
+            bindConfirmLead: (name: string) => `¿Asignar esta conversación a «${name}»? No se podrá cambiar después.`,
+            bindMemoryOn: (name: string) => `Los mensajes anteriores de esta conversación se pueden recordar en la memoria de «${name}».`,
+            bindMemoryOff: (name: string) => `Los mensajes anteriores de esta conversación se pueden recordar si activa la memoria de «${name}».`,
+            bindMemoryExcluded: "Los mensajes anteriores de esta conversación no se recordarán mientras las conversaciones anteriores estén excluidas.",
+            bindPreset: (name: string) => `A partir de ahora, esta conversación usa el preajuste de «${name}».`,
+            bindDeleteReadOnly: (name: string) => `Si se elimina «${name}», esta conversación pasa a ser de solo lectura.`,
+            bindSchedules: "Sus ejecuciones programadas quedan en pausa hasta que confirme cada una de nuevo.",
+            bindUnavailable: {
+                notSaved: "Solo se puede asignar un asistente a conversaciones guardadas.",
+                running: "Podrá asignar un asistente a esta conversación cuando termine la respuesta.",
+            },
+            refusal: {
+                runs: "No se pudieron pausar las ejecuciones programadas de esta conversación, por lo que no se le asignó un asistente.",
+            },
+        },
         limits: {
             heading: "Límites del historial",
             note: "Bajar un límite no elimina ninguna conversación guardada.",

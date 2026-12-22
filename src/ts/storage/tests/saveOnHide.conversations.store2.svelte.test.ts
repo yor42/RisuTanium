@@ -211,6 +211,31 @@ describe('saved Utility conversations against the real store2 loop', () => {
         expect(turns.some((turn) => cappedIds.includes(turn.id))).toBe(false)
     })
 
+    test('T62: a bind-later commits assistantId and boundLater, and the turns and updatedAt stay as committed', async () => {
+        const page = await startPage(buildSmall(4))
+        const { store, hide } = await modules()
+        const made = store.createConversation({
+            id: 'kit-bind', record: store.newConversationRecord({ workspaceId: null, preset: null, firstText: 'ask', at: 5 }),
+            turns: [{ id: 't1', role: 'user', content: 'ask', at: 5 }, { id: 't2', role: 'assistant', content: 'answer', at: 6, state: 'done' }],
+        })
+        expect(made.ok).toBe(true)
+        await until(async () => (await savedConversations(page.k)).length === 1, 'the conversation to commit', 8000)
+        await settled(page.w)
+        const committed = (await savedConversations(page.k))[0]
+        h.parked.add(page.w.id)
+        await sleepReal(200)
+        setVisibility('hidden')
+
+        expect(store.bindConversationAssistant('kit-bind', 'asst-1', 777)).toEqual({ ok: true })
+        hide.flushPageBeforeLeaving()
+        await until(async () => (await savedConversations(page.k))[0]?.record.assistantId === 'asst-1', 'the bind to commit', 4000)
+
+        const stored = (await savedConversations(page.k))[0]
+        expect(stored.record.boundLater).toEqual({ v: 1, at: 777, afterTurn: 't2' })
+        expect(stored.record.updatedAt).toBe(committed.record.updatedAt)
+        expect(stored.turns).toEqual(committed.turns)
+    })
+
     test('T62b: a reply settled with a used-memory member commits it and a reload of the committed tree reads it back unchanged', async () => {
         const page = await startPage(buildSmall(4))
         const { store, hide } = await modules()

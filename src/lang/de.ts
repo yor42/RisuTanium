@@ -6541,6 +6541,22 @@ export const languageGerman = {
             "casualNewer": "Diese Einstellung wurde von einer neueren Version der App gespeichert und kann hier nicht geändert werden.",
             "casualExcludedDeletedAssistant": "Unterhaltung eines gelöschten Assistenten",
         },
+        "bind": {
+            "bindConfirmLead": (name: string) => `Diese Unterhaltung an „${name}“ übergeben? Das lässt sich später nicht mehr ändern.`,
+            "bindMemoryOn": (name: string) => `Frühere Nachrichten dieser Unterhaltung können im Gedächtnis von „${name}“ abgerufen werden.`,
+            "bindMemoryOff": (name: string) => `Frühere Nachrichten dieser Unterhaltung können abgerufen werden, wenn Sie das Gedächtnis für „${name}“ einschalten.`,
+            "bindMemoryExcluded": "Frühere Nachrichten dieser Unterhaltung werden nicht abgerufen, solange ältere Unterhaltungen ausgenommen sind.",
+            "bindPreset": (name: string) => `Ab jetzt nutzt diese Unterhaltung die Voreinstellung von „${name}“.`,
+            "bindDeleteReadOnly": (name: string) => `Wenn „${name}“ gelöscht wird, wird diese Unterhaltung schreibgeschützt.`,
+            "bindSchedules": "Die geplanten Ausführungen sind pausiert, bis Sie jede erneut bestätigen.",
+            "bindUnavailable": {
+                "notSaved": "Nur gespeicherten Unterhaltungen kann ein Assistent zugewiesen werden.",
+                "running": "Sie können dieser Unterhaltung einen Assistenten zuweisen, sobald die Antwort fertig ist.",
+            },
+            "refusal": {
+                "runs": "Die geplanten Ausführungen dieser Unterhaltung konnten nicht pausiert werden, daher wurde ihr kein Assistent zugewiesen.",
+            },
+        },
         "limits": {
             "heading": "Verlaufslimits",
             "note": "Das Senken eines Limits löscht keine gespeicherte Unterhaltung.",

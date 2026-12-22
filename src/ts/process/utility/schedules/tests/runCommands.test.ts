@@ -22,6 +22,8 @@ const hook = vi.hoisted(() => ({
     /** The one-shot answer `writeScheduleArm` gives instead of its own. */
     armAnswer: null as null | { ok: false, reason: 'sealed' | 'unreadable' | 'unsupported' | 'failed' },
     editThrows: false,
+    /** When set, the host refuses every revoke with this code. */
+    revokeRefusal: null as null | string,
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => {
@@ -64,6 +66,18 @@ vi.mock('../scheduleState', async (importOriginal) => {
         },
     }
 })
+vi.mock('../scheduleRevoke', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../scheduleRevoke')>()
+    return {
+        ...original,
+        revoke: async (...args: Parameters<typeof original.revoke>) => {
+            if (hook.revokeRefusal !== null) {
+                return { ok: false as const, code: hook.revokeRefusal }
+            }
+            return await original.revoke(...args)
+        },
+    }
+})
 vi.mock('../scheduleStore', async (importOriginal) => {
     const original = await importOriginal<typeof import('../scheduleStore')>()
     return {
@@ -83,10 +97,11 @@ import {
     appendUserTurn, deleteConversation, getSavedConversation, recordPresetOf,
 } from '../../conversations/conversationStore'
 import {
-    applyRunEdit, createRun, deleteRun, editRun, listRuns, prepareRun, readRunFields, readRunState, resetRunCaps, runArmHashOf,
+    applyRunEdit, createRun, deleteRun, disarmConversationRuns, editRun, listRuns, prepareRun, readRunFields, readRunState, resetRunCaps, runArmHashOf,
     runPresetChoiceOf, runsSupported, saveRunCaps, setRunPaused, type RunDeps, type RunFailure,
 } from '../runCommands'
 import { buildRemindItem } from '../remindRule'
+import { onRescanRequest } from '../remindRuntime'
 import { makeArm, scheduleArmHash, scheduleArmHashInput } from '../scheduleArmHash'
 import { createStateFileClaimPort } from '../scheduleClaimPort'
 import type { ScheduleCaps } from '../scheduleLedger'
@@ -114,6 +129,7 @@ beforeEach(() => {
     clock.now = NOW
     hook.armAnswer = null
     hook.editThrows = false
+    hook.revokeRefusal = null
     setPageStorageMode({ kind: 'store2' })
     vi.spyOn(console, 'error').mockImplementation(() => { })
     vi.spyOn(console, 'warn').mockImplementation(() => { })
@@ -593,6 +609,54 @@ describe('pause and delete (A6)', () => {
 
         expect(await deleteRun(viewOf('run1'))).toEqual({ ok: true })
         expect(listOf()).toEqual([])
+    })
+})
+
+describe('disarmConversationRuns (bind later, T63)', () => {
+    test('T63 the runs of the chat lose their arms and stay listed; other chats keep theirs; an unchanged target needs the confirm again', async () => {
+        await createRun(INPUT, deps())
+        await createRun({ ...INPUT, conversationId: 'c2' }, deps())
+        await createRun(INPUT, deps())
+        expect(Object.keys(armsOf()).sort()).toEqual(['run1', 'run2', 'run3'])
+        const listBefore = listOf()
+
+        expect(await disarmConversationRuns('c1')).toEqual({ ok: true })
+
+        expect(Object.keys(armsOf())).toEqual(['run2'])
+        expect(listOf()).toBe(listBefore)
+        const groups = new Map((await listRuns(deps())).entries.map((entry) => [entry.fields?.id, entry.group]))
+        expect(groups.get('run1')).toBe('needs-confirmation')
+        expect(groups.get('run3')).toBe('needs-confirmation')
+        expect(groups.get('run2')).toBe('active')
+    })
+
+    test('T63 a successful disarm asks the runner to scan again, so a mounted list shows the runs as needing confirmation', async () => {
+        await createRun(INPUT, deps())
+        const rescan = vi.fn()
+        const off = onRescanRequest(rescan)
+
+        expect(await disarmConversationRuns('c1')).toEqual({ ok: true })
+        off()
+
+        expect(rescan).toHaveBeenCalledTimes(1)
+    })
+    test('T63 a refused revoke refuses the disarm with every arm kept', async () => {
+        await createRun(INPUT, deps())
+        hook.revokeRefusal = 'busy'
+
+        const answer = await disarmConversationRuns('c1')
+
+        expect(answer).toMatchObject({ ok: false, reason: 'native-refused', nativeCode: 'busy' })
+        expect(Object.keys(armsOf())).toEqual(['run1'])
+    })
+
+    test('T63 a failed arm write answers its failure; a chat with no runs is a no-op', async () => {
+        await createRun(INPUT, deps())
+        hook.armAnswer = { ok: false, reason: 'failed' }
+
+        expect(await disarmConversationRuns('c1')).toMatchObject({ ok: false, reason: 'arm-failed' })
+        expect(await disarmConversationRuns('c2')).toEqual({ ok: true })
+        expect(Object.keys(armsOf())).toEqual(['run1'])
     })
 })
 

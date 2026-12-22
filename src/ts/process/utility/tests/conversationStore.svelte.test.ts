@@ -13,7 +13,7 @@ import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import { DBState } from '../../../stores.svelte'
 import { ENTRY_MAX_BYTES, ERROR_MAX_BYTES, readAssistantBinding, STEPS_MAX, STEP_NAME_MAX, type Conversation, type Placeholder, type Turn } from '../conversations/conversationModel'
 import {
-    appendUserTurn, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
+    appendUserTurn, bindConversationAssistant, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
     entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, pagesFit, placeholderConversations, readableConversations,
     resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storedAssistantTurn,
     storedStep, totalSavedBytes, writeChecklist, writeRecordField, writeReminderCardOutcome,
@@ -58,6 +58,63 @@ beforeEach(() => {
 afterEach(() => {
     setConversationHooks(null)
     resetConversationWriter()
+})
+
+describe('bind later: bindConversationAssistant', () => {
+    test('T60: absent, deleted, placeholder, read-only and bound records are refused and the list is identical', () => {
+        const newer = conversation('newer', [turn('t1', 'user', 'a')])
+        newer.record = { ...newer.record, mode: 'future' }
+        const bound = conversation('bound', [turn('t1', 'user', 'a')])
+        bound.record = { ...bound.record, assistantId: 'a1' }
+        const unreadable = conversation('unreadable', [turn('t1', 'user', 'a')])
+        unreadable.record = { ...unreadable.record, assistantId: null }
+        const gone = conversation('gone', [turn('t1', 'user', 'a')])
+        seed(newer, bound, unreadable, placeholder('ph'), gone, conversation('free', [turn('t1', 'user', 'a')]))
+        deleteConversation('gone')
+        saveNow.mockReset()
+        const listBefore = db().utilityConversations
+        const heldBefore = readableConversations()
+
+        expect(bindConversationAssistant('nope', 'a2', 5)).toEqual({ ok: false, reason: 'absent' })
+        expect(bindConversationAssistant('gone', 'a2', 5)).toEqual({ ok: false, reason: 'absent' })
+        expect(bindConversationAssistant('ph', 'a2', 5)).toEqual({ ok: false, reason: 'absent' })
+        expect(bindConversationAssistant('newer', 'a2', 5)).toEqual({ ok: false, reason: 'read-only' })
+        expect(bindConversationAssistant('bound', 'a2', 5)).toEqual({ ok: false, reason: 'bound' })
+        expect(bindConversationAssistant('unreadable', 'a2', 5)).toEqual({ ok: false, reason: 'bound' })
+
+        expect(db().utilityConversations).toBe(listBefore)
+        expect(readableConversations()).toEqual(heldBefore)
+        expect(readAssistantBinding(getSavedConversation('bound')!.record)).toEqual({ kind: 'bound', id: 'a1' })
+        expect(saveNow).not.toHaveBeenCalled()
+    })
+
+    test('T61: a bind writes only assistantId and boundLater, keeps the turns by identity and updatedAt, and saves at once', () => {
+        const held = conversation('c1', [turn('t1', 'user', 'a'), turn('t2', 'assistant', 'b')], 77)
+        seed(held, conversation('c2', [turn('t1', 'user', 'a')]))
+        const other = getSavedConversation('c2')
+
+        expect(bindConversationAssistant('c1', 'a1', 500)).toEqual({ ok: true })
+
+        const after = getSavedConversation('c1')!
+        expect(after.turns).toBe(held.turns)
+        expect(after.record.updatedAt).toBe(77)
+        expect(after.record.assistantId).toBe('a1')
+        expect(after.record.boundLater).toEqual({ v: 1, at: 500, afterTurn: 't2' })
+        const { assistantId: _a, boundLater: _b, ...rest } = after.record
+        expect(rest).toEqual(held.record)
+        expect(readAssistantBinding(after.record)).toEqual({ kind: 'bound', id: 'a1' })
+        expect(getSavedConversation('c2')).toBe(other)
+        expect(saveNow).toHaveBeenCalledTimes(1)
+        expect(bindConversationAssistant('c1', 'a2', 600)).toEqual({ ok: false, reason: 'bound' })
+    })
+
+    test('T61: a chat with no turns gets boundLater without an afterTurn key', () => {
+        seed(conversation('c1', []))
+        expect(bindConversationAssistant('c1', 'a1', 500)).toEqual({ ok: true })
+        const stored = getSavedConversation('c1')!.record.boundLater!
+        expect(stored).toEqual({ v: 1, at: 500 })
+        expect(Object.hasOwn(stored, 'afterTurn')).toBe(false)
+    })
 })
 
 describe('copy-on-write and the saved list', () => {
@@ -592,7 +649,7 @@ describe('M1: file-context marks through the writers (memory eligibility)', () =
 
     test('T13 guard: the writer exports are a closed list, so a new mutation needs its own mark guard', () => {
         expect(Object.keys(conversationStoreExports).sort()).toEqual([
-            'appendUserTurn', 'canAddConversation', 'continueCapped', 'conversationBytes', 'createConversation', 'deleteAllConversations',
+            'appendUserTurn', 'bindConversationAssistant', 'canAddConversation', 'continueCapped', 'conversationBytes', 'createConversation', 'deleteAllConversations',
             'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'getSavedConversation', 'importScheduledPair', 'isConversationTombstoned',
             'newConversationRecord', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
             'saveUnsavedWhole', 'scrubStoredError', 'setConversationHooks', 'setConversationWriterParams', 'settleAssistantTurn',

@@ -6662,6 +6662,22 @@ export const languageJapanese = {
             casualNewer: "この設定は新しいバージョンのアプリで保存されたため、ここでは変更できません。",
             casualExcludedDeletedAssistant: "削除されたアシスタントの会話",
         },
+        bind: {
+            bindConfirmLead: (name: string) => `この会話を「${name}」に割り当てますか？後から変更できません。`,
+            bindMemoryOn: (name: string) => `この会話の過去のメッセージを「${name}」のメモリーで呼び出せます。`,
+            bindMemoryOff: (name: string) => `「${name}」のメモリーをオンにすると、この会話の過去のメッセージを呼び出せます。`,
+            bindMemoryExcluded: "過去の会話が対象外の間、この会話の過去のメッセージは呼び出されません。",
+            bindPreset: (name: string) => `今後、この会話は「${name}」のプリセットを使用します。`,
+            bindDeleteReadOnly: (name: string) => `「${name}」を削除すると、この会話は読み取り専用になります。`,
+            bindSchedules: "スケジュール実行は、1件ずつ再確認するまで一時停止されます。",
+            bindUnavailable: {
+                notSaved: "アシスタントを割り当てられるのは保存済みの会話のみです。",
+                running: "返信が完了すると、この会話にアシスタントを割り当てられます。",
+            },
+            refusal: {
+                runs: "この会話のスケジュール実行を一時停止できなかったため、アシスタントは割り当てられませんでした。",
+            },
+        },
         limits: {
             heading: "履歴の上限",
             note: "上限を下げても、保存済みの会話は削除されません。",

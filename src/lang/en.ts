@@ -6679,6 +6679,22 @@ export const languageEnglish = {
             casualNewer: "This setting was saved by a newer version of the app and can't be changed here.",
             casualExcludedDeletedAssistant: "Chat of a deleted assistant",
         },
+        bind: {
+            bindConfirmLead: (name: string) => `Give this chat to "${name}"? This can't be changed later.`,
+            bindMemoryOn: (name: string) => `Earlier messages in this chat can be recalled in "${name}"'s memory.`,
+            bindMemoryOff: (name: string) => `Earlier messages in this chat can be recalled if you turn on memory for "${name}".`,
+            bindMemoryExcluded: "Earlier messages in this chat won't be recalled while older chats are left out.",
+            bindPreset: (name: string) => `From now on this chat uses the preset of "${name}".`,
+            bindDeleteReadOnly: (name: string) => `If "${name}" is deleted, this chat becomes read-only.`,
+            bindSchedules: "Its scheduled runs are paused until you confirm each one again.",
+            bindUnavailable: {
+                notSaved: "Only saved chats can be given an assistant.",
+                running: "You can give this chat an assistant when the reply finishes.",
+            },
+            refusal: {
+                runs: "Couldn't pause this chat's scheduled runs, so it wasn't given an assistant.",
+            },
+        },
         limits: {
             heading: "History limits",
             note: "Lowering a limit does not delete any saved conversation.",
