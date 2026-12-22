@@ -27,6 +27,7 @@ const { createKnownKeys } = require('./knownKeys.cjs');
 const { REQUEST_LIMIT: OUTBOX_REQUEST_LIMIT, createScheduleOutbox } = require('./scheduleOutbox.cjs');
 const { BindingIoError, createRunnerBinding } = require('./scheduleRunnerBinding.cjs');
 const { createRunnerWriteGuard } = require('./runnerWriteGuard.cjs');
+const { createLibraryProxy } = require('./libraryProxy.cjs');
 const { createWorkspaceEngine, isWorkspaceId, parseWriteArgs } = require('./workspaceFs.cjs');
 const { createWorkspaceState, prepareWorkspaceRoot } = require('./workspaceState.cjs');
 const { classifyAddress, isKindAllowed, redirectPolicy, literalHostKind, createCheckedLookup, blockedError, ProxyPolicyError, InvalidHeaderError, sanitizeOutboundHeaders } = require('./proxyPolicy.cjs');
@@ -1031,7 +1032,8 @@ function normalizeHeartbeatSec(heartbeatSec) {
 
 // The destination rule of the proxy (see proxyPolicy.cjs): loopback is allowed,
 // a private-network address only when the operator sets
-// RISU_PROXY_ALLOW_PRIVATE=1, a public address on /proxy and /proxy2 but never
+// RISU_PROXY_ALLOW_PRIVATE=1, a public address on /proxy, /proxy2 and
+// /proxy-library but never
 // for a stream job (jobs exist for local model servers). A followed redirect
 // never moves to a more inward kind than a hop before it (`redirectPolicy`).
 const PROXY_ALLOW_PRIVATE = process.env.RISU_PROXY_ALLOW_PRIVATE === '1';
@@ -1166,12 +1168,15 @@ function requestOnce(url, arg) {
 }
 
 // `arg`: method, headers (already sanitized), body (a Buffer or undefined), signal,
-// policy, maxRedirects (0 passes a 3xx through), idleTimeoutMs (optional) and
-// substitutedHeaders (names of headers that carry a substituted value, optional).
+// policy, maxRedirects (0 passes a 3xx through), idleTimeoutMs (optional),
+// substitutedHeaders (names of headers that carry a substituted value, optional)
+// and sameOriginOnly (optional; true refuses a redirect to another origin than the
+// first URL's before it is judged or sent).
 // Redirects follow undici's rules: a 301/302 on POST and a 303 become a GET with
 // no body, and a hop to another origin drops the credentials.
 async function requestChecked(startUrl, arg) {
     let url = gateProxyUrl(startUrl, arg.policy, false);
+    const firstOrigin = url.origin;
     let method = arg.method;
     let body = arg.body;
     const headers = { ...arg.headers };
@@ -1200,6 +1205,22 @@ async function requestChecked(startUrl, arg) {
         if (redirects >= arg.maxRedirects) {
             response.body.destroy();
             throw new ProxyPolicyError('PROXY_TOO_MANY_REDIRECTS', 502, 'Too many redirects');
+        }
+        if (arg.sameOriginOnly === true) {
+            // Judged before the destination gate, so a cross-origin hop to a refused
+            // address answers as cross-origin. Most non-http(s) targets differ in
+            // origin; a blob: URL whose inner origin matches, or a same-origin URL
+            // with userinfo, reaches the gate, which refuses it.
+            let target = null;
+            try {
+                target = new URL(location, url);
+            } catch {
+                target = null;
+            }
+            if (target !== null && target.origin !== firstOrigin) {
+                response.body.destroy();
+                throw new ProxyPolicyError('PROXY_REDIRECT_CROSS_ORIGIN', 502, 'Redirect to another origin refused');
+            }
         }
         let next;
         try {
@@ -1781,6 +1802,22 @@ app.get('/hub-proxy/*', authenticatedRouteLimiter, hubProxyFunc);
 
 app.post('/proxy', authenticatedRouteLimiter, authBeforeBody(checkAuth), authenticatedBodyParsers, asyncRoute(reverseProxyFunc));
 app.post('/proxy2', authenticatedRouteLimiter, authBeforeBody(checkAuth), authenticatedBodyParsers, asyncRoute(reverseProxyFunc));
+
+const libraryProxy = createLibraryProxy({
+    checkAuth,
+    readProxyRequest,
+    applySecretRefs,
+    requestChecked,
+    createProxyAbort,
+    proxyResponseHeaders,
+    policyErrorBody,
+    getRequestTimeoutMs,
+    policy: PROXY_ROUTE_POLICY,
+    maxRedirects: MAX_PROXY_REDIRECTS,
+    log: (message) => console.error(`[Proxy-library] ${message}`)
+});
+app.get('/proxy-library', authenticatedRouteLimiter, asyncRoute(libraryProxy.get));
+app.post('/proxy-library', authenticatedRouteLimiter, authBeforeBody(checkAuth), express.raw({ type: () => true, limit: NODE_BODY_LIMIT_BYTES }), asyncRoute(libraryProxy.post));
 app.post('/hub-proxy/*', authenticatedRouteLimiter, hubProxyFunc);
 app.post('/proxy-stream-jobs', authenticatedRouteLimiter, authBeforeBody(checkAuth), authenticatedBodyParsers, asyncRoute(async (req, res) => {
     if (!await checkAuth(req, res)) {
@@ -2426,7 +2463,7 @@ app.get('/api/caps', storageRouteLimiter, asyncRoute(async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, ...(workspaceEngine ? { workspace: 1 } : {}), ...exportJobs.caps(), now: Date.now() });
+    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, ...(workspaceEngine ? { workspace: 1 } : {}), ...exportJobs.caps(), now: Date.now() });
 }));
 
 // The server-owned schedule file. The module calls are synchronous and never

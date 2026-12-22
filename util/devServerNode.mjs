@@ -9,11 +9,11 @@ export const NODE_FLAG_SOURCE = 'globalThis.__NODE__ = true'
 
 /**
  * Every path server.cjs answers besides the static build: the storage and
- * auth API, both provider proxies, the hub proxy and the stream-job routes,
+ * auth API, the provider and MCP proxies, the hub proxy and the stream-job routes,
  * whose `/ws` sockets are upgraded. Anchored so a source path that merely
  * starts with the same letters stays with Vite.
  */
-export const NODE_ROUTE_PATTERN = '^/(api|proxy|proxy2|hub-proxy|proxy-stream-jobs)(/|\\?|$)'
+export const NODE_ROUTE_PATTERN = '^/(api|proxy|proxy2|proxy-library|hub-proxy|proxy-stream-jobs)(/|\\?|$)'
 
 /** Vite's `server.proxy` table that sends the Node routes to `target`. */
 export function nodeRouteProxy(target) {

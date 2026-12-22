@@ -44,6 +44,8 @@ describe('NODE_ROUTE_PATTERN', () => {
         '/proxy',
         '/proxy?url=x',
         '/proxy2',
+        '/proxy-library',
+        '/proxy-library?x=1',
         '/hub-proxy/realm/list',
         '/proxy-stream-jobs',
         '/proxy-stream-jobs/abc/ws?ticket=t',
