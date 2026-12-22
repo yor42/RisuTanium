@@ -26,6 +26,8 @@ updates:
       - dependency-name: msgpackr
       - dependency-name: three
       - dependency-name: '@types/three'
+      # update by hand: each bump re-ports patches/svelte-*
+      - dependency-name: svelte
     groups:
       tauri:
         patterns:

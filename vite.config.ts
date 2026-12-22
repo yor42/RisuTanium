@@ -3,7 +3,7 @@ import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import wasm from "vite-plugin-wasm";
 import strip from '@rollup/plugin-strip';
 import tailwindcss from '@tailwindcss/vite'
-import { svelteProxyPatch } from './patches/svelte-5.57.3/plugin.mjs'
+import { svelteProxyPatch } from './patches/svelte-5.61.1/plugin.mjs'
 import { nodeDevPlugin } from './util/devServerNode.mjs'
 import { moduleTimingEnabled, moduleTimingPlugin } from './util/moduleTimingPlugin.mjs'
 // https://vitejs.dev/config/
@@ -59,7 +59,7 @@ export default defineConfig(({command, mode}) => {
     },
     
     optimizeDeps:{
-      // 'svelte' stays out of the dev prebundle so the patched client runtime (patches/svelte-5.57.3) is the one served.
+      // 'svelte' stays out of the dev prebundle so the patched client runtime (patches/svelte-5.61.1) is the one served.
       exclude: [
         "@browsermt/bergamot-translator",
         "svelte"

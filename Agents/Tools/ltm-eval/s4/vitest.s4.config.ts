@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
-import { svelteProxyPatch } from '../../../../patches/svelte-5.57.3/plugin.mjs'
+import { svelteProxyPatch } from '../../../../patches/svelte-5.61.1/plugin.mjs'
 
 // Agents/Tools/ltm-eval/s4/vitest.s4.config.ts -> repo root is four levels up.
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url))

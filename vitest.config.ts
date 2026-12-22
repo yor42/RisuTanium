@@ -1,7 +1,7 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte"
 import { configDefaults, defineConfig } from 'vitest/config'
 import type { Plugin } from 'vite'
-import { svelteProxyPatch } from './patches/svelte-5.57.3/plugin.mjs'
+import { svelteProxyPatch } from './patches/svelte-5.61.1/plugin.mjs'
 
 // Every svelte instance in a test run, including one re-created by vi.resetModules, starts on the async scheduler the app ships. The compiler enables it only from compiled components; this covers module-only graphs and resets. Fails loudly if svelte renames the function.
 const svelteAsyncFlagDefault: Plugin = {

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// PT0: the patched Svelte client runtime (patches/svelte-5.57.3, served by its plugin under vitest.config.ts) is the
+// PT0: the patched Svelte client runtime (patches/svelte-5.61.1, served by its plugin under vitest.config.ts) is the
 // one that compiled runes code runs against, and the seam sees the same instance. Without the plugin the seam's
 // named imports read undefined and these tests fail.
 import { afterEach, describe, expect, it } from 'vitest'
+import { flushSync } from 'svelte'
 import { STATE_PATCH_ID, linkStateChild, recordOf, setStateWriteHook, stateRecords } from '../svelteStatePatch'
 
 afterEach(() => {
@@ -15,7 +16,7 @@ describe('PT0 patched Svelte runtime', () => {
         expect(typeof linkStateChild).toBe('function')
         expect(typeof recordOf).toBe('function')
         expect(stateRecords).toBeInstanceOf(WeakMap)
-        expect(STATE_PATCH_ID).toBe('risu-proxy-patch svelte@5.57.3 r1')
+        expect(STATE_PATCH_ID).toBe('risu-proxy-patch svelte@5.61.1 r1')
     })
 
     it('a compiled $state write reaches the registered callback with kind, owner, key, value and stored value', () => {
@@ -92,5 +93,105 @@ describe('PT0 patched Svelte runtime', () => {
         child.n = 2
         expect(state.child.n).toBe(2)
         expect(stateRecords.get(child)?.k).toBe('child')
+    })
+})
+
+// Keys that were never read take Svelte's first-write path, which proxies the old value before the write replaces it.
+// That proxy gets no record and no link; the write is reported and linked exactly once.
+describe('PT-UNTOUCHED writes to keys that were never read', () => {
+    it('an object key is reported once and its new value is linked under the key', () => {
+        const seen: string[] = []
+        setStateWriteHook((kind, _owner, prop) => { seen.push(kind + ':' + String(prop)) })
+        const state = $state({ box: { n: 1 }, x: 1 })
+        state.box = { n: 2 }
+        expect(seen).toEqual(['0:box'])
+        expect(stateRecords.get(state.box)?.k).toBe('box')
+    })
+
+    it('an array index is reported once and linked once through the link callback', () => {
+        const seen: string[] = []
+        const linked: string[] = []
+        setStateWriteHook((kind, _owner, prop) => { seen.push(kind + ':' + String(prop)) }, null, (_child, _childRec, parentRec) => { linked.push(String(parentRec.k)) })
+        const state = $state({ list: [{ m: 1 }, { m: 2 }] })
+        const list = state.list
+        seen.length = 0
+        linked.length = 0
+        list[0] = { m: 9 }
+        expect(seen).toEqual(['0:0'])
+        expect(linked).toEqual(['list'])
+    })
+
+    it('a delete of a never-read key is reported once', () => {
+        const seen: string[] = []
+        setStateWriteHook((kind, _owner, prop) => { seen.push(kind + ':' + String(prop)) })
+        const state = $state({ x: 1, y: 2 }) as { x?: number, y: number }
+        delete state.x
+        expect(seen).toEqual(['1:x'])
+    })
+
+    it('truncating an array with never-read elements reports the length write once', () => {
+        const seen: string[] = []
+        setStateWriteHook((kind, _owner, prop) => { seen.push(kind + ':' + String(prop)) })
+        const state = $state({ list: [{ m: 1 }, { m: 2 }] })
+        const list = state.list
+        seen.length = 0
+        list.length = 0
+        expect(seen).toEqual(['0:length'])
+    })
+
+    it('a never-read primitive written over its own value reports nothing, a different one reports once', () => {
+        const seen: string[] = []
+        setStateWriteHook((kind, _owner, prop) => { seen.push(kind + ':' + String(prop)) })
+        const state = $state({ x: 1, y: 1 })
+        state.x = 1
+        expect(seen).toEqual([])
+        state.y = 2
+        expect(seen).toEqual(['0:y'])
+    })
+})
+
+describe('PT-UNSAFE a write rejected inside a derived', () => {
+    it('throws without reporting the write or linking its value', () => {
+        const seen: string[] = []
+        const linked: string[] = []
+        setStateWriteHook((kind, _owner, prop) => { seen.push(kind + ':' + String(prop)) }, null, (_child, _childRec, parentRec) => { linked.push(String(parentRec.k)) })
+        const state = $state({ a: 1, list: [{ m: 1 }] }) as { a: number, fresh?: number, list: { m: number }[] }
+        const list = state.list
+        seen.length = 0
+        linked.length = 0
+        const errors: string[] = []
+        const attempt = (write: () => void) => {
+            try { write() } catch (e) { errors.push(String((e as Error).message)) }
+        }
+        const stop = $effect.root(() => {
+            const d = $derived.by(() => {
+                attempt(() => { state.a = 2 })
+                attempt(() => { state.fresh = 3 })
+                attempt(() => { list[1] = { m: 2 } })
+                return 1
+            })
+            $effect(() => { void d })
+        })
+        flushSync()
+        stop()
+        expect(errors.length).toBe(3)
+        for (const message of errors) expect(message).toContain('state_unsafe_mutation')
+        expect(seen).toEqual([])
+        expect(linked).toEqual([])
+    })
+})
+
+describe('PT-REPLACE-ARRAY-UNTOUCHED', () => {
+    it('replacing never-read array keys links each fresh array under its key with a distinct record', () => {
+        const state = $state({ items: [{ m: 1 }], other: [{ m: 1 }] })
+        state.items = [{ m: 2 }]
+        state.other = [{ m: 3 }]
+        const itemsRec = stateRecords.get(state.items)
+        const otherRec = stateRecords.get(state.other)
+        expect(itemsRec?.r).toBe(recordOf(state))
+        expect(itemsRec?.k).toBe('items')
+        expect(itemsRec?.more).toBeNull()
+        expect(otherRec).not.toBe(itemsRec)
+        expect(otherRec?.k).toBe('other')
     })
 })

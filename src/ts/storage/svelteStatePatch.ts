@@ -1,7 +1,7 @@
 // The one module that imports Svelte's internal client runtime. It is plain .ts because Svelte's compiler rejects
 // `svelte/internal/*` imports in runes modules; runes modules import this file (or dbWriteHook.ts), never
 // `svelte/internal/client`. The import is a static named one with no feature detection on purpose: against a runtime
-// without the patch (patches/svelte-5.57.3, served by patches/svelte-5.57.3/plugin.mjs) a build fails on the missing
+// without the patch (patches/svelte-5.61.1, served by patches/svelte-5.61.1/plugin.mjs) a build fails on the missing
 // export, and the load-hook test fails.
 import {
     set_state_write_hook,

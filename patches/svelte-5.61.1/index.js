@@ -1,4 +1,4 @@
-// Derived from svelte@5.57.3 src/internal/client/index.js. Copyright (c) 2016-2025 Svelte Contributors, MIT License.
+// Derived from svelte@5.61.1 src/internal/client/index.js. Copyright (c) 2016-2026 Svelte Contributors, MIT License.
 // Modified by RisuTanium: one added export line at the end of the file.
 export { createAttachmentKey as attachment } from '../../attachments/index.js';
 export { FILENAME, HMR, NAMESPACE_SVG } from '../../constants.js';
@@ -20,7 +20,12 @@ export { css_props } from './dom/blocks/css-props.js';
 export { index, each } from './dom/blocks/each.js';
 export { html } from './dom/blocks/html.js';
 export { sanitize_slots, slot } from './dom/blocks/slot.js';
-export { snippet, wrap_snippet } from './dom/blocks/snippet.js';
+export {
+	snippet,
+	wrap_snippet,
+	renderer_snippet,
+	validate_snippet_renderer
+} from './dom/blocks/snippet.js';
 export { component } from './dom/blocks/svelte-component.js';
 export { element } from './dom/blocks/svelte-element.js';
 export { head } from './dom/blocks/svelte-head.js';
@@ -121,7 +126,6 @@ export {
 	derived_safe_equal
 } from './reactivity/deriveds.js';
 export {
-	aborted,
 	effect_tracking,
 	effect_root,
 	legacy_pre_effect,
@@ -173,6 +177,7 @@ export {
 	child,
 	only_child,
 	first_child,
+	get_last_child,
 	sibling,
 	$window as window,
 	$document as document
@@ -189,5 +194,7 @@ export {
 } from '../shared/validate.js';
 export { strict_equals, equals } from './dev/equality.js';
 export { log_if_contains_state } from './dev/console-log.js';
+export { push_renderer, pop_renderer } from './custom-renderer/state.js';
+export { cross, is_crossing } from './custom-renderer/cross.js';
 // RISU PATCH: the state-link API of the patched proxy.js (consumed by src/ts/storage/svelteStatePatch.ts).
 export { set_state_write_hook, link_state_child, STATE_REF, state_records, record_of, PATCH_ID } from './proxy.js';

@@ -1,4 +1,4 @@
-// Types for the state-link API that the patched Svelte client runtime (patches/svelte-5.57.3) adds to
+// Types for the state-link API that the patched Svelte client runtime (patches/svelte-5.61.1) adds to
 // `svelte/internal/client`. Svelte ships that entry untyped. These declarations cannot detect an unpatched
 // runtime; the build (a missing export fails it), the load-hook test and the plugin do.
 declare module 'svelte/internal/client' {

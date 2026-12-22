@@ -13,7 +13,7 @@ import type { StateRecord, StateRecordLink, StateWriteKind } from './svelteState
  * unit it belongs to and reports it to the sink (`markDbWrite`). Not installed by this module's import; the page
  * calls `installDbWriteHook(DBState, { selectedChaId })` right after creating `DBState`.
  *
- * The model. The patched Svelte proxy (patches/svelte-5.57.3) keeps a record per state proxy and, on every store of
+ * The model. The patched Svelte proxy (patches/svelte-5.61.1) keeps a record per state proxy and, on every store of
  * a proxy into another proxy, a link `(parent record, key)` on the child's record (`null` key for an array parent).
  * - Axiom L: every store of a proxy in a source of another proxy leaves a link on the child's record. Links are
  *   never removed. The patch's four link sites and this module's spread rule and whole-db/whole-list early link
@@ -55,7 +55,10 @@ import type { StateRecord, StateRecordLink, StateWriteKind } from './svelteState
  * Known limits, accepted: a proxy reachable only through a raw (not yet proxied) container two or more levels deep
  * resolves to its former owners until a read through the new path links it (the placement of its character is still
  * marked); writes that bypass the proxy (descriptors read by `Object.getOwnPropertyDescriptor`, values stored by
- * `defineProperty` as raw objects) are not seen. Over-marking from never-removed links costs a save, never data.
+ * `defineProperty` as raw objects) are not seen. A svelte `fork()` commit applies values without the proxy traps, so
+ * it is not reported, and a write made while a fork is pending or after it is discarded, to a key the fork first
+ * wrote, reaches an unrecorded proxy and is not reported; the app calls no `fork()`. Over-marking from never-removed
+ * links costs a save, never data.
  *
  * Statics write generation (staticsWriteSignal.ts). The sink wrapper moves a counter on every mark except those
  * positively unrelated to statics (fail-safe: a new mark kind bumps until classified), so the store2 encoder may take
