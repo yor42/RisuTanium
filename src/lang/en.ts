@@ -7462,7 +7462,7 @@ export const languageEnglish = {
             folderRefusedPhoneRoot: "The whole phone storage can't be used. Choose a folder in it.",
             folderOverlapWorkspace: "Another workspace already uses this folder, or a folder inside it or containing it.",
             folderPhoneHeading: "Folder on this phone",
-            folderPhoneNote: "Assistants can only read this folder. A folder with the same name in the same place counts as the same folder. Folders on an SD card haven't been tested.",
+            folderPhoneNote: "Assistants can read and change files in this folder. A folder with the same name in the same place counts as the same folder. Folders on an SD card haven't been tested.",
             folderHybridPhoneLine: "On this phone, Hybrid chats use this workspace's folder.",
             folderForgetAll: "Forget all folders",
             folderForgetAllConfirm: "Forget all folders linked on this phone? Every workspace stops using its folder until you choose it again. The folders and their files are not changed.",

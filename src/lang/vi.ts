@@ -7290,7 +7290,7 @@ export const languageVietnamese = {
             folderRefusedPhoneRoot: "Không thể dùng toàn bộ bộ nhớ của điện thoại. Hãy chọn một thư mục trong đó.",
             folderOverlapWorkspace: "Một không gian làm việc khác đã dùng thư mục này, hoặc một thư mục bên trong nó, hoặc thư mục chứa nó.",
             folderPhoneHeading: "Thư mục trên điện thoại này",
-            folderPhoneNote: "Trợ lý chỉ có thể đọc thư mục này. Thư mục cùng tên ở cùng vị trí được tính là cùng một thư mục. Thư mục trên thẻ SD chưa được kiểm thử.",
+            folderPhoneNote: "Trợ lý có thể đọc và thay đổi các tệp trong thư mục này. Thư mục cùng tên ở cùng vị trí được tính là cùng một thư mục. Thư mục trên thẻ SD chưa được kiểm thử.",
             folderHybridPhoneLine: "Trên điện thoại này, các cuộc trò chuyện Kết hợp dùng thư mục của không gian làm việc này.",
             folderForgetAll: "Quên tất cả thư mục",
             folderForgetAllConfirm: "Quên tất cả thư mục đã liên kết trên điện thoại này? Mọi không gian làm việc sẽ ngừng dùng thư mục của mình cho đến khi bạn chọn lại. Các thư mục và tệp trong đó không bị thay đổi.",

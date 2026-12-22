@@ -7306,7 +7306,7 @@ export const languageSpanish = {
             folderRefusedPhoneRoot: "No se puede usar todo el almacenamiento del teléfono. Elige una carpeta dentro de él.",
             folderOverlapWorkspace: "Otro espacio de trabajo ya usa esta carpeta, o una carpeta dentro de ella o que la contiene.",
             folderPhoneHeading: "Carpeta en este teléfono",
-            folderPhoneNote: "Los asistentes solo pueden leer esta carpeta. Una carpeta con el mismo nombre en el mismo lugar cuenta como la misma carpeta. Las carpetas en una tarjeta SD no se han probado.",
+            folderPhoneNote: "Los asistentes pueden leer y cambiar los archivos de esta carpeta. Una carpeta con el mismo nombre en el mismo lugar cuenta como la misma carpeta. Las carpetas en una tarjeta SD no se han probado.",
             folderHybridPhoneLine: "En este teléfono, las conversaciones híbridas usan la carpeta de este espacio de trabajo.",
             folderForgetAll: "Olvidar todas las carpetas",
             folderForgetAllConfirm: "¿Olvidar todas las carpetas vinculadas en este teléfono? Todos los espacios de trabajo dejan de usar su carpeta hasta que la elijas de nuevo. Las carpetas y sus archivos no se modifican.",

@@ -7291,7 +7291,7 @@ export const languageKorean = {
             folderRefusedPhoneRoot: "휴대폰 전체 저장소는 사용할 수 없습니다. 그 안의 폴더를 선택하세요.",
             folderOverlapWorkspace: "다른 워크스페이스가 이 폴더, 이 폴더 안의 폴더 또는 이 폴더를 포함하는 폴더를 이미 사용하고 있습니다.",
             folderPhoneHeading: "이 휴대폰의 폴더",
-            folderPhoneNote: "어시스턴트는 이 폴더를 읽기만 할 수 있습니다. 같은 위치에 있는 같은 이름의 폴더는 같은 폴더로 취급됩니다. SD 카드의 폴더는 테스트되지 않았습니다.",
+            folderPhoneNote: "어시스턴트는 이 폴더의 파일을 읽고 변경할 수 있습니다. 같은 위치에 있는 같은 이름의 폴더는 같은 폴더로 취급됩니다. SD 카드의 폴더는 테스트되지 않았습니다.",
             folderHybridPhoneLine: "이 휴대폰에서는 하이브리드 대화가 이 워크스페이스의 폴더를 사용합니다.",
             folderForgetAll: "모든 폴더 연결 해제",
             folderForgetAllConfirm: "이 휴대폰에 연결된 모든 폴더의 연결을 해제할까요? 폴더를 다시 선택하기 전까지 모든 워크스페이스가 해당 폴더를 사용하지 않습니다. 폴더와 그 안의 파일은 변경되지 않습니다.",
