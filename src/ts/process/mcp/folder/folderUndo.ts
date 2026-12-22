@@ -1,6 +1,6 @@
 import { sha256Hex } from '../../../assetHash'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
-import { isDesktopTransport } from '../../../storage/tauriByteTransport'
+import { isAndroidTransport, isDesktopTransport } from '../../../storage/tauriByteTransport'
 import type { ByteStore } from '../../../storage/store/contract'
 import { createFolderBackend, mintWriteTemp, mintWriteToken, type FolderAddress, type FolderBackend, type FolderCode } from './folderBackend'
 import {
@@ -358,7 +358,7 @@ function seenState(seen: Seen): string {
 // ---- pending resolution ----
 
 /** A code that aborts a resolution and leaves the entries pending: the observation says nothing about the folder's state. A grant's codes included, so a lost handle never reads as "absent". */
-const RESOLVE_ABORT_CODES: readonly FolderCode[] = ['root-missing', 'not-consented', 'io', 'grant-expired', 'bad-handle', 'no-right', 'identity-changed']
+const RESOLVE_ABORT_CODES: readonly FolderCode[] = ['root-missing', 'root-revoked', 'not-consented', 'io', 'grant-expired', 'bad-handle', 'no-right', 'identity-changed']
 
 /** What a resolution addresses: a workspace's folder by its canon, or a grant's folder by its handle and barrier. */
 type ResolveAt = { kind: 'root', canon: string } | { kind: 'grant', handle: string, holds: () => boolean }
@@ -1283,14 +1283,19 @@ export async function clearGrantFolderUndo(): Promise<{ ok: true, removed: boole
 
 // ---- boot ----
 
+/** The transports that carry the folder feature: the desktop app and the Android app. */
+function folderPlatform(): boolean {
+    return isDesktopTransport() || isAndroidTransport()
+}
+
 /**
  * Launch work of the journal: the 30-day trim and the caps in one link, the orphan-blob sweep in another, then the
- * resolution of every bound root with a pending entry. Desktop and store2 pages only. Never rejects, never writes while the
+ * resolution of every bound root with a pending entry. Desktop, Android and store2 pages only. Never rejects, never writes while the
  * index is unreadable or newer (MC-350).
  */
 export async function folderJournalAtBoot(deps?: { desktop?: () => boolean }): Promise<void> {
     try {
-        if (!(deps?.desktop ?? isDesktopTransport)() || getPageStorageMode().kind !== 'store2') {
+        if (!(deps?.desktop ?? folderPlatform)() || getPageStorageMode().kind !== 'store2') {
             return
         }
         const store = await getAppStore()

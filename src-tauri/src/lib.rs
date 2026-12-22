@@ -1178,7 +1178,9 @@ pub fn run() {
             #[cfg(all(feature = "measure", target_os = "android"))]
             native_measure::measure_restore_log_write,
             #[cfg(all(feature = "measure", target_os = "android"))]
-            saf_tree::selftest::saf_selftest
+            saf_tree::selftest::saf_selftest,
+            #[cfg(all(feature = "measure", target_os = "android"))]
+            saf_tree::measure_release::saf_measure_release
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

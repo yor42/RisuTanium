@@ -97,6 +97,18 @@ describe('argument names', () => {
         expect(recorded).toEqual([{ cmd, args }])
     })
 
+    test('T-S2h pick sends replacing only when it is given, so the desktop wire is unchanged', async () => {
+        const canon = `saf:${'0a'.repeat(16)}`
+        reply = () => ({ canon, label: 'p', kept: true })
+        await backend.pick(canon)
+        await backend.pick()
+        expect(recorded).toEqual([
+            { cmd: 'folder_pick', args: { replacing: canon } },
+            { cmd: 'folder_pick', args: {} },
+        ])
+        expect(Object.keys(recorded[1].args as object)).toEqual([])
+    })
+
     test('readMany sends root, rels and options', async () => {
         reply = () => toBuffer(frameOf(header([entry('a.txt', 0, 5)]), HELLO))
         await backend.readMany('/r', ['a.txt'], { perFile: 10, total: 20 })

@@ -107,7 +107,8 @@ export type FolderReadFile =
     | { rel: string, ok: false, code: FolderCode }
 
 export interface FolderBackend {
-    pick(): Promise<FolderResult<FolderPick>>
+    /** `replacing` (Android only) is the picking workspace's own `saf:` canon, so a re-pick of its folder is not refused as an overlap with itself. */
+    pick(replacing?: string): Promise<FolderResult<FolderPick>>
     retain(keep: string[]): Promise<FolderResult<{ roots: number, kept: boolean }>>
     forget(canon: string): Promise<FolderResult<{ roots: number, kept: boolean }>>
     forgetAll(): Promise<FolderResult<Record<never, never>>>
@@ -323,7 +324,7 @@ export function createFolderBackend(): FolderBackend {
     }
 
     return {
-        pick: () => call('folder_pick', undefined, (raw) => {
+        pick: (replacing) => call('folder_pick', replacing === undefined ? undefined : { replacing }, (raw) => {
             const reply = asFields(raw)
             if (!reply) {
                 return IO

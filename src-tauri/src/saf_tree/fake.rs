@@ -23,6 +23,21 @@ struct State {
     files: BTreeMap<Vec<String>, Vec<u8>>,
     injected: BTreeMap<&'static str, KotlinKind>,
     calls: Vec<String>,
+    /// Changes of the world that fire once, when this many calls have been made.
+    scheduled: Vec<(usize, Change)>,
+    /// A provider that keeps answering on the picker's transient grant after a release.
+    survives_release: bool,
+}
+
+/// What a scheduled change does to the fake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Change {
+    /// The persisted grant of the tree is released.
+    Release,
+    /// The root document is removed; every later verb but `root` answers not found.
+    RemoveRoot,
+    /// The persisted grant is taken again.
+    Retake,
 }
 
 pub(crate) struct FakeTree {
@@ -95,15 +110,48 @@ impl FakeTree {
         self.lock().injected.insert(verb, kind);
     }
 
+    /// Applies `change` once `calls` verbs have been made (the next verb already sees it).
+    pub(crate) fn after_calls(&self, calls: usize, change: Change) {
+        self.lock().scheduled.push((calls, change));
+    }
+
+    /// After a release the provider still answers every verb, as it does on the picker's
+    /// transient grant; only the persisted list says the grant is gone.
+    pub(crate) fn provider_survives_release(&self) {
+        self.lock().survives_release = true;
+    }
+
+    /// Whether the root document is still there.
+    pub(crate) fn root_present(&self) -> bool {
+        self.lock().root_present
+    }
+
     fn enter(&self, verb: &'static str, detail: &str) -> TreeResult<()> {
         let mut state = self.lock();
+        let made = state.calls.len();
+        let due: Vec<Change> = state.scheduled.iter().filter(|(at, _)| *at == made).map(|(_, change)| *change).collect();
+        state.scheduled.retain(|(at, _)| *at != made);
+        for change in due {
+            match change {
+                Change::Release => state.persisted.retain(|held| *held != self.identity),
+                Change::RemoveRoot => state.root_present = false,
+                Change::Retake => {
+                    if !state.persisted.contains(&self.identity) {
+                        state.persisted.push(self.identity.clone());
+                    }
+                }
+            }
+        }
         state.calls.push(if detail.is_empty() { verb.to_owned() } else { format!("{verb}:{detail}") });
         let held = state.persisted.contains(&self.identity);
         if let Some(kind) = state.injected.get(verb) {
             return Err(map_kotlin_error(*kind, held));
         }
-        if !held {
+        if !held && !state.survives_release {
             return Err(TreeErr::Revoked);
+        }
+        if !state.root_present && verb != "root" {
+            return Err(TreeErr::NotFound);
         }
         Ok(())
     }

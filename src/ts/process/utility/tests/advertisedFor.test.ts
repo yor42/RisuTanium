@@ -120,6 +120,23 @@ describe('advertisedFor', () => {
         expect(FOLDER_KEYS.every(key => hybrid.advertised.has(key))).toBe(true)
     })
 
+    test.each(['utility', 'hybrid'] as const)('T-S2g %s: a saf folder is offered the read tools only, and no write tool is advertised', (mode) => {
+        const saf = { workspaceId: 'w1', canon: `saf:${'ab'.repeat(16)}` }
+        const { tools, advertised } = advertisedFor({ mode, workspace: { id: 'w1' }, folder: saf, servers: [SERVER_TOOL] })
+
+        expect(tools.filter(tool => tool.mcpURL === 'internal:folder').map(tool => tool.name)).toEqual(FOLDER_READ_TOOLS.map(tool => tool.name))
+        for (const tool of FOLDER_WRITE_TOOLS) {
+            expect(advertised.has(advertisedToolKey(tool.name, 'internal:folder'))).toBe(false)
+        }
+        expect(advertised.size).toBe(WORKSPACE_TOOLS.length + FOLDER_READ_TOOLS.length + 1)
+    })
+
+    test.each(['C:\\work\\root', '/home/u/work', 'safe:thing', 'SAF:abc'])('T-S2g2 the desktop canon %s still gets read and write tools', (canon) => {
+        const { tools } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: { workspaceId: 'w1', canon } })
+
+        expect(tools.filter(tool => tool.mcpURL === 'internal:folder').map(tool => tool.name)).toEqual(FOLDER_ALL.map(tool => tool.name))
+    })
+
     test.each(['utility', 'hybrid'] as const)('F31 %s: a folder of another workspace, no folder and a null folder offer none', (mode) => {
         for (const folder of [{ workspaceId: 'w2', canon: 'C:\\x' }, null, undefined]) {
             const { tools } = advertisedFor({ mode, workspace: { id: 'w1' }, folder })

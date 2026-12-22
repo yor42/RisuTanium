@@ -249,6 +249,27 @@ impl<G: Grants + Picker, O: FileOps> Authority<G, O> {
         Ok(CheckedTree { authority: identity.0, tree_doc_id: identity.1 })
     }
 
+    /// Measurement builds: releases the persisted tree-form grants of the honoured folder
+    /// row `canon_key` names, under the lock, and answers how many tree-form grants remain.
+    /// The row is left as it is; a key with no such row releases nothing.
+    #[cfg(feature = "measure")]
+    pub(crate) fn measure_release(&self, canon_key: &str) -> FResult<u32> {
+        let mut state = self.lock();
+        let rows = self.enter(&mut state)?;
+        let row = key_of_canon(canon_key)
+            .and_then(|key| honoured(&rows).find(|row| row.use_ == USE_FOLDER && row.key == key));
+        if let Some(row) = row {
+            let identity = identity_of(row);
+            for grant in self.grants.persisted().map_err(tree_err_code)? {
+                if grant.tree.as_ref() == Some(&identity) {
+                    let _ = self.grants.release(&grant.uri);
+                }
+            }
+        }
+        let remaining = self.grants.persisted().map_err(tree_err_code)?;
+        Ok(remaining.iter().filter(|grant| grant.tree.is_some()).count() as u32)
+    }
+
     /// Picks a tree and binds it. `replacing` is the page canon of the folder being
     /// replaced, which the overlap rule leaves out.
     pub(crate) fn pick(&self, replacing: Option<&str>) -> FResult<PickReply> {

@@ -4,7 +4,8 @@
 //! An error is always a bare code string from `Code::as_str`; no reply carries an
 //! absolute path except `canon` of a pick.
 //!
-//! - `folder_pick()` -> `{canon, label, kept}` | `{cancelled: true}`
+//! - `folder_pick({replacing?: string})` -> `{canon, label, kept}` | `{cancelled: true}`;
+//!   `replacing` is the canon of a bound Android folder the pick re-binds, ignored on desktop
 //! - `folder_retain({keep: string[]})` -> `{roots: number, kept: boolean}`
 //! - `folder_forget({canon: string})` -> `{roots: number, kept: boolean}`
 //! - `folder_forget_all()` -> `{}`; an `io` error when the write failed (the
@@ -483,14 +484,24 @@ pub(crate) fn android_root_of<'a>(root: Option<&'a str>, handle: Option<&'a str>
     }
 }
 
+/// The sync-folder fence of an Android read. Android has no sync folder yet, so nothing is
+/// fenced. Invariant: #410's Android sync folder must replace this with the fence of the
+/// checked folder before it binds one, or its reads would reach into it (MC-14011).
+#[cfg(target_os = "android")]
+fn android_fence() -> Fence {
+    Fence::Open
+}
+
 #[tauri::command]
-pub(crate) async fn folder_pick(app: AppHandle) -> Result<PickReply, String> {
+pub(crate) async fn folder_pick(app: AppHandle, replacing: Option<String>) -> Result<PickReply, String> {
     #[cfg(target_os = "android")]
     {
-        saf::pick(app).await.map(android_pick_reply).map_err(code_text)
+        saf::pick(app, replacing).await.map(android_pick_reply).map_err(code_text)
     }
     #[cfg(not(target_os = "android"))]
     {
+        // Only Android re-binds a folder by its canon; the desktop dialog ignores it.
+        let _ = replacing;
         platform_gate(cfg!(desktop)).map_err(code_text)?;
         #[cfg(desktop)]
         {
@@ -562,7 +573,19 @@ pub(crate) async fn folder_list(
     dir: String,
     cap: usize,
 ) -> Result<ListReply, String> {
-    run(app, move |ctx| ctx.list_at(&addr_of(root.as_deref(), handle.as_deref())?, &dir, cap)).await
+    #[cfg(target_os = "android")]
+    {
+        let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
+        saf::read(app, canon, move |fs| {
+            walk::list_fenced(fs, fs.root_path(), &dir, cap, Policy::host().fold, &android_fence())
+        })
+        .await
+        .map_err(code_text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        run(app, move |ctx| ctx.list_at(&addr_of(root.as_deref(), handle.as_deref())?, &dir, cap)).await
+    }
 }
 
 #[tauri::command]
@@ -573,7 +596,20 @@ pub(crate) async fn folder_walk(
     prefix: String,
     caps: WalkCapsArg,
 ) -> Result<WalkReply, String> {
-    run(app, move |ctx| ctx.walk_at(&addr_of(root.as_deref(), handle.as_deref())?, &prefix, &caps)).await
+    #[cfg(target_os = "android")]
+    {
+        let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
+        saf::read(app, canon, move |fs| {
+            let caps = WalkCaps { max_files: caps.max_files, max_bytes: caps.max_bytes, ms: caps.ms };
+            walk::walk_fenced(fs, fs.root_path(), &prefix, caps, Policy::host().fold, &android_fence())
+        })
+        .await
+        .map_err(code_text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        run(app, move |ctx| ctx.walk_at(&addr_of(root.as_deref(), handle.as_deref())?, &prefix, &caps)).await
+    }
 }
 
 #[tauri::command]
@@ -584,6 +620,18 @@ pub(crate) async fn folder_read_many(
     rels: Vec<String>,
     options: ReadOptions,
 ) -> Result<tauri::ipc::Response, String> {
+    #[cfg(target_os = "android")]
+    let frame = {
+        let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
+        saf::read(app, canon, move |fs| {
+            let budget = ReadBudget { per_file: options.per_file, total: options.total };
+            let reply = walk::read_many_fenced(fs, fs.root_path(), &rels, budget, Policy::host().fold, &android_fence())?;
+            Ok(walk::encode_frame(&reply))
+        })
+        .await
+        .map_err(code_text)?
+    };
+    #[cfg(not(target_os = "android"))]
     let frame = run(app, move |ctx| ctx.read_many_at(&addr_of(root.as_deref(), handle.as_deref())?, &rels, &options)).await?;
     Ok(tauri::ipc::Response::new(frame))
 }
@@ -595,7 +643,19 @@ pub(crate) async fn folder_hash(
     handle: Option<String>,
     rel: String,
 ) -> Result<HashReply, String> {
-    run(app, move |ctx| ctx.hash_at(&addr_of(root.as_deref(), handle.as_deref())?, &rel)).await
+    #[cfg(target_os = "android")]
+    {
+        let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
+        saf::read(app, canon, move |fs| {
+            walk::hash_fenced(fs, fs.root_path(), &rel, Policy::host().fold, &android_fence())
+        })
+        .await
+        .map_err(code_text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        run(app, move |ctx| ctx.hash_at(&addr_of(root.as_deref(), handle.as_deref())?, &rel)).await
+    }
 }
 
 // ---------------------------------------------------------------------------

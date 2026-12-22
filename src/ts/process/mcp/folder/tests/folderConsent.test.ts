@@ -12,8 +12,10 @@ import { createMemoryByteStore, type MemoryByteStore } from '../../../files/test
 import {
     bindFolder,
     clearFolderConsentForRestore,
+    discardPickedFolder,
     FOLDER_CONSENT_KEY,
     folderAvailable,
+    forgetAllFolders,
     folderIdentityFold,
     getFolderConsent,
     dropOrphanShareBindings,
@@ -24,15 +26,28 @@ import {
     takeFolderConsentNotice,
     unbindFolder,
 } from '../folderConsent'
+import { FOLDER_UNDO_INDEX_KEY } from '../folderUndoPlan'
 import { defaultFolderReply, installFolderWire, RejectWith, type FolderWire } from './folderWire'
 
-const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
+const h = vi.hoisted(() => ({ store: null as ByteStore | null, tierDrops: [] as string[], tierThrows: false }))
 
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
+vi.mock('../../toolGrants', () => ({
+    removeFolderTierGrant: async (workspaceId: string) => {
+        h.tierDrops.push(workspaceId)
+        if (h.tierThrows) {
+            throw new Error('tier row')
+        }
+        return true
+    },
+}))
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: 0 } }))
 
 const X = 'C:\\work\\x'
 const Y = 'C:\\work\\y'
+// Real native canons: `saf:` plus 32 lower-case hex digits.
+const SAF_A = `saf:${'a1'.repeat(16)}`
+const SAF_B = `saf:${'b2'.repeat(16)}`
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
 
@@ -77,6 +92,8 @@ beforeEach(() => {
     store = createMemoryByteStore()
     h.store = store
     resetFolderConsentForTests()
+    h.tierDrops.length = 0
+    h.tierThrows = false
     // A row that sets a page mode must not leak it into a later row; every existing row runs with the mode unset.
     resetPageStorageModeForTests()
     fw = installFolderWire('windows')
@@ -523,13 +540,50 @@ describe('the restore clear (C-CLR)', () => {
         expect(await bindFolder('wsA', X)).toEqual({ ok: true, persisted: true })
     })
 
-    test('on a non-desktop wire no folder command is sent and the file is still emptied', async () => {
-        useOs('android')
+    test('with no Tauri shell at all no folder command is sent and the file is still emptied', async () => {
+        // Uninstalling the wire leaves no operating-system plugin and no invoke: any folder command would fail the clear.
+        fw.uninstall()
         putFile({ wsA: X })
         const result = await clearFolderConsentForRestore()
         expect(result.ok).toBe(true)
         expect(fw.calls).toEqual([])
         expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{"v":1,"bindings":{}}')
+    })
+
+    test.each([
+        ['unset', { kind: 'unset' }],
+        ['store2', { kind: 'store2' }],
+    ] as const)('T-S2a2 android restore clear sends only folder_forget_all, never a grant command (mode %s)', async (_name, mode) => {
+        useOs('android')
+        setPageStorageMode(mode as never)
+        putFile({ wsA: SAF_A })
+
+        const result = await clearFolderConsentForRestore()
+
+        expect(result.ok).toBe(true)
+        expect(fw.names()).toEqual(['folder_forget_all'])
+        expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{"v":1,"bindings":{}}')
+    })
+
+    test('T-S2a2b android folder-unsupported from forget_all counts as cleared; io writes nothing', async () => {
+        useOs('android')
+        putFile({ wsA: SAF_A })
+        fw.reply = (cmd) => cmd === 'folder_forget_all' ? new RejectWith('folder-unsupported') : defaultFolderReply(cmd)
+        expect((await clearFolderConsentForRestore()).ok).toBe(true)
+        expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{"v":1,"bindings":{}}')
+
+        putFile({ wsA: SAF_A })
+        const before = Array.from(store.files.get(FOLDER_CONSENT_KEY)!)
+        fw.reply = (cmd) => cmd === 'folder_forget_all' ? new RejectWith('io') : defaultFolderReply(cmd)
+        expect(await clearFolderConsentForRestore()).toEqual({ ok: false, detail: 'folder_forget_all: io' })
+        expect(Array.from(store.files.get(FOLDER_CONSENT_KEY)!)).toEqual(before)
+    })
+
+    test('T-S2a3 the android restore clear never sends folder_grants_revoke_all', async () => {
+        useOs('android')
+        putFile({ wsA: SAF_A })
+        await clearFolderConsentForRestore()
+        expect(fw.callsOf('folder_grants_revoke_all')).toEqual([])
     })
 })
 
@@ -538,7 +592,7 @@ describe('availability (C-AV)', () => {
         ['windows', true],
         ['linux', true],
         ['macos', true],
-        ['android', false],
+        ['android', true],
     ] as const)('%s with a store2 page is %s, and never with another storage mode', (os, expected) => {
         useOs(os)
         setPageStorageMode({ kind: 'store2' })
@@ -617,16 +671,27 @@ describe('the first-load allow-set reconcile', () => {
         expect(narrowing()).toEqual([['folder_grants_revoke_all'], ['retain', [X]], ['folder_pick']])
     })
 
-    test('R4 no_retain_off_store2_or_off_desktop', async () => {
+    test('R4 no retain off store2; android store2 retains and checks', async () => {
         setPageStorageMode({ kind: 'unset' })
         putFile({ w1: X })
         expect(await getFolderConsent('w1')).toBe(X)
         expect(fw.calls).toEqual([])
 
+        // An Android store2 page retains its saf: binding and checks its root once at load.
         resetFolderConsentForTests()
         setPageStorageMode({ kind: 'store2' })
         useOs('android')
-        expect(await getFolderConsent('w1')).toBe(X)
+        putFile({ w1: SAF_A })
+        expect(await getFolderConsent('w1')).toBe(SAF_A)
+        expect(narrowing()).toEqual([['retain', [SAF_A]], ['folder_check_root']])
+        expect(fw.callsOf('folder_check_root')[0].args).toEqual({ root: SAF_A })
+    })
+
+    test('R4b the android unset leg stays call-free', async () => {
+        setPageStorageMode({ kind: 'unset' })
+        useOs('android')
+        putFile({ w1: SAF_A })
+        expect(await getFolderConsent('w1')).toBe(SAF_A)
         expect(fw.calls).toEqual([])
     })
 
@@ -726,5 +791,342 @@ describe('an unbind never calls a grant command (T7b)', () => {
 
         expect(fw.names().filter((name) => /^folder_(grant|run|page_reset)/.test(name))).toEqual([])
         expect(fw.names().length).toBeGreaterThan(0)
+    })
+})
+
+const SAF_PICK = { cancelled: false, canon: SAF_A, label: 'RisuSafSelftest', kept: true }
+
+/** Android store2 wire whose pick answers SAF_A and whose check_root answers per canon (a code rejects, the rest are ok). */
+function androidWire(codes: Record<string, string> = {}): void {
+    setPageStorageMode({ kind: 'store2' })
+    useOs('android')
+    fw.reply = (cmd, args) => {
+        if (cmd === 'folder_check_root') {
+            const code = codes[(args as { root: string }).root]
+            return code === undefined ? { ok: true } : new RejectWith(code)
+        }
+        return cmd === 'folder_pick' ? SAF_PICK : defaultFolderReply(cmd)
+    }
+}
+
+function pickArgs(): unknown {
+    return fw.callsOf('folder_pick')[0].args
+}
+
+describe('the android pick sends the picking workspace\'s own canon as replacing (T-S2h2)', () => {
+    test('T-S2h2 (1) a bound workspace sends replacing = its honoured canon', async () => {
+        androidWire()
+        putFile({ w1: SAF_A, w2: SAF_B })
+
+        await pickWorkspaceFolder('w1')
+
+        expect(pickArgs()).toEqual({ replacing: SAF_A })
+    })
+
+    test('T-S2h2 (2) an unbound workspace sends no replacing key', async () => {
+        androidWire()
+        putFile({ w1: SAF_A, w2: SAF_B })
+
+        await pickWorkspaceFolder('w3')
+        expect(pickArgs() ?? {}).not.toHaveProperty('replacing')
+    })
+
+    test('T-S2h2 (3) a binding that is not a well-formed saf canon sends no replacing', async () => {
+        androidWire()
+        putFile({ w1: 'C:\\x', w2: 'saf:ABC', w3: `saf:${'A1'.repeat(16)}` })
+
+        for (const id of ['w1', 'w2', 'w3']) {
+            fw.calls.length = 0
+            await pickWorkspaceFolder(id)
+            expect(pickArgs() ?? {}).not.toHaveProperty('replacing')
+        }
+    })
+
+    test('T-S2h2 (4) the desktop wire sends no replacing and reads the record no more than today', async () => {
+        setPageStorageMode({ kind: 'store2' })
+        fw.reply = (cmd) => cmd === 'folder_pick' ? PICKED : defaultFolderReply(cmd)
+        putFile({ w1: X })
+
+        await pickWorkspaceFolder('w1')
+
+        expect(pickArgs() ?? {}).not.toHaveProperty('replacing')
+        expect(store.reads.filter((key) => key === FOLDER_CONSENT_KEY)).toHaveLength(1)
+        expect(narrowing()).toEqual([['retain', [X]], ['folder_pick']])
+    })
+})
+
+describe('the android pre-pick retain comes from the step\'s own read (T-S2m)', () => {
+    async function loadedThenPick(arrange: () => void = () => { }): Promise<unknown[]> {
+        putFile({ w1: SAF_A })
+        await getFolderConsent('w1')
+        const from = fw.calls.length
+        arrange()
+        await pickWorkspaceFolder('w1')
+        return narrowing().slice(from)
+    }
+
+    test('L1 a loaded record retains its canons, then picks with replacing', async () => {
+        androidWire()
+        expect(await loadedThenPick()).toEqual([['retain', [SAF_A]], ['folder_pick']])
+        expect(pickArgs()).toEqual({ replacing: SAF_A })
+    })
+
+    test('L2 a second read that throws sends no retain and no replacing, and raises the notice', async () => {
+        androidWire()
+        const slice = await loadedThenPick(() => {
+            store.failRead = (key) => key === FOLDER_CONSENT_KEY ? new Error('transient') : null
+        })
+        expect(slice).toEqual([['folder_pick']])
+        expect(pickArgs() ?? {}).not.toHaveProperty('replacing')
+        expect(takeFolderConsentNotice()).toBe(true)
+    })
+
+    test('L3 a second read that is undecodable sends no retain and no replacing', async () => {
+        androidWire()
+        const slice = await loadedThenPick(() => {
+            store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))
+        })
+        expect(slice).toEqual([['folder_pick']])
+        expect(pickArgs() ?? {}).not.toHaveProperty('replacing')
+    })
+
+    test('L4 a store that was unwritable from the load sends no retain', async () => {
+        androidWire()
+        store.failRead = (key) => key === FOLDER_CONSENT_KEY ? new Error('first read') : null
+        putFile({ w1: SAF_A })
+        await getFolderConsent('w1')
+        store.failRead = null
+        const from = fw.calls.length
+        await pickWorkspaceFolder('w1')
+        expect(narrowing().slice(from)).toEqual([['folder_pick']])
+    })
+
+    test('L5 a sealed store sends no retain, and the pick still goes on with replacing', async () => {
+        androidWire()
+        putFile({ w1: SAF_A })
+        await getFolderConsent('w1')
+        const from = fw.calls.length
+        const base = fw.reply
+        fw.reply = (cmd, args, options) => cmd === 'folder_forget_all' ? new RejectWith('io') : base(cmd, args, options)
+        const cleared = await clearFolderConsentForRestore({ onFailure: 'keep-sealed' })
+        expect(cleared.ok).toBe(false)
+
+        await pickWorkspaceFolder('w1')
+
+        expect(narrowing().slice(from)).toEqual([['folder_forget_all'], ['folder_pick']])
+        expect(pickArgs()).toEqual({ replacing: SAF_A })
+    })
+})
+
+describe('discardPickedFolder (stale or orphan pick answers)', () => {
+    test('forgets a canon no binding holds, then retains the honoured set', async () => {
+        androidWire()
+        putFile({ w1: SAF_A })
+        await getFolderConsent('w1')
+        const from = fw.calls.length
+
+        await discardPickedFolder(SAF_B)
+
+        expect(narrowing().slice(from)).toEqual([['forget', SAF_B], ['retain', [SAF_A]]])
+    })
+
+    test('does not forget a canon an honoured binding holds', async () => {
+        androidWire()
+        putFile({ w1: SAF_A })
+        await getFolderConsent('w1')
+        const from = fw.calls.length
+
+        await discardPickedFolder(SAF_A)
+
+        expect(narrowing().slice(from)).toEqual([['retain', [SAF_A]]])
+    })
+
+    test('a record that could not be read in the step sends nothing and never throws', async () => {
+        androidWire()
+        putFile({ w1: SAF_A })
+        await getFolderConsent('w1')
+        const from = fw.calls.length
+        store.failRead = (key) => key === FOLDER_CONSENT_KEY ? new Error('transient') : null
+
+        await expect(discardPickedFolder(SAF_B)).resolves.toBeUndefined()
+
+        expect(narrowing().slice(from)).toEqual([])
+    })
+})
+
+describe('the android load reconcile (T-S2c)', () => {
+    beforeEach(() => {
+        putFile({ w1: SAF_A, w2: SAF_B })
+    })
+
+    test('only not-consented unbinds; the tier row goes, the journal and the native set are untouched', async () => {
+        androidWire({ [SAF_A]: 'not-consented' })
+        store.files.set(FOLDER_UNDO_INDEX_KEY, new TextEncoder().encode('journal'))
+
+        expect(await getFolderConsent('w1')).toBeNull()
+        expect(await getFolderConsent('w2')).toBe(SAF_B)
+
+        expect(stored()).toEqual({ w2: SAF_B })
+        expect(h.tierDrops).toEqual(['w1'])
+        expect(store.deletes).toEqual([])
+        expect(text(store.files.get(FOLDER_UNDO_INDEX_KEY)!)).toBe('journal')
+        expect(fw.names().filter((name) => name === 'folder_forget' || name === 'folder_forget_all')).toEqual([])
+        expect(fw.callsOf('folder_retain')).toHaveLength(1)
+    })
+
+    test.each(['io', 'not-saved', 'root-revoked', 'root-missing'])('%s keeps the binding', async (code) => {
+        androidWire({ [SAF_A]: code, [SAF_B]: code })
+
+        expect(await getFolderConsent('w1')).toBe(SAF_A)
+        expect(await getFolderConsent('w2')).toBe(SAF_B)
+        expect(store.writes).toEqual([])
+        expect(h.tierDrops).toEqual([])
+    })
+
+    test('a failed write keeps every binding in memory and on disk, and it runs once', async () => {
+        androidWire({ [SAF_A]: 'not-consented' })
+        store.failWrite = () => new Error('disk full')
+
+        expect(await getFolderConsent('w1')).toBe(SAF_A)
+        expect(await getFolderConsent('w1')).toBe(SAF_A)
+
+        expect(stored()).toEqual({ w1: SAF_A, w2: SAF_B })
+        expect(fw.callsOf('folder_check_root')).toHaveLength(2)
+    })
+
+    test('it does not run when the store is unwritable, off store2 or on the desktop', async () => {
+        androidWire({ [SAF_A]: 'not-consented' })
+        setPageStorageMode({ kind: 'unset' })
+        expect(await getFolderConsent('w1')).toBe(SAF_A)
+        expect(fw.callsOf('folder_check_root')).toEqual([])
+
+        resetFolderConsentForTests()
+        setPageStorageMode({ kind: 'store2' })
+        store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))
+        expect(await getFolderConsent('w1')).toBeNull()
+        expect(fw.callsOf('folder_check_root')).toEqual([])
+
+        resetFolderConsentForTests()
+        putFile({ w1: SAF_A })
+        useOs('windows')
+        setPageStorageMode({ kind: 'store2' })
+        expect(await getFolderConsent('w1')).toBe(SAF_A)
+        expect(fw.callsOf('folder_check_root')).toEqual([])
+    })
+
+    test('E4 a write that throws and a tier row that throws never reject the load, and a later bind works', async () => {
+        androidWire({ [SAF_A]: 'not-consented' })
+        store.failWrite = () => new Error('disk full')
+        h.tierThrows = true
+
+        await expect(getFolderConsent('w1')).resolves.toBe(SAF_A)
+
+        store.failWrite = null
+        expect(await bindFolder('w3', Y)).toEqual({ ok: true, persisted: true })
+    })
+
+    test('seal leg: a restore that seals during the checks is not followed by a reconcile write', async () => {
+        androidWire({ [SAF_A]: 'not-consented' })
+        let release: (value: unknown) => void = () => { }
+        const held = new Promise((resolve) => { release = resolve })
+        const base = fw.reply
+        fw.reply = (cmd, args, options) => cmd === 'folder_check_root' && (args as { root: string }).root === SAF_A ? held : base(cmd, args, options)
+
+        // The load is started by a chain step (a pick), so the clear queues behind it instead of racing it.
+        const loading = pickWorkspaceFolder('w1')
+        await vi.waitFor(() => expect(fw.callsOf('folder_check_root').length).toBeGreaterThan(0))
+        const clearing = clearFolderConsentForRestore()
+        release(new RejectWith('not-consented'))
+        await loading
+        expect((await clearing).ok).toBe(true)
+
+        expect(store.writes).toEqual([FOLDER_CONSENT_KEY])
+        expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{"v":1,"bindings":{}}')
+        expect(h.tierDrops).toEqual([])
+    })
+})
+
+describe('forgetAllFolders (T-S2t)', () => {
+    test('T-S2t forget_all, then an empty record; tier rows dropped, journal untouched, dropped ids returned', async () => {
+        androidWire()
+        putFile({ w1: SAF_A, w2: SAF_B })
+        store.files.set(FOLDER_UNDO_INDEX_KEY, new TextEncoder().encode('journal'))
+        await getFolderConsent('w1')
+        const from = fw.calls.length
+
+        const result = await forgetAllFolders()
+
+        expect(result).toEqual({ ok: true, dropped: ['w1', 'w2'], persisted: true })
+        expect(narrowing().slice(from)).toEqual([['folder_forget_all']])
+        expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{"v":1,"bindings":{}}')
+        expect(h.tierDrops.sort()).toEqual(['w1', 'w2'])
+        expect(store.deletes).toEqual([])
+        expect(text(store.files.get(FOLDER_UNDO_INDEX_KEY)!)).toBe('journal')
+        expect(await getFolderConsent('w1')).toBeNull()
+    })
+
+    test.each(['io', 'folder-unsupported'])('T-S2t2 a %s answer writes nothing and keeps the bindings', async (code) => {
+        androidWire()
+        putFile({ w1: SAF_A })
+        await getFolderConsent('w1')
+        store.writes.length = 0
+        const base = fw.reply
+        fw.reply = (cmd, args, options) => cmd === 'folder_forget_all' ? new RejectWith(code) : base(cmd, args, options)
+
+        expect(await forgetAllFolders()).toEqual({ ok: false, reason: 'native', code })
+
+        expect(store.writes).toEqual([])
+        expect(await getFolderConsent('w1')).toBe(SAF_A)
+    })
+
+    test('T-S2t2 sealed makes no native call', async () => {
+        androidWire()
+        putFile({ w1: SAF_A })
+        await getFolderConsent('w1')
+        const base = fw.reply
+        fw.reply = (cmd, args, options) => cmd === 'folder_forget_all' ? new RejectWith('io') : base(cmd, args, options)
+        await clearFolderConsentForRestore({ onFailure: 'keep-sealed' })
+        fw.calls.length = 0
+
+        expect(await forgetAllFolders()).toEqual({ ok: false, reason: 'sealed' })
+        expect(fw.calls).toEqual([])
+    })
+
+    test('T-S2t2 the windows wire answers unsupported with no native call and no write', async () => {
+        setPageStorageMode({ kind: 'store2' })
+        putFile({ w1: X })
+
+        expect(await forgetAllFolders()).toEqual({ ok: false, reason: 'unsupported' })
+
+        expect(fw.callsOf('folder_forget_all')).toEqual([])
+        expect(store.writes).toEqual([])
+    })
+
+    test('T-S2t3 a record write that fails answers persisted:false, keeps the binding, and the next load unbinds it', async () => {
+        androidWire()
+        putFile({ w1: SAF_A })
+        await getFolderConsent('w1')
+        store.failWrite = () => new Error('disk full')
+
+        expect(await forgetAllFolders()).toEqual({ ok: true, dropped: ['w1'], persisted: false })
+        expect(await getFolderConsent('w1')).toBe(SAF_A)
+
+        store.failWrite = null
+        resetFolderConsentForTests()
+        fw.reply = (cmd, args) => cmd === 'folder_check_root' ? new RejectWith('not-consented') : defaultFolderReply(cmd)
+        expect(await getFolderConsent('w1')).toBeNull()
+        expect(stored()).toEqual({})
+    })
+
+    test('T-S2t3 memory leg: an unreadable store keeps its bytes and the in-memory binds die', async () => {
+        androidWire()
+        const bad = new TextEncoder().encode('{nope')
+        store.files.set(FOLDER_CONSENT_KEY, bad)
+        expect(await bindFolder('w9', SAF_A)).toEqual({ ok: true, persisted: false })
+
+        expect(await forgetAllFolders()).toEqual({ ok: true, dropped: ['w9'], persisted: false })
+
+        expect(Array.from(store.files.get(FOLDER_CONSENT_KEY)!)).toEqual(Array.from(bad))
+        expect(await getFolderConsent('w9')).toBeNull()
     })
 })

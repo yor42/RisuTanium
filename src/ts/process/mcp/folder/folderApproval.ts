@@ -315,13 +315,13 @@ export function folderSharedCodeContent(name: string, code: FolderCode): RPCTool
         case 'invalid':
             return denyListedToolContent(name)
         case 'root-missing':
+        case 'root-revoked':
         case 'identity-changed':
             return folderMissingToolContent(name)
         case 'not-consented':
         case 'folder-unsupported':
         case 'bad-handle':
         case 'grant-expired':
-        case 'root-revoked':
             return refusedToolContent(name)
         case 'no-right':
         case 'once-used':
@@ -351,13 +351,13 @@ export function folderCodeTag(code: FolderCode): StepTag {
         case 'sync-folder':
             return { outcome: 'refused', reason: 'floor' }
         case 'root-missing':
+        case 'root-revoked':
         case 'identity-changed':
             return { outcome: 'refused', reason: 'folder-missing' }
         case 'not-consented':
         case 'folder-unsupported':
         case 'bad-handle':
         case 'grant-expired':
-        case 'root-revoked':
             return { outcome: 'refused', reason: 'no-folder' }
         case 'changed':
         case 'claim-gone':

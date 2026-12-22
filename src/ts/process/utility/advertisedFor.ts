@@ -28,7 +28,7 @@ export type AdvertisedFor = {
  * model invents anyway. Its only tools are the pure built-in tools (`PURE_TOOLS`), and only when `pure` is true; the flag
  * is a boolean so a caller cannot put any other tool under it, and a run with a workspace ignores it. `checklist` adds the checklist tool (`update_checklist`) in either kind of run, a boolean for the same reason: after the pure tools without a workspace, after the workspace and folder tools with one. The two modes follow the same rule. `folder` names the real folder of a workspace the user
  * consented to on this device; a run of either mode whose folder belongs to the run's workspace is offered the folder read tools and then
- * the folder write tools. `scripts` are the approved workspace scripts of the run's workspace (already filtered and capped), appended
+ * the folder write tools, except a `saf:` folder (Android), which gets the read tools only. `scripts` are the approved workspace scripts of the run's workspace (already filtered and capped), appended
  * after the workspace and folder tools; `servers` are the tools the run's workspace servers
  * listed (already filtered and capped), appended after the scripts and keyed by their own URLs; both are offered only
  * with a workspace. `read_skill` is added only for a workspace with
@@ -56,8 +56,9 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
         return { tools: pureTools, advertised: new Set(pureTools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
     }
     const offered = input.skills !== undefined && input.skills.length > 0 ? [...WORKSPACE_TOOLS, READ_SKILL_TOOL] : WORKSPACE_TOOLS
+    // A folder on an Android phone (a `saf:` canon) is read-only; the choice follows the folder, never the provider.
     const folderTools: AdvertisedTool[] = input.folder != null && input.folder.workspaceId === input.workspace.id
-        ? [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS].map((tool) => ({ ...tool, mcpURL: FOLDER_URL }))
+        ? (input.folder.canon.startsWith('saf:') ? [...FOLDER_READ_TOOLS] : [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS]).map((tool) => ({ ...tool, mcpURL: FOLDER_URL }))
         : []
     const tools: AdvertisedTool[] = [...offered.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL })), ...folderTools, ...checklistTools, ...(input.scripts ?? []), ...(input.servers ?? []), ...appDataTools]
     return { tools, advertised: new Set(tools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
