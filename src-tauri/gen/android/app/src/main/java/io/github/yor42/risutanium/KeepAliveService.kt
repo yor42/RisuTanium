@@ -69,6 +69,10 @@ class KeepAliveService : Service() {
   // The native restore line the last built notification showed; null when it showed none.
   private var shownRestore: RestoreLine? = null
 
+  // The stall window of the native restore line, fed at every read of the restore job's counters. It is
+  // per service instance and in memory only; its clock counts deep sleep, like the lock policy's.
+  private val restoreStall = RestoreStallTracker { SystemClock.elapsedRealtime() }
+
   // Posting is allowed from the foreground start to the first stop request.
   private val postGate = NoticePostGate()
   private var postSkipLogged = false
@@ -145,7 +149,8 @@ class KeepAliveService : Service() {
   private fun readRestoreLine(): RestoreLine? =
     restoreLineOf(
       NativeStreams.nativeRestoreCopiedBytesOrNone(),
-      NativeStreams.nativeRestorePlannedBytesOrNone()
+      NativeStreams.nativeRestorePlannedBytesOrNone(),
+      restoreStall
     )
 
   private fun restoreTitle(line: RestoreLine): String {
@@ -544,7 +549,12 @@ class KeepAliveService : Service() {
     val line = display.countLine()
     shownCountLine = line
     val restore = readRestoreLine()
-    val plan = shownNoticePlan(restore, { restoreTitle(it) }, Build.VERSION.SDK_INT) {
+    val plan = shownNoticePlan(
+      restore,
+      { restoreTitle(it) },
+      { getString(R.string.keepalive_restore_stalled) },
+      Build.VERSION.SDK_INT
+    ) {
       if (notice != null) {
         noticePlan(notice, display.stopping, Build.VERSION.SDK_INT, display.cancelConfirmed, line)
       } else {
@@ -553,6 +563,9 @@ class KeepAliveService : Service() {
     }
     if ((shownRestore == null) != (restore == null)) {
       Log.i(TAG, if (restore != null) "Restore line shown" else "Restore line ended")
+    }
+    if (restore != null && shownRestore != null && restore.stalled != shownRestore?.stalled) {
+      Log.i(TAG, if (restore.stalled) "Restore line stalled" else "Restore line moving")
     }
     shownRestore = restore
     val shownTitle = plan?.title ?: title

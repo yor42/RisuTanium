@@ -4,4 +4,5 @@
     <string name="sched_channel_description">アプリがバックグラウンドにある間に、予約された返信が完了しました。</string>
     <string name="keepalive_restore_percent">バックアップを復元中：%1$d%%</string>
     <string name="keepalive_restore">バックアップを復元中</string>
+    <string name="keepalive_restore_stalled">バックアップファイルの応答を待っています。</string>
 </resources>

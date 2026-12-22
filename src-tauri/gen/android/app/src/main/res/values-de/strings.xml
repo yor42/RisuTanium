@@ -4,4 +4,5 @@
     <string name="sched_channel_description">Eine geplante Antwort wurde beendet, während die App im Hintergrund war.</string>
     <string name="keepalive_restore_percent">Backup wird wiederhergestellt: %1$d%%</string>
     <string name="keepalive_restore">Backup wird wiederhergestellt</string>
+    <string name="keepalive_restore_stalled">Die Wiederherstellung wartet auf die Backup-Datei.</string>
 </resources>
