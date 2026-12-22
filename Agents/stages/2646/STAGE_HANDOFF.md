@@ -39,6 +39,8 @@
   - M28 first form was equivalent, so it was redefined; the coder report has the detail.
   - The test writer's M6a, M6b, M13 and M14 were applied in place and restored byte-identical.
 
+- After the rebase onto origin/main 256445c7c (E9 #2644): `pnpm check` 0 errors; the same suites gave 32008 passed, 85 skipped, 2 failed under full load (`irisScriptGraph.test.ts` T25, `nativeImportRoute.svelte.test.ts` RB2); both files pass alone (103/103). Rebase re-check `gate/g2-r3.md` approved: the only conflict was `conversationStore.svelte.test.ts`, where both describes were kept.
+
 ## Known limitations (PR body)
 - A placeholder from a missing unit can read again on a later boot, beside its re-import: a visible duplicate the person can delete (R2-E1).
 - Two writable pages on one store: a map conflict or a concurrent import of the same bucket can give a duplicate "Iris history" conversation. This is unreachable today (single-instance desktop, one Android WebView) (R2-E2, G2 E3).
