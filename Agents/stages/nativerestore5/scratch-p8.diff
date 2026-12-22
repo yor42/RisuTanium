@@ -1,0 +1,26 @@
+diff --git a/src-tauri/gen/android/app/src/main/java/io/github/yor42/risutanium/NativeImportKeepAlive.kt b/src-tauri/gen/android/app/src/main/java/io/github/yor42/risutanium/NativeImportKeepAlive.kt
+index 4a40c800c..a1e0d7b83 100644
+--- a/src-tauri/gen/android/app/src/main/java/io/github/yor42/risutanium/NativeImportKeepAlive.kt
++++ b/src-tauri/gen/android/app/src/main/java/io/github/yor42/risutanium/NativeImportKeepAlive.kt
+@@ -11,7 +11,7 @@ package io.github.yor42.risutanium
+ const val NATIVE_IMPORT_POLL_MS = 15_000L
+ 
+ // The wake lock's own timeout and the longest the policy holds it without progress.
+-const val NATIVE_IMPORT_LOCK_TIMEOUT_MS = 3_600_000L
++const val NATIVE_IMPORT_LOCK_TIMEOUT_MS = 90_000L
+ 
+ // A page stop counts as the answer to a delivered Stop tap up to this long after the tap.
+ const val NATIVE_IMPORT_TAP_WINDOW_MS = 10_000L
+diff --git a/src/ts/process/memory/busyActions.ts b/src/ts/process/memory/busyActions.ts
+index 12f804ee5..731979d75 100644
+--- a/src/ts/process/memory/busyActions.ts
++++ b/src/ts/process/memory/busyActions.ts
+@@ -67,7 +67,7 @@ export const busyRefusalLine = writable<string | null>(null)
+ // Every entry also holds an in-flight token, so the page stays alive while a
+ // data action runs. The max age is a backstop for a stale entry (see above); the
+ // write choke points are not mirrored.
+-const BUSY_TOKEN_MAX_AGE_MS = 2 * 60 * 60 * 1000
++const BUSY_TOKEN_MAX_AGE_MS = 3 * 60 * 1000
+ // A backup restore of a large library runs for hours, so its token outlives the common backstop: an expired token
+ // would drop the foreground notice silently while the copy goes on. The system's own foreground-service limit still
+ // applies and the keep-alive consumer reports it.

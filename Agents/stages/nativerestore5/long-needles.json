@@ -1,0 +1,16 @@
+{
+  "note": "synthetic keys for a log grep; never real data",
+  "password": "nr5-synthetic-password-2507",
+  "params": {
+    "m": 131072,
+    "t": 3,
+    "chunkSize": 1048576
+  },
+  "plainBytes": 2089491008,
+  "sealedBytes": 2089523064,
+  "sealedSha256": "6b62e88ccd4006a3e32e984cb17e92d7f97cb4cb40a596854cf5db9ec404683a",
+  "payloadKey": {
+    "hex": "56c64eda973a1b55ada7e247928bb44131fff7d17df730863fd671146643ac80",
+    "base64": "VsZO2pc6G1Wtp+JHkou0QTH/99F99zCGP9ZxFGZDrIA="
+  }
+}
