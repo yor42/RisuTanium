@@ -18,6 +18,7 @@ import { refuseBackupLoadWhileBusy } from './backupWorkGuard'
 import { createRestoreAssetPipeline, restoreAssetPipelineMode } from './backuplocal'
 import type { InlayRestoreResult, InlaySkipped } from './inlayBackupImport'
 import { assetCopyRunning, runNativeRtbAssets, type NativeContentLink } from './nativeRtbRestore'
+import { markRestoreStarted } from './restoreMarker'
 import { unescAssetName } from './rtb/assetName'
 import { crc32Final, crc32Update, CRC32_INIT } from './rtb/crc32Running'
 import { decodeInlayMeta, type InlayPair } from './rtb/inlayEntries'
@@ -93,6 +94,11 @@ export interface RtbCopyDeps {
     assetJobs(): Promise<boolean>
     /** Whether this page offers the native copy at all (the asset pipeline mode is not `none`). Required for the same reason. */
     nativeOffered(): Promise<boolean>
+    /**
+     * Closes a finished or never-started native `.rtb` job an earlier page left in the slot, after every refusal and before the
+     * marker is set. It never throws and never refuses a run. Only the start-up shell passes the real closer; the default does nothing.
+     */
+    closeEndedNative(): Promise<void>
     inlayLimit(type: InlayAsset['type'] | undefined): number
     /** The largest entry compared by CRC-32 and, without a pipeline, written whole. */
     chunkMax: number
@@ -117,6 +123,7 @@ function realCopyDeps(): RtbCopyDeps {
         refuseWhileBusy: (own) => refuseBackupLoadWhileBusy(own),
         assetJobs: assetCopyRunning,
         nativeOffered: async () => await restoreAssetPipelineMode() !== 'none',
+        closeEndedNative: async () => { },
         inlayLimit: (type) => inlayAttachmentLimit(type),
         chunkMax: CHUNK_MAX,
         yieldBudget: () => createYieldBudget({ budgetMs: RESTORE_YIELD_INTERVAL_MS, yieldFn: yieldToEventLoop }),
@@ -707,6 +714,11 @@ async function copyRtbEntriesUnlogged(plan: RtbCopyPlan, hold: RtbCopyHold, deps
             return stop('nothing-replaced', 'no-writer', language.rtbRestoreNeedsStore2, null)
         }
         const nativeLink = await nativeLinkOf(plan, all)
+        // After every refusal: a refused run closes nothing and owns no marker. Before the set, so the slot holds no earlier
+        // page's job when this run becomes the owner, whichever copy arm runs.
+        await all.closeEndedNative()
+        // The first write of the run comes after this call; the marker stays until the run's shell ends it.
+        await markRestoreStarted(hold.busy)
         state = {
             plan, deps: all, store,
             open: (key) => openWriter.call(store, key),

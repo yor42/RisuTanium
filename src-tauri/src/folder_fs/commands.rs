@@ -4,7 +4,8 @@
 //! An error is always a bare code string from `Code::as_str`; no reply carries an
 //! absolute path except `canon` of a pick.
 //!
-//! - `folder_pick()` -> `{canon, label, kept}` | `{cancelled: true}`
+//! - `folder_pick({replacing?: string})` -> `{canon, label, kept}` | `{cancelled: true}`;
+//!   `replacing` is the canon of a bound Android folder the pick re-binds, ignored on desktop
 //! - `folder_retain({keep: string[]})` -> `{roots: number, kept: boolean}`
 //! - `folder_forget({canon: string})` -> `{roots: number, kept: boolean}`
 //! - `folder_forget_all()` -> `{}`; an `io` error when the write failed (the
@@ -30,15 +31,23 @@
 //! chosen by the page.
 //!
 //! - `folder_write(raw body)` with the header `x-risu-folder-args` =
-//!   `encodeURIComponent(JSON {root, rel, expectPreHash, tmp, size, mode?})`;
+//!   `encodeURIComponent(JSON {root, rel, expectPreHash, tmp, size, mode?, auto?})`;
 //!   `expectPreHash` is 64 lower-case hex (a replace) or `"absent"` (a create),
 //!   `tmp` is `.rt-<token>.tmp` (its digits are the token), `size` is the body
 //!   length in bytes, `mode` an integer 0 to 0o777 and only with `"absent"`;
+//!   `auto: true` is an automatic create: by handle only, with `"absent"`, no `mode`
+//!   and a leaf that is not a runnable name, else `invalid` before step 4; step 4
+//!   then spends one count of the handle's allowance (see `folder_run_open`);
 //!   the body is at most 5 MiB -> `{flushed}`
 //! - `folder_move({root, from, to, expectPreHash, token})` -> `{flushed}`
 //! - `folder_delete({root, rel, expectPreHash, token})` -> `{flushed}`
 //! - `folder_remove_temp({root, dir, tmp, token})` -> `{removed, flushed}`; a
 //!   missing temp or directory is `{removed: false, flushed: true}`
+//! - `folder_writes_outstanding()` -> `{outstanding: number}`
+//!
+//! On Android the body of `folder_write` may instead be the object `{bodyBase64}` (one
+//! standard base64 string); an Android write may also answer `{flushed, verified}`, and
+//! `verified: false` means the file verb succeeded but the bytes could not be confirmed.
 //!
 //! Order in a write command: the platform gate; for `folder_write` the header and
 //! body decode with `size` equal to the body length; the token grammar; the write
@@ -62,15 +71,19 @@
 //! mutating primitive or unwound consumes it. The grant commands:
 //!
 //! - `folder_grant_pick()` -> `{claim, canon, label}` | `{cancelled: true}`
-//! - `folder_grant_create({claim, subject, rights, duration, run?})` -> `{grant,
-//!   kept, handle?}`; a refusal leaves the claim, only success consumes it
-//! - `folder_grant_narrow({grant, rights})` -> `{grant, kept}`
+//! - `folder_grant_create({claim, subject, rights, duration, run?, name?, auto?})` ->
+//!   `{grant, kept, handle?}`; a refusal leaves the claim, only success consumes it;
+//!   `auto` is `{create: 1..=50}` and needs Create and a duration other than Once
+//! - `folder_grant_narrow({grant, rights, auto?})` -> `{grant, kept}`; `auto` lowers
+//!   the allowance (0 removes it) and is never a raise
 //! - `folder_grant_revoke({grant})` -> `{kept}`
 //! - `folder_grants_revoke_subject({subject})` -> `{revoked, kept}`
 //! - `folder_grants_revoke_all()` -> `{}`; an `io` error when the grants file could not
 //!   be replaced or is not held (the in-memory grants are gone anyway)
 //! - `folder_grants_list()` -> `{grants, store}`; no I/O
-//! - `folder_run_open({subject, grants, undo?})` -> `{run, handles, refused}`
+//! - `folder_run_open({subject, grants, undo?})` -> `{run, handles, refused}`; each
+//!   handle carries `auto`, the count it was armed with or `null` (undo handles and
+//!   repeated ids are unarmed; a handle made by a create is never armed)
 //! - `folder_run_close({run})` and `folder_page_reset()` -> `{}`
 //!
 //! Replies carry `canon` only for the two picks and the grant views.
@@ -92,7 +105,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::arming::OnceArm;
 use super::grants::{
-    self, with_both_then, CreateArgs, CreateReply, GrantPickReply, GrantsLock, KeptReply, ListReply as GrantsListReply,
+    self, with_both_then, AutoArg, CreateArgs, CreateReply, GrantPickReply, GrantsLock, KeptReply, ListReply as GrantsListReply,
     NarrowReply, Need, Now, Right, RevokedReply, RunOpenReply, SubjectArg,
 };
 use super::grants_file::grants_file_path;
@@ -102,12 +115,15 @@ use super::roots::{
     with_roots_ops, EnvInput, EnvMode, Policy, RawEnv, RootsLock,
 };
 use super::sync_fence::{fence_for, relation_at_pick, Fence, SyncSource};
+use super::outstanding::{outstanding_reply, Held, OUTSTANDING};
 use super::walk::{self, HashReply, ListReply, ReadBudget, WalkCaps, WalkReply};
 use super::write::{
     fingerprint, tmp_digits, valid_token, Addressed, DeleteArgs, MoveArgs, RemoveTempArgs, Tokened, WriteArgs,
 };
-use super::write_record::{Fingerprint, WriteRecord, WriteReply, OUTCOME_UNKNOWN, WRITE_RECORD};
+use super::write_record::{Fingerprint, WriteFail, WriteRecord, WriteReply, OUTCOME_UNKNOWN, WRITE_RECORD};
 use super::{platform_gate, Code, FResult, FolderFs, RealFs};
+#[cfg(target_os = "android")]
+use crate::saf_tree::folder_write as saf_write;
 #[cfg(target_os = "android")]
 use crate::saf_tree::plugin as saf;
 use crate::saf_tree::authority::PickReply as SafPickReply;
@@ -116,6 +132,14 @@ use crate::sync_folder::record::{record_file_path, SyncState};
 
 /// The header that carries the arguments of `folder_write`.
 pub(crate) const WRITE_ARGS_HEADER: &str = "x-risu-folder-args";
+
+/// The one field of the object body an Android page sends instead of the raw bytes: the
+/// whole body as one standard padded base64 string. The page names the same string.
+pub(crate) const WRITE_BODY_FIELD: &str = "bodyBase64";
+
+/// The platforms whose write commands run: desktop, and Android over a document tree. A
+/// plain web page and the Node server keep `folder-unsupported`.
+const WRITE_PLATFORM: bool = cfg!(desktop) || cfg!(target_os = "android");
 
 #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
 #[derive(Debug, PartialEq, Serialize)]
@@ -483,14 +507,24 @@ pub(crate) fn android_root_of<'a>(root: Option<&'a str>, handle: Option<&'a str>
     }
 }
 
+/// The sync-folder fence of an Android read. Android has no sync folder yet, so nothing is
+/// fenced. Invariant: #410's Android sync folder must replace this with the fence of the
+/// checked folder before it binds one, or its reads would reach into it (MC-14011).
+#[cfg(target_os = "android")]
+fn android_fence() -> Fence {
+    Fence::Open
+}
+
 #[tauri::command]
-pub(crate) async fn folder_pick(app: AppHandle) -> Result<PickReply, String> {
+pub(crate) async fn folder_pick(app: AppHandle, replacing: Option<String>) -> Result<PickReply, String> {
     #[cfg(target_os = "android")]
     {
-        saf::pick(app).await.map(android_pick_reply).map_err(code_text)
+        saf::pick(app, replacing).await.map(android_pick_reply).map_err(code_text)
     }
     #[cfg(not(target_os = "android"))]
     {
+        // Only Android re-binds a folder by its canon; the desktop dialog ignores it.
+        let _ = replacing;
         platform_gate(cfg!(desktop)).map_err(code_text)?;
         #[cfg(desktop)]
         {
@@ -562,7 +596,19 @@ pub(crate) async fn folder_list(
     dir: String,
     cap: usize,
 ) -> Result<ListReply, String> {
-    run(app, move |ctx| ctx.list_at(&addr_of(root.as_deref(), handle.as_deref())?, &dir, cap)).await
+    #[cfg(target_os = "android")]
+    {
+        let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
+        saf::read(app, canon, move |fs| {
+            walk::list_fenced(fs, fs.root_path(), &dir, cap, Policy::host().fold, &android_fence())
+        })
+        .await
+        .map_err(code_text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        run(app, move |ctx| ctx.list_at(&addr_of(root.as_deref(), handle.as_deref())?, &dir, cap)).await
+    }
 }
 
 #[tauri::command]
@@ -573,7 +619,20 @@ pub(crate) async fn folder_walk(
     prefix: String,
     caps: WalkCapsArg,
 ) -> Result<WalkReply, String> {
-    run(app, move |ctx| ctx.walk_at(&addr_of(root.as_deref(), handle.as_deref())?, &prefix, &caps)).await
+    #[cfg(target_os = "android")]
+    {
+        let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
+        saf::read(app, canon, move |fs| {
+            let caps = WalkCaps { max_files: caps.max_files, max_bytes: caps.max_bytes, ms: caps.ms };
+            walk::walk_fenced(fs, fs.root_path(), &prefix, caps, Policy::host().fold, &android_fence())
+        })
+        .await
+        .map_err(code_text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        run(app, move |ctx| ctx.walk_at(&addr_of(root.as_deref(), handle.as_deref())?, &prefix, &caps)).await
+    }
 }
 
 #[tauri::command]
@@ -584,6 +643,18 @@ pub(crate) async fn folder_read_many(
     rels: Vec<String>,
     options: ReadOptions,
 ) -> Result<tauri::ipc::Response, String> {
+    #[cfg(target_os = "android")]
+    let frame = {
+        let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
+        saf::read(app, canon, move |fs| {
+            let budget = ReadBudget { per_file: options.per_file, total: options.total };
+            let reply = walk::read_many_fenced(fs, fs.root_path(), &rels, budget, Policy::host().fold, &android_fence())?;
+            Ok(walk::encode_frame(&reply))
+        })
+        .await
+        .map_err(code_text)?
+    };
+    #[cfg(not(target_os = "android"))]
     let frame = run(app, move |ctx| ctx.read_many_at(&addr_of(root.as_deref(), handle.as_deref())?, &rels, &options)).await?;
     Ok(tauri::ipc::Response::new(frame))
 }
@@ -595,7 +666,19 @@ pub(crate) async fn folder_hash(
     handle: Option<String>,
     rel: String,
 ) -> Result<HashReply, String> {
-    run(app, move |ctx| ctx.hash_at(&addr_of(root.as_deref(), handle.as_deref())?, &rel)).await
+    #[cfg(target_os = "android")]
+    {
+        let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
+        saf::read(app, canon, move |fs| {
+            walk::hash_fenced(fs, fs.root_path(), &rel, Policy::host().fold, &android_fence())
+        })
+        .await
+        .map_err(code_text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        run(app, move |ctx| ctx.hash_at(&addr_of(root.as_deref(), handle.as_deref())?, &rel)).await
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -612,6 +695,20 @@ pub(crate) struct WriteCall<A> {
     pub(crate) body: Vec<u8>,
 }
 
+/// The bytes of a `folder_write` body: raw bytes or an array of byte values as always, or
+/// an object with exactly the field `bodyBase64` holding one standard base64 string (the
+/// Android page's form). Any other object is refused. The size check and the fingerprint
+/// run on the decoded bytes, so the same bytes are one call whatever carried them.
+fn decode_write_body(body: &InvokeBody) -> Result<Vec<u8>, String> {
+    match body {
+        InvokeBody::Json(serde_json::Value::Object(map)) => match (map.len(), map.get(WRITE_BODY_FIELD)) {
+            (1, Some(serde_json::Value::String(text))) => crate::chunked_io::decode_chunk(text),
+            _ => Err("the body object must be exactly { bodyBase64: string }".to_owned()),
+        },
+        other => decode_body(other),
+    }
+}
+
 /// Steps 1 to 5 of a `folder_write`: the platform gate, the header decode, the body
 /// decode with `size` equal to its length, and the tmp grammar (which gives the
 /// token). No `FolderFs` call; a refusal is a code text.
@@ -624,7 +721,7 @@ pub(crate) fn prepare_write(
     let invalid = || code_text(Code::Invalid);
     let text = decode_key_header(header.ok_or_else(invalid)?).map_err(|_| invalid())?;
     let args: WriteArgs = serde_json::from_str(&text).map_err(|_| invalid())?;
-    let bytes = decode_body(body).map_err(|_| invalid())?;
+    let bytes = decode_write_body(body).map_err(|_| invalid())?;
     if args.size != bytes.len() as u64 {
         return Err(invalid());
     }
@@ -650,7 +747,31 @@ pub(crate) fn prepare_args<A: Tokened + Addressed + Serialize>(desktop: bool, op
 
 /// Runs `body` once for the call's token on a blocking thread through `record`. A
 /// join error (the body panicked) is the non-code `outcome-unknown`, never `io`; the
-/// record has already settled that token the same way.
+/// record has already settled that token the same way. `hold` is moved into the blocking
+/// task and ends with it, so the process counts this call as outstanding until the body
+/// has returned or unwound.
+pub(crate) async fn settle_write_with<A, B, E>(
+    record: Arc<WriteRecord>,
+    call: WriteCall<A>,
+    hold: Held,
+    body: B,
+) -> Result<WriteReply, String>
+where
+    A: Send + 'static,
+    E: Into<WriteFail>,
+    B: FnOnce(A, Vec<u8>) -> Result<WriteReply, E> + Send + 'static,
+{
+    let WriteCall { token, fp, args, body: bytes } = call;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _hold = hold;
+        record.settle_with(&token, fp, || body(args, bytes))
+    })
+    .await
+    .map_err(|_| OUTCOME_UNKNOWN.to_owned())?
+}
+
+/// `settle_write_with` for a body that answers a code only, counted on the process instance.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) async fn settle_write<A, B>(
     record: Arc<WriteRecord>,
     call: WriteCall<A>,
@@ -660,10 +781,15 @@ where
     A: Send + 'static,
     B: FnOnce(A, Vec<u8>) -> FResult<WriteReply> + Send + 'static,
 {
-    let WriteCall { token, fp, args, body: bytes } = call;
-    tauri::async_runtime::spawn_blocking(move || record.settle(&token, fp, || body(args, bytes)))
-        .await
-        .map_err(|_| OUTCOME_UNKNOWN.to_owned())?
+    settle_write_with(record, call, OUTSTANDING.enter(), body).await
+}
+
+/// `folder_writes_outstanding()` -> `{outstanding: number}`: the write bodies running and
+/// the mutating provider calls still on a worker. The page resolves no pending undo entry
+/// while it is not zero.
+#[tauri::command]
+pub(crate) fn folder_writes_outstanding() -> serde_json::Value {
+    outstanding_reply(&OUTSTANDING)
 }
 
 /// The `Ctx` of `run()` without the gate, for a body already on a blocking thread.
@@ -690,9 +816,24 @@ fn with_ctx<T>(app: &AppHandle, body: impl FnOnce(&Ctx<'_, RealFs, RealOps>) -> 
 
 #[tauri::command]
 pub(crate) async fn folder_write(app: AppHandle, request: Request<'_>) -> Result<WriteReply, String> {
+    let hold = OUTSTANDING.enter();
     let header = request.headers().get(WRITE_ARGS_HEADER).and_then(|value| value.to_str().ok());
-    let call = prepare_write(cfg!(desktop), header, request.body())?;
-    settle_write(WRITE_RECORD.clone(), call, move |args, bytes| with_ctx(&app, |ctx| ctx.write(&args, &bytes))).await
+    let call = prepare_write(WRITE_PLATFORM, header, request.body())?;
+    #[cfg(target_os = "android")]
+    {
+        let (root, handle) = call.args.addr();
+        let canon = android_root_of(root, handle).map_err(code_text)?.to_owned();
+        let fold = Policy::host().fold;
+        saf::write(app, canon, WRITE_RECORD.clone(), call, hold, move |fs, args, bytes| {
+            saf_write::write_op(fs, fold, &android_fence(), &args, bytes)
+        })
+        .await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        settle_write_with(WRITE_RECORD.clone(), call, hold, move |args, bytes| with_ctx(&app, |ctx| ctx.write(&args, &bytes)))
+            .await
+    }
 }
 
 #[tauri::command]
@@ -705,8 +846,22 @@ pub(crate) async fn folder_move(
     expect_pre_hash: String,
     token: String,
 ) -> Result<WriteReply, String> {
-    let call = prepare_args(cfg!(desktop), "folder_move", MoveArgs { root, handle, from, to, expect_pre_hash, token })?;
-    settle_write(WRITE_RECORD.clone(), call, move |args, _| with_ctx(&app, |ctx| ctx.mv(&args))).await
+    let hold = OUTSTANDING.enter();
+    let call = prepare_args(WRITE_PLATFORM, "folder_move", MoveArgs { root, handle, from, to, expect_pre_hash, token })?;
+    #[cfg(target_os = "android")]
+    {
+        let (root, handle) = call.args.addr();
+        let canon = android_root_of(root, handle).map_err(code_text)?.to_owned();
+        let fold = Policy::host().fold;
+        saf::write(app, canon, WRITE_RECORD.clone(), call, hold, move |fs, args, _| {
+            saf_write::move_op(fs, fold, &android_fence(), &args)
+        })
+        .await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        settle_write_with(WRITE_RECORD.clone(), call, hold, move |args, _| with_ctx(&app, |ctx| ctx.mv(&args))).await
+    }
 }
 
 #[tauri::command]
@@ -718,8 +873,22 @@ pub(crate) async fn folder_delete(
     expect_pre_hash: String,
     token: String,
 ) -> Result<WriteReply, String> {
-    let call = prepare_args(cfg!(desktop), "folder_delete", DeleteArgs { root, handle, rel, expect_pre_hash, token })?;
-    settle_write(WRITE_RECORD.clone(), call, move |args, _| with_ctx(&app, |ctx| ctx.delete(&args))).await
+    let hold = OUTSTANDING.enter();
+    let call = prepare_args(WRITE_PLATFORM, "folder_delete", DeleteArgs { root, handle, rel, expect_pre_hash, token })?;
+    #[cfg(target_os = "android")]
+    {
+        let (root, handle) = call.args.addr();
+        let canon = android_root_of(root, handle).map_err(code_text)?.to_owned();
+        let fold = Policy::host().fold;
+        saf::write(app, canon, WRITE_RECORD.clone(), call, hold, move |fs, args, _| {
+            saf_write::delete_op(fs, fold, &android_fence(), &args)
+        })
+        .await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        settle_write_with(WRITE_RECORD.clone(), call, hold, move |args, _| with_ctx(&app, |ctx| ctx.delete(&args))).await
+    }
 }
 
 #[tauri::command]
@@ -731,8 +900,22 @@ pub(crate) async fn folder_remove_temp(
     tmp: String,
     token: String,
 ) -> Result<WriteReply, String> {
-    let call = prepare_args(cfg!(desktop), "folder_remove_temp", RemoveTempArgs { root, handle, dir, tmp, token })?;
-    settle_write(WRITE_RECORD.clone(), call, move |args, _| with_ctx(&app, |ctx| ctx.remove_temp(&args))).await
+    let hold = OUTSTANDING.enter();
+    let call = prepare_args(WRITE_PLATFORM, "folder_remove_temp", RemoveTempArgs { root, handle, dir, tmp, token })?;
+    #[cfg(target_os = "android")]
+    {
+        let (root, handle) = call.args.addr();
+        let canon = android_root_of(root, handle).map_err(code_text)?.to_owned();
+        let fold = Policy::host().fold;
+        saf::write(app, canon, WRITE_RECORD.clone(), call, hold, move |fs, args, _| {
+            saf_write::remove_temp_op(fs, fold, &android_fence(), &args)
+        })
+        .await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        settle_write_with(WRITE_RECORD.clone(), call, hold, move |args, _| with_ctx(&app, |ctx| ctx.remove_temp(&args))).await
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -764,14 +947,48 @@ pub(crate) async fn folder_grant_create(
     rights: Vec<String>,
     duration: String,
     run: Option<String>,
+    name: Option<String>,
+    auto: Option<AutoArg>,
 ) -> Result<CreateReply, String> {
-    let args = CreateArgs { claim, subject, rights, duration, run };
+    let args = CreateArgs { claim, subject, rights, duration, run, name, auto };
     self::run(app, move |ctx| ctx.grant_create(&args, clock())).await
 }
 
 #[tauri::command]
-pub(crate) async fn folder_grant_narrow(app: AppHandle, grant: String, rights: Vec<String>) -> Result<NarrowReply, String> {
-    run(app, move |ctx| ctx.grant_narrow(&grant, &rights)).await
+pub(crate) async fn folder_grant_narrow(
+    app: AppHandle,
+    grant: String,
+    rights: Vec<String>,
+    auto: Option<u64>,
+) -> Result<NarrowReply, String> {
+    run(app, move |ctx| ctx.grant_narrow_with(&grant, &rights, auto)).await
+}
+
+/// Sets one "always" slot of a grant through a live handle.
+#[tauri::command]
+pub(crate) async fn folder_grant_always_set(
+    app: AppHandle,
+    handle: String,
+    slot: String,
+    epoch: Option<String>,
+) -> Result<KeptReply, String> {
+    run(app, move |ctx| ctx.grant_always_set(&handle, &slot, epoch.as_deref())).await
+}
+
+/// Clears one "always" slot of a grant, or both when `slot` is absent.
+#[tauri::command]
+pub(crate) async fn folder_grant_always_clear(
+    app: AppHandle,
+    grant: String,
+    slot: Option<String>,
+) -> Result<KeptReply, String> {
+    run(app, move |ctx| ctx.grant_always_clear(&grant, slot.as_deref())).await
+}
+
+/// Clears the `delete` "always" slot of every grant.
+#[tauri::command]
+pub(crate) async fn folder_grants_clear_delete_always(app: AppHandle) -> Result<KeptReply, String> {
+    run(app, |ctx| Ok(ctx.grants_clear_delete_always())).await
 }
 
 #[tauri::command]

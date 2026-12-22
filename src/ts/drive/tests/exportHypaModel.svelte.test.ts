@@ -369,7 +369,7 @@ async function exportedDatabase(): Promise<Record<string, unknown>> {
 /** The upstream `HypaModel` union, written as literals so the base copy of the code can run them. */
 const UPSTREAM_VALUES = [
     'custom', 'ada', 'openai3small', 'openai3large', 'MiniLM', 'MiniLMGPU', 'nomic', 'nomicGPU', 'bgeSmallEn',
-    'bgeSmallEnGPU', 'bgem3', 'bgem3GPU', 'multiMiniLM', 'multiMiniLMGPU', 'bgeM3Ko', 'bgeM3KoGPU', 'voyageContext3',
+    'bgeSmallEnGPU', 'bgem3', 'bgem3GPU', 'multiMiniLM', 'multiMiniLMGPU', 'bgeM3Ko', 'bgeM3KoGPU', 'voyageContext3', 'voyageContext4',
 ]
 
 const embeddingPrompts = (): string[] => alertConfirmMock.mock.calls.map((call) => String(call[0])).filter((text) => /embedding|multiE5Small/i.test(text))

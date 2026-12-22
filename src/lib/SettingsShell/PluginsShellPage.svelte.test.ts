@@ -655,6 +655,151 @@ describe('arranging the list', () => {
         expect(part(item(target, 'a'), 'settings-plugin-remove')).not.toBeNull()
         expect(part(item(target, 'a'), 'settings-plugin-move-up')).toBeNull()
     })
+
+    describe('dragging a row by its grip', () => {
+        const ROW_PITCH = 100
+        const ROW_HEIGHT = 80
+        let scrollers: HTMLElement[] = []
+
+        function rect(top: number, height: number): DOMRect {
+            return { top, bottom: top + height, left: 0, right: 300, width: 300, height, x: 0, y: top, toJSON: () => ({}) }
+        }
+
+        function pointer(type: string, clientY: number): PointerEvent {
+            return new PointerEvent(type, { pointerId: 1, isPrimary: true, button: 0, pointerType: 'mouse', clientY, bubbles: true, cancelable: true })
+        }
+
+        // The page lives inside the settings page scroller, as in the shell; the drag captures the pointer there.
+        function renderScrolled(): { target: HTMLElement, scroller: HTMLElement } {
+            const scroller = document.createElement('div')
+            scroller.setAttribute('data-part', 'settings-page-scroll')
+            scroller.getBoundingClientRect = () => rect(0, 1000)
+            scroller.setPointerCapture = () => {}
+            scroller.releasePointerCapture = () => {}
+            scroller.hasPointerCapture = () => false
+            document.body.appendChild(scroller)
+            scrollers.push(scroller)
+            const target = document.createElement('div')
+            scroller.appendChild(target)
+            mounted.push({ target, app: mount(PluginsShellPage, { target, props: {} }) as unknown as Record<string, unknown> })
+            flushSync()
+            return { target, scroller }
+        }
+
+        // jsdom-like environments have no layout: rows are stacked by hand, ROW_PITCH apart.
+        function stackRows(target: HTMLElement): void {
+            Array.from(target.querySelectorAll<HTMLElement>('[data-part="settings-plugins-item"]')).forEach((row, index) => {
+                row.getBoundingClientRect = () => rect(index * ROW_PITCH, ROW_HEIGHT)
+            })
+        }
+
+        async function arranged(plugins: RisuPlugin[]) {
+            installDb(plugins)
+            const view = renderScrolled()
+            arrange(view.target).click()
+            await settle()
+            stackRows(view.target)
+            return view
+        }
+
+        const grip = (target: HTMLElement, name: string) => part(item(target, name), 'settings-plugin-grip')
+
+        beforeEach(() => {
+            vi.stubGlobal('requestAnimationFrame', () => 1)
+            vi.stubGlobal('cancelAnimationFrame', () => {})
+        })
+
+        afterEach(() => {
+            for (const scroller of scrollers) scroller.remove()
+            scrollers = []
+        })
+
+        test('repro: dragging the first row below the third moves the same entries without a reload', async () => {
+            const { target, scroller } = await arranged([plugin('a'), plugin('b'), plugin('c')])
+            const before = [...DBState.db.plugins]
+
+            expect(grip(target, 'a')).not.toBeNull()
+            grip(target, 'a')!.dispatchEvent(pointer('pointerdown', 40))
+            scroller.dispatchEvent(pointer('pointermove', 330))
+            scroller.dispatchEvent(pointer('pointerup', 330))
+            await settle()
+
+            expect(names()).toEqual(['b', 'c', 'a'])
+            expect(DBState.db.plugins[2]).toBe(before[0])
+            expect(DBState.db.plugins.every((entry) => before.includes(entry))).toBe(true)
+            expect(mocks.load).not.toHaveBeenCalled()
+        })
+
+        test('repro: dropping a row on its own gap writes nothing', async () => {
+            const { target, scroller } = await arranged([plugin('a'), plugin('b'), plugin('c')])
+            const list = DBState.db.plugins
+
+            expect(grip(target, 'b')).not.toBeNull()
+            grip(target, 'b')!.dispatchEvent(pointer('pointerdown', 140))
+            scroller.dispatchEvent(pointer('pointermove', 150))
+            scroller.dispatchEvent(pointer('pointerup', 150))
+            await settle()
+
+            expect(DBState.db.plugins).toBe(list)
+            expect(names()).toEqual(['a', 'b', 'c'])
+        })
+
+        test('repro: Escape and a cancelled pointer end the drag without writing', async () => {
+            const { target, scroller } = await arranged([plugin('a'), plugin('b'), plugin('c')])
+            const list = DBState.db.plugins
+
+            expect(grip(target, 'a')).not.toBeNull()
+            grip(target, 'a')!.dispatchEvent(pointer('pointerdown', 40))
+            scroller.dispatchEvent(pointer('pointermove', 330))
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+            scroller.dispatchEvent(pointer('pointerup', 330))
+            await settle()
+            expect(DBState.db.plugins).toBe(list)
+
+            grip(target, 'a')!.dispatchEvent(pointer('pointerdown', 40))
+            scroller.dispatchEvent(pointer('pointermove', 330))
+            scroller.dispatchEvent(pointer('pointercancel', 330))
+            scroller.dispatchEvent(pointer('pointerup', 330))
+            await settle()
+            expect(DBState.db.plugins).toBe(list)
+            expect(names()).toEqual(['a', 'b', 'c'])
+        })
+
+        test('repro: a change to the list during a drag ends it without writing', async () => {
+            const { target, scroller } = await arranged([plugin('a'), plugin('b'), plugin('c'), plugin('d')])
+
+            // The drop gap (below b) is still a valid move in the shortened list, so only the abort keeps the write away.
+            expect(grip(target, 'a')).not.toBeNull()
+            grip(target, 'a')!.dispatchEvent(pointer('pointerdown', 40))
+            scroller.dispatchEvent(pointer('pointermove', 150))
+            DBState.db.plugins = DBState.db.plugins.filter((entry) => entry.name !== 'd')
+            await settle()
+            const after = DBState.db.plugins
+            scroller.dispatchEvent(pointer('pointerup', 150))
+            await settle()
+
+            expect(DBState.db.plugins).toBe(after)
+            expect(names()).toEqual(['a', 'b', 'c'])
+        })
+
+        test('repro: no row has a grip outside Arrange; in Arrange the grip is hidden from assistive tech and the arrows stay', async () => {
+            installDb([plugin('a'), plugin('b')])
+            const view = renderScrolled()
+            expect(part(view.target, 'settings-plugin-grip')).toBeNull()
+
+            arrange(view.target).click()
+            await settle()
+            const handle = grip(view.target, 'a')
+            expect(handle).not.toBeNull()
+            expect(handle!.getAttribute('aria-hidden')).toBe('true')
+            expect(part(item(view.target, 'a'), 'settings-plugin-move-down')).not.toBeNull()
+            expect(part(item(view.target, 'b'), 'settings-plugin-move-up')).not.toBeNull()
+
+            arrange(view.target).click()
+            await settle()
+            expect(part(view.target, 'settings-plugin-grip')).toBeNull()
+        })
+    })
 })
 
 describe('the Plugin Manager display-name offer', () => {

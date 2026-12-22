@@ -23,6 +23,37 @@ struct State {
     files: BTreeMap<Vec<String>, Vec<u8>>,
     injected: BTreeMap<&'static str, KotlinKind>,
     calls: Vec<String>,
+    /// Changes of the world that fire once, when this many calls have been made.
+    scheduled: Vec<(usize, Change)>,
+    /// A provider that keeps answering on the picker's transient grant after a release.
+    survives_release: bool,
+    /// Errors a verb answers on a later call: the verb, how many of its calls pass first, and
+    /// the error. The call answers it before doing anything.
+    scripted: Vec<(&'static str, usize, TreeErr)>,
+    /// What a write stores instead of the bytes it was given.
+    tamper: Option<Tamper>,
+    /// Verbs whose next call panics.
+    panics: Vec<&'static str>,
+}
+
+/// How the fake corrupts what it stores for a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tamper {
+    /// The last byte is lost.
+    Short,
+    /// The same number of bytes, with the first one changed.
+    Flip,
+}
+
+/// What a scheduled change does to the fake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Change {
+    /// The persisted grant of the tree is released.
+    Release,
+    /// The root document is removed; every later verb but `root` answers not found.
+    RemoveRoot,
+    /// The persisted grant is taken again.
+    Retake,
 }
 
 pub(crate) struct FakeTree {
@@ -95,15 +126,92 @@ impl FakeTree {
         self.lock().injected.insert(verb, kind);
     }
 
+    /// The next call of `verb` answers `error` without changing anything; later calls are
+    /// normal. Several scripted errors answer in order. This is how a write verb is made to
+    /// answer an error the Kotlin map cannot produce (`Unknown`).
+    pub(crate) fn fail_next(&self, verb: &'static str, error: TreeErr) {
+        self.fail_nth(verb, 0, error);
+    }
+
+    /// The call of `verb` after `passing` further calls answers `error`.
+    pub(crate) fn fail_nth(&self, verb: &'static str, passing: usize, error: TreeErr) {
+        self.lock().scripted.push((verb, passing, error));
+    }
+
+    /// Every later write stores something other than the bytes it was given.
+    pub(crate) fn tamper_writes(&self, tamper: Tamper) {
+        self.lock().tamper = Some(tamper);
+    }
+
+    /// The next call of `verb` panics (after it was recorded).
+    pub(crate) fn panic_next(&self, verb: &'static str) {
+        self.lock().panics.push(verb);
+    }
+
+    /// The bytes the fake holds for a file, if any.
+    pub(crate) fn bytes_of(&self, path: &[&str]) -> Option<Vec<u8>> {
+        let path: Vec<String> = path.iter().map(|s| (*s).to_owned()).collect();
+        self.lock().files.get(&path).cloned()
+    }
+
+    /// How many calls of `verb` were made (any detail).
+    pub(crate) fn count(&self, verb: &str) -> usize {
+        self.lock().calls.iter().filter(|call| call.as_str() == verb || call.starts_with(&format!("{verb}:"))).count()
+    }
+
+    /// Applies `change` once `calls` verbs have been made (the next verb already sees it).
+    pub(crate) fn after_calls(&self, calls: usize, change: Change) {
+        self.lock().scheduled.push((calls, change));
+    }
+
+    /// After a release the provider still answers every verb, as it does on the picker's
+    /// transient grant; only the persisted list says the grant is gone.
+    pub(crate) fn provider_survives_release(&self) {
+        self.lock().survives_release = true;
+    }
+
+    /// Whether the root document is still there.
+    pub(crate) fn root_present(&self) -> bool {
+        self.lock().root_present
+    }
+
     fn enter(&self, verb: &'static str, detail: &str) -> TreeResult<()> {
         let mut state = self.lock();
+        let made = state.calls.len();
+        let due: Vec<Change> = state.scheduled.iter().filter(|(at, _)| *at == made).map(|(_, change)| *change).collect();
+        state.scheduled.retain(|(at, _)| *at != made);
+        for change in due {
+            match change {
+                Change::Release => state.persisted.retain(|held| *held != self.identity),
+                Change::RemoveRoot => state.root_present = false,
+                Change::Retake => {
+                    if !state.persisted.contains(&self.identity) {
+                        state.persisted.push(self.identity.clone());
+                    }
+                }
+            }
+        }
         state.calls.push(if detail.is_empty() { verb.to_owned() } else { format!("{verb}:{detail}") });
+        if let Some(at) = state.panics.iter().position(|name| *name == verb) {
+            state.panics.remove(at);
+            drop(state);
+            panic!("the fake tree was told to panic in {verb}");
+        }
+        if let Some(at) = state.scripted.iter().position(|(name, _, _)| *name == verb) {
+            if state.scripted[at].1 == 0 {
+                return Err(state.scripted.remove(at).2);
+            }
+            state.scripted[at].1 -= 1;
+        }
         let held = state.persisted.contains(&self.identity);
         if let Some(kind) = state.injected.get(verb) {
             return Err(map_kotlin_error(*kind, held));
         }
-        if !held {
+        if !held && !state.survives_release {
             return Err(TreeErr::Revoked);
+        }
+        if !state.root_present && verb != "root" {
+            return Err(TreeErr::NotFound);
         }
         Ok(())
     }
@@ -196,6 +304,18 @@ impl TreeIo for FakeTree {
         Ok(FakeWrite { path, mode: WriteMode::Replace })
     }
 
+    fn create_dir_exact(&self, dir: &Self::Dir, name: &str) -> TreeResult<()> {
+        self.enter("create_dir_exact", name)?;
+        let mut state = self.lock();
+        let entries = state.dirs.get_mut(dir).ok_or(TreeErr::NotFound)?;
+        if entries.iter().any(|entry| entry.name == name) {
+            return Err(TreeErr::Exists);
+        }
+        entries.push(dir_entry(name));
+        state.dirs.insert(joined(dir, name), Vec::new());
+        Ok(())
+    }
+
     fn open_write(&self, dir: &Self::Dir, name: &str, mode: WriteMode) -> TreeResult<Self::WFile> {
         self.enter("open_write", &format!("{name}:{}", mode.as_str()))?;
         let mut state = self.lock();
@@ -217,8 +337,19 @@ impl TreeIo for FakeTree {
     fn write_all(&self, file: &Self::WFile, bytes: &[u8]) -> TreeResult<()> {
         self.enter("write_all", "")?;
         let mut state = self.lock();
+        let stored: Vec<u8> = match state.tamper {
+            Some(Tamper::Short) => bytes[..bytes.len().saturating_sub(1)].to_vec(),
+            Some(Tamper::Flip) => {
+                let mut flipped = bytes.to_vec();
+                if let Some(first) = flipped.first_mut() {
+                    *first ^= 0xff;
+                }
+                flipped
+            }
+            None => bytes.to_vec(),
+        };
         let data = state.files.get_mut(&file.path).ok_or(TreeErr::NotFound)?;
-        data.extend_from_slice(bytes);
+        data.extend_from_slice(&stored);
         let len = data.len() as u64;
         let (name, dir) = file.path.split_last().ok_or(TreeErr::NotFound)?;
         set_len_of(&mut state, dir, name, len);

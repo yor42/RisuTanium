@@ -26,6 +26,7 @@ const { STATE_LIMIT_BYTES, createScheduleState, parsePutBody, parseReadQuery } =
 const { createKnownKeys } = require('./knownKeys.cjs');
 const { REQUEST_LIMIT: OUTBOX_REQUEST_LIMIT, createScheduleOutbox } = require('./scheduleOutbox.cjs');
 const { BindingIoError, createRunnerBinding } = require('./scheduleRunnerBinding.cjs');
+const { createRunnerWriteGuard } = require('./runnerWriteGuard.cjs');
 const { classifyAddress, isKindAllowed, redirectPolicy, literalHostKind, createCheckedLookup, blockedError, ProxyPolicyError, InvalidHeaderError, sanitizeOutboundHeaders } = require('./proxyPolicy.cjs');
 const { SECRET_REF_ERROR_HEADER, SecretRefUnavailableError, secretRefErrorBody, substituteReferences } = require('./envSecretRef.cjs');
 
@@ -394,6 +395,11 @@ const runnerBinding = createRunnerBinding({
     randomBytes: crypto.randomBytes,
     timers: { setTimeout, clearTimeout },
     pollMs: positiveIntegerFromEnv('RISU_SCHEDULE_RUNNER_POLL_MS', 10000),
+    log: (message) => console.error(`[Schedule] ${message}`),
+})
+const runnerWriteGuard = createRunnerWriteGuard({
+    isRunnerKey: (keyHash) => runnerBinding.isRunnerKey(keyHash),
+    isIoError: (error) => error instanceof BindingIoError,
     log: (message) => console.error(`[Schedule] ${message}`),
 })
 scheduleLease.startIfTriggered()
@@ -1502,6 +1508,7 @@ async function checkAuth(req, res, returnOnlyStatus = false){
     else{
         const verdict = await verifyJwt(authHeader);
         if(verdict.ok){
+            req.authKeyHash = verdict.keyHash
             return true
         }
         refusal = verdict;
@@ -1576,16 +1583,26 @@ function sendSecretRefRefusal(res, error) {
 // target URL parses, updating request.urlParam and request.header. A URL that
 // does not parse is left to the gate's own refusal, and no environment is read
 // for it. Returns the names of the headers that now carry a value, or null after
-// the 400 answer for an unresolvable reference.
-function applySecretRefs(res, request) {
+// the 400 answer for an unresolvable reference. The schedule runner's key never
+// resolves a name, and neither does a caller whose key cannot be classified
+// because the runner binding is unreadable; the binding is read at the first
+// reference only.
+function applySecretRefs(req, res, request) {
     let href;
     try {
         href = new URL(request.urlParam).href;
     } catch {
         return [];
     }
+    let callerRefused;
+    const isResolvableName = (name) => {
+        if (callerRefused === undefined) {
+            callerRefused = runnerWriteGuard.callerRole(req) !== 'other';
+        }
+        return !callerRefused && isResolvableEnvName(name);
+    };
     try {
-        const substituted = substituteReferences({ url: href, headers: request.header }, { isResolvableName: isResolvableEnvName });
+        const substituted = substituteReferences({ url: href, headers: request.header }, { isResolvableName });
         if (substituted.url !== href) {
             request.urlParam = substituted.url;
         }
@@ -1609,7 +1626,7 @@ const reverseProxyFunc = async (req, res, next) => {
     if (proxyRequest === null) {
         return;
     }
-    const substitutedHeaders = applySecretRefs(res, proxyRequest);
+    const substitutedHeaders = applySecretRefs(req, res, proxyRequest);
     if (substitutedHeaders === null) {
         return;
     }
@@ -1632,7 +1649,7 @@ const reverseProxyFunc_get = async (req, res, next) => {
     if (proxyRequest === null) {
         return;
     }
-    const substitutedHeaders = applySecretRefs(res, proxyRequest);
+    const substitutedHeaders = applySecretRefs(req, res, proxyRequest);
     if (substitutedHeaders === null) {
         return;
     }
@@ -1754,7 +1771,7 @@ app.post('/proxy-stream-jobs', authenticatedRouteLimiter, authBeforeBody(checkAu
         return;
     }
     const jobRequest = { urlParam: url, header: headers };
-    if (applySecretRefs(res, jobRequest) === null) {
+    if (applySecretRefs(req, res, jobRequest) === null) {
         return;
     }
     url = jobRequest.urlParam;
@@ -2133,6 +2150,9 @@ async function handleRemove(req, res, next, guarded){
         res.status(400).send({
             error: 'Duplicate file-path entries are not allowed in one request'
         });
+        return;
+    }
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, filePaths)){
         return;
     }
 
@@ -2704,6 +2724,9 @@ async function handleWrite(req, res, next, guarded){
         });
         return;
     }
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, [filePath])){
+        return;
+    }
 
     // Optional: when the client sends this, it's asserting "I last read this
     // key at revision N" and wants the write rejected if that's gone stale —
@@ -3116,6 +3139,9 @@ app.post('/api/upload/begin', storageRouteLimiter, asyncRoute(async (req, res) =
     if(!await checkAuth(req, res)){
         return
     }
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, null)){
+        return
+    }
     const id = crypto.randomBytes(16).toString('hex')
     const stagingPath = path.join(savePath, `__upload-${id}`)
     try {
@@ -3203,6 +3229,9 @@ async function appendInChain(id, entry, offset, chunk){
 
 app.post('/api/upload/append', storageRouteLimiter, authBeforeBody(checkAuth), uploadChunkParser, asyncRoute(async (req, res) => {
     if(!await checkAuth(req, res)){
+        return
+    }
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, null)){
         return
     }
     const id = uploadIdOfRequest(req, res)
@@ -3352,6 +3381,9 @@ app.post('/api/upload/commit', storageRouteLimiter, asyncRoute(async (req, res) 
         return
     }
     const finalName = rawPath.toLowerCase()
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, [finalName])){
+        return
+    }
     const size = nonNegativeIntegerHeader(req, 'upload-size')
     if(size === null){
         res.status(400).send({ error: 'upload-size is required and must be a non-negative integer', code: 'upload-size' })
@@ -3382,6 +3414,9 @@ app.post('/api/touch', storageRouteLimiter, asyncRoute(async (req, res) => {
         return
     }
     const name = rawPath.toLowerCase()
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, [name])){
+        return
+    }
     const filePath = path.join(savePath, name)
     res.setHeader('Cache-Control', 'no-store')
     try {
@@ -3409,6 +3444,9 @@ app.post('/api/touch', storageRouteLimiter, asyncRoute(async (req, res) => {
 
 app.post('/api/upload/abort', storageRouteLimiter, asyncRoute(async (req, res) => {
     if(!await checkAuth(req, res)){
+        return
+    }
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, null)){
         return
     }
     const id = uploadIdOfRequest(req, res)
@@ -3507,10 +3545,16 @@ function exportIdOfRequest(req){
 }
 
 app.post('/api/export/begin', exportRouteLimiter, authBeforeBody(checkAuth), publicJsonParser, asyncRoute(async (req, res) => {
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, null)){
+        return
+    }
     sendExportAnswer(res, await exportJobs.begin(req.body))
 }))
 
 app.post('/api/export/append', exportRouteLimiter, authBeforeBody(checkAuth), uploadChunkParser, asyncRoute(async (req, res) => {
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, null)){
+        return
+    }
     sendExportAnswer(res, await exportJobs.append({
         id: exportIdOfRequest(req),
         seq: req.headers['export-seq'],
@@ -3524,11 +3568,17 @@ app.post('/api/export/finalize', exportRouteLimiter, asyncRoute(async (req, res)
     if(!await checkAuth(req, res)){
         return
     }
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, null)){
+        return
+    }
     sendExportAnswer(res, await exportJobs.finalize(exportIdOfRequest(req)))
 }))
 
 app.get('/api/export/status', exportRouteLimiter, asyncRoute(async (req, res) => {
     if(!await checkAuth(req, res)){
+        return
+    }
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, null)){
         return
     }
     res.setHeader('Cache-Control', 'no-store')
@@ -3537,6 +3587,9 @@ app.get('/api/export/status', exportRouteLimiter, asyncRoute(async (req, res) =>
 
 app.post('/api/export/abort', exportRouteLimiter, asyncRoute(async (req, res) => {
     if(!await checkAuth(req, res)){
+        return
+    }
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, null)){
         return
     }
     sendExportAnswer(res, await exportJobs.abort(exportIdOfRequest(req)))

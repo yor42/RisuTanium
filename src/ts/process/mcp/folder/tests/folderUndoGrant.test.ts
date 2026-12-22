@@ -306,7 +306,7 @@ describe('availability (A6)', () => {
         rig.fw.reply = (cmd, args, options) => cmd === 'folder_grants_list' ? (grants instanceof RejectWith ? grants : { grants, store: 'loaded' }) : prior(cmd, args, options)
     }
     const view = (over: Record<string, unknown> = {}) => ({
-        id: GRANT, subject: SUB, label: 'l', canon: rig.canon, rights: ['read'], duration: 'session', state: 'ok', at: 1, ...over,
+        id: GRANT, subject: SUB, label: 'l', canon: rig.canon, rights: ['read'], duration: 'session', state: 'ok', at: 1, name: null, auto: null, always: { changes: false, delete: null }, ...over,
     })
 
     test.each([

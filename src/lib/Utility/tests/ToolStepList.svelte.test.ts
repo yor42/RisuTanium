@@ -120,6 +120,19 @@ describe('ToolStepList', () => {
         expect(language.utility.steps.folderMissing).toBe('folder not found')
     })
 
+    test('(R) A-T9L step_list_says_folder_access_changed: a refusal for changed folder access says so, apart from no-folder', () => {
+        const root = open([
+            { name: 'folder_read', summary: 'a.md', redacted: '', outcome: 'refused', reason: 'folder-changed' },
+            { name: 'folder_read', summary: 'b.md', redacted: '', outcome: 'refused', reason: 'no-folder' },
+        ])
+
+        expect(all(root, 'tool-step-outcome').map(node => node.textContent)).toEqual([
+            language.utility.steps.folderAccessChanged,
+            language.utility.steps.outcome.refused,
+        ])
+        expect(language.utility.steps.folderAccessChanged).toBe('folder access changed')
+    })
+
     test('(R) a saved approval, this reply and a server allowance show one short label; a dialog answer and no via show none', () => {
         const root = open([
             { name: 'write_file', summary: 'a.md', redacted: '', outcome: 'ran', via: 'grant' },

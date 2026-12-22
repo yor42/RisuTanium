@@ -1,5 +1,4 @@
-import localforage from "localforage";
-import { HYPA_VECTOR_STORE } from "src/ts/drive/rtb/sideStoreConfig";
+import { openHypaVectorCache, type HypaVectorCache } from "./hypaVectorCache";
 import { type HypaModel, localModels } from "./hypamemory";
 import { DEFAULT_HYPA_MODEL, EMBEDDING_RECIPES, recipeCacheTag, recipePrefix } from "./embeddingModels";
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
@@ -13,7 +12,7 @@ import { resolveSecretForProxy } from "src/ts/secretRef";
 import { currentServiceKey } from "../request/secretKey";
 import { withInFlight } from "../inFlightWork";
 import { yieldByMessage } from "src/ts/storage/saveYield";
-import { embeddingBatchSize } from "./embeddingBatch";
+import { batchByTokenBudget, countEmbeddingTokens, embeddingBatchSize } from "./embeddingBatch";
 
 export interface HypaProcessorV2Options {
   model?: HypaModel;
@@ -43,7 +42,7 @@ export class HypaProcessorV2<TMetadata> {
   public readonly options: HypaProcessorV2Options;
   public progressCallback: (queuedCount: number) => void = null;
   public vectors: Map<string, EmbeddingResult<TMetadata>> = new Map();
-  private forage: LocalForage = localforage.createInstance(HYPA_VECTOR_STORE);
+  private forage: HypaVectorCache = openHypaVectorCache();
 
   public constructor(options?: HypaProcessorV2Options) {
     const db = getDatabase();
@@ -224,7 +223,14 @@ export class HypaProcessorV2<TMetadata> {
       `Optimal chunk size for ${this.options.model}: ${chunkSize}`
     );
 
-    const chunks = this.chunkArray(toEmbed, chunkSize);
+    // Only a remote document call counts tokens: a query is short, and counting one would load the tokenizer on a search.
+    const chunks = role === "document" && !this.isLocalModel() && !ctxProvider
+      ? batchByTokenBudget(
+          toEmbed,
+          await countEmbeddingTokens(this.options.model, getDatabase().hypaCustomSettings?.model, toEmbed.map((item) => item.content)),
+          chunkSize
+        )
+      : this.chunkArray(toEmbed, chunkSize);
 
     if (ctxProvider && saveToMemory) {
       const metadataGroups = new Map<TMetadata, EmbeddingText<TMetadata>[]>();

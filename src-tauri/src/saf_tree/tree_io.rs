@@ -67,7 +67,9 @@ pub(crate) fn map_kotlin_error(kind: KotlinKind, grant_still_held: bool) -> Tree
     }
 }
 
-/// The consumer's code for a `TreeErr`. The one map from the seam's errors to the wire.
+/// The consumer's code for a `TreeErr`. The one map from the seam's errors to the wire for
+/// the read side. No write verb result reaches it: a write answer goes through the verb
+/// wrapper of `folder_write`, where `Unknown` is an unknown outcome and never a code.
 pub(crate) fn tree_err_code(error: TreeErr) -> Code {
     match error {
         TreeErr::Revoked => Code::RootRevoked,
@@ -76,7 +78,7 @@ pub(crate) fn tree_err_code(error: TreeErr) -> Code {
         TreeErr::NotFound => Code::NotFound,
         TreeErr::Exists | TreeErr::Changed => Code::Changed,
         TreeErr::Unsupported => Code::UnsupportedFs,
-        // The final state is not known: the consumer keeps the entry pending.
+        // A read that failed in an unknown way is an I/O failure.
         TreeErr::Unknown | TreeErr::Io => Code::Io,
         TreeErr::IsDir => Code::Invalid,
     }
@@ -213,6 +215,10 @@ pub(crate) trait TreeIo {
     /// is taken is `Exists` and leaves nothing behind; a final state that is not known is
     /// `Unknown`.
     fn create_exact(&self, dir: &Self::Dir, name: &str) -> TreeResult<Self::WFile>;
+    /// Creates a directory named exactly `name` in `dir`. A name the provider turned into
+    /// another one (a stray directory) is `Exists` and is never removed; an answer that
+    /// cannot be reasoned about is `Unknown`.
+    fn create_dir_exact(&self, dir: &Self::Dir, name: &str) -> TreeResult<()>;
     /// Opens an existing file for writing; a directory is `IsDir`.
     fn open_write(&self, dir: &Self::Dir, name: &str, mode: WriteMode) -> TreeResult<Self::WFile>;
     fn open_append(&self, dir: &Self::Dir, name: &str) -> TreeResult<Self::WFile> {

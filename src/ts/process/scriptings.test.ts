@@ -307,6 +307,39 @@ test('a listener registered after the code loaded is seen by the next run', asyn
   expect(after.res).toBe('original edited')
 })
 
+test('getCharacterFirstMessage takes an optional alternate-greeting index on the selection path', async () => {
+  const { getDatabase } = await import('../storage/database.svelte')
+  vi.mocked(getDatabase).mockReturnValue({
+    characters: [{ type: 'character', firstMessage: 'first', alternateGreetings: ['alt 0', 'alt 1'] }],
+  } as never)
+  try {
+    const result = await runScripted(
+      `
+        function onStart(id)
+          return table.concat({
+            getCharacterFirstMessage(id),
+            getCharacterFirstMessage(id, -1),
+            getCharacterFirstMessage(id, 1),
+            getCharacterFirstMessage(id, 5),
+            getCharacterFirstMessage(id, -2),
+          }, "|")
+        end
+      `,
+      {
+        char: {} as never,
+        chat: { message: [] } as never,
+        setVar: () => false,
+        getVar: () => 'null',
+        mode: 'start',
+      }
+    )
+    expect(result.res).toBe('first|first|alt 1||')
+  } finally {
+    vi.mocked(getDatabase).mockReset()
+    vi.mocked(getDatabase).mockImplementation(() => ({ characters: [] }) as never)
+  }
+})
+
 const REFUSAL_STRINGS = [
   'Command plugin:fs|read_file not allowed by ACL',
   'fs.read_file not allowed. Permissions associated with this command: fs:allow-read-file',

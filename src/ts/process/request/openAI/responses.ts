@@ -12,6 +12,7 @@ import { callTool, decodeToolCall, encodeToolCall } from "../../mcp/mcp"
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from '../request'
 import { applyAdditionalParameters, applyParameters, getAdditionalParameters, isReasoningCapabilityParameter } from '../shared'
 import { openAIPromptCacheKey } from '../providerOptions'
+import { FINISH_REASON_KEY, finishReasonOf } from '../finishReason'
 
 import type { OpenAIChatExtra, ResponseFunctionCallItem, ResponseInputItem, ResponseItem, ResponseOutputItem } from './types'
 import { getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from './shared'
@@ -454,6 +455,11 @@ async function requestHTTPResponsesAPI(requestURL:string, body:any, headers:Reco
     }
     if(data?.status === 'incomplete'){
         const result = extractResponsesText(data, arg)
+        // A reply cut at the output token limit keeps its text and shows the cut-off badge; any other incomplete reason,
+        // an empty text or a pending function call stays an error.
+        if(data?.incomplete_details?.reason === 'max_output_tokens' && result && extractResponsesFunctionCalls(data).length === 0){
+            return { type: 'success', result, finishReason: 'max_output_tokens' }
+        }
         const reason = data?.incomplete_details?.reason ? fillLang(language.errors.incompleteResponseReason, { reason: `${data.incomplete_details.reason}` }) : language.errors.incompleteResponse
         return { type: 'fail', result: result ? `${reason}\n${result}` : reason }
     }
@@ -490,7 +496,7 @@ async function requestHTTPResponsesAPI(requestURL:string, body:any, headers:Reco
         }
 
         if(resRec.type === 'success'){
-            return { type: 'success', result: prefix ? prefix + '\n\n' + resRec.result : resRec.result }
+            return { type: 'success', result: prefix ? prefix + '\n\n' + resRec.result : resRec.result, finishReason: resRec.finishReason }
         }
         return resRec
     }
@@ -501,7 +507,7 @@ async function requestHTTPResponsesAPI(requestURL:string, body:any, headers:Reco
         return { type: 'fail', result: incomplete || JSON.stringify(data) }
     }
 
-    return { type: 'success', result }
+    return { type: 'success', result, finishReason: finishReasonOf(data?.status) }
 }
 
 function getResponsesTranStream(arg:RequestDataArgumentExtended):TransformStream<Uint8Array, StreamResponseChunk>{
@@ -534,7 +540,12 @@ function wrapResponsesToolStream(stream:ReadableStream<StreamResponseChunk>, bod
                 const { done, value } = await reader.read()
                 if(!done){
                     lastValue = value
-                    controller.enqueue({ "0": (prefix ? prefix + '\n\n' : '') + (value?.["0"] ?? '') })
+                    const display: StreamResponseChunk = { "0": (prefix ? prefix + '\n\n' : '') + (value?.["0"] ?? '') }
+                    const finishReason = finishReasonOf(value?.[FINISH_REASON_KEY])
+                    if(finishReason !== undefined){
+                        display[FINISH_REASON_KEY] = finishReason
+                    }
+                    controller.enqueue(display)
                     continue
                 }
 

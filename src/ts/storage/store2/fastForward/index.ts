@@ -11,6 +11,7 @@ import type { Store2Snapshot } from '../saveLoop'
 import { freshEntry } from '../codec'
 import { advancePrevious } from './advancePrevious'
 import { applyVerified, runAfter, type AppliedJournal, type ApplyResult } from './apply'
+import { conversationHostOf } from './conversationHost'
 import { D1_STATUS_AFTER_MS, D2_BUSY_MAX_MS, settledWhen } from './defer'
 import { createGuardB, type GuardB } from './guard'
 import { prepareFastForward, type FastForwardHost, type Prepared, type Step, type WaitOn } from './prepare'
@@ -129,7 +130,21 @@ function loadRealHost(): Promise<FastForwardHost> {
             import('../../../stores.svelte'),
             import('../../dbChangeEffects.svelte'),
         ])
+        // Loaded apart from the modules above: a failure here leaves only the conversation seam out, and a peer change to a conversation parks.
+        const conversations = await conversationHostOf(async () => {
+            const [session, store] = await Promise.all([
+                import('../../../process/utility/utilityConversation.svelte'),
+                import('../../../process/utility/conversations/conversationStore'),
+            ])
+            return {
+                conversationBusyHere: session.conversationBusyHere,
+                forgetConversationDeletedElsewhere: session.forgetConversationDeletedElsewhere,
+                reloadOpenConversation: session.reloadOpenConversation,
+                isConversationTombstoned: store.isConversationTombstoned,
+            }
+        })
         return {
+            conversations,
             inUse: () => putBack.putBackKeepSet(),
             writing: chaId => origin.isWriting({ chaId }),
             writingTargets: () => origin.writingTargets(),
@@ -176,12 +191,16 @@ function loadRealHost(): Promise<FastForwardHost> {
     return realHost
 }
 
-/** Whether a send still writes a record the peer changed: a character it writes into (or a reply owner) or a chat it writes. */
+/**
+ * Whether a send still writes a record the peer changed: a character it writes into (or a reply owner) or a chat it
+ * writes; or a reply is still running in a saved conversation the peer changed.
+ */
 function waitBlocked(waits: WaitOn, host: FastForwardHost, port: FastForwardPort): boolean {
     const writing = host.writingTargets()
     const owners = port.replyOwners?.() ?? new Set<string>()
     return waits.chars.some(chaId => writing.chars.has(chaId) || owners.has(chaId))
         || waits.chats.some(([chaId, chatId]) => writing.chats.get(chaId)?.has(chatId) === true)
+        || waits.conversations.some(id => host.conversations?.busy(id) === true)
 }
 
 function hostOf(): Promise<FastForwardHost> {

@@ -4,7 +4,7 @@ import { language } from "../lang"
 import { isTauri, isNodeServer } from "src/ts/platform"
 import { getDatabase, type MessageGenerationInfo } from "./storage/database.svelte"
 import { alertStore as alertStoreImported } from "./stores.svelte"
-import { answerShownPrompt, askPrompt, noticeShowing, promptShowing, promptWaiting, queueErrorNotice } from "./alertPrompts"
+import { answerShownPrompt, askPrompt, noticeShowing, promptShowing, promptWaiting, queueErrorNotice, STALE_ACCOUNT_NOTICE_ACK } from "./alertPrompts"
 import type { PromptCancel } from "./alertCancel"
 import { taskActionSettled, taskResultRead, taskResultShowing, taskShown } from "./alertTask.svelte"
 import { postToast, toastHost } from "./toast/toastHost.svelte"
@@ -49,6 +49,10 @@ export interface ToolApprovalFolderCard {
     diff: { lines: ToolApprovalFolderDiffLine[], added: number, removed: number, hidden: number } | null
     size: string | null
     undo: 'available' | 'none'
+    /** A create or replace on an Android phone folder: the file is overwritten in place, so an interrupted write can leave it incomplete. */
+    inPlace?: boolean
+    /** The folder is an Android phone folder: the file-changes note is followed by the in-place sentence. */
+    inPlaceTier?: boolean
 }
 
 /**
@@ -339,12 +343,8 @@ export async function alertChatOptions() {
     }))
 }
 
-/**
- * The `msg` written by the stale-account notice's own OK button
- * (`AlertComp.svelte`) once the user acknowledges it -- the only value that
- * resolves `alertStaleAccountNotice()`'s wait.
- */
-export const STALE_ACCOUNT_NOTICE_ACK = 'stale-account-notice-acknowledged'
+// Defined in alertPrompts.ts (the light module); re-exported for existing importers.
+export { STALE_ACCOUNT_NOTICE_ACK }
 
 /**
  * Posts the stale-RisuAccount-profile notice (I6) and keeps it in front of

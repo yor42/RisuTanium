@@ -62,12 +62,12 @@ vi.mock('../../process/mcp/irisclient', () => ({
 }))
 vi.mock('../irisApply', async () => {
     const { isScriptProposal } = await import('../irisScriptKind')
-    const { takeScriptConfirmation } = await import('../irisScriptReview.svelte')
+    const { takeReviewConfirmation } = await import('../irisReview.svelte')
     return {
         applyIrisProposal: vi.fn(async (proposal: object) => {
             h.applied.push(proposal)
             if (isScriptProposal(proposal)) {
-                const confirmed = takeScriptConfirmation(proposal)
+                const confirmed = takeReviewConfirmation(proposal)
                 h.confirmed.push(confirmed)
                 return confirmed ? { kind: 'applied', labels: ['Lua code'], banner: null, studioReachable: true } : { kind: 'failed' }
             }

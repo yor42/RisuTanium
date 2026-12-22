@@ -12,11 +12,12 @@
     import { relistWhileNativeBlocked } from '../../ts/nativeReply/runningRelist.svelte'
     import { processStageIn } from '../../ts/process/generationOwnership.svelte'
     import { sendMain, stopComposerWorkIn, isAutoModeActive, isComposerBusyIn, isComposerLockedIn, reroll, updateInputTransateMessage, type ComposerActionsSource } from '../../ts/process/composerActions.svelte'
-    import { createComposerSurface, beginChatFileUpload, trackChatFileUpload, trackChatFileAttachment, attachmentsForDraft } from '../../ts/process/composerSurface.svelte'
+    import { createComposerSurface, trackChatFileUpload, trackChatFileAttachment, attachmentsForDraft } from '../../ts/process/composerSurface.svelte'
     import * as composerDrafts from '../../ts/process/composerDrafts.svelte'
     import { COMPOSER_DRAFT_KIND, registerDraft, unregisterDraft } from '../../ts/localDrafts'
     import { postChatFile } from '../../ts/process/files/multisend'
-    import { attachPlanned, filesOfClipboard, filesOfTransfer, isFileDrag, planFiles, reportSkipped, type AttachableFile, type SkippedFile } from '../../ts/process/files/attachFiles'
+    import { filesOfClipboard, planFiles, type AttachableFile, type SkippedFile } from '../../ts/process/files/attachFiles'
+    import { attachComposerBatch, fileDragOver, fileDrop } from '../../ts/process/files/composerDrop'
     import { originOf, type OriginHint } from '../../ts/process/chatOrigin'
     import { isStopDeletePending } from '../../ts/chatShell/stopDelete.svelte'
     import { shellGenerationSource } from '../../ts/chatShell/sendFailure.svelte'
@@ -142,23 +143,8 @@
         })
     }
 
-    // The key, hint and search text are read once, when the drop or paste lands, so every file of the batch goes to the chat it began in.
-    async function attachBatch(accepted: AttachableFile[], skipped: SkippedFile[]): Promise<void> {
-        let all = skipped
-        if (accepted.length > 0) {
-            const key = surface.resolveDraftKeyForWrite()
-            const hint = originHint()
-            const queryText = composerDrafts.peek(key).messageInput
-            const settle = beginChatFileUpload()
-            try {
-                all = await attachPlanned(accepted, skipped, async (item, onRefused) => {
-                    appendResults(await trackChatFileAttachment(key, (report) => postChatFile({ name: item.name, data: item.file }, key, hint, report, { queryText, onRefused })), key)
-                })
-            } finally {
-                settle()
-            }
-        }
-        reportSkipped(all)
+    function attachBatch(accepted: AttachableFile[], skipped: SkippedFile[]): Promise<void> {
+        return attachComposerBatch(surface, originHint, accepted, skipped)
     }
 
     function paste(event: ClipboardEvent): void {
@@ -174,21 +160,11 @@
     }
 
     function dragover(event: DragEvent): void {
-        if (!isFileDrag(event.dataTransfer)) return
-        event.preventDefault()
-        event.stopPropagation()
-        if (event.dataTransfer) event.dataTransfer.dropEffect = shownLocked ? 'none' : 'copy'
+        fileDragOver(event, shownLocked)
     }
 
-    // A drop over the composer is always an attach: stopping it here keeps the window's import handler from seeing it.
     function drop(event: DragEvent): void {
-        if (!isFileDrag(event.dataTransfer)) return
-        event.preventDefault()
-        event.stopPropagation()
-        if (shownLocked) return
-        const { accepted, skipped } = planFiles(filesOfTransfer(event.dataTransfer))
-        if (accepted.length === 0 && skipped.length === 0) return
-        void attachBatch(accepted, skipped)
+        fileDrop(event, shownLocked, (accepted, skipped) => { void attachBatch(accepted, skipped) })
     }
 
     async function postFile(): Promise<void> {

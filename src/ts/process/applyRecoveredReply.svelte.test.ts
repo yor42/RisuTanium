@@ -189,6 +189,27 @@ describe('applyRecoveredReply', () => {
         expect(liveChat().message).toHaveLength(3)
     })
 
+    test('a stop reason is recorded on a copy of the blob generation info: the blob keeps its own, the other keys stay', async () => {
+        installDb()
+        const shared = { generationId: KEY, model: 'm', tokenBreakdown: { main: 5 } } as unknown as ReplyBlob['generationInfo']
+        const own: ReplyBlob = { ...blob, generationInfo: shared }
+        expect(await applyRecoveredReply({ key: KEY, blob: own, text: 'cut', stopReason: 'length' })).toBe('applied')
+        const info = liveChat().message[2].generationInfo
+        expect(info).toMatchObject({ generationId: KEY, model: 'm', tokenBreakdown: { main: 5 }, stopReason: 'length', truncated: true })
+        expect(shared).toEqual({ generationId: KEY, model: 'm', tokenBreakdown: { main: 5 } })
+    })
+
+    test('a reason that does not cut the reply marks it not truncated, and no reason stores neither field', async () => {
+        installDb()
+        await applyRecoveredReply({ key: KEY, blob, text: 'done', stopReason: 'stop' })
+        expect(liveChat().message[2].generationInfo).toMatchObject({ stopReason: 'stop', truncated: false })
+        installDb()
+        await applyRecoveredReply(input())
+        const info = liveChat().message[2].generationInfo
+        expect(info).not.toHaveProperty('stopReason')
+        expect(info).not.toHaveProperty('truncated')
+    })
+
     test('runs the output scripts, the output trigger and the chat output listeners on the reply', async () => {
         installDb()
         const listener = vi.fn()

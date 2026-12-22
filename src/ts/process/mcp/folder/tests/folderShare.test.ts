@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from 'vitest'
 import { language } from 'src/lang'
-import { countedShareOf, networkShareOf, profileShareFrom, profileShareOf, shareInUse, workspacePickRefusal } from '../folderShare'
+import { androidPickRefusal, countedShareOf, networkShareOf, profileShareFrom, profileShareOf, shareInUse, workspacePickRefusal } from '../folderShare'
 
 const words = language.utility.workspaces
 
@@ -118,5 +118,41 @@ describe('T22 workspace_pick_refusal_texts', () => {
         expect(workspacePickRefusal('profile-root', null, words)).toBe(words.folderRefusedProfileRoot)
         expect(workspacePickRefusal('app-data', null, words)).toBe(words.folderRefusedAppData)
         expect(workspacePickRefusal('floor-dir', null, words)).toBe(words.folderRefusedFloorDir)
+    })
+})
+
+describe('the Android pick refusal texts (T-S2l)', () => {
+    const literal = {
+        folderStoreUnreadable: 'S', folderStoreReadRetry: 'R', folderPickLinkNotSaved: 'L',
+        folderProviderUnsupported: 'P', folderRefusedPhoneRoot: 'D', folderOverlapWorkspace: 'O',
+    }
+
+    test('each Android code has its own text, and drive-root reads as the phone root', () => {
+        expect(androidPickRefusal('not-saved', literal)).toBe('S')
+        expect(androidPickRefusal('io', literal)).toBe('R')
+        expect(androidPickRefusal('store-write-failed', literal)).toBe('L')
+        expect(androidPickRefusal('provider-unsupported', literal)).toBe('P')
+        expect(androidPickRefusal('drive-root', literal)).toBe('D')
+        expect(androidPickRefusal('overlap', literal)).toBe('O')
+    })
+
+    test('a code without an Android text answers null, so the caller falls back to the desktop table', () => {
+        for (const code of ['unusable', 'app-data', 'other-share', 'nonsense']) {
+            expect(androidPickRefusal(code, literal), code).toBeNull()
+        }
+    })
+
+    test('the desktop table is unchanged for the same codes (compatibility guard)', () => {
+        expect(workspacePickRefusal('io', null, words)).toBe(words.folderRefusedUnusable)
+        expect(workspacePickRefusal('not-saved', null, words)).toBe(words.folderRefusedUnusable)
+        expect(workspacePickRefusal('drive-root', null, words)).toBe(words.folderRefusedDriveRoot)
+        expect(workspacePickRefusal('overlap', null, words)).toBe(words.folderRefusedOverlap)
+    })
+
+    test('the English words are distinct texts', () => {
+        const english = language.utility.workspaces
+        const texts = [english.folderStoreUnreadable, english.folderStoreReadRetry, english.folderPickLinkNotSaved, english.folderProviderUnsupported, english.folderRefusedPhoneRoot, english.folderOverlapWorkspace]
+        expect(new Set(texts).size).toBe(6)
+        expect(english.folderStoreUnreadable).toContain(english.folderForgetAll)
     })
 })

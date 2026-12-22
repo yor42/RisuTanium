@@ -80,6 +80,7 @@ import { isHiddenSystemCharacter } from "./hiddenCharacters";
 import { fetch as TauriHTTPFetch } from '@tauri-apps/plugin-http';
 import { moduleUpdate } from "./process/modules";
 import { isTauri, isNodeServer } from "./platform";
+import { isRunnerPage } from "./process/utility/schedules/runnerPage";
 import { isLocalNetworkUrl } from "./network/localNetwork";
 import { decodeProxyJobWsChunk, formatProxyStreamErrorMessage, parseProxyJobWsEvent } from "./network/proxyJobWs";
 import { getNodeServerProxyAuth, NodeStorage } from "./storage/nodeStorage";
@@ -98,6 +99,7 @@ import { MEASURE } from "./process/memory/measureFlag";
 import { noteChatSelect } from "./process/chatPhaseRing";
 import { draftContentOrphanGate } from "./draftContentOrphanGate";
 import { setConversationHooks } from "./process/utility/conversations/conversationStore";
+import { attachFetchLogResponse } from "./fetchLogResponse";
 
 export const forageStorage = new AutoStorage()
 
@@ -2552,6 +2554,10 @@ export function getFetchLogs() {
  * @param {string} url - The URL to open.
  */
 export function openURL(url: string) {
+    if (isRunnerPage()) {
+        // The runner page has no one to open a link for.
+        return
+    }
     if (isTauri) {
         // The warning never includes the URL: OAuth URLs carry state and PKCE values,
         // and the plugin's refusal message repeats the URL.
@@ -3244,12 +3250,13 @@ export async function fetchNative(url: string, arg: {
     try {
         // The userscript hook has no destination policy, so an untrusted request on Tauri never takes it.
         if (window.userScriptFetch && !throughProxy && !(internal && isTauri)) {
-            return await window.userScriptFetch(url, {
+            const scriptResponse = await window.userScriptFetch(url, {
             body: realBody as any,
             headers: headers,
             method: arg.method,
             signal: requestSignal
         })
+            return logEntry ? attachFetchLogResponse(logEntry, scriptResponse, fetchLogRedactor()) : scriptResponse
         }
         else if (isTauri) {
         while (!streamedFetchListening) {
@@ -3604,18 +3611,20 @@ export async function fetchNative(url: string, arg: {
             throw refusal;
         }
 
-        return new Response(r.body, {
+        const proxied = new Response(r.body, {
             headers: r.headers,
             status: r.status
         })
+        return logEntry ? attachFetchLogResponse(logEntry, proxied, fetchLogRedactor()) : proxied
     }
     else {
-        return await fetch(url, {
+        const plainResponse = await fetch(url, {
             body: realBody as any,
             headers: headers,
             method: arg.method,
             signal: requestSignal,
         })
+        return logEntry ? attachFetchLogResponse(logEntry, plainResponse, fetchLogRedactor()) : plainResponse
     }
     } finally {
         timeoutSignal.cleanup()

@@ -1,6 +1,7 @@
 import { mergeAnthropicStreamUsage } from '../../usage/usageParse'
 import { bedrockFrameEventJson, createAwsEventStreamDecoder } from './awsEventStream'
 import type { TokenUsage } from '../../usage/usageTypes'
+import { finishReasonOf } from './finishReason'
 
 /** The parse context of a recorded Anthropic stream. The stream is read with no rule: it extracts nothing. */
 export interface AnthropicStreamParseContext {
@@ -34,7 +35,9 @@ export interface AnthropicStreamReader {
     finish(): string
     /** Reports the usage seen, once a `message_delta` carried it; a stopped or failed stream reports nothing. */
     reportUsage(): void
-    /** Starts over for a retried stream: no text, no open thinking block, no partial line, no usage. */
+    /** The stop reason the last `message_delta` carried, if any; a retried stream starts with none. */
+    stopReason(): string | undefined
+    /** Starts over for a retried stream: no text, no open thinking block, no partial line, no usage, no stop reason. */
     reset(): void
 }
 
@@ -49,6 +52,8 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
     // Usage of the response being read: `message_start` gives the start, the last `message_delta` the cumulative update.
     let startUsage: unknown = null
     let deltaUsage: unknown = null
+    // The provider's stop reason of the response being read, from the last `message_delta` that carried one.
+    let stopReason: string | undefined
 
     const parseEvent = (e: string): 'overload' | undefined => {
         try {
@@ -59,6 +64,9 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
             }
             if(parsedData?.type === 'message_delta' && parsedData?.usage){
                 deltaUsage = parsedData.usage
+            }
+            if(parsedData?.type === 'message_delta'){
+                stopReason = finishReasonOf(parsedData?.delta?.stop_reason) ?? stopReason
             }
 
             if(parsedData?.type === 'content_block_delta'){
@@ -149,8 +157,12 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
                 }
             } catch (error) {}
         },
+        stopReason() {
+            return stopReason
+        },
         reset() {
             thinking = false
+            stopReason = undefined
             text = ''
             tail = ''
             startUsage = null

@@ -5,6 +5,7 @@ import type { TokenUsage } from '../../usage/usageTypes'
 import type { RunSubject } from '../chatOrigin'
 import type { InlaySignature } from '../files/inlays'
 import { extractJSON } from '../templates/jsonSchema'
+import { FINISH_REASON_KEY, finishReasonOf } from './finishReason'
 import type { StreamResponseChunk } from './request'
 
 /**
@@ -94,8 +95,11 @@ export function applyGeminiLine(
     sig:GeminiSignatureRule,
     onSignature?:(record:GeminiSignatureRecord) => void
 ):boolean {
-    if (line.startsWith('data: ')) {
-        const dataStr = line.slice(6).trim();
+    // One optional space follows `data:`; a trailing CR is removed by the trim. A bare `data:` is not yet a data line: it
+    // is what a read cut right after the colon leaves in the tail, and it must not suppress that read's emission.
+    const bare = line === 'data:' || line === 'data:\r';
+    if (line.startsWith('data:') && !bare) {
+        const dataStr = line.slice(5).trim();
         if (dataStr === '[DONE]') return true;
 
         const jsonData = JSON.parse(dataStr);
@@ -163,6 +167,10 @@ export function applyGeminiLine(
         }
         if(jsonData.modelStatus){
             readed['__modelStatus'] = JSON.stringify(jsonData.modelStatus)
+        }
+        const finishReason = finishReasonOf(jsonData.candidates?.[0]?.finishReason)
+        if(finishReason !== undefined){
+            readed[FINISH_REASON_KEY] = finishReason
         }
     }
     return false

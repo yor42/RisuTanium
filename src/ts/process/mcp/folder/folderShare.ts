@@ -22,6 +22,16 @@ export type WorkspacePickWords = {
     folderRefusedSyncFolder: string
 }
 
+/** The words `androidPickRefusal` reads: the Android-only refusal texts of the workspace manager. */
+export type AndroidPickWords = {
+    folderStoreUnreadable: string
+    folderStoreReadRetry: string
+    folderPickLinkNotSaved: string
+    folderProviderUnsupported: string
+    folderRefusedPhoneRoot: string
+    folderOverlapWorkspace: string
+}
+
 const VERBATIM_UNC = /^\\\\\?\\UNC\\([^\\]+)\\([^\\]+)/i
 const PLAIN_UNC = /^\\\\([^\\?][^\\]*)\\([^\\]+)/
 
@@ -103,6 +113,22 @@ export async function profileShareFrom(readers: readonly (() => Promise<string>)
         return profileShareOf(await Promise.all(readers.map((read) => read())))
     } catch {
         return null
+    }
+}
+
+/**
+ * The text of a pick the Android native side refused, or `null` for a code without an Android text (the caller then uses
+ * `workspacePickRefusal`). Only the Android transport may call this; the desktop texts for the same codes differ.
+ */
+export function androidPickRefusal(code: string, words: AndroidPickWords): string | null {
+    switch (code) {
+        case 'not-saved': return words.folderStoreUnreadable
+        case 'io': return words.folderStoreReadRetry
+        case 'store-write-failed': return words.folderPickLinkNotSaved
+        case 'provider-unsupported': return words.folderProviderUnsupported
+        case 'drive-root': return words.folderRefusedPhoneRoot
+        case 'overlap': return words.folderOverlapWorkspace
+        default: return null
     }
 }
 

@@ -1,9 +1,9 @@
 import { type as osType } from '@tauri-apps/plugin-os'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
-import { isDesktopTransport } from '../../../storage/tauriByteTransport'
+import { isAndroidTransport, isDesktopTransport } from '../../../storage/tauriByteTransport'
 import type { KeptSealedClear, KeptSealedOptions, ToolGrantsClear } from '../toolGrants'
-import { createFolderBackend, type FolderPick, type FolderResult } from './folderBackend'
+import { createFolderBackend, type FolderCode, type FolderPick, type FolderResult } from './folderBackend'
 import { revokeAllFolderGrants, sealFolderGrants } from './folderGrants'
 import { countedShareOf } from './folderShare'
 
@@ -18,7 +18,7 @@ import { countedShareOf } from './folderShare'
  * narrows the native set to match, and no call here ever widens it (only `pickWorkspaceFolder` adds a root, after the
  * reconcile below).
  *
- * On a desktop store2 page the first load also retains exactly the honoured canons, so a root a previous launch left in the
+ * On a desktop or Android store2 page the first load also retains exactly the honoured canons, so a root a previous launch left in the
  * native set without a binding is dropped (also with no binding at all). It runs once per page, never in `unwritable` mode
  * and never while sealed; one skipped under a seal is owed to the next `pickWorkspaceFolder`.
  *
@@ -132,6 +132,7 @@ function loadState(): Promise<ConsentState> {
         // Outside the try: nothing here can turn a loaded state into `unwritable`, and the memoized promise settles only
         // after the retain, so every call that awaits the load is ordered after it.
         await reconcileAllowSet(state)
+        await reconcileSafBindings(state)
         return state
     })()
     return statePromise
@@ -252,6 +253,61 @@ async function reconcileAllowSet(state: ConsentState): Promise<void> {
     }
     allowSetReconciled = true
     await narrowNative('retain', (backend) => backend.retain(canonsOf(state.bindings)))
+}
+
+/** The native key of a Storage Access Framework folder: `saf:` and 32 lower-case hex digits. */
+const SAF_CANON = /^saf:[0-9a-f]{32}$/
+
+/**
+ * The Android load reconcile: a binding whose native row is gone (`not-consented`) is dropped, so the section shows the
+ * not-bound view and Choose works again. Any other answer keeps the binding, a revoked or removed root included, because the
+ * user's own re-pick re-binds it. Runs once per page inside the memoized load, only for a `loaded`, unsealed Android store2
+ * state. The removals are one record write computed from the load's own bindings after the checks, and nothing is written when
+ * a restore sealed the store meanwhile. It sends no retain or forget (the rows are already gone natively), never touches the
+ * undo journal and never throws: a rejected load would stay memoized for the page's lifetime.
+ */
+async function reconcileSafBindings(state: ConsentState): Promise<void> {
+    try {
+        if (state.mode !== 'loaded' || sealed || !isAndroidTransport() || !folderAvailable()) {
+            return
+        }
+        const backend = createFolderBackend()
+        const answers = await Promise.all(Object.entries(state.bindings)
+            .filter(([, binding]) => binding.canon.startsWith('saf:'))
+            .map(async ([workspaceId, binding]) => ({ workspaceId, canon: binding.canon, result: await backend.checkRoot(binding.canon) })))
+        if (sealed || state.mode !== 'loaded') {
+            return
+        }
+        const gone = answers.filter((answer) => answer.result.ok === false && answer.result.code === 'not-consented'
+            && Object.hasOwn(state.bindings, answer.workspaceId) && state.bindings[answer.workspaceId].canon === answer.canon)
+        if (gone.length === 0) {
+            return
+        }
+        const next = cloneBindings(state.bindings)
+        for (const answer of gone) {
+            delete next[answer.workspaceId]
+        }
+        const store = await getAppStore()
+        await store.write(FOLDER_CONSENT_KEY, encodeBindings(next), 'unconditional')
+        state.bindings = next
+        for (const answer of gone) {
+            await dropFolderTierRow(answer.workspaceId)
+        }
+    } catch (error) {
+        console.error('Folder: Failed to reconcile the folder bindings:', error)
+    }
+}
+
+/**
+ * One read of the bindings record inside a chain step, tagged by what it proves. `loaded` means this step's own read returned
+ * a decodable record and the store is still `loaded`; `memory` is an `unwritable` store (in-memory binds only) or a read that
+ * failed in this step. `kind` is computed after the read, so a retain's go decision and its set always come from one value.
+ */
+type StepRecord = { kind: 'loaded' | 'memory', bindings: Bindings }
+
+async function recordInStep(state: ConsentState): Promise<StepRecord> {
+    const bindings = await honouredInStep(state)
+    return { kind: state.mode === 'loaded' ? 'loaded' : 'memory', bindings }
 }
 
 /**
@@ -458,17 +514,102 @@ export function removeWorkspaceFolderConsent(workspaceId: string): Promise<Folde
  * chain, so a root left by an earlier launch is gone before the new one exists and a later bind of the pick is not narrowed
  * away. The dialog itself runs outside the chain, so an open dialog never blocks a bind or an unbind. The seal is not checked:
  * a pick under a seal behaves as before and the bind answers `sealed`. Never throws; a throw is `io`.
+ *
+ * On Android the step also reads the bindings record once (`recordInStep`). A native pick writes its row before the page binds,
+ * so the step first narrows the native set to the honoured canons, only when that one read proved a `loaded`, unsealed store;
+ * a read that failed sends no retain. The same read gives `replacing`: the canon the given workspace is bound to, sent only
+ * when it is a well-formed `saf:` key, so re-picking a workspace's own folder is not refused as an overlap with itself. It is
+ * taken from the record by workspace id, never from a label, leaf or view. A step that throws picks without `replacing`.
  */
-export async function pickWorkspaceFolder(): Promise<FolderResult<FolderPick>> {
+export async function pickWorkspaceFolder(workspaceId?: string): Promise<FolderResult<FolderPick>> {
     try {
-        await inChain(async () => {
-            await reconcileAllowSet(await loadState())
+        const replacing = await inChain(async (): Promise<string | undefined> => {
+            const state = await loadState()
+            await reconcileAllowSet(state)
+            if (!isAndroidTransport()) {
+                return undefined
+            }
+            const record = await recordInStep(state)
+            if (record.kind === 'loaded' && !sealed) {
+                await narrowNative('retain', (backend) => backend.retain(canonsOf(record.bindings)))
+            }
+            if (workspaceId === undefined || !Object.hasOwn(record.bindings, workspaceId)) {
+                return undefined
+            }
+            const own = record.bindings[workspaceId].canon
+            return SAF_CANON.test(own) ? own : undefined
         }, undefined)
-        return await createFolderBackend().pick()
+        return await createFolderBackend().pick(replacing)
     } catch (error) {
         console.error(error)
         return { ok: false, code: 'io' }
     }
+}
+
+/**
+ * Drops the native row of a pick answer the page will not bind (a newer pick started, or the workspace is gone): forgets the
+ * canon unless an honoured binding holds exactly it, then retains the honoured set. Both come from one step read; a record
+ * that could not be read sends nothing, and the orphan row goes at the next load retain. Never throws.
+ */
+export async function discardPickedFolder(canon: string): Promise<void> {
+    await inChain(async () => {
+        const state = await loadState()
+        const record = await recordInStep(state)
+        if (record.kind === 'loaded' && !sealed) {
+            await narrowSet(state, canon, record.bindings)
+        }
+    }, undefined)
+}
+
+export type ForgetAllResult =
+    | { ok: true, dropped: string[], persisted: boolean }
+    | { ok: false, reason: 'sealed' | 'unsupported' }
+    | { ok: false, reason: 'native', code: FolderCode }
+
+/**
+ * The Android "Forget all folders" control (MC-14735): the native store forgets every folder and releases every tree grant,
+ * which is also the only way out of a native store this build cannot read or that a newer build wrote. The record is written
+ * without bindings only after the native forget succeeded, and any native failure, `folder-unsupported` included, writes
+ * nothing. A record write that fails leaves the bindings as read: they now answer `not-consented`, and the next load's
+ * reconcile removes them. With an unreadable record the bytes stay and the in-memory binds are dropped. The undo journal is
+ * never touched. Off the Android transport it answers `unsupported` with no native call; never throws.
+ */
+export async function forgetAllFolders(): Promise<ForgetAllResult> {
+    if (!isAndroidTransport()) {
+        return { ok: false, reason: 'unsupported' }
+    }
+    if (sealed) {
+        return { ok: false, reason: 'sealed' }
+    }
+    return await inChain(async (): Promise<ForgetAllResult> => {
+        if (sealed) {
+            return { ok: false, reason: 'sealed' }
+        }
+        const state = await loadState()
+        const cleared = await createFolderBackend().forgetAll()
+        if (cleared.ok === false) {
+            return { ok: false, reason: 'native', code: cleared.code }
+        }
+        const record = await recordInStep(state)
+        const dropped = Object.keys(record.bindings)
+        let persisted = false
+        if (record.kind === 'loaded') {
+            try {
+                const store = await getAppStore()
+                await store.write(FOLDER_CONSENT_KEY, encodeBindings(emptyMap()), 'unconditional')
+                state.bindings = emptyMap()
+                persisted = true
+            } catch (error) {
+                console.error('Folder: Failed to save the folder bindings:', error)
+            }
+        } else {
+            state.bindings = emptyMap()
+        }
+        for (const workspaceId of dropped) {
+            await dropFolderTierRow(workspaceId)
+        }
+        return { ok: true, dropped, persisted }
+    }, { ok: false, reason: 'native', code: 'io' })
 }
 
 /** The canon the workspace is bound to now, or null. Null while sealed or when the stored bytes cannot be read. Never throws. */
@@ -529,8 +670,9 @@ export function takeFolderConsentNotice(): boolean {
  * The restore's clear (MC-3415). Seals the consent first, so nothing is honoured and no change is accepted from this
  * moment; on the chain, on a desktop empties the native grants, then the native allow set, and only then writes an empty v1
  * file, overwriting an unreadable or newer file too. This is the one allow-set path that calls a grant command, and it
- * follows the desktop transport rather than the page mode, since the start-up restore runs before the mode is `store2`. A
- * failed native clear writes nothing. `ok:true` keeps the seals until `release()`; `ok:false` releases them itself and
+ * follows the desktop transport rather than the page mode, since the start-up restore runs before the mode is `store2`. On
+ * Android it sends only the allow-set forget (never a grant command), also by transport, and a `folder-unsupported` answer
+ * counts as cleared. A failed native clear writes nothing. `ok:true` keeps the seals until `release()`; `ok:false` releases them itself and
  * names the cause. Never rejects.
  *
  * With `{ onFailure: 'keep-sealed' }` a failure keeps both seals and returns `release`, and the result also says whether
@@ -570,6 +712,12 @@ export async function clearFolderConsentForRestore(options?: KeptSealedOptions):
                 if (cleared.ok === false) {
                     return failed(`folder_forget_all: ${cleared.code}`)
                 }
+            } else if (isAndroidTransport()) {
+                // An Android build with no native folder store has nothing to clear (MC-14730); any other failure keeps the file.
+                const cleared = await createFolderBackend().forgetAll()
+                if (cleared.ok === false && cleared.code !== 'folder-unsupported') {
+                    return failed(`folder_forget_all: ${cleared.code}`)
+                }
             }
             const store = await getAppStore()
             await store.write(FOLDER_CONSENT_KEY, encodeBindings(emptyMap()), 'unconditional')
@@ -589,9 +737,9 @@ export async function clearFolderConsentForRestore(options?: KeptSealedOptions):
     return result
 }
 
-/** Whether this page can use an external folder: the desktop app on a writable store2 profile. */
+/** Whether this page can use an external folder: the desktop or Android app on a writable store2 profile. */
 export function folderAvailable(): boolean {
-    return isDesktopTransport() && getPageStorageMode().kind === 'store2'
+    return (isDesktopTransport() || isAndroidTransport()) && getPageStorageMode().kind === 'store2'
 }
 
 /** Forgets the loaded state, the chain, the seal and the notice flag between tests. */

@@ -41,10 +41,10 @@ describe('G14 the floor table is the MC-8128 local rows plus the four measured h
         expect(Object.keys(LORE_DENSE_FLOORS)).toHaveLength(17)
     })
 
-    test('regression reproducer (T5): every model but custom has a row, so only custom gets no dense recall', () => {
+    test('regression reproducer (T5): every model but custom and the unmeasured voyageContext4 has a row, so only those two get no dense recall', () => {
         const all = [...UPSTREAM_HYPA_MODELS, ...FORK_ONLY_HYPA_MODELS]
         for (const model of all) {
-            if (model === 'custom') expect(loreDenseFloor(model), model).toBeNull()
+            if (model === 'custom' || model === 'voyageContext4') expect(loreDenseFloor(model), model).toBeNull()
             else expect(loreDenseFloor(model), model).not.toBeNull()
         }
     })
@@ -74,6 +74,8 @@ describe('G14 the floor table is the MC-8128 local rows plus the four measured h
         }
         expect(loreDenseFloor('openai3small|||')).toBe(0.40)
         expect(loreDenseFloor('voyageContext3|||')).toBe(0.39)
+        // guard: voyageContext4 has no measured floor, so it gets no dense recall until one is measured
+        expect(loreDenseFloor('voyageContext4|||')).toBeNull()
     })
 })
 

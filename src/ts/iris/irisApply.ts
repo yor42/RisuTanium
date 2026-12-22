@@ -11,6 +11,7 @@ import { creatorNotesEditable, IRIS_NAME_MAX, type IrisAnyProposal, type IrisCha
 import { isListProposal } from './irisListKind'
 import { applyListProposal } from './irisListApply'
 import { applyScriptProposal } from './irisScriptApply'
+import { needsReview, takeReviewConfirmation } from './irisReview.svelte'
 import { isScriptProposal } from './irisScriptKind'
 import { notesLanguages, withLanguageBody } from '../studio/edit/creatorNotesLanguages'
 import type { SetPath } from '../studio/history/fieldRegistry'
@@ -226,6 +227,9 @@ export async function applyIrisProposal(
                 banner: historyBannerText(service.view(owner).banner),
                 studioReachable: studioVisitKind() !== null,
             })
+        }
+        if (needsReview(p) && !takeReviewConfirmation(p)) {
+            return { kind: 'failed' }
         }
         const prepared = prepareFieldChanges(p, reader)
         if (prepared.kind !== 'ready') {

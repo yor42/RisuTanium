@@ -349,6 +349,15 @@ describe('getFileSrc on a Node-hosted page', () => {
             expect(store.read).toHaveBeenCalledWith('assets/blobby.png')
         })
 
+        test('guard (passes before and after): an empty read does not stick, the next read returns the recovered bytes', async () => {
+            store.urlFor.mockRejectedValue(new Error('no key pair'))
+            const loc = 'assets/empty-then-ready.png'
+            store.read.mockResolvedValueOnce({ bytes: Uint8Array.of(), version: null })
+            store.read.mockResolvedValueOnce({ bytes: Uint8Array.from([7]), version: null })
+            await getFileSrc(loc)
+            expect(await getFileSrc(loc)).toBe(dataUrlOf([7]))
+        })
+
         test('guard: absent bytes give the bare prefix', async () => {
             store.read.mockResolvedValue({ bytes: null, version: null })
             expect(await getFileSrc('avatars/missing.png')).toBe('data:image/png;base64,')

@@ -3,6 +3,8 @@
     // "Delete workspace"), and a saved-links file this page cannot read stays reported for the rest of the session.
     let folderBusy = $state(false)
     let folderUnwritable = $state(false)
+    // The latest folder pick started on this page; an Android pick answer that is no longer the latest is discarded.
+    let pickSeq = 0
 </script>
 
 <script lang="ts">
@@ -32,7 +34,8 @@
     } from 'src/ts/process/utility/workspace/workspaceZip'
     import { escapeBidiControls } from 'src/ts/process/mcp/bidiEscape'
     import type { FolderUndoItem } from 'src/ts/process/mcp/folder/folderUndo'
-    import { profileShareFrom, shareInUse, workspacePickRefusal } from 'src/ts/process/mcp/folder/folderShare'
+    import { androidPickRefusal, profileShareFrom, shareInUse, workspacePickRefusal } from 'src/ts/process/mcp/folder/folderShare'
+    import { isAndroidTransport } from 'src/ts/storage/tauriByteTransport'
     import { itemParts } from 'src/ts/process/mcp/folder/folderUndoUi'
     import { readLibraryList } from 'src/ts/process/utility/library/libraryRecord'
     import {
@@ -329,7 +332,7 @@
         renameWorkspace(id, value.trim() || text.defaultName)
     }
 
-    // ---- the real folder of the selected workspace (desktop app only) ----
+    // ---- the real folder of the selected workspace (desktop and Android apps) ----
 
     type FolderView =
         | { kind: 'loading' }
@@ -338,6 +341,8 @@
         | { kind: 'bound', leaf: string, canon: string }
 
     let folderOn = $state(false)
+    // The Android app: the folder is on this phone, read-only, and shown by its label, never by its native key.
+    let onPhone = $state(false)
     let folderView = $state<FolderView>({ kind: 'loading' })
     let folderRefresh = $state(0)
     let folderMessage = $state<{ id: string, text: string } | null>(null)
@@ -364,11 +369,18 @@
         return parts.filter((part) => part !== '').pop() ?? ''
     }
 
+    // A `saf:` key is the native side's opaque id: it has no name to show, so the view falls back to the stored label.
+    function leafOf(canon: string): string {
+        return canon.startsWith('saf:') ? '' : canonLeaf(canon)
+    }
+
     $effect(() => {
         void import('src/ts/process/mcp/folder/folderConsent').then((consent) => {
             folderOn = consent.folderAvailable()
+            onPhone = folderOn && isAndroidTransport()
         }).catch(() => {
             folderOn = false
+            onPhone = false
         })
     })
 
@@ -385,9 +397,9 @@
                 return
             }
             if (resolved.kind === 'bound') {
-                folderView = { kind: 'bound', leaf: canonLeaf(resolved.folder.canon), canon: resolved.folder.canon }
+                folderView = { kind: 'bound', leaf: leafOf(resolved.folder.canon), canon: resolved.folder.canon }
             } else if (resolved.kind === 'missing') {
-                folderView = { kind: 'missing', leaf: canon === null ? '' : canonLeaf(canon) }
+                folderView = { kind: 'missing', leaf: canon === null ? '' : leafOf(canon) }
             } else {
                 folderView = { kind: 'not-bound', held: canon !== null }
             }
@@ -471,6 +483,11 @@
     // The share a share refusal names: the workspace bindings' share for `other-share`, the user or app data directories'
     // share for `profile-share`; anything that cannot be read or named gives the unnamed sentence.
     async function pickRefusal(code: string, consent: typeof import('src/ts/process/mcp/folder/folderConsent')): Promise<string> {
+        // The Android refusals have their own texts; the desktop table stays for every other code and for every other platform.
+        const phoneText = isAndroidTransport() ? androidPickRefusal(code, text) : null
+        if (phoneText !== null) {
+            return phoneText
+        }
         let share: string | null = null
         if (code === 'other-share') {
             share = shareInUse((await consent.listFolderBindings()).map((binding) => binding.canon))
@@ -483,25 +500,37 @@
 
     // The pick belongs to the workspace that was selected when "Choose folder" was clicked; a later selection change never
     // drops its answer, and every successful pick goes through `bindFolder`, whose refusal path forgets the picked root.
+    //
+    // On the phone the picker is not held busy: the native pick has no timeout, so a picker the user walked away from must not
+    // lock every folder control. Each Choose takes the next `pickSeq`, and an answer is bound only while it is still the latest
+    // pick and its workspace exists; the test and the `bindFolder` call run in one synchronous run, so a later pick's retain
+    // step can only enter the consent chain after the earlier answer is already stale. A stale answer is discarded instead.
     async function chooseFolder(workspaceId: string) {
         if (folderBusy) {
             return
         }
-        folderBusy = true
+        const phone = isAndroidTransport()
+        const seq = ++pickSeq
+        if (!phone) {
+            folderBusy = true
+        }
         let message = ''
         try {
             const consent = await import('src/ts/process/mcp/folder/folderConsent')
-            let picked = await consent.pickWorkspaceFolder()
+            // The workspace id, never a canon: the consent reads the workspace's own binding in the pick step.
+            let picked = await consent.pickWorkspaceFolder(workspaceId)
             // A binding of a deleted workspace on a network share blocks every other share; dropping it and asking once more
             // leaves a refusal only when a live workspace holds the share.
             if (picked.ok === false && picked.code === 'other-share' && await consent.dropOrphanShareBindings(hasWorkspace) > 0) {
-                picked = await consent.pickWorkspaceFolder()
+                picked = await consent.pickWorkspaceFolder(workspaceId)
             }
             if (picked.ok === false) {
                 message = await pickRefusal(picked.code, consent)
             } else if (picked.cancelled === false) {
                 if (picked.canon === '') {
                     message = text.folderRefusedUnusable
+                } else if (phone && (seq !== pickSeq || !hasWorkspace(workspaceId))) {
+                    await consent.discardPickedFolder(picked.canon)
                 } else {
                     const bound = await consent.bindFolder(workspaceId, picked.canon, hasWorkspace)
                     if (bound.ok === false) {
@@ -519,7 +548,8 @@
                         }
                         // A refused label keeps the binding; the section then shows the folder's own name.
                         setWorkspaceFolderLabel(workspaceId, picked.label)
-                        if (!picked.kept) {
+                        // Android keeps no in-memory link: a pick whose link could not be saved was refused natively.
+                        if (!picked.kept && !phone) {
                             message = text.folderPickNotKept
                         }
                     }
@@ -528,6 +558,41 @@
         } catch (error) {
             console.error(error)
             message = text.folderRefusedUnusable
+        } finally {
+            if (!phone) {
+                folderBusy = false
+            }
+        }
+        if (phone && seq !== pickSeq) {
+            // A later pick owns the section now; this answer says nothing more.
+            return
+        }
+        folderMessage = message === '' ? null : { id: workspaceId, text: message }
+        folderRefresh++
+    }
+
+    // "Forget all folders" (Android): the only user path out of a native store this build cannot read. Nothing is sent on cancel.
+    async function forgetAllPhoneFolders(workspaceId: string) {
+        if (folderBusy || !await alertConfirm(text.folderForgetAllConfirm) || folderBusy) {
+            return
+        }
+        folderBusy = true
+        let message = ''
+        try {
+            const consent = await import('src/ts/process/mcp/folder/folderConsent')
+            const result = await consent.forgetAllFolders()
+            if (result.ok === false) {
+                message = result.reason === 'sealed' ? text.folderBindRestoring : text.folderForgetAllFailed
+            } else {
+                // The labels go whether or not the record write held: an unpersisted bind answers not-consented from now on,
+                // which is the not-bound view, and the next load removes it.
+                for (const id of result.dropped) {
+                    setWorkspaceFolderLabel(id, null)
+                }
+            }
+        } catch (error) {
+            console.error(error)
+            message = text.folderForgetAllFailed
         } finally {
             folderBusy = false
         }
@@ -782,14 +847,20 @@
             {/if}
 
             {#if folderOn}
-                <h3 class="font-bold">{text.folderHeading}</h3>
+                {#if onPhone}
+                    <h3 class="font-bold">{text.folderPhoneHeading}</h3>
+                    <p class="text-sm text-textcolor2" data-testid="workspace-folder-phone-note">{text.folderPhoneNote}</p>
+                    <p class="text-sm text-textcolor2" data-testid="workspace-folder-hybrid-line">{text.folderHybridPhoneLine}</p>
+                {:else}
+                    <h3 class="font-bold">{text.folderHeading}</h3>
+                {/if}
                 <p class="text-sm text-textcolor2" data-testid="workspace-folder-secret">{text.folderSecretNote}</p>
                 <p class="text-sm text-textcolor2" data-testid="workspace-folder-disclaimer">{text.folderDisclaimer}</p>
                 {#if folderUnwritable}
                     <p class="text-sm text-draculared" role="status" data-testid="workspace-folder-unwritable">{text.folderConsentUnwritable}</p>
                 {/if}
                 {#if folderView.kind === 'bound'}
-                    <p class="text-sm" data-testid="workspace-folder-bound"><bdi data-testid="workspace-folder-leaf">{folderShown(folderView.leaf)}</bdi></p>
+                    <p class="text-sm" data-testid="workspace-folder-bound"><bdi data-testid="workspace-folder-leaf">{folderShown(folderView.canon.startsWith('saf:') ? (folderLabel.kind === 'label' ? folderLabel.label : '') : folderView.leaf)}</bdi></p>
                 {:else if folderView.kind === 'missing'}
                     {#if folderLabel.kind === 'label' || folderView.leaf !== ''}
                         <p class="text-sm"><bdi data-testid="workspace-folder-name">{folderShown(folderLabel.kind === 'label' ? folderLabel.label : folderView.leaf)}</bdi></p>
@@ -808,6 +879,9 @@
                     <Button className="min-h-11" styled="outlined" disabled={folderBusy} onclick={() => chooseFolder(selected.id)}>{text.folderPick}</Button>
                     {#if folderView.kind === 'bound' || folderView.kind === 'missing' || (folderView.kind === 'not-bound' && folderView.held)}
                         <Button className="min-h-11" styled="outlined" disabled={folderBusy} onclick={() => removeFolder(selected.id)}>{text.folderRemove}</Button>
+                    {/if}
+                    {#if onPhone}
+                        <Button className="min-h-11" styled="outlined" disabled={folderBusy} onclick={() => forgetAllPhoneFolders(selected.id)}>{text.folderForgetAll}</Button>
                     {/if}
                 </div>
                 {#if folderView.kind === 'bound' && recent !== null && (recent.items.length > 0 || recent.hidden > 0)}

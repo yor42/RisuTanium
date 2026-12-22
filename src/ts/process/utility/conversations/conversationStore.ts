@@ -602,13 +602,25 @@ export function deleteConversation(id: string): boolean {
     return true
 }
 
-/** Mutation 10: Delete all removes every readable conversation and leaves the placeholders. Returns how many it removed. */
-export function deleteAllConversations(): number {
-    const removed = readableConversations()
+/**
+ * Not a mutation of the list: the fast-forward took a peer's deletion of `id` and assigned the list without it, so a later
+ * write of this page must not re-create it. The id stays tombstoned until the page reloads.
+ */
+export function tombstoneConversation(id: string): void {
+    tombstones.add(id)
+}
+
+/**
+ * Mutation 10: Delete all removes every readable conversation (when `only` is given, every readable conversation in it) and
+ * leaves the placeholders. Returns how many it removed.
+ */
+export function deleteAllConversations(only?: ReadonlySet<string>): number {
+    const removed = readableConversations().filter(conversation => only === undefined || only.has(conversation.id))
     for (const conversation of removed) {
         tombstones.add(conversation.id)
     }
-    assign(currentList().filter(isPlaceholder))
+    const doomed = new Set(removed.map(conversation => conversation.id))
+    assign(currentList().filter(item => isPlaceholder(item) || !doomed.has(item.id)))
     requestSaveNow()
     return removed.length
 }

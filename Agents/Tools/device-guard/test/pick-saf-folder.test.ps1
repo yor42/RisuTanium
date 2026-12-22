@@ -180,6 +180,11 @@ $fxHOwn = Write-Dump 'hown' ((N '' 'android:id/button1' 'android.widget.Button' 
 $script:PK = $dui
 $fxHNoProt = New-Tree 'hnoprot' $F $F -NoSave
 $fxMid = New-Tree 'mid' $F $F -extraList (N 'adbg-target' 'android:id/title' 'android.widget.TextView' '[0,1000][400,1100]' -Leaf)
+# The Open picker lists a container_save node with empty bounds (measured on Note 9 phone 1, #2718); an inverted rect is still malformed.
+$tgtRow = N 'adbg-target' 'android:id/title' 'android.widget.TextView' '[189,600][420,660]' -Leaf
+$fxZeroSave = New-Tree 'zerosave' $F $F -NoSave -extraList $tgtRow -extraRoot (N '' ($dui + ':id/container_save') 'android.view.ViewGroup' '[0,0][0,0]' -Leaf)
+$fxZeroRows = New-Tree 'zerorows' 'Download' $RS -NoSave -extraList (N $RS 'android:id/title' 'android.widget.TextView' '[189,1990][420,2060]' -Leaf) -extraRoot ((N '' ($dui + ':id/buttonPanel') 'android.widget.ScrollView' '[0,0][0,0]' -Leaf) + (N '' ($dui + ':id/container_save') 'android.view.ViewGroup' '[0,5][900,5]' -Leaf))
+$fxInvSave = New-Tree 'invsave' $F $F -NoSave -extraList $tgtRow -extraRoot (N '' ($dui + ':id/container_save') 'android.view.ViewGroup' '[500,2094][0,1964]' -Leaf)
 
 function Get-Locate([int]$i) { $s = Get-State; if ($s) { @($s.locates)[$i] } else { $null } }
 function Test-NoTap { (Get-TapCalls).Count -eq 0 }
@@ -361,6 +366,28 @@ if (Want 'P5') {
     $r = Invoke-Confirm $F @($fxTree) @{ FAKE_DROP_B = 'tb' }
     Test-Result 'P5 status 0 with no tree-button bounds line: 3, PICK-LOCK, no tap' ($r.rc -eq '3' -and (Test-NoTap) -and (Test-Locked)) ('-> ' + $r.rc)
 }
+# AL: the save-bar button worded ALLOW ACCESS TO "NAME" (Note 9 phone 2; the dump escapes the quotes as &quot;) is pressed like the other wording (#2683).
+function New-AllowLabel([string]$name) { 'ALLOW ACCESS TO &quot;' + $name.ToUpperInvariant() + '&quot;' }
+$fxAl = Write-Dump 'al' (Get-TreeBody $F (New-AllowLabel $F))
+$fxAlOther = Write-Dump 'alother' (Get-TreeBody $F (New-AllowLabel 'adbg-synth-other'))
+$fxAlBoth = New-Tree 'alboth' $F $F
+$alBothSave = (Get-Content $fxAlBoth -Raw) -replace '</hierarchy>', ((N '' ($dui + ':id/container_save') 'android.view.ViewGroup' '[0,1964][1080,2094]' (N '' '' 'android.widget.LinearLayout' '[0,1964][1080,2094]' (N (New-AllowLabel $F) 'android:id/button1' 'android.widget.Button' '[37,1964][1043,2094]' -Leaf)) 2) + '</hierarchy>')
+[IO.File]::WriteAllText($fxAlBoth, $alBothSave.TrimEnd(), (New-Object System.Text.UTF8Encoding($false)))
+$fxAlLit = Write-Dump 'allit' (Get-TreeBody $F ('ALLOW ACCESS TO "' + $F.ToUpperInvariant() + '"'))
+$fxAlSave = Write-Dump 'alsave' (Get-TreeBody $F (New-AllowLabel $F) -saveKids (N 'notes.bin' 'android:id/title' 'android.widget.EditText' '[100,300][1300,420]' -Leaf))
+if (Want 'AL') {
+    $r = Invoke-Confirm $F @($fxAl, $fxAllow)
+    $taps = Get-TapCalls
+    Test-Result 'AL1 Allow-access wording: exit 0, tree tap on the button, Allow tap, no Back' ($r.rc -eq '0' -and $taps.Count -eq 2 -and $taps[0] -eq (Tap-Args $pg[0] '540' '2029') -and $taps[1] -eq (Tap-Args $pg[0] '911' '1992') -and (Get-Backs) -eq 0) ('-> ' + $r.rc + ' taps=' + ($taps -join ' | '))
+    Test-TreeRefused 'AL2 another folder named in the Allow-access wording is refused' $fxAlOther
+    Test-TreeRefused 'AL3 an unescaped quote in the label is refused' $fxAlLit
+    Test-TreeRefused 'AL4 Allow-access wording on the save screen (filename field) is refused' $fxAlSave
+    Test-TreeRefused 'AL5 grep status 2 on the Allow-access key is refused' $fxAl @{ FAKE_GREP_ERROR = 'tq' }
+    $r = Invoke-Confirm $F @($fxAlBoth)
+    Test-Result 'AL6 both wordings at once: refused, no tap' ($r.rc -eq '4' -and (Test-NoTap)) ('-> ' + $r.rc)
+    $r = Invoke-Confirm $F @($fxAl) @{ FAKE_DROP_B = 'tq' }
+    Test-Result 'AL7 Allow-access status 0 with no bounds line: 3, PICK-LOCK, no tap' ($r.rc -eq '3' -and (Test-NoTap) -and (Test-Locked)) ('-> ' + $r.rc)
+}
 if (Want 'P11') {
     $badFolders = @('Download', 'adbg-synth-', 'ADBG-SYNTH-X', 'adbg-synth-a.b', 'adbg-synth-x/..', 'risusafselftest', 'RisuSafSelftest2', 'RisuSafSelftes', ('adbg-synth-' + ('a' * 41)), 'adbg-synth--x')
     foreach ($bf in $badFolders) {
@@ -535,6 +562,25 @@ if (Want 'N14') {
     $null = Invoke-Pick $pg[0] @('--name', 'adbg-target') $fxMid
     $r = Invoke-Gesture 'tap' $pg[0] @('--x', '100', '--y', '1050')
     Test-Result 'N14 --x/--y on a pick --name locate stays allowed' ($r.rc -eq '0' -and (Get-TapCalls).Count -eq 1) ('-> ' + $r.rc)
+}
+
+if (Want 'N15') {
+    $r = Invoke-Pick $pg[0] @('--name', 'adbg-target') $fxZeroSave
+    $loc = Get-Locate 0
+    Test-Result 'N15 a zero-area container_save does not make the pick malformed: match, no protected rect, no error' ($r.rc -eq '0' -and $r.out -eq 'match bounds=[189,600][420,660]' -and $loc.protV -eq 1 -and @($loc.prot).Count -eq 0 -and (Get-PickErrors) -eq 0 -and -not (Test-Locked)) ('-> ' + $r.rc + ' ' + $r.out)
+    $r = Invoke-Gesture 'tap' $pg[0]
+    Test-Result 'N15 the tap on that locate is sent' ($r.rc -eq '0' -and (Get-TapCalls).Count -eq 1) ('-> ' + $r.rc)
+}
+if (Want 'N16') {
+    $r = Invoke-Pick $pg[0] @('--name', 'adbg-target') $fxInvSave
+    Test-Result 'N16 an inverted protected rect stays a pick error: 4, no locate, no lock' ($r.rc -eq '4' -and @((Get-State).locates).Count -eq 0 -and (Get-PickErrors) -eq 1 -and -not (Test-Locked)) ('-> ' + $r.rc)
+}
+if (Want 'N17') {
+    $r = Invoke-Pick $pg[0] @('--name', $RS) $fxZeroRows
+    $loc = Get-Locate 0
+    Test-Result 'N17 empty rects are dropped, no other protected rect is' ($r.rc -eq '0' -and $loc.protV -eq 1 -and @($loc.prot).Count -eq 0) ('-> ' + $r.rc + ' ' + $r.out)
+    $r = Invoke-Pick $pg[0] @('--name', $RS) $fxHRow
+    Test-Result 'N17 real protected rects are still recorded beside them' ($r.rc -eq '0' -and @((Get-Locate 0).prot).Count -eq 2) ''
 }
 
 foreach ($v in $knobs + @('ADBG_FAKE_ADB_SCRIPT', 'FAKE_CALLS')) { Remove-Item Env:$v -ErrorAction SilentlyContinue }

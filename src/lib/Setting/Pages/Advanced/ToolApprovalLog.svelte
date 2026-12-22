@@ -72,6 +72,7 @@
             case "hook": return text.why.hook;
             case "floor": return text.why.floor;
             case "folder-missing": return text.why.folderMissing;
+            case "folder-changed": return text.why.folderChanged;
             case "audit-unwritable": return text.why.auditUnwritable;
             default: return "";
         }

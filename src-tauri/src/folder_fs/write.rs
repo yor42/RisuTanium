@@ -21,8 +21,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::arming::ArmingFs;
-use super::commands::{addr_of, Ctx};
+use super::commands::{addr_of, Addr, Ctx};
 use super::grants::{Need, Right};
+use super::runnable::runnable_name;
 use super::sync_fence::Fence;
 use super::walk::{self, Ancestor, DirNode, Session, Want};
 use super::write_record::{Fingerprint, WriteReply};
@@ -52,6 +53,15 @@ pub(crate) struct WriteArgs {
     pub(crate) size: u64,
     #[serde(default)]
     pub(crate) mode: Option<i64>,
+    /// An automatic create: a create by handle that spends one count of the grant's
+    /// per-run allowance instead of needing a card. Absent from the serialization when
+    /// false, so a call without it fingerprints as before.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) auto: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -165,7 +175,7 @@ pub(crate) fn tmp_digits(tmp: &str) -> Option<&str> {
 }
 
 /// 64 lower-case hex digits.
-fn is_hash(text: &str) -> bool {
+pub(crate) fn is_hash(text: &str) -> bool {
     lower_hex(text, 64)
 }
 
@@ -184,7 +194,7 @@ pub(crate) fn fingerprint<A: Serialize>(op: &str, args: &A, body: &[u8]) -> Fing
     out
 }
 
-fn changed_if_missing(code: Code) -> Code {
+pub(crate) fn changed_if_missing(code: Code) -> Code {
     if code == Code::NotFound {
         Code::Changed
     } else {
@@ -351,12 +361,26 @@ fn flush_all<F: FolderWriteFs>(fs: &F, dirs: &[&DirNode<F::Dir>]) -> bool {
     flushed
 }
 
-fn file_leaf<'a>(segments: &[&'a str]) -> FResult<&'a str> {
+pub(crate) fn file_leaf<'a>(segments: &[&'a str]) -> FResult<&'a str> {
     let leaf = *segments.last().ok_or(Code::Invalid)?;
     if walk::is_write_temp(leaf) {
         return Err(Code::Invalid);
     }
     Ok(leaf)
+}
+
+/// The pure refusals of an automatic create, run before step 4 so a refused call spends
+/// no count and makes no `FolderFs` call: a root address, a replace, a `mode`, a bad
+/// path and a runnable name are `invalid` (or the grammar's own code).
+fn auto_precheck(addr: &Addr<'_>, args: &WriteArgs) -> FResult<()> {
+    if matches!(addr, Addr::Root(_)) || args.expect_pre_hash != "absent" || args.mode.is_some() {
+        return Err(Code::Invalid);
+    }
+    let segments = grammar::parse_rel(&args.rel)?;
+    if runnable_name(file_leaf(&segments)?) {
+        return Err(Code::Invalid);
+    }
+    Ok(())
 }
 
 impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
@@ -365,7 +389,14 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
     pub(crate) fn write(&self, args: &WriteArgs, body: &[u8]) -> FResult<WriteReply> {
         let (root, handle) = args.addr();
         let right = if args.expect_pre_hash == "absent" { Right::Create } else { Right::Modify };
-        let mut target = self.address(&addr_of(root, handle)?, Need::Budgeted(right), Some(args.token()))?;
+        let addr = addr_of(root, handle)?;
+        let need = if args.auto {
+            auto_precheck(&addr, args)?;
+            Need::AutoCreate
+        } else {
+            Need::Budgeted(right)
+        };
+        let mut target = self.address(&addr, need, Some(args.token()))?;
         let Some(arm) = target.arm.as_mut() else {
             return self.write_in(&target.canon, &target.fence, args, body);
         };

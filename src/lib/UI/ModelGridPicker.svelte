@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { untrack } from 'svelte'
     import { language } from 'src/lang'
     import { DBState } from 'src/ts/stores.svelte'
     import { getCachedModelGridItems, hasModelGridCache, loadModelGridItems, type ModelGridItem } from 'src/ts/model/modelGrid'
@@ -24,12 +25,25 @@
     let loadError = $state('')
     // Changes made while the list is shown are debounced, mainly for typing an API key
     let skipDebounce = true
+    // True while the saved key is wrapped and not readable yet
+    let keyUnavailable = $derived(source.keyUnavailable())
 
     // Refetch when anything in cacheKey() changes; typing an API key is debounced, cache hits are not
     $effect(() => {
         if (DBState.db[source.inputModeKey] === 'manual') {
             // Switching back to the list is a click, so load it right away
             skipDebounce = true
+            return
+        }
+        if (keyUnavailable) {
+            // Nothing is read from or stored in the list cache until the key is readable, so a list
+            // fetched with the real key never lands under the no-key id. The retry's success bumps
+            // the key store, which reruns this effect, and the list then loads at once.
+            items = []
+            loading = false
+            loadError = ''
+            skipDebounce = true
+            untrack(() => void source.retryKey())
             return
         }
         const cacheId = `${sourceId}:${source.cacheKey()}`
@@ -106,6 +120,8 @@
         placeholder={source.manualPlaceholder?.() ?? language.modelGridManualModelPlaceholder}
         oninput={onManualInput}
     />
+{:else if keyUnavailable}
+    <span class="text-textcolor2 text-xs">{language.vaultKeyTemporarilyUnavailableHint}</span>
 {:else if loadError}
     <span class="text-draculared">{loadError}</span>
 {:else}

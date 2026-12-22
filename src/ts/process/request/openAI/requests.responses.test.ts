@@ -471,7 +471,7 @@ describe('OpenAI Responses API helpers', () => {
         expect(text).toBe('Only final answer.')
     })
 
-    it('treats incomplete non-streaming Responses results as failures even when partial text exists', async () => {
+    it('keeps the text of a non-streaming Responses result cut at the output token limit, with its finish reason', async () => {
         mocks.globalFetch.mockResolvedValueOnce({
             ok: true,
             data: {
@@ -483,7 +483,53 @@ describe('OpenAI Responses API helpers', () => {
 
         const result = await requestOpenAIResponseAPI(baseArg())
 
-        expect(result).toEqual({ type: 'fail', result: 'Incomplete response: max_output_tokens\npartial' })
+        expect(result).toEqual({ type: 'success', result: 'partial', finishReason: 'max_output_tokens' })
+    })
+
+    it('guard: an incomplete non-streaming Responses result for another reason stays a failure', async () => {
+        mocks.globalFetch.mockResolvedValueOnce({
+            ok: true,
+            data: {
+                status: 'incomplete',
+                incomplete_details: { reason: 'content_filter' },
+                output_text: 'partial',
+            },
+        })
+
+        const result = await requestOpenAIResponseAPI(baseArg())
+
+        expect(result).toEqual({ type: 'fail', result: 'Incomplete response: content_filter\npartial' })
+    })
+
+    it('guard: an incomplete non-streaming Responses result with no text stays a failure', async () => {
+        mocks.globalFetch.mockResolvedValueOnce({
+            ok: true,
+            data: {
+                status: 'incomplete',
+                incomplete_details: { reason: 'max_output_tokens' },
+                output: [],
+            },
+        })
+
+        const result = await requestOpenAIResponseAPI(baseArg())
+
+        expect(result.type).toBe('fail')
+    })
+
+    it('guard: an incomplete non-streaming Responses result with a function call stays a failure', async () => {
+        mocks.globalFetch.mockResolvedValueOnce({
+            ok: true,
+            data: {
+                status: 'incomplete',
+                incomplete_details: { reason: 'max_output_tokens' },
+                output_text: 'partial',
+                output: [{ type: 'function_call', call_id: 'call_1', name: 'lookup', arguments: '{}' }],
+            },
+        })
+
+        const result = await requestOpenAIResponseAPI(baseArg())
+
+        expect(result.type).toBe('fail')
     })
 
     it('treats failed non-streaming Responses results as useful failures', async () => {
@@ -742,6 +788,65 @@ describe('OpenAI Responses API helpers', () => {
 
         const chunks = await chunksPromise
         expect(chunks.at(-1)?.['0']).toBe('<Thoughts>\n\nReasoned once\n\n</Thoughts>\nHello')
+    })
+
+    async function transformedChunks(...events: string[]) {
+        const stream = __testResponsesAPI.getResponsesTranStream(baseArg())
+        const chunksPromise = collectStream(stream.readable)
+        const writer = stream.writable.getWriter()
+        const encoder = new TextEncoder()
+        for (const event of events) {
+            await writer.write(encoder.encode(event))
+        }
+        await writer.close()
+        return chunksPromise
+    }
+    const respEvent = (event: unknown) => 'data: ' + JSON.stringify(event) + '\n\n'
+
+    it('carries the incomplete reason of a response cut at the output token limit', async () => {
+        const chunks = await transformedChunks(
+            respEvent({ type: 'response.output_text.delta', delta: 'Hel' }),
+            respEvent({ type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } }),
+        )
+        expect(chunks.at(-1)).toEqual({ '0': 'Hel', __finish_reason: 'max_output_tokens' })
+    })
+
+    it('carries the status of a completed response as its reason', async () => {
+        const chunks = await transformedChunks(
+            respEvent({ type: 'response.output_text.delta', delta: 'Hi' }),
+            respEvent({ type: 'response.completed', response: { status: 'completed' } }),
+        )
+        expect(chunks.at(-1)).toEqual({ '0': 'Hi', __finish_reason: 'completed' })
+    })
+
+    it('carries the incomplete reason content_filter as it is', async () => {
+        const chunks = await transformedChunks(
+            respEvent({ type: 'response.output_text.delta', delta: 'Hi' }),
+            respEvent({ type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'content_filter' } } }),
+        )
+        expect(chunks.at(-1)?.__finish_reason).toBe('content_filter')
+    })
+
+    it('guard: a stream that sent neither end event carries no reason', async () => {
+        const chunks = await transformedChunks(respEvent({ type: 'response.output_text.delta', delta: 'Hi' }))
+        expect(chunks.at(-1)).toEqual({ '0': 'Hi' })
+    })
+
+    it('the full streaming request keeps the reason on the displayed chunk', async () => {
+        vi.mocked(fetchNative).mockResolvedValueOnce({
+            status: 200,
+            headers: { get: () => 'text/event-stream' },
+            body: sseStream([
+                respEvent({ type: 'response.output_text.delta', delta: 'Hel' }),
+                respEvent({ type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } }),
+            ]),
+        } as any)
+
+        const result = await requestOpenAIResponseAPI(baseArg({ useStreaming: true }))
+
+        expect(result.type).toBe('streaming')
+        const chunks = await collectStream(result.result as ReadableStream<Record<string, string>>)
+        expect(chunks.at(-1)).toEqual({ '0': 'Hel', __finish_reason: 'max_output_tokens' })
     })
 
     it('emits useful text for streaming error events', async () => {

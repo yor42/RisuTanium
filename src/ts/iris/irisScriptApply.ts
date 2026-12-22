@@ -21,7 +21,7 @@ import { isEditorReadable, isSeamHoldable, modeOfRows, type ScriptMode } from '.
 import type { IrisApplyOutcome } from './irisApply'
 import { afterTextTooLong } from './irisScriptCaps'
 import type { IrisScriptChange, IrisScriptProposal } from './irisScriptKind'
-import { takeScriptConfirmation } from './irisScriptReview.svelte'
+import { takeReviewConfirmation } from './irisReview.svelte'
 import { lowLevelOn, orderChanges, planLists, renameCallerProblems } from './irisScriptValidate'
 
 export type IrisScriptApplyDeps = {
@@ -120,7 +120,7 @@ function prepare(p: IrisScriptProposal, reader: LiveReader): Prepared {
  * The caller has already checked that the card is live and bound to the open character.
  */
 export function applyScriptProposal(p: IrisScriptProposal, deps: IrisScriptApplyDeps): IrisApplyOutcome {
-    if (!takeScriptConfirmation(p)) {
+    if (!takeReviewConfirmation(p)) {
         return { kind: 'failed' }
     }
     const { service, owner, reader, run, banner, studioReachable } = deps

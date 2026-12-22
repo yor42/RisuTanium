@@ -101,6 +101,9 @@
                 {/if}
             {/if}
             <div class="text-sm text-textcolor2" data-tool-approval-folder-undo>{card.undo === 'available' ? language.toolApprovalUndoAvailable : language.toolApprovalNoUndo}</div>
+            {#if card.inPlace}
+                <div class="text-sm text-textcolor2" data-tool-approval-folder-in-place>{language.toolApprovalInPlaceWrite}</div>
+            {/if}
         {/if}
         <div class="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] border border-darkborderc rounded-md bg-darkbg text-textcolor text-sm leading-relaxed p-2 [unicode-bidi:isolate]" data-tool-approval-summary>{summary.text}</div>
         {#if replacement !== null}
@@ -118,6 +121,9 @@
         <div class="text-sm text-textcolor2" role="note" data-tool-approval-cap-reached>{language.toolApprovalFileChangesLimitReached(view.capReached)}</div>
     {:else if view.changeLimit !== undefined && (view.offerRun || view.offerAlways)}
         <div class="text-sm text-textcolor2" role="note" data-tool-approval-file-changes-note>{changesNote}</div>
+        {#if view.folder?.inPlaceTier && view.runClass === 'folder-write'}
+            <div class="text-sm text-textcolor2" role="note" data-tool-approval-in-place-tier>{language.toolApprovalFileChangesInPlaceNote}</div>
+        {/if}
     {/if}
     <div class="flex flex-col gap-2" data-tool-approval-actions>
         <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="confirm" data-tool-approval-once onclick={() => onanswer('once')}>{language.toolApprovalAllowOnce}</button>

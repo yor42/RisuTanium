@@ -69,7 +69,9 @@
     } from 'src/ts/process/composerActions.svelte';
     import type { OriginHint } from 'src/ts/process/chatOrigin';
     import * as composerDrafts from 'src/ts/process/composerDrafts.svelte';
-    import { attachmentsForDraft, beginChatFileUpload, createComposerSurface, trackChatFileAttachment, trackChatFileUpload } from 'src/ts/process/composerSurface.svelte';
+    import { attachmentsForDraft, createComposerSurface, trackChatFileAttachment, trackChatFileUpload } from 'src/ts/process/composerSurface.svelte';
+    import { attachComposerBatch, fileDragOver, fileDrop } from 'src/ts/process/files/composerDrop';
+    import { filesOfClipboard, planFiles } from 'src/ts/process/files/attachFiles';
     import { chatSurface } from './chatSurface.svelte';
     import { streamTextHold } from 'src/ts/chatShell/streamTextHold';
     import { holdRowLayout, releaseRowHoldAfterFrames } from 'src/ts/gui/legacyRowVisibility';
@@ -722,8 +724,11 @@
                 loadPages = trimmedPages
             }
         }}>
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
                     data-classic-composer
+                    ondragover={(event) => fileDragOver(event, shownLocked)}
+                    ondrop={(event) => fileDrop(event, shownLocked, (accepted, skipped) => { void attachComposerBatch(composerSurface, resolveOriginHintForWrite, accepted, skipped) })}
                     bind:this={composerRow}
                     class="{DBState.db.fixedChatTextarea ? 'sticky pt-2 pb-2 right-0 bottom-0 bg-bgcolor' : 'relative mt-2 mb-2'} flex items-stretch w-full"
                     style="{DBState.db.fixedChatTextarea ? 'z-index:29;' : ''}"
@@ -772,65 +777,18 @@
                         if(shownLocked){
                             return
                         }
-                        const items = e.clipboardData?.items
-                        if(!items){
+                        const clipboard = e.clipboardData
+                        const files = filesOfClipboard(clipboard)
+                        if(files.length === 0){
                             return
                         }
-                        let canceled = false
-
-                        for(const item of items){
-                            if(item.kind === 'file' && item.type.startsWith('image')){
-                                if(!canceled){
-                                    e.preventDefault()
-                                    canceled = true
-                                }
-                                const file = item.getAsFile()
-                                if(file){
-                                    // The key is captured here, at the
-                                    // start, so the result lands in the chat
-                                    // this paste began in, even when a
-                                    // switch moves a different chat on
-                                    // screen before it resolves.
-                                    const key = resolveDraftKeyForWrite()
-                                    const hint = resolveOriginHintForWrite()
-                                    const reader = new FileReader()
-                                    const settleUpload = beginChatFileUpload()
-                                    reader.onload = async (e) => {
-                                        try {
-                                            const buf = e.target?.result as ArrayBuffer
-                                            const uint8 = new Uint8Array(buf)
-                                            const results = await trackChatFileAttachment(key, (report) => postChatFile({
-                                                name: file.name,
-                                                data: uint8
-                                            }, key, hint, report))
-                                            if(!results) return
-                                            writeDraftAt(key, (record) => {
-                                                for(const res of results){
-                                                    if(res?.type === 'asset'){
-                                                        record.fileInput.push(res.data)
-                                                    }
-                                                    if(res?.type === 'text'){
-                                                        record.messageInput += `{{file::${res.name}::${res.data}}}`
-                                                    }
-                                                }
-                                            })
-                                        }
-                                        finally {
-                                            settleUpload()
-                                        }
-                                    }
-                                    reader.onerror = settleUpload
-                                    reader.onabort = settleUpload
-                                    try {
-                                        reader.readAsArrayBuffer(file)
-                                    }
-                                    catch (error) {
-                                        settleUpload()
-                                        throw error
-                                    }
-                                }
-                            }
+                        const { accepted, skipped } = planFiles(files)
+                        // A clipboard that also carries text keeps pasting it unless a file was taken.
+                        if(accepted.length === 0 && Array.from(clipboard?.types ?? []).includes('text/plain')){
+                            return
                         }
+                        e.preventDefault()
+                        void attachComposerBatch(composerSurface, resolveOriginHintForWrite, accepted, skipped)
                     }}
                           oninput={()=>{updateInputTransateMessage(false)}}
                           style:height={inputHeight}

@@ -19,10 +19,15 @@ const fresh = (): Database => ({ connections: [] }) as unknown as Database
 describe('T24 the key slot and the key predicate', () => {
     test('new rule: the three OpenAI models read the memory key, Voyage reads the Voyage key, every other model has no slot', () => {
         for (const model of ALL_MODELS) {
-            const expected = model === 'voyageContext3' ? 'voyageApiKey' : ['ada', 'openai3small', 'openai3large'].includes(model) ? 'supaMemoryKey' : null
+            const expected = model === 'voyageContext3' || model === 'voyageContext4' ? 'voyageApiKey' : ['ada', 'openai3small', 'openai3large'].includes(model) ? 'supaMemoryKey' : null
             expect(loreKeySlot(model), model).toBe(expected)
         }
         expect(loreKeySlot('nonsense')).toBeNull()
+    })
+
+    // regression reproducer: T18 (the loop above passes on the base, which never lists voyageContext4)
+    test('voyageContext4 reads the Voyage key', () => {
+        expect(loreKeySlot('voyageContext4')).toBe('voyageApiKey')
     })
 
     test('new rule: an absent, cleared or blank key reads as missing; a set key reads as present; the other slot does not count', async () => {

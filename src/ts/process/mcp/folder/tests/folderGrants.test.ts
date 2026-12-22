@@ -32,7 +32,7 @@ let store: MemoryByteStore
 let fw: FolderWire
 
 function grantView(id: string, kind: 'assistant' | 'utility-task', subjectId: string) {
-    return { id, subject: { kind, id: subjectId }, label: 'l', canon: X, rights: ['read'], duration: 'remembered', state: 'ok', at: 1 }
+    return { id, subject: { kind, id: subjectId }, label: 'l', canon: X, rights: ['read'], duration: 'remembered', state: 'ok', at: 1, name: null, auto: null, always: { changes: false, delete: null } }
 }
 
 type Replies = Partial<Record<string, unknown>>
@@ -168,10 +168,22 @@ describe('the page reset fails closed (F1 to F7)', () => {
 
         const opened = await openFolderRun(A1, ['g1', 'g2'])
 
-        expect(opened).toEqual({ ok: true, run: 'r9', handles: [{ grant: 'g1', handle: 'h1', rights: ['read'] }], refused: [{ grant: 'g2', code: 'root-missing' }] })
+        expect(opened).toEqual({ ok: true, run: 'r9', handles: [{ grant: 'g1', handle: 'h1', rights: ['read'], auto: null }], refused: [{ grant: 'g2', code: 'root-missing' }] })
         expect(fw.callsOf('folder_run_open')[0].args).toEqual({ subject: { kind: 'assistant', id: 'a1' }, grants: ['g1', 'g2'] })
         replies.folder_run_open = { run: 'r9' }
         expect(await openFolderRun(A1, [])).toEqual({ ok: false, code: 'io' })
+    })
+
+    test('E5 the run_open reply keeps the armed count of a handle, reads an absent one as unarmed and refuses a malformed one', async () => {
+        replies.folder_run_open = { run: 'r9', handles: [{ grant: 'g1', handle: 'h1', rights: ['create'], auto: 3 }, { grant: 'g2', handle: 'h2', rights: ['create'], auto: null }, { grant: 'g3', handle: 'h3', rights: ['create'] }], refused: [] }
+
+        const opened = await openFolderRun(A1, ['g1', 'g2', 'g3'])
+
+        expect(opened).toEqual({ ok: true, run: 'r9', handles: [{ grant: 'g1', handle: 'h1', rights: ['create'], auto: 3 }, { grant: 'g2', handle: 'h2', rights: ['create'], auto: null }, { grant: 'g3', handle: 'h3', rights: ['create'], auto: null }], refused: [] })
+        for (const malformed of ['3', -1, 1.5, true, {}]) {
+            replies.folder_run_open = { run: 'r9', handles: [{ grant: 'g1', handle: 'h1', rights: ['create'], auto: malformed }], refused: [] }
+            expect(await openFolderRun(A1, ['g1']), JSON.stringify(malformed)).toEqual({ ok: false, code: 'io' })
+        }
     })
 })
 
@@ -469,6 +481,11 @@ describe('the grant wrappers (D1-3a)', () => {
         expect(without).toEqual({ ok: true, grant: view(), kept: false })
         const args = fw.callsOf('folder_grant_create')[1].args as Record<string, unknown>
         expect('run' in args).toBe(false)
+        expect('auto' in args).toBe(false)
+
+        replies.folder_grant_create = { grant: view(['read', 'create']), kept: true }
+        await createFolderGrant({ claim: CLAIM, subject: A1, rights: ['read', 'create'], duration: 'session', auto: { create: 7 } })
+        expect(fw.callsOf('folder_grant_create')[2].args).toEqual({ claim: CLAIM, subject: { kind: 'assistant', id: 'a1' }, rights: ['read', 'create'], duration: 'session', auto: { create: 7 } })
 
         for (const malformed of [{ grant: view(), kept: true, handle: 5 }, { grant: view() }, { kept: true }, { grant: { id: 1 }, kept: true }, null]) {
             replies.folder_grant_create = malformed
@@ -480,6 +497,11 @@ describe('the grant wrappers (D1-3a)', () => {
         replies.folder_grant_narrow = { grant: view(), kept: true }
         expect(await narrowFolderGrant(G1, ['read'])).toEqual({ ok: true, grant: view(), kept: true })
         expect(fw.callsOf('folder_grant_narrow')[0].args).toEqual({ grant: G1, rights: ['read'] })
+        expect('auto' in (fw.callsOf('folder_grant_narrow')[0].args as Record<string, unknown>)).toBe(false)
+        await narrowFolderGrant(G1, ['read', 'create'], 5)
+        await narrowFolderGrant(G1, ['read', 'create'], 0)
+        expect(fw.callsOf('folder_grant_narrow')[1].args).toEqual({ grant: G1, rights: ['read', 'create'], auto: 5 })
+        expect(fw.callsOf('folder_grant_narrow')[2].args).toEqual({ grant: G1, rights: ['read', 'create'], auto: 0 })
         replies.folder_grant_narrow = { kept: true }
         expect(await narrowFolderGrant(G1, ['read'])).toEqual({ ok: false, code: 'io' })
 
@@ -499,7 +521,7 @@ describe('the grant wrappers (D1-3a)', () => {
 
     test('W5 open_undo_run_is_a_one_grant_undo_open', async () => {
         replies.folder_run_open = { run: 'r9', handles: [{ grant: G1, handle: HANDLE, rights: ['read'] }], refused: [] }
-        expect(await openUndoRun(A1, G1)).toEqual({ ok: true, run: 'r9', handles: [{ grant: G1, handle: HANDLE, rights: ['read'] }], refused: [] })
+        expect(await openUndoRun(A1, G1)).toEqual({ ok: true, run: 'r9', handles: [{ grant: G1, handle: HANDLE, rights: ['read'], auto: null }], refused: [] })
         expect(fw.callsOf('folder_run_open')[0].args).toEqual({ subject: { kind: 'assistant', id: 'a1' }, grants: [G1], undo: true })
     })
 

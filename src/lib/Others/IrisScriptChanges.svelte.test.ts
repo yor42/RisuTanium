@@ -27,7 +27,7 @@ import { fillLang } from 'src/lang/fill'
 import { LUA_ROW, V1, type Row } from 'src/ts/studio/edit/tests/triggerOpsFixtures.test-helpers'
 import { parseScriptArgs, snapshotScriptProposal } from 'src/ts/iris/irisScriptProposal'
 import type { IrisScriptProposal } from 'src/ts/iris/irisScriptKind'
-import { scriptReviewReady } from 'src/ts/iris/irisScriptReview.svelte'
+import { reviewReady } from 'src/ts/iris/irisReview.svelte'
 
 function luaOwner(code: string, extra: Record<string, unknown> = {}): character {
     const list: Row[] = [{ ...LUA_ROW(), effect: [{ type: 'triggerlua', code }] }, V1('R1')]
@@ -81,7 +81,7 @@ describe('the script card', () => {
         flushSync()
         expect(box(root).checked).toBe(true)
         expect(apply(root).disabled).toBe(false)
-        expect(scriptReviewReady(proposal)).toBe(true)
+        expect(reviewReady(proposal)).toBe(true)
     })
 
     test('T3 a long change: the box is locked with its hint until Show full code is opened; then ticking enables Apply', () => {

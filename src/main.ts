@@ -17,11 +17,16 @@ import { registerStore2Boot } from "./ts/storage/store2/bootActive";
 import { dispatchStore2Boot } from "./ts/storage/store2/bootDispatch";
 import { markerOwnerProbeFor } from "./ts/storage/store2/abandonedMarker";
 import { createProductionBootUi } from "./ts/storage/store2/ui/productionBootUi";
+import { runnerDispatchDeps } from "./ts/storage/store2/ui/runnerBootUi";
 import { installMotionPrefs } from "./ts/chatShell/motionPrefs.svelte";
 import { installCardAnimationVisibilityHold } from "./ts/gui/cardAnimationHold";
 import { installTauriLinkRouter } from "./ts/tauriLinkRouter";
 import { installPreloadErrorAlert } from "./ts/preloadErrorAlert";
+import { installRunnerDialogs, installRunnerHooks, isRunnerPage } from "./ts/process/utility/schedules/runnerPage";
+import { setHeadlessPrompts } from "./ts/alertPrompts";
 
+// The runner page has no one to answer a native dialog: they are replaced before anything can raise one.
+if (isRunnerPage()) installRunnerDialogs(window)
 installPreloadErrorAlert(window, (message) => alert(message));
 // The device's low-power and reduced-motion marks are on the root before anything paints.
 installMotionPrefs()
@@ -43,12 +48,14 @@ installBackGuard({
     flush: flushPageBeforeLeaving,
 })
 // The import flow is loaded on first use: a boot that never imports does not load the backup code.
-registerStore2Boot((env) => dispatchStore2Boot(env, {
+registerStore2Boot((env) => dispatchStore2Boot(env, isRunnerPage() ? runnerDispatchDeps() : {
     ui: createProductionBootUi(),
     markerOwnerProbe: (kind) => markerOwnerProbeFor(kind),
     importBackup: async (target) => (await import("./ts/drive/backuplocal")).loadBackupAtBoot(target),
 }))
 if (MEASURE) bootMark('app-mounted')
+// The runner hooks and the headless prompts are in place before loadData starts its first request.
+if (isRunnerPage()) installRunnerHooks({ headlessPrompts: setHeadlessPrompts })
 loadData()
 initHotkey()
 startKeepAliveService()

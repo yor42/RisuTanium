@@ -35,12 +35,12 @@ void consumerExact
 
 const UPSTREAM_LITERALS = [
     'custom', 'ada', 'openai3small', 'openai3large', 'MiniLM', 'MiniLMGPU', 'nomic', 'nomicGPU', 'bgeSmallEn',
-    'bgeSmallEnGPU', 'bgem3', 'bgem3GPU', 'multiMiniLM', 'multiMiniLMGPU', 'bgeM3Ko', 'bgeM3KoGPU', 'voyageContext3',
+    'bgeSmallEnGPU', 'bgem3', 'bgem3GPU', 'multiMiniLM', 'multiMiniLMGPU', 'bgeM3Ko', 'bgeM3KoGPU', 'voyageContext3', 'voyageContext4',
 ]
 
 describe('embedding model key lists', () => {
     // compatibility guard: the lists do not exist before the change
-    test('the upstream list is the 17 upstream values, in order', () => {
+    test('the upstream list is the 18 upstream values, in order', () => {
         expect([...UPSTREAM_HYPA_MODELS]).toEqual(UPSTREAM_LITERALS)
     })
 
@@ -76,7 +76,7 @@ describe('embedding model key lists', () => {
 
 describe('embedding recipe table', () => {
     const allModels: HypaModel[] = [...UPSTREAM_HYPA_MODELS, ...FORK_ONLY_HYPA_MODELS]
-    const REMOTE_MODELS: HypaModel[] = ['custom', 'ada', 'openai3small', 'openai3large', 'voyageContext3']
+    const REMOTE_MODELS: HypaModel[] = ['custom', 'ada', 'openai3small', 'openai3large', 'voyageContext3', 'voyageContext4']
     const GPU_PAIRS: [HypaModel, HypaModel][] = [
         ['MiniLMGPU', 'MiniLM'], ['nomicGPU', 'nomic'], ['bgeSmallEnGPU', 'bgeSmallEn'], ['bgem3GPU', 'bgem3'],
         ['multiMiniLMGPU', 'multiMiniLM'], ['bgeM3KoGPU', 'bgeM3Ko'],
@@ -125,5 +125,6 @@ describe('embedding recipe table', () => {
         expect(recipeCacheTag('bgem3', 'query')).toBe('|r1')
         expect(recipeCacheTag('MiniLM', 'document')).toBe('')
         expect(recipeCacheTag('voyageContext3', 'query')).toBe('')
+        expect(recipeCacheTag('voyageContext4', 'query')).toBe('')
     })
 })

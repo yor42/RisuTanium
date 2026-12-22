@@ -6,12 +6,12 @@ import { describe, expect, test } from 'vitest'
 import { FOLDER_CODES, type FolderCode } from '../folderBackend'
 import { newToolLoop, refusedToolContent, folderMissingToolContent, reportToolStep } from '../../../request/toolLoop'
 import {
-    FOLDER_IO_WRITE_TEXT, FOLDER_NOT_ALLOWED_TEXT, FOLDER_WRITE_NAMES, folderArgsJson, folderCodeTag, folderWriteCodeContent, recordFolderApproval, takeFolderAuthority, type FolderBinding,
+    FOLDER_IO_WRITE_TEXT, FOLDER_NOT_ALLOWED_TEXT, FOLDER_WRITE_NAMES, folderArgsJson, folderChangedContent, folderCodeTag, folderSharedCodeContent, folderWriteCodeContent, recordFolderApproval, takeFolderAuthority, type FolderBinding,
 } from '../folderApproval'
 
 const binding: FolderBinding = {
     tool: 'folder_write', op: 'replace', rels: ['a.txt'], rootKey: 'rk', alias: null, handle: null, argsJson: '{}', preHash: 'h', preImage: null, preSize: null,
-    afterBytes: new Uint8Array(0), undo: 'keep', replacements: null,
+    afterBytes: new Uint8Array(0), undo: 'keep', inPlaceRoot: false, replacements: null,
 }
 
 describe('the approval binding', () => {
@@ -55,6 +55,7 @@ describe('the step tag of a coded refusal', () => {
         ['floor', { outcome: 'refused', reason: 'floor' }],
         ['invalid', { outcome: 'refused', reason: 'floor' }],
         ['root-missing', { outcome: 'refused', reason: 'folder-missing' }],
+        ['root-revoked', { outcome: 'refused', reason: 'folder-missing' }],
         ['not-consented', { outcome: 'refused', reason: 'no-folder' }],
         ['folder-unsupported', { outcome: 'refused', reason: 'no-folder' }],
         ['changed', { outcome: 'refused' }],
@@ -64,6 +65,12 @@ describe('the step tag of a coded refusal', () => {
         ['too-large', { outcome: 'error' }],
     ] as [FolderCode, unknown][])('(NR) %s', (code, tag) => {
         expect(folderCodeTag(code)).toEqual(tag)
+    })
+
+    test('T-S2f a revoked root reads like a missing folder in the tag and in the shared read content (MC-14733)', () => {
+        expect(folderCodeTag('root-revoked')).toEqual(folderCodeTag('root-missing'))
+        expect(folderSharedCodeContent('folder_read', 'root-revoked')).toEqual(folderMissingToolContent('folder_read'))
+        expect(folderSharedCodeContent('folder_read', 'root-revoked')).toEqual(folderSharedCodeContent('folder_read', 'root-missing'))
     })
 
     test('(NR) a changed file never counts toward the error cap and has no reason', () => {
@@ -98,8 +105,8 @@ const GRANT_ERA_CODES = FOLDER_CODES.slice(FOLDER_CODES.indexOf('bad-handle'))
 describe('the grant-era codes (D1-3a)', () => {
     test('C1 new_grant_codes_map_to_refusals_not_errors', () => {
         const expected: [FolderCode, unknown, unknown][] = [
-            ['bad-handle', { outcome: 'refused', reason: 'no-folder' }, refusedToolContent('folder_write')],
-            ['grant-expired', { outcome: 'refused', reason: 'no-folder' }, refusedToolContent('folder_write')],
+            ['bad-handle', { outcome: 'refused', reason: 'folder-changed' }, folderChangedContent('folder_write')],
+            ['grant-expired', { outcome: 'refused', reason: 'folder-changed' }, folderChangedContent('folder_write')],
             ['no-right', { outcome: 'refused', reason: 'floor' }, [{ type: 'text', text: 'This folder access does not allow that; nothing was done.' }]],
             ['once-used', { outcome: 'refused', reason: 'floor' }, [{ type: 'text', text: 'This folder access does not allow that; nothing was done.' }]],
             ['identity-changed', { outcome: 'refused', reason: 'folder-missing' }, folderMissingToolContent('folder_write')],

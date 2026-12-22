@@ -83,16 +83,31 @@ describe('the launch work gate (B1u)', () => {
         expect(rig.store.files.has(old.preKey as string)).toBe(false)
     })
 
-    test('the default gate is the desktop transport: an android wire makes zero store calls', async () => {
+    test('T-S2a4 the default gate covers the android transport: an android wire runs the pass and trims a 31-day-old entry with its copy', async () => {
         rig = createRig(h, { os: 'android' })
-        putIndex(rig.store, [entryOf({ op: 'create', rel: 'a.md', state: 'pending' })])
-        const calls = rig.store.log.length
-        const reads = vi.spyOn(rig.store, 'read')
-        const lists = vi.spyOn(rig.store, 'list')
+        const old = entryOf({ op: 'replace', rel: 'a.md', at: Date.now() - 31 * 24 * 3_600_000, preKey: `${FOLDER_UNDO_BLOB_PREFIX}old` })
+        rig.store.files.set(old.preKey as string, enc('old'))
+        putIndex(rig.store, [old])
+        await folderJournalAtBoot()
+        await settleFolderJournalForTests()
+        expect(readIndexOf(rig.store).entries).toEqual([])
+        expect(rig.store.files.has(old.preKey as string)).toBe(false)
+    })
+
+    test('a transport that is neither desktop nor android makes zero store calls', async () => {
+        rig = createRig(h)
+        const { store } = rig
+        putIndex(store, [entryOf({ op: 'create', rel: 'a.md', state: 'pending' })])
+        const calls = store.log.length
+        const reads = vi.spyOn(store, 'read')
+        const lists = vi.spyOn(store, 'list')
+        // Without the wire there is no operating-system plugin, so the transport is neither desktop nor android.
+        rig.dispose()
+        rig = null
         await folderJournalAtBoot()
         expect(reads).not.toHaveBeenCalled()
         expect(lists).not.toHaveBeenCalled()
-        expect(rig.store.log.length).toBe(calls)
+        expect(store.log.length).toBe(calls)
     })
 
     test('a page that is not store2 makes zero store calls', async () => {
@@ -115,6 +130,19 @@ describe('the launch work never rejects (B1v)', () => {
         rig = createRig(h)
         h.store = null
         await expect(folderJournalAtBoot({ desktop: () => true })).resolves.toBeUndefined()
+    })
+
+    test('T-S2d a resolution whose hash answers root-revoked aborts and leaves the entry pending', async () => {
+        rig = createRig(h)
+        await rig.bind()
+        rig.fake.file('a.md', 'x')
+        const { folderRootKey } = await import('../folderUndo')
+        const pending = entryOf({ op: 'create', rel: 'a.md', state: 'pending', at: Date.now(), rootKey: await folderRootKey(rig.canon) })
+        putIndex(rig.store, [pending])
+        rig.failNext('folder_hash', 'root-revoked')
+        await folderJournalAtBoot({ desktop: () => true })
+        await settleFolderJournalForTests()
+        expect(readIndexOf(rig.store).entries.map((entry) => [entry.id, entry.state])).toEqual([[pending.id, 'pending']])
     })
 
     test('a resolution whose hash rejects with a non-code value', async () => {

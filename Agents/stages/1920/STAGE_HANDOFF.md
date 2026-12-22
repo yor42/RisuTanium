@@ -166,4 +166,68 @@ No selftest was run; every end step ran and each lease ended clean. D-8 needs on
 
 ### D-8 result: PASSED (2026-12-21, run 8, Note 9 phone 1)
 
-Build `457b18562` (measure feature: the picker starts inside `RisuSafSelftest`, MC-14134), signed APK `safd8/signed4/signed.apk` SHA-256 `5D75E58C3EB9795DAF13CBD0C8AE33B20FAA90F1EE83648F0159026870F47EAE`, test key. Fully scripted: fixture `/sdcard/RisuSafSelftest/{a,b}`, `folder_pick`, then the guard `pick --confirm folder --folder RisuSafSelftest` (exit 0, "app-level grant only", MC-14174 grant comparison with a human pick stays owed to the maintainer, not blocking). `saf_selftest` run twice: `ok` true both times, `census_equal` true, every non-diag step matched its expected outcome (S11-diag `second:exists`, S23 free-space diagnostic 104801374208 then 104799006720 bytes, S24 fstat 64 / pread 8), the fixture listing after each run equal to before, and an unbound canon answered `{invalid:true,ok:false,reason:check}`. Caps: free_bytes true, publish None, read_at true, set_len true, sync_dir false. The run ended clean (reset helper end: baseline equal, lease released). Incident: one stray `adb version` guard call before the reset start (not an allowed form; harmless). Run folder `%TEMP%isu-b715\saf1bun8`.
+Build `457b18562` (measure feature: the picker starts inside `RisuSafSelftest`, MC-14134), signed APK `safd8/signed4/signed.apk` SHA-256 `5D75E58C3EB9795DAF13CBD0C8AE33B20FAA90F1EE83648F0159026870F47EAE`, test key. Fully scripted: fixture `/sdcard/RisuSafSelftest/{a,b}`, `folder_pick`, then the guard `pick --confirm folder --folder RisuSafSelftest` (exit 0, "app-level grant only", MC-14174 grant comparison with a human pick stays owed to the maintainer, not blocking). `saf_selftest` run twice: `ok` true both times, `census_equal` true, every non-diag step matched its expected outcome (S11-diag `second:exists`, S23 free-space diagnostic 104801374208 then 104799006720 bytes, S24 fstat 64 / pread 8), the fixture listing after each run equal to before, and an unbound canon answered `{invalid:true,ok:false,reason:check}`. Caps: free_bytes true, publish None, read_at true, set_len true, sync_dir false. The run ended clean (reset helper end: baseline equal, lease released). Incident: one stray `adb version` guard call before the reset start (not an allowed form; harmless). Run folder `%TEMP%\risu-b715\saf1b\run8`.
+
+# S2 handoff (2026-12-22, branch `claude/saf2`, PR #2654)
+
+## Completed
+
+- **S2a (Rust):** the `SafFolderFs` adapter over `TreeIo`, reusing `folder_fs::walk` and its floor. Android branches for `folder_list`, `folder_walk`, `folder_read_many` and `folder_hash`.
+  - `authority.check` runs before any tree call and again after the body. A mid-call revoke or removal answers `root-revoked` or `root-missing` for the whole call.
+  - `folder_pick` takes `replacing`, and `plugin::pick` validates it before the picker opens.
+  - A measure-only `saf_measure_release` hook, behind `cfg(all(feature = "measure", target_os = "android"))`.
+- **S2b (page):** a read-only folder workspace on Android + store2.
+  - Restore clear runs `forgetAll`; a `folder-unsupported` forget counts as cleared (MC-14730).
+  - Load-time reconcile unbinds only on `not-consented`.
+  - Retain-before-pick runs only after a same-step successful read; `replacing` comes from the record.
+  - Read-only tools are advertised for `saf:` canons, keyed on the folder, not on a provider list.
+  - The "Folder on this phone" section has a **Forget all folders** control (MC-14735).
+  - `root-revoked` reads like missing (MC-14733).
+  - 12 new strings in all 8 locales.
+- No storage format change: `.folder-roots.saf.json` v1 and the binding record v1 are unchanged.
+
+## Decisions
+
+`Agents/mc/saf2.md`, MC-14730..14735:
+
+- MC-14731 and MC-14732 are superseded by MC-14735.
+- MC-14734 is the sizing-closure rule: the S2 PR says `Closes #1920`; S3 is #2591 and S4 is #2592.
+- #2593 (Forget all control) is built here and closes with this PR.
+
+## Changed files
+
+- Rust: `src-tauri/src/saf_tree/` (new `folder_fs.rs`, `measure_release.rs`, `tests_read.rs`; changed `mod`, `authority`, `plugin`, `fake`, `tests_plugin`), `src-tauri/src/folder_fs/commands.rs`, `src-tauri/src/lib.rs`.
+- Page code: `src/ts/process/mcp/folder/{folderConsent,folderUndo,folderApproval,folderBackend,folderShare}.ts`, `src/ts/process/utility/advertisedFor.ts`, `src/lib/Utility/WorkspaceManager.svelte`.
+- Strings: `src/lang/*.ts` (8 locales).
+- Tests: the folder, utility, drive and workspace test files named in the PR, plus `src/ts/tests/safMeasureRelease.scan.test.ts`.
+- Docs: `S2_PLAN.md`, `S2_GATE1.md`, `S2_GATE2.md`.
+
+## Gates and tests
+
+- **Gate 1:** r1 REJECT, r2 REJECT, r3 EDITORIAL (R3-E1..E4 dispositioned in S2_PLAN.md).
+- **Gate 2** (opus-reviewer): EDITORIAL. E1-E3 were applied in 9329d66a6. E4 (seam name `deps.desktop`) is kept as a deviation.
+- **Tests:**
+  - `cargo test --lib saf_tree`: 140 passed (152 with measure).
+  - `cargo test --lib folder_fs`: 341 passed.
+  - folderConsent + folderShare: 123 passed. The jsdom section test: 78 passed. localeParity: 7/7.
+  - Android `cargo check --locked` passed, with and without measure.
+  - All planned mutants were killed.
+  - CI on 9329d66a6: 13/13 passed.
+
+## Device rows
+
+Note 9 phone 2, measure APK `3BE445FE...87446C` built from 9329d66a6. All rows passed: D-9, D-9b, D-9c, D-10, D-11 and D-12. Details are in the PR body; results are in `%TEMP%\risu-b715\saf2\dev2` and `dev4`.
+
+- D-9c: the case-collision check is N/A because /sdcard is case-insensitive.
+- D-12: the unreadable-store case is covered by unit tests only.
+
+## Unresolved items and leftovers
+
+- S1a's D-1..D-7 are still owed (carried from the S1a section).
+- The guard's `pick --confirm` can't press phone 2's `ALLOW ACCESS TO "<folder>"` button, so the maintainer tapped every picker. A guard ticket may be worth filing; lane A decides.
+- On phone 2 the in-app restore confirm opens the system chooser only after a trusted CDP mouse event; a DOM `.click()` does nothing. This is a note for device briefs, not an app defect.
+- E4: rename the `deps.desktop` seam if S3 touches it.
+
+## Next stage: S3 (writes and undo), #2591
+
+Read `PLAN.md` (the writes sections), the S1b section above, and `S2_PLAN.md` for the read path that S3 extends. On `saf:` canons, writes stay unadvertised until S3 turns them on in `advertisedFor.ts`.

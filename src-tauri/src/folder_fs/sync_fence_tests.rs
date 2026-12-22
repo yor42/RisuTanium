@@ -167,6 +167,7 @@ fn write_args(root: &str, rel: &str, n: u64) -> WriteArgs {
         tmp: tmp(n),
         size: 3,
         mode: None,
+        auto: false,
     }
 }
 
@@ -494,6 +495,8 @@ fn once_handle(rig: &Rig, dir: &str) -> String {
         rights: ["discover", "read", "create"].iter().map(|right| (*right).to_owned()).collect(),
         duration: "once".to_owned(),
         run: Some(run),
+        name: None,
+        auto: None,
     };
     ctx.grant_create(&args, NOW).expect("the grant is created").handle.expect("a handle is minted in the run")
 }

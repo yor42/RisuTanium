@@ -82,6 +82,7 @@ export const BLOCKED_REASONS = [
     'install-invalid',
     'install-failed',
     'install-upload-failed',
+    'runner-refused',
 ] as const
 
 export type BlockedReason = typeof BLOCKED_REASONS[number]

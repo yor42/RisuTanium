@@ -19,7 +19,7 @@ vi.mock('src/ts/stores.svelte', async () => {
         clearCharEmotionCache: () => {},
     }
 })
-vi.mock('../irisScriptReview.svelte', () => { loads.review++; return {} })
+vi.mock('../irisReview.svelte', () => { loads.review++; return {} })
 vi.mock('../irisApply', () => { loads.apply++; return {} })
 vi.mock('../irisScriptApply', () => { loads.scriptApply++; return {} })
 
@@ -32,7 +32,7 @@ import { irisTargetFromSubject, registerIrisTarget } from '../irisTarget'
 import { proposeScript } from '../irisScriptTools'
 
 describe('the propose path loads', () => {
-    test('T26 a delivered script proposal loads neither irisScriptReview, irisApply nor irisScriptApply', async () => {
+    test('T26 a delivered script proposal loads neither irisReview, irisApply nor irisScriptApply', async () => {
         const who = { type: 'character', chaId: 'cha-a', name: 'Alice', desc: 'd', chats: [], chatPage: 0, triggerscript: [{ ...LUA_ROW(), effect: [{ type: 'triggerlua', code: 'print(1)' }] }, V1('R1')] } as unknown as character
         const subject = { origin: { chaId: 'cha-a', chatId: 'c' }, resolve: () => ({ owner: who }), status: () => 'ok', memberStatus: () => null, mark: () => {} } as unknown as RunSubject
         const toolLoop = newToolLoop(new AbortController().signal)

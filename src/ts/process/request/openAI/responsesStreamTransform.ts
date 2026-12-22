@@ -3,6 +3,7 @@ import { extractJSON } from '../../templates/jsonSchema'
 import { parseResponsesUsage } from '../../../usage/usageParse'
 import type { TokenUsage } from '../../../usage/usageTypes'
 import type { StreamResponseChunk } from '../request'
+import { FINISH_REASON_KEY, finishReasonOf } from '../finishReason'
 import type { ResponseFunctionCallItem, ResponseItem } from './types'
 
 /** What a Responses API stream is read with besides its bytes: the JSON extraction the request was built with. */
@@ -173,6 +174,8 @@ export function responsesStreamTransform(rule:ResponsesReadRule, io:ResponsesStr
     let reasoning = ''
     let error = ''
     let completedUsage:unknown = null
+    // The provider's end state of the response: the completed status, or the reason an incomplete response stopped.
+    let stopReason = ''
     const calls:Record<string, ResponseFunctionCallItem> = {}
 
     const appendReasoning = (incoming?:string) => {
@@ -199,6 +202,9 @@ export function responsesStreamTransform(rule:ResponsesReadRule, io:ResponsesStr
         const chunk:Record<string,string> = { "0": error || result }
         if(Object.keys(calls).length > 0){
             chunk["__tool_calls"] = JSON.stringify(calls)
+        }
+        if(stopReason){
+            chunk[FINISH_REASON_KEY] = stopReason
         }
         controller.enqueue(chunk)
     }
@@ -239,7 +245,11 @@ export function responsesStreamTransform(rule:ResponsesReadRule, io:ResponsesStr
         else if(type === 'response.failed' || type === 'response.error' || type === 'error'){
             error = JSON.stringify(event.error ?? event)
         }
+        else if(type === 'response.incomplete'){
+            stopReason = finishReasonOf(event.response?.incomplete_details?.reason) ?? 'incomplete'
+        }
         else if(type === 'response.completed'){
+            stopReason = finishReasonOf(event.response?.status) ?? 'completed'
             completedUsage = event.response?.usage
             const finalText = extractResponsesTextWith(event.response, rule, io.subject)
             if(finalText){

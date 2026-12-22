@@ -333,7 +333,7 @@ describe('the page restore (installRtbRestore)', () => {
         expect(await second.consent.bindFolder('w3', 'C:\\work\\z')).toEqual({ ok: false, reason: 'sealed' })
     })
 
-    test.each(['android', 'web'] as const)('F14v %s: the empty v1 file is written, no folder command is sent and the restore lands', async (os) => {
+    test.each([['android', ['folder_forget_all']], ['web', []]] as const)('F14v %s: the empty v1 file is written, only the expected folder commands are sent and the restore lands', async (os, commands) => {
         await seedBindings()
         useOs(os)
         const page = await load()
@@ -342,7 +342,8 @@ describe('the page restore (installRtbRestore)', () => {
         const end = await page.install.installRtbRestore(r.plan, r.hold, r.deps)
 
         expect(end.kind).toBe('landed')
-        expect(h.log.filter((entry) => entry.startsWith('folder_'))).toEqual([])
+        // Android forgets its native rows (and never a grant command); a page with no Tauri shell sends nothing.
+        expect(h.log.filter((entry) => entry.startsWith('folder_'))).toEqual(commands)
         expect(stored()).toEqual(EMPTY_V1)
     })
 })
@@ -517,7 +518,7 @@ describe('the start-up restore (runRtbBootRestore)', () => {
         expect(await page.consent.bindFolder('w3', 'C:\\work\\z')).toMatchObject({ ok: true })
     })
 
-    test.each(['android', 'web'] as const)('F14v %s: the empty v1 file is written and no folder command is sent', async (os) => {
+    test.each([['android', ['folder_forget_all']], ['web', []]] as const)('F14v %s: the empty v1 file is written and only the expected folder commands are sent', async (os, commands) => {
         await seedBindings()
         useOs(os)
         const page = await load()
@@ -525,7 +526,8 @@ describe('the start-up restore (runRtbBootRestore)', () => {
 
         expect(await r.run()).toEqual({ kind: 'finished', result: INSTALLED })
 
-        expect(h.log.filter((entry) => entry.startsWith('folder_'))).toEqual([])
+        // Android forgets its native rows (and never a grant command); a page with no Tauri shell sends nothing.
+        expect(h.log.filter((entry) => entry.startsWith('folder_'))).toEqual(commands)
         expect(stored()).toEqual(EMPTY_V1)
     })
 })

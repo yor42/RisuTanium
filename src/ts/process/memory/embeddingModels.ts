@@ -21,6 +21,7 @@
 export const UPSTREAM_HYPA_MODELS = [
     'custom', 'ada', 'openai3small', 'openai3large', 'MiniLM', 'MiniLMGPU', 'nomic', 'nomicGPU', 'bgeSmallEn',
     'bgeSmallEnGPU', 'bgem3', 'bgem3GPU', 'multiMiniLM', 'multiMiniLMGPU', 'bgeM3Ko', 'bgeM3KoGPU', 'voyageContext3',
+    'voyageContext4',
 ] as const
 
 export const FORK_ONLY_HYPA_MODELS = ['multiE5Small'] as const
@@ -61,7 +62,7 @@ const REMOTE: EmbeddingRecipe = { pooling: null, queryPrefix: '', documentPrefix
  * - Changing such a model's recipe requires a new `cacheTag` (`r2`, ...). A tag is never reused.
  * - An empty tag is allowed only for a recipe identical to the one that ran before tags existed.
  * - A remote model (null pooling) carries no tag and is outside this invariant, because the provider decides its
- *   vectors. voyageContext3 is remote and has no table tag; V2 keys its role (see `HypaProcessorV2.getCacheKey`),
+ *   vectors. The Voyage context models are remote and have no table tag; V2 keys their role (see `HypaProcessorV2.getCacheKey`),
  *   and V1 caches only documents.
  *
  * `Record` makes the compiler require a row for every future model key. A GPU key has the recipe of its wasm key.
@@ -84,7 +85,9 @@ export const EMBEDDING_RECIPES: Record<HypaModel, EmbeddingRecipe> = {
     ada: REMOTE,
     openai3small: REMOTE,
     openai3large: REMOTE,
+    // Voyage context models
     voyageContext3: REMOTE,
+    voyageContext4: REMOTE,
 }
 
 /** The text a processor puts before an input of this role for this model. */

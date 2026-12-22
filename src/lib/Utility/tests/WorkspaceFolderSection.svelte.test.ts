@@ -59,7 +59,7 @@ const text = language.utility.workspaces
 const CANON = 'C:\\work\\proj'
 const RLO = String.fromCharCode(0x202E)
 
-type Native = { pick: () => unknown, checkRoot: unknown, forget?: () => unknown }
+type Native = { pick: () => unknown, checkRoot: unknown, forget?: () => unknown, forgetAll?: () => unknown }
 let store: MemoryByteStore
 let fw: FolderWire
 let native: Native
@@ -73,7 +73,7 @@ function installNative(os: WireOs): void {
             case 'folder_pick': return native.pick()
             case 'folder_check_root': return native.checkRoot
             case 'folder_forget': return native.forget === undefined ? { roots: 0, kept: true } : native.forget()
-            case 'folder_forget_all': return { ok: true }
+            case 'folder_forget_all': return native.forgetAll === undefined ? { ok: true } : native.forgetAll()
             default: return { roots: 0, kept: true }
         }
     }
@@ -162,20 +162,29 @@ afterEach(async () => {
 })
 
 describe('where the section is shown', () => {
-    test('M27 F19 on android there is no folder section, no consent read and no folder command', async () => {
+    test('T-S2i F19 on android the section shows the phone heading, the notes, Choose and Forget all folders, and no desktop heading', async () => {
         installNative('android')
-        await bindFolder('w1', CANON)
-        const reads = vi.spyOn(store, 'read')
         const root = open()
-        await vi.waitFor(() => flushSync())
-        await new Promise((resolve) => setTimeout(resolve, 30))
-        flushSync()
 
-        expect(byId(root, 'workspace-detail')).not.toBeNull()
-        expect(byId(root, 'workspace-folder-secret')).toBeNull()
-        expect(buttonWithText(root, text.folderPick)).toBeNull()
-        expect(fw.calls).toEqual([])
-        expect(reads).not.toHaveBeenCalled()
+        await shown(root, 'workspace-folder-secret')
+
+        const headings = Array.from(root.querySelectorAll('h3')).map((node) => node.textContent)
+        expect(headings).toContain(text.folderPhoneHeading)
+        expect(headings).not.toContain(text.folderHeading)
+        expect(byId(root, 'workspace-folder-phone-note')?.textContent).toBe(text.folderPhoneNote)
+        expect(byId(root, 'workspace-folder-hybrid-line')?.textContent).toBe(text.folderHybridPhoneLine)
+        await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+        expect(buttonWithText(root, text.folderForgetAll)).not.toBeNull()
+    })
+
+    test('T-S2u the desktop section has no Forget all folders control and no phone text', async () => {
+        const root = open()
+
+        await shown(root, 'workspace-folder-secret')
+
+        expect(buttonWithText(root, text.folderForgetAll)).toBeNull()
+        expect(byId(root, 'workspace-folder-phone-note')).toBeNull()
+        expect(byId(root, 'workspace-folder-hybrid-line')).toBeNull()
     })
 
     test('on the desktop the section shows the heading, the secret note and the disclaimer, and a lone Choose button (state 1)', async () => {
@@ -763,5 +772,292 @@ describe('network share refusals and orphan auto-drop', () => {
 
         expect(notice.textContent).toBe(text.folderRefusedProfileShareUnnamed)
         h.dirs.home = async () => 'C:\\Users\\u'
+    })
+})
+
+describe('the Android folder on this phone', () => {
+    // Real native keys: `saf:` and 32 lower-case hex digits.
+    const SAF_A = `saf:${'a1'.repeat(16)}`
+    const SAF_B = `saf:${'b2'.repeat(16)}`
+    const LABEL = 'RisuSafSelftest'
+
+    beforeEach(() => {
+        installNative('android')
+    })
+
+    const pickArgs = (index = 0): unknown => fw.callsOf('folder_pick')[index].args ?? {}
+
+    test('T-S2j the bound view shows the label and never the native key', async () => {
+        await bindFolder('w1', SAF_A)
+        expect(setWorkspaceFolderLabel('w1', LABEL)).toEqual({ ok: true })
+        const root = open()
+
+        await shown(root, 'workspace-folder-bound')
+
+        expect(byId(root, 'workspace-folder-leaf')?.textContent).toBe(LABEL)
+        expect(root.textContent).not.toContain('saf:')
+    })
+
+    test('T-S2j a bound folder with no label shows an empty name, not the key', async () => {
+        await bindFolder('w1', SAF_A)
+        const root = open()
+
+        await shown(root, 'workspace-folder-bound')
+
+        expect(byId(root, 'workspace-folder-leaf')?.textContent).toBe('')
+        expect(root.textContent).not.toContain('saf:')
+    })
+
+    test.each(['root-revoked', 'root-missing'])('T-S2j the missing view (%s) shows the label and never the key', async (code) => {
+        await bindFolder('w1', SAF_A)
+        expect(setWorkspaceFolderLabel('w1', LABEL)).toEqual({ ok: true })
+        native.checkRoot = new RejectWith(code)
+        const root = open()
+
+        await shown(root, 'workspace-folder-missing')
+
+        expect(byId(root, 'workspace-folder-name')?.textContent).toBe(LABEL)
+        expect(root.textContent).not.toContain('saf:')
+    })
+
+    test('T-S2j the missing view with no label shows no name at all, and never the key', async () => {
+        await bindFolder('w1', SAF_A)
+        native.checkRoot = new RejectWith('root-revoked')
+        const root = open()
+
+        await shown(root, 'workspace-folder-missing')
+
+        expect(byId(root, 'workspace-folder-name')).toBeNull()
+        expect(root.textContent).not.toContain('saf:')
+    })
+
+    describe('T-S2k2 a re-pick sends the picking workspace\'s own key as replacing', () => {
+        beforeEach(() => {
+            // The native pick restores the row, so a check after it answers ok (the stateful fake).
+            native.pick = () => {
+                native.checkRoot = { ok: true }
+                return picked(SAF_A, LABEL)
+            }
+        })
+
+        test.each([
+            ['the bound view', { ok: true }],
+            ['the missing view', new RejectWith('root-revoked')],
+            ['the held not-bound view', new RejectWith('not-consented')],
+        ] as const)('%s', async (_name, check) => {
+            await bindFolder('w1', SAF_A)
+            expect(setWorkspaceFolderLabel('w1', LABEL)).toEqual({ ok: true })
+            native.checkRoot = check
+            const root = open()
+            await until(root, () => expect(byId(root, 'workspace-folder-bound') ?? byId(root, 'workspace-folder-missing') ?? byId(root, 'workspace-folder-not-bound')).not.toBeNull())
+
+            await click(root, text.folderPick)
+            await until(root, () => expect(fw.callsOf('folder_pick')).toHaveLength(1))
+            await shown(root, 'workspace-folder-bound')
+            await until(root, () => expect(byId(root, 'workspace-folder-missing')).toBeNull())
+
+            expect(pickArgs()).toEqual({ replacing: SAF_A })
+            expect(byId(root, 'workspace-folder-leaf')?.textContent).toBe(LABEL)
+            expect(root.textContent).not.toContain(text.folderOverlapWorkspace)
+        })
+
+        test('an unbound workspace sends no replacing', async () => {
+            await bindFolder('w1', SAF_B)
+            const root = open('w2')
+            await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+
+            await click(root, text.folderPick)
+            await until(root, () => expect(fw.callsOf('folder_pick')).toHaveLength(1))
+
+            expect(pickArgs()).not.toHaveProperty('replacing')
+        })
+    })
+
+    describe('T-S2e T-S2l the Android refusal texts', () => {
+        test.each([
+            ['store-write-failed', text.folderPickLinkNotSaved],
+            ['not-saved', text.folderStoreUnreadable],
+            ['io', text.folderStoreReadRetry],
+            ['provider-unsupported', text.folderProviderUnsupported],
+            ['drive-root', text.folderRefusedPhoneRoot],
+            ['overlap', text.folderOverlapWorkspace],
+        ])('a pick refused %s shows its own text and binds nothing', async (code, expected) => {
+            native.pick = () => new RejectWith(code)
+            const root = open()
+            await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+
+            await click(root, text.folderPick)
+            const notice = await shown(root, 'workspace-folder-notice')
+
+            expect(notice.textContent).toBe(expected)
+            expect(await getFolderConsent('w1')).toBeNull()
+            expect(configOf()).toBeUndefined()
+        })
+
+        test('a code with no Android text falls back to the shared table', async () => {
+            native.pick = () => new RejectWith('app-data')
+            const root = open()
+            await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+
+            await click(root, text.folderPick)
+
+            expect((await shown(root, 'workspace-folder-notice')).textContent).toBe(text.folderRefusedAppData)
+        })
+
+        test('a pick that was kept:false never shows the "until the app closes" text on Android', async () => {
+            native.pick = () => picked(SAF_A, LABEL, false)
+            const root = open()
+            await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+
+            await click(root, text.folderPick)
+            await shown(root, 'workspace-folder-bound')
+
+            expect(byId(root, 'workspace-folder-notice')).toBeNull()
+        })
+    })
+
+    describe('T-S2k a pick answer that is stale is discarded, not bound', () => {
+        let answers: Array<(value: unknown) => void> = []
+
+        beforeEach(() => {
+            answers = []
+            native.pick = () => new Promise<unknown>((resolve) => { answers.push(resolve) })
+        })
+
+        async function twoPicks(root: HTMLElement): Promise<void> {
+            await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+            await click(root, text.folderPick)
+            await until(root, () => expect(fw.callsOf('folder_pick')).toHaveLength(1))
+            // The phone's picker does not hold Choose busy.
+            expect(buttonWithText(root, text.folderPick)?.disabled).toBe(false)
+            await click(root, text.folderPick)
+            await until(root, () => expect(fw.callsOf('folder_pick')).toHaveLength(2))
+        }
+
+        test('the earlier answer is forgotten then the honoured set retained; the later answer binds', async () => {
+            const root = open()
+            await twoPicks(root)
+            fw.calls.length = 0
+
+            answers[0](picked(SAF_A, 'first'))
+            await vi.waitFor(() => expect(fw.callsOf('folder_forget')).toHaveLength(1))
+            await vi.waitFor(() => expect(fw.callsOf('folder_retain')).toHaveLength(1))
+            expect(fw.callsOf('folder_forget').map((call) => (call.args as { canon: string }).canon)).toEqual([SAF_A])
+            expect(fw.names().indexOf('folder_forget')).toBeLessThan(fw.names().indexOf('folder_retain'))
+            expect(await getFolderConsent('w1')).toBeNull()
+
+            answers[1](picked(SAF_B, LABEL))
+            await shown(root, 'workspace-folder-bound')
+            expect(await getFolderConsent('w1')).toBe(SAF_B)
+            expect(configOf()).toEqual({ v: 1, folder: { v: 1, label: LABEL } })
+        })
+
+        test('an answer for a workspace deleted meanwhile is discarded the same way', async () => {
+            const root = open()
+            await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+            await click(root, text.folderPick)
+            await until(root, () => expect(fw.callsOf('folder_pick')).toHaveLength(1))
+            DBState.db.utilityWorkspaces = DBState.db.utilityWorkspaces!.filter((workspace) => workspace.id !== 'w1')
+            fw.calls.length = 0
+
+            answers[0](picked(SAF_A, 'gone'))
+
+            await vi.waitFor(() => expect(fw.callsOf('folder_forget')).toHaveLength(1))
+            expect(await getFolderConsent('w1')).toBeNull()
+        })
+
+        test('memory leg: a record that cannot be read in the discard step sends no forget and no retain', async () => {
+            const root = open()
+            await twoPicks(root)
+            fw.calls.length = 0
+            store.failRead = (key) => (key === FOLDER_CONSENT_KEY ? new Error('transient') : null)
+
+            answers[0](picked(SAF_A, 'first'))
+            await new Promise((resolve) => setTimeout(resolve, 60))
+
+            expect(fw.callsOf('folder_forget')).toEqual([])
+            expect(fw.callsOf('folder_retain')).toEqual([])
+        })
+    })
+
+    describe('T-S2u Forget all folders', () => {
+        test('an unreadable native store refuses a pick; Forget all folders replaces it and the next Choose binds', async () => {
+            let forgotten = false
+            native.forgetAll = () => { forgotten = true; return { ok: true } }
+            native.pick = () => (forgotten ? picked(SAF_A, LABEL) : new RejectWith('not-saved'))
+            const root = open()
+            await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+
+            await click(root, text.folderPick)
+            expect((await shown(root, 'workspace-folder-notice')).textContent).toBe(text.folderStoreUnreadable)
+
+            await click(root, text.folderForgetAll)
+            await until(root, () => expect(forgotten).toBe(true))
+            expect(h.confirm).toHaveBeenCalledWith(text.folderForgetAllConfirm)
+            await until(root, () => expect(byId(root, 'workspace-folder-notice')).toBeNull())
+
+            await click(root, text.folderPick)
+            await shown(root, 'workspace-folder-bound')
+            expect(byId(root, 'workspace-folder-leaf')?.textContent).toBe(LABEL)
+            expect(await getFolderConsent('w1')).toBe(SAF_A)
+        })
+
+        test('a cancelled confirm sends nothing', async () => {
+            await bindFolder('w1', SAF_A)
+            h.confirm.mockResolvedValue(false)
+            const root = open()
+            await shown(root, 'workspace-folder-bound')
+            fw.calls.length = 0
+
+            await click(root, text.folderForgetAll)
+            await vi.waitFor(() => expect(h.confirm).toHaveBeenCalled())
+            await new Promise((resolve) => setTimeout(resolve, 20))
+
+            expect(fw.callsOf('folder_forget_all')).toEqual([])
+            expect(await getFolderConsent('w1')).toBe(SAF_A)
+        })
+
+        test('after the confirm every binding and label goes, journal untouched, and the not-bound view shows', async () => {
+            await bindFolder('w1', SAF_A)
+            await bindFolder('w2', SAF_B)
+            expect(setWorkspaceFolderLabel('w1', LABEL)).toEqual({ ok: true })
+            native.forgetAll = () => { native.checkRoot = new RejectWith('not-consented'); return { ok: true } }
+            const root = open()
+            await shown(root, 'workspace-folder-bound')
+
+            await click(root, text.folderForgetAll)
+            await until(root, () => expect(byId(root, 'workspace-folder-bound')).toBeNull())
+
+            expect(await getFolderConsent('w1')).toBeNull()
+            expect(await getFolderConsent('w2')).toBeNull()
+            expect(configOf()).toEqual({ v: 1 })
+        })
+
+        test('a failed native forget shows the failure text and keeps the bindings', async () => {
+            await bindFolder('w1', SAF_A)
+            native.forgetAll = () => new RejectWith('io')
+            const root = open()
+            await shown(root, 'workspace-folder-bound')
+
+            await click(root, text.folderForgetAll)
+
+            expect((await shown(root, 'workspace-folder-notice')).textContent).toBe(text.folderForgetAllFailed)
+            expect(await getFolderConsent('w1')).toBe(SAF_A)
+        })
+
+        test('persisted:false clears the labels and shows no error text', async () => {
+            await bindFolder('w1', SAF_A)
+            expect(setWorkspaceFolderLabel('w1', LABEL)).toEqual({ ok: true })
+            native.forgetAll = () => { native.checkRoot = new RejectWith('not-consented'); return { ok: true } }
+            const root = open()
+            await shown(root, 'workspace-folder-bound')
+            store.failWrite = (key) => (key === FOLDER_CONSENT_KEY ? new Error('disk full') : null)
+
+            await click(root, text.folderForgetAll)
+            await until(root, () => expect(byId(root, 'workspace-folder-bound')).toBeNull())
+
+            expect(configOf()).toEqual({ v: 1 })
+            expect(byId(root, 'workspace-folder-notice')).toBeNull()
+        })
     })
 })

@@ -55,11 +55,13 @@
         getUtilitySteps,
         getUtilityUsage,
         getUtilityWorkspace,
+        grantsPausedFor,
         isUtilityConversationSaved,
         isUtilityInterrupted,
         isUtilityWorkspaceLocked,
         newUtilityConversation,
         pinUtilitySkill,
+        resolveRunFolder,
         sendUtility,
         setUtilityAssistant,
         setUtilityCap,
@@ -107,7 +109,9 @@
     import AppDataReadingChip from './AppDataReadingChip.svelte'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
+    import { assistantHoldsFolderAccess, refreshFolderGrants } from 'src/ts/manager/assistantFolders.svelte'
     import { openManager } from 'src/ts/manager/managerOpen'
+    import { isPluginModel } from 'src/ts/model/pluginModel'
     import ToolStepList from './ToolStepList.svelte'
     import { hybridEntryVisible, takeUtilityLanding } from './hybridEntry'
     import { utilityOpen } from './utilityGate'
@@ -259,6 +263,34 @@
         utilityConversation.turns.length > 0 && boundWorkspace !== null && !listWorkspaces().some((workspace) => workspace.id === boundWorkspace),
     )
     const readOnly = $derived(utilityConversation.readOnly !== null || workspaceGone)
+    // The folder grants snapshot follows the bound assistant and every run end; the paused line below reads it.
+    $effect(() => {
+        if (boundAssistantId !== null && !running) {
+            void refreshFolderGrants()
+        }
+    })
+    // Whether the run would use the workspace's own folder, resolved as the run resolves it. Unknown (null) while pending.
+    let workspaceFolder = $state<boolean | null>(null)
+    $effect(() => {
+        void running
+        const workspaceId = boundWorkspace
+        workspaceFolder = null
+        if (workspaceId === null) {
+            workspaceFolder = false
+            return
+        }
+        let live = true
+        void resolveRunFolder(workspaceId).then((folder) => {
+            if (live) workspaceFolder = folder.kind !== 'not-bound'
+        })
+        return () => { live = false }
+    })
+    const toolFree = $derived(chosen !== undefined && isPluginModel(chosen.model))
+    const grantsPaused = $derived(grantsPausedFor({ workspaceFolder: workspaceFolder === true, toolFree }))
+    // An assistant that cannot be read has no preset, so the plugin-model reason never resolves for it. The workspace reason does not need a preset, so a bound workspace keeps the line while that assistant's grants remain.
+    const showGrantsLine = $derived(
+        boundAssistantId !== null && assistantHoldsFolderAccess(boundAssistantId) === 'yes' && grantsPaused !== null,
+    )
     const livePlace = (): Place => boundWorkspace === null ? { kind: 'none' } : { kind: 'workspace', id: boundWorkspace }
     function askingTextBefore(index: number): string {
         const before = utilityConversation.turns[index - 1]
@@ -300,6 +332,8 @@
     }
 
     async function bindPick(id: string): Promise<void> {
+        // The confirm text reads the snapshot synchronously, so it is refreshed first.
+        await refreshFolderGrants()
         const result = await bindSavedConversation(conversationId, id, alertConfirm)
         if (result.ok === false && result.reason !== 'declined') {
             noticeFix = null
@@ -690,6 +724,16 @@
                     <li class="min-w-0 break-words" data-testid="utility-server-notice">{serverNotice.text}</li>
                 {/each}
             </ul>
+        {/if}
+
+        {#if showGrantsLine && boundAssistantId !== null}
+            {@const focusAssistantId = boundAssistantId}
+            <button
+                type="button"
+                class="risu-focus-ring min-h-11 w-full rounded-md border border-darkborderc bg-darkbg px-3 py-2 text-left text-sm text-textcolor2 [overflow-wrap:anywhere]"
+                data-testid="utility-grants-paused"
+                onclick={() => openManager({ tab: 'assistants', focusAssistantId, focusFolders: true })}
+            >{grantsPaused === 'workspace' ? language.utility.grantsPaused.workspace : language.utility.grantsPaused.pluginModel}</button>
         {/if}
 
         {#if workspaceGone}

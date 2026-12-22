@@ -21,7 +21,7 @@
 //! monotonic time. A refused create keeps its claim; only a successful create
 //! consumes it.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use super::arming::OnceArm;
 use super::commands::{EmptyReply, Ctx};
-use super::grants_file::{Auto, GrantsStore};
+use super::grants_file::{Auto, GrantsStore, AUTO_CREATE_MAX};
 use super::ident::{self, identity_yes, revalidate_ident, share_conflict, DirIdent, GrantClass, NetView};
 use super::roots::{
     check_pick, check_root, env_idents, env_net_keys, env_share_conflict, protected_by_identity, with_roots_ops,
@@ -44,6 +44,18 @@ pub(crate) const CLAIM_TTL_MS: u64 = 600_000;
 pub(crate) const RUN_MAX: usize = 32;
 pub(crate) const OPEN_GRANTS_MAX: usize = 32;
 const SUBJECT_ID_MAX: usize = 128;
+
+/// Frozen by grants file v2 (MC-15010): the reader's rule for a stored `name`. Never
+/// lower `NAME_MAX` or tighten `valid_name` without a version change, since that makes
+/// saved files unreadable (MC-350). A stricter create-time rule is a second function;
+/// uniqueness is never checked here.
+pub(crate) const NAME_MAX: usize = 128;
+const _: () = assert!(NAME_MAX >= 128);
+
+/// A grant's edited name: 1..=`NAME_MAX` bytes (not characters), no control character.
+pub(crate) fn valid_name(text: &str) -> bool {
+    (1..=NAME_MAX).contains(&text.len()) && !text.chars().any(char::is_control)
+}
 
 /// The managed state beside `RootsLock`.
 pub(crate) type GrantsLock = Mutex<GrantRegistry>;
@@ -263,6 +275,28 @@ pub(crate) enum GrantState {
 // The registry
 // ---------------------------------------------------------------------------
 
+/// The "always" slots of a grant: `changes` allows changes without asking, `delete`
+/// holds the epoch of the delete that is always allowed. Held in memory for every
+/// duration, written only for a Remembered grant.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Always {
+    pub(crate) changes: bool,
+    pub(crate) delete: Option<String>,
+}
+
+impl Always {
+    pub(crate) fn is_empty(&self) -> bool {
+        !self.changes && self.delete.is_none()
+    }
+}
+
+/// What a list reply carries of `Always`.
+#[derive(Debug, PartialEq, Serialize)]
+pub(crate) struct AlwaysView {
+    pub(crate) changes: bool,
+    pub(crate) delete: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Grant {
     pub(crate) id: String,
@@ -279,9 +313,15 @@ pub(crate) struct Grant {
     /// Memory only: the identities of the folder and its ancestors, stored by the last
     /// successful check, for the "around" overlap by identity.
     pub(crate) chain: Option<Vec<DirIdent>>,
-    /// Stored and written back; honoured by nothing in this build and set by no
-    /// command. Dropped when a narrow removes Create, absent after a replace.
+    /// The per-run allowance of automatic creates: `run_open` arms each live handle
+    /// with it, and `step4` spends it. Set by a create, lowered or removed by a
+    /// narrow, dropped when a narrow removes Create and taken from the call by a
+    /// replace.
     pub(crate) auto: Option<Auto>,
+    /// The user's edited name; `None` until edited (the label stands in then).
+    pub(crate) name: Option<String>,
+    /// Dropped when a narrow runs and absent after a replace.
+    pub(crate) always: Always,
 }
 
 #[derive(Debug)]
@@ -308,6 +348,12 @@ struct HandleEntry {
     grant: String,
     rev: u32,
     undo: bool,
+    /// Automatic creates this handle may still make. Armed only by `run_open`, spent
+    /// by `step4` under the lock before any I/O and never refunded; only a narrow
+    /// lowers it.
+    remaining: u32,
+    /// Automatic creates this handle has spent.
+    used: u32,
 }
 
 #[derive(Debug, Default)]
@@ -350,16 +396,37 @@ impl GrantRegistry {
             duration: grant.duration.name(),
             state: grant.state,
             at: grant.at,
+            name: grant.name.clone(),
+            auto: grant.auto,
+            always: AlwaysView { changes: grant.always.changes, delete: grant.always.delete.clone() },
         }
     }
 
-    fn mint_handle(&mut self, run: &str, grant: &Grant, undo: bool) -> String {
+    fn mint_handle(&mut self, run: &str, grant: &Grant, undo: bool, armed: u32) -> String {
         let handle = new_id();
-        self.handles.insert(handle.clone(), HandleEntry { grant: grant.id.clone(), rev: grant.rev, undo });
+        self.handles.insert(
+            handle.clone(),
+            HandleEntry { grant: grant.id.clone(), rev: grant.rev, undo, remaining: armed, used: 0 },
+        );
         if let Some(run) = self.runs.get_mut(run) {
             run.handles.push(handle.clone());
         }
         handle
+    }
+
+    /// A handle's `(remaining, used)` automatic-create counter.
+    #[cfg(test)]
+    pub(crate) fn handle_counter(&self, handle: &str) -> Option<(u32, u32)> {
+        self.handles.get(handle).map(|entry| (entry.remaining, entry.used))
+    }
+
+    /// Forces a handle's `remaining` counter, so a test can reach a step 4 layer that
+    /// the layers before it would otherwise mask.
+    #[cfg(test)]
+    pub(crate) fn set_handle_counter(&mut self, handle: &str, remaining: u32) {
+        if let Some(entry) = self.handles.get_mut(handle) {
+            entry.remaining = remaining;
+        }
     }
 
     fn drop_run(&mut self, run: &str) {
@@ -448,7 +515,9 @@ impl GrantRegistry {
             state: GrantState::Ok,
             ident: Some(claim_ident),
             chain: Some(claim_chain),
-            auto: None,
+            auto: new.auto,
+            name: new.name.map(str::to_owned),
+            always: Always::default(),
         };
         if matches!(grant.duration, Duration::Remembered) {
             let would_be = self.grants.values().filter(|other| other.id != id).chain(std::iter::once(&grant));
@@ -458,7 +527,9 @@ impl GrantRegistry {
         }
         self.claims.remove(at);
         let view = GrantRegistry::view(&grant);
-        let handle = new.run.map(|run| self.mint_handle(run, &grant, false));
+        // A handle made here is never armed: only `run_open` arms, so a re-pick in a
+        // run does not refill what the run's own handle spent.
+        let handle = new.run.map(|run| self.mint_handle(run, &grant, false, 0));
         self.grants.insert(id, grant);
         Ok(CreateReply { grant: view, kept: true, handle })
     }
@@ -477,6 +548,10 @@ struct NewGrant<'a> {
     rights: Rights,
     kind: DurationKind,
     run: Option<&'a str>,
+    /// The edited name only; never derived from the label.
+    name: Option<&'a str>,
+    /// The checked allowance of automatic creates; absent unless the call sent one.
+    auto: Option<Auto>,
 }
 
 // ---------------------------------------------------------------------------
@@ -532,6 +607,9 @@ pub(crate) enum Need {
     Budgeted(Right),
     /// Any one of Create, Modify, Move and Delete; never budgeted.
     AnyWrite,
+    /// An automatic create: Create on a non-undo handle of a grant that is not Once and
+    /// carries `auto`, with the handle's counter above zero. The counter is spent.
+    AutoCreate,
 }
 
 /// The Once budget a step 4 took, for the arm that settles it.
@@ -541,10 +619,11 @@ pub(crate) struct Ticket {
 }
 
 /// Step 4 under `GrantsLock` alone: handle known, grant present at the handle's
-/// revision, the right (unless an undo handle), then the Once budget. Returns the
-/// grant's canon and, when this call took a Once budget, the arm that settles it. The
-/// arm is built right after the lock is released and is never built or dropped under
-/// it.
+/// revision, the right (unless an undo handle), then the Once budget, or for an
+/// automatic create the counter. Returns the grant's canon and, when this call took a
+/// Once budget, the arm that settles it. The arm is built right after the lock is
+/// released and is never built or dropped under it. An automatic create spends one
+/// count here, before the root check and any I/O, and the count is never refunded.
 pub(crate) fn step4<'a>(
     grants: &'a GrantsLock,
     handle: &str,
@@ -554,17 +633,25 @@ pub(crate) fn step4<'a>(
     let (canon, ticket) = {
         let mut registry = lock_grants(grants);
         let entry = registry.handles.get(handle).ok_or(Code::BadHandle)?;
-        let (grant_id, rev, undo) = (entry.grant.clone(), entry.rev, entry.undo);
+        let (grant_id, rev, undo, remaining) = (entry.grant.clone(), entry.rev, entry.undo, entry.remaining);
         let grant = registry.grants.get_mut(&grant_id).filter(|grant| grant.rev == rev).ok_or(Code::GrantExpired)?;
+        let auto_create = matches!(need, Need::AutoCreate);
+        if auto_create && undo {
+            return Err(Code::Invalid);
+        }
         if !undo {
             let allowed = match need {
                 Need::Any => true,
                 Need::One(right) | Need::Budgeted(right) => grant.rights.has(right),
                 Need::AnyWrite => grant.rights.any_write(),
+                Need::AutoCreate => grant.rights.has(Right::Create),
             };
             if !allowed {
                 return Err(Code::NoRight);
             }
+        }
+        if auto_create && (matches!(grant.duration, Duration::Once { .. }) || grant.auto.is_none() || remaining == 0) {
+            return Err(Code::Invalid);
         }
         // Every allocation happens before the budget write, which is the last
         // statement of the section.
@@ -580,6 +667,12 @@ pub(crate) fn step4<'a>(
                 }
                 *budget = Budget::InFlight(budget_token);
                 ticket = Some(Ticket { grant: ticket_grant, token: ticket_token });
+            }
+        }
+        if auto_create {
+            if let Some(entry) = registry.handles.get_mut(handle) {
+                entry.remaining -= 1;
+                entry.used += 1;
             }
         }
         (canon, ticket)
@@ -602,6 +695,9 @@ pub(crate) struct GrantView {
     pub(crate) duration: &'static str,
     pub(crate) state: GrantState,
     pub(crate) at: u64,
+    pub(crate) name: Option<String>,
+    pub(crate) auto: Option<Auto>,
+    pub(crate) always: AlwaysView,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -647,6 +743,8 @@ pub(crate) struct HandleView {
     pub(crate) grant: String,
     pub(crate) handle: String,
     pub(crate) rights: Vec<&'static str>,
+    /// The automatic creates the handle was armed with, or `null` when it is unarmed.
+    pub(crate) auto: Option<u32>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -670,6 +768,17 @@ pub(crate) struct CreateArgs {
     pub(crate) rights: Vec<String>,
     pub(crate) duration: String,
     pub(crate) run: Option<String>,
+    /// The user's edited name; absent when the user did not edit it.
+    pub(crate) name: Option<String>,
+    /// The per-run allowance of automatic creates; absent when the call sent none.
+    pub(crate) auto: Option<AutoArg>,
+}
+
+/// The page's `auto` of `folder_grant_create`, unchecked.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AutoArg {
+    pub(crate) create: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -788,7 +897,29 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
         {
             return Err(Code::Invalid);
         }
-        let new = NewGrant { claim: &args.claim, subject, rights, kind, run: args.run.as_deref() };
+        if args.name.as_deref().is_some_and(|name| !valid_name(name)) {
+            return Err(Code::Invalid);
+        }
+        // An allowance needs Create to spend and a grant that outlives one run.
+        let auto = match args.auto {
+            None => None,
+            Some(arg) => {
+                let in_range = (1..=u64::from(AUTO_CREATE_MAX)).contains(&arg.create);
+                if !in_range || !rights.has(Right::Create) || kind == DurationKind::Once {
+                    return Err(Code::Invalid);
+                }
+                Some(Auto { create: arg.create as u32 })
+            }
+        };
+        let new = NewGrant {
+            claim: &args.claim,
+            subject,
+            rights,
+            kind,
+            run: args.run.as_deref(),
+            name: args.name.as_deref(),
+            auto,
+        };
         let fold = self.policy.fold;
         // The snapshot and the names are read before any lock, and only for a Network claim.
         let network = lock_grants(self.grants).claims.iter().any(|claim| claim.id == args.claim && claim.net.is_some());
@@ -803,23 +934,167 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
     /// Narrowing away Create drops `auto`. `kept` is whether a remembered grant's new
     /// state is on disk; a failed write leaves the narrowed grant in memory and the
     /// write owed at exit.
+    #[cfg_attr(not(test), allow(dead_code))] // the command goes through `grant_narrow_with`
     pub(crate) fn grant_narrow(&self, grant: &str, rights: &[String]) -> FResult<NarrowReply> {
+        self.grant_narrow_with(grant, rights, None)
+    }
+
+    /// `grant_narrow` with an optional `auto`: a count to lower the allowance to, 0 to
+    /// remove it. A raise, or a nonzero count when the grant has no allowance, is `invalid`; a
+    /// raise goes through a new pick; a count above `AUTO_CREATE_MAX` is `invalid`.
+    /// Those refusals apply only when the new rights keep Create. When they lack
+    /// Create, any `auto`, whatever its value, is ignored and the allowance is dropped
+    /// with the right, so a removal of Create is never refused for its `auto`. When
+    /// the rights equal the current ones and `auto` is sent with Create kept, only the
+    /// allowance changes: the revision and `always` stay, so a live handle keeps
+    /// working and its remaining count is lowered to what the new count leaves after
+    /// the creates it has spent.
+    pub(crate) fn grant_narrow_with(&self, grant: &str, rights: &[String], auto: Option<u64>) -> FResult<NarrowReply> {
         let rights = Rights::parse(rights)?;
+        let auto = auto.filter(|_| rights.has(Right::Create));
+        if auto.is_some_and(|count| count > u64::from(AUTO_CREATE_MAX)) {
+            return Err(Code::Invalid);
+        }
         with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
             let found = registry.grants.get_mut(grant).ok_or(Code::GrantExpired)?;
             if !rights.within(found.rights) {
                 return Err(Code::Invalid);
             }
+            let next = match auto {
+                None => found.auto,
+                Some(count) => {
+                    if count > u64::from(found.auto.map_or(0, |current| current.create)) {
+                        return Err(Code::Invalid);
+                    }
+                    (count > 0).then(|| Auto { create: count as u32 })
+                }
+            };
+            if auto.is_some() && rights == found.rights {
+                let changed = next != found.auto;
+                found.auto = next;
+                let (id, rev) = (found.id.clone(), found.rev);
+                let remembered = matches!(found.duration, Duration::Remembered);
+                let view = GrantRegistry::view(found);
+                let allowed = next.map_or(0, |value| value.create);
+                for entry in registry.handles.values_mut() {
+                    if entry.grant == id && !entry.undo && entry.rev == rev {
+                        entry.remaining = entry.remaining.min(allowed.saturating_sub(entry.used));
+                    }
+                }
+                let kept = !(remembered && changed) || registry.store.persist(registry.grants.values(), self.ops);
+                return Ok(NarrowReply { grant: view, kept });
+            }
             found.rights = rights;
             if !rights.has(Right::Create) {
                 found.auto = None;
+            } else {
+                found.auto = next;
             }
+            found.always = Always::default();
             found.rev = found.rev.wrapping_add(1);
             let remembered = matches!(found.duration, Duration::Remembered);
             let view = GrantRegistry::view(found);
             let kept = !remembered || registry.store.persist(registry.grants.values(), self.ops);
             Ok(NarrowReply { grant: view, kept })
         })
+    }
+
+    /// Sets one "always" slot of a grant through a live handle of its current revision.
+    /// `changes` takes no epoch; `delete` takes the epoch of the delete (32 lower-case
+    /// hex digits) and replaces an earlier one. A Remembered grant is written first and
+    /// changes in memory only when the write succeeded (`not-saved` otherwise, memory
+    /// unchanged); any other duration is memory only. The revision never moves, so a
+    /// live handle stays valid.
+    pub(crate) fn grant_always_set(&self, handle: &str, slot: &str, epoch: Option<&str>) -> FResult<KeptReply> {
+        match (slot, epoch) {
+            ("changes", None) => {}
+            ("delete", Some(epoch)) if is_id(epoch) => {}
+            _ => return Err(Code::Invalid),
+        }
+        if !is_id(handle) {
+            return Err(Code::BadHandle);
+        }
+        let needed = if slot == "changes" { None } else { Some(Right::Delete) };
+        with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
+            let entry = registry.handles.get(handle).ok_or(Code::BadHandle)?;
+            if entry.undo {
+                return Err(Code::BadHandle);
+            }
+            let (id, rev) = (entry.grant.clone(), entry.rev);
+            let found = registry.grants.get(&id).filter(|grant| grant.rev == rev).ok_or(Code::GrantExpired)?;
+            if matches!(found.duration, Duration::Once { .. }) {
+                return Err(Code::Invalid);
+            }
+            let allowed = match needed {
+                Some(right) => found.rights.has(right),
+                None => found.rights.has(Right::Create) || found.rights.has(Right::Modify) || found.rights.has(Right::Move),
+            };
+            if !allowed {
+                return Err(Code::NoRight);
+            }
+            let mut always = found.always.clone();
+            match epoch {
+                Some(epoch) => always.delete = Some(epoch.to_owned()),
+                None => always.changes = true,
+            }
+            if matches!(found.duration, Duration::Remembered) {
+                if !registry.store.writable() {
+                    return Err(Code::NotSaved);
+                }
+                let mut clone = found.clone();
+                clone.always = always;
+                let would_be = registry.grants.values().filter(|other| other.id != id).chain(std::iter::once(&clone));
+                if !registry.store.persist(would_be, self.ops) {
+                    return Err(Code::NotSaved);
+                }
+                if let Some(stored) = registry.grants.get_mut(&id) {
+                    stored.always = clone.always;
+                }
+            } else if let Some(stored) = registry.grants.get_mut(&id) {
+                stored.always = always;
+            }
+            Ok(KeptReply { kept: true })
+        })
+    }
+
+    /// Clears "always" slots of a grant (`None` clears both). No handle, no revision
+    /// move; an unknown grant is already clear. A Remembered grant that changed is
+    /// written, and a failed write leaves memory cleared and the write owed at exit
+    /// (`kept` is the write's result).
+    pub(crate) fn grant_always_clear(&self, grant: &str, slot: Option<&str>) -> FResult<KeptReply> {
+        if !matches!(slot, None | Some("changes") | Some("delete")) {
+            return Err(Code::Invalid);
+        }
+        Ok(with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
+            let Some(found) = registry.grants.get_mut(grant) else {
+                return KeptReply { kept: true };
+            };
+            let before = found.always.clone();
+            if slot != Some("delete") {
+                found.always.changes = false;
+            }
+            if slot != Some("changes") {
+                found.always.delete = None;
+            }
+            let changed = found.always != before && matches!(found.duration, Duration::Remembered);
+            let kept = !changed || registry.store.persist(registry.grants.values(), self.ops);
+            KeptReply { kept }
+        }))
+    }
+
+    /// Clears the `delete` slot of every grant and keeps `changes`; writes only when a
+    /// Remembered grant changed.
+    pub(crate) fn grants_clear_delete_always(&self) -> KeptReply {
+        let kept = with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
+            let mut changed = false;
+            for grant in registry.grants.values_mut() {
+                if grant.always.delete.take().is_some() && matches!(grant.duration, Duration::Remembered) {
+                    changed = true;
+                }
+            }
+            !changed || registry.store.persist(registry.grants.values(), self.ops)
+        });
+        KeptReply { kept }
     }
 
     /// An unknown grant is already gone.
@@ -925,6 +1200,8 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
         if registry.runs.len() >= RUN_MAX {
             return Err(Code::RunLimit);
         }
+        // One armed handle per grant per run: a repeated id mints an unarmed handle.
+        let mut armed_ids: HashSet<&str> = HashSet::new();
         let run = new_id();
         registry.runs.insert(run.clone(), Run { subject: subject.clone(), handles: Vec::new(), undo });
         let mut handles = Vec::new();
@@ -949,8 +1226,9 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
             };
             match outcome {
                 Ok(grant) => {
-                    let handle = registry.mint_handle(&run, &grant, undo);
-                    handles.push(HandleView { grant: id.clone(), handle, rights: grant.rights.names() });
+                    let armed = if undo || !armed_ids.insert(id.as_str()) { None } else { grant.auto.map(|auto| auto.create) };
+                    let handle = registry.mint_handle(&run, &grant, undo, armed.unwrap_or(0));
+                    handles.push(HandleView { grant: id.clone(), handle, rights: grant.rights.names(), auto: armed });
                 }
                 Err(code) => refused.push(Refused { grant: id.clone(), code: code.as_str() }),
             }

@@ -328,19 +328,31 @@ describe('F26/F27 a bound folder that cannot be found', () => {
 })
 
 describe('F19 / F28 where no folder is used', () => {
-    test('F19 android: a run reads no consent, sends no folder command, offers no folder tool and shows no toast', async () => {
-        await bindFolder('w1', CANON)
+    const SAF = `saf:${'a1'.repeat(16)}`
+
+    test('F19 android (S3): a run with a saf binding checks the root and offers the folder read and write tools, with no toast', async () => {
         useOs('android')
-        const reads = vi.spyOn(store, 'read')
+        await bindFolder('w1', SAF)
         setUtilityWorkspace('w1')
 
         await sendUtility('p1', 'go')
 
-        expect(await resolveRunFolder('w1')).toEqual({ kind: 'unavailable' })
-        expect(fw.calls).toEqual([])
-        expect(reads).not.toHaveBeenCalled()
-        expect(folderTools()).toEqual([])
+        expect(checkRoots().length).toBeGreaterThan(0)
+        expect(folderTools()).toEqual(FOLDER_NAMES)
         expect(h.toast).not.toHaveBeenCalled()
+    })
+
+    test.each(['root-revoked', 'root-missing'])('F19 android (S2): a saf root that answers %s gives the folder-missing toast and no folder tool (MC-14733)', async (code) => {
+        useOs('android')
+        await bindFolder('w1', SAF)
+        answerCheckRoot(new RejectWith(code))
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(await resolveRunFolder('w1')).toMatchObject({ kind: 'missing' })
+        expect(h.toast).toHaveBeenCalledWith(language.utility.folderNotFoundNotice)
+        expect(folderTools()).toEqual([])
     })
 
     test('a read-only storage mode is unavailable and reads no consent', async () => {

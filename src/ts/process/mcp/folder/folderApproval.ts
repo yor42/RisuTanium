@@ -81,6 +81,8 @@ export type FolderBinding = {
     readonly preMode?: number | null
     readonly afterBytes: Uint8Array | null
     readonly undo: FolderUndoMode
+    /** The target folder is an Android phone folder (a `saf:` canon), where a write overwrites the file in place. Set by the gate for every op. */
+    readonly inPlaceRoot: boolean
     /** The matches an edit replaces; null for every other tool. */
     readonly replacements: number | null
 }
@@ -289,6 +291,10 @@ export const FOLDER_SYNC_FOLDER_TEXT = 'This is the folder the app syncs backups
 export const FOLDER_COPY_FAILED_TEXT = 'A copy of the file for Undo could not be saved, so nothing was written.'
 export const FOLDER_UNKNOWN_TEXT = 'The folder did not answer, so the file may or may not have changed. Read it before trying again.'
 export const FOLDER_DESTINATION_EXISTS_TEXT = 'A file already exists at the destination; nothing was moved.'
+export const FOLDER_CASE_ONLY_RENAME_TEXT = "Renaming only the letter case isn't possible here. Rename through a temporary name."
+/** What the model is told of a write that landed but could not be verified; the second sentence is left out when no Undo copy was kept. */
+export const FOLDER_UNVERIFIED_TEXT = "The file was written but couldn't be verified."
+export const FOLDER_UNVERIFIED_UNDO_TEXT = `${FOLDER_UNVERIFIED_TEXT} Undo can restore the earlier version.`
 export const FOLDER_TOO_LARGE_TEXT = JSON.stringify({ error: 'The file is too large to change.', code: 'too-large' })
 export const FOLDER_BINARY_TEXT = JSON.stringify({ error: 'The file is not text.', code: 'binary' })
 
@@ -298,12 +304,17 @@ export function folderPlainContent(text: string): RPCToolCallContent[] {
 
 const plain = folderPlainContent
 
+/** What the model is told when a granted folder's handle ended or was dropped mid-reply: the call did not run, and the reply goes on without it. */
+export function folderChangedContent(name: string): RPCToolCallContent[] {
+    return plain(`Tool ${name} was not run: access to that folder changed during this reply. Continue without it.`)
+}
+
 /**
  * The answer to the codes the read and the write path tell the model alike: a missing name and a name that differs only in
  * case or form read alike, a link, floor or invalid name reads like a deny rule, a missing root is a missing folder, and a
- * consent the device no longer holds is no folder. A handle the page no longer holds, or whose grant ended, is no folder; a
- * right the access lacks or a once-use already spent is told as not allowed; a grant whose folder was replaced is a missing
- * folder. `null` for every other code, which each path words for itself.
+ * consent the device no longer holds is no folder. A handle the page no longer holds, or whose grant ended, is told as folder
+ * access that changed (`folderChangedContent`); a right the access lacks or a once-use already spent is told as not allowed; a
+ * grant whose folder was replaced is a missing folder. `null` for every other code, which each path words for itself.
  */
 export function folderSharedCodeContent(name: string, code: FolderCode): RPCToolCallContent[] | null {
     switch (code) {
@@ -315,14 +326,15 @@ export function folderSharedCodeContent(name: string, code: FolderCode): RPCTool
         case 'invalid':
             return denyListedToolContent(name)
         case 'root-missing':
+        case 'root-revoked':
         case 'identity-changed':
             return folderMissingToolContent(name)
         case 'not-consented':
         case 'folder-unsupported':
+            return refusedToolContent(name)
         case 'bad-handle':
         case 'grant-expired':
-        case 'root-revoked':
-            return refusedToolContent(name)
+            return folderChangedContent(name)
         case 'no-right':
         case 'once-used':
             return plain(FOLDER_NOT_ALLOWED_TEXT)
@@ -337,9 +349,9 @@ export function folderSharedCodeContent(name: string, code: FolderCode): RPCTool
  * How a call ended when the native side answered a coded refusal (MC-9284, Q2): a link, floor or invalid name is a floor
  * refusal, a missing root is a missing folder, a consent the device no longer holds is no folder, and `changed` is a refusal
  * with no reason that never counts toward the run's error cap. Every grant-era code is a refusal too and never counts toward
- * the cap: a handle that is gone or ended is no folder, a missing right or a spent once-use is a floor refusal, a replaced
- * folder is a missing folder, and the codes only a pick, create or run open answer carry no reason. Every other code is a
- * failed call.
+ * the cap: a handle that is gone or ended is a folder whose access changed, a missing right or a spent once-use is a floor
+ * refusal, a replaced folder is a missing folder, and the codes only a pick, create or run open answer carry no reason. Every
+ * other code is a failed call.
  */
 export function folderCodeTag(code: FolderCode): StepTag {
     switch (code) {
@@ -351,14 +363,15 @@ export function folderCodeTag(code: FolderCode): StepTag {
         case 'sync-folder':
             return { outcome: 'refused', reason: 'floor' }
         case 'root-missing':
+        case 'root-revoked':
         case 'identity-changed':
             return { outcome: 'refused', reason: 'folder-missing' }
         case 'not-consented':
         case 'folder-unsupported':
+            return { outcome: 'refused', reason: 'no-folder' }
         case 'bad-handle':
         case 'grant-expired':
-        case 'root-revoked':
-            return { outcome: 'refused', reason: 'no-folder' }
+            return { outcome: 'refused', reason: 'folder-changed' }
         case 'changed':
         case 'claim-gone':
         case 'overlap':

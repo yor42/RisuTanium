@@ -41,3 +41,7 @@ src/ts/process/tests/archiveCapture/*.json text eol=lf
 src-tauri/gen/android/app/src/test/resources/app-update-v1/** text eol=lf
 # The bundled skills are shipped text pinned by golden hashes: they stay LF in every checkout.
 src/ts/skills/bundled/** text eol=lf
+# The vendored Voyage tokenizer is pinned by the hash in its SOURCE.md: no checkout may rewrite its bytes.
+public/token/voyage/tokenizer.json -text
+# The grants file fixtures are pinned byte for byte (no newline, no conversion) in every checkout.
+src-tauri/tests/fixtures/grants-v*.json -text

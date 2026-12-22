@@ -73,7 +73,7 @@ if ((m = j.match(/^shell pidof (\S+)$/))) {
   const toRe = (p) => {
     const q = p.replace(/'\\''/g, "'")
     const rest = q.replace(/\[\^>\]|\[\^"\]|\[0-9\]|\[123\]|\[a-z\.\]|\\\.|\\\[|\\\]|\*/g, '')
-    if (!/^[A-Za-z0-9_:\/="\- ,<>'\u0080-￿]*$/.test(rest)) unsupported()
+    if (!/^[A-Za-z0-9_:\/="\- ,<>'&;\u0080-￿]*$/.test(rest)) unsupported()
     return new RegExp(q, 'g')
   }
   const xml = readFileSync(fixture, 'utf8')

@@ -504,6 +504,55 @@ describe('regression reproducers: the finish reason of a streamed reply', () => 
     })
 })
 
+describe('a streamed continue of a message without generation info', () => {
+    function installInfolessReply(): void {
+        installDb([makeCharacter('char-0', [makeChat('chat-origin', [
+            msg('user', 'q0'),
+            { role: 'char', data: 'Cut', time: 2, chatId: 'reply-1' } as unknown as Message,
+        ])])])
+        selectedCharID.set(0)
+    }
+
+    test('it ends with the send generation info and the stop reason', async () => {
+        installInfolessReply()
+        const source = eagerProducer()
+        requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: source.result })
+        const sent = sendChat(-1, { continue: true }).catch((error: unknown) => error)
+        await until(() => requestChatDataMock.mock.calls.length > 0, 'the request')
+        source.push(' off', { __finish_reason: 'length' })
+        await settle()
+        source.close()
+        expect(await sent).toBe(true)
+
+        const info = originChat().message.at(-1)?.generationInfo
+        expect(info).toBeDefined()
+        expect(info).toMatchObject({ generationId: expect.any(String), stopReason: 'length', truncated: true })
+        expect(info).toHaveProperty('inputTokens')
+    })
+
+    test('a continue that is stopped before the write leaves the message without generation info', async () => {
+        installInfolessReply()
+        const source = eagerProducer()
+        const stop = new AbortController()
+        requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: source.result })
+        const sent = sendChat(-1, { continue: true, signal: stop.signal }).catch((error: unknown) => error)
+        await until(() => requestChatDataMock.mock.calls.length > 0, 'the request')
+        source.push(' off')
+        await settle()
+        stop.abort()
+        source.close()
+        await sent
+
+        expect(originChat().message.at(-1)?.generationInfo).toBeUndefined()
+    })
+
+    test('guard: a send that is not a continue still writes its generation info on the pushed reply, as before', async () => {
+        expect(await streamOnce(['Hello', { __finish_reason: 'stop' }])).toBe(true)
+        expect(replyInfo()).toMatchObject({ stopReason: 'stop', truncated: false })
+        expect(replyInfo()).toHaveProperty('generationId')
+    })
+})
+
 describe('regression reproducers: the finish reason of a non-streamed reply', () => {
     test('R5 a success that carries finishReason stores the same two fields', async () => {
         installOneCharacterWorld()

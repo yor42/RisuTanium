@@ -212,6 +212,7 @@ fn exec<F: FolderWriteFs>(ctx: &Ctx<'_, F, RealOps>, rec: &WriteRecord, root: &s
                 tmp: tmp.clone(),
                 size: body.len() as u64,
                 mode: *mode,
+                auto: false,
             };
             let header = serde_json::to_string(&args).unwrap();
             let c = prepare_write(true, Some(&header), &InvokeBody::Raw(body.clone()))?;
@@ -1089,6 +1090,7 @@ fn good_args() -> WriteArgs {
         tmp: tmp(1),
         size: 3,
         mode: None,
+        auto: false,
     }
 }
 
@@ -1129,6 +1131,74 @@ fn folder_rw3_the_sync_seams_refuse_before_any_io() {
         let remove = RemoveTempArgs { root: Some("/r".into()), handle: None, dir: "".into(), tmp: tmp(1), token: bad.into() };
         assert_eq!(prepare_args(true, "folder_remove_temp", remove).err(), Some("invalid".into()), "{bad:?}");
     }
+}
+
+fn b64_body(bytes: &[u8]) -> InvokeBody {
+    use base64::Engine as _;
+    InvokeBody::Json(json!({ "bodyBase64": base64::engine::general_purpose::STANDARD.encode(bytes) }))
+}
+
+#[test]
+fn folder_rw3b_an_android_base64_body_is_the_same_call_as_the_raw_bytes() {
+    let header = write_header(&good_args());
+    // (i) the same bytes in every encoding are one call: token, fingerprint and decoded body.
+    let raw = prepare_write(true, Some(&header), &InvokeBody::Raw(b"abc".to_vec())).unwrap();
+    let array = prepare_write(true, Some(&header), &InvokeBody::Json(json!([97, 98, 99]))).unwrap();
+    let based = prepare_write(true, Some(&header), &b64_body(b"abc")).unwrap();
+    assert_eq!((based.token.clone(), based.fp, based.body.clone()), (raw.token.clone(), raw.fp, raw.body.clone()));
+    assert_eq!((based.token.clone(), based.fp), (array.token.clone(), array.fp));
+    // (ii) every padding case decodes exactly, with its size matched.
+    for bytes in [&b""[..], b"a", b"ab", b"abc", &[0xfb, 0xef, 0xff]] {
+        let sized = write_header(&WriteArgs { size: bytes.len() as u64, ..good_args() });
+        let call = prepare_write(true, Some(&sized), &b64_body(bytes)).unwrap();
+        assert_eq!(call.body, bytes, "{bytes:?}");
+    }
+    // (iii) the size header is checked against the decoded bytes, not the text.
+    for size in [2, 4] {
+        let wrong = write_header(&WriteArgs { size, ..good_args() });
+        assert_eq!(prepare_write(true, Some(&wrong), &b64_body(b"abc")).err(), Some("invalid".into()), "size {size}");
+    }
+    // (iv) only canonical standard base64 in an object with exactly the one field.
+    let text = |value: serde_json::Value| InvokeBody::Json(value);
+    for bad in [
+        text(json!({ "bodyBase64": "YWJ" })),
+        text(json!({ "bodyBase64": "!!" })),
+        text(json!({ "bodyBase64": "-_-_" })),
+        text(json!({ "bodyBase64": "YQ" })),
+        text(json!({ "bodyBase64": "YWJj", "extra": 1 })),
+        text(json!({ "other": "YWJj" })),
+        text(json!({ "bodyBase64": 7 })),
+        text(json!({})),
+    ] {
+        assert_eq!(prepare_write(true, Some(&header), &bad).err(), Some("invalid".into()), "{bad:?}");
+    }
+    let sized = write_header(&WriteArgs { size: 3, ..good_args() });
+    let plus_slash = prepare_write(true, Some(&sized), &text(json!({ "bodyBase64": "++//" }))).unwrap();
+    assert_eq!(plus_slash.body, vec![0xfb, 0xef, 0xff], "the standard alphabet decodes");
+    // (v) an encoded length over the chunk cap is refused.
+    let too_long = "A".repeat(crate::chunked_io::MAX_CHUNK_BYTES / 3 * 4 + 5);
+    assert_eq!(prepare_write(true, Some(&header), &text(json!({ "bodyBase64": too_long }))).err(), Some("invalid".into()));
+}
+
+#[test]
+fn folder_rw3c_a_replayed_token_runs_once_whichever_body_encoding_carried_it() {
+    let header = write_header(&good_args());
+    let rec = Arc::new(WriteRecord::with_capacity(8));
+    let owner = super::outstanding::Outstanding::new();
+    let runs = Arc::new(AtomicUsize::new(0));
+    let body = |runs: Arc<AtomicUsize>| {
+        move |_: WriteArgs, _: Vec<u8>| -> Result<WriteReply, super::Code> {
+            runs.fetch_add(1, Ordering::SeqCst);
+            Ok(WriteReply::Flushed { flushed: true })
+        }
+    };
+    let first = prepare_write(true, Some(&header), &InvokeBody::Raw(b"abc".to_vec())).unwrap();
+    let second = prepare_write(true, Some(&header), &b64_body(b"abc")).unwrap();
+    let a = tauri::async_runtime::block_on(super::commands::settle_write_with(rec.clone(), first, owner.enter(), body(runs.clone())));
+    let b = tauri::async_runtime::block_on(super::commands::settle_write_with(rec, second, owner.enter(), body(runs.clone())));
+    assert_eq!((a, b), (Ok(WriteReply::Flushed { flushed: true }), Ok(WriteReply::Flushed { flushed: true })));
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+    assert_eq!(owner.count(), 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1356,6 +1426,7 @@ fn reply_json(reply: &Result<WriteReply, String>) -> Value {
     match reply {
         Ok(WriteReply::Flushed { flushed }) => json!({ "flushed": flushed }),
         Ok(WriteReply::Removed { removed, flushed }) => json!({ "removed": removed, "flushed": flushed }),
+        Ok(WriteReply::Written { flushed, verified }) => json!({ "flushed": flushed, "verified": verified }),
         Err(code) => json!({ "code": code }),
     }
 }

@@ -45,6 +45,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 vi.mock(import('src/ts/model/modellist'), () => ({
     LLMFormat: { Anthropic: 1, OpenAICompatible: 2, VertexAIGemini: 3, GoogleCloud: 4, Other: 99 },
     getModelInfo: (id: string) => ({ format: id.startsWith('supported') ? 2 : 99 }),
+    isResolvedModelId: (id: string) => id !== 'pluginmodel:::gone',
 }) as unknown as typeof import('src/ts/model/modellist'))
 
 vi.mock(import('src/ts/process/request/request'), () => ({
@@ -210,12 +211,31 @@ describe('IrisModal overlay parts', () => {
         expect(outline(target)).toBe('modal-iris(modal-close modal-action modal-frame(modal-action modal-title modal-body(modal-text modal-text) modal-controls(modal-field modal-action)))')
     })
 
-    test('a plugin model shows the plugin notice in the same text part', async () => {
+    test('U4 a registered plugin model shows the plugin notice in the same text part, without the red rule, and Send is enabled', async () => {
         const target = await mountIris({ subModel: 'pluginmodel:::probe' })
         const notice = byText(target, 'div', language.iris.pluginModelNoTools)
         expect(partOf(notice)).toBe('modal-text')
         expect(notice.parentElement).toBe(dialogueOf(target))
+        expect(notice.className).not.toContain('draculared')
         expect(target.textContent).not.toContain(language.iris.unsupportedModel)
+        const field = target.querySelector('input[type="text"]') as HTMLInputElement
+        field.value = 'hello'
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        flushSync()
+        expect((byText(target, 'button', language.uiCommon.send) as HTMLButtonElement).disabled).toBe(false)
+    })
+
+    test('Q1-T an unregistered plugin model shows the provider-not-found notice with the red rule and Send stays disabled', async () => {
+        const target = await mountIris({ subModel: 'pluginmodel:::gone' })
+        const notice = byText(target, 'div', language.pluginProviderNotFound)
+        expect(partOf(notice)).toBe('modal-text')
+        expect(notice.className).toContain('draculared')
+        expect(target.textContent).not.toContain(language.iris.pluginModelNoTools)
+        const field = target.querySelector('input[type="text"]') as HTMLInputElement
+        field.value = 'hello'
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        flushSync()
+        expect((byText(target, 'button', language.uiCommon.send) as HTMLButtonElement).disabled).toBe(true)
     })
 
     test('guard: another unsupported format shows no plugin notice', async () => {

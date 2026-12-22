@@ -387,6 +387,9 @@ describe('a workspace-free Hybrid or Utility run on an Anthropic model offers an
         h.canNotify = can
         try {
             h.script.push(reply(text('done')))
+            // The conversation module loads the notify probe by an unawaited dynamic import; wait for it so the send reads the mock.
+            await import('../schedules/pageCanNotify')
+            await new Promise((done) => setTimeout(done, 0))
             await sendUtility()
             const names = (h.fetches[0].body.tools as Array<{ name: string }>).map((tool) => tool.name)
             expect(names).toEqual(can ? [...OFFERED_NAMES, 'propose_reminder'] : OFFERED_NAMES)

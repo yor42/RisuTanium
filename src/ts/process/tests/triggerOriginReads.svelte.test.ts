@@ -968,6 +968,78 @@ describe('getCharacterLastMessage/getUserLastMessage read the origin chat, acros
     })
 })
 
+describe('Lua getCharacterFirstMessage and the last-message fallback read the origin owner\'s greetings', () => {
+    test('getCharacterFirstMessage(id, index) returns the origin owner\'s alternate greeting, after a switch during an await', async () => {
+        const char = makeCharacter('char-altgreet', { firstMessage: 'first', alternateGreetings: ['alt 0', 'alt 1'] })
+        const other = makeCharacter('char-altgreet-other', { firstMessage: 'other-first', alternateGreetings: ['other alt 0', 'other alt 1'] })
+        installDb([char, other])
+        selectedCharID.set(0)
+        const chat = char.chats[0]
+
+        char.triggerscript.push(trig('m', 'output', [{
+            type: 'triggerlua',
+            code: [
+                'onOutput = async(function(id)',
+                '  alertInput(id, "wait"):await()',
+                '  setState(id, "plain", getCharacterFirstMessage(id))',
+                '  setState(id, "minus1", getCharacterFirstMessage(id, -1))',
+                '  setState(id, "alt1", getCharacterFirstMessage(id, 1))',
+                '  setState(id, "high", getCharacterFirstMessage(id, 5))',
+                '  setState(id, "minus2", getCharacterFirstMessage(id, -2))',
+                '  setState(id, "frac", getCharacterFirstMessage(id, 0.5))',
+                'end)',
+            ].join('\n'),
+        }]))
+
+        const { reached, releaseGate } = makeAlertGate()
+        const handle = beginWork(char, chat)!
+        const p = runTrigger(char, 'output', { chat, origin: handle.origin } as never)
+        await reached
+        selectedCharID.set(1)
+        releaseGate()
+        await p
+        handle.end()
+
+        const read = (key: string) => JSON.parse(chat.scriptstate[`$__${key}`] as string)
+        expect(read('plain')).toBe('first')
+        expect(read('minus1')).toBe('first')
+        expect(read('alt1')).toBe('alt 1')
+        expect(read('high')).toBe('')
+        expect(read('minus2')).toBe('')
+        expect(read('frac')).toBe('')
+    })
+
+    test('getCharacterLastMessage falls back to the chat\'s selected greeting when no char message exists', async () => {
+        const run = async (name: string, fmIndex: number, message: unknown[]) => {
+            const char = makeCharacter(name, {
+                firstMessage: 'first',
+                alternateGreetings: ['alt 0', 'alt 1'],
+                chats: [makeChat(`${name}-chat`, { fmIndex, message })],
+            })
+            installDb([char])
+            selectedCharID.set(0)
+            const chat = char.chats[0]
+            char.triggerscript.push(trig('m', 'output', [{
+                type: 'triggerlua',
+                code: [
+                    'onOutput = async(function(id)',
+                    '  setState(id, "lastmsg", getCharacterLastMessage(id))',
+                    'end)',
+                ].join('\n'),
+            }]))
+            const handle = beginWork(char, chat)!
+            await runTrigger(char, 'output', { chat, origin: handle.origin } as never)
+            handle.end()
+            return JSON.parse(chat.scriptstate['$__lastmsg'] as string)
+        }
+
+        expect(await run('char-fm-selected', 1, [])).toBe('alt 1')
+        expect(await run('char-fm-stale', 9, [])).toBe('first')
+        expect(await run('char-fm-default', -1, [])).toBe('first')
+        expect(await run('char-fm-message', 1, [{ role: 'char', data: 'a char message' }])).toBe('a char message')
+    })
+})
+
 describe('Lua loadLoreBooksMain reads the origin\'s lorebook, across a switch', () => {
     test('loadLoreBooksMain returns the origin\'s lorebook, and a keep_activate_after_match entry marks the origin (unselected) character for save', async () => {
         const origin = makeCharacter('char-origin-loadlore', {

@@ -95,10 +95,12 @@ export function openAIChatStreamTransform(
 
     // Folds one line into `state`. A `[DONE]` line emits at once: 'done' when that completed, 'threw' when
     // the emission threw (the throw is swallowed and the state is unchanged).
-    const applyLine = (data:string, state:OpenAIStreamState, control:TransformStreamDefaultController<StreamResponseChunk>):'done'|'threw'|'line' => {
-        if(data.startsWith("data: ")){
+    // A line takes one optional space after `data:` and loses one trailing CR (CRLF streams); LF stays the only line end.
+    const applyLine = (rawLine:string, state:OpenAIStreamState, control:TransformStreamDefaultController<StreamResponseChunk>):'done'|'threw'|'line' => {
+        const data = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
+        if(data.startsWith("data:")){
             try {
-                const rawChunk = data.replace("data: ", "")
+                const rawChunk = data.slice(data.charAt(5) === " " ? 6 : 5)
                 if(rawChunk === "[DONE]"){
                     try {
                         emit(state, control)

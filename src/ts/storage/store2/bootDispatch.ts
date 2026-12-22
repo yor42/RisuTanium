@@ -151,6 +151,10 @@ export interface Store2DispatchDeps {
     previousCompute?: (tree: StoredTree) => PreviousEncoding
     /** The device-local flag of a tree whose acknowledged encoding failed to build; the page's `localStorage` by default (the tests' seam). */
     previousHint?: DeferredPreviousHint
+    /** True for the runner page: its save loop never commits. */
+    runner?: boolean
+    /** True for the runner page: only row 5 (an existing store2 profile) opens; every other decision stops as `runner-refused`. */
+    openOnly?: boolean
 }
 
 /** The state a round hands the next: open a new session and classify again. */
@@ -442,6 +446,7 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
                 ? {
                     lineage: { base: baselineOf(seed, manifestKey) },
                     fastForward: createFastForward({ backend, kind: session.kind, lists, env: keyEnv, flushDigests: () => flushDigests() }),
+                    ...(deps.runner === true ? { noCommit: true } : {}),
                 }
                 : {}),
         }
@@ -768,6 +773,11 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
 
     async function round(session: Store2Session, roundLeft: boolean): Promise<Round> {
         const decision = session.decision
+        // The runner page opens an existing store2 profile and does nothing else: every other decision, read-only and blocked
+        // ones included, stops before any seed, conversion, marker clear or offer runs.
+        if (deps.openOnly === true && ('reason' in decision || decision.row !== 5)) {
+            return stop('runner-refused', 'The runner page opens an existing store2 profile only.')
+        }
         // The decisions that carry a `reason`: a blocked classification (row 1 or none) and a read-only session.
         if ('reason' in decision) {
             if (decision.mode === 'read-only') {

@@ -267,6 +267,28 @@ describe('V3 setCharacterToIndex (S11, S20)', () => {
     })
 })
 
+describe('V3 setCharacterToIndex refuses chats and messages the save codec refuses (SA1)', () => {
+    const goodChat = () => ({ id: 'c1', name: 'c', note: '', localLore: [], message: [{ role: 'user', data: 'x', time: 1 }] })
+    const character = (chats: unknown): Entry => ({ chaId: 'b', name: 'B edited', type: 'character', chats })
+
+    test.each<[string, unknown]>([
+        ['chats that is an object', {}],
+        ['a chat slot that is null', [goodChat(), null]],
+        ['message that is an object', [{ ...goodChat(), message: {} }]],
+        ['a message slot that is a string', [{ ...goodChat(), message: ['x'] }]],
+    ])('(R) rejects %s and leaves the slot as it was', async (_label, chats) => {
+        await expect(api().setCharacterToIndex(1, character(chats))).rejects.toThrow(/chats/)
+        expect(live()[1].name).toBe('B')
+        expect(live()[1].chats).toEqual([])
+    })
+
+    test('(G) chats absent, null, empty or with an empty message list are accepted', async () => {
+        for (const chats of [undefined, null, [], [{ id: 'c1', name: 'c' }], [{ id: 'c1', message: null }], [{ id: 'c1', message: [] }], [goodChat()]]) {
+            await expect(api().setCharacterToIndex(1, character(chats))).resolves.toBeUndefined()
+        }
+    })
+})
+
 // NEW-charorder: a character written into a slot under another id takes the replaced one's place in the order.
 // `checkCharOrder` is mocked here, so the order these tests see is the swap's alone.
 describe('V3 setCharacterToIndex keeps the place of the replaced character in the order', () => {

@@ -1,12 +1,14 @@
 <script lang="ts">
-    import { onMount } from 'svelte'
+    import { onDestroy, onMount, untrack } from 'svelte'
     import { CodeXmlIcon, ListOrderedIcon, PlusIcon, RefreshCwIcon } from '@lucide/svelte'
     import { language } from '../../lang'
     import { fillLang } from '../../lang/fill'
     import { alertError, alertNormal, alertSelect } from '../../ts/alert'
     import { hotReloadPluginFiles } from '../../ts/plugins/apiV3/developMode'
     import { pluginAliasIndex } from '../../ts/plugins/pluginMeta'
-    import { importPlugin } from '../../ts/plugins/plugins.svelte'
+    import { dropGap } from '../../ts/chatShell/customizeOrder'
+    import { movePluginTo } from '../../ts/plugins/pluginOrder'
+    import { importPlugin, type RisuPlugin } from '../../ts/plugins/plugins.svelte'
     import {
         pluginUpdateVersion,
         readUpdateRecord,
@@ -19,12 +21,13 @@
     import type { PluginManagerOffer } from '../../ts/pluginImport/offer'
     import { downloadPluginStarter } from '../../ts/setting/pluginStarterDownload'
     import { DBState } from '../../ts/stores.svelte'
+    import { createListDrag } from '../../ts/studio/listDrag.svelte'
     import PluginRow from './plugins/PluginRow.svelte'
 
     /**
      * The Plugins page: one list of installed plugins. The page never filters or rewrites the list; only a row's own
-     * actions write it, and Arrange mode moves rows through Move up and Move down (the list order is also the order
-     * plugins start in). The last update check is kept on this device only, and a check runs by itself at most once a
+     * actions write it, and Arrange mode moves rows through Move up and Move down, or by dragging a row's grip (the list
+     * order is also the order plugins start in). The last update check is kept on this device only, and a check runs by itself at most once a
      * day, when the page opens, never on render. The Plugin Manager display-name offer loads on use: an import core
      * that cannot load shows no offer and never breaks the list.
      */
@@ -125,6 +128,56 @@
         }
     }
 
+    // ---------------------------------------------------------------- dragging a row (Arrange mode only)
+
+    interface PluginTarget { plugin: RisuPlugin }
+    interface PluginDrop { gap: number }
+
+    let listEl: HTMLElement | undefined = $state()
+
+    // The pointer is captured on the settings page scroller, so a row scrolled out of view does not end the drag.
+    function scroller(): HTMLElement | null {
+        return listEl?.closest<HTMLElement>('[data-part="settings-page-scroll"]') ?? null
+    }
+
+    // Gap g is the line before row g, from the rows' midpoints against the pointer, in viewport coordinates.
+    function resolveDrop(clientY: number): PluginDrop {
+        const rows = listEl?.querySelectorAll<HTMLElement>('[data-part="settings-plugins-item"]') ?? []
+        const mids = Array.from(rows, (row) => {
+            const box = row.getBoundingClientRect()
+            return box.top + box.height / 2
+        })
+        return { gap: dropGap(mids, clientY) }
+    }
+
+    const drag = createListDrag<PluginTarget, PluginDrop>({
+        scroller,
+        resolveDrop,
+        sameDrop: (a, b) => a === b || (a !== null && b !== null && a.gap === b.gap),
+        commit: (source, drop) => { movePluginTo(source.plugin, drop.gap) },
+    })
+    onDestroy(() => drag.abort())
+
+    // A change to the list, or leaving Arrange, ends a drag without writing: the rows the person saw are gone.
+    $effect(() => {
+        void plugins
+        void arranging
+        untrack(() => drag.abort())
+    })
+
+    // The drop line sits above row `at`, or below the last row for the end gap; the two gaps that would not move
+    // the dragged row show no line.
+    function dropMark(at: number): 'before' | 'after' | undefined {
+        const live = drag.active
+        if (live === null || live.drop === null) return undefined
+        const from = plugins.indexOf(live.source.plugin)
+        const gap = live.drop.gap
+        if (from === -1 || gap === from || gap === from + 1) return undefined
+        if (gap === at) return 'before'
+        if (gap === plugins.length && at === plugins.length - 1) return 'after'
+        return undefined
+    }
+
     const buttonClass = 'flex items-center gap-2 px-3 min-h-11 rounded-md bg-(--settings-raised) text-(--settings-text) hover:text-(--settings-text)'
 </script>
 
@@ -185,9 +238,18 @@
     {#if plugins.length === 0}
         <span class="text-(--settings-text-2)">{language.noPlugins}</span>
     {/if}
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-2" bind:this={listEl}>
         {#each plugins as plugin, at (plugin)}
-            <PluginRow {plugin} updateVersion={pluginUpdateVersion(record, plugin)} {arranging} first={at === 0} last={at === plugins.length - 1} />
+            <PluginRow
+                {plugin}
+                updateVersion={pluginUpdateVersion(record, plugin)}
+                {arranging}
+                first={at === 0}
+                last={at === plugins.length - 1}
+                dragging={drag.active?.source.plugin === plugin}
+                drop={dropMark(at)}
+                ongrip={(event) => { drag.start(event, { plugin }) }}
+            />
         {/each}
     </div>
 </div>

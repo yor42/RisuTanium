@@ -1,6 +1,6 @@
 <script lang="ts">
     import { tick } from "svelte";
-    import { CircleAlertIcon, SparklesIcon } from "@lucide/svelte";
+    import { CircleAlertIcon, InfoIcon, SparklesIcon } from "@lucide/svelte";
     import { DBState, irisStore } from "src/ts/stores.svelte";
     import { language } from "src/lang";
     import { fillLang } from "src/lang/fill";
@@ -147,8 +147,10 @@
         {/if}
     </div>
 
-    {#if unsupported}
-        <div class="flex items-start gap-2 border-t border-darkborderc border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text"><CircleAlertIcon class="mt-0.5 shrink-0 text-draculared" size={16} aria-hidden="true" />{pluginModelSelected ? language.iris.pluginModelNoTools : language.iris.unsupportedModel}</div>
+    {#if pluginModelSelected && !unsupported}
+        <div class="flex items-start gap-2 border-t border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="modal-text"><InfoIcon class="mt-0.5 shrink-0 text-textcolor2" size={16} aria-hidden="true" />{language.iris.pluginModelNoTools}</div>
+    {:else if unsupported}
+        <div class="flex items-start gap-2 border-t border-darkborderc border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text"><CircleAlertIcon class="mt-0.5 shrink-0 text-draculared" size={16} aria-hidden="true" />{pluginModelSelected ? language.pluginProviderNotFound : language.iris.unsupportedModel}</div>
     {/if}
     {#if irisSession.status === "failed"}
         <div class="flex items-start gap-2 border-t border-darkborderc border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text"><CircleAlertIcon class="mt-0.5 shrink-0 text-draculared" size={16} aria-hidden="true" />{persona === "plain" ? language.iris.assistantLoadFailed : language.iris.loadFailed}</div>

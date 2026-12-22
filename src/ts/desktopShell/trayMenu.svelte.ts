@@ -28,6 +28,8 @@ export function trayMenuSpec(modes: HomeMode[]): TrayMenuSpec {
         home: language.home,
         quit: language.desktopShellTrayQuit,
         modes: modes.map((id) => ({ id, label: modeName(id) })),
+        // The item shows when Home offers Hybrid: the static part of the compact view's own availability gate.
+        quickChat: modes.includes('hybrid') ? language.quickChatCompactLabel : null,
     }
 }
 

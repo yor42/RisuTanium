@@ -64,6 +64,7 @@ vi.mock('../../util', async (importOriginal) => ({
 import { fetchNative, textifyReadableStream } from '../../globalApi.svelte'
 import { LLMFlags, LLMFormat, LLMProvider, LLMTokenizer } from '../../model/types'
 import { requestClaude } from './anthropic'
+import { createAnthropicStreamReader } from './anthropicStreamRead'
 import { frozenAnthropicStream } from './tests/frozenAnthropicStream'
 
 /**
@@ -414,6 +415,57 @@ describe('Anthropic stream: the end of the body', () => {
 })
 
 // ---- overload events ----
+
+describe('Anthropic stream: the stop reason', () => {
+    const messageEndWith = (reason: string) => ev('message_delta', { type: 'message_delta', delta: { stop_reason: reason, stop_sequence: null }, usage: { output_tokens: 5 } }) + ev('message_stop', { type: 'message_stop' })
+
+    async function lastChunkOf(streamPromise: Promise<ReadableStream<unknown>>): Promise<Record<string, string>> {
+        const reader = (await streamPromise).getReader()
+        let last: Record<string, string> = {}
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) { return last }
+            last = value as Record<string, string>
+        }
+    }
+
+    test('the last chunk carries max_tokens from the message_delta', async () => {
+        respondWith(() => oneRead(messageStart() + blockStart(0, 'text') + textDelta('Hel') + textDelta('lo') + blockStop() + messageEndWith('max_tokens')))
+        expect(await lastChunkOf(claudeStreamOf())).toEqual({ '0': 'Hello', __finish_reason: 'max_tokens' })
+    })
+
+    test('end_turn is carried as the raw reason', async () => {
+        respondWith(() => oneRead(messageStart() + blockStart(0, 'text') + textDelta('Hi') + blockStop() + messageEndWith('end_turn')))
+        expect(await lastChunkOf(claudeStreamOf())).toEqual({ '0': 'Hi', __finish_reason: 'end_turn' })
+    })
+
+    test('the closer chunk of a thinking block left open also carries the reason', async () => {
+        respondWith(() => oneRead(messageStart() + blockStart(0, 'thinking') + thinkingDelta('t') + messageEndWith('max_tokens')))
+        expect(await lastChunkOf(claudeStreamOf())).toEqual({ '0': '<Thoughts>\nt</Thoughts>\n\n', __finish_reason: 'max_tokens' })
+    })
+
+    test('guard: a stream that ends before its message_delta carries no reason', async () => {
+        respondWith(() => oneRead(messageStart() + blockStart(0, 'text') + textDelta('a')))
+        expect(await lastChunkOf(claudeStreamOf())).toEqual({ '0': 'a' })
+    })
+
+    test('after an overload retry only the retried stream reason counts', async () => {
+        Object.assign(h.db, { antiServerOverloads: true, requestRetrys: 1 })
+        respondWith(
+            () => oneRead(messageStart() + blockStart(0, 'text') + textDelta('a') + messageEndWith('end_turn') + OVERLOAD),
+            () => oneRead(messageStart() + blockStart(0, 'text') + textDelta('b') + messageEndWith('max_tokens')),
+        )
+        expect(await lastChunkOf(claudeStreamOf())).toEqual({ '0': 'b', __finish_reason: 'max_tokens' })
+    })
+
+    test('the reader forgets the reason on reset', () => {
+        const reader = createAnthropicStreamReader({})
+        reader.feed(encoder.encode(messageEndWith('max_tokens')))
+        expect(reader.stopReason()).toBe('max_tokens')
+        reader.reset()
+        expect(reader.stopReason()).toBeUndefined()
+    })
+})
 
 describe('Anthropic stream: overload events', () => {
     const retryCall = () => fetchNativeMock.mock.calls.map((call) => (call[1] as { interceptor?: string }).interceptor)

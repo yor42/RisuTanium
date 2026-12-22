@@ -1,5 +1,4 @@
-import localforage from "localforage";
-import { HYPA_VECTOR_STORE } from "src/ts/drive/rtb/sideStoreConfig";
+import { openHypaVectorCache, type HypaVectorCache } from "./hypaVectorCache";
 import { globalFetch } from "src/ts/globalApi.svelte";
 import { runEmbedding } from "../transformers";
 import { appendLastPath } from "src/ts/util";
@@ -10,7 +9,7 @@ import { isContextModel, getContextProvider } from "./contextualEmbedding";
 import { withInFlight } from "../inFlightWork";
 import { isMobile } from "src/ts/platform";
 import { yieldByMessage } from "src/ts/storage/saveYield";
-import { embeddingBatchSize, type EmbeddingRuntime } from "./embeddingBatch";
+import { batchByTokenBudget, countEmbeddingTokens, embeddingBatchSize, type EmbeddingRuntime } from "./embeddingBatch";
 
 import { DEFAULT_HYPA_MODEL, EMBEDDING_RECIPES, recipeCacheTag, recipePrefix, type HypaModel } from "./embeddingModels";
 
@@ -48,12 +47,12 @@ export const localModels = {
 export class HypaProcesser{
     oaikey:string
     vectors:memoryVector[]
-    forage:LocalForage
+    forage:HypaVectorCache
     model:HypaModel
     customEmbeddingUrl:string
 
     constructor(model:HypaModel|'auto' = 'auto',customEmbeddingUrl?:string){
-        this.forage = localforage.createInstance(HYPA_VECTOR_STORE)
+        this.forage = openHypaVectorCache()
         this.vectors = []
         const db = getDatabase()
         if(model === 'auto'){
@@ -69,10 +68,14 @@ export class HypaProcesser{
         const runtime: EmbeddingRuntime = !Object.keys(localModels.models).includes(this.model)
             ? 'remote'
             : localModels.gpuModels.includes(this.model) ? 'webgpu' : 'wasm';
-        const subPrompts = chunkArray(texts, embeddingBatchSize(runtime, isMobile));
+        const batchSize = embeddingBatchSize(runtime, isMobile);
 
         // One token spans the whole loop, so a task yield between local calls never leaves the embedding unregistered.
         return withInFlight('embed', async () => {
+            // A remote document batch also stays under the per-request token budget; a context model sends its own groups.
+            const subPrompts = runtime === 'remote' && !isContextModel(this.model)
+                ? batchByTokenBudget(texts, await countEmbeddingTokens(this.model, getDatabase().hypaCustomSettings?.model, texts), batchSize)
+                : chunkArray(texts, batchSize);
             const embeddings: VectorArray[] = [];
 
             for (let i = 0; i < subPrompts.length; i += 1) {

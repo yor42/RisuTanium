@@ -35,6 +35,9 @@ use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::authority::{Authority, CheckedTree, PickReply};
+use super::folder_fs::{checked_read, SafFolderFs};
+use super::folder_write::{checked_write, Settled};
+use super::key::key_of_canon;
 use super::store::{self, Load};
 use super::tree_io::{
     Caps, Entry, Grant, Grants, Identity, Picker, PickerAnswer, Publish, TreeErr, TreeIo, TreeResult, WriteMode,
@@ -42,6 +45,9 @@ use super::tree_io::{
 use super::tree_write::{SafWriteFile, SAF_FREE_BYTES, SAF_SET_LEN};
 use super::wire::{self, CallError, DocRow, RowReply};
 use crate::durable_write::RealOps;
+use crate::folder_fs::commands::{settle_write_with, WriteCall};
+use crate::folder_fs::outstanding::{Held, Outstanding, OUTSTANDING};
+use crate::folder_fs::write_record::{WriteFail, WriteRecord, WriteReply};
 use crate::folder_fs::{Code, FResult};
 
 /// The plugin's name: the Tauri plugin and the Kotlin class are registered under it.
@@ -88,9 +94,29 @@ where
     T: Send + 'static,
     D: FnOnce(Value) -> Result<T, CallError> + Send + 'static,
 {
+    bounded_with(transport, verb, args, wait, decode, None)
+}
+
+/// `bounded` for a call that may change the document. `hold` is moved into the worker and
+/// dropped only after the transport call, the decode and the send have finished, so the
+/// outstanding count stays up for a call whose caller timed out but whose worker call may
+/// still land. The caller builds the hold before the worker exists; it is never taken here.
+pub(crate) fn bounded_with<T, D>(
+    transport: &Arc<dyn Transport>,
+    verb: &'static str,
+    args: Value,
+    wait: Duration,
+    decode: D,
+    hold: Option<Held>,
+) -> Result<T, CallError>
+where
+    T: Send + 'static,
+    D: FnOnce(Value) -> Result<T, CallError> + Send + 'static,
+{
     let (sender, receiver) = sync_channel::<Result<T, CallError>>(1);
     let transport = Arc::clone(transport);
     tauri::async_runtime::spawn_blocking(move || {
+        let _hold = hold;
         let outcome = transport.call(verb, args).and_then(decode);
         let _ = sender.send(outcome);
     });
@@ -106,11 +132,18 @@ where
 pub(crate) struct Link {
     transport: Arc<dyn Transport>,
     wait: Duration,
+    /// Counts the mutating calls that are on a worker, whether or not their caller waits.
+    outstanding: Arc<Outstanding>,
 }
 
 impl Link {
+    /// A link that counts on the process instance.
     pub(crate) fn new(transport: Arc<dyn Transport>, wait: Duration) -> Link {
-        Link { transport, wait }
+        Link::with_outstanding(transport, wait, OUTSTANDING.clone())
+    }
+
+    pub(crate) fn with_outstanding(transport: Arc<dyn Transport>, wait: Duration, outstanding: Arc<Outstanding>) -> Link {
+        Link { transport, wait, outstanding }
     }
 
     pub(super) fn call<T, D>(&self, verb: &'static str, args: Result<Value, CallError>, decode: D) -> Result<T, CallError>
@@ -119,6 +152,17 @@ impl Link {
         D: FnOnce(Value) -> Result<T, CallError> + Send + 'static,
     {
         bounded(&self.transport, verb, args?, self.wait, decode)
+    }
+
+    /// `call` for a verb that may change the document: the call is counted as outstanding
+    /// from before the worker starts until the worker call has ended.
+    pub(super) fn call_mut<T, D>(&self, verb: &'static str, args: Result<Value, CallError>, decode: D) -> Result<T, CallError>
+    where
+        T: Send + 'static,
+        D: FnOnce(Value) -> Result<T, CallError> + Send + 'static,
+    {
+        let hold = self.outstanding.enter();
+        bounded_with(&self.transport, verb, args?, self.wait, decode, Some(hold))
     }
 
     fn persisted(&self) -> Result<Vec<Grant>, CallError> {
@@ -397,6 +441,10 @@ impl TreeIo for AndroidTreeIo {
         self.write_create_exact(dir, name)
     }
 
+    fn create_dir_exact(&self, dir: &Vec<String>, name: &str) -> TreeResult<()> {
+        self.write_create_dir(dir, name)
+    }
+
     fn open_write(&self, dir: &Vec<String>, name: &str, mode: WriteMode) -> TreeResult<SafWriteFile> {
         self.write_open(dir, name, mode)
     }
@@ -552,9 +600,13 @@ where
 
 /// Picks a tree and binds it. The store is checked before the picker opens, the picker
 /// is awaited without a timeout, and the answer is then processed under the authority
-/// lock on a blocking thread.
-pub(crate) async fn pick<R: Runtime>(app: AppHandle<R>) -> FResult<PickReply> {
+/// lock on a blocking thread. `replacing` is the page canon of the folder the pick
+/// re-binds; a value that is not a well-formed canon is `invalid` before the picker opens.
+pub(crate) async fn pick<R: Runtime>(app: AppHandle<R>, replacing: Option<String>) -> FResult<PickReply> {
     let (built, transport) = blocking(app, |app, built| Ok((built, state_of(app)?.transport()?))).await?;
+    if let Some(canon) = replacing.as_deref() {
+        key_of_canon(canon).ok_or(Code::Invalid)?;
+    }
     precheck_store(&built.store_path)?;
     let answer = match transport.pick().await {
         Ok(reply) => wire::decode_pick(&reply),
@@ -562,7 +614,7 @@ pub(crate) async fn pick<R: Runtime>(app: AppHandle<R>) -> FResult<PickReply> {
     }
     .map_err(|error| error.to_tree_err(true));
     let authority = built.authority;
-    tauri::async_runtime::spawn_blocking(move || with_picked(answer, || authority.pick(None)))
+    tauri::async_runtime::spawn_blocking(move || with_picked(answer, || authority.pick(replacing.as_deref())))
         .await
         .map_err(|_| Code::Io)?
 }
@@ -581,6 +633,99 @@ pub(crate) async fn forget_all<R: Runtime>(app: AppHandle<R>) -> FResult<()> {
 
 pub(crate) async fn check<R: Runtime>(app: AppHandle<R>, canon: String) -> FResult<CheckedTree> {
     blocking(app, move |_, built| built.authority.check(&canon)).await
+}
+
+/// One read of the folder `canon` names: its check, `body` over the tree, and its check
+/// again (`checked_read`). The transport is obtained before the closure so that building the
+/// tree cannot fail.
+pub(crate) async fn read<R, T>(
+    app: AppHandle<R>,
+    canon: String,
+    body: impl FnOnce(&SafFolderFs<AndroidTreeIo>) -> FResult<T> + Send + 'static,
+) -> FResult<T>
+where
+    R: Runtime,
+    T: Send + 'static,
+{
+    blocking(app, move |app, built| {
+        let transport = state_of(app)?.transport()?;
+        checked_read(
+            || built.authority.check(&canon),
+            |tree| AndroidTreeIo::new(Link::new(transport, CALL_WAIT), &tree.authority, &tree.tree_doc_id),
+            body,
+        )
+    })
+    .await
+}
+
+/// One write of a folder: the write record settles the token once, on a blocking thread
+/// that owns `hold`, and the body is `checked_write` over the tree `make_tree` builds. The
+/// body is synchronous and never goes through `blocking`, whose join error answers `io`: a
+/// panic in it settles the token `outcome-unknown`, because a file verb may have run.
+/// `make_tree` runs on the blocking thread and answers the folder's check and the maker of
+/// its tree.
+pub(crate) async fn write_reply<A, T, K, M, O>(
+    record: Arc<WriteRecord>,
+    call: WriteCall<A>,
+    hold: Held,
+    make_tree: impl FnOnce() -> FResult<(K, M)> + Send + 'static,
+    op: O,
+) -> Result<WriteReply, String>
+where
+    A: Send + 'static,
+    T: TreeIo<Dir = Vec<String>>,
+    K: Fn() -> FResult<CheckedTree>,
+    M: FnOnce(&CheckedTree) -> T,
+    O: FnOnce(&SafFolderFs<T>, A, &[u8]) -> FResult<Settled> + Send + 'static,
+{
+    settle_write_with(record, call, hold, move |args, bytes| {
+        let (check, make) = make_tree().map_err(WriteFail::Code)?;
+        checked_write(check, make, |fs| op(fs, args, &bytes))
+    })
+    .await
+}
+
+/// `write_reply` over the Android tree of the folder `canon` names.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) async fn write<R, A, O>(
+    app: AppHandle<R>,
+    canon: String,
+    record: Arc<WriteRecord>,
+    call: WriteCall<A>,
+    hold: Held,
+    op: O,
+) -> Result<WriteReply, String>
+where
+    R: Runtime,
+    A: Send + 'static,
+    O: FnOnce(&SafFolderFs<AndroidTreeIo>, A, &[u8]) -> FResult<Settled> + Send + 'static,
+{
+    write_reply(
+        record,
+        call,
+        hold,
+        move || {
+            let state = state_of(&app)?;
+            let built = state.built(&app)?;
+            let transport = state.transport()?;
+            let authority = Arc::clone(&built.authority);
+            Ok((
+                move || authority.check(&canon),
+                move |tree: &CheckedTree| {
+                    AndroidTreeIo::new(Link::new(transport, CALL_WAIT), &tree.authority, &tree.tree_doc_id)
+                },
+            ))
+        },
+        op,
+    )
+    .await
+}
+
+/// Releases the persisted grants of the folder `canon` names and answers how many
+/// tree-form grants are still held (measurement builds).
+#[cfg(feature = "measure")]
+pub(crate) async fn measure_release<R: Runtime>(app: AppHandle<R>, canon: String) -> FResult<u32> {
+    blocking(app, move |_, built| built.authority.measure_release(&canon)).await
 }
 
 // ---------------------------------------------------------------------------

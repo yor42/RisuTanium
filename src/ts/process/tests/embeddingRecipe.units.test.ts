@@ -61,6 +61,8 @@ vi.mock('localforage', () => ({
         }),
     },
 }))
+// A Voyage document wave counts through the tokenizer; the vocabulary asset is not served under vitest.
+vi.mock('src/ts/tokenizerInstance', () => ({ countVoyageTokens: async (text: string) => text.length }))
 vi.mock('@huggingface/transformers', () => ({
     env: {},
     pipeline: (...args: unknown[]) => pipelineBox.pipeline(...args),
@@ -437,5 +439,85 @@ describe('voyageContext3 V2 role keys', () => {
         expect(provider?.getCacheKeySuffix()).toBe('|voyageContext3')
         expect(provider?.getCacheKeySuffix(['X'])).toBe('|voyageContext3')
         expect(provider?.getCacheKeySuffix(['X', 'Y'])).toBe(`|voyageContext3|ctx:${contextHash(['X', 'Y'])}`)
+    })
+
+    // compatibility guard: T4, passes before and after (a v3 body never carries the v4 output options)
+    it('guard: a voyageContext3 request body has no output options', async () => {
+        const { HypaProcessorV2 } = await load()
+        await new HypaProcessorV2<undefined>({ model: 'voyageContext3' }).addTexts([{ id: 'a', content: 'X' }])
+        await new HypaProcessorV2<undefined>({ model: 'voyageContext3' }).similaritySearchScored('Y')
+        for (const body of fetchBox.globalFetch.mock.calls.map((call) => (call[1] as { body: Record<string, unknown> }).body)) {
+            expect(body.model).toBe('voyage-context-3')
+            expect(body).not.toHaveProperty('output_dimension')
+            expect(body).not.toHaveProperty('output_dtype')
+        }
+    })
+})
+
+describe('voyageContext4 context model', () => {
+    type Summary = { title: string }
+    interface VoyageBody { model: string, input_type: 'document' | 'query', inputs: string[][], output_dimension?: number, output_dtype?: string }
+    const voyageBodies = () => fetchBox.globalFetch.mock.calls.map((call) => (call[1] as { body: VoyageBody }).body)
+
+    // The fake answers in the endpoint's shape: one vector list per group for a document request, one single-vector group per query.
+    beforeEach(() => {
+        fetchBox.globalFetch.mockReset().mockImplementation(async (_url: string, request: { body: VoyageBody }) => {
+            const { input_type, inputs } = request.body
+            if (input_type === 'document') {
+                return { ok: true, data: { data: inputs.map((group) => ({ data: group.map(() => ({ embedding: [1, 0] })) })) } }
+            }
+            return { ok: true, data: { data: inputs.map(() => ({ data: [{ embedding: [0, 1] }] })) } }
+        })
+    })
+
+    // regression reproducer: T1 (the base throws Unsupported model for voyageContext4)
+    it('a V2 query sends voyage-context-4 with the 2048-dim float options under its own key', async () => {
+        const { HypaProcessorV2 } = await load()
+        await new HypaProcessorV2<undefined>({ model: 'voyageContext4' }).similaritySearchScored('X')
+        expect(voyageBodies()).toEqual([{ model: 'voyage-context-4', inputs: [['X']], input_type: 'query', output_dimension: 2048, output_dtype: 'float' }])
+        expect(store.setKeys).toEqual(['X|voyageContext4|voyageContext4|dim:2048|r1:q'])
+    })
+
+    // regression reproducer: T1 for a grouped document (the base throws Unsupported model)
+    it('grouped V2 documents send the output options and key with the context hash', async () => {
+        const { HypaProcessorV2, contextHash } = await load()
+        const metadata: Summary = { title: 's' }
+        await new HypaProcessorV2<Summary>({ model: 'voyageContext4' }).addTexts([{ id: 'a', content: 'X', metadata }, { id: 'b', content: 'Y', metadata }])
+        const [body] = voyageBodies()
+        expect(body).toMatchObject({ model: 'voyage-context-4', input_type: 'document', inputs: [['X', 'Y']], output_dimension: 2048, output_dtype: 'float' })
+        const hash = contextHash(['X', 'Y'])
+        expect(store.setKeys.sort()).toEqual([
+            `X|voyageContext4|voyageContext4|dim:2048|ctx:${hash}`,
+            `Y|voyageContext4|voyageContext4|dim:2048|ctx:${hash}`,
+        ])
+    })
+
+    // regression reproducer: T1 for V1 (the base throws Unsupported model)
+    it('V1 sends the v4 body and keys the document under the model name', async () => {
+        const { HypaProcesser } = await load()
+        await new HypaProcesser('voyageContext4').addText(['X'])
+        expect(voyageBodies()[0]).toMatchObject({ model: 'voyage-context-4', input_type: 'document', output_dimension: 2048 })
+        expect(store.setKeys).toEqual(['X|voyageContext4'])
+    })
+
+    // regression reproducer: T2 (the base has no provider, so the suffix is undefined)
+    it('the provider suffix names the model and its dimension', async () => {
+        const { contextHash } = await load()
+        const { getContextProvider } = await import('../memory/contextualEmbedding')
+        const provider = getContextProvider('voyageContext4')
+        expect(provider?.getCacheKeySuffix()).toBe('|voyageContext4|dim:2048')
+        expect(provider?.getCacheKeySuffix(['X', 'Y'])).toBe(`|voyageContext4|dim:2048|ctx:${contextHash(['X', 'Y'])}`)
+    })
+
+    // regression reproducer: T3 (the base has no provider, so building the key throws a TypeError)
+    it('the HypaV3 chunk key of v4 differs from the v3 key of the same text', async () => {
+        const { contextHash } = await load()
+        const { getContextProvider } = await import('../memory/contextualEmbedding')
+        const { createContextualChunkCacheKey } = await import('../memory/contextualEmbeddingCache')
+        const texts = ['X', 'Y']
+        const v4 = createContextualChunkCacheKey('X', getContextProvider('voyageContext4')!.getCacheKeySuffix(texts), 0)
+        const v3 = createContextualChunkCacheKey('X', getContextProvider('voyageContext3')!.getCacheKeySuffix(texts), 0)
+        expect(v4).toBe(`X|voyageContext4|dim:2048|ctx:${contextHash(texts)}|chunk-cache-v2|index:0`)
+        expect(v4).not.toBe(v3)
     })
 })

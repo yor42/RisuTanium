@@ -228,6 +228,20 @@ beforeEach(() => {
 })
 
 describe('what the pass deletes', () => {
+    // Compatibility guard (passes before and after the interrupted-restore marker, MC-350): the exact marker key under
+    // `derived/` is not an inlay key, so the pass neither lists nor deletes it.
+    test('AS1m: the marker key survives a pass that deletes an unreferenced inlay', async () => {
+        const world = await libraryWorld([O])
+        const marker = 'derived/restore-interrupted/restore.flag'
+        world.store.files.set(marker, new Uint8Array([1]))
+        world.store.deletes.length = 0
+
+        const result = done(await runInlaySweep(world.env))
+
+        expect(result).toMatchObject({ deleted: 1 })
+        expect(world.store.files.has(marker)).toBe(true)
+        expect(world.store.deletes).not.toContain(marker)
+    })
     test('AS1/G2: an unreferenced inlay goes with its body; the current and the retained manifest keep theirs, and a tauri page never asks about other tabs', async () => {
         const world = await libraryWorld([O])
         const o = await put(world, O)

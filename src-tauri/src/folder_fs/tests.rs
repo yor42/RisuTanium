@@ -708,6 +708,26 @@ fn folder_list_and_walk_omit_a_browser_shape_and_keep_its_siblings() {
 }
 
 #[test]
+fn folder_list_and_walk_omit_a_mail_profile_directory_and_keep_its_siblings() {
+    for mode in BOTH {
+        let f = fake(mode);
+        f.file("/proj/Thunderbird/Profiles/a/logins.json", b"secret");
+        f.file("/proj/Thunderbird/notes.txt", b"n");
+        let above = walk::list(&f, &canon(), "Thunderbird", 100, false).unwrap();
+        let names: Vec<&str> = above.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, vec!["notes.txt"], "{mode:?} list omits Profiles");
+        assert_eq!(walk::list(&f, &canon(), "Thunderbird/Profiles", 100, false).err(), Some(Code::Floor), "{mode:?}");
+        let all = walk::walk(&f, &canon(), "", caps(100), false).unwrap();
+        let rels: Vec<&str> = all.files.iter().map(|x| x.rel.as_str()).collect();
+        assert_eq!(rels, vec!["Thunderbird/notes.txt"], "{mode:?} walk opens nothing under Profiles");
+        assert_eq!(walk::walk(&f, &canon(), "Thunderbird/Profiles", caps(100), false).err(), Some(Code::Floor), "{mode:?}");
+        let read = read_fake(&f, &["Thunderbird/Profiles/a/logins.json", "Thunderbird/notes.txt"]);
+        assert_eq!(code_at(&read, 0), Some(Code::Floor), "{mode:?}");
+        assert_eq!(bytes_at(&read, 1), Some(b"n".to_vec()), "{mode:?}");
+    }
+}
+
+#[test]
 fn folder_hash_streams_in_64_kib_chunks() {
     let f = fake(FinalMode::Some);
     let data: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
@@ -1141,5 +1161,35 @@ mod unix_real {
         let nfd = listed.entries.iter().find(|e| e.name == "cafe\u{301}.txt").expect("the NFD file is listed");
         assert!(!nfd.unaddressable);
         assert!(listed.entries.iter().all(|e| e.name != "caf\u{e9}.txt"));
+    }
+}
+
+#[derive(Deserialize)]
+struct RunnableFile {
+    v: u32,
+    extensions: Vec<String>,
+    cases: Vec<RunnableCase>,
+}
+
+#[derive(Deserialize)]
+struct RunnableCase {
+    name: String,
+    runnable: bool,
+}
+
+fn runnable_fixture() -> RunnableFile {
+    let file: RunnableFile = serde_json::from_str(include_str!("../../tests/fixtures/folder-runnable-cases.json")).unwrap();
+    assert_eq!(file.v, 1);
+    file
+}
+
+#[test]
+fn folder_runnable_twin_matches_fixture_extensions_and_cases() {
+    use super::runnable::{runnable_name, RUNNABLE_EXTENSIONS};
+    let file = runnable_fixture();
+    assert_eq!(file.extensions.iter().map(String::as_str).collect::<Vec<_>>(), RUNNABLE_EXTENSIONS.to_vec());
+    assert!(file.cases.len() > 60);
+    for case in &file.cases {
+        assert_eq!(runnable_name(&case.name), case.runnable, "{:?}", case.name);
     }
 }

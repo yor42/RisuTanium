@@ -47,6 +47,7 @@ import { folderRootKey, settleFolderJournalForTests } from '../folder/folderUndo
 import {
     FOLDER_NOT_ALLOWED_TEXT, FOLDER_PATH_CLOSED_TEXT, folderArgsJson, folderChangedKey, folderTargetOf, noteFolderChanged, recordFolderApproval,
     type FolderBinding,
+    folderChangedContent,
 } from '../folder/folderApproval'
 import { sealFolderGrants } from '../folder/folderGrants'
 import type { FolderRight } from '../folder/folderRights'
@@ -55,6 +56,7 @@ import { NOT_APPROVED } from '../risuaccess/approvalBinding'
 import { refusedToolContent } from '../../request/toolLoop'
 import { FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_INDEX_KEY } from '../folder/folderUndoPlan'
 import { createRig, readIndexOf, sha, type Rig } from '../folder/tests/folderUndoRig'
+import { RejectWith } from '../folder/tests/folderWire'
 
 const FOLDER = 'internal:folder'
 const A = 'a'.repeat(32)
@@ -282,9 +284,9 @@ describe('A5 an expired or spent grant is refused with no card', () => {
         const read = await gate('folder_read', { folder: 'docs', path: 'a.txt' }, loop)
         const write = await gate('folder_write', { folder: 'docs', path: 'a.txt', text: 'n' }, loop)
 
-        expect(read && textOf(read)).toBe(textOf(refusedToolContent('folder_read')))
-        expect(write && textOf(write)).toBe(textOf(refusedToolContent('folder_write')))
-        expect(steps.at(-1)).toMatchObject({ outcome: 'refused', reason: 'no-folder' })
+        expect(read && textOf(read)).toBe(textOf(folderChangedContent('folder_read')))
+        expect(write && textOf(write)).toBe(textOf(folderChangedContent('folder_write')))
+        expect(steps.at(-1)).toMatchObject({ outcome: 'refused', reason: 'folder-changed' })
         expect(rig.fw.callsOf('folder_hash')).toHaveLength(0)
         expect(h.asked).toHaveLength(0)
     })
@@ -295,9 +297,9 @@ describe('A5 an expired or spent grant is refused with no card', () => {
         const read = await gate('folder_read', { folder: 'docs', path: 'a.txt' }, loop)
         const write = await gate('folder_write', { folder: 'docs', path: 'a.txt', text: 'n' }, loop)
 
-        expect(read && textOf(read)).toBe(textOf(refusedToolContent('folder_read')))
-        expect(write && textOf(write)).toBe(textOf(refusedToolContent('folder_write')))
-        expect(steps.at(-1)).toMatchObject({ outcome: 'refused', reason: 'no-folder' })
+        expect(read && textOf(read)).toBe(textOf(folderChangedContent('folder_read')))
+        expect(write && textOf(write)).toBe(textOf(folderChangedContent('folder_write')))
+        expect(steps.at(-1)).toMatchObject({ outcome: 'refused', reason: 'folder-changed' })
         expect(rig.fw.callsOf('folder_hash')).toHaveLength(0)
         expect(h.asked).toHaveLength(0)
     })
@@ -311,9 +313,41 @@ describe('A5 an expired or spent grant is refused with no card', () => {
 
         expect(textOf(first)).toContain('a.txt')
         expect(rig.fake.dump().files['a.txt'].text).toBe('first\n')
-        expect(textOf(second)).toBe(textOf(refusedToolContent('folder_write')))
+        expect(textOf(second)).toBe(textOf(folderChangedContent('folder_write')))
         expect(h.asked).toHaveLength(1)
         expect(wireWrites()).toHaveLength(1)
+    })
+})
+
+describe('A-T9 changed folder access is told as such', () => {
+    test('(NR) grant_expired_and_bad_handle_are_grant_ended: the root check refuses both with the folder-changed text and reason, and the loop never counts it as an error', async () => {
+        const expired = grantLoop(entry('docs', A))
+        rig.fake.expire(A)
+        const first = await gate('folder_read', { folder: 'docs', path: 'a.txt' }, expired)
+        const unknown = await gate('folder_read', { folder: 'docs', path: 'a.txt' }, grantLoop(entry('docs', 'd'.repeat(32))))
+
+        expect(first && textOf(first)).toBe(textOf(folderChangedContent('folder_read')))
+        expect(unknown && textOf(unknown)).toBe(textOf(folderChangedContent('folder_read')))
+        expect(steps.map((step) => [step.outcome, step.reason])).toEqual([['refused', 'folder-changed'], ['refused', 'folder-changed']])
+        expect(h.asked).toHaveLength(0)
+    })
+
+    test('(NR) not_consented_stays_no_folder: a handle whose consent the device no longer holds keeps the no-folder refusal', async () => {
+        const inner = rig.fw.reply
+        rig.fw.reply = (cmd, args, wireOptions) => cmd === 'folder_check_root' ? new RejectWith('not-consented') : inner(cmd, args, wireOptions)
+
+        const refused = await gate('folder_read', { folder: 'docs', path: 'a.txt' }, grantLoop(entry('docs', A)))
+
+        expect(refused && textOf(refused)).toBe(textOf(refusedToolContent('folder_read')))
+        expect(steps.at(-1)).toMatchObject({ outcome: 'refused', reason: 'no-folder' })
+    })
+
+    test('(NR) folder_changed_refusal_is_refused_not_error: the audit records the refusal with the folder-changed reason', async () => {
+        rig.fake.expire(A)
+        await gate('folder_read', { folder: 'docs', path: 'a.txt' }, grantLoop(entry('docs', A)))
+
+        const logged = await auditOf('folder_read')
+        expect(logged.map((item) => [item.dec, item.why])).toEqual([['refused', 'folder-changed']])
     })
 })
 
@@ -323,7 +357,7 @@ describe('A6 an approval serves one call on one target', () => {
     function forged(args: unknown, over: Partial<FolderBinding> = {}): FolderBinding {
         return {
             tool: 'folder_write', op: 'replace', rels: ['a.txt'], rootKey: ROOT_KEY, alias: 'docs', handle: A, argsJson: folderArgsJson(args) as string,
-            preHash: sha('x\n'), preImage: enc('x\n'), preSize: 2, afterBytes: enc('n'), undo: 'off', replacements: null, ...over,
+            preHash: sha('x\n'), preImage: enc('x\n'), preSize: 2, afterBytes: enc('n'), undo: 'off', inPlaceRoot: false, replacements: null, ...over,
         }
     }
 
@@ -474,7 +508,7 @@ describe('A8 an assistant being deleted acts no more', () => {
 
         const result = await pending
 
-        expect(textOf(result)).toBe(textOf(refusedToolContent('folder_write')))
+        expect(textOf(result)).toBe(textOf(folderChangedContent('folder_write')))
         expect(h.asked).toHaveLength(0)
         clearAssistantDeleting('asst1')
         expect(textOf(await client('folder_write', args, loop))).toBe(NOT_APPROVED)
@@ -507,8 +541,8 @@ describe('A8 an assistant being deleted acts no more', () => {
         const result = await pending
 
         expect(wireWrites()).toHaveLength(0)
-        expect(textOf(result)).toBe(textOf(refusedToolContent('folder_write')))
-        expect(stepResultTag(result)).toMatchObject({ outcome: 'refused', reason: 'no-folder' })
+        expect(textOf(result)).toBe(textOf(folderChangedContent('folder_write')))
+        expect(stepResultTag(result)).toMatchObject({ outcome: 'refused', reason: 'folder-changed' })
     })
 
     test('(NR control) nothing changes while the write waits on its hash, so one write with the handle follows', async () => {
@@ -555,7 +589,7 @@ describe('A12 the seal of a restore or an import clear stops grant calls', () =>
 
         const result = await pending
 
-        expect(textOf(result)).toBe(textOf(refusedToolContent('folder_write')))
+        expect(textOf(result)).toBe(textOf(folderChangedContent('folder_write')))
         expect(h.asked).toHaveLength(0)
         release()
         expect(textOf(await client('folder_write', args, loop))).toBe(NOT_APPROVED)
@@ -574,7 +608,7 @@ describe('A12 the seal of a restore or an import clear stops grant calls', () =>
         release()
 
         expect(wireWrites()).toHaveLength(0)
-        expect(textOf(result)).toBe(textOf(refusedToolContent('folder_write')))
+        expect(textOf(result)).toBe(textOf(folderChangedContent('folder_write')))
     })
 })
 

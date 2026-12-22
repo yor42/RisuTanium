@@ -4,10 +4,18 @@
 //! reach it.
 //!
 //! ```text
-//! {"v":1,"grants":[{"id":"<32 hex>","subject":{"kind":"assistant","id":"<1..128 bytes>"},
+//! {"v":2,"grants":[{"id":"<32 hex>","subject":{"kind":"assistant","id":"<1..128 bytes>"},
 //!   "canon":"<path>","ident":{"vol":"<16 hex>","file":"<32 hex>"|null}|null,
-//!   "rights":["read",...],"at":<unix ms>,"auto":{"create":<1..=50>}}]}
+//!   "rights":["read",...],"at":<unix ms>,"auto":{"create":<1..=50>},
+//!   "name":"<1..128 bytes>","always":{"changes":true,"delete":"<32 hex>"}}]}
 //! ```
+//!
+//! Version 2 adds the optional `name` (only ever the user's edited text) and `always`
+//! (`changes`: always allow changes; `delete`: the epoch of the delete that is always
+//! allowed). Both keys are absent when unset; a `null` is refused, an `always` holds at
+//! least one slot, and a slot needs its right (`changes`: Create, Modify or Move;
+//! `delete`: Delete). A version 1 file is read as it is and may carry neither key; the
+//! next write stores it as version 2.
 //!
 //! The file is strict: an unknown key at any level, a missing `ident` or `file` key
 //! (only `null` is an absent value), another version, a duplicate id, a malformed or
@@ -29,9 +37,12 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
-use super::grants::{is_id, lock_grants, Duration, Grant, GrantState, GrantsLock, Rights, Subject, SubjectArg, SubjectKind};
+use super::grants::{
+    is_id, lock_grants, valid_name, Always, Duration, Grant, GrantState, GrantsLock, Right, Rights, Subject, SubjectArg,
+    SubjectKind,
+};
 use super::held_file::{HeldStore, StoreState, TempNames};
 use super::ident::{file_hex, parse_file, parse_vol, vol_hex, DirIdent};
 use super::{Code, FResult};
@@ -42,7 +53,7 @@ pub(crate) const GRANTS_TEMP_PREFIX: &str = ".folder-roots-grants-";
 pub(crate) const GRANTS_TEMPS: TempNames = TempNames::new(GRANTS_TEMP_PREFIX);
 /// The bytes of a file with no grants: the creation at start and the `revoke_all`
 /// replacement. Equal to `encode` of an empty set.
-pub(crate) const EMPTY_V1: &[u8] = br#"{"v":1,"grants":[]}"#;
+pub(crate) const EMPTY_V2: &[u8] = br#"{"v":2,"grants":[]}"#;
 
 /// Frozen by grants file v1 (MC-12940). Never lower it without a version change: a
 /// lower value makes existing files unreadable (B14). A higher value makes files this
@@ -54,7 +65,8 @@ pub(crate) fn grants_file_path(app_local_data_dir: &Path) -> PathBuf {
     app_local_data_dir.join(GRANTS_FILE_NAME)
 }
 
-/// The per-grant allowance of `auto`: stored, never honoured in this build.
+/// The per-grant allowance of `auto`: the automatic creates a run's handle of the grant
+/// may make, armed at `run_open`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Auto {
     pub(crate) create: u32,
@@ -84,6 +96,26 @@ struct RowIn {
     at: u64,
     #[serde(default)]
     auto: Option<AutoIn>,
+    #[serde(default, deserialize_with = "present")]
+    name: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    always: Option<AlwaysIn>,
+}
+
+/// The frozen v2 null rule: an absent key is `None` (through `default`), a present key
+/// must hold a value, so `null` makes the whole file unreadable. Plain `default` would
+/// read `null` as absent.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AlwaysIn {
+    #[serde(default, deserialize_with = "present")]
+    changes: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    delete: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -123,6 +155,22 @@ struct RowOut<'a> {
     at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     auto: Option<Auto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    always: Option<AlwaysOut<'a>>,
+}
+
+#[derive(Serialize)]
+struct AlwaysOut<'a> {
+    #[serde(skip_serializing_if = "is_false")]
+    changes: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delete: Option<&'a str>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Serialize)]
@@ -137,12 +185,20 @@ struct IdentOut {
     file: Option<String>,
 }
 
-/// The grants of a v1 file, every one `remembered` and `unchecked`; `None` when the
-/// file is unreadable for any reason (the whole file is then honoured for nothing).
+/// The grants of a v1 or v2 file, every one `remembered` and `unchecked`; `None` when
+/// the file is unreadable for any reason (the whole file is then honoured for nothing).
+/// A v1 file with a `name` or `always` key is unreadable: those keys belong to v2.
 pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<Grant>> {
     let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    if value.get("v")?.as_u64()? != 1 {
+    let version = value.get("v")?.as_u64()?;
+    if version != 1 && version != 2 {
         return None;
+    }
+    if version == 1 {
+        let rows = value.get("grants")?.as_array()?;
+        if rows.iter().any(|row| row.get("name").is_some() || row.get("always").is_some()) {
+            return None;
+        }
     }
     let file: FileIn = serde_json::from_value(value).ok()?;
     let mut seen = BTreeSet::new();
@@ -175,6 +231,31 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<Grant>> {
                 Some(Auto { create: auto.create as u32 })
             }
         };
+        if row.name.as_deref().is_some_and(|name| !valid_name(name)) {
+            return None;
+        }
+        let always = match row.always {
+            None => Always::default(),
+            Some(always) => {
+                let changes = match always.changes {
+                    None => false,
+                    Some(true) => true,
+                    Some(false) => return None,
+                };
+                if changes && !(rights.has(Right::Create) || rights.has(Right::Modify) || rights.has(Right::Move)) {
+                    return None;
+                }
+                if let Some(epoch) = &always.delete {
+                    if !is_id(epoch) || !rights.has(Right::Delete) {
+                        return None;
+                    }
+                }
+                if !changes && always.delete.is_none() {
+                    return None;
+                }
+                Always { changes, delete: always.delete }
+            }
+        };
         grants.push(Grant {
             id: row.id,
             subject,
@@ -187,6 +268,8 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<Grant>> {
             ident,
             chain: None,
             auto,
+            name: row.name,
+            always,
         });
     }
     Some(grants)
@@ -211,9 +294,12 @@ pub(crate) fn encode<'a>(grants: impl IntoIterator<Item = &'a Grant>) -> Vec<u8>
             rights: grant.rights.names(),
             at: grant.at,
             auto: grant.auto,
+            name: grant.name.as_deref(),
+            always: (!grant.always.is_empty())
+                .then(|| AlwaysOut { changes: grant.always.changes, delete: grant.always.delete.as_deref() }),
         })
         .collect();
-    serde_json::to_vec(&FileOut { v: 1, grants: rows }).unwrap_or_else(|_| EMPTY_V1.to_vec())
+    serde_json::to_vec(&FileOut { v: 2, grants: rows }).unwrap_or_else(|_| EMPTY_V2.to_vec())
 }
 
 // ---------------------------------------------------------------------------
@@ -283,10 +369,10 @@ impl GrantsStore {
         }
     }
 
-    /// Replaces the file, an unreadable or newer one included, with an empty v1.
+    /// Replaces the file, an unreadable or newer one included, with an empty v2.
     /// `NotHeld` or a failed write owes the clear at exit and answers `io`.
     pub(crate) fn clear<O: FileOps>(&mut self, ops: &O) -> FResult<()> {
-        if self.file.write(EMPTY_V1, ops, true) {
+        if self.file.write(EMPTY_V2, ops, true) {
             self.pending = Pending::No;
             Ok(())
         } else {
@@ -311,7 +397,7 @@ impl GrantsStore {
 /// during plugin setup before any webview exists, so no command can race it.
 #[cfg_attr(not(any(desktop, test)), allow(dead_code))] // the plugin exists on desktop only
 pub(crate) fn install<O: FileOps>(lock: &GrantsLock, path: &Path, ops: &O) {
-    let (mut file, bytes) = HeldStore::open(path, GRANTS_TEMPS, "grants", EMPTY_V1, ops);
+    let (mut file, bytes) = HeldStore::open(path, GRANTS_TEMPS, "grants", EMPTY_V2, ops);
     let loaded = match bytes {
         Some(bytes) => match decode(&bytes) {
             Some(grants) => grants,

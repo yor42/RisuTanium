@@ -21,6 +21,7 @@ mod free_space;
 mod fs_boundary_tests;
 mod fs_guard;
 mod launch_inputs;
+mod login_launch;
 mod quick_chat_shortcut;
 mod quick_chat_window;
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -936,6 +937,9 @@ static TEST_MANIFEST: [u8; 168] = *b" /MANIFESTDEPENDENCY:\"type='win32' name='M
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A login start is turned into a plain child before anything else runs, so no later step sees its flag.
+    #[cfg(desktop)]
+    let login_start = login_launch::at_start();
     // The command line is consumed once per process chain: a relaunch finds the
     // marker and starts with an empty queue. This runs before any thread starts.
     #[cfg(desktop)]
@@ -969,6 +973,7 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
+        builder = builder.manage(login_launch::LoginLaunch::new(login_start));
         // Every close of the main window is prevented and decided by the shell; a document commit clears its ready flag.
         builder = builder
             .on_window_event(|window, event| desktop_shell::on_window_event(window, event))
@@ -1011,6 +1016,8 @@ pub fn run() {
             quick_chat_shortcut::install(app.handle());
             #[cfg(desktop)]
             desktop_shell::setup(app.handle());
+            #[cfg(desktop)]
+            login_launch::repair_at_start(app.handle());
             #[cfg(target_os = "linux")]
             appimage_register::run(app.handle());
             // The write-temp walk starts with the process so that the boot does not wait on it.
@@ -1050,6 +1057,8 @@ pub fn run() {
             desktop_shell::desktop_shell_set_menu,
             desktop_shell::desktop_shell_page_ready,
             desktop_shell::desktop_quit_confirm,
+            login_launch::desktop_login_get,
+            login_launch::desktop_login_set,
             read_env_secret,
             write_durable,
             put_assets_batch,
@@ -1138,6 +1147,7 @@ pub fn run() {
             folder_fs::commands::folder_move,
             folder_fs::commands::folder_delete,
             folder_fs::commands::folder_remove_temp,
+            folder_fs::commands::folder_writes_outstanding,
             folder_fs::commands::folder_grant_pick,
             folder_fs::commands::folder_grant_create,
             folder_fs::commands::folder_grant_narrow,
@@ -1148,6 +1158,9 @@ pub fn run() {
             folder_fs::commands::folder_run_open,
             folder_fs::commands::folder_run_close,
             folder_fs::commands::folder_page_reset,
+            folder_fs::commands::folder_grant_always_set,
+            folder_fs::commands::folder_grant_always_clear,
+            folder_fs::commands::folder_grants_clear_delete_always,
             sync_folder::pick::sync_folder_pick,
             sync_folder::pick::sync_folder_forget,
             sync_folder::pick::sync_folder_status,
@@ -1199,7 +1212,11 @@ pub fn run() {
             #[cfg(all(feature = "measure", target_os = "android"))]
             native_measure::measure_restore_log_write,
             #[cfg(all(feature = "measure", target_os = "android"))]
-            saf_tree::selftest::saf_selftest
+            saf_tree::selftest::saf_selftest,
+            #[cfg(all(feature = "measure", target_os = "android"))]
+            saf_tree::measure_release::saf_measure_release,
+            #[cfg(all(feature = "measure", target_os = "android"))]
+            saf_tree::measure_hold::saf_measure_hold_write
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
