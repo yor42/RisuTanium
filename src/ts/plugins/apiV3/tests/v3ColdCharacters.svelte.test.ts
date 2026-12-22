@@ -642,6 +642,23 @@ describe('plugin setters and incoming stubs: the refusal rule by chaId', () => {
         expect(warnedAbout('hero')).toBe(true)
     })
 
+    test.each([
+        ['setChatToIndex', 0, (api: ReturnType<typeof makeRisuaiAPIV3>) => api.setChatToIndex(1, 1, { ...makeChat('hero-chat-1', 'x'), message: {} } as never)],
+        ['setCharacterToIndex', 0, (api: ReturnType<typeof makeRisuaiAPIV3>) => api.setCharacterToIndex(1, fullCharacter('hero', { chats: [null] }) as CharacterFixture)],
+        ['setChar', 1, (api: ReturnType<typeof makeRisuaiAPIV3>) => api.setChar(fullCharacter('hero', { chats: {} }) as CharacterFixture)],
+    ])('V3 %s with a malformed payload for an archived target refuses before the restore', async (_label, selected, call) => {
+        const full = fullCharacter('hero')
+        putUnit('unit-hero', full)
+        installDb([fullCharacter('warm'), stubOf(full, 'unit-hero')])
+        selectedCharID.set(selected)
+        const api = makeRisuaiAPIV3({} as HTMLIFrameElement, makePlugin())
+
+        await expect(call(api)).rejects.toThrow()
+
+        expect(readColdStorageItemMock).not.toHaveBeenCalled()
+        expect(liveOf('hero').coldstorage).toBe('unit-hero')
+    })
+
     test('V2 setChar with a stub for the selected full character writes nothing', async () => {
         const { live, snapshot } = await pluginReadsThenUserOpensHero()
         const heroBefore = live[1]
