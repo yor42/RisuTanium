@@ -1,6 +1,6 @@
 <script lang="ts">
     import { language } from 'src/lang'
-    import { alertNormal } from 'src/ts/alert'
+    import { alertConfirm, alertNormal } from 'src/ts/alert'
     import { deleteFromManager } from 'src/ts/manager/assistantActions'
     import type { AssistantNav } from 'src/ts/manager/assistantNav.svelte'
     import { clearImage, defaultImagePickDeps, imageSlotKey, runImagePick, type ImageSlot, type ImagePickOutcome } from 'src/ts/manager/assistantImagePick'
@@ -9,6 +9,7 @@
     import { assistantLabel } from 'src/ts/process/utility/assistants/assistantLifecycle'
     import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
     import { clearDefaultAssistant, renameAssistant, setAssistantPreset, setAssistantPersona, setAssistantReadsAppData, setDefaultAssistant, type AssistantWrite } from 'src/ts/process/utility/assistants/assistantStore'
+    import { isBuiltinIris } from 'src/ts/process/utility/assistants/builtinIris'
     import { shownModes } from 'src/ts/storage/homeModes'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
@@ -39,6 +40,7 @@
         return preset === undefined ? language.utility.manager.assistantChoosePresetRow : (preset.name || language.utility.editor.untitled)
     })
     const isDefault = $derived(DBState.db.defaultUtilityAssistantId === id)
+    const builtin = $derived(isBuiltinIris(id))
     const busy = $derived(nav.deleting.has(id))
     let notice = $state('')
     // The refusal of the last image pick or remove and the slot it belongs under; the next pick or remove clears it.
@@ -84,6 +86,13 @@
     // the store keeps a blank text as no persona and refuses an unreadable stored value.
     function savePersona(): void {
         report(setAssistantPersona(id, personaDraft))
+    }
+
+    // Reset removes the own persona, so the built-in falls back to the shipped Iris persona.
+    async function resetPersona(): Promise<void> {
+        if (await alertConfirm(language.utility.manager.assistantPersonaResetConfirm)) {
+            report(setAssistantPersona(id, ''))
+        }
     }
 
     function toggleDefault(): void {
@@ -155,6 +164,9 @@
                 <h2 class="text-2xl font-bold leading-tight [overflow-wrap:anywhere]" data-testid="manager-assistant-title" data-part="manager-assistant-title">{assistantLabel(view)}</h2>
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span class="min-w-0 text-sm text-textcolor2 [overflow-wrap:anywhere]" data-part="manager-assistant-subtitle">{presetSummary}</span>
+                    {#if builtin}
+                        <span class="rounded-full border border-borderc px-2 text-xs text-textcolor" data-testid="manager-assistant-builtin-mark" data-part="manager-badge">{language.utility.manager.assistantBuiltinMark}</span>
+                    {/if}
                     {#if isDefault}
                         <span class="rounded-full border border-borderc px-2 text-xs text-textcolor" data-part="manager-badge">{language.utility.manager.assistantDefaultMark}</span>
                     {/if}
@@ -200,7 +212,12 @@
                     highlight={false}
                     onInput={savePersona}
                 />
-                <p class="text-sm text-textcolor2" data-testid="manager-assistant-persona-help" data-part="manager-assistant-persona-help">{language.utility.manager.assistantPersonaHelp}</p>
+                <p class="text-sm text-textcolor2" data-testid="manager-assistant-persona-help" data-part="manager-assistant-persona-help">{builtin ? language.utility.manager.assistantPersonaHelpBuiltin : language.utility.manager.assistantPersonaHelp}</p>
+                {#if builtin && view.persona.trim() !== ''}
+                    <div data-testid="manager-assistant-persona-reset">
+                        <Button className="min-h-11" styled="outlined" disabled={busy} onclick={resetPersona}>{language.utility.manager.assistantPersonaReset}</Button>
+                    </div>
+                {/if}
             {/if}
         </div>
 

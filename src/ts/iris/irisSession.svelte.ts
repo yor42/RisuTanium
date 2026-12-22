@@ -12,7 +12,7 @@ import { ensureCurrentModulesOrAlert } from '../process/moduleEnsure'
 import { hasModuleStubs } from '../process/moduleRefList'
 import { getModelInfo, isResolvedModelId, LLMFormat } from '../model/modellist'
 import { isPluginModel } from '../model/pluginModel'
-import { auxSlotModel } from '../process/request/auxModelSlot'
+import { irisModelId } from './irisModel'
 import { collectStreamText } from '../process/request/streamText'
 import { getIrisSystemPrompt } from '../iris'
 import { irisToolList, IRIS_URL } from '../process/mcp/irisclient'
@@ -132,9 +132,7 @@ function currentEntry(): character | groupChat | undefined {
     return DBState.db?.characters?.[selIdState.selId]
 }
 
-export function irisModelId(): string {
-    return auxSlotModel(DBState.db.seperateModels, 'otherAx') || DBState.db.subModel
-}
+export { irisModelId }
 
 /**
  * Whether Iris cannot send to the model it would use. A plugin model is sendable without tools once its plugin is

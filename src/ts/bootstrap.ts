@@ -46,6 +46,7 @@ import { updateAnimationSpeed } from "./gui/animation";
 import { bootThemePackStep } from "./themePack/packSafeMode.svelte";
 import { language, loadLocale } from "src/lang";
 import { markBootWrite } from "./bootWindow";
+import { builtinIrisAtBoot } from "./process/utility/assistants/builtinIrisReconcile";
 import { startObserveDom } from "./observer.svelte";
 import { updateGuisize } from "./gui/guisize";
 import { startRootAttributeMirror } from "./gui/rootAttributes";
@@ -519,6 +520,13 @@ export async function loadData() {
                 } catch (error) {
                     console.error(error)
                 }
+            }
+            // The built-in Iris seed: one synchronous step after the module preset apply, before `loadedStore` and the first save,
+            // so a seed it writes is saved by that save (`markBootWrite`). It writes only with Iris on and a writable page.
+            try {
+                builtinIrisAtBoot()
+            } catch (error) {
+                console.error(error)
             }
             const db = getDatabase();
 

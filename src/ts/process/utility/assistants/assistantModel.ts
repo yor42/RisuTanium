@@ -27,7 +27,10 @@
  * set lives here so that the conversation engine and the store can both read it without an import cycle.
  */
 import { DBState } from '../../../stores.svelte'
-import { CHAR_META_ASSET_PATH } from '../../../characterMetaRefs'
+import { isAssistantImageKey, isAssistantStateName, readAssistants, type AssistantView } from './assistantRead'
+
+// The reader lives in a leaf that imports no page store (the storage library reads the format in node); the old exports stay here.
+export { isAssistantImageKey, isAssistantStateName, readAssistants, type AssistantView }
 
 export interface UtilityAssistantRecord {
     v: 1
@@ -53,72 +56,12 @@ export const ASSISTANT_DEFAULT_STATE = 'default'
 /** How many distinct state names one assistant may carry. */
 export const MAX_ASSISTANT_STATE_IMAGES = 16
 
-const STATE_NAME_MAX_UNITS = 64
-const RESERVED_STATE_NAMES: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
-
-/** A state name: 1 to 64 UTF-16 units, no surrounding whitespace, no control characters, not an object-prototype name. */
-export function isAssistantStateName(name: unknown): name is string {
-    return typeof name === 'string' &&
-        name.length >= 1 && name.length <= STATE_NAME_MAX_UNITS &&
-        name === name.trim() &&
-        !/[\u0000-\u001f\u007f]/.test(name) &&
-        !RESERVED_STATE_NAMES.has(name)
-}
-
-/** An asset key as the store keeps one: `assets/<hash>.<ext>`, whatever the extension. */
-export function isAssistantImageKey(value: unknown): value is string {
-    return typeof value === 'string' && CHAR_META_ASSET_PATH.test(value)
-}
-
-export interface AssistantView {
-    /** The stored entry itself, whatever it is; a writer finds its record by object identity in the live list. */
-    raw: unknown
-    index: number
-    /** `v === 1` with a non-empty string `id` and `presetId`, and not a repeat of an earlier readable id. */
-    readable: boolean
-    id: string | null
-    presetId: string | null
-    name: string | null
-    memory: boolean
-    /** Whether the assistant may read the user's app data in its runs: true only for a stored `true`, so a missing or non-boolean value is off. */
-    readsAppData: boolean
-    /** The assistant's own persona text as stored, `''` when the key is absent, null when the stored value is not a string. */
-    persona: string | null
-    /** The assistant's icon key, `''` when the key is absent or `''`, null when the stored value is not an asset key. */
-    icon: string | null
-    /** State name to image key: empty when absent, null when the stored value is not a plain object; invalid entries are left out. */
-    states: ReadonlyMap<string, string> | null
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function nonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value !== ''
-}
-
-function readIcon(stored: unknown): string | null {
-    if (stored === undefined || stored === '') {
-        return ''
-    }
-    return isAssistantImageKey(stored) ? stored : null
-}
-
-function readStates(stored: unknown): ReadonlyMap<string, string> | null {
-    if (stored === undefined) {
-        return new Map()
-    }
-    if (!isObject(stored)) {
-        return null
-    }
-    const states = new Map<string, string>()
-    for (const [name, key] of Object.entries(stored)) {
-        if (isAssistantStateName(name) && isAssistantImageKey(key)) {
-            states.set(name, key)
-        }
-    }
-    return states
 }
 
 /**
@@ -135,35 +78,6 @@ export function resolveAssistantImage(view: Pick<AssistantView, 'icon' | 'states
         return fallback
     }
     return view.icon !== null && view.icon !== '' ? view.icon : null
-}
-
-/** The stored list read leniently: one view per entry, in stored order. A container that is not an array gives no views. */
-export function readAssistants(stored: unknown): AssistantView[] {
-    if (!Array.isArray(stored)) {
-        return []
-    }
-    const seen = new Set<string>()
-    return stored.map((raw: unknown, index): AssistantView => {
-        const record = isObject(raw) ? raw : null
-        const unreadable: AssistantView = { raw, index, readable: false, id: null, presetId: null, name: null, memory: false, readsAppData: false, persona: null, icon: null, states: null }
-        if (record === null || record.v !== 1 || !nonEmptyString(record.id) || !nonEmptyString(record.presetId) || seen.has(record.id)) {
-            return unreadable
-        }
-        seen.add(record.id)
-        return {
-            raw,
-            index,
-            readable: true,
-            id: record.id,
-            presetId: record.presetId,
-            name: typeof record.name === 'string' ? record.name : null,
-            memory: record.memory === true,
-            readsAppData: record.readsAppData === true,
-            persona: record.persona === undefined ? '' : typeof record.persona === 'string' ? record.persona : null,
-            icon: readIcon(record.icon),
-            states: readStates(record.states),
-        }
-    })
 }
 
 /** The readable view whose id is exactly `id`, or undefined. */

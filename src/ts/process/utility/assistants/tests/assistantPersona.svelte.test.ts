@@ -10,6 +10,7 @@ vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: {
 
 import type { Database } from 'src/ts/storage/database.svelte'
 import { applyImportOverlay } from 'src/ts/storage/store2/legacy/importTree'
+import { irisPersonaBlock } from '../../../../iris'
 import { DBState } from '../../../../stores.svelte'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting, readAssistants } from '../assistantModel'
 import { createAssistant, duplicateAssistant, renameAssistant, setAssistantMemory, setAssistantPersona, setAssistantPreset } from '../assistantStore'
@@ -79,6 +80,42 @@ describe('sendPersonaOf', () => {
         }
         setRaw(id, '  {{user}} speaks\n')
         expect(sendPersonaOf(findAssistant(id), preset)).toBe('  {{user}} speaks\n')
+    })
+})
+
+describe('E2-T9: the built-in Iris persona (MC-15241)', () => {
+    // The fixed id is repeated as a literal so a changed constant fails here.
+    const LITERAL_ID = '0f3c9a52-7d1e-4b8a-9c21-5e6f4a7b8c90'
+    const other = { persona: 'PRESET-VOICE' }
+
+    function builtin(extra: Record<string, unknown> = {}, db: Record<string, unknown> = {}): void {
+        page({ utilityAssistants: [{ v: 1, id: LITERAL_ID, presetId: 'p-voice', name: 'Iris', ...extra }], ...db })
+    }
+
+    test('with no own persona it sends the shipped Iris text ahead of the preset persona', () => {
+        builtin()
+        expect(sendPersonaOf(findAssistant(LITERAL_ID), other)).toBe(irisPersonaBlock('iris'))
+    })
+
+    test('the voice setting does not change it', () => {
+        builtin({}, { assistantPersona: 'plain' })
+        expect(sendPersonaOf(findAssistant(LITERAL_ID), other)).toBe(irisPersonaBlock('iris'))
+    })
+
+    test('a stored persona that is not a string sends the shipped Iris text on the bundled preset and on another preset', () => {
+        builtin({ persona: { future: 'shape' } })
+        const view = findAssistant(LITERAL_ID)!
+        expect(view.persona).toBeNull()
+        expect(sendPersonaOf(view, { persona: '' })).toBe(irisPersonaBlock('iris'))
+        expect(sendPersonaOf(view, other)).toBe(irisPersonaBlock('iris'))
+        expect(canStartHybrid(LITERAL_ID)).toBe(true)
+    })
+
+    test('an own persona wins; an ordinary assistant still falls back to its preset', () => {
+        builtin({ persona: 'own' })
+        expect(sendPersonaOf(findAssistant(LITERAL_ID), other)).toBe('own')
+        const id = make('p-voice')
+        expect(sendPersonaOf(findAssistant(id), other)).toBe('PRESET-VOICE')
     })
 })
 

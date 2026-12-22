@@ -25,6 +25,29 @@ export function addPreset(): string {
     return preset.id
 }
 
+/** Whether any stored object entry of the preset list carries exactly this id, readable by this version or not. */
+export function taskPresetCarriesId(id: string): boolean {
+    const stored: unknown = DBState.db.taskPresets
+    return Array.isArray(stored) && stored.some((entry: unknown) => typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === id)
+}
+
+/**
+ * Adds a preset under a given id with the given model, no persona and no instructions (the built-in Iris seed). Writes
+ * nothing and returns false when the stored `taskPresets` is neither absent nor an array; an absent list is created.
+ */
+export function addSeededPreset(id: string, model: string): boolean {
+    const stored: unknown = DBState.db.taskPresets
+    if (stored !== undefined && !Array.isArray(stored)) {
+        return false
+    }
+    const preset: TaskPreset = { id, name: 'Iris', instructions: '', model }
+    if (!DBState.db.taskPresets) {
+        DBState.db.taskPresets = []
+    }
+    DBState.db.taskPresets.push(preset)
+    return true
+}
+
 /**
  * Copies preset `id` right after it, every key but `id` (a key this build does not know included), and returns the new id.
  * The copy's name is the original's with " (Copy)". Undefined when the preset does not exist.

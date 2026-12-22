@@ -203,6 +203,28 @@ describe('the memory step (order 200)', () => {
     })
 })
 
+describe('E2-T4: the built-in Iris is never deleted', () => {
+    // The fixed id is persisted identity; the literal is repeated here on purpose so a changed constant fails this test.
+    const BUILTIN_ID = '0f3c9a52-7d1e-4b8a-9c21-5e6f4a7b8c90'
+
+    test('the delete is refused as builtin before any confirm, and the record stays', async () => {
+        db().utilityAssistants = [{ v: 1, id: BUILTIN_ID, presetId: 'p1', name: 'Iris' }]
+        const confirm = vi.fn(yes)
+        const result = await deleteAssistant(BUILTIN_ID, confirm)
+        expect(result).toEqual({ ok: false, reason: 'builtin' })
+        expect(confirm).not.toHaveBeenCalled()
+        expect(findAssistant(BUILTIN_ID)).toBeDefined()
+        expect(db().utilityAssistants).toHaveLength(1)
+    })
+
+    test('the guard keys on the id: an ordinary assistant named Iris is deletable', async () => {
+        const id = make('Iris')
+        const result = await deleteAssistant(id, yes)
+        expect(result.ok).toBe(true)
+        expect(findAssistant(id)).toBeUndefined()
+    })
+})
+
 describe('registration', () => {
     test('a repeated key or order throws, and the returned function unregisters', async () => {
         const off = registerAssistantDeleteStep(step('grants', 100))

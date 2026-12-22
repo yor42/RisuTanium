@@ -368,6 +368,37 @@ for (const arm of ['whole', 'stream'] as const) describe(`the Hybrid assistants 
         expect(kept).toContain(conversations[0].record.assistantId)
     })
 
+    // E2-T22 (MC-15242). The page's built-in record is the literal shape `seedBuiltinIris` writes (this harness holds the page
+    // in its own module graph, so the seed is not called here); the file is a block-format save of a db with no `irisEnabled`,
+    // as the fork export and an upstream file are.
+    const BUILTIN: Entry = { v: 1, id: '0f3c9a52-7d1e-4b8a-9c21-5e6f4a7b8c90', presetId: '6a2d4e81-3b5c-4f97-a0d8-1c2e3f4a5b6d', name: 'Iris', persona: 'own', readsAppData: true }
+    const BUILTIN_PRESET: Entry = { id: '6a2d4e81-3b5c-4f97-a0d8-1c2e3f4a5b6d', name: 'Iris', instructions: '', model: 'm' }
+
+    test('E2-T22 reproducer: an import that leaves Iris off turns only the built-in reads off, and keeps the record, preset, default and conversation (T6b: the record and preset stay)', async () => {
+        const second: Entry = { v: 1, id: 'page-2', presetId: 'p-1', name: 'Second', readsAppData: true }
+        const page = await openPage()
+        const bound = conversation('bound-1', [turn('t1', 'user', 'hi'), turn('t2', 'assistant', 'yo')], { mode: 'hybrid', assistantId: BUILTIN.id as string })
+        await pageHolds(page, {
+            irisEnabled: true,
+            taskPresets: [BUILTIN_PRESET],
+            utilityAssistants: [BUILTIN, second],
+            defaultUtilityAssistantId: BUILTIN.id,
+            utilityConversations: [bound],
+        })
+
+        await loadBin(page, await binWith(page, {}))
+
+        const stored = await storedDatabase(page)
+        expect(stored.irisEnabled).not.toBe(true)
+        expect(stored.utilityAssistants).toEqual([{ ...BUILTIN, readsAppData: false }, second])
+        expect(stored.taskPresets).toEqual([BUILTIN_PRESET])
+        expect(stored.defaultUtilityAssistantId).toBe(BUILTIN.id)
+        const conversations = stored.utilityConversations as Array<{ record: Entry }>
+        expect(conversations).toHaveLength(1)
+        expect(conversations[0].record.assistantId).toBe(BUILTIN.id)
+        expect(vi.mocked(window.location.reload)).toHaveBeenCalledTimes(1)
+    })
+
     test('T8 reproducer: with nothing on the page, the file\'s own keys create none', async () => {
         const page = await openPage()
 

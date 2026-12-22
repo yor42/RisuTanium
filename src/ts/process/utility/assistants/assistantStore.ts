@@ -9,6 +9,7 @@ import {
     MAX_ASSISTANTS,
     type UtilityAssistantRecord,
 } from './assistantModel'
+import { BUILTIN_IRIS_ID, BUILTIN_IRIS_NAME, BUILTIN_IRIS_PERSONA, BUILTIN_IRIS_PRESET_ID, isBuiltinIris } from './builtinIris'
 
 /**
  * The writer of the Hybrid assistants: every change to `DBState.db.utilityAssistants` and
@@ -124,7 +125,8 @@ export function setAssistantPreset(id: string, presetId: string): AssistantWrite
  * Copies an assistant under a new id. Only `v`, `presetId`, `name`, `memory`, a string `persona`, a non-empty key-form `icon` and
  * the key-form entries of `states` are copied: an unknown key may carry data scoped to the old identity, and the app-data
  * switch is not copied, so a copy starts with no access to the user's app data. The copy shares the
- * image keys, which name content-addressed assets, so no asset is duplicated.
+ * image keys, which name content-addressed assets, so no asset is duplicated. A copy of the built-in Iris that has no own
+ * non-blank persona stores the shipped Iris persona as its own, so it keeps the voice once it is an ordinary assistant.
  */
 export function duplicateAssistant(id: string, name?: string): AssistantWrite {
     const list = liveList()
@@ -148,6 +150,9 @@ export function duplicateAssistant(id: string, name?: string): AssistantWrite {
     }
     if (typeof found.record.persona === 'string') {
         copy.persona = found.record.persona
+    }
+    if (isBuiltinIris(id) && !(typeof copy.persona === 'string' && copy.persona.trim() !== '')) {
+        copy.persona = BUILTIN_IRIS_PERSONA
     }
     if (isAssistantImageKey(found.record.icon)) {
         copy.icon = found.record.icon
@@ -441,7 +446,14 @@ export function createAssistantRecord(draft: AssistantDraft): AssistantImageWrit
     if (entries.length > MAX_ASSISTANT_STATE_IMAGES) {
         return { ok: false, reason: 'state-limit' }
     }
-    const record: UtilityAssistantRecord = { v: 1, id: uuidv4(), presetId: draft.presetId }
+    const record = buildRecord(draft, uuidv4())
+    assign([...gate.list, record])
+    return { ok: true, id: record.id }
+}
+
+/** The record of a validated draft under `id`: named fields only (`v`, `id`, `presetId` and the optional `name`, `persona`, `icon`, `states`), never `memory`. */
+function buildRecord(draft: AssistantDraft, id: string): UtilityAssistantRecord {
+    const record: UtilityAssistantRecord = { v: 1, id, presetId: draft.presetId }
     const name = draft.name?.trim() ?? ''
     if (name !== '') {
         record.name = name
@@ -452,6 +464,7 @@ export function createAssistantRecord(draft: AssistantDraft): AssistantImageWrit
     if (draft.icon !== undefined) {
         record.icon = draft.icon
     }
+    const entries = Object.entries(draft.states ?? {})
     if (entries.length > 0) {
         const states: Record<string, string> = {}
         for (const [stateName, key] of entries) {
@@ -459,6 +472,24 @@ export function createAssistantRecord(draft: AssistantDraft): AssistantImageWrit
         }
         record.states = states
     }
+    return record
+}
+
+/**
+ * Writes the built-in Iris record (`BUILTIN_IRIS_ID`, named 'Iris', on the bundled preset) in one assign, with `readsAppData`
+ * set explicitly. It never sets the default and never writes `memory`. Refused as `'present'` when any stored entry, readable
+ * or not, already carries the id: an unreadable entry is kept as stored and the id is never written twice.
+ */
+export function seedBuiltinIris(options: { readsAppData: boolean }): { ok: true, id: string } | { ok: false, reason: 'container' | 'limit' | 'preset-gone' | 'present' } {
+    const gate = createGate(BUILTIN_IRIS_PRESET_ID)
+    if ('refusal' in gate) {
+        return { ok: false, reason: gate.refusal }
+    }
+    if (gate.list.some((entry) => carriesId(entry, BUILTIN_IRIS_ID))) {
+        return { ok: false, reason: 'present' }
+    }
+    const record = buildRecord({ presetId: BUILTIN_IRIS_PRESET_ID, name: BUILTIN_IRIS_NAME }, BUILTIN_IRIS_ID)
+    record.readsAppData = options.readsAppData
     assign([...gate.list, record])
-    return { ok: true, id: record.id }
+    return { ok: true, id: BUILTIN_IRIS_ID }
 }

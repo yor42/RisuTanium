@@ -3,8 +3,7 @@ import { getModelInfo, isResolvedModelId, LLMFormat } from '../../model/modellis
 import { isPluginModel } from '../../model/pluginModel'
 import { collectStreamText } from '../request/streamText'
 import type { Database } from '../../storage/database.svelte'
-import { getPageStorageMode } from '../../storage/pageStorageMode'
-import { isAndroidTransport, isDesktopTransport } from '../../storage/tauriByteTransport'
+import { utilityAvailable } from './utilityAvailable'
 import { DBState, selIdState } from '../../stores.svelte'
 import type { OpenAIChat } from '../index.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
@@ -591,13 +590,8 @@ export const UTILITY_FORMATS: readonly number[] = [
     LLMFormat.VertexAIGemini,
 ]
 
-/**
- * Whether this page may use Utility: the desktop or Android app, on a page whose profile is a writable store2
- * tree. Hosted web, Node and read-only pages are all refused, because a task preset is saved only by store2.
- */
-export function utilityAvailable(): boolean {
-    return (isDesktopTransport() || isAndroidTransport()) && getPageStorageMode().kind === 'store2'
-}
+// The check lives in a leaf so the built-in Iris seed can ask it without loading the conversation engine.
+export { utilityAvailable }
 
 /**
  * The reason `preset` cannot be sent, or null. The format is judged as the request will judge it: a reverse proxy
