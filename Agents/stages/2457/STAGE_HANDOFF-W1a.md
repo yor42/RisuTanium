@@ -1,0 +1,13 @@
+# Stage handoff: W1a (#2615, stage of #2457)
+
+**Delivered:** PR `claude/nodew1a` (see the PR for the number): new `server/node/workspaceFs.cjs` (workspace engine, injected `fs`) and `src/ts/storage/tests/nodeWorkspaceEngine.test.ts` (117 pass, 3 POSIX-only rows skipped on the Windows build host; first POSIX run is PR CI). No `server.cjs` edit.
+
+**Design:** `Agents/stages/2457/DESIGN.md` r7 section 2 W1a; plan `W1a/PLAN.md` + `W1a/PLAN-r2.md` (r2 and r2.1 revisions after Gate 1). Gate reports in `W1a/`: Gate 1 r1 REJECT (F1 post-commit errors never produce a code, F2 mutant bookkeeping), r2 EDITORIAL; Gate 2 r1 REJECT (S1 cap bypass through a temp-shaped directory, S2 negative tally), r2 REJECT (S3 U+FFFD names counted as 0 bytes), r3 EDITORIAL (pass). All substantive findings fixed with a row that was red first. Mutant kill table: `W1a/mutants.md` (about 55 variants; M37 and M38b alone are equivalent by design, their double is red).
+
+**For W1b (#2616), API facts:** exports `createWorkspaceEngine, isWorkspaceId, parseWriteArgs, CODES, LIMITS`. Factory `{fs, realRoot, caps:{maxBytes,maxFiles}, isOn, platform, path, randomBytes, now, log, tallies}`; `isOn(id)` is synchronous. Every method resolves to `{ok:true,...}` or `{ok:false, code}`, never rejects; `log` is wrapped. Methods: `check list walk hash readMany write move delete removeTemp` (gated by `isOn` at dequeue), `ensureFolder usage removeWorkspace` (queued, ungated), `scanRoot sweepAtStart`. `removeWorkspace` rename errors map to codes; W1b answers `{folder:'kept'}` with a 2xx (I14). Codes: `invalid not-consented root-missing link not-exact not-found changed in-use read-only unsupported-fs too-large io workspace-full` (`workspace-full` is new: W2a adds it page-side). `readMany` returns a finished frame Buffer after releasing the queue slot; a malformed rel fails only its entry.
+
+**Deliberate deviations from desktop (record for W2a parity tests):** hash/read of a directory answers `invalid` (desktop `not-found`); any non-file non-directory is `link` everywhere (desktop `invalid` for `Kind::Other` in remove-temp); `hash` has no per-file size bound (only `readMany` applies `perFile`).
+
+**Open/unrun:** repo-wide `pnpm check` not run in the session (scoped `tsc --noEmit` on the test file clean); PR CI owns it. W-D1 (Windows junction/case rows) is covered by the local run on this PC; Linux-only rows run first in CI. Gate 2 r3 non-blocking items left: GLDIR and GANY host-race mutants survive (no row required); `moveTask` makes destination levels before the hash check; a walk fails whole on an unreadable subdirectory (desktop skips it).
+
+**No maintainer decisions** were needed; no MC entries written (block MC-14980..89 unused).
