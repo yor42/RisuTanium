@@ -7335,7 +7335,7 @@ export const languageChineseTraditional = {
             "folderRefusedPhoneRoot": "無法使用整個手機儲存空間。請選擇其中的某個資料夾。",
             "folderOverlapWorkspace": "另一個工作區已在使用此資料夾，或其中的資料夾，或包含它的資料夾。",
             "folderPhoneHeading": "此手機上的資料夾",
-            "folderPhoneNote": "助理只能讀取此資料夾。同一位置中同名的資料夾視為同一個資料夾。SD 卡上的資料夾尚未測試。",
+            "folderPhoneNote": "助理可以讀取和變更此資料夾中的檔案。同一位置中同名的資料夾視為同一個資料夾。SD 卡上的資料夾尚未測試。",
             "folderHybridPhoneLine": "在此手機上，混合對話使用此工作區的資料夾。",
             "folderForgetAll": "忘記所有資料夾",
             "folderForgetAllConfirm": "忘記此手機上連結的所有資料夾？在你重新選擇之前，每個工作區都將停止使用其資料夾。資料夾及其中的檔案不會變更。",

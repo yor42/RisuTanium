@@ -7291,7 +7291,7 @@ export const languageChinese = {
             "folderRefusedPhoneRoot": "无法使用整个手机存储。请选择其中的某个文件夹。",
             "folderOverlapWorkspace": "另一个工作区已在使用此文件夹，或其中的文件夹，或包含它的文件夹。",
             "folderPhoneHeading": "此手机上的文件夹",
-            "folderPhoneNote": "助手只能读取此文件夹。同一位置中同名的文件夹视为同一个文件夹。SD 卡上的文件夹尚未测试。",
+            "folderPhoneNote": "助手可以读取和更改此文件夹中的文件。同一位置中同名的文件夹视为同一个文件夹。SD 卡上的文件夹尚未测试。",
             "folderHybridPhoneLine": "在此手机上，混合对话使用此工作区的文件夹。",
             "folderForgetAll": "忘记所有文件夹",
             "folderForgetAllConfirm": "忘记此手机上关联的所有文件夹？在你重新选择之前，每个工作区都将停止使用其文件夹。文件夹及其中的文件不会更改。",

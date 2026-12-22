@@ -7324,7 +7324,7 @@ export const languageGerman = {
             "folderRefusedPhoneRoot": "Der gesamte Telefonspeicher kann nicht verwendet werden. Wählen Sie einen Ordner darin aus.",
             "folderOverlapWorkspace": "Ein anderer Arbeitsbereich verwendet diesen Ordner bereits, oder einen Ordner darin oder einen Ordner, der ihn enthält.",
             "folderPhoneHeading": "Ordner auf diesem Telefon",
-            "folderPhoneNote": "Assistenten können diesen Ordner nur lesen. Ein Ordner mit demselben Namen am selben Ort gilt als derselbe Ordner. Ordner auf einer SD-Karte wurden nicht getestet.",
+            "folderPhoneNote": "Assistenten können Dateien in diesem Ordner lesen und ändern. Ein Ordner mit demselben Namen am selben Ort gilt als derselbe Ordner. Ordner auf einer SD-Karte wurden nicht getestet.",
             "folderHybridPhoneLine": "Auf diesem Telefon verwenden Hybrid-Unterhaltungen den Ordner dieses Arbeitsbereichs.",
             "folderForgetAll": "Alle Ordner vergessen",
             "folderForgetAllConfirm": "Alle auf diesem Telefon verknüpften Ordner vergessen? Jeder Arbeitsbereich verwendet seinen Ordner nicht mehr, bis Sie ihn erneut auswählen. Die Ordner und ihre Dateien werden nicht geändert.",
