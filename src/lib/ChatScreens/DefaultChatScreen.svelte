@@ -70,6 +70,7 @@
     import type { OriginHint } from 'src/ts/process/chatOrigin';
     import * as composerDrafts from 'src/ts/process/composerDrafts.svelte';
     import { attachmentsForDraft, beginChatFileUpload, createComposerSurface, trackChatFileAttachment, trackChatFileUpload } from 'src/ts/process/composerSurface.svelte';
+    import { attachComposerBatch, fileDragOver, fileDrop } from 'src/ts/process/files/composerDrop';
     import { chatSurface } from './chatSurface.svelte';
     import { streamTextHold } from 'src/ts/chatShell/streamTextHold';
     import { holdRowLayout, releaseRowHoldAfterFrames } from 'src/ts/gui/legacyRowVisibility';
@@ -722,8 +723,11 @@
                 loadPages = trimmedPages
             }
         }}>
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
                     data-classic-composer
+                    ondragover={(event) => fileDragOver(event, shownLocked)}
+                    ondrop={(event) => fileDrop(event, shownLocked, (accepted, skipped) => { void attachComposerBatch(composerSurface, resolveOriginHintForWrite, accepted, skipped) })}
                     bind:this={composerRow}
                     class="{DBState.db.fixedChatTextarea ? 'sticky pt-2 pb-2 right-0 bottom-0 bg-bgcolor' : 'relative mt-2 mb-2'} flex items-stretch w-full"
                     style="{DBState.db.fixedChatTextarea ? 'z-index:29;' : ''}"

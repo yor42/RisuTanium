@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { ArrowDownIcon, ArrowUpIcon, DownloadIcon, LinkIcon, PencilIcon, Settings2Icon, TrashIcon } from '@lucide/svelte'
+    import { ArrowDownIcon, ArrowUpIcon, DownloadIcon, GripVerticalIcon, LinkIcon, PencilIcon, Settings2Icon, TrashIcon } from '@lucide/svelte'
     import { language } from '../../../lang'
     import { fillLang } from '../../../lang/fill'
     import { alertConfirm, alertError, alertInput, alertNormal, alertSelect } from '../../../ts/alert'
@@ -20,7 +20,7 @@
      * needs, its switch is disabled and shows Off whatever is saved, and export, update and remove still work.
      * The title is the plugin's display name (alias, else its own display name, else its name) with the real name
      * beneath; prompts that ask about the plugin's code keep the real name. While the page arranges the list the
-     * row shows only Move up and Move down.
+     * row shows only a drag grip, Move up and Move down.
      */
     interface Props {
         plugin: RisuPlugin
@@ -30,9 +30,15 @@
         arranging?: boolean
         first?: boolean
         last?: boolean
+        /** This row is the one being dragged. */
+        dragging?: boolean
+        /** The drop line of a drag over the list: above this row, or below it for the end of the list. */
+        drop?: 'before' | 'after'
+        /** The pointer went down on the grip; the page owns the drag. */
+        ongrip?: (event: PointerEvent) => void
     }
 
-    let { plugin, updateVersion, arranging = false, first = false, last = false }: Props = $props()
+    let { plugin, updateVersion, arranging = false, first = false, last = false, dragging = false, drop, ongrip }: Props = $props()
 
     const uid = $props.id()
     let open = $state(false)
@@ -145,7 +151,11 @@
     const moveButton = iconButton + ' disabled:opacity-50 disabled:cursor-not-allowed'
 </script>
 
-<div class="flex flex-col gap-2 px-3 py-3 rounded-md bg-(--settings-raised) text-(--settings-text)" role="group" aria-labelledby="{uid}-name" data-part="settings-plugins-item" data-plugin={plugin.name}>
+<div
+    class="flex flex-col gap-2 px-3 py-3 rounded-md bg-(--settings-raised) text-(--settings-text)"
+    style:outline={dragging ? '1px solid var(--settings-border-strong)' : undefined}
+    style:box-shadow={drop === 'before' ? '0 -3px 0 0 var(--settings-selected)' : drop === 'after' ? '0 3px 0 0 var(--settings-selected)' : undefined}
+    role="group" aria-labelledby="{uid}-name" data-part="settings-plugins-item" data-plugin={plugin.name}>
     <div class="flex items-start gap-3">
         <div class="flex flex-col grow min-w-0">
             <span class="flex flex-wrap items-center gap-2">
@@ -173,6 +183,16 @@
         </div>
         {#if arranging}
             <div class="flex items-center gap-1">
+                <!-- The grip is a pointer affordance only: Move up and Move down stay the accessible path. -->
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <span
+                    class="inline-flex items-center justify-center min-h-11 min-w-11 cursor-grab"
+                    aria-hidden="true"
+                    style:color="var(--settings-text-2)"
+                    style:touch-action="none"
+                    data-part="settings-plugin-grip"
+                    onpointerdown={ongrip}
+                ><GripVerticalIcon aria-hidden="true" /></span>
                 <button type="button" class={moveButton} aria-label={fillLang(language.pluginsPage.moveUp, { name: label })} title={fillLang(language.pluginsPage.moveUp, { name: label })} disabled={first} data-part="settings-plugin-move-up" onclick={() => move(-1)}>
                     <ArrowUpIcon aria-hidden="true" />
                 </button>
