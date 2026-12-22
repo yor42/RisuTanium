@@ -1,0 +1,11 @@
+# #2636 stage handoff (sizing/design, docs only)
+
+- **Completed:** design PR for #2636 (branch `claude/accessdesign`). Docs only: `Agents/stages/2636/` and `Agents/mc/accessdesign.md`. No application code.
+- **Gate 1:** passed at round 3 ([EDITORIAL], `gate1/G1-r3.md`); r1 [REJECT] F1-F10 and r2 [REJECT] F11-F16 were resolved in r3 and r4; editorial F17-F20 were applied in r5. Grilling (MC-778): `gate1/GRILL.md`. All reviewers were fresh opus-reviewers; the designer did not review its own work.
+- **Decisions:** MC-14940..MC-14948 (product rulings, maintainer answers via AskUserQuestion), MC-14949 (scope cut: grants in scheduled runs and sub-tasks, follow-up #2679). Lane A folds `Agents/mc/accessdesign.md`.
+- **Architecture:** a workspace folder wins over assistant grants; auto-create runs on a small native per-run counter, not the BG-1 plan ledger (which stays with D3); a saved "always" (changes and delete slots) and the editable name live in the grant row of grants file v2; every save writes v2.
+- **Stage issues (dependency order):** A #2671 run producer and C #2672 grants file v2 (parallel) -> B #2673 access manager -> G #2674 grant Undo surfaces -> D #2675 grant-path tier (builds #2510) ; E1 #2676 native auto-create counter (after C) -> E2 #2677 auto-create opt-in (after E1, D, G) -> F #2678 PC rows. Follow-up #2679. All are on board 1.
+- **Changed files:** `Agents/stages/2636/{SIZING,DESIGN,STAGE_HANDOFF}.md`, `Agents/stages/2636/gate1/{GRILL,G1-r1,G1-r2,G1-r3}.md`, `Agents/mc/accessdesign.md`.
+- **Tests:** none (docs only; CI skips `Agents/**`). No CI-covered file imports these.
+- **Unresolved / notes:** Stage A takes D2-1's standing-grant run part (no D2-1 issue exists). A's Gate 1 confirms that the plugin model interface has no tool channel (MC-14946); if it has one, plugin models are not refused. #2510 stays open until D's PR closes it. Known limitation: an older build keeps a v2 grants file untouched and honours no remembered grants (MC-14943).
+- **Next stage:** stage A #2671 and stage C #2672 can start in parallel, each in its own session and worktree, each with its own Gate 1 (opus-reviewer, critical contracts named in DESIGN.md). The orchestrator reads DESIGN.md "Stage A" / "Stage C" and this file.
