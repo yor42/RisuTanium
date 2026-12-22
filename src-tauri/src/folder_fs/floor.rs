@@ -16,7 +16,7 @@ pub(crate) fn fold_key(s: &str) -> String {
 /// Directories whose whole content is floor: a segment equal to one of these, at
 /// any depth, closes the path. Entries keep their real spelling; reads compare
 /// them folded, the bind check compares them folded only on a folding volume.
-const FLOOR_TREES: [&str; 11] = [
+const FLOOR_TREES: [&str; 28] = [
     ".ssh",
     ".gnupg",
     ".aws",
@@ -28,23 +28,55 @@ const FLOOR_TREES: [&str; 11] = [
     "google-chrome",
     "microsoft-edge",
     "Microsoft Edge",
+    "org.chromium.Chromium",
+    "com.vivaldi.Vivaldi",
+    "Opera Software",
+    "com.operasoftware.Opera",
+    "com.operasoftware.OperaGX",
+    "com.opera.Opera",
+    "google-chrome-beta",
+    "google-chrome-unstable",
+    "google-chrome-canary",
+    "Microsoft Edge Beta",
+    "Microsoft Edge Dev",
+    "Microsoft Edge Canary",
+    "microsoft-edge-beta",
+    "microsoft-edge-dev",
+    ".thunderbird",
+    "legacy_credentials",
+    "org.mozilla.firefox",
 ];
 /// Directories a root may never sit in (bind time) that stay listable: only
 /// their named files are floor.
 const BIND_ONLY_DIRS: [&str; 2] = [".git", ".docker"];
 /// Floor subtrees named by a contiguous run of segments (vendor layouts whose
 /// first segment alone, such as `Google`, is no floor).
-const FLOOR_SHAPES: [[&str; 2]; 6] = [
+const FLOOR_SHAPES: [[&str; 2]; 21] = [
     ["Google", "Chrome"],
     ["Microsoft", "Edge"],
     ["Firefox", "Profiles"],
     [".config", "gcloud"],
     ["Roaming", "gcloud"],
     [".config", "mozilla"],
+    ["Chromium", "User Data"],
+    ["Application Support", "Chromium"],
+    [".config", "chromium"],
+    ["Vivaldi", "User Data"],
+    ["Application Support", "Vivaldi"],
+    [".config", "vivaldi"],
+    [".config", "opera"],
+    ["Google", "Chrome Beta"],
+    ["Google", "Chrome Dev"],
+    ["Google", "Chrome SxS"],
+    ["Google", "Chrome Canary"],
+    ["Microsoft", "Edge Beta"],
+    ["Microsoft", "Edge Dev"],
+    ["Microsoft", "Edge SxS"],
+    ["Thunderbird", "Profiles"],
 ];
-const FLOOR_EXTENSIONS: [&str; 8] = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk"];
+const FLOOR_EXTENSIONS: [&str; 9] = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdb", ".kdbx", ".ppk"];
 const FLOOR_PREFIXES: [&str; 4] = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
-const FLOOR_NAMES: [&str; 9] = [
+const FLOOR_NAMES: [&str; 12] = [
     "keystore.properties",
     ".netrc",
     "_netrc",
@@ -54,6 +86,9 @@ const FLOOR_NAMES: [&str; 9] = [
     "credentials.json",
     ".pgpass",
     "pgpass.conf",
+    "application_default_credentials.json",
+    "credentials.db",
+    "access_tokens.db",
 ];
 const ENV_TEMPLATES: [&str; 3] = [".env.example", ".env.sample", ".env.template"];
 
