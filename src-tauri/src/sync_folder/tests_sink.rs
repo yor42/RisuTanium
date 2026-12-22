@@ -902,3 +902,17 @@ fn s2_marker_create_exclusive_without_no_replace_or_link_creates_the_target_itse
     assert_eq!(made.via, Capability::Plain);
     assert_eq!(fs::read(marker_path(&root)).unwrap(), b"mine");
 }
+
+// ---------------------------------------------------------------- S3-CXTIDY
+
+#[test]
+fn s3_cxtidy_a_refused_target_name_leaves_no_temp() {
+    let scratch = Scratch::new();
+    let root = make_root(&scratch);
+    let sink = DesktopSink::open(&root, tag()).unwrap();
+    sink.refuse_targets();
+    let err = sink.create_exclusive(&ObjName::Marker, b"bytes").unwrap_err();
+    assert_eq!(err.code(), SinkCode::Io);
+    assert!(tmp_files(&root).is_empty(), "no temp was created or left behind");
+    assert!(!root.join("tmp").exists(), "not even the directory: nothing was staged");
+}

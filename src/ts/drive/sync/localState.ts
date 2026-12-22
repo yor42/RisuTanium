@@ -32,6 +32,8 @@ export interface PermanentOmissions {
     inlays: readonly BucketItem[]
     /** Synced sides whose store could not be read, carried or omitted alike. */
     unreadableSides: readonly string[]
+    /** Sides left out for size, at the oid this push built for them. */
+    sides?: ReadonlyMap<string, Uint8Array>
 }
 
 function digestOf(kId: Uint8Array, state: CarriedState, extra: PermanentOmissions | null): Uint8Array {
@@ -50,6 +52,9 @@ function digestOf(kId: Uint8Array, state: CarriedState, extra: PermanentOmission
         }
         for (const item of extra.inlays) {
             inlays.set(item.key, item)
+        }
+        for (const [id, oid] of extra.sides ?? []) {
+            sides.set(id, oid)
         }
         for (const id of extra.unreadableSides) {
             sides.set(id, unreadableSideOid())

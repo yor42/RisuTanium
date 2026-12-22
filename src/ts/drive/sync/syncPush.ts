@@ -1,0 +1,1332 @@
+import { keyOfTail } from '../../storage/store2/format'
+import type { Store2Backend } from '../../storage/store2/backend/types'
+import { withBusy } from '../../process/memory/busyActions'
+import type { SizedAssetKey } from '../../storage/tauriAssetBatch'
+import type { ExportableInlay } from '../inlayBackupExport'
+import type { StoreSideSectionId } from '../rtb/entryNames'
+import { defaultSideBackends, type SideBackends } from '../rtb/sideStores'
+import { readBase, type BaseInfoSummary, type BaseRead, type BaseSummary } from './baseRecord'
+import {
+    assetBucketOf, assetOidFromName, bucketOids, buildBuckets, inlayBucketOf, KIND_ASSET, KIND_BUCKET, parseBucketBody,
+    type Bucket, type BucketItem, type BucketSet,
+} from './buckets'
+import { inlayOid, inlayPlainOf, KIND_INLAY } from './inlayPlain'
+import { localState, baseState as baseStateOf, type CarriedState, type PermanentOmissions } from './localState'
+import { id32FromText, id32ToText, oidOf } from './objectIds'
+import { KIND_LEAF, KIND_PARENT, PortableError, buildPortable, type PortableResult } from './portable'
+import {
+    buildMax, buildOmitted, classifyRoot, encodeRoot, KIND_OMITTED_LIST, LINEAGE_CAP, SUPERSEDES_CAP,
+    type OmittedItem, type RootBody, type RootDevice,
+} from './snapshotRoot'
+import { randomId26, systemRng, type NotOpened, type Rng, type SlotOptions } from './syncKeys'
+import {
+    HELD_OWNER, PUT_CHANGED, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_TOO_LARGE, PUT_UNREADABLE, SyncNativeError,
+    type AssetReq, type ObjFrame, type SyncNative, type SyncSessionNative,
+} from './syncNative'
+import { withSyncSession, type SyncSession } from './syncSession'
+import { buildSide, KIND_SIDE, SYNCED_SIDE_IDS } from './syncSides'
+import { decodeSyncTable, encodeSyncTable, restoreSignal, type SyncTable } from './syncTable'
+import { publishCheck, tipsOf } from './tips'
+import { readView, type SyncView, type ViewRoot } from './syncView'
+
+/**
+ * The push of the sync folder (#410 S3b, D4.1 to D4.13): the busy entry and the flush, the key session, the folder view and
+ * R, the recovery of a pending push, the preconditions, the build of the portable tree with its assets, inlays, sides,
+ * buckets and state, the dedupe, the packs in class order (leaf, side, asset, tree), the table and the pending record, the
+ * root, then the verify and the advance of the base, and the own-tip repair. Nothing here writes a folder or device byte
+ * itself: every write is a native command, one at a time.
+ *
+ * What a run answers is a `PushResult`. A stop carries a plan code and never a path; `published` and `unchanged` carry
+ * everything the verify, advance and own-tip steps need while the session is still open (`finish` runs inside it, and
+ * `finishPush` is its default).
+ *
+ * Omissions (D0.3): a leaf whose seal does not match its hash rebuilds the whole tree once with that key untrusted and
+ * stops `unstable` the second time; a mutable item (an inlay, a side, a literal asset) is re-hashed and sealed once more and
+ * then carried from the parent root or left out `changed`; a hash-named asset that does not match its name is left out
+ * `unreadable` and counted in the state at its name-derived oid, so it never makes every run push again.
+ */
+
+export type PushStopCode =
+    | 'busy' | 'session-gone' | 'order' | 'folder-changed' | 'newer' | 'not-fast-forward' | 'needs-choice' | 'store-damaged'
+    | 'unstable' | 'moved' | 'base-damaged' | 'verify-failed' | 'io' | 'internal'
+
+const STOP_CODES: ReadonlySet<string> = new Set<PushStopCode>([
+    'busy', 'session-gone', 'order', 'folder-changed', 'newer', 'not-fast-forward', 'needs-choice', 'store-damaged', 'unstable',
+    'moved', 'base-damaged', 'verify-failed', 'io', 'internal',
+])
+
+/** Why a push stopped: a code, and for the asks and the divergence the case that decides what the person is asked. */
+export interface PushStop {
+    readonly code: PushStopCode
+    readonly case?: 'table' | 'restore' | 'choice' | 'join' | 'base-gone' | 'ahead' | 'rollback' | 'unrelated' | 'multiple'
+    readonly message?: string
+}
+
+export class PushError extends Error {
+    constructor(readonly code: PushStopCode, message: string, readonly detail?: PushStop['case']) {
+        super(message)
+        this.name = 'PushError'
+    }
+}
+
+/** A leaf did not seal under its hash: the tree is rebuilt once with that table key untrusted. */
+class RebuildSignal extends Error {
+    constructor(readonly tail: string) {
+        super(`The leaf ${tail} did not seal under its hash.`)
+        this.name = 'RebuildSignal'
+    }
+}
+
+export interface PushDeps {
+    readonly backend: Store2Backend
+    readonly assets: { listSized(): Promise<readonly SizedAssetKey[]> }
+    readonly inlays: {
+        ids(): Promise<readonly string[]>
+        open(id: string): Promise<ExportableInlay | 'unsupported' | null>
+    }
+    readonly sideBackends?: SideBackends
+    /** Saves every pending change to the stores before the build reads them. */
+    flush(): Promise<void>
+    readonly device: RootDevice
+    readonly writer: string
+    now(): number
+    newSnapId(): string
+    /** Free bytes where the folder lives, when known. */
+    freeSpace?(): Promise<number | null>
+    /** Asked when the planned upload would leave less than two pack caps free (G-p); Cancel writes nothing. */
+    onLowSpace?(plannedBytes: number, freeBytes: number): Promise<'continue' | 'cancel'>
+}
+
+export function randomSnapId(rng: Rng = systemRng): string {
+    return randomId26(rng)
+}
+
+export interface PushInput {
+    readonly slots: SyncNative
+    readonly session: SyncSessionNative
+    readonly password: Uint8Array
+    readonly deps: PushDeps
+    readonly slotOptions?: SlotOptions
+    /** Runs inside the session with the outcome of the publish or the no-change check; the default is `finishPush`. */
+    readonly finish?: (outcome: PushedInSession, session: SyncSession) => Promise<PushResult>
+}
+
+// ---------------------------------------------------------------- what a build holds
+
+type Source =
+    | { readonly kind: 'leaf', readonly tail: string }
+    | { readonly kind: 'frame', readonly frame: Uint8Array }
+    | { readonly kind: 'side', readonly id: StoreSideSectionId }
+    | { readonly kind: 'inlay', readonly id: string }
+    | { readonly kind: 'asset', readonly key: string, readonly literal: boolean }
+
+/** One object of the run: its id, its kind byte, its plaintext length and where its bytes are read from when it is sealed. */
+export interface HeldObject {
+    readonly oid: Uint8Array
+    readonly kind: number
+    readonly len: number
+    readonly source: Source
+}
+
+interface BuiltItem {
+    readonly key: string
+    readonly oid: Uint8Array
+    readonly size: number
+    readonly literal: boolean
+}
+
+interface BuiltSide {
+    readonly id: StoreSideSectionId
+    readonly oid: Uint8Array
+    readonly len: number
+    readonly unreadable: boolean
+}
+
+export interface PushBuild {
+    readonly portable: PortableResult
+    readonly assets: readonly BuiltItem[]
+    readonly inlays: readonly BuiltItem[]
+    readonly sides: readonly BuiltSide[]
+    /** What the build itself left out: units, and assets and inlays that could not be read or hashed. */
+    readonly omitted: readonly OmittedItem[]
+    /** Every tree object of the build (leaves and parent frames) by oid text: the objects a repair can seal again. */
+    readonly held: ReadonlyMap<string, HeldObject>
+    /**
+     * One object per ref (asset key, inlay id, side id) at the oid planned for it. Refs that share an oid stay separate here:
+     * what a ref ends up naming is decided by its own source, never by another ref's.
+     */
+    readonly refs: readonly HeldObject[]
+    /** The state of what this PC holds now, items at the oids this run built. */
+    readonly state: string
+    readonly eligible: number
+    readonly hits: number
+}
+
+export interface PushCommon {
+    readonly session: SyncSession
+    readonly deps: PushDeps
+    readonly view: SyncView
+    readonly record: BaseSummary | null
+    readonly base: BaseInfoSummary | null
+    readonly build: PushBuild
+}
+
+/** What the own-tip check of a run found: objects of this PC's last root put back, and objects this PC no longer holds. */
+export interface RepairReport {
+    readonly repaired: number
+    readonly gone: number
+    /** Table tails of trusted local leaves that no longer hash to their recorded oid; dropped from the table. */
+    readonly rotted: readonly string[]
+}
+
+export type Unchanged = PushCommon & { readonly kind: 'unchanged', readonly repair?: RepairReport }
+
+export type Published = PushCommon & {
+    readonly kind: 'published'
+    readonly snapId: string
+    readonly root: RootBody
+    /** Every oid the root names that is carried: what the verify step checks, reused ones included. */
+    readonly closure: readonly Uint8Array[]
+    /** The `pending.baseState` text recorded before the root. */
+    readonly baseState: string
+}
+
+export type PushedInSession = Unchanged | Published
+
+export type PushResult =
+    | { readonly kind: 'unlock', readonly result: NotOpened }
+    | { readonly kind: 'stopped', readonly stop: PushStop }
+    /** The person declined at the low-space question: nothing was written. */
+    | { readonly kind: 'declined' }
+    | Unchanged
+    | Published
+
+const text = id32ToText
+const ZERO_OID = new Uint8Array(32)
+const HASH_BATCH = 64
+const NEED_BATCH = 512
+const ASSET_PUT_BATCH = 16
+const MEMORY_FRAMES = 64
+const MEMORY_BYTES = 4 * 1024 * 1024
+const MAX_SEAL_ROUNDS = 32
+const PACK_CAP_BYTES = 64 * 1024 * 1024
+
+// ---------------------------------------------------------------- the seam recovery fills
+
+export interface RecoveryContext {
+    readonly session: SyncSession
+    readonly deps: PushDeps
+    readonly record: BaseSummary | null
+    readonly view: SyncView
+}
+
+export interface RecoveryResult {
+    readonly stop: PushStop | null
+    /** True when recovery changed the base record or the folder, so the page reads both again. */
+    readonly reread: boolean
+}
+
+function isVerifyFailed(error: unknown): boolean {
+    return error instanceof SyncNativeError && error.code === 'verify-failed'
+}
+
+function oidsOfText(texts: Iterable<string>): Uint8Array[] {
+    const out: Uint8Array[] = []
+    for (const oidText of texts) {
+        const oid = id32FromText(oidText)
+        if (oid !== null) {
+            out.push(oid)
+        }
+    }
+    return out
+}
+
+/**
+ * The recovery of a pending push at session start (D4.12). Rust removes stale tables and this PC's own temps over a parsed
+ * record and classifies the pending push; this page acts only on `present`: the root's closure from the view goes to the
+ * verify, a pass adopts the root with `pending.baseState` whatever the local state is now (I16), a failure leaves the root in
+ * `verifyFailed` for the next push to supersede. A root already in `verifyFailed` is treated as absent: never re-verified,
+ * never adopted, even if what it lacked has since been uploaded by another PC (N1). Precondition 1 has run before this call.
+ */
+export async function recoverPending(context: RecoveryContext): Promise<RecoveryResult> {
+    const { session, record, view } = context
+    const none: RecoveryResult = { stop: null, reread: false }
+    const reply = await session.native.recover(session.token)
+    if (reply.action !== 'present' || reply.snapId === null) {
+        return none
+    }
+    if (record !== null && record.verifyFailed.includes(reply.snapId)) {
+        return none
+    }
+    try {
+        await session.native.pushVerify(session.token, oidsOfText(view.closures.get(reply.snapId) ?? []))
+    } catch (error) {
+        if (isVerifyFailed(error)) {
+            return { stop: null, reread: true }
+        }
+        throw error
+    }
+    await session.native.pushAdvance(session.token)
+    return { stop: null, reread: true }
+}
+
+// ---------------------------------------------------------------- entry
+
+/** The whole push: busy entry, flush, key session, then `pushInSession`. Every stop is a value; a crash propagates. */
+export async function pushSnapshot(input: PushInput): Promise<PushResult> {
+    return await withBusy('sync', async () => {
+        await input.deps.flush()
+        try {
+            const outcome = await withSyncSession(input.slots, input.session, input.password, async (session): Promise<PushResult> => {
+                // A newer stop writes nothing, the close included: the page marks the stops Rust cannot know (a root body or a
+                // local unit newer than this build).
+                const result = await pushInSession(session, input.deps).catch((error: unknown) => {
+                    if (stopOf(error)?.code === 'newer') {
+                        session.discardOnClose()
+                    }
+                    throw error
+                })
+                if (result.kind === 'stopped' && result.stop.code === 'newer') {
+                    session.discardOnClose()
+                }
+                return result.kind === 'unchanged' || result.kind === 'published'
+                    ? await (input.finish ?? finishPush)(result, session)
+                    : result
+            }, input.slotOptions)
+            return outcome.kind === 'ok' ? outcome.value : { kind: 'unlock', result: outcome.result }
+        } catch (error) {
+            const stop = stopOf(error)
+            if (stop === null) {
+                throw error
+            }
+            return { kind: 'stopped', stop }
+        }
+    })
+}
+
+export function stopOf(error: unknown): PushStop | null {
+    if (error instanceof SyncNativeError) {
+        return { code: STOP_CODES.has(error.code) ? error.code as PushStopCode : 'internal', message: error.code }
+    }
+    if (error instanceof PortableError) {
+        return { code: error.code, message: error.message }
+    }
+    if (error instanceof PushError) {
+        return { code: error.code, ...(error.detail === undefined ? {} : { case: error.detail }), message: error.message }
+    }
+    return null
+}
+
+function stopped(code: PushStopCode, detail?: PushStop['case']): PushResult {
+    return { kind: 'stopped', stop: detail === undefined ? { code } : { code, case: detail } }
+}
+
+interface Run {
+    readonly session: SyncSession
+    readonly deps: PushDeps
+    readonly native: SyncSessionNative
+    readonly token: number
+    readonly kId: Uint8Array
+}
+
+function runOf(session: SyncSession, deps: PushDeps): Run {
+    return { session, deps, native: session.native, token: session.token, kId: session.kId }
+}
+
+function divergenceCase(base: BaseInfoSummary | null, view: SyncView): NonNullable<PushStop['case']> {
+    if (base === null) {
+        return 'join'
+    }
+    const tips = tipsOf(view.kept)
+    if (tips.length >= 2) {
+        return 'multiple'
+    }
+    if (tips.length === 0) {
+        return 'base-gone'
+    }
+    const tip = tips[0]
+    if (tip.lineage.includes(base.snapId)) {
+        return 'ahead'
+    }
+    if (base.lineage.includes(tip.snapId)) {
+        return 'rollback'
+    }
+    return 'unrelated'
+}
+
+function verifyFailedOf(read: BaseRead): readonly string[] {
+    return read.kind === 'ok' ? read.record.verifyFailed : []
+}
+
+/** The push over an open session, through the publish of the root (or the finding that nothing changed). */
+export async function pushInSession(session: SyncSession, deps: PushDeps): Promise<PushResult> {
+    const run = runOf(session, deps)
+    const look = async (): Promise<{ read: BaseRead, view: SyncView }> => {
+        const read = await readBase(run.native, run.token)
+        const view = await readView({ native: run.native, token: run.token, folderId: session.folderId, verifyFailed: verifyFailedOf(read) })
+        return { read, view }
+    }
+    let { read, view } = await look()
+    if (read.kind === 'damaged') {
+        return stopped('base-damaged')
+    }
+    // Precondition 1, before recovery may write anything (I12).
+    if (view.newer) {
+        return stopped('newer')
+    }
+    const recovered = await recoverPending({ session, deps, record: read.kind === 'ok' ? read.record : null, view })
+    if (recovered.stop !== null) {
+        return { kind: 'stopped', stop: recovered.stop }
+    }
+    if (recovered.reread) {
+        ({ read, view } = await look())
+        if (read.kind === 'damaged') {
+            return stopped('base-damaged')
+        }
+        if (view.newer) {
+            return stopped('newer')
+        }
+    }
+    const record = read.kind === 'ok' ? read.record : null
+    const base = record?.base ?? null
+    const pending = record?.pending ?? null
+    const verifyFailed = record?.verifyFailed ?? []
+
+    // Precondition 2.
+    if (!publishCheck(base?.snapId ?? null, view.roots, verifyFailed).ok) {
+        return stopped('not-fast-forward', divergenceCase(base, view))
+    }
+    // Precondition 4.
+    if (pending !== null && pending.choice !== null) {
+        return stopped('needs-choice', 'choice')
+    }
+
+    let table: SyncTable | null = null
+    if (read.kind === 'ok' && base !== null && read.table === 'ok') {
+        const decoded = decodeSyncTable(read.tableBytes)
+        if (decoded.status === 'newer') {
+            return stopped('newer')
+        }
+        table = decoded.status === 'ok' ? decoded.table : null
+    }
+    const tableUsable = base === null || table !== null
+
+    const untrusted = new Set<string>()
+    for (;;) {
+        try {
+            const build = await buildAll(run, table, untrusted)
+            const common: PushCommon = { session, deps, view, record, base, build }
+            if (base !== null && pending === null && build.state === base.state) {
+                return { kind: 'unchanged', ...common }
+            }
+            // Precondition 3.
+            if (!tableUsable) {
+                return stopped('needs-choice', 'table')
+            }
+            if (restoreSignal({ table: base === null ? null : table, eligible: build.eligible, hits: build.hits })) {
+                return stopped('needs-choice', 'restore')
+            }
+            return await publishBuild(run, common, verifyFailed)
+        } catch (error) {
+            if (!(error instanceof RebuildSignal)) {
+                throw error
+            }
+            if (untrusted.size > 0) {
+                return stopped('unstable')
+            }
+            untrusted.add(error.tail)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- reading the sources
+
+async function plainOfLeaf(run: Pick<Run, 'deps'>, tail: string): Promise<Uint8Array | null> {
+    const key = keyOfTail(tail)
+    try {
+        return (await run.deps.backend.readUnits([key])).get(key) ?? null
+    } catch {
+        return null
+    }
+}
+
+async function readInlayPlain(run: Pick<Run, 'deps'>, id: string): Promise<Uint8Array | null> {
+    try {
+        const inlay = await run.deps.inlays.open(id)
+        if (inlay === null || inlay === 'unsupported') {
+            return null
+        }
+        return await inlayPlainOf(id, inlay)
+    } catch {
+        return null
+    }
+}
+
+/** The plaintext of a memory-kind object, read now; null when the source can no longer be read. */
+export async function plainOf(run: Pick<Run, 'deps' | 'kId'>, held: HeldObject): Promise<Uint8Array | null> {
+    const source = held.source
+    switch (source.kind) {
+        case 'frame': return source.frame
+        case 'leaf': return await plainOfLeaf(run, source.tail)
+        case 'side': {
+            const built = await buildSide(run.kId, source.id, run.deps.sideBackends ?? defaultSideBackends)
+            return built.status === 'ok' ? built.body : null
+        }
+        case 'inlay': return await readInlayPlain(run, source.id)
+        case 'asset': return null
+    }
+}
+
+// ---------------------------------------------------------------- the build
+
+function trimmed(table: SyncTable | null, untrusted: ReadonlySet<string>): SyncTable | null {
+    if (table === null || untrusted.size === 0) {
+        return table
+    }
+    return new Map([...table].filter(([tail]) => !untrusted.has(tail)))
+}
+
+async function buildAll(run: Run, table: SyncTable | null, untrusted: ReadonlySet<string>): Promise<PushBuild> {
+    const { deps, kId, native, token } = run
+    const portable = await buildPortable({ backend: deps.backend, kId, table: trimmed(table, untrusted) })
+    const omitted: OmittedItem[] = portable.omitted.map(item => ({ kind: 'unit', ref: item.ref, reason: item.reason }))
+    const held = new Map<string, HeldObject>()
+    for (const [oidText, source] of portable.sources) {
+        const oid = id32FromText(oidText)
+        if (oid === null) {
+            throw new PushError('internal', 'A portable object has an id that is not canonical text.')
+        }
+        held.set(oidText, source.kind === 'leaf'
+            ? { oid, kind: KIND_LEAF, len: source.bytes, source: { kind: 'leaf', tail: source.tail } }
+            : { oid, kind: KIND_PARENT, len: source.frame.length, source: { kind: 'frame', frame: source.frame } })
+    }
+
+    // Assets: a hash-named one has its oid from its name and is never read here; a literal one is hashed by Rust.
+    const assetRule = portable.referenced.assets
+    const listing = (await deps.assets.listSized()).filter(item => assetRule.mode === 'all' || assetRule.holds(item.key))
+    const assets: BuiltItem[] = []
+    const literal: SizedAssetKey[] = []
+    for (const item of listing) {
+        const named = assetOidFromName(kId, item.key)
+        if (named === null) {
+            literal.push(item)
+        } else {
+            assets.push({ key: item.key, oid: named, size: item.size, literal: false })
+        }
+    }
+    for (let at = 0; at < literal.length; at += HASH_BATCH) {
+        const batch = literal.slice(at, at + HASH_BATCH)
+        const reqs: AssetReq[] = batch.map(item => ({ literal: true, oid: ZERO_OID, key: item.key }))
+        const results = await native.hashAssets(token, reqs)
+        if (results.length !== batch.length) {
+            throw new PushError('internal', 'A hash pass answered another number of assets than it was asked.')
+        }
+        results.forEach((result, index) => {
+            const key = batch[index].key
+            if (result.status === PUT_OK) {
+                assets.push({ key, oid: result.oid, size: result.size, literal: true })
+            } else {
+                omitted.push({ kind: 'asset', ref: key, reason: result.status === PUT_TOO_LARGE ? 'too-large' : 'unreadable' })
+            }
+        })
+    }
+    const refs: HeldObject[] = []
+    for (const item of assets) {
+        refs.push({ oid: item.oid, kind: KIND_ASSET, len: item.size, source: { kind: 'asset', key: item.key, literal: item.literal } })
+    }
+
+    // Inlays: read and hashed now, read again when sealed.
+    const inlayRule = portable.referenced.inlays
+    const inlays: BuiltItem[] = []
+    for (const id of (await deps.inlays.ids()).filter(id => inlayRule.mode === 'all' || inlayRule.includes(id))) {
+        const plain = await readInlayPlain(run, id)
+        if (plain === null) {
+            omitted.push({ kind: 'inlay', ref: id, reason: 'unreadable' })
+            continue
+        }
+        const oid = inlayOid(kId, plain)
+        inlays.push({ key: id, oid, size: plain.length, literal: true })
+        refs.push({ oid, kind: KIND_INLAY, len: plain.length, source: { kind: 'inlay', id } })
+    }
+
+    // Sides.
+    const sides: BuiltSide[] = []
+    for (const id of SYNCED_SIDE_IDS) {
+        const built = await buildSide(kId, id, deps.sideBackends ?? defaultSideBackends)
+        if (built.status === 'ok') {
+            sides.push({ id, oid: built.oid, len: built.body.length, unreadable: false })
+            refs.push({ oid: built.oid, kind: KIND_SIDE, len: built.body.length, source: { kind: 'side', id } })
+        } else {
+            sides.push({ id, oid: built.oid, len: 0, unreadable: true })
+        }
+    }
+
+    const state = localState(kId, {
+        manifestOid: portable.manifestOid,
+        assets: assets.map(({ key, oid, size }) => ({ key, oid, size })),
+        inlays: inlays.map(({ key, oid, size }) => ({ key, oid, size })),
+        sides: new Map(sides.map(side => [side.id, side.oid])),
+    })
+    return { portable, assets, inlays, sides, omitted, held, refs, state, eligible: portable.eligible, hits: portable.hits }
+}
+
+// ---------------------------------------------------------------- dedupe and sealing
+
+async function neededOf(run: Run, view: SyncView, objects: readonly HeldObject[]): Promise<Set<string>> {
+    const out = new Set<string>()
+    for (let at = 0; at < objects.length; at += NEED_BATCH) {
+        const batch = objects.slice(at, at + NEED_BATCH)
+        const answers = await run.native.need(run.token, batch.map(object => ({ oid: object.oid, inR: view.closure.has(text(object.oid)) })))
+        if (answers.length !== batch.length) {
+            throw new PushError('internal', 'A need answer is not one per object.')
+        }
+        batch.forEach((object, index) => {
+            if (answers[index]) {
+                out.add(text(object.oid))
+            }
+        })
+    }
+    return out
+}
+
+/** What sealing one ref ended in. `ok` names the object the ref's own source was sealed under and the length of the bytes sealed. */
+type Outcome =
+    | { readonly status: 'ok', readonly oid: Uint8Array, readonly size: number }
+    | { readonly status: 'changed' | 'unreadable' | 'too-large' }
+
+interface Entry {
+    readonly item: HeldObject
+    readonly attempt: number
+    readonly claimed: Uint8Array
+    /** The length of the bytes the claim was computed from. */
+    readonly size: number
+}
+
+const TREE_KINDS: readonly number[] = [KIND_LEAF, KIND_PARENT, KIND_BUCKET, KIND_OMITTED_LIST]
+
+const assetRef = (key: string): string => `asset\0${key}`
+const inlayRef = (id: string): string => `inlay\0${id}`
+const sideRef = (id: string): string => `side\0${id}`
+
+/** What an object is sealed for: the ref of an asset, inlay or side, or the oid of a tree object. Refs may share an oid; they never share an outcome. */
+function refOf(item: HeldObject): string {
+    const source = item.source
+    switch (source.kind) {
+        case 'asset': return assetRef(source.key)
+        case 'inlay': return inlayRef(source.id)
+        case 'side': return sideRef(source.id)
+        case 'leaf':
+        case 'frame': return `oid\0${text(item.oid)}`
+    }
+}
+
+function uniqueRefs(items: readonly HeldObject[]): HeldObject[] {
+    return [...new Map(items.map(item => [refOf(item), item])).values()]
+}
+
+/**
+ * Seals objects through the put commands and keeps one outcome per ref. Objects are deduplicated by oid only at the pack: refs
+ * that claim one oid share one object, but each ref's outcome comes from its own source, or from the sealed object of an oid
+ * its claim equals. Packs, ranks and returned frames are Rust's rules.
+ */
+class Sealer {
+    /** One outcome per ref (`refOf`). */
+    readonly outcomes = new Map<string, Outcome>()
+    /** Every ref sealed under an oid, by that oid (several refs may share bytes, so one object serves several refs). Assets and inlays share one pack class, so one map serves both puts. */
+    private readonly sealed = new Map<string, Entry[]>()
+    /** Asset-class refs an abandoned pack handed back from the other put, sent again by `drain`. */
+    private readonly assetRetry: HeldObject[] = []
+    private readonly memoryRetry: HeldObject[] = []
+
+    /** `rotted` is given in repair mode: a leaf that no longer seals under its hash is noted there, not rebuilt around. */
+    constructor(private readonly run: Run, private readonly rotted: Set<string> | null = null) {}
+
+    /** True when an object is sealed under the oid in this run and no abandoned pack has handed it back since. */
+    holds(oidText: string): boolean {
+        return this.sealed.has(oidText)
+    }
+
+    private rot(tail: string, item: HeldObject): void {
+        if (this.rotted === null) {
+            throw new RebuildSignal(tail)
+        }
+        this.rotted.add(tail)
+        this.outcomes.set(refOf(item), { status: 'unreadable' })
+    }
+
+    /** The ref is bound to the object sealed under its claim. */
+    private bind(entry: Entry): void {
+        this.outcomes.set(refOf(entry.item), { status: 'ok', oid: entry.claimed, size: entry.size })
+        this.remember(text(entry.claimed), entry)
+    }
+
+    /** Memory kinds: leaf, side, inlay and the page-built tree objects. */
+    async memory(items: readonly HeldObject[]): Promise<void> {
+        let queue: Entry[] = items.map(item => ({ item, attempt: 0, claimed: item.oid, size: item.len }))
+        for (let round = 0; queue.length > 0; round++) {
+            if (round >= MAX_SEAL_ROUNDS) {
+                throw new PushError('internal', 'A pack kept returning its objects.')
+            }
+            const next: Entry[] = []
+            let frames: ObjFrame[] = []
+            // One group per frame: the refs whose own bytes just hashed to the frame's oid. One put call never holds two frames
+            // of one oid, so an answer names its group by oid.
+            let groups: Entry[][] = []
+            const open = new Map<string, Entry[]>()
+            let bytes = 0
+            const flush = async (): Promise<void> => {
+                if (frames.length === 0) {
+                    return
+                }
+                const sent = groups
+                const sending = frames
+                frames = []
+                groups = []
+                open.clear()
+                bytes = 0
+                await this.settle(sent, await this.run.native.putObjects(this.run.token, sending), next)
+            }
+            for (const entry of queue) {
+                const plain = await plainOf(this.run, entry.item)
+                if (plain === null) {
+                    if (entry.item.source.kind === 'leaf') {
+                        this.rot(entry.item.source.tail, entry.item)
+                        continue
+                    }
+                    this.outcomes.set(refOf(entry.item), { status: 'unreadable' })
+                    continue
+                }
+                const read: Entry = { ...entry, size: plain.length }
+                // A ref's claim must be the hash of the bytes just read from its own source; Rust checks the same for the one
+                // frame that carries it, so a ref that shares the frame of another is checked here.
+                if (!TREE_KINDS.includes(entry.item.kind) && text(oidOf(this.run.kId, entry.item.kind, plain)) !== text(entry.claimed)) {
+                    await this.moved(read, next)
+                    continue
+                }
+                const claim = text(entry.claimed)
+                if (this.sealed.has(claim)) {
+                    this.bind(read)
+                    continue
+                }
+                const group = open.get(claim)
+                if (group !== undefined) {
+                    group.push(read)
+                    continue
+                }
+                const fresh = [read]
+                open.set(claim, fresh)
+                groups.push(fresh)
+                frames.push({ kind: entry.item.kind, oid: entry.claimed, plain })
+                bytes += plain.length
+                if (frames.length >= MEMORY_FRAMES || bytes >= MEMORY_BYTES) {
+                    await flush()
+                }
+            }
+            await flush()
+            queue = next
+        }
+    }
+
+    private async settle(sent: readonly (readonly Entry[])[], results: readonly { status: number, oid: Uint8Array }[], next: Entry[]): Promise<void> {
+        const answered = new Map<string, number>()
+        const returned = new Set<string>()
+        for (const result of results) {
+            if (result.status === PUT_RETURNED) {
+                returned.add(text(result.oid))
+            } else {
+                answered.set(text(result.oid), result.status)
+            }
+        }
+        for (const group of sent) {
+            const claim = text(group[0].claimed)
+            const status = answered.get(claim)
+            if (status === undefined || returned.has(claim)) {
+                next.push(...group)
+            } else if (status === PUT_OK) {
+                group.forEach(entry => this.bind(entry))
+            } else if (status === PUT_MISMATCH) {
+                for (const entry of group) {
+                    await this.moved(entry, next)
+                }
+            } else if (status === PUT_TOO_LARGE && !TREE_KINDS.includes(group[0].item.kind)) {
+                group.forEach(entry => this.outcomes.set(refOf(entry.item), { status: 'too-large' }))
+            } else {
+                throw new PushError('internal', `An object was refused with status ${status}.`)
+            }
+        }
+        for (const oidText of returned) {
+            for (const prior of this.takeSealed(oidText)) {
+                if (prior.item.kind === KIND_ASSET) {
+                    this.assetRetry.push(prior.item)
+                } else {
+                    next.push(prior)
+                }
+            }
+        }
+    }
+
+    private remember(oidText: string, entry: Entry): void {
+        const held = this.sealed.get(oidText)
+        if (held === undefined) {
+            this.sealed.set(oidText, [entry])
+        } else {
+            held.push(entry)
+        }
+    }
+
+    /** Every object sealed under the oid, outcomes dropped: an abandoned pack handed that oid back. */
+    private takeSealed(oidText: string): Entry[] {
+        const held = this.sealed.get(oidText) ?? []
+        this.sealed.delete(oidText)
+        for (const prior of held) {
+            this.outcomes.delete(refOf(prior.item))
+        }
+        return held
+    }
+
+    /** A source that changed since it was hashed: a leaf rebuilds the tree; a mutable ref is hashed again and sealed once more, on its own evidence. */
+    private async moved(entry: Entry, next: Entry[]): Promise<void> {
+        const source = entry.item.source
+        if (source.kind === 'leaf') {
+            this.rot(source.tail, entry.item)
+            return
+        }
+        const key = refOf(entry.item)
+        if (entry.attempt > 0) {
+            this.outcomes.set(key, { status: 'changed' })
+            return
+        }
+        const plain = await plainOf(this.run, entry.item)
+        if (plain === null) {
+            this.outcomes.set(key, { status: 'unreadable' })
+            return
+        }
+        next.push({ item: entry.item, attempt: 1, claimed: oidOf(this.run.kId, entry.item.kind, plain), size: plain.length })
+    }
+
+    /**
+     * Asset refs: one request per oid that refs still claim, read by Rust from the first of them; Rust re-seals a literal one
+     * once and answers per request, naming the request. A ref that sealed under its claim binds every ref claiming that oid.
+     * A ref whose own file is no longer what was hashed leaves its group alone, and the next ref of the group is sent.
+     * Only a handed-back pack uses a round of `MAX_SEAL_ROUNDS`; moving on inside a group does not.
+     */
+    async assets(items: readonly HeldObject[]): Promise<void> {
+        let queue = uniqueRefs(items)
+        for (let abandoned = 0; queue.length > 0;) {
+            const groups = new Map<string, HeldObject[]>()
+            for (const item of queue) {
+                const group = groups.get(text(item.oid))
+                if (group === undefined) {
+                    groups.set(text(item.oid), [item])
+                } else {
+                    group.push(item)
+                }
+            }
+            const next: HeldObject[] = []
+            let handedBack = false
+            const requests = [...groups.values()]
+            for (let at = 0; at < requests.length; at += ASSET_PUT_BATCH) {
+                const batch = requests.slice(at, at + ASSET_PUT_BATCH)
+                const reqs: AssetReq[] = batch.map(group => {
+                    const source = group[0].source
+                    if (source.kind !== 'asset') {
+                        throw new PushError('internal', 'A non-asset reached the asset put.')
+                    }
+                    return { literal: source.literal, oid: group[0].oid, key: source.key }
+                })
+                const results = await this.run.native.putAssets(this.run.token, reqs)
+                // Every answer names its request (`owner`), or none when an abandoned pack hands back an object an earlier
+                // request sealed. A request settles only from the answer naming it; nothing is read from order or from oid equality.
+                const answered = new Set<number>()
+                for (const result of results) {
+                    if (result.owner === HELD_OWNER) {
+                        if (result.status !== PUT_RETURNED) {
+                            throw new PushError('internal', 'An answer without a request was not a returned object.')
+                        }
+                        handedBack = true
+                        this.release(text(result.oid), next)
+                        continue
+                    }
+                    if (result.owner >= batch.length || answered.has(result.owner)) {
+                        throw new PushError('internal', 'A put answered an unknown or repeated asset.')
+                    }
+                    answered.add(result.owner)
+                    const group = batch[result.owner]
+                    if (result.status === PUT_RETURNED) {
+                        handedBack = true
+                        next.push(...group)
+                    } else {
+                        await this.settleAsset(group, result.status, result.oid, next)
+                    }
+                }
+                if (answered.size !== batch.length) {
+                    throw new PushError('internal', 'A put left an asset unanswered.')
+                }
+            }
+            queue = uniqueRefs(next)
+            if (handedBack) {
+                abandoned++
+            }
+            if (queue.length > 0 && abandoned >= MAX_SEAL_ROUNDS) {
+                throw new PushError('internal', 'A pack kept returning its assets.')
+            }
+        }
+    }
+
+    /** A sealed object an abandoned pack handed back: its outcome is dropped and it is sent again. */
+    private release(oidText: string, next: HeldObject[]): void {
+        for (const prior of this.takeSealed(oidText)) {
+            if (prior.item.kind === KIND_ASSET) {
+                next.push(prior.item)
+            } else {
+                this.memoryRetry.push(prior.item)
+            }
+        }
+    }
+
+    /** Sends again what the other put's abandoned pack handed back, until nothing is handed back. */
+    async drain(): Promise<void> {
+        for (let round = 0; this.assetRetry.length > 0 || this.memoryRetry.length > 0; round++) {
+            if (round >= MAX_SEAL_ROUNDS) {
+                throw new PushError('internal', 'A pack kept returning its objects.')
+            }
+            const assets = uniqueRefs(this.assetRetry.splice(0))
+            const memory = uniqueRefs(this.memoryRetry.splice(0))
+            if (assets.length > 0) {
+                await this.assets(assets)
+            }
+            if (memory.length > 0) {
+                await this.memory(memory)
+            }
+        }
+    }
+
+    /**
+     * The answer of the request that carried `group[0]`. The outcome belongs to that ref alone; the others that claim its oid are
+     * bound only when the object sealed under that very oid, and are otherwise sent again with their own file read.
+     */
+    private async settleAsset(group: readonly HeldObject[], status: number, oid: Uint8Array, next: HeldObject[]): Promise<void> {
+        const [read, ...rest] = group
+        const key = refOf(read)
+        if (status === PUT_OK && text(oid) === text(read.oid)) {
+            for (const item of group) {
+                this.bind({ item, attempt: 0, claimed: oid, size: item.len })
+            }
+            return
+        }
+        next.push(...rest)
+        if (status === PUT_OK) {
+            const size = await this.sealedSize(read, oid)
+            if (size === null) {
+                this.outcomes.set(key, { status: 'changed' })
+            } else {
+                this.bind({ item: read, attempt: 0, claimed: oid, size })
+            }
+        } else if (status === PUT_CHANGED) {
+            this.outcomes.set(key, { status: 'changed' })
+        } else if (status === PUT_UNREADABLE) {
+            this.outcomes.set(key, { status: 'unreadable' })
+        } else if (status === PUT_TOO_LARGE) {
+            this.outcomes.set(key, { status: 'too-large' })
+        } else {
+            throw new PushError('internal', `An asset was refused with status ${status}.`)
+        }
+    }
+
+    /** The size of a literal asset that sealed under an oid other than its claim: Rust hashes the file again, and the size counts only when it hashes to the sealed oid. */
+    private async sealedSize(item: HeldObject, sealedOid: Uint8Array): Promise<number | null> {
+        const source = item.source
+        if (source.kind !== 'asset' || !source.literal) {
+            return null
+        }
+        const [result] = await this.run.native.hashAssets(this.run.token, [{ literal: true, oid: item.oid, key: source.key }])
+        return result !== undefined && result.status === PUT_OK && text(result.oid) === text(sealedOid) ? result.size : null
+    }
+}
+
+// ---------------------------------------------------------------- carrying the parent's entry
+
+class Parent {
+    constructor(private readonly run: Run, private readonly view: SyncView, readonly body: RootBody | null) {}
+
+    private async present(oid: Uint8Array): Promise<boolean> {
+        const answers = await this.run.native.need(this.run.token, [{ oid, inR: this.view.closure.has(text(oid)) }])
+        return answers.length === 1 && !answers[0]
+    }
+
+    async side(id: string): Promise<Uint8Array | null> {
+        const oidText = this.body?.side[id]
+        const oid = oidText === undefined ? null : id32FromText(oidText)
+        return oid !== null && await this.present(oid) ? oid : null
+    }
+
+    async item(set: BucketSet, key: string): Promise<BucketItem | null> {
+        if (this.body === null) {
+            return null
+        }
+        const index = set === 'assets' ? assetBucketOf(key) : inlayBucketOf(key)
+        const bucketOid = id32FromText((set === 'assets' ? this.body.assets : this.body.inlays)[index] ?? '')
+        if (bucketOid === null) {
+            return null
+        }
+        const [read] = await this.run.native.readObjects(this.run.token, [bucketOid])
+        if (read === undefined || read.status !== 'ok' || read.kind !== KIND_BUCKET) {
+            return null
+        }
+        const found = parseBucketBody(set, index, read.plain)?.find(entry => entry.key === key)
+        return found !== undefined && await this.present(found.oid) ? found : null
+    }
+}
+
+// ---------------------------------------------------------------- seal, publish
+
+function sizeOf(objects: Iterable<HeldObject>): number {
+    let total = 0
+    for (const object of objects) {
+        total += object.len
+    }
+    return total
+}
+
+function unique(entries: readonly HeldObject[]): HeldObject[] {
+    return [...new Map(entries.map(entry => [text(entry.oid), entry])).values()]
+}
+
+async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly string[]): Promise<PushResult> {
+    const { deps, native, token, kId } = run
+    const { build, view, base, session } = common
+    const startedAt = deps.now()
+    const portable = build.portable
+
+    // D4.6 dedupe over the objects of the first phase.
+    // Presence and space are questions about content: one answer per oid. What each ref ends up naming is the sealer's per-ref outcome.
+    const firstPhase = [...build.held.values(), ...build.refs]
+    const distinct = unique(firstPhase)
+    const needed = await neededOf(run, view, distinct)
+    const plannedBytes = sizeOf(distinct.filter(object => needed.has(text(object.oid))))
+    const free = deps.freeSpace === undefined ? null : await deps.freeSpace()
+    if (free !== null && free < plannedBytes + 2 * PACK_CAP_BYTES) {
+        if (deps.onLowSpace !== undefined && await deps.onLowSpace(plannedBytes, free) === 'cancel') {
+            return { kind: 'declined' }
+        }
+    }
+
+    // D4.7 pending, then the packs in class order.
+    const snapId = deps.newSnapId()
+    await native.pushBegin(token, snapId)
+    const sealer = new Sealer(run)
+    const todo = (kind: number): HeldObject[] => firstPhase.filter(object => object.kind === kind && needed.has(text(object.oid)))
+    await sealer.memory(todo(KIND_LEAF))
+    await sealer.memory(todo(KIND_SIDE))
+    await sealer.assets(todo(KIND_ASSET))
+    await sealer.memory(todo(KIND_INLAY))
+    await sealer.drain()
+
+    // A ref whose planned object is already in the folder names it; any other ref names what its own seal ended in. A needed ref
+    // without an outcome is a lost work item, never a success.
+    const outcomeOf = (ref: string, planned: Uint8Array, size: number): Outcome => {
+        if (!needed.has(text(planned))) {
+            return { status: 'ok', oid: planned, size }
+        }
+        const outcome = sealer.outcomes.get(ref)
+        if (outcome === undefined) {
+            throw new PushError('internal', 'An object that had to be sealed has no outcome.')
+        }
+        return outcome
+    }
+    // The objects the final entries name because this run sealed them, and the size of every object the root counts.
+    const sealedNames: Uint8Array[] = []
+    const lens = new Map<string, number>()
+    for (const object of build.held.values()) {
+        lens.set(text(object.oid), object.len)
+    }
+    const nameSealed = (planned: Uint8Array, outcome: { readonly oid: Uint8Array, readonly size: number }): void => {
+        if (needed.has(text(planned))) {
+            sealedNames.push(outcome.oid)
+        }
+        lens.set(text(outcome.oid), outcome.size)
+    }
+
+    // The final entries: what sealed, what the parent root carries, what is left out and why.
+    const parentRoot = base === null ? null : view.kept.find((root: ViewRoot) => root.snapId === base.snapId && root.body !== null)?.body ?? null
+    const parent = new Parent(run, view, parentRoot)
+    const omitted: OmittedItem[] = [...build.omitted]
+    const permanent = {
+        assets: [] as BucketItem[], inlays: [] as BucketItem[], unreadableSides: [] as string[], sides: new Map<string, Uint8Array>(),
+    }
+    const assets: BucketItem[] = []
+    for (const item of build.assets) {
+        const outcome = outcomeOf(assetRef(item.key), item.oid, item.size)
+        if (outcome.status === 'ok') {
+            assets.push({ key: item.key, oid: outcome.oid, size: outcome.size })
+            nameSealed(item.oid, outcome)
+        } else if (outcome.status === 'changed') {
+            const carried = await parent.item('assets', item.key)
+            if (carried === null) {
+                omitted.push({ kind: 'asset', ref: item.key, reason: 'changed' })
+            } else {
+                assets.push(carried)
+            }
+        } else {
+            omitted.push({ kind: 'asset', ref: item.key, reason: outcome.status })
+            if (!item.literal) {
+                permanent.assets.push({ key: item.key, oid: item.oid, size: item.size })
+            }
+        }
+    }
+    const inlays: BucketItem[] = []
+    for (const item of build.inlays) {
+        const outcome = outcomeOf(inlayRef(item.key), item.oid, item.size)
+        if (outcome.status === 'ok') {
+            inlays.push({ key: item.key, oid: outcome.oid, size: outcome.size })
+            nameSealed(item.oid, outcome)
+        } else if (outcome.status === 'changed') {
+            const carried = await parent.item('inlays', item.key)
+            if (carried === null) {
+                omitted.push({ kind: 'inlay', ref: item.key, reason: 'changed' })
+            } else {
+                inlays.push(carried)
+            }
+        } else {
+            omitted.push({ kind: 'inlay', ref: item.key, reason: outcome.status })
+            if (outcome.status === 'too-large') {
+                permanent.inlays.push({ key: item.key, oid: item.oid, size: item.size })
+            }
+        }
+    }
+    const sides = new Map<string, Uint8Array>()
+    for (const side of build.sides) {
+        if (side.unreadable) {
+            permanent.unreadableSides.push(side.id)
+            const carried = await parent.side(side.id)
+            if (carried === null) {
+                omitted.push({ kind: 'side', ref: side.id, reason: 'unreadable' })
+            } else {
+                sides.set(side.id, carried)
+            }
+            continue
+        }
+        const outcome = outcomeOf(sideRef(side.id), side.oid, side.len)
+        if (outcome.status === 'ok') {
+            sides.set(side.id, outcome.oid)
+            nameSealed(side.oid, outcome)
+        } else if (outcome.status === 'too-large') {
+            omitted.push({ kind: 'side', ref: side.id, reason: 'too-large' })
+            permanent.sides.set(side.id, side.oid)
+        } else {
+            const carried = await parent.side(side.id)
+            if (carried === null) {
+                omitted.push({ kind: 'side', ref: side.id, reason: outcome.status === 'unreadable' ? 'unreadable' : 'changed' })
+            } else {
+                sides.set(side.id, carried)
+            }
+        }
+    }
+
+    // Buckets, omittedList, state and the root body from the final entries.
+    const assetBuckets = buildBuckets(kId, 'assets', assets)
+    const inlayBuckets = buildBuckets(kId, 'inlays', inlays)
+    const omittedBuilt = buildOmitted(kId, omitted)
+    const treeObjects: HeldObject[] = [...assetBuckets, ...inlayBuckets].map((bucket: Bucket) => (
+        { oid: bucket.oid, kind: KIND_BUCKET, len: bucket.body.length, source: { kind: 'frame', frame: bucket.body } }
+    ))
+    if (omittedBuilt.list !== null) {
+        treeObjects.push({ oid: omittedBuilt.list.oid, kind: KIND_OMITTED_LIST, len: omittedBuilt.list.body.length, source: { kind: 'frame', frame: omittedBuilt.list.body } })
+    }
+    const treeUnique = unique(treeObjects)
+    const treeNeeded = await neededOf(run, view, treeUnique)
+    const parents = firstPhase.filter(object => object.kind === KIND_PARENT && needed.has(text(object.oid)))
+    await sealer.memory([...parents, ...treeUnique.filter(object => treeNeeded.has(text(object.oid)))])
+    // The tree packs follow the asset and inlay packs and cannot hand their objects back; a root must never name one that was.
+    for (const oid of sealedNames) {
+        if (!sealer.holds(text(oid))) {
+            throw new PushError('internal', 'An object the root names was handed back after it was sealed.')
+        }
+    }
+    for (const object of treeUnique) {
+        lens.set(text(object.oid), object.len)
+    }
+
+    const carried: CarriedState = { manifestOid: portable.manifestOid, assets, inlays, sides }
+    const permanentOmissions: PermanentOmissions = {
+        assets: permanent.assets, inlays: permanent.inlays, unreadableSides: permanent.unreadableSides, sides: permanent.sides,
+    }
+    const baseState = baseStateOf(kId, carried, permanentOmissions)
+    const rootState = localState(kId, carried)
+
+    const supersedes = [...new Set([...verifyFailed, ...(parentRoot?.supersedes ?? [])])].slice(0, SUPERSEDES_CAP)
+    const lineage = base === null ? [] : [base.snapId, ...base.lineage].slice(0, LINEAGE_CAP)
+    const closure: Uint8Array[] = []
+    const seen = new Set<string>()
+    const include = (oid: Uint8Array): void => {
+        const key = text(oid)
+        if (!seen.has(key)) {
+            seen.add(key)
+            closure.push(oid)
+        }
+    }
+    for (const object of firstPhase) {
+        if (object.kind === KIND_LEAF || object.kind === KIND_PARENT) {
+            include(object.oid)
+        }
+    }
+    for (const bucket of [...assetBuckets, ...inlayBuckets]) {
+        include(bucket.oid)
+    }
+    for (const entry of [...assets, ...inlays]) {
+        include(entry.oid)
+    }
+    for (const oid of sides.values()) {
+        include(oid)
+    }
+    if (omittedBuilt.list !== null) {
+        include(omittedBuilt.list.oid)
+    }
+    let bytes = 0
+    for (const [oidText, len] of lens) {
+        if (seen.has(oidText)) {
+            bytes += len
+        }
+    }
+    const root: RootBody = {
+        rts: 1,
+        snapId,
+        folderId: session.folderId,
+        parent: base?.snapId ?? null,
+        lineage,
+        supersedes,
+        device: deps.device,
+        writer: deps.writer,
+        createdAt: startedAt,
+        committedAt: deps.now(),
+        state: rootState,
+        manifest: { oid: text(portable.manifestOid), req: portable.req },
+        max: buildMax(portable.max, sides.keys()),
+        assets: bucketOids(assetBuckets).map(text),
+        inlays: bucketOids(inlayBuckets).map(text),
+        side: Object.fromEntries([...sides].map(([id, oid]) => [id, text(oid)])),
+        omitted: { counts: omittedBuilt.counts, list: omittedBuilt.list === null ? null : text(omittedBuilt.list.oid) },
+        counts: { objects: closure.length, bytes },
+    }
+
+    // D4.8: the table, then the record naming it and the state to adopt, then the root.
+    await native.pushPrepare(token, encodeSyncTable(portable.table), baseState)
+    await native.pushPublishRoot(token, encodeRoot(root))
+    return { kind: 'published', ...common, snapId, root, closure, baseState }
+}
+
+/** A root plaintext as the view reads it; for the repair step. */
+export function rootOfPlain(plain: Uint8Array, expected: { snapId: string, folderId: string }): RootBody | null {
+    const got = classifyRoot(plain, expected)
+    return got.status === 'ok' ? got.root : null
+}
+
+// ---------------------------------------------------------------- verify, advance, own-tip repair
+
+/**
+ * The end of a run inside the open session. A published root is verified over its whole closure (reused oids included) and
+ * only then does the base advance (D4.9, D4.10); a failed verify stops `verify-failed` with the base unmoved and the push
+ * pending, and nothing else runs. A run that found nothing to push checks the closure of this PC's own base root (D4.13).
+ */
+export async function finishPush(outcome: PushedInSession, session: SyncSession): Promise<PushResult> {
+    if (outcome.kind === 'published') {
+        try {
+            await session.native.pushVerify(session.token, outcome.closure)
+        } catch (error) {
+            if (isVerifyFailed(error)) {
+                return stopped('verify-failed')
+            }
+            throw error
+        }
+        await session.native.pushAdvance(session.token)
+        return outcome
+    }
+    return { ...outcome, repair: await repairOwnTip(outcome) }
+}
+
+/**
+ * What this run's build can seal again, by oid text: every tree object it holds, every ref planned under the oid (several refs
+ * may claim one oid, and any of them whose own source still hashes to it can seal it), and the buckets and omitted list it
+ * would write.
+ */
+function holdableOf(run: Run, build: PushBuild): Map<string, HeldObject[]> {
+    const found = new Map<string, HeldObject[]>()
+    const add = (object: HeldObject): void => {
+        const list = found.get(text(object.oid))
+        if (list === undefined) {
+            found.set(text(object.oid), [object])
+        } else {
+            list.push(object)
+        }
+    }
+    for (const object of [...build.held.values(), ...build.refs]) {
+        add(object)
+    }
+    const asBucket = (bucket: Bucket): HeldObject => (
+        { oid: bucket.oid, kind: KIND_BUCKET, len: bucket.body.length, source: { kind: 'frame', frame: bucket.body } }
+    )
+    const items = (set: readonly BuiltItem[]): BucketItem[] => set.map(({ key, oid, size }) => ({ key, oid, size }))
+    for (const bucket of [...buildBuckets(run.kId, 'assets', items(build.assets)), ...buildBuckets(run.kId, 'inlays', items(build.inlays))]) {
+        found.set(text(bucket.oid), [asBucket(bucket)])
+    }
+    const list = buildOmitted(run.kId, build.omitted).list
+    if (list !== null) {
+        found.set(text(list.oid), [{ oid: list.oid, kind: KIND_OMITTED_LIST, len: list.body.length, source: { kind: 'frame', frame: list.body } }])
+    }
+    return found
+}
+
+/**
+ * D4.13. Every oid of the closure of this PC's base root needs a complete location that is not bad. What is missing or
+ * damaged and this run's build still holds is sealed into new packs (repair mode: no pending push, no root); the rest is
+ * counted gone. A trusted local leaf that no longer seals under its recorded hash counts gone and its tail leaves the table,
+ * which `repair_end` commits so the next build reads and judges that unit (E-f).
+ */
+export async function repairOwnTip(common: PushCommon): Promise<RepairReport> {
+    const { session, deps, view, base, build } = common
+    const nothing: RepairReport = { repaired: 0, gone: 0, rotted: [] }
+    const closure = base === null ? undefined : view.closures.get(base.snapId)
+    if (closure === undefined) {
+        return nothing
+    }
+    const run = runOf(session, deps)
+    const oids = oidsOfText(closure)
+    const missing: string[] = []
+    for (let at = 0; at < oids.length; at += NEED_BATCH) {
+        const batch = oids.slice(at, at + NEED_BATCH)
+        const answers = await run.native.need(run.token, batch.map(oid => ({ oid, inR: true })))
+        if (answers.length !== batch.length) {
+            throw new PushError('internal', 'A need answer is not one per object.')
+        }
+        batch.forEach((oid, index) => {
+            if (answers[index]) {
+                missing.push(text(oid))
+            }
+        })
+    }
+    if (missing.length === 0) {
+        return nothing
+    }
+    const holdable = holdableOf(run, build)
+    const repairable = uniqueRefs(missing.flatMap(oidText => holdable.get(oidText) ?? []))
+    if (repairable.length === 0) {
+        return { repaired: 0, gone: missing.length, rotted: [] }
+    }
+    await run.native.repairBegin(run.token)
+    const rotted = new Set<string>()
+    const sealer = new Sealer(run, rotted)
+    const ofKind = (kind: number): HeldObject[] => repairable.filter(object => object.kind === kind)
+    await sealer.memory(ofKind(KIND_LEAF))
+    await sealer.memory(ofKind(KIND_SIDE))
+    await sealer.assets(ofKind(KIND_ASSET))
+    await sealer.memory(ofKind(KIND_INLAY))
+    await sealer.drain()
+    await sealer.memory(repairable.filter(object => object.kind !== KIND_LEAF && TREE_KINDS.includes(object.kind)))
+    const table = rotted.size === 0
+        ? new Uint8Array(0)
+        : encodeSyncTable(new Map([...build.portable.table].filter(([tail]) => !rotted.has(tail))))
+    await run.native.repairEnd(run.token, table)
+    // Repaired means an object under the missing oid itself is sealed again; a ref re-sealed under another oid repaired nothing.
+    const repaired = missing.filter(oidText => sealer.holds(oidText)).length
+    return { repaired, gone: missing.length - repaired, rotted: [...rotted] }
+}

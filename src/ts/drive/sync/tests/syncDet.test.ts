@@ -19,9 +19,15 @@ import { captureExport, commitRestore, publishCommit, rtbWorld, type RtbWorld, t
 import { id32ToText } from '../objectIds'
 import { buildPortable, type PortableResult } from '../portable'
 import { decodeSyncTable, encodeSyncTable, restoreSignal, type TableEntry } from '../syncTable'
+import { publishedOf, pushWorld, rootOf } from './syncNativeFake'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
+// The push harness loads the inlay store, which takes its byte store as an argument; the page's own selection is not used here.
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => { throw new Error('no page store in this test') } }))
+vi.mock('localforage', () => ({
+    default: { createInstance: () => ({ getItem: async () => null, keys: async () => [] }) },
+}))
 
 const K_ID = new Uint8Array(32).map((_, i) => 7 * i + 3)
 const OTHER_K_ID = new Uint8Array(32).map((_, i) => 5 * i + 9)
@@ -207,5 +213,27 @@ describe('S3-RESTORESIG: the signal of a real restore (guard; M48)', () => {
             expect(result.hits).toBe(0)
             expect(restoreSignal({ table: used, eligible: result.eligible, hits: result.hits })).toBe(false)
         }
+    })
+})
+
+describe('S3-DET end to end: one content, one root over a real .rtb round trip (guard; M8)', () => {
+    test.each<[string, RtbWorldOptions]>([
+        ['layout 1', { layout: 1 }],
+        ['layout 2', { layout: 2 }],
+        ['layout 1 with an old-file keep list', { layout: 1, keep: true }],
+    ])('%s: the restored profile pushes a root with the same manifest oid and the same state', async (_label, options) => {
+        const original = await rtbWorld(options)
+        const restored = await restoreOf(original)
+        const one = await pushWorld(await original.open())
+        const two = await pushWorld(restored.backend)
+        const rootOne = rootOf(one, publishedOf(await one.run()).snapId)
+        const rootTwo = rootOf(two, publishedOf(await two.run()).snapId)
+        expect(rootTwo.manifest.oid).toBe(rootOne.manifest.oid)
+        expect(rootTwo.state).toBe(rootOne.state)
+        expect(rootTwo.assets).toEqual(rootOne.assets)
+        expect(rootTwo.side).toEqual(rootOne.side)
+        // The folder of the second profile holds the same tree objects: nothing but device-local names differ.
+        const kinds = (world: typeof one): string[] => [...world.native.objects].filter(([, object]) => object.kind === 2 || object.kind === 1).map(([oid]) => oid).sort()
+        expect(kinds(two)).toEqual(kinds(one))
     })
 })

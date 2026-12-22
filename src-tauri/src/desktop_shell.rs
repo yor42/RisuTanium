@@ -633,9 +633,11 @@ mod imp {
         }
     }
 
-    /// A document commit of the main window clears the ready flag.
+    /// A document commit of the main window clears the ready flag and revokes the sync
+    /// session: the page that held its keys is gone.
     pub(crate) fn on_page_load<R: Runtime>(webview: &Webview<R>, payload: &PageLoadPayload<'_>) {
         if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
+            crate::sync_folder::session::revoke_on_reload(webview.app_handle());
             with_shell(webview.app_handle(), |shell| lock(&shell.state).page_started());
             // The navigation items belong to the document that supplied them.
             refresh_menu(webview.app_handle());

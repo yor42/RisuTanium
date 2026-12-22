@@ -26,7 +26,7 @@ import { holdRestoreTone } from '../../android/restoreTone'
 export type BusyKind =
     | 'charImage' | 'charEmotion' | 'groupImage' | 'assetAdd' | 'imageAdd'
     | 'import' | 'export' | 'backupSave' | 'backupLoad' | 'cleanup'
-    | 'hypaBulk' | 'mcpWrite' | 'themePack' | 'skillLibrary'
+    | 'hypaBulk' | 'mcpWrite' | 'themePack' | 'skillLibrary' | 'sync'
 
 export interface BusyEndedRecord {
     kind: BusyKind

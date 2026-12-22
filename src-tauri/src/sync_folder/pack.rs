@@ -15,6 +15,8 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 use std::collections::HashSet;
+use std::marker::PhantomData;
+use std::ops::Deref;
 
 use super::envelope::{
     self, damaged, newer, open_self, Class, Entry, EnvErr, IdSpec, ObjKeys, SealErr, SealSpec, Sealer, Verified, HEADER_LEN,
@@ -326,8 +328,11 @@ struct OpenObject {
 
 /// Builds one pack in a sink temp. An object that fails to write is cut back out; if the
 /// cut is refused the temp is abandoned and nothing is appended to it again.
-pub(crate) struct PackWriter<'s, S: SyncSink> {
-    sink: &'s S,
+///
+/// The sink is held through `H`: a plain borrow, or a counted handle (`Arc<S>`) when the
+/// writer must outlive the call that made it.
+pub(crate) struct PackWriter<'s, S: SyncSink, H: Deref<Target = S> = &'s S> {
+    sink: H,
     temp: Option<S::Temp>,
     entries: Vec<Entry>,
     oids: HashSet<Id32>,
@@ -336,13 +341,22 @@ pub(crate) struct PackWriter<'s, S: SyncSink> {
     /// Salt bytes derived from this base, one per sealed object, so a vector reproduces.
     #[cfg(test)]
     fixed_salts: Option<u8>,
+    _borrow: PhantomData<&'s ()>,
 }
 
-impl<'s, S: SyncSink> PackWriter<'s, S> {
+impl<'s, S: SyncSink> PackWriter<'s, S, &'s S> {
     pub(crate) fn new(sink: &'s S) -> Result<Self, SinkError> {
+        PackWriter::with_handle(sink)
+    }
+}
+
+impl<'s, S: SyncSink, H: Deref<Target = S>> PackWriter<'s, S, H> {
+    /// A writer that keeps `sink` for as long as it lives.
+    pub(crate) fn with_handle(sink: H) -> Result<Self, SinkError> {
         let temp = sink.create_temp()?;
         Ok(PackWriter {
             sink,
+            _borrow: PhantomData,
             temp: Some(temp),
             entries: Vec::new(),
             oids: HashSet::new(),
@@ -498,7 +512,7 @@ impl<'s, S: SyncSink> PackWriter<'s, S> {
         #[cfg(not(test))]
         let sealed = seal_index(keys, &index);
         let bytes = sealed.map_err(FinishErr::Seal)?;
-        let put = put_file(self.sink, &ObjName::PackIndex(pack_id.clone()), &[&bytes]).map_err(FinishErr::Sink)?;
+        let put = put_file(&*self.sink, &ObjName::PackIndex(pack_id.clone()), &[&bytes]).map_err(FinishErr::Sink)?;
         flushed &= put.flushed;
         Ok(Done { index, flushed })
     }
