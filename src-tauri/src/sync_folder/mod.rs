@@ -8,6 +8,9 @@
 //! - `pick`: the pick checks, the command bodies and the Tauri layer.
 //! - `sink` and `sink_desktop`: the portable `SyncSink` trait, the names and the pure
 //!   listing classification, and the sink over a local folder.
+//! - `slots`: the marker, the slot files, init, publish and prune of a sealed folder,
+//!   and their test-only commands.
+//! - `keys`: the key schedule and the wiped holder of the folder's derived keys.
 //!
 //! Every error a command sends to the page is a bare code from `SyncCode::as_str`;
 //! no reply carries an absolute path, and the only path component it ever sends is
@@ -17,21 +20,38 @@ use std::fmt;
 
 use crate::folder_fs::Code;
 
+pub(crate) mod envelope;
+pub(crate) mod ids;
+pub(crate) mod keys;
+pub(crate) mod pack;
 pub(crate) mod pick;
 pub(crate) mod record;
 pub(crate) mod sink;
 pub(crate) mod sink_desktop;
+pub(crate) mod slots;
 
 #[cfg(test)]
+mod test_mem_sink;
+#[cfg(test)]
 mod test_util;
+#[cfg(test)]
+mod tests_envelope;
+#[cfg(test)]
+mod tests_pack;
 #[cfg(test)]
 mod tests_pick;
 #[cfg(test)]
 mod tests_record;
 #[cfg(test)]
+mod tests_keys;
+#[cfg(test)]
 mod tests_scope;
 #[cfg(test)]
 mod tests_sink;
+#[cfg(test)]
+mod tests_slots;
+#[cfg(test)]
+mod tests_vectors;
 
 /// Every refusal a sync-folder command can answer. The strings are the wire codes.
 #[derive(Clone, Copy, PartialEq, Eq)]

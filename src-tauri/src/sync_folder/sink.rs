@@ -464,6 +464,12 @@ pub(crate) trait SyncSink {
     /// Moves the temp to `to`; an existing `to` is `exists` and is never replaced
     /// under `NoReplace` or `Link`. A failure leaves the temp in place.
     fn publish(&self, synced: Self::Synced, to: &ObjName) -> Result<Published, SinkError>;
+    /// Writes `bytes` as `to` only when `to` does not exist. A lost race answers
+    /// `exists` and leaves the existing file unchanged; the target name is never checked
+    /// first and renamed over afterwards. Without an atomic no-replace publish a crash may
+    /// leave a torn target (MC-14741). A sink whose creation can pick another name on a
+    /// conflict deletes the file it renamed and answers `exists`.
+    fn create_exclusive(&self, to: &ObjName, bytes: &[u8]) -> Result<Published, SinkError>;
     fn read_range(&self, name: &ObjName, off: u64, len: u64) -> Result<Vec<u8>, SinkError>;
     fn delete_if_size(&self, name: &ObjName, size: u64) -> Result<Deleted, SinkError>;
     fn delete_stray_if_size(&self, stray: &StrayRef, size: u64) -> Result<Deleted, SinkError>;
