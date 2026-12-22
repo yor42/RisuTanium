@@ -5,6 +5,7 @@ import type { TokenUsage } from '../../usage/usageTypes'
 import type { RunSubject } from '../chatOrigin'
 import type { InlaySignature } from '../files/inlays'
 import { extractJSON } from '../templates/jsonSchema'
+import { FINISH_REASON_KEY, finishReasonOf } from './finishReason'
 import type { StreamResponseChunk } from './request'
 
 /**
@@ -163,6 +164,10 @@ export function applyGeminiLine(
         }
         if(jsonData.modelStatus){
             readed['__modelStatus'] = JSON.stringify(jsonData.modelStatus)
+        }
+        const finishReason = finishReasonOf(jsonData.candidates?.[0]?.finishReason)
+        if(finishReason !== undefined){
+            readed[FINISH_REASON_KEY] = finishReason
         }
     }
     return false

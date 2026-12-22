@@ -1,3 +1,4 @@
+import type { MessageGenerationInfo } from '../../storage/database.svelte'
 import type { StreamResponseChunk } from './request'
 
 /** The key an OpenAI-compatible stream chunk carries the last finish reason under, beside its numeric generation keys. */
@@ -5,7 +6,7 @@ export const FINISH_REASON_KEY = '__finish_reason'
 
 /** True when the provider cut the generation off at the token limit instead of finishing it. */
 export function isTruncatedFinishReason(reason?: string): boolean {
-    return reason === 'length' || reason === 'max_tokens' || reason === 'MAX_TOKENS'
+    return reason === 'length' || reason === 'max_tokens' || reason === 'MAX_TOKENS' || reason === 'max_output_tokens' || reason === 'model_context_window_exceeded'
 }
 
 /**
@@ -20,6 +21,22 @@ export function streamCandidates(chunk: StreamResponseChunk): string[] {
         }
     }
     return out
+}
+
+/** A provider stop reason as a value: a non-empty string, otherwise undefined. */
+export function finishReasonOf(value: unknown): string | undefined {
+    return typeof value === 'string' && value !== '' ? value : undefined
+}
+
+/**
+ * The generation info with the provider's stop reason recorded. It returns a new object and never mutates `info`, which a
+ * recovery blob shares; with no reason it returns `info` itself, so a reply without a reason stores neither field.
+ */
+export function withStopReason(info: MessageGenerationInfo, reason?: string): MessageGenerationInfo {
+    if(reason === undefined){
+        return info
+    }
+    return { ...info, stopReason: reason, truncated: isTruncatedFinishReason(reason) }
 }
 
 /** The finish reason a stream chunk carries, if any. */

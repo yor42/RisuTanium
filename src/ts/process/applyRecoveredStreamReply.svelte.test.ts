@@ -426,6 +426,56 @@ describe('an absent message (the append)', () => {
     })
 })
 
+describe('the stop reason of a recovered stream', () => {
+    const tokenBreakdown = { main: 5 }
+    const blobWithBreakdown = (): StreamReplyBlob => {
+        const blob = streamBlob()
+        return { ...blob, generationInfo: { ...blob.generationInfo, tokenBreakdown } } as StreamReplyBlob
+    }
+
+    test('an append of a complete reply records the reason and keeps the blob keys, tokenBreakdown included, without mutating the blob', async () => {
+        installDb({}, [msg('user', 'hi')])
+        const blob = blobWithBreakdown()
+        const before = JSON.stringify(blob.generationInfo)
+        await applyRecoveredStreamReply(input({ blob, stopReason: 'max_tokens' }))
+        expect(liveChat().message[1].generationInfo).toMatchObject({ generationId: KEY, model: 'm', tokenBreakdown, stopReason: 'max_tokens', truncated: true })
+        expect(JSON.stringify(blob.generationInfo)).toBe(before)
+    })
+
+    test('an append with no reason carries the blob info as it is, tokenBreakdown included', async () => {
+        installDb({}, [msg('user', 'hi')])
+        await applyRecoveredStreamReply(input({ blob: blobWithBreakdown() }))
+        const info = liveChat().message[1].generationInfo
+        expect(info).toMatchObject({ generationId: KEY, tokenBreakdown })
+        expect(info).not.toHaveProperty('stopReason')
+        expect(info).not.toHaveProperty('truncated')
+    })
+
+    test('a complete upgrade keeps the message own generation info and adds the two fields', async () => {
+        installDb({}, [msg('user', 'hi'), msg('char', 'Hel', { chatId: KEY, interrupted: true, generationInfo: { generationId: KEY, model: 'own' } })])
+        await applyRecoveredStreamReply(input({ stopReason: 'max_tokens' }))
+        expect(liveChat().message[1].generationInfo).toEqual({ generationId: KEY, model: 'own', stopReason: 'max_tokens', truncated: true })
+    })
+
+    test('a complete upgrade of a message with no generation info takes the blob info with the reason; with no reason it stays without', async () => {
+        installDb()
+        await applyRecoveredStreamReply(input({ blob: blobWithBreakdown(), stopReason: 'end_turn' }))
+        expect(liveChat().message[1].generationInfo).toMatchObject({ generationId: KEY, model: 'm', tokenBreakdown, stopReason: 'end_turn', truncated: false })
+        installDb()
+        await applyRecoveredStreamReply(input())
+        expect(liveChat().message[1].generationInfo).toBeUndefined()
+    })
+
+    test('a partial adds neither field, on an append or an upgrade', async () => {
+        installDb({}, [msg('user', 'hi')])
+        await applyRecoveredStreamReply(input({ complete: false, outcome: 'dead', modelText: 'Hello, wor', stopReason: 'max_tokens' }))
+        expect(liveChat().message[1].generationInfo).not.toHaveProperty('stopReason')
+        installDb({}, [msg('user', 'hi'), msg('char', 'Hel', { chatId: KEY, interrupted: true, generationInfo: { generationId: KEY, model: 'own' } })])
+        await applyRecoveredStreamReply(input({ complete: false, outcome: 'dead', modelText: 'Hello, wor', stopReason: 'max_tokens' }))
+        expect(liveChat().message[1].generationInfo).toEqual({ generationId: KEY, model: 'own' })
+    })
+})
+
 describe('a partial (a prefix of a body)', () => {
     test('an upgrade writes the editoutput text only, keeps interrupted, runs no trigger or listener, counts the usage once', async () => {
         installDb()

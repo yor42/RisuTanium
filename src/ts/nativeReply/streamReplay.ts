@@ -3,6 +3,7 @@ import type { OpenAIChatReadRule } from '../process/request/openAI/chatBodyParse
 import { createAnthropicStreamReader } from '../process/request/anthropicStreamRead'
 import { openAIChatStreamTransform } from '../process/request/openAI/chatStreamTransform'
 import { responsesStreamTransform, type ResponsesReadRule } from '../process/request/openAI/responsesStreamTransform'
+import { stopReasonOf } from '../process/request/finishReason'
 import type { StreamResponseChunk } from '../process/request/request'
 import {
     geminiDisplayText,
@@ -34,7 +35,7 @@ export interface OpenAIChatStreamReplayInput {
 export async function replayOpenAIChatStream(
     input: OpenAIChatStreamReplayInput,
     meter: UsageMeterState,
-): Promise<{ modelText: string }> {
+): Promise<{ modelText: string, stopReason?: string }> {
     const transform = openAIChatStreamTransform(input.rule, {
         subject: input.subject,
         onUsage: (usage) => meter.report(usage),
@@ -64,7 +65,7 @@ export async function replayOpenAIChatStream(
     }
     await piping
     // Numeric keys other than "0" are further candidates; only the first one is recovered.
-    return { modelText: last?.['0'] || '' }
+    return { modelText: last?.['0'] || '', stopReason: last ? stopReasonOf(last) : undefined }
 }
 
 /** The bytes of a recorded Responses API stream and the rule the request read it with. */
@@ -83,7 +84,7 @@ export interface ResponsesStreamReplayInput {
 export async function replayResponsesStream(
     input: ResponsesStreamReplayInput,
     meter: UsageMeterState,
-): Promise<{ modelText: string }> {
+): Promise<{ modelText: string, stopReason?: string }> {
     const transform = responsesStreamTransform(input.rule, {
         subject: input.subject,
         onUsage: (usage) => meter.report(usage),
@@ -112,7 +113,7 @@ export async function replayResponsesStream(
         }
     }
     await piping
-    return { modelText: last?.['0'] || '' }
+    return { modelText: last?.['0'] || '', stopReason: last ? stopReasonOf(last) : undefined }
 }
 
 /** The bytes of a recorded Anthropic stream; the stream is read with no rule. */
@@ -130,14 +131,15 @@ export interface AnthropicStreamReplayInput {
 export async function replayAnthropicStream(
     input: AnthropicStreamReplayInput,
     meter: UsageMeterState,
-): Promise<{ modelText: string }> {
+): Promise<{ modelText: string, stopReason?: string }> {
     const reader = createAnthropicStreamReader({
         onUsage: (usage) => meter.report(usage),
         onFailed: () => meter.markFailed(),
     })
     reader.feed(input.bytes)
     reader.reportUsage()
-    return { modelText: reader.finish() }
+    const modelText = reader.finish()
+    return { modelText, stopReason: reader.stopReason() }
 }
 
 export type { GeminiSignatureRecord }
@@ -161,7 +163,7 @@ export interface GeminiStreamReplayInput {
 export async function replayGeminiStream(
     input: GeminiStreamReplayInput,
     meter: UsageMeterState,
-): Promise<{ modelText: string, signatures: GeminiSignatureRecord[] }> {
+): Promise<{ modelText: string, signatures: GeminiSignatureRecord[], stopReason?: string }> {
     const collected: GeminiSignatureRecord[] = []
     const transform = geminiStreamTransform(input.rule, {
         onUsage: (usage) => meter.report(usage),
@@ -200,12 +202,14 @@ export async function replayGeminiStream(
     return {
         modelText,
         signatures: collected.filter((record) => modelText.includes('{{inlayeddata::' + record.id + '}}')),
+        stopReason: last ? stopReasonOf(last) : undefined,
     }
 }
 
 /**
  * The one kind switch of a stream replay: the bytes go to the reader of the blob's own parse kind. Only a Gemini replay
- * returns signatures.
+ * returns signatures. `stopReason` is the one the live reader of the kind records for the same bytes, undefined when the
+ * bytes carry none.
  */
 export async function replayStreamRecord(
     blob: StreamReplyBlob,
@@ -213,11 +217,11 @@ export async function replayStreamRecord(
     complete: boolean,
     subject: RunSubject,
     meter: UsageMeterState,
-): Promise<{ modelText: string, signatures: GeminiSignatureRecord[] }> {
+): Promise<{ modelText: string, signatures: GeminiSignatureRecord[], stopReason?: string }> {
     const parse = blob.parse
     switch (parse.kind) {
         case 'openai-chat-stream': {
-            const { modelText } = await replayOpenAIChatStream({
+            const { modelText, stopReason } = await replayOpenAIChatStream({
                 bytes,
                 complete,
                 rule: {
@@ -228,20 +232,20 @@ export async function replayStreamRecord(
                 },
                 subject,
             }, meter)
-            return { modelText, signatures: [] }
+            return { modelText, signatures: [], stopReason }
         }
         case 'openai-responses-stream': {
-            const { modelText } = await replayResponsesStream({
+            const { modelText, stopReason } = await replayResponsesStream({
                 bytes,
                 complete,
                 rule: { extractJson: parse.extractJson, jsonSchema: parse.jsonSchema },
                 subject,
             }, meter)
-            return { modelText, signatures: [] }
+            return { modelText, signatures: [], stopReason }
         }
         case 'anthropic-stream': {
-            const { modelText } = await replayAnthropicStream({ bytes, complete }, meter)
-            return { modelText, signatures: [] }
+            const { modelText, stopReason } = await replayAnthropicStream({ bytes, complete }, meter)
+            return { modelText, signatures: [], stopReason }
         }
         case 'gemini-stream':
             return await replayGeminiStream({

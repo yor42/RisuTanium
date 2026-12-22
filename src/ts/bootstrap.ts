@@ -97,7 +97,7 @@ import { isAndroidTransport } from "./storage/tauriByteTransport";
 import { markCharacterForSave } from "./storage/characterSaveMarks";
 import { configurePageState, requestReconcile, setReconcileTrigger } from "./nativeReply/pageState";
 import { installReplyCanceller } from "./nativeReply/retireOnDelete";
-import { boundedRecoveredReplacers, createReconciler, recoveredText, type ReconcileNotes } from "./nativeReply/reconcile";
+import { boundedRecoveredReplacers, createReconciler, recoveredReply, type ReconcileNotes } from "./nativeReply/reconcile";
 import { reconcileGateOpen } from "./nativeReply/gate";
 import { setParkedReplyAsker, showParkedReplies } from "./nativeReply/parkedDialog";
 import { createReplyStore } from "./nativeReply/store";
@@ -1004,7 +1004,7 @@ function startNativeReply(): void {
                 import('./plugins/plugins.svelte'),
                 import('./process/chatOrigin'),
             ])
-            return await recoveredText(listing.status, bodyText, blob, {
+            return await recoveredReply(listing.status, bodyText, blob, {
                 escape: risuEscape,
                 replacers: boundedRecoveredReplacers(pluginV2.replacerafterRequest),
                 subject: createRunSubject({ chaId: blob.target.chaId, chatId: blob.target.chatId }),
@@ -1018,14 +1018,14 @@ function startNativeReply(): void {
                 import('./usage/usageMeter'),
             ])
             const meter = createUsageMeter()
-            const { modelText, signatures } = await replayStreamRecord(
+            const { modelText, signatures, stopReason } = await replayStreamRecord(
                 blob,
                 bytes,
                 complete,
                 createRunSubject({ chaId: blob.target.chaId, chatId: blob.target.chatId }),
                 meter,
             )
-            return { modelText, meter, signatures }
+            return { modelText, meter, signatures, stopReason }
         },
         applyStream: async (input) => (await import('./process/index.svelte')).applyRecoveredStreamReply(input),
         settleUsage: (blob, meter, how, modelText) => {

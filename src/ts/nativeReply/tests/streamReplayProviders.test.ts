@@ -89,6 +89,37 @@ describe('T36: the dispatcher sends each kind to its own reader', () => {
     })
 })
 
+describe('the replay returns the stop reason the live reader recorded', () => {
+    const ended: Record<keyof typeof BLOBS, { body: string, reason: string }> = {
+        'openai-chat-stream': {
+            body: BODIES['openai-chat-stream'].body + 'data: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'length' }] }) + '\n\n',
+            reason: 'length',
+        },
+        'openai-responses-stream': {
+            body: BODIES['openai-responses-stream'].body + ev('response.incomplete', { type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } }),
+            reason: 'max_output_tokens',
+        },
+        'anthropic-stream': {
+            body: BODIES['anthropic-stream'].body + ev('message_delta', { type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 5 } }),
+            reason: 'max_tokens',
+        },
+        'gemini-stream': {
+            body: BODIES['gemini-stream'].body + 'data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ text: '!' }] }, finishReason: 'MAX_TOKENS' }] }) + '\n\n',
+            reason: 'MAX_TOKENS',
+        },
+    }
+
+    test.each(KINDS)('%s returns the reason of its last chunk', async (kind) => {
+        const result = await replayStreamRecord(BLOBS[kind], bytesOf(ended[kind].body), true, subject, createUsageMeter())
+        expect(result.stopReason).toBe(ended[kind].reason)
+    })
+
+    test.each(KINDS)('%s with no reason in the bytes returns none', async (kind) => {
+        const result = await replayStreamRecord(BLOBS[kind], bytesOf(BODIES[kind].body), true, subject, createUsageMeter())
+        expect(result.stopReason).toBeUndefined()
+    })
+})
+
 describe('Responses replay', () => {
     const rule = { extractJson: null, jsonSchema: false }
 

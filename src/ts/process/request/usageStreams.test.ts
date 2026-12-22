@@ -255,6 +255,46 @@ describe('Gemini stream usage', () => {
     })
 })
 
+describe('Gemini stream finish reasons', () => {
+    const modelInfo = { id: 'gemini-x', internalID: 'gemini-x', format: LLMFormat.GoogleCloud, flags: [] }
+    const gemFinish = (text: string, finishReason: string) =>
+        'data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ text }], role: 'model' }, finishReason, index: 0 }] }) + '\n\n'
+
+    test('the last chunk carries MAX_TOKENS from the last data line', async () => {
+        const stream = __testGeminiStream.getTranStream({ modelInfo: modelInfo as never, saveSignature: false, usage: spyMeter().meter })
+        const out = await drive(stream, [gemEvent('a'), gemFinish('b', 'MAX_TOKENS')])
+        expect(out.at(-1)?.['__finish_reason']).toBe('MAX_TOKENS')
+        expect(out.at(-1)?.['0']).toBe('ab')
+    })
+
+    test('guard: a stream with no finishReason carries no reason', async () => {
+        const stream = __testGeminiStream.getTranStream({ modelInfo: modelInfo as never, saveSignature: false, usage: spyMeter().meter })
+        const out = await drive(stream, [gemEvent('a')])
+        expect(out.at(-1)).not.toHaveProperty('__finish_reason')
+    })
+
+    test('the Vertex streaming request keeps the reason on the displayed chunk', async () => {
+        fetchNativeMock.mockImplementation(async () => new Response(gemEvent('a') + gemFinish('b', 'MAX_TOKENS'), { status: 200 }))
+        Object.assign(h.db, { google: { accessToken: 'plain-key', projectId: 'proj' }, vertexRegion: 'us-central1' })
+        const response = await requestGoogleCloudVertex({
+            formated: [{ role: 'user', content: 'hello' }],
+            modelInfo: { id: 'dynamic_google_gemini-x', name: 'g', internalID: 'gemini-x', provider: LLMProvider.GoogleCloud, format: LLMFormat.GoogleCloud, flags: [LLMFlags.hasStreaming], parameters: ['temperature'], tokenizer: LLMTokenizer.GoogleCloud },
+            maxTokens: 100,
+            useStreaming: true,
+            mode: 'model',
+        } as unknown as Parameters<typeof requestGoogleCloudVertex>[0])
+        expect(response.type).toBe('streaming')
+        const reader = (response.result as ReadableStream<Record<string, string>>).getReader()
+        let last: Record<string, string> | undefined
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) { break }
+            last = value
+        }
+        expect(last).toEqual({ '0': 'ab', __finish_reason: 'MAX_TOKENS' })
+    })
+})
+
 // ---- Capture wrapper ----
 
 describe('usage capture stream wrapper', () => {

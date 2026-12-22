@@ -11,7 +11,7 @@ import { encodeReplyBlob, type ReplyBlobBase } from '../blob'
 import {
     configurePageState, heldReply, holdInflight, noteBodySource, noteBound, noteInvoked, noteReplyPushed, resetPageStateForTests, settleNativeReplyInflight,
 } from '../pageState'
-import { createReconciler, recoveredText, type ApplyOutcome, type ReconcileDeps } from '../reconcile'
+import { createReconciler, recoveredReply, recoveredText, type ApplyOutcome, type ReconcileDeps } from '../reconcile'
 import type { ReplyListing } from '../store'
 import { createUsageMeter } from 'src/ts/usage/usageMeter'
 
@@ -169,6 +169,16 @@ describe('reconcile table', () => {
         expect(r.apply).toHaveBeenCalledTimes(1)
         expect(r.apply).toHaveBeenCalledWith(expect.objectContaining({ key: K1, text: 'a reply' }))
         expect(r.consume).not.toHaveBeenCalled()
+    })
+
+    test('the stop reason of the recovered body reaches the apply; a plain text carries none', async () => {
+        const r = rig([listing(K1)])
+        r.deps.recoverText = async () => ({ text: 'cut', stopReason: 'length' })
+        await pass(r)
+        expect(r.apply).toHaveBeenCalledWith(expect.objectContaining({ key: K1, text: 'cut', stopReason: 'length' }))
+        const plain = rig([listing(K1)])
+        await pass(plain)
+        expect(plain.apply.mock.calls[0][0].stopReason).toBeUndefined()
     })
 
     test('a reply already in the chat is consumed and not applied again', async () => {
@@ -369,6 +379,14 @@ describe('recoveredText', () => {
     test('the first candidate of a multiline answer', async () => {
         const multi = JSON.stringify({ choices: [{ message: { content: 'one' } }, { message: { content: 'two' } }] })
         expect(await recoveredText(200, multi, { ...blob, parse: { ...parseRule, multiGen: true } }, { ...tools, replacers: async (t) => t })).toBe('one')
+    })
+
+    test('the stop reason of a single-text body is the parsed finish reason; a multiline body carries none', async () => {
+        const single = JSON.stringify({ choices: [{ message: { content: 'x' }, finish_reason: 'length' }] })
+        expect(await recoveredReply(200, single, blob, tools)).toEqual({ text: 'x!', stopReason: 'length' })
+        expect(await recoveredReply(200, body('x'), blob, tools)).toEqual({ text: 'x!' })
+        const multi = JSON.stringify({ choices: [{ message: { content: 'one' }, finish_reason: 'length' }, { message: { content: 'two' }, finish_reason: 'length' }] })
+        expect(await recoveredReply(200, multi, { ...blob, parse: { ...parseRule, multiGen: true } }, { ...tools, replacers: async (t) => t })).toEqual({ text: 'one' })
     })
 
     test('a multiline first candidate is pushed raw: no escape and no replacers', async () => {
