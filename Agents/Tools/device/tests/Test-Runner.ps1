@@ -92,7 +92,9 @@ function New-Cmd([string]$Path, [string[]]$Lines) { Set-Content -LiteralPath $Pa
 function Test-Alive([int]$Id) { return [bool](Get-Process -Id $Id -ErrorAction SilentlyContinue) }
 
 # Stateful fake adb, the only adb stand-in: a node script driven by files in FAKE_ADB_DIR (pid, clock, logcat.txt, forwards.txt,
-# settings as s-<name>, whitelist.txt, mode (device, offline, pidoferr, hang), noapply, nostart, startpid). Logcat honours the -T
+# settings as s-<name>, whitelist.txt, mode (device, offline, pidoferr, hang), noapply, nostart, startpid). The fake file picker appears (the guard's picker probe then reports a DocumentsUI process at adj 0) after the second tap at 264 1210, or
+# after the first when pickerfirst is set; any other tap and am force-stop close it and am force-stop resets the tap count (ctaps).
+# The guard's pick dump is answered by the guard suites' fake-pick.mjs over the uixml fixture. Logcat honours the -T
 # start time like the real tool. In hang mode it records its own pid and its parent's (the guard) before it blocks.
 $fdir = Join-Path $work 'fake-state'
 New-Item -ItemType Directory -Force -Path $fdir | Out-Null
@@ -170,7 +172,21 @@ New-Cmd $fakeJs @(
     '    if ((m = /whitelist -(\S+)/.exec(c))) { save("whitelist.txt", w.filter((l) => !l.startsWith("user," + m[1] + ","))); return }',
     '    w.forEach((l) => out(l)); return',
     '  }',
-    '  if (/^am force-stop/.test(c)) { if (rd("nostop") === "") wr("pid", ""); return }',
+    '  if (/^am force-stop/.test(c)) { if (rd("nostop") === "") wr("pid", ""); wr("ctaps", "0"); fs.rmSync(path.join(dir, "picker"), { force: true }); return }',
+    '  if (/^for p in \$\(pidof /.test(c)) { if (fs.existsSync(path.join(dir, "picker"))) out("ADBG-PICKER 6100 0"); out("ADBG-PROBE-END"); return }',
+    '  if ((m = /^input tap (\d+) (\d+)$/.exec(c))) {',
+    '    if (m[1] + " " + m[2] === "264 1210") { const k = Number(rd("ctaps", "0")) + 1; wr("ctaps", String(k)); if (k >= (rd("pickerfirst") !== "" ? 1 : 2)) wr("picker", "1") }',
+    '    else fs.rmSync(path.join(dir, "picker"), { force: true })',
+    '    return',
+    '  }',
+    '  if (/^uiautomator dump \S+ >\/dev\/null/.test(c) && c.includes("ADBG-DUMP")) {',
+    '    fs.mkdirSync(rr, { recursive: true })',
+    '    const auto = "<hierarchy><node text=\"" + (fs.readdirSync(rr).filter((n) => /\.bin$/.test(n))[0] || "") + "\" bounds=\"[10,20][110,60]\" /></hierarchy>"',
+    '    fs.writeFileSync(path.join(dir, "pickdump.xml"), rd("uixml", "<hierarchy/>") === "@auto" ? auto : rd("uixml", "<hierarchy/>"))',
+    '    if (process.env.FAKE_LOCK_FILE) wr("lockseen", fs.existsSync(process.env.FAKE_LOCK_FILE) ? "1" : "0")',
+    '    const pr = cp.spawnSync(process.execPath, [process.env.FAKE_PICK_JS].concat(process.argv.slice(2)), { stdio: ["ignore", "inherit", "inherit"], env: Object.assign({}, process.env, { FAKE_CALLS: path.join(dir, "pickcalls.txt"), FAKE_DUMP: path.join(dir, "pickdump.xml") }) })',
+    '    process.exit(pr.status)',
+    '  }',
     '  if (/^run-as \S+ ls -A$/.test(c)) { fs.readdirSync(dd).forEach((n) => out(n)); return }',
     '  if ((m = /^run-as \S+ du -sk (.+)$/.exec(c))) { m[1].split(" ").forEach((n) => out(kbOf(path.join(dd, n)) + "\t" + n)); return }',
     '  if ((m = /^run-as \S+ find (.+) -type f -exec stat -c \x27%s %n\x27 \{\} \+$/.exec(c))) {',
@@ -217,6 +233,7 @@ New-Cmd $fake2 @('@echo off', ('node "' + $fakeJs + '" %*'), 'exit /b %errorleve
 # Guarded scripts run on the Note 9 serial, because the guard refuses a --kit call on any other serial.
 $env:ADBG_FAKE_ADB_SCRIPT = $fakeJs
 $env:FAKE_ADB_DIR = $fdir
+$env:FAKE_PICK_JS = (Resolve-Path -LiteralPath (Join-Path $RunnerDir '..\device-guard\test\lib\fake-pick.mjs')).ProviderPath
 $note9Serial = '2ac80128013f7ece'
 # Decoy tree in the repository layout. Its lib appends to DECOY_MARKER when dot-sourced, so a routed script that took its lib
 # from CHATSHELL_REPO_ROOT or CHATSHELL_CDP_DIR instead of from beside itself leaves the marker behind.
@@ -2254,6 +2271,15 @@ $null = Get-AppDataStats '__N9__' 'io.github.yor42.risutanium' @('files')
 Write-Output ('seen=' + ($script:seen -join ';'))
 '@)
     Assert ($g10.Child.Text -match ' find files -type f [^;]*=590(;|\s|$)' -and $g10.Child.Text -match ' du -sk files=120') 'app data stats: the find/stat call is bounded at 590 s, below the guard kill'
+    # LG-1: a verb call names only the serial the --kit init accepted, and its argument list carries no --kit (a verb with --kit exits 2).
+    $lg1 = Invoke-LibChild 'lg1' (Get-LibBody 'lg1' @'
+$ok = Initialize-AdbGuard -Dir '__DIR__' -Serial '__N9__' -Log '__DIR__\adb-commands.log'
+$wrong = 'none'
+try { $null = Invoke-GuardVerb -Serial 'emulator-5580' -Verb 'tap' -StatePath '__DIR__\st.json'; $wrong = 'ran' } catch { $wrong = 'threw' }
+$v = Invoke-GuardVerb -Serial '__N9__' -Verb 'tap' -StatePath '__DIR__\st.json' -TimeoutSec 30
+Write-Output ('ok=' + $ok + ' wrong=' + $wrong + ' exit=' + $v.ExitCode + ' err=' + $v.Err)
+'@)
+    Assert ($lg1.Child.Text -match 'ok=True wrong=threw exit=99 err=adbg: no locate record' -and ($lg1.Calls -join '|') -eq 'start-server') 'guard verb: a serial other than the one the init accepted throws before anything runs, and the verb call carries no --kit (it reaches the locate check, exit 99)'
 
     # GT-3 and GT-4s: every routed script below, started on a serial the guard refuses for kit calls, stops at its first
     # adb call with the guard's reason, sends nothing to the fake and leaves the fake's state files unchanged. CHATSHELL_REPO_ROOT
@@ -2381,6 +2407,11 @@ Write-Output ('seen=' + ($script:seen -join ';'))
     Assert ($rr.snapshot.id -eq 'base1' -and $rr.snapshot.sha256 -eq $manB.sha256 -and (@($rr.steps | ForEach-Object { $_.name }) -join ',') -eq 'fixture,restore,launch,ui,import,settle') 'import: the snapshot id and hash are recorded and the steps run fixture, restore, launch, ui, import, settle'
     $cc = Get-FakeCalls
     Assert ($cc -match 'input tap 62 157' -and $cc -match 'input tap 264 1210' -and $cc -match 'input tap 60 40' -and $rr.measure.set -eq $true -and $rr.fixture.pushSkipped -eq $false) 'import: the menu taps, the file tap computed from the picker bounds and the measurement flag are used'
+    # IB-1: both confirm taps are sent, and the file row is found and pressed by the guard's pick and tap, not by a raw dump and tap.
+    $ibLogPath = Join-Path $i1.Out 'adb\adb-commands.log'
+    $ibLog = ''
+    if (Test-Path -LiteralPath $ibLogPath) { $ibLog = [IO.File]::ReadAllText($ibLogPath) }
+    Assert (@([regex]::Matches($cc, 'input tap 264 1210')).Count -eq 2 -and $cc -match 'adbg-pick-' -and $cc -notmatch 'risu-import-ui\.xml' -and -not (Test-Path -LiteralPath (Join-Path $i1.Out 'picker-ui.xml')) -and @([regex]::Matches($cc, 'input tap 60 40')).Count -eq 1 -and $ibLog -match 'locate 1 pick "fx\.bin": match' -and $ibLog -match 'tap uses locate 1 \("pick:fx\.bin"' -and $ibLog -notmatch 'REFUSED') 'import: both confirm taps are sent and the file row is found and pressed through the guard pick and tap (a locate used once), with no raw dump'
     $ci = $cc.IndexOf('risu-restore'); $ca = $cc.IndexOf('am start -W')
     Assert ($ci -ge 0 -and $ca -gt $ci) 'import: the snapshot is restored before the app is launched'
     Assert (-not ([IO.File]::ReadAllText((Join-Path $fdir 'forwards.txt')) -match 'webview_devtools_remote')) 'import: the forward it made is removed at the end'
@@ -2404,6 +2435,14 @@ Write-Output ('seen=' + ($script:seen -join ';'))
     $i1c = Invoke-Import 'imp-skip2' @('-FixturePath', $fxFile, '-NoRestore')
     $cc = Get-FakeCalls
     Assert ($i1c.Exit -eq 0 -and $i1c.Result.fixture.pushSkipped -eq $true -and $cc -notmatch '(^|\n)push ' -and $cc -notmatch 'risu-restore' -and $null -eq $i1c.Result.snapshot) 'import: a fixture already on the device is not pushed again and -NoRestore never calls the restore'
+    # IB-4: a picker already visible at the second confirm tap is refused by the guard; the run ends as ui-tap-refused and never picks.
+    Initialize-ImportFake
+    Set-RingPlan $okRing
+    Set-Fake 'pickerfirst' '1'
+    Clear-Calls
+    $i1e = Invoke-Import 'imp-pickerfirst' @('-FixturePath', $fxFile, '-NoRestore')
+    $cc = Get-FakeCalls
+    Assert ($i1e.Exit -ne 0 -and $i1e.Result.verdict -eq 'fail' -and $i1e.Result.reason -match '^ui-tap-refused: ' -and @([regex]::Matches($cc, 'input tap 264 1210')).Count -eq 1 -and $cc -notmatch 'adbg-pick-' -and $cc -notmatch 'input tap 60 40') 'import: a guard refusal of the second confirm tap ends the run as ui-tap-refused, with no further tap and no pick'
     # TR-5: with the default port range the CDP forward is a guarded forward inside 6330-6399, which the run named as its own ports.
     Initialize-ImportFake
     Set-RingPlan $okRing

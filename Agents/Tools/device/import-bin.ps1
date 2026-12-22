@@ -19,7 +19,9 @@
 # -AllowLargeReason are both given. With -FixturePath the gate runs before any adb call; a fixture already on the device is
 # gated after the read-only calls that identify the device and the build, and before any write, restore or launch.
 # The fixture name on the device carries the run id unless -RemoteName is given; a name the run made up is removed at the end.
-# The tap coordinates are those of the test device (Note 9) and are parameters.
+# The menu and confirm tap coordinates are those of the test device (Note 9) and are parameters. The file row in the system picker
+# is found and pressed through the guard's pick and tap verbs; a guard refusal of a UI tap ends the run as ui-tap-refused, and the
+# pick keeps its own state in <OutDir>\adbg-state.json (a rerun needs a fresh -OutDir).
 param(
     [string]$CheckId = 'import-bin',
     [Parameter(Mandatory)][string]$OutDir,
@@ -158,6 +160,11 @@ function Wait-Watched([double]$Seconds) {
         Start-Sleep -Milliseconds 200
     }
 }
+# A guard refusal (a picker is visible, or the probe is unreadable) ends the run; the tap was not sent.
+function Send-UiTap([string]$Tap) {
+    $res = Invoke-AdbShell $script:Serial ('input tap ' + $Tap) 20
+    if (Test-AdbGuardRefusal $res) { Finish 'fail' ('ui-tap-refused: input tap ' + $Tap + ' exit ' + $res.ExitCode + '; see ' + $script:AdbGuard.Log) }
+}
 function Get-CdpFresh([string]$Expression) {
     if (-not $script:fwd.Port -or $script:fwd.Pid -ne $script:watch.LastPid) {
         $u = Update-CdpForward $script:fwd
@@ -198,6 +205,7 @@ try {
     if ($SnapshotId -and $NoRestore) { Finish 'fail' 'start-state: -SnapshotId and -NoRestore exclude each other' }
     if ($SnapshotId -and -not (Test-SnapshotName $SnapshotId)) { Finish 'fail' ('bad snapshot id: ' + $SnapshotId) }
     if (-not $RemoteName -or -not (Test-RemoteFixtureName $RemoteName)) { Finish 'fail' ('bad fixture name: ' + $RemoteName) }
+    if ($RemoteName -notmatch '^[A-Za-z0-9._-]{3,80}$') { Finish 'fail' ('fixture-name-not-pickable: ' + $RemoteName + ' (the guard pick takes 3-80 characters of letters, digits, dot, underscore and hyphen)') }
     if (-not (Test-RemoteFixtureDir $RemoteDir)) { Finish 'fail' ('bad fixture directory: ' + $RemoteDir) }
     $remotePath = $RemoteDir + '/' + $RemoteName
     $r.data.fixture = $RemoteName
@@ -333,28 +341,30 @@ try {
     Start-Step 'ui'
     foreach ($t in $MenuTaps) {
         if ($t -notmatch '^\d+ \d+$') { Finish 'fail' ('bad tap: ' + $t) }
-        $null = Invoke-AdbShell $Serial ('input tap ' + $t) 20
+        Send-UiTap $t
         Wait-Watched $TapPauseSec
     }
     if ($ConfirmTap -notmatch '^\d+ \d+$') { Finish 'fail' ('bad tap: ' + $ConfirmTap) }
     foreach ($k in 1..2) {
         Wait-Watched $ConfirmPauseSec
-        $null = Invoke-AdbShell $Serial ('input tap ' + $ConfirmTap) 20
+        Send-UiTap $ConfirmTap
     }
     Wait-Watched $PickWaitSec
-    $uiRemote = '/sdcard/risu-import-ui.xml'
-    $null = Invoke-AdbShell $Serial ('uiautomator dump ' + $uiRemote) 60
-    $cat = Invoke-AdbShell $Serial ('cat ' + $uiRemote) 60
-    $null = Invoke-AdbShell $Serial ('rm -f ' + $uiRemote) 30
-    [IO.File]::WriteAllText((Join-Path $OutDir 'picker-ui.xml'), $cat.Out)
-    $mm = [regex]::Match($cat.Out, 'text="' + [regex]::Escape($RemoteName) + '"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
-    if (-not $mm.Success) { Finish 'fail' ('file-not-in-picker: ' + $RemoteName + ' was not found in the file picker') }
-    $px = [int](([int]$mm.Groups[1].Value + [int]$mm.Groups[3].Value) / 2)
-    $py = [int](([int]$mm.Groups[2].Value + [int]$mm.Groups[4].Value) / 2)
+    # The guard's pick finds the one row named like the fixture and its tap presses that row; the tap must follow the pick at once
+    # because a locate is good for a few seconds only. --wait-s only checks that the system picker is in front.
+    $pickState = Join-Path $OutDir 'adbg-state.json'
+    $pickFront = [math]::Min(60, [math]::Max(1, $PickWaitSec))
+    $pk = Invoke-GuardVerb $Serial 'pick' $pickState @('--name', $RemoteName, '--wait-s', [string]$pickFront) (Get-GuardCallCap ([math]::Min($pickFront + 70, (Get-Remaining))))
+    if ($pk.TimedOut) { Stop-If (Get-Stop); Finish 'fail' 'pick-error: adbg pick did not finish in time' }
+    if ($pk.ExitCode -eq 3) { Finish 'fail' ('file-not-in-picker: ' + $RemoteName + ' was not found in the file picker') }
+    if ($pk.ExitCode -eq 91) { Finish 'fail' ('picker-not-front: no system file picker came to the front within ' + $pickFront + ' s') }
+    if ($pk.ExitCode -eq 98) { Finish 'fail' 'pick-error: adbg exit 98 (use a fresh -OutDir)' }
+    if ($pk.ExitCode -ne 0) { Finish 'fail' ('pick-error: adbg exit ' + $pk.ExitCode) }
     $pickAt = Get-Date
-    $null = Invoke-AdbShell $Serial ('input tap ' + $px + ' ' + $py) 20
+    $tp = Invoke-GuardVerb $Serial 'tap' $pickState @() 30
+    if ($tp.TimedOut -or $tp.ExitCode -ne 0) { Finish 'fail' ('pick-tap-failed: adbg exit ' + $tp.ExitCode) }
     $r.import.pickedAt = ConvertTo-IsoTime $pickAt
-    End-Step ('picked ' + $RemoteName + ' at ' + $px + ',' + $py)
+    End-Step ('picked ' + $RemoteName)
     Write-Log ('picked ' + $RemoteName)
     Save-Result $r $resultPath
 

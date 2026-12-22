@@ -112,9 +112,9 @@ function New-ScopeFile([string]$scopeSerial, [string[]]$classes) {
     ConvertTo-Json -Compress -InputObject $o | Set-Content $path
     $path
 }
-function Set-LocateRecord([string]$recordSerial) {
+function Set-LocateRecord([string]$recordSerial, [string]$labelText = 'css:#field') {
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    $o = @{ picks = @(); pickErrors = 0; offset = $null; pickLocked = $false; locates = @(@{ id = 1; time = $now; label = 'css:#field'; bounds = @{ l = 10; t = 10; r = 110; b = 60 }; used = $false; serial = $recordSerial }) }
+    $o = @{ picks = @(); pickErrors = 0; offset = $null; pickLocked = $false; locates = @(@{ id = 1; time = $now; label = $labelText; bounds = @{ l = 10; t = 10; r = 110; b = 60 }; used = $false; serial = $recordSerial; protV = 1; prot = @() }) }
     ConvertTo-Json $o -Depth 5 | Set-Content $st
 }
 function Get-CommonArgs([string]$ser, [string]$pkgId = $ownPkg) { @('--serial', $ser, '--log', $log, '--own-ports', '9465,9466', '--own-package', $pkgId) }
@@ -322,13 +322,13 @@ $null = Invoke-GuardRun (@('locate-shot', '--serial', $restrictedSerial, '--log'
 $code = Invoke-Keyevent $restrictedSerial $scopeKey 'KEYCODE_BACK'
 Assert-PickerRow 'PG-15 input lock first: keyevent after a failed locate is 92 with no probe call' ($code -eq 92 -and (Get-CallCount 'ADBG-PROBE-END') -eq 0 -and -not (Test-InputSent)) "-> $code"
 
-# ---- full-access and playground serials: no probe on any path ----
+# ---- full-access and playground serials: no probe on these paths (a pick-labelled tap and a keyevent never probe) ----
 Reset-GuardRun
 Set-FakeDevice -adj @{ '2001' = '0'; '3001' = '0' }
 $codes = @()
 $codes += Invoke-GuardRun (@('--serial', $phone1, '--log', $log, '--own-package', $ownPkg, '--state', $st, '--out', $out, '--', 'exec-out', 'screencap', '-p'))
 $codes += Invoke-GuardRun (@('--serial', $phone1, '--log', $log, '--own-package', $ownPkg, '--', 'shell', 'input keyevent KEYCODE_BACK'))
-Set-LocateRecord $phone1
+Set-LocateRecord $phone1 'pick:adbg-row'
 $codes += Invoke-GuardRun (@('tap', '--serial', $phone1, '--log', $log, '--own-package', $ownPkg, '--state', $st))
 $codes += Invoke-GuardRun (@('--serial', 'emulator-5580', '--log', $log, '--own-package', $ownPkg, '--state', $st, '--out', (Join-Path $testDir 'emu.png'), '--', 'exec-out', 'screencap', '-p'))
 $codes += Invoke-GuardRun (@('--serial', 'emulator-5580', '--log', $log, '--own-package', $ownPkg, '--', 'shell', 'input keyevent KEYCODE_BACK'))

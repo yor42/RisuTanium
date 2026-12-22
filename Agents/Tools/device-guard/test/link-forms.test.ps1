@@ -8,8 +8,9 @@ $testDir = Join-Path ([IO.Path]::GetTempPath()) ('adbg-test-' + [guid]::NewGuid(
 New-Item -ItemType Directory -Path $testDir | Out-Null
 $fake = Join-Path $testDir 'fake-links.mjs'
 $calls = Join-Path $testDir 'calls.txt'
-# Records every call it receives, so "sent" is observable, and exits 0.
-Set-Content $fake 'import { appendFileSync } from ''node:fs''; appendFileSync(process.env.FAKE_CALLS, JSON.stringify(process.argv.slice(2)) + ''\n''); process.exit(0)'
+# Records every call it receives, so "sent" is observable, and exits 0. The guard's fixed picker probe (r26) is answered with the end
+# marker alone (no picker visible) and is not recorded: "sent" counts the agent's calls only.
+Set-Content $fake 'import { appendFileSync } from ''node:fs''; const a = process.argv.slice(2); if (a.join('' '').includes(''ADBG-PROBE-END'')) { process.stdout.write(''ADBG-PROBE-END\n''); process.exit(0) } appendFileSync(process.env.FAKE_CALLS, JSON.stringify(a) + ''\n''); process.exit(0)'
 $env:ADBG_FAKE_ADB_SCRIPT = $fake
 $env:FAKE_CALLS = $calls
 $log = Join-Path $testDir 'log.txt'

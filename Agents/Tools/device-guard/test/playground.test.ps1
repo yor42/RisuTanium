@@ -4,8 +4,9 @@ $testDir = Join-Path ([IO.Path]::GetTempPath()) ('adbg-test-' + [guid]::NewGuid(
 New-Item -ItemType Directory -Path $testDir | Out-Null
 $fake = Join-Path $testDir 'fake.mjs'
 $calls = Join-Path $testDir 'calls.txt'
-# The fake adb records every call as one JSON array; screencap prints a PNG signature.
-Set-Content $fake 'import { appendFileSync } from "node:fs"; const a = process.argv.slice(2); appendFileSync(process.env.FAKE_CALLS, JSON.stringify(a) + "\n"); if (a.join(" ").includes("screencap")) process.stdout.write(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0])); process.exit(0)'
+# The fake adb records every call as one JSON array; screencap prints a PNG signature. The guard's fixed picker probe (r26) is answered
+# with the end marker alone (no picker visible) and is not recorded: calls are the agent's calls only.
+Set-Content $fake 'import { appendFileSync } from "node:fs"; const a = process.argv.slice(2); if (a.join(" ").includes("ADBG-PROBE-END")) { process.stdout.write("ADBG-PROBE-END\n"); process.exit(0) } appendFileSync(process.env.FAKE_CALLS, JSON.stringify(a) + "\n"); if (a.join(" ").includes("screencap")) process.stdout.write(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0])); process.exit(0)'
 $env:ADBG_FAKE_ADB_SCRIPT = $fake
 $env:FAKE_CALLS = $calls
 $log = Join-Path $testDir 'log.txt'
