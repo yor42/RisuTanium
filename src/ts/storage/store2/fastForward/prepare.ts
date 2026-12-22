@@ -6,7 +6,8 @@ import {
     assembleChatEntry, assembleCharacter, characterBodyMatches, chatDraftsBody, configFields, coreBodyIsSplit, DERIVED_COLD_FIELDS, freshEntry, isColdStub, isJsonObject,
     LORE_FIELDS, overlayStub, pickFields, plainObject, readCheckedUnit, readObjectField, sameJsonValue, SCRIPT_FIELDS, stubFromEntry, toPlainJson,
     unitDigest, VOLATILE_CHARACTER_FIELDS, VOLATILE_CHAT_FIELDS,
-    type FreshEntry, type ListDerivation, type PreviousEncoding, type VerdictOptions,
+    DEFAULT_CONVERSATION_PARAMS,
+    type ConversationParams, type FreshEntry, type ListDerivation, type PreviousEncoding, type VerdictOptions,
 } from '../codec'
 import { encodeUnit, keyOfRef, readUnit, UNIT_TYPE, type ChatEntry, type ContentBody, type KeyEnv, type Ref, type ShardEntry, type UnitType } from '../format'
 import type { StoredTree } from '../previousOfTree'
@@ -20,6 +21,7 @@ import {
 } from './delta'
 import type { DeferClass } from './defer'
 import type { GuardEntry } from './guard'
+import { mergeConversations } from './conversationMerge'
 import type { EntityUnit } from './read'
 import { makeChatCopy } from './chatCopy'
 import { PRESET_LOCK_FIELDS } from '../../presetLocks'
@@ -51,6 +53,18 @@ export interface WritingSet {
     chats: ReadonlyMap<string, ReadonlySet<string>>
 }
 
+/** What the fast-forward needs to know of, and tell, the page's saved Utility conversations. */
+export interface ConversationFastForwardHost {
+    /** A reply is running or being prepared in this conversation here: a peer change to it parks. */
+    busy(id: string): boolean
+    /** This page deleted the id and a later send must not re-create it: a peer add of it parks. */
+    tombstoned(id: string): boolean
+    /** The merge replaced or added this conversation (the open view reloads from the merged copy). */
+    taken(id: string): void
+    /** The merge removed this conversation (the id is tombstoned and the open view closes). */
+    dropped(id: string): void
+}
+
 /** What the fast-forward needs from the page, supplied lazily so the boot dispatch imports no page module. */
 export interface FastForwardHost {
     /** The characters open here: the selection, the previous selection with its group members. */
@@ -77,6 +91,8 @@ export interface FastForwardHost {
     select(index: number): void
     /** The preset record's operations, bound to the page's own `setPreset` and `presetFromWorkingSettings`. */
     presetOps(): SwitchOps
+    /** The saved Utility conversations' seam; absent, a peer change to a conversation parks. */
+    readonly conversations?: ConversationFastForwardHost
 }
 
 export interface PrepareInput {
@@ -97,6 +113,8 @@ export interface PrepareInput {
     collect?: boolean
     /** The answers of a resolution; each applies only while its fingerprints still match. */
     answers?: ConflictAnswers
+    /** Tests only: the conversation writer parameters the peer's pages were written with (the page's own are the defaults). */
+    conversationParams?: Partial<ConversationParams>
     /** Tests only: the id a keep-both chat copy gets. */
     newId?: () => string
 }
@@ -1084,10 +1102,17 @@ export function prepareFastForward(input: PrepareInput): Prepared {
         return parked('workspaces')
     }
 
-    // Saved Utility conversations are not taken either: a peer change to a conversation changes its page's key, and
-    // `advancePrevious` refuses the same change.
+    // Saved Utility conversations: a peer change to one changes its page's key. The merge takes what this page did not
+    // change and parks the rest; the writer parameters are those of this build unless a test names the peer's.
     if (!sameKeyLists(baseObjects.manifest.fixed.utilityConversations, nextObjects.manifest.fixed.utilityConversations)) {
-        return parked('conversations')
+        const merged = mergeConversations({
+            db, old, target, next, host: host.conversations, params: { ...DEFAULT_CONVERSATION_PARAMS, ...input.conversationParams },
+        })
+        if (merged.kind === 'park') {
+            return parked('conversations')
+        }
+        steps.push(...merged.steps)
+        guard.push(...merged.guard)
     }
 
     // Statics, by key.

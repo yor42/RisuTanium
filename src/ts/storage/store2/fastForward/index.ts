@@ -11,6 +11,7 @@ import type { Store2Snapshot } from '../saveLoop'
 import { freshEntry } from '../codec'
 import { advancePrevious } from './advancePrevious'
 import { applyVerified, runAfter, type AppliedJournal, type ApplyResult } from './apply'
+import { conversationHostOf } from './conversationHost'
 import { D1_STATUS_AFTER_MS, D2_BUSY_MAX_MS, settledWhen } from './defer'
 import { createGuardB, type GuardB } from './guard'
 import { prepareFastForward, type FastForwardHost, type Prepared, type Step, type WaitOn } from './prepare'
@@ -129,7 +130,21 @@ function loadRealHost(): Promise<FastForwardHost> {
             import('../../../stores.svelte'),
             import('../../dbChangeEffects.svelte'),
         ])
+        // Loaded apart from the modules above: a failure here leaves only the conversation seam out, and a peer change to a conversation parks.
+        const conversations = await conversationHostOf(async () => {
+            const [session, store] = await Promise.all([
+                import('../../../process/utility/utilityConversation.svelte'),
+                import('../../../process/utility/conversations/conversationStore'),
+            ])
+            return {
+                conversationBusyHere: session.conversationBusyHere,
+                forgetConversationDeletedElsewhere: session.forgetConversationDeletedElsewhere,
+                reloadOpenConversation: session.reloadOpenConversation,
+                isConversationTombstoned: store.isConversationTombstoned,
+            }
+        })
         return {
+            conversations,
             inUse: () => putBack.putBackKeepSet(),
             writing: chaId => origin.isWriting({ chaId }),
             writingTargets: () => origin.writingTargets(),

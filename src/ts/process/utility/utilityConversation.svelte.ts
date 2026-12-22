@@ -51,7 +51,7 @@ import {
 } from './conversations/compaction'
 import { getModelContextLimit } from '../../model/modelData/modelDataService.svelte'
 import {
-    appendUserTurn, bindConversationAssistant, canAddConversation, continueCapped, conversationBytes, createConversation, deleteAllConversations, deleteConversation, deleteOldest,
+    appendUserTurn, bindConversationAssistant, canAddConversation, continueCapped, conversationBytes, createConversation, deleteAllConversations, deleteConversation, deleteOldest, tombstoneConversation,
     deletionCandidates, entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, readableConversations, recordPresetOf, saveUnsavedWhole,
     settleAssistantTurn, storedAssistantTurn, storedStep, totalSavedBytes, writeChecklist, writeRecordField,
 } from './conversations/conversationStore'
@@ -1278,8 +1278,12 @@ interface GoSend {
     /** Whether this send is kept in the saved list. */
     persist: boolean
     notice?: UnsavedNotice
-    /** The conversations an accepted delete-oldest removes just before this one is saved. */
-    deleteIds: string[]
+    /**
+     * The conversations an accepted delete-oldest removes just before this one is saved, as the prompt showed them. One that
+     * changed while the question was open (the fast-forward replaces a conversation it takes) is no longer the one that was
+     * confirmed and is kept.
+     */
+    deleteSeen: Conversation[]
     conversationId: string
     savedAtStart: boolean
     turnCountAtStart: number
@@ -1416,7 +1420,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
         hookContext,
         limits,
         persist: true,
-        deleteIds: [],
+        deleteSeen: [],
         conversationId,
         savedAtStart: saved !== undefined,
         turnCountAtStart: utilityConversation.turns.length,
@@ -1507,7 +1511,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
             ? go({ persist: false, notice: 'declined' })
             : { kind: 'refused', result: refused('storage-full', language.utility.refusalStorageFull) }
     }
-    return go({ deleteIds: candidates.slice(0, remove).map((conversation) => conversation.id) })
+    return go({ deleteSeen: candidates.slice(0, remove) })
 }
 
 /**
@@ -1786,8 +1790,8 @@ async function runSendWith(
     let notice = prepared.notice
     // 7 and 8: create and append, save whole, or (Continue) remove the pair and append, in one stretch.
     if (persisted) {
-        if (prepared.deleteIds.length > 0) {
-            deleteOldest(prepared.deleteIds)
+        if (prepared.deleteSeen.length > 0) {
+            deleteOldest(prepared.deleteSeen.filter((seen) => getSavedConversation(seen.id) === seen).map((seen) => seen.id))
         }
         if (prepared.savedAtStart) {
             const written = again === null
@@ -2708,11 +2712,41 @@ function shownStateOf(target: Conversation): { createdAt: number, turns: Utility
 }
 
 /**
- * Re-reads the open conversation `id` from its saved copy after a run of another owner (a scheduled run) wrote to it, so the
- * shown turns equal the stored ones. Synchronous, and only while the open conversation is `id` and neither a send nor a run of
- * this module is going on (`runId` null, not `preparing`); otherwise, or when the conversation is not saved, it changes nothing and
- * answers false. It rebuilds the start time, the turns and their identities, the usage, the cap and the compaction, and clears the
- * run's steps; the rest of the view stays.
+ * Shows the saved conversation `target` in the open view: every member that derives from the stored record (the start time, the
+ * turns and their identities, the usage, the cap, the checklist, the compaction, the last prompt and the read-only reason), and
+ * clears the run's steps and the context queued for the next request, which belonged to an older reply. Opening and the reload
+ * after another owner's write both go through it, so the two cannot differ on what a record shows. The mode, the workspace and
+ * the assistant are not touched here: no writer changes them after creation.
+ */
+function showRecordOf(target: Conversation): void {
+    const shownState = shownStateOf(target)
+    utilityConversation.createdAt = shownState.createdAt
+    utilityConversation.turns = shownState.turns
+    utilityConversation.turnMeta = shownState.turnMeta
+    utilityConversation.steps = []
+    queuedHookContext = null
+    utilityConversation.usage = readUsage(target.record.usage)
+    utilityConversation.cap = readCap(target.record.cap)
+    utilityConversation.checklist = checklistMirror(readChecklist(target.record.checklist))
+    utilityConversation.compaction = readCompaction(target) ?? null
+    const storedPrompt = readLastPrompt(target)
+    utilityConversation.lastPrompt = storedPrompt === undefined
+        ? null
+        : { tokens: storedPrompt.tokens, source: storedPrompt.source === 'reported' ? 'reported' : 'estimate' }
+    const workspaceId = typeof target.record.workspaceId === 'string' ? target.record.workspaceId : null
+    const binding = readAssistantBinding(target.record)
+    const assistantGone = binding.kind === 'unreadable' || (binding.kind === 'bound' && !assistantAcceptsWork(binding.id))
+    utilityConversation.readOnly = readOnlyReason(target)
+        ?? (assistantGone ? 'assistant' : null)
+        ?? (workspaceId !== null && !hasWorkspace(workspaceId) ? 'workspace' : null)
+}
+
+/**
+ * Re-reads the open conversation `id` from its saved copy after a run of another owner (a scheduled run) wrote to it, or the
+ * fast-forward took a peer's change to it, so the view equals the stored copy. Synchronous, and only while the open conversation is
+ * `id` and neither a send nor a run of this module is going on (`runId` null, not `preparing`); otherwise, or when the conversation
+ * is not saved, it changes nothing and answers false. It re-derives the record-derived part of the view (`showRecordOf`); the rest
+ * of the view stays.
  */
 export function reloadOpenConversation(id: string): boolean {
     if (utilityConversation.conversationId !== id || utilityConversation.runId !== null || utilityConversation.preparing) {
@@ -2722,14 +2756,7 @@ export function reloadOpenConversation(id: string): boolean {
     if (target === undefined) {
         return false
     }
-    const shownState = shownStateOf(target)
-    utilityConversation.createdAt = shownState.createdAt
-    utilityConversation.turns = shownState.turns
-    utilityConversation.turnMeta = shownState.turnMeta
-    utilityConversation.steps = []
-    utilityConversation.usage = readUsage(target.record.usage)
-    utilityConversation.cap = readCap(target.record.cap)
-    utilityConversation.compaction = readCompaction(target) ?? null
+    showRecordOf(target)
     return true
 }
 
@@ -2758,12 +2785,6 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     utilityConversation.conversationId = target.id
     // A server allowed for the old conversation ends with it; the opened one starts with none.
     noteActiveConversation(null)
-    queuedHookContext = null
-    const shownState = shownStateOf(target)
-    utilityConversation.createdAt = shownState.createdAt
-    utilityConversation.turns = shownState.turns
-    utilityConversation.turnMeta = shownState.turnMeta
-    utilityConversation.steps = []
     utilityConversation.instructions = null
     utilityConversation.serverNotices = []
     utilityPin.skill = null
@@ -2774,14 +2795,6 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     if (presetRecord !== null && typeof presetRecord.id === 'string' && DBState.db.taskPresets?.some((preset) => preset.id === presetRecord.id)) {
         utilitySelection.presetId = presetRecord.id
     }
-    utilityConversation.usage = readUsage(target.record.usage)
-    utilityConversation.cap = readCap(target.record.cap)
-    utilityConversation.checklist = checklistMirror(readChecklist(target.record.checklist))
-    utilityConversation.compaction = readCompaction(target) ?? null
-    const storedPrompt = readLastPrompt(target)
-    utilityConversation.lastPrompt = storedPrompt === undefined
-        ? null
-        : { tokens: storedPrompt.tokens, source: storedPrompt.source === 'reported' ? 'reported' : 'estimate' }
     utilityConversation.compactionNote = null
     utilityConversation.promptTooLong = false
     utilityConversation.compacting = false
@@ -2791,13 +2804,10 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
         utilityConversation.mode = target.record.mode as UtilityMode
     }
     // The binding is read from the record in any mode; an unreadable one, or an id that resolves to no readable assistant,
-    // opens read-only. The record is never written here.
+    // opens read-only (`showRecordOf`). The record is never written here.
     const binding = readAssistantBinding(target.record)
     utilityConversation.assistantId = binding.kind === 'bound' ? binding.id : null
-    const assistantGone = binding.kind === 'unreadable' || (binding.kind === 'bound' && !assistantAcceptsWork(binding.id))
-    utilityConversation.readOnly = readOnlyReason(target)
-        ?? (assistantGone ? 'assistant' : null)
-        ?? (workspaceId !== null && !hasWorkspace(workspaceId) ? 'workspace' : null)
+    showRecordOf(target)
     invalidateSpeech('opened')
     return 'opened'
 }
@@ -2822,22 +2832,44 @@ export async function deleteSavedConversation(id: string, confirm: (info: { titl
     return deleteConversation(id)
 }
 
-/** Delete all: the same, for every readable conversation. Unreadable ones stay. Resolves how many were removed (0 when declined). */
+/**
+ * Delete all: the same, for every readable conversation the confirm counted. Unreadable ones stay, and so does a conversation
+ * the fast-forward added while the question was open. Resolves how many were removed (0 when declined).
+ */
 export async function deleteAllSavedConversations(confirm: (info: { count: number, running: boolean }) => Promise<boolean>): Promise<number> {
     const targets = readableConversations()
     if (targets.length === 0) {
         return 0
     }
+    const counted = new Set(targets.map((conversation) => conversation.id))
     if (!(await confirm({ count: targets.length, running: targets.some((conversation) => utilityRunLive(conversation.id)) }))) {
         return 0
     }
-    for (const conversation of readableConversations()) {
-        abortConversationRuns(conversation.id)
-        if (utilityConversation.conversationId === conversation.id) {
+    for (const id of counted) {
+        abortConversationRuns(id)
+        if (utilityConversation.conversationId === id) {
             clearOpenConversation()
         }
     }
-    return deleteAllConversations()
+    return deleteAllConversations(counted)
+}
+
+/** Whether a reply is running or being prepared in the saved conversation `id` here (the fast-forward parks a peer change to it). */
+export function conversationBusyHere(id: string): boolean {
+    return utilityRunLive(id)
+        || (utilityConversation.conversationId === id && (utilityConversation.preparing || utilityConversation.runId !== null))
+}
+
+/**
+ * The fast-forward took a peer's deletion of the saved conversation `id`: it is tombstoned first, so no later write re-creates
+ * it, then its runs are aborted, and the open view is cleared when it shows this conversation.
+ */
+export function forgetConversationDeletedElsewhere(id: string): void {
+    tombstoneConversation(id)
+    abortConversationRuns(id)
+    if (utilityConversation.conversationId === id) {
+        clearOpenConversation()
+    }
 }
 
 export type BindAvailability = 'ok' | 'not-saved' | 'read-only' | 'bound' | 'cannot-save' | 'running'

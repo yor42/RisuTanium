@@ -1,9 +1,9 @@
 import {
     keyOfRef, readUnit, refOfFrame, UNIT_TYPE,
-    type ContentBody, type Ref, type Shard, type UnitType,
+    type ContentBody, type ConversationPage, type Ref, type Shard, type UnitType,
 } from '../format'
 import {
-    CodecAssembleError, IDENTITY, isJsonObject, unitDigest,
+    CodecAssembleError, IDENTITY, IDENTITY_CONVERSATION, IDENTITY_CONVERSATION_CHUNK, IDENTITY_CONVERSATION_KEPT, IDENTITY_CONVERSATION_PAGE, isJsonObject, unitDigest,
     type PreviousEncoding, type PreviousObjects, type ReusableUnit,
 } from '../codec'
 import {
@@ -22,9 +22,15 @@ import type { JsonObject, JsonValue } from '../../blockFrame'
  * is carried and never compared, as `previousOfTree` does for a unit the boot did not read. A body that the old
  * encoding's objects hold is taken from them when its key is unchanged, and read from the source when it changed.
  *
- * The modules, the plugins, the plugin storage, the utility workspaces and the saved Utility conversations are not handled: the fast-forward parks a peer
+ * The modules, the plugins, the plugin storage and the utility workspaces are not handled: the fast-forward parks a peer
  * change to them, so an `advancePrevious` over a changed one throws a `CodecAssembleError` and the caller parks with nothing written.
  * Everything that is missing (a body to read, the old objects) throws the same way.
+ *
+ * The saved Utility conversations are handled when their page list changed: every page is read (the read fetches them all)
+ * and the records and chunks are registered as `previousOfTree` registers them, except that a unit whose key the old
+ * encoding holds under the same identity keeps the old record, and a unit whose key it holds as a kept unit (`uck:`) is
+ * not read, so its record is not registered and its chunk has no digest. The old encoding's kept units that a peer page
+ * still names are carried; every other conversation identity of the old encoding is dropped.
  */
 export function advancePrevious(old: PreviousEncoding, target: StoredTree, options: PreviousOfTreeOptions = {}): PreviousEncoding {
     const keepBytes = options.keepBytes === true
@@ -73,6 +79,40 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
         return parsed.value.body
     }
 
+    /**
+     * The pages, records and chunks of a changed page list, registered as `previousOfTree` registers the whole tree: every page
+     * with its body, the first holder of each id with its record (skipped when neither the old encoding nor the source holds
+     * it, which is a unit held by its own key) and its chunks. The kept units a peer page still names are carried by their key.
+     */
+    const registerConversations = (): void => {
+        const registered = new Set<string>()
+        const named = new Set<string>()
+        ;(manifest.fixed.utilityConversations ?? []).forEach((pageRef, index) => {
+            const identity = `${IDENTITY_CONVERSATION_PAGE}${index}`
+            register(identity, UNIT_TYPE.utilityConversationPage, pageRef)
+            const page = bodyOf(identity, UNIT_TYPE.utilityConversationPage, pageRef, checkedBytes(source, pageRef)) as ConversationPage
+            for (const entry of page.conversations) {
+                named.add(keyOfRef(entry.record))
+                for (const chunk of entry.chunks) {
+                    named.add(keyOfRef(chunk))
+                }
+                const recordIdentity = `${IDENTITY_CONVERSATION}${entry.id}`
+                if (registered.has(entry.id)
+                    || (unchanged(recordIdentity, UNIT_TYPE.utilityConversationRecord, entry.record) === undefined && checkedBytes(source, entry.record) === undefined)) {
+                    continue
+                }
+                registered.add(entry.id)
+                register(recordIdentity, UNIT_TYPE.utilityConversationRecord, entry.record)
+                entry.chunks.forEach((chunk, k) => register(`${IDENTITY_CONVERSATION_CHUNK}${entry.id}:${k}`, UNIT_TYPE.utilityTurnChunk, chunk))
+            }
+        })
+        for (const [identity, unit] of old.units) {
+            if (identity.startsWith(IDENTITY_CONVERSATION_KEPT) && named.has(unit.key)) {
+                units.set(identity, { ...unit })
+            }
+        }
+    }
+
     const manifestBytes = source.get(manifestKey)
     if (manifestBytes === undefined) {
         throw new CodecAssembleError(`The manifest ${manifestKey} was not read.`)
@@ -96,9 +136,7 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
     if (!sameKeys(fixed.workspaces, fixedBefore.workspaces)) {
         throw new CodecAssembleError('The utility workspaces changed; the fast-forward does not take them.')
     }
-    if (!sameKeys(fixed.utilityConversations, fixedBefore.utilityConversations)) {
-        throw new CodecAssembleError('The saved Utility conversations changed; the fast-forward does not take them.')
-    }
+    const conversationsChanged = !sameKeys(fixed.utilityConversations, fixedBefore.utilityConversations)
 
     const orderBytes = register('order', UNIT_TYPE.order, fixed.order)
     const order = unchanged('order', UNIT_TYPE.order, fixed.order) !== undefined
@@ -166,13 +204,17 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
     })
     fixed.taskPresets?.forEach((ref, index) => register(`taskPreset:${index}`, UNIT_TYPE.taskPreset, ref))
 
-    // The plugin, plugin-storage, workspace and conversation units are those of the old encoding, which the checks above proved unchanged.
+    // The plugin, plugin-storage and workspace units are those of the old encoding, which the checks above proved unchanged;
+    // so are the conversation units unless the page list changed (then they are registered below, as `previousOfTree` does).
     for (const [identity, unit] of old.units) {
         if (unit.type === UNIT_TYPE.plugin || unit.type === UNIT_TYPE.pluginStorageBucket || unit.type === UNIT_TYPE.pluginStorageValue
             || unit.type === UNIT_TYPE.workspace || unit.type === UNIT_TYPE.workspaceFile
-            || unit.type === UNIT_TYPE.utilityConversationPage || unit.type === UNIT_TYPE.utilityConversationRecord || unit.type === UNIT_TYPE.utilityTurnChunk) {
+            || (!conversationsChanged && (unit.type === UNIT_TYPE.utilityConversationPage || unit.type === UNIT_TYPE.utilityConversationRecord || unit.type === UNIT_TYPE.utilityTurnChunk))) {
             units.set(identity, { ...unit })
         }
+    }
+    if (conversationsChanged) {
+        registerConversations()
     }
 
     const shards: Shard[] = []

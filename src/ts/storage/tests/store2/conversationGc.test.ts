@@ -51,13 +51,14 @@ import { createMemoryBackend } from 'src/ts/storage/store2/backend'
 import { previousOfTree, type StoredTree } from 'src/ts/storage/store2/previousOfTree'
 import { createClock, seedTree, testEnv } from '../store2SaveKit'
 import { encodeWith, fakeLists, seededEnv, storeOf, type Obj } from './codecFixtures'
-import { testHost } from './ffFixtures'
+import { conversationHostState, testHost } from './ffFixtures'
 import { conversation, dbWith, turn } from './conversationFixtures'
 
 /**
  * Saved Utility conversations under the collection mark and the fast-forward (#1266 S1, T9, T10). The mark keeps a
  * conversation's record and chunks through the page only, and drops them once the commit names a tree without the
- * conversation; a peer change to the page's Ref list parks the fast-forward and `advancePrevious` refuses it.
+ * conversation; a peer change to the page's Ref list is taken by `advancePrevious` and by the prepare when the host has
+ * the conversation seam, and parks the prepare when it has none.
  */
 
 const NOW = 1_700_000_000_000
@@ -132,15 +133,29 @@ function withTurns(ids: string[], edit: (conversations: Obj[]) => void): Databas
 }
 
 describe('T10 the fast-forward over a changed conversation list', () => {
-    test('R: advancePrevious refuses a peer change to a conversation, an added one and a removed one', async () => {
+    test('R8: advancePrevious takes a peer change to a conversation, an added one and a removed one as the whole tree reads', async () => {
         const first = await firstOf(dbWith(list(['A', 'B'])))
         const changed = withTurns(['A', 'B'], conversations => { (conversations[0].turns as Obj[])[1].content = 'peer edit' })
         const added = dbWith(list(['A', 'B', 'C']))
         const removed = dbWith(list(['A']))
         for (const [label, db] of [['changed', changed], ['added', added], ['removed', removed]] as const) {
             const second = await nextTree(first, db, 2)
-            expect(() => advancePrevious(previousOfTree(fullOf(first)), changedOnly(second)), label).toThrow(CodecAssembleError)
+            const whole = previousOfTree(fullOf(second, first))
+            const advanced = advancePrevious(previousOfTree(fullOf(first)), fullOf(second, first))
+            const owned = (identity: string): boolean => /^uc[pt]?:/.test(identity)
+            const identitiesOf = (encoding: typeof advanced): string[] => [...encoding.units.keys()].filter(owned).sort()
+            expect(identitiesOf(advanced), label).toEqual(identitiesOf(whole))
+            for (const identity of identitiesOf(whole)) {
+                expect(advanced.units.get(identity), `${label} ${identity}`).toEqual(whole.units.get(identity))
+            }
         }
+    })
+
+    test('G: advancePrevious refuses a changed page that the read did not bring', async () => {
+        const first = await firstOf(dbWith(list(['A', 'B'])))
+        const second = await nextTree(first, withTurns(['A', 'B'], conversations => { (conversations[0].turns as Obj[])[1].content = 'peer edit' }), 2)
+        const lacking: StoredTree = { manifestKey: second.manifestKey, manifest: second.manifest, source: unitMapSource(second.units.filter(unit => isWrittenUnit(unit) && !unit.identity.startsWith('ucp:'))) }
+        expect(() => advancePrevious(previousOfTree(fullOf(first)), lacking)).toThrow(CodecAssembleError)
     })
 
     test('G: a peer change elsewhere carries every conversation unit over', async () => {
@@ -157,19 +172,27 @@ describe('T10 the fast-forward over a changed conversation list', () => {
         }
     })
 
-    test('R: the prepare parks a changed page as `conversations`, and not a change elsewhere', async () => {
+    test('R9: the prepare takes a changed page when the host has the conversation seam, parks it as `conversations` without one, and does not park a change elsewhere', async () => {
         const first = await firstOf(dbWith(list(['A', 'B'])))
         const changed = await nextTree(first, withTurns(['A', 'B'], conversations => { (conversations[1].turns as Obj[])[0].content = 'peer' }), 2)
-        const db = assembleDatabase(first.manifest, unitMapSource(first.units))
-        const { host } = testHost()
-        const run = (target: EncodedTree) => prepareFastForward({
-            db, old: previousOfTree(fullOf(first)), target: fullOf(target, first), next: previousOfTree(fullOf(target, first)),
-            host, replyOwners: new Set(), env: defaultKeyEnv, lists: fakeLists,
-        })
-        expect(await run(changed)).toEqual({ kind: 'park', reason: 'conversations' })
+        const run = (target: EncodedTree, seam: boolean) => {
+            const db = assembleDatabase(first.manifest, unitMapSource(first.units))
+            const { host, state } = testHost()
+            if (seam) {
+                state.conversations = conversationHostState()
+            }
+            const old = previousOfTree(fullOf(first))
+            const peer = fullOf(target, first)
+            return prepareFastForward({
+                db, old, target: peer, next: advancePrevious(old, peer),
+                host, replyOwners: new Set(), env: defaultKeyEnv, lists: fakeLists,
+            })
+        }
+        expect(run(changed, false)).toEqual({ kind: 'park', reason: 'conversations' })
+        expect(run(changed, true).kind).toBe('ready')
         const elsewhere = dbWith(list(['A', 'B']))
         ;((elsewhere as unknown as Obj).botPresets as Obj[])[0].temperature = 999
-        const other = await run(await nextTree(first, elsewhere, 3))
+        const other = run(await nextTree(first, elsewhere, 3), false)
         expect(other.kind === 'park' ? other.reason : other.kind).not.toBe('conversations')
     })
 })
