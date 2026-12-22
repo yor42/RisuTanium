@@ -254,7 +254,7 @@ function assembleWorkspaces(manifest: Manifest, source: UnitSource, placeholders
 }
 
 /** The page entry as the placeholder's `storedEntry`: its Refs are copied, so the units it names keep their keys. */
-function storedEntryOf(entry: ConversationEntry): JsonObject {
+export function storedEntryOf(entry: ConversationEntry): JsonObject {
     return { id: entry.id, record: [...entry.record] as JsonValue[], chunks: entry.chunks.map(ref => [...ref] as JsonValue[]) }
 }
 
@@ -295,25 +295,34 @@ function assembleUtilityConversations(manifest: Manifest, source: UnitSource, pl
                 out.push(placeholder)
                 return
             }
-            const body = readChecked(source, entry.record, UNIT_TYPE.utilityConversationRecord, `${where} record`) as ContentBody
-            const record: JsonObject = {}
-            for (const key of Object.keys(body)) {
-                if (key !== 'v') {
-                    defineOwn(record, key, body[key])
-                }
-            }
-            const turns: JsonValue[] = []
-            entry.chunks.forEach((ref, chunkIndex) => {
-                const chunk = readChecked(source, ref, UNIT_TYPE.utilityTurnChunk, `${where} chunk ${chunkIndex}`) as ConversationChunk
-                if (bodyCountMismatch(UNIT_TYPE.utilityTurnChunk, chunk, ref)) {
-                    throw new CodecAssembleError(`${where} chunk ${chunkIndex} holds ${chunk.turns.length} turns, its Ref says ${ref[3]}.`)
-                }
-                turns.push(...chunk.turns)
-            })
-            out.push({ id: entry.id, record, turns })
+            out.push(assembleConversationEntry(source, entry, where))
         })
     })
     return out
+}
+
+/**
+ * One readable conversation of a page entry as `{ id, record, turns }`: the record without its body version, every field
+ * of it kept, and the turns of the chunks in order. A unit that is missing, damaged or does not match its Ref throws a
+ * `CodecAssembleError` naming `where`; this is the same read the boot assembly makes of a readable entry.
+ */
+export function assembleConversationEntry(source: UnitSource, entry: ConversationEntry, where: string): JsonObject {
+    const body = readChecked(source, entry.record, UNIT_TYPE.utilityConversationRecord, `${where} record`) as ContentBody
+    const record: JsonObject = {}
+    for (const key of Object.keys(body)) {
+        if (key !== 'v') {
+            defineOwn(record, key, body[key])
+        }
+    }
+    const turns: JsonValue[] = []
+    entry.chunks.forEach((ref, chunkIndex) => {
+        const chunk = readChecked(source, ref, UNIT_TYPE.utilityTurnChunk, `${where} chunk ${chunkIndex}`) as ConversationChunk
+        if (bodyCountMismatch(UNIT_TYPE.utilityTurnChunk, chunk, ref)) {
+            throw new CodecAssembleError(`${where} chunk ${chunkIndex} holds ${chunk.turns.length} turns, its Ref says ${ref[3]}.`)
+        }
+        turns.push(...chunk.turns)
+    })
+    return { id: entry.id, record, turns }
 }
 
 export interface AssembleOptions {

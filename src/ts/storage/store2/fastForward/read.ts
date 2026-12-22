@@ -1,8 +1,9 @@
 import type { Store2Backend } from '../backend/types'
-import { checkUnit } from '../codec/assemble'
+import { checkUnit, type UnitCheck } from '../codec/assemble'
+import { IDENTITY_CONVERSATION, IDENTITY_CONVERSATION_CHUNK, IDENTITY_CONVERSATION_KEPT } from '../codec/conversations'
 import type { UnitSource } from '../codec'
 import { classifyCommitRead } from '../commitKey'
-import { keyOfRef, readUnit, UNIT_TYPE, type Manifest, type Ref, type UnitType } from '../format'
+import { keyOfRef, readUnit, UNIT_TYPE, type ConversationPage, type Manifest, type Ref, type UnitType } from '../format'
 import type { PreviousEncoding } from '../codec'
 import type { StoredTree } from '../previousOfTree'
 import { checkManifestKey, readBatch } from '../tree'
@@ -99,6 +100,87 @@ export async function readEntityUnits(backend: Store2Backend, tree: StoredTree, 
     return { status: 'ok', tree: { ...tree, source } }
 }
 
+/** Whether two Ref lists name the same unit keys in the same order. */
+function sameKeyList(a: readonly Ref[], b: readonly Ref[]): boolean {
+    return a.length === b.length && a.every((ref, index) => keyOfRef(ref) === keyOfRef(b[index]))
+}
+
+/** The park a failed check of one unit is, or null when the unit is readable. */
+function parkOfCheck(checked: UnitCheck, ref: Ref): PeerTreeRead | null {
+    switch (checked.status) {
+        case 'ok':
+        case 'newer-list':
+            return null
+        case 'too-new':
+            return { status: 'park', reason: 'too-new', detail: checked.reason }
+        case 'missing':
+            return { status: 'park', reason: 'structure', detail: `${keyOfRef(ref)} is missing.` }
+        case 'damaged':
+            return { status: 'park', reason: 'structure', detail: `${keyOfRef(ref)}: ${checked.reason}` }
+    }
+}
+
+/**
+ * The saved Utility conversations of the peer's tree, read only when its page list differs from the acknowledged
+ * encoding's: every page, then the record and the chunks of each conversation (its first holder, a repeated id is
+ * not read) except a unit the old encoding holds under the same identity or names as a kept unit by its own key.
+ * Every unit read passes the codec's own check. Null when all is read and checked; otherwise the result to return.
+ */
+async function loadConversationUnits(
+    manifest: Manifest,
+    old: PreviousEncoding,
+    load: (keys: readonly string[]) => Promise<PeerTreeRead | null>,
+    source: UnitSource,
+): Promise<PeerTreeRead | null> {
+    const pageRefs = manifest.fixed.utilityConversations ?? []
+    if (sameKeyList(pageRefs, old.objects?.manifest.fixed.utilityConversations ?? [])) {
+        return null
+    }
+    const pagesRead = await load(pageRefs.map(keyOfRef))
+    if (pagesRead !== null) {
+        return pagesRead
+    }
+    const wanted: { ref: Ref, type: UnitType }[] = []
+    const seen = new Set<string>()
+    for (const pageRef of pageRefs) {
+        const checked = checkUnit(source, pageRef, UNIT_TYPE.utilityConversationPage)
+        const refused = parkOfCheck(checked, pageRef)
+        if (refused !== null) {
+            return refused
+        }
+        if (checked.status !== 'ok') {
+            continue
+        }
+        for (const entry of (checked.body as ConversationPage).conversations) {
+            if (seen.has(entry.id)) {
+                continue
+            }
+            seen.add(entry.id)
+            const named: { identity: string, ref: Ref, type: UnitType }[] = [
+                { identity: `${IDENTITY_CONVERSATION}${entry.id}`, ref: entry.record, type: UNIT_TYPE.utilityConversationRecord },
+                ...entry.chunks.map((ref, index) => ({ identity: `${IDENTITY_CONVERSATION_CHUNK}${entry.id}:${index}`, ref, type: UNIT_TYPE.utilityTurnChunk })),
+            ]
+            for (const unit of named) {
+                const key = keyOfRef(unit.ref)
+                if (old.units.get(unit.identity)?.key !== key && !old.units.has(`${IDENTITY_CONVERSATION_KEPT}${key}`)) {
+                    wanted.push({ ref: unit.ref, type: unit.type })
+                }
+            }
+        }
+    }
+    const unitsRead = await load(wanted.map(unit => keyOfRef(unit.ref)))
+    if (unitsRead !== null) {
+        return unitsRead
+    }
+    for (const unit of wanted) {
+        const refused = parkOfCheck(checkUnit(source, unit.ref, unit.type), unit.ref)
+        if (refused !== null) {
+            return refused
+        }
+    }
+    return null
+}
+
 /**
  * Reads the tree `manifestKey` names, against `old`, the acknowledged encoding. After the units are read the commit key
  * is read once more: a `current` that is no longer `manifestKey` is `moved` (a later peer commit), never damage.
@@ -172,6 +254,10 @@ export async function readPeerTree(backend: Store2Backend, manifestKey: string, 
             case 'damaged':
                 return { status: 'park', reason: 'structure', detail: `${keyOfRef(item.ref)}: ${checked.reason}` }
         }
+    }
+    const conversations = await loadConversationUnits(manifest, old, load, source)
+    if (conversations !== null) {
+        return conversations
     }
     let commit
     try {

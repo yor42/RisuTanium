@@ -44,7 +44,7 @@ export const IDENTITY_CONVERSATION_PAGE = 'ucp:'
 export const IDENTITY_CONVERSATION = 'uc:'
 export const IDENTITY_CONVERSATION_CHUNK = 'uct:'
 /** A unit a placeholder's page entry names, carried by its own key. */
-const IDENTITY_CONVERSATION_KEPT = 'uck:'
+export const IDENTITY_CONVERSATION_KEPT = 'uck:'
 
 /** A conversation the pass could read: the record without its body version, and the turns, as plain JSON. */
 export interface ReadConversation {
@@ -172,6 +172,27 @@ export function groupConversationPages(entries: readonly JsonObject[], pageEntri
     return pages
 }
 
+/**
+ * The bodies the writer puts, in one place so anything that must reproduce its bytes (a digest comparison, a page
+ * re-emit check) builds them the same way: a record unit is the record with the body version, a chunk unit its turns,
+ * a page its entries, an entry its id and the Refs of its record and chunks.
+ */
+export function conversationRecordBody(record: JsonObject): JsonObject {
+    return { ...record, v: 1 }
+}
+
+export function conversationChunkBody(turns: JsonObject[]): JsonObject {
+    return { v: 1, turns }
+}
+
+export function conversationPageBody(conversations: JsonObject[]): JsonObject {
+    return { v: 1, conversations }
+}
+
+export function conversationEntryOf(id: string, record: Ref, chunks: readonly { ref: Ref, turns: number }[]): JsonObject {
+    return { id, record: refTuple(record), chunks: chunks.map(chunk => chunkRefTuple(chunk.ref, chunk.turns)) }
+}
+
 /** The longest a Ref of any unit can print: a 26-character tail, 10-digit size and checksum and a 6-digit item count. */
 const WORST_REF_JSON = `["u-${'x'.repeat(26)}",4294967295,4294967295]`
 const WORST_CHUNK_REF_JSON = `["u-${'x'.repeat(26)}",4294967295,4294967295,999999]`
@@ -258,18 +279,18 @@ export function emitConversations(normalized: NormalizedConversations, encoder: 
             continue
         }
         place(bound)
-        const record = encoder.put(`${IDENTITY_CONVERSATION}${item.id}`, UNIT_TYPE.utilityConversationRecord, { ...item.record, v: 1 })
+        const record = encoder.put(`${IDENTITY_CONVERSATION}${item.id}`, UNIT_TYPE.utilityConversationRecord, conversationRecordBody(item.record))
         const family = `${IDENTITY_CONVERSATION_CHUNK}${item.id}:`
         const chunks = sealed.map((turns, k) => {
-            const unit = encoder.putReusing(`${family}${k}`, UNIT_TYPE.utilityTurnChunk, { v: 1, turns }, family)
-            return chunkRefTuple(unit.ref, turns.length)
+            const unit = encoder.putReusing(`${family}${k}`, UNIT_TYPE.utilityTurnChunk, conversationChunkBody(turns), family)
+            return { ref: unit.ref, turns: turns.length }
         })
-        entries.push({ id: item.id, record: refTuple(record.ref), chunks })
+        entries.push(conversationEntryOf(item.id, record.ref, chunks))
     }
     const pages = groupConversationPages(entries, params.pageEntries, params.pageCapBytes)
     if (pages.length > params.maxPages) {
         throw new CodecInputError(`The saved conversations need ${pages.length} pages, more than the ${params.maxPages} a manifest names.`)
     }
     return pages.map((conversations, index) =>
-        refTuple(encoder.putParent(`${IDENTITY_CONVERSATION_PAGE}${index}`, UNIT_TYPE.utilityConversationPage, { v: 1, conversations }).ref))
+        refTuple(encoder.putParent(`${IDENTITY_CONVERSATION_PAGE}${index}`, UNIT_TYPE.utilityConversationPage, conversationPageBody(conversations)).ref))
 }
