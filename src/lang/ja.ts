@@ -6533,6 +6533,14 @@ export const languageJapanese = {
         sideChatAssistantHint: "サイドチャットで応答するアシスタントです。クイックチャットは引き続き既定のアシスタントを使用します。",
         sideChatGeneralTitle: "一般サイドチャット",
         sideChatRemovedCharacter: "削除されたキャラクター",
+        irisHistoryTitle: "Irisの履歴",
+        irisHistoryRemovedCharacter: "削除されたキャラクターのIrisの履歴",
+        irisHistoryWaiting: (count: number) => count === 1
+            ? "履歴の上限に収まらないIrisの会話が1件あり、履歴に追加されませんでした。上限を引き上げるか保存済みの会話を削除すると、次回の起動時に追加されます。"
+            : `履歴の上限に収まらないIrisの会話が${count}件あり、履歴に追加されませんでした。上限を引き上げるか保存済みの会話を削除すると、次回の起動時に追加されます。`,
+        irisHistoryUnreadable: (count: number) => count === 1
+            ? "読み取れなかったIrisの会話が1件あり、履歴に追加されませんでした。この端末には保持され、完全な .rtb バックアップにも含まれます。"
+            : `読み取れなかったIrisの会話が${count}件あり、履歴に追加されませんでした。この端末には保持され、完全な .rtb バックアップにも含まれます。`,
         sideChatEarlier: "以前のサイドチャット",
         sideChatStartFresh: "新しいサイドチャットを開始",
         sideChatFull: "このサイドチャットはいっぱいです。新しく開始してください。このサイドチャットは履歴に残ります。",

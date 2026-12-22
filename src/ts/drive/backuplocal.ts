@@ -402,6 +402,9 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     // first); both keys are removed, not set to undefined, and the page keeps its values.
     delete plain.utilityConversations
     delete plain.utilityHistoryLimits
+    // The Iris history import's record of removed imports is fork-only bookkeeping with no upstream equivalent; the key is
+    // removed, not set to undefined, and the page keeps its value.
+    delete plain.irisHistoryImports
     // The tool rounds per reply in Utility and Hybrid are fork-only and have no place in a .bin (the export confirm names them
     // first); the key is removed, not set to undefined, and the page keeps its value.
     delete plain.utilityToolRounds

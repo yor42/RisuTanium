@@ -981,6 +981,13 @@ export interface Database{
      */
     utilityConversations?:SavedConversation[]
     /**
+     * The Iris history buckets whose imported conversation the person removed, `{[bucketKey]: {at}}`: a key's presence stops
+     * the import from bringing the bucket back, whatever its value. Absent until a removal writes it; written only by the
+     * conversation writer's removal functions, never by the import. A config-root field that no `.bin` export carries, that a
+     * `.bin` import keeps from the page, that a settings-only `.rtb` leaves out and that the full `.rtb` carries.
+     */
+    irisHistoryImports?:{ [bucketKey: string]: { at: number } }
+    /**
      * The history limits (counts and byte ceilings of saved conversations; 0 turns one off). Absent until the user sets one, read
      * only through `readUtilityLimits`; device storage policy, carried by the full `.rtb` and never by a `.bin`.
      */

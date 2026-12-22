@@ -116,4 +116,29 @@ describe('T9 the assistants in the store2 format', () => {
         expect(read[0].record.assistantId).toBe('a-1')
         expect(read[1].record.assistantId).toEqual({ nested: [1] })
     })
+
+    test('T17 G: the removed-import record (a readable map, an entry a newer build wrote, and a non-object container) and a record importedFrom round-trip verbatim, with no requirement token', () => {
+        const base = encodeWith(buildSmall(2)).manifest.req
+        const map: JsonObject = { current_dialogue: { at: 5 }, 'dialogue:x': { at: 6, future: { deep: [1] } } }
+        for (const held of [map, 'not-a-map', [1, 2]]) {
+            const tree = encodeWith(withAssistants({ irisHistoryImports: held }))
+            expect((bodyOf(unitOf(tree, 'config')).f as JsonObject).irisHistoryImports).toEqual(held)
+            expect(Reflect.get(assemble(tree), 'irisHistoryImports')).toEqual(held)
+            expect(tree.manifest.req).toEqual(base)
+        }
+        expect(Object.hasOwn(assemble(encodeWith(buildSmall(2))), 'irisHistoryImports')).toBe(false)
+
+        const turns = [turn('t1', 'user', 'hello'), turn('t2', 'assistant', 'hi')]
+        const db = dbWith([
+            conversation('c1', turns, { mode: 'hybrid', importedFrom: 'current_dialogue' }),
+            conversation('c2', turns, { mode: 'hybrid', importedFrom: 'dialogue:abc' }),
+            conversation('c3', turns, { mode: 'hybrid', importedFrom: { nested: [1] } }),
+        ])
+        const tree = encodeWith(db)
+        expect(tree.manifest.req).toEqual(encodeWith(dbWith([conversation('c1', turns, { mode: 'hybrid' })])).manifest.req)
+        const read = plain<Array<{ record: Obj }>>(assembled(tree))
+        expect(read[0].record.importedFrom).toBe('current_dialogue')
+        expect(read[1].record.importedFrom).toBe('dialogue:abc')
+        expect(read[2].record.importedFrom).toEqual({ nested: [1] })
+    })
 })

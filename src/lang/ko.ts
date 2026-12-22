@@ -6379,6 +6379,14 @@ export const languageKorean = {
         sideChatAssistantHint: "사이드 채팅에서 응답하는 어시스턴트입니다. 빠른 채팅은 계속 기본 어시스턴트를 사용합니다.",
         sideChatGeneralTitle: "일반 사이드 채팅",
         sideChatRemovedCharacter: "삭제된 캐릭터",
+        irisHistoryTitle: "Iris 대화 기록",
+        irisHistoryRemovedCharacter: "삭제된 캐릭터의 Iris 대화 기록",
+        irisHistoryWaiting: (count: number) => count === 1
+            ? "기록 한도에 맞지 않는 Iris 대화 1개가 기록에 추가되지 않았습니다. 한도를 높이거나 저장된 대화를 삭제하면 다음 시작 때 추가됩니다."
+            : `기록 한도에 맞지 않는 Iris 대화 ${count}개가 기록에 추가되지 않았습니다. 한도를 높이거나 저장된 대화를 삭제하면 다음 시작 때 추가됩니다.`,
+        irisHistoryUnreadable: (count: number) => count === 1
+            ? "읽을 수 없는 Iris 대화 1개가 기록에 추가되지 않았습니다. 이 기기에는 그대로 남아 있고, 전체 .rtb 백업에도 포함됩니다."
+            : `읽을 수 없는 Iris 대화 ${count}개가 기록에 추가되지 않았습니다. 이 기기에는 그대로 남아 있고, 전체 .rtb 백업에도 포함됩니다.`,
         sideChatEarlier: "이전 사이드 채팅",
         sideChatStartFresh: "새 사이드 채팅 시작",
         sideChatFull: "이 사이드 채팅은 가득 찼습니다. 새로 시작하세요. 이 채팅은 기록에 남습니다.",

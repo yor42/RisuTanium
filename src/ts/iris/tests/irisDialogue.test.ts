@@ -42,7 +42,7 @@ vi.mock('localforage', () => ({
 
 import {
     IRIS_GENERAL_KEY, IRIS_NOTE_SPEAKER, IRIS_MAX_CHARS, IRIS_MAX_LINES, IRIS_WINDOW_CHARS, IRIS_WINDOW_MESSAGES,
-    capIrisLines, clearIrisStore, irisBucketKey, irisHistoryPresent, irisRequestWindow, loadIrisBucket, saveIrisLines,
+    capIrisLines, clearIrisStore, irisBucketKey, irisBucketKeys, irisHistoryPresent, irisRequestWindow, loadIrisBucket, readBucketForImport, saveIrisLines,
     splitSentences, trimDialogueMeta, type IrisLine,
 } from '../irisDialogue'
 
@@ -295,5 +295,48 @@ describe('the novel view helpers', () => {
 
     test('splitSentences splits on sentence ends and drops blanks', () => {
         expect(splitSentences('One. Two!  ')).toEqual(['One.', 'Two!'])
+    })
+})
+
+describe('the import reader', () => {
+    test('T7 keys lists the general bucket and entry buckets, sorted, and never an unreadable copy or a later build key', async () => {
+        forage.values.set('dialogue:b', lines(1))
+        forage.values.set(IRIS_GENERAL_KEY, lines(1))
+        forage.values.set('dialogue:a', lines(1))
+        forage.values.set('dialogue:', lines(1))
+        forage.values.set('unreadable:dialogue:a', 'x')
+        forage.values.set('other', lines(1))
+        expect(await irisBucketKeys()).toEqual([IRIS_GENERAL_KEY, 'dialogue:a', 'dialogue:b'])
+    })
+
+    test('T7 a readable bucket gives plain lines, a missing one gives none, and the stored value is not capped', async () => {
+        const many = lines(IRIS_MAX_LINES + 20)
+        forage.values.set('dialogue:a', [...many, { speaker: IRIS_NOTE_SPEAKER, text: 'n' }])
+        const read = await readBucketForImport('dialogue:a')
+        expect(read).toEqual({ status: 'lines', lines: [...many, { speaker: IRIS_NOTE_SPEAKER, text: 'n' }] })
+        expect(await readBucketForImport('dialogue:none')).toEqual({ status: 'lines', lines: [] })
+    })
+
+    test.each([
+        ['a non-array', { speaker: 'You', text: 'a' }],
+        ['an element that is not a line', [{ speaker: 'You', text: 'a' }, 5]],
+        ['an unknown speaker', [{ speaker: 'You', text: 'a' }, { speaker: 'Stranger', text: 'b' }]],
+        ['a tip that is not a string', [{ speaker: 'Iris', text: 'a', tip: 3 }]],
+    ])('T7 %s is unreadable and nothing is written, not even the unreadable copy', async (_name, stored) => {
+        forage.values.set('dialogue:a', stored)
+        expect(await readBucketForImport('dialogue:a')).toEqual({ status: 'unreadable' })
+        expect(forage.calls.filter((call) => !call.startsWith('getItem:') && call !== 'keys')).toEqual([])
+        expect([...forage.values.keys()]).toEqual(['dialogue:a'])
+    })
+
+    test('T7 a rejected read is failed', async () => {
+        forage.values.set('dialogue:a', lines(1))
+        forage.failGet.add('dialogue:a')
+        expect(await readBucketForImport('dialogue:a')).toEqual({ status: 'failed' })
+    })
+
+    test('T7 a rejected key listing rejects', async () => {
+        forage.failKeys = true
+        await expect(irisBucketKeys()).rejects.toThrow('keys failed')
     })
 })

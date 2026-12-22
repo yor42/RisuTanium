@@ -182,6 +182,30 @@ describe('E2b-T17, T36, T37: a saved record names its own target', () => {
         expect(await readChatDuringSend()).toBe(REFUSAL)
     })
 
+    test('T10: an import of a character bucket reads that character while another is selected', async () => {
+        select(1)
+        await openSaved({ importedFrom: `dialogue:${alice.chaId}` })
+
+        const chat = await readChatDuringSend()
+
+        expect(chat).toContain('ALICE-MSG')
+        expect(chat).not.toContain('BOB-MSG')
+    })
+
+    test('T10: an import of a trashed character, a group bucket or an unreadable marker gives no target', async () => {
+        db().characters[0].trashTime = 5
+        select(1)
+        await openSaved({ importedFrom: `dialogue:${alice.chaId}` })
+        expect(await readChatDuringSend()).toBe(REFUSAL)
+
+        db().characters[0].trashTime = undefined
+        await openSaved({ importedFrom: 'dialogue:a-group-id' })
+        expect(await readChatDuringSend()).toBe(REFUSAL)
+
+        await openSaved({ importedFrom: 42 })
+        expect(await readChatDuringSend()).toBe(REFUSAL)
+    })
+
     test('an ordinary saved record still follows the selection', async () => {
         select(1)
         await openSaved({})

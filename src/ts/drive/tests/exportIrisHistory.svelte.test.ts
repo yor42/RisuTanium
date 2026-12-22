@@ -324,6 +324,7 @@ const IRIS_PROMPT = 'Iris conversations'
 interface PageFields {
     irisEnabled?: boolean
     assistantPersona?: 'iris' | 'plain'
+    irisHistoryImports?: Record<string, { at: number }>
 }
 
 function page(fields: PageFields): Database {
@@ -475,5 +476,29 @@ describe('T-BIN-R a .bin export names the Iris conversations', () => {
         const written = await decodedDatabase()
         expect(Object.hasOwn(written, 'assistantPersona')).toBe(false)
         expect((db as unknown as PageFields).assistantPersona).toBe('plain')
+    }, 120_000)
+
+    test('T18a reproducer M14: irisHistoryImports is absent from the written database, nothing is asked for it, and the page keeps the map', async () => {
+        const map = { 'dialogue:gone': { at: 7 } }
+        const db = page({ irisHistoryImports: map })
+        const outcome = await run()
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(irisPrompts()).toEqual([])
+        const written = await decodedDatabase()
+        expect(Object.hasOwn(written, 'irisHistoryImports')).toBe(false)
+        expect((db as unknown as PageFields).irisHistoryImports).toEqual(map)
+    }, 120_000)
+
+    test('T18b guard: the map alone, with an empty Iris store, adds no irisHistory leave-out line (passes before and after)', async () => {
+        page({ irisHistoryImports: { 'dialogue:gone': { at: 7 }, current_dialogue: { at: 8 } } })
+        let asked = 0
+        let summary: readonly BinLeaveOutEntry[] = []
+        const outcome = await run({ askLeaveOut: async (given) => { asked++; summary = given; return true } })
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(summary.filter((entry) => entry.kind === 'irisHistory')).toEqual([])
+        expect(irisPrompts()).toEqual([])
+        expect(asked).toBe(0)
     }, 120_000)
 })

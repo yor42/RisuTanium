@@ -226,6 +226,8 @@ const EXCLUDED_BY_NAME = [
     'chatDrafts',
     // saved Utility conversations and their history limits
     'utilityConversations', 'utilityHistoryLimits',
+    // the Iris history import's record of removed imports: it belongs with the conversations it marks
+    'irisHistoryImports',
     // the skill library and its limits
     'utilityLibrary', 'utilityLibraryLimits',
     // the MCP servers and their secret slots

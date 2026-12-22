@@ -317,3 +317,23 @@ describe('S2a: the casual owner and the chat-keyed left-out list', () => {
         expect(leftOutRows({ kind: 'casual' })).toEqual([])
     })
 })
+
+describe('T28 (MC-15471): imported Iris history feeds the built-in\'s recall', () => {
+    const BUILTIN = '0f3c9a52-7d1e-4b8a-9c21-5e6f4a7b8c90'
+    const builtinReader: MemoryReader = { owner: { kind: 'assistant', assistantId: BUILTIN }, place: { kind: 'none' } }
+
+    test('C guard: the turns of an imported conversation bound to the built-in are sources, like an ordinary bound chat (passes before and after)', () => {
+        seed('ordinary', { assistantId: BUILTIN })
+        seed('imported-general', { assistantId: BUILTIN, importedFrom: 'current_dialogue' }, 'asked in the general chat', 'answered in the general chat')
+        seed('imported-entry', { assistantId: BUILTIN, importedFrom: 'dialogue:abc' })
+        seed('imported-other', { assistantId: 'assistant-b', importedFrom: 'dialogue:zzz' })
+
+        const sources = memorySourceTurns(builtinReader, 'asking')
+
+        expect(sources.map((source) => source.conversationId)).toEqual(['ordinary', 'ordinary', 'imported-general', 'imported-general', 'imported-entry', 'imported-entry'])
+        expect(sources.filter((source) => source.conversationId === 'imported-general').map((source) => [source.role, source.text])).toEqual([
+            ['user', 'asked in the general chat'],
+            ['assistant', 'answered in the general chat'],
+        ])
+    })
+})
