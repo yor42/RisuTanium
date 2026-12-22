@@ -214,4 +214,13 @@ describe('getModules memo', () => {
         DBState.db.modules.pop()
         expect(ids()).toEqual([])
     })
+
+    test('R a-fresh-memo-over-a-database-without-a-module-list-returns-empty', async () => {
+        // A fresh module instance has the memo's initial state, which a database with no list must still match.
+        vi.resetModules()
+        const fresh = await import('../modules')
+        const stores = await import('../../stores.svelte')
+        ;(stores.DBState as unknown as { db: unknown }).db = { characters: [], enabledModules: [], moduleIntergration: '', personas: [] }
+        expect(fresh.getModules()).toEqual([])
+    })
 })
