@@ -66,7 +66,16 @@ function seed(...drafts: IrisCardDraft[]): void {
 
 const mounted: object[] = []
 
-async function show(): Promise<HTMLElement> {
+async function spinUntil(root: HTMLElement, ready: () => boolean, what: string): Promise<void> {
+    const deadline = Date.now() + 5000
+    while (!ready()) {
+        if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}; rendered: ${JSON.stringify(root.textContent)}`)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        flushSync()
+    }
+}
+
+async function show(ready?: (root: HTMLElement) => boolean, what = 'the card'): Promise<HTMLElement> {
     const target = document.createElement('div')
     document.body.appendChild(target)
     mounted.push(mount(IrisTurnCards, { target, props: { conversationId: 'c1', turnId: 'a1' } }))
@@ -75,8 +84,12 @@ async function show(): Promise<HTMLElement> {
         await new Promise((resolve) => setTimeout(resolve, 0))
         flushSync()
     }
+    if (ready) await spinUntil(target, () => ready(target), what)
     return target
 }
+
+const lifecycleShown = (root: HTMLElement) => root.querySelector('[data-part="utility-iris-card-lifecycle"]') !== null
+const textShown = (text: string) => (root: HTMLElement) => (root.textContent ?? '').includes(text)
 
 const part = (root: HTMLElement, name: string) => root.querySelectorAll(`[data-part="${name}"]`)
 
@@ -168,7 +181,7 @@ describe('E5 the delete and create cards of a turn', () => {
 
     test('T17 a create card shows its fields as escaped text only, and Apply and Discard are offered', async () => {
         seed(createCard({ name: '<img src=x onerror="window.__pwn=1">Mira', description: '<b>bold</b> <script>window.__pwn=2</script>', greeting: '<i>hi</i>', lorebook: [{ comment: 'c' }] }))
-        const root = await show()
+        const root = await show(lifecycleShown, 'the create card')
         expect(root.querySelector('img')).toBeNull()
         expect(root.querySelector('b')).toBeNull()
         expect(root.querySelector('i')).toBeNull()
@@ -184,12 +197,9 @@ describe('E5 the delete and create cards of a turn', () => {
 
     test('T17 Discard of a create card decides it and shows the discard note', async () => {
         seed(createCard({ name: 'Mira' }))
-        const root = await show()
+        const root = await show(lifecycleShown, 'the create card')
         ;(part(root, 'utility-iris-card-discard')[0] as HTMLButtonElement).click()
-        for (let spin = 0; spin < 20; spin++) {
-            await new Promise((resolve) => setTimeout(resolve, 0))
-            flushSync()
-        }
+        await spinUntil(root, () => (root.textContent ?? '').includes(language.iris.noteCreateDiscarded), 'the discard note')
         expect(root.textContent).toContain(language.iris.noteCreateDiscarded)
         expect(part(root, 'utility-iris-card-apply')).toHaveLength(0)
         expect(characters()).toHaveLength(1)
@@ -198,7 +208,7 @@ describe('E5 the delete and create cards of a turn', () => {
     test('a delete card for the open character shows the title, the counts and the restore days; for another character it also shows the Open chip', async () => {
         ;(characters()[0] as { chats: unknown[], additionalAssets?: unknown }).chats = [{}, {}]
         seed(deleteCard('A'))
-        const open = await show()
+        const open = await show(lifecycleShown, 'the delete card')
         expect(open.textContent).toContain(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Alice' }))
         expect(open.textContent).toContain(fillLang(language.iris.hybridCardDeleteCounts, { chats: 2, assets: 0 }))
         expect(open.textContent).toContain(fillLang(language.iris.hybridCardDeleteRestore, { days: 30 }))
@@ -210,7 +220,7 @@ describe('E5 the delete and create cards of a turn', () => {
         characters().push(fresh('B', { name: 'Bob' }))
         selIdState.selId = 1
         evictIrisCards('c1')
-        const away = await show()
+        const away = await show(textShown(language.iris.hybridCardOpenToApply), 'the open line')
         expect(away.textContent).toContain(language.iris.hybridCardOpenToApply)
         const chip = part(away, 'utility-iris-card-open')
         expect(chip).toHaveLength(1)
@@ -224,20 +234,14 @@ describe('E5 the delete and create cards of a turn', () => {
         const target = document.createElement('div')
         document.body.appendChild(target)
         mounted.push(mount(IrisTurnCards, { target, props }))
-        for (let spin = 0; spin < 20; spin++) {
-            await new Promise((resolve) => setTimeout(resolve, 0))
-            flushSync()
-        }
+        await spinUntil(target, () => (target.textContent ?? '').includes(fillLang(language.iris.hybridCardDeleteCounts, { chats: 0, assets: 0 })), 'the delete facts')
         expect(target.textContent).toContain(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Alice' }))
         expect(target.textContent).toContain(fillLang(language.iris.hybridCardDeleteCounts, { chats: 0, assets: 0 }))
 
         characters()[0].name = 'Renamed'
         ;(characters()[0] as { chats: unknown[] }).chats = [{}, {}, {}]
         props.refreshKey = '1'
-        for (let spin = 0; spin < 20; spin++) {
-            await new Promise((resolve) => setTimeout(resolve, 0))
-            flushSync()
-        }
+        await spinUntil(target, () => (target.textContent ?? '').includes(fillLang(language.iris.hybridCardDeleteCounts, { chats: 3, assets: 0 })), 'the refreshed delete facts')
         expect(target.textContent).toContain(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Renamed' }))
         expect(target.textContent).toContain(fillLang(language.iris.hybridCardDeleteCounts, { chats: 3, assets: 0 }))
     })
@@ -245,7 +249,7 @@ describe('E5 the delete and create cards of a turn', () => {
     test('a delete card for a store2 stub shows the not-resident line, never the facts', async () => {
         characters()[0].coldstorage = 'unit-1'
         seed(deleteCard('A'))
-        const root = await show()
+        const root = await show(textShown(language.iris.hybridCardNotResident), 'the not-resident line')
         expect(root.textContent).toContain(language.iris.hybridCardNotResident)
         expect(part(root, 'utility-iris-card-lifecycle')).toHaveLength(0)
     })

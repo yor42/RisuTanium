@@ -20,7 +20,9 @@ Engine: `src/ts/iris/` (irisLimits, irisLimitsSet, irisCardFacts, irisCardSink, 
 
 ## Test results
 - All plan mutants killed (44 first run; one survivor killed by an added row; T10/T11 mutants; six I9 revert mutants; the T17 `@html` mutant; Gate 2 mutant O killed by the extended N1). T15's cache mutant is argued from code: lifecycle reads return before the only cache access.
-- Final broad run and `pnpm check`: see the PR body.
+- Rebased onto origin/main 80d775633 after E7 (#2646) and E9 (#2644) merged: conflicts only in the key lists of `storeImport.ts`, `importTree.ts`, `importStream.ts` (both sides kept) and the trailing describe blocks of `irisClient.test.ts` (both kept); independent check `gate/rebase-check.md` [APPROVE].
+- Broad run on the rebased tree (`pnpm vitest run src/ts src/lib src/lang`): 94951 passed, 17 failed; every failed file passes when run alone (load timeouts while another run shared the machine) except `IrisTurnCards.svelte.test.ts`, whose E5 rows raced the cold dynamic import of the lifecycle card. Its rows now wait for the card with a 5 s deadline (assertions unchanged; `gate/t17-check.md`). `pnpm check`: 0 errors, 9 existing warnings.
+- Known slow test, not E5: `irisScriptGraph` T25 can exceed its 120 s limit on a cold transform under load.
 
 ## Unresolved / known limitations
 - R2: after Undo, the decided delete still says "Moved ... to the trash".
