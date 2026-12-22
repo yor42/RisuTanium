@@ -21,7 +21,7 @@ vi.mock('src/ts/alert', async (importOriginal) => ({ ...(await importOriginal<ty
 vi.mock('src/ts/process/tts', async (importOriginal) => ({ ...(await importOriginal<typeof import('src/ts/process/tts')>()), sayTTS: h.say }))
 
 import { newSendRefusalIn } from '../sendAdmission'
-import { nativeRestoreRefusesStart, refuseStartWhileNativeRestore, restoreSendRefusalText } from '../restoreSendRefusal'
+import { nativeRestoreRefusesStart, refuseStartWhileNativeRestore } from '../restoreSendRefusal'
 
 const LINE = 'A restore is running. Try again when it has finished.'
 
@@ -33,21 +33,21 @@ afterEach(() => setNativeRestoreJob(false))
 
 describe('the refusal text', () => {
     test('is the existing restore-running line', () => {
-        expect(restoreSendRefusalText()).toBe(LINE)
         expect(language.reminders.failSealed).toBe(LINE)
     })
 })
 
 describe('the helper', () => {
-    test('refuses with a toast while the job flag is up, and is silent after it clears', () => {
+    test('refuses with a toast while the job flag is up, and is silent after it clears', async () => {
         setNativeRestoreJob(true)
         expect(nativeRestoreRefusesStart()).toBe(true)
         expect(refuseStartWhileNativeRestore()).toBe(true)
-        expect(h.toast).toHaveBeenCalledExactlyOnceWith(LINE)
+        await vi.waitFor(() => expect(h.toast).toHaveBeenCalledExactlyOnceWith(LINE), { timeout: 5000 })
         setNativeRestoreJob(false)
         h.toast.mockClear()
         expect(nativeRestoreRefusesStart()).toBe(false)
         expect(refuseStartWhileNativeRestore()).toBe(false)
+        await new Promise((resolve) => setTimeout(resolve, 0))
         expect(h.toast).not.toHaveBeenCalled()
     })
 })
@@ -57,7 +57,7 @@ describe('read-aloud press in a chat', () => {
         setNativeRestoreJob(true)
         await (await import('../messageActions.svelte')).playMessageTTS(false, null, 'Hello', undefined as never)
         expect(h.say).not.toHaveBeenCalled()
-        expect(h.toast).toHaveBeenCalledExactlyOnceWith(LINE)
+        await vi.waitFor(() => expect(h.toast).toHaveBeenCalledExactlyOnceWith(LINE))
         setNativeRestoreJob(false)
         await (await import('../messageActions.svelte')).playMessageTTS(false, null, 'Hello', undefined as never)
         expect(h.say).toHaveBeenCalledOnce()

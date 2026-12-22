@@ -50,7 +50,7 @@ test('a press is refused while the copy runs and reads again once the flag clear
     setNativeRestoreJob(true)
     await state.startReadAloud(request())
     expect(h.readAloudTurn).not.toHaveBeenCalled()
-    expect(h.toast).toHaveBeenCalledExactlyOnceWith('A restore is running. Try again when it has finished.')
+    await vi.waitFor(() => expect(h.toast).toHaveBeenCalledExactlyOnceWith('A restore is running. Try again when it has finished.'))
     expect(state.readAloudUi.phase).not.toBe('preparing')
     setNativeRestoreJob(false)
     await state.startReadAloud(request())

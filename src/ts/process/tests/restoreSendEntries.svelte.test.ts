@@ -52,7 +52,7 @@ describe('the composer send', () => {
     test('is refused with the line before the chat gate, and reaches it once the flag clears', async () => {
         setNativeRestoreJob(true)
         await sendMain({} as never, false)
-        expect(h.toast).toHaveBeenCalledExactlyOnceWith(LINE)
+        await vi.waitFor(() => expect(h.toast).toHaveBeenCalledExactlyOnceWith(LINE))
         expect(has).not.toHaveBeenCalled()
         setNativeRestoreJob(false)
         await sendMain({} as never, false)
@@ -64,7 +64,7 @@ describe('auto mode', () => {
     test('is refused with the line before the chat gate, and reaches it once the flag clears', async () => {
         setNativeRestoreJob(true)
         await runAutoMode({} as never)
-        expect(h.toast).toHaveBeenCalledExactlyOnceWith(LINE)
+        await vi.waitFor(() => expect(h.toast).toHaveBeenCalledExactlyOnceWith(LINE))
         expect(has).not.toHaveBeenCalled()
         setNativeRestoreJob(false)
         await runAutoMode({} as never)
