@@ -5,8 +5,8 @@ package io.github.yor42.risutanium
 // the plan run in JVM tests; KeepAliveService only applies a plan to a notification builder.
 //
 // The page owns what the notice says and sends every title already localised, so native holds no
-// strings of its own, except the native restore line, whose two Android resources the service formats
-// (restoreNoticePlan takes the title as given). Native owns two things: the native restore card (below) and
+// strings of its own, except the native restore line, whose three Android resources the service formats
+// (restoreNoticePlan takes the title and the stalled text as given). Native owns two things: the native restore card (below) and
 // the Stopping state, which begins on the Stop tap
 // itself (no round trip to the page) and ends when the page reports the stoppable work gone. While the
 // app is in the foreground a timeout also ends it, so a Stop that did not take never leaves a user who
@@ -635,7 +635,8 @@ fun noticePlan(
 
 // The native restore line (MC-14440 to MC-14444): while a native .rtb restore copies, the card is this
 // title-only plan whatever the page mirror holds. It is read from the restore job's own counters at every
-// build and has no action, so the reply card and its Stop are hidden until the copy ends.
+// build and has no action, so the reply card and its Stop are hidden until the copy ends. When the counters
+// stand still for RESTORE_STALL_MS the line is stalled and the card says the restore is waiting on the file.
 
 // The delay between two checks of the restore line while one is shown.
 const val RESTORE_LINE_MS = 2_000L
@@ -643,8 +644,49 @@ const val RESTORE_LINE_MS = 2_000L
 // The bar's range: one step per percent.
 const val RESTORE_BAR_MAX = 100
 
-// The line a restore copy shows; percent is null while the planned bytes are not known.
-data class RestoreLine(val percent: Int?)
+// The line a restore copy shows; percent is null while the planned bytes are not known. stalled has no
+// default and is part of equality, so entering or leaving a stall is a line change and reposts the card.
+data class RestoreLine(val percent: Int?, val stalled: Boolean)
+
+// How long the restore's counters may stand still before the card says the restore is waiting on the
+// backup file (MC-14442 to MC-14445). A presentation state only: the copy, the wake lock and the deferred
+// stop do not look at it. The bound is a technical choice. A moving copy changes the byte count at least
+// once per piece, so a window this long needs every copy worker blocked at once. Known limitation: one
+// large present-target read (its CRC check) or a stuck target write can also leave the count still and
+// look stalled; the line then clears at the next byte change. The tests keep this at least 30 checks of
+// RESTORE_LINE_MS: that factor is a floor of at least one minute, not a derived value. The line is already
+// showing when the wake lock lets go
+// after NATIVE_IMPORT_LOCK_TIMEOUT_MS, so the release changes nothing the card says; both rules react to
+// the same change of the count: the one that takes the lock again clears the line.
+const val RESTORE_STALL_MS = 300_000L
+
+// Decides "stalled" from the restore job's counters at each feed. The window restarts whenever the pair
+// (copied, planned) differs from the remembered one, including a new job whose count restarted, and a
+// copy end (copied < 0) forgets the pair. The pair carries the planned bytes so a new job that starts at
+// the old count still restarts; the residual is a whole new job planned to the same bytes between two
+// feeds with no end seen, which shows one early line that clears at the first byte change. now must count
+// deep sleep (SystemClock.elapsedRealtime on Android). A long gap between feeds, such as a sleeping
+// device, counts toward the stall: the gap is not reset. Main thread only; nothing is persisted.
+class RestoreStallTracker(private val now: () -> Long) {
+  private var copied = -1L
+  private var planned = -1L
+  private var since = 0L
+
+  fun observe(copied: Long, planned: Long): Boolean {
+    if (copied < 0L) {
+      this.copied = -1L
+      this.planned = -1L
+      return false
+    }
+    if (copied != this.copied || planned != this.planned) {
+      this.copied = copied
+      this.planned = planned
+      since = now()
+      return false
+    }
+    return now() - since >= RESTORE_STALL_MS
+  }
+}
 
 // The percent of planned bytes read and checked so far, floored so the card never reads 100 while bytes
 // remain unread. Evaluated in this order: no value without a read count and a positive plan; 100 once the
@@ -659,23 +701,28 @@ fun restorePercent(copied: Long, planned: Long): Int? {
 }
 
 // The line for the restore job's counters; null when no restore copies (copied is -1).
-fun restoreLineOf(copied: Long, planned: Long): RestoreLine? =
-  if (copied < 0L) null else RestoreLine(restorePercent(copied, planned))
+fun restoreLineOf(copied: Long, planned: Long, stall: RestoreStallTracker): RestoreLine? {
+  val stalled = stall.observe(copied, planned)
+  return if (copied < 0L) null else RestoreLine(restorePercent(copied, planned), stalled)
+}
 
 // The whole plan of the restore card: the title is the line and everything else is absent. The public
 // version has the same title, no action and no bar. The bar is determinate with a percent and
-// indeterminate without one.
-fun restoreNoticePlan(line: RestoreLine, title: String, sdk: Int): NoticePlan {
+// indeterminate without one. A stalled line keeps the title and the bar at the frozen percent and adds
+// stalledText as the content text; its public version carries stalledText as the title so a hidden-content
+// lock screen does not show the frozen number. Neither form has an action (MC-14442, MC-14444).
+fun restoreNoticePlan(line: RestoreLine, title: String, stalledText: String, sdk: Int): NoticePlan {
   val percent = line.percent
   val authRequired = authRequiredFor(sdk)
+  val stalled = line.stalled
   return NoticePlan(
     title = title,
-    text = "",
+    text = if (stalled) stalledText else "",
     chronometer = false,
     whenMs = 0L,
     actionLabel = null,
     authRequired = authRequired,
-    publicVersion = PublicPlan(title, false, 0L, null, authRequired),
+    publicVersion = PublicPlan(if (stalled) stalledText else title, false, 0L, null, authRequired),
     largeIconKey = null,
     target = null,
     bigText = null,
@@ -688,22 +735,27 @@ fun restoreNoticePlan(line: RestoreLine, title: String, sdk: Int): NoticePlan {
 }
 
 // What the card shows: the restore plan while a line exists (MC-14444), else the page's own plan, which
-// is computed only then.
+// is computed only then. stalledText is read only for a stalled line.
 fun shownNoticePlan(
   restore: RestoreLine?,
   restoreTitle: (RestoreLine) -> String,
+  stalledText: () -> String,
   sdk: Int,
   pagePlan: () -> NoticePlan?
 ): NoticePlan? =
-  if (restore != null) restoreNoticePlan(restore, restoreTitle(restore), sdk) else pagePlan()
+  if (restore != null) {
+    restoreNoticePlan(restore, restoreTitle(restore), if (restore.stalled) stalledText() else "", sdk)
+  } else {
+    pagePlan()
+  }
 
 // Whether the card is reposted for the restore line: only while posting is allowed and the line the
-// built card shows differs from the current one.
+// built card shows differs from the current one. Entering or leaving a stall changes the line.
 fun restoreLineRepostWanted(allowed: Boolean, shown: RestoreLine?, now: RestoreLine?): Boolean =
   allowed && shown != now
 
 // The delay of the next restore check: one is pending exactly while posting is allowed and the last
-// built card shows a line.
+// built card shows a line, stalled or not, so the check that ends a stall keeps running.
 fun restoreLineDelayMs(allowed: Boolean, shown: RestoreLine?): Long? =
   if (allowed && shown != null) RESTORE_LINE_MS else null
 

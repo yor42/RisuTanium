@@ -15,4 +15,5 @@
     <string name="exit_record_copied">Copied</string>
     <string name="keepalive_restore_percent">Restoring backup: %1$d%%</string>
     <string name="keepalive_restore">Restoring backup</string>
+    <string name="keepalive_restore_stalled">Restore is waiting on the backup file.</string>
 </resources>
