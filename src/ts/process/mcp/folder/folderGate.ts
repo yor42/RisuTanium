@@ -320,7 +320,8 @@ async function previewWrite(
     return { ok: true, card, binding, parsed }
 }
 
-export type FolderRootCheck = 'ok' | 'no-folder' | 'folder-missing' | 'sync-folder'
+/** `grant-ended` is a grant handle the page no longer holds or whose grant ended or changed: the call is refused as "folder access changed". */
+export type FolderRootCheck = 'ok' | 'no-folder' | 'folder-missing' | 'sync-folder' | 'grant-ended'
 
 /**
  * Asks the native side whether the run's root is still consented and present. Only `not-consented` is `no-folder` and only
@@ -343,9 +344,9 @@ export async function folderRootCheck(folder: ToolLoopFolder): Promise<FolderRoo
 
 /**
  * The root check of the folder a call acts on. A workspace folder is checked as `folderRootCheck` does. A grant is checked by
- * its handle: a handle the page no longer holds, a grant that ended and a consent the device no longer holds are `no-folder`;
- * a grant whose folder is, or is inside, the sync folder is `sync-folder`; every other failure and any reply that is not a
- * plain ok (a rejection, a malformed answer) is `folder-missing`.
+ * its handle: a handle the page no longer holds and a grant that ended are `grant-ended`, and a consent the device no longer
+ * holds is `no-folder`; a grant whose folder is, or is inside, the sync folder is `sync-folder`; every other failure and any
+ * reply that is not a plain ok (a rejection, a malformed answer) is `folder-missing`.
  */
 export async function folderTargetCheck(target: FolderTarget): Promise<FolderRootCheck> {
     if (target.kind === 'root') {
@@ -358,7 +359,10 @@ export async function folderTargetCheck(target: FolderTarget): Promise<FolderRoo
             if (result.code === 'sync-folder') {
                 return 'sync-folder'
             }
-            return result.code === 'not-consented' || result.code === 'bad-handle' || result.code === 'grant-expired' ? 'no-folder' : 'folder-missing'
+            if (result.code === 'bad-handle' || result.code === 'grant-expired') {
+                return 'grant-ended'
+            }
+            return result.code === 'not-consented' ? 'no-folder' : 'folder-missing'
         }
         return 'ok'
     } catch {

@@ -168,6 +168,18 @@ describe('ToolApprovalLog', () => {
         expect(lines[1]).not.toContain(language.utility.toolAudit.why.folderMissing)
     })
 
+    test('A-T9L approval_log_labels_folder_changed: a refusal for changed folder access shows its own reason, apart from a missing folder', async () => {
+        h.entries = [
+            entry(2, { dec: 'refused', src: null, why: 'folder-changed' }),
+            entry(1, { dec: 'refused', src: null, why: 'folder-missing' }),
+        ]
+        const root = await open()
+        const lines = all(root, 'tool-audit-decision').map((node) => node.textContent ?? '')
+        expect(language.utility.toolAudit.why.folderChanged).toBe('folder access changed')
+        expect(lines[0]).toContain(language.utility.toolAudit.why.folderChanged)
+        expect(lines[1]).not.toContain(language.utility.toolAudit.why.folderChanged)
+    })
+
     test('the workspace filter narrows the rows, and a deleted workspace is named as such', async () => {
         h.entries = [entry(2, { ws: 'ws-a', tool: 'in-a' }), entry(1, { ws: 'ws-gone', tool: 'in-gone' })]
         const root = await open()

@@ -1,10 +1,11 @@
-import { advertisedToolKey, type ToolLoopFolder, type ToolLoopWorkspace } from '../request/toolLoop'
+import { advertisedToolKey, type ToolLoopFolder, type ToolLoopGrantEntry, type ToolLoopGrants, type ToolLoopWorkspace } from '../request/toolLoop'
 import { READ_SKILL_TOOL, WORKSPACE_TOOLS } from '../mcp/workspaceclient'
 import { PURE_TOOLS, PURE_URL } from '../mcp/pureclient'
 import { CHECKLIST_TOOL, CHECKLIST_URL } from '../mcp/checklistclient'
 import { REMIND_TOOL, REMIND_URL } from '../mcp/remindclient'
 import { DELEGATE_TOOL, DELEGATE_URL } from '../mcp/delegateclient'
-import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS } from '../mcp/folderclient'
+import { FOLDER_GRANT_TOOLS, FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS } from '../mcp/folderclient'
+import { FOLDER_GRANT_ARG, folderToolRightsAllow } from '../mcp/folder/folderApproval'
 import { APPDATA_READ_TOOLS, APPDATA_TOOLS, APPDATA_URL } from '../mcp/appdata/appDataClient'
 import type { RunSkill } from './library/runSkills'
 
@@ -14,6 +15,29 @@ export const WORKSPACE_URL = 'internal:workspace'
 export const FOLDER_URL = 'internal:folder'
 
 export type AdvertisedTool = (typeof WORKSPACE_TOOLS)[number] & { mcpURL: string }
+
+/**
+ * The grant folder tools a run that holds `entries` is offered: a copy of each tool some entry's rights allow, whose `folder`
+ * property is limited to the aliases and describes each alias's rights. Never the shared `FOLDER_GRANT_TOOLS` objects.
+ */
+function grantTools(entries: readonly ToolLoopGrantEntry[]): AdvertisedTool[] {
+    const aliases = entries.map((entry) => entry.alias)
+    const listing = entries.map((entry) => `${entry.alias}: ${entry.rights.join(', ')}`).join('; ')
+    const description = `The granted folder, by the name it was given to you. Granted folders and what each allows: ${listing}.`
+    return FOLDER_GRANT_TOOLS
+        .filter((tool) => entries.some((entry) => folderToolRightsAllow(tool.name, entry.rights)))
+        .map((tool) => {
+            const schema = tool.inputSchema
+            return {
+                ...tool,
+                inputSchema: {
+                    ...schema,
+                    properties: { ...schema.properties, [FOLDER_GRANT_ARG]: { type: 'string', enum: aliases, description } },
+                },
+                mcpURL: FOLDER_URL,
+            }
+        })
+}
 
 export type AdvertisedFor = {
     /** The tools the request offers the model. */
@@ -34,7 +58,7 @@ export type AdvertisedFor = {
  * with a workspace. `read_skill` is added only for a workspace with
  * at least one enabled library skill; the decision uses the passed list (config and records), never skill text.
  */
-export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean, checklist?: boolean, remind?: boolean, delegate?: boolean, readOnly?: boolean, appData?: boolean }): AdvertisedFor {
+export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean, checklist?: boolean, remind?: boolean, delegate?: boolean, readOnly?: boolean, appData?: boolean, grants?: ToolLoopGrants | null }): AdvertisedFor {
     // A read-only request (a sub-task) is offered the pure tools alone, and only without a workspace: no checklist, delegation,
     // workspace, folder, script or server tool, whatever else the input asks for.
     if (input.readOnly === true) {
@@ -47,12 +71,15 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
     const appDataTools: AdvertisedTool[] = input.appData === true
         ? APPDATA_TOOLS.filter((tool) => APPDATA_READ_TOOLS.includes(tool.name)).map((tool) => ({ ...tool, mcpURL: APPDATA_URL }))
         : []
+    // The grant tools of a run that holds assistant folder grants (never a read-only request, which returned above). Without a
+    // workspace folder they follow the other tools; a workspace folder's own tools win and grants add none (they are never both held).
+    const grantToolList: AdvertisedTool[] = input.grants != null && input.grants.entries.length > 0 ? grantTools(input.grants.entries) : []
     if (input.workspace === null) {
         // `delegate` is offered only with the pure tools: a sub-task never holds a tool its parent could not be offered.
         const delegateTools: AdvertisedTool[] = input.delegate === true && input.pure === true ? [{ ...DELEGATE_TOOL, mcpURL: DELEGATE_URL }] : []
         // `remind` is honored only here: a run with a workspace or a read-only request is never offered the reminder tool.
         const remindTools: AdvertisedTool[] = input.remind === true ? [{ ...REMIND_TOOL, mcpURL: REMIND_URL }] : []
-        const pureTools: AdvertisedTool[] = [...(input.pure === true ? PURE_TOOLS.map((tool) => ({ ...tool, mcpURL: PURE_URL })) : []), ...checklistTools, ...remindTools, ...delegateTools, ...appDataTools]
+        const pureTools: AdvertisedTool[] = [...(input.pure === true ? PURE_TOOLS.map((tool) => ({ ...tool, mcpURL: PURE_URL })) : []), ...grantToolList, ...checklistTools, ...remindTools, ...delegateTools, ...appDataTools]
         return { tools: pureTools, advertised: new Set(pureTools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
     }
     const offered = input.skills !== undefined && input.skills.length > 0 ? [...WORKSPACE_TOOLS, READ_SKILL_TOOL] : WORKSPACE_TOOLS
@@ -60,6 +87,6 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
     const folderTools: AdvertisedTool[] = input.folder != null && input.folder.workspaceId === input.workspace.id
         ? (input.folder.canon.startsWith('saf:') ? [...FOLDER_READ_TOOLS] : [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS]).map((tool) => ({ ...tool, mcpURL: FOLDER_URL }))
         : []
-    const tools: AdvertisedTool[] = [...offered.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL })), ...folderTools, ...checklistTools, ...(input.scripts ?? []), ...(input.servers ?? []), ...appDataTools]
+    const tools: AdvertisedTool[] = [...offered.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL })), ...folderTools, ...(folderTools.length === 0 ? grantToolList : []), ...checklistTools, ...(input.scripts ?? []), ...(input.servers ?? []), ...appDataTools]
     return { tools, advertised: new Set(tools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
 }

@@ -20,6 +20,7 @@
         if (step.outcome === 'refused' && step.reason === 'deny-list') return language.utility.steps.blockedByRule
         if (step.outcome === 'refused' && step.reason === 'floor') return language.utility.steps.blockedBySafetyRule
         if (step.outcome === 'refused' && step.reason === 'folder-missing') return language.utility.steps.folderMissing
+        if (step.outcome === 'refused' && step.reason === 'folder-changed') return language.utility.steps.folderAccessChanged
         return language.utility.steps.outcome[step.outcome]
     }
 

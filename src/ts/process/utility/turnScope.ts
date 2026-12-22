@@ -7,8 +7,6 @@ import { advertisedFor, type AdvertisedTool } from './advertisedFor'
  */
 export type TurnScopeInput = Parameters<typeof advertisedFor>[0] & {
     streamingPolicy?: (tools: readonly AdvertisedTool[]) => boolean
-    /** The run's assistant folder grants, as the owner opened them. */
-    grants?: ToolLoopGrants
 }
 
 /** The tools a request offers, the set the gate holds its calls to, the run's folder and whether the request streams. */
@@ -30,11 +28,12 @@ export function streamingPolicy(tools: readonly AdvertisedTool[]): boolean {
 /**
  * The scope of one Utility or Hybrid request. `tools` and `advertised` are exactly `advertisedFor`'s, so `advertised`
  * holds the keys of `tools` and nothing else. `folder` is the caller's folder as given, whether or not it earned folder
- * tools; `applyTurnScope` puts it on the loop.
+ * tools; `applyTurnScope` puts it on the loop. `grants` is the run's assistant folder grants as the owner opened them; a
+ * read-only request never takes them.
  */
 export function buildTurnScope(input: TurnScopeInput): TurnScope {
     const { tools, advertised } = advertisedFor(input)
-    return { tools, advertised, folder: input.folder ?? null, grants: input.grants ?? null, useStreaming: (input.streamingPolicy ?? streamingPolicy)(tools), readOnly: input.readOnly === true }
+    return { tools, advertised, folder: input.folder ?? null, grants: input.readOnly === true ? null : input.grants ?? null, useStreaming: (input.streamingPolicy ?? streamingPolicy)(tools), readOnly: input.readOnly === true }
 }
 
 /**
