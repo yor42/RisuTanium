@@ -52,7 +52,7 @@ vi.mock('../risuaccess', () => ({
 }))
 
 vi.mock('../../../iris/irisApply', () => ({ applyIrisProposal: async () => { h.applyCalls++; return { kind: 'failed' } } }))
-vi.mock('../../../iris/irisScriptReview.svelte', () => { h.reviewLoads++; return {} })
+vi.mock('../../../iris/irisReview.svelte', () => { h.reviewLoads++; return {} })
 vi.mock('../../../studio/history/studioHistoryService.svelte', () => ({ loadStudioHistoryService: async () => { h.serviceLoads++; throw new Error('not loaded here') } }))
 // The script proposal module is replaced the same way, by a fixed frozen script proposal.
 vi.mock('../../../iris/irisScriptProposal', () => {

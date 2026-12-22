@@ -6076,6 +6076,8 @@ export const languageGerman = {
         "noteDiscarded": "Vorschlag für {name} verworfen: {fields}",
         "codeConfirm": "Ich habe diesen Code gelesen; er wird in Chats ausgeführt.",
         "codeConfirmLocked": "Öffnen Sie zum Bestätigen den vollständigen Code.",
+        "backgroundConfirm": "Ich habe diese Hintergrund-Einbettung gelesen und möchte sie verwenden.",
+        "backgroundConfirmLocked": "Öffnen Sie zum Bestätigen den vollständigen Text.",
         "codeShowFull": "Vollständigen Code anzeigen",
         "codeHideFull": "Vollständigen Code ausblenden",
         "codeUnchanged": "{count} unveränderte Zeilen",

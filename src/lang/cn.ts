@@ -6053,6 +6053,8 @@ export const languageChinese = {
         "noteDiscarded": "已放弃对 {name} 的建议：{fields}",
         "codeConfirm": "我已阅读此代码；它会在聊天中运行。",
         "codeConfirmLocked": "请先打开完整代码再确认。",
+        "backgroundConfirm": "我已阅读此背景嵌入，并同意使用。",
+        "backgroundConfirmLocked": "请先打开完整内容再确认。",
         "codeShowFull": "显示完整代码",
         "codeHideFull": "隐藏完整代码",
         "codeUnchanged": "{count} 行未更改",

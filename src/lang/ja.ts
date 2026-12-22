@@ -6202,6 +6202,8 @@ export const languageJapanese = {
         noteDiscarded: "{name}への提案を破棄しました：{fields}",
         codeConfirm: "このコードを読みました。このコードはチャットで実行されます。",
         codeConfirmLocked: "確認するには、まずコード全体を開いてください。",
+        backgroundConfirm: "このバックグラウンド埋め込みを読みました。使用します。",
+        backgroundConfirmLocked: "確認するには、まず全文を開いてください。",
         codeShowFull: "コード全体を表示",
         codeHideFull: "コード全体を隠す",
         codeUnchanged: "変更なしの行：{count}行",

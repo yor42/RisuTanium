@@ -42,7 +42,7 @@ import type { IrisAnyProposal } from '../irisProposal'
 import type { IrisScriptProposal } from '../irisScriptKind'
 import { IRIS_MAX_CHARS } from '../irisDialogue'
 import { parseScriptArgs, snapshotScriptProposal } from '../irisScriptProposal'
-import { createScriptReview, markFullOpened, setTicked } from '../irisScriptReview.svelte'
+import { createReview, markFullOpened, setTicked } from '../irisReview.svelte'
 
 const A = characterOwnerKey('A')
 const tracker: toSaveType = { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }
@@ -93,7 +93,7 @@ function proposalOf(args: unknown, index = 0): IrisScriptProposal {
 
 /** Opens every long change and ticks the box, through the review's own mutators. */
 function ticked(p: IrisScriptProposal): IrisScriptProposal {
-    createScriptReview(p)
+    createReview(p)
     for (const change of p.changes) {
         markFullOpened(p, change.id)
     }
@@ -165,7 +165,7 @@ describe('the confirmation gate', () => {
     test('T1a a card that was never given a record, and an unlocked-but-unticked one, apply nothing', async () => {
         const service = build()
         const proposal = proposalOf({ edit: [{ index: 1, trigger: body('E1', 'manual', [SET()]) }] })
-        createScriptReview(proposal)
+        createReview(proposal)
         expect(await run(service, proposal)).toEqual({ kind: 'failed' })
         expect(doneIds(service)).toEqual([])
     })
@@ -195,7 +195,7 @@ describe('the confirmation gate', () => {
         const proposal = proposalOf({ edit: [{ index: 1, trigger: body('E1', 'manual', [SET()]) }] })
         const before = canon(list())
         expect(applyScriptProposal(proposal, deps as never)).toEqual({ kind: 'failed' })
-        createScriptReview(proposal)
+        createReview(proposal)
         expect(applyScriptProposal(proposal, deps as never)).toEqual({ kind: 'failed' })
         expect(calls).toBe(0)
         expect(canon(list())).toBe(before)
