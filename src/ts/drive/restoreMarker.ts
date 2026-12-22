@@ -17,8 +17,11 @@
  *
  * Ownership: a run that set the key (`markRestoreStarted`) is its owner, recorded as the run's `BusyHandle`, and only the owner
  * deletes it (`markRestoreEnded`), at every end the person was already told about. A run refused before its set is not an
- * owner. The reattach follower deletes an adopted marker only after it showed the text (`clearAdoptedRestoreMarker`), and
- * only while no live owner exists. The boot check never deletes while a live owner exists. Followers are adopters, not owners.
+ * owner. A reattach follower is an adopter (`adoptRestoreMarker`), registered before its first await, and ends as `shown` (it
+ * showed the text), `kept` (it ended without the text) or `none`. The last adopter of the launch to end deletes the marker,
+ * and only when at least one adopter showed the text, none ended without it and no live owner exists, so one follower's
+ * text never deletes the marker while another follower has not yet shown its own. The boot check never deletes while a live
+ * owner exists. Followers are adopters, not owners; a handover follower is neither.
  *
  * Every write and delete is a link of one promise chain, run one at a time in the order requested, and every link is bounded
  * by `MARKER_WAIT_MS`, so a stuck store cannot hang a restore before its first write. The boot read is not a link: it runs
@@ -109,17 +112,66 @@ export async function markRestoreEnded(busy: BusyHandle): Promise<void> {
     }, undefined)
 }
 
-/** The follower's delete of an adopted marker, after it showed the text; nothing happens while a live owner exists. */
+/** How an adopter ended: it showed the text, it ended without the text, or it carries no verdict. */
+export type AdoptOutcome = 'shown' | 'kept' | 'none'
+
+export interface AdoptedMarker {
+    /** Ends the adoption once (later calls return the first result); the last adopter to end may delete the marker. */
+    end(outcome: AdoptOutcome): Promise<void>
+}
+
+/** The live adopters of this launch, and what the ended ones reported since the set was last empty. */
+const adopters = new Set<object>()
+let adoptersShown = false
+let adoptersKept = false
+
+/**
+ * Registers a follower as an adopter of the marker, synchronously. The follower calls it in its prologue before its first
+ * await, so another adopter's end never sees an empty set while this follower is still running.
+ */
+export function adoptRestoreMarker(): AdoptedMarker {
+    const token = {}
+    adopters.add(token)
+    let ended: Promise<void> | null = null
+    return {
+        end(outcome) {
+            ended ??= enqueue(async () => {
+                adopters.delete(token)
+                if (outcome === 'shown') {
+                    adoptersShown = true
+                } else if (outcome === 'kept') {
+                    adoptersKept = true
+                }
+                if (adopters.size > 0) {
+                    return
+                }
+                const clear = adoptersShown && !adoptersKept && owner === null
+                adoptersShown = false
+                adoptersKept = false
+                if (!clear) {
+                    return
+                }
+                const store = await tauriStore()
+                if (store !== null) {
+                    await store.delete(RESTORE_INTERRUPTED_KEY, 'unconditional')
+                }
+            }, undefined)
+            return ended
+        },
+    }
+}
+
+/** Keeps the launch's adoption open so an adopter that ends early cannot delete the marker before the next slot is read. */
+export function holdAdoptedClears(): () => void {
+    const held = adoptRestoreMarker()
+    return () => {
+        void held.end('none')
+    }
+}
+
+/** A one-shot adopter that ends as `shown`: it deletes the key unless another adopter or a live owner exists. No follower calls it. */
 export async function clearAdoptedRestoreMarker(): Promise<void> {
-    await enqueue(async () => {
-        if (owner !== null) {
-            return
-        }
-        const store = await tauriStore()
-        if (store !== null) {
-            await store.delete(RESTORE_INTERRUPTED_KEY, 'unconditional')
-        }
-    }, undefined)
+    await adoptRestoreMarker().end('shown')
 }
 
 type MarkerRead = 'skip' | 'failed' | 'absent' | 'present'

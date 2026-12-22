@@ -65,11 +65,11 @@ import { scheduleAfterFirstFrame } from "./storage/store2/afterFirstFrame";
 import { startStore2Maintenance } from "./storage/store2/maintenance";
 import { nativeImportAtBoot } from "./drive/nativeImport";
 import { nativeRtbRestoreAtBoot } from "./drive/nativeRtbRestore";
-import { restoreInterruptedAtBoot } from "./drive/restoreMarker";
+import { holdAdoptedClears, restoreInterruptedAtBoot, type SlotDecision } from "./drive/restoreMarker";
 import { nativeExportAtBoot } from "./drive/nativeExport";
 import { rtbNativeAtBoot } from "./drive/rtbNative";
 import { clearBootScreen } from "./storage/store2/ui/bootScreen.svelte";
-import { noticeText } from "./storage/store2/ui/bootText";
+import { applyBootScreenLanguage, noticeText } from "./storage/store2/ui/bootText";
 import { LEGACY_MAIN_FILE_KEY } from "./storage/blockKeys";
 import { listBackupTimes } from "./drive/backupList";
 import { clearArchiveMemo } from "./storage/bootArchiveMemo";
@@ -145,6 +145,10 @@ export async function loadData() {
         const bootRepairs: BootRepairs = { dropped: 0, changed: 0 }
         // What the store2 install pass repaired and left open, or null on a legacy read-only page.
         let installRecord: { purged: Database['characters'], questionPending: boolean } | null = null
+        // What the early native job checks found in the .bin and .rtb slots, kept for the interrupted-restore check after the
+        // install. A check that never ran keeps the marker.
+        let binSlot: SlotDecision = 'status-failed'
+        let rtbSlot: SlotDecision = 'status-failed'
         try {
             // First, before any store is touched: a page that is neither Tauri nor served by the Node server has no
             // byte store to open, so it refuses, reads and writes nothing, and stays unloaded. The UI language is not
@@ -189,6 +193,18 @@ export async function loadData() {
                 // the native sweep command leaves `assets/` out, so a reload
                 // never removes the temp of a copy that is still writing.
                 await sweepAllWriteTemps()
+                // A copy a previous page of this app left running is found right after the sweep and before the boot dispatch, so
+                // its job flag, its busy entry (which refuses a boot-screen restore) and its reattach card exist before any boot
+                // screen or the install. Each check asks the native side for its status once, closes a job that never started
+                // copying and never throws. The hold keeps the first follower from deleting the interrupted-restore marker
+                // before the second slot has been read.
+                const releaseClears = holdAdoptedClears()
+                try {
+                    binSlot = await nativeImportAtBoot({ beforeFollow: applyBootScreenLanguage })
+                    rtbSlot = await nativeRtbRestoreAtBoot({ beforeFollow: applyBootScreenLanguage })
+                } finally {
+                    releaseClears()
+                }
                 if (isAndroidTransport()) startBinaryStageProbe()
                 const store2Boot = await runStore2Boot()
                 if (store2Boot.kind === 'stopped') {
@@ -654,14 +670,9 @@ export async function loadData() {
                 }).catch(console.error)
             }
             moduleUpdate()
-            // A copy a previous page of this app left running is found first: its job flag keeps the asset sweep stopped and
-            // its busy entry refuses a second restore, and both must stand before the maintenance step and the launch drains
-            // below look. It asks the native side for its status once, closes a job that never started copying, and never throws.
             if (isTauri) {
-                const binSlot = await nativeImportAtBoot()
-                // A native .rtb restore a previous page left copying is found next, for the same reason and before maintenance.
-                const rtbSlot = await nativeRtbRestoreAtBoot()
                 // A restore a previous process left unfinished shows its one text now, unless a native slot is still followed.
+                // The slots were read before the boot dispatch; the text needs the installed page mode, so it runs here.
                 await restoreInterruptedAtBoot([binSlot, rtbSlot])
                 // The same rule for an export a previous page left writing: its flag keeps the asset sweep stopped.
                 await nativeExportAtBoot()

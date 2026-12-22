@@ -28,8 +28,16 @@ const alerts = vi.hoisted(() => ({ normal: [] as string[] }))
 vi.mock('../../alert', () => ({ alertNormal: (text: string) => { alerts.normal.push(text) } }))
 
 // The marker module's real notice path pulls page modules whose effects need a
-// live page; the follower's marker clear is covered by the route and marker suites.
-vi.mock('../restoreMarker', () => ({ clearAdoptedRestoreMarker: async () => {} }))
+// live page; the follower's marker delete is covered by the route and marker suites. Each adoption and each end is recorded with
+// the number of texts shown at that moment.
+const markerBox = vi.hoisted(() => ({ adopts: 0, ends: [] as { outcome: string, texts: number }[] }))
+vi.mock('../restoreMarker', () => ({
+    clearAdoptedRestoreMarker: async () => { },
+    adoptRestoreMarker: () => {
+        markerBox.adopts += 1
+        return { end: async (outcome: string) => { markerBox.ends.push({ outcome, texts: alerts.normal.length }) } }
+    },
+}))
 
 const cardBox = vi.hoisted(() => ({ left: 0, bytes: [] as number[] }))
 vi.mock('../restoreProgress', () => ({
@@ -144,6 +152,8 @@ beforeEach(() => {
         localStorage.removeItem(key)
     }
     alerts.normal.length = 0
+    markerBox.adopts = 0
+    markerBox.ends.length = 0
     cardBox.left = 0
     cardBox.bytes.length = 0
     setNativeImportJob(false)
@@ -783,6 +793,24 @@ describe('the reattach follow (T19)', () => {
         expect(nativeImportJobActive()).toBe(true)
         expect(isBusy()).toBe(false)
         expect(alerts.normal).toEqual([])
+        // A follower that gave up shows nothing and ends its adoption as kept, so the marker stays for the next start.
+        expect(markerBox.adopts).toBe(1)
+        expect(markerBox.ends).toEqual([{ outcome: 'kept', texts: 0 }])
+    })
+
+    test('the adoption is registered before the first status read and ends as shown only after exactly one text', async () => {
+        fake.seedSlot({ state: 'copying', copyingPolls: 1, bytesDone: 10 })
+        const adoptsAtFirstRead: number[] = []
+        fake.ctl.before = (command) => {
+            if (command === 'native_import_status') {
+                adoptsAtFirstRead.push(markerBox.adopts)
+            }
+        }
+        const busy = beginBusy('backupLoad')
+        setNativeImportJob(true)
+        await followNativeImport(busy, { sleep: async () => { } })
+        expect(adoptsAtFirstRead[0]).toBe(1)
+        expect(markerBox.ends).toEqual([{ outcome: 'shown', texts: 1 }])
     })
 })
 
@@ -810,6 +838,51 @@ describe('nativeImportAtBoot (T19)', () => {
         let release: () => void = () => { }
         const gate = new Promise<void>((resolve) => { release = resolve })
         await nativeImportAtBoot({ sleep: () => gate })
+        expect(nativeImportJobActive()).toBe(true)
+        expect(isBusy()).toBe(true)
+        release()
+    })
+
+    test('T10 beforeFollow is awaited once before the flag, the busy entry and the card on a running copy', async () => {
+        fake.seedSlot({ state: 'copying', copyingPolls: 5 })
+        let releaseHook: () => void = () => { }
+        const hookGate = new Promise<void>((resolve) => { releaseHook = resolve })
+        const hook = vi.fn(() => hookGate)
+        let release: () => void = () => { }
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        const boot = nativeImportAtBoot({ sleep: () => gate, beforeFollow: hook })
+        await vi.waitFor(() => { expect(hook).toHaveBeenCalledTimes(1) })
+        expect(nativeImportJobActive()).toBe(false)
+        expect(isBusy()).toBe(false)
+        expect(markerBox.adopts).toBe(0)
+        releaseHook()
+        await expect(boot).resolves.toBe('following')
+        expect(nativeImportJobActive()).toBe(true)
+        expect(isBusy()).toBe(true)
+        expect(hook).toHaveBeenCalledTimes(1)
+        release()
+    })
+
+    test('T10 beforeFollow is not called for an empty slot, a never-started job or a failed status read', async () => {
+        const hook = vi.fn(async () => { })
+        await nativeImportAtBoot({ sleep: async () => { }, beforeFollow: hook })
+        fake.seedSlot({ state: 'opened' })
+        await nativeImportAtBoot({ sleep: async () => { }, beforeFollow: hook })
+        fake.reset()
+        fake.ctl.before = (command) => {
+            if (command === 'native_import_status') {
+                throw 'unreadable scratch failure'
+            }
+        }
+        await nativeImportAtBoot({ sleep: async () => { }, beforeFollow: hook })
+        expect(hook).not.toHaveBeenCalled()
+    })
+
+    test('T10 a beforeFollow that rejects is logged and the copy is still adopted', async () => {
+        fake.seedSlot({ state: 'copying', copyingPolls: 5 })
+        let release: () => void = () => { }
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        await expect(nativeImportAtBoot({ sleep: () => gate, beforeFollow: async () => { throw new Error('locale chunk failed') } })).resolves.toBe('following')
         expect(nativeImportJobActive()).toBe(true)
         expect(isBusy()).toBe(true)
         release()

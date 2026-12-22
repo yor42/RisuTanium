@@ -1,5 +1,5 @@
 import { get } from 'svelte/store'
-import { language } from 'src/lang'
+import { language, switchLanguage } from 'src/lang'
 import { isLite } from 'src/ts/lite'
 import { readSettingsShellStoredChoice } from 'src/ts/settingsShell/settingsShellStoredChoice'
 import { parseStore2Key } from '../format'
@@ -75,6 +75,15 @@ export function bootLanguage(tag: string | undefined | null): BootLanguage {
     }
     const known = BOOT_LANGUAGES.find((candidate) => candidate === first)
     return known ?? 'en'
+}
+
+/**
+ * Applies the boot-screen language (`bootLanguage` of the tag) and resolves once its table is in place; a failed chunk
+ * leaves English. The boot screens and the early reattach card both use this one function, so they share a language. The
+ * tag is the browser's language by default.
+ */
+export function applyBootScreenLanguage(tag: string | undefined | null = typeof navigator === 'undefined' ? null : navigator.language): Promise<void> {
+    return switchLanguage(bootLanguage(tag))
 }
 
 //#endregion
