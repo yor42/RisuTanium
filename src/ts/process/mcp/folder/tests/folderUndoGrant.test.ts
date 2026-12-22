@@ -15,7 +15,7 @@ import { unbindFolder } from '../folderConsent'
 import type { GrantSubject } from '../folderGrants'
 import {
     clearGrantFolderUndo, executeFolderUndo, executeGrantFolderUndo, findFolderUndoGrant, folderGrantWrite, folderJournalAtBoot, folderRootKey,
-    journaledWrite, precheckFolderUndo, precheckGrantFolderUndo, removeGrantFolderUndo, removeWorkspaceFolderUndo,
+    grantReplyUndoAvailable, listFolderUndo, listGrantFolderUndo, journaledWrite, precheckFolderUndo, precheckGrantFolderUndo, removeGrantFolderUndo, removeWorkspaceFolderUndo,
     settleFolderJournalForTests, type FolderJournalOp, type FolderUndoPrecheck, type FolderUndoResult,
 } from '../folderUndo'
 import { FOLDER_UNDO_INDEX_KEY } from '../folderUndoPlan'
@@ -334,6 +334,118 @@ describe('availability (A6)', () => {
         expect(await findFolderUndoGrant(SUB, rootKey)).toBeNull()
         listGrants(new RejectWith('io'))
         expect(await findFolderUndoGrant(SUB, rootKey)).toBeNull()
+    })
+})
+
+describe('the read-only grant listing twins (G)', () => {
+    const OTHER_SUB: GrantSubject = { kind: 'assistant', id: 'a2' }
+    const GRANT_B = '2'.repeat(32)
+    const GRANT_R2 = '3'.repeat(32)
+    const OTHER_CANON = 'C:\\work\\other'
+    let otherKey: string
+
+    function listGrants(grants: unknown): void {
+        const prior = rig.fw.reply
+        rig.fw.reply = (cmd, args, options) => cmd === 'folder_grants_list' ? (grants instanceof RejectWith ? grants : { grants, store: 'loaded' }) : prior(cmd, args, options)
+    }
+    const view = (over: Record<string, unknown> = {}) => ({
+        id: GRANT, subject: SUB, label: 'l', canon: rig.canon, rights: ['read'], duration: 'session', state: 'ok', at: 1, name: null, auto: null, always: { changes: false, delete: null }, ...over,
+    })
+    const liveGrants = () => [view(), view({ id: GRANT_B, subject: OTHER_SUB }), view({ id: GRANT_R2, canon: OTHER_CANON })]
+
+    /** The real writer: A at R (run r1), B at R (run r1), A at R2 (run r2), and a workspace write at R (run r1). */
+    async function seed(): Promise<{ a1: string, b1: string, a2: string, w1: string }> {
+        otherKey = await folderRootKey(OTHER_CANON)
+        rig.fake.file('a.md', 'v0').file('b.md', 'b0').file('c.md', 'c0').file('w.md', 'w0')
+        const a1 = await mustWrite(replaceOp('a.md', 'v0', 'v1'))
+        const b1 = await mustWrite(replaceOp('b.md', 'b0', 'b1'), { sub: OTHER_SUB })
+        const a2 = await folderGrantWrite({
+            handle: WRITE_HANDLE, rootKey: otherKey, sub: SUB, conv: 'hybrid:c1', run: 'r2', op: replaceOp('c.md', 'c0', 'c1'), undo: 'keep',
+            signal: new AbortController().signal, holds,
+        })
+        await rig.bind()
+        const w1 = await journaledWrite({ ws: 'ws1', conv: 'c1', run: 'r1', canon: rig.canon, undo: 'keep', signal: new AbortController().signal, op: replaceOp('w.md', 'w0', 'w1') })
+        if (!a2.ok || a2.entryId === null || !w1.ok || w1.entryId === null) {
+            throw new Error('setup write failed')
+        }
+        return { a1, b1, a2: a2.entryId, w1: w1.entryId }
+    }
+
+    test('(NR) grant_undo_lists_by_sub_rootkey: only the subject\'s done entries at that folder, none of another subject, folder or workspace', async () => {
+        const ids = await seed()
+        listGrants(liveGrants())
+
+        const forA = await listGrantFolderUndo(SUB, rootKey)
+        expect(forA.status).toBe('ok')
+        expect(forA.items.map((item) => item.id)).toEqual([ids.a1])
+        expect(forA.items[0].undoable).toBe('yes')
+        expect(forA.hiddenOtherFolder).toBe(0)
+        expect((await listGrantFolderUndo(OTHER_SUB, rootKey)).items.map((item) => item.id)).toEqual([ids.b1])
+        expect((await listGrantFolderUndo(SUB, otherKey)).items.map((item) => item.id)).toEqual([ids.a2])
+    })
+
+    test('(NR) grant_reply_available_by_sub_rootkey_run: the subject, folder and run must all match', async () => {
+        await seed()
+        listGrants(liveGrants())
+
+        expect(await grantReplyUndoAvailable(SUB, rootKey, 'r1')).toBe(true)
+        expect(await grantReplyUndoAvailable(SUB, rootKey, 'r2')).toBe(false)
+        expect(await grantReplyUndoAvailable(SUB, otherKey, 'r2')).toBe(true)
+        expect(await grantReplyUndoAvailable(SUB, otherKey, 'r1')).toBe(false)
+        expect(await grantReplyUndoAvailable(OTHER_SUB, rootKey, 'r1')).toBe(true)
+        expect(await grantReplyUndoAvailable({ kind: 'assistant', id: 'a3' }, rootKey, 'r1')).toBe(false)
+    })
+
+    test('(NR) grant_reply_unavailable_without_copies: a matching reply whose only step lost its copy has nothing to undo', async () => {
+        const ids = await seed()
+        listGrants(liveGrants())
+
+        const preKey = index().entries.find((entry) => entry.id === ids.a1)?.preKey
+        expect(typeof preKey).toBe('string')
+        rig.store.files.delete(preKey as string)
+
+        expect(await grantReplyUndoAvailable(SUB, rootKey, 'r1')).toBe(false)
+    })
+
+    test('(NR) grant_undo_unavailable_after_revoke: without a live grant of the subject at the folder both twins answer empty and the journal is not touched', async () => {
+        await seed()
+        listGrants(liveGrants())
+        expect((await listGrantFolderUndo(SUB, rootKey)).items).toHaveLength(1)
+        expect(await grantReplyUndoAvailable(SUB, rootKey, 'r1')).toBe(true)
+        const before = journalSnapshot(rig.store)
+
+        for (const gone of [[], [view({ state: 'root-missing' })], [view({ subject: OTHER_SUB })], new RejectWith('io')]) {
+            listGrants(gone)
+            expect(await listGrantFolderUndo(SUB, rootKey)).toEqual({ status: 'ok', items: [], hiddenOtherFolder: 0 })
+            expect(await grantReplyUndoAvailable(SUB, rootKey, 'r1')).toBe(false)
+        }
+        expect(journalSnapshot(rig.store)).toEqual(before)
+    })
+
+    test('an unreadable index answers disabled', async () => {
+        listGrants(liveGrants())
+        rig.store.files.set(FOLDER_UNDO_INDEX_KEY, enc('not json'))
+
+        expect((await listGrantFolderUndo(SUB, rootKey)).status).toBe('disabled')
+        expect(await grantReplyUndoAvailable(SUB, rootKey, 'r1')).toBe(false)
+    })
+
+    test('(guard) the workspace listing never lists a grant entry and counts none as hidden', async () => {
+        await seed()
+
+        const listing = await listFolderUndo('ws1', rig.canon)
+
+        expect(listing.items.map((item) => item.rel)).toEqual(['w.md'])
+        expect(listing.hiddenOtherFolder).toBe(0)
+    })
+
+    test('(guard) workspace_precheck_of_grant_entry_is_empty_scope: a workspace undo cannot reach a grant entry', async () => {
+        const ids = await seed()
+
+        const answer = await precheckFolderUndo('ws1', rig.canon, { kind: 'step', id: ids.a1 })
+
+        expect(answer).toEqual({ kind: 'refused', reason: 'empty-scope' })
+        expect(text('a.md')).toBe('v1')
     })
 })
 

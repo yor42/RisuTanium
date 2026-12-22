@@ -468,6 +468,17 @@ describe('stored steps (redacted step summary)', () => {
         expect(JSON.stringify(stored)).not.toContain('entry-1')
     })
 
+    test('(guard) a step with a grant undo reference is stored without its subject, folder key, alias or entry', () => {
+        const live = { name: 'folder_write', redacted: '', outcome: 'ran', undo: { kind: 'grant', id: 'entry-2', sub: { kind: 'assistant', id: 'asst-secret' }, rootKey: 'rootkey-secret', run: 'run-2', alias: 'alias-secret' } }
+
+        const stored = storedStep(live)
+
+        expect(stored).toEqual({ name: 'folder_write', summary: '', outcome: 'ran' })
+        for (const word of ['entry-2', 'asst-secret', 'rootkey-secret', 'run-2', 'alias-secret']) {
+            expect(JSON.stringify(stored)).not.toContain(word)
+        }
+    })
+
     test('a turn keeps at most STEPS_MAX steps and counts the rest', () => {
         const steps = Array.from({ length: STEPS_MAX + 40 }, (_, index) => storedStep({ name: `read_file`, redacted: `f${index}.md`, outcome: 'ran' }))
         const stored = storedAssistantTurn(turn('a', 'assistant', 'done', { steps }), 0)

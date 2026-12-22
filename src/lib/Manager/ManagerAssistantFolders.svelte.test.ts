@@ -12,9 +12,10 @@
  * `parseList` emits), `grantsAvailable`, the confirm dialog and `DBState`.
  */
 import { flushSync, mount, tick, unmount } from 'svelte'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { FolderCode } from 'src/ts/process/mcp/folder/folderBackend'
 import type { CreateFolderGrantInput, FolderGrantView, FolderGrantsStore } from 'src/ts/process/mcp/folder/folderGrants'
+import { folderRootKey, type FolderUndoItem, type FolderUndoListing } from 'src/ts/process/mcp/folder/folderUndo'
 
 type PickReply = { ok: true, cancelled: true } | { ok: true, cancelled: false, claim: string, canon: string, label: string } | { ok: false, code: FolderCode }
 
@@ -36,6 +37,12 @@ const h = vi.hoisted(() => ({
     revokeSubject: vi.fn(),
     revokeAll: vi.fn(),
     confirm: vi.fn(async (_message: string) => true),
+    undoList: vi.fn(),
+}))
+
+vi.mock('src/ts/process/mcp/folder/folderUndo', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/process/mcp/folder/folderUndo')>()),
+    listGrantFolderUndo: (...args: unknown[]) => h.undoList(...args),
 }))
 
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
@@ -55,6 +62,7 @@ vi.mock('src/ts/process/mcp/folder/folderGrants', async (importOriginal) => ({
 import { language } from 'src/lang'
 import { createAssistantNav } from 'src/ts/manager/assistantNav.svelte'
 import { resetFolderGrantsCacheForTests } from 'src/ts/manager/assistantFolders.svelte'
+import { folderGrantRunEnded, folderGrantRunStarted } from 'src/ts/process/mcp/folder/folderGrants'
 import { FOLDER_RIGHTS } from 'src/ts/process/mcp/folder/folderRights'
 import { createAssistant } from 'src/ts/process/utility/assistants/assistantStore'
 import { DBState } from 'src/ts/stores.svelte'
@@ -78,6 +86,15 @@ function grant(id: string, over: Partial<FolderGrantView> = {}): FolderGrantView
         auto: null,
         always: { changes: false, delete: null },
         ...over,
+    }
+}
+
+/** The exact `FolderUndoListing` shape the engine's grant listing answers; the default of every case is no items. */
+function listing(undoable: FolderUndoItem['undoable'][]): FolderUndoListing {
+    return {
+        status: 'ok',
+        items: undoable.map((state, index) => ({ id: `e${index}`, at: index, run: 'r1', conv: null, op: 'replace', rel: `f${index}.md`, isUndo: false, undoable: state })),
+        hiddenOtherFolder: 0,
     }
 }
 
@@ -135,8 +152,14 @@ function lastCreate(): CreateFolderGrantInput {
     return h.create.mock.calls[h.create.mock.calls.length - 1][0] as CreateFolderGrantInput
 }
 
+// The row's listing loads the engine module on first use; loading it here keeps the first case from racing the import.
+beforeAll(async () => {
+    await import('src/ts/process/mcp/folder/folderUndo')
+}, 60000)
+
 beforeEach(() => {
-    for (const fn of [h.list, h.pick, h.create, h.narrow, h.revoke, h.revokeSubject, h.revokeAll]) fn.mockReset()
+    for (const fn of [h.list, h.pick, h.create, h.narrow, h.revoke, h.revokeSubject, h.revokeAll, h.undoList]) fn.mockReset()
+    h.undoList.mockResolvedValue(listing([]))
     h.confirm.mockReset()
     h.confirm.mockResolvedValue(true)
     h.available = true
@@ -617,6 +640,107 @@ describe('B-T3: store states, texts and failures', () => {
         await openAdd(root, { ok: true, cancelled: true })
         expect(byId(root, 'manager-folder-form')).toBeNull()
         expect(h.create).not.toHaveBeenCalled()
+    })
+})
+
+describe('G-T3: a Remove that ends Undo says so first (MC-14947)', () => {
+    /** Each row lists in its own async step (a dynamic import, then the stub); wait for every row's listing, then for the render. */
+    async function settleUndo(listings: number): Promise<void> {
+        await vi.waitFor(() => expect(h.undoList.mock.calls.length).toBeGreaterThanOrEqual(listings))
+        await settle()
+    }
+    const lineOf = (root: ParentNode) => byId(root, 'manager-folder-undo-line')
+    const allLine = (root: ParentNode) => byId(root, 'manager-folders-undo-line-all')
+
+    test('(NR) remove_line_only_with_undoable_changes and remove_described_by_line: the line shows for an undoable change and Remove refers to it', async () => {
+        h.rows = [grant('g1')]
+        h.undoList.mockResolvedValue(listing(['yes']))
+        const root = open()
+        await settleUndo(1)
+
+        const line = lineOf(root)
+        expect(line?.textContent).toBe(text.removeEndsUndo)
+        expect(line?.getAttribute('data-part')).toBe('manager-folder-undo-line')
+        const remove = withinRow(rowOf(root), 'manager-folder-remove')
+        expect(remove.getAttribute('aria-describedby')).toBe(line?.id)
+        expect(line?.id).not.toBe('')
+    })
+
+    test('(NR) remove_line_only_with_undoable_changes: no change, a change with no copy or an unreadable copy shows no line', async () => {
+        h.rows = [grant('g1')]
+        for (const states of [[], ['no-copy'], ['copy-unreadable'], ['no-live-effect'], ['no-copy', 'copy-unreadable']] as FolderUndoItem['undoable'][][]) {
+            h.undoList.mockResolvedValue(listing(states))
+            h.undoList.mockClear()
+            const root = open()
+            await settleUndo(1)
+
+            expect(lineOf(root), states.join()).toBeNull()
+            expect(withinRow(rowOf(root), 'manager-folder-remove').hasAttribute('aria-describedby'), states.join()).toBe(false)
+            const entry = mounted.pop()!
+            await unmount(entry.instance as never)
+            entry.target.remove()
+        }
+    })
+
+    test('(NR) remove_all_line_only_with_undoable_changes: one line above Remove all when any row is undoable, none when no row is', async () => {
+        h.rows = [grant('g1'), grant('g2')]
+        const second = await folderRootKey('C:\\canon\\g2')
+        h.undoList.mockImplementation(async (_sub: unknown, key: string) => key === second ? listing(['yes']) : listing([]))
+        const root = open()
+        await settleUndo(2)
+
+        expect(allLine(root)?.textContent).toBe(text.removeAllEndsUndo)
+        expect(button(root, 'manager-folder-remove-all').getAttribute('aria-describedby')).toBe(allLine(root)?.id)
+        expect(root.querySelectorAll('[data-testid="manager-folder-undo-line"]')).toHaveLength(1)
+        expect(withinRow(rowOf(root, 0), 'manager-folder-remove').hasAttribute('aria-describedby')).toBe(false)
+        expect(withinRow(rowOf(root, 1), 'manager-folder-remove').hasAttribute('aria-describedby')).toBe(true)
+
+        const entry = mounted.pop()!
+        await unmount(entry.instance as never)
+        entry.target.remove()
+        h.undoList.mockResolvedValue(listing([]))
+        h.undoList.mockClear()
+        const none = open()
+        await settleUndo(2)
+
+        expect(allLine(none)).toBeNull()
+        expect(button(none, 'manager-folder-remove-all').hasAttribute('aria-describedby')).toBe(false)
+    })
+
+    test('(NR) narrow_shows_no_undo_line: the line is outside the access fieldset and a narrow neither adds nor removes it', async () => {
+        h.rows = [grant('g1', { rights: ['discover', 'read', 'modify'] })]
+        h.undoList.mockResolvedValue(listing(['yes']))
+        const root = open()
+        await settleUndo(1)
+        await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+
+        const fieldset = byId(root, 'manager-folder-access')!
+        expect(fieldset.querySelector('[data-testid="manager-folder-undo-line"]')).toBeNull()
+        expect(lineOf(root)).not.toBeNull()
+        expect(fieldset.contains(lineOf(root))).toBe(false)
+
+        await click(input(root, 'manager-folder-right-modify'))
+
+        expect(h.narrow).toHaveBeenCalledTimes(1)
+        expect(lineOf(root)?.textContent).toBe(text.removeEndsUndo)
+        expect(byId(root, 'manager-folder-access')!.querySelector('[data-testid="manager-folder-undo-line"]')).toBeNull()
+    })
+
+    test('(NR) remove_line_follows_a_run_without_opening_the_list: a change the subject journals during a run shows the line when that run ends', async () => {
+        h.rows = [grant('g1')]
+        const root = open()
+        await settleUndo(1)
+        expect(lineOf(root)).toBeNull()
+        const subject = { kind: 'assistant', id: A } as const
+
+        folderGrantRunStarted(subject)
+        await settle()
+        h.undoList.mockResolvedValue(listing(['yes']))
+        expect(lineOf(root)).toBeNull()
+        folderGrantRunEnded(subject)
+        await settle()
+
+        expect(lineOf(root)?.textContent).toBe(text.removeEndsUndo)
     })
 })
 

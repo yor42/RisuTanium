@@ -1,11 +1,13 @@
-import { conflictView, executeLines, refusalLine, undoResultLines, type ConflictView, type UndoLine } from 'src/ts/process/mcp/folder/folderUndoUi'
+import { conflictView, executeLines, grantExecuteLines, grantOpenFailureLine, grantRefusalLine, refusalLine, undoResultLines, type ConflictView, type UndoLine } from 'src/ts/process/mcp/folder/folderUndoUi'
 import type { FolderUndoScope, FolderUndoTicket } from 'src/ts/process/mcp/folder/folderUndo'
-import type { GrantSubject } from 'src/ts/process/mcp/folder/folderGrants'
+import type { FolderRunOpened, GrantSubject } from 'src/ts/process/mcp/folder/folderGrants'
+import type { FolderResult } from 'src/ts/process/mcp/folder/folderBackend'
 
 /**
  * The run store of the folder undo surfaces: the lazily loaded engine modules, the Q7 rule (no undo starts while a reply in
- * the same workspace runs), one flight at a time, and the controller that drives the engine's pre-check, its conflict panel
- * and its execution for one surface. This file imports no engine module statically: a component whose steps carry no `undo`
+ * the same workspace runs, and none starts for a grant's subject while any run of it is live, MC-13512), one flight at a
+ * time, and the controller that drives the engine's pre-check, its conflict panel and its execution for one surface. This
+ * file imports no engine module statically: a component whose steps carry no `undo`
  * never loads the engine, the folder consent or the conversation.
  */
 
@@ -19,6 +21,7 @@ export type FolderUndoModules = { undo: UndoModule, consent: ConsentModule, conv
 let modules = $state.raw<FolderUndoModules | null>(null)
 let loading: Promise<FolderUndoModules | null> | null = null
 let flight = $state(false)
+let grantUndoEpoch = $state(0)
 
 /** Loads the engine, the consent, the conversation and the grants once; a failed load is logged and answers null until the next attempt. */
 export function loadFolderUndoModules(): Promise<FolderUndoModules | null> {
@@ -61,6 +64,14 @@ export function folderGrantUndoBlocked(sub: GrantSubject): boolean {
     return modules === null || modules.grants.folderGrantSubjectRunning(sub)
 }
 
+/**
+ * Counts the finished grant undo runs of the page. A surface that lists a grant's changes reads it in its relist trigger, so an
+ * Undo finished on one surface refreshes the others (the step list and the manager row share no other signal).
+ */
+export function folderGrantUndoEpoch(): number {
+    return grantUndoEpoch
+}
+
 /** Whether a pre-check or an execution is under way. */
 export function folderUndoBusy(): boolean {
     return flight
@@ -86,6 +97,11 @@ export function folderUndoPanelBlocked(panel: FolderUndoPanel): boolean {
 /** The handle grantId was given by an opened undo run, or undefined when the run refused that grant. */
 function handleOf(handles: readonly { grant: string, handle: string }[], grantId: string): string | undefined {
     return handles.find((entry) => entry.grant === grantId)?.handle
+}
+
+/** The line of an undo run that gave no handle for the grant: the open's own failure, or the grant's refusal in it. */
+function openFailureLine(opened: FolderResult<FolderRunOpened>, grantId: string): UndoLine {
+    return grantOpenFailureLine(opened.ok === false ? opened.code : opened.refused.find((entry) => entry.grant === grantId)?.code)
 }
 
 /** Closes an undo run this module opened; a failure is logged, never thrown, so the caller's own outcome stands. */
@@ -178,7 +194,7 @@ export function createFolderUndoController(onChange: () => void) {
             dropPanel()
             origin = from
             if (grantId === null) {
-                lines = [refusalLine('not-consented')]
+                lines = [grantRefusalLine('not-consented')]
                 return
             }
             lines = []
@@ -191,7 +207,7 @@ export function createFolderUndoController(onChange: () => void) {
             }
             const handle = run.ok ? handleOf(run.handles, grantId) : undefined
             if (handle === undefined) {
-                lines = [refusalLine('not-consented')]
+                lines = [openFailureLine(run, grantId)]
                 return
             }
             const answer = await loaded.undo.precheckGrantFolderUndo(
@@ -213,7 +229,8 @@ export function createFolderUndoController(onChange: () => void) {
                 }
                 return
             }
-            lines = answer.kind === 'refused' ? [refusalLine(answer.reason)] : undoResultLines(answer.result)
+            lines = answer.kind === 'refused' ? [grantRefusalLine(answer.reason)] : undoResultLines(answer.result)
+            grantUndoEpoch++
             onChange()
         }
         catch (error) {
@@ -252,14 +269,14 @@ export function createFolderUndoController(onChange: () => void) {
                 const handle = opened.ok ? handleOf(opened.handles, grantId) : undefined
                 if (handle === undefined) {
                     loaded.undo.cancelFolderUndo(open.ticket)
-                    lines = [refusalLine('not-consented')]
+                    lines = [openFailureLine(opened, grantId)]
                 }
                 else if (folderGrantUndoBlocked(sub)) {
                     keepPanel = true
                     lines = []
                 }
                 else {
-                    lines = executeLines(await loaded.undo.executeGrantFolderUndo(open.ticket, choice, {
+                    lines = grantExecuteLines(await loaded.undo.executeGrantFolderUndo(open.ticket, choice, {
                         sub, grant: grantId, handle, holds: () => loaded.grants.folderGrantSubjectHolds(sub),
                     }))
                 }
@@ -275,6 +292,9 @@ export function createFolderUndoController(onChange: () => void) {
             }
             panel = keepPanel ? { ...open, executing: false } : null
             flight = false
+            if (open.owner.kind === 'grant') {
+                grantUndoEpoch++
+            }
             onChange()
         }
     }

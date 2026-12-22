@@ -2,7 +2,7 @@ import { language } from "src/lang";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import type { RunSubject } from "../chatOrigin";
-import { denyListedToolContent, refusedToolContent, tagStepResult, type StepTag, type ToolLoopState } from "../request/toolLoop";
+import { denyListedToolContent, refusedToolContent, tagStepResult, type StepTag, type ToolLoopState, type ToolStepUndo } from "../request/toolLoop";
 import { decodeWorkspaceBytes } from "../utility/workspace/textGuard";
 import { filterDeniedPaths, getWorkspacePolicyView, type WorkspacePolicyView } from "../utility/workspace/workspacePolicy";
 import { createFolderBackend, type FolderCode, type FolderListEntry, type FolderWalkEntry } from "./folder/folderBackend";
@@ -117,8 +117,8 @@ function grantSchema(properties: Record<string, unknown>, required: readonly str
 
 /**
  * The tools a run that holds assistant folder grants uses: the same seven names, each taking the alias of the folder it acts
- * on. Nothing advertises them in this client; the run that holds the grants lists them. No description mentions Undo, because
- * a grant's change is never offered for undo here.
+ * on. Nothing advertises them in this client; the run that holds the grants lists them. A grant's journaled change is offered
+ * for Undo in the step list and the assistant access manager; no description mentions Undo, because a Once change has none.
  */
 export const FOLDER_GRANT_TOOLS: readonly MCPTool[] = [
     {
@@ -520,9 +520,11 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
             });
         }
         if (result.ok === true) {
-            const undo = target.kind === 'root' && result.entryId !== null && result.settled && run !== null
-                ? { id: result.entryId, ws: target.folder.workspaceId, run }
-                : undefined;
+            const undo: ToolStepUndo | undefined = result.entryId === null || !result.settled || run === null
+                ? undefined
+                : target.kind === 'root'
+                    ? { id: result.entryId, ws: target.folder.workspaceId, run }
+                    : { kind: 'grant', id: result.entryId, sub: { kind: target.entry.sub.kind, id: target.entry.sub.id }, rootKey: target.entry.rootKey, run, alias: target.entry.alias };
             const tag: StepTag = undo === undefined ? { outcome: 'ran' } : { outcome: 'ran', undo };
             if (result.verified === false) {
                 // The write landed but its read-back could not be confirmed: its step keeps the undo id, and the user is told.

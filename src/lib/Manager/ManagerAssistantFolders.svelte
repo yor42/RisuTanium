@@ -13,6 +13,7 @@
     } from 'src/ts/process/mcp/folder/folderGrants'
     import { FOLDER_RIGHTS, type FolderRight } from 'src/ts/process/mcp/folder/folderRights'
     import { assistantLabel, findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
+    import ManagerFolderUndo from './ManagerFolderUndo.svelte'
 
     interface Props {
         nav: AssistantNav
@@ -49,6 +50,8 @@
     let live = $state('')
     let form = $state<FormState | null>(null)
     let opened = $state<Record<string, boolean>>({})
+    // Per row: whether some change of the folder can still be undone, which Remove would end.
+    let undoable = $state<Record<string, boolean>>({})
     let heading = $state<HTMLElement>()
     let opener: HTMLElement | null = null
     const off = $derived(disabled || acting)
@@ -323,6 +326,9 @@
                         <span class="text-draculared" data-testid="manager-folder-state">{shownState}</span>
                     {/if}
                 </div>
+                {#if undoable[row.id] === true}
+                    <p id="{uid}-undo-line-{row.id}" class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="manager-folder-undo-line" data-part="manager-folder-undo-line">{text.removeEndsUndo}</p>
+                {/if}
                 <div class="flex flex-wrap gap-2" data-part="manager-folder-actions">
                     <button type="button" class={buttonClass} disabled={off} aria-label={text.chooseAgainFor(grantAlias(row))} onclick={(event) => pick(event.currentTarget)} data-testid="manager-folder-choose-again">{text.chooseAgain}</button>
                     <button
@@ -336,7 +342,7 @@
                         onclick={() => { opened[row.id] = opened[row.id] !== true }}
                         data-testid="manager-folder-change-access"
                     >{text.changeAccess}</button>
-                    <button type="button" class={dangerClass} disabled={off} aria-label={text.removeFor(grantAlias(row))} onclick={() => remove(row)} data-testid="manager-folder-remove">{text.remove}</button>
+                    <button type="button" class={dangerClass} disabled={off} aria-label={text.removeFor(grantAlias(row))} aria-describedby={undoable[row.id] === true ? `${uid}-undo-line-${row.id}` : undefined} onclick={() => remove(row)} data-testid="manager-folder-remove">{text.remove}</button>
                 </div>
                 {#if opened[row.id] === true}
                     <fieldset id="{uid}-access-{row.id}" class="flex flex-col gap-1" data-testid="manager-folder-access">
@@ -363,6 +369,7 @@
                         {/each}
                     </fieldset>
                 {/if}
+                <ManagerFolderUndo {subject} {row} disabled={off} onundoable={(value) => { undoable[row.id] = value }} />
             </div>
         {/each}
 
@@ -428,10 +435,14 @@
             <p class="rounded-md border border-draculared p-2 text-draculared [overflow-wrap:anywhere]" role="alert" data-testid="manager-folders-notice" data-part="manager-folders-notice">{notice}</p>
         {/if}
 
+        {#if rows.some((candidate) => undoable[candidate.id] === true)}
+            <p id="{uid}-undo-line-all" class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="manager-folders-undo-line-all" data-part="manager-folder-undo-line">{text.removeAllEndsUndo}</p>
+        {/if}
+
         <div class="flex flex-wrap gap-2">
             <button type="button" class={buttonClass} disabled={off || snapshot.kind !== 'ready' || form !== null} onclick={(event) => pick(event.currentTarget)} data-testid="manager-folder-add">{text.addFolder}</button>
             {#if rows.length > 0}
-                <button type="button" class={dangerClass} disabled={off} onclick={removeAll} data-testid="manager-folder-remove-all" data-part="manager-folders-remove-all">{text.removeAll}</button>
+                <button type="button" class={dangerClass} disabled={off} aria-describedby={rows.some((candidate) => undoable[candidate.id] === true) ? `${uid}-undo-line-all` : undefined} onclick={removeAll} data-testid="manager-folder-remove-all" data-part="manager-folders-remove-all">{text.removeAll}</button>
             {/if}
         </div>
         <p class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="manager-folders-live">{live}</p>

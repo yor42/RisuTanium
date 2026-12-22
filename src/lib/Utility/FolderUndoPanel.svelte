@@ -5,8 +5,8 @@
 
     /**
      * The result line and the conflict panel of one undo surface, inline under its list. A file name is hostile text: it is
-     * interpolated as text in its own isolated run. While a reply in the workspace runs, Restore anyway and Skip are off;
-     * Cancel and Close stay on and release the pre-check's pins.
+     * interpolated as text in its own isolated run. While a reply in the workspace runs (or, for a grant's panel, any run of
+     * its subject), Restore anyway and Skip are off; Cancel and Close stay on and release the pre-check's pins.
      */
     let { controller }: { controller: FolderUndoController } = $props()
 
