@@ -17,6 +17,8 @@ const seen = vi.hoisted(() => ({
     readSeam: null as null | (() => boolean),
     loadBackupAtBoot: vi.fn(async (_target: unknown) => ({ kind: 'cancelled' as const })),
     flushPage: vi.fn(),
+    runner: false,
+    runnerDeps: { ui: { marker: 'the runner port' }, openOnly: true, runner: true, markerOwnerProbe: null },
     installBackGuard: vi.fn(),
     showQuitPill: vi.fn(),
     hideQuitPill: vi.fn(),
@@ -50,11 +52,19 @@ vi.mock('./ts/drive/backuplocal', () => ({ loadBackupAtBoot: seen.loadBackupAtBo
 vi.mock('./ts/storage/store2/ui/productionBootUi', () => ({
     createProductionBootUi: () => seen.ui,
 }))
+vi.mock('./ts/storage/store2/ui/runnerBootUi', () => ({ runnerDispatchDeps: () => seen.runnerDeps }))
+vi.mock('./ts/process/utility/schedules/runnerPage', () => ({
+    isRunnerPage: () => seen.runner,
+    installRunnerDialogs: vi.fn(),
+    installRunnerHooks: vi.fn(),
+}))
+vi.mock('./ts/alertPrompts', () => ({ setHeadlessPrompts: vi.fn() }))
 
 beforeEach(() => {
     vi.resetModules()
     seen.loadDataCalls = 0
     seen.registeredAtLoadData = []
+    seen.runner = false
     seen.dispatch.mockClear()
     seen.installBackGuard.mockClear()
     document.body.innerHTML = '<div id="app"></div><div id="preloading"></div>'
@@ -116,6 +126,29 @@ describe('new behaviour: the entry module registers the store2 boot', () => {
             hideToast: seen.hideQuitPill,
             flush: seen.flushPage,
         })
+    })
+
+    test('new behaviour: at the runner marker the dispatch gets the runner deps (open only, runner, no probe, no import)', async () => {
+        seen.runner = true
+        const active = await loadEntry()
+        const env = {}
+        await active.getStore2Boot()?.(env as unknown as Parameters<NonNullable<ReturnType<typeof active.getStore2Boot>>>[0])
+        expect(seen.dispatch).toHaveBeenCalledWith(env, seen.runnerDeps)
+        const deps = seen.dispatch.mock.calls[0][1] as Record<string, unknown>
+        expect(deps.openOnly).toBe(true)
+        expect(deps.runner).toBe(true)
+        expect(deps.markerOwnerProbe).toBeNull()
+        expect('importBackup' in deps).toBe(false)
+    })
+
+    test('guard: off the marker the dispatch deps carry the production port, a probe and the import flow, and no runner flags', async () => {
+        const active = await loadEntry()
+        await active.getStore2Boot()?.({} as unknown as Parameters<NonNullable<ReturnType<typeof active.getStore2Boot>>>[0])
+        const deps = seen.dispatch.mock.calls[0][1] as Record<string, unknown>
+        expect(deps.ui).toBe(seen.ui)
+        expect(deps.openOnly).toBeUndefined()
+        expect(deps.runner).toBeUndefined()
+        expect(deps.importBackup).toBeInstanceOf(Function)
     })
 
     test('guard: nothing is registered before the entry module has run', async () => {

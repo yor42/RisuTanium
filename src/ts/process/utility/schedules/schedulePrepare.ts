@@ -123,6 +123,28 @@ function parsePreview(text: string): Captured | null {
     return { url: parsed.url, headers, body: parsed.body }
 }
 
+/**
+ * Whether a captured request names a `${NAME}` secret reference in its url, a header name or value, or its key: the rule step 5.2
+ * of the preparer refuses, shared with the Node runner's pre-claim check so both read one definition.
+ */
+export function carriesSecretReference(captured: Pick<Captured, 'url' | 'headers'>, key: string | undefined): boolean {
+    const reference = /\$\{[A-Za-z_]\w*\}/
+    const referenced = [captured.url, ...Object.keys(captured.headers), ...Object.values(captured.headers)].some((text) => reference.test(text))
+    let guarded = false
+    try {
+        assertNoSecretRef(captured.headers, captured.url)
+    } catch {
+        guarded = true
+    }
+    return referenced || guarded || (key !== undefined && key.includes('${'))
+}
+
+/** The request a preview body describes, or null when the text is not one. */
+export function parsePreviewRequest(text: string): Pick<Captured, 'url' | 'headers'> | null {
+    const captured = parsePreview(text)
+    return captured === null ? null : { url: captured.url, headers: captured.headers }
+}
+
 /** What the preview leaves out because the real streaming request sets it after the preview point. */
 const PREVIEW_FIXUPS: Readonly<Partial<Record<LLMFormat, (body: Record<string, unknown>) => void>>> = {
     // The Responses request sets `stream` after the preview returns; its preview of a streamed request omits it.
@@ -369,15 +391,7 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     }
 
     // 5.2 Secret references.
-    const reference = /\$\{[A-Za-z_]\w*\}/
-    const referenced = [captured.url, ...Object.keys(captured.headers), ...Object.values(captured.headers)].some((text) => reference.test(text))
-    let guarded = false
-    try {
-        assertNoSecretRef(captured.headers, captured.url)
-    } catch {
-        guarded = true
-    }
-    if (referenced || guarded || (arg.key !== undefined && arg.key.includes('${'))) {
+    if (carriesSecretReference(captured, arg.key)) {
         return refuse('secret-ref')
     }
 

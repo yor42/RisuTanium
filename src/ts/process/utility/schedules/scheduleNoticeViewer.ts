@@ -29,6 +29,8 @@ export interface NoticeViewerDeps {
     after: (ms: number, fn: () => void) => () => void
     /** Asks the server whether the doc moved past `since` (null: no revision known yet). Never rejects. */
     poll: (since: number | null) => Promise<NoticePoll>
+    /** Called (not awaited) after the viewer saw a new revision, before its drain; the Node page runs its intake and dropped drain here. */
+    onRevision?: () => void
 }
 
 const DEFAULT_DEPS: NoticeViewerDeps = {
@@ -143,6 +145,11 @@ export function startNoticeViewer(overrides: Partial<NoticeViewerDeps> = {}): ()
             // A poll answered after the page was hidden is not acted on: the revision stays unseen, so the next visible poll drains it.
             if (!stopped && deps.visible() && answer.kind === 'changed') {
                 lastRev = answer.rev
+                try {
+                    deps.onRevision?.()
+                } catch (error) {
+                    console.error('Schedules: The revision hook failed:', error)
+                }
                 await requestReportDrain(null)
             }
         } finally {

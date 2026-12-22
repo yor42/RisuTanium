@@ -3,6 +3,7 @@ import type { alertData } from './alert'
 import { coversPage, escapeActionFor } from './alertEscape'
 import { alertStore } from './stores.svelte'
 import { taskShown } from './alertTask.svelte'
+import { STALE_ACCOUNT_NOTICE_ACK } from './alert'
 
 /**
  * Prompts: the alerts whose caller waits for an answer. A prompt takes only its
@@ -212,6 +213,128 @@ function withdrawPrompt(prompt: WaitingPrompt): void {
     publishIdle()
 }
 
+//#region headless mode
+
+/** Where a headless page reports what it did with its alerts. */
+export interface HeadlessSink {
+    /** A notice that was acknowledged without anyone reading it. */
+    onNotice: (text: string) => void
+    /** The types of the prompts that are waiting with no answer to give, after every change. */
+    onPending: (types: string[]) => void
+}
+
+const HEADLESS_FIRST_DELAY_MS = 1000
+const HEADLESS_MAX_DELAY_MS = 5 * 60_000
+const HEADLESS_QUIET_RESET_MS = 10 * 60_000
+const HEADLESS_NOTICE_ACK_MS = 1000
+
+let headlessSink: HeadlessSink | null = null
+let stopHeadlessNotices: (() => void) | undefined
+/** Per prompt type: the wait the next answer gets, and when the type was last asked. */
+const headlessBackoff = new Map<alertData['type'], { delay: number, lastAskAt: number }>()
+/** Prompts with no answer to give: never answered, only withdrawn by their own signal. */
+const headlessPending = new Set<WaitingPrompt>()
+
+/** Types a headless page watches and acknowledges: everything that is neither a prompt nor a cover that ends on its own. */
+function isHeadlessNotice(type: alertData['type']): boolean {
+    if (type === 'staleAccountNotice') {
+        return true
+    }
+    return type !== 'none' && type !== 'toast' && type !== 'wait' && type !== 'progress' && !isPromptType(type)
+}
+
+/**
+ * Switches headless mode on or off. On, `askPrompt` never shows anything: a prompt with a safe answer gets it after a macrotask,
+ * every other prompt stays pending and is reported to `sink`, and each notice is copied to `sink` and acknowledged one second
+ * after it shows. Off, prompts behave as for a person at the screen.
+ */
+export function setHeadlessPrompts(on: boolean, sink?: HeadlessSink): void {
+    stopHeadlessNotices?.()
+    stopHeadlessNotices = undefined
+    headlessBackoff.clear()
+    headlessPending.clear()
+    headlessSink = on && sink !== undefined ? sink : null
+    if (headlessSink === null) {
+        return
+    }
+    const target = headlessSink
+    stopHeadlessNotices = alertStore.subscribe((value) => {
+        if (!isHeadlessNotice(value.type)) {
+            return
+        }
+        target.onNotice(value.msg)
+        setTimeout(() => {
+            if (get(alertStore) === value) {
+                // The stale-account wait resolves only on its own acknowledgement; any other `none` makes it post the notice again.
+                alertStore.set({ type: 'none', msg: value.type === 'staleAccountNotice' ? STALE_ACCOUNT_NOTICE_ACK : '' })
+            }
+        }, HEADLESS_NOTICE_ACK_MS)
+    })
+}
+
+/** The answer a headless page gives, or null when the prompt has no safe answer. */
+function headlessAnswerFor(data: alertData): string | null {
+    if (data.cancelAnswer !== undefined) {
+        return data.cancelAnswer
+    }
+    return data.type === 'ask' ? 'no' : null
+}
+
+/**
+ * The wait before the next answer of this type: one second, doubling with each ask, at most five minutes, and back to one second
+ * once ten minutes pass with no ask of the type. The wait is fixed when the prompt is asked, so asks that arrive together get
+ * increasing waits and a re-ask loop slows down.
+ */
+function headlessDelayFor(type: alertData['type']): number {
+    const now = Date.now()
+    let state = headlessBackoff.get(type)
+    if (state === undefined || now - state.lastAskAt > HEADLESS_QUIET_RESET_MS) {
+        state = { delay: HEADLESS_FIRST_DELAY_MS, lastAskAt: now }
+        headlessBackoff.set(type, state)
+    }
+    const wait = state.delay
+    state.delay = Math.min(state.delay * 2, HEADLESS_MAX_DELAY_MS)
+    state.lastAskAt = now
+    return wait
+}
+
+function publishHeadlessPending(): void {
+    headlessSink?.onPending([...headlessPending].map((prompt) => prompt.data.type))
+}
+
+function askHeadless(data: alertData, signal: AbortSignal | null, settle: (answer: string) => void): void {
+    const cancel = data.cancelAnswer ?? ''
+    if (signal?.aborted === true) {
+        settle(cancel)
+        return
+    }
+    const answer = headlessAnswerFor(data)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const prompt: WaitingPrompt = { data, resolve: settle, guardUntil: 0 }
+    const onAbort = () => {
+        if (timer !== undefined) {
+            clearTimeout(timer)
+        }
+        if (headlessPending.delete(prompt)) {
+            publishHeadlessPending()
+        }
+        settle(cancel)
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    if (answer === null) {
+        headlessPending.add(prompt)
+        console.warn(`headless: a "${data.type}" prompt has no safe answer and stays pending`)
+        publishHeadlessPending()
+        return
+    }
+    timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort)
+        settle(answer)
+    }, headlessDelayFor(data.type))
+}
+
+//#endregion
+
 /**
  * Puts a prompt up and resolves with the `msg` of the `none` that answers it.
  * With no other prompt waiting it is the store's value when this returns,
@@ -221,6 +344,10 @@ export function askPrompt(data: alertData, options?: AskPromptOptions): Promise<
     ensureWatching()
     const signal = options?.signal ?? null
     return new Promise<string>((settle) => {
+        if (headlessSink !== null) {
+            askHeadless(data, signal, settle)
+            return
+        }
         if (signal?.aborted === true) {
             settle(data.cancelAnswer ?? '')
             return
@@ -339,6 +466,7 @@ export function promptShowing(): boolean {
 
 /** Clears controller state between tests. */
 export function resetAlertPromptsForTests(): void {
+    setHeadlessPrompts(false)
     stopWatching?.()
     stopWatching = undefined
     watching = false

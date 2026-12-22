@@ -485,6 +485,7 @@ export const BLOCKED_TABLE: Readonly<Record<BlockedReason, { kind: BlockedKind, 
     'install-invalid': { kind: 'install', beforeWrite: false },
     'install-failed': { kind: 'install', beforeWrite: false },
     'install-upload-failed': { kind: 'install', beforeWrite: false },
+    'runner-refused': { kind: 'refused', beforeWrite: true },
 }
 
 function blockedKindText(kind: BlockedKind): string {

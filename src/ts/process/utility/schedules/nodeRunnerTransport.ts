@@ -1,0 +1,169 @@
+import { retryOnRateLimit } from 'src/ts/storage/store/nodeHttpStore'
+
+/**
+ * The runner page's calls to the Node server's runner and outbox routes. One request per call, with its own timeout and the
+ * rate-limit retry of the other Node transports (`scheduleStateNode.ts`); a transport failure or a timeout rejects, any answer
+ * is returned as `{ status, body }` with a body that is not JSON read as `null`. What an answer means is the caller's: the
+ * outbox answers (200 `exists`, 409 `schedule-rev` and the rest) are the run path's to interpret.
+ */
+
+const REQUEST_TIMEOUT_MS = 15000
+const RUNNER_PATH = '/api/schedule/runner'
+const OUTBOX_PATH = '/api/schedule/outbox'
+
+export type RunnerAnswer = { status: number, body: unknown }
+
+export interface NodeRunnerTransport {
+    fetch: (url: string, init: RequestInit) => Promise<Response>
+    authHeader: () => Promise<string>
+    sleep: (ms: number) => Promise<void>
+    now: () => number
+    timeoutMs: number
+}
+
+/** What `GET /api/schedule/runner` says about the page's own key. */
+export type RunnerStatus = { isMe: boolean, outboxFull: boolean, zone: string | null, heartbeatAgeMs: number | null }
+export type HeartbeatResult = 'ok' | 'replaced' | 'failed'
+
+let transportOverride: Partial<NodeRunnerTransport> | null = null
+
+/** Test seam: replaces parts of the transport (fetch, auth, sleep, clock, timeout). `null` restores the real one. */
+export function setNodeRunnerTransportForTests(transport: Partial<NodeRunnerTransport> | null): void {
+    transportOverride = transport
+    outboxCaps = null
+}
+
+/** What the capabilities say about the outbox; `unknown` is a read that failed, never a statement about the server. */
+export type OutboxCaps = 'capable' | 'not-capable' | 'unknown'
+
+let outboxCaps: 'capable' | 'not-capable' | null = null
+
+/**
+ * Whether the server reports the schedule outbox (`scheduleOutbox` in the capabilities). A readable answer stands for the page
+ * life; a failed read (network error, timeout, non-2xx, unparsable body) answers `unknown` and is asked again next time.
+ */
+export async function outboxCapable(): Promise<OutboxCaps> {
+    if (outboxCaps !== null) {
+        return outboxCaps
+    }
+    let answer: RunnerAnswer
+    try {
+        answer = await call('GET', '/api/caps')
+    } catch {
+        return 'unknown'
+    }
+    if (answer.status < 200 || answer.status >= 300 || !isRecord(answer.body)) {
+        return 'unknown'
+    }
+    outboxCaps = answer.body.scheduleOutbox === 1 ? 'capable' : 'not-capable'
+    return outboxCaps
+}
+
+function transport(): NodeRunnerTransport {
+    const override = transportOverride ?? {}
+    return {
+        fetch: override.fetch ?? ((url, init) => globalThis.fetch(url, init)),
+        authHeader: override.authHeader ?? (async () => {
+            const module = await import('src/ts/storage/store/appStore')
+            return await (await module.nodeRequestAuth())()
+        }),
+        sleep: override.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
+        now: override.now ?? (() => Date.now()),
+        timeoutMs: override.timeoutMs ?? REQUEST_TIMEOUT_MS,
+    }
+}
+
+async function call(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<RunnerAnswer> {
+    const t = transport()
+    const clears: (() => void)[] = []
+    try {
+        const response = await retryOnRateLimit(async () => {
+            const controller = new AbortController()
+            const timer = setTimeout(() => controller.abort(), t.timeoutMs)
+            clears.push(() => clearTimeout(timer))
+            const auth = await t.authHeader()
+            const headers: Record<string, string> = { 'risu-auth': auth }
+            const init: RequestInit = { method, cache: 'no-store', headers, signal: controller.signal }
+            if (body !== undefined) {
+                headers['content-type'] = 'application/json'
+                init.body = JSON.stringify(body)
+            }
+            return await t.fetch(path, init)
+        }, t.sleep, t.now)
+        const text = await response.text()
+        let parsed: unknown = null
+        try {
+            parsed = JSON.parse(text)
+        } catch {
+            parsed = null
+        }
+        return { status: response.status, body: parsed }
+    } finally {
+        for (const clear of clears) {
+            clear()
+        }
+    }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** The runner binding as this page's key sees it; null when the answer is not a readable status (a 500 included). */
+export async function runnerGet(): Promise<RunnerStatus | null> {
+    const answer = await call('GET', RUNNER_PATH)
+    const body = answer.body
+    if (answer.status !== 200 || !isRecord(body) || typeof body.isMe !== 'boolean') {
+        return null
+    }
+    return {
+        isMe: body.isMe,
+        outboxFull: body.outboxFull === true,
+        zone: typeof body.zone === 'string' ? body.zone : null,
+        heartbeatAgeMs: typeof body.heartbeatAgeMs === 'number' ? body.heartbeatAgeMs : null,
+    }
+}
+
+/** One heartbeat. `replaced` is the server's 403 for a key that is no longer the bound runner; everything else that is not a 204 is `failed`. */
+export async function runnerHeartbeat(zone: string): Promise<HeartbeatResult> {
+    let answer: RunnerAnswer
+    try {
+        answer = await call('POST', `${RUNNER_PATH}/heartbeat`, { zone })
+    } catch {
+        return 'failed'
+    }
+    if (answer.status === 204) {
+        return 'ok'
+    }
+    return answer.status === 403 && isRecord(answer.body) && answer.body.code === 'replaced' ? 'replaced' : 'failed'
+}
+
+/** Appends one outbox record: `headerLine` is the record's one-line JSON header, sent as the exact string (the server stores and compares those bytes), `body64` its body in base64. Rejects on a transport failure. */
+export function outboxAppend(headerLine: string, body64: string): Promise<RunnerAnswer> {
+    return call('POST', OUTBOX_PATH, { header: headerLine, body64 })
+}
+
+/** Lists the outbox records; `cls` filters by class. Rejects on a transport failure. */
+export function outboxList(options: { cursor?: string, limit?: number, cls?: 'deliver' | 'dropped' | 'unreadable' } = {}): Promise<RunnerAnswer> {
+    const query: string[] = []
+    if (options.cursor !== undefined) {
+        query.push(`cursor=${encodeURIComponent(options.cursor)}`)
+    }
+    if (options.limit !== undefined) {
+        query.push(`limit=${options.limit}`)
+    }
+    if (options.cls !== undefined) {
+        query.push(`class=${options.cls}`)
+    }
+    return call('GET', `${OUTBOX_PATH}${query.length === 0 ? '' : `?${query.join('&')}`}`)
+}
+
+/** Reads a byte range of one record's body. Rejects on a transport failure. */
+export function outboxBody(key: string, offset: number, len: number): Promise<RunnerAnswer> {
+    return call('GET', `${OUTBOX_PATH}/${encodeURIComponent(key)}/body?offset=${offset}&len=${len}`)
+}
+
+/** Consumes one record (`deliver` after it was shown, `dropped` after the dropped notice); `restoreGen` is the listing's. Rejects on a transport failure. */
+export function outboxConsume(key: string, as: 'deliver' | 'dropped', restoreGen: number): Promise<RunnerAnswer> {
+    return call('DELETE', `${OUTBOX_PATH}/${encodeURIComponent(key)}?as=${as}&restoreGen=${restoreGen}`)
+}

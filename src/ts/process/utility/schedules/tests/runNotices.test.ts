@@ -422,3 +422,24 @@ describe('the default name lookup', () => {
         expect(t.posts).toEqual([{ kind: 'info', text: text.outcomeFailed }])
     })
 })
+
+describe('N-13: the reasons the server runner writes have their own headline', () => {
+    test('a skipped report names its reason, a failed not-delivered its own; every other reason keeps the state headline', () => {
+        const t = rig()
+        installRunNotices(t.deps)
+        emitScheduleRunEvent(outcome('a', 'skipped', 'runner-plugin-model'))
+        emitScheduleRunEvent(outcome('b', 'skipped', 'outbox-full'))
+        t.fire(400)
+        expect(t.posts.map((post) => post.text)).toEqual([text.outcomeSkippedPluginRunner, text.outcomeSkippedOutboxFull])
+        t.posts.length = 0
+        emitScheduleRunEvent(outcome('c', 'failed', 'not-delivered'))
+        emitScheduleRunEvent(outcome('d', 'skipped', 'key-reference'))
+        t.fire(400)
+        expect(t.posts.map((post) => post.text)).toEqual([text.outcomeFailedNotDelivered, text.prepareRefusedKey])
+        t.posts.length = 0
+        emitScheduleRunEvent(outcome('e', 'skipped', 'paused'))
+        emitScheduleRunEvent(outcome('f', 'failed', 'interrupted'))
+        t.fire(400)
+        expect(t.posts.map((post) => post.text)).toEqual([text.outcomeSkipped, text.outcomeFailed])
+    })
+})
