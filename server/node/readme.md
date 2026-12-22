@@ -12,6 +12,19 @@ This is the Node.js server for RisuTanium, for self-hosting purposes, who want t
 - `RISU_REVISION_LOG_COMPACT_AT`: the number of records the revision log may hold before it is compacted. Default `20000`; a value that is not a positive integer is ignored.
 - `RISU_SCHEDULE_LOCK_REFRESH_MS`, `RISU_SCHEDULE_LOCK_STALE_MS` and `RISU_SCHEDULE_LOCK_POLL_MS`: how often the server holding the schedule lock (`save/__schedule.lock`) refreshes it (default `60000`), how long another server process waits on an unchanged lock before it takes it over (default `180000`) and how often a waiting process checks (default `30000`). They exist for tests. A stale period under twice the refresh period is ignored and all three revert to their defaults. Shortening this server's stale period never shortens another process's wait, which uses the larger of its own value and the one the lock declares, capped at 30 minutes.
 
+- `RISU_SCHEDULE_RUNNER_POLL_MS`: how often the server holding the schedule lock checks for a pairing request (`save/__schedule-runner-code.request`). Default `10000`; it exists for tests.
+
+## Schedule runner pairing
+
+One browser key can be bound as the schedule runner. These files in `save/` belong to it, and all of them are invisible to the key routes:
+
+- `__schedule-runner-code.request`: created by the supervisor to ask for a pairing code. The server holding the schedule lock removes it, writes a fresh code to `__schedule-runner-code` and keeps only the code's hash, in memory, for ten minutes. A code does not survive a restart: the server removes a leftover code file at its first pairing check after it takes the lock, and a code from before a restart is refused either way.
+- `__schedule-runner.json`: the binding, `{"v":1,"keyHash":"...","pairedAt":...}`. A file that cannot be parsed, or that has a newer version, is kept, read as "not paired" and logged. A new pairing replaces it. A binding the server cannot open (for example a permission error, or a directory in its place) is not read as "not paired": every runner and viewer route answers 500 `schedule-runner-io` until it is fixed.
+- `__known_public_key_hashes.json`: the keys allowed to authenticate. Login, pairing and unpairing share one writer that writes a temp file and renames it; a failed write leaves the list as it was.
+- `__schedule-outbox/`: the runner's finished replies, one file per record, at most 256 records and 64 MiB. They stay out of backups.
+
+A logged-in key other than the runner's can unpair with `DELETE /api/schedule/runner`, which removes the binding and its key. To unpair by hand, stop the server, delete `save/__schedule-runner.json` and also remove every occurrence of the bound key's hash from `save/__known_public_key_hashes.json`. A key whose hash stays in that file keeps its viewer rights (the storage routes, the outbox and `DELETE /api/schedule/runner`): neither a later pairing nor a route unpair removes it once the binding no longer names it. A route unpair removes the key only while the binding still names it.
+
 ## Stopping the server
 
 The server ends on SIGTERM and SIGINT with exit status 143 and 130, after it removes its own schedule lock. Under systemd, set `SuccessExitStatus=143 130` in the unit, or a stop is reported as failed.

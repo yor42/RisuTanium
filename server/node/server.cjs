@@ -23,6 +23,9 @@ const { store2KeyFromHex } = require('./store2Keys.cjs');
 const { createExportJobs } = require('./exportJob.cjs');
 const { resolvePeriods, createScheduleLease, installReleaseOnSignals } = require('./scheduleLease.cjs');
 const { STATE_LIMIT_BYTES, createScheduleState, parsePutBody, parseReadQuery } = require('./scheduleState.cjs');
+const { createKnownKeys } = require('./knownKeys.cjs');
+const { REQUEST_LIMIT: OUTBOX_REQUEST_LIMIT, createScheduleOutbox } = require('./scheduleOutbox.cjs');
+const { BindingIoError, createRunnerBinding } = require('./scheduleRunnerBinding.cjs');
 const { classifyAddress, isKindAllowed, redirectPolicy, literalHostKind, createCheckedLookup, blockedError, ProxyPolicyError, InvalidHeaderError, sanitizeOutboundHeaders } = require('./proxyPolicy.cjs');
 const { SECRET_REF_ERROR_HEADER, SecretRefUnavailableError, secretRefErrorBody, substituteReferences } = require('./envSecretRef.cjs');
 
@@ -100,7 +103,6 @@ const sslPath = path.join(process.cwd(), 'server/node/ssl/certificate');
 const hubURL = 'https://sv.risuai.xyz'; 
 
 let password = ''
-let knownPublicKeysHashes = []
 
 const savePath = path.join(process.cwd(), "save")
 if(!existsSync(savePath)){
@@ -127,11 +129,14 @@ function isEmptyPasswordDigest(value) {
     return typeof value === 'string' && value.trim().toLowerCase() === EMPTY_PASSWORD_DIGEST
 }
 
-const knownPublicKeysPath = path.join(process.cwd(), 'save', '__known_public_key_hashes.json')
-if(existsSync(knownPublicKeysPath)){
-    const knownPublicKeysRaw = readFileSync(knownPublicKeysPath, 'utf-8');
-    knownPublicKeysHashes = JSON.parse(knownPublicKeysRaw);
-}
+// The one writer of the known-key list: login, runner enrol and runner unpair
+// share it, and its in-memory list changes only after the file is renamed.
+const knownKeys = createKnownKeys({
+    fs: require('fs'),
+    saveDir: savePath,
+    log: (message) => console.error(`[Schedule] ${message}`),
+})
+knownKeys.load()
 
 // Per-file revision counters backing /api/write's optimistic-concurrency
 // check. The state is the snapshot (__revisions.json) plus the append log
@@ -371,7 +376,28 @@ const scheduleState = createScheduleState({
     limitBytes: STATE_LIMIT_BYTES,
     log: (message) => console.error(`[Schedule] ${message}`),
 })
+const scheduleOutbox = createScheduleOutbox({
+    fs: require('fs'),
+    saveDir: savePath,
+    lease: scheduleLease,
+    state: scheduleState,
+    log: (message) => console.error(`[Schedule] ${message}`),
+})
+const runnerBinding = createRunnerBinding({
+    fs: require('fs'),
+    saveDir: savePath,
+    lease: scheduleLease,
+    state: scheduleState,
+    knownKeys,
+    monoNow: () => performance.now(),
+    wallNow: Date.now,
+    randomBytes: crypto.randomBytes,
+    timers: { setTimeout, clearTimeout },
+    pollMs: positiveIntegerFromEnv('RISU_SCHEDULE_RUNNER_POLL_MS', 10000),
+    log: (message) => console.error(`[Schedule] ${message}`),
+})
 scheduleLease.startIfTriggered()
+runnerBinding.start()
 installReleaseOnSignals({ proc: process, lease: scheduleLease, exit: (code) => process.exit(code) })
 
 // Appends one record per key in `keys` (their current in-memory revisions) to
@@ -750,6 +776,16 @@ const scheduleRouteLimiter = rateLimit({
     legacyHeaders: false,
     message: { error: 'Too many requests. Please retry shortly.' }
 });
+// Runner pairing is public (a code stands in for a login) and loopback-only, so
+// it has its own small bucket: a burst on it uses up neither the login attempts
+// nor the schedule routes.
+const scheduleEnrolLimiter = rateLimit({
+    windowMs: 30 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many attempts. Please wait and try again later.' }
+});
 function isHex(str) {
     return typeof str === 'string' && hexRegex.test(str);
 }
@@ -777,7 +813,11 @@ function normalizeAuthHeader(authHeader) {
 // or websocket routes. With `audience` the token must carry exactly that `aud`;
 // its `exp` may be absent, but a present one must be numeric and not passed.
 const MAX_TOKEN_LIFETIME_SECONDS = 3600;
-async function verifyJwt(authHeader, audience) {
+// `requireKnown` decides whether the key must be on the known-key list; it is
+// true for every caller except the runner heartbeat, which verifies the
+// signature of a key that may have been replaced. A valid token answers its key
+// hash.
+async function verifyToken(authHeader, audience, { requireKnown }) {
     try {
         const [
             jsonHeaderB64,
@@ -820,7 +860,7 @@ async function verifyJwt(authHeader, audience) {
 
         //check if public key is known
         const pubKeyHash = await hashJSON(jsonPayload.pub);
-        if (!knownPublicKeysHashes.includes(pubKeyHash)) {
+        if (requireKnown && !knownKeys.includes(pubKeyHash)) {
             return { ok: false, status: 400, error: 'Unknown Public Key', log: 'Unknown public key' };
         }
 
@@ -851,11 +891,15 @@ async function verifyJwt(authHeader, audience) {
         if (!isValid) {
             return { ok: false, status: 400, error: 'Invalid Signature', log: 'Invalid signature' };
         }
-        return { ok: true };
+        return { ok: true, keyHash: pubKeyHash };
     } catch (error) {
         // A token that cannot be parsed is the client's fault; one line, no stack.
         return { ok: false, status: 400, error: 'Invalid Token', log: 'Invalid token (unparseable)' };
     }
+}
+
+function verifyJwt(authHeader, audience) {
+    return verifyToken(authHeader, audience, { requireKnown: true });
 }
 
 async function isAuthorizedJwtHeader(authHeader) {
@@ -1802,8 +1846,10 @@ app.post('/api/login', loginRouteLimiter, publicJsonParser, asyncRoute(async (re
             res.status(400).send({error: 'Public key missing or invalid'})
             return;
         }
-        knownPublicKeysHashes.push(await hashJSON(req.body.publicKey))
-        writeFileSync(knownPublicKeysPath, JSON.stringify(knownPublicKeysHashes), 'utf-8')
+        // The hash is awaited before the synchronous write, so a failed write
+        // still reaches the final handler's 500; the key is not registered then.
+        const loginHash = await hashJSON(req.body.publicKey)
+        knownKeys.replace([...knownKeys.list(), loginHash])
         res.send({status:'success'})
     }
     else{
@@ -2302,7 +2348,7 @@ app.get('/api/caps', storageRouteLimiter, asyncRoute(async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, scheduleState: 1, scheduleLock: 1, scheduleRunner: false, ...exportJobs.caps(), now: Date.now() });
+    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, ...exportJobs.caps(), now: Date.now() });
 }));
 
 // The server-owned schedule file. The module calls are synchronous and never
@@ -2329,6 +2375,176 @@ app.put('/api/schedule/state', scheduleRouteLimiter, authBeforeBody(checkAuth), 
     }
     const answer = scheduleState.put(parsed.value);
     res.status(answer.status).send(answer.body);
+}));
+
+// The schedule runner's routes. A role comes from the verified key hash: the
+// bound key is the runner, every other known key is a viewer. A binding that
+// cannot be inspected fails closed on every runner-only and viewer-only route.
+function noStore(req, res, next) {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+}
+function answerRunnerIoError(res) {
+    res.status(500).send({ error: 'The runner binding could not be read.', code: 'schedule-runner-io' });
+}
+// The token's key hash, or null after the refusal was sent. With
+// `requireKnown: false` a key that is not on the list may still pass; only the
+// heartbeat asks for that.
+async function authKeyHash(req, res, { requireKnown = true } = {}) {
+    const authHeader = normalizeAuthHeader(req.headers['risu-auth']);
+    let refusal;
+    if(!authHeader){
+        refusal = { status: 400, error: 'No auth header', log: 'No auth header' };
+    }
+    else{
+        const verdict = await verifyToken(authHeader, undefined, { requireKnown });
+        if(verdict.ok){
+            return verdict.keyHash;
+        }
+        refusal = verdict;
+    }
+    console.log(refusal.log)
+    res.status(refusal.status).send({ error: refusal.error });
+    return null;
+}
+async function checkRunnerKey(req, res) {
+    const keyHash = await authKeyHash(req, res);
+    if(keyHash === null){
+        return false;
+    }
+    try {
+        if(!runnerBinding.isRunnerKey(keyHash)){
+            res.status(403).send({ error: 'Only the schedule runner may use this route.', code: 'schedule-runner-only' });
+            return false;
+        }
+    } catch (error) {
+        if(!(error instanceof BindingIoError)){
+            throw error;
+        }
+        answerRunnerIoError(res);
+        return false;
+    }
+    req.scheduleKeyHash = keyHash;
+    return true;
+}
+async function checkViewerKey(req, res) {
+    const keyHash = await authKeyHash(req, res);
+    if(keyHash === null){
+        return false;
+    }
+    try {
+        if(runnerBinding.isRunnerKey(keyHash)){
+            res.status(403).send({ error: 'The schedule runner may not use this route.', code: 'schedule-runner-refused' });
+            return false;
+        }
+    } catch (error) {
+        if(!(error instanceof BindingIoError)){
+            throw error;
+        }
+        answerRunnerIoError(res);
+        return false;
+    }
+    return true;
+}
+// The heartbeat verifies the signature of a key that may already be replaced,
+// so it is the one route that does not require the key list; every caller that
+// is not the bound, known key gets the same 403, sent before the body is read.
+async function checkHeartbeatKey(req, res) {
+    const keyHash = await authKeyHash(req, res, { requireKnown: false });
+    if(keyHash === null){
+        return false;
+    }
+    try {
+        const refusal = runnerBinding.heartbeatRefusal(keyHash);
+        if(refusal !== null){
+            res.status(refusal.status).send(refusal.body);
+            return false;
+        }
+    } catch (error) {
+        if(!(error instanceof BindingIoError)){
+            throw error;
+        }
+        answerRunnerIoError(res);
+        return false;
+    }
+    req.scheduleKeyHash = keyHash;
+    return true;
+}
+function sendRunnerAnswer(res, answer) {
+    if(answer.body === null){
+        res.status(answer.status).end();
+        return;
+    }
+    res.status(answer.status).send(answer.body);
+}
+
+app.get('/api/schedule/runner', scheduleRouteLimiter, noStore, asyncRoute(async (req, res) => {
+    const keyHash = await authKeyHash(req, res);
+    if(keyHash === null){
+        return;
+    }
+    let status;
+    try {
+        status = runnerBinding.status(keyHash);
+    } catch (error) {
+        if(!(error instanceof BindingIoError)){
+            throw error;
+        }
+        answerRunnerIoError(res);
+        return;
+    }
+    res.send({ ...status, outboxFull: scheduleOutbox.full() });
+}));
+app.post('/api/schedule/runner/heartbeat', scheduleRouteLimiter, noStore, authBeforeBody(checkHeartbeatKey), express.json({ limit: 1024 }), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, runnerBinding.beat(req.scheduleKeyHash, req.body?.zone));
+}));
+// Every refusal is the same answer; a key that is not a plain object reaches
+// the binding with no hash, which refuses it.
+app.post('/api/schedule/runner/enrol', scheduleEnrolLimiter, noStore, publicJsonParser, asyncRoute(async (req, res) => {
+    const publicKey = req.body?.publicKey;
+    const isObject = typeof publicKey === 'object' && publicKey !== null && !Array.isArray(publicKey);
+    const keyHash = isObject ? await hashJSON(publicKey) : '';
+    sendRunnerAnswer(res, runnerBinding.enrol({ remoteAddress: req.socket.remoteAddress, code: req.body?.code, publicKey, keyHash }));
+}));
+app.delete('/api/schedule/runner', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
+    let answer;
+    try {
+        answer = runnerBinding.unpair();
+    } catch (error) {
+        if(!(error instanceof BindingIoError)){
+            throw error;
+        }
+        answerRunnerIoError(res);
+        return;
+    }
+    sendRunnerAnswer(res, answer);
+}));
+
+app.post('/api/schedule/outbox', scheduleRouteLimiter, noStore, authBeforeBody(checkRunnerKey), express.json({ limit: OUTBOX_REQUEST_LIMIT }), asyncRoute(async (req, res) => {
+    // The binding may have changed while the body was read; the check and the
+    // append share one synchronous turn.
+    try {
+        if(!runnerBinding.isRunnerKey(req.scheduleKeyHash)){
+            res.status(403).send({ error: 'Only the schedule runner may use this route.', code: 'schedule-runner-only' });
+            return;
+        }
+    } catch (error) {
+        if(!(error instanceof BindingIoError)){
+            throw error;
+        }
+        answerRunnerIoError(res);
+        return;
+    }
+    sendRunnerAnswer(res, scheduleOutbox.append(req.body));
+}));
+app.get('/api/schedule/outbox', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, scheduleOutbox.list(req.query));
+}));
+app.get('/api/schedule/outbox/:key/body', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, scheduleOutbox.readBody({ key: req.params.key, offset: req.query.offset, len: req.query.len }));
+}));
+app.delete('/api/schedule/outbox/:key', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, scheduleOutbox.consume({ key: req.params.key, as: req.query.as, restoreGen: req.query.restoreGen }));
 }));
 
 // Only whole, even-length hex names are keys. Everything else in the
@@ -3345,6 +3561,13 @@ app.use((error, req, res, next) => {
             error: 'Export chunk is too large',
             code: 'PAYLOAD_TOO_LARGE',
             message: `Export chunks are limited to ${UPLOAD_CHUNK_MAX_BYTES} bytes.`,
+        });
+        return;
+    }
+    if (error?.type === 'entity.too.large' && req.path === '/api/schedule/outbox') {
+        res.status(413).send({
+            error: 'The reply is too large for the outbox.',
+            code: 'schedule-outbox-too-large',
         });
         return;
     }
