@@ -782,7 +782,7 @@ No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`, `MC-223`).
 | Upstream commit | Disposition | Reason / where |
 |---|---|---|
 | `40a682e95` dynamic assets run with no regex scripts | PORTED (A, #2494, closes #2474) | Early return in `scripts.ts` removed. |
-| `4b004f54e`, `ae6e35a19` skip CBS re-parse when a script leaves the text unchanged | PORTED (A, #2494, closes #2492; `MC-14275`) | Output no longer depends on the number of non-matching scripts; pinned by `scripts.cbsReparse.test.ts`. |
+| `4b004f54e`, `ae6e35a19` skip CBS re-parse when a script leaves the text unchanged | PORTED (A, #2494, closes #2492; the triage's ruling block MC-14270..14279 holds no entry MC-14275) | Output no longer depends on the number of non-matching scripts; pinned by `scripts.cbsReparse.test.ts`. |
 | `582adb645` combine translation renders inline | PORTED (A, #2494, closes #2475; `MC-14320`) | A text node that renders to one paragraph drops the `<p>` wrapper; block rules stay, which `renderInline` would lose. |
 | `6f7eb01ac`, `67e870d69`, `8f4c69dce` nested `<Thoughts>` | PORTED (A, #2494, closes #2481; `MC-14321`), remainder in G (#2534, closes #2495; `MC-14470`) | Through the fork's `replaceThoughtsBlocks` at the prompt-side sites; #2534 adds the ChroMemory `recordTextOf` site and the newline strip after a removed block (maintainer approved). |
 | `97b9c8816` llama3 half | PORTED (B, #2496, closes #2477) | Custom and plugin llama3 tokenizer route to the Llama 3 vocab. The Gemma vocab half is not taken: the fork keeps its Gemini sentencepiece model and #2493 deletes the unreferenced 18 MB `public/token/gemma/tokenizer.json` (`MC-14330`). |
