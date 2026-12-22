@@ -9,7 +9,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "& \"$env:CLAUDE_PROJECT_DIR\\.claude\\scripts\\subagent-identity.ps1\"; exit $LASTEXITCODE",
+            "command": "& \"$env:CLAUDE_PROJECT_DIR/.claude/scripts/subagent-identity.ps1\"; exit $LASTEXITCODE",
             "shell": "powershell",
             "timeout": 10
           },
@@ -18,7 +18,7 @@
             "onFailure": "block",
             "timeout": 30,
             "shell": "powershell",
-            "command": "$ErrorActionPreference = \"Stop\"; & \"$env:CLAUDE_PROJECT_DIR\\.claude\\scripts\\workflow-hook.ps1\"; exit $LASTEXITCODE"
+            "command": "$ErrorActionPreference = \"Stop\"; & \"$env:CLAUDE_PROJECT_DIR/.claude/scripts/workflow-hook.ps1\"; exit $LASTEXITCODE"
           }
         ]
       }
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$ErrorActionPreference = \"Stop\"; & \"$env:CLAUDE_PROJECT_DIR\\.claude\\scripts\\guard-write.ps1\"; exit $LASTEXITCODE",
+            "command": "$ErrorActionPreference = \"Stop\"; & \"$env:CLAUDE_PROJECT_DIR/.claude/scripts/guard-write.ps1\"; exit $LASTEXITCODE",
             "shell": "powershell",
             "timeout": 10,
             "onFailure": "block"
@@ -43,7 +43,7 @@
             "onFailure": "block",
             "timeout": 30,
             "shell": "powershell",
-            "command": "$ErrorActionPreference = \"Stop\"; & \"$env:CLAUDE_PROJECT_DIR\\.claude\\scripts\\workflow-hook.ps1\"; exit $LASTEXITCODE"
+            "command": "$ErrorActionPreference = \"Stop\"; & \"$env:CLAUDE_PROJECT_DIR/.claude/scripts/workflow-hook.ps1\"; exit $LASTEXITCODE"
           }
         ],
         "matcher": "Agent"
@@ -57,7 +57,7 @@
             "onFailure": "block",
             "timeout": 10,
             "shell": "powershell",
-            "command": "$ErrorActionPreference = \"Stop\"; & \"$env:CLAUDE_PROJECT_DIR\\.claude\\scripts\\workflow-hook.ps1\"; exit $LASTEXITCODE"
+            "command": "$ErrorActionPreference = \"Stop\"; & \"$env:CLAUDE_PROJECT_DIR/.claude/scripts/workflow-hook.ps1\"; exit $LASTEXITCODE"
           }
         ]
       }
@@ -65,7 +65,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "node C:/Projects/RisuAI/.claude/scripts/statusline.mjs"
+    "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/scripts/statusline.mjs\""
   },
   "enabledPlugins": {
     "rust-analyzer-lsp@claude-plugins-official": true,
