@@ -283,6 +283,7 @@ afterEach(async () => {
     }
     document.body.replaceChildren()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
 })
 
 describe('ChatBody waits for the translator module check before it builds the LLM input', () => {
@@ -363,8 +364,14 @@ describe('ChatBody waits for the translator module check before it builds the LL
     })
 
     test('G the google translator never waits', async () => {
+        // The google path calls the global fetch; a resolved google-shaped answer keeps the row off the network.
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([[['hello-ko', 'hello', null, null]]]))))
         const row = await mountRow({ translatorType: 'google', loader: 'failing' })
         await settle(80)
+        // The row's own translate work must finish inside this test: a row still running reads the next test's
+        // database and sends a late request into it. The module graph is the row's, fresh after resetModules.
+        const { inFlightKinds } = await import('src/ts/process/inFlightWork')
+        await vi.waitFor(() => expect(inFlightKinds()).not.toContain('translate'), { timeout: 3000 })
 
         expect(row.target).toBeTruthy()
         expect(h.ensureCalls).toBe(0)

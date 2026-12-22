@@ -27,3 +27,9 @@ Kind: product ruling
 Kind: scope cut
 
 Gate 1 round 1 (E3). Svelte 5.61 proxies an untouched key's old value on first write (`initial_source`); that proxy gets no record and no link, which keeps 5.57.3 semantics. A write into it while a `fork()` is pending, or after one is discarded, would not be reported. The app calls no `fork()`. Deferred part: record those proxies if `fork()` is ever adopted; the follow-up is filed then, not now.
+
+### MC-15205 — Svelte 5.61 behavior changes are met by test updates plus one ChatBody read, 2026-12-22
+
+Kind: scope cut
+
+CI on the first push found tests pinned to 5.57.3 behavior. Test-environment shim: only Svelte's own transition runtime sees `Element.prototype.animate` (zero-duration no-op), components still see it absent. D1 (focus teardown) and the lore teardown-scan tests now pin the 5.61 behavior; the translator Google row stubs fetch and drains its work. One app change: `ChatBody.svelte` reads `gatePending` in `sanitizeInput`, because 5.61 no longer re-runs a held derived on every upstream invalidation and a gate flip could leave a held streaming chunk with no timer. Deferred part: no audit of every derived for the old re-run quirk beyond a comment/keyword search (the investigation found no other candidate); a follow-up is filed only if a failure shows one.

@@ -26,3 +26,7 @@ Storage svelte/dbWriteHook suites pass; broader storage/dirty set 333/333 (coder
 - Staging: the working-copy contents of `patches/svelte-5.61.1/*` must be staged by name (the index held 5.57.3 blobs under the new names).
 - `-s ours` merge note: package.json differs from upstream (`5.61.1` exact, MC-15201).
 - Upstream triage T2 is the last port; lane A opens the `-s ours` merge PR after this merges.
+
+## Update after first CI run (2026-12-22)
+
+CI found tests pinned to 5.57.3 behavior (MC-15205): animate shim in vitest.setup.ts, D1 pin, lore teardown tests, translator fetch stub, and one app read in `ChatBody.svelte` (`gatePending` tracked in `sanitizeInput`; G-B2). Investigation reports are scratch (`%TEMP%\d2471\inv*`). Re-check of the delta by a fresh reviewer follows.
