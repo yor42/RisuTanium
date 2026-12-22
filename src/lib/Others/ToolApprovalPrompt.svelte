@@ -37,21 +37,25 @@
             : { text, clipped: false }
     }
 
+    // A card of an assistant folder grant names the folder and words its answers for that folder.
+    const grantCard = $derived(view.grantFolder !== undefined)
     // The this-reply button names what it allows: file deletes (of the workspace or of its folder), a workspace server's tools, changes in the workspace's folder, or (otherwise) file writes.
     const runLabel = $derived(
         view.runClass === 'workspace-delete' ? language.toolApprovalAllowRunDeletes
             : view.runClass === 'network-mcp' || view.runClass === 'stdio-call' ? language.toolApprovalAllowRunServer
-                : view.runClass === 'folder-write' ? language.toolApprovalAllowRunFileChanges
-                    : view.runClass === 'folder-delete' ? language.toolApprovalAllowRunDeletes
+                : view.runClass === 'folder-write' ? (grantCard ? language.toolApprovalAllowRunGrantChanges : language.toolApprovalAllowRunFileChanges)
+                    : view.runClass === 'folder-delete' ? (grantCard ? language.toolApprovalAllowRunGrantDeletes : language.toolApprovalAllowRunDeletes)
                         : language.toolApprovalAllowRunWrites,
     )
     // The always button of a folder card covers file changes or deletes in that folder, not one tool.
     const alwaysLabel = $derived(
-        view.runClass === 'folder-write' ? language.toolApprovalAllowAlwaysFileChanges
-            : view.runClass === 'folder-delete' ? language.toolApprovalAllowAlwaysFileDeletes
+        view.runClass === 'folder-write' ? (grantCard ? language.toolApprovalAllowAlwaysGrantChanges : language.toolApprovalAllowAlwaysFileChanges)
+            : view.runClass === 'folder-delete' ? (grantCard ? language.toolApprovalAllowAlwaysGrantDeletes : language.toolApprovalAllowAlwaysFileDeletes)
                 : language.toolApprovalAllowAlways,
     )
-    const changesNote = $derived(view.changeLimit === undefined ? '' : view.runClass === 'folder-delete' ? language.toolApprovalFileDeletesNote(view.changeLimit) : language.toolApprovalFileChangesNote(view.changeLimit))
+    const changesNote = $derived(view.changeLimit === undefined ? ''
+        : view.runClass === 'folder-delete' ? (grantCard ? language.toolApprovalGrantDeletesNote(view.changeLimit) : language.toolApprovalFileDeletesNote(view.changeLimit))
+            : grantCard ? language.toolApprovalGrantChangesNote(view.changeLimit) : language.toolApprovalFileChangesNote(view.changeLimit))
 
     // Run lines are untrusted names: each shows as one line even when a caller skipped the producer's normalising.
     const runLines = $derived(consentLabelLines(view.run))
@@ -75,6 +79,9 @@
             </div>
         {/if}
         <div class="min-w-0 text-sm text-textcolor2 break-all [overflow-wrap:anywhere]" data-tool-approval-server><bdi>{view.server}</bdi></div>
+        {#if view.grantFolder !== undefined}
+            <div class="min-w-0 text-sm text-textcolor [overflow-wrap:anywhere]" data-tool-approval-grant-folder>{language.toolApprovalGrantFolder} <bdi>{view.grantFolder}</bdi></div>
+        {/if}
         {#if view.action.length > 0}
             <div class="min-w-0 text-base text-textcolor whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-tool-approval-action>{#each view.action as part}{#if part.path}<bdi class="font-mono">{part.text}</bdi>{:else}{part.text}{/if}{/each}</div>
         {/if}
@@ -121,6 +128,9 @@
         <div class="text-sm text-textcolor2" role="note" data-tool-approval-cap-reached>{language.toolApprovalFileChangesLimitReached(view.capReached)}</div>
     {:else if view.changeLimit !== undefined && (view.offerRun || view.offerAlways)}
         <div class="text-sm text-textcolor2" role="note" data-tool-approval-file-changes-note>{changesNote}</div>
+        {#if grantCard && view.grantSession === true}
+            <div class="text-sm text-textcolor2" role="note" data-tool-approval-grant-session>{language.toolApprovalGrantSessionNote}</div>
+        {/if}
         {#if view.folder?.inPlaceTier && view.runClass === 'folder-write'}
             <div class="text-sm text-textcolor2" role="note" data-tool-approval-in-place-tier>{language.toolApprovalFileChangesInPlaceNote}</div>
         {/if}
