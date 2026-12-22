@@ -3,7 +3,7 @@
     import { getSavedConversation } from 'src/ts/process/utility/conversations/conversationStore'
     import { readIrisCardShapes, type DecidedIrisItem, type IrisCardsRead } from 'src/ts/process/utility/conversations/irisCards'
     import type { IrisCardRead } from 'src/ts/iris/irisCardLive'
-    import type { IrisCard } from 'src/ts/iris/irisSession.svelte'
+    import type { IrisCard } from 'src/ts/iris/irisCardView'
     import { changeCharOrAlert } from 'src/ts/characterPick'
     import { DBState, selIdState } from 'src/ts/stores.svelte'
     import IrisProposalCard from 'src/lib/Others/IrisProposalCard.svelte'

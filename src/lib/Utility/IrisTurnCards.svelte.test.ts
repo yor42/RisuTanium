@@ -147,6 +147,47 @@ describe('T26 the suggestion cards of a turn', () => {
         expect(root.querySelectorAll('button')).toHaveLength(0)
     })
 
+    // Compatibility guards for the layer that now shows these cards too: they pass before and after the side-chat layer, and
+    // fail when the proposal reaches the page as markup (M18) or Show more skips the review mark (M18b).
+    test('T23: a long background proposal stays literal text after Show more and creates no iframe, script or style', async () => {
+        const hostile = '<iframe src="x"></iframe><script>window.__pwn=1</script><style>body{display:none}</style>' + 'x'.repeat(2500)
+        seed(field({ backgroundEmbedding: hostile }))
+        const root = await show()
+        const more = root.querySelector<HTMLButtonElement>('[data-part="iris-proposal-toggle"][data-side="after"]')!
+        expect(more).not.toBeNull()
+        more.click()
+        flushSync()
+        expect(root.querySelector('iframe')).toBeNull()
+        expect(root.querySelector('script')).toBeNull()
+        expect(root.querySelector('style')).toBeNull()
+        expect(root.textContent).toContain('<iframe src="x">')
+        expect((window as unknown as { __pwn?: number }).__pwn).toBeUndefined()
+    })
+
+    test('T24: the tick waits for Show more on a long background and Apply waits for the tick; a short one needs no Show more', async () => {
+        seed(field({ backgroundEmbedding: 'y'.repeat(2500) }))
+        const root = await show()
+        const box = root.querySelector<HTMLInputElement>('[data-part="iris-background-confirm"] input')!
+        const apply = root.querySelector<HTMLButtonElement>('[data-part="iris-proposal-apply"]')!
+        expect(box.disabled).toBe(true)
+        expect(apply.disabled).toBe(true)
+        root.querySelector<HTMLButtonElement>('[data-part="iris-proposal-toggle"][data-side="after"]')!.click()
+        flushSync()
+        expect(box.disabled).toBe(false)
+        expect(apply.disabled).toBe(true)
+        box.click()
+        flushSync()
+        expect(apply.disabled).toBe(false)
+    })
+
+    test('T24: a short background proposal enables the tick at once', async () => {
+        seed(field({ backgroundEmbedding: '<p>short</p>' }))
+        const root = await show()
+        const box = root.querySelector<HTMLInputElement>('[data-part="iris-background-confirm"] input')!
+        expect(box.disabled).toBe(false)
+        expect(root.querySelector<HTMLButtonElement>('[data-part="iris-proposal-apply"]')!.disabled).toBe(true)
+    })
+
     test('proposed markup is shown as escaped text and creates no element', async () => {
         seed(field({ description: '<img src=x onerror="window.__pwn=1"><b>bold</b>' }))
         const root = await show()

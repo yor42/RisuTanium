@@ -117,6 +117,7 @@
     import { hybridEntryVisible, takeUtilityLanding } from './hybridEntry'
     import { utilityOpen } from './utilityGate'
     import { holdUtilityQuestions } from './utilityQuestions.svelte'
+    import { showSideChatLayer } from '../SideChat/sideChatLayerState.svelte'
     import { utilityDraft } from './utilityDraft.svelte'
     import WorkspaceManager from './WorkspaceManager.svelte'
     import WorkspacePicker from './WorkspacePicker.svelte'
@@ -198,6 +199,8 @@
     const shownChoice = $derived(boundAssistantId === null ? utilitySelection.presetId : ASSISTANT_PREFIX + boundAssistantId)
     const running = $derived(utilityConversation.runId !== null)
     const saved = $derived(isUtilityConversationSaved())
+    // The screen never continues a side chat: while one is open it shows a notice and a way to its own layer instead of the composer.
+    const sideChatOpen = $derived(utilityConversation.sideChat.kind !== 'none')
     // A reminder belongs to a saved conversation only; the editor closes when that conversation changes or is not saved.
     const conversationId = $derived(getUtilityConversationId())
     // A reading belongs to the conversation, assistant and mode it was started in; a change of any of them ends it, and so does
@@ -779,7 +782,7 @@
                         <div class="text-textcolor2" data-testid="utility-turn-stopped">{language.utility.stopped}</div>
                     {:else if turn.state === 'failed'}
                         <div class="text-draculared" role="alert" data-testid="utility-turn-error">{language.utility.failedPrefix} {turn.error}</div>
-                        {#if turn.capped !== undefined && index === utilityConversation.turns.length - 1}
+                        {#if turn.capped !== undefined && index === utilityConversation.turns.length - 1 && !sideChatOpen}
                             <!-- The shared Button takes no test id, so this is the outlined Button's markup. -->
                             <button
                                 class="mt-2 min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
@@ -864,8 +867,15 @@
         </div>
 
         <span id="utility-input-label" class="sr-only">{language.utility.messagePlaceholder}</span>
+        {#if sideChatOpen}
+            <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2" data-testid="utility-side-chat-notice">
+                <span>{language.utility.sideChatElsewhere}</span>
+                <Button className="min-h-11" styled="outlined" onclick={showSideChatLayer}>{language.utility.sideChatOpen}</Button>
+            </div>
+        {:else}
         <AppDataReadingChip shown={boundView?.readsAppData === true} />
-        {#if pinnedSkill !== null}
+        {/if}
+        {#if pinnedSkill !== null && !sideChatOpen}
             <div class="flex items-center gap-2 text-sm text-textcolor2" data-testid="utility-skill-pin">
                 <span>{fillLang(language.utility.slash.skillChip, { name: pinnedSkill })}</span>
                 <button
@@ -876,6 +886,7 @@
                 >&times;</button>
             </div>
         {/if}
+        {#if !sideChatOpen}
         <div class="relative w-full">
             <SlashSuggest
                 bind:this={slash}
@@ -905,6 +916,7 @@
                 onkeydown={(event) => { slash?.handleKey(event) }}
             ></textarea>
         </div>
+        {/if}
 
         {#if showWriting}
             <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2">
@@ -913,7 +925,9 @@
             </div>
         {/if}
         <div class="flex flex-wrap items-center gap-2">
-            {#if running}
+            {#if sideChatOpen}
+                <!-- No Send or Stop: a side chat is continued only in its layer. -->
+            {:else if running}
                 <Button className="min-h-11" styled="danger" onclick={stopUtility}>{language.utility.stop}</Button>
             {:else}
                 <Button className="min-h-11" disabled={!canSend} onclick={send}>{language.utility.send}</Button>
@@ -921,8 +935,10 @@
             <Button className="min-h-11" styled="outlined" onclick={startNew}>{language.utility.newConversation}</Button>
             <Button className="min-h-11" styled="outlined" disabled={utilityConversation.turns.length === 0} onclick={copyMarkdown}>{language.utility.copyMarkdown}</Button>
             <Button className="min-h-11" styled="outlined" disabled={utilityConversation.turns.length === 0} onclick={saveMarkdown}>{language.utility.saveMarkdown}</Button>
-            <Button className="min-h-11" styled="outlined" disabled={!saved} ariaPressed={reminderOpen} onclick={() => { reminderFor = reminderOpen ? null : conversationId }}>{language.reminders.remindMe}</Button>
-            {#if runsAvailable}
+            {#if !sideChatOpen}
+                <Button className="min-h-11" styled="outlined" disabled={!saved} ariaPressed={reminderOpen} onclick={() => { reminderFor = reminderOpen ? null : conversationId }}>{language.reminders.remindMe}</Button>
+            {/if}
+            {#if runsAvailable && !sideChatOpen}
                 <Button className="min-h-11" styled="outlined" disabled={!saved} ariaPressed={scheduleOpen} onclick={() => { scheduleFor = scheduleOpen ? null : conversationId }}>{language.scheduledRuns.schedule}</Button>
             {/if}
             {#if notice}
@@ -932,10 +948,10 @@
                 {/if}
             {/if}
         </div>
-        {#if reminderOpen}
+        {#if reminderOpen && !sideChatOpen}
             <ReminderEditor conversationId={conversationId} onclose={() => { reminderFor = null }} />
         {/if}
-        {#if scheduleOpen}
+        {#if scheduleOpen && !sideChatOpen}
             <ScheduleRunCard conversationId={conversationId} onclose={() => { scheduleFor = null }} />
         {/if}
     </div>

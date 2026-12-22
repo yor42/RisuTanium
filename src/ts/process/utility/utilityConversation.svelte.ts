@@ -284,6 +284,12 @@ export interface UtilityConversationState {
      * Changes only together with conversationId.
      */
     sideChat: SideChatRead
+    /**
+     * True when the user cleared the reading of the open character side chat: its sends then carry no app-data target.
+     * Memory only, never in a record; false after every change of `conversationId`; written only by
+     * `setSideChatTargetCleared` and those resets (a test may set it directly as the seam).
+     */
+    sideChatTargetCleared: boolean
     /** The tool steps of the current run, in call order. Emptied when a turn is sent and by New. */
     steps: ToolStep[]
     /** Which instruction files fed the current run (no text), or null when it has no workspace or has not read them yet. Cleared with steps. */
@@ -343,6 +349,7 @@ export const utilityConversation: UtilityConversationState = $state({
     workspaceId: null,
     assistantId: null,
     sideChat: { kind: 'none' },
+    sideChatTargetCleared: false,
     steps: [],
     instructions: null,
     serverNotices: [],
@@ -507,6 +514,20 @@ export function isUtilityWorkspaceLocked(): boolean {
 export function getUtilitySideChat(): SideChatRead {
     const current = utilityConversation.sideChat
     return copySideChatRead(current)
+}
+
+/**
+ * Sets or lifts the clear of the open character side chat's reading, and says whether it wrote. It refuses (false, no
+ * write) unless the open conversation is a character side chat with no send preparing and no run live, so no tap can change
+ * the flag between a Send and its read of it.
+ */
+export function setSideChatTargetCleared(cleared: boolean): boolean {
+    const open = utilityConversation.sideChat
+    if (open.kind !== 'key' || open.key.k !== 'character' || utilityConversation.preparing || utilityConversation.runId !== null) {
+        return false
+    }
+    utilityConversation.sideChatTargetCleared = cleared
+    return true
 }
 
 function copySideChatRead(read: SideChatRead): SideChatRead {
@@ -1234,6 +1255,7 @@ function clearOpenConversation(): void {
     utilityConversation.workspaceId = null
     utilityConversation.assistantId = null
     utilityConversation.sideChat = { kind: 'none' }
+    utilityConversation.sideChatTargetCleared = false
     utilityConversation.steps = []
     utilityConversation.instructions = null
     utilityConversation.serverNotices = []
@@ -1873,12 +1895,14 @@ async function runSendWith(
     // a binding that no longer resolves is cleared for good. The epoch read with it lets the run drop the target the moment the binding changes.
     // A side chat or an Iris-history record takes its target from the record, never from the selection or the binding: the saved
     // record's own members when it is saved, else the transient state (a first send creates the record later in this stretch).
+    // The user's clear of a character side chat's reading is read here once, in the same stretch: it never changes this run's target afterwards.
+    const targetCleared = utilityConversation.sideChatTargetCleared
     let appDataTargetAtStart: ReturnType<typeof appDataTargetOfEntry>
     let readingEpochAtStart: number | null = null
     const savedNow = getSavedConversation(conversationId)
     const recordTarget = savedNow !== undefined
-        ? recordTargetOf(readSideChatKey(savedNow.record), Object.hasOwn(savedNow.record, 'importedFrom'))
-        : recordTargetOf(utilityConversation.sideChat, false)
+        ? recordTargetOf(readSideChatKey(savedNow.record), Object.hasOwn(savedNow.record, 'importedFrom'), targetCleared)
+        : recordTargetOf(utilityConversation.sideChat, false, targetCleared)
     if (recordTarget.kind === 'character') {
         appDataTargetAtStart = appDataTargetOfEntry(appDataTargetOfChaId(recordTarget.chaId) ?? undefined)
     } else if (recordTarget.kind === 'none') {
@@ -2995,6 +3019,7 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     utilityConversation.assistantId = binding.kind === 'bound' ? binding.id : null
     // Always taken from the record, as a copy: a previous side chat's key never survives an open, and an unreadable key stays a side chat.
     utilityConversation.sideChat = copySideChatRead(readSideChatKey(target.record))
+    utilityConversation.sideChatTargetCleared = false
     showRecordOf(target)
     invalidateSpeech('opened')
     return 'opened'

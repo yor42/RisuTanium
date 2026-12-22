@@ -4,7 +4,7 @@
     import { language } from "src/lang";
     import { fillLang } from "src/lang/fill";
     import { escapeForApproval } from "src/ts/process/mcp/risuaccess/writeApproval";
-    import type { IrisCard } from "src/ts/iris/irisSession.svelte";
+    import type { IrisCard } from "src/ts/iris/irisCardView";
     import type { IrisPersona } from "src/ts/iris/irisPersona";
     import { isListProposal } from "src/ts/iris/irisListKind";
     import { isScriptProposal } from "src/ts/iris/irisScriptKind";

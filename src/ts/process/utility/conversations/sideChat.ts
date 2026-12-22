@@ -51,13 +51,15 @@ export function earlierSideChatIds(list: readonly Conversation[]): string[] {
 
 export type SideChatSubject =
     | { kind: 'character', chaId: string, removed: boolean }
-    | { kind: 'group', id: string }
+    | { kind: 'group', id: string, removed: boolean }
     | { kind: 'general' }
     | { kind: 'unreadable' }
 
-/** What a side chat is about, for display only; null for a record that is not a side chat. `removed` is true when no slot, trashed or not, holds the chaId. */
-export function sideChatSubjectOf(conversation: Conversation, slots: readonly (SideChatSlot | null | undefined)[]): SideChatSubject | null {
-    const read = readSideChatKey(conversation.record)
+/**
+ * What a side chat is about, for display only; null when `read` is not a side chat. `removed` is true when no slot,
+ * trashed or not, holds the chaId (character) or the group id (group).
+ */
+export function sideChatSubjectOfKey(read: SideChatRead, slots: readonly (SideChatSlot | null | undefined)[]): SideChatSubject | null {
     if (read.kind === 'none') {
         return null
     }
@@ -67,11 +69,14 @@ export function sideChatSubjectOf(conversation: Conversation, slots: readonly (S
     if (read.key.k === 'general') {
         return { kind: 'general' }
     }
-    if (read.key.k === 'group') {
-        return { kind: 'group', id: read.key.id }
-    }
-    const chaId = read.key.id
-    return { kind: 'character', chaId, removed: !slots.some(slot => slot?.chaId === chaId) }
+    const id = read.key.id
+    const removed = !slots.some(slot => slot?.chaId === id)
+    return read.key.k === 'group' ? { kind: 'group', id, removed } : { kind: 'character', chaId: id, removed }
+}
+
+/** What a side chat record is about, for display only; null for a record that is not a side chat. */
+export function sideChatSubjectOf(conversation: Conversation, slots: readonly (SideChatSlot | null | undefined)[]): SideChatSubject | null {
+    return sideChatSubjectOfKey(readSideChatKey(conversation.record), slots)
 }
 
 export type RecordTarget = { kind: 'rule' } | { kind: 'none' } | { kind: 'character', chaId: string }
@@ -79,11 +84,12 @@ export type RecordTarget = { kind: 'rule' } | { kind: 'none' } | { kind: 'charac
 /**
  * Which character a send's app-data reads are aimed at, from the record alone: a character key names its character, a
  * group, general or unreadable key names none, and an Iris-history record names none either. Only a record that is
- * neither a side chat nor imported follows the selection rule.
+ * neither a side chat nor imported follows the selection rule. `targetCleared` (the user's clear of the open side chat's
+ * reading) turns a character key into none; every other branch ignores it, so the selection rule is never affected.
  */
-export function recordTargetOf(read: SideChatRead, importedFromPresent: boolean): RecordTarget {
+export function recordTargetOf(read: SideChatRead, importedFromPresent: boolean, targetCleared: boolean): RecordTarget {
     if (read.kind === 'key') {
-        return read.key.k === 'character' ? { kind: 'character', chaId: read.key.id } : { kind: 'none' }
+        return read.key.k === 'character' && !targetCleared ? { kind: 'character', chaId: read.key.id } : { kind: 'none' }
     }
     if (read.kind === 'unreadable' || importedFromPresent) {
         return { kind: 'none' }

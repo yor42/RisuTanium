@@ -8,10 +8,10 @@ vi.mock('../../ts/stores.svelte', () => {
     const chatPanelStore = $state([{ id: 'panel', pluginName: 'Plugin', html: '<b>Panel</b>' }])
     return { DBState, additionalFloatingActionButtons, chatPanelStore }
 })
-vi.mock('../../lang', () => ({ language: { chatShellJumpLatest: 'Jump to latest', chatShellNewCount: (count: number) => `${count} new`, chatShellJumpLatestWithNew: (jump: string, n: string) => `${jump}, ${n}`, iris: { open: 'Open Iris', assistantOpen: 'Open assistant' } } }))
+vi.mock('../../lang', () => ({ language: { chatShellJumpLatest: 'Jump to latest', chatShellNewCount: (count: number) => `${count} new`, chatShellJumpLatestWithNew: (jump: string, n: string) => `${jump}, ${n}`, iris: { open: 'Open Iris', assistantOpen: 'Open assistant' }, utility: { sideChatOpen: 'Open side chat' } } }))
 vi.mock('../Others/PluginDefinedIcon.svelte', () => ({ default: () => ({}) }))
 
-async function render(props: { visible: boolean, count: number, onclick: () => void, iris?: (() => void) | null, irisPersona?: 'iris' | 'plain', onheight?: (px: number) => void }) {
+async function render(props: { visible: boolean, count: number, onclick: () => void, iris?: (() => void) | null, sideChat?: boolean, irisPersona?: 'iris' | 'plain', onheight?: (px: number) => void }) {
     const { default: ShellFloatingButtons } = await import('./ShellFloatingButtons.svelte')
     const target = document.createElement('div')
     const app = mount(ShellFloatingButtons, { target, props })
@@ -85,6 +85,18 @@ describe('ShellFloatingButtons', () => {
             expect(button?.getAttribute('aria-label')).toBe('Open Iris')
             expect(button?.getAttribute('title')).toBe('Open Iris')
             await unmount(other.app)
+        }
+    })
+    test('T20: the side-chat handle is named "Open side chat" whatever the voice, and keeps the handle part', async () => {
+        for (const irisPersona of ['iris' as const, 'plain' as const]) {
+            const iris = vi.fn()
+            const { target, app } = await render({ visible: false, count: 0, onclick: vi.fn(), iris, sideChat: true, irisPersona })
+            const handle = target.querySelector<HTMLButtonElement>('[data-part="chat-iris-handle"]')
+            expect(handle?.getAttribute('aria-label')).toBe('Open side chat')
+            expect(handle?.getAttribute('title')).toBe('Open side chat')
+            handle?.click()
+            expect(iris).toHaveBeenCalledOnce()
+            await unmount(app)
         }
     })
     test('guard: without the opener there is no handle, and the plugin actions still render', async () => {
