@@ -5,6 +5,8 @@
 //! - `store`: `<noBackupFilesDir>/.folder-roots.saf.json`, strict and keep-unreadable.
 //! - `key`: the opaque `saf:<hex>` key of a tree, frozen by golden vectors.
 //! - `uri`: the one place a document URI is built, with Android's own encoding.
+//! - `folder_fs`: the Android folder reads, `walk.rs` over a tree, checked before and after.
+//! - `measure_release` (measurement builds): releases a folder's persisted grants on demand.
 //! - `tree_io`: the read verbs of a granted tree (`TreeIo`) and the Kotlin error map.
 //! - `refuse`: the pure refusals of a picked tree, run before anything is taken.
 //! - `authority`: pick, forget, retain, forget_all, sweep and check under one lock.
@@ -20,7 +22,10 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 pub(crate) mod authority;
+pub(crate) mod folder_fs;
 pub(crate) mod key;
+#[cfg(feature = "measure")]
+pub(crate) mod measure_release;
 pub(crate) mod plugin;
 pub(crate) mod refuse;
 #[cfg(feature = "measure")]
@@ -41,6 +46,8 @@ mod tests;
 mod tests_authority;
 #[cfg(test)]
 mod tests_plugin;
+#[cfg(test)]
+mod tests_read;
 #[cfg(test)]
 mod tests_refuse;
 #[cfg(test)]

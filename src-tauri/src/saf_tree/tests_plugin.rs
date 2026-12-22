@@ -28,6 +28,8 @@ use super::store::STORE_FILE_NAME;
 use super::tree_io::{Grants, KotlinKind, Picker, PickerAnswer, TreeErr, TreeIo};
 use super::wire::{self, CallError, RowReply};
 use super::EXTERNAL_STORAGE_AUTHORITY;
+use crate::folder_fs::sync_fence::Fence;
+use crate::folder_fs::walk::{self, WalkCaps};
 use crate::folder_fs::Code;
 
 const AUTH: &str = EXTERNAL_STORAGE_AUTHORITY;
@@ -438,7 +440,27 @@ struct World {
     root_gone: bool,
     root_is_file: bool,
     take_fails: bool,
+    /// `list` calls answered so far.
+    lists: usize,
+    /// What the provider does right after answering its n-th `list`.
+    after_list: Option<(usize, AfterList)>,
 }
+
+/// A change of the provider's world, made while a read is running.
+#[derive(Clone, Copy)]
+enum AfterList {
+    /// The tree leaves the persisted list, as `releasePersistable` does; lists keep answering.
+    DropGrant,
+    /// The root document is gone: every later `list` and the root query answer not found.
+    RemoveRoot,
+}
+
+/// The directories of the synthetic tree a `list` serves, as (document id, children).
+const TREE_DOCS: [(&str, &[(&str, bool)]); 3] = [
+    ("primary:Notes", &[("a.txt", false), ("d1", true), ("d2", true)]),
+    ("primary:Notes/d1", &[("b.txt", false)]),
+    ("primary:Notes/d2", &[("c.txt", false)]),
+];
 
 /// A provider that keeps its persisted list as the OS does: exact strings, taken and
 /// released by name.
@@ -497,6 +519,40 @@ impl Transport for Provider {
                 } else {
                     Ok(dir_row("primary:Notes", "Notes"))
                 }
+            }
+            "list" => {
+                world.lists += 1;
+                if world.root_gone {
+                    return Err(CallError::Kotlin(KotlinKind::FileNotFound));
+                }
+                let doc = args
+                    .get("docUri")
+                    .and_then(Value::as_str)
+                    .and_then(|uri| uri.split("/document/").nth(1))
+                    .map(percent_decode)
+                    .unwrap_or_default();
+                let answer = match TREE_DOCS.iter().find(|(id, _)| *id == doc) {
+                    Some((id, children)) => {
+                        let rows: Vec<Value> = children
+                            .iter()
+                            .map(|(name, is_dir)| {
+                                let child = format!("{id}/{name}");
+                                if *is_dir { dir_row(&child, name) } else { file_row(&child, name, 4, 1) }
+                            })
+                            .collect();
+                        Ok(json!({ "rows": rows }))
+                    }
+                    None => Err(CallError::Kotlin(KotlinKind::FileNotFound)),
+                };
+                if let Some((at, change)) = world.after_list {
+                    if world.lists == at {
+                        match change {
+                            AfterList::DropGrant => world.persisted.retain(|held| held != TREE_URI),
+                            AfterList::RemoveRoot => world.root_gone = true,
+                        }
+                    }
+                }
+                answer
             }
             _ => Err(CallError::Kotlin(KotlinKind::Io)),
         }
@@ -579,7 +635,7 @@ fn picked(uri: &str, flags: i64) -> Result<Value, CallError> {
 fn a_pick_binds_the_tree_through_the_wire_and_the_page_gets_only_a_canon_and_a_label() {
     let rig = rig();
     rig.provider.world().picks.push_back(picked(TREE_URI, 3));
-    let reply = run(super::plugin::pick(rig.handle())).expect("the pick binds");
+    let reply = run(super::plugin::pick(rig.handle(), None)).expect("the pick binds");
     let PickReply::Picked { canon, label } = reply else { panic!("a bound tree") };
     assert!(canon.starts_with("saf:") && canon.len() == 36, "{canon}");
     assert_eq!(label, "Notes");
@@ -591,7 +647,7 @@ fn a_pick_binds_the_tree_through_the_wire_and_the_page_gets_only_a_canon_and_a_l
 
     // The same tree again is an overlap with its own row and takes nothing twice.
     rig.provider.world().picks.push_back(picked(TREE_URI, 3));
-    assert_eq!(run(super::plugin::pick(rig.handle())), Err(Code::Overlap));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::Overlap));
     assert_eq!(rig.provider.calls("takePersistable"), 1);
 
     // The bound folder checks out through the plugin, then forget releases the exact entry.
@@ -606,20 +662,20 @@ fn a_pick_binds_the_tree_through_the_wire_and_the_page_gets_only_a_canon_and_a_l
 fn a_cancelled_pick_and_a_refused_pick_leave_nothing_behind() {
     let rig = rig();
     rig.provider.world().picks.push_back(Ok(json!({ "cancelled": true })));
-    assert_eq!(run(super::plugin::pick(rig.handle())), Ok(PickReply::Cancelled));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Ok(PickReply::Cancelled));
     assert!(!rig.store().exists());
 
     // A volume root is refused before anything is taken.
     rig.provider.world().picks.push_back(picked("content://com.android.externalstorage.documents/tree/primary%3A", 3));
-    assert_eq!(run(super::plugin::pick(rig.handle())), Err(Code::DriveRoot));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::DriveRoot));
     // Flags without both rights are refused as unverifiable.
     rig.provider.world().picks.push_back(picked(TREE_URI, 1));
-    assert_eq!(run(super::plugin::pick(rig.handle())), Err(Code::Unverifiable));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::Unverifiable));
     // A malformed picker reply is `io`, and so is a picker that failed.
     rig.provider.world().picks.push_back(Ok(json!({ "uri": 5 })));
-    assert_eq!(run(super::plugin::pick(rig.handle())), Err(Code::Io));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::Io));
     rig.provider.world().picks.push_back(Err(CallError::Kotlin(KotlinKind::Io)));
-    assert_eq!(run(super::plugin::pick(rig.handle())), Err(Code::Io));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::Io));
     assert_eq!(rig.provider.calls("takePersistable"), 0);
     assert!(rig.provider.world().persisted.is_empty());
 }
@@ -629,7 +685,7 @@ fn a_failed_take_refuses_the_pick_as_unverifiable() {
     let rig = rig();
     rig.provider.world().take_fails = true;
     rig.provider.world().picks.push_back(picked(TREE_URI, 3));
-    assert_eq!(run(super::plugin::pick(rig.handle())), Err(Code::Unverifiable));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::Unverifiable));
     assert!(!rig.store().exists());
 }
 
@@ -639,7 +695,7 @@ fn an_unusable_store_refuses_before_the_picker_opens() {
         let rig = rig();
         fs::write(rig.store(), bytes).unwrap();
         rig.provider.world().picks.push_back(picked(TREE_URI, 3));
-        assert_eq!(run(super::plugin::pick(rig.handle())), Err(Code::NotSaved));
+        assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::NotSaved));
         assert_eq!(rig.provider.calls("pick"), 0, "the picker never opened");
         assert_eq!(fs::read(rig.store()).unwrap(), bytes, "the unreadable file is kept byte for byte");
         assert_eq!(precheck_store(&rig.store()), Err(Code::NotSaved));
@@ -653,7 +709,7 @@ fn a_store_that_cannot_be_read_answers_io_and_check_root_follows_the_same_split(
     // A directory where the file belongs: a read error other than "not found".
     fs::create_dir_all(rig.store()).unwrap();
     rig.provider.world().picks.push_back(picked(TREE_URI, 3));
-    assert_eq!(run(super::plugin::pick(rig.handle())), Err(Code::Io));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::Io));
     assert_eq!(rig.provider.calls("pick"), 0);
     assert_eq!(precheck_store(&rig.store()), Err(Code::Io));
     assert_eq!(run(super::plugin::check(rig.handle(), unknown.into())), Err(Code::Io));
@@ -675,7 +731,7 @@ fn a_no_backup_dir_outside_the_data_dir_is_io_and_nothing_is_written() {
     let outside = std::env::temp_dir().join(format!("risu-saf-outside-{}", uuid::Uuid::new_v4().simple()));
     rig.provider.world().no_backup = outside.to_string_lossy().into_owned();
     rig.provider.world().picks.push_back(picked(TREE_URI, 3));
-    assert_eq!(run(super::plugin::pick(rig.handle())), Err(Code::Io));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::Io));
     assert_eq!(rig.provider.calls("pick"), 0, "no picker without a store");
     assert!(!outside.exists());
 
@@ -692,11 +748,11 @@ fn a_failed_call_to_no_backup_dir_is_io_and_is_not_cached() {
     let rig = rig();
     rig.provider.world().no_backup = String::new();
     rig.provider.world().picks.push_back(picked(TREE_URI, 3));
-    assert_eq!(run(super::plugin::pick(rig.handle())), Err(Code::Io));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::Io));
     // The plugin answers properly the next time: the failure was not remembered.
     rig.provider.world().no_backup = rig.no_backup.to_string_lossy().into_owned();
     rig.provider.world().picks.push_back(picked(TREE_URI, 3));
-    assert!(run(super::plugin::pick(rig.handle())).is_ok());
+    assert!(run(super::plugin::pick(rig.handle(), None)).is_ok());
 }
 
 #[test]
@@ -704,7 +760,7 @@ fn an_unavailable_plugin_answers_folder_unsupported_everywhere() {
     let scratch = Scratch::new();
     let app = mock_app(&scratch, None);
     let handle = app.handle().clone();
-    assert_eq!(run(super::plugin::pick(handle.clone())), Err(Code::FolderUnsupported));
+    assert_eq!(run(super::plugin::pick(handle.clone(), None)), Err(Code::FolderUnsupported));
     assert_eq!(run(super::plugin::retain(handle.clone(), Vec::new())), Err(Code::FolderUnsupported));
     assert_eq!(run(super::plugin::forget(handle.clone(), "saf:x".into())), Err(Code::FolderUnsupported));
     assert_eq!(run(super::plugin::forget_all(handle.clone())), Err(Code::FolderUnsupported));
@@ -719,14 +775,14 @@ fn off_android_the_plugin_registers_an_unavailable_state() {
     context.config_mut().app.app_directories_override = Some(AppDirectoriesOverride::Root(scratch.0.join("data")));
     let app = mock_builder().plugin(super::plugin::init::<MockRuntime>()).build(context).expect("the mock app builds");
     assert!(app.try_state::<SafState>().is_some(), "setup manages the state");
-    assert_eq!(run(super::plugin::pick(app.handle().clone())), Err(Code::FolderUnsupported));
+    assert_eq!(run(super::plugin::pick(app.handle().clone(), None)), Err(Code::FolderUnsupported));
 }
 
 #[test]
 fn forget_all_and_retain_reach_the_provider_through_the_plugin() {
     let rig = rig();
     rig.provider.world().picks.push_back(picked(TREE_URI, 3));
-    let PickReply::Picked { canon, .. } = run(super::plugin::pick(rig.handle())).unwrap() else { panic!("bound") };
+    let PickReply::Picked { canon, .. } = run(super::plugin::pick(rig.handle(), None)).unwrap() else { panic!("bound") };
 
     // Retaining the bound canon changes nothing; retaining nothing unbinds and releases.
     run(super::plugin::retain(rig.handle(), vec![canon.clone()])).unwrap();
@@ -736,7 +792,7 @@ fn forget_all_and_retain_reach_the_provider_through_the_plugin() {
     assert_eq!(run(super::plugin::check(rig.handle(), canon)), Err(Code::NotConsented));
 
     rig.provider.world().picks.push_back(picked(TREE_URI, 3));
-    run(super::plugin::pick(rig.handle())).unwrap();
+    run(super::plugin::pick(rig.handle(), None)).unwrap();
     run(super::plugin::forget_all(rig.handle())).unwrap();
     assert!(rig.provider.world().persisted.is_empty());
 }
@@ -1061,4 +1117,125 @@ fn no_capability_names_saf_tree() {
         }
     }
     assert!(scanned >= 4, "the scan read the capability files: {scanned}");
+}
+
+// ---------------------------------------------------------------------------
+// The read entry and the pick that re-binds (S2a)
+// ---------------------------------------------------------------------------
+
+fn walk_everything(
+    handle: tauri::AppHandle<MockRuntime>,
+    canon: String,
+) -> Result<Vec<String>, Code> {
+    run(super::plugin::read(handle, canon, |fs| {
+        let caps = WalkCaps { max_files: 5000, max_bytes: 32 * 1024 * 1024, ms: 5000 };
+        let reply = walk::walk_fenced(fs, fs.root_path(), "", caps, false, &Fence::Open)?;
+        Ok(reply.files.into_iter().map(|file| file.rel).collect())
+    }))
+}
+
+fn bound(rig: &Rig) -> String {
+    rig.provider.world().picks.push_back(picked(TREE_URI, 3));
+    let PickReply::Picked { canon, .. } = run(super::plugin::pick(rig.handle(), None)).expect("the pick binds") else {
+        panic!("a bound tree")
+    };
+    canon
+}
+
+#[test]
+fn a_read_walks_the_tree_through_the_real_composition() {
+    let rig = rig();
+    let canon = bound(&rig);
+    assert_eq!(walk_everything(rig.handle(), canon), Ok(vec!["a.txt".to_owned(), "d1/b.txt".to_owned(), "d2/c.txt".to_owned()]));
+}
+
+#[test]
+fn a_grant_released_while_lists_keep_answering_is_root_revoked_with_no_entries() {
+    let rig = rig();
+    let canon = bound(&rig);
+    rig.provider.world().after_list = Some((2, AfterList::DropGrant));
+    assert_eq!(walk_everything(rig.handle(), canon), Err(Code::RootRevoked));
+    assert!(rig.provider.calls("list") >= 3, "the walk went on after the release, so only the recheck saw it");
+}
+
+#[test]
+fn a_root_removed_while_the_walk_runs_is_root_missing_with_no_entries() {
+    let rig = rig();
+    let canon = bound(&rig);
+    rig.provider.world().after_list = Some((2, AfterList::RemoveRoot));
+    assert_eq!(walk_everything(rig.handle(), canon), Err(Code::RootMissing));
+}
+
+#[test]
+fn a_canon_with_no_row_is_not_consented_and_reaches_no_provider_list() {
+    let rig = rig();
+    let unknown = "saf:00000000000000000000000000000000".to_owned();
+    assert_eq!(walk_everything(rig.handle(), unknown), Err(Code::NotConsented));
+    assert_eq!(rig.provider.calls("list"), 0);
+    let canon = bound(&rig);
+    run(super::plugin::forget(rig.handle(), canon.clone())).unwrap();
+    assert_eq!(walk_everything(rig.handle(), canon), Err(Code::NotConsented));
+    assert_eq!(rig.provider.calls("list"), 0);
+}
+
+#[test]
+fn a_pick_with_replacing_re_binds_the_folder_it_names_and_nothing_else() {
+    let rig = rig();
+    let canon = bound(&rig);
+    let rows = || match super::store::load(&rig.store()) {
+        super::store::Load::Loaded(rows) => rows.len(),
+        other => panic!("a readable store: {other:?}"),
+    };
+
+    // Without `replacing` the same tree is an overlap with its own row: no take, no release.
+    rig.provider.world().picks.push_back(picked(TREE_URI, 3));
+    assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::Overlap));
+    assert_eq!((rig.provider.calls("takePersistable"), rig.provider.calls("releasePersistable")), (1, 0));
+
+    // With the row's own canon the pick re-binds it: same canon, one row, the grant still held.
+    rig.provider.world().picks.push_back(picked(TREE_URI, 3));
+    let reply = run(super::plugin::pick(rig.handle(), Some(canon.clone()))).expect("the re-pick binds");
+    assert_eq!(reply, PickReply::Picked { canon: canon.clone(), label: "Notes".to_owned() });
+    assert_eq!(rows(), 1);
+    assert_eq!(rig.provider.world().persisted, vec![TREE_URI.to_owned()]);
+    assert_eq!((rig.provider.calls("takePersistable"), rig.provider.calls("releasePersistable")), (1, 0));
+
+    // A `replacing` that is not a well-formed canon is invalid before the picker opens.
+    let picks_before = rig.provider.calls("pick");
+    for bad in ["C:\\x", "saf:xyz", "saf:00000000000000000000000000000000x", ""] {
+        rig.provider.world().picks.push_back(picked(TREE_URI, 3));
+        assert_eq!(run(super::plugin::pick(rig.handle(), Some(bad.to_owned()))), Err(Code::Invalid), "{bad:?}");
+    }
+    assert_eq!(rig.provider.calls("pick"), picks_before, "the picker never opened");
+}
+
+#[cfg(feature = "measure")]
+#[test]
+fn the_measure_release_drops_the_grant_and_keeps_the_row() {
+    let rig = rig();
+    let canon = bound(&rig);
+    assert_eq!(run(super::plugin::measure_release(rig.handle(), canon.clone())), Ok(0));
+    assert!(rig.provider.world().persisted.is_empty());
+    assert_eq!(run(super::plugin::check(rig.handle(), canon.clone())), Err(Code::RootRevoked), "the row stays");
+
+    // A canon with no honoured row releases nothing.
+    rig.provider.world().persisted.push(TREE_URI.to_owned());
+    let unknown = "saf:00000000000000000000000000000000".to_owned();
+    assert_eq!(run(super::plugin::measure_release(rig.handle(), unknown)), Ok(1));
+    assert_eq!(rig.provider.world().persisted.len(), 1);
+}
+#[test]
+fn forget_all_over_an_unusable_store_lets_the_next_pick_open_the_picker() {
+    for bytes in [&b"not json"[..], br#"{"v":2,"trees":[]}"#] {
+        let rig = rig();
+        fs::write(rig.store(), bytes).unwrap();
+        rig.provider.world().picks.push_back(picked(TREE_URI, 3));
+        assert_eq!(run(super::plugin::pick(rig.handle(), None)), Err(Code::NotSaved));
+        assert_eq!(rig.provider.calls("pick"), 0, "the picker stays closed over an unusable store");
+
+        run(super::plugin::forget_all(rig.handle())).expect("forget all replaces the unusable store");
+        let reply = run(super::plugin::pick(rig.handle(), None)).expect("the next pick binds");
+        assert!(matches!(reply, PickReply::Picked { .. }));
+        assert_eq!(rig.provider.calls("pick"), 1, "the picker opened once");
+    }
 }
