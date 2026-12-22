@@ -361,6 +361,28 @@ if (Want 'P5') {
     $r = Invoke-Confirm $F @($fxTree) @{ FAKE_DROP_B = 'tb' }
     Test-Result 'P5 status 0 with no tree-button bounds line: 3, PICK-LOCK, no tap' ($r.rc -eq '3' -and (Test-NoTap) -and (Test-Locked)) ('-> ' + $r.rc)
 }
+# AL: the save-bar button worded ALLOW ACCESS TO "NAME" (Note 9 phone 2; the dump escapes the quotes as &quot;) is pressed like the other wording (#2683).
+function New-AllowLabel([string]$name) { 'ALLOW ACCESS TO &quot;' + $name.ToUpperInvariant() + '&quot;' }
+$fxAl = Write-Dump 'al' (Get-TreeBody $F (New-AllowLabel $F))
+$fxAlOther = Write-Dump 'alother' (Get-TreeBody $F (New-AllowLabel 'adbg-synth-other'))
+$fxAlBoth = New-Tree 'alboth' $F $F
+$alBothSave = (Get-Content $fxAlBoth -Raw) -replace '</hierarchy>', ((N '' ($dui + ':id/container_save') 'android.view.ViewGroup' '[0,1964][1080,2094]' (N '' '' 'android.widget.LinearLayout' '[0,1964][1080,2094]' (N (New-AllowLabel $F) 'android:id/button1' 'android.widget.Button' '[37,1964][1043,2094]' -Leaf)) 2) + '</hierarchy>')
+[IO.File]::WriteAllText($fxAlBoth, $alBothSave.TrimEnd(), (New-Object System.Text.UTF8Encoding($false)))
+$fxAlLit = Write-Dump 'allit' (Get-TreeBody $F ('ALLOW ACCESS TO "' + $F.ToUpperInvariant() + '"'))
+$fxAlSave = Write-Dump 'alsave' (Get-TreeBody $F (New-AllowLabel $F) -saveKids (N 'notes.bin' 'android:id/title' 'android.widget.EditText' '[100,300][1300,420]' -Leaf))
+if (Want 'AL') {
+    $r = Invoke-Confirm $F @($fxAl, $fxAllow)
+    $taps = Get-TapCalls
+    Test-Result 'AL1 Allow-access wording: exit 0, tree tap on the button, Allow tap, no Back' ($r.rc -eq '0' -and $taps.Count -eq 2 -and $taps[0] -eq (Tap-Args $pg[0] '540' '2029') -and $taps[1] -eq (Tap-Args $pg[0] '911' '1992') -and (Get-Backs) -eq 0) ('-> ' + $r.rc + ' taps=' + ($taps -join ' | '))
+    Test-TreeRefused 'AL2 another folder named in the Allow-access wording is refused' $fxAlOther
+    Test-TreeRefused 'AL3 an unescaped quote in the label is refused' $fxAlLit
+    Test-TreeRefused 'AL4 Allow-access wording on the save screen (filename field) is refused' $fxAlSave
+    Test-TreeRefused 'AL5 grep status 2 on the Allow-access key is refused' $fxAl @{ FAKE_GREP_ERROR = 'tq' }
+    $r = Invoke-Confirm $F @($fxAlBoth)
+    Test-Result 'AL6 both wordings at once: refused, no tap' ($r.rc -eq '4' -and (Test-NoTap)) ('-> ' + $r.rc)
+    $r = Invoke-Confirm $F @($fxAl) @{ FAKE_DROP_B = 'tq' }
+    Test-Result 'AL7 Allow-access status 0 with no bounds line: 3, PICK-LOCK, no tap' ($r.rc -eq '3' -and (Test-NoTap) -and (Test-Locked)) ('-> ' + $r.rc)
+}
 if (Want 'P11') {
     $badFolders = @('Download', 'adbg-synth-', 'ADBG-SYNTH-X', 'adbg-synth-a.b', 'adbg-synth-x/..', 'risusafselftest', 'RisuSafSelftest2', 'RisuSafSelftes', ('adbg-synth-' + ('a' * 41)), 'adbg-synth--x')
     foreach ($bf in $badFolders) {
