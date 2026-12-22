@@ -147,6 +147,17 @@ describe('the embedding model dropdown', () => {
         expect(DBState.db.hypaModel).toBe('multiE5Small')
     })
 
+    // regression reproducer: T14 (the base dropdown has no Voyage Context 4 option)
+    test('offers Voyage Context 4 after Voyage Context 3 and writes the choice', async () => {
+        installDb('MiniLM')
+        const select = await embeddingSelect()
+        const values = Array.from(select.options).map((o) => o.value)
+        expect(values.indexOf('voyageContext4')).toBe(values.indexOf('voyageContext3') + 1)
+
+        await choose(select, 'voyageContext4')
+        expect(DBState.db.hypaModel).toBe('voyageContext4')
+    })
+
     // compatibility guard (post-fix only: the lists do not exist before): T10b
     test.each([false, true])('every option value is classified (GPU block shown: %s)', async (gpu) => {
         if (gpu) {

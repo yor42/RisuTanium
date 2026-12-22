@@ -9,8 +9,10 @@ import { LRUMap } from 'mnemonist';
 import { resolveSecret, resolveSecretForProxy } from "./secretRef";
 import { currentKey } from "./process/request/secretKey";
 import { createTokenCountCache, tokenCountConfigKey } from "./tokenCountCache";
-import { createTokenizerEngines, type WebTokenizerType } from "./tokenizerEngines";
-import { createTokenizerClient, createTokenizerWorkerPort } from "./tokenizerWorkerClient";
+import type { WebTokenizerType } from "./tokenizerEngines";
+import { tokenizerClient } from "./tokenizerInstance";
+
+export { countVoyageTokens } from "./tokenizerInstance";
 
 const MAX_CACHE_SIZE = 1500;
 
@@ -209,12 +211,6 @@ export async function encode(data:string):Promise<(number[]|Uint32Array|Int32Arr
 }
 
 type tokenizerType = WebTokenizerType
-
-// The libraries run in a worker that is terminated when idle; the page's own engines are the fallback.
-const tokenizerClient = createTokenizerClient({
-    fallback: createTokenizerEngines(),
-    spawn: createTokenizerWorkerPort,
-})
 
 let googleCloudTokenizedCache = new Map<string, number>()
 

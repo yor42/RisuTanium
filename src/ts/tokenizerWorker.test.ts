@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createTokenizerEngines, type TokenEncoding, type TokenizerEngines, type TokenizerRequest } from './tokenizerEngines'
@@ -31,6 +32,14 @@ function loopbackPort(engines: TokenizerEngines, log?: { terminated: number }) {
     }
     return { port, state, release: () => held.splice(0).forEach(send => send()), fail: () => onFailure() }
 }
+
+// The counting seam of the embedding code runs over whichever client a test installs here.
+const seam = vi.hoisted(() => ({
+    client: null as null | { encode(request: { kind: 'voyage' }, text: string): Promise<ArrayLike<number>> },
+}))
+vi.mock('./tokenizerInstance', () => ({
+    countVoyageTokens: async (text: string) => (await seam.client!.encode({ kind: 'voyage' }, text)).length,
+}))
 
 const fakeEngines = (calls?: string[]): TokenizerEngines => ({
     async encode(request: TokenizerRequest, text: string): Promise<TokenEncoding> {
@@ -68,6 +77,7 @@ describe('A9: the worker path returns the ids of the page engines for each libra
         ['web-tokenizers sentencepiece (llama)', { kind: 'web', type: 'llama' }],
         ['web-tokenizers json (claude)', { kind: 'web', type: 'claude' }],
         ['transformers gemma', { kind: 'gemma' }],
+        ['web-tokenizers json (voyage)', { kind: 'voyage' }],
     ]
     for (const [name, request] of cases) {
         it(name, async () => {
@@ -211,5 +221,101 @@ describe('A9b: idle termination', () => {
         expect(spawn).toHaveBeenCalledTimes(1)
         await vi.advanceTimersByTimeAsync(TOKENIZER_IDLE_MS)
         expect(log.terminated).toBe(1)
+    })
+})
+
+describe('Voyage vocabulary on the engines', () => {
+    const realFetch = globalThis.fetch
+    const urls: string[] = []
+    const countOf = (suffix: string) => urls.filter(url => url.endsWith(suffix)).length
+    // Every fetch is logged by URL; the Voyage asset can be made to fail with a thrown error or an HTTP status.
+    const stubFetch = (voyage: Array<'ok' | 'throw' | 404> = ['ok']) => {
+        let voyageCalls = 0
+        globalThis.fetch = (async (input: string | URL | Request) => {
+            const url = String(input)
+            urls.push(url)
+            if (url.includes('/token/voyage/')) {
+                const mode = voyage[Math.min(voyageCalls++, voyage.length - 1)]
+                if (mode === 'throw') throw new TypeError('network down')
+                if (mode === 404) return new Response('', { status: 404 })
+            }
+            return new Response(new Uint8Array(readFileSync(resolve(__dirname, '../../public' + url))))
+        }) as typeof fetch
+    }
+    beforeEach(() => {
+        urls.length = 0
+        vi.spyOn(console, 'warn').mockImplementation(() => { })
+    })
+    afterEach(() => {
+        globalThis.fetch = realFetch
+        vi.restoreAllMocks()
+        vi.unstubAllGlobals()
+        seam.client = null
+    })
+
+    // new-rule: T11b, no base counterpart
+    it('T11b: concurrent counts load the vocabulary once', async () => {
+        stubFetch()
+        const engines = createTokenizerEngines()
+        await Promise.all(Array.from({ length: 5 }, (_, i) => engines.encode({ kind: 'voyage' }, `text ${i}`)))
+        expect(countOf('/token/voyage/tokenizer.json')).toBe(1)
+    })
+
+    // new-rule: T11c
+    it('T11c: a failed load is retried by the next count', async () => {
+        stubFetch(['throw', 'ok'])
+        const engines = createTokenizerEngines()
+        await expect(engines.encode({ kind: 'voyage' }, 'abc')).rejects.toThrow('network down')
+        expect((await engines.encode({ kind: 'voyage' }, 'abc')).length).toBe(3)
+        expect(countOf('/token/voyage/tokenizer.json')).toBe(2)
+    })
+
+    // new-rule: T11d
+    it('T11d: an HTTP error status rejects instead of parsing the error page', async () => {
+        stubFetch([404])
+        await expect(createTokenizerEngines().encode({ kind: 'voyage' }, 'abc')).rejects.toThrow('404')
+    })
+
+    // new-rule: T11e
+    it('T11e: counting for Voyage never evicts the chat tokenizer', async () => {
+        stubFetch()
+        const engines = createTokenizerEngines()
+        await engines.encode({ kind: 'web', type: 'claude' }, 'a')
+        await engines.encode({ kind: 'voyage' }, 'b')
+        await engines.encode({ kind: 'web', type: 'claude' }, 'c')
+        expect(countOf('/token/claude/claude.json')).toBe(1)
+        expect(countOf('/token/voyage/tokenizer.json')).toBe(1)
+    })
+
+    // new-rule: T12
+    it('T12: creating engines and importing the instance load nothing and start no worker', async () => {
+        stubFetch()
+        const workers = vi.fn()
+        vi.stubGlobal('Worker', workers)
+        createTokenizerEngines()
+        vi.resetModules()
+        const actual = await vi.importActual<typeof import('./tokenizerInstance')>('./tokenizerInstance')
+        expect(typeof actual.countVoyageTokens).toBe('function')
+        expect(urls).toEqual([])
+        expect(workers).not.toHaveBeenCalled()
+    })
+
+    // guard: T19, the vendored vocabulary is the file SOURCE.md pins
+    it('T19: the vendored tokenizer.json matches the hash in SOURCE.md', () => {
+        const dir = resolve(__dirname, '../../public/token/voyage')
+        const pinned = /Vendored tokenizer\.json SHA-256[^:]*:\s*([0-9a-f]{64})/.exec(readFileSync(resolve(dir, 'SOURCE.md'), 'utf8'))?.[1]
+        expect(createHash('sha256').update(readFileSync(resolve(dir, 'tokenizer.json'))).digest('hex')).toBe(pinned)
+    })
+
+    // new-rule: T20b, a worker and a page that both fail make one load attempt each for the whole wave
+    it('T20b: a failing load counts a five-text wave by bytes with two load attempts in total and one warning', async () => {
+        stubFetch(['throw'])
+        const loop = loopbackPort(createTokenizerEngines())
+        seam.client = createTokenizerClient({ fallback: createTokenizerEngines(), spawn: () => loop.port })
+        const { countEmbeddingTokens } = await import('./process/memory/embeddingBatch')
+        const texts = ['a', 'bb', 'ccc', 'dddd', '한']
+        expect(await countEmbeddingTokens('voyageContext3', undefined, texts)).toEqual([1, 2, 3, 4, 3])
+        expect(countOf('/token/voyage/tokenizer.json')).toBe(2)
+        expect(console.warn).toHaveBeenCalledTimes(1)
     })
 })

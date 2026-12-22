@@ -14,6 +14,7 @@ export function loreKeySlot(model: string): ServiceSlot | null {
         case 'openai3large':
             return 'supaMemoryKey'
         case 'voyageContext3':
+        case 'voyageContext4':
             return 'voyageApiKey'
         default:
             return null

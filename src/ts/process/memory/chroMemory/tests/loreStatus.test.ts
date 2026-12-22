@@ -159,6 +159,14 @@ describe('T10 the dense status line (new-behaviour guard)', () => {
         expect(loreStatusText({ key: 'lorePrivacyProvider', params: { provider: 'OpenAI' } })).toBe('Lorebook entries and the latest chat message are sent to OpenAI for matching by meaning.')
     })
 
+    // regression reproducer: T18 (the base has no provider row), guard: T17 (an unmeasured model is refused before any notice)
+    test('voyageContext4 has a provider row but, with no floor, a keywords-only refusal and no notice', () => {
+        expect(LORE_REMOTE_PROVIDERS.voyageContext4).toBe('Voyage AI')
+        const on = { mobile: false, remoteEnabled: true, hasKey: true }
+        expect(loreStaticRefusal({ model: 'voyageContext4', ...on })).toBe('loreStatusKeywordsOnly')
+        expect(loreProviderNotice({ model: 'voyageContext4', ...on })).toBeNull()
+    })
+
     test('new rule (T9): every model that is not local and has a floor row has a provider and a key slot', () => {
         for (const model of ALL_MODELS) {
             if (isLocalHypaModel(model) || loreDenseFloor(model) === null) continue

@@ -14,6 +14,7 @@ export type TokenizerRequest =
     | { kind: 'tik', model: string }
     | { kind: 'web', type: WebTokenizerType }
     | { kind: 'gemma' }
+    | { kind: 'voyage' }
 
 export interface TokenizerEngines {
     encode(request: TokenizerRequest, text: string): Promise<TokenEncoding>
@@ -26,6 +27,29 @@ export function createTokenizerEngines(): TokenizerEngines {
     let tokenizersType: WebTokenizerType = null
     let lastTikModel = 'cl100k_base'
     let gemmaTokenizer: GemmaTokenizer = null
+    // Its own slot, so counting for an embedding never evicts the chat tokenizer held in `tokenizersTokenizer`.
+    let voyageLoad: Promise<Tokenizer> | null = null
+
+    // The slot is assigned before the first await, so concurrent calls share one load; a failed load frees the slot for the next call.
+    function voyageTokenizer(): Promise<Tokenizer> {
+        if(!voyageLoad){
+            const load = (async () => {
+                const {Tokenizer} = await import('@mlc-ai/web-tokenizers')
+                const res = await fetch("/token/voyage/tokenizer.json")
+                if(!res.ok){
+                    throw new Error(`Voyage tokenizer download failed: ${res.status}`)
+                }
+                return await Tokenizer.fromJSON(await res.arrayBuffer())
+            })()
+            voyageLoad = load
+            load.catch(() => {
+                if(voyageLoad === load){
+                    voyageLoad = null
+                }
+            })
+        }
+        return voyageLoad
+    }
 
     async function gemmaTokenize(text: string) {
         if(!gemmaTokenizer){
@@ -143,6 +167,7 @@ export function createTokenizerEngines(): TokenizerEngines {
                 case 'tik': return await tikJS(text, request.model)
                 case 'web': return await tokenizeWebTokenizers(text, request.type)
                 case 'gemma': return await gemmaTokenize(text)
+                case 'voyage': return (await voyageTokenizer()).encode(text)
             }
         },
     }

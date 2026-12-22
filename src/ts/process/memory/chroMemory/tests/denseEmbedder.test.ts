@@ -17,6 +17,8 @@ vi.mock('src/ts/globalApi.svelte', () => ({ globalFetch: (...a: unknown[]) => h.
 vi.mock('src/ts/secretRef', () => ({ resolveSecret: async (s: string) => s, resolveSecretForProxy: async (s: string) => s }))
 vi.mock('src/ts/util', () => ({ appendLastPath: (a: string, b: string) => `${a}/${b}` }))
 vi.mock('src/ts/storage/saveYield', () => ({ yieldByMessage: async () => {} }))
+// A Voyage document wave counts through the tokenizer; the vocabulary asset is not served under vitest.
+vi.mock('src/ts/tokenizerInstance', () => ({ countVoyageTokens: async (text: string) => text.length }))
 vi.mock('../../transformers', () => ({ runEmbedding: async () => { throw new Error('no local model in tests') } }))
 vi.mock('localforage', () => ({ default: { createInstance: () => h.forage } }))
 
@@ -200,6 +202,14 @@ describe('G2 loreEmbedder gate (guard, new behaviour)', () => {
             h.db.hypaCustomSettings = model === 'custom' ? { url: 'http://x/v1', model: 'm' } : undefined
             expect(loreEmbedder(true, make), model).toEqual({ embedder: null, reason: 'no-floor' })
         }
+        expect(make).not.toHaveBeenCalled()
+        expect(h.fetch).not.toHaveBeenCalled()
+    })
+
+    test('guard (T17): voyageContext4 has no measured floor, so a keyed one is refused with no-floor before any processor is built', () => {
+        const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
+        h.db.hypaModel = 'voyageContext4'
+        expect(loreEmbedder(true, make)).toEqual({ embedder: null, reason: 'no-floor' })
         expect(make).not.toHaveBeenCalled()
         expect(h.fetch).not.toHaveBeenCalled()
     })
