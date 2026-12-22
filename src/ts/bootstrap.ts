@@ -589,6 +589,13 @@ export async function loadData() {
                 } catch (error) {
                     console.error(error)
                 }
+                // The soft size cap of the saved embedding vectors: evicts the least recently used ones. Writable page only,
+                // loaded on demand and never awaited, and a throw never reaches the outer catch.
+                try {
+                    void import('./process/memory/hypaVectorCache').then((cache) => cache.sweepHypaVectorsAtBoot()).catch(console.error)
+                } catch (error) {
+                    console.error(error)
+                }
                 // The folder undo journal: the 30-day trim, the caps, the orphan-blob sweep and the resolution of entries a
                 // previous launch left pending. Desktop only, never awaited (no `await` may sit between it and the module
                 // update below), and a throw never reaches the outer catch.

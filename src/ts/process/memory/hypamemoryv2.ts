@@ -1,5 +1,4 @@
-import localforage from "localforage";
-import { HYPA_VECTOR_STORE } from "src/ts/drive/rtb/sideStoreConfig";
+import { openHypaVectorCache, type HypaVectorCache } from "./hypaVectorCache";
 import { type HypaModel, localModels } from "./hypamemory";
 import { DEFAULT_HYPA_MODEL, EMBEDDING_RECIPES, recipeCacheTag, recipePrefix } from "./embeddingModels";
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
@@ -43,7 +42,7 @@ export class HypaProcessorV2<TMetadata> {
   public readonly options: HypaProcessorV2Options;
   public progressCallback: (queuedCount: number) => void = null;
   public vectors: Map<string, EmbeddingResult<TMetadata>> = new Map();
-  private forage: LocalForage = localforage.createInstance(HYPA_VECTOR_STORE);
+  private forage: HypaVectorCache = openHypaVectorCache();
 
   public constructor(options?: HypaProcessorV2Options) {
     const db = getDatabase();
