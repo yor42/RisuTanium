@@ -517,7 +517,8 @@ census again. Without `-RemoteName` and with `-FixturePath`, the device name is 
 the end; an explicit `-RemoteName` or a device-side fixture is never removed. Without `-FixturePath` the fixture must already
 be on the device. `result.json` adds `steps`, `fixture`, `start`, `atDone`, `end`, `startState`, `runId` and `import`
 (`pickedAt`, `doneAt`, `seconds`, `outcome`, `restartBased`, `warnConfirmed`, `bootState`, `noticesDismissed`, ...); each ring mark is one
-`phases[]` row and the raw longest snapshot is `<OutDir>\phases.json`. The picker dump is `<OutDir>\picker-ui.xml`.
+`phases[]` row and the raw longest snapshot is `<OutDir>\phases.json`. The file row in the system picker is found and pressed
+through the guard's `pick` and `tap` verbs, whose state is `<OutDir>\adbg-state.json`; a rerun needs a fresh `-OutDir`.
 
 ```
 pwsh -NoProfile -File Agents\Tools\device\import-bin.ps1 -OutDir $env:TEMP\risu-b715\imp -Serial <serial> -FixturePath $env:TEMP\risu-b715\fixtures\c-300m.bin `
@@ -631,7 +632,8 @@ Row recipe for a device-tester on a leased Note 9 (synthetic data, Wi-Fi off, ne
   reverse, and leaves its reason in `Get-AdbInitReason`. A call longer than 590 s is cut by the script before the guard's own
   600 s kill (`Get-GuardCallCap`): the installs, the app-data `find`/`stat`, the snapshot stream and the restore extraction and
   `sha256sum` are bounded that way, and a call the guard did kill shows as exit 1 with an empty reason. A snapshot stream is
-  started from `Get-AdbInvocation` (executable plus guard arguments, `--kit` included) because its output goes to a file.
+  started from `Get-AdbInvocation` (executable plus guard arguments, `--kit` included) because its output goes to a file. The
+  guard's `pick` and `tap` verbs take no `--kit`; `Invoke-GuardVerb` builds them and names only the serial the `--kit` init accepted.
 - **One agent per device.** A Note 9 is driven only by the session holding its device lease (the `note9` pool; MC-3773, MC-3774;
   [live-checks](../../../docs/workflow/live-checks.md#device-leases)), with a data ceiling, a time limit and a pass/fail exit
   in the brief ([BRIEF-TEMPLATE.md](BRIEF-TEMPLATE.md)). Until the lease is live (transition note in live-checks), lane B
@@ -671,9 +673,13 @@ Taps are Note 9 coordinates and are parameters (`-MenuTaps`, `-ConfirmTap`); oth
 - `-MenuTaps` default: `'62 157'`, `'105 125'`, `'105 283'`, `'233 900'`, `'538 610'`, each `x y` (the script refuses a tap not
   matching `^\d+ \d+$`), with `-TapPauseSec` (2 s) after each. What each tap hits in the app UI is TODO(evidence); the scripts
   state only the coordinates.
-- `-ConfirmTap` default `'264 1210'`, tapped twice, after `-ConfirmPauseSec` (3 s) before each tap. Then `-PickWaitSec` (9 s), a
-  `uiautomator dump` to `/sdcard/risu-import-ui.xml` (removed afterwards, copied to `picker-ui.xml`), and a tap at the centre
-  of the bounds of the picker row whose text equals the remote file name. No such row fails with `file-not-in-picker`.
+- `-ConfirmTap` default `'264 1210'`, tapped twice, after `-ConfirmPauseSec` (3 s) before each tap. The menu taps and both confirm
+  taps go through the guard like any coordinate `input`; a guard refusal (exit 93, a picker is visible, or 90, the picker probe is
+  unreadable) ends the run as `ui-tap-refused`. Then `-PickWaitSec` (9 s), the guard's `pick --name <remote file name>` (it also
+  checks that the system picker is in front, within `-PickWaitSec` clamped to 1-60 s) and the guard's `tap` on that locate, at
+  the centre of the one picker row whose text equals the remote name. The name must be 3-80 characters of letters, digits, dot,
+  underscore and hyphen (else `fixture-name-not-pickable`). No such row fails with `file-not-in-picker`, no picker in front with
+  `picker-not-front`, a guard that locked an earlier miss with `pick-error: adbg exit 98`, and a failed tap with `pick-tap-failed`.
 - Notices: the script dismisses informational notices of the app and never a confirm dialog. It clicks the button of an
   `[data-alert-box]` only when that box has exactly one button, the label is `OK` (any case) or the Korean OK label
   (`\uD655\uC778`), the box holds no input control and its text does not match `-WarnPattern`. A Yes/No dialog always has two

@@ -54,7 +54,7 @@
 //         probe runs after the chain checks, because its own log lines would end the chain;
 //       - a plain `tap` (tap scope) is refused while a picker is visible, before its locate is consumed.
 //     An unreadable probe exits 90 and nothing is captured or sent; a visible picker (or our app not in front for a screencap) exits 93.
-//     Full-access and playground serials never run the probe. Residuals, not guarded here (the run brief covers them): adj 0 is a proxy
+//     The emulator never runs the probe; a playground serial runs it for the r26 coordinate-input gate and for --wait-s picks. Residuals, not guarded here (the run brief covers them): adj 0 is a proxy
 //     for "in front" (a process running a service callback also gets it); anything drawn over our app in a full frame (status bar,
 //     heads-up notifications, the keyboard's clipboard strip, the Edge panel, bubbles, toasts, a split-screen neighbour); the notification
 //     shade and the keyguard (our app can keep adj 0 beneath them, and WAKEUP and POWER are navigation keys); pickers other than
@@ -131,14 +131,15 @@
 //     be used by tap/hold --myfiles, which repeat the foreground check; a locate read without it cannot be used with --myfiles.
 //     Enforced only for the --myfiles forms and for any `am` line that names the My Files package. Nothing else about My Files is
 //     enforced, and phone 2 is NOT protected on these paths (all pre-existing, unchanged by r17; the run brief needs a STOP rule):
-//       - raw `input tap X Y` and `input keyevent` (any KEYCODE_*) stay allowed on both playground phones as in r11;
+//       - raw `input tap X Y` and `input keyevent` (any KEYCODE_*) stay allowed on both playground phones as in r11 (r26: a coordinate form
+//         is refused while a system file picker is visible);
 //       - a plain `pick --name <text>` (any [A-Za-z0-9._-]{3,80} text, so Delete, Rename, Move, Copy, Details too) and a plain
 //         `tap` on it work in My Files on both playground phones, with no foreground check against My Files;
 //       - `hold` and `swipe` accept an agent-chosen --own-package, including com.sec.android.app.myfiles, on both phones;
 //       - an implicit `am start` without -n (for example -a android.intent.action.MAIN -c android.intent.category.APP_FILES, or
 //         GET_CONTENT) passes on both playground phones and, for am, on the emulator, so a file app can be opened on phone 2;
 //         so does `am start` of a bare package or component, or -n of whatever package --own-package names;
-//       - raw `input swipe X1 Y1 X2 Y2 [ms]` (a long press or a drag) stays allowed on both playground phones.
+//       - raw `input swipe X1 Y1 X2 Y2 [ms]` (a long press or a drag) stays allowed on both playground phones (r26: not while a picker is visible).
 //       `swipe` with --own-package com.sec.android.app.myfiles and raw `input swipe` are handled by the run's STOP rules until r18.
 //     r17 also refuses (exit 97), on every serial except the Note 9 profile (r3), any `am` shell line holding a character outside letters, digits, space and
 //     . _ : / % + = @ - (so no brace expansion, glob, quote, backslash, $ or backtick can rebuild a refused My Files name after the check).
@@ -215,9 +216,8 @@
 //     rows prove the app-level grant only (MC-14174). Exit codes added: 85 abort after the tree tap, 91 `--wait-s` timeout (also on `pick --id`
 //     and `pick --name`), 94 a gesture refused by the protected-node rule. Every pick locate records the protected picker controls of its own dump;
 //     tap, tap-home, hold and swipe refuse (94) a locate that overlaps one or has no valid record. Only the r18 save locate is exempt.
-//     `tap --x/--y` on a `pick --id` locate exits 99, and `pick --name allow` exits 2. Named residual (deferred, issue #2439, alongside the OI-1
-//     scope cut): coordinate taps (raw `input tap`, `locate-shot` or `locate-css` plus `tap` on a stale locate) on picker controls are not
-//     enforced by the guard. Tests: test/pick-saf-folder.test.ps1.
+//     `tap --x/--y` on a `pick --id` locate exits 99, and `pick --name allow` exits 2. Coordinate taps (raw `input tap`, `locate-shot` or
+//     `locate-css` plus `tap`) on picker controls are gated by r26 below. Tests: test/pick-saf-folder.test.ps1.
 //
 //   r25 (#2428, MC-14170, MC-14171, MC-14176; Wi-Fi window on a leased Note 9): `wifi-window open|close|status --serial <s> --log <log>`, the two Note 9
 //     serials only (restricted serials 95, emulator-5580 97, the Tab S9 stays 95). `open --lease <request> --token <token> --minutes <1-60>` needs a live
@@ -233,6 +233,18 @@
 //     unavailable. The token is never logged, printed or sent to adb. Test seam, only under ADBG_FAKE_ADB_SCRIPT: ADBG_WORKFLOW_ROOT names another
 //     workflow root (never the live one); without it a fake run sees no record and refuses wifi-window and --lease/--token with exit 2.
 //     Tests: test/wifi-window.test.ps1, .claude/scripts/workflow-lease.test.mjs.
+//
+//   r26 (#2439, MC-12350, MC-14172; #2423): coordinate input on the two Note 9 serials is gated on a visible system file picker, with the r19
+//     probe and verdict (picker visible = any picker pid below adj 300 or unreadable; unreadable probe = unknown). One probe per call.
+//       - a plain shell or exec-out text that holds an `input` command other than `text` or `keyevent` (a source word such as touchscreen and the
+//         options -d/--display <id> are skipped first) is probed before it runs: unreadable exits 90, a visible picker exits 93, and only the probe
+//         is sent. Back, keys, text and other commands (sendevent included) do not probe, except a text that names the word input as a command word (dumpsys input, ls /dev/input), which probes and may exit 93;
+//       - tap, tap-home, swipe and hold on a locate whose label is not pick:, pick-id: or pick-myfiles: probe before the locate is used: 90 or 93,
+//         the locate is consumed and nothing is sent. Pick locates never probe (MC-2273 and the protected-node rule stay as they are).
+//       #2423: a file-chooser read-back rejection on a --file under /sdcard/Download adds a hint to push to the app's own files folder; exit 7 and
+//       its count are unchanged. Accepted residuals: compound or wrapped shell texts are probed once before they run and not gated
+//       further; races, device-built strings, other pickers and adj below 300 as a proxy for visible are not guarded. Tests: test/picker-coord.test.ps1,
+//       test/file-chooser.test.ps1 FC-36.
 //
 //   node adbg.mjs pick <common> --state <run>/guard-state.json --name <exact-name>
 //     MC-1438 picker helper. One device-side command dumps the UI to a device file, greps for the exact
@@ -300,7 +312,8 @@
 //     (`pidof <own package>`, then `cat /proc/<pid>/oom_score_adj` must read 0, the top app) must find our own
 //     package in front; otherwise exit 93 and nothing is sent. On playground serials only, com.android.documentsui
 //     or com.google.android.documentsui in front (same oom_score_adj 0 test, own package checked first) also passes
-//     (MC-2273, the system file picker) and logs `PLAYGROUND ... front=<pkg>`. It writes no typing grant.
+//     (MC-2273, the system file picker) and logs `PLAYGROUND ... front=<pkg>`, but only on a pick locate (r26: on any other
+//     locate a visible picker refuses with 93). It writes no typing grant.
 //   node adbg.mjs hold <common> --own-package <app id> --state <state> --duration-ms <100-5000> [--max-age <s>]
 //     A long press: `input swipe x y x y ms` (zero distance) at the centre of the locate, same rules as `swipe`.
 //   Restricted serials always refuse swipe and hold (exit 95), even with a tap scope.
@@ -313,7 +326,7 @@
 //   commands (screencap, locate, reads) stay allowed. A restricted-serial refusal of the verb itself (exit 95)
 //   attempted no locate and sets no lock. A locate that fails without a valid --serial
 //   never reached a device and sets no lock; the lock is strictly per serial. This closes the 2026-11-12 cloud UI run breach (guard log line 409): a failed locate followed by
-//   KEYCODE_BACK before any fresh locate. Exit codes added: 92 input lock, 93 own package not in front (pick --id: no system file picker in front; r19: a system file picker visible), 90 picker probe unreadable (r19, restricted serials), 7 file-chooser from Page.enable on (interception refused, tap failed, chooser not opened, file not set or not readable, interception off not acknowledged).
+//   KEYCODE_BACK before any fresh locate. Exit codes added: 92 input lock, 93 own package not in front (pick --id: no system file picker in front; r19: a system file picker visible), 90 picker probe unreadable (r19, restricted serials; r26, a Note 9 coordinate input), 7 file-chooser from Page.enable on (interception refused, tap failed, chooser not opened, file not set or not readable, interception off not acknowledged).
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
@@ -754,6 +767,23 @@ function note9NumericKeyevent(n) {
   }
   return null
 }
+// r26 (#2439): every `input` command in a shell text is coordinate input unless it is `text` or `keyevent` (Back, keys and typing never
+// probe). Per `input` match one source word (`input touchscreen tap`) and the options are skipped; -d and --display take a value.
+const NOTE9_INPUT_SOURCES = new Set(['dpad', 'keyboard', 'mouse', 'touchpad', 'gamepad', 'touchnavigation', 'joystick', 'touchscreen', 'stylus', 'trackball'])
+function note9CoordInput(a) {
+  if (a[0] !== 'shell' && a[0] !== 'exec-out') return false
+  for (const m of note9Norm(a.slice(1).join(' ')).matchAll(NOTE9_INPUT)) {
+    const t = m[1].trim().split(' ').filter((w) => w !== '')
+    let i = 0, source = false
+    for (;;) {
+      if (t[i] !== undefined && t[i].startsWith('-')) i += (t[i] === '-d' || t[i] === '--display') ? 2 : 1
+      else if (!source && NOTE9_INPUT_SOURCES.has(t[i])) { source = true; i++ }
+      else break
+    }
+    if (t[i] !== 'text' && t[i] !== 'keyevent') return true
+  }
+  return false
+}
 // DZ-11: dumpsys and cmd are an allowlist by shape. After the tool name comes a service name ([a-z][a-z0-9_.]*) or exactly `-l`;
 // bare, option-first and built forms are refused. The deny family (prefix match) is applied to the service and to every argument word
 // up to the next shell separator, on each segment of a word split at . / and :, so `activity service com.android.networkstack` is caught.
@@ -1151,11 +1181,11 @@ function probePickers() {
   return verdict
 }
 // null when the call may go ahead, else the exit code and the reason. 90: the probe is unreadable, nothing is sent or captured.
-// 93: a picker is visible, or (needOwnFront) our own app is not in front.
-function pickerRefusal(needOwnFront) {
+// 93: a picker is visible, or (needOwnFront) our own app is not in front. A Note 9 (r26) refuses coordinate input only, with its own text.
+function pickerRefusal(needOwnFront, note9 = false) {
   const p = probePickers()
-  if (p.unknown) return { code: 90, msg: 'picker probe unreadable on a restricted serial: nothing is sent or captured' }
-  if (p.pickerVisible) return { code: 93, msg: 'refused: a system file picker is visible on a restricted serial' }
+  if (p.unknown) return { code: 90, msg: note9 ? `picker probe unreadable on ${serial}: coordinate input is not sent` : 'picker probe unreadable on a restricted serial: nothing is sent or captured' }
+  if (p.pickerVisible) return { code: 93, msg: note9 ? `system file picker is visible on ${serial}: coordinate input is not sent (MC-12350, MC-14172); Back once via the guard, sweep, stop` : 'refused: a system file picker is visible on a restricted serial' }
   if (needOwnFront && !p.ownFront) return { code: 93, msg: `refused: ${PG_PACKAGE} is not in front on a restricted serial` }
   return null
 }
@@ -1395,6 +1425,8 @@ if (sub === 'adb') {
       if (svc === 'enable') await wwStillOpen(via.record)
       process.exit(sent.code)
     }
+    // r26 (#2439): one picker probe before a text with coordinate input runs; unreadable refuses (90), a visible picker refuses (93).
+    if (note9CoordInput(rest)) { const g = pickerRefusal(false, true); if (g) die(g.code, g.msg) }
     logPlayground(allowedPlain(rest) ? 'r11' : 'extended', rest)
     process.exit(runAdb(dlBinShell(rest) || rest, false).code)
   }
@@ -2175,7 +2207,9 @@ if (sub === 'file-chooser') {
         if (!okReply(call)) throw new FcStop(7, `file-chooser: read-back failed (${whyNot(call)})`)
         if (call.result.exceptionDetails !== undefined) {
           const d = call.result.exceptionDetails
-          throw new FcStop(7, `file-chooser: read-back rejected by the page (${String(d.exception?.description ?? d.text ?? 'exception').slice(0, 200)})`)
+          // A file under /sdcard/Download is not readable by the app (scoped storage); its own files folder is. Exit 7 and its count are unchanged.
+          const hint = FC_PATH_RE[0].test(file) ? `; files under /sdcard/Download are not readable by the app on this phone (scoped storage): push to /sdcard/Android/data/${PG_PACKAGE}/files/${fileName} and rerun with that --file` : ''
+          throw new FcStop(7, `file-chooser: read-back rejected by the page (${String(d.exception?.description ?? d.text ?? 'exception').slice(0, 200)})${hint}`)
         }
         const rb = call.result.result?.value
         if (rb === null || typeof rb !== 'object') throw new FcStop(7, 'file-chooser: read-back returned no value')
@@ -2257,7 +2291,11 @@ if (sub === 'tap' || sub === 'tap-home' || sub === 'swipe' || sub === 'hold') {
   // Protected-node rule: a gesture on any pick locate is refused when the located node overlaps a picker confirm or dialog control that the same
   // dump showed, or when the locate carries no valid record of them. Only the r18 save locate (written after its filename-field proof) and the
   // confirm form (which presses inside pick) are exempt. A refusal consumes the locate, sends nothing and charges no pick error.
-  if (/^(pick|pick-id|pick-myfiles):/.test(loc.label ?? '') && loc.label !== `pick-id:${SAVE_BUTTON_ID}`) {
+  const pickLabel = /^(pick|pick-id|pick-myfiles):/.test(loc.label ?? '')
+  // r26 (#2439): on a Note 9 a non-pick locate is refused while a system file picker is visible (93) or the probe is unreadable (90). The
+  // refusal consumes the locate and sends nothing; a pick locate never probes (its own front check and protected-node rule apply).
+  const coordGate = () => { if (playground && !pickLabel) { const g = pickerRefusal(false, true); if (g) { loc.used = true; saveState(s); die(g.code, g.msg) } } }
+  if (pickLabel && loc.label !== `pick-id:${SAVE_BUTTON_ID}`) {
     const wellFormed = (q) => q !== null && typeof q === 'object' && [q.l, q.t, q.r, q.b].every(Number.isInteger) && q.l < q.r && q.t < q.b
     const prot = loc.prot
     const valid = loc.protV === 1 && Array.isArray(prot) && prot.length <= PNR_MAX_RECTS && prot.every(wellFormed)
@@ -2291,6 +2329,7 @@ if (sub === 'tap' || sub === 'tap-home' || sub === 'swipe' || sub === 'hold') {
     // It runs before the locate is consumed, so a refusal leaves the locate usable until it ages out.
     // The own package is checked first with today's calls; a system file picker counts only on playground serials.
     // With --myfiles the My Files check above replaced this one.
+    coordGate()
     const frontPkg = myFiles ? MYFILES_PACKAGE : frontOf(ownPackage) ? ownPackage : ((playground && PG_FRONT_PICKERS.find(frontOf)) || null)
     if (!frontPkg) die(93, `${sub} refused: ${ownPackage} is not the foreground package`)
     if (frontPkg !== ownPackage && !myFiles) logLine(`PLAYGROUND serial=${serial} front=${frontPkg} (system file picker, MC-2273)`)
@@ -2302,6 +2341,7 @@ if (sub === 'tap' || sub === 'tap-home' || sub === 'swipe' || sub === 'hold') {
   }
   // r19: a plain tap on a restricted serial (tap scope) is refused while a picker is visible, before the locate is consumed.
   if (restricted) requireNoPicker(false)
+  coordGate()
   loc.used = true; s.lastShot = null; s.textGrant = null; saveState(s)
   logLine(`tap uses locate ${loc.id} (${JSON.stringify(loc.label)}, ${age.toFixed(1)} s old, max-age ${maxAge}) at ${x},${y}${chained ? ` (tap-home, delay ${delayMs} ms)` : ''}`)
   const tapStart = Date.now()

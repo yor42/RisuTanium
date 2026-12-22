@@ -1,5 +1,5 @@
-# Fake-adb cases for the adbg r15 picker-in-front rule (MC-2273): swipe and hold on the two playground Note 9s also pass
-# when the system file picker holds the foreground. Usage: pwsh -File picker-front.test.ps1 -GuardPath <adbg.mjs>
+# Fake-adb cases for the adbg r15 picker-in-front rule (MC-2273, narrowed by r26): swipe and hold on a pick locate on the two playground
+# Note 9s also pass when the system file picker holds the foreground. Usage: pwsh -File picker-front.test.ps1 -GuardPath <adbg.mjs>
 param([Parameter(Mandatory = $true)][string]$GuardPath)
 $testDir = Join-Path ([IO.Path]::GetTempPath()) ('adbg-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDir | Out-Null
@@ -27,10 +27,11 @@ function Test-Result([string]$label, [bool]$ok, [string]$detail) {
 function Get-Calls { if (Test-Path $calls) { , @(Get-Content $calls) } else { , @() } }
 function Reset-Calls { if (Test-Path $calls) { Remove-Item $calls } }
 function Get-LogText { if (Test-Path $log) { Get-Content $log -Raw } else { '' } }
-# The locate is 100x50 at (10,10), so its centre is 60,35.
+# The locate is 100x50 at (10,10), so its centre is 60,35. It is a pick locate with the empty protected-node record of a pick that saw none:
+# only pick locates keep the picker-in-front pass (r26 refuses a swipe or hold on any other locate while a picker is visible).
 function Set-LocateRecord([string]$loc) {
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    $o = @{ picks = @(); pickErrors = 0; offset = $null; pickLocked = $false; locates = @(@{ id = 1; time = $now; label = 'css:#thing'; bounds = @{ l = 10; t = 10; r = 110; b = 60 }; used = $false; serial = $loc }) }
+    $o = @{ picks = @(); pickErrors = 0; offset = $null; pickLocked = $false; locates = @(@{ id = 1; time = $now; label = 'pick:adbg-row'; protV = 1; prot = @(); bounds = @{ l = 10; t = 10; r = 110; b = 60 }; used = $false; serial = $loc }) }
     ConvertTo-Json $o -Depth 5 | Set-Content $st
 }
 function Get-LocateUsed { [bool]((Get-Content $st -Raw | ConvertFrom-Json).locates[0].used) }
