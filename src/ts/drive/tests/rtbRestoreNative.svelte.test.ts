@@ -90,7 +90,11 @@ import { assetEntryName } from 'src/ts/drive/rtb/assetName'
 import { copyRtbEntries, withCopiedKept, type CopyEnd, type RtbAssetPipeline, type RtbCopyDeps, type RtbCopyPlan } from 'src/ts/drive/rtbRestoreCopy'
 import { runRtbRestore, type RtbRestoreDeps } from 'src/ts/drive/rtbRestoreEntry'
 import type { RtbInstallEnd } from 'src/ts/drive/rtbRestoreInstall'
-import type { PickedRtb } from 'src/ts/drive/rtbRestorePlan'
+import { verifyAndConfirm, type PickedRtb } from 'src/ts/drive/rtbRestorePlan'
+import { importSourceOfBytes } from 'src/ts/importSource'
+import { verifyRtb } from 'src/ts/drive/rtb/rtbVerify'
+import { prepareSeal } from 'src/ts/drive/rtb/sealed/sealWriter'
+import { overrideNativeKeyAllocationForTests } from 'src/ts/drive/rtb/sealed/nativeKeyHandoff'
 import { nativeRestoreJobActive, setNativeRestoreJob } from 'src/ts/drive/nativeRestoreFlag'
 import { overrideNativeRtbPollSleepForTests, type NativeContentLink } from 'src/ts/drive/nativeRtbRestore'
 import { holdAssetDeletion, resetAssetDeleteHoldForTests } from 'src/ts/storage/assetDeleteHold'
@@ -728,5 +732,153 @@ describe('rule 7 at C0 (T19)', () => {
         const r = await run(a, { deps: { assetJobs: async () => true } })
         expect(stoppedOf(r.end).cause).toBe('busy')
         expect(fake.calls).toEqual([])
+    })
+})
+
+
+describe('a sealed file on a content link (#2506: NP-R1, NP-R3, NP-D1, NP-K3, NP-R4)', () => {
+    const PASSWORD = 'native-seal-pw'
+    const zero = (bytes: Uint8Array): boolean => bytes.every((byte) => byte === 0)
+
+    async function sealBytes(plain: Uint8Array): Promise<Uint8Array> {
+        const parts: Uint8Array[] = []
+        const seal = await prepareSeal(PASSWORD, { m: 256, t: 2, chunkSize: 4096 })
+        const sink = seal.sink((chunk) => { parts.push(chunk.slice()) })
+        await sink.write(plain)
+        await sink.finish()
+        return Buffer.concat(parts)
+    }
+
+    interface SealedArranged {
+        plan: RtbCopyPlan
+        keys: string[]
+        outer: Uint8Array
+        /** The allocations of the handoff's storage, the first being the payload key's. */
+        storage: Uint8Array[]
+    }
+
+    /** A sealed file verified by the real page code, registered with the fake at `URI` as a source that a good unseal turns into the plain file. */
+    async function arrangeSealed(assets: Record<string, string>, options: { repack?: (bytes: Uint8Array) => Promise<Uint8Array>, native?: NativeContentLink | null } = {}): Promise<SealedArranged> {
+        const bodies: Record<string, Uint8Array> = {}
+        for (const [name, text] of Object.entries(assets)) {
+            bodies[name] = encoder.encode(text)
+        }
+        const built = await writeRtbFile({ world, assets: bodies })
+        const plain = options.repack === undefined ? built.bytes : await options.repack(built.bytes)
+        const outer = await sealBytes(plain)
+        const storage: Uint8Array[] = []
+        overrideNativeKeyAllocationForTests(() => {
+            const made = new Uint8Array(new ArrayBuffer(32))
+            storage.push(made)
+            return made
+        })
+        const native = options.native === undefined ? LINK : options.native
+        const picked: PickedRtb = { name: 'backup.rtb', size: outer.length, lastModified: 1_700_000_000_000, source: importSourceOfBytes('backup.rtb', outer), ...(native === null ? {} : { native }) }
+        let end
+        try {
+            end = await verifyAndConfirm(picked, {
+                verify: verifyRtb,
+                password: async () => PASSWORD,
+                assetDeps: () => ({
+                    isNodeStore: () => false,
+                    probePieceStore: async () => { },
+                    assetLimit: () => Number.MAX_SAFE_INTEGER,
+                    inlayLimit: () => Number.MAX_SAFE_INTEGER,
+                    rule: async () => ({ kind: 'tauri', platform: 'posix' }),
+                    sizedListing: async () => null,
+                }),
+                confirmScale: async () => true,
+                confirm: async () => true,
+                error: () => { },
+                wait: () => { },
+            }, { newerBase: null })
+        } finally {
+            overrideNativeKeyAllocationForTests(null)
+        }
+        if (end.kind !== 'ok') {
+            throw new Error('the sealed file did not verify')
+        }
+        const verified = end.verified
+        const handoff = verified.nativeSealed
+        if (handoff !== undefined) {
+            fake.sealSource(URI, outer, { key: storage[0].slice(), twin: plain, headerLen: handoff.headerLen, chunkSize: handoff.chunkSize })
+        } else {
+            fake.sources.set(URI, outer)
+        }
+        return { plan: verified, keys: Object.keys(assets).map((name) => `assets/${name}`), outer, storage }
+    }
+
+    const runSealed = (s: SealedArranged, options: RunOptions = {}): Promise<Run> => run({ bytes: s.outer, plan: s.plan, keys: s.keys }, options)
+
+    test('NP-R1 a sealed file is opened by its stored size, unsealed before the first plan page, copied by Rust and its key storage is zero (guard for the new rule; MP4, MP9)', async () => {
+        const s = await arrangeSealed({ 'one.png': 'aaaa', 'two.png': 'bbbbbb', 'three.png': 'cc' })
+        expect(s.plan.nativeSealed).toBeDefined()
+        const r = await runSealed(s)
+        const facts = copiedOf(r.end).facts
+        expect(sent('open_uri')[0].args).toEqual({ uri: URI, expectedSize: s.outer.length })
+        expect(nativeCommandsSent().slice(0, 3)).toEqual([cmd('open_uri'), cmd('unseal'), cmd('plan')])
+        expect(r.adds).toEqual([])
+        expect(facts.assetsWritten).toBe(3)
+        expect([...fake.files.keys()].sort()).toEqual([...s.keys].sort())
+        for (const key of s.keys) {
+            expect(fake.files.get(key)).toBeDefined()
+        }
+        expect(events.indexOf('pipeline')).toBeGreaterThan(events.indexOf('native:close'))
+        expect(zero(s.storage[0])).toBe(true)
+        expect(s.plan.nativeSealed!.take()).toBeNull()
+        expect(nativeRestoreJobActive()).toBe(false)
+    })
+
+    test('NP-R3 an unseal refusal in the fallback set closes the job and the page decrypts and writes every asset itself (guard for the new rule)', async () => {
+        const s = await arrangeSealed({ 'one.png': 'aaaa', 'two.png': 'bbbb' })
+        fake.ctl.fail(cmd('unseal'), 1, 'sealAuth')
+        const r = await runSealed(s)
+        copiedOf(r.end)
+        expect(r.adds.sort()).toEqual([...s.keys].sort())
+        expect(sent('plan')).toHaveLength(0)
+        expect(sent('start')).toHaveLength(0)
+        expect(sent('close')).toHaveLength(1)
+        expect(fake.slotState()).toBe('none')
+        expect(zero(s.storage[0])).toBe(true)
+        expect(events.indexOf('pipeline')).toBeGreaterThan(events.indexOf('native:close'))
+        expect(nativeRestoreJobActive()).toBe(false)
+    })
+
+    test('NP-D1 a sealed file with a deflated asset declines the native route before open_uri, copies in the page, and the key storage is zero (MP11)', async () => {
+        const name = assetEntryName('z.png')
+        const s = await arrangeSealed({ 'plain.png': 'abcd' }, { repack: (bytes) => repackRtb(bytes, { add: [{ name, bytes: encoder.encode('z'.repeat(400)), method: 8 }] }) })
+        expect(s.plan.nativeSealed).toBeDefined()
+        const r = await runSealed(s)
+        copiedOf(r.end)
+        expect(nativeCommandsSent()).toEqual([])
+        expect(r.adds.sort()).toEqual(['assets/plain.png', 'assets/z.png'])
+        expect(zero(s.storage[0])).toBe(true)
+        expect(s.plan.nativeSealed!.take()).toBeNull()
+    })
+
+    test('NP-D1 a sealed file whose native offer is refused copies in the page and wipes the key (guard for the new rule)', async () => {
+        const s = await arrangeSealed({ 'one.png': 'aaaa' })
+        const r = await runSealed(s, { deps: { nativeOffered: async () => false } })
+        copiedOf(r.end)
+        expect(nativeCommandsSent()).toEqual([])
+        expect(r.adds).toEqual(['assets/one.png'])
+        expect(zero(s.storage[0])).toBe(true)
+    })
+
+    test('NP-K3 a sealed file with no link and a path link allocates no key and copies in the page (guard for the new rule; MP6)', async () => {
+        const s = await arrangeSealed({ 'one.png': 'aaaa' }, { native: null })
+        expect(s.storage).toHaveLength(0)
+        expect(s.plan.nativeSealed).toBeUndefined()
+        const r = await runSealed(s)
+        copiedOf(r.end)
+        expect(nativeCommandsSent()).toEqual([])
+        expect(r.adds).toEqual(['assets/one.png'])
+    })
+
+    test('NP-R4 a plain file keeps the native copy with no unseal (compatibility guard, passes before and after)', async () => {
+        const a = await arrange({ 'one.png': 'aaaa' })
+        copiedOf((await run(a)).end)
+        expect(sent('unseal')).toHaveLength(0)
+        expect(sent('open_uri')).toHaveLength(1)
     })
 })

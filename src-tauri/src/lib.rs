@@ -1089,6 +1089,7 @@ pub fn run() {
             native_import::native_import_close,
             native_rtb_restore::native_rtb_restore_open_uri,
             native_rtb_restore::native_rtb_restore_plan,
+            native_rtb_restore::native_rtb_restore_unseal,
             native_rtb_restore::native_rtb_restore_start,
             native_rtb_restore::native_rtb_restore_status,
             native_rtb_restore::native_rtb_restore_abort,

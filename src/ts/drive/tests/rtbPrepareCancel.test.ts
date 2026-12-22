@@ -23,6 +23,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import type { AssetPlanDeps } from 'src/ts/drive/rtb/rtbAssetPlan'
 import type { RestoreCancelGate } from 'src/ts/drive/restoreProgress'
 import type { RtbPrepareDeps, RtbPrepareEnd } from 'src/ts/drive/rtbRestorePlan'
+import { prepareSeal } from 'src/ts/drive/rtb/sealed/sealWriter'
 import { writeRtbFile, type WorldLike } from './rtb/rtbRestoreFixtures'
 
 vi.setConfig({ testTimeout: 40_000 })
@@ -377,5 +378,82 @@ describe('the lock and the legacy run', () => {
         if (end.kind === 'ready') {
             await end.hold.release(false)
         }
+    })
+})
+
+
+describe('the payload key of a sealed content-link file after the verification returned ok (#2506: NP-K2b)', () => {
+    const PASSWORD = 'prepare-seal-pw'
+    const LINK = { kind: 'contentUri', uri: 'content://example.invalid/doc/backup.rtb' } as const
+    const zero = (bytes: Uint8Array): boolean => bytes.every((byte) => byte === 0)
+
+    async function sealedFileOf(page: Page): Promise<Uint8Array> {
+        const plain = await fileOf(page)
+        const parts: Uint8Array[] = []
+        const seal = await prepareSeal(PASSWORD, { m: 256, t: 2, chunkSize: 4096 })
+        const sink = seal.sink((chunk) => { parts.push(chunk.slice()) })
+        await sink.write(plain)
+        await sink.finish()
+        return Buffer.concat(parts)
+    }
+
+    /** Prepares the sealed file by a content link; returns what the preparation ended with and the key storage the open allocated. */
+    async function prepareSealed(page: Page, cancel: RestoreCancelGate | undefined) {
+        const bytes = await sealedFileOf(page)
+        const storage: Uint8Array[] = []
+        // The module of the page's own graph, the one the preparation allocates from.
+        const { overrideNativeKeyAllocationForTests } = await import('src/ts/drive/rtb/sealed/nativeKeyHandoff')
+        overrideNativeKeyAllocationForTests(() => {
+            const made = new Uint8Array(new ArrayBuffer(32))
+            storage.push(made)
+            return made
+        })
+        const busy = page.busy.beginBusy('backupLoad')
+        try {
+            const end = await page.plan.prepareRtbRestore(
+                { name: 'backup.rtb', size: bytes.length, lastModified: 1_700_000_000_000, source: importSourceOfBytes('backup.rtb', bytes), native: LINK },
+                busy,
+                { saveBoundMs: 3000, cancel, deps: { assetDeps: assetDeps(), confirmScale: async () => true, password: async () => PASSWORD } },
+            )
+            return { end, storage }
+        } finally {
+            busy.end()
+            overrideNativeKeyAllocationForTests(null)
+        }
+    }
+
+    // Guard for the new rule: the handoff does not exist on the base. MP8 (the `finally` keeps the key) turns the first two red.
+    test('a Cancel that wins the lock after ok ends cancelled with the key wiped', async () => {
+        const page = await openPage()
+        const gate = gateOf(() => false)
+        const { end, storage } = await prepareSealed(page, gate)
+        expect(end).toEqual(cancelledEnd)
+        expect(gate.locks).toBe(1)
+        expect(storage).toHaveLength(1)
+        expect(zero(storage[0])).toBe(true)
+        expect(await writeLockIsFree(page)).toBe(true)
+    })
+
+    test('a lockCancel that throws ends failed with the key wiped', async () => {
+        const page = await openPage()
+        const gate = gateOf(() => { throw new Error('scratch') })
+        const { end, storage } = await prepareSealed(page, gate)
+        expect(end).toEqual({ kind: 'ended', outcome: 'failed', cause: 'unexpected' })
+        expect(zero(storage[0])).toBe(true)
+        expect(await writeLockIsFree(page)).toBe(true)
+    })
+
+    test('a ready plan keeps the key for the copy: not wiped, and its owner wipes it', async () => {
+        const page = await openPage()
+        const { end, storage } = await prepareSealed(page, gateOf())
+        expect(end.kind).toBe('ready')
+        if (end.kind !== 'ready' || end.plan.kind !== 'rtb-page') {
+            throw new Error('the preparation did not end ready')
+        }
+        expect(end.plan.native).toEqual(LINK)
+        expect(zero(storage[0])).toBe(false)
+        end.plan.nativeSealed!.wipe()
+        expect(zero(storage[0])).toBe(true)
+        await end.hold.release(false)
     })
 })

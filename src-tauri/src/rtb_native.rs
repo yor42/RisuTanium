@@ -126,23 +126,29 @@ impl Drop for KeyBytes {
 }
 
 /// The ring AES-256-GCM key in boxed storage, so it moves as a pointer and is wiped where it lives.
-struct SealKey {
+pub(crate) struct SealKey {
     slot: Box<MaybeUninit<LessSafeKey>>,
     #[cfg(test)]
     tag: u64,
 }
 
 impl SealKey {
-    fn new(key: &[u8; 32]) -> Option<SealKey> {
+    pub(crate) fn new(key: &[u8; 32]) -> Option<SealKey> {
         let unbound = UnboundKey::new(&AES_256_GCM, key).ok()?;
         let mut slot: Box<MaybeUninit<LessSafeKey>> = Box::new(MaybeUninit::uninit());
         slot.write(LessSafeKey::new(unbound));
         Some(SealKey { slot, #[cfg(test)] tag: 0 })
     }
 
-    fn key(&self) -> &LessSafeKey {
+    pub(crate) fn key(&self) -> &LessSafeKey {
         // SAFETY: `new` initialises the slot and nothing de-initialises it before `drop`.
         unsafe { self.slot.assume_init_ref() }
+    }
+
+    /// Names this key's wipe record, so a test finds it by tag.
+    #[cfg(test)]
+    pub(crate) fn set_tag(&mut self, tag: u64) {
+        self.tag = tag;
     }
 }
 
@@ -184,7 +190,7 @@ impl Drop for HeldBuf {
 // The seal stream
 // ---------------------------------------------------------------------------
 
-fn chunk_nonce(index: u64, last: bool) -> [u8; 12] {
+pub(crate) fn chunk_nonce(index: u64, last: bool) -> [u8; 12] {
     let mut nonce = [0u8; 12];
     nonce[3..11].copy_from_slice(&index.to_be_bytes());
     nonce[11] = u8::from(last);
@@ -218,7 +224,7 @@ impl SealStream {
 
     #[cfg(test)]
     fn set_tag(&mut self, tag: u64) {
-        self.key.tag = tag;
+        self.key.set_tag(tag);
         self.buf.tag = tag;
     }
 
@@ -877,7 +883,7 @@ fn guarded(work: impl FnOnce() -> Value) -> Value {
     catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| error_reply("internal"))
 }
 
-fn decode_exact<const N: usize>(text: &str) -> Option<Zeroizing<Vec<u8>>> {
+pub(crate) fn decode_exact<const N: usize>(text: &str) -> Option<Zeroizing<Vec<u8>>> {
     let bytes = Zeroizing::new(general_purpose::STANDARD.decode(text.as_bytes()).ok()?);
     (bytes.len() == N).then_some(bytes)
 }
@@ -1364,8 +1370,36 @@ pub async fn rtb_native_boot() -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(|| boot_core(slot())).await.map_err(task_failed)
 }
 
+/// The whole sealed stream of `plain` under `key` with `header`, as the export's `SealStream` writes it.
+#[cfg(test)]
+pub(crate) fn seal_for_tests(key: &[u8; 32], header: &[u8], chunk: usize, plain: &[u8]) -> Vec<u8> {
+    let mut stream = SealStream::new(key, header.to_vec(), chunk).expect("a 32-byte key");
+    let mut out: Vec<u8> = Vec::new();
+    let mut emit = |bytes: &[u8]| -> io::Result<()> {
+        out.extend_from_slice(bytes);
+        Ok(())
+    };
+    stream.write(plain, &mut emit).expect("seal");
+    stream.finish(&mut emit).expect("finish");
+    out
+}
+
+/// The sealed envelope vectors EV1 to EV3 (sealedVectors.test.ts): payload key, 168-byte header, chunk size 64. Each `EV`
+/// row is (plaintext length, sealed length, SHA-256 of the sealed stream over a plaintext of bytes `i & 0xff`).
+#[cfg(test)]
+pub(crate) mod sealed_vectors {
+    pub(crate) const KEY_HEX: &str = "ba05b2aeb68a6152119963dc220b41a5f886b9dd6673e492d1e9c9c3019bcc33";
+    pub(crate) const HEADER_HEX: &str = "525442580d0a1a0a010000000100000040000000505152535455565758595a5b5c5d5e5fa8000000a546d0aad9d3f4ad520627a26273c2bccf8d3f5c625f5b73b7116ed711eccfd10100000001005800010001000001000002000000101112131415161718191a1b1c1d1e1f404142434445464748494a4b44e51b79941e16374072aaaa84d0e8a5a4711f599f1f13e01a3cb69b169cdf7f9406a72e425f336f85ffd4574472ab3d";
+    pub(crate) const EV: [(usize, usize, &str); 3] = [
+        (150, 366, "dbab4104b722e4e47980ecc5a5fdf34fff1c57ae4a8f7f5bc7723196f57deaad"),
+        (128, 328, "7eaabdef1edc9c3787a0e9298cfd882b8bde4b8de70be3544a66ffeb46dc0f43"),
+        (0, 184, "ed6553175747340a29af784fa88c7035f6cf6e206282cf2ef580569dbd9c2820"),
+    ];
+}
+
 #[cfg(test)]
 mod tests {
+    use super::sealed_vectors::{EV, HEADER_HEX, KEY_HEX};
     use super::*;
     use crate::native_export::{AssetFile, Stat};
     use crate::native_import::{FileId, Meta};
@@ -1377,14 +1411,6 @@ mod tests {
 
     const SAF_URI: &str = "content://com.android.externalstorage.documents/document/primary%3ADownload%2Frisu-backup.rtb";
     const OWN: &str = "io.github.yor42.risutanium";
-    // The sealed envelope vectors EV1 to EV3 (sealedVectors.test.ts): payload key, 168-byte header, chunk size 64.
-    const KEY_HEX: &str = "ba05b2aeb68a6152119963dc220b41a5f886b9dd6673e492d1e9c9c3019bcc33";
-    const HEADER_HEX: &str = "525442580d0a1a0a010000000100000040000000505152535455565758595a5b5c5d5e5fa8000000a546d0aad9d3f4ad520627a26273c2bccf8d3f5c625f5b73b7116ed711eccfd10100000001005800010001000001000002000000101112131415161718191a1b1c1d1e1f404142434445464748494a4b44e51b79941e16374072aaaa84d0e8a5a4711f599f1f13e01a3cb69b169cdf7f9406a72e425f336f85ffd4574472ab3d";
-    const EV: [(usize, usize, &str); 3] = [
-        (150, 366, "dbab4104b722e4e47980ecc5a5fdf34fff1c57ae4a8f7f5bc7723196f57deaad"),
-        (128, 328, "7eaabdef1edc9c3787a0e9298cfd882b8bde4b8de70be3544a66ffeb46dc0f43"),
-        (0, 184, "ed6553175747340a29af784fa88c7035f6cf6e206282cf2ef580569dbd9c2820"),
-    ];
     // Produced by the page route's own builders (zip64Format.ts) for name "a/k1", body "hello", dos 0x1234/0x5678.
     const LOCAL_HELLO_20: &str = "504b03041400000800003412785686a61036050000000500000004000000612f6b31";
     const LOCAL_HELLO_45: &str = "504b03042d00000800003412785686a61036050000000500000004000000612f6b31";

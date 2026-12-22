@@ -81,6 +81,7 @@ import { beginBusy, busySnapshot, isBusy, resetBusyActionsForTest, type BusyHand
 import { assetEntryName } from '../rtb/assetName'
 import { CRC32_INIT, crc32Final, crc32Update } from '../rtb/crc32Running'
 import { NativeRefusal } from '../nativeImport'
+import { NativeKeyHandoff, overrideNativeKeyAllocationForTests } from '../rtb/sealed/nativeKeyHandoff'
 import { nativeRestoreJobActive, setNativeRestoreJob } from '../nativeRestoreFlag'
 import {
     assetCopyRunning, nativePagesOf, nativeRtbRestoreAtBoot, overrideNativeRtbPollSleepForTests, runNativeRtbAssets,
@@ -977,5 +978,170 @@ describe('boot and the follower (T22)', () => {
         expect(commandsOf('close')).toHaveLength(20)
         expect(cardBox.left).toBe(1)
         expect(alerts.normal).toEqual([])
+    })
+})
+
+
+describe('the unseal phase of a sealed file (#2506: NP-R1, NP-R3, NP-K1)', () => {
+    const KEY = Uint8Array.from({ length: 32 }, (_, i) => 0xa0 + i)
+    const GEOMETRY = { headerLen: 168, chunkSize: 4096 }
+    const forms = (key: Uint8Array): string[] => [Buffer.from(key).toString('hex'), Buffer.from(key).toString('base64'), Array.from(key).join(','), Array.from(key).join(', ')]
+
+    interface Sealed {
+        a: Arranged
+        outer: Uint8Array
+        plan: NativeRtbPlan
+        handoff: NativeKeyHandoff
+        storage: Uint8Array
+    }
+
+    /** A plain file's plan carried by a fake sealed source: the stored bytes are filler, a good unseal turns them into the plain file. */
+    async function arrangeSealed(handoffKey: Uint8Array = KEY): Promise<Sealed> {
+        const a = await arrange({ 'a.png': 'aa', 'b.png': 'bbb' })
+        const outer = new Uint8Array(a.bytes.length + 1000).fill(9)
+        fake.sealSource(URI, outer, { key: KEY, twin: a.bytes, ...GEOMETRY })
+        let storage: Uint8Array | null = null
+        overrideNativeKeyAllocationForTests(() => {
+            storage = new Uint8Array(new ArrayBuffer(32))
+            return storage
+        })
+        const handoff = new NativeKeyHandoff(handoffKey, { outerSize: outer.length, plainSize: a.bytes.length, ...GEOMETRY })
+        overrideNativeKeyAllocationForTests(null)
+        return { a, outer, plan: { ...a.plan, nativeSealed: handoff }, handoff, storage: storage as unknown as Uint8Array }
+    }
+
+    const zero = (bytes: Uint8Array): boolean => bytes.every((byte) => byte === 0)
+    const warned = (): string => vi.mocked(console.warn).mock.calls.map((call) => call.map(String).join(' ')).join('\n')
+
+    afterEach(() => {
+        overrideNativeKeyAllocationForTests(null)
+    })
+
+    test('NP-R1 a sealed file opens, unseals before the first plan page, copies and ends done, and the storage is zero (guard for the new rule; MP9)', async () => {
+        const s = await arrangeSealed()
+        const end = await runNativeRtbAssets(LINK, s.plan, s.outer.length, CHUNK_MAX, depsOf().deps)
+        expect(end.kind === 'ended' ? end.state : end.kind).toBe('done')
+        expect(order.filter((name) => name !== 'note' && name !== 'settle').slice(0, 3)).toEqual(['open_uri', 'unseal', 'plan'])
+        expect(commandsOf('open_uri')[0].args.expectedSize).toBe(s.outer.length)
+        expect([...fake.files.keys()].sort()).toEqual(s.a.keys)
+        expect(zero(s.storage)).toBe(true)
+        expect(s.handoff.take()).toBeNull()
+        expect(nativeRestoreJobActive()).toBe(false)
+    })
+
+    test('NP-R1 the unseal arguments are the camelCase set with the base64 key and the page geometry, and the key is in no other call (guard)', async () => {
+        const s = await arrangeSealed()
+        await runNativeRtbAssets(LINK, s.plan, s.outer.length, CHUNK_MAX, depsOf().deps)
+        const [call, ...more] = commandsOf('unseal')
+        expect(more).toHaveLength(0)
+        expect(Object.keys(call.args).sort()).toEqual(['chunkSize', 'headerLen', 'job', 'key', 'plainSize'])
+        expect(Buffer.from(call.args.key as string, 'base64')).toEqual(Buffer.from(KEY))
+        expect({ chunk: call.args.chunkSize, header: call.args.headerLen, plain: call.args.plainSize }).toEqual({ chunk: 4096, header: 168, plain: s.a.bytes.length })
+        for (const other of fake.calls.filter((row) => row.command !== cmd('unseal'))) {
+            const text = JSON.stringify(other.args)
+            for (const form of forms(KEY)) {
+                expect(text).not.toContain(form)
+            }
+        }
+    })
+
+    test('NP-R3 each unseal refusal in the fallback set closes the job and falls back with one warn of the code alone: no plan, no start, no key form (MP5, MP12)', async () => {
+        for (const code of ['sealBad', 'sealHeader', 'sealAuth', 'sourceRead', 'internal']) {
+            fake.reset()
+            fake.files.clear()
+            vi.mocked(console.warn).mockClear()
+            const s = await arrangeSealed()
+            fake.ctl.fail(cmd('unseal'), 1, code)
+            const end = await runNativeRtbAssets(LINK, s.plan, s.outer.length, CHUNK_MAX, depsOf().deps)
+            expect(end, code).toEqual({ kind: 'fallback', reason: code })
+            expect(commandsOf('plan'), code).toHaveLength(0)
+            expect(fake.startedCount, code).toBe(0)
+            expect(commandsOf('close'), code).toHaveLength(1)
+            expect(fake.slotState(), code).toBe('none')
+            expect(nativeRestoreJobActive(), code).toBe(false)
+            expect(zero(s.storage), code).toBe(true)
+            expect(vi.mocked(console.warn).mock.calls, code).toHaveLength(1)
+            // One text argument naming the code: the error object and the command arguments are never passed along.
+            expect(vi.mocked(console.warn).mock.calls[0], code).toEqual([`The native restore refused the sealed file: ${code}`])
+            expect(warned(), code).toContain(code)
+            for (const form of forms(KEY)) {
+                expect(warned(), code).not.toContain(form)
+            }
+        }
+    })
+
+    test('NP-R3 a refusal whose close answers busy hands the job over and ends busy, not fallback (MP5)', async () => {
+        const s = await arrangeSealed()
+        fake.ctl.fail(cmd('unseal'), 1, 'sealAuth')
+        fake.ctl.fail(cmd('close'), 1, 'busy')
+        freeze()
+        const end = await runNativeRtbAssets(LINK, s.plan, s.outer.length, CHUNK_MAX, depsOf().deps)
+        expect(end).toEqual({ kind: 'busy' })
+        expect(nativeRestoreJobActive()).toBe(true)
+        await followerDone()
+        expect(zero(s.storage)).toBe(true)
+    })
+
+    test('NP-R3 noJob, badState and an unknown refusal close or hand over and throw, never fall back, and the storage is zero (MP10)', async () => {
+        for (const code of ['noJob', 'badState', 'weird']) {
+            fake.reset()
+            fake.files.clear()
+            vi.mocked(console.warn).mockClear()
+            const s = await arrangeSealed()
+            fake.ctl.fail(cmd('unseal'), 1, code)
+            let error: unknown = null
+            try {
+                await runNativeRtbAssets(LINK, s.plan, s.outer.length, CHUNK_MAX, depsOf().deps)
+            } catch (thrown) {
+                error = thrown
+            }
+            expect(reasonOf(error), code).toBe(code)
+            expect(commandsOf('close'), code).toHaveLength(1)
+            expect(commandsOf('plan'), code).toHaveLength(0)
+            expect(fake.startedCount, code).toBe(0)
+            expect(fake.files.size, code).toBe(0)
+            expect(warned(), code).toBe('')
+            expect(zero(s.storage), code).toBe(true)
+        }
+    })
+
+    test('NP-K1 a wrong key reaches the real refusal of the model: sealAuth, fallback, storage zero', async () => {
+        const wrong = KEY.slice()
+        wrong[0] ^= 1
+        const s = await arrangeSealed(wrong)
+        const end = await runNativeRtbAssets(LINK, s.plan, s.outer.length, CHUNK_MAX, depsOf().deps)
+        expect(end).toEqual({ kind: 'fallback', reason: 'sealAuth' })
+        expect(fake.slotState()).toBe('none')
+        expect(zero(s.storage)).toBe(true)
+    })
+
+    test('NP-K1 a handoff already wiped falls back as sealBad with no unseal call (E4 take null)', async () => {
+        const s = await arrangeSealed()
+        s.handoff.wipe()
+        const end = await runNativeRtbAssets(LINK, s.plan, s.outer.length, CHUNK_MAX, depsOf().deps)
+        expect(end).toEqual({ kind: 'fallback', reason: 'sealBad' })
+        expect(commandsOf('unseal')).toHaveLength(0)
+        expect(commandsOf('close')).toHaveLength(1)
+        expect(fake.slotState()).toBe('none')
+    })
+
+    test('NP-K1 the storage is zero when the unseal call rejects and when it resolves (MP1)', async () => {
+        const rejected = await arrangeSealed()
+        fake.ctl.fail(cmd('unseal'), 1, 'internal')
+        await runNativeRtbAssets(LINK, rejected.plan, rejected.outer.length, CHUNK_MAX, depsOf().deps)
+        expect(zero(rejected.storage)).toBe(true)
+        fake.reset()
+        const resolved = await arrangeSealed()
+        const held = new Promise<void>((resolve) => { fake.ctl.onStart = resolve })
+        await runNativeRtbAssets(LINK, resolved.plan, resolved.outer.length, CHUNK_MAX, depsOf().deps)
+        await held
+        expect(zero(resolved.storage)).toBe(true)
+    })
+
+    test('NP-R4 a plan without a handoff sends no unseal (compatibility guard, passes before and after)', async () => {
+        const a = await arrange({ 'a.png': 'aa' })
+        const end = await run(a)
+        expect(end.kind).toBe('ended')
+        expect(commandsOf('unseal')).toHaveLength(0)
     })
 })

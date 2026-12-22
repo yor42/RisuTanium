@@ -23,6 +23,7 @@ import { readDirectory } from 'src/ts/drive/rtb/zip64Reader'
 import { verifyRtb } from 'src/ts/drive/rtb/rtbVerify'
 import { openSealedRtb, type AskReason, type DecryptingRangeSource } from 'src/ts/drive/rtb/sealed/decryptingSource'
 import { RtbSealedAuthError } from 'src/ts/drive/rtb/sealed/errors'
+import { overrideNativeKeyAllocationForTests } from 'src/ts/drive/rtb/sealed/nativeKeyHandoff'
 import { prepareSeal } from 'src/ts/drive/rtb/sealed/sealWriter'
 import { GOOGLE_SEARCH_STORE, HYPA_VECTOR_STORE, IRIS_STORE, MCP_TOOL_CALLS_STORE } from 'src/ts/drive/rtb/sideStoreConfig'
 import type { SideInput, SideRecord } from 'src/ts/drive/rtb/rtbWriter'
@@ -574,5 +575,89 @@ describe('the error type of the decrypting source', () => {
         expect(error).toBeInstanceOf(RtbSealedAuthError)
         expect(error).toBeInstanceOf(RtbCouldNotReadError)
         expect((error as RtbSealedAuthError).chunk).toBe(1)
+    })
+})
+
+
+describe('the payload key of a sealed content-link file leaves verifyAndConfirm only with an ok (#2506: NP-K2)', () => {
+    const LINK = { kind: 'contentUri', uri: 'content://example.invalid/doc/backup.rtb' } as const
+    const zero = (bytes: Uint8Array): boolean => bytes.every((byte) => byte === 0)
+
+    /** Runs `verifyAndConfirm` on the golden with a link and returns what it ended with, the thrown error and the key storage the open allocated. */
+    async function withLink(over: Partial<RtbVerifyDeps> = {}, options: Parameters<typeof verifyAndConfirm>[2] = { newerBase: null }) {
+        const storage: Uint8Array[] = []
+        overrideNativeKeyAllocationForTests(() => {
+            const made = new Uint8Array(new ArrayBuffer(32))
+            storage.push(made)
+            return made
+        })
+        const bytes = goldenSealed()
+        const calls = depsOf([GOLDEN_PASSWORD], over)
+        let end: Awaited<ReturnType<typeof verifyAndConfirm>> | null = null
+        let error: unknown = null
+        try {
+            end = await verifyAndConfirm({ ...pickedOf(bytes), native: LINK }, calls.deps, options)
+        } catch (thrown) {
+            error = thrown
+        } finally {
+            overrideNativeKeyAllocationForTests(null)
+        }
+        return { end, error, storage }
+    }
+
+    test('an ok carries the handoff, its storage still holds the key, and the owner wipes it (guard for the new rule)', async () => {
+        const { end, storage } = await withLink()
+        expect(end?.kind).toBe('ok')
+        expect(storage).toHaveLength(1)
+        const handoff = end?.kind === 'ok' ? end.verified.nativeSealed : undefined
+        expect(handoff).toBeDefined()
+        expect(zero(storage[0])).toBe(false)
+        handoff!.wipe()
+        expect(zero(storage[0])).toBe(true)
+    })
+
+    test('a declined scale question wipes the key (guard for the new rule; MP2)', async () => {
+        const { end, storage } = await withLink({ confirmScale: async () => false })
+        expect(end).toEqual({ kind: 'ended', outcome: 'canceled', cause: 'declined' })
+        expect(storage).toHaveLength(1)
+        expect(zero(storage[0])).toBe(true)
+    })
+
+    test('a damaged verdict wipes the key (guard for the new rule; MP2)', async () => {
+        const { end, storage } = await withLink({ verify: async () => ({ kind: 'damaged', reason: 'scratch' }) })
+        expect(end).toEqual({ kind: 'ended', outcome: 'nothing-replaced', cause: 'damaged' })
+        expect(zero(storage[0])).toBe(true)
+    })
+
+    test('a settings-only verdict wipes the key (guard for the new rule; MP2)', async () => {
+        const { end, storage } = await withLink({ verify: async () => ({ kind: 'settings', verified: {} as never }) })
+        expect(end?.kind).toBe('settings')
+        expect(zero(storage[0])).toBe(true)
+    })
+
+    test('a throw after the open wipes the key and propagates (guard for the new rule; MP2)', async () => {
+        const { end, error, storage } = await withLink({ assetDeps: () => { throw new Error('scratch') } })
+        expect(end).toBeNull()
+        expect((error as Error).message).toBe('scratch')
+        expect(zero(storage[0])).toBe(true)
+    })
+
+    test('a Cancel pressed after the verification wipes the key (guard for the new rule; MP2)', async () => {
+        const gate = { pressed: false, get cancelRequested() { return gate.pressed }, lockCancel: () => true }
+        const { end, storage } = await withLink({ verify: async (...args: Parameters<RtbVerifyDeps['verify']>) => { const verdict = await verifyRtb(...args); gate.pressed = true; return verdict } }, { newerBase: null, cancel: gate })
+        expect(end).toEqual({ kind: 'ended', outcome: 'canceled', cause: 'cancelled' })
+        expect(zero(storage[0])).toBe(true)
+    })
+
+    test('a cancelled password prompt ends with no key ever allocated (guard for the new rule)', async () => {
+        const storage: Uint8Array[] = []
+        overrideNativeKeyAllocationForTests(() => { const made = new Uint8Array(32); storage.push(made); return made })
+        try {
+            const end = await verifyAndConfirm({ ...pickedOf(goldenSealed()), native: LINK }, depsOf([null]).deps, { newerBase: null })
+            expect(end.kind).toBe('ended')
+            expect(storage).toHaveLength(0)
+        } finally {
+            overrideNativeKeyAllocationForTests(null)
+        }
     })
 })

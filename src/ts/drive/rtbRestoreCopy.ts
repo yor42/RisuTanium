@@ -52,7 +52,7 @@ import type { RestorePlan } from './rtbRestorePlan'
  *   returned `ok`, and the large path finishes its writer only then and aborts it otherwise.
  * - Nothing is written to the profile here, and no write of this stage is a commit.
  * - No asset copy starts while either native slot is copying (rule 7, checked right after the busy check). On a plain content
- *   link Rust may copy the assets (`runNativeRtbAssets`); the in-page copy takes over only when the job is proven gone, and
+ *   link (a sealed one with its key handoff) Rust may copy the assets (`runNativeRtbAssets`); the in-page copy takes over only when the job is proven gone, and
  *   the asset pipeline is made after the native outcome, never before.
  * - The asset copy reads through at most one read-ahead source, made for that call (when the plan's source offers one) and
  *   dropped when it ends, so a window never serves bytes fetched for an earlier copy.
@@ -79,7 +79,7 @@ export type CopyEnd =
     | { kind: 'stopped', outcome: 'nothing-replaced' | 'failed', cause: RtbCopyCause, facts: RtbInstallFacts, shown: boolean }
 
 /** The part of the plan this stage reads. */
-export type RtbCopyPlan = Pick<RestorePlan, 'source' | 'index' | 'assets' | 'inlays' | 'native'>
+export type RtbCopyPlan = Pick<RestorePlan, 'source' | 'index' | 'assets' | 'inlays' | 'native' | 'nativeSealed'>
 export type RtbCopyHold = Pick<RestoreHold, 'busy'>
 export type RtbAssetPipeline = Pick<RestoreAssetPipeline, 'batchBytes' | 'failure' | 'add' | 'drain' | 'invalidAssets' | 'stopStreams'>
 
@@ -547,9 +547,18 @@ async function copyInlays(state: CopyState): Promise<Halt | null> {
 /**
  * The content link the native copy reads the file by, when every check of the decision holds, else null and the in-page copy
  * runs with no native call: a content link, no Node asset limit, the page offers the native route, there is an asset to copy,
- * and every asset to copy is stored (the native copy cannot inflate).
+ * and every asset to copy is stored (the native copy cannot inflate). A null answer wipes the sealed file's payload key,
+ * which only the native copy may take.
  */
 async function nativeLinkOf(plan: RtbCopyPlan, all: RtbCopyDeps): Promise<NativeContentLink | null> {
+    const link = await nativeLinkDecision(plan, all)
+    if (link === null) {
+        plan.nativeSealed?.wipe()
+    }
+    return link
+}
+
+async function nativeLinkDecision(plan: RtbCopyPlan, all: RtbCopyDeps): Promise<NativeContentLink | null> {
     const link = plan.native
     if (link?.kind !== 'contentUri' || plan.assets.limit !== null) {
         return null
@@ -588,7 +597,8 @@ async function copyAssetsNative(state: CopyState, link: NativeContentLink): Prom
             progress(state, delta)
         }
     }
-    const end = await runNativeRtbAssets(link, plan, plan.source.size, deps.chunkMax, {
+    // A sealed file's native open names the file as stored, not its decrypted size.
+    const end = await runNativeRtbAssets(link, plan, plan.nativeSealed?.outerSize ?? plan.source.size, deps.chunkMax, {
         onBytes: reportTo,
         noteWritten: noteAssetWrittenThisPage,
         deletionSettled: assetDeletionSettled,
@@ -732,5 +742,8 @@ async function copyRtbEntriesUnlogged(plan: RtbCopyPlan, hold: RtbCopyHold, deps
             noteRestoreLogError(error)
         }
         return stop('failed', 'write-failed', language.restoreWriteFailed, null)
+    } finally {
+        // Whatever route ran, the payload key does not outlive the copy; the native copy has already taken it when it ran.
+        plan.nativeSealed?.wipe()
     }
 }

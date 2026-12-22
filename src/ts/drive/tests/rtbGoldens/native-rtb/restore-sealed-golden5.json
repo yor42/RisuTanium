@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "file": "v1-sealed-small.rtb",
+  "password": "rtb-golden-pw",
+  "payloadKeyHex": "52d8c1cba1de4abc747455792ff79fdc39328d0634254f3c194b6f53089dd311",
+  "headerLen": 168,
+  "chunkSize": 4096,
+  "plaintextSize": 96109,
+  "outerSize": 96661,
+  "headerPrefixSha256": "4971e8a4947241025916d0b20c886ac456d3b4af01fbd2962442cfc77d5af1ca"
+}

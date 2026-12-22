@@ -2,6 +2,7 @@ import { alertWait } from '../alert'
 import { language } from 'src/lang'
 import { importSourceOfFile, type ImportSource } from '../importSource'
 import type { NativeSource } from './nativeImport'
+import type { NativeKeyHandoff } from './rtb/sealed/nativeKeyHandoff'
 import { beginBusy, type BusyHandle } from '../process/memory/busyActions'
 import { assetDeletionSettled } from '../storage/assetDeleteHold'
 import type { OperationOutcome } from './operationEnd'
@@ -104,6 +105,8 @@ export async function runRtbRestore(picked: PickedRtb, options: Partial<RtbResto
     // The card is opened inside the `try` whose `finally` leaves it, with no await before `beginBusy`: a throwing
     // `beginBusy` can never leave a card with Cancel and no run behind it.
     let progress: RestoreProgress | null = null
+    // The payload key a ready plan carries; the outer `finally` wipes it however the run ends (the copy wipes it as well).
+    let sealedKey: NativeKeyHandoff | null = null
     // A failure of the card never changes how the restore ends.
     const leaveCard = (): void => {
         try {
@@ -136,6 +139,7 @@ export async function runRtbRestore(picked: PickedRtb, options: Partial<RtbResto
                 const applied = await deps.applySettings(prep.settings, { firstRun: run.firstRun })
                 return { outcome: applied.outcome, cause: null }
             }
+            sealedKey = prep.plan.nativeSealed ?? null
             // The preparation has locked Cancel: the copy is the first write.
             progress?.phase('copy', null)
             let end: RtbInstallEnd
@@ -180,7 +184,8 @@ export async function runRtbRestore(picked: PickedRtb, options: Partial<RtbResto
             }
         }
     } finally {
-        // The backstop for every exit above; `leave` is idempotent.
+        // The backstop for every exit above; `leave` and `wipe` are idempotent.
+        sealedKey?.wipe()
         leaveCard()
     }
 }

@@ -1,7 +1,7 @@
 /**
  * The page side of the native `.rtb` restore copy (`src-tauri/src/native_rtb_restore.rs`): Rust copies the stored assets of a
- * plain `.rtb` that the page opened by its content link, and no asset byte travels through the page. Everything here is a
- * driver over six commands with injected waits, so a test runs it over a fake of the commands.
+ * `.rtb` (plain, or sealed once the page handed over the payload key) that the page opened by its content link, and no asset
+ * byte travels through the page. Everything here is a driver over seven commands with injected waits, so a test runs it over a fake of the commands.
  *
  * Custody invariants the callers rely on:
  * - The job flag is true from just before `open_uri` until a `closed` close, an empty slot (`{state:'none'}`) or an open
@@ -23,6 +23,7 @@ import { setNativeRestoreJob } from './nativeRestoreFlag'
 import { unescAssetName } from './rtb/assetName'
 import { CRC32_INIT, crc32Final, crc32Update } from './rtb/crc32Running'
 import { cardRestoreProgress, nativeReattachCardDef } from './restoreProgress'
+import type { NativeKeyHandoff } from './rtb/sealed/nativeKeyHandoff'
 import type { RestorePlan } from './rtbRestorePlan'
 
 export type RtbNativeState = 'opened' | 'planned' | 'refused' | 'copying' | 'done' | 'changed' | 'sourceRead' | 'corrupt' | 'failed' | 'aborted'
@@ -57,7 +58,7 @@ export interface RtbNativeItem {
 }
 
 /** The part of the restore plan the driver reads. */
-export type NativeRtbPlan = Pick<RestorePlan, 'index' | 'assets'>
+export type NativeRtbPlan = Pick<RestorePlan, 'index' | 'assets' | 'nativeSealed'>
 export type NativeContentLink = Extract<NativeSource, { kind: 'contentUri' }>
 
 //#region commands
@@ -114,6 +115,30 @@ export async function rtbNativeOpen(uri: string, expectedSize: number): Promise<
         throw new NativeRefusal('badReply', 'the native open names no job')
     }
     return { job: reply.job, size: numberOf(reply.size) }
+}
+
+/**
+ * Hands the sealed file's payload key to the job, which checks the page's expectations against the header it reads itself. The
+ * handoff gives its storage up once; the storage and the base64 text this builds are zeroed or dropped on every end. A key that
+ * is already gone is refused as `sealBad`, the same refusal the job gives a key it cannot use.
+ */
+export async function rtbNativeUnseal(job: string, handoff: NativeKeyHandoff): Promise<void> {
+    const key = handoff.take()
+    if (key === null) {
+        throw new NativeRefusal('sealBad', 'the payload key was already taken or wiped')
+    }
+    try {
+        let binary = ''
+        for (const byte of key) {
+            binary += String.fromCharCode(byte)
+        }
+        const reply = asRecord(await call('unseal', { job, key: btoa(binary), chunkSize: handoff.chunkSize, headerLen: handoff.headerLen, plainSize: handoff.plainSize }))
+        if (reply.sealed !== true) {
+            throw new NativeRefusal('badReply', 'the native unseal did not report a sealed job')
+        }
+    } finally {
+        key.fill(0)
+    }
 }
 
 export async function rtbNativePlan(job: string, entries: readonly RtbNativeItem[]): Promise<void> {
@@ -294,6 +319,8 @@ export function overrideNativeRtbPollSleepForTests(replacement: ((ms: number) =>
 
 const OPEN_FALLBACK: ReadonlySet<string> = new Set(['refused-target', 'open-failed', 'changed', 'unavailable'])
 const PLAN_FALLBACK: ReadonlySet<string> = new Set(['unsupported', 'badItem', 'badOrder', 'badKey', 'overBound'])
+/** The unseal refusals after which the job is gone and the page decrypts instead; `noJob`, `badState` and the rest are not. */
+const UNSEAL_FALLBACK: ReadonlySet<string> = new Set(['sealBad', 'sealHeader', 'sealAuth', 'sourceRead', 'internal'])
 
 /** Closes `job`; true after a `closed` answer (flag cleared), else the job is handed over and false. Never throws. */
 async function closeOrHandOver(job: string): Promise<boolean> {
@@ -348,8 +375,14 @@ export async function runNativeRtbAssets(link: NativeContentLink, plan: NativeRt
     } catch (error) {
         return await settleOpen(error)
     }
-    let phase: 'pages' | 'plan' | 'settle' | 'start' = 'pages'
+    let phase: 'unseal' | 'pages' | 'plan' | 'settle' | 'start' = 'pages'
     try {
+        if (plan.nativeSealed !== undefined) {
+            // The one place the payload key leaves the page: before any plan page, so a sealed job never plans locked.
+            phase = 'unseal'
+            await rtbNativeUnseal(job, plan.nativeSealed)
+            phase = 'pages'
+        }
         for (const page of (deps.pages ?? nativePagesOf)(plan, chunkMax, deps.noteWritten)) {
             phase = 'plan'
             await rtbNativePlan(job, page)
@@ -361,6 +394,11 @@ export async function runNativeRtbAssets(link: NativeContentLink, plan: NativeRt
         await rtbNativeStart(job, nativeExpectOf(plan))
     } catch (error) {
         const reason = error instanceof NativeRefusal ? error.reason : null
+        if (phase === 'unseal' && reason !== null && UNSEAL_FALLBACK.has(reason)) {
+            // The code only: nothing the key travelled in is logged.
+            console.warn(`The native restore refused the sealed file: ${reason}`)
+            return await closeOrHandOver(job) ? { kind: 'fallback', reason } : { kind: 'busy' }
+        }
         if (reason !== null && ((phase === 'plan' && PLAN_FALLBACK.has(reason)) || (phase === 'start' && reason === 'badPlan'))) {
             return await closeOrHandOver(job) ? { kind: 'fallback', reason } : { kind: 'busy' }
         }
