@@ -4755,7 +4755,7 @@ export const languageSpanish = {
     "restoreSavedReloadOrRestart": "Tu copia de seguridad se restauró y guardó, pero la aplicación no pudo recargarse automáticamente. Recarga la página (o reinicia la aplicación) para finalizar.",
     "restoreAssetsSkipped": (count: number, names: string[]) =>
         `La copia de seguridad se restauró, excepto ${count} archivo(s) de recursos cuyos nombres esta aplicación no puede guardar. Un personaje que use alguno de ellos lo mostrará como faltante. Omitidos:\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
-    "restoreOpenedBackupConfirm": (name: string) => `¿Restaurar ${name}? Todos los datos actuales serán reemplazados.`,
+    "restoreOpenedBackupConfirm": (name: string) => `¿Restaurar ${name}? Todos los datos actuales serán reemplazados. Si la app se cierra durante la restauración, restaura el mismo archivo otra vez; los archivos ya copiados se conservan.`,
     "openedBackupNotAlone": (names: string[]) =>
         `No se restauró: una copia de seguridad solo se restaura cuando se abre sola, no junto con otros archivos. Ábrela de nuevo por separado.\n\n${names.join('\n')}`,
     "openedBackupOneAtATime": (names: string[]) =>

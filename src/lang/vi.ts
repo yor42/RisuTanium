@@ -4749,7 +4749,7 @@ export const languageVietnamese = {
     "restoreSavedReloadOrRestart": "Bản sao lưu của bạn đã được khôi phục và lưu, nhưng ứng dụng không thể tự động tải lại. Vui lòng tải lại trang (hoặc khởi động lại ứng dụng) để hoàn tất.",
     "restoreAssetsSkipped": (count: number, names: string[]) =>
         `Bản sao lưu đã được khôi phục, trừ ${count} tệp tài nguyên (asset) có tên mà ứng dụng này không thể lưu. Nhân vật nào dùng một trong các tệp đó sẽ hiển thị tệp đó là bị thiếu. Các tệp đã bỏ qua:\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} tệp nữa` : ''}`,
-    "restoreOpenedBackupConfirm": (name: string) => `Khôi phục ${name}? Tất cả dữ liệu hiện tại sẽ bị thay thế.`,
+    "restoreOpenedBackupConfirm": (name: string) => `Khôi phục ${name}? Tất cả dữ liệu hiện tại sẽ bị thay thế. Nếu ứng dụng đóng trong khi khôi phục, hãy khôi phục lại cùng tệp đó; các tệp đã sao chép vẫn được giữ lại.`,
     "openedBackupNotAlone": (names: string[]) =>
         `Chưa khôi phục: bản sao lưu chỉ được khôi phục khi được mở riêng, không phải mở cùng các tệp khác. Hãy mở lại riêng bản sao lưu đó.\n\n${names.join('\n')}`,
     "openedBackupOneAtATime": (names: string[]) =>

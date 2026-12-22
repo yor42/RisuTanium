@@ -4749,7 +4749,7 @@ export const languageChinese = {
     "restoreSavedReloadOrRestart": "备份已恢复并保存，但应用无法自动重新加载。请重新加载页面（或重启应用）以完成操作。",
     "restoreAssetsSkipped": (count: number, names: string[]) =>
         `备份已恢复，但有 ${count} 个资源文件因其名称无法被本应用保存而未能恢复。使用这些文件的角色会将其显示为缺失。已跳过的文件：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
-    "restoreOpenedBackupConfirm": (name: string) => `要恢复 ${name} 吗？当前所有数据都将被替换。`,
+    "restoreOpenedBackupConfirm": (name: string) => `要恢复 ${name} 吗？当前所有数据都将被替换。如果恢复过程中应用关闭，请再次恢复同一文件；已复制的文件会保留。`,
     "openedBackupNotAlone": (names: string[]) =>
         `未恢复：只有单独打开备份时才会恢复，与其他文件一起打开则不会。请单独重新打开该备份。\n\n${names.join('\n')}`,
     "openedBackupOneAtATime": (names: string[]) =>

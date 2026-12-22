@@ -3,6 +3,7 @@ import { activeUnits, type ActiveUnitKey } from "./activeUnits"
 import { nativeReplyRunsInNow } from "../nativeReply/runningReplies.svelte"
 import { composerWindowFor } from "./generationOwnership.svelte"
 import { DBState, selectedCharID } from "../stores.svelte"
+import { nativeRestoreRefusesStart } from "./restoreSendRefusal"
 
 /**
  * Who may start reply work in a chat. The key is the owner's chat (`chaId`, `chatId`), never a group's member.
@@ -44,6 +45,14 @@ export function sendRefusalIn(key: ActiveUnitKey | null): SendRefusal | null {
         return 'nativeReply'
     }
     return null
+}
+
+/**
+ * Why a new send may not start now: the native restore copy runs, or `sendRefusalIn`. Only an entry that begins a send asks;
+ * the recursion of a reply already running never does, so that reply is not cut off.
+ */
+export function newSendRefusalIn(key: ActiveUnitKey | null): SendRefusal | 'restoring' | null {
+    return nativeRestoreRefusesStart() ? 'restoring' : sendRefusalIn(key)
 }
 
 /** `sendRefusalIn` plus the composer window, for a starter that pushes or takes before it calls `sendChat`. */

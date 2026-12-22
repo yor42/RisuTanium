@@ -4896,7 +4896,7 @@ export const languageEnglish = {
     restoreSavedReloadOrRestart: "Your backup was restored and saved, but the app could not reload automatically. Reload the page (or restart the app) to finish.",
     restoreAssetsSkipped: (count: number, names: string[]) =>
         `The backup was restored, except for ${count} asset file(s) whose names this app cannot store. A character that uses one of them will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
-    restoreOpenedBackupConfirm: (name: string) => `Restore ${name}? All current data will be replaced.`,
+    restoreOpenedBackupConfirm: (name: string) => `Restore ${name}? All current data will be replaced. If the app closes during the restore, restore the same file again; copied files are kept.`,
     openedBackupNotAlone: (names: string[]) =>
         `Not restored: a backup is restored only when it is opened on its own, not together with other files. Open it again by itself.\n\n${names.join('\n')}`,
     openedBackupOneAtATime: (names: string[]) =>
