@@ -3074,6 +3074,28 @@ function listDiffOps(from: readonly string[], to: readonly string[]): Op[] {
     return ops
 }
 
+// A path whose restore follows another path of the same restore point: it has no row of its own and is written only when its
+// leader is. Only session-only paths belong here, so no stored holder is ever coupled to another by this table.
+export const RESTORE_LEADER = { presetOpenrouterRequestModelName: 'presetOpenrouterRequestModel' } as const satisfies Partial<Record<SetPath, SetPath>>
+
+// Whether `path` follows its leader in this restore point. A follower whose leader is not a field of the point stands
+// as its own row, so a point that holds the follower alone still shows and restores it.
+export function isRestoreFollower(path: RestorePath, restore: RestorePoint): boolean {
+    const leader: SetPath | undefined = (RESTORE_LEADER as Partial<Record<string, SetPath>>)[path]
+    return leader !== undefined && restore.fields[leader] !== undefined
+}
+
+// Whether the leader's live value was changed outside Studio's history and is kept, which keeps its follower as well.
+function leaderKept(path: RestorePath, restore: RestorePoint, live: LiveReader, keep: ReadonlySet<RestorePath>): boolean {
+    const leader: SetPath | undefined = (RESTORE_LEADER as Partial<Record<string, SetPath>>)[path]
+    const field = leader === undefined ? undefined : restore.fields[leader]
+    if (leader === undefined || !field) {
+        return false
+    }
+    const current = currentRestoreValue(leader, live)
+    return current !== null && !restoreValueEquals(current, field.before) && !restoreValueEquals(current, field.last) && keep.has(leader)
+}
+
 export interface RestorePlan extends StepPlan {
     changedElsewhere: RestorePath[]
 }
@@ -3098,7 +3120,11 @@ export function planRestorePoint(restore: RestorePoint | null, live: LiveReader,
         if (!current || restoreValueEquals(current, field.before)) {
             continue
         }
-        if (!restoreValueEquals(current, field.last) && keep.has(path)) {
+        if (isRestoreFollower(path, restore)) {
+            if (leaderKept(path, restore, live, keep)) {
+                continue
+            }
+        } else if (!restoreValueEquals(current, field.last) && keep.has(path)) {
             continue
         }
         if (path === LIST_PATH) {

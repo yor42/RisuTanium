@@ -18,6 +18,7 @@
     import { downloadFile } from '../../ts/globalApi.svelte'
     import { selectSingleFile } from '../../ts/util'
     import { isTextEntry, templateEnableEdit } from '../../ts/studio/edit/promptTemplateOps'
+    import { openrouterPickBuild } from '../../ts/studio/edit/presetOpenrouterPick'
     import { exportText, importBuild, modeStepBuild, sepDisplayNumber, sepParamsView, sepValuePath, type SepPurposeView, type SepTaskView } from '../../ts/studio/edit/presetSepParams'
     import type { TaskMode } from '../../ts/storage/taskParameterModes'
     import { reverseProxyApiFormats } from '../../ts/setting/providerPlacement'
@@ -138,6 +139,7 @@
             'presetCustomProxyRequestModel',
             'presetCustomApiFormat',
             'presetOpenrouterRequestModel',
+            'presetOpenrouterRequestModelName',
             'presetOpenrouterOrder',
             'presetOpenrouterOnly',
             'presetOpenrouterIgnore',
@@ -422,6 +424,12 @@
     function onModelPick(path: PresetPath, model: string): void {
         if (!service || !editable || !presetValueAllowed(path, model)) return
         if (noted(service.editText(owner, path, model, 'single'))) service.closeOpenStep(owner)
+    }
+    // A grid pick writes the model and its display name as one step, so one undo moves the pair.
+    const OPENROUTER_NAME_PATH = 'presetOpenrouterRequestModelName' satisfies PresetPath
+    function onOpenrouterPick(model: string, displayName: string): void {
+        if (!service || !editable || !presetValueAllowed('presetOpenrouterRequestModel', model) || !presetValueAllowed(OPENROUTER_NAME_PATH, displayName)) return
+        if (noted(service.sessionEdit(owner, openrouterPickBuild(model, displayName)))) service.closeOpenStep(owner)
     }
 
     // The bounds a typed number is clamped to, as classic's controls clamp; the sentinel for "off" passes untouched.
@@ -894,7 +902,7 @@
             {@render help(path)}
         </div>
         {@render helpText(path)}
-        <StudioPresetOpenrouterModel value={textOf(path)} onpick={(model) => onModelPick(path, model)} busy={!editable} />
+        <StudioPresetOpenrouterModel value={textOf(path)} fallbackLabel={textOf(OPENROUTER_NAME_PATH)} onpick={onOpenrouterPick} busy={!editable} />
         {@render notSet(path)}
     </div>
 {/snippet}

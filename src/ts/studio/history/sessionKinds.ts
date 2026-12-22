@@ -254,6 +254,7 @@ export const SESSION_OWNER_KINDS = {
             'presetSepParamOverridesReasoningEffort',
             'presetSepParamOverridesVerbosity',
             'presetPromptTemplate',
+            'presetOpenrouterRequestModelName',
         ],
         objLists: ['regex'],
     },

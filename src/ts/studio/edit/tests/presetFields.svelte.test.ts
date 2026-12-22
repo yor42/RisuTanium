@@ -53,7 +53,7 @@ describe('S4a-T1: the table, the registry and the kind rows', () => {
     test('the table holds exactly the preset kind row without the mode pair, and the model row is the whole list', () => {
         expect(Object.keys(PRESET_FIELDS)).toEqual(SESSION_OWNER_KINDS.preset.setPaths.filter((path) => path !== PRESET_SEP_MODES_PATH))
         expect(SET_PATHS_BY_KIND.preset).toEqual([...SESSION_OWNER_KINDS.preset.setPaths])
-        expect(presetPaths).toHaveLength(234)
+        expect(presetPaths).toHaveLength(235)
     })
 
     test('each new path is in the preset row and in no builtin kind row, with no holder and no property', () => {

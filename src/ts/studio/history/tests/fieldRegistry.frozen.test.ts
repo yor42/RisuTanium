@@ -315,6 +315,7 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     // The preset prompt template list (#707 stage a): session-only, created only by the enabling switch.
     ['presetPromptTemplate', { value: 'promptItemList', holders: [], absent: 'keep', editWhenAbsent: false }],
     ['loreMaxPicks', { value: 'number', holders: ['character'], absent: 'delete', editWhenAbsent: true }],
+    ['presetOpenrouterRequestModelName', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so

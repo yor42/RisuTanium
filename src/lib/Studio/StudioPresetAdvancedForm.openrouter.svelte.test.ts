@@ -75,6 +75,7 @@ vi.mock('src/ts/model/openrouter', async (importOriginal) => ({
 }))
 
 import { DBState } from 'src/ts/stores.svelte'
+import { changeToPreset } from 'src/ts/storage/database.svelte'
 import { languageEnglish } from 'src/lang/en'
 import { resetAddedModelsForTests } from 'src/ts/model/modelData/addedModels.svelte'
 import { resetModelDataForTests } from 'src/ts/model/modelData/modelDataService.svelte'
@@ -176,6 +177,8 @@ function seed(): void {
     dbBag().instructChatTemplate = 'chatml'
     dbBag().customProxyRequestModel = ''
     dbBag().openrouterRequestModel = 'working/model'
+    // The working copy always holds the name (the database loader defaults it to the empty string).
+    dbBag().openrouterRequestModelName = ''
 }
 
 function applyRow(row: MatrixRow): void {
@@ -203,12 +206,12 @@ function click(element: HTMLElement | null): void {
     flushSync()
 }
 
-function modelInfo(id: string, cleanName: string): OpenRouterModelInfo {
+function modelInfo(id: string, cleanName: string, provider = 'Acme'): OpenRouterModelInfo {
     return {
         id,
         name: `${cleanName} - Free`,
         cleanName,
-        provider: 'Acme',
+        provider,
         price: 0,
         priceDisplay: 'Free',
         context_length: 8000,
@@ -388,6 +391,105 @@ describe('R-b7: the request model', () => {
         click(gridButton('OpenRouter Auto'))
         expect(slotBag(1).openrouterRequestModel).toBe('openrouter/auto')
         expect(dbBag().openrouterRequestModel).toBe('working/model')
+    })
+})
+
+describe('R-b9: a pick writes the picked item\'s display name beside the model, as the classic picker does', () => {
+    const NAME = 'openrouterRequestModelName'
+    const modelLabel = (): string => document.querySelector('[data-part="studio-preset-openrouter-model"] p span')?.textContent ?? ''
+
+    test('T1: a listed pick on the active preset overwrites a stale working name', async () => {
+        h.models = [modelInfo('acme/one', 'Acme One')]
+        dbBag().aiModel = 'openrouter'
+        dbBag()[NAME] = 'Stale'
+        await mountPreset(0)
+        click(gridButton('Acme One'))
+        expect(dbBag().openrouterRequestModel).toBe('acme/one')
+        expect(dbBag()[NAME]).toBe('Acme One')
+    })
+
+    test('T2: a pinned pick on an inactive preset writes the slot only', async () => {
+        slotBag(1).aiModel = 'openrouter'
+        dbBag()[NAME] = 'Working name'
+        await mountPreset(1)
+        click(gridButton('Free Auto'))
+        expect(slotBag(1).openrouterRequestModel).toBe('risu/free')
+        expect(slotBag(1)[NAME]).toBe('Free Auto')
+        expect(dbBag().openrouterRequestModel).toBe('working/model')
+        expect(dbBag()[NAME]).toBe('Working name')
+    })
+
+    test('T3: one pick is one step: one undo restores both, redo reapplies both, and no further step exists', async () => {
+        h.models = [modelInfo('acme/one', 'Acme One')]
+        dbBag().aiModel = 'openrouter'
+        dbBag()[NAME] = 'Stale'
+        await mountPreset(0)
+        click(gridButton('Acme One'))
+        expect(dbBag()[NAME]).toBe('Acme One')
+        expect(service.undo(owner(0))).toEqual({ ok: true })
+        expect(dbBag().openrouterRequestModel).toBe('working/model')
+        expect(dbBag()[NAME]).toBe('Stale')
+        expect(service.undo(owner(0)).ok).toBe(false)
+        expect(service.redo(owner(0))).toEqual({ ok: true })
+        expect(dbBag().openrouterRequestModel).toBe('acme/one')
+        expect(dbBag()[NAME]).toBe('Acme One')
+        expect(service.redo(owner(0)).ok).toBe(false)
+    })
+
+    test('T4: a blank display name clears the stored name', async () => {
+        h.models = [modelInfo('zeta/blank', '', 'Zeta')]
+        dbBag().aiModel = 'openrouter'
+        dbBag()[NAME] = 'Stale'
+        await mountPreset(0)
+        click(gridButton('Zeta'))
+        expect(dbBag().openrouterRequestModel).toBe('zeta/blank')
+        expect(dbBag()[NAME]).toBe('')
+    })
+
+    test('T5: switching to a preset that was picked while inactive puts the picked name into the working copy', async () => {
+        slotBag(1).aiModel = 'openrouter'
+        await mountPreset(1)
+        click(gridButton('Free Auto'))
+        changeToPreset(1)
+        expect(dbBag().openrouterRequestModel).toBe('risu/free')
+        expect(dbBag()[NAME]).toBe('Free Auto')
+    })
+
+    test('T6: picking the shown model whose name already equals its display name records no step', async () => {
+        dbBag().aiModel = 'openrouter'
+        dbBag().openrouterRequestModel = 'openrouter/auto'
+        dbBag()[NAME] = 'OpenRouter Auto'
+        await mountPreset(0)
+        click(gridButton('OpenRouter Auto'))
+        expect(service.undo(owner(0)).ok).toBe(false)
+        expect(dbBag().openrouterRequestModel).toBe('openrouter/auto')
+        expect(dbBag()[NAME]).toBe('OpenRouter Auto')
+    })
+
+    test('T7: the shown model with another stored name rewrites the name only, as one step', async () => {
+        dbBag().aiModel = 'openrouter'
+        dbBag().openrouterRequestModel = 'openrouter/auto'
+        dbBag()[NAME] = 'Old'
+        await mountPreset(0)
+        click(gridButton('OpenRouter Auto'))
+        expect(dbBag().openrouterRequestModel).toBe('openrouter/auto')
+        expect(dbBag()[NAME]).toBe('OpenRouter Auto')
+        expect(service.undo(owner(0))).toEqual({ ok: true })
+        expect(dbBag()[NAME]).toBe('Old')
+        expect(service.undo(owner(0)).ok).toBe(false)
+    })
+
+    test('T13: a stored model that is neither pinned nor listed shows the stored name; a pinned or listed match still shows provider / name', async () => {
+        h.models = [modelInfo('acme/one', 'Acme One')]
+        dbBag().aiModel = 'openrouter'
+        dbBag().openrouterRequestModel = 'gone/model'
+        dbBag()[NAME] = 'Gone Model Name'
+        await mountPreset(0)
+        expect(modelLabel()).toBe('Gone Model Name')
+        click(gridButton('Acme One'))
+        expect(modelLabel()).toBe('Acme / Acme One')
+        click(gridButton('Free Auto'))
+        expect(modelLabel()).toBe('Risu / Free Auto')
     })
 })
 

@@ -461,6 +461,8 @@ export const PRESET_FIELDS: { readonly [P in PresetFieldPath]: PresetFieldSpec }
     // `null` and absent both mean no template; a stored non-list reads as no template too. Only the enabling switch creates
     // the list, and its undo writes `null`. The writer does not normalize: a carried unknown role stays as stored.
     presetPromptTemplate: plain('promptTemplate', 'promptItemList', 'notSet', { unset: 'null' }),
+    // The display name of the grid-picked OpenRouter model. `setPreset` never takes an absent slot name as a value of its own.
+    presetOpenrouterRequestModelName: plain('openrouterRequestModelName', 'text', 'keeps'),
 }
 
 // The value a container is created with by the first write into an absent or null one: what `setPreset` gives a slot
