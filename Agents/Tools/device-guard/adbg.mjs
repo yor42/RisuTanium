@@ -1084,8 +1084,12 @@ const pnrRects = (pr) => {
     if (pr.status[k.key] !== 0 && pr.status[k.key] !== 1) return null
     rects.push(...(pr.bounds[k.key] ?? []))
   }
-  if (rects.length > PNR_MAX_RECTS || !rects.every((q) => q.l < q.r && q.t < q.b)) return null
-  return rects
+  // A node with empty bounds (the Open picker lists container_save as [0,0][0,0]) covers no pixel, so no locate can overlap it: it is
+  // dropped. An inverted rect is still not a clean answer.
+  if (!rects.every((q) => q.l <= q.r && q.t <= q.b)) return null
+  const real = rects.filter((q) => q.l < q.r && q.t < q.b)
+  if (real.length > PNR_MAX_RECTS) return null
+  return real
 }
 
 // ---- restricted serials ----
