@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest'
 import { FOLDER_CODES, type FolderCode } from '../folderBackend'
 import { newToolLoop, refusedToolContent, folderMissingToolContent, reportToolStep } from '../../../request/toolLoop'
 import {
-    FOLDER_IO_WRITE_TEXT, FOLDER_NOT_ALLOWED_TEXT, FOLDER_WRITE_NAMES, folderArgsJson, folderCodeTag, folderSharedCodeContent, folderWriteCodeContent, recordFolderApproval, takeFolderAuthority, type FolderBinding,
+    FOLDER_IO_WRITE_TEXT, FOLDER_NOT_ALLOWED_TEXT, FOLDER_WRITE_NAMES, folderArgsJson, folderChangedContent, folderCodeTag, folderSharedCodeContent, folderWriteCodeContent, recordFolderApproval, takeFolderAuthority, type FolderBinding,
 } from '../folderApproval'
 
 const binding: FolderBinding = {
@@ -105,8 +105,8 @@ const GRANT_ERA_CODES = FOLDER_CODES.slice(FOLDER_CODES.indexOf('bad-handle'))
 describe('the grant-era codes (D1-3a)', () => {
     test('C1 new_grant_codes_map_to_refusals_not_errors', () => {
         const expected: [FolderCode, unknown, unknown][] = [
-            ['bad-handle', { outcome: 'refused', reason: 'no-folder' }, refusedToolContent('folder_write')],
-            ['grant-expired', { outcome: 'refused', reason: 'no-folder' }, refusedToolContent('folder_write')],
+            ['bad-handle', { outcome: 'refused', reason: 'folder-changed' }, folderChangedContent('folder_write')],
+            ['grant-expired', { outcome: 'refused', reason: 'folder-changed' }, folderChangedContent('folder_write')],
             ['no-right', { outcome: 'refused', reason: 'floor' }, [{ type: 'text', text: 'This folder access does not allow that; nothing was done.' }]],
             ['once-used', { outcome: 'refused', reason: 'floor' }, [{ type: 'text', text: 'This folder access does not allow that; nothing was done.' }]],
             ['identity-changed', { outcome: 'refused', reason: 'folder-missing' }, folderMissingToolContent('folder_write')],

@@ -15,7 +15,7 @@ import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServer
 import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
 import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
 import { folderFloorRefuses, folderTargetCheck, folderTargetHolds, previewFolderWrite } from './folder/folderGate'
-import { FOLDER_GRANT_ARG, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_SYNC_FOLDER_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderCodeTag, folderGrantAuditOf, folderPlainContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, recordFolderApproval, type FolderBinding, type FolderPreviewStop, type FolderTarget } from './folder/folderApproval'
+import { FOLDER_GRANT_ARG, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_SYNC_FOLDER_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderChangedContent, folderCodeTag, folderGrantAuditOf, folderPlainContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, recordFolderApproval, type FolderBinding, type FolderPreviewStop, type FolderTarget } from './folder/folderApproval'
 import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy, type FolderGrantAudit } from './toolAudit'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
@@ -553,6 +553,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         const root = await folderTargetCheck(folderTarget)
         if(root === 'no-folder') {
             return refusal(refusedToolContent(name), 'no-folder', cap)
+        }
+        if(root === 'grant-ended') {
+            return refusal(folderChangedContent(name), 'folder-changed', cap)
         }
         if(root === 'folder-missing') {
             return refusal(folderMissingToolContent(name), 'folder-missing', cap)

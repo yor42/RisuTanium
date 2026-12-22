@@ -27,7 +27,7 @@ import { allowanceClasses, endAllowance } from '../mcp/toolAllowance.svelte'
 import type { CapabilityClass } from '../mcp/toolCapability'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
-import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopState, type ToolStep } from '../request/toolLoop'
+import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopGrants, type ToolLoopState, type ToolStep } from '../request/toolLoop'
 import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
 import { createRunKeepAlive, type RunKeepAlive } from './runKeepAlive'
@@ -84,6 +84,10 @@ import {
 import { appendAudit } from '../mcp/toolAudit'
 import { randomUuid } from '../../util/randomUuid'
 import { isSaveLoopParked, isSaveLoopStopped } from '../../storage/store2/saveLoop'
+import {
+    closeFolderRun, folderGrantRunCount, folderGrantRunEnded, folderGrantRunStarted, grantAlias, grantRunEntries, grantsAvailable, listFolderGrants, openFolderRun, OPEN_GRANTS_MAX, setFolderGrantRunProbe,
+    type GrantSubject,
+} from '../mcp/folder/folderGrants'
 
 /**
  * What a workspace's real folder is on this device right now. `unavailable`: this page cannot use a folder (no consent read,
@@ -118,6 +122,70 @@ export async function resolveRunFolder(workspaceId: string): Promise<RunFolder> 
         console.error(error)
         return { kind: 'missing' }
     }
+}
+
+// A subject has a run in progress while at least one counted send of this module is live (MC-13512). Registered once, at load.
+setFolderGrantRunProbe((subject) => folderGrantRunCount(subject) > 0)
+
+/**
+ * Why a run holds no assistant folder grants, or null when it may. A plugin model resolves no folder and is offered no tools,
+ * so that reason holds whatever the folder state; a workspace with a consented folder (`workspaceFolder`, present or missing)
+ * keeps the folder's own tools instead.
+ */
+export function grantsPausedFor(input: { workspaceFolder: boolean, toolFree: boolean }): null | 'workspace' | 'plugin-model' {
+    if (input.toolFree) {
+        return 'plugin-model'
+    }
+    return input.workspaceFolder ? 'workspace' : null
+}
+
+/** The grant refusals already told in this page's life, per chat and folder and reason, so a send repeats none. */
+const toldGrantRefusals = new Set<string>()
+
+/**
+ * Opens the run that holds the subject's live grants: the newest non-Once ones, at most `OPEN_GRANTS_MAX`. `held.run` is set
+ * right after the open's await, before anything else can return or throw, so the caller's `finally` always closes the run. A
+ * page that cannot use grants, or a subject with none, answers nothing and no notice. A grant the native side refused gets
+ * one named notice per chat; a failure of the list or the whole open gets one generic notice and the run goes on without grants.
+ */
+async function openRunGrants(subject: GrantSubject, conversationId: string, held: { run: string | null }): Promise<{ grants: ToolLoopGrants | null, notices: ServerNotice[], told: string[] }> {
+    const notices: ServerNotice[] = []
+    const told: string[] = []
+    const generic = (): { grants: null, notices: ServerNotice[], told: string[] } => ({ grants: null, notices: [{ key: 'grant-folders-unavailable', text: language.utility.grantFoldersUnavailableNotice }], told: [] })
+    const listed = await listFolderGrants()
+    if (listed.ok === false) {
+        return listed.code === 'folder-unsupported' ? { grants: null, notices, told } : generic()
+    }
+    const views = listed.grants
+        .filter((view) => view.subject.kind === subject.kind && view.subject.id === subject.id && view.duration !== 'once')
+        .sort((a, b) => b.at - a.at)
+        .slice(0, OPEN_GRANTS_MAX)
+    if (views.length === 0) {
+        return { grants: null, notices, told }
+    }
+    const opened = await openFolderRun(subject, views.map((view) => view.id))
+    if (opened.ok === false) {
+        return opened.code === 'folder-unsupported' ? { grants: null, notices, told } : generic()
+    }
+    held.run = opened.run
+    for (const refused of opened.refused) {
+        const view = views.find((candidate) => candidate.id === refused.grant)
+        if (view === undefined) {
+            continue
+        }
+        const toldKey = JSON.stringify([conversationId, refused.grant, refused.code])
+        if (toldGrantRefusals.has(toldKey)) {
+            continue
+        }
+        told.push(toldKey)
+        const name = grantAlias(view)
+        const text = refused.code === 'root-missing' ? language.utility.grantFolderMissingNotice(name)
+            : refused.code === 'identity-changed' ? language.utility.grantFolderReplacedNotice(name)
+                : language.utility.grantFolderFailedNotice(name)
+        notices.push({ key: `grant-folder-${refused.grant}-${refused.code}`, text })
+    }
+    const entries = await grantRunEntries(subject, opened.handles, views)
+    return { grants: entries.length > 0 ? { run: opened.run, entries } : null, notices, told }
 }
 
 /**
@@ -1925,6 +1993,9 @@ async function runSendWith(
         utilityConversation.runId = run.id
         // Ended in the `finally` below, before any await, whatever way the run ends.
         let allowanceState: ToolLoopState | null = null
+        // The assistant's grant run and the subject this run counts under (MC-13512); both are only used by a run bound to an assistant.
+        const grantRun: { run: string | null } = { run: null }
+        const grantSubject: GrantSubject | null = prepared.assistantId === null ? null : { kind: 'assistant', id: prepared.assistantId }
         const hookKey = `${mode}:${conversationId}`
         // Set when this run was ended because the page can no longer save (not when the user had already stopped it).
         let stoppedForSave = false
@@ -1937,6 +2008,10 @@ async function runSendWith(
         }
 
         try {
+            // Counted from here, after every early return and before the first await, and ended once in the `finally`.
+            if (grantSubject !== null) {
+                folderGrantRunStarted(grantSubject)
+            }
             // The tool set and the loop's workspace binding are fixed here, before any workspace text is read: instruction
             // text can neither add a tool nor change what the run may call.
             // Every run has a loop state with an `advertised` set (at most the pure built-in tools without a workspace), so the
@@ -1995,8 +2070,10 @@ async function runSendWith(
             // native root check, before any workspace text is read. A folder that is gone or unreadable gives one toast and
             // the run goes on without folder tools.
             let runFolder: ToolLoopFolder | null = null
+            let resolvedKind: RunFolder['kind'] | null = null
             if (workspaceId !== null && !toolFree) {
                 const resolved = await resolveRunFolder(workspaceId)
+                resolvedKind = resolved.kind
                 if (run.signal.aborted) {
                     turn.state = 'stopped'
                     return { status: 'sent', saved: persisted, notice }
@@ -2007,6 +2084,26 @@ async function runSendWith(
                     // Loaded here so importing this module does not pull the browser-only alert graph into node-side importers.
                     const { alertToast } = await import('../../alert')
                     alertToast(language.utility.folderNotFoundNotice)
+                }
+            }
+            // The assistant's folder grants are held only by a run that has no workspace folder of its own: a workspace with a
+            // consented folder (present or missing) pauses them, and a workspace with no folder on this device does not. The
+            // handles are minted here, for this run's assistant alone, and closed in the `finally` below.
+            const grantsPaused = grantsPausedFor({ workspaceFolder: workspaceId !== null && resolvedKind !== 'not-bound', toolFree })
+            let runGrants: ToolLoopGrants | null = null
+            if (grantSubject !== null && grantsPaused === null && grantsAvailable()) {
+                const opened = await openRunGrants(grantSubject, conversationId, grantRun)
+                runGrants = opened.grants
+                if (opened.notices.length > 0 && utilityConversation.runId === run.id) {
+                    // Told only once shown for this chat, so a chat switch during the open does not swallow the notice.
+                    for (const key of opened.told) {
+                        toldGrantRefusals.add(key)
+                    }
+                    utilityConversation.serverNotices = [...utilityConversation.serverNotices, ...opened.notices]
+                }
+                if (run.signal.aborted) {
+                    turn.state = 'stopped'
+                    return { status: 'sent', saved: persisted, notice }
                 }
             }
             // The folder and the advertised set that holds its tools are set together by `applyTurnScope`, in the same step
@@ -2033,7 +2130,7 @@ async function runSendWith(
                 : null
             const scope = toolFree
                 ? buildTurnScope({ mode, workspace: null })
-                : buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate, appData: appDataInput !== null })
+                : buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate, appData: appDataInput !== null, grants: runGrants })
             applyTurnScope(toolLoop, scope)
             // The notice is shown only when the run would otherwise have had tools: a workspace, the built-in switch, or an
             // assistant that reads app data.
@@ -2372,6 +2469,14 @@ async function runSendWith(
             }
         }
         finally {
+            // First, with no await: the grant handles are dropped and the run stops counting even if a later statement throws.
+            // The close is issued before the count ends; the run's loop has ended, so no handle of it acts after this.
+            if (grantRun.run !== null) {
+                void closeFolderRun(grantRun.run).catch(() => { })
+            }
+            if (grantSubject !== null) {
+                folderGrantRunEnded(grantSubject)
+            }
             run.end()
             // The run's allowance ends with it: Stop, an error, a cap and a cost stop all land here, before any await. The
             // held reference is cleared only if it is still this run's, because an aborted run can unwind after the next began.

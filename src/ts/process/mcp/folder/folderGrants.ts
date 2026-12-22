@@ -1,11 +1,13 @@
 import { invoke } from '@tauri-apps/api/core'
+import { SvelteMap } from 'svelte/reactivity'
+import type { ToolLoopGrantEntry } from '../../request/toolLoop'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { isDesktopTransport } from '../../../storage/tauriByteTransport'
 import { DBState } from '../../../stores.svelte'
 import { assistantDeleteStepsInOrder, registerAssistantDeleteStep, type AssistantDeleteNote } from '../../utility/assistants/assistantDeleteSteps'
 import { assistantAcceptsWork, findAssistant, readAssistants } from '../../utility/assistants/assistantModel'
 import { FOLDER_CODES, failure, type FolderCode, type FolderResult } from './folderBackend'
-import type { FolderRight } from './folderRights'
+import { FOLDER_RIGHTS, type FolderRight } from './folderRights'
 
 /**
  * The page side of the folder grant commands (D1-2a). Desktop and store2 only: a page that is not one sends nothing and every
@@ -76,7 +78,7 @@ function isStringArray(value: unknown): value is string[] {
 }
 
 /** Whether this page may use the grant commands: the desktop app on a writable store2 profile (the predicate `folderAvailable` uses). */
-function grantsAvailable(): boolean {
+export function grantsAvailable(): boolean {
     return isDesktopTransport() && getPageStorageMode().kind === 'store2'
 }
 
@@ -288,6 +290,72 @@ export function setFolderGrantRunProbe(probe: ((subject: GrantSubject) => boolea
 /** Whether `subject` has a run in progress. True while no probe is registered: a page that cannot tell treats the subject as running, so a grant's undo waits. */
 export function folderGrantSubjectRunning(subject: GrantSubject): boolean {
     return runProbe === null ? true : runProbe(subject)
+}
+
+/**
+ * The live runs per subject, counted from a run's first statement until its handles are closed. Reactive, so a reader of
+ * `folderGrantSubjectRunning` re-runs when the last run of a subject ends; a plain map would leave the undo waiting.
+ */
+const runCounts = new SvelteMap<string, number>()
+
+const runKey = (subject: GrantSubject): string => `${subject.kind}:${subject.id}`
+
+export function folderGrantRunStarted(subject: GrantSubject): void {
+    const key = runKey(subject)
+    runCounts.set(key, (runCounts.get(key) ?? 0) + 1)
+}
+
+/** One run of the subject ended; the entry goes at 0 and the count never drops below it. */
+export function folderGrantRunEnded(subject: GrantSubject): void {
+    const key = runKey(subject)
+    const left = (runCounts.get(key) ?? 0) - 1
+    if (left > 0) {
+        runCounts.set(key, left)
+    } else {
+        runCounts.delete(key)
+    }
+}
+
+export function folderGrantRunCount(subject: GrantSubject): number {
+    return runCounts.get(runKey(subject)) ?? 0
+}
+
+/** The most grants one run opens; it equals the native per-open cap, over which the native side refuses the whole open. */
+export const OPEN_GRANTS_MAX = 32
+
+/** The name the model addresses a granted folder by. */
+export function grantAlias(view: FolderGrantView): string {
+    return view.label
+}
+
+/**
+ * The entries of an opened run, in the order of `views`. A handle whose grant has no view, or whose view belongs to another
+ * subject, is skipped. Rights are narrowed to the known ones. A repeated alias gets " (2)", " (3)".
+ */
+export async function grantRunEntries(subject: GrantSubject, handles: readonly FolderRunHandle[], views: readonly FolderGrantView[]): Promise<ToolLoopGrantEntry[]> {
+    const { folderRootKey } = await import('./folderUndo')
+    const byGrant = new Map(handles.map((handle) => [handle.grant, handle]))
+    const taken = new Map<string, number>()
+    const entries: ToolLoopGrantEntry[] = []
+    for (const view of views) {
+        const handle = byGrant.get(view.id)
+        if (handle === undefined || view.subject.kind !== subject.kind || view.subject.id !== subject.id) {
+            continue
+        }
+        const base = grantAlias(view)
+        const seen = (taken.get(base) ?? 0) + 1
+        taken.set(base, seen)
+        entries.push({
+            alias: seen === 1 ? base : `${base} (${seen})`,
+            grant: view.id,
+            handle: handle.handle,
+            rights: FOLDER_RIGHTS.filter((right) => handle.rights.includes(right)),
+            rootKey: await folderRootKey(view.canon),
+            sub: subject,
+            duration: view.duration,
+        })
+    }
+    return entries
 }
 
 /** The one path of a call that mints or widens authority: platform, seal and assistant, then the page reset, then the seal and assistant again. */
@@ -557,4 +625,5 @@ export function resetFolderGrantsForTests(): void {
     resetDone = false
     resetInFlight = null
     runProbe = null
+    runCounts.clear()
 }

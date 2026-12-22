@@ -12,7 +12,7 @@ import type { RPCToolCallContent } from '../../mcplib'
 import { NOT_APPROVED } from '../../risuaccess/approvalBinding'
 import { FolderClient, FOLDER_READ_TOOLS } from '../../folderclient'
 import type { FolderCode } from '../folderBackend'
-import { folderCodeTag } from '../folderApproval'
+import { folderChangedContent, folderCodeTag } from '../folderApproval'
 import { installFolderWire, readManyFrame, RejectWith, type FolderWire } from './folderWire'
 
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: 0 } }))
@@ -284,8 +284,8 @@ describe('coded replies give the model fixed texts', () => {
     test('C2 grant_codes_on_the_read_path_are_refusals', async () => {
         const notAllowed = [{ type: 'text', text: 'This folder access does not allow that; nothing was done.' }]
         const expected: [string, RPCToolCallContent[], unknown][] = [
-            ['bad-handle', refusedToolContent('folder_read'), { outcome: 'refused', reason: 'no-folder' }],
-            ['grant-expired', refusedToolContent('folder_read'), { outcome: 'refused', reason: 'no-folder' }],
+            ['bad-handle', folderChangedContent('folder_read'), { outcome: 'refused', reason: 'folder-changed' }],
+            ['grant-expired', folderChangedContent('folder_read'), { outcome: 'refused', reason: 'folder-changed' }],
             ['no-right', notAllowed as RPCToolCallContent[], { outcome: 'refused', reason: 'floor' }],
             ['once-used', notAllowed as RPCToolCallContent[], { outcome: 'refused', reason: 'floor' }],
             ['identity-changed', folderMissingToolContent('folder_read'), { outcome: 'refused', reason: 'folder-missing' }],

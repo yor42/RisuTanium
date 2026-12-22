@@ -179,7 +179,7 @@ export type ToolLoopGrants = {
 }
 
 /** Why the gate refused a call, as the step list can tell the user; the model is never told more than the matching refusal text. */
-export type ToolRefusalReason = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'folder-missing' | 'floor' | 'deny-list' | 'hook' | 'server-changed' | 'limit'
+export type ToolRefusalReason = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'folder-missing' | 'folder-changed' | 'floor' | 'deny-list' | 'hook' | 'server-changed' | 'limit'
 
 /** How a tool call ended: it `ran` (was let through to run), the user `denied` it, the loop `refused` it, it failed with an `error`, or the run was `stopped`. */
 export type ToolStepOutcome = 'ran' | 'denied' | 'refused' | 'error' | 'stopped'
