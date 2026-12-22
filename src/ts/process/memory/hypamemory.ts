@@ -1,5 +1,4 @@
-import localforage from "localforage";
-import { HYPA_VECTOR_STORE } from "src/ts/drive/rtb/sideStoreConfig";
+import { openHypaVectorCache, type HypaVectorCache } from "./hypaVectorCache";
 import { globalFetch } from "src/ts/globalApi.svelte";
 import { runEmbedding } from "../transformers";
 import { appendLastPath } from "src/ts/util";
@@ -48,12 +47,12 @@ export const localModels = {
 export class HypaProcesser{
     oaikey:string
     vectors:memoryVector[]
-    forage:LocalForage
+    forage:HypaVectorCache
     model:HypaModel
     customEmbeddingUrl:string
 
     constructor(model:HypaModel|'auto' = 'auto',customEmbeddingUrl?:string){
-        this.forage = localforage.createInstance(HYPA_VECTOR_STORE)
+        this.forage = openHypaVectorCache()
         this.vectors = []
         const db = getDatabase()
         if(model === 'auto'){
