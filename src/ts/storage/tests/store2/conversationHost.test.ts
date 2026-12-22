@@ -10,9 +10,11 @@ import { conversationHostOf, type ConversationHostModules } from 'src/ts/storage
 function modules(over: Partial<ConversationHostModules> = {}): ConversationHostModules {
     return {
         conversationBusyHere: vi.fn(() => false),
+        conversationUnwindingHere: vi.fn(() => false),
         forgetConversationDeletedElsewhere: vi.fn(),
         reloadOpenConversation: vi.fn(() => true),
         isConversationTombstoned: vi.fn(() => false),
+        untombstoneConversation: vi.fn(),
         ...over,
     }
 }

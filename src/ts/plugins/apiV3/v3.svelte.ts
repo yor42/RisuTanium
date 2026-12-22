@@ -43,7 +43,8 @@ import { pluginCallGate, withWriteTurn } from "src/ts/plugins/pluginWriteTurns";
 import { MEASURE } from "src/ts/process/memory/measureFlag";
 import { startPluginRecord, type PluginRecordBuilder } from "../pluginCostMeter";
 import { incomingCharacterRefusal } from "../stubDowngrade";
-import { singleCharacterProblem } from "../characterWriteCheck";
+import { replacementChatsProblem, chatShapeProblem, singleCharacterProblem } from "../characterWriteCheck";
+import { isCharacterEntry } from "src/ts/storage/characterIds";
 import { isLightEntry, lightCharacterEntries, LIGHT_ENTRY_SINGLE_MESSAGE, type LightWriteCounts } from "../lightCharacters";
 import { isColdChat } from "src/ts/process/coldstorageData";
 import { clearPluginStorageValues, readPluginStorageValue, readPluginUnitFromDb, removePluginStorageValue, writePluginStorageValue, writePluginUnitToDb } from "./pluginColdStorage";
@@ -835,6 +836,23 @@ const authorizationHeaders = [
 ]
 
 /**
+ * Warns and throws, writing nothing, when `chat` has a shape the save codec
+ * refuses (`chatShapeProblem`). It runs before anything is read into or written to
+ * the slot, and before an archived target is restored; the text names the index
+ * path, never the content.
+ */
+function refuseMalformedChat(chat: unknown, chatIndex: number, pluginName: string | undefined, callCharacterIndex: number): void {
+    const problem = chatShapeProblem(chat, `characters[${callCharacterIndex}].chats[${chatIndex}]`)
+    if(problem === null){
+        return
+    }
+    const prefix = pluginName ? `Plugin "${pluginName}": ` : ''
+    const text = `${prefix}setChatToIndex(${callCharacterIndex}, ${chatIndex}) was refused and wrote nothing. ${problem}`
+    console.warn(text)
+    throw new Error(text)
+}
+
+/**
  * Extracted from the V3 plugin API object below for testability (Report 17
  * Stage 1 §3.3): a write to a non-selected character's chat is an in-place
  * write invisible to both the selected-character tracker and the identity
@@ -854,6 +872,7 @@ export function setChatToIndexImpl(characterIndex: number, chatIndex: number, ch
     if(charId){
         const chats = db.characters[charId].chats;
         if(chats && chats[chatIndex]){
+            refuseMalformedChat(chat, chatIndex, pluginName, callCharacterIndex)
             const holder = chatSlotIdHolderElsewhere(chats, chatIndex, chat?.id, chats[chatIndex]?.id)
             if(holder !== -1){
                 const prefix = pluginName ? `Plugin "${pluginName}": ` : ''
@@ -1136,8 +1155,14 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         if(isLightEntry(char)){
             throw new Error(LIGHT_ENTRY_SINGLE_MESSAGE)
         }
-        // A full character over the selected archived-character placeholder restores it first.
+        // Before the restore: a character the save codec refuses leaves an archived target as it was,
+        // unless the selected slot already holds that id with the same refused shape.
         const selected = DBState.db.characters[get(selectedCharID)]
+        const chatsProblem = isCharacterEntry(char) ? replacementChatsProblem(char, selected, 'character') : null
+        if(chatsProblem !== null){
+            throw new Error(chatsProblem)
+        }
+        // A full character over the selected archived-character placeholder restores it first.
         if(overwritesPlaceholder(selected, char)){
             const problem = await restoreArchivedTargets([char.chaId])
             if(problem !== null){
@@ -1549,9 +1574,15 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             if(isLightEntry(char)){
                 throw new Error(LIGHT_ENTRY_SINGLE_MESSAGE)
             }
+            // Before the restore: a character the save codec refuses leaves an archived target as it was,
+            // unless the slot already holds that id with the same refused shape.
+            const slotBefore = DBState.db.characters[Object.keys(DBState.db.characters)[index]]
+            const chatsProblem = isCharacterEntry(char) ? replacementChatsProblem(char, slotBefore, 'character') : null
+            if(chatsProblem !== null){
+                throw new Error(chatsProblem)
+            }
             // A full character over an archived-character placeholder restores it first; the slot is read
             // again afterwards, because the list may have changed while the restore waited.
-            const slotBefore = DBState.db.characters[Object.keys(DBState.db.characters)[index]]
             if(overwritesPlaceholder(slotBefore, char)){
                 const problem = await restoreArchivedTargets([char.chaId])
                 if(problem !== null){
@@ -1672,6 +1703,8 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             const db = DBState.db
             const target = db.characters[Object.keys(db.characters)[characterIndex]]
             if(target?.coldstorage){
+                // Before the restore: a refused write leaves the archived character as it was.
+                refuseMalformedChat(chat, chatIndex, plugin.name, characterIndex)
                 return setChatOfArchivedCharacter(target.chaId, chatIndex, chat, plugin.name, characterIndex)
             }
             setChatToIndexImpl(characterIndex, chatIndex, chat, plugin.name)

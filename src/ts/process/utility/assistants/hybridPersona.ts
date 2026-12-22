@@ -1,15 +1,20 @@
 import { DBState } from '../../../stores.svelte'
 import { personaOf } from '../taskPreset'
 import { assistantAcceptsWork, findAssistant, type AssistantView } from './assistantModel'
+import { BUILTIN_IRIS_PERSONA, isBuiltinIris } from './builtinIris'
 
 /**
  * The persona a Hybrid send carries: the assistant's own persona when `view` is given and its persona is a string that is
  * not blank, otherwise the preset's persona. An unbound chat passes no view and so always gets the preset's persona. The
- * text is sent as written.
+ * text is sent as written. The built-in Iris with no non-blank string persona of its own (including a stored persona this build
+ * cannot read) sends the shipped Iris text ahead of any preset, whatever the "voice" setting says.
  */
 export function sendPersonaOf(view: AssistantView | undefined, preset: object): string {
     if (view !== undefined && typeof view.persona === 'string' && view.persona.trim() !== '') {
         return view.persona
+    }
+    if (view !== undefined && isBuiltinIris(view.id)) {
+        return BUILTIN_IRIS_PERSONA
     }
     return personaOf(preset)
 }

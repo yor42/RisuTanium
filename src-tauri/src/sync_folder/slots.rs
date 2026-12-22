@@ -60,6 +60,7 @@ pub(crate) const MARKER_FORMAT: &str = "risutanium-sync";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SlotsCode {
     Io,
+    Busy,
     NotBound,
     MarkerNotOk,
     NewerSlot,
@@ -75,6 +76,7 @@ impl SlotsCode {
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             SlotsCode::Io => "io",
+            SlotsCode::Busy => "busy",
             SlotsCode::NotBound => "not-bound",
             SlotsCode::MarkerNotOk => "marker-not-ok",
             SlotsCode::NewerSlot => "newer-slot",
@@ -148,7 +150,7 @@ pub(crate) fn parse_marker(bytes: &[u8]) -> MarkerState {
     }
 }
 
-fn read_marker<S: SyncSink>(sink: &S, listing: &Listing) -> Result<MarkerState, SlotsCode> {
+pub(crate) fn read_marker<S: SyncSink>(sink: &S, listing: &Listing) -> Result<MarkerState, SlotsCode> {
     let Some(size) = listing.marker else {
         return Ok(MarkerState::Absent { copies: !listing.marker_copies.is_empty() });
     };
@@ -636,13 +638,25 @@ fn with_bound_sink<T>(
     use tauri::Manager;
 
     use super::record::{record_file_path, SyncState};
-    use crate::durable_write::RealOps;
 
     let local = app.path().app_local_data_dir().map_err(|_| SlotsCode::Io)?;
     let record_path = record_file_path(&local);
     let state = app.state::<SyncState>();
-    let canon = state.bound_canon(&RealOps, &record_path).ok_or(SlotsCode::NotBound)?;
-    let tag = state.device_tag(&RealOps, &record_path).map_err(|_| SlotsCode::Io)?;
+    run_on_bound_sink(&state, &record_path, body)
+}
+
+/// Takes the run lock first and holds it to the end of `body`, so a slot command never
+/// overlaps a session's run (`busy`); a session's own unlock calls come before it opens.
+pub(crate) fn run_on_bound_sink<T>(
+    state: &super::record::SyncState,
+    record_path: &std::path::Path,
+    body: impl FnOnce(&DesktopSink<RealSinkOs>) -> Result<T, SlotsCode>,
+) -> Result<T, SlotsCode> {
+    use crate::durable_write::RealOps;
+
+    let _run = state.begin_run().map_err(|_| SlotsCode::Busy)?;
+    let canon = state.bound_canon(&RealOps, record_path).ok_or(SlotsCode::NotBound)?;
+    let tag = state.device_tag(&RealOps, record_path).map_err(|_| SlotsCode::Io)?;
     let tag = Tag8::parse(&tag).ok_or(SlotsCode::Io)?;
     let sink = DesktopSink::open(std::path::Path::new(&canon), tag)?;
     body(&sink)

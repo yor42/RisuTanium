@@ -12,6 +12,11 @@ import { CodecInputError } from '../storage/store2/codec/types'
  * where the page already holds it, so a round trip (`setDatabase(getDatabase())`,
  * `setChar(getChar())`) keeps working while saving waits on such a character,
  * but a write cannot add one more holder of it or move it onto another slot.
+ * A refused chats shape is allowed under the same rule: only one-for-one against
+ * a character the page already holds with that id and a refused shape, so the
+ * save pass keeps skipping it and keeping its last saved copy. A write that
+ * would add a holder of that id, or carry a refused shape under any other id,
+ * is still refused.
  *
  * Each check returns the reason a write is refused, or null. The setters throw
  * it (or reject with it) before anything is prompted or written, and check
@@ -46,18 +51,134 @@ function unusableIdCounts(list: readonly unknown[] | undefined): Map<unknown, nu
 }
 
 /**
+ * Why a write of one chat is refused: the save codec's own predicate over the
+ * chat shapes, so the write is refused exactly when the next save would throw.
+ * The chat must be a non-null, non-list object, `message` must be absent, null
+ * or a list, and every message slot must be a non-null, non-list object. Slots
+ * are read by index, so a hole of a sparse list is seen as the missing value the
+ * codec reads it as. A function or symbol as `message` is refused too, though the
+ * codec would read it as absent and store no messages. The reason names the
+ * index path in `where`, never any content.
+ */
+export function chatShapeProblem(chat: unknown, where: string): string | null {
+    if (!isCharacterEntry(chat)) {
+        return `${where} must be a chat object.`
+    }
+    const message = chat.message
+    if (message === undefined || message === null) {
+        return null
+    }
+    if (!Array.isArray(message)) {
+        return `${where}.message must be a list.`
+    }
+    for (let i = 0; i < message.length; i++) {
+        if (!isCharacterEntry(message[i])) {
+            return `${where}.message[${i}] must be a message object.`
+        }
+    }
+    return null
+}
+
+/**
+ * Why the chats of one character are refused: `chats` must be absent, null or a
+ * list, and every slot must pass `chatShapeProblem`. Checked whatever the id,
+ * so a character whose id is missing or unusable is judged the same way.
+ * Callers that may tolerate a character the page already holds broken decide
+ * that on top of this predicate (`characterListProblem`, `replacementChatsProblem`).
+ */
+export function characterChatsProblem(character: Record<string, unknown>, where: string): string | null {
+    const chats = character.chats
+    if (chats === undefined || chats === null) {
+        return null
+    }
+    if (!Array.isArray(chats)) {
+        return `${where}.chats must be a list.`
+    }
+    for (let i = 0; i < chats.length; i++) {
+        const problem = chatShapeProblem(chats[i], `${where}.chats[${i}]`)
+        if (problem !== null) {
+            return problem
+        }
+    }
+    return null
+}
+
+/**
+ * How many characters of the live list hold each present id (`holders`), and how
+ * many of those fail `characterChatsProblem` (`broken`). A character with a
+ * missing id is counted in neither.
+ */
+function holderCounts(list: readonly unknown[] | undefined): { holders: Map<unknown, number>, broken: Map<unknown, number> } {
+    const holders = new Map<unknown, number>()
+    const broken = new Map<unknown, number>()
+    for (const entry of list ?? []) {
+        if (isCharacterEntry(entry) && !isMissingCharacterId(entry.chaId)) {
+            const key = idKey(entry.chaId)
+            holders.set(key, (holders.get(key) ?? 0) + 1)
+            if (characterChatsProblem(entry, 'character') !== null) {
+                broken.set(key, (broken.get(key) ?? 0) + 1)
+            }
+        }
+    }
+    return { holders, broken }
+}
+
+/**
+ * Why the chats of `incoming`, written over the slot that holds `replaced`, are
+ * refused: `characterChatsProblem`, except when `replaced` is a character with
+ * the same present id that is already refused the same way. The slot keeps its
+ * holder count, so the save pass keeps skipping it as before.
+ */
+export function replacementChatsProblem(incoming: Record<string, unknown>, replaced: unknown, where: string): string | null {
+    const problem = characterChatsProblem(incoming, where)
+    if (problem === null) {
+        return null
+    }
+    if (
+        isCharacterEntry(replaced)
+        && !isMissingCharacterId(incoming.chaId)
+        && !isMissingCharacterId(replaced.chaId)
+        && idKey(incoming.chaId) === idKey(replaced.chaId)
+        && characterChatsProblem(replaced, 'character') !== null
+    ) {
+        return null
+    }
+    return problem
+}
+
+/**
  * Why a write of `incoming` as the whole character list is refused, given the
- * list the page holds now.
+ * list the page holds now. An entry whose chats are refused is accepted only
+ * one-for-one against a live holder of the same id that is refused the same way,
+ * and only while the list holds no more characters of that id than the page does:
+ * a shared id would stop the save pass from skipping the character.
  */
 export function characterListProblem(live: readonly unknown[] | undefined, incoming: unknown): string | null {
     if (!Array.isArray(incoming)) {
         return 'characters must be a list.'
     }
     const allowed = unusableIdCounts(live)
+    const { holders: liveHolders, broken: liveBroken } = holderCounts(live)
+    const incomingHolders = new Map<unknown, number>()
+    const tolerated = new Map<unknown, unknown>()
     for (let i = 0; i < incoming.length; i++) {
         const entry: unknown = incoming[i]
         if (!isCharacterEntry(entry)) {
             return `Entry ${i} of characters is not a character.`
+        }
+        if (!isMissingCharacterId(entry.chaId)) {
+            const holderKey = idKey(entry.chaId)
+            incomingHolders.set(holderKey, (incomingHolders.get(holderKey) ?? 0) + 1)
+        }
+        const chatsProblem = characterChatsProblem(entry, `characters[${i}]`)
+        if (chatsProblem !== null) {
+            const brokenKey = isMissingCharacterId(entry.chaId) ? undefined : idKey(entry.chaId)
+            const brokenLeft = brokenKey === undefined ? 0 : (liveBroken.get(brokenKey) ?? 0)
+            if (brokenLeft <= 0) {
+                return chatsProblem
+            }
+            liveBroken.set(brokenKey, brokenLeft - 1)
+            tolerated.set(brokenKey, entry.chaId)
         }
         const id = entry.chaId
         if (isMissingCharacterId(id) || isUsableCharacterId(id)) {
@@ -69,6 +190,11 @@ export function characterListProblem(live: readonly unknown[] | undefined, incom
             return `The character id ${describeId(id)} cannot be saved.`
         }
         allowed.set(key, left - 1)
+    }
+    for (const [key, id] of tolerated) {
+        if ((incomingHolders.get(key) ?? 0) > (liveHolders.get(key) ?? 0)) {
+            return `The character id ${describeId(id)} cannot be held by another character while its chats cannot be saved.`
+        }
     }
     return null
 }
@@ -89,6 +215,10 @@ export function singleCharacterProblem(incoming: unknown, replaced: unknown): st
     }
     if (!isCharacterEntry(incoming)) {
         return 'The character must be an object.'
+    }
+    const chatsProblem = replacementChatsProblem(incoming, replaced, 'character')
+    if (chatsProblem !== null) {
+        return chatsProblem
     }
     const id = incoming.chaId
     if (isMissingCharacterId(id) || isUsableCharacterId(id)) {

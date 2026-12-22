@@ -301,3 +301,185 @@ fn s2_vec_sealer_spec_used_by_the_vectors_is_reproducible() {
     };
     assert_eq!(seal(), seal());
 }
+
+/// S3-VEC, the Rust half over the `ts.s3` section: every object id, bucket body, state digest
+/// (side order and sentinel included), inlay and side plaintext, portable parent, table
+/// header and root text the page builds is recomputed here from the recorded inputs.
+fn s3_section() -> (Value, [u8; 32]) {
+    let whole = read_file().expect("syncVectors.json exists and parses");
+    let ts = whole.get("ts").expect("a ts section");
+    let s3 = ts.get("s3").expect("a ts.s3 section: run the TS producer with SYNC_VECTORS_WRITE=1").clone();
+    let fk: [u8; 32] = unhex(ts["fk"].as_str().unwrap()).try_into().unwrap();
+    let folder = Id26::parse(ts["folderId"].as_str().unwrap()).unwrap();
+    let k_id: [u8; 32] = *derive_key(&fk, &folder, KeyLabel::Id);
+    (s3, k_id)
+}
+
+fn sha256_of(bytes: &[u8]) -> Vec<u8> {
+    ring::digest::digest(&ring::digest::SHA256, bytes).as_ref().to_vec()
+}
+
+fn hmac_of(k_id: &[u8; 32], message: &[u8]) -> Vec<u8> {
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, k_id);
+    ring::hmac::sign(&key, message).as_ref().to_vec()
+}
+
+fn oid_text(hex_oid: &str) -> String {
+    super::ids::Id32(unhex(hex_oid).try_into().unwrap()).to_text()
+}
+
+#[test]
+fn s3_vec_rust_recomputes_the_buckets_and_the_hash_named_oid() {
+    let (s3, k_id) = s3_section();
+    assert_eq!(s3["kinds"], json!({"asset": 3, "bucket": 6, "inlay": 4, "side": 5, "omittedList": 7}));
+    let b = &s3["buckets"];
+    for (set, items_key, buckets_key, mask, count_key) in [
+        ("assets", "assetItems", "assets", 0xffu8, "assetCount"),
+        ("inlays", "inlayItems", "inlays", 0x3fu8, "inlayCount"),
+    ] {
+        assert_eq!(b[count_key].as_u64().unwrap(), u64::from(mask) + 1, "{set}");
+        let items = b[items_key].as_array().unwrap();
+        for item in items {
+            let digest = sha256_of(item["key"].as_str().unwrap().as_bytes());
+            assert_eq!(u64::from(digest[0] & mask), item["bucket"].as_u64().unwrap(), "{set} bucket of {}", item["key"]);
+        }
+        let mut rows: Vec<&Value> = b[buckets_key].as_array().unwrap().iter().collect();
+        rows.push(&b[if set == "assets" { "emptyAsset" } else { "emptyInlay" }]);
+        for bucket in rows {
+            let body = unhex(bucket["body"].as_str().unwrap());
+            assert_eq!(hex(super::ids::oid_of(&k_id, 6, &body).as_bytes()), bucket["oid"].as_str().unwrap(), "{set} oid");
+            let index = bucket["index"].as_u64().unwrap();
+            let mut want: Vec<(Vec<u8>, Value)> = items
+                .iter()
+                .filter(|i| i["bucket"].as_u64().unwrap() == index)
+                .map(|i| {
+                    let key = i["key"].as_str().unwrap();
+                    (key.as_bytes().to_vec(), json!([key, oid_text(i["oid"].as_str().unwrap()), i["size"]]))
+                })
+                .collect();
+            want.sort_by(|a, c| a.0.cmp(&c.0));
+            let want = Value::Array(want.into_iter().map(|(_, v)| v).collect());
+            let got: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(got, want, "{set} bucket {index}");
+            assert_eq!(serde_json::to_vec(&got).unwrap(), body, "{set} bucket {index} is compact JSON");
+        }
+    }
+    let named = &s3["hashNamed"];
+    let bytes = unhex(named["bytes"].as_str().unwrap());
+    let key = named["key"].as_str().unwrap();
+    assert!(key.contains(&hex(&sha256_of(&bytes))));
+    let mut input = vec![0x01u8, 3];
+    input.extend(sha256_of(&bytes));
+    assert_eq!(hex(&hmac_of(&k_id, &input)), named["oid"].as_str().unwrap());
+    assert_eq!(hex(super::ids::oid_of(&k_id, 3, &bytes).as_bytes()), named["oid"].as_str().unwrap());
+}
+
+#[test]
+fn s3_vec_rust_recomputes_the_state_digest_with_side_order_and_sentinel() {
+    let (s3, k_id) = s3_section();
+    assert_eq!(s3["sentinel"].as_str().unwrap(), "00".repeat(32));
+    let state = &s3["state"];
+    let mut message = vec![0x04u8];
+    message.extend(unhex(state["manifestOid"].as_str().unwrap()));
+    let assets = s3["buckets"]["assetOids"].as_array().unwrap();
+    let inlays = s3["buckets"]["inlayOids"].as_array().unwrap();
+    assert_eq!((assets.len(), inlays.len()), (256, 64));
+    for oid in assets.iter().chain(inlays) {
+        message.extend(unhex(oid.as_str().unwrap()));
+    }
+    let mut sides: Vec<(Vec<u8>, Vec<u8>)> = state["sides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["id"].as_str().unwrap().as_bytes().to_vec(), unhex(s["oid"].as_str().unwrap())))
+        .collect();
+    assert!(sides.iter().any(|(_, oid)| oid == &vec![0u8; 32]), "the sentinel is among the recorded sides");
+    assert_ne!(sides.iter().map(|s| s.0.clone()).collect::<Vec<_>>(), {
+        let mut sorted_ids: Vec<Vec<u8>> = sides.iter().map(|s| s.0.clone()).collect();
+        sorted_ids.sort();
+        sorted_ids
+    }, "the vector lists the sides out of order");
+    sides.sort_by(|a, c| a.0.cmp(&c.0));
+    for (id, oid) in &sides {
+        message.extend((id.len() as u16).to_le_bytes());
+        message.extend(id);
+        message.extend(oid);
+    }
+    let digest = hmac_of(&k_id, &message);
+    assert_eq!(hex(&digest), state["digest"].as_str().unwrap());
+    assert_eq!(oid_text(&hex(&digest)), state["text"].as_str().unwrap());
+}
+
+#[test]
+fn s3_vec_rust_recomputes_the_inlay_side_and_omitted_list_objects() {
+    let (s3, k_id) = s3_section();
+    let inlay = &s3["inlay"];
+    let plain = unhex(inlay["plain"].as_str().unwrap());
+    let meta_len = u32::from_le_bytes(plain[..4].try_into().unwrap()) as usize;
+    let body = unhex(inlay["body"].as_str().unwrap());
+    assert_eq!(plain.len(), 4 + meta_len + body.len());
+    assert_eq!(&plain[4 + meta_len..], &body[..]);
+    let meta: Value = serde_json::from_slice(&plain[4..4 + meta_len]).unwrap();
+    assert_eq!(meta, json!({"v": 1, "id": inlay["meta"]["id"], "repr": inlay["meta"]["repr"], "mime": inlay["meta"]["mime"], "fields": inlay["meta"]["fields"]}));
+    assert_eq!(serde_json::to_vec(&sorted(&meta)).unwrap(), &plain[4..4 + meta_len], "the meta is canonical compact JSON");
+    assert_eq!(hex(super::ids::oid_of(&k_id, 4, &plain).as_bytes()), inlay["oid"].as_str().unwrap());
+
+    let side = &s3["side"];
+    let lines = unhex(side["lines"].as_str().unwrap());
+    assert!(lines.ends_with(b"\n"));
+    assert_eq!(hex(super::ids::oid_of(&k_id, 5, &lines).as_bytes()), side["oid"].as_str().unwrap());
+
+    let list = &s3["omittedList"];
+    let list_body = unhex(list["body"].as_str().unwrap());
+    assert_eq!(hex(super::ids::oid_of(&k_id, 7, &list_body).as_bytes()), list["oid"].as_str().unwrap());
+    let items: Value = serde_json::from_slice(&list_body).unwrap();
+    assert_eq!(serde_json::to_vec(&sorted(&items)).unwrap(), list_body, "the list is canonical compact JSON");
+    assert_eq!(items.as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn s3_vec_rust_checks_the_portable_parent_the_table_and_the_root() {
+    let (s3, k_id) = s3_section();
+    let parent = &s3["portableParent"];
+    let frame = unhex(parent["frame"].as_str().unwrap());
+    assert_eq!(&frame[..4], b"RSAL");
+    let oid = super::ids::oid_of(&k_id, 2, &frame);
+    assert_eq!(hex(oid.as_bytes()), parent["oid"].as_str().unwrap());
+    let reference = parent["ref"].as_array().unwrap();
+    assert_eq!(reference[0].as_str().unwrap(), oid.to_text());
+    assert_eq!(reference[1].as_u64().unwrap(), frame.len() as u64);
+    assert_eq!(reference[2].as_u64().unwrap(), u64::from(u32::from_le_bytes(frame[frame.len() - 4..].try_into().unwrap())));
+
+    let table = unhex(s3["table"]["bytes"].as_str().unwrap());
+    assert_eq!(hex(&sha256_of(&table)), s3["table"]["sha256"].as_str().unwrap());
+    assert_eq!(&table[..4], b"RTST");
+    assert_eq!(u16::from_le_bytes(table[4..6].try_into().unwrap()), 1);
+    let count = u32::from_le_bytes(table[6..10].try_into().unwrap());
+    assert_eq!(count, 2);
+    let mut at = 10usize;
+    let mut previous: Vec<u8> = Vec::new();
+    for _ in 0..count {
+        let tail_len = table[at] as usize;
+        let tail = table[at + 1..at + 1 + tail_len].to_vec();
+        assert!(tail > previous, "entries ascend by tail bytes");
+        previous = tail;
+        at += 1 + tail_len + 32 + 4 + 4 + 1;
+    }
+    assert_eq!(at, table.len());
+
+    let root = &s3["root"];
+    let text = root["text"].as_str().unwrap();
+    assert_eq!(hex(&sha256_of(text.as_bytes())), root["sha256"].as_str().unwrap());
+    let parsed: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(serde_json::to_string(&sorted(&parsed)).unwrap(), text, "the root is canonical compact JSON");
+    assert_eq!(parsed["rts"], 1);
+    assert_eq!(parsed["snapId"], root["snapId"]);
+    assert_eq!(parsed["folderId"], root["folderId"]);
+    assert_eq!(parsed["state"], s3["state"]["text"]);
+    let want_assets: Vec<String> = s3["buckets"]["assetOids"].as_array().unwrap().iter().map(|o| oid_text(o.as_str().unwrap())).collect();
+    let got_assets: Vec<String> = parsed["assets"].as_array().unwrap().iter().map(|o| o.as_str().unwrap().to_owned()).collect();
+    assert_eq!(got_assets, want_assets);
+    assert_eq!(parsed["inlays"].as_array().unwrap().len(), 64);
+    assert_eq!(parsed["omitted"]["list"].as_str().unwrap(), oid_text(s3["omittedList"]["oid"].as_str().unwrap()));
+    assert_eq!(parsed["omitted"]["counts"], s3["omittedList"]["counts"]);
+}

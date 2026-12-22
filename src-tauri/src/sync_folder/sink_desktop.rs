@@ -231,6 +231,9 @@ pub(crate) struct DesktopSink<O: SinkOs = RealSinkOs> {
     /// The strongest publish that still works: 3 no-replace rename, 2 link, 1 plain.
     /// It only moves down.
     cap: AtomicU8,
+    /// Test seam: the target path of `create_exclusive` is refused.
+    #[cfg(test)]
+    refuse_target: std::sync::atomic::AtomicBool,
 }
 
 /// Without the root: a formatted sink must not carry a path.
@@ -257,7 +260,29 @@ impl<O: SinkOs> DesktopSink<O> {
             Ok(meta) if meta.kind == EntryKind::Dir => {}
             _ => return Err(SinkError(SinkCode::RootMissing)),
         }
-        Ok(DesktopSink { root: root.to_path_buf(), tag, os, cap: AtomicU8::new(Capability::NoReplace as u8) })
+        Ok(DesktopSink {
+            root: root.to_path_buf(),
+            tag,
+            os,
+            cap: AtomicU8::new(Capability::NoReplace as u8),
+            #[cfg(test)]
+            refuse_target: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
+    /// Makes every later `create_exclusive` meet a refused target path.
+    #[cfg(test)]
+    pub(crate) fn refuse_targets(&self) {
+        self.refuse_target.store(true, Ordering::Relaxed);
+    }
+
+    /// The target of `create_exclusive`, resolved before any temp exists.
+    fn exclusive_target(&self, to: &ObjName) -> Result<PathBuf, SinkError> {
+        #[cfg(test)]
+        if self.refuse_target.load(Ordering::Relaxed) {
+            return Err(SinkError(SinkCode::Io));
+        }
+        self.path_of(&to.components())
     }
 
     fn capability_now(&self) -> Capability {
@@ -520,6 +545,7 @@ impl<O: SinkOs> SyncSink for DesktopSink<O> {
     }
 
     fn create_exclusive(&self, to: &ObjName, bytes: &[u8]) -> Result<Published, SinkError> {
+        let target = self.exclusive_target(to)?;
         let mut temp = self.create_temp()?;
         let temp_path = temp.path.clone();
         let staged = self.append(&mut temp, bytes).and_then(|_| self.sync_all(temp));
@@ -540,7 +566,6 @@ impl<O: SinkOs> SyncSink for DesktopSink<O> {
             }
         };
         let flushed = flushed && made;
-        let target = self.path_of(&to.components())?;
         let strong = self.publish_strong(&temp_path, &target, flushed);
         match strong {
             Ok(Some(published)) => Ok(published),

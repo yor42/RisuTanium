@@ -25,6 +25,8 @@ export interface ManagerRequest {
     fromCharacterId?: string
     /** With `focusAssistantId`: focuses the Voice section's heading of that assistant once. */
     focusVoice?: boolean
+    /** With `focusAssistantId`: focuses the folder access section's heading of that assistant once. */
+    focusFolders?: boolean
 }
 
 let pending: ManagerRequest | null = null

@@ -11,7 +11,7 @@ import {
 
 const binding: FolderBinding = {
     tool: 'folder_write', op: 'replace', rels: ['a.txt'], rootKey: 'rk', alias: null, handle: null, argsJson: '{}', preHash: 'h', preImage: null, preSize: null,
-    afterBytes: new Uint8Array(0), undo: 'keep', replacements: null,
+    afterBytes: new Uint8Array(0), undo: 'keep', inPlaceRoot: false, replacements: null,
 }
 
 describe('the approval binding', () => {

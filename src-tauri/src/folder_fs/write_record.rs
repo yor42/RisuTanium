@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 
 use serde::Serialize;
 
-use super::FResult;
+use super::{Code, FResult};
 
 /// Settled entries the production record keeps.
 pub(crate) const RECORD_MAX: usize = 256;
@@ -30,6 +30,24 @@ pub(crate) type Fingerprint = [u8; 32];
 pub(crate) enum WriteReply {
     Flushed { flushed: bool },
     Removed { removed: bool, flushed: bool },
+    /// The file verb returned Ok but the bytes could not be confirmed as written (Android only).
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    Written { flushed: bool, verified: bool },
+}
+
+/// How a write body fails: with a definite code, or with an outcome the page cannot know
+/// (stored as `OUTCOME_UNKNOWN`, never one of the wire codes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WriteFail {
+    Code(Code),
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    Unknown,
+}
+
+impl From<Code> for WriteFail {
+    fn from(code: Code) -> WriteFail {
+        WriteFail::Code(code)
+    }
 }
 
 type Reply = Result<WriteReply, String>;
@@ -113,7 +131,18 @@ impl WriteRecord {
     /// its reply; an in-flight one is waited for; a different fingerprint is
     /// `invalid` with no run and no change. A waiter that finds its entry gone
     /// answers `outcome-unknown` and never claims the token.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn settle(&self, token: &str, fp: Fingerprint, body: impl FnOnce() -> FResult<WriteReply>) -> Reply {
+        self.settle_with(token, fp, body)
+    }
+
+    /// `settle` for a body that may also fail with an unknown outcome.
+    pub(crate) fn settle_with<E: Into<WriteFail>>(
+        &self,
+        token: &str,
+        fp: Fingerprint,
+        body: impl FnOnce() -> Result<WriteReply, E>,
+    ) -> Reply {
         {
             let mut state = self.lock();
             match state.map.get(token) {
@@ -139,7 +168,10 @@ impl WriteRecord {
             }
         }
         let mut guard = UnwindGuard { record: self, token, fp, armed: true };
-        let reply: Reply = body().map_err(|code| code.as_str().to_owned());
+        let reply: Reply = body().map_err(|fail| match fail.into() {
+            WriteFail::Code(code) => code.as_str().to_owned(),
+            WriteFail::Unknown => OUTCOME_UNKNOWN.to_owned(),
+        });
         guard.armed = false;
         self.finish(token, fp, reply.clone());
         reply

@@ -308,6 +308,89 @@ describe('write-side commands', () => {
         expect(headerOf(options[1])).toEqual({ root: '/r', rel: 'n.txt', expectPreHash: 'absent', tmp: '.rt-0123456789abcdef.tmp', size: 0, mode: 0o600 })
     })
 
+    /** The suite's own recorder over an Android wire instead of the Windows one. */
+    function useAndroidWire(): void {
+        wire.uninstall()
+        wire = installTauriWire({ os: 'android' })
+        const internals = (window as unknown as { __TAURI_INTERNALS__: Internals }).__TAURI_INTERNALS__
+        const original = internals.invoke
+        internals.invoke = async (cmd, args, invokeOptions) => {
+            if (!cmd.startsWith('folder_')) {
+                return await original(cmd, args, invokeOptions)
+            }
+            recorded.push({ cmd, args })
+            options.push(invokeOptions)
+            return reply(cmd)
+        }
+    }
+
+    /** A seeded byte stream, so the body is not a pattern the encoder could pass by accident. */
+    function seededBytes(length: number): Uint8Array {
+        const out = new Uint8Array(length)
+        let state = 0x2545f491
+        for (let i = 0; i < length; i++) {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+            out[i] = state >>> 24
+        }
+        return out
+    }
+
+    test('P14 an Android write sends { bodyBase64 } (standard, padded) and no Uint8Array argument', async () => {
+        useAndroidWire()
+        reply = () => ({ flushed: true })
+        for (const length of [0, 1, 2, 3, 1024 * 1024 + 1]) {
+            recorded.length = 0
+            options.length = 0
+            const bytes = seededBytes(length)
+            expect(await backend.write('saf:r', 'a.txt', bytes, 'absent', '.rt-0123456789abcdef.tmp')).toEqual({ ok: true, flushed: true })
+            expect(recorded).toHaveLength(1)
+            expect(recorded[0].args instanceof Uint8Array).toBe(false)
+            const args = recorded[0].args as { bodyBase64: string }
+            expect(Object.keys(args as object)).toEqual(['bodyBase64'])
+            expect(typeof args.bodyBase64).toBe('string')
+            expect(args.bodyBase64 === Buffer.from(bytes).toString('base64')).toBe(true)
+            expect(Buffer.from(args.bodyBase64, 'base64').equals(Buffer.from(bytes))).toBe(true)
+            expect(headerOf(options[0])).toEqual({ root: 'saf:r', rel: 'a.txt', expectPreHash: 'absent', tmp: '.rt-0123456789abcdef.tmp', size: length })
+        }
+    })
+
+    test('P14 a 5 MiB Android write body is sent the same way', async () => {
+        useAndroidWire()
+        reply = () => ({ flushed: true })
+        const bytes = seededBytes(5 * 1024 * 1024)
+        await backend.write('saf:r', 'big.bin', bytes, HASH, '.rt-0123456789abcdef.tmp')
+        expect(recorded[0].args instanceof Uint8Array).toBe(false)
+        const args = recorded[0].args as { bodyBase64: string }
+        expect(Object.keys(args)).toEqual(['bodyBase64'])
+        expect(args.bodyBase64 === Buffer.from(bytes).toString('base64')).toBe(true)
+        expect(headerOf(options[0])).toMatchObject({ size: 5 * 1024 * 1024 })
+    })
+
+    test('P2 parseFlushed reads verified: absent is true, false is kept, any other type is unknown', async () => {
+        reply = () => ({ flushed: true })
+        expect(await backend.write('/r', 'a', new Uint8Array(1), 'absent', '.rt-0123456789abcdef.tmp')).toEqual({ ok: true, flushed: true })
+        reply = () => ({ flushed: true, verified: false })
+        expect(await backend.write('/r', 'a', new Uint8Array(1), 'absent', '.rt-0123456789abcdef.tmp')).toEqual({ ok: true, flushed: true, verified: false })
+        reply = () => ({ flushed: true, verified: 'x' })
+        expect(await backend.write('/r', 'a', new Uint8Array(1), 'absent', '.rt-0123456789abcdef.tmp')).toEqual({ ok: false, unknown: true })
+        reply = () => ({ flushed: false })
+        expect(await backend.move('/r', 'a', 'b', HASH, '0123456789abcdef')).toEqual({ ok: true, flushed: false })
+    })
+
+    test('P13 writesOutstanding is true only for a numeric count above zero, and fails safe', async () => {
+        reply = () => ({ outstanding: 0 })
+        expect(await backend.writesOutstanding()).toBe(false)
+        reply = () => ({ outstanding: 2 })
+        expect(await backend.writesOutstanding()).toBe(true)
+        reply = () => ({})
+        expect(await backend.writesOutstanding()).toBe(true)
+        reply = () => ({ outstanding: '0' })
+        expect(await backend.writesOutstanding()).toBe(true)
+        reply = () => new RejectWith('io')
+        expect(await backend.writesOutstanding()).toBe(true)
+        expect(recorded.every((call) => call.cmd === 'folder_writes_outstanding')).toBe(true)
+    })
+
     test('WB1 move, delete and removeTemp send their token and decode their replies', async () => {
         reply = () => ({ flushed: false })
         expect(await backend.move('/r', 'a', 'b', HASH, '0123456789abcdef')).toEqual({ ok: true, flushed: false })
@@ -473,6 +556,14 @@ describe('folder addresses', () => {
         await backend.write({ handle: HANDLE }, 'd/a.txt', new Uint8Array(4), HASH, TMP)
         expect(carriedHeader(options[0])).toEqual({ handle: HANDLE, rel: 'd/a.txt', expectPreHash: HASH, tmp: TMP, size: 4 })
         expect(Object.keys(carriedHeader(options[0]))[0]).toBe('handle')
+    })
+
+    test('E6 write_sends_auto_true_in_the_header_only_when_asked', async () => {
+        reply = () => ({ flushed: true })
+        await backend.write({ handle: HANDLE }, 'd/a.txt', new Uint8Array(4), 'absent', TMP, undefined, true)
+        expect(carriedHeader(options[0])).toEqual({ handle: HANDLE, rel: 'd/a.txt', expectPreHash: 'absent', tmp: TMP, size: 4, auto: true })
+        await backend.write({ handle: HANDLE }, 'd/a.txt', new Uint8Array(4), 'absent', TMP)
+        expect('auto' in (carriedHeader(options[1]) as Record<string, unknown>)).toBe(false)
     })
 
     test('B3 root_object_and_string_send_the_same_args', async () => {

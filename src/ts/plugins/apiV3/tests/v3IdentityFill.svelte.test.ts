@@ -1296,6 +1296,47 @@ describe('malformed input does not throw in these routes', () => {
     })
 })
 
+describe('setChatToIndexImpl refuses a chat the save codec refuses (SA1)', () => {
+    const BAD: Array<[string, () => unknown]> = [
+        ['message that is an object', () => ({ ...makeChat('new', 'n'), message: {} })],
+        ['a chat that is null', () => null],
+        ['a message slot that is a hole', () => ({ ...makeChat('new', 'n'), message: [, { role: 'user', data: 'x', time: 1 }] })],
+        ['a message slot that is a string', () => ({ ...makeChat('new', 'n'), message: ['x'] })],
+        ['message that is a function', () => ({ ...makeChat('new', 'n'), message: () => [] })],
+    ]
+
+    test.each(BAD)('(R) %s throws a refusal naming the index path, and the slot and the passed chat are unchanged', (_label, make) => {
+        installDb()
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const before = snapshotDb(DBState.db).characters
+        const chat = make()
+        const passedBefore = chat === null ? null : { ...(chat as object) }
+        expect(() => setChatToIndexImpl(0, 0, chat as ChatFixture)).toThrow(/setChatToIndex\(0, 0\) was refused and wrote nothing.*characters\[0\]\.chats\[0\]/)
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(snapshotDb(DBState.db).characters).toEqual(before)
+        expect(chat === null ? null : { ...(chat as object) }).toEqual(passedBefore)
+        warn.mockRestore()
+    })
+
+    test.each(BAD)('(R) the V3 setChatToIndex rejects %s and writes nothing', async (_label, make) => {
+        installDb()
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const before = snapshotDb(DBState.db).characters
+        await expect(makeApi().setChatToIndex(0, 0, make() as ChatFixture)).rejects.toThrow(/was refused and wrote nothing/)
+        expect(snapshotDb(DBState.db).characters).toEqual(before)
+        warn.mockRestore()
+    })
+
+    test('(G) a chat with message absent, null, empty or a well-formed list is written', () => {
+        installDb()
+        for (const message of [undefined, null, [], [{ role: 'user', data: 'x', time: 1 }]]) {
+            const chat = { ...makeChat('fixed', 'n'), message } as unknown as ChatFixture
+            expect(() => setChatToIndexImpl(0, 0, chat)).not.toThrow()
+            expect(DBState.db.characters[0].chats[0].name).toBe('n')
+        }
+    })
+})
+
 describe('setChar and setCharacter refuse a character that is not the selected one', () => {
     const cases: Array<[string, (api: ReturnType<typeof makeApi>, char: CharacterFixture) => Promise<void>]> = [
         ['setChar', (api, char) => api.setChar(char)],

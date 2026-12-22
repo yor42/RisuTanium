@@ -214,6 +214,98 @@ describe('malformed whole-database writes are refused (S11)', () => {
     })
 })
 
+describe('a character whose chats or messages the save codec refuses is refused (SA1)', () => {
+    const goodChat = () => ({ id: 'c1', name: 'c', note: '', localLore: [], message: [{ role: 'user', data: 'x', time: 1 }] })
+    const character = (chats: unknown): Entry => ({ chaId: 'a', name: 'A edited', type: 'character', chats })
+    const BAD: Array<[string, () => Entry]> = [
+        ['chats that is an object', () => character({})],
+        ['a chat slot that is null', () => character([goodChat(), null])],
+        ['message that is an object', () => character([{ ...goodChat(), message: {} }])],
+        ['a message slot that is a string', () => character([{ ...goodChat(), message: ['x'] }])],
+    ]
+    const unchanged = () => {
+        expect(liveIds()).toEqual(['a', 'b'])
+        expect(live()[0].name).toBe('A')
+        expect(live()[0].chats).toEqual([])
+    }
+
+    test.each(BAD)('(R) setDatabase rejects %s and leaves the page as it was', async (_label, make) => {
+        await expect(api().setDatabase({ characters: [make(), { ...live()[1] }] })).rejects.toThrow()
+        unchanged()
+    })
+
+    test.each(BAD)('(R) setDatabaseLite rejects %s and leaves the page as it was', async (_label, make) => {
+        await expect(Promise.resolve(api().setDatabaseLite({ characters: [make(), { ...live()[1] }] }))).rejects.toThrow()
+        unchanged()
+    })
+
+    test.each(BAD)('(R) assigning characters with %s through the wrapper is refused', (_label, make) => {
+        const wrapper = api().getDatabase() as unknown as Entry
+        expect(() => { wrapper.characters = [make(), { ...live()[1] }] }).toThrow()
+        unchanged()
+    })
+
+    test.each(BAD)('(R) setChar rejects %s and leaves the page as it was', (_label, make) => {
+        expect(() => api().setChar(make())).toThrow()
+        unchanged()
+    })
+
+    test('(G) chats absent, null, empty, and a chat with message absent, null or empty are accepted', async () => {
+        for (const chats of [undefined, null, [], [{ id: 'c1', name: 'c' }], [{ id: 'c1', message: null }], [{ id: 'c1', message: [] }], [goodChat()]]) {
+            expect(() => api().setChar(character(chats))).not.toThrow()
+            await expect(api().setDatabase({ characters: [character(chats), { ...live()[1] }] })).resolves.toBeUndefined()
+        }
+    })
+})
+
+describe('while a character holds a chats shape the save codec refuses (N4, MC-15264)', () => {
+    const brokenA = (extra: Entry = {}): Entry => ({ chaId: 'a', name: 'A', type: 'character', chats: {}, ...extra })
+
+    beforeEach(() => {
+        // Set through the nested path, as a plugin reaches it: the page now holds a broken `a` and a well-formed `b`.
+        ;(DBState.db.characters[0] as unknown as Entry).chats = {}
+        selectedCharID.set(0)
+    })
+
+    test('(R) N4-R1 the round trip of the wrapper through setDatabase and setDatabaseLite is accepted', async () => {
+        await expect(api().setDatabase(api().getDatabase())).resolves.toBeUndefined()
+        await expect(Promise.resolve(api().setDatabaseLite(api().getDatabase()))).resolves.toBeUndefined()
+        expect(liveIds()).toEqual(['a', 'b'])
+    })
+
+    test('(R) N4-R2 a snapshot round trip is accepted', async () => {
+        const snapshot = $state.snapshot(DBState.db) as Database
+        await expect(api().setDatabase(snapshot)).resolves.toBeUndefined()
+        await expect(Promise.resolve(api().setDatabaseLite(snapshot))).resolves.toBeUndefined()
+        expect(liveIds()).toEqual(['a', 'b'])
+    })
+
+    test('(R) N4-R3 setChar of a copy of the broken character is written', () => {
+        api().setChar(brokenA({ name: 'A edited' }))
+        expect(live()[0].name).toBe('A edited')
+    })
+
+    test('(G) N4-R4 a list that adds a second holder of the id is refused and the page is unchanged', async () => {
+        const snapshot = $state.snapshot(DBState.db.characters) as unknown as Entry[]
+        await expect(api().setDatabase({ characters: [snapshot[0], brokenA(), snapshot[1]] })).rejects.toThrow(/chats/)
+        await expect(api().setDatabase({ characters: [snapshot[0], { ...snapshot[0], chats: [] }, snapshot[1]] })).rejects.toThrow()
+        expect(liveIds()).toEqual(['a', 'b'])
+    })
+
+    test('(G) N4-G1 a broken character with a new id, or the well-formed id of the page, is refused', async () => {
+        const snapshot = $state.snapshot(DBState.db.characters) as unknown as Entry[]
+        await expect(api().setDatabase({ characters: [snapshot[0], snapshot[1], { chaId: 'c', name: 'C', type: 'character', chats: {} }] })).rejects.toThrow(/chats/)
+        await expect(api().setDatabase({ characters: [snapshot[0], { ...snapshot[1], chats: {} }] })).rejects.toThrow(/chats/)
+        expect(liveIds()).toEqual(['a', 'b'])
+    })
+
+    test('(G) setChar of a broken character over a well-formed slot is refused', () => {
+        selectedCharID.set(1)
+        expect(() => api().setChar({ chaId: 'b', name: 'B', type: 'character', chats: {} })).toThrow(/chats/)
+        expect(live()[1].chats).toEqual([])
+    })
+})
+
 describe('well-formed writes behave as before (G)', () => {
     test('(G) a list with a new well-formed character is written', async () => {
         await api().setDatabase({ characters: [...live().map((c) => ({ ...c })), { chaId: 'c', name: 'C', type: 'character', chats: [] }] })

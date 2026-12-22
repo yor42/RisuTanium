@@ -763,7 +763,7 @@ describe('the stages\' card deps', () => {
             markReload: () => { log.push('mark') },
             reload: async () => { throw new Error('reload failed') },
         }
-        const hold = { release: async (keep: boolean) => { log.push(`release:${keep}`) } }
+        const hold = { busy: { kind: 'backupLoad' as const, end: () => { } }, release: async (keep: boolean) => { log.push(`release:${keep}`) } }
 
         await page.finish.finishRtbRestore(plan, hold, { flushed: false, facts, staged: null }, deps)
 
@@ -781,7 +781,7 @@ describe('the stages\' card deps', () => {
         const plan = await finishPlanOf(await rtbOf(page))
         const facts = { assetsWritten: 0, assetsPresent: 0, skippedAssets: [], inlays: { written: 0, skipped: [], changed: false } }
         const log: string[] = []
-        const hold = { release: async (keep: boolean) => { log.push(`release:${keep}`) } }
+        const hold = { busy: { kind: 'backupLoad' as const, end: () => { } }, release: async (keep: boolean) => { log.push(`release:${keep}`) } }
 
         await page.finish.finishRtbRestore(plan, hold, { flushed: true, facts, staged: null }, {
             wait: (text) => { log.push(`wait:${text}`) },

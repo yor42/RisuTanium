@@ -13,6 +13,8 @@ import { omittedTailsOf, planRestore, RtbRestoreError, type RestorePlanInput, ty
 import { defaultSideBackends, type SideRestoreResult } from './rtb/sideStores'
 import { refuseBackupLoadWhileBusy } from './backupWorkGuard'
 import { skippedNoticesOf } from './backuplocal'
+import { closeEndedNativeRtbJob } from './nativeRtbRestore'
+import { markRestoreEnded } from './restoreMarker'
 import { copyRtbEntries, landedFactsOf, withCopiedKept, type CopyEnd, type RtbCopyDeps } from './rtbRestoreCopy'
 import { leftOutLines, realSideDeps, restoreSides, stageConnectionKeys } from './rtbRestoreFinish'
 import { acquireRestoreHold, type HoldAcquire, type HoldOptions, type RestoreHold } from './rtbRestoreHold'
@@ -153,7 +155,10 @@ function realBootDeps(box: CardBox): RtbBootDeps {
         refuseWhileBusy: (own) => refuseBackupLoadWhileBusy(own),
         acquireHold: (busy) => acquireRestoreHold(busy, bootHoldOptions(box.card)),
         verify: (picked) => verifyAndConfirm(picked, box.card === null ? realVerifyDeps() : { ...realVerifyDeps(), ...bootCardWiring(box.card).verifyDeps }, { newerBase: null }),
-        copy: (plan, hold) => copyRtbEntries(plan, hold, box.card === null ? {} : bootCardWiring(box.card).copyDeps),
+        // An earlier page's finished job is closed by the early reattach follower, which holds the page with a busy entry from
+        // the start of the boot. The closer passed here covers a job that follower gave up on (MC-15044). It is passed with or
+        // without the card.
+        copy: (plan, hold) => copyRtbEntries(plan, hold, { ...(box.card === null ? {} : bootCardWiring(box.card).copyDeps), closeEndedNative: closeEndedNativeRtbJob }),
         reread: (plan) => rereadUnits(plan, liveBlockInflater),
         planRestore,
         clearSchedules: disarmSchedulesForRestore,
@@ -422,6 +427,8 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
             const facts = landedFactsOf(copied.facts)
             cardPhase('finish')
             const results = await deps.applySides(plan, staged)
+            // The profile and its side data landed: the restore is no longer interrupted, whatever the notices below do.
+            await markRestoreEnded(own)
             leaveCard()
             for (const notice of skippedNoticesOf(facts.skippedAssets, facts.inlays.skipped, plan.assets.limit)) {
                 await deps.notice(notice)
@@ -435,6 +442,8 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
             }
         } catch (error) {
             console.error(error)
+            // A throw before or inside the side data must not leave the landed profile's marker standing.
+            await markRestoreEnded(own)
         }
 
         if (built.entry === 'exit') {
@@ -533,6 +542,10 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
             deps.clearAlert()
         } catch (error) {
             console.error(error)
+        }
+        // Every other end that returns; a no-op for a run that never set the marker. Before the entry ends.
+        if (busy !== null) {
+            await markRestoreEnded(busy)
         }
         try {
             busy?.end()

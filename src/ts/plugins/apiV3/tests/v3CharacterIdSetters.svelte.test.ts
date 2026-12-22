@@ -47,10 +47,13 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
     BaseDirectory: { AppData: 0 },
 }))
 
+const v2SetChar = vi.hoisted(() => vi.fn())
+
 vi.mock(import('../../plugins.svelte'), () => ({
     allowedDbKeys: [],
     customProviderStore: { providers: new Map() },
     getV2PluginAPIs: () => ({
+        setChar: v2SetChar,
         safeLocalStorage: {
             getItem: vi.fn(),
             setItem: vi.fn(),
@@ -192,7 +195,7 @@ vi.mock(import('../../../process/ttsHooks'), () => ({
 //#endregion
 
 import { makeRisuaiAPIV3 } from '../v3.svelte'
-import { DBState } from '../../../stores.svelte'
+import { DBState, selectedCharID } from '../../../stores.svelte'
 import { resetIdlessCopyNoticeForTest } from '../../idlessCopyNotice'
 import { checkCharOrder } from '../../../globalApi.svelte'
 
@@ -264,6 +267,58 @@ describe('V3 setCharacterToIndex (S11, S20)', () => {
         await expect(api().setCharacterToIndex(1, { chaId: 'preset', name: 'B renamed', type: 'character', chats: [] })).rejects.toThrow()
         expect(live()[0].chaId).toBe('a')
         expect(live()[1].chaId).toBe('config')
+    })
+})
+
+describe('V3 setCharacterToIndex refuses chats and messages the save codec refuses (SA1)', () => {
+    const goodChat = () => ({ id: 'c1', name: 'c', note: '', localLore: [], message: [{ role: 'user', data: 'x', time: 1 }] })
+    const character = (chats: unknown): Entry => ({ chaId: 'b', name: 'B edited', type: 'character', chats })
+
+    test.each<[string, unknown]>([
+        ['chats that is an object', {}],
+        ['a chat slot that is null', [goodChat(), null]],
+        ['message that is an object', [{ ...goodChat(), message: {} }]],
+        ['a message slot that is a string', [{ ...goodChat(), message: ['x'] }]],
+    ])('(R) rejects %s and leaves the slot as it was', async (_label, chats) => {
+        await expect(api().setCharacterToIndex(1, character(chats))).rejects.toThrow(/chats/)
+        expect(live()[1].name).toBe('B')
+        expect(live()[1].chats).toEqual([])
+    })
+
+    test('(G) chats absent, null, empty or with an empty message list are accepted', async () => {
+        for (const chats of [undefined, null, [], [{ id: 'c1', name: 'c' }], [{ id: 'c1', message: null }], [{ id: 'c1', message: [] }], [goodChat()]]) {
+            await expect(api().setCharacterToIndex(1, character(chats))).resolves.toBeUndefined()
+        }
+    })
+})
+
+describe('V3 setChar, setCharacter and setCharacterToIndex while the page holds a refused chats shape (N4, MC-15264)', () => {
+    const brokenCopy = (extra: Entry = {}): Entry => ({ chaId: 'a', name: 'A edited', type: 'character', chats: {}, ...extra })
+
+    beforeEach(() => {
+        ;(live()[0] as Entry).chats = {}
+        selectedCharID.set(0)
+        v2SetChar.mockClear()
+    })
+
+    test('(R) N4-R3 setChar and setCharacter of a copy of the broken character pass the check and reach the V2 setter', async () => {
+        await expect(api().setChar(brokenCopy())).resolves.toBeUndefined()
+        await expect(api().setCharacter(brokenCopy())).resolves.toBeUndefined()
+        expect(v2SetChar).toHaveBeenCalledTimes(2)
+    })
+
+    test('(R) N4-R3 setCharacterToIndex of a copy of the broken character is written', async () => {
+        await expect(api().setCharacterToIndex(0, brokenCopy())).resolves.toBeUndefined()
+        expect(live()[0].name).toBe('A edited')
+    })
+
+    test('(G) a broken character over another or a well-formed slot is refused and nothing is written', async () => {
+        await expect(api().setCharacterToIndex(1, brokenCopy())).rejects.toThrow(/chats/)
+        await expect(api().setCharacterToIndex(1, brokenCopy({ chaId: 'b' }))).rejects.toThrow(/chats/)
+        selectedCharID.set(1)
+        await expect(api().setChar(brokenCopy({ chaId: 'b' }))).rejects.toThrow(/chats/)
+        expect(v2SetChar).not.toHaveBeenCalled()
+        expect(live()[1].name).toBe('B')
     })
 })
 

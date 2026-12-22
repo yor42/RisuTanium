@@ -43,6 +43,17 @@ vi.mock('src/ts/platform', async (importOriginal) => ({
 const alerts = vi.hoisted(() => ({ normal: [] as string[] }))
 vi.mock('../../alert', () => ({ alertNormal: (text: string) => { alerts.normal.push(text) } }))
 
+// The marker module is replaced so no follower waits on the real page store; each adoption and each end records its outcome and
+// how many texts were shown at that moment.
+const markerBox = vi.hoisted(() => ({ adopts: 0, ends: [] as { outcome: string, texts: number }[] }))
+vi.mock('../restoreMarker', () => ({
+    clearAdoptedRestoreMarker: async () => { },
+    adoptRestoreMarker: () => {
+        markerBox.adopts += 1
+        return { end: async (outcome: string) => { markerBox.ends.push({ outcome, texts: alerts.normal.length }) } }
+    },
+}))
+
 const cardBox = vi.hoisted(() => ({ opened: 0, left: 0, bytes: [] as number[] }))
 vi.mock('../restoreProgress', () => ({
     nativeReattachCardDef: () => ({}),
@@ -84,7 +95,7 @@ import { NativeRefusal } from '../nativeImport'
 import { NativeKeyHandoff, overrideNativeKeyAllocationForTests } from '../rtb/sealed/nativeKeyHandoff'
 import { nativeRestoreJobActive, setNativeRestoreJob } from '../nativeRestoreFlag'
 import {
-    assetCopyRunning, nativePagesOf, nativeRtbRestoreAtBoot, overrideNativeRtbPollSleepForTests, runNativeRtbAssets,
+    assetCopyRunning, closeEndedNativeRtbJob, handOverNativeRtbRestore, nativePagesOf, nativeRtbRestoreAtBoot, overrideNativeRtbPollSleepForTests, runNativeRtbAssets,
     type NativeAssetsDeps, type NativeAssetsEnd, type NativeContentLink, type NativeRtbPlan,
 } from '../nativeRtbRestore'
 import { rtbWorld, type RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
@@ -211,6 +222,8 @@ beforeEach(async () => {
     cardBox.left = 0
     cardBox.bytes.length = 0
     alerts.normal.length = 0
+    markerBox.adopts = 0
+    markerBox.ends.length = 0
     platformBox.tauri = true
     gate.frozen = false
     thaw = () => { }
@@ -978,6 +991,130 @@ describe('boot and the follower (T22)', () => {
         expect(commandsOf('close')).toHaveLength(20)
         expect(cardBox.left).toBe(1)
         expect(alerts.normal).toEqual([])
+        // A follower that gave up shows nothing and ends as kept: the marker stays for the next start's one notice.
+        await vi.waitFor(() => { expect(markerBox.ends).toEqual([{ outcome: 'kept', texts: 0 }]) })
+    })
+
+    test('the boot check answers what it found: none, closed, following, status-failed (M8 status-failed as none, M4 following ignored)', async () => {
+        await expect(nativeRtbRestoreAtBoot()).resolves.toBe('none')
+        for (const state of ['opened', 'planned', 'refused'] as const) {
+            fake.seedSlot({ state })
+            await expect(nativeRtbRestoreAtBoot()).resolves.toBe('closed')
+        }
+        fake.seedSlot({ state: 'done' })
+        await expect(nativeRtbRestoreAtBoot()).resolves.toBe('following')
+        await followerDone()
+        fake.reset()
+        fake.ctl.fail(cmd('status'), 1, 'internal')
+        await expect(nativeRtbRestoreAtBoot()).resolves.toBe('status-failed')
+    })
+
+    test('the follower ends its adoption as shown only after the text was shown (M13 shown on give-up, M14 never ends shown)', async () => {
+        fake.seedSlot({ state: 'copying', copyingPolls: 1, plannedBytes: 10, bytesDone: 1 })
+        await nativeRtbRestoreAtBoot()
+        await followerDone()
+        expect(alerts.normal).toEqual([language.nativeImportReattachDone])
+        // One adoption, ended as shown when exactly one text had been shown.
+        expect(markerBox.adopts).toBe(1)
+        expect(markerBox.ends).toEqual([{ outcome: 'shown', texts: 1 }])
+    })
+
+    test('a handover follower shows no text and clears no marker: its shell cleared as the marker\'s owner', async () => {
+        fake.seedSlot({ state: 'done' })
+        handOverNativeRtbRestore()
+        await vi.waitFor(() => { expect(fake.slotState()).toBe('none') })
+        await followerDone()
+        expect(alerts.normal).toEqual([])
+        expect(markerBox.adopts).toBe(0)
+        expect(markerBox.ends).toEqual([])
+    })
+
+    test('T10 beforeFollow is awaited once before the flag, the busy entry and the card on an adopted copy', async () => {
+        fake.seedSlot({ state: 'copying', copyingPolls: 1, plannedBytes: 10, bytesDone: 1 })
+        const before = busySnapshot().begun
+        let release: () => void = () => { }
+        const gated = new Promise<void>((resolve) => { release = resolve })
+        const hook = vi.fn(() => gated)
+        const boot = nativeRtbRestoreAtBoot({ beforeFollow: hook })
+        await vi.waitFor(() => { expect(hook).toHaveBeenCalledTimes(1) })
+        expect(nativeRestoreJobActive()).toBe(false)
+        expect(busySnapshot().begun).toBe(before)
+        expect(cardBox.opened).toBe(0)
+        release()
+        await expect(boot).resolves.toBe('following')
+        expect(nativeRestoreJobActive()).toBe(true)
+        expect(busySnapshot().begun).toBe(before + 1)
+        expect(cardBox.opened).toBe(1)
+        expect(hook).toHaveBeenCalledTimes(1)
+        await followerDone()
+    })
+
+    test('T10 beforeFollow is not called for an empty, a never-started or a failed status read', async () => {
+        const hook = vi.fn(async () => { })
+        await nativeRtbRestoreAtBoot({ beforeFollow: hook })
+        fake.seedSlot({ state: 'opened' })
+        await nativeRtbRestoreAtBoot({ beforeFollow: hook })
+        fake.reset()
+        fake.ctl.fail(cmd('status'), 1, 'internal')
+        await nativeRtbRestoreAtBoot({ beforeFollow: hook })
+        expect(hook).not.toHaveBeenCalled()
+    })
+
+    test('T10 a beforeFollow that rejects is logged and the copy is still adopted', async () => {
+        fake.seedSlot({ state: 'copying', copyingPolls: 1, plannedBytes: 10, bytesDone: 1 })
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => { })
+        await expect(nativeRtbRestoreAtBoot({ beforeFollow: async () => { throw new Error('locale chunk failed') } })).resolves.toBe('following')
+        expect(logged).toHaveBeenCalled()
+        expect(nativeRestoreJobActive()).toBe(true)
+        expect(cardBox.opened).toBe(1)
+        await followerDone()
+        logged.mockRestore()
+    })
+})
+
+describe('closing an earlier page\'s ended job before a start-up restore (MC-15044)', () => {
+    test.each(['done', 'changed', 'sourceRead', 'corrupt', 'failed', 'aborted', 'opened', 'planned', 'refused'] as const)('a %s job is closed and the flag is cleared (M38 terminal states skipped)', async (state) => {
+        fake.seedSlot({ state })
+        setNativeRestoreJob(true)
+        await closeEndedNativeRtbJob()
+        expect(fake.slotState()).toBe('none')
+        expect(commandsOf('close')).toHaveLength(1)
+        expect(nativeRestoreJobActive()).toBe(false)
+    })
+
+    test('an empty slot and a copying job are left alone and the flag is untouched', async () => {
+        await closeEndedNativeRtbJob()
+        expect(commandsOf('close')).toHaveLength(0)
+        fake.seedSlot({ state: 'copying', copyingPolls: 5 })
+        setNativeRestoreJob(true)
+        await closeEndedNativeRtbJob()
+        expect(commandsOf('close')).toHaveLength(0)
+        expect(fake.slotState()).toBe('copying')
+        expect(nativeRestoreJobActive()).toBe(true)
+    })
+
+    test.each([
+        ['a close that fails', () => fake.ctl.fail(cmd('close'), 1, 'internal: scratch')],
+        ['a close that answers busy', () => fake.ctl.fail(cmd('close'), 1, 'busy')],
+        ['a status read that fails', () => fake.ctl.fail(cmd('status'), 1, 'internal: scratch')],
+    ])('%s never throws and leaves the job (M35 a failed close stops the copy)', async (_name, arm) => {
+        fake.seedSlot({ state: 'done' })
+        setNativeRestoreJob(true)
+        arm()
+        await expect(closeEndedNativeRtbJob()).resolves.toBeUndefined()
+        expect(fake.slotState()).toBe('done')
+        expect(nativeRestoreJobActive()).toBe(true)
+    })
+
+    test('commands that are not registered are a silent no-op, and off Tauri nothing is invoked', async () => {
+        fake.ctl.missing = true
+        await closeEndedNativeRtbJob()
+        expect(console.error).not.toHaveBeenCalled()
+        fake.ctl.missing = false
+        platformBox.tauri = false
+        order.length = 0
+        await closeEndedNativeRtbJob()
+        expect(order).toEqual([])
     })
 })
 

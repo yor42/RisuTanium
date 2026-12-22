@@ -27,6 +27,9 @@ vi.mock('./ts/storage/store2/bootActive', () => ({ registerStore2Boot: vi.fn() }
 vi.mock('./ts/storage/store2/bootDispatch', () => ({ dispatchStore2Boot: vi.fn() }))
 vi.mock('./ts/storage/store2/abandonedMarker', () => ({ markerOwnerProbeFor: vi.fn() }))
 vi.mock('./ts/storage/store2/ui/productionBootUi', () => ({ createProductionBootUi: vi.fn() }))
+vi.mock('./ts/storage/store2/ui/runnerBootUi', () => ({ runnerDispatchDeps: vi.fn() }))
+vi.mock('./ts/process/utility/schedules/runnerPage', () => ({ isRunnerPage: () => false, installRunnerDialogs: vi.fn(), installRunnerHooks: vi.fn() }))
+vi.mock('./ts/alertPrompts', () => ({ setHeadlessPrompts: vi.fn() }))
 vi.mock('./ts/chatShell/motionPrefs.svelte', () => ({ installMotionPrefs: () => { order.push('installMotionPrefs'); return () => {} } }))
 
 describe('the entry module installs the motion marks first', () => {

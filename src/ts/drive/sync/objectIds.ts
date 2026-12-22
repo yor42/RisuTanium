@@ -5,7 +5,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
  * Object ids of the sync folder (#410), the page's mirror of `ids.rs`: an object id is
  * `HMAC-SHA256(K_id, domain || ...)`, and its text form is 52 lowercase base32hex
  * characters. The domain byte keeps an object id, a root id and an index id from ever
- * sharing a MAC input; 0x04 is reserved.
+ * sharing a MAC input; 0x04 is the state digest's domain.
  */
 
 export const ID32_LEN = 32
@@ -15,6 +15,7 @@ export const ID26_LEN = 26
 export const DOMAIN_OID = 0x01
 export const DOMAIN_ROOT = 0x02
 export const DOMAIN_INDEX = 0x03
+export const DOMAIN_STATE = 0x04
 
 const ALPHABET = '0123456789abcdefghijklmnopqrstuv'
 const ENCODER = new TextEncoder()

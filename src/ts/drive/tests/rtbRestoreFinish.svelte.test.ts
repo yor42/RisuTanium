@@ -86,7 +86,7 @@ async function finish(bytes: Uint8Array, options: { landed?: RtbFinishLanded, de
     const notices: string[] = []
     const waits: string[] = []
     const releases: boolean[] = []
-    const hold = { release: async (keep: boolean) => { releases.push(keep); log.push(`release:${keep}`) } }
+    const hold = { busy: { kind: 'backupLoad' as const, end: () => { } }, release: async (keep: boolean) => { releases.push(keep); log.push(`release:${keep}`) } }
     await finishRtbRestore(await finishPlanOf(bytes), hold, options.landed ?? noFacts(), {
         sideBackends: fakes.backends,
         notice: async (text) => {
@@ -280,7 +280,7 @@ describe('S.2 and S.3 the notices and the reload (B3, B5, B8)', () => {
         }
         const fakes = sideFakes()
         const notices: string[] = []
-        await finishRtbRestore(await finishPlanOf(await fileOf(), plan), { release: async () => { } }, landed, {
+        await finishRtbRestore(await finishPlanOf(await fileOf(), plan), { busy: { kind: 'backupLoad', end: () => { } }, release: async () => { } }, landed, {
             sideBackends: fakes.backends,
             notice: async (text) => { notices.push(text) },
             wait: () => { },
@@ -331,7 +331,7 @@ describe('a throw after the commit landed (B4)', () => {
     test('a rejecting release does not keep the alert from showing, and an alert that throws is swallowed (guard; one shared try fails it)', async () => {
         const bytes = await fileOf()
         const waits: string[] = []
-        const hold = { release: vi.fn(async () => { throw new Error('release failed') }) }
+        const hold = { busy: { kind: 'backupLoad' as const, end: () => { } }, release: vi.fn(async () => { throw new Error('release failed') }) }
         await expect(finishRtbRestore(await finishPlanOf(bytes), hold, noFacts(), {
             sideBackends: sideFakes().backends,
             wait: (text) => { waits.push(text) },
@@ -340,7 +340,7 @@ describe('a throw after the commit landed (B4)', () => {
         })).resolves.toBeUndefined()
         expect(hold.release).toHaveBeenCalled()
         expect(waits).toContain(language.restoreSavedReloadOrRestart)
-        const throwing = { release: vi.fn(async () => { }) }
+        const throwing = { busy: { kind: 'backupLoad' as const, end: () => { } }, release: vi.fn(async () => { }) }
         await expect(finishRtbRestore(await finishPlanOf(bytes), throwing, noFacts(), {
             sideBackends: sideFakes().backends,
             wait: () => { throw new Error('alert failed') },
@@ -352,7 +352,7 @@ describe('a throw after the commit landed (B4)', () => {
     test('a reload that throws shows the reload-or-restart text and the write lock stays closed (guard against a release(false) on the landed path; MB5 fails it)', async () => {
         // The write-lock hold of the desktop and Android apps: `release(false)` frees `dbWriteLock`, `release(true)` keeps it closed.
         const releaseLock = await dbWriteLock.acquire()
-        const hold = { release: async (keepWriteLock: boolean) => { if (!keepWriteLock) { releaseLock() } } }
+        const hold = { busy: { kind: 'backupLoad' as const, end: () => { } }, release: async (keepWriteLock: boolean) => { if (!keepWriteLock) { releaseLock() } } }
         const waits: string[] = []
         await expect(finishRtbRestore(await finishPlanOf(await fileOf()), hold, noFacts(), {
             sideBackends: sideFakes().backends,

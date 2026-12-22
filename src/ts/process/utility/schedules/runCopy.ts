@@ -142,6 +142,24 @@ export function outcomeHeadline(state: 'failed' | 'skipped' | 'missed'): string 
     }
 }
 
+/**
+ * The headline for an outcome with its reason. A few reasons the server runner writes have their own words (a person can act
+ * on them); every other reason reads as its state.
+ */
+export function outcomeHeadlineFor(state: 'failed' | 'skipped' | 'missed', reason: string | undefined): string {
+    if (state === 'failed' && reason === 'not-delivered') {
+        return language.scheduledRuns.outcomeFailedNotDelivered
+    }
+    if (state === 'skipped') {
+        switch (reason) {
+            case 'runner-plugin-model': return language.scheduledRuns.outcomeSkippedPluginRunner
+            case 'outbox-full': return language.scheduledRuns.outcomeSkippedOutboxFull
+            case 'key-reference': return language.scheduledRuns.prepareRefusedKey
+        }
+    }
+    return outcomeHeadline(state)
+}
+
 /** One toast for a burst of outcomes of the same state. */
 export function outcomesSummary(count: number): string {
     return language.scheduledRuns.outcomesSummary(count)

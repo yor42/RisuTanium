@@ -125,6 +125,9 @@ vi.mock(import('src/ts/stores.svelte'), () => ({
     savingStoppedReason: writable(null),
 }) as unknown as typeof import('src/ts/stores.svelte'))
 
+// The built-in seed asks whether the page may use Utility; this page is a mocked one.
+vi.mock('src/ts/process/utility/utilityAvailable', () => ({ utilityAvailable: () => true }))
+
 const alertConfirmMock = vi.hoisted(() => vi.fn(async (_message: string) => true))
 const alertMdMock = vi.hoisted(() => vi.fn())
 const alertErrorMock = vi.hoisted(() => vi.fn())
@@ -468,6 +471,19 @@ describe('T7 the assistants leave-out entry and prompt', () => {
         expect(summary.filter((entry) => entry.kind === 'utilityAssistants')).toEqual([{ kind: 'utilityAssistants', count: 4, unreadable: 2, names: ['Marker-helper-name', 'Story preset', '#3', '#4'] }])
         expect(summary[summary.length - 1]).toMatchObject({ kind: 'utilityAssistants' })
         expect(JSON.stringify(summary)).not.toContain(DEFAULT_ID)
+    }, 120_000)
+
+    test('E2-T6 guard: the built-in Iris and its preset are named in both lists, with no filter (producer: reconcileBuiltinIris)', async () => {
+        const stores = await import('src/ts/stores.svelte')
+        const { reconcileBuiltinIris } = await import('src/ts/process/utility/assistants/builtinIrisReconcile')
+        ;(stores.DBState as { db: unknown }).db = { irisEnabled: true, subModel: 'm', seperateModels: {} }
+        expect(reconcileBuiltinIris('toggle').kind).toBe('seeded')
+        const seeded = stores.DBState.db as unknown as PageFields
+
+        const summary = await summaryOf({ taskPresets: seeded.taskPresets, utilityAssistants: seeded.utilityAssistants })
+
+        expect(summary.find((entry) => entry.kind === 'utilityAssistants')).toMatchObject({ names: ['Iris'] })
+        expect(summary.find((entry) => entry.kind === 'taskPresets')).toMatchObject({ names: ['Iris'] })
     }, 120_000)
 
     test('reproducer: the entry comes after the custom slash commands entry', async () => {

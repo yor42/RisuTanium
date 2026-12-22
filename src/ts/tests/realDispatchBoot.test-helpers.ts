@@ -39,6 +39,8 @@ export interface RealDispatchOptions {
     kind: AppStoreKind
     /** Run first inside the registered dispatch function, before the dispatch is entered. */
     onEnter?: () => void
+    /** Awaited right after `onEnter`, still before the dispatch is entered: a test observes the page or holds the boot here. */
+    beforeDispatch?: () => Promise<void>
     /** The memory backend the dispatch opens; absent, an empty one. */
     backend?: MemoryBackend
     /** False leaves the backend to the store kind, so the dispatch's own capability facts decide (a read-only page); true by default. */
@@ -166,8 +168,9 @@ export async function registerRealDispatch(options: RealDispatchOptions): Promis
             }
         })
     }
-    registerStore2Boot((env) => {
+    registerStore2Boot(async (env) => {
         options.onEnter?.()
+        await options.beforeDispatch?.()
         return dispatchStore2Boot(env, {
             ui,
             kind: options.kind,

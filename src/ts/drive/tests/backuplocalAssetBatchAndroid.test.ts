@@ -91,6 +91,12 @@ vi.mock('localforage', () => ({
     },
 }))
 
+// The marker module has its own suites; here the restore's writes are asserted exactly, so it must not add a key.
+vi.mock(import('src/ts/drive/restoreMarker'), () => ({
+    markRestoreStarted: vi.fn(async () => {}),
+    markRestoreEnded: vi.fn(async () => {}),
+    clearAdoptedRestoreMarker: vi.fn(async () => {}),
+}) as unknown as typeof import('../restoreMarker'))
 vi.mock(import('src/ts/model/modellist'), () => ({
     getModelInfo: vi.fn(),
 }) as unknown as typeof import('src/ts/model/modellist'))

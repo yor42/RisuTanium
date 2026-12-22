@@ -661,3 +661,37 @@ fn s2_slot_publish_refuses_too_many_slots() {
     }
     assert_eq!(slot_publish(&sink, &slot('u', None, 5).bytes()).unwrap_err(), SlotsCode::TooMany);
 }
+
+// ---------------------------------------------------------------- S3-L1
+
+#[test]
+fn s3_l1_slot_commands_answer_busy_while_a_run_holds_the_lock() {
+    use super::record::{record_file_path, RootRec, SyncState};
+    use super::test_util::{Scratch, AT};
+    use crate::durable_write::RealOps;
+
+    let scratch = Scratch::new();
+    let local = scratch.path().join("local");
+    let root = scratch.path().join("folder");
+    std::fs::create_dir_all(&local).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    let root = std::fs::canonicalize(&root).unwrap();
+    let record = record_file_path(&local);
+    let state = SyncState::new();
+    state.pick_root(&RealOps, &record, RootRec::path(root.to_str().unwrap().to_owned(), "Leaf".into(), AT)).unwrap();
+
+    let run = state.begin_owned_run().unwrap();
+    let mut ran = false;
+    let refused = super::slots::run_on_bound_sink(&state, &record, |sink| {
+        ran = true;
+        slots_list(sink)
+    });
+    assert_eq!(refused.unwrap_err(), SlotsCode::Busy);
+    assert!(!ran, "the body never ran under a held run");
+    assert!(state.running(), "the refused command did not release the run it never held");
+    drop(run);
+
+    let reply = super::slots::run_on_bound_sink(&state, &record, |sink| slots_list(sink)).expect("free again");
+    assert_eq!(reply.marker, "absent");
+    assert!(!state.running(), "the command releases the lock at its end");
+}

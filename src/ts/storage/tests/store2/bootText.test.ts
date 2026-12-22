@@ -314,7 +314,7 @@ describe('blocked reasons', () => {
     const REASSURED: BlockedReason[] = [
         'no-backend', 'commit-key-unreadable', 'commit-unreadable', 'tree-unreadable', 'main-file-unknown', 'backups-unlistable',
         'store2-profile-unwritable', 'no-profile-unwritable', 'first-life-refused', 'assemble-failed', 'convert-read-failed',
-        'convert-main-unreadable', 'convert-lenient-failed', 'presence-unknown', 'marker-failed',
+        'convert-main-unreadable', 'convert-lenient-failed', 'presence-unknown', 'marker-failed', 'runner-refused',
     ]
 
     test('every reason has an entry, and the table has no entry the union does not', () => {

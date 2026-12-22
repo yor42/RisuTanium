@@ -357,7 +357,7 @@ describe('A6 an approval serves one call on one target', () => {
     function forged(args: unknown, over: Partial<FolderBinding> = {}): FolderBinding {
         return {
             tool: 'folder_write', op: 'replace', rels: ['a.txt'], rootKey: ROOT_KEY, alias: 'docs', handle: A, argsJson: folderArgsJson(args) as string,
-            preHash: sha('x\n'), preImage: enc('x\n'), preSize: 2, afterBytes: enc('n'), undo: 'off', replacements: null, ...over,
+            preHash: sha('x\n'), preImage: enc('x\n'), preSize: 2, afterBytes: enc('n'), undo: 'off', inPlaceRoot: false, replacements: null, ...over,
         }
     }
 
@@ -451,7 +451,7 @@ describe('A7 a Once grant change is never journaled; a Session or Remembered one
         }
     })
 
-    test.each(['session', 'remembered'] as const)('(NR) a %s grant write is journaled: a card that offers undo, one done v2 entry owned by the subject, a copy of the old file, no undo tag', async (duration) => {
+    test.each(['session', 'remembered'] as const)('(NR) a %s grant write is journaled: a card that offers undo, one done v2 entry owned by the subject, a copy of the old file, and a grant undo tag naming the subject, the folder and the alias', async (duration) => {
         const result = await run('folder_write', { folder: 'docs', path: 'a.txt', text: 'n\n' }, grantLoop(entry('docs', A, ALL, { duration })))
 
         expect(textOf(result)).toContain('a.txt')
@@ -463,7 +463,10 @@ describe('A7 a Once grant change is never journaled; a Session or Remembered one
         expect(written).toMatchObject({ state: 'done', ws: null, owner: { kind: 'grant', sub: { kind: 'assistant', id: 'asst1' } }, rootKey: ROOT_KEY, op: 'replace', rel: 'a.txt', preHash: sha('x\n') })
         expect(written.preKey).not.toBeNull()
         expect(new TextDecoder().decode(rig.store.files.get(written.preKey as string))).toBe('x\n')
-        expect(stepResultTag(result)).toEqual({ outcome: 'ran' })
+        expect(stepResultTag(result)).toEqual({
+            outcome: 'ran',
+            undo: { kind: 'grant', id: written.id, sub: { kind: 'assistant', id: 'asst1' }, rootKey: ROOT_KEY, run: written.run, alias: 'docs' },
+        })
     })
 
     test('(NR) a Session grant write over the copy limit keeps an entry with no copy; a disabled journal keeps none', async () => {

@@ -5,13 +5,15 @@
  * names the replies the device still holds outside the database. Declining writes nothing.
  *
  * A host that cannot be asked in time (an unanswered probe, no registered intake, a pass that could not list, the ceiling below)
- * gives an unchecked confirm: a failed check is never read as "nothing is held". Desktop, the Node server and a dormant host are
- * never asked anything.
+ * gives an unchecked confirm: a failed check is never read as "nothing is held". Desktop and a dormant host are
+ * never asked anything. On the Node server the same pass reads the server's outbox: no outbox (intake absent) leaves nothing out,
+ * a boot that is deciding is waited for inside the ceiling, a page whose boot never decided asks the capabilities itself (a failed read ends unchecked), and the confirm names the server, not this device.
  */
 import { language } from 'src/lang'
 import { alertConfirm } from '../alert'
 import { nativeSyncState } from '../android/schedHost'
-import { runIntakeForCount } from '../process/utility/schedules/scheduleHostLifecycle'
+import { isNodeServer } from '../platform'
+import { intakeStatus, runIntakeForCount, type IntakeCount } from '../process/utility/schedules/scheduleHostLifecycle'
 import { confirmDuringExport, type ExportSession } from './exportShell'
 
 /** The longest the export waits for the probe and the intake pass together before it asks the unchecked confirm. */
@@ -30,7 +32,45 @@ export interface RtbExportScheduledReplies {
     confirm(session: ExportSession, leftOut: ScheduledRepliesLeftOut): Promise<boolean>
 }
 
+const NODE_DECISION_POLL_MS = 100
+
+function countedLeftOut(count: IntakeCount): ScheduledRepliesLeftOut {
+    const total = count.held + count.deferred + count.unreadable
+    return total === 0 ? { kind: 'none' } : { kind: 'counted', total, unreadable: count.unreadable }
+}
+
+async function checkNode(): Promise<ScheduledRepliesLeftOut> {
+    if (intakeStatus() === 'undecided') {
+        // No boot is deciding (read-only page, or a boot whose capabilities read failed): ask once, and only a readable answer
+        // without the outbox leaves nothing out.
+        const caps = await (await import('../process/utility/schedules/nodeRunnerTransport')).outboxCapable()
+        return caps === 'not-capable' ? { kind: 'none' } : { kind: 'unchecked' }
+    }
+    // A Node page decides at boot whether the server has an outbox; a boot that is deciding is waited for, never past the ceiling.
+    for (let waited = 0; intakeStatus() === 'pending'; waited += NODE_DECISION_POLL_MS) {
+        if (waited >= EXPORT_INTAKE_CEILING_MS) {
+            return { kind: 'unchecked' }
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, NODE_DECISION_POLL_MS))
+    }
+    if (intakeStatus() === 'undecided') {
+        // The deciding boot's capabilities read failed while this waited.
+        return { kind: 'unchecked' }
+    }
+    if (intakeStatus() === 'absent') {
+        return { kind: 'none' }
+    }
+    const count = await runIntakeForCount('export')
+    if (count === null || count === 'unregistered') {
+        return { kind: 'unchecked' }
+    }
+    return countedLeftOut(count)
+}
+
 async function check(): Promise<ScheduledRepliesLeftOut> {
+    if (isNodeServer) {
+        return await checkNode()
+    }
     const state = await nativeSyncState()
     if (state === 'dormant' || state === 'unavailable') {
         return { kind: 'none' }
@@ -42,8 +82,7 @@ async function check(): Promise<ScheduledRepliesLeftOut> {
     if (count === null || count === 'unregistered') {
         return { kind: 'unchecked' }
     }
-    const total = count.held + count.deferred + count.unreadable
-    return total === 0 ? { kind: 'none' } : { kind: 'counted', total, unreadable: count.unreadable }
+    return countedLeftOut(count)
 }
 
 /**
@@ -68,9 +107,11 @@ export function scheduledRepliesConfirmText(leftOut: ScheduledRepliesLeftOut): s
         case 'none':
             return null
         case 'unchecked':
-            return language.backupScheduledRepliesUncheckedConfirm
+            return isNodeServer ? language.backupServerRepliesUncheckedConfirm : language.backupScheduledRepliesUncheckedConfirm
         case 'counted':
-            return language.backupScheduledRepliesConfirm(leftOut.total, leftOut.unreadable)
+            return isNodeServer
+                ? language.backupServerRepliesConfirm(leftOut.total, leftOut.unreadable)
+                : language.backupScheduledRepliesConfirm(leftOut.total, leftOut.unreadable)
     }
 }
 

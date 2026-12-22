@@ -43,7 +43,7 @@ import {
 } from 'src/ts/storage/store2/format'
 import { LegacyListBuilder } from 'src/ts/storage/store2/lists/legacyList'
 import {
-    buildImport, importLegacyTree, repairImportTree, type ImportOutcome, type ImportRequest,
+    buildImport, importLegacyTree, prepareImport, repairImportTree, type ImportOutcome, type ImportRequest,
 } from 'src/ts/storage/store2/legacy/importTree'
 import { resolveLegacyTree } from 'src/ts/storage/store2/legacy/resolve'
 import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
@@ -1099,6 +1099,72 @@ describe('a re-id the import repair makes is followed by every stored reference'
         const renamed = (stored.characters as unknown as Obj[])[0]
         expect(characterIdProblem(renamed.chaId)).toBeNull()
         expect(((renamed.chats as Obj[])[1].message as Obj[])[0].saying).toBe(renamed.chaId)
+    })
+})
+
+describe('E2-T22b (MC-15242): the overlay turns the built-in reads off when the tree leaves Iris off', () => {
+    type Obj = Record<string, unknown>
+    const BUILTIN_ID = '0f3c9a52-7d1e-4b8a-9c21-5e6f4a7b8c90'
+    const builtin = { v: 1, id: BUILTIN_ID, presetId: '6a2d4e81-3b5c-4f97-a0d8-1c2e3f4a5b6d', name: 'Iris', persona: 'own', readsAppData: true, future: { deep: [1] } }
+    const second = { v: 1, id: 'page-2', presetId: 'p-1', name: 'Second', readsAppData: true }
+
+    /** The config fields of the built commit: the field table of its config unit, decoded (as binImportAssistants does). */
+    async function configFor(tree: Database, request: Partial<ImportRequest>): Promise<Record<string, unknown>> {
+        const prepared = await prepareImport({ source: { tree }, reader: readerOver(new Map()), lists: fakeLists, env: seededEnv(5), ...request } as ImportRequest, accept)
+        if ('status' in prepared) {
+            throw new Error(`The import stopped: ${prepared.status}`)
+        }
+        const built = await buildImport(prepared.plan).build({ mint: createKeyMint(seededEnv(6), null).mint, seq: 1, now: 1 })
+        for (const unit of built.units) {
+            if (unit.bytes[5] === UNIT_TYPE.configRoot) {
+                const read = readUnit(unit.bytes, UNIT_TYPE.configRoot)
+                if (read.status === 'ok' || read.status === 'stale') {
+                    return (read.value.body as unknown as { f: Record<string, unknown> }).f
+                }
+            }
+        }
+        throw new Error('The build holds no config unit.')
+    }
+
+    const treeWith = (extra: Obj = {}) => dbWithCharacters([{ chaId: 'solo-1', name: 'Solo', type: 'character', chats: [] }], extra)
+
+    test('(a) guard: a tree with irisEnabled true keeps the reads', async () => {
+        const config = await configFor(treeWith({ irisEnabled: true }), { utilityAssistants: [builtin, second] })
+        expect(config.utilityAssistants).toEqual([builtin, second])
+    })
+
+    test('(b) reproducer: irisEnabled that is not true turns only the built-in reads off, every other key stays', async () => {
+        const config = await configFor(treeWith({ irisEnabled: 'yes' }), { utilityAssistants: [builtin, second] })
+        expect(config.utilityAssistants).toEqual([{ ...builtin, readsAppData: false }, second])
+    })
+
+    test('(b2) reproducer: an absent irisEnabled does the same', async () => {
+        const config = await configFor(treeWith(), { utilityAssistants: [builtin, second] })
+        expect((config.utilityAssistants as Obj[])[0].readsAppData).toBe(false)
+        expect((config.utilityAssistants as Obj[])[1].readsAppData).toBe(true)
+    })
+
+    test('(c) guard: an unreadable built-in (no v) is kept verbatim', async () => {
+        const unreadable = { id: BUILTIN_ID, presetId: 'x', readsAppData: true }
+        const config = await configFor(treeWith(), { utilityAssistants: [unreadable, second] })
+        expect(config.utilityAssistants).toEqual([unreadable, second])
+    })
+
+    test('(d) reproducer: with a second entry of the same id only the first (readable) one changes', async () => {
+        const repeat = { ...builtin, name: 'Repeat' }
+        const config = await configFor(treeWith(), { utilityAssistants: [builtin, repeat] })
+        expect(config.utilityAssistants).toEqual([{ ...builtin, readsAppData: false }, repeat])
+    })
+
+    test('(e) guard: a container that is not an array is kept verbatim', async () => {
+        const container = { v: 9, future: { marker: 'container' } }
+        const config = await configFor(treeWith(), { utilityAssistants: container as unknown as ImportRequest['utilityAssistants'] })
+        expect(config.utilityAssistants).toEqual(container)
+    })
+
+    test('(f) guard: with no carry the key is absent and no key holds undefined', async () => {
+        const config = await configFor(treeWith({ utilityAssistants: [builtin] }), {})
+        expect(Object.hasOwn(config, 'utilityAssistants')).toBe(false)
     })
 })
 

@@ -1014,9 +1014,11 @@ const SAF_BOUNDS = String.raw`bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"`
 const saf = {
   t1: (n) => String.raw`resource-id="${SAF_P}:id/dropdown_breadcrumb" class="android\.widget\.Spinner" package="${SAF_P}"[^>]*"><node index="0" text="" resource-id="" class="android\.widget\.LinearLayout" package="${SAF_P}"[^>]*"><node index="0" text="${n}" resource-id="android:id/title" class="android\.widget\.TextView" package="${SAF_P}"`,
   tb: (n) => String.raw`resource-id="${SAF_P}:id/container_save" class="android\.view\.ViewGroup" package="${SAF_P}"[^>]*"><node index="0" text="" resource-id="" class="android\.widget\.LinearLayout" package="${SAF_P}"[^>]*"><node index="0" text="'\''${n.toUpperCase()}'\''[^"]*" resource-id="android:id/button1" class="android\.widget\.Button" package="${SAF_P}"[^>]*${SAF_BOUNDS}`,
-  // The same save-bar button where the picker words it ALLOW ACCESS TO "NAME" (Note 9 phone 2; the dump escapes the quotes as &quot;). Same
+  // The same save-bar button where the picker words it ALLOW ACCESS TO "NAME" (an older reading of Note 9 phone 2, quotes escaped as &quot;; the phone's own dump is the tr form below). Same
   // container, id, class and package as tb; only the text differs, so it is a second key and the host demands that exactly one of the two matches.
   tq: (n) => String.raw`resource-id="${SAF_P}:id/container_save" class="android\.view\.ViewGroup" package="${SAF_P}"[^>]*"><node index="0" text="" resource-id="" class="android\.widget\.LinearLayout" package="${SAF_P}"[^>]*"><node index="0" text="ALLOW ACCESS TO &quot;${n.toUpperCase()}&quot;" resource-id="android:id/button1" class="android\.widget\.Button" package="${SAF_P}"[^>]*${SAF_BOUNDS}`,
+  // The same button as the dump of Note 9 phone 2 writes it: the attribute value holds raw double quotes, so uiautomator delimits it with single quotes (text='ALLOW ACCESS TO "NAME"') instead of escaping them. Third key; the host still demands exactly one of the three.
+  tr: (n) => String.raw`resource-id="${SAF_P}:id/container_save" class="android\.view\.ViewGroup" package="${SAF_P}"[^>]*"><node index="0" text="" resource-id="" class="android\.widget\.LinearLayout" package="${SAF_P}"[^>]*"><node index="0" text='\''ALLOW ACCESS TO "${n.toUpperCase()}"'\'' resource-id="android:id/button1" class="android\.widget\.Button" package="${SAF_P}"[^>]*${SAF_BOUNDS}`,
   ab: String.raw`resource-id="${SAF_P}:id/buttonPanel" class="android\.widget\.ScrollView" package="${SAF_P}"[^>]*"><node index="0" text="" resource-id="" class="android\.widget\.LinearLayout" package="${SAF_P}"[^>]*"><node index="0" text="[^"]*" resource-id="android:id/button2" class="android\.widget\.Button" package="${SAF_P}"[^>]*" /><node index="1" text="[^"]*" resource-id="android:id/button1" class="android\.widget\.Button" package="${SAF_P}"[^>]*${SAF_BOUNDS}`,
   at: String.raw`resource-id="${SAF_P}:id/alertTitle"`,
   ms: 'resource-id="android:id/message"',
@@ -1084,8 +1086,12 @@ const pnrRects = (pr) => {
     if (pr.status[k.key] !== 0 && pr.status[k.key] !== 1) return null
     rects.push(...(pr.bounds[k.key] ?? []))
   }
-  if (rects.length > PNR_MAX_RECTS || !rects.every((q) => q.l < q.r && q.t < q.b)) return null
-  return rects
+  // A node with empty bounds (the Open picker lists container_save as [0,0][0,0]) covers no pixel, so no locate can overlap it: it is
+  // dropped. An inverted rect is still not a clean answer.
+  if (!rects.every((q) => q.l <= q.r && q.t <= q.b)) return null
+  const real = rects.filter((q) => q.l < q.r && q.t < q.b)
+  if (real.length > PNR_MAX_RECTS) return null
+  return real
 }
 
 // ---- restricted serials ----
@@ -1592,18 +1598,18 @@ if (sub === 'pick' && opts.includes('--confirm')) {
   const centre = (q) => ({ x: Math.floor((q.l + q.r) / 2), y: Math.floor((q.t + q.b) / 2) })
   // ---- tree stage: nothing is pressed before every proof holds ----
   const treeSpec = [
-    { key: 't1', kind: 'g', pat: saf.t1(folder) }, { key: 'tb', kind: 'b', pat: saf.tb(folder) }, { key: 'tq', kind: 'b', pat: saf.tq(folder) }, { key: 'et', kind: 'g', pat: SAVE_PROOF_PATTERN },
+    { key: 't1', kind: 'g', pat: saf.t1(folder) }, { key: 'tb', kind: 'b', pat: saf.tb(folder) }, { key: 'tq', kind: 'b', pat: saf.tq(folder) }, { key: 'tr', kind: 'b', pat: saf.tr(folder) }, { key: 'et', kind: 'g', pat: SAVE_PROOF_PATTERN },
     { key: 'at', kind: 'g', pat: saf.at }, { key: 'bp', kind: 'g', pat: saf.bp },
   ]
   const tree = runStage(`confirm folder=${folder} tree`, treeSpec)
   if (!tree.adbOk || !tree.dumpOk || tree.rmFailed) refuse(4, `pick --confirm error (adb exit ${tree.exitText}, dump ${tree.dumpOk ? 'ok' : 'failed'}, rm ${tree.rmText}); nothing was pressed`)
-  const tp = parseProbe(tree.out, treeSpec, ['tb', 'tq'])
+  const tp = parseProbe(tree.out, treeSpec, ['tb', 'tq', 'tr'])
   if (tp.bad) refuse(4, `pick --confirm refused: ${tp.bad}; nothing was pressed`)
   if (tp.status.t1 !== 0) refuse(4, `pick --confirm refused: the breadcrumb does not show ${folder} (status ${tp.status.t1}); nothing was pressed`)
   // Either wording of the save-bar button proves the tree screen; both at once is not a screen the guard knows.
-  if ((tp.status.tb === 0) === (tp.status.tq === 0)) refuse(4, `pick --confirm refused: not exactly one "Use this folder" or "Allow access to" button for ${folder} inside the save bar (status ${tp.status.tb}/${tp.status.tq}); nothing was pressed`)
+  if ([tp.status.tb, tp.status.tq, tp.status.tr].filter((v) => v === 0).length !== 1) refuse(4, `pick --confirm refused: not exactly one "Use this folder" or "Allow access to" button for ${folder} inside the save bar (status ${tp.status.tb}/${tp.status.tq}/${tp.status.tr}); nothing was pressed`)
   for (const k of ['et', 'at', 'bp']) if (tp.status[k] !== 1) refuse(4, `pick --confirm refused: the screen is not the plain tree picker (${k} status ${tp.status[k]}); nothing was pressed`)
-  const tbBounds = (tp.status.tb === 0 ? tp.bounds.tb : tp.bounds.tq) ?? []
+  const tbBounds = (tp.status.tb === 0 ? tp.bounds.tb : tp.status.tq === 0 ? tp.bounds.tq : tp.bounds.tr) ?? []
   if (tbBounds.length !== 1) {
     s.pickLocked = true; s.picks.push({ time: now(), name: `confirm-folder:${folder}`, result: 'no-match' }); saveState(s)
     logLine(`PICK-LOCK pick confirm folder=${folder}: tree button bounds count ${tbBounds.length}`)

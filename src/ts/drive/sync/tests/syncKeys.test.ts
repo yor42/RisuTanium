@@ -589,3 +589,79 @@ describe('S2-CAPS (slots)', () => {
         expect(mayDelete(skew, a)).toBe(true)
     })
 })
+
+// ---------------------------------------------------------------- S3-T2, S3-R2, S3-FKWIPE
+
+describe('S3-T2 and S3-R2 (guards)', () => {
+    test('S3-T2: a v2 slot beside a v1 slot whose commitment fails is newer, not slotsDamaged', async () => {
+        const tampered = (await made(id('a'), null, 10)).bytes.slice()
+        tampered[190] ^= 1
+        const v2 = (await made(id('n'), null, 1)).bytes.slice()
+        v2[8] = 2
+        const folder = new FakeFolder()
+        folder.files.set(id('a'), tampered)
+        folder.files.set(id('n'), v2)
+        const { kdf } = fakeKdf()
+        expect(await unlock(folder, PW, { kdf })).toEqual({ kind: 'newer' })
+    })
+
+    test('S3-R2: keep=A over {A created 10, B created 5 replaces A} is named, so nothing is pruned', async () => {
+        const folder = new FakeFolder().add(await made(id('a'), null, 10)).add(await made(id('b'), id('a'), 5))
+        const { kdf } = fakeKdf()
+        expect(await unlock(folder, PW, { kdf })).toMatchObject({ kind: 'ok', slotId: id('a'), prune: 'skipped' })
+        expect(folder.calls('prune')).toEqual([])
+        expect([...folder.files.keys()].sort()).toEqual([id('a'), id('b')])
+    })
+})
+
+describe('S3-FKWIPE', () => {
+    /** The folder key the injected rng hands out first, kept so the test can look at it afterwards. */
+    function keyProbe(): { rng: Rng, key: () => Uint8Array } {
+        const inner = seededRng('fkwipe')
+        let first: Uint8Array | null = null
+        return {
+            rng: n => {
+                const out = inner(n)
+                first ??= out
+                return out
+            },
+            key: () => first ?? new Uint8Array(0),
+        }
+    }
+
+    test('an aead that throws while the slot is verified leaves the folder key zero and rejects', async () => {
+        const real = selectAead()
+        const aead: AeadBackend = {
+            name: real.name,
+            importKey: raw => real.importKey(raw),
+            seal: (key, nonce, plain, aad) => real.seal(key, nonce, plain, aad),
+            open: async () => {
+                throw new Error('aead-boom')
+            },
+        }
+        const probe = keyProbe()
+        const { kdf } = fakeKdf()
+        await expect(initFolder(new FakeFolder(), PW, { kdf, aead, cost: COST, rng: probe.rng })).rejects.toThrow('aead-boom')
+        expect(probe.key()).toHaveLength(32)
+        expect(probe.key().every(byte => byte === 0)).toBe(true)
+    })
+
+    test('an initCommit that rejects leaves the folder key zero and rejects', async () => {
+        const folder = new FakeFolder()
+        folder.initCommit = async () => {
+            throw new Error('commit-boom')
+        }
+        const probe = keyProbe()
+        const { kdf } = fakeKdf()
+        await expect(initFolder(folder, PW, { kdf, cost: COST, rng: probe.rng })).rejects.toThrow('commit-boom')
+        expect(probe.key().every(byte => byte === 0)).toBe(true)
+    })
+
+    test('a created folder still hands the live key to the caller', async () => {
+        const probe = keyProbe()
+        const { kdf } = fakeKdf()
+        const result = await initFolder(new FakeFolder(), PW, { kdf, cost: COST, rng: probe.rng })
+        expect(result.kind).toBe('created')
+        expect(probe.key().some(byte => byte !== 0)).toBe(true)
+    })
+})

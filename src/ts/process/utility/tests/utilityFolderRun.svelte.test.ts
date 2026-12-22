@@ -330,7 +330,7 @@ describe('F26/F27 a bound folder that cannot be found', () => {
 describe('F19 / F28 where no folder is used', () => {
     const SAF = `saf:${'a1'.repeat(16)}`
 
-    test('F19 android (S2): a run with a saf binding checks the root and offers the folder read tools only, with no toast', async () => {
+    test('F19 android (S3): a run with a saf binding checks the root and offers the folder read and write tools, with no toast', async () => {
         useOs('android')
         await bindFolder('w1', SAF)
         setUtilityWorkspace('w1')
@@ -338,8 +338,7 @@ describe('F19 / F28 where no folder is used', () => {
         await sendUtility('p1', 'go')
 
         expect(checkRoots().length).toBeGreaterThan(0)
-        expect(folderTools()).toEqual(FOLDER_READ_TOOLS.map((tool) => tool.name))
-        expect(folderTools().some((name) => FOLDER_WRITE_TOOLS.some((tool) => tool.name === name))).toBe(false)
+        expect(folderTools()).toEqual(FOLDER_NAMES)
         expect(h.toast).not.toHaveBeenCalled()
     })
 

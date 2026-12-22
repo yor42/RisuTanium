@@ -89,6 +89,22 @@ impl<T: TreeIo<Dir = Vec<String>>> SafFolderFs<T> {
         self.gone.get()
     }
 
+    /// The tree, for the write verbs of `folder_write`.
+    pub(crate) fn tree(&self) -> &T {
+        &self.tree
+    }
+
+    /// Forgets the listing of `dir`: a mutation changed it, so the next lookup or verify
+    /// reads it again.
+    pub(crate) fn invalidate(&self, dir: &Vec<String>) {
+        self.listings.borrow_mut().remove(dir);
+    }
+
+    /// Remembers a loss of the grant or the root a write verb reported, as a read does.
+    pub(crate) fn note_gone(&self, error: TreeErr) {
+        let _ = self.fail(error);
+    }
+
     /// The OS error of a failed tree call; remembers the first loss of the grant or the root.
     fn fail(&self, error: TreeErr) -> io::Error {
         match error {

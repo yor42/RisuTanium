@@ -65,7 +65,8 @@ pub(crate) fn grants_file_path(app_local_data_dir: &Path) -> PathBuf {
     app_local_data_dir.join(GRANTS_FILE_NAME)
 }
 
-/// The per-grant allowance of `auto`: stored, never honoured in this build.
+/// The per-grant allowance of `auto`: the automatic creates a run's handle of the grant
+/// may make, armed at `run_open`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Auto {
     pub(crate) create: u32,

@@ -55,10 +55,21 @@ export interface WritingSet {
 
 /** What the fast-forward needs to know of, and tell, the page's saved Utility conversations. */
 export interface ConversationFastForwardHost {
-    /** A reply is running or being prepared in this conversation here: a peer change to it parks. */
+    /**
+     * A reply is running or being prepared in this conversation here: a peer change to it waits, the whole run, until it is
+     * idle. No busy period of a conversation may itself await a commit: the wait has no cap, so that would deadlock this
+     * page's saves.
+     */
     busy(id: string): boolean
-    /** This page deleted the id and a later send must not re-create it: a peer add of it parks. */
+    /**
+     * A run of this conversation has not ended, aborted or not: a take that lifts this page's tombstone of it waits until
+     * none is left, so the late settle of a run the deletion aborted is refused while the tombstone stands.
+     */
+    unwinding(id: string): boolean
+    /** This page deleted the id and a later send must not re-create it: a peer copy of it replaces the deletion. */
     tombstoned(id: string): boolean
+    /** The merge took the peer's copy of a conversation this page deleted: the id's tombstone is lifted. Runs before `taken`. */
+    restored(id: string): void
     /** The merge replaced or added this conversation (the open view reloads from the merged copy). */
     taken(id: string): void
     /** The merge removed this conversation (the id is tombstoned and the open view closes). */
@@ -127,10 +138,12 @@ export interface Step {
     after?: () => void
 }
 
-/** The records a send is writing that the peer changed: the whole fast-forward waits until none of them is written. */
+/** The records a send is writing that the peer changed, and the saved conversations busy here that it changed: the whole fast-forward waits until none of them is written or busy. */
 export interface WaitOn {
     chars: string[]
     chats: Array<[string, string]>
+    /** The ids of saved Utility conversations the peer changed and a reply is running or being prepared in. */
+    conversations: string[]
 }
 
 export type Prepared =
@@ -717,7 +730,7 @@ function unitPath(ctx: UnitContext, slot: Slot, baseEntry: ShardEntry, theirsEnt
 
     // The wait rule: a record the peer changed that a send writes waits for the send, whatever it was decided to be.
     const sending = ctx.writing.chars.has(chaId) || ctx.replyOwners.has(chaId)
-    const waits: WaitOn = { chars: [], chats: [] }
+    const waits: WaitOn = { chars: [], chats: [], conversations: [] }
     for (const id of records.theirsChanged) {
         if (id.startsWith('chat:') && ctx.writing.chats.get(chaId)?.has(id.slice('chat:'.length)) === true) {
             waits.chats.push([chaId, id.slice('chat:'.length)])
@@ -1103,7 +1116,11 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     }
 
     // Saved Utility conversations: a peer change to one changes its page's key. The merge takes what this page did not
-    // change and parks the rest; the writer parameters are those of this build unless a test names the peer's.
+    // change and parks the rest; a change to one a reply is running in makes the whole run wait (the merge then takes and
+    // drops nothing). The writer parameters are those of this build unless a test names the peer's.
+    const conversationWaits: string[] = []
+    /** Units of a taken conversation the peer's source lacks: they are read and the run decides again. */
+    const conversationNeeds: EntityUnit[] = []
     if (!sameKeyLists(baseObjects.manifest.fixed.utilityConversations, nextObjects.manifest.fixed.utilityConversations)) {
         const merged = mergeConversations({
             db, old, target, next, host: host.conversations, params: { ...DEFAULT_CONVERSATION_PARAMS, ...input.conversationParams },
@@ -1111,8 +1128,14 @@ export function prepareFastForward(input: PrepareInput): Prepared {
         if (merged.kind === 'park') {
             return parked('conversations')
         }
-        steps.push(...merged.steps)
-        guard.push(...merged.guard)
+        if (merged.kind === 'wait') {
+            conversationWaits.push(...merged.ids)
+        } else if (merged.kind === 'need') {
+            conversationNeeds.push(...merged.units)
+        } else {
+            steps.push(...merged.steps)
+            guard.push(...merged.guard)
+        }
     }
 
     // Statics, by key.
@@ -1228,13 +1251,13 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     const residentBase = residentSetOf({ entries: [...baseEntries.values()], config: { ...baseConfig, archiveCharacters: true }, plugins: [] })
     const fresh = input.fresh ?? freshEntry
     const writing = host.writingTargets()
-    const waits: WaitOn = { chars: [], chats: [] }
+    const waits: WaitOn = { chars: [], chats: [], conversations: conversationWaits }
     const sendingSet = (chaId: string): boolean => writing.chars.has(chaId) || input.replyOwners.has(chaId)
     const membershipSteps: Step[] = []
     const removedSlots = new Set<Slot>()
     const replacedBy = new Map<Slot, Placed>()
     const oracle: Array<() => boolean> = []
-    const needUnits: EntityUnit[] = []
+    const needUnits: EntityUnit[] = [...conversationNeeds]
     const marked: string[] = []
     /** The characters this page removed whose peer-side change a row already decided (collect mode). */
     const handledHere = new Set<string>()
@@ -1603,7 +1626,7 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     if (needUnits.length > 0) {
         return { kind: 'need', units: [...new Map(needUnits.map(unit => [keyOfRef(unit.ref), unit])).values()], reason: 'entity-late' }
     }
-    const waitsOrNull = waits.chars.length > 0 || waits.chats.length > 0 ? waits : null
+    const waitsOrNull = waits.chars.length > 0 || waits.chats.length > 0 || waits.conversations.length > 0 ? waits : null
     if (conflicts.length > 0) {
         return { kind: 'conflict', conflicts, waits: waitsOrNull, reason: conflicts[0].legacy }
     }

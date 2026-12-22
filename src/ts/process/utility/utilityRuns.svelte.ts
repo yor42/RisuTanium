@@ -142,6 +142,16 @@ export function abortAllUtilityRuns(): number {
     return aborted
 }
 
+/** Whether `conversationId` still has a run entry, aborted or not: an aborted run keeps unwinding, and writes its settle, until its end(). */
+export function utilityRunUnwinding(conversationId: string): boolean {
+    for (const live of liveRuns.values()) {
+        if (live.conversationId === conversationId) {
+            return true
+        }
+    }
+    return false
+}
+
 /** Whether `conversationId` has a run that has not ended or been aborted. */
 export function utilityRunLive(conversationId: string): boolean {
     for (const live of liveRuns.values()) {

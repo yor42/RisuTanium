@@ -674,6 +674,22 @@ describe('skipping a character whose data cannot be read', () => {
         })
     })
 
+    describe('a character whose chats the codec refuses, as a plugin write may leave it (N4-G2, compatibility guard)', () => {
+        test('is skipped with its saved copy kept, and the other edit lands', async () => {
+            const { db, first, next, id1, id2 } = offending(() => 'fine')
+            ;(next.characters as unknown as Obj[])[1].chats = {}
+            const scope: EncodeScope = { modules: false, characters: new Set([id1, id2]), ...SKIPPING }
+            const plan = await planScopedEncode(next, scopedOptions(2, first), scope)
+            expect(plan.skipped.map(({ chaId, saved }) => ({ chaId, saved }))).toEqual([{ chaId: id1, saved: true }])
+            expect(plan.encoded).toEqual([id2])
+            const tree = await encodeScoped(next, scopedOptions(2, first), scope)
+            expect(indexEntry(tree, id1)).toEqual(indexEntry(first, id1))
+            const stored = assembledCharacters(first, tree)
+            expect(stored[2].personality).toBe('edited while the neighbour is unsavable')
+            expect(stored[1].personality).toBe((db.characters[1] as unknown as Obj).personality)
+        })
+    })
+
     describe('a character the previous encoding does not hold is left out', () => {
         function appended(make: () => unknown): { db: Database, first: EncodedTree, next: Database, id2: string, fresh: string, changed: Obj[] } {
             const db = buildSmall(4)

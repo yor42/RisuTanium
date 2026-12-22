@@ -1,5 +1,6 @@
 import { repairDatabaseIds } from '../../../process/chatIds'
 import type { TaskPreset } from '../../../process/utility/taskPreset'
+import { builtinReadsOffAfterImport } from '../../../process/utility/assistants/builtinIrisImport'
 import type { UtilityHistoryLimits } from '../../../process/utility/conversations/conversationLimits'
 import type { SavedConversation } from '../../../process/utility/conversations/conversationModel'
 import type { JsonObject, JsonValue } from '../../blockFrame'
@@ -294,6 +295,9 @@ export function repairImportRoot(tree: Database): void {
  * choice and settings, and unsent message edits and hint flags on a resolved database, which holds a copy of the file's root: a `.bin` carries none of them (its export leaves them out), so
  * a key of that name in the file is dropped (for `statics`, its usage keys only), and only what `request` passes is set.
  * `resolveLegacyTree` has already removed `taskPresets`. Shared by the whole and the streamed prepare.
+ *
+ * One rule on the carried assistants: when the tree's `irisEnabled` is not `true` (a `.bin` never carries it), the built-in
+ * Iris record's `readsAppData` is set off, `builtinReadsOffAfterImport`. The record, its preset and its conversations stay.
  */
 export function applyImportOverlay(
     database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'irisToolRounds' | 'irisCardLimit' | 'irisHigherLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
@@ -361,6 +365,11 @@ export function applyImportOverlay(
     delete database.defaultUtilityAssistantId
     if (request.utilityAssistants !== undefined) {
         database.utilityAssistants = structuredClone(request.utilityAssistants) as unknown as Database['utilityAssistants']
+        // Iris ends off whenever the imported tree does not turn it on, and an Iris that is off reads nothing: the built-in's
+        // app-data switch goes off and everything else of the record stays. The import commit writes this value itself.
+        if (database.irisEnabled !== true) {
+            database.utilityAssistants = builtinReadsOffAfterImport(database.utilityAssistants) as Database['utilityAssistants']
+        }
     }
     if (request.defaultUtilityAssistantId !== undefined) {
         database.defaultUtilityAssistantId = structuredClone(request.defaultUtilityAssistantId) as unknown as Database['defaultUtilityAssistantId']

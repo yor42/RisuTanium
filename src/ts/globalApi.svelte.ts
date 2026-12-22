@@ -80,6 +80,7 @@ import { isHiddenSystemCharacter } from "./hiddenCharacters";
 import { fetch as TauriHTTPFetch } from '@tauri-apps/plugin-http';
 import { moduleUpdate } from "./process/modules";
 import { isTauri, isNodeServer } from "./platform";
+import { isRunnerPage } from "./process/utility/schedules/runnerPage";
 import { isLocalNetworkUrl } from "./network/localNetwork";
 import { decodeProxyJobWsChunk, formatProxyStreamErrorMessage, parseProxyJobWsEvent } from "./network/proxyJobWs";
 import { getNodeServerProxyAuth, NodeStorage } from "./storage/nodeStorage";
@@ -2553,6 +2554,10 @@ export function getFetchLogs() {
  * @param {string} url - The URL to open.
  */
 export function openURL(url: string) {
+    if (isRunnerPage()) {
+        // The runner page has no one to open a link for.
+        return
+    }
     if (isTauri) {
         // The warning never includes the URL: OAuth URLs carry state and PKCE values,
         // and the plugin's refusal message repeats the URL.

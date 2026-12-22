@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { language } from 'src/lang'
 import {
+    GRANT_UNDO_REFUSAL_KEY,
     UNDO_FAILED_REASON_KEY,
     UNDO_REFUSAL_KEY,
     UNDO_SKIP_KEY,
@@ -8,8 +9,12 @@ import {
     executeLines,
     fillTemplate,
     folderActionParts,
+    grantExecuteLines,
+    grantOpenFailureLine,
+    grantRefusalLine,
     itemParts,
     refusalLine,
+    replyUndoParts,
     undoResultLines,
 } from '../folderUndoUi'
 
@@ -32,7 +37,7 @@ describe('every engine code has a word (W30)', () => {
     })
 
     test('(NR) N12 each table lists every engine code, so a code with no word fails here', () => {
-        expect(Object.keys(UNDO_REFUSAL_KEY).sort()).toEqual(['empty-scope', 'expired', 'journal-disabled', 'not-consented', 'root-missing'])
+        expect(Object.keys(UNDO_REFUSAL_KEY).sort()).toEqual(['empty-scope', 'expired', 'journal-disabled', 'not-consented', 'root-missing', 'root-revoked'])
         expect(Object.keys(UNDO_SKIP_KEY).sort()).toEqual(['blocked', 'chained', 'too-large', 'unrestorable'])
         expect(Object.keys(UNDO_FAILED_REASON_KEY).sort()).toEqual(['blocked', 'copy-failed', 'io', 'in-use', 'read-only', 'unknown'].sort())
     })
@@ -44,6 +49,41 @@ describe('every engine code has a word (W30)', () => {
             expect(line.parts[0].text).not.toBe('')
         }
         expect(executeLines({ refused: 'expired' })).toHaveLength(1)
+    })
+})
+
+describe('the grant refusal words (MC-15251)', () => {
+    test('(NR) grant_refusal_table_and_lines: the grant table has the same codes and every value is a defined word', () => {
+        expect(Object.keys(GRANT_UNDO_REFUSAL_KEY).sort()).toEqual(Object.keys(UNDO_REFUSAL_KEY).sort())
+        for (const key of Object.values(GRANT_UNDO_REFUSAL_KEY)) {
+            expect(typeof words[key]).toBe('string')
+            expect(words[key]).not.toBe('')
+        }
+    })
+
+    test('(NR) a lost access has the grant sentence and no other reason changes', () => {
+        expect(grantRefusalLine('not-consented').parts[0].text).toBe(words.folderUndoNoGrant)
+        expect(grantRefusalLine('not-consented').parts[0].text).not.toBe(words.folderNotBound)
+        for (const reason of Object.keys(UNDO_REFUSAL_KEY) as (keyof typeof UNDO_REFUSAL_KEY)[]) {
+            if (reason !== 'not-consented') {
+                expect(grantRefusalLine(reason)).toEqual(refusalLine(reason))
+            }
+        }
+        expect(grantExecuteLines({ refused: 'not-consented' })).toEqual([grantRefusalLine('not-consented')])
+    })
+
+    test('(NR) the workspace words are unchanged: a lost consent is still the folder-not-linked line', () => {
+        expect(refusalLine('not-consented').parts[0].text).toBe(words.folderNotBound)
+        expect(executeLines({ refused: 'not-consented' })[0].parts[0].text).toBe(words.folderNotBound)
+    })
+
+    test('(NR) replyUndoParts puts the folder name in its own path part with bidi controls made visible', () => {
+        const parts = replyUndoParts('Notes‮gpj')
+        expect(parts.filter((part) => part.path === true)).toHaveLength(1)
+        const named = parts.find((part) => part.path === true)
+        expect(named?.text).not.toContain('‮')
+        expect(flat(parts)).toContain(named?.text ?? '')
+        expect(flat(replyUndoParts('Docs'))).toBe('Undo this reply in Docs')
     })
 })
 
@@ -104,5 +144,18 @@ describe('card and list words', () => {
 
     test('(NR) a list row for an undo says Undo of the file', () => {
         expect(flat(itemParts({ isUndo: true, rel: 'a.md', op: 'replace' } as never))).toBe('Undo of a.md')
+    })
+})
+
+describe('the line of an undo run that gave no handle', () => {
+    test('(NR) only a gone grant is a lost access; a missing folder and other failures keep the workspace words', () => {
+        for (const code of ['not-consented', 'grant-expired', 'bad-handle', 'no-right', 'identity-changed', 'root-revoked', 'once-used'] as const) {
+            expect(grantOpenFailureLine(code)).toEqual(grantRefusalLine('not-consented'))
+        }
+        expect(grantOpenFailureLine(undefined)).toEqual(grantRefusalLine('not-consented'))
+        expect(grantOpenFailureLine('root-missing')).toEqual(refusalLine('root-missing'))
+        for (const code of ['io', 'run-limit', 'folder-unsupported'] as const) {
+            expect(grantOpenFailureLine(code)).toEqual(refusalLine('expired'))
+        }
     })
 })

@@ -968,6 +968,7 @@ pub fn run() {
         .manage(folder_fs::roots::new_state())
         .manage(folder_fs::grants::new_state())
         .manage(sync_folder::record::SyncState::new())
+        .manage(sync_folder::session::SessionState::new())
         .manage(desktop_shell::DesktopShell::new());
 
     #[cfg(desktop)]
@@ -1146,6 +1147,7 @@ pub fn run() {
             folder_fs::commands::folder_move,
             folder_fs::commands::folder_delete,
             folder_fs::commands::folder_remove_temp,
+            folder_fs::commands::folder_writes_outstanding,
             folder_fs::commands::folder_grant_pick,
             folder_fs::commands::folder_grant_create,
             folder_fs::commands::folder_grant_narrow,
@@ -1168,6 +1170,26 @@ pub fn run() {
             sync_folder::slots::sync_folder_init_commit,
             sync_folder::slots::sync_folder_slot_publish,
             sync_folder::slots::sync_folder_slots_prune,
+            sync_folder::session::sync_folder_session_open,
+            sync_folder::session::sync_folder_session_close,
+            sync_folder::view::sync_folder_view,
+            sync_folder::view::sync_folder_read_objects,
+            sync_folder::view::sync_folder_need,
+            sync_folder::push::sync_folder_push_begin,
+            sync_folder::push::sync_folder_put_objects,
+            sync_folder::push::sync_folder_obj_open,
+            sync_folder::push::sync_folder_obj_write,
+            sync_folder::push::sync_folder_obj_close,
+            sync_folder::push::sync_folder_hash_assets,
+            sync_folder::push::sync_folder_put_assets,
+            sync_folder::push::sync_folder_base_read,
+            sync_folder::push::sync_folder_recover,
+            sync_folder::push::sync_folder_push_prepare,
+            sync_folder::push::sync_folder_push_publish_root,
+            sync_folder::push::sync_folder_push_verify,
+            sync_folder::push::sync_folder_push_advance,
+            sync_folder::push::sync_folder_repair_begin,
+            sync_folder::push::sync_folder_repair_end,
             // Measurement builds only, and last: the handler-list source scans read up to the first `]`.
             #[cfg(feature = "measure")]
             native_measure::measure_put_status,
@@ -1192,7 +1214,9 @@ pub fn run() {
             #[cfg(all(feature = "measure", target_os = "android"))]
             saf_tree::selftest::saf_selftest,
             #[cfg(all(feature = "measure", target_os = "android"))]
-            saf_tree::measure_release::saf_measure_release
+            saf_tree::measure_release::saf_measure_release,
+            #[cfg(all(feature = "measure", target_os = "android"))]
+            saf_tree::measure_hold::saf_measure_hold_write
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

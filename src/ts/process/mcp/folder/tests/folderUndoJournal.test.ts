@@ -359,10 +359,10 @@ describe('the caps (J2)', () => {
         expect(rig.store.files.has(big[1].preKey as string)).toBe(true)
     })
 
-    test('(c) hidden and pending entries count, and the index loses the entry before its copy is deleted', async () => {
+    test('(c) hidden done entries count and pending ones do not, and the index loses the entry before its copy is deleted', async () => {
         const victim = entryOf({ op: 'replace', rel: 'h0.md', ws: 'ws2', rootKey: 'other', preKey: `${FOLDER_UNDO_BLOB_PREFIX}victim`, size: 3 })
         rig.store.files.set(victim.preKey as string, enc('old'))
-        const hidden = rowsOf(39, { ws: 'ws2', rootKey: 'other' }, 1)
+        const hidden = rowsOf(49, { ws: 'ws2', rootKey: 'other' }, 1)
         const pending = rowsOf(10, { ws: 'ws3', rootKey: 'unbound', state: 'pending' }, 100)
         putIndex(rig.store, [victim, ...hidden, ...pending])
         const indexHadVictim: boolean[] = []
@@ -377,7 +377,7 @@ describe('the caps (J2)', () => {
         expect(await journaledWrite(replaceInput())).toMatchObject({ ok: true })
         await settleFolderJournalForTests()
         const entries = readIndexOf(rig.store).entries
-        expect(entries).toHaveLength(50)
+        expect(entries).toHaveLength(60)
         expect(entries.map((entry) => entry.id)).not.toContain(victim.id)
         expect(entries.filter((entry) => entry.state === 'pending')).toHaveLength(10)
         expect(indexHadVictim).toEqual([false])
@@ -418,7 +418,7 @@ describe('the caps (J2)', () => {
         }
     })
 
-    test('(e) done entries go first, then the oldest pending entry that is not in flight', async () => {
+    test('(e) done entries go first and pending entries are never evicted, however many there are', async () => {
         const unbound = (count: number, from: number) => rowsOf(count, { ws: 'ws3', rootKey: 'unbound', state: 'pending' }, from)
         const [oldest] = unbound(1, 0)
         const newer = unbound(48, 10)
@@ -428,11 +428,11 @@ describe('the caps (J2)', () => {
         expect(await journaledWrite(replaceInput())).toMatchObject({ ok: true })
         await settleFolderJournalForTests()
         let ids = readIndexOf(rig.store).entries.map((entry) => entry.id)
-        expect(ids).toHaveLength(50)
+        expect(ids).toHaveLength(51)
         expect(ids).toContain(oldest.id)
-        expect(ids).not.toContain(doneOne.id)
+        expect(ids).toContain(doneOne.id)
 
-        const others = unbound(49, 200)
+        const others = unbound(50, 200)
         const second = entryOf({ op: 'create', rel: 'old.md', ws: 'ws3', rootKey: 'unbound', state: 'pending' })
         putIndex(rig.store, [second, ...others])
         rig.fake.file('b.md', 'old')
@@ -440,8 +440,8 @@ describe('the caps (J2)', () => {
         expect(await journaledWrite(input)).toMatchObject({ ok: true })
         await settleFolderJournalForTests()
         ids = readIndexOf(rig.store).entries.map((entry) => entry.id)
-        expect(ids).toHaveLength(50)
-        expect(ids).not.toContain(second.id)
+        expect(ids).toHaveLength(52)
+        expect(ids).toContain(second.id)
         expect(ids).toContain(others[0].id)
     })
 })

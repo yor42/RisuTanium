@@ -2,7 +2,7 @@ import type { ToolLoopFolder, ToolLoopState } from '../../request/toolLoop'
 import { WORKSPACE_DENY_PATH_ARGS } from '../toolPathArgs'
 import type { FolderAddress, FolderBackend, FolderCode } from './folderBackend'
 import {
-    FOLDER_BINARY_TEXT, FOLDER_DESTINATION_EXISTS_TEXT, FOLDER_TOO_LARGE_TEXT, folderAddressOf, folderArgsJson, folderArgString, folderChangedKey,
+    FOLDER_BINARY_TEXT, FOLDER_CASE_ONLY_RENAME_TEXT, FOLDER_DESTINATION_EXISTS_TEXT, FOLDER_TOO_LARGE_TEXT, folderAddressOf, folderArgsJson, folderArgString, folderChangedKey,
     folderGrantUndoMode, folderPathArg, folderPathClosed, noteFolderChanged, type FolderBinding, type FolderPreview, type FolderTarget,
 } from './folderApproval'
 import type { PreText } from './folderDiff'
@@ -22,6 +22,12 @@ const FOLDER_FLOOR_OPS: Readonly<Record<string, FolderFloorOp>> = {
     folder_move: 'move',
     folder_list: 'list',
     folder_search: 'walk',
+}
+
+/** The directory part of a normalized relative path (`''` for the root). */
+function dirPartOf(rel: string): string {
+    const at = rel.lastIndexOf('/')
+    return at < 0 ? '' : rel.slice(0, at)
 }
 
 /** Whether the workspace's saved consent names exactly the canon this run holds. False while a restore holds the seal. */
@@ -190,6 +196,7 @@ async function previewWrite(
     const grantHolds = target.kind === 'grant' ? (await import('./folderGrants')).folderGrantSubjectHolds : null
     const backend = createFolderBackend()
     const copyMax = undoModule.FOLDER_UNDO_BLOB_MAX
+    const inPlaceRoot = target.kind === 'root' && target.folder.canon.startsWith('saf:')
     let op: FolderBinding['op']
     let preHash = 'absent'
     let preImage: Uint8Array | null = new Uint8Array(0)
@@ -279,6 +286,11 @@ async function previewWrite(
             noCopy = true
         }
         if (op === 'move') {
+            // A phone folder cannot rename within one directory by letter case alone, and its read path hashes a case variant as
+            // not-found, so the shape is detected here, before the destination hash and before any card.
+            if (inPlaceRoot && to !== undefined && to !== rel && dirPartOf(to) === dirPartOf(rel) && to.toLowerCase() === rel.toLowerCase()) {
+                return errorStop(FOLDER_CASE_ONLY_RENAME_TEXT)
+            }
             const destination = await backend.hash(at, to)
             if (destination.ok === true || (destination.ok === false && destination.code === 'not-exact')) {
                 return errorStop(FOLDER_DESTINATION_EXISTS_TEXT)
@@ -306,6 +318,7 @@ async function previewWrite(
         preMode,
         afterBytes,
         undo: target.kind === 'grant' ? folderGrantUndoMode(target.entry.duration, journalMode) : journalMode,
+        inPlaceRoot,
         replacements,
     }
     const card = await buildFolderCard(binding)

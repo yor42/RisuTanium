@@ -1163,3 +1163,33 @@ mod unix_real {
         assert!(listed.entries.iter().all(|e| e.name != "caf\u{e9}.txt"));
     }
 }
+
+#[derive(Deserialize)]
+struct RunnableFile {
+    v: u32,
+    extensions: Vec<String>,
+    cases: Vec<RunnableCase>,
+}
+
+#[derive(Deserialize)]
+struct RunnableCase {
+    name: String,
+    runnable: bool,
+}
+
+fn runnable_fixture() -> RunnableFile {
+    let file: RunnableFile = serde_json::from_str(include_str!("../../tests/fixtures/folder-runnable-cases.json")).unwrap();
+    assert_eq!(file.v, 1);
+    file
+}
+
+#[test]
+fn folder_runnable_twin_matches_fixture_extensions_and_cases() {
+    use super::runnable::{runnable_name, RUNNABLE_EXTENSIONS};
+    let file = runnable_fixture();
+    assert_eq!(file.extensions.iter().map(String::as_str).collect::<Vec<_>>(), RUNNABLE_EXTENSIONS.to_vec());
+    assert!(file.cases.len() > 60);
+    for case in &file.cases {
+        assert_eq!(runnable_name(&case.name), case.runnable, "{:?}", case.name);
+    }
+}

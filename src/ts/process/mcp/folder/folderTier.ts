@@ -36,7 +36,7 @@ export function folderTierAllowanceKey(workspaceId: string): AllowanceKey {
 }
 
 /** The extensions of a runnable name, lower case: programs and installers, scripts, shortcuts and the script hosts of Windows. */
-const RUNNABLE_EXTENSIONS: ReadonlySet<string> = new Set([
+export const RUNNABLE_EXTENSIONS: ReadonlySet<string> = new Set([
     '.exe', '.com', '.scr', '.pif', '.msi', '.msp', '.msix', '.appx', '.appxbundle', '.cpl', '.dll', '.sys', '.jar', '.apk', '.app',
     '.dmg', '.pkg', '.deb', '.rpm', '.appimage', '.run',
     '.bat', '.cmd', '.ps1', '.psm1', '.psd1', '.ps1xml', '.vbs', '.vbe', '.js', '.jse', '.mjs', '.cjs', '.wsf', '.wsh', '.hta', '.sh',

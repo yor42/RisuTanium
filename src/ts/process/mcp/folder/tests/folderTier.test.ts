@@ -22,7 +22,7 @@ const enc = (text: string) => new TextEncoder().encode(text)
 function binding(over: Partial<FolderBinding> = {}): FolderBinding {
     return {
         tool: 'folder_write', op: 'create', rels: ['notes.txt'], rootKey: 'a'.repeat(64), alias: null, handle: null, argsJson: '{}',
-        preHash: 'absent', preImage: new Uint8Array(0), preSize: null, preMode: null, afterBytes: enc('text\n'), undo: 'keep', replacements: null,
+        preHash: 'absent', preImage: new Uint8Array(0), preSize: null, preMode: null, afterBytes: enc('text\n'), undo: 'keep', inPlaceRoot: false, replacements: null,
         ...over,
     }
 }
