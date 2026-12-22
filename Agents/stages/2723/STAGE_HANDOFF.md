@@ -8,6 +8,8 @@ Branch `claude/pickconfirm` off `origin/main` 9b6f9cbea. Tier 1 (one needle in a
 
 **Tests.** `test/pick-saf-folder.test.ps1` AL8 to AL10 (synthetic dumps; AL8 red on the unfixed guard: exit 4 and no tap; AL9/AL10 guard against widening: another folder name and the save screen with a filename field stay refused). Command: `pwsh -NoProfile -File Agents/Tools/device-guard/test/pick-saf-folder.test.ps1 -GuardPath <adbg.mjs>`.
 
-**Device.** See the PR body for the live row on phone 2.
+**Device.** Phone 2 was leased (request pickconfirm-2723b) for the dump capture and released with the reset helper `end`; phone 1 (request pickconfirm-2723) for the Korean comparison, also ended. Live press of the fixed guard on phone 2 was NOT achieved: two runner attempts (run3, run4) could not scroll the picker from the storage root to RisuSafSelftest through guard routes and stopped on PICK-LOCK before any confirm. Evidence for the fix instead: the new needle, embedded as the guard embeds it, finds the button and its bounds in the real phone 2 dump (`grep -o` on run2/picker-dump.xml with name GALAXY NOTE9). D-13 should confirm on phone 2 live.
+
+**Gate 2.** Fresh Sonnet adversarial-reviewer: [ACCEPT], no substantive findings (report `%TEMP%isu-b715pickconfirmg2-review.md`).
 
 **Next.** D-13 (second-phone `.rtb` restore, #2592) can be scripted on phone 2 once this merges.
