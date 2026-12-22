@@ -30,3 +30,6 @@ L-i (MC-14951), L-l, L-n, L-p, L-f, the heartbeat-500 editorial (all from S3a-1/
 - Real plugin-model support on the runner (MC-14956) needs a follow-up issue.
 - S4a: end-to-end soak and runner-key write count; B2 restore case; headless `visible` (P-6).
 - `server.cjs` hunks are in-handler only; the nodews session edits the same file.
+
+## CI
+First head `a9ef6fc6f` was red: `alertPrompts.ts` imported `STALE_ACCOUNT_NOTICE_ACK` from `alert.ts`, a cycle that dragged `characters` and `avatarThumb` into every suite that mocks `globalApi` or stores, so 14+ test files failed to load. Fixed in `a959436bc` (the constant lives in `alertPrompts.ts`, `alert.ts` re-exports it). CI on that head is green; shard 1 hit one vitest teardown error (`bootstrap.characterIds.test.ts`, "Closing rpc while onUserConsoleLog was pending") on its first attempt and passed on the automatic re-run (flake, not reproduced locally in 3 runs).
