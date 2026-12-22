@@ -411,3 +411,55 @@ describe('the Stop button of a tool approval (#2560)', () => {
         expect(value).toBe('deny')
     })
 })
+
+describe('Stop never runs for a withdrawn or queued card, and answers only for its own card (#2560)', () => {
+    const shown = (): alertData => get(alertStore)
+
+    test('C: a card withdrawn by its run signal, shown or still queued, resolves deny and never runs onStop', async () => {
+        const onStop = vi.fn()
+        const shownController = new AbortController()
+        const first = alertToolApproval(VIEW, { signal: shownController.signal, stop: { label: 'Stop reply', onStop } })
+        const queuedController = new AbortController()
+        const queued = alertToolApproval(VIEW, { signal: queuedController.signal, stop: { label: 'Stop reply', onStop } })
+        const answers: string[] = []
+        void first.then((a) => answers.push(`first:${a}`))
+        void queued.then((a) => answers.push(`queued:${a}`))
+
+        queuedController.abort()
+        await vi.advanceTimersByTimeAsync(0)
+        shownController.abort()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(answers.sort()).toEqual(['first:deny', 'queued:deny'])
+        expect(onStop).not.toHaveBeenCalled()
+        expect(shown().type).toBe('none')
+    })
+
+    test('R: Stop on the shown card runs its own onStop once and leaves a queued second question waiting, not answered allow', async () => {
+        const onStopFirst = vi.fn()
+        const onStopSecond = vi.fn()
+        const first = alertToolApproval(VIEW, { stop: { label: 'Stop reply', onStop: onStopFirst } })
+        const second = alertToolApproval(VIEW, { stop: { label: 'Stop reply', onStop: onStopSecond } })
+        const answers: string[] = []
+        void first.then((a) => answers.push(`first:${a}`))
+        void second.then((a) => answers.push(`second:${a}`))
+
+        await vi.advanceTimersByTimeAsync(ANSWER_GUARD_MS + 1)
+        alertStore.set({ type: 'none', msg: 'stop' })
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(answers).toEqual(['first:deny'])
+        expect(onStopFirst).toHaveBeenCalledTimes(1)
+        expect(onStopSecond).not.toHaveBeenCalled()
+        expect(shown().type).toBe('toolApproval')
+    })
+
+    test('C: a signal already aborted before the card is asked resolves deny without running onStop', async () => {
+        const onStop = vi.fn()
+        const controller = new AbortController()
+        controller.abort()
+        const out = await alertToolApproval(VIEW, { signal: controller.signal, stop: { label: 'Stop reply', onStop } })
+        expect(out).toBe('deny')
+        expect(onStop).not.toHaveBeenCalled()
+    })
+})
