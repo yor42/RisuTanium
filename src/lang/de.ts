@@ -4553,6 +4553,7 @@ export const languageGerman = {
     "desktopShellDeviceOnly": "Nur für dieses Gerät.",
     "desktopShellTrayUnavailable": "Der Infobereich ist auf diesem System nicht verfügbar. Beim Schließen des Fensters wird die App beendet.",
     "desktopShellFailed": "Einstellung konnte nicht geändert werden",
+    "desktopShellLaunchAtLogin": "Beim Anmelden automatisch starten",
     "desktopShellTrayOpen": "Öffnen",
     "desktopShellTrayQuit": "Beenden",
     "quickChatCompactLabel": "Schnellchat",

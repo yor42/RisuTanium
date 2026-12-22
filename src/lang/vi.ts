@@ -4547,6 +4547,7 @@ export const languageVietnamese = {
     "desktopShellDeviceOnly": "Chỉ áp dụng cho thiết bị này.",
     "desktopShellTrayUnavailable": "Khay hệ thống không khả dụng trên hệ thống này. Đóng cửa sổ sẽ thoát ứng dụng.",
     "desktopShellFailed": "Không thể thay đổi cài đặt",
+    "desktopShellLaunchAtLogin": "Tự động khởi động khi đăng nhập",
     "desktopShellTrayOpen": "Mở",
     "desktopShellTrayQuit": "Thoát",
     "quickChatCompactLabel": "Trò chuyện nhanh",

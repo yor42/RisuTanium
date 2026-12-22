@@ -53,6 +53,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 vi.mock('src/ts/desktopShell/desktopShellNative', () => ({
     getShellPrefs: vi.fn(async () => ({ closeToTray: false, trayPresent: false })),
     setShellPrefs: vi.fn(),
+    getLoginLaunch: vi.fn(async () => ({ supported: false, enabled: false })),
+    setLoginLaunch: vi.fn(),
 }))
 
 vi.mock('src/ts/alertBack', () => ({ closeDialogForBack: vi.fn() }))

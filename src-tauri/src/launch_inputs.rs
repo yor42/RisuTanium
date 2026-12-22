@@ -219,6 +219,13 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    // The login flag is no input: a start that only carries it queues nothing.
+    #[test]
+    fn the_login_flag_alone_is_not_an_input() {
+        let found = classify(args(&["risu", "--autostart"]), None);
+        assert!(found.is_empty());
+    }
+
     #[test]
     fn recognises_both_deep_link_schemes_in_any_case() {
         let found = classify(

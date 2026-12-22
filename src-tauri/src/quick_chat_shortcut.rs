@@ -108,6 +108,16 @@ pub(crate) fn reveal_main_window<R: Runtime>(app: &AppHandle<R>) {
     let _ = app;
 }
 
+/// Opens quick chat: reveals the main window, then tells the page. The chord and the tray item both come through
+/// here, so the order and the event cannot diverge. The caller decides whether Quit is running; this does not.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn open_quick_chat<R: Runtime>(app: &AppHandle<R>) {
+    #[cfg(desktop)]
+    imp::open_quick_chat(app);
+    #[cfg(not(desktop))]
+    let _ = app;
+}
+
 /// Releases the chord at exit, before a restart child is spawned. Never blocks and never panics, with or
 /// without the plugin.
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -358,11 +368,7 @@ mod imp {
                 .on_shortcut(*shortcut, |app, _, event| {
                     // While Quit runs the window stays hidden until the process exits, so the chord does nothing.
                     if should_reveal(event.state) && !crate::desktop_shell::is_quitting(app) {
-                        on_press(app.get_webview_window("main").as_ref(), || {
-                            if let Err(error) = app.emit(QUICK_CHAT_EVENT, ()) {
-                                eprintln!("the quick chat event was not delivered: {}", error);
-                            }
-                        });
+                        open_quick_chat(app);
                     }
                 })
                 .map_err(|e| e.to_string())
@@ -448,6 +454,15 @@ mod imp {
 
     pub(super) fn reveal_main_window<R: Runtime>(app: &AppHandle<R>) {
         reveal(app.get_webview_window("main").as_ref());
+    }
+
+    /// The one place the page is told to open quick chat.
+    pub(super) fn open_quick_chat<R: Runtime>(app: &AppHandle<R>) {
+        on_press(app.get_webview_window("main").as_ref(), || {
+            if let Err(error) = app.emit(QUICK_CHAT_EVENT, ()) {
+                eprintln!("the quick chat event was not delivered: {}", error);
+            }
+        });
     }
 
     pub(super) fn install<R: Runtime>(app: &AppHandle<R>) {

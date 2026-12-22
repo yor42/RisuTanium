@@ -4553,6 +4553,7 @@ export const languageSpanish = {
     "desktopShellDeviceOnly": "Solo en este dispositivo.",
     "desktopShellTrayUnavailable": "La bandeja no está disponible en este sistema. Al cerrar la ventana, la aplicación se cerrará.",
     "desktopShellFailed": "No se pudo cambiar el ajuste",
+    "desktopShellLaunchAtLogin": "Iniciar automáticamente al iniciar sesión",
     "desktopShellTrayOpen": "Abrir",
     "desktopShellTrayQuit": "Salir",
     "quickChatCompactLabel": "Chat rápido",

@@ -21,6 +21,7 @@ mod free_space;
 mod fs_boundary_tests;
 mod fs_guard;
 mod launch_inputs;
+mod login_launch;
 mod quick_chat_shortcut;
 mod quick_chat_window;
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -936,6 +937,9 @@ static TEST_MANIFEST: [u8; 168] = *b" /MANIFESTDEPENDENCY:\"type='win32' name='M
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A login start is turned into a plain child before anything else runs, so no later step sees its flag.
+    #[cfg(desktop)]
+    let login_start = login_launch::at_start();
     // The command line is consumed once per process chain: a relaunch finds the
     // marker and starts with an empty queue. This runs before any thread starts.
     #[cfg(desktop)]
@@ -968,6 +972,7 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
+        builder = builder.manage(login_launch::LoginLaunch::new(login_start));
         // Every close of the main window is prevented and decided by the shell; a document commit clears its ready flag.
         builder = builder
             .on_window_event(|window, event| desktop_shell::on_window_event(window, event))
@@ -1049,6 +1054,8 @@ pub fn run() {
             desktop_shell::desktop_shell_set_menu,
             desktop_shell::desktop_shell_page_ready,
             desktop_shell::desktop_quit_confirm,
+            login_launch::desktop_login_get,
+            login_launch::desktop_login_set,
             read_env_secret,
             write_durable,
             put_assets_batch,

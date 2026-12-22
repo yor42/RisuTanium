@@ -36,7 +36,15 @@ describe('trayMenuSpec', () => {
                 { id: 'rp', label: language.settingsShellModesNameRp },
                 { id: 'utility', label: language.settingsShellModesNameUtility },
             ],
+            quickChat: null,
         })
+    })
+
+    test('offers Quick chat only while Home offers Hybrid', () => {
+        expect(trayMenuSpec(['rp', 'hybrid']).quickChat).toBe(language.quickChatCompactLabel)
+        expect(trayMenuSpec(['hybrid']).quickChat).toBe(language.quickChatCompactLabel)
+        expect(trayMenuSpec(['rp', 'utility']).quickChat).toBeNull()
+        expect(trayMenuSpec([]).quickChat).toBeNull()
     })
 })
 

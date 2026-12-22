@@ -40,6 +40,7 @@ const PREFS_VERSION: u64 = 1;
 pub(crate) const MENU_QUIT: &str = "quit";
 pub(crate) const MENU_OPEN: &str = "open";
 pub(crate) const MENU_SETTINGS: &str = "settings";
+pub(crate) const MENU_QUICK_CHAT: &str = "quickchat";
 
 /// The page-bound event a navigating tray item sends after the window is revealed; its payload is the item id.
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -112,8 +113,9 @@ pub(crate) struct ModeLabel {
     label: String,
 }
 
-/// What the page supplies for the tray menu: localized labels and the Home modes it offers now. Item ids stay in
-/// Rust, and an id outside `HOME_MODES` is dropped.
+/// What the page supplies for the tray menu: localized labels and the Home modes it offers now, and the Quick chat
+/// label while the page offers that item (absent or null: no item). Item ids stay in Rust, and an id outside
+/// `HOME_MODES` is dropped.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub(crate) struct MenuSpec {
     open: String,
@@ -121,6 +123,8 @@ pub(crate) struct MenuSpec {
     home: String,
     quit: String,
     modes: Vec<ModeLabel>,
+    #[serde(rename = "quickChat", default)]
+    quick_chat: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,8 +143,8 @@ fn label_or(text: &str, fallback: &str) -> String {
     }
 }
 
-/// The tray menu: Open (Linux only, where tray clicks raise no events), then Settings and the Home modes while the
-/// current page's navigation is on, a separator and Quit. Without a spec the labels are English; one mode is a single
+/// The tray menu: Open (Linux only, where tray clicks raise no events), then Settings, the Home modes and Quick chat
+/// (when the page offers it) while the current page's navigation is on, a separator and Quit. Without a spec the labels are English; one mode is a single
 /// Home item and several are a submenu.
 #[cfg_attr(not(desktop), allow(dead_code))]
 pub(crate) fn menu_model(linux: bool, spec: Option<&MenuSpec>, nav: bool) -> Vec<MenuEntry> {
@@ -164,6 +168,9 @@ pub(crate) fn menu_model(linux: bool, spec: Option<&MenuSpec>, nav: bool) -> Vec
             entries.push(item(&id, &spec.home, "Home"));
         } else if modes.len() > 1 {
             entries.push(MenuEntry::Submenu { label: label_or(&spec.home, "Home"), items: modes });
+        }
+        if let Some(label) = &spec.quick_chat {
+            entries.push(item(MENU_QUICK_CHAT, label, "Quick chat"));
         }
     }
     if !entries.is_empty() {
@@ -192,6 +199,8 @@ pub(crate) enum MenuAction {
     Quit,
     /// `settings` or `home:<mode>`; whether it is offered now is decided against the state when it runs.
     Navigate(String),
+    /// Opens the compact quick chat the way its chord does; whether it is offered now is decided when it runs.
+    QuickChat,
 }
 
 /// The action of a menu item id; an id this build did not create does nothing.
@@ -201,6 +210,7 @@ pub(crate) fn menu_action(id: &str) -> Option<MenuAction> {
         MENU_OPEN => Some(MenuAction::Open),
         MENU_QUIT => Some(MenuAction::Quit),
         MENU_SETTINGS => Some(MenuAction::Navigate(id.to_string())),
+        MENU_QUICK_CHAT => Some(MenuAction::QuickChat),
         _ => match id.strip_prefix(HOME_PREFIX) {
             Some(mode) if HOME_MODES.contains(&mode) => Some(MenuAction::Navigate(id.to_string())),
             _ => None,
@@ -371,6 +381,8 @@ pub(crate) trait Effects {
     fn reveal(&self);
     fn emit_quit_requested(&self);
     fn emit_navigate(&self, target: &str);
+    /// Reveals the main window and tells the page to open quick chat: the chord's own action.
+    fn open_quick_chat(&self);
     fn arm_watchdog(&self);
     fn exit(&self);
 }
@@ -425,6 +437,19 @@ pub(crate) fn navigate<E: Effects>(state: &Mutex<Shell>, fx: &E, target: &str) {
     }
 }
 
+/// The tray's Quick chat item: the chord's action (reveal, then the page's event). Nothing happens while quitting or
+/// when the item is not offered now (a stale click from a menu the page has since replaced).
+pub(crate) fn quick_chat<E: Effects>(state: &Mutex<Shell>, fx: &E) {
+    let offered = {
+        let shell = lock(state);
+        !shell.quitting
+            && shell.menu_entries(false).iter().any(|entry| matches!(entry, MenuEntry::Item { id, .. } if id == MENU_QUICK_CHAT))
+    };
+    if offered {
+        fx.open_quick_chat();
+    }
+}
+
 /// The close decision of the main window, run after the close was prevented.
 pub(crate) fn handle_close<E: Effects>(state: &Mutex<Shell>, fx: &E) {
     let action = {
@@ -435,6 +460,19 @@ pub(crate) fn handle_close<E: Effects>(state: &Mutex<Shell>, fx: &E) {
         CloseAction::Hide => fx.hide(),
         CloseAction::Quit => request_quit(state, fx),
         CloseAction::Ignore => {}
+    }
+}
+
+/// The result of a tray build or removal: `tray_present` follows it, then a login start hides the main window when
+/// `hidden_start` allows it. A failed build, a tray-less preference or a clear gate leaves the window visible.
+pub(crate) fn tray_built<E: Effects>(state: &Mutex<Shell>, fx: &E, build: bool, ok: bool, login_start: bool, enabled: bool) {
+    let (pref_tray, present) = {
+        let mut shell = lock(state);
+        shell.tray_present = build && ok;
+        (shell.pref == ClosePref::Tray, shell.tray_present)
+    };
+    if crate::login_launch::hidden_start(login_start, pref_tray, present, enabled) {
+        fx.hide();
     }
 }
 
@@ -598,6 +636,10 @@ mod imp {
             }
         }
 
+        fn open_quick_chat(&self) {
+            crate::quick_chat_shortcut::open_quick_chat(&self.0);
+        }
+
         fn arm_watchdog(&self) {
             let app = self.0.clone();
             let spawned = std::thread::Builder::new().name("risu-quit-watchdog".into()).spawn(move || {
@@ -655,6 +697,8 @@ mod imp {
             Err(_) => ClosePref::Exit,
         };
         with_shell(app, |shell| lock(&shell.state).pref = pref);
+        // Taken here, before the pref branch, so a boot that builds no tray still spends the login start.
+        let login_start = app.try_state::<crate::login_launch::LoginLaunch>().map_or(false, |state| state.take());
         // Once, here: a tray build's own `on_menu_event` is appended to the manager's list on every build and never
         // removed, so a toggled tray would run one click several times.
         app.on_menu_event(|app, event| match menu_action(event.id().as_ref()) {
@@ -665,10 +709,13 @@ mod imp {
             Some(MenuAction::Navigate(target)) => {
                 with_shell(app, |shell| navigate(&shell.state, &AppEffects(app.clone()), &target));
             }
+            Some(MenuAction::QuickChat) => {
+                with_shell(app, |shell| quick_chat(&shell.state, &AppEffects(app.clone())));
+            }
             None => {}
         });
         if pref == ClosePref::Tray {
-            if let Err(error) = dispatch_tray(app, true, false) {
+            if let Err(error) = dispatch_tray(app, true, false, login_start) {
                 eprintln!("the tray icon was not built: {}", error);
             }
         }
@@ -743,7 +790,7 @@ mod imp {
     /// Builds or removes the tray on the main thread inside `catch_unwind`: the Linux appindicator panics
     /// when no host exists, and a panic unwinding through the GTK loop aborts the process. `tray_present`
     /// follows the outcome. With `wait` the caller blocks for the result and must not be the main thread.
-    fn dispatch_tray<R: Runtime>(app: &AppHandle<R>, build: bool, wait: bool) -> Result<(), String> {
+    fn dispatch_tray<R: Runtime>(app: &AppHandle<R>, build: bool, wait: bool, login_start: bool) -> Result<(), String> {
         let (sender, receiver) = mpsc::channel();
         let handle = app.clone();
         app.run_on_main_thread(move || {
@@ -756,8 +803,10 @@ mod imp {
                 }
             }))
             .unwrap_or_else(|_| Err("the tray build panicked".to_string()));
-            let present = build && outcome.is_ok();
-            with_shell(&handle, |shell| lock(&shell.state).tray_present = present);
+            with_shell(&handle, |shell| {
+                let fx = AppEffects(handle.clone());
+                tray_built(&shell.state, &fx, build, outcome.is_ok(), login_start, crate::login_launch::HIDDEN_START_ENABLED);
+            });
             let _ = sender.send(outcome);
         })
         .map_err(|e| e.to_string())?;
@@ -778,7 +827,7 @@ mod imp {
         // The file first: a failed write leaves the choice and the tray as they were.
         write_prefs(&ShellOps, &prefs_path(app)?, pref)?;
         lock(&shell.state).pref = pref;
-        if let Err(error) = dispatch_tray(app, close_to_tray, true) {
+        if let Err(error) = dispatch_tray(app, close_to_tray, true, false) {
             eprintln!("the tray icon was not {}: {}", if close_to_tray { "built" } else { "removed" }, error);
             if close_to_tray {
                 lock(&shell.state).tray_present = false;
@@ -803,6 +852,14 @@ mod imp {
             "close" => handle_close(&shell.state, &AppEffects(app.clone())),
             "quit" => request_quit(&shell.state, &AppEffects(app.clone())),
             "state" => {}
+            "login" => {
+                let at_boot = app.try_state::<crate::login_launch::LoginLaunch>().map_or(false, |state| state.at_boot());
+                return Ok(serde_json::json!({
+                    "atBoot": at_boot,
+                    "tokenPresent": std::env::var_os(crate::login_launch::LOGIN_TOKEN_ENV).is_some(),
+                    "flagInArgs": std::env::args_os().any(|arg| arg == crate::login_launch::LOGIN_FLAG),
+                }));
+            }
             other => return Err(format!("unknown action {}", other)),
         }
         let state = lock(&shell.state);
@@ -995,6 +1052,9 @@ mod tests {
             self.navigated.borrow_mut().push(target.to_string());
             self.calls.borrow_mut().push("navigate");
         }
+        fn open_quick_chat(&self) {
+            self.calls.borrow_mut().push("quick_chat");
+        }
         fn arm_watchdog(&self) {
             self.calls.borrow_mut().push("arm");
         }
@@ -1007,6 +1067,26 @@ mod tests {
         let mut shell = Shell::new(ClosePref::Exit);
         shell.page_ready();
         Mutex::new(shell)
+    }
+
+    // T-S1: the hide after a tray result. Rows: pref, build, ok, login start, gate, hides, tray present.
+    #[test]
+    fn tray_built_hides_only_a_login_start_with_a_present_tray_and_the_gate() {
+        let rows = [
+            (ClosePref::Tray, true, true, true, true, true, true),
+            (ClosePref::Tray, true, false, true, true, false, false),
+            (ClosePref::Tray, true, true, false, true, false, true),
+            (ClosePref::Tray, true, true, true, false, false, true),
+            (ClosePref::Exit, true, true, true, true, false, true),
+            (ClosePref::Tray, false, true, true, true, false, false),
+        ];
+        for (pref, build, ok, login, enabled, hides, present) in rows {
+            let shell = Mutex::new(Shell::new(pref));
+            let fx = Fake::default();
+            tray_built(&shell, &fx, build, ok, login, enabled);
+            assert_eq!(fx.calls(), if hides { vec!["hide"] } else { vec![] }, "{:?} build={} ok={} login={} gate={}", pref, build, ok, login, enabled);
+            assert_eq!(lock(&shell).tray_present, present);
+        }
     }
 
     #[test]
@@ -1133,7 +1213,12 @@ mod tests {
             home: "H".into(),
             quit: "Q".into(),
             modes: modes.iter().map(|id| ModeLabel { id: id.to_string(), label: id.to_uppercase() }).collect(),
+            quick_chat: None,
         }
+    }
+
+    fn spec_q(modes: &[&str], quick_chat: Option<&str>) -> MenuSpec {
+        MenuSpec { quick_chat: quick_chat.map(str::to_string), ..spec(modes) }
     }
 
     fn item(id: &str, label: &str) -> MenuEntry {
@@ -1236,6 +1321,143 @@ mod tests {
         navigate(&shell, &fx, "settings");
         assert_eq!(fx.count("reveal"), 0);
         assert_eq!(fx.count("navigate"), 0);
+    }
+
+    // T-Q1: the Quick chat item sits inside the navigation branch, after Home and before the separator.
+    #[test]
+    fn the_quick_chat_item_follows_home_inside_navigation() {
+        let single = menu_model(false, Some(&spec_q(&["rp"], Some("QC"))), true);
+        assert_eq!(
+            single,
+            vec![item("settings", "S"), item("home:rp", "H"), item("quickchat", "QC"), MenuEntry::Separator, item("quit", "Q")]
+        );
+        let several = menu_model(false, Some(&spec_q(&["rp", "hybrid"], Some("QC"))), true);
+        assert_eq!(
+            several,
+            vec![
+                item("settings", "S"),
+                MenuEntry::Submenu { label: "H".into(), items: vec![("home:rp".into(), "RP".into()), ("home:hybrid".into(), "HYBRID".into())] },
+                item("quickchat", "QC"),
+                MenuEntry::Separator,
+                item("quit", "Q"),
+            ]
+        );
+        let no_modes = menu_model(false, Some(&spec_q(&[], Some("QC"))), true);
+        assert_eq!(no_modes, vec![item("settings", "S"), item("quickchat", "QC"), MenuEntry::Separator, item("quit", "Q")]);
+        let linux = menu_model(true, Some(&spec_q(&["rp"], Some("QC"))), true);
+        assert_eq!(linux.first(), Some(&item("open", "O")), "Open stays first on Linux");
+        assert_eq!(linux.iter().position(|entry| *entry == item("quickchat", "QC")), Some(3));
+    }
+
+    #[test]
+    fn no_quick_chat_item_without_a_label_or_without_navigation() {
+        let none = menu_model(false, Some(&spec_q(&["rp"], None)), true);
+        assert_eq!(none, vec![item("settings", "S"), item("home:rp", "H"), MenuEntry::Separator, item("quit", "Q")]);
+        let no_nav = menu_model(false, Some(&spec_q(&["rp"], Some("QC"))), false);
+        assert_eq!(no_nav, vec![item("quit", "Q")], "a page without navigation offers no Quick chat");
+        assert_eq!(menu_model(false, None, true).iter().any(|entry| matches!(entry, MenuEntry::Item { id, .. } if id == "quickchat")), false);
+    }
+
+    #[test]
+    fn a_blank_or_oversize_quick_chat_label_reads_as_the_default() {
+        for label in ["   ".to_string(), "x".repeat(LABEL_LIMIT + 1)] {
+            let model = menu_model(false, Some(&spec_q(&["rp"], Some(&label))), true);
+            assert!(model.contains(&item("quickchat", "Quick chat")), "label {:?}", label.len());
+        }
+    }
+
+    // T-Q2
+    #[test]
+    fn the_quick_chat_id_has_its_own_action() {
+        assert_eq!(menu_action("quickchat"), Some(MenuAction::QuickChat));
+        assert_eq!(menu_action("QuickChat"), None);
+        assert_eq!(menu_action("quickchat:"), None);
+    }
+
+    // T-Q3
+    #[test]
+    fn quick_chat_is_not_a_navigation_target() {
+        let shell = nav_shell(&["rp", "hybrid"]);
+        lock(&shell).set_menu(spec_q(&["rp", "hybrid"], Some("QC")));
+        assert!(!nav_targets(&lock(&shell).menu_entries(false)).iter().any(|id| id == "quickchat"));
+        let fx = Fake::default();
+        navigate(&shell, &fx, "quickchat");
+        assert!(fx.calls().is_empty(), "the navigate event never carries the quick chat id");
+    }
+
+    fn quick_chat_shell(label: Option<&str>) -> Mutex<Shell> {
+        let mut shell = Shell::new(ClosePref::Tray);
+        shell.page_ready();
+        assert!(shell.set_menu(spec_q(&["rp", "hybrid"], label)));
+        Mutex::new(shell)
+    }
+
+    // T-Q4
+    #[test]
+    fn quick_chat_runs_once_only_when_offered_now() {
+        let shell = quick_chat_shell(Some("QC"));
+        let fx = Fake::default();
+        quick_chat(&shell, &fx);
+        assert_eq!(fx.calls(), vec!["quick_chat"]);
+        // A ready page whose menu carries no Quick chat item (Hybrid off): the item is not offered.
+        let hybrid_off = quick_chat_shell(None);
+        let fx = Fake::default();
+        quick_chat(&hybrid_off, &fx);
+        assert!(fx.calls().is_empty(), "a ready page with quick_chat None offers nothing");
+        // Some, then a push with None: a stale click does nothing.
+        let pushed = quick_chat_shell(Some("QC"));
+        assert!(lock(&pushed).set_menu(spec_q(&["rp"], None)));
+        quick_chat(&pushed, &fx);
+        assert!(fx.calls().is_empty(), "a Hybrid-off push withdraws the item");
+        // No spec at all.
+        let fresh = Mutex::new(Shell::new(ClosePref::Tray));
+        quick_chat(&fresh, &fx);
+        assert!(fx.calls().is_empty());
+        let started = quick_chat_shell(Some("QC"));
+        lock(&started).page_started();
+        quick_chat(&started, &fx);
+        assert!(fx.calls().is_empty(), "a stale click after a page load does nothing");
+        let quitting = quick_chat_shell(Some("QC"));
+        request_quit(&quitting, &fx);
+        let before = fx.calls().len();
+        quick_chat(&quitting, &fx);
+        assert_eq!(fx.calls().len(), before, "nothing while quitting");
+        assert_eq!(fx.count("quick_chat"), 0);
+    }
+
+    // T-Q5: the page's push, in the key spelling `trayMenuSpec` produces.
+    #[test]
+    fn the_page_push_carries_quick_chat_under_its_camel_case_key() {
+        let json = |tail: &str| format!(r#"{{"open":"O","settings":"S","home":"H","quit":"Q","modes":[{{"id":"rp","label":"R"}}]{}}}"#, tail);
+        let some: MenuSpec = serde_json::from_str(&json(r#","quickChat":"X""#)).unwrap();
+        assert_eq!(some.quick_chat.as_deref(), Some("X"));
+        let null: MenuSpec = serde_json::from_str(&json(r#","quickChat":null"#)).unwrap();
+        assert_eq!(null.quick_chat, None);
+        let missing: MenuSpec = serde_json::from_str(&json("")).unwrap();
+        assert_eq!(missing.quick_chat, None);
+        let snake: MenuSpec = serde_json::from_str(&json(r#","quick_chat":"X""#)).unwrap();
+        assert_eq!(snake.quick_chat, None, "only the camelCase key is read");
+    }
+
+    // T-Q6: one emit site, shared by the chord and the tray.
+    #[test]
+    fn the_quick_chat_event_has_one_emit_site_that_both_triggers_call() {
+        let shortcut = include_str!("quick_chat_shortcut.rs");
+        let shortcut = shortcut.split("#[cfg(all(test, desktop))]").next().unwrap();
+        assert_eq!(shortcut.matches("emit(QUICK_CHAT_EVENT").count(), 1, "one emit site");
+        let open_at = shortcut.rfind("fn open_quick_chat").expect("imp::open_quick_chat");
+        let emit_at = shortcut.find("emit(QUICK_CHAT_EVENT").unwrap();
+        assert!(emit_at > open_at, "the emit sits inside open_quick_chat");
+        let chord_start = shortcut.find(".on_shortcut(").expect("the chord handler");
+        let chord = &shortcut[chord_start..];
+        let chord = &chord[..chord.find(".map_err").unwrap()];
+        assert!(chord.contains("open_quick_chat(app)"), "the chord opens through the shared function");
+        assert!(chord.contains("!crate::desktop_shell::is_quitting(app)"), "the chord keeps its quitting guard");
+        assert!(!chord.contains("emit("), "the chord does not emit itself");
+        let shell = include_str!("desktop_shell.rs");
+        let shell = shell.split("#[cfg(test)]").next().unwrap();
+        assert!(shell.contains("quick_chat_shortcut::open_quick_chat"));
+        assert!(!shell.contains("QUICK_CHAT_EVENT"), "the tray never emits the event itself");
     }
 
     #[test]

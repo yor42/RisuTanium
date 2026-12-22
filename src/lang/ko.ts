@@ -4548,6 +4548,7 @@ export const languageKorean = {
     "desktopShellDeviceOnly": "이 기기에만 적용됩니다.",
     "desktopShellTrayUnavailable": "이 시스템에서는 트레이를 사용할 수 없습니다. 창을 닫으면 앱이 종료됩니다.",
     "desktopShellFailed": "설정을 변경하지 못했습니다",
+    "desktopShellLaunchAtLogin": "로그인할 때 자동으로 시작",
     "desktopShellTrayOpen": "열기",
     "desktopShellTrayQuit": "종료",
     "quickChatCompactLabel": "빠른 채팅",

@@ -4547,6 +4547,7 @@ export const languageChinese = {
     "desktopShellDeviceOnly": "仅限此设备。",
     "desktopShellTrayUnavailable": "此系统不支持托盘。关闭窗口将退出应用。",
     "desktopShellFailed": "无法更改该设置",
+    "desktopShellLaunchAtLogin": "开机登录时自动启动",
     "desktopShellTrayOpen": "打开",
     "desktopShellTrayQuit": "退出",
     "quickChatCompactLabel": "快速聊天",
