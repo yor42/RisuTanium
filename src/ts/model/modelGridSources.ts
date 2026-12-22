@@ -1,4 +1,5 @@
 import { language } from "../../lang"
+import { retrySlotKey, slotKeyTemporarilyUnavailable } from "../connections/slotEditor"
 import { fillLang } from "../../lang/fill"
 import { currentKeyForUi } from "../process/request/secretKey"
 import { openrouterPinnedItems } from "../setting/providerPlacement"
@@ -24,6 +25,8 @@ export function modelGridKeyDigest(key: string): string {
 const openRouterModelSource: ModelGridSource = {
     label: 'OpenRouter',
     cacheKey: () => modelGridKeyDigest(currentKeyForUi('openrouterKey', DBState.db)),
+    keyUnavailable: () => slotKeyTemporarilyUnavailable(DBState.db, 'openrouterKey'),
+    retryKey: () => retrySlotKey(DBState.db, 'openrouterKey'),
     fetchItems: async () => (await getOpenRouterModels()).map(openRouterToGridItem),
     modelKey: 'openrouterRequestModel',
     nameKey: 'openrouterRequestModelName',
@@ -37,6 +40,8 @@ const nanoGPTModelSource: ModelGridSource = {
         const db = DBState.db
         return `${modelGridKeyDigest(currentKeyForUi('nanogptKey', db))}|${db.nanogptUseSubscriptionEndpoint}`
     },
+    keyUnavailable: () => slotKeyTemporarilyUnavailable(DBState.db, 'nanogptKey'),
+    retryKey: () => retrySlotKey(DBState.db, 'nanogptKey'),
     fetchItems: async () => {
         const db = DBState.db
         const models = db.nanogptUseSubscriptionEndpoint
@@ -53,6 +58,8 @@ const nanoGPTModelSource: ModelGridSource = {
 const ollamaCloudModelSource: ModelGridSource = {
     label: 'Ollama',
     cacheKey: () => modelGridKeyDigest(currentKeyForUi('ollamaApiKey', DBState.db)),
+    keyUnavailable: () => slotKeyTemporarilyUnavailable(DBState.db, 'ollamaApiKey'),
+    retryKey: () => retrySlotKey(DBState.db, 'ollamaApiKey'),
     fetchItems: () => {
         const db = DBState.db
         return getOllamaModels(db.ollamaURL, 'cloud', currentKeyForUi('ollamaApiKey', db))
