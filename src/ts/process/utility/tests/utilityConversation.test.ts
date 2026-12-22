@@ -31,9 +31,11 @@ vi.mock('../../../model/modellist', async () => {
     }
 })
 
+import { language } from '../../../../lang'
 import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
+import { setBuiltinToolsEnabled } from '../builtinToolsPref.svelte'
 import { addServerConversationGrant, hasServerConversationGrant, noteActiveConversation } from '../../mcp/serverChatGrants.svelte'
 import { inFlightKinds, subscribeInFlight } from '../../inFlightWork'
 import { advertisedToolKey, capResult, type ToolLoopState } from '../../request/toolLoop'
@@ -204,9 +206,40 @@ describe('the request', () => {
             extractJson: '',
             noJsonSchema: true,
             noMultiGen: true,
-            blockPlugins: true,
         })
+        expect(arg.blockPlugins).toBeUndefined()
         expect(arg.tools.map((tool: { name: string }) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units', 'update_checklist'])
+    })
+
+    describe('a plugin model', () => {
+        beforeEach(() => {
+            h.models['plug'] = { id: 'plug', format: LLMFormat.Plugin }
+            db().taskPresets = [preset({ model: 'plug' })]
+            h.request.mockResolvedValue({ type: 'success', result: 'ok' })
+        })
+
+        afterEach(() => setBuiltinToolsEnabled(true))
+
+        test('U1 R: with the built-in switch on the run offers no tool, streams, and says so with the shared notice text', async () => {
+            await sendUtility('p1', 'text')
+
+            const arg = h.request.mock.calls[0][0]
+            expect(arg.tools).toEqual([])
+            expect(arg.useStreaming).toBe(true)
+            expect(arg.blockPlugins).toBeUndefined()
+            expect(lastTurn()).toMatchObject({ state: 'done', content: 'ok' })
+            expect(utilityConversation.serverNotices).toEqual([{ key: 'plugin-model-no-tools', text: language.pluginModelNoTools }])
+        })
+
+        test('U2 R: with the switch off, unbound and without a workspace, the run is the same and there is no notice', async () => {
+            setBuiltinToolsEnabled(false)
+
+            await sendUtility('p1', 'text')
+
+            expect(h.request.mock.calls[0][0].tools).toEqual([])
+            expect(lastTurn()).toMatchObject({ state: 'done', content: 'ok' })
+            expect(utilityConversation.serverNotices).toEqual([])
+        })
     })
 
     test('later sends carry the earlier turns', async () => {
@@ -265,15 +298,23 @@ describe('refusals', () => {
         expect(lastTurn()).toMatchObject({ state: 'done', content: 'ok' })
     })
 
-    test('formats outside the allowlist, plugin models and a blank model are refused', () => {
+    test('formats outside the allowlist and a blank model are refused', () => {
         h.models['mistral-m'] = { id: 'mistral-m', format: LLMFormat.Mistral }
-        h.models['pluginmodel:::a'] = { id: 'pluginmodel:::a', format: LLMFormat.Plugin }
         const base = { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }
 
         expect(utilityRefusal({ model: 'mistral-m' }, base)).not.toBeNull()
-        expect(utilityRefusal({ model: 'pluginmodel:::a' }, base)).toContain('plugin')
         expect(utilityRefusal({ model: '' }, base)).not.toBeNull()
         expect(utilityRefusal({ model: 'gpt4o' }, base)).toBeNull()
+    })
+
+    test('a registered plugin model is accepted and an unregistered plugin id is refused as not available', () => {
+        h.models['pluginmodel:::a'] = { id: 'pluginmodel:::a', format: LLMFormat.Plugin }
+        h.models['plugin-legacy'] = { id: 'plugin-legacy', format: LLMFormat.Plugin }
+        const base = { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }
+
+        expect(utilityRefusal({ model: 'pluginmodel:::a' }, base)).toBeNull()
+        expect(utilityRefusal({ model: 'plugin-legacy' }, base)).toBeNull()
+        expect(utilityRefusal({ model: 'pluginmodel:::gone' }, base)).toBe(language.pluginProviderNotFound)
     })
 
     test('each allowlisted format is accepted', () => {

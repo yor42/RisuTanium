@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
     request: vi.fn(),
     limit: vi.fn(),
     suppress: vi.fn(),
+    asker: vi.fn(),
     events: [] as string[],
     script: {
         summary: undefined as unknown as (arg: Arg, signal: AbortSignal) => Promise<unknown>,
@@ -33,11 +34,19 @@ vi.mock('../../../model/modelData/modelDataService.svelte', async (importOrigina
     ...(await importOriginal<typeof import('../../../model/modelData/modelDataService.svelte')>()),
     getModelContextLimit: h.limit,
 }))
+vi.mock('../appDataAsker', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../appDataAsker')>()
+    h.asker.mockImplementation(actual.createAppDataAsker)
+    return { ...actual, createAppDataAsker: h.asker }
+})
 vi.mock('../../../tokenizer', () => ({ tokenizeNum: async (text: string) => new Array<number>(text.length).fill(0) }))
 vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
+import { language } from '../../../../lang'
 import { LLMFormat } from '../../../model/types'
+import { isAppDataRun } from '../../mcp/appdata/appDataRun'
+import { createAssistant } from '../assistants/assistantStore'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import type { UsageSinkEntry } from '../../../usage/usageCapture'
@@ -51,7 +60,7 @@ import { assembleCompactionPrompt } from '../utilityPrompt'
 import { validateTaskPreset } from '../taskPreset'
 import {
     compactUtilityNow, continueUtility, deleteAllSavedConversations, deleteSavedConversation, enterUtilityMode, getUtilityMode, getUtilityReadOnly,
-    newUtilityConversation, openUtilityConversation, sendUtility, setUtilityMode, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection,
+    newUtilityConversation, openUtilityConversation, sendUtility, setUtilityAssistant, setUtilityMode, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection,
     type DeleteOldestPrompt,
 } from '../utilityConversation.svelte'
 import { expectScopedRequests } from './requestScopeCheck'
@@ -67,7 +76,7 @@ type Arg = {
     usageSink?: (entry: UsageSinkEntry) => void
     toolLoop?: ToolLoopState
 }
-type Db = Record<string, unknown> & { utilityConversations?: Array<Conversation | Placeholder>, taskPresets: Array<Record<string, unknown>> }
+type Db = Record<string, unknown> & { utilityConversations?: Array<Conversation | Placeholder>, utilityAssistants?: Array<Record<string, unknown>>, taskPresets: Array<Record<string, unknown>> }
 const db = () => DBState.db as unknown as Db
 const saveNow = vi.fn()
 
@@ -180,7 +189,7 @@ describe('T1 (CG): a Utility send is the same with a persona preset, with and wi
         expect(toolNames(arg)).toEqual(OFFERED_NAMES)
         expect(arg.useStreaming).toBe(false)
         expect(arg.usagePurpose).toBe('utility')
-        expect(arg.blockPlugins).toBe(true)
+        expect(arg.blockPlugins).toBeUndefined()
         expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility', label: expect.any(Function) })
         expect([...arg.toolLoop!.advertised!]).toEqual([...pure.advertised])
         expect(arg.toolLoop!.workspace).toBeUndefined()
@@ -211,7 +220,7 @@ describe('T1 (CG): a Utility send is the same with a persona preset, with and wi
         expect([...arg.toolLoop!.advertised!]).toEqual([...expected.advertised])
         expect(arg.useStreaming).toBe(false)
         expect(arg.usagePurpose).toBe('utility')
-        expect(arg.blockPlugins).toBe(true)
+        expect(arg.blockPlugins).toBeUndefined()
         expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility', label: expect.any(Function) })
         expect(arg.toolLoop!.workspace).toEqual({ id: 'w1' })
         expect(h.suppress).toHaveBeenCalledTimes(1)
@@ -985,5 +994,43 @@ describe('checklist through the run (#2211): the tool reaches only the open conv
         expect(mirror().items).toEqual([{ text: 'theirs', status: 'done' }])
         await openUtilityConversation(id, async () => true)
         expect(mirror().items).toEqual([{ text: 'mine', status: 'in_progress' }])
+    })
+})
+
+describe('U8: a Hybrid run bound to an assistant that reads app data, on a plugin model', () => {
+    const bound = async (readsAppData: boolean, builtinOn: boolean) => {
+        setBuiltinToolsEnabled(builtinOn)
+        Object.assign(db(), { characters: [], modules: [], enabledModules: [], connections: [] })
+        db().taskPresets.push({ id: 'pp', name: 'Plug', instructions: 'I.', model: 'custom' })
+        const made = createAssistant({ presetId: 'pp' })
+        expect(made.ok).toBe(true)
+        const id = (made as { id: string }).id
+        db().utilityAssistants!.find((item) => item.id === id)!.readsAppData = readsAppData
+        utilityConversation.mode = 'hybrid'
+        expect(setUtilityAssistant(id)).toBe(true)
+        h.asker.mockClear()
+        await sendUtility('pp', 'hi')
+        return argOf(h.request.mock.calls[0])
+    }
+
+    afterEach(() => {
+        localStorage.removeItem(BUILTIN_TOOLS_KEY)
+        reloadBuiltinToolsPref()
+    })
+
+    test('R: no tool is offered, no app-data run or asker is made, and the notice says so (switch off, no workspace)', async () => {
+        const arg = await bound(true, false)
+
+        expect(arg.tools).toEqual([])
+        expect(isAppDataRun(arg.toolLoop)).toBe(false)
+        expect(h.asker).not.toHaveBeenCalled()
+        expect(utilityConversation.serverNotices).toEqual([{ key: 'plugin-model-no-tools', text: language.pluginModelNoTools }])
+    })
+
+    test('G: an assistant that does not read app data, switch off, no workspace: no notice', async () => {
+        const arg = await bound(false, false)
+
+        expect(arg.tools).toEqual([])
+        expect(utilityConversation.serverNotices).toEqual([])
     })
 })

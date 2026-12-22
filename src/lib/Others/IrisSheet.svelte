@@ -18,6 +18,7 @@
         irisModelId,
         discardIrisCard,
         irisCardList,
+        irisModelIsPlugin,
         irisModelUnsupported,
         irisSession,
         resetIris,
@@ -31,6 +32,7 @@
     // The voice is a setting that cannot change while the sheet is open; every label below follows it.
     const persona = $derived(irisPersonaOf(DBState.db));
     const unsupported = $derived(irisModelUnsupported());
+    const pluginModelSelected = $derived(irisModelIsPlugin());
     const modelName = $derived(getModelInfo(irisModelId()).name);
     const ready = $derived(irisSession.status === "ready");
     const canSend = $derived(ready && !irisSession.running && !irisSession.applying && !unsupported && draft.trim() !== "");
@@ -146,7 +148,7 @@
     </div>
 
     {#if unsupported}
-        <div class="flex items-start gap-2 border-t border-darkborderc border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text"><CircleAlertIcon class="mt-0.5 shrink-0 text-draculared" size={16} aria-hidden="true" />{language.iris.unsupportedModel}</div>
+        <div class="flex items-start gap-2 border-t border-darkborderc border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text"><CircleAlertIcon class="mt-0.5 shrink-0 text-draculared" size={16} aria-hidden="true" />{pluginModelSelected ? language.iris.pluginModelNoTools : language.iris.unsupportedModel}</div>
     {/if}
     {#if irisSession.status === "failed"}
         <div class="flex items-start gap-2 border-t border-darkborderc border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text"><CircleAlertIcon class="mt-0.5 shrink-0 text-draculared" size={16} aria-hidden="true" />{persona === "plain" ? language.iris.assistantLoadFailed : language.iris.loadFailed}</div>

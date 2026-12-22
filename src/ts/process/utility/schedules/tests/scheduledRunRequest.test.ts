@@ -66,7 +66,7 @@ type Sent = { tools?: unknown[], forceStreaming?: boolean, blockPlugins?: boolea
 const sent = (call = 0) => rig.request.mock.calls[call][0] as Sent
 
 describe('T9: a scheduled request is tool-free', () => {
-    test('asks through the main request only, with no tools, streaming forced and plugins blocked', async () => {
+    test('S1 asks through the main request only, with no tools, streaming forced and plugin models not blocked', async () => {
         h = await setup()
         rig.request.mockImplementation(async () => streamOf(['ok']))
         await h.runner.trigger()
@@ -74,7 +74,7 @@ describe('T9: a scheduled request is tool-free', () => {
         expect(rig.request).toHaveBeenCalledTimes(1)
         expect(sent().tools).toEqual([])
         expect(sent().forceStreaming).toBe(true)
-        expect(sent().blockPlugins).toBe(true)
+        expect(sent().blockPlugins).toBeUndefined()
         expect(sent().usagePurpose).toBe('utility')
         expect(sent().toolLoop?.rounds).toBeGreaterThanOrEqual(sent().toolLoop?.maxRounds ?? 0)
     })

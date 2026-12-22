@@ -59,7 +59,7 @@ describe('refusal messages', () => {
 const PREPARE_REASONS: Record<PrepareRefusal, string> = {
     'secret-ref': 'key', 'key-unknown': 'key', 'key-not-wrapped': 'key', 'key-reentry': 'key', 'multi-line-key': 'key',
     'key-mismatch': 'key', 'placement': 'key', 'tripwire': 'key',
-    'format': 'connection', 'vertex': 'connection', 'bedrock': 'connection', 'http': 'connection', 'needs-plugin': 'connection',
+    'format': 'connection', 'vertex': 'connection', 'bedrock': 'connection', 'http': 'connection', 'needs-plugin': 'page-only',
     'needs-tools': 'connection', 'header-control': 'connection',
     'too-large': 'too-large', 'conversation': 'conversation',
     'stamp-unknown': 'generic', 'ledger-unreadable': 'generic', 'prepare-threw': 'generic', 'key-pending': 'generic',
@@ -77,9 +77,10 @@ describe('notice copy', () => {
         expect(prepareGroupOf('constructor')).toBe('generic')
     })
 
-    test('T8 the five groups and the outcome states each have their own words', () => {
-        const groups = (['key', 'connection', 'too-large', 'conversation', 'generic'] as const).map(prepareRefusedText)
-        expect(new Set(groups).size).toBe(5)
+    test('S4 the six groups and the outcome states each have their own words, and the page-only group says the schedule needs the app open', () => {
+        const groups = (['key', 'connection', 'page-only', 'too-large', 'conversation', 'generic'] as const).map(prepareRefusedText)
+        expect(new Set(groups).size).toBe(6)
+        expect(prepareRefusedText('page-only')).toBe(language.scheduledRuns.prepareRefusedPageOnly)
         const states = (['failed', 'skipped', 'missed'] as const).map(outcomeHeadline)
         expect(new Set(states).size).toBe(3)
         for (const message of [...groups, ...states, clockChangedText()]) {

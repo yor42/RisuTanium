@@ -12,16 +12,22 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 const h = vi.hoisted(() => ({
     request: vi.fn(),
     listing: vi.fn(),
+    folderChecked: vi.fn(),
 }))
 
 vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
 vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+vi.mock('../../mcp/folder/folderConsent', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../mcp/folder/folderConsent')>()
+    return { ...actual, folderAvailable: () => { h.folderChecked(); return actual.folderAvailable() } }
+})
 vi.mock('../runServerTools', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../runServerTools')>()),
     listWorkspaceServerTools: h.listing,
 }))
 
+import { language } from '../../../../lang'
 import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
@@ -149,6 +155,27 @@ describe('T31 order of the listing in a send', () => {
 
         expect(h.listing).not.toHaveBeenCalled()
         expect(sent().tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units', 'update_checklist'])
+    })
+})
+
+describe('U3: a plugin model with a workspace runs tool-free', () => {
+    test.each(['utility', 'hybrid'] as const)('%s: nothing is listed, no tool or folder is offered, the instructions stay in the prompt, and the notice is shown', async (mode) => {
+        ;(DBState.db as unknown as { taskPresets: unknown[] }).taskPresets.push({ id: 'pp', name: 'Plug', instructions: 'Plug it.', model: 'custom' })
+        utilityConversation.mode = mode
+        h.listing.mockImplementation(realisticListing({ tools: [SERVER_TOOL], notices: [] }))
+        setUtilityWorkspace('w1')
+        h.folderChecked.mockClear()
+
+        await sendUtility('pp', 'go')
+
+        // A tool-free run never resolves the workspace folder.
+        expect(h.folderChecked).not.toHaveBeenCalled()
+        expect(h.listing).not.toHaveBeenCalled()
+        expect(sent().tools).toEqual([])
+        expect(sent().toolLoop?.advertised).toEqual(new Set())
+        expect(sent().toolLoop?.folder).toBeUndefined()
+        expect(sent().formated[0].content).toContain('AGENTS.md (AGENTS.md):\nBe brief.')
+        expect(utilityConversation.serverNotices).toEqual([{ key: 'plugin-model-no-tools', text: language.pluginModelNoTools }])
     })
 })
 

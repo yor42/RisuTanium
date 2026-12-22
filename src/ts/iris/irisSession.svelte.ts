@@ -11,6 +11,7 @@ import { suppressInterceptorsFor } from '../process/request/interceptorSuppressi
 import { ensureCurrentModulesOrAlert } from '../process/moduleEnsure'
 import { hasModuleStubs } from '../process/moduleRefList'
 import { getModelInfo, LLMFormat } from '../model/modellist'
+import { isPluginModel } from '../model/pluginModel'
 import { auxSlotModel } from '../process/request/auxModelSlot'
 import { getIrisSystemPrompt } from '../iris'
 import { irisToolList, IRIS_URL } from '../process/mcp/irisclient'
@@ -143,6 +144,11 @@ export function irisModelUnsupported(): boolean {
         || format === LLMFormat.VertexAIGemini
         || format === LLMFormat.GoogleCloud
     )
+}
+
+/** Whether the model Iris would use is answered by a plugin provider; such a model is also unsupported, and the notice says why. */
+export function irisModelIsPlugin(): boolean {
+    return isPluginModel(irisModelId())
 }
 
 function refresh(key: string): void {

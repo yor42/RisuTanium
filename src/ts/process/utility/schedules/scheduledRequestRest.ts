@@ -8,7 +8,8 @@ import type { ScheduleClaimPort } from './scheduleClaimPort'
  * The request fields of a scheduled run and the contract of the due-entry preparer. A leaf: it imports types only, so the
  * runner and the preparer share one request shape and no runner module is pulled into the preparer.
  *
- * The page runner and the preparer build the same request: one reply, streamed, no tools, no plugins, no JSON extraction. The
+ * The page runner and the preparer build the same request: one reply, streamed, no tools, no JSON extraction. A plugin model is
+ * not blocked here: the page runner reaches its provider, and the preparer refuses a plugin model itself (`needs-plugin`). The
  * preparer adds `previewBody` and a `usageSink`-free copy; nothing else may differ, so a preview is what the runner would send.
  */
 
@@ -35,7 +36,6 @@ export function scheduledRequestRest(input: ScheduledRestInput): PresetRequestRe
         temperatureOverride: input.temperature,
         extractJson: '',
         noJsonSchema: true,
-        blockPlugins: true,
         usagePurpose: input.usagePurpose,
     }
     if (input.usageSink !== undefined) {

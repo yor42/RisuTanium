@@ -210,6 +210,20 @@ describe('IrisModal overlay parts', () => {
         expect(outline(target)).toBe('modal-iris(modal-close modal-action modal-frame(modal-action modal-title modal-body(modal-text modal-text) modal-controls(modal-field modal-action)))')
     })
 
+    test('a plugin model shows the plugin notice in the same text part', async () => {
+        const target = await mountIris({ subModel: 'pluginmodel:::probe' })
+        const notice = byText(target, 'div', language.iris.pluginModelNoTools)
+        expect(partOf(notice)).toBe('modal-text')
+        expect(notice.parentElement).toBe(dialogueOf(target))
+        expect(target.textContent).not.toContain(language.iris.unsupportedModel)
+    })
+
+    test('guard: another unsupported format shows no plugin notice', async () => {
+        const target = await mountIris({ subModel: 'unsupported-model' })
+        expect(target.textContent).toContain(language.iris.unsupportedModel)
+        expect(target.textContent).not.toContain(language.iris.pluginModelNoTools)
+    })
+
     test('acceptance: the backlog panel carries the header, Reset, close, list, line and its texts', async () => {
         const target = await mountIris()
         await openBacklog(target)

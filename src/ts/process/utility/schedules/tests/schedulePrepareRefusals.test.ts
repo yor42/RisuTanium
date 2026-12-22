@@ -148,6 +148,26 @@ describe('A2-T1 the refusals, one row each', () => {
         expect(await prepare()).toEqual(final('needs-plugin'))
     })
 
+    test('S2 needs-plugin: a preset on the Plugin Legacy model is accepted by the real resolve and refused by the preparer', async () => {
+        await ready({ presetExtra: { model: 'custom' } })
+        expect(await prepare()).toEqual(final('needs-plugin'))
+        expect(rig.request).not.toHaveBeenCalled()
+    })
+
+    test('S2 needs-plugin: a preset on a registered plugin provider model is accepted by the real resolve and refused by the preparer', async () => {
+        const { customV3ProviderMetaStore } = await import('src/ts/plugins/apiV3/v3.svelte')
+        const { getModelInfo } = await import('src/ts/model/modellist')
+        const base = getModelInfo('some-unknown-model')
+        customV3ProviderMetaStore.push({ ...base, id: 'pluginmodel:::sched', name: 'sched', shortName: 'sched', fullName: 'sched', internalID: 'pluginmodel:::sched', format: LLMFormat.Plugin })
+        try {
+            await ready({ presetExtra: { model: 'pluginmodel:::sched' } })
+            expect(await prepare()).toEqual(final('needs-plugin'))
+            expect(rig.request).not.toHaveBeenCalled()
+        } finally {
+            customV3ProviderMetaStore.length = 0
+        }
+    })
+
     test('format: Claude batching posts elsewhere after the preview point', async () => {
         await ready({ format: 'anthropic' })
         p.db.claudeBatching = true

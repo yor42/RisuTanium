@@ -13,6 +13,7 @@
         requestCloseIris,
         irisCloseAsking,
         continueIris,
+        irisModelIsPlugin,
         irisModelUnsupported,
         irisSession,
         resetIris,
@@ -43,6 +44,7 @@
     let userInputEl = $state<HTMLInputElement | null>(null);
 
     const isUnsupportedModel = $derived(irisModelUnsupported());
+    const isPluginModelSelected = $derived(irisModelIsPlugin());
     const ready = $derived(irisSession.status === "ready");
     // The novel view is Iris's own skin: with the plain assistant a stored "novel" view shows the sheet instead.
     const novel = $derived(irisStore.view === "novel" && irisPersonaOf(DBState.db) === "iris");
@@ -470,7 +472,7 @@
                 {/if}
                 {#if isUnsupportedModel}
                     <div class="mt-2 rounded-md border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text">
-                        {language.iris.unsupportedModel}
+                        {isPluginModelSelected ? language.iris.pluginModelNoTools : language.iris.unsupportedModel}
                     </div>
                 {/if}
                 {#if irisSession.status === "failed"}

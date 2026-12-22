@@ -64,11 +64,11 @@ afterEach(() => {
 })
 
 describe('scheduledRequestRest', () => {
-    test('is one streamed reply with no tools, no plugins and no JSON extraction', () => {
+    test('S1 is one streamed reply with no tools and no JSON extraction, and does not block plugin models', () => {
         const loop = { rounds: 1, maxRounds: 1 } as never
         expect(scheduledRequestRest({ formated: [], maxTokens: 500, temperature: 0.4, toolLoop: loop, usagePurpose: 'utility' })).toEqual({
             formated: [], bias: {}, tools: [], toolLoop: loop, noMultiGen: true, useStreaming: true, forceStreaming: true, maxTokens: 500,
-            temperatureOverride: 0.4, extractJson: '', noJsonSchema: true, blockPlugins: true, usagePurpose: 'utility',
+            temperatureOverride: 0.4, extractJson: '', noJsonSchema: true, usagePurpose: 'utility',
         })
     })
 
