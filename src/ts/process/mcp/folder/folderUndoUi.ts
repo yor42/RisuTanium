@@ -114,8 +114,11 @@ export function grantRefusalLine(reason: PrecheckRefusal | ExecuteRefusal): Undo
     return sentence(language.utility.workspaces[GRANT_UNDO_REFUSAL_KEY[reason]])
 }
 
-/** The open failures that mean the grant itself is gone: its access can no longer be used by this assistant. */
-const GRANT_GONE_CODES: readonly FolderCode[] = ['not-consented', 'grant-expired', 'root-revoked', 'once-used']
+/**
+ * The open failures that mean the grant itself is gone: its access can no longer be used by this assistant. It holds the
+ * engine's consent-lost codes, so the same state reads the same at open as at pre-check and execution.
+ */
+const GRANT_GONE_CODES: readonly FolderCode[] = ['not-consented', 'grant-expired', 'bad-handle', 'no-right', 'identity-changed', 'root-revoked', 'once-used']
 
 /**
  * The line of an undo run that did not open a handle for the grant. `code` is the open's failure (or the grant's own refusal);

@@ -249,6 +249,20 @@ describe('the undo run of a grant pre-check and of its execution (T20)', () => {
         expect(controller.panel).toBeNull()
     })
 
+    test('a run limit at the execution open is not a lost access: the ticket is cancelled with the workspace words', async () => {
+        h.precheck.mockResolvedValue(CHOOSE)
+        const controller = createFolderUndoController(() => { })
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
+        replies.folder_run_open = { run: 'rz', handles: [], refused: [{ grant: GRANT, code: 'run-limit' }] }
+
+        await controller.choose('skip')
+
+        expect(h.execute).not.toHaveBeenCalled()
+        expect(h.cancel).toHaveBeenCalledWith(TICKET)
+        expect(controller.lines).toEqual([refusalLine('expired')])
+        expect(controller.panel).toBeNull()
+    })
+
     test('a failed close is logged and does not change the outcome', async () => {
         replies.folder_run_close = new RejectWith('io')
         const controller = createFolderUndoController(() => { })

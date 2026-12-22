@@ -63,8 +63,9 @@
         onundoable(listed.some((item) => item.undoable === 'yes'))
     }
 
-    // A new listing starts when the grant row changes, after any undo (this row's or another surface's) and when a run of the subject starts or ends. The run
-    // count and the grant snapshot are read here because they are reactive before the engine modules load; the latest wins.
+    // A new listing starts when the grant row changes, after any undo (this row's or another surface's) and when a run of
+    // the subject starts or ends. The run count and the grant snapshot are read here because they are reactive before the
+    // engine modules load; the latest wins.
     $effect(() => {
         void row.id
         void row.state

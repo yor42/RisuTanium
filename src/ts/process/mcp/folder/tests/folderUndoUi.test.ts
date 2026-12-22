@@ -149,7 +149,7 @@ describe('card and list words', () => {
 
 describe('the line of an undo run that gave no handle', () => {
     test('(NR) only a gone grant is a lost access; a missing folder and other failures keep the workspace words', () => {
-        for (const code of ['not-consented', 'grant-expired', 'root-revoked', 'once-used'] as const) {
+        for (const code of ['not-consented', 'grant-expired', 'bad-handle', 'no-right', 'identity-changed', 'root-revoked', 'once-used'] as const) {
             expect(grantOpenFailureLine(code)).toEqual(grantRefusalLine('not-consented'))
         }
         expect(grantOpenFailureLine(undefined)).toEqual(grantRefusalLine('not-consented'))
