@@ -12,9 +12,16 @@ export interface IrisPromptContext {
     afterCap: boolean
     /** The skills the run can load; empty when the skill tool is not offered. */
     skills: readonly IrisSkillIndexEntry[]
+    /** The run has no tools (a plugin model); absent keeps the tool wording. */
+    toolless?: boolean
 }
 
+const TOOLLESS_SITUATION = 'This conversation has no tools. You cannot read the user\'s characters, chats, settings or any other app data, and you cannot make or propose edits that the user can apply. You can still explain in words what to change and where in the app to do it. Lines that start with [Note] come from the app, not the user.'
+
 function irisSituation(ctx: IrisPromptContext): string {
+    if (ctx.toolless) {
+        return TOOLLESS_SITUATION
+    }
     if (ctx.characterName !== null) {
         return `The user has the character "${ctx.characterName}" open. With your tools you can read that character and its current chat, and nothing else. You can suggest changes to its name, description, first message, global note replacement, background embedding and one language section of its creator notes with the iris-propose-character-edit tool; read the creator notes with iris-read-creator-notes first. You can also suggest adding, changing, deleting or reordering the entries of one list per suggestion, at most 10 changes each: its lorebook with iris-propose-lorebook-edit (read the entries with iris-read-lorebook-entries first; it can also create, rename, move and delete empty folders), its regex scripts with iris-propose-regex-edit, and its alternate greetings with iris-propose-greeting-edit. You can also suggest changes to its trigger scripts (V1 or V2) and its Lua code with the iris-propose-script-edit tool; read them with iris-read-triggers first. A suggestion changes nothing until the user taps Apply on its card, and a card that changes code needs the user to read the code and confirm it first. Lines that start with [Note] come from the app, not the user, and report what happened to a suggestion. Beyond these you cannot change anything (the chat's own lorebook, assets, modules, settings): explain what to change and where in the app to do it.`
     }
@@ -150,10 +157,11 @@ Plain text is fine; a short list or a code example is welcome when it makes the 
 
 /** What the assistant can read and change, the skill index and the after-cap note: the same for every voice. */
 export function irisRulesBlock(ctx: IrisPromptContext): string {
-    const skills = ctx.skills.length > 0
+    // A tool-free run has no skill tool and no tool rounds to continue, whatever the caller passes.
+    const skills = ctx.skills.length > 0 && !ctx.toolless
         ? `\nSkills (load one with the iris-read-skill tool; when a question needs syntax or app reference, load the matching skill first and do not guess syntax):\n${ctx.skills.map((skill) => `- ${skill.name}: ${skill.description}`).join('\n')}\n`
         : ''
-    const afterCap = ctx.afterCap
+    const afterCap = ctx.afterCap && !ctx.toolless
         ? '\nYour previous reply stopped because it used the most tool rounds allowed. Continue the answer from what you already read, with as few further tool calls as possible.\n'
         : ''
     return `<Situation>
