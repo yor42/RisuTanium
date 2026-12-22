@@ -358,3 +358,56 @@ describe('the prompt through the alert pipeline', () => {
         expect(value).toBe('deny')
     })
 })
+
+describe('the Stop button of a tool approval (#2560)', () => {
+    const shown = (): alertData => get(alertStore)
+
+    test('R: a card made with a stop option shows Stop, and the stop answer runs onStop once and denies', async () => {
+        const onStop = vi.fn()
+        const out = alertToolApproval(VIEW, { stop: { label: 'Stop reply', onStop } })
+        let value: string | undefined
+        void out.then((answer) => { value = answer })
+        expect((shown() as alertData).toolApproval?.stopLabel).toBe('Stop reply')
+
+        const target = mountPrompt(shown().toolApproval as ToolApprovalView, (message) => alertStore.set({ type: 'none', msg: message }))
+        expect(button(target, 'Stop reply')).toBeDefined()
+        await vi.advanceTimersByTimeAsync(ANSWER_GUARD_MS + 1)
+        button(target, 'Stop reply')!.click()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(value).toBe('deny')
+        expect(onStop).toHaveBeenCalledTimes(1)
+    })
+
+    test('C: no stop option, no button; Back and Deny never run onStop; a failing onStop still denies', async () => {
+        const plain = mountPrompt(VIEW)
+        expect(plain.querySelector('[data-tool-approval-stop]')).toBeNull()
+
+        const onStop = vi.fn()
+        const backed = alertToolApproval(VIEW, { stop: { label: 'Stop reply', onStop } })
+        let value: string | undefined
+        void backed.then((answer) => { value = answer })
+        dispatchBack()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(value).toBe('deny')
+        expect(onStop).not.toHaveBeenCalled()
+
+        const failing = alertToolApproval(VIEW, { stop: { label: 'Stop reply', onStop: () => { throw new Error('hook') } } })
+        let second: string | undefined
+        void failing.then((answer) => { second = answer })
+        await vi.advanceTimersByTimeAsync(ANSWER_GUARD_MS + 1)
+        alertStore.set({ type: 'none', msg: 'stop' })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(second).toBe('deny')
+    })
+
+    test('C: a stop answer to a card with no stop option is a denial', async () => {
+        const out = alertToolApproval(VIEW)
+        let value: string | undefined
+        void out.then((answer) => { value = answer })
+        await vi.advanceTimersByTimeAsync(ANSWER_GUARD_MS + 1)
+        alertStore.set({ type: 'none', msg: 'stop' })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(value).toBe('deny')
+    })
+})
