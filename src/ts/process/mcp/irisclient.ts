@@ -2,12 +2,14 @@ import { MCPClientLike } from './internalmcp'
 import type { MCPTool, RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
 import type { ToolLoopState } from '../request/toolLoop'
-import { irisIdNamesTarget, irisTargetOf, resolveIrisTargetCharacter } from '../../iris/irisTarget'
-import { readIrisSkill } from '../../iris/irisSkills'
-import { irisProposalSinkOf } from '../../iris/irisProposalSink'
-import { callIrisListTool, irisListToolDefs, isIrisListTool } from '../../iris/irisListTools'
+import { irisIdNamesTarget, irisTargetOf, registerIrisCharacterLookup, resolveIrisTargetCharacter } from '../../iris/irisTarget'
+import { irisSkillIndex, readIrisSkill } from '../../iris/irisSkills'
+import { irisProposalSinkOf, irisSinkRefusalText } from '../../iris/irisProposalSink'
+import { callIrisListTool, IRIS_LIST_PROPOSE_TOOLS, IRIS_READ_LORE_TOOL, irisListToolDefs, isIrisListTool } from '../../iris/irisListTools'
 import { IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_TRIGGERS_TOOL, PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL, proposeScript, readTriggers } from '../../iris/irisScriptTools'
 import { languageName, notesLanguages } from '../../studio/edit/creatorNotesLanguages'
+import { interceptorsSuppressed } from '../request/interceptorSuppression'
+import { currentTargetOf, isAppDataRun, stillAllowed } from './appdata/appDataRun'
 
 export const IRIS_URL = 'internal:iris'
 
@@ -115,9 +117,53 @@ export async function irisToolList(withCharacter: boolean): Promise<MCPTool[]> {
     return [...IRIS_READ_TOOLS.flatMap((name) => listed.filter((tool) => tool.name === name).map(boundCopy)), notes, readTriggersTool, propose, ...irisListToolDefs(), proposeScriptTool, skill]
 }
 
+/** The tools a Hybrid app-data run offers beside the app-data reads: the skill tool, the five propose tools and the two fallback reads. */
+const HYBRID_TOOL_NAMES: readonly string[] = [
+    IRIS_SKILL_TOOL, IRIS_PROPOSE_TOOL, ...IRIS_LIST_PROPOSE_TOOLS, IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_LORE_TOOL, IRIS_READ_TRIGGERS_TOOL,
+]
+
+/** Where a Hybrid description sends the model to read what the Iris sheet's risuaccess reads give: the app-data read tool. */
+const HYBRID_READ_WORDING: readonly (readonly [string, string])[] = [
+    ['risu-get-character-regex-scripts', 'app_read (part regex)'],
+    ['risu-get-character-info', 'app_read (part greetings)'],
+    ['risu-list-character-lorebooks', 'app_read (part lorebook)'],
+    [IRIS_CREATOR_NOTES_TOOL, 'app_read (part creator_notes)'],
+]
+
+function hybridWording(value: unknown): unknown {
+    if (typeof value === 'string') {
+        return HYBRID_READ_WORDING.reduce((text, [from, to]) => text.split(from).join(to), value)
+    }
+    if (Array.isArray(value)) {
+        return value.map(hybridWording)
+    }
+    if (isRecord(value)) {
+        return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, hybridWording(inner)]))
+    }
+    return value
+}
+
+/**
+ * Fresh copies of the tools a Hybrid app-data run offers (synchronous; never loads the risuaccess client, so no
+ * `internal:risuai` tool is reachable). Every "read X first" sentence names only `app_read` parts or the two fallback reads
+ * that are offered with them; the skill tool's description carries the skill index.
+ */
+export function hybridIrisTools(): MCPTool[] {
+    const skill: MCPTool = JSON.parse(JSON.stringify(SKILL_TOOL))
+    const listing = irisSkillIndex().map((entry) => `${entry.name}: ${entry.description}`).join('; ')
+    skill.description = `${skill.description} Skills: ${listing}.`
+    return [skill, ...[PROPOSE_TOOL, ...irisListToolDefs(), PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL].map((tool): MCPTool => {
+        const copy: MCPTool = JSON.parse(JSON.stringify(tool))
+        return { ...copy, description: String(hybridWording(copy.description)), inputSchema: hybridWording(copy.inputSchema) }
+    })]
+}
+
 function refusal(text: string): RPCToolCallContent[] {
     return [{ type: 'text', text: `Error: ${text}` }]
 }
+
+/** The loops whose character lookup is registered; one registration per loop. */
+const lookupsRegistered = new WeakSet<ToolLoopState>()
 
 /**
  * The client of the Iris assistant. A call reaches `internal:risuai` only through the run's target: the model's
@@ -142,7 +188,7 @@ export class IrisClient extends MCPClientLike {
         if (!target) {
             return refusal('No character is open for this conversation, so there is nothing to read.')
         }
-        const owner = resolveIrisTargetCharacter(target)
+        const owner = resolveIrisTargetCharacter(target, ctx)
         if (!owner) {
             return refusal('The open chat is not a character that can be read now.')
         }
@@ -169,7 +215,7 @@ export class IrisClient extends MCPClientLike {
             return refusal('suggestions are not available in this run')
         }
         const { parseProposalArgs, snapshotProposal } = await import('../../iris/irisProposal')
-        const owner = resolveIrisTargetCharacter(target)
+        const owner = resolveIrisTargetCharacter(target, ctx)
         if (!owner) {
             return refusal('The open chat is not a character that can be changed now.')
         }
@@ -182,14 +228,51 @@ export class IrisClient extends MCPClientLike {
             return refusal(snapshot.error)
         }
         const proposal = snapshot.proposal
-        if (!sink(proposal)) {
-            return refusal('the suggestion was not shown to the user, so nothing is pending. Do not assume it was shown.')
+        const shown = sink(proposal, { tool: IRIS_PROPOSE_TOOL, args })
+        if (!shown) {
+            return refusal(irisSinkRefusalText(sink.sizeRefused?.() === true))
         }
         const labels = proposal.changes.map((change) => change.label).join(', ')
         return [{ type: 'text', text: `Shown to the user as a suggestion card for "${proposal.characterName}": ${labels}. Nothing has changed; the user applies or discards it and you will see the outcome as a [Note] line.` }]
     }
 
+    /**
+     * A call on an app-data run: one admission for every Iris tool. The run must skip plugin interceptors and still be
+     * allowed, and the tool must be one a Hybrid run is offered (so `risu-get-*` and the creator-notes read are refused).
+     * The run's target is read through its latch once, and the run's character lookup is registered, before the tool runs.
+     * The text of the reads and the propose results passes through the run's redactor; a private character is not read.
+     */
+    private async callOnAppData(loop: ToolLoopState, toolName: string, args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
+        const owners = await import('./appdata/appDataOwner')
+        if (!interceptorsSuppressed(loop.signal) || !stillAllowed(loop) || !HYBRID_TOOL_NAMES.includes(toolName)) {
+            return refusal(`Iris cannot use ${toolName}.`)
+        }
+        const target = currentTargetOf(loop)
+        if (!lookupsRegistered.has(loop)) {
+            lookupsRegistered.add(loop)
+            registerIrisCharacterLookup(loop, owners.characterIdLookup(loop))
+        }
+        const owner = target === null ? null : resolveIrisTargetCharacter(target, ctx)
+        if (toolName === IRIS_SKILL_TOOL) {
+            return await this.dispatch(toolName, args, ctx)
+        }
+        if ((toolName === IRIS_READ_LORE_TOOL || toolName === IRIS_READ_TRIGGERS_TOOL) && owner?.license === 'private') {
+            return refusal('This character cannot be read from Iris.')
+        }
+        const result = await this.dispatch(toolName, args, ctx)
+        const redact = owners.appDataRedactorFor(owner)
+        return result.map((part) => (part.type === 'text' ? { ...part, text: redact(part.text) } : part))
+    }
+
     async callTool(toolName: string, args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
+        const loop = ctx?.toolLoop
+        if (isAppDataRun(loop)) {
+            return await this.callOnAppData(loop, toolName, args, ctx)
+        }
+        return await this.dispatch(toolName, args, ctx)
+    }
+
+    private async dispatch(toolName: string, args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
         if (toolName === IRIS_SKILL_TOOL) {
             return [{ type: 'text', text: readIrisSkill(args, ctx?.toolLoop) }]
         }
@@ -215,7 +298,7 @@ export class IrisClient extends MCPClientLike {
         if (!target) {
             return refusal('No character is open for this conversation, so there is nothing to read.')
         }
-        const owner = resolveIrisTargetCharacter(target)
+        const owner = resolveIrisTargetCharacter(target, ctx)
         if (!owner || target.kind !== 'character') {
             return refusal('The open chat is not a character that can be read now.')
         }

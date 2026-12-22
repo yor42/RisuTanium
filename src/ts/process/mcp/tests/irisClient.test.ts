@@ -43,7 +43,12 @@ import { DBState, selIdState } from 'src/ts/stores.svelte'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { createRunSubject, originOf, type RunSubject } from 'src/ts/process/chatOrigin'
 import { newToolLoop } from 'src/ts/process/request/toolLoop'
-import { irisTargetFromSubject, registerIrisTarget } from 'src/ts/iris/irisTarget'
+import { irisTargetFromSubject, registerIrisTarget, type IrisTarget } from 'src/ts/iris/irisTarget'
+import { registerIrisProposalSink, irisSinkRefusalText } from 'src/ts/iris/irisProposalSink'
+import { createIrisCardSink } from 'src/ts/iris/irisCardSink'
+import type { IrisAnyProposal } from 'src/ts/iris/irisProposal'
+import { suppressInterceptorsFor } from 'src/ts/process/request/interceptorSuppression'
+import { registerAppDataRun, type AppDataRunInput } from '../appdata/appDataRun'
 import { RisuAccessClient } from '../risuaccess'
 import { IRIS_READ_TOOLS, IrisClient, irisToolList } from '../irisclient'
 
@@ -227,5 +232,163 @@ describe('the Iris client binding', () => {
         const result = textOf(await new IrisClient().callTool('iris-read-skill', { name: 'cbs-basics' }, {}))
         expect(result).toContain('CBS')
         expect(accessSpy).not.toHaveBeenCalled()
+    })
+})
+
+/** An app-data run as the engine registers it: interceptors skipped, the run registered, a sink spy on the loop. */
+function appDataLoop(target: IrisTarget | null, input: Partial<AppDataRunInput> = {}) {
+    const toolLoop = newToolLoop(new AbortController().signal)
+    suppressInterceptorsFor(toolLoop.signal)
+    registerAppDataRun(toolLoop, { target, ...input })
+    const sink = vi.fn((_proposal: IrisAnyProposal, _origin?: { tool: string, args: unknown }) => true)
+    registerIrisProposalSink(toolLoop, sink)
+    return { toolLoop, sink }
+}
+
+const SECRET = 'sk-conn-0123456789abcdefKEY1'
+
+describe('E3b the Iris tools on an app-data run', () => {
+    test('T3 a run revoked before the call refuses the proposal and the sink is not called', async () => {
+        const { toolLoop, sink } = appDataLoop(irisTargetFromSubject(subjectOf(0)), { allowed: () => false })
+        const result = textOf(await new IrisClient().callTool('iris-propose-character-edit', { description: 'new' }, { toolLoop }))
+        expect(result).toMatch(/^Error: /)
+        expect(sink).not.toHaveBeenCalled()
+    })
+
+    test('T3 a run that is still allowed hands the proposal to the sink with the tool and the arguments', async () => {
+        const { toolLoop, sink } = appDataLoop(irisTargetFromSubject(subjectOf(0)), { allowed: () => true })
+        const result = textOf(await new IrisClient().callTool('iris-propose-character-edit', { description: 'new' }, { toolLoop }))
+        expect(result).toContain('Shown to the user')
+        expect(sink).toHaveBeenCalledTimes(1)
+        expect(sink.mock.calls[0][1]).toEqual({ tool: 'iris-propose-character-edit', args: { description: 'new' } })
+        expect((DBState.db.characters[0] as { desc?: string }).desc).toBe('desc of cha-a')
+    })
+
+    test('F1 a size refusal tells the model to suggest less, a count-limit refusal keeps the not-shown text, and nothing is stored', async () => {
+        const run = async (over: { limit: number, storedPending: number }, description: string) => {
+            const { toolLoop } = appDataLoop(irisTargetFromSubject(subjectOf(0)))
+            const held = createIrisCardSink({ ...over, turnBytesLimit: 16384, signal: toolLoop.signal, allowed: () => true })
+            registerIrisProposalSink(toolLoop, held.sink)
+            const result = textOf(await new IrisClient().callTool('iris-propose-character-edit', { description }, { toolLoop }))
+            return { result, held }
+        }
+        const size = await run({ limit: 3, storedPending: 0 }, 'x'.repeat(10 * 1024))
+        expect(size.result).toBe(`Error: ${irisSinkRefusalText(true)}`)
+        expect(size.result).not.toMatch(/not shown/)
+        expect(size.held.items()).toEqual([])
+        const count = await run({ limit: 1, storedPending: 1 }, 'new')
+        expect(count.result).toMatch(/not shown to the user/)
+        expect(count.result).not.toMatch(/too large/)
+        expect(count.held.items()).toEqual([])
+    })
+
+    test('F1 an oversized list proposal and an oversized script proposal each get the size text from the card sink, and nothing is stored', async () => {
+        const big = 'x'.repeat(10 * 1024)
+        const cases: [string, Record<string, unknown>][] = [
+            ['iris-propose-lorebook-edit', { changes: [{ op: 'add', comment: 'n', content: big }] }],
+            ['iris-propose-script-edit', { lua: big }],
+        ]
+        for (const [tool, args] of cases) {
+            install([{ ...character('cha-a', 'Alice'), triggerscript: [{ comment: '', type: 'start', conditions: [], effect: [{ type: 'triggerlua', code: 'x = 1' }] }] }])
+            const { toolLoop } = appDataLoop(irisTargetFromSubject(subjectOf(0)))
+            const held = createIrisCardSink({ limit: 3, storedPending: 0, turnBytesLimit: 16384, signal: toolLoop.signal, allowed: () => true })
+            registerIrisProposalSink(toolLoop, held.sink)
+            const result = textOf(await new IrisClient().callTool(tool, args, { toolLoop }))
+            expect(result, tool).toBe(`Error: ${irisSinkRefusalText(true)}`)
+            expect(held.items(), tool).toEqual([])
+        }
+    })
+
+    test('T3 a loop whose interceptors are not suppressed is not an app-data run and refuses the proposal', async () => {
+        const toolLoop = newToolLoop(new AbortController().signal)
+        registerAppDataRun(toolLoop, { target: irisTargetFromSubject(subjectOf(0)) })
+        const sink = vi.fn(() => true)
+        registerIrisProposalSink(toolLoop, sink)
+        const result = textOf(await new IrisClient().callTool('iris-propose-character-edit', { description: 'new' }, { toolLoop }))
+        expect(result).toMatch(/^Error: /)
+        expect(sink).not.toHaveBeenCalled()
+    })
+
+    test('T4 a dropped initial target refuses the proposal with no read in between', async () => {
+        const { toolLoop, sink } = appDataLoop(irisTargetFromSubject(subjectOf(0)), { targetHeld: () => false })
+        const result = textOf(await new IrisClient().callTool('iris-propose-character-edit', { description: 'new' }, { toolLoop }))
+        expect(result).toMatch(/^Error: No character is open/)
+        expect(sink).not.toHaveBeenCalled()
+    })
+
+    test('T22 risu-get tools and the creator-notes read are refused on an app-data run and never reach RisuAccess', async () => {
+        const { toolLoop } = appDataLoop(irisTargetFromSubject(subjectOf(0)))
+        const client = new IrisClient()
+        for (const name of ['risu-get-character-info', 'risu-get-chat-history', 'iris-read-creator-notes', 'risu-set-character-info']) {
+            expect(textOf(await client.callTool(name, { id: '', fields: ['name'] }, { toolLoop })), name).toMatch(/^Error: /)
+        }
+        expect(accessSpy).not.toHaveBeenCalled()
+    })
+
+    test('T18 a character-id target resolves only when listable, sole, resident and in scope', async () => {
+        const args = { description: 'new' }
+        const proposeOn = async (chaId: string, characters: unknown[]) => {
+            install(characters)
+            const { toolLoop, sink } = appDataLoop({ kind: 'character-id', chaId })
+            const result = textOf(await new IrisClient().callTool('iris-propose-character-edit', args, { toolLoop }))
+            return { result, sink }
+        }
+        const valid = await proposeOn('cha-a', [character('cha-a', 'Alice')])
+        expect(valid.result).toContain('Shown to the user')
+        expect(valid.sink).toHaveBeenCalledTimes(1)
+        for (const [label, characters] of [
+            ['trashed', [{ ...character('cha-a', 'Alice'), trashTime: 1 }]],
+            ['twin', [character('cha-a', 'Alice'), character('cha-a', 'Alice')]],
+            ['cold', [{ ...character('cha-a', 'Alice'), coldstorage: 'unit-1' }]],
+            ['group', [{ ...character('cha-a', 'Alice'), type: 'group' }]],
+        ] as const) {
+            const refused = await proposeOn('cha-a', [...characters])
+            expect(refused.result, label).toMatch(/^Error: /)
+            expect(refused.sink, label).not.toHaveBeenCalled()
+        }
+    })
+
+    test('T18 the lookup refuses a listable character outside the run\'s scope', async () => {
+        const { characterIdLookup } = await import('../appdata/appDataOwner')
+        install([character('cha-a', 'Alice'), character('cha-b', 'Bob')])
+        const { toolLoop } = appDataLoop({ kind: 'character-id', chaId: 'cha-a' })
+        const lookup = characterIdLookup(toolLoop)
+        expect(lookup('cha-a')?.chaId).toBe('cha-a')
+        expect(lookup('cha-b')).toBeNull()
+    })
+
+    test('T-ID a character-id target on a loop with no app-data registration is refused', async () => {
+        const toolLoop = newToolLoop(new AbortController().signal)
+        registerIrisTarget(toolLoop, { kind: 'character-id', chaId: 'cha-a' })
+        registerIrisProposalSink(toolLoop, () => true)
+        expect(textOf(await new IrisClient().callTool('iris-propose-character-edit', { description: 'new' }, { toolLoop }))).toMatch(/^Error: /)
+    })
+
+    test('T23 the lorebook read redacts a configured key, and a private character is refused', async () => {
+        const lore = [{ key: 'k', comment: 'entry', content: `token ${SECRET} here`, mode: 'normal', insertorder: 100, alwaysActive: false, selective: false, secondkey: '' }]
+        install([{ ...character('cha-a', 'Alice'), globalLore: lore }])
+        ;(DBState.db as unknown as { connections: unknown[] }).connections = [{ key: SECRET }]
+        const { toolLoop } = appDataLoop(irisTargetFromSubject(subjectOf(0)))
+        const read = textOf(await new IrisClient().callTool('iris-read-lorebook-entries', { indexes: [0] }, { toolLoop }))
+        expect(read).toContain('token')
+        expect(read).not.toContain(SECRET)
+        install([{ ...character('cha-a', 'Alice'), globalLore: lore, license: 'private' }])
+        const priv = appDataLoop(irisTargetFromSubject(subjectOf(0)))
+        expect(textOf(await new IrisClient().callTool('iris-read-lorebook-entries', { indexes: [0] }, { toolLoop: priv.toolLoop }))).toMatch(/^Error: /)
+    })
+
+    test('T23b a list refusal that names a row holding a configured key is redacted on an app-data run, and unchanged on a sheet loop', async () => {
+        const lore = [{ key: 'k', comment: `named ${SECRET}`, content: 'c', mode: 'normal', insertorder: 100, alwaysActive: false, selective: false, secondkey: '' }]
+        install([{ ...character('cha-a', 'Alice'), globalLore: lore }])
+        ;(DBState.db as unknown as { connections: unknown[] }).connections = [{ key: SECRET }]
+        const args = { changes: [{ op: 'change', index: 0, name: 'wrong', comment: 'renamed' }] }
+        const { toolLoop } = appDataLoop(irisTargetFromSubject(subjectOf(0)))
+        const redacted = textOf(await new IrisClient().callTool('iris-propose-lorebook-edit', args, { toolLoop }))
+        expect(redacted).toMatch(/^Error: /)
+        expect(redacted).toContain('is named')
+        expect(redacted).not.toContain(SECRET)
+        const sheet = registeredLoop(subjectOf(0))
+        registerIrisProposalSink(sheet.toolLoop, () => true)
+        expect(textOf(await new IrisClient().callTool('iris-propose-lorebook-edit', args, sheet))).toContain(SECRET)
     })
 })

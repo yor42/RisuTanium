@@ -6,7 +6,8 @@ import { REMIND_TOOL, REMIND_URL } from '../mcp/remindclient'
 import { DELEGATE_TOOL, DELEGATE_URL } from '../mcp/delegateclient'
 import { FOLDER_GRANT_TOOLS, FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS } from '../mcp/folderclient'
 import { FOLDER_GRANT_ARG, folderToolRightsAllow } from '../mcp/folder/folderApproval'
-import { APPDATA_READ_TOOLS, APPDATA_TOOLS, APPDATA_URL } from '../mcp/appdata/appDataClient'
+import { APPDATA_OPEN_TOOL, APPDATA_READ_TOOLS, APPDATA_TOOLS, APPDATA_URL } from '../mcp/appdata/appDataClient'
+import { hybridIrisTools, IRIS_URL } from '../mcp/irisclient'
 import type { RunSkill } from './library/runSkills'
 
 /** The client URL of the workspace tools. */
@@ -58,7 +59,7 @@ export type AdvertisedFor = {
  * with a workspace. `read_skill` is added only for a workspace with
  * at least one enabled library skill; the decision uses the passed list (config and records), never skill text.
  */
-export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean, checklist?: boolean, remind?: boolean, delegate?: boolean, readOnly?: boolean, appData?: boolean, grants?: ToolLoopGrants | null }): AdvertisedFor {
+export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean, checklist?: boolean, remind?: boolean, delegate?: boolean, readOnly?: boolean, appData?: boolean, propose?: boolean, grants?: ToolLoopGrants | null }): AdvertisedFor {
     // A read-only request (a sub-task) is offered the pure tools alone, and only without a workspace: no checklist, delegation,
     // workspace, folder, script or server tool, whatever else the input asks for.
     if (input.readOnly === true) {
@@ -67,9 +68,19 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
     }
     const checklistTools: AdvertisedTool[] = input.checklist === true ? [{ ...CHECKLIST_TOOL, mcpURL: CHECKLIST_URL }] : []
     // `appData` (default off; only a run registered as an app-data run sets it) adds the five read tools after the other tools of either kind
-    // of run, never in a read-only request. `app_open_character` stays unadvertised, so a run cannot move its own target.
+    // of run, never in a read-only request. `propose` (honoured only with `appData`) adds the Hybrid suggestion tools and
+    // `app_open_character` after them, exactly together: the open tool is never offered without the chip that lets the person
+    // see where it leads, and never to a run that cannot suggest.
     const appDataTools: AdvertisedTool[] = input.appData === true
-        ? APPDATA_TOOLS.filter((tool) => APPDATA_READ_TOOLS.includes(tool.name)).map((tool) => ({ ...tool, mcpURL: APPDATA_URL }))
+        ? [
+            ...APPDATA_TOOLS.filter((tool) => APPDATA_READ_TOOLS.includes(tool.name)).map((tool) => ({ ...tool, mcpURL: APPDATA_URL })),
+            ...(input.propose === true
+                ? [
+                    ...hybridIrisTools().map((tool) => ({ ...tool, mcpURL: IRIS_URL })),
+                    ...APPDATA_TOOLS.filter((tool) => tool.name === APPDATA_OPEN_TOOL).map((tool) => ({ ...tool, mcpURL: APPDATA_URL })),
+                ]
+                : []),
+        ]
         : []
     // The grant tools of a run that holds assistant folder grants (never a read-only request, which returned above). Without a
     // workspace folder they follow the other tools; a workspace folder's own tools win and grants add none (they are never both held).

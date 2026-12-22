@@ -49,16 +49,80 @@ describe('T-ADV1 the flag', () => {
     })
 })
 
+const HYBRID_NAMES = [
+    'iris-read-skill', 'iris-propose-character-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit',
+    'iris-propose-script-edit', 'iris-read-lorebook-entries', 'iris-read-triggers',
+]
+
+function stringsOf(value: unknown): string[] {
+    if (typeof value === 'string') {
+        return [value]
+    }
+    if (Array.isArray(value)) {
+        return value.flatMap(stringsOf)
+    }
+    if (typeof value === 'object' && value !== null) {
+        return Object.values(value).flatMap(stringsOf)
+    }
+    return []
+}
+
+describe('T1 and T27 the propose set', () => {
+    test('propose with appData adds the eight Iris tools and the open tool, after the five reads, and nothing from risuaccess', () => {
+        const base = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true })
+        const proposed = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true, propose: true })
+        const added = proposed.tools.slice(base.tools.length)
+        expect(added.filter((tool) => tool.mcpURL === 'internal:iris').map((tool) => tool.name).sort()).toEqual([...HYBRID_NAMES].sort())
+        expect(added.filter((tool) => tool.mcpURL === 'internal:appdata').map((tool) => tool.name)).toEqual(['app_open_character'])
+        expect(added).toHaveLength(HYBRID_NAMES.length + 1)
+        expect(proposed.tools.some((tool) => tool.mcpURL === 'internal:risuai')).toBe(false)
+        expect(proposed.advertised.has(advertisedToolKey('app_open_character', 'internal:appdata'))).toBe(true)
+    })
+
+    test('propose is honoured only with appData and never in a read-only request', () => {
+        for (const input of [{ propose: true }, { appData: false, propose: true }, { appData: true, propose: true, readOnly: true }]) {
+            const { tools } = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, ...input })
+            expect(tools.some((tool) => tool.mcpURL === 'internal:iris' || tool.name === 'app_open_character')).toBe(false)
+        }
+        for (const mode of ['utility', 'hybrid'] as const) {
+            const inWorkspace = advertisedFor({ mode, workspace: { id: 'w1' }, appData: true, propose: true })
+            expect(inWorkspace.tools.filter((tool) => tool.mcpURL === 'internal:iris')).toHaveLength(HYBRID_NAMES.length)
+        }
+    })
+
+    test('T25 every tool name in any string of a Hybrid tool (schema descriptions included) is advertised', () => {
+        const { tools } = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true, propose: true })
+        const advertisedNames = new Set(tools.map((tool) => tool.name))
+        const hybrid = tools.filter((tool) => tool.mcpURL === 'internal:iris')
+        const mentioned = new Set<string>()
+        for (const tool of hybrid) {
+            for (const text of stringsOf(tool)) {
+                for (const match of text.matchAll(/\b(?:iris-(?:read|propose)|risu-(?:get|set|list|add|delete))-[a-z]+(?:-[a-z]+)*\b|\bapp_[a-z_]+\b/g)) {
+                    mentioned.add(match[0])
+                }
+            }
+        }
+        expect(mentioned.size).toBeGreaterThan(0)
+        for (const name of mentioned) {
+            expect(advertisedNames.has(name), name).toBe(true)
+        }
+        expect([...mentioned].some((name) => name.startsWith('risu-'))).toBe(false)
+        expect(mentioned.has('iris-read-creator-notes')).toBe(false)
+    })
+})
+
 describe('T-ADV2 the family is offered only by the send of a run', () => {
     test('the client lists no tool and its constant is exactly the six names', async () => {
         expect(await new AppDataClient().getToolList()).toEqual([])
         expect(APPDATA_TOOLS.map((tool) => tool.name)).toEqual(ALL_NAMES)
     })
 
-    test('T-RUN8 the open tool is never advertised', () => {
-        const { tools, advertised } = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true })
-        expect(tools.some((tool) => tool.name === 'app_open_character')).toBe(false)
-        expect(advertised.has(advertisedToolKey('app_open_character', 'internal:appdata'))).toBe(false)
+    test('T-RUN8 the open tool is never advertised without the propose set', () => {
+        for (const input of [{ appData: true }, { appData: true, propose: false }, { propose: true }, { appData: false, propose: true }]) {
+            const { tools, advertised } = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, ...input })
+            expect(tools.some((tool) => tool.name === 'app_open_character')).toBe(false)
+            expect(advertised.has(advertisedToolKey('app_open_character', 'internal:appdata'))).toBe(false)
+        }
     })
 
     test('only the conversation engine passes the flag, and not as a literal true', () => {

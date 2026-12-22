@@ -37,13 +37,26 @@ export function irisTargetOf(ctx?: { subject?: RunSubject, toolLoop?: ToolLoopSt
     return loop === undefined ? null : (targets.get(loop) ?? null)
 }
 
+/** Finds the live character a chaId names for one run, or null when the run may not use it. */
+export type IrisCharacterLookup = (chaId: string) => character | null
+
+const characterLookups = new WeakMap<ToolLoopState, IrisCharacterLookup>()
+
+/** Registers how `loop` resolves a `character-id` target. Only an app-data run registers one. */
+export function registerIrisCharacterLookup(loop: ToolLoopState, lookup: IrisCharacterLookup): void {
+    characterLookups.set(loop, lookup)
+}
+
 /**
  * The live character the target names, or null when it is gone, is a group, or cannot be resolved now. A `character-id`
- * target has no subject to resolve through, so it fails closed here.
+ * target has no subject to resolve through: it resolves only through the lookup registered on `ctx.toolLoop`, and fails
+ * closed on a loop with none.
  */
-export function resolveIrisTargetCharacter(target: IrisTarget): character | null {
-    if (target.kind !== 'character') {
-        return null
+export function resolveIrisTargetCharacter(target: IrisTarget, ctx?: { toolLoop?: ToolLoopState }): character | null {
+    if (target.kind === 'character-id') {
+        const loop = ctx?.toolLoop
+        const lookup = loop === undefined ? undefined : characterLookups.get(loop)
+        return lookup === undefined ? null : lookup(target.chaId)
     }
     const owner = target.subject.resolve()?.owner
     if (!owner || owner.type === 'group') {

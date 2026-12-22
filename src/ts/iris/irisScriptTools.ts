@@ -7,7 +7,7 @@ import type { MCPTool, RPCToolCallContent } from '../process/mcp/mcplib'
 import type { RunSubject } from '../process/chatOrigin'
 import type { character } from '../storage/database.svelte'
 import type { ToolLoopState } from '../process/request/toolLoop'
-import { irisProposalSinkOf } from './irisProposalSink'
+import { irisProposalSinkOf, irisSinkRefusalText } from './irisProposalSink'
 import { irisIdNamesTarget, irisTargetOf, resolveIrisTargetCharacter, type IrisTarget } from './irisTarget'
 
 export const IRIS_READ_TRIGGERS_TOOL = 'iris-read-triggers'
@@ -78,11 +78,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The target character of the run, or the refusal text for a run that has none or whose `id` names another. */
-function boundOwner(args: unknown, target: IrisTarget | null, none: string): { owner: character } | { error: string } {
+function boundOwner(args: unknown, target: IrisTarget | null, none: string, ctx?: { toolLoop?: ToolLoopState }): { owner: character } | { error: string } {
     if (!target) {
         return { error: none }
     }
-    const owner = resolveIrisTargetCharacter(target)
+    const owner = resolveIrisTargetCharacter(target, ctx)
     if (!owner) {
         return { error: 'The open chat is not a character that can be read now.' }
     }
@@ -95,7 +95,7 @@ function boundOwner(args: unknown, target: IrisTarget | null, none: string): { o
 
 /** The scripts of the bound character: the mode, the count and row summaries, or one exact row. */
 export async function readTriggers(args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
-    const bound = boundOwner(args, irisTargetOf(ctx), 'No character is open for this conversation, so there is nothing to read.')
+    const bound = boundOwner(args, irisTargetOf(ctx), 'No character is open for this conversation, so there is nothing to read.', ctx)
     if ('error' in bound) {
         return refusal(bound.error)
     }
@@ -183,7 +183,7 @@ export async function proposeScript(args: unknown, ctx?: { subject?: RunSubject,
         return refusal('suggestions are not available in this run')
     }
     const { parseScriptArgs, snapshotScriptProposal } = await import('./irisScriptProposal')
-    const owner = resolveIrisTargetCharacter(target)
+    const owner = resolveIrisTargetCharacter(target, ctx)
     if (!owner) {
         return refusal('The open chat is not a character that can be changed now.')
     }
@@ -196,8 +196,9 @@ export async function proposeScript(args: unknown, ctx?: { subject?: RunSubject,
         return refusal(snapshot.error)
     }
     const proposal = snapshot.proposal
-    if (!sink(proposal)) {
-        return refusal('the suggestion was not shown to the user, so nothing is pending. Do not assume it was shown.')
+    const shown = sink(proposal, { tool: IRIS_PROPOSE_SCRIPT_TOOL, args })
+    if (!shown) {
+        return refusal(irisSinkRefusalText(sink.sizeRefused?.() === true))
     }
     const labels = proposal.changes.map((change) => change.label).join(', ')
     return [{ type: 'text', text: `Shown to the user as a suggestion card for "${proposal.characterName}": ${labels}. Nothing has changed; the user must read and confirm the code, then apply or discard it, and you will see the outcome as a [Note] line.` }]

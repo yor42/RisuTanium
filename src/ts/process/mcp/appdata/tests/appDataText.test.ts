@@ -53,6 +53,23 @@ describe('partText composition', () => {
         expect(isTextPart('info') && !isTextPart('lorebook')).toBe(true)
     })
 
+    test('T24 an unnamed character regex row carries the name the propose tool checks; named rows and module and preset reads are unchanged', async () => {
+        const { regexReadName } = await import('src/ts/iris/irisReadNames')
+        const row = { comment: '', in: 'a+', out: 'b', type: 'editinput', flag: 'g' }
+        const owner = makeCharacter({ customscript: [row, { comment: 'rc', in: 'a', out: 'b', type: 'editinput', flag: 'g' }] })
+        const source = await admittedSourceOf(owner, 'regex')
+        const unnamed = partText(source, 'regex', 0)
+        expect(regexReadName(row)).toMatch(/^Unnamed /)
+        expect(unnamed).toBe(`name: ${regexReadName(row)}\ncomment: \ntype: editinput\nin: a+\nout: b\nflag: g`)
+        expect(partText(source, 'regex', 1)).toBe('comment: rc\ntype: editinput\nin: a\nout: b\nflag: g')
+        const rawRow = { comment: '', in: 'x', out: 'y', type: 'editinput', flag: '' }
+        const asModule = { kind: 'module', module: { regex: [rawRow] }, redact: (text: string) => text }
+        const asPreset = { kind: 'preset', preset: { regex: [rawRow] }, redact: (text: string) => text }
+        for (const fake of [asModule, asPreset]) {
+            expect(partText(fake as never, 'regex', 0)).toBe('comment: \ntype: editinput\nin: x\nout: y\nflag: ')
+        }
+    })
+
     test('T-TYPE1 a raw character is not an admitted source', () => {
         // @ts-expect-error a character carries no admission brand
         expect(() => partText(makeCharacter(), 'info')).toThrow()

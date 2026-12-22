@@ -1,6 +1,7 @@
 import type { RecalledItem } from '../memory/memoryRecall'
 import type { MemoryReader } from '../memory/memorySources'
 import { turnBudget, turnBytes, type Turn } from './conversationModel'
+import { irisCardReserve } from './irisCards'
 import { reminderCardReserve } from './reminderCards'
 
 /**
@@ -128,11 +129,11 @@ export function usedMemoryMember(reader: MemoryReader, survivors: readonly Recal
 
 /**
  * `bounded` (a turn already bounded without the member) with the longest rank-order prefix of the member's items that still
- * fits the turn budget, the reminder-card reserve held back. `total` and `cross` are never changed by the trim. When not even
+ * fits the turn budget, the reminder-card and suggestion-card reserves held back. `total` and `cross` are never changed by the trim. When not even
  * an empty list fits, the member is left out: the reply text always wins (MC-14498 item 6).
  */
 export function fitUsedMemory(bounded: Turn, member: UsedMemoryMember, turnBytesLimit: number): Turn {
-    const room = turnBudget(turnBytesLimit) - reminderCardReserve(bounded)
+    const room = turnBudget(turnBytesLimit) - reminderCardReserve(bounded) - irisCardReserve(bounded)
     for (let keep = member.items.length; keep >= 0; keep--) {
         const candidate: Turn = { ...bounded, [USED_MEMORY_KEY]: { ...member, items: member.items.slice(0, keep) } }
         if (turnBytes(candidate) <= room) {

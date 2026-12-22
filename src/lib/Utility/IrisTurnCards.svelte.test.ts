@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+/**
+ * The suggestion cards under an assistant turn, mounted over the real live reader and the real conversation store. Model text
+ * reaches the page only as escaped text, and the Open chip changes the open character only when it is tapped.
+ */
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { flushSync, mount, unmount } from 'svelte'
+
+const h = vi.hoisted(() => ({ opened: [] as Array<[string, number]> }))
+
+vi.mock('localforage', () => ({ default: { createInstance: () => ({}) } }))
+vi.mock('src/ts/globalApi.svelte', () => ({ getSaveMarkCount: () => 0, requestSaveNow: () => {} }))
+vi.mock('src/ts/characterPick', () => ({
+    changeCharOrAlert: async (source: string, index: number) => { h.opened.push([source, index]); return true },
+}))
+vi.mock('src/ts/stores.svelte', async () => {
+    const { writable } = await import('svelte/store')
+    return {
+        DBState: { db: { characters: [], modules: [] } },
+        selIdState: { selId: 0 },
+        MobileGUI: writable(false),
+        settingsOpen: writable(false),
+        clearCharEmotionCache: () => {},
+    }
+})
+
+import { DBState, selIdState } from 'src/ts/stores.svelte'
+import { language } from 'src/lang'
+import { fillLang } from 'src/lang/fill'
+import { assembled, conversation as codecConversation, dbWith, turn as codecTurn } from 'src/ts/storage/tests/store2/conversationFixtures'
+import { roundTrip } from 'src/ts/storage/tests/store2/codecFixtures'
+import { resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
+import { irisCardsMember, type IrisCardDraft } from 'src/ts/process/utility/conversations/irisCards'
+import type { Conversation } from 'src/ts/process/utility/conversations/conversationModel'
+import type { character } from 'src/ts/storage/database.svelte'
+import { createIrisCardSink } from 'src/ts/iris/irisCardSink'
+import { evictIrisCards } from 'src/ts/iris/irisCardLive'
+import { parseProposalArgs, snapshotProposal } from 'src/ts/iris/irisProposal'
+import IrisTurnCards from './IrisTurnCards.svelte'
+
+const characters = (): Record<string, unknown>[] => DBState.db.characters as unknown as Record<string, unknown>[]
+
+function fresh(chaId: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        type: 'character', chaId, name: `Name ${chaId}`, desc: 'd0', firstMessage: 'f0', systemPrompt: 's0', creatorNotes: '', backgroundHTML: '', alternateGreetings: [], chats: [], chatPage: 0,
+        customscript: [], globalLore: [], triggerscript: [], ...extra,
+    }
+}
+
+function field(args: Record<string, unknown>, index = 0): IrisCardDraft {
+    const owner = characters()[index] as unknown as character
+    const parsed = parseProposalArgs(args, { chaId: owner.chaId, name: owner.name })
+    if ('error' in parsed) throw new Error(parsed.error)
+    const snapshot = snapshotProposal(owner, parsed.parsed)
+    if ('error' in snapshot) throw new Error(snapshot.error)
+    const sink = createIrisCardSink({ limit: 9, storedPending: 0, turnBytesLimit: 262144, signal: new AbortController().signal, allowed: () => true })
+    expect(sink.sink(snapshot.proposal, { tool: 'iris-propose-character-edit', args })).toBe(true)
+    return sink.items()[0]
+}
+
+function seed(...drafts: IrisCardDraft[]): void {
+    const turns = [codecTurn('u1', 'user', 'suggest'), codecTurn('a1', 'assistant', 'proposed', { irisCards: irisCardsMember(drafts) })]
+    const read = assembled(roundTrip(dbWith([codecConversation('c1', turns)])).first)
+    ;(DBState.db as unknown as { utilityConversations: unknown }).utilityConversations = read as unknown as Conversation[]
+}
+
+const mounted: object[] = []
+
+async function show(): Promise<HTMLElement> {
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    mounted.push(mount(IrisTurnCards, { target, props: { conversationId: 'c1', turnId: 'a1' } }))
+    flushSync()
+    for (let spin = 0; spin < 20; spin++) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        flushSync()
+    }
+    return target
+}
+
+const part = (root: HTMLElement, name: string) => root.querySelectorAll(`[data-part="${name}"]`)
+
+beforeEach(() => {
+    h.opened.length = 0
+    resetConversationWriter()
+    DBState.db.characters = [fresh('A', { name: 'Alice' })] as unknown as typeof DBState.db.characters
+    selIdState.selId = 0
+    evictIrisCards('c1')
+})
+
+afterEach(async () => {
+    for (const instance of mounted.splice(0)) {
+        await unmount(instance as never).catch(() => {})
+    }
+    document.body.innerHTML = ''
+    evictIrisCards('c1')
+})
+
+describe('T26 the suggestion cards of a turn', () => {
+    test('a live card for the open character shows the plain-voice title and no Open chip', async () => {
+        seed(field({ description: 'new desc' }))
+        const root = await show()
+        expect(root.textContent).toContain(fillLang(language.iris.assistantProposalTitle, { name: 'Alice' }))
+        expect(root.textContent).not.toContain('Iris')
+        expect(part(root, 'utility-iris-card-open')).toHaveLength(0)
+    })
+
+    test('a card for a character that is not open shows the open line and a chip that changes nothing until tapped', async () => {
+        characters().push(fresh('B', { name: 'Bob' }))
+        selIdState.selId = 1
+        seed(field({ description: 'new desc' }))
+        const root = await show()
+        expect(root.textContent).toContain(language.iris.hybridCardOpenToApply)
+        const chip = part(root, 'utility-iris-card-open')
+        expect(chip).toHaveLength(1)
+        expect(h.opened).toEqual([])
+        ;(chip[0] as HTMLButtonElement).click()
+        expect(h.opened).toEqual([['utility.irisCard', 0]])
+    })
+
+    test('a card whose character changed shows the changed line with Discard and no Apply', async () => {
+        seed(field({ description: 'new desc' }))
+        characters()[0].desc = 'edited'
+        const root = await show()
+        expect(root.textContent).toContain(language.iris.hybridCardChanged)
+        expect(part(root, 'utility-iris-card-discard')).toHaveLength(1)
+    })
+
+    test('a store2 stub shows the not-resident line with the Open chip', async () => {
+        seed(field({ description: 'new desc' }))
+        characters()[0].coldstorage = 'unit-1'
+        const root = await show()
+        expect(root.textContent).toContain(language.iris.hybridCardNotResident)
+        const chip = part(root, 'utility-iris-card-open')
+        expect(chip).toHaveLength(1)
+        expect(h.opened).toEqual([])
+        ;(chip[0] as HTMLButtonElement).click()
+        expect(h.opened).toEqual([['utility.irisCard', 0]])
+    })
+
+    test('an item of an unknown tool shows the newer-version line and no buttons', async () => {
+        const turns = [codecTurn('u1', 'user', 's'), codecTurn('a1', 'assistant', 'p', { irisCards: { v: 1, items: [{ n: 1, state: 'pending', tool: 'iris-propose-future', target: { k: 'world', id: 'x' }, args: {}, fp: 'f' }] } })]
+        const read = assembled(roundTrip(dbWith([codecConversation('c1', turns)])).first)
+        ;(DBState.db as unknown as { utilityConversations: unknown }).utilityConversations = read as unknown as Conversation[]
+        const root = await show()
+        expect(root.textContent).toContain(language.iris.hybridCardNewer)
+        expect(root.querySelectorAll('button')).toHaveLength(0)
+    })
+
+    test('proposed markup is shown as escaped text and creates no element', async () => {
+        seed(field({ description: '<img src=x onerror="window.__pwn=1"><b>bold</b>' }))
+        const root = await show()
+        expect(root.querySelector('img')).toBeNull()
+        expect(root.querySelector('b')).toBeNull()
+        expect(root.textContent).toContain('bold')
+        expect((window as unknown as { __pwn?: number }).__pwn).toBeUndefined()
+    })
+})

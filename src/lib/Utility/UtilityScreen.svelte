@@ -91,6 +91,7 @@
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
     import ReminderCard from './ReminderCard.svelte'
+    import IrisTurnCards from './IrisTurnCards.svelte'
     import UsedMemory from './memory/UsedMemory.svelte'
     import type { Place } from 'src/ts/process/utility/memory/memorySources'
     import UtilityReadAloud from './UtilityReadAloud.svelte'
@@ -720,6 +721,7 @@
                     {/if}
                     {#if turn.role === 'assistant' && turn.state !== 'streaming' && saved && (utilityConversation.turnMeta[index]?.id ?? '') !== ''}
                         <ReminderCard conversationId={conversationId} turnId={utilityConversation.turnMeta[index].id} refreshKey={utilityConversation.runId ?? ''} />
+                        <IrisTurnCards conversationId={conversationId} turnId={utilityConversation.turnMeta[index].id} refreshKey={utilityConversation.runId ?? ''} running={utilityConversation.runId !== null} />
                     {/if}
                     {#if turn.role === 'assistant' && turn.state !== 'streaming' && utilityConversation.turnMeta[index]?.usedMemory !== undefined}
                         <UsedMemory member={utilityConversation.turnMeta[index].usedMemory} askingText={askingTextBefore(index)} place={livePlace()} />
