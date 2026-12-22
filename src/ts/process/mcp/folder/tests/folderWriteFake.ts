@@ -790,7 +790,7 @@ const READ_MANY_TOTAL = 32 * 1024 * 1024
 
 /** The argument order of the fingerprint, as the native structs serialize them. */
 const FIELD_ORDER: Record<string, string[]> = {
-    folder_write: ['root', 'handle', 'rel', 'expectPreHash', 'tmp', 'size', 'mode'],
+    folder_write: ['root', 'handle', 'rel', 'expectPreHash', 'tmp', 'size', 'mode', 'auto'],
     folder_move: ['root', 'handle', 'from', 'to', 'expectPreHash', 'token'],
     folder_delete: ['root', 'handle', 'rel', 'expectPreHash', 'token'],
     folder_remove_temp: ['root', 'handle', 'dir', 'tmp', 'token'],

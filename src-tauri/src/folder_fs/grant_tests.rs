@@ -21,8 +21,8 @@ use super::commands::{addr_of, prepare_args, prepare_write, Addr, Ctx, PickReply
 use super::fake::{logical, Fail, Fake, FinalMode, Hold};
 use super::grants_file::Auto;
 use super::grants::{
-    lock_grants, new_state, Always, CreateArgs, CreateReply, Duration, Grant, GrantPickReply, GrantState, GrantsLock, KeptReply, Now,
-    Rights, RunOpenReply, Subject, SubjectArg, SubjectKind, CLAIM_MAX, CLAIM_TTL_MS, OPEN_GRANTS_MAX, RUN_MAX,
+    lock_grants, new_state, Always, AutoArg, CreateArgs, CreateReply, Duration, Grant, GrantPickReply, GrantState, GrantsLock,
+    KeptReply, Now, Rights, RunOpenReply, Subject, SubjectArg, SubjectKind, CLAIM_MAX, CLAIM_TTL_MS, OPEN_GRANTS_MAX, RUN_MAX,
 };
 use super::ident::{chain, classify_canon, DirIdent, DriveType, GrantClass, LocalVolume, NetView, CHAIN_MAX};
 use super::roots::{new_state as new_roots, roots_file_path, with_roots, EnvInput, Policy, RawEnv, RootsLock};
@@ -147,6 +147,7 @@ impl Rig {
             duration: duration.to_owned(),
             run: run.map(str::to_owned),
             name: None,
+            auto: None,
         };
         self.ctx().grant_create(&args, now)
     }
@@ -222,6 +223,7 @@ fn write_args(handle: &str, rel: &str, n: u64) -> WriteArgs {
         tmp: tmp(n),
         size: 3,
         mode: None,
+        auto: false,
     }
 }
 
@@ -1126,6 +1128,7 @@ fn folder_grant_n16_remember_only_for_assistant() {
         duration: "remembered".into(),
         run: None,
         name: None,
+        auto: None,
     };
     assert_eq!(rig.ctx().grant_create(&args("utility-task"), NOW).err(), Some(Code::Invalid));
     assert_eq!(rig.ctx().grant_create(&args("assistant"), NOW).err(), Some(Code::NotSaved));
@@ -1621,6 +1624,7 @@ mod windows_real {
             duration: "session".into(),
             run: None,
             name: None,
+            auto: None,
         };
         ctx.grant_create(&args, NOW)
     }
@@ -2114,6 +2118,8 @@ fn folder_grant_n17_no_probe_under_locks() {
     assert!(seen.iter().all(|held| *held == (false, false)), "a lock was held across a file-system call");
 }
 
+/// Covers calls that carry no `auto: true`: a grant's `auto` changes none of their
+/// outcomes. The automatic create itself is the `folder_grant_e1_*` rows.
 #[test]
 fn folder_grant_a8_auto_changes_no_native_outcome() {
     for auto in [None, Some(Auto { create: 50 })] {
@@ -2129,6 +2135,365 @@ fn folder_grant_a8_auto_changes_no_native_outcome() {
         }
         assert_eq!(rig.open_grants(&[&live.grant], false).handles.len(), 1, "auto {auto:?}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// E1: the per-run auto-create counter
+// ---------------------------------------------------------------------------
+
+const CREATE_RIGHTS: [&str; 3] = ["discover", "read", "create"];
+
+fn auto_write(handle: &str, rel: &str, n: u64) -> WriteArgs {
+    WriteArgs { auto: true, ..write_args(handle, rel, n) }
+}
+
+impl Rig {
+    /// A create with an optional `auto` allowance over a claim.
+    fn create_auto(&self, claim: &str, rights: &[&str], duration: &str, run: Option<&str>, auto: Option<u64>) -> FResult<CreateReply> {
+        let args = CreateArgs {
+            claim: claim.to_owned(),
+            subject: sub("assistant", "a1"),
+            rights: strs(rights),
+            duration: duration.to_owned(),
+            run: run.map(str::to_owned),
+            name: None,
+            auto: auto.map(|create| AutoArg { create }),
+        };
+        self.ctx().grant_create(&args, NOW)
+    }
+
+    /// A grant over `dir` created with `auto`, then a fresh run that opens it: the handle
+    /// is armed by `run_open`, and the second value is the count its view reports.
+    fn armed(&self, dir: &str, rights: &[&str], duration: &str, auto: u64) -> (Live, Option<u32>) {
+        let claim = self.claim(dir);
+        let grant = self.create_auto(&claim, rights, duration, None, Some(auto)).expect("the grant is created").grant.id;
+        let opened = self.open_grants(&[&grant], false);
+        let shown = opened.handles[0].auto;
+        let live = Live { grant, run: opened.run.clone(), handle: opened.handles[0].handle.clone() };
+        (live, shown)
+    }
+
+    fn counter(&self, handle: &str) -> Option<(u32, u32)> {
+        lock_grants(&self.grants).handle_counter(handle)
+    }
+}
+
+#[test]
+fn folder_grant_e1_auto_counter_bounds_creates_per_run_grant() {
+    let rig = Rig::new();
+    let (live, shown) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 3);
+    assert_eq!(shown, Some(3));
+    let ctx = rig.ctx();
+    for (n, rel) in ["a.txt", "b.txt", "c.txt"].iter().enumerate() {
+        assert!(ctx.write(&auto_write(&live.handle, rel, n as u64 + 1), b"abc").is_ok(), "{rel}");
+    }
+    assert_eq!(rig.counter(&live.handle), Some((0, 3)));
+    let calls = rig.fake.total_calls();
+    assert_eq!(ctx.write(&auto_write(&live.handle, "d.txt", 4), b"abc").err(), Some(Code::Invalid));
+    assert_eq!(rig.fake.total_calls(), calls, "the spent counter refuses before any file-system call");
+    assert!(!rig.fake.exists("/work/proj/d.txt"));
+}
+
+#[test]
+fn folder_grant_e1_run_open_duplicate_grant_arms_once() {
+    let rig = Rig::new();
+    let claim = rig.claim("/work/proj");
+    let grant = rig.create_auto(&claim, &CREATE_RIGHTS, "session", None, Some(2)).expect("created").grant.id;
+    let opened = rig.open_grants(&[&grant, &grant], false);
+    assert_eq!(opened.handles.len(), 2);
+    assert_eq!((opened.handles[0].auto, opened.handles[1].auto), (Some(2), None));
+    let (first, second) = (&opened.handles[0].handle, &opened.handles[1].handle);
+    assert_eq!((rig.counter(first), rig.counter(second)), (Some((2, 0)), Some((0, 0))));
+    let ctx = rig.ctx();
+    assert_eq!(ctx.write(&auto_write(second, "x.txt", 1), b"abc").err(), Some(Code::Invalid));
+    assert!(ctx.write(&auto_write(first, "a.txt", 2), b"abc").is_ok());
+    assert!(ctx.write(&auto_write(first, "b.txt", 3), b"abc").is_ok());
+    assert_eq!(ctx.write(&auto_write(first, "c.txt", 4), b"abc").err(), Some(Code::Invalid));
+}
+
+#[test]
+fn folder_grant_e1_carded_create_does_not_spend_auto() {
+    let rig = Rig::new();
+    let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 2);
+    let ctx = rig.ctx();
+    assert!(ctx.write(&write_args(&live.handle, "card.txt", 1), b"abc").is_ok());
+    assert_eq!(rig.counter(&live.handle), Some((2, 0)));
+    assert!(ctx.write(&auto_write(&live.handle, "a.txt", 2), b"abc").is_ok());
+    assert!(ctx.write(&auto_write(&live.handle, "b.txt", 3), b"abc").is_ok());
+    assert_eq!(ctx.write(&auto_write(&live.handle, "c.txt", 4), b"abc").err(), Some(Code::Invalid));
+}
+
+#[test]
+fn folder_grant_e1_auto_spent_before_io_and_never_refunded() {
+    let rig = Rig::new();
+    let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 1);
+    let pause = rig.fake.pause_before("create_temp");
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| rig.ctx().write(&auto_write(&live.handle, "a.txt", 1), b"abc"));
+        pause.wait_reached();
+        assert_eq!(rig.counter(&live.handle), Some((0, 1)), "the count is spent before the first file-system write");
+        let calls = rig.fake.total_calls();
+        assert_eq!(rig.ctx().write(&auto_write(&live.handle, "b.txt", 2), b"abc").err(), Some(Code::Invalid));
+        assert_eq!(rig.fake.total_calls(), calls, "the refusal makes no file-system call");
+        pause.release();
+        assert!(first.join().expect("the first write finishes").is_ok());
+    });
+    let rig = Rig::new();
+    rig.fake.file("/work/proj/e.txt", b"old");
+    let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 1);
+    let ctx = rig.ctx();
+    assert_eq!(ctx.write(&auto_write(&live.handle, "e.txt", 1), b"abc").err(), Some(Code::Changed));
+    assert_eq!(rig.counter(&live.handle), Some((0, 1)), "a failed create keeps its count spent");
+    assert_eq!(ctx.write(&auto_write(&live.handle, "f.txt", 2), b"abc").err(), Some(Code::Invalid));
+}
+
+#[test]
+fn folder_grant_e1_auto_resend_same_token_spends_once() {
+    let rig = Rig::new();
+    let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 3);
+    let rec = WriteRecord::with_capacity(256);
+    let ctx = rig.ctx();
+    assert_eq!(settled_write(&ctx, &rec, &auto_write(&live.handle, "a.txt", 1), b"abc"), flushed());
+    assert_eq!(settled_write(&ctx, &rec, &auto_write(&live.handle, "a.txt", 1), b"abc"), flushed());
+    assert_eq!(rig.counter(&live.handle), Some((2, 1)), "a re-send answers the record and spends nothing");
+}
+
+#[test]
+fn folder_grant_e1_auto_flag_is_in_the_fingerprint() {
+    let rig = Rig::new();
+    let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 3);
+    let rec = WriteRecord::with_capacity(256);
+    let ctx = rig.ctx();
+    assert_eq!(settled_write(&ctx, &rec, &write_args(&live.handle, "a.txt", 1), b"abc"), flushed());
+    let calls = rig.fake.total_calls();
+    assert_eq!(settled_write(&ctx, &rec, &auto_write(&live.handle, "a.txt", 1), b"abc"), Err("invalid".to_owned()));
+    assert_eq!(rig.fake.total_calls(), calls);
+    assert_eq!(rig.counter(&live.handle), Some((3, 0)));
+    let plain = serde_json::to_string(&write_args(&live.handle, "a.txt", 1)).unwrap();
+    assert!(!plain.contains("auto"), "a call without auto serializes as before: {plain}");
+}
+
+#[test]
+fn folder_grant_e1_auto_refused_for_modify_root_mode_and_runnable_names() {
+    let rig = Rig::new();
+    rig.fake.file("/work/proj/m.txt", b"abc");
+    rig.fake.dir("/work/other");
+    assert!(rig.ctx().pick(Some(logical("/work/other")), AT).is_ok(), "the root is in the allow set");
+    let root = logical("/work/other").to_string_lossy().into_owned();
+    let (live, _) = rig.armed("/work/proj", &["discover", "read", "create", "modify"], "session", 5);
+    let ctx = rig.ctx();
+    let calls = rig.fake.total_calls();
+    let refused = |args: WriteArgs, what: &str| {
+        assert_eq!(ctx.write(&args, b"abc").err(), Some(Code::Invalid), "{what}");
+    };
+    refused(WriteArgs { auto: true, ..modify_args(&live.handle, "m.txt", &sha_abc(), 1) }, "a modify");
+    refused(WriteArgs { root: Some(root), handle: None, auto: true, ..write_args(FORGED, "a.txt", 2) }, "a root address");
+    refused(WriteArgs { mode: Some(0o644), ..auto_write(&live.handle, "a.txt", 3) }, "a mode");
+    for (n, name) in ["x.ps1", "x.LNK", "x.exe", "a.\u{212A}sh", "a:b.txt"].iter().enumerate() {
+        refused(auto_write(&live.handle, name, 10 + n as u64), name);
+    }
+    assert_eq!(rig.fake.total_calls(), calls, "no refusal makes a file-system call");
+    assert_eq!(rig.counter(&live.handle), Some((5, 0)), "no refusal spends a count");
+    assert!(!rig.fake.exists("/work/other/a.txt") && !rig.fake.exists("/work/proj/x.ps1"));
+    assert!(ctx.write(&auto_write(&live.handle, "ok.txt", 20), b"abc").is_ok(), "a plain name still passes");
+}
+
+#[test]
+fn folder_grant_e1_auto_refused_on_undo_handle_and_unarmed_handle() {
+    let rig = Rig::new();
+    let claim = rig.claim("/work/proj");
+    let grant = rig.create_auto(&claim, &CREATE_RIGHTS, "session", None, Some(5)).expect("created").grant.id;
+    let opened = rig.ctx().run_open(&sub("assistant", "a1"), &[grant], true).expect("the undo run opens");
+    assert_eq!(opened.handles[0].auto, None, "an undo handle is never armed");
+    let handle = opened.handles[0].handle.clone();
+    assert_eq!(rig.counter(&handle), Some((0, 0)));
+    let ctx = rig.ctx();
+    let calls = rig.fake.total_calls();
+    assert_eq!(ctx.write(&auto_write(&handle, "a.txt", 1), b"abc").err(), Some(Code::Invalid));
+    lock_grants(&rig.grants).set_handle_counter(&handle, 5);
+    assert_eq!(ctx.write(&auto_write(&handle, "a.txt", 2), b"abc").err(), Some(Code::Invalid), "an undo handle is refused even with a count");
+    assert_eq!(rig.fake.total_calls(), calls);
+    assert_eq!(rig.counter(&handle), Some((5, 0)));
+}
+
+#[test]
+fn folder_grant_e1_auto_refused_on_once_and_unset_even_with_counter() {
+    let rig = Rig::new();
+    let run = rig.open_run();
+    let claim = rig.claim("/work/proj");
+    let once = rig.create_auto(&claim, &CREATE_RIGHTS, "once", Some(&run), None).expect("the once grant is created");
+    let handle = once.handle.expect("a handle is minted in the run");
+    {
+        let mut registry = lock_grants(&rig.grants);
+        registry.grants.get_mut(&once.grant.id).expect("the grant exists").auto = Some(Auto { create: 5 });
+        registry.set_handle_counter(&handle, 5);
+    }
+    let ctx = rig.ctx();
+    let calls = rig.fake.total_calls();
+    assert_eq!(ctx.write(&auto_write(&handle, "a.txt", 1), b"abc").err(), Some(Code::Invalid), "a Once grant is refused");
+    assert_eq!(rig.fake.total_calls(), calls);
+    assert_eq!(rig.counter(&handle), Some((5, 0)));
+
+    let (live, _) = rig.armed("/work/other", &CREATE_RIGHTS, "session", 3);
+    lock_grants(&rig.grants).grants.get_mut(&live.grant).expect("the grant exists").auto = None;
+    assert_eq!(ctx.write(&auto_write(&live.handle, "a.txt", 2), b"abc").err(), Some(Code::Invalid), "no allowance is refused");
+    assert_eq!(rig.counter(&live.handle), Some((3, 0)));
+}
+
+#[test]
+fn folder_grant_e1_auto_create_right_checked_at_step_four() {
+    let rig = Rig::new();
+    let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 3);
+    lock_grants(&rig.grants).grants.get_mut(&live.grant).expect("the grant exists").rights =
+        Rights::parse(&strs(&["read"])).expect("rights parse");
+    let calls = rig.fake.total_calls();
+    assert_eq!(rig.ctx().write(&auto_write(&live.handle, "a.txt", 1), b"abc").err(), Some(Code::NoRight));
+    assert_eq!(rig.fake.total_calls(), calls);
+    assert_eq!(rig.counter(&live.handle), Some((3, 0)));
+}
+
+#[test]
+fn folder_grant_e1_create_auto_range_create_right_and_once() {
+    let rig = Rig::new();
+    let run = rig.open_run();
+    let claim = rig.claim("/work/proj");
+    for (what, rights, duration, run, auto) in [
+        ("zero", &CREATE_RIGHTS[..], "session", None, 0),
+        ("above the maximum", &CREATE_RIGHTS[..], "session", None, 51),
+        ("without Create", &["discover", "read"][..], "session", None, 5),
+        ("on a Once grant", &CREATE_RIGHTS[..], "once", Some(run.as_str()), 5),
+    ] {
+        assert_eq!(rig.create_auto(&claim, rights, duration, run, Some(auto)).err(), Some(Code::Invalid), "{what}");
+    }
+    let made = rig.create_auto(&claim, &CREATE_RIGHTS, "session", None, Some(50)).expect("the claim survived every refusal");
+    assert_eq!(made.grant.auto, Some(Auto { create: 50 }));
+    let again = rig.claim("/work/proj");
+    let replaced = rig.create_auto(&again, &CREATE_RIGHTS, "session", None, None).expect("a replace");
+    assert_eq!(replaced.grant.id, made.grant.id);
+    assert_eq!(replaced.grant.auto, None, "a replace takes the auto the call sends");
+}
+
+#[test]
+fn folder_grant_e1_repick_mid_run_does_not_rearm() {
+    let rig = Rig::new();
+    let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 2);
+    let claim = rig.claim("/work/proj");
+    let repick = rig.create_auto(&claim, &CREATE_RIGHTS, "session", Some(&live.run), Some(2)).expect("the re-pick replaces");
+    assert_eq!(repick.grant.id, live.grant);
+    let fresh = repick.handle.expect("a handle is minted in the run");
+    assert_eq!(rig.counter(&fresh), Some((0, 0)), "only run_open arms");
+    let ctx = rig.ctx();
+    assert_eq!(ctx.write(&auto_write(&fresh, "a.txt", 1), b"abc").err(), Some(Code::Invalid));
+    assert_eq!(ctx.write(&auto_write(&live.handle, "a.txt", 2), b"abc").err(), Some(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_e1_auto_narrow_lowers_remaining_by_used_keeps_rev_and_always() {
+    let rig = Rig::new();
+    let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 20);
+    let ctx = rig.ctx();
+    for n in 0..3 {
+        assert!(ctx.write(&auto_write(&live.handle, &format!("u{n}.txt"), n + 1), b"abc").is_ok());
+    }
+    assert!(ctx.grant_always_set(&live.handle, "changes", None).is_ok());
+    let narrowed = ctx.grant_narrow_with(&live.grant, &strs(&CREATE_RIGHTS), Some(5)).expect("the allowance lowers");
+    assert_eq!(narrowed.grant.auto, Some(Auto { create: 5 }));
+    assert!(narrowed.grant.always.changes, "always stays");
+    assert_eq!(rig.counter(&live.handle), Some((2, 3)));
+    assert!(rig.list(&live.handle).is_ok(), "the revision did not move: the live handle works");
+    assert!(ctx.write(&auto_write(&live.handle, "a.txt", 10), b"abc").is_ok());
+    assert!(ctx.write(&auto_write(&live.handle, "b.txt", 11), b"abc").is_ok());
+    assert_eq!(ctx.write(&auto_write(&live.handle, "c.txt", 12), b"abc").err(), Some(Code::Invalid));
+
+    let (low, _) = rig.armed("/work/other", &CREATE_RIGHTS, "session", 10);
+    for n in 0..4 {
+        assert!(ctx.write(&auto_write(&low.handle, &format!("l{n}.txt"), 20 + n), b"abc").is_ok());
+    }
+    ctx.grant_narrow_with(&low.grant, &strs(&CREATE_RIGHTS), Some(2)).expect("lowered below what is spent");
+    assert_eq!(rig.counter(&low.handle), Some((0, 4)));
+    assert_eq!(ctx.write(&auto_write(&low.handle, "l9.txt", 30), b"abc").err(), Some(Code::Invalid));
+}
+
+#[test]
+fn folder_grant_e1_auto_remove_zeroes_remaining() {
+    let rig = Rig::new();
+    let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 5);
+    let ctx = rig.ctx();
+    let removed = ctx.grant_narrow_with(&live.grant, &strs(&CREATE_RIGHTS), Some(0)).expect("the allowance is removed");
+    assert_eq!(removed.grant.auto, None);
+    assert_eq!(rig.counter(&live.handle).map(|(remaining, _)| remaining), Some(0));
+    assert_eq!(ctx.write(&auto_write(&live.handle, "a.txt", 1), b"abc").err(), Some(Code::Invalid));
+    assert!(rig.list(&live.handle).is_ok(), "an auto-only change keeps the handle");
+}
+
+#[test]
+fn folder_grant_e1_auto_narrow_cannot_raise_or_add_and_never_blocks_a_removal() {
+    let rig = Rig::new();
+    let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 5);
+    let ctx = rig.ctx();
+    assert_eq!(ctx.grant_narrow_with(&live.grant, &strs(&CREATE_RIGHTS), Some(6)).err(), Some(Code::Invalid), "a raise");
+    assert_eq!(ctx.grant_narrow_with(&live.grant, &strs(&CREATE_RIGHTS), Some(51)).err(), Some(Code::Invalid), "above the maximum");
+    assert_eq!(
+        ctx.grant_narrow_with(&live.grant, &strs(&["read", "create"]), Some(9)).err(),
+        Some(Code::Invalid),
+        "a raise sent with a rights narrow"
+    );
+    assert_eq!(rig.counter(&live.handle), Some((5, 0)), "a refusal changes nothing");
+    let bare = rig.try_grant("/work/other", "a1", &CREATE_RIGHTS, "session", None).expect("created");
+    assert_eq!(ctx.grant_narrow_with(&bare.grant.id, &strs(&CREATE_RIGHTS), Some(3)).err(), Some(Code::Invalid), "no allowance to lower");
+    for ignored in [9, 51] {
+        let rig = Rig::new();
+        let (live, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 5);
+        let dropped = rig
+            .ctx()
+            .grant_narrow_with(&live.grant, &strs(&["discover", "read"]), Some(ignored))
+            .expect("a removal of Create is never refused for its auto");
+        assert_eq!(dropped.grant.auto, None, "auto {ignored}");
+        assert_eq!(dropped.grant.rights, vec!["discover", "read"], "auto {ignored}");
+        assert_eq!(rig.list(&live.handle), Err(Code::GrantExpired), "a rights narrow moves the revision");
+    }
+}
+
+#[test]
+fn folder_grant_e1_rights_narrow_keeping_create_applies_the_lower_auto_and_moves_the_revision() {
+    for (sent, armed_after) in [(2, Some(2)), (0, None)] {
+        let rig = Rig::new();
+        let (live, _) = rig.armed("/work/proj", &["discover", "read", "create", "modify"], "session", 5);
+        let ctx = rig.ctx();
+        assert!(ctx.grant_always_set(&live.handle, "changes", None).is_ok());
+        let narrowed = ctx.grant_narrow_with(&live.grant, &strs(&CREATE_RIGHTS), Some(sent)).expect("a rights narrow with a lower auto");
+        assert_eq!(narrowed.grant.rights, vec!["discover", "read", "create"], "auto {sent}");
+        assert_eq!(narrowed.grant.auto, armed_after.map(|create| Auto { create }), "auto {sent}");
+        assert!(!narrowed.grant.always.changes, "always is cleared by a rights narrow");
+        assert_eq!(rig.list(&live.handle), Err(Code::GrantExpired), "the revision moves, so the live handle expires");
+        let reopened = rig.open_grants(&[&live.grant], false);
+        assert_eq!(reopened.handles[0].auto, armed_after, "the next run is armed with the lower count");
+        assert_eq!(reopened.handles[0].rights, vec!["discover", "read", "create"]);
+    }
+}
+
+#[test]
+fn folder_grant_e1_lowering_one_grant_leaves_another_grants_counter() {
+    let rig = Rig::new();
+    let (lowered, _) = rig.armed("/work/proj", &CREATE_RIGHTS, "session", 5);
+    let (other, _) = rig.armed("/work/other", &CREATE_RIGHTS, "session", 5);
+    rig.ctx().grant_narrow_with(&lowered.grant, &strs(&CREATE_RIGHTS), Some(1)).expect("lowered");
+    assert_eq!(rig.counter(&lowered.handle), Some((1, 0)));
+    assert_eq!(rig.counter(&other.handle), Some((5, 0)), "another grant's handle keeps its count");
+}
+
+#[test]
+fn folder_grant_e1_run_open_reply_carries_auto() {
+    let rig = Rig::new();
+    let claim = rig.claim("/work/proj");
+    let grant = rig.create_auto(&claim, &CREATE_RIGHTS, "session", None, Some(3)).expect("created").grant.id;
+    let plain = rig.try_grant("/work/other", "a1", &CREATE_RIGHTS, "session", None).expect("created").grant.id;
+    let opened = rig.open_grants(&[&grant, &plain], false);
+    let value = serde_json::to_value(&opened).expect("the reply serializes");
+    assert_eq!(value["handles"][0]["auto"], serde_json::json!(3));
+    assert_eq!(value["handles"][1]["auto"], serde_json::Value::Null);
+    let undo = rig.ctx().run_open(&sub("assistant", "a1"), &[grant], true).expect("the undo run opens");
+    assert_eq!(serde_json::to_value(&undo).expect("serializes")["handles"][0]["auto"], serde_json::Value::Null);
 }
 
 // ---------------------------------------------------------------------------
@@ -2645,6 +3010,7 @@ fn folder_grant_n17_network_picks_and_create_hold_no_lock_across_io() {
         duration: "session".into(),
         run: None,
         name: None,
+        auto: None,
     };
     ctx.grant_create(&args, NOW).expect("the network grant is created");
     let seen = probe.seen.borrow();

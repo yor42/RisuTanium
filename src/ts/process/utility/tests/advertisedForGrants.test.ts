@@ -33,7 +33,7 @@ async function viewsOf(rows: Array<Record<string, unknown>>): Promise<FolderGran
     return listed.grants
 }
 
-const handlesOf = (views: readonly FolderGrantView[]): FolderRunHandle[] => views.map((view) => ({ grant: view.id, handle: `f${view.id.slice(1)}`, rights: view.rights }))
+const handlesOf = (views: readonly FolderGrantView[]): FolderRunHandle[] => views.map((view) => ({ grant: view.id, handle: `f${view.id.slice(1)}`, rights: view.rights, auto: null }))
 
 async function grantsOf(views: readonly FolderGrantView[]): Promise<ToolLoopGrants> {
     return { run: 'run-1', entries: await grantRunEntries(SUB, handlesOf(views), views) }
@@ -61,7 +61,7 @@ describe('A-T1 the entries and the advertised grant tools', () => {
 
     test('entries skip a handle with no view and a view of another subject, and drop unknown rights', async () => {
         const views = await viewsOf([wireRow(1, 'docs', ['discover', 'read']), wireRow(2, 'theirs', ['discover'], { subject: { kind: 'assistant', id: 'other' } })])
-        const handles: FolderRunHandle[] = [...handlesOf(views), { grant: gid(9), handle: 'x', rights: ['read'] }]
+        const handles: FolderRunHandle[] = [...handlesOf(views), { grant: gid(9), handle: 'x', rights: ['read'], auto: null }]
         handles[0] = { ...handles[0], rights: ['read', 'teleport', 'discover'] }
 
         const entries = await grantRunEntries(SUB, handles, views)

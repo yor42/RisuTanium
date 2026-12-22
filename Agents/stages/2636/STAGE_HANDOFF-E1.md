@@ -1,0 +1,41 @@
+# #2676 stage handoff: Stage E1, native per-run auto-create counter
+
+- **Completed:** branch `claude/folderE1`, one commit on `origin/main` `c931dddb1` (Stage C #2672 merged as PR #2697). The PR closes #2676 and refs #2510.
+- **Gates:** Gate 1 [EDITORIAL] r1 (E1-E8: mutant-kill setups, the Create-right check made killable, typed test literals, the narrow rule for a Create removal). The orchestrator's arbitration settled E4: when the new rights lack Create, any `auto` is ignored and the removal proceeds; with Create kept, a lower or 0 applies and a raise is `invalid`. No senior-advisor challenge: no persisted format change and nothing expensive to reverse. Gate 2 [REJECT] r1 (F1: a rights narrow that keeps Create and lowers `auto` was untested, and two mutants survived; F2: a doc comment and the order of the out-of-range check), then [EDITORIAL] r2 (a one-word doc fix, applied). Every reviewer was a fresh opus-reviewer. The plans and reports stay outside the repository (session scratch).
+- **Decisions:** MC-15190 (product ruling): an auto-create that carries any file `mode` is `invalid` natively, with no I/O and no count spent. Entry in `Agents/mc/folderE1.md`.
+- **Architecture:**
+  - `CreateArgs` takes `auto: {create: n}`. n must be in 1..=50, and the grant needs the Create right and must not be Once; otherwise `invalid`. A re-pick replace takes the `auto` the call sends.
+  - `folder_grant_narrow` takes an optional `auto` count, where 0 means off.
+    - Auto-only (the same rights, Create kept): the count is lowered or removed, rev and `always` stay, and every live handle of the grant gets `remaining = min(remaining, n' - used)`.
+    - A rights narrow keeps today's rule (rev bump, `always` cleared) and also applies a lower.
+    - A narrow that removes Create ignores `auto` and is never refused.
+    - A raise, or a nonzero count on a grant with no allowance, is `invalid`.
+  - Counter: `HandleEntry` has `remaining` and `used`. Only `run_open` arms it, and only on the first non-undo handle of each grant id. Handles minted by `create` (a re-pick or a mid-run grant) are unarmed. There is no refill: a re-pick bumps rev.
+  - `HandleView.auto` is the armed count, or `null` (the E2 interface).
+  - `folder_write` takes `auto: true`. It is in the fingerprint and absent from the serialization when false, so calls without it are byte-for-byte unchanged.
+    - Before step 4, a pure `auto_precheck` refuses all of these as `invalid`: a root address, any `expectPreHash` other than `"absent"`, any `mode` (MC-15190) and a runnable leaf.
+    - Step 4 (`Need::AutoCreate`, under `GrantsLock`) refuses an undo handle, a missing Create right, Once, an unset `auto` and `remaining == 0`. It then decrements as the last statement of the locked section, before any I/O. A spent count is never refunded.
+  - `N/runnable.rs` `runnable_name` is the native name-only twin of TS `folderRunnable`. Both read `src-tauri/tests/fixtures/folder-runnable-cases.json`; `RUNNABLE_EXTENSIONS` is exported from `folderTier.ts`.
+  - The TS wrappers `createFolderGrant` (`auto`), `narrowFolderGrant` (`auto`) and `FolderBackend.write` (`auto?: true`) send the field only when given. `parseRunOpened` reads `auto` (absent reads as `null`, malformed as `io`).
+- **Changed files:**
+  - Rust: `src-tauri/src/folder_fs/{runnable (new),mod,grants,grants_file,write,commands,arming}.rs`.
+  - Rust tests: `src-tauri/src/folder_fs/{grant_tests,grants_file_tests,tests,write_tests,sync_fence_tests}.rs`.
+  - Fixture: `src-tauri/tests/fixtures/folder-runnable-cases.json` (new).
+  - TS: `src/ts/process/mcp/folder/{folderGrants,folderBackend,folderTier}.ts`.
+  - TS tests: `src/ts/process/mcp/folder/tests/{folderGrants.test,folderBackend.test,folderGrantsV2.test,folderRunnableTwin.test (new),folderWriteFake}.ts` and `src/ts/process/utility/tests/advertisedForGrants.test.ts`.
+  - Record: `Agents/mc/folderE1.md`.
+- **Tests (Windows 11):**
+  - `cargo check --all-targets --locked`: clean apart from 2 lib warnings already on main.
+  - `cargo test --lib --locked folder_fs`: 389 passed.
+  - `cargo test --lib --locked sync_folder`: 129 passed.
+  - vitest over `src/ts/process/mcp/folder` and `src/ts/process/utility/tests`: 2760 passed.
+  - svelte-check (what `pnpm check` runs): 0 errors.
+  - Mutants: the implementer killed 27 Rust and 5 TS mutants with no survivor, and remediation killed R1, R2, R3 and the old filter order. Gate 2 rebuilt and confirmed these.
+  - No `Cargo.lock` change, and no Android or desktop cfg arm touched (no aarch64 compile needed). Linux runs only in CI.
+- **Unresolved, notes for E2 (#2677):**
+  - An auto-only narrow must send the grant's current rights plus `auto`; 0 means off.
+  - Every handle from `createFolderGrant` is unarmed. Only `openFolderRun` handles carry a count.
+  - If one `run_open` names a grant twice, only the first handle is armed, while TS `grantRunEntries` keeps the last handle per id. This is fail-safe: no card is skipped for it.
+  - On Remembered, an unchanged auto-only lower answers `kept: true` without writing. Do not read `kept` from a no-op lower as "saved".
+  - Recorded under AR-2 (MC-12926): `folder_write` creates missing parent folders, so an auto create under `X.app/...` makes a directory with a runnable-looking name. Nothing is made executable (MC-15190).
+- **Next stage:** E2 #2677 (auto-create opt-in and card skip), after E1, D #2675 and G #2674. It consumes `HandleView.auto` and `folder_write auto:true`.

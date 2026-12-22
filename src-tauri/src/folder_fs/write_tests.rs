@@ -212,6 +212,7 @@ fn exec<F: FolderWriteFs>(ctx: &Ctx<'_, F, RealOps>, rec: &WriteRecord, root: &s
                 tmp: tmp.clone(),
                 size: body.len() as u64,
                 mode: *mode,
+                auto: false,
             };
             let header = serde_json::to_string(&args).unwrap();
             let c = prepare_write(true, Some(&header), &InvokeBody::Raw(body.clone()))?;
@@ -1089,6 +1090,7 @@ fn good_args() -> WriteArgs {
         tmp: tmp(1),
         size: 3,
         mode: None,
+        auto: false,
     }
 }
 

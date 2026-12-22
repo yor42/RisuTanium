@@ -31,10 +31,13 @@
 //! chosen by the page.
 //!
 //! - `folder_write(raw body)` with the header `x-risu-folder-args` =
-//!   `encodeURIComponent(JSON {root, rel, expectPreHash, tmp, size, mode?})`;
+//!   `encodeURIComponent(JSON {root, rel, expectPreHash, tmp, size, mode?, auto?})`;
 //!   `expectPreHash` is 64 lower-case hex (a replace) or `"absent"` (a create),
 //!   `tmp` is `.rt-<token>.tmp` (its digits are the token), `size` is the body
 //!   length in bytes, `mode` an integer 0 to 0o777 and only with `"absent"`;
+//!   `auto: true` is an automatic create: by handle only, with `"absent"`, no `mode`
+//!   and a leaf that is not a runnable name, else `invalid` before step 4; step 4
+//!   then spends one count of the handle's allowance (see `folder_run_open`);
 //!   the body is at most 5 MiB -> `{flushed}`
 //! - `folder_move({root, from, to, expectPreHash, token})` -> `{flushed}`
 //! - `folder_delete({root, rel, expectPreHash, token})` -> `{flushed}`
@@ -63,15 +66,19 @@
 //! mutating primitive or unwound consumes it. The grant commands:
 //!
 //! - `folder_grant_pick()` -> `{claim, canon, label}` | `{cancelled: true}`
-//! - `folder_grant_create({claim, subject, rights, duration, run?})` -> `{grant,
-//!   kept, handle?}`; a refusal leaves the claim, only success consumes it
-//! - `folder_grant_narrow({grant, rights})` -> `{grant, kept}`
+//! - `folder_grant_create({claim, subject, rights, duration, run?, name?, auto?})` ->
+//!   `{grant, kept, handle?}`; a refusal leaves the claim, only success consumes it;
+//!   `auto` is `{create: 1..=50}` and needs Create and a duration other than Once
+//! - `folder_grant_narrow({grant, rights, auto?})` -> `{grant, kept}`; `auto` lowers
+//!   the allowance (0 removes it) and is never a raise
 //! - `folder_grant_revoke({grant})` -> `{kept}`
 //! - `folder_grants_revoke_subject({subject})` -> `{revoked, kept}`
 //! - `folder_grants_revoke_all()` -> `{}`; an `io` error when the grants file could not
 //!   be replaced or is not held (the in-memory grants are gone anyway)
 //! - `folder_grants_list()` -> `{grants, store}`; no I/O
-//! - `folder_run_open({subject, grants, undo?})` -> `{run, handles, refused}`
+//! - `folder_run_open({subject, grants, undo?})` -> `{run, handles, refused}`; each
+//!   handle carries `auto`, the count it was armed with or `null` (undo handles and
+//!   repeated ids are unarmed; a handle made by a create is never armed)
 //! - `folder_run_close({run})` and `folder_page_reset()` -> `{}`
 //!
 //! Replies carry `canon` only for the two picks and the grant views.
@@ -93,7 +100,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::arming::OnceArm;
 use super::grants::{
-    self, with_both_then, CreateArgs, CreateReply, GrantPickReply, GrantsLock, KeptReply, ListReply as GrantsListReply,
+    self, with_both_then, AutoArg, CreateArgs, CreateReply, GrantPickReply, GrantsLock, KeptReply, ListReply as GrantsListReply,
     NarrowReply, Need, Now, Right, RevokedReply, RunOpenReply, SubjectArg,
 };
 use super::grants_file::grants_file_path;
@@ -825,14 +832,20 @@ pub(crate) async fn folder_grant_create(
     duration: String,
     run: Option<String>,
     name: Option<String>,
+    auto: Option<AutoArg>,
 ) -> Result<CreateReply, String> {
-    let args = CreateArgs { claim, subject, rights, duration, run, name };
+    let args = CreateArgs { claim, subject, rights, duration, run, name, auto };
     self::run(app, move |ctx| ctx.grant_create(&args, clock())).await
 }
 
 #[tauri::command]
-pub(crate) async fn folder_grant_narrow(app: AppHandle, grant: String, rights: Vec<String>) -> Result<NarrowReply, String> {
-    run(app, move |ctx| ctx.grant_narrow(&grant, &rights)).await
+pub(crate) async fn folder_grant_narrow(
+    app: AppHandle,
+    grant: String,
+    rights: Vec<String>,
+    auto: Option<u64>,
+) -> Result<NarrowReply, String> {
+    run(app, move |ctx| ctx.grant_narrow_with(&grant, &rights, auto)).await
 }
 
 /// Sets one "always" slot of a grant through a live handle.
