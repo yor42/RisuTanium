@@ -4686,6 +4686,7 @@ export const languageJapanese = {
     desktopShellDeviceOnly: "このデバイスのみ。",
     desktopShellTrayUnavailable: "このシステムではトレイを利用できません。ウィンドウを閉じるとアプリが終了します。",
     desktopShellFailed: "設定を変更できませんでした",
+    desktopShellLaunchAtLogin: "サインイン時に自動的に開始する",
     desktopShellTrayOpen: "開く",
     desktopShellTrayQuit: "終了",
     quickChatCompactLabel: "クイックチャット",

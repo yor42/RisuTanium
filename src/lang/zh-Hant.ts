@@ -4594,6 +4594,7 @@ export const languageChineseTraditional = {
     "desktopShellDeviceOnly": "僅限此裝置。",
     "desktopShellTrayUnavailable": "此系統無法使用系統匣。關閉視窗將結束應用程式。",
     "desktopShellFailed": "無法變更設定",
+    "desktopShellLaunchAtLogin": "登入時自動啟動",
     "desktopShellTrayOpen": "開啟",
     "desktopShellTrayQuit": "結束",
     "quickChatCompactLabel": "快速聊天",

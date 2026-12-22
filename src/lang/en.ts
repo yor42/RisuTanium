@@ -4690,6 +4690,7 @@ export const languageEnglish = {
     quickChatShortcutNotActive: (reason: string) => `Not active: ${reason}`,
     desktopShellTitle: "Window and tray",
     desktopShellCloseToTray: "Keep running in the tray when the window is closed",
+    desktopShellLaunchAtLogin: "Start automatically when you sign in",
     desktopShellDeviceOnly: "This device only.",
     desktopShellTrayUnavailable: "The tray isn't available on this system. Closing the window will quit the app.",
     desktopShellFailed: "Couldn't change the setting",

@@ -7,9 +7,11 @@ import {
     DESKTOP_QUIT_EVENT,
     DESKTOP_TRAY_NAVIGATE_EVENT,
     confirmQuit,
+    getLoginLaunch,
     getShellPrefs,
     registerDesktopQuit,
     registerTrayNavigation,
+    setLoginLaunch,
     setShellPrefs,
     setTrayMenu,
     type NativeCall,
@@ -107,6 +109,29 @@ describe('the wrappers', () => {
     })
 })
 
+describe('the launch-at-login wrappers', () => {
+    test('the commands and the argument key are the ones Rust registers', async () => {
+        const calls: Array<[string, Record<string, unknown> | undefined]> = []
+        const call: NativeCall = async (command, args) => {
+            calls.push([command, args])
+            return { supported: true, enabled: true }
+        }
+        expect(await getLoginLaunch(call)).toEqual({ supported: true, enabled: true })
+        expect(await setLoginLaunch(true, call)).toEqual({ supported: true, enabled: true })
+        expect(calls).toEqual([
+            ['desktop_login_get', undefined],
+            ['desktop_login_set', { enabled: true }],
+        ])
+    })
+
+    test('a malformed answer is refused', async () => {
+        await expect(getLoginLaunch(async () => ({ supported: true, enabled: 'yes' }))).rejects.toThrow()
+        await expect(getLoginLaunch(async () => ({ supported: true }))).rejects.toThrow()
+        await expect(getLoginLaunch(async () => null)).rejects.toThrow()
+        await expect(setLoginLaunch(false, async () => 'ok')).rejects.toThrow()
+    })
+})
+
 describe('the boot wiring in bootstrap.ts', () => {
     const source = bootstrapSource.replace(/\r\n/g, '\n')
     const registration = source.indexOf('registerDesktopQuit(')
@@ -131,7 +156,7 @@ describe('the boot wiring in bootstrap.ts', () => {
 describe('the tray menu bridge', () => {
     test('setTrayMenu hands the spec to desktop_shell_set_menu', async () => {
         const calls: Array<[string, unknown]> = []
-        const spec = { open: 'O', settings: 'S', home: 'H', quit: 'Q', modes: [{ id: 'rp', label: 'R' }] }
+        const spec = { open: 'O', settings: 'S', home: 'H', quit: 'Q', modes: [{ id: 'rp', label: 'R' }], quickChat: 'QC' }
         await setTrayMenu(spec, async (command, args) => {
             calls.push([command, args])
             return null

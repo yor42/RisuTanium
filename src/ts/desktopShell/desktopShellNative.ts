@@ -19,6 +19,8 @@ export interface TrayMenuSpec {
     home: string
     quit: string
     modes: { id: string, label: string }[]
+    /** The Quick chat item's label, or null when the page offers no such item. */
+    quickChat: string | null
 }
 
 export interface DesktopShellPrefs {
@@ -44,6 +46,30 @@ export async function getShellPrefs(call: NativeCall = defaultCall): Promise<Des
 
 export async function setShellPrefs(closeToTray: boolean, call: NativeCall = defaultCall): Promise<DesktopShellPrefs> {
     return prefsOf(await call('desktop_shell_set_prefs', { closeToTray }))
+}
+
+export interface LoginLaunchState {
+    supported: boolean
+    enabled: boolean
+}
+
+function loginOf(value: unknown): LoginLaunchState {
+    if (typeof value === 'object' && value !== null) {
+        const { supported, enabled } = value as { supported?: unknown, enabled?: unknown }
+        if (typeof supported === 'boolean' && typeof enabled === 'boolean') {
+            return { supported, enabled }
+        }
+    }
+    throw new Error('the native side returned an unexpected launch-at-login answer')
+}
+
+export async function getLoginLaunch(call: NativeCall = defaultCall): Promise<LoginLaunchState> {
+    return loginOf(await call('desktop_login_get'))
+}
+
+/** Resolves with the state Rust read back after the change, which can differ from the request. */
+export async function setLoginLaunch(enabled: boolean, call: NativeCall = defaultCall): Promise<LoginLaunchState> {
+    return loginOf(await call('desktop_login_set', { enabled }))
 }
 
 /** Hands Rust the localized tray labels and the Home modes on offer; Rust ignores it before the page is ready. */
