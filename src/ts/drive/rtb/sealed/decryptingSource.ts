@@ -18,6 +18,7 @@ import { chunkNonce, FIXED_LEN, layoutOf, MAGIC, parseFixedPart, parseSlotTable,
 import type { Kdf } from './kdf'
 import { workerKdf } from './kdfClient'
 import { commitEquals, keyCommit, payloadKey } from './keys'
+import { NativeKeyHandoff } from './nativeKeyHandoff'
 import { passwordBytes } from './password'
 import { DEFAULT_CAPS, type SealedCaps } from './policy'
 
@@ -37,10 +38,12 @@ export interface OpenDeps {
     kdf?: Kdf
     aead?: AeadBackend
     caps?: SealedCaps
+    /** Asks for the payload key in a `NativeKeyHandoff` on the `open` result; the caller owns it and wipes it. */
+    keepNativeKey?: true
 }
 
 export type SealedOpenResult =
-    | { readonly kind: 'open', readonly source: DecryptingRangeSource }
+    | { readonly kind: 'open', readonly source: DecryptingRangeSource, readonly nativeKey?: NativeKeyHandoff }
     | { readonly kind: 'ended', readonly class: SealedEndClass, readonly detail: string }
 
 function ended(cls: SealedEndClass, detail: string): SealedOpenResult {
@@ -286,33 +289,50 @@ export async function openSealedRtb(outer: RangeSource, deps: OpenDeps): Promise
     }
 
     let key: AeadKey
+    // The payload key's bytes: zero-filled on every exit below, after a native handoff took its copy.
+    let payload: Uint8Array
     try {
-        if (!commitEquals(keyCommit(master, fixed), fixed.keyCommit)) {
-            return ended('damaged', 'K4: the key commitment does not match')
-        }
-        key = await aead.importKey(payloadKey(master, fixed))
+        payload = payloadKey(master, fixed)
     } catch (error) {
-        return ended('unlock-failed', describe(error))
-    } finally {
         master.fill(0)
+        return ended('unlock-failed', describe(error))
     }
-
-    const source = new DecryptingRangeSource({ outer, headerLen: fixed.headerLen, chunkSize: fixed.chunkSize, layout, aead, key })
     try {
-        const lastPlain = await source.probeChunk(layout.n - 1)
-        if (lastPlain === null) {
-            return ended('damaged', 'K5: the last chunk does not authenticate')
+        try {
+            if (!commitEquals(keyCommit(master, fixed), fixed.keyCommit)) {
+                return ended('damaged', 'K4: the key commitment does not match')
+            }
+            key = await aead.importKey(payload)
+        } catch (error) {
+            return ended('unlock-failed', describe(error))
+        } finally {
+            master.fill(0)
         }
-        // A sealed file inside a sealed file is never decrypted again. A chunk 0 that fails here is left for the reads to find and remember.
-        const firstPlain = layout.n === 1 ? lastPlain : await source.peekChunk(0)
-        if (firstPlain !== null && startsWithMagic(firstPlain)) {
-            return ended('damaged', 'R4: the plaintext is itself a sealed file')
+
+        const source = new DecryptingRangeSource({ outer, headerLen: fixed.headerLen, chunkSize: fixed.chunkSize, layout, aead, key })
+        try {
+            const lastPlain = await source.probeChunk(layout.n - 1)
+            if (lastPlain === null) {
+                return ended('damaged', 'K5: the last chunk does not authenticate')
+            }
+            // A sealed file inside a sealed file is never decrypted again. A chunk 0 that fails here is left for the reads to find and remember.
+            const firstPlain = layout.n === 1 ? lastPlain : await source.peekChunk(0)
+            if (firstPlain !== null && startsWithMagic(firstPlain)) {
+                return ended('damaged', 'R4: the plaintext is itself a sealed file')
+            }
+        } catch (error) {
+            if (error instanceof RtbCouldNotReadError) {
+                return ended('could-not-read', error.message)
+            }
+            throw error
         }
-    } catch (error) {
-        if (error instanceof RtbCouldNotReadError) {
-            return ended('could-not-read', error.message)
+        // Built only here, so no end other than `open` ever holds the key.
+        if (deps.keepNativeKey === true) {
+            const nativeKey = new NativeKeyHandoff(payload, { outerSize: size, headerLen: fixed.headerLen, chunkSize: fixed.chunkSize, plainSize: source.size })
+            return { kind: 'open', source, nativeKey }
         }
-        throw error
+        return { kind: 'open', source }
+    } finally {
+        payload.fill(0)
     }
-    return { kind: 'open', source }
 }

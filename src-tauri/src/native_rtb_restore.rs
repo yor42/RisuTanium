@@ -23,7 +23,9 @@
 use crate::asset_batch::{lock, prepare_put, write_one_streamed, DirState, StreamedFailure};
 use crate::durable_write::FileOps;
 use crate::native_import::{self, FileSource};
+use crate::rtb_native::{chunk_nonce, decode_exact, SealKey};
 use crate::store2_gate::ungated_write_refusal;
+use ring::aead::{Aad, Nonce};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -33,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Instant, SystemTime};
+use zeroize::Zeroizing;
 
 /// The pieces a body is read and written in.
 const PIECE_BYTES: usize = 1024 * 1024;
@@ -108,6 +111,258 @@ fn read_full_at(source: &dyn RestoreSource, offset: u64, buf: &mut [u8]) -> io::
         }
     }
     Ok(filled)
+}
+
+// ---------------------------------------------------------------------------
+// The sealed source
+// ---------------------------------------------------------------------------
+
+/// The envelope's magic (`format.ts` `MAGIC`).
+const SEAL_MAGIC: [u8; 8] = [0x52, 0x54, 0x42, 0x58, 0x0d, 0x0a, 0x1a, 0x0a];
+/// Bytes of the envelope's fixed header; the part this module reads and checks.
+const SEAL_FIXED: usize = 76;
+const SEAL_TAG: u64 = 16;
+const SEAL_MIN_CHUNK: u64 = 64;
+const SEAL_MAX_CHUNK: u64 = 16 * 1024 * 1024;
+const SEAL_MIN_HEADER: u64 = 80;
+const SEAL_MAX_HEADER: u64 = 65_536;
+/// The plaintext the chunk cache aims to hold, and its entry bounds.
+const SEAL_CACHE_BYTES: u64 = 32 * 1024 * 1024;
+const SEAL_CACHE_MAX: usize = 8;
+
+/// A chunk failed its AEAD tag. It travels inside an `io::Error` as a fixed marker that carries no data, so the copy can
+/// tell damage from a failed read.
+#[derive(Debug)]
+struct SealedAuth;
+
+impl std::fmt::Display for SealedAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a sealed chunk failed authentication")
+    }
+}
+
+impl std::error::Error for SealedAuth {}
+
+fn sealed_auth_error() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, SealedAuth)
+}
+
+fn is_sealed_auth(error: &io::Error) -> bool {
+    error.get_ref().map_or(false, |inner| inner.is::<SealedAuth>())
+}
+
+/// The chunk count and the last chunk's plaintext length that `outer` bytes imply (`format.ts` `layoutOf`).
+fn sealed_layout(header_len: u64, chunk: u64, outer: u64) -> Option<(u64, u64)> {
+    let body = outer.checked_sub(header_len)?;
+    if body < SEAL_TAG {
+        return None;
+    }
+    let step = chunk + SEAL_TAG;
+    let (q, r) = (body / step, body % step);
+    match r {
+        0 => Some((q, chunk)),
+        r if r < SEAL_TAG => None,
+        SEAL_TAG if q == 0 => Some((1, 0)),
+        SEAL_TAG => None,
+        r => Some((q + 1, r - SEAL_TAG)),
+    }
+}
+
+/// How many decrypted chunks the cache keeps: about `SEAL_CACHE_BYTES`, never fewer than one more than the workers, never
+/// more than `SEAL_CACHE_MAX`.
+fn cache_entries(chunk: u64) -> usize {
+    usize::try_from(SEAL_CACHE_BYTES / chunk.max(1)).unwrap_or(SEAL_CACHE_MAX).clamp(MAX_WORKERS as usize + 1, SEAL_CACHE_MAX)
+}
+
+/// A sealed `.rtb` read as its plaintext: each chunk is read, authenticated and decrypted on demand. The source owns the
+/// payload key (wiped when it drops) and a small cache of decrypted chunks (wiped as they leave it). Reads stay inside the
+/// plaintext, and a chunk that fails its tag is never cached or served.
+struct SealedSource {
+    inner: Arc<dyn RestoreSource>,
+    key: SealKey,
+    chunk: u64,
+    header_len: u64,
+    plain: u64,
+    count: u64,
+    entries: usize,
+    /// Most recently used last.
+    cache: Mutex<Vec<(u64, Zeroizing<Vec<u8>>)>>,
+    #[cfg(test)]
+    decrypts: Arc<AtomicU64>,
+}
+
+impl SealedSource {
+    fn new(inner: Arc<dyn RestoreSource>, key: SealKey, chunk: u64, header_len: u64, plain: u64, count: u64) -> SealedSource {
+        SealedSource {
+            inner,
+            key,
+            chunk,
+            header_len,
+            plain,
+            count,
+            entries: cache_entries(chunk),
+            cache: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            decrypts: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    fn plain_len_of(&self, index: u64) -> u64 {
+        if index + 1 == self.count {
+            self.plain - index * self.chunk
+        } else {
+            self.chunk
+        }
+    }
+
+    /// Reads, authenticates and decrypts chunk `index`. A short source is `UnexpectedEof`, a failed tag the auth marker.
+    fn decrypt_chunk(&self, index: u64) -> io::Result<Zeroizing<Vec<u8>>> {
+        let plain_len = self.plain_len_of(index) as usize;
+        let sealed_len = plain_len + SEAL_TAG as usize;
+        let at = index
+            .checked_mul(self.chunk + SEAL_TAG)
+            .and_then(|offset| offset.checked_add(self.header_len))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the chunk offset overflows"))?;
+        let mut buf = Zeroizing::new(vec![0u8; sealed_len]);
+        let got = read_full_at(self.inner.as_ref(), at, &mut buf[..])?;
+        if got < sealed_len {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the sealed chunk is cut short"));
+        }
+        let nonce = Nonce::assume_unique_for_key(chunk_nonce(index, index + 1 == self.count));
+        if self.key.key().open_in_place(nonce, Aad::empty(), &mut buf[..]).is_err() {
+            return Err(sealed_auth_error());
+        }
+        buf.truncate(plain_len);
+        #[cfg(test)]
+        self.decrypts.fetch_add(1, Ordering::SeqCst);
+        Ok(buf)
+    }
+
+    /// Copies `out.len()` bytes of chunk `index` from `within` out of the cache; false when it is not cached.
+    fn copy_cached(&self, index: u64, within: usize, out: &mut [u8]) -> bool {
+        let mut cache = lock(&self.cache);
+        let Some(at) = cache.iter().position(|(held, _)| *held == index) else {
+            return false;
+        };
+        let entry = cache.remove(at);
+        out.copy_from_slice(&entry.1[within..within + out.len()]);
+        cache.push(entry);
+        true
+    }
+
+    fn remember(&self, index: u64, plain: Zeroizing<Vec<u8>>) {
+        let mut cache = lock(&self.cache);
+        if cache.iter().any(|(held, _)| *held == index) {
+            return;
+        }
+        if cache.len() >= self.entries {
+            cache.remove(0);
+        }
+        cache.push((index, plain));
+    }
+}
+
+impl RestoreSource for SealedSource {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() || offset >= self.plain {
+            return Ok(0);
+        }
+        let index = offset / self.chunk;
+        let within = (offset % self.chunk) as usize;
+        let take = buf.len().min(self.plain_len_of(index) as usize - within);
+        if self.copy_cached(index, within, &mut buf[..take]) {
+            return Ok(take);
+        }
+        let plain = self.decrypt_chunk(index)?;
+        buf[..take].copy_from_slice(&plain[within..within + take]);
+        self.remember(index, plain);
+        Ok(take)
+    }
+
+    fn len(&self) -> io::Result<u64> {
+        Ok(self.plain)
+    }
+
+    fn stamp(&self) -> io::Result<Stamp> {
+        self.inner.stamp()
+    }
+}
+
+/// Checks the page's expectations against the header the source holds, then opens the key and authenticates the last
+/// chunk. The refusal is a fixed code; no key byte reaches it. Every local that held key bytes drops on every path,
+/// including an unwind.
+fn unseal_open(
+    slot: &Slot,
+    source: Arc<dyn RestoreSource>,
+    key_b64: &str,
+    chunk: u64,
+    header_len: u64,
+    plain_size: u64,
+) -> Result<SealedSource, &'static str> {
+    #[cfg(not(test))]
+    let _ = slot;
+    let decoded = decode_exact::<32>(key_b64).ok_or("sealBad")?;
+    let mut raw = Zeroizing::new([0u8; 32]);
+    raw.copy_from_slice(&decoded);
+    drop(decoded);
+    let outer = source.len().map_err(|_| "sourceRead")?;
+    let mut head = [0u8; SEAL_FIXED];
+    let got = read_full_at(source.as_ref(), 0, &mut head).map_err(|_| "sourceRead")?;
+    if got < SEAL_FIXED {
+        return Err("sealHeader");
+    }
+    let word = |at: usize| u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    let half = |at: usize| u16::from_le_bytes([head[at], head[at + 1]]);
+    let in_header = u64::from(word(36));
+    let in_chunk = u64::from(word(16));
+    let consistent = head[..8] == SEAL_MAGIC
+        && half(8) == 1
+        && half(10) == 0
+        && head[12] == 1
+        && head[13..16] == [0, 0, 0]
+        && (SEAL_MIN_CHUNK..=SEAL_MAX_CHUNK).contains(&in_chunk)
+        && in_chunk == chunk
+        && (SEAL_MIN_HEADER..=SEAL_MAX_HEADER).contains(&in_header)
+        && in_header == header_len
+        && in_header <= outer;
+    if !consistent {
+        return Err("sealHeader");
+    }
+    let Some((count, last)) = sealed_layout(header_len, chunk, outer) else {
+        return Err("sealHeader");
+    };
+    if (count - 1) * chunk + last != plain_size {
+        return Err("sealHeader");
+    }
+    let key = SealKey::new(&raw).ok_or("sealBad")?;
+    drop(raw);
+    #[cfg(test)]
+    let key = {
+        let mut key = key;
+        key.set_tag(slot.knobs.key_tag.load(Ordering::SeqCst));
+        key
+    };
+    #[cfg(test)]
+    {
+        if slot.knobs.panic_unseal.load(Ordering::SeqCst) {
+            panic!("the forced unseal panic");
+        }
+    }
+    #[cfg(test)]
+    let sealed = {
+        let mut sealed = SealedSource::new(source, key, chunk, header_len, plain_size, count);
+        if let Some(counter) = lock(&slot.knobs.decrypts).clone() {
+            sealed.decrypts = counter;
+        }
+        sealed
+    };
+    #[cfg(not(test))]
+    let sealed = SealedSource::new(source, key, chunk, header_len, plain_size, count);
+    match sealed.decrypt_chunk(count - 1) {
+        Ok(_) => Ok(sealed),
+        Err(error) if is_sealed_auth(&error) => Err("sealAuth"),
+        Err(_) => Err("sourceRead"),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -188,10 +443,22 @@ struct Failure {
     detail: String,
 }
 
+/// What the first bytes of the source say it is. A sealed source is `SealedLocked` until `unseal` swaps its source for the
+/// decrypting one; a locked job never plans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Envelope {
+    Plain,
+    SealedLocked,
+    SealedOpen,
+}
+
 struct Job {
     token: u64,
-    /// Dropped when the job ends, so a finished job holds no handle.
+    /// Dropped when the job ends, so a finished job holds no handle (and a sealed job no key).
     source: Option<Arc<dyn RestoreSource>>,
+    envelope: Envelope,
+    /// One `unseal` per job, tried or not.
+    unseal_tried: bool,
     size: u64,
     base: PathBuf,
     /// The source's stamp at open; a copy compares later stamps with it.
@@ -321,6 +588,12 @@ pub(crate) struct Slot {
 struct RunKnobs {
     /// Leaves the first run of the queue out, as a lost queue entry would.
     skip_first_run: AtomicBool,
+    /// Makes the next unseal panic after its key exists.
+    panic_unseal: AtomicBool,
+    /// The wipe-probe tag of the next unsealed key.
+    key_tag: AtomicU64,
+    /// Counts the chunk decrypts of the next unsealed source.
+    decrypts: Mutex<Option<Arc<AtomicU64>>>,
 }
 
 static SLOT: OnceLock<Arc<Slot>> = OnceLock::new();
@@ -415,6 +688,14 @@ fn ingest_page(
     Ok(page)
 }
 
+/// Ends a job's plan for good: never startable, no items, and no source (so no key) kept.
+fn refuse_job(job: &mut Job, entry: Option<u32>, detail: &str) {
+    job.state = State::Refused;
+    job.items = Vec::new();
+    job.source = None;
+    job.failure = Some(Failure { cause: "plan", entry, detail: detail.to_string() });
+}
+
 impl Slot {
     pub(crate) const fn new() -> Slot {
         Slot::with_bound(native_import::MEMORY_BOUND_BYTES)
@@ -429,7 +710,12 @@ impl Slot {
             progress: Progress::new(),
             bound,
             #[cfg(test)]
-            knobs: RunKnobs { skip_first_run: AtomicBool::new(false) },
+            knobs: RunKnobs {
+                skip_first_run: AtomicBool::new(false),
+                panic_unseal: AtomicBool::new(false),
+                key_tag: AtomicU64::new(0),
+                decrypts: Mutex::new(None),
+            },
         }
     }
 
@@ -464,6 +750,7 @@ impl Slot {
         size: u64,
         base: PathBuf,
         open_stamp: Stamp,
+        envelope: Envelope,
     ) -> Result<Value, String> {
         let mut guard = lock(&self.inner);
         if self.copying.load(Ordering::SeqCst) {
@@ -478,6 +765,8 @@ impl Slot {
         *guard = Some(Job {
             token,
             source: Some(source),
+            envelope,
+            unseal_tried: false,
             size,
             base,
             open_stamp,
@@ -506,12 +795,14 @@ impl Slot {
         if !matches!(job.state, State::Opened | State::Planned) {
             return Err("badState".to_string());
         }
+        if job.envelope == Envelope::SealedLocked {
+            refuse_job(job, None, "unsupported");
+            return Err("unsupported".to_string());
+        }
         let count = items.len() as u64;
         match ingest_page(items, &job.base, job.plan_last, job.accounted, self.bound) {
             Err((code, entry)) => {
-                job.state = State::Refused;
-                job.items = Vec::new();
-                job.failure = Some(Failure { cause: "plan", entry, detail: code.to_string() });
+                refuse_job(job, entry, code);
                 Err(code.to_string())
             }
             Ok(page) => {
@@ -644,7 +935,12 @@ pub(crate) fn open_with<S: RestoreSource + 'static>(
     if size != expected_size {
         return Err("changed".to_string());
     }
-    slot.install(Arc::new(source), size, base, stamp)
+    // A source shorter than the magic, or with another prefix, is a plain file; only a failed read refuses the open.
+    let mut prefix = [0u8; SEAL_MAGIC.len()];
+    let sniffed = read_full_at(&source, 0, &mut prefix[..size.min(SEAL_MAGIC.len() as u64) as usize])
+        .map_err(|_| "open-failed".to_string())?;
+    let envelope = if sniffed == SEAL_MAGIC.len() && prefix == SEAL_MAGIC { Envelope::SealedLocked } else { Envelope::Plain };
+    slot.install(Arc::new(source), size, base, stamp, envelope)
 }
 
 // ---------------------------------------------------------------------------
@@ -769,6 +1065,7 @@ enum Why {
     Stop,
     SourceRead,
     Crc,
+    SealedAuth,
 }
 
 /// The claim a running restore holds. It gives the claim back once: in the
@@ -903,6 +1200,14 @@ fn process_entry<O: FileOps + Sync>(run: &Run<'_, O>, buffer: &mut [u8], index: 
     let progress = &run.slot.progress;
     progress.current.store(u64::from(item.entry) + 1, Ordering::SeqCst);
     let read_failed = || Halt::Verdict(Verdict::source_read(Some(item.entry)));
+    // A failed chunk tag is damage, every other read error a source error.
+    let read_error = |error: io::Error| {
+        if is_sealed_auth(&error) {
+            run.corrupt(item, "sealed-auth")
+        } else {
+            read_failed()
+        }
+    };
     let seen = run.processed.fetch_add(1, Ordering::SeqCst);
     if seen > 0 && seen % STAMP_EVERY == 0 {
         match run.source.stamp() {
@@ -912,7 +1217,7 @@ fn process_entry<O: FileOps + Sync>(run: &Run<'_, O>, buffer: &mut [u8], index: 
         }
     }
     let mut head = [0u8; LOCAL_FIXED];
-    let got = read_full_at(run.source, item.offset, &mut head).map_err(|_| read_failed())?;
+    let got = read_full_at(run.source, item.offset, &mut head).map_err(read_error)?;
     if got < LOCAL_FIXED || u32::from_le_bytes([head[0], head[1], head[2], head[3]]) != SIG_LOCAL {
         return Err(run.corrupt(item, "local-header"));
     }
@@ -925,7 +1230,7 @@ fn process_entry<O: FileOps + Sync>(run: &Run<'_, O>, buffer: &mut [u8], index: 
         return Err(run.corrupt(item, "local-header"));
     };
     let name = &mut buffer[..usize::from(name_len)];
-    let got = read_full_at(run.source, name_at, name).map_err(|_| read_failed())?;
+    let got = read_full_at(run.source, name_at, name).map_err(read_error)?;
     if got < name.len() {
         return Err(run.corrupt(item, "local-header"));
     }
@@ -965,6 +1270,10 @@ fn process_entry<O: FileOps + Sync>(run: &Run<'_, O>, buffer: &mut [u8], index: 
             let want = (item.size - done).min(out.len() as u64) as usize;
             match read_full_at(run.source, data_start + done, &mut out[..want]) {
                 Ok(count) if count == want => {}
+                Err(error) if is_sealed_auth(&error) => {
+                    why = Some(Why::SealedAuth);
+                    return Err("a sealed chunk failed authentication".to_string());
+                }
                 _ => {
                     why = Some(Why::SourceRead);
                     return Err("the source read failed".to_string());
@@ -993,6 +1302,7 @@ fn process_entry<O: FileOps + Sync>(run: &Run<'_, O>, buffer: &mut [u8], index: 
         Err(StreamedFailure::Piece(message)) => Err(match why {
             Some(Why::Stop) => Halt::Stop,
             Some(Why::Crc) => run.corrupt(item, "crc"),
+            Some(Why::SealedAuth) => run.corrupt(item, "sealed-auth"),
             Some(Why::SourceRead) => read_failed(),
             None => Halt::Verdict(Verdict::failed("internal", Some(item.entry), message)),
         }),
@@ -1144,9 +1454,7 @@ fn startable(guard: &mut Option<Job>, token: u64, expect: Expect) -> Result<&mut
         return Err("badState".to_string());
     }
     if expect.items != job.ingested_items || expect.bytes != job.ingested_bytes {
-        job.state = State::Refused;
-        job.items = Vec::new();
-        job.failure = Some(Failure { cause: "plan", entry: None, detail: "badPlan".to_string() });
+        refuse_job(job, None, "badPlan");
         return Err("badPlan".to_string());
     }
     Ok(job)
@@ -1176,9 +1484,21 @@ pub(crate) fn start<O: FileOps + Send + Sync + 'static>(
     let fresh = source.stamp();
     let (items, base, open_stamp, held) = {
         let mut guard = lock(&slot.inner);
-        let job = startable(&mut guard, token, expect)?;
-        let mut held = ClaimGuard::take(claim).ok_or_else(|| "busy".to_string())?;
+        // Every early return below drops this clone inside the lock, so a refused job's sealed source (and its key)
+        // is gone when the call returns, not when this frame unwinds.
+        let job = match startable(&mut guard, token, expect) {
+            Ok(job) => job,
+            Err(code) => {
+                drop(source);
+                return Err(code);
+            }
+        };
+        let Some(mut held) = ClaimGuard::take(claim) else {
+            drop(source);
+            return Err("busy".to_string());
+        };
         if other_busy() {
+            drop(source);
             return Err("busy".to_string());
         }
         let moved = match &fresh {
@@ -1192,6 +1512,7 @@ pub(crate) fn start<O: FileOps + Send + Sync + 'static>(
             job.source = None;
             job.items = Vec::new();
             held.release();
+            drop(source);
             return Err(code.to_string());
         }
         job.state = State::Copying;
@@ -1229,6 +1550,59 @@ pub(crate) fn start<O: FileOps + Send + Sync + 'static>(
             }
             slot.copying.store(false, Ordering::SeqCst);
             Err("internal".to_string())
+        }
+    }
+}
+
+/// Unseals the opened job of a sealed file: the page's key and its expectations of the header (`chunk`, `header_len`,
+/// `plain_size`) are checked against the header the source holds, and on success the job's source becomes the decrypting
+/// one. One try per job, before any plan page. A refusal ends the job (`refused`, no source, no key); only `noJob` and
+/// `badState` leave it as it was. The key is wiped on every path, including a panic (answered `internal`).
+pub(crate) fn unseal_core(
+    slot: &Slot,
+    job: &str,
+    key_b64: &str,
+    chunk: u64,
+    header_len: u64,
+    plain_size: u64,
+) -> Result<Value, String> {
+    let token = parse_token(job).ok_or_else(|| "noJob".to_string())?;
+    let source = {
+        let mut guard = lock(&slot.inner);
+        let job = match guard.as_mut() {
+            Some(job) if job.token == token => job,
+            _ => return Err("noJob".to_string()),
+        };
+        if job.state != State::Opened || job.envelope != Envelope::SealedLocked || job.unseal_tried || job.plan_last.is_some() {
+            return Err("badState".to_string());
+        }
+        job.unseal_tried = true;
+        job.source.clone().ok_or_else(|| "badState".to_string())?
+    };
+    let built = catch_unwind(AssertUnwindSafe(|| unseal_open(slot, source, key_b64, chunk, header_len, plain_size)))
+        .unwrap_or(Err("internal"));
+    let mut guard = lock(&slot.inner);
+    match built {
+        Ok(sealed) => match guard.as_mut() {
+            Some(job) if job.token == token && job.state == State::Opened && job.envelope == Envelope::SealedLocked => {
+                job.source = Some(Arc::new(sealed));
+                job.envelope = Envelope::SealedOpen;
+                Ok(json!({ "sealed": true, "size": plain_size }))
+            }
+            Some(job) if job.token == token => {
+                drop(sealed);
+                Err("badState".to_string())
+            }
+            _ => {
+                drop(sealed);
+                Err("noJob".to_string())
+            }
+        },
+        Err(code) => {
+            if let Some(job) = guard.as_mut().filter(|job| job.token == token && job.state == State::Opened) {
+                refuse_job(job, None, code);
+            }
+            Err(code.to_string())
         }
     }
 }
@@ -1332,6 +1706,24 @@ pub async fn native_rtb_restore_plan(job: String, entries: Vec<RestoreItem>) -> 
     slot().plan(&job, entries)
 }
 
+/// Unseals the opened job of a sealed `.rtb` with the 32-byte payload key (base64) and the page's expectations of the
+/// header: `{ sealed: true, size }`, `size` being the plaintext length. The key is wrapped before anything else touches
+/// it. It must stay out of every log and error: Tauri's `tracing` feature records IPC bodies, so that feature stays off
+/// for this command and for the export's key handoff.
+#[tauri::command]
+pub async fn native_rtb_restore_unseal(
+    job: String,
+    key: String,
+    chunk_size: u64,
+    header_len: u64,
+    plain_size: u64,
+) -> Result<Value, String> {
+    let key = Zeroizing::new(key);
+    tauri::async_runtime::spawn_blocking(move || unseal_core(slot(), &job, &key, chunk_size, header_len, plain_size))
+        .await
+        .map_err(|_| "internal".to_string())?
+}
+
 /// Starts the copy on its own thread and returns `{ started: true }` at once.
 #[tauri::command]
 pub async fn native_rtb_restore_start(job: String, expect: Expect, workers: Option<u32>) -> Result<Value, String> {
@@ -1368,6 +1760,10 @@ pub async fn native_rtb_restore_close(job: String) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::durable_write::RealOps;
+    use crate::rtb_native::sealed_vectors::{EV, HEADER_HEX, KEY_HEX};
+    use crate::rtb_native::{seal_for_tests, wipe_probe};
+    use base64::{engine::general_purpose, Engine as _};
+    use sha2::{Digest, Sha256};
     use std::fs;
     use std::sync::Condvar;
     use std::time::Duration;
@@ -2502,7 +2898,7 @@ mod tests {
         slot.plan(&token, vec![item(0, "assets/a", 7)]).unwrap();
         let park = begin_parked(&slot, claim, &made, &token);
         assert!(slot
-            .install(Arc::new(made.handle()), 4, scratch.path(), Stamp { len: 4, modified: None })
+            .install(Arc::new(made.handle()), 4, scratch.path(), Stamp { len: 4, modified: None }, Envelope::Plain)
             .is_err());
         assert_eq!(slot.copied_bytes(), 0);
         assert_eq!(slot.planned_bytes(), 7);
@@ -3442,6 +3838,7 @@ mod tests {
             .invoke_handler(tauri::generate_handler![
                 native_rtb_restore_open_uri,
                 native_rtb_restore_plan,
+                native_rtb_restore_unseal,
                 native_rtb_restore_start,
                 native_rtb_restore_status,
                 native_rtb_restore_abort,
@@ -3510,6 +3907,625 @@ mod tests {
         assert_eq!(status.expect_err("no such job"), json!("noJob"));
         assert_eq!(through_ipc("native_rtb_restore_abort", json!({ "job": "bogus" })).expect_err("no such job"), json!("noJob"));
         assert_eq!(through_ipc("native_rtb_restore_close", json!({ "job": "bogus" })).expect_err("no such job"), json!("noJob"));
+    }
+
+    // -----------------------------------------------------------------------
+    // Sealed sources
+    // -----------------------------------------------------------------------
+
+    const SEALED_GOLDEN: &[u8] =
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/ts/drive/tests/rtbGoldens/v1-sealed-small.rtb"));
+    const SEALED_GOLDEN_PLAIN: &[u8] =
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/ts/drive/tests/rtbGoldens/v1-sealed-small.plain.rtb"));
+    const SEALED_GOLDEN_JSON: &str =
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/ts/drive/tests/rtbGoldens/native-rtb/restore-sealed-golden5.json"));
+    /// A payload key for the sealed twins; distinctive so a leak is found by value.
+    const TWIN_KEY: [u8; 32] = [
+        0x91, 0x2e, 0x7c, 0xd4, 0x38, 0xa5, 0x6b, 0xf0, 0x1d, 0xc9, 0x84, 0x53, 0xe2, 0x0a, 0x77, 0xb6, 0x4f, 0x9c, 0x25, 0xd1,
+        0x68, 0xee, 0x13, 0xaa, 0x5d, 0xc7, 0x3b, 0x80, 0xf9, 0x42, 0x16, 0xbd,
+    ];
+    const OTHER_KEY: [u8; 32] = [0x17; 32];
+    const TWIN_HEADER_LEN: u64 = 168;
+
+    fn hex_bytes(text: &str) -> Vec<u8> {
+        (0..text.len() / 2).map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap()).collect()
+    }
+
+    fn hex_text(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{:02x}", byte)).collect()
+    }
+
+    fn b64(bytes: &[u8]) -> String {
+        general_purpose::STANDARD.encode(bytes)
+    }
+
+    fn sealed_plain(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i & 0xff) as u8).collect()
+    }
+
+    /// A tag no other test's wipe records carry.
+    fn fresh_tag() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(0x5ea1_0000_0000);
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    }
+
+    /// The `seal-key` wipe records of one tag: whether each wiped copy read all zero.
+    fn seal_key_records(tag: u64) -> Vec<bool> {
+        wipe_probe::records(tag).iter().filter(|record| record.what == "seal-key").map(|record| record.zero).collect()
+    }
+
+    fn assert_key_wiped(tag: u64) {
+        assert_eq!(seal_key_records(tag), vec![true], "exactly one wiped seal key");
+    }
+
+    /// A 168-byte header the unseal accepts for `chunk`; the rest of the slot area is zero (the unseal reads only the
+    /// fixed part).
+    fn twin_header(chunk: u32) -> Vec<u8> {
+        let mut header = vec![0u8; TWIN_HEADER_LEN as usize];
+        header[..8].copy_from_slice(&SEAL_MAGIC);
+        header[8] = 1;
+        header[12] = 1;
+        header[16..20].copy_from_slice(&chunk.to_le_bytes());
+        header[36..40].copy_from_slice(&(TWIN_HEADER_LEN as u32).to_le_bytes());
+        header
+    }
+
+    /// The offset in the sealed stream where the chunk holding plaintext offset `plain_at` starts.
+    fn chunk_start(chunk: u64, plain_at: u64) -> u64 {
+        TWIN_HEADER_LEN + (plain_at / chunk) * (chunk + SEAL_TAG)
+    }
+
+    /// A job over `container` sealed by the native sealer; the plan items stay the plaintext container's.
+    fn sealed_rig(container: Container, chunk: usize) -> (Rig, u64) {
+        let plain_len = container.bytes.len() as u64;
+        let sealed = seal_for_tests(&TWIN_KEY, &twin_header(chunk as u32), chunk, &container.bytes);
+        (Rig::new(Container { bytes: sealed, items: container.items }), plain_len)
+    }
+
+    fn unseal_rig(rig: &Rig, key: &[u8], chunk: u64, plain: u64) -> Result<Value, String> {
+        unseal_core(&rig.slot, &rig.token, &b64(key), chunk, TWIN_HEADER_LEN, plain)
+    }
+
+    /// Unseals with the twin key, plans, runs and waits.
+    fn run_sealed(rig: &Rig, chunk: u64, plain: u64, workers: u32) -> Value {
+        unseal_rig(rig, &TWIN_KEY, chunk, plain).unwrap();
+        rig.plan();
+        rig.start(Some(workers)).unwrap();
+        rig.finish()
+    }
+
+    fn three_assets() -> Container {
+        let mut container = Container::new();
+        container.add("assets/a", &body_of(1, 300));
+        container.add("assets/b", &body_of(2, 1000));
+        container.add("assets/c", &body_of(3, 500));
+        container
+    }
+
+    fn source_gone(rig: &Rig) -> bool {
+        read_job(&rig.slot, |job| job.source.is_none())
+    }
+
+    struct Golden5 {
+        key: Vec<u8>,
+        header_len: u64,
+        chunk: u64,
+        plain: u64,
+        outer: u64,
+    }
+
+    fn golden5() -> Golden5 {
+        let json: Value = serde_json::from_str(SEALED_GOLDEN_JSON).unwrap();
+        Golden5 {
+            key: hex_bytes(json["payloadKeyHex"].as_str().unwrap()),
+            header_len: json["headerLen"].as_u64().unwrap(),
+            chunk: json["chunkSize"].as_u64().unwrap(),
+            plain: json["plaintextSize"].as_u64().unwrap(),
+            outer: json["outerSize"].as_u64().unwrap(),
+        }
+    }
+
+    fn golden_rig() -> (Rig, Vec<RestoreItem>, Golden5) {
+        let golden = golden5();
+        assert_eq!(SEALED_GOLDEN.len() as u64, golden.outer);
+        assert_eq!(SEALED_GOLDEN_PLAIN.len() as u64, golden.plain);
+        let items = golden_assets(SEALED_GOLDEN_PLAIN);
+        let rig = Rig::new(Container { bytes: SEALED_GOLDEN.to_vec(), items: items.clone() });
+        (rig, items, golden)
+    }
+
+    fn golden_unseal(rig: &Rig, golden: &Golden5) -> Result<Value, String> {
+        unseal_core(&rig.slot, &rig.token, &b64(&golden.key), golden.chunk, golden.header_len, golden.plain)
+    }
+
+    #[test]
+    fn nr_open_s_short_and_other_prefixes_open_plain_and_a_magic_is_locked() {
+        for bytes in [vec![1u8; 4], vec![7u8; 7], b"PK\x03\x04and some more bytes".to_vec(), SEAL_MAGIC[..7].to_vec()] {
+            let scratch = Scratch::new("open-s");
+            let slot = Slot::new();
+            let claim = AssetClaim::new();
+            let made = Made::new(bytes);
+            let token = open_job(&slot, &claim, &made, &scratch.path());
+            assert_eq!(read_job(&slot, |job| job.envelope), Envelope::Plain);
+            assert!(slot.plan(&token, vec![item(0, "assets/a", 1)]).is_ok());
+        }
+        // The magic and nothing else is a locked sealed source, whatever follows it.
+        for bytes in [SEAL_MAGIC.to_vec(), [&SEAL_MAGIC[..], &[0u8; 30][..]].concat()] {
+            let scratch = Scratch::new("open-s2");
+            let slot = Slot::new();
+            let claim = AssetClaim::new();
+            let made = Made::new(bytes);
+            let token = open_job(&slot, &claim, &made, &scratch.path());
+            assert_eq!(read_job(&slot, |job| job.envelope), Envelope::SealedLocked);
+            assert_eq!(slot.plan(&token, vec![item(0, "assets/a", 1)]).unwrap_err(), "unsupported");
+            assert_eq!(state_of(&slot), "refused");
+            assert!(made.dropped.load(Ordering::SeqCst), "a refused plan drops the source");
+        }
+        // Only a failed sniff read refuses the open.
+        let scratch = Scratch::new("open-s3");
+        let slot = Slot::new();
+        let claim = AssetClaim::new();
+        let made = Made::new(vec![9u8; 20]);
+        *lock(&made.shared.fail_read_from) = Some(0);
+        assert_eq!(open(&slot, &claim, &made, &scratch.path()).unwrap_err(), "open-failed");
+        assert!(!slot.holds_job());
+    }
+
+    #[test]
+    fn nr_seal_gold_golden_5_restores_byte_for_byte_with_one_and_four_workers() {
+        for workers in [1u32, 4] {
+            let (rig, items, golden) = golden_rig();
+            let reply = golden_unseal(&rig, &golden).unwrap();
+            assert_eq!(reply, json!({ "sealed": true, "size": golden.plain }));
+            rig.plan();
+            rig.start(Some(workers)).unwrap();
+            let status = rig.finish();
+            assert_eq!(status["state"], "done", "{}", status);
+            assert_eq!(status["counts"]["written"], 2);
+            assert_eq!(status["bytes"], status["plannedBytes"]);
+            for item in &items {
+                let at = item.offset as usize;
+                let extra = usize::from(u16::from_le_bytes([SEALED_GOLDEN_PLAIN[at + 28], SEALED_GOLDEN_PLAIN[at + 29]]));
+                let start = at + LOCAL_FIXED + usize::from(item.name_length) + extra;
+                let body = &SEALED_GOLDEN_PLAIN[start..start + item.size as usize];
+                assert_eq!(rig.file(&item.key).as_deref(), Some(body), "{} with {} workers", item.key, workers);
+            }
+            assert!(source_gone(&rig));
+            assert!(rig.temps().is_empty());
+        }
+    }
+
+    #[test]
+    fn nr_seal_native_a_native_sealed_file_restores_with_entries_across_chunks() {
+        let mut container = Container::new();
+        for n in 0..6u8 {
+            container.add(&format!("assets/n{}", n), &body_of(n, 4000 + 777 * usize::from(n)));
+        }
+        container.add_form("assets/desc", &body_of(8, 9000), Form::Descriptor, 99);
+        let bodies: Vec<(String, Vec<u8>)> = (0..6u8)
+            .map(|n| (format!("assets/n{}", n), body_of(n, 4000 + 777 * usize::from(n))))
+            .chain([("assets/desc".to_string(), body_of(8, 9000))])
+            .collect();
+        let (rig, plain) = sealed_rig(container, 4096);
+        let status = run_sealed(&rig, 4096, plain, 3);
+        assert_eq!(status["state"], "done", "{}", status);
+        for (key, body) in &bodies {
+            assert_eq!(rig.file(key).as_ref(), Some(body), "{}", key);
+        }
+    }
+
+    #[test]
+    fn nr_seal_ev_the_native_sealer_equals_the_pinned_vectors_and_the_source_returns_the_plaintext() {
+        let key: [u8; 32] = hex_bytes(KEY_HEX).try_into().unwrap();
+        let header = hex_bytes(HEADER_HEX);
+        for (len, sealed_len, sha) in EV {
+            let plain = sealed_plain(len);
+            let sealed = seal_for_tests(&key, &header, 64, &plain);
+            assert_eq!(sealed.len(), sealed_len);
+            assert_eq!(hex_text(&Sha256::digest(&sealed)), sha, "plaintext {}", len);
+            let count = if len == 0 { 1 } else { ((len + 63) / 64) as u64 };
+            let inner: Arc<dyn RestoreSource> = Arc::new(Made::new(sealed).handle());
+            let source = SealedSource::new(inner, SealKey::new(&key).unwrap(), 64, 168, len as u64, count);
+            assert_eq!(source.len().unwrap(), len as u64);
+            for step in [1usize, 7, 50, 64, 200] {
+                let mut got = Vec::new();
+                let mut buf = vec![0u8; step];
+                loop {
+                    let n = source.read_at(got.len() as u64, &mut buf).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&buf[..n]);
+                }
+                assert_eq!(got, plain, "plaintext {} read in steps of {}", len, step);
+            }
+        }
+    }
+
+    #[test]
+    fn nr_seal_u1_a_wrong_key_is_refused_and_leaves_no_source_and_no_write() {
+        let (rig, plain) = sealed_rig(three_assets(), 64);
+        let tag = fresh_tag();
+        rig.slot.knobs.key_tag.store(tag, Ordering::SeqCst);
+        assert_eq!(unseal_rig(&rig, &OTHER_KEY, 64, plain).unwrap_err(), "sealAuth");
+        assert_eq!(rig.status()["state"], "refused");
+        assert_eq!(rig.status()["failure"]["cause"], "plan");
+        assert_eq!(rig.status()["failure"]["detail"], "sealAuth");
+        assert!(source_gone(&rig));
+        assert!(rig.made.dropped.load(Ordering::SeqCst));
+        assert_key_wiped(tag);
+        assert_eq!(rig.slot.plan(&rig.token, rig.items.clone()).unwrap_err(), "badState");
+        assert_eq!(rig.start(Some(1)).unwrap_err(), "badState");
+        assert_eq!(rig.ops.total(), 0);
+    }
+
+    #[test]
+    fn nr_seal_u2_every_header_or_expectation_mismatch_is_sealheader_and_a_bad_key_is_sealbad() {
+        let (probe, plain) = sealed_rig(three_assets(), 64);
+        let good = lock(&probe.made.shared.bytes).clone();
+        let edits: [(&str, usize, u8); 6] =
+            [("version", 8, 2), ("flags", 10, 1), ("aead", 12, 2), ("reserved", 13, 1), ("chunk", 16, 128), ("headerLen", 36, 172)];
+        for (name, at, value) in edits {
+            let mut bytes = good.clone();
+            bytes[at] = value;
+            let rig = Rig::new(Container { bytes, items: probe.items.clone() });
+            assert_eq!(unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap_err(), "sealHeader", "{}", name);
+            assert_eq!(rig.status()["state"], "refused", "{}", name);
+            assert!(source_gone(&rig), "{}", name);
+        }
+        // The page's own expectations against a good header.
+        let expectations: [(&str, u64, u64, u64); 4] = [
+            ("chunk", 128, TWIN_HEADER_LEN, plain),
+            ("headerLen", 64, TWIN_HEADER_LEN + 4, plain),
+            ("plainSize", 64, TWIN_HEADER_LEN, plain + 1),
+            ("plainSize low", 64, TWIN_HEADER_LEN, plain - 1),
+        ];
+        for (name, chunk, header_len, size) in expectations {
+            let (rig, _) = sealed_rig(three_assets(), 64);
+            let reply = unseal_core(&rig.slot, &rig.token, &b64(&TWIN_KEY), chunk, header_len, size);
+            assert_eq!(reply.unwrap_err(), "sealHeader", "{}", name);
+            assert_eq!(rig.status()["state"], "refused", "{}", name);
+        }
+        for (name, key) in [("not base64", "!!!!".to_string()), ("31 bytes", b64(&TWIN_KEY[..31])), ("33 bytes", b64(&[1u8; 33]))] {
+            let (rig, _) = sealed_rig(three_assets(), 64);
+            let reply = unseal_core(&rig.slot, &rig.token, &key, 64, TWIN_HEADER_LEN, plain);
+            assert_eq!(reply.unwrap_err(), "sealBad", "{}", name);
+            assert_eq!(rig.status()["state"], "refused", "{}", name);
+        }
+    }
+
+    #[test]
+    fn nr_seal_u3_a_plan_on_a_locked_job_is_refused_before_ingest() {
+        let (rig, _) = sealed_rig(three_assets(), 64);
+        assert_eq!(rig.slot.plan(&rig.token, rig.items.clone()).unwrap_err(), "unsupported");
+        assert_eq!(rig.status()["state"], "refused");
+        assert_eq!(rig.status()["failure"]["detail"], "unsupported");
+        assert_eq!(rig.status()["planned"], 0);
+        assert!(source_gone(&rig));
+        assert!(rig.made.dropped.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn nr_seal_u4_an_unseal_after_a_plan_page_or_a_second_unseal_or_on_a_plain_job_is_bad_state() {
+        let (rig, plain) = sealed_rig(three_assets(), 64);
+        unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap();
+        assert_eq!(unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap_err(), "badState");
+        assert_eq!(rig.status()["state"], "opened", "a refused second try changes nothing");
+        rig.slot.plan(&rig.token, vec![rig.items[0].clone()]).unwrap();
+        assert_eq!(unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap_err(), "badState");
+
+        let scratch = Scratch::new("u4");
+        let slot = Slot::new();
+        let claim = AssetClaim::new();
+        let made = Made::new(vec![5u8; 300]);
+        let token = open_job(&slot, &claim, &made, &scratch.path());
+        let reply = unseal_core(&slot, &token, &b64(&TWIN_KEY), 64, TWIN_HEADER_LEN, 100);
+        assert_eq!(reply.unwrap_err(), "badState");
+        slot.plan(&token, vec![item(0, "assets/a", 1)]).unwrap();
+        assert_eq!(state_of(&slot), "planned");
+
+        let none = unseal_core(&slot, "0000000000000001", &b64(&TWIN_KEY), 64, TWIN_HEADER_LEN, 100);
+        assert_eq!(none.unwrap_err(), "noJob");
+        assert_eq!(unseal_core(&slot, "bogus", &b64(&TWIN_KEY), 64, TWIN_HEADER_LEN, 100).unwrap_err(), "noJob");
+    }
+
+    #[test]
+    fn nr_seal_u5_a_panic_in_the_unseal_is_internal_refuses_the_job_and_wipes_the_key() {
+        let (rig, plain) = sealed_rig(three_assets(), 64);
+        let tag = fresh_tag();
+        rig.slot.knobs.key_tag.store(tag, Ordering::SeqCst);
+        rig.slot.knobs.panic_unseal.store(true, Ordering::SeqCst);
+        assert_eq!(unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap_err(), "internal");
+        assert_eq!(rig.status()["state"], "refused");
+        assert_eq!(rig.status()["failure"]["detail"], "internal");
+        assert!(source_gone(&rig));
+        assert!(rig.made.dropped.load(Ordering::SeqCst));
+        assert_key_wiped(tag);
+    }
+
+    /// Runs a sealed three-asset job with one flipped byte at plaintext offset `at` (`tag_byte` flips the chunk's
+    /// first tag byte instead) and returns the terminal status.
+    fn run_with_flip(at_plain: impl Fn(&Container) -> u64, tag_byte: bool) -> (Rig, Value) {
+        let container = three_assets();
+        let at = at_plain(&container);
+        let (rig, plain) = sealed_rig(container, 64);
+        let flip = if tag_byte { chunk_start(64, at) + 64 } else { chunk_start(64, at) + at % 64 };
+        lock(&rig.made.shared.bytes)[flip as usize] ^= 0x01;
+        let status = run_sealed(&rig, 64, plain, 1);
+        (rig, status)
+    }
+
+    #[test]
+    fn nr_seal_t1_a_flipped_body_tag_or_header_byte_is_corrupt_sealed_auth_and_names_no_file() {
+        let (rig, body) = run_with_flip(|c| c.data_start(1) + 500, false);
+        assert_ended(&body, "corrupt", "corrupt", Some("sealed-auth"));
+        assert_eq!(body["failure"]["entry"], 1);
+        assert_eq!(rig.file("assets/a").unwrap(), body_of(1, 300));
+        assert!(rig.file("assets/b").is_none());
+        assert!(rig.temps().is_empty());
+
+        let (rig, tag) = run_with_flip(|c| c.data_start(1) + 500, true);
+        assert_ended(&tag, "corrupt", "corrupt", Some("sealed-auth"));
+        assert!(rig.file("assets/b").is_none());
+
+        // Entry 0's local header sits in the first chunk: the header read fails, not the body piece.
+        let (rig, header) = run_with_flip(|c| c.items[0].offset + 2, false);
+        assert_ended(&header, "corrupt", "corrupt", Some("sealed-auth"));
+        assert_eq!(header["failure"]["entry"], 0);
+        assert!(rig.file("assets/a").is_none());
+    }
+
+    #[test]
+    fn nr_seal_t2_a_failed_chunk_is_never_cached_and_reads_stop_at_the_plaintext() {
+        let key: [u8; 32] = hex_bytes(KEY_HEX).try_into().unwrap();
+        let (len, _, _) = EV[0];
+        let plain = sealed_plain(len);
+        let sealed = seal_for_tests(&key, &hex_bytes(HEADER_HEX), 64, &plain);
+        let made = Made::new(sealed);
+        let inner: Arc<dyn RestoreSource> = Arc::new(made.handle());
+        let source = SealedSource::new(inner, SealKey::new(&key).unwrap(), 64, 168, len as u64, 3);
+        let flip = chunk_start(64, 64) as usize + 5;
+        lock(&made.shared.bytes)[flip] ^= 0x80;
+        let mut buf = [0u8; 64];
+        for _ in 0..2 {
+            let error = source.read_at(64, &mut buf).unwrap_err();
+            assert!(is_sealed_auth(&error), "{:?}", error);
+        }
+        assert_eq!(source.decrypts.load(Ordering::SeqCst), 0);
+        lock(&made.shared.bytes)[flip] ^= 0x80;
+        assert_eq!(source.read_at(64, &mut buf).unwrap(), 64);
+        assert_eq!(&buf[..], &plain[64..128]);
+        assert_eq!(source.read_at(len as u64, &mut buf).unwrap(), 0);
+        assert_eq!(source.read_at(len as u64 + 1000, &mut buf).unwrap(), 0);
+        assert_eq!(source.read_at(140, &mut buf).unwrap(), 10, "a read stops at the end of the plaintext");
+        assert_eq!(&buf[..10], &plain[140..150]);
+    }
+
+    #[test]
+    fn nr_seal_len_an_extent_past_the_plaintext_but_inside_the_outer_file_is_overlap() {
+        let mut container = three_assets();
+        let (_, plain) = sealed_rig(container.clone(), 64);
+        container.items[0].limit = plain + 5;
+        let (rig, plain) = sealed_rig(container, 64);
+        let status = run_sealed(&rig, 64, plain, 1);
+        assert_ended(&status, "corrupt", "corrupt", Some("overlap"));
+        assert!(rig.file("assets/a").is_none());
+    }
+
+    #[test]
+    fn nr_seal_c_the_cache_holds_about_32_mib_between_workers_plus_one_and_eight() {
+        assert_eq!(cache_entries(16 * 1024 * 1024), 5);
+        assert_eq!(cache_entries(1024 * 1024), 8);
+        assert_eq!(cache_entries(64), 8);
+        assert_eq!(cache_entries(8 * 1024 * 1024), 5);
+    }
+
+    #[test]
+    fn nr_seal_z1_every_terminal_kind_wipes_the_key_before_the_status_shows_it() {
+        let body_chunk = |container: &Container| chunk_start(64, container.data_start(1) + 500);
+        for kind in ["done", "corrupt", "sourceRead", "write", "panic", "changed", "aborted"] {
+            let container = three_assets();
+            let trigger = body_chunk(&container);
+            let (rig, plain) = sealed_rig(container, 64);
+            let tag = fresh_tag();
+            rig.slot.knobs.key_tag.store(tag, Ordering::SeqCst);
+            unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap();
+            rig.plan();
+            let status = match kind {
+                "done" => {
+                    rig.start(Some(2)).unwrap();
+                    rig.finish()
+                }
+                "corrupt" => {
+                    lock(&rig.made.shared.bytes)[trigger as usize + 1] ^= 0x01;
+                    rig.start(Some(1)).unwrap();
+                    rig.finish()
+                }
+                "sourceRead" => {
+                    *lock(&rig.made.shared.fail_read_from) = Some(trigger);
+                    rig.start(Some(1)).unwrap();
+                    rig.finish()
+                }
+                "write" => {
+                    rig.ops.set_hook(|event| match event {
+                        Event::Create(_) => Err(io::Error::new(io::ErrorKind::Other, "no space left on device")),
+                        _ => Ok(()),
+                    });
+                    rig.start(Some(1)).unwrap();
+                    rig.finish()
+                }
+                "panic" => {
+                    rig.ops.set_hook(|event| match event {
+                        Event::Create(_) => panic!("injected panic"),
+                        _ => Ok(()),
+                    });
+                    rig.start(Some(1)).unwrap();
+                    rig.finish()
+                }
+                "changed" => {
+                    let shared = rig.made.shared.clone();
+                    on_read_once(&rig.made, trigger, move || lock(&shared.stamp).len += 1);
+                    rig.start(Some(1)).unwrap();
+                    rig.finish()
+                }
+                _ => {
+                    let park = park_at_read(&rig.made, trigger);
+                    rig.start(Some(1)).unwrap();
+                    park.wait_reached(1);
+                    rig.slot.abort(&rig.token).unwrap();
+                    end_parked(&rig.slot, &park, &rig.token)
+                }
+            };
+            let wanted = match kind {
+                "write" | "panic" => "failed",
+                other => other,
+            };
+            assert_eq!(status["state"], wanted, "{}: {}", kind, status);
+            assert_key_wiped(tag);
+            assert!(source_gone(&rig), "{}", kind);
+        }
+    }
+
+    #[test]
+    fn nr_seal_z2_close_replace_and_every_refusal_wipe_the_key_before_the_call_returns() {
+        // Close, opened (after unseal) and planned.
+        for planned in [false, true] {
+            let (rig, plain) = sealed_rig(three_assets(), 64);
+            let tag = fresh_tag();
+            rig.slot.knobs.key_tag.store(tag, Ordering::SeqCst);
+            unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap();
+            if planned {
+                rig.plan();
+            }
+            assert!(seal_key_records(tag).is_empty(), "the key lives while the job does");
+            rig.slot.close(&rig.token).unwrap();
+            assert_key_wiped(tag);
+            assert!(!rig.slot.holds_job());
+        }
+        // Replace by a new open.
+        let (rig, plain) = sealed_rig(three_assets(), 64);
+        let tag = fresh_tag();
+        rig.slot.knobs.key_tag.store(tag, Ordering::SeqCst);
+        unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap();
+        let other = Made::new(vec![1u8; 10]);
+        open_job(&rig.slot, rig.claim, &other, &rig.base());
+        assert_key_wiped(tag);
+        // A refused plan page.
+        let (rig, plain) = sealed_rig(three_assets(), 64);
+        let tag = fresh_tag();
+        rig.slot.knobs.key_tag.store(tag, Ordering::SeqCst);
+        unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap();
+        let mut deflated = rig.items[0].clone();
+        deflated.method = 8;
+        assert_eq!(rig.slot.plan(&rig.token, vec![deflated]).unwrap_err(), "unsupported");
+        assert_key_wiped(tag);
+        assert!(source_gone(&rig));
+        // A start whose expectation is not the plan (`badPlan`).
+        let (rig, plain) = sealed_rig(three_assets(), 64);
+        let tag = fresh_tag();
+        rig.slot.knobs.key_tag.store(tag, Ordering::SeqCst);
+        unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap();
+        rig.plan();
+        let wrong = Expect { items: 99, bytes: 1 };
+        let reply = start(&rig.slot, rig.claim, &rig.token, wrong, Some(1), || false, rig.ops.clone());
+        assert_eq!(reply.unwrap_err(), "badPlan");
+        assert_key_wiped(tag);
+        assert!(source_gone(&rig));
+        // A start that finds the file changed.
+        let (rig, plain) = sealed_rig(three_assets(), 64);
+        let tag = fresh_tag();
+        rig.slot.knobs.key_tag.store(tag, Ordering::SeqCst);
+        unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap();
+        rig.plan();
+        lock(&rig.made.shared.stamp).len += 1;
+        assert_eq!(rig.start(Some(1)).unwrap_err(), "changed");
+        assert_key_wiped(tag);
+        assert!(source_gone(&rig));
+        assert_eq!(rig.ops.total(), 0);
+    }
+
+    #[test]
+    fn nr_sec1_no_key_form_appears_in_any_reply_error_status_or_ipc_error() {
+        let forms: Vec<String> = {
+            let mut forms = vec![
+                hex_text(&TWIN_KEY),
+                hex_text(&TWIN_KEY).to_uppercase(),
+                b64(&TWIN_KEY),
+                general_purpose::URL_SAFE.encode(TWIN_KEY),
+                format!("{:?}", TWIN_KEY),
+                TWIN_KEY.iter().map(|byte| byte.to_string()).collect::<Vec<_>>().join(","),
+            ];
+            forms.extend(TWIN_KEY.chunks(8).map(hex_text));
+            forms
+        };
+        let mut seen: Vec<String> = Vec::new();
+        let mut note = |text: String| seen.push(text);
+
+        let (rig, plain) = sealed_rig(three_assets(), 64);
+        note(format!("{:?}", unseal_rig(&rig, &TWIN_KEY, 64, plain)));
+        rig.plan();
+        rig.start(Some(1)).unwrap();
+        note(rig.finish().to_string());
+        let (rig, _) = sealed_rig(three_assets(), 64);
+        note(format!("{:?}", unseal_rig(&rig, &OTHER_KEY, 64, plain)));
+        note(rig.status().to_string());
+        let (rig, _) = sealed_rig(three_assets(), 64);
+        note(format!("{:?}", unseal_core(&rig.slot, &rig.token, &b64(&TWIN_KEY), 128, TWIN_HEADER_LEN, plain)));
+        note(rig.status().to_string());
+        let (rig, status) = run_with_flip(|c| c.data_start(1) + 500, false);
+        note(status.to_string());
+        note(rig.status().to_string());
+        let (rig, _) = sealed_rig(three_assets(), 64);
+        note(format!("{:?}", unseal_core(&rig.slot, &rig.token, &b64(&TWIN_KEY[..31]), 64, TWIN_HEADER_LEN, plain)));
+        note(format!("{:?}", rig.slot.plan(&rig.token, rig.items.clone())));
+        let ipc = through_ipc(
+            "native_rtb_restore_unseal",
+            json!({ "job": "bogus", "key": b64(&TWIN_KEY), "chunkSize": 64, "headerLen": 168, "plainSize": 10 }),
+        );
+        let refused = ipc.expect_err("no such job");
+        assert_eq!(refused, json!("noJob"));
+        note(refused.to_string());
+        let snake = through_ipc(
+            "native_rtb_restore_unseal",
+            json!({ "job": "bogus", "key": b64(&TWIN_KEY), "chunk_size": 64, "header_len": 168, "plain_size": 10 }),
+        );
+        let missing = snake.expect_err("snake_case names are missing arguments");
+        assert_ne!(missing, json!("noJob"));
+        note(missing.to_string());
+        assert!(seen.len() >= 10);
+        for text in &seen {
+            for form in &forms {
+                assert!(!text.contains(form.as_str()), "{} appears in {}", form, text);
+            }
+        }
+    }
+
+    #[test]
+    fn nr_seal_a1_one_worker_decrypts_each_chunk_once_plus_the_last_chunk_probe() {
+        let (rig, _, golden) = golden_rig();
+        let counter = Arc::new(AtomicU64::new(0));
+        *lock(&rig.slot.knobs.decrypts) = Some(counter.clone());
+        golden_unseal(&rig, &golden).unwrap();
+        rig.plan();
+        rig.start(Some(1)).unwrap();
+        assert_eq!(rig.finish()["state"], "done");
+        let chunks = (golden.plain + golden.chunk - 1) / golden.chunk;
+        let decrypts = counter.load(Ordering::SeqCst);
+        println!("NR-SEAL-A1: {} decrypts for {} chunks", decrypts, chunks);
+        assert!(decrypts <= chunks + 1, "{} decrypts for {} chunks", decrypts, chunks);
+    }
+
+    #[test]
+    fn nr_seal_a2_four_workers_decrypt_count_is_reported() {
+        let (rig, _, golden) = golden_rig();
+        let counter = Arc::new(AtomicU64::new(0));
+        *lock(&rig.slot.knobs.decrypts) = Some(counter.clone());
+        golden_unseal(&rig, &golden).unwrap();
+        rig.plan();
+        rig.start(Some(4)).unwrap();
+        assert_eq!(rig.finish()["state"], "done");
+        println!("NR-SEAL-A2: {} decrypts with 4 workers", counter.load(Ordering::SeqCst));
+        assert!(counter.load(Ordering::SeqCst) > 0);
     }
 
     // -----------------------------------------------------------------------

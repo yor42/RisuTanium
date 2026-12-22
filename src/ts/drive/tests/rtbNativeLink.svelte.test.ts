@@ -1,14 +1,15 @@
 /**
  * The content link of a `.rtb` restore (#2505, stage S1): the picker's or the opener's link travels from the router into
- * `PickedRtb.native` and, through `verifyAndConfirm`, onto the plan only when it is a content link and the opened source is
- * plain. Files are the product's own: `writeRtbFile` over the real world fixture for the plain file, and the committed
- * sealed golden with its unencrypted twin for the sealed case. The router tests replace `runRtbRestore` to observe the
- * `PickedRtb` and the run options the router builds; no restore runs.
+ * `PickedRtb.native` and, through `verifyAndConfirm`, onto the plan only when it is a content link; a sealed file carries it
+ * with a `NativeKeyHandoff` of its payload key (#2506). Files are the product's own: `writeRtbFile` over the real world
+ * fixture for the plain file, and the committed sealed golden with its unencrypted twin for the sealed case. The router tests
+ * replace `runRtbRestore` to observe the `PickedRtb` and the run options the router builds; no restore runs.
  *
  * Labels: T1 and T3 are regression reproducers (on the base the link is dropped at `pickedRtbOf`, `pickedRtbOfSource`,
  * `verifyAndConfirm` and the router, so each assertion on the link fails). T2 is a compatibility guard that passes before and
- * after: a sealed file, a path link, a first-run route and the boot route never carry a link. M1 (the link forwarded for a
- * sealed file) and M24 (the first-run route forwards the link) turn T2 red.
+ * after for a path link, a first-run route and the boot route, which never carry a link; its sealed rows guard the new rule
+ * (a sealed content link carries the link and the handoff, and fails on the base by design). M1 (a link or key forwarded
+ * where it must not be), M24 (the first-run route forwards the link) and MP6 and MP9 turn T2 red.
  */
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -16,6 +17,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vi
 import { importSourceOfBytes } from 'src/ts/importSource'
 import { verifyRtb } from 'src/ts/drive/rtb/rtbVerify'
 import type { NativeSource } from 'src/ts/drive/nativeImport'
+import { overrideNativeKeyAllocationForTests } from 'src/ts/drive/rtb/sealed/nativeKeyHandoff'
 import { routeBootPickedBackup, routeOpenedBackup, routePickedBackup } from 'src/ts/drive/backupRouter'
 import type { OpenedBin } from 'src/ts/drive/backuplocal'
 import type { BootImportTarget } from 'src/ts/storage/store2/legacy/bootImport'
@@ -159,11 +161,35 @@ describe('the link on the verified file (T1, T2)', () => {
         expect(verified.native ?? null).toBeNull()
     })
 
-    test('T2 a sealed file gets no link, its unencrypted twin gets it (compatibility guard for the sealed half; M1 fails it)', async () => {
+    test('T2 a sealed file with a content link carries the link and a handoff of the payload key; its twin carries the link only (guard for the new rule; M1 and MP9 fail it)', async () => {
         const sealed = await verifiedOf(pickedOf(goldenSealed(), LINK), GOLDEN_PASSWORD)
-        expect(sealed.native ?? null).toBeNull()
+        expect(sealed.native).toEqual(LINK)
+        const handoff = sealed.nativeSealed
+        expect(handoff).toBeDefined()
+        expect({ outer: handoff!.outerSize, header: handoff!.headerLen, chunk: handoff!.chunkSize, plain: handoff!.plainSize }).toEqual({ outer: 96661, header: 168, chunk: 4096, plain: 96109 })
+        handoff!.wipe()
         const twin = await verifiedOf(pickedOf(goldenPlain(), LINK))
         expect(twin.native).toEqual(LINK)
+        expect(twin.nativeSealed).toBeUndefined()
+    })
+
+    test('T2 a sealed file with a path link or no link carries neither the link nor a key (guard for the new rule; MP6 fails it)', async () => {
+        const allocated: Uint8Array[] = []
+        overrideNativeKeyAllocationForTests(() => {
+            const storage = new Uint8Array(new ArrayBuffer(32))
+            allocated.push(storage)
+            return storage
+        })
+        try {
+            for (const native of [PATH_LINK, undefined]) {
+                const sealed = await verifiedOf(pickedOf(goldenSealed(), native), GOLDEN_PASSWORD)
+                expect(sealed.native ?? null).toBeNull()
+                expect(sealed.nativeSealed).toBeUndefined()
+            }
+            expect(allocated).toHaveLength(0)
+        } finally {
+            overrideNativeKeyAllocationForTests(null)
+        }
     })
 })
 

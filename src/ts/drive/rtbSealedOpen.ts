@@ -8,6 +8,7 @@ import type { RtbVerdict } from './rtb/rtbVerify'
 import { classifyPrefix, SNIFF_BYTES } from './rtb/sniff'
 import type { AskReason, DecryptingRangeSource } from './rtb/sealed/decryptingSource'
 import { openSealedRtb } from './rtb/sealed/decryptingSource'
+import type { NativeKeyHandoff } from './rtb/sealed/nativeKeyHandoff'
 import type { PickedRtb, RtbPrepareCause, RtbPrepareEnd } from './rtbRestorePlan'
 
 /**
@@ -19,10 +20,13 @@ import type { PickedRtb, RtbPrepareCause, RtbPrepareEnd } from './rtbRestorePlan
 
 type RtbEnded = Extract<RtbPrepareEnd, { kind: 'ended' }>
 
-/** The file, plain or decrypting, or the end of the restore. `sealed` is set only when `source` decrypts. */
+/**
+ * The file, plain or decrypting, or the end of the restore. `sealed` is set only when `source` decrypts. `nativeKey` is set
+ * only for a sealed file picked by a content link: the caller owns it and wipes it on every exit but a hand-over to the native copy.
+ */
 export type OpenedSource =
     | { kind: 'ended', end: RtbEnded }
-    | { kind: 'open', source: RangeSource, sealed: DecryptingRangeSource | null }
+    | { kind: 'open', source: RangeSource, sealed: DecryptingRangeSource | null, nativeKey?: NativeKeyHandoff }
 
 /** The calls the opening makes outside the file; the verification deps of `verifyAndConfirm` carry them. */
 export interface SealedOpenDeps {
@@ -58,9 +62,10 @@ export async function openRestoreSource(picked: PickedRtb, deps: SealedOpenDeps)
             deps.wait(language.rtbRestorePasswordChecking)
             return yieldToEventLoop()
         },
+        ...(picked.native?.kind === 'contentUri' ? { keepNativeKey: true as const } : {}),
     })
     if (result.kind === 'open') {
-        return { kind: 'open', source: result.source, sealed: result.source }
+        return { kind: 'open', source: result.source, sealed: result.source, ...(result.nativeKey === undefined ? {} : { nativeKey: result.nativeKey }) }
     }
     switch (result.class) {
         case 'damaged':

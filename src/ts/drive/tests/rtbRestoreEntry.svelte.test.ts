@@ -14,6 +14,7 @@ import type { RtbInstallEnd } from 'src/ts/drive/rtbRestoreInstall'
 import type { RestoreHold } from 'src/ts/drive/rtbRestoreHold'
 import { pickedRtbOf, pickedRtbOfSource, runRtbRestore, type RtbRestoreDeps } from 'src/ts/drive/rtbRestoreEntry'
 import { importSourceOfBytes } from 'src/ts/importSource'
+import { NativeKeyHandoff } from 'src/ts/drive/rtb/sealed/nativeKeyHandoff'
 import type { PickedRtb, RestorePlan, RtbPrepareEnd } from 'src/ts/drive/rtbRestorePlan'
 import { verifyRtb, type VerifiedSettings } from 'src/ts/drive/rtb/rtbVerify'
 import { settingsFile } from './rtb/settingsFileKit'
@@ -239,5 +240,28 @@ describe('a settings-only file (T13)', () => {
         await expect(runRtbRestore(picked, run.deps)).rejects.toThrow('apply failed')
         expect(isBusy()).toBe(false)
         expect(run.log).toEqual([])
+    })
+})
+
+describe('the payload key of a ready sealed plan (#2506: backstop of the outer finally)', () => {
+    const handoffOf = (): NativeKeyHandoff => new NativeKeyHandoff(new Uint8Array(32).fill(7), { outerSize: 1000, headerLen: 168, chunkSize: 4096, plainSize: 800 })
+    const sealedReady = (handoff: NativeKeyHandoff): RtbPrepareEnd => ({ kind: 'ready', plan: { kind: 'rtb-page', nativeSealed: handoff } as RestorePlan, hold })
+
+    // Guard for the new rule: on the base no handoff exists. MP-E (no backstop) turns the throwing rows red.
+    test.each([
+        ['an install that rejects', { install: async () => { throw new Error('install broke its contract') } }],
+        ['an install that stops', { install: async () => ({ kind: 'stopped', outcome: 'nothing-replaced', cause: 'busy', facts: {} as never, shown: true }) as RtbInstallEnd }],
+        ['a finish that rejects', { finish: async () => { throw new Error('finish broke its contract') } }],
+        ['a run that lands', {}],
+    ] as [string, Partial<RtbRestoreDeps>][])('%s leaves the key wiped', async (_name, over) => {
+        const handoff = handoffOf()
+        const run = calls({ prepare: async () => sealedReady(handoff), ...over })
+        await runRtbRestore(picked, run.deps)
+        expect(handoff.take()).toBeNull()
+    })
+
+    test('a ready plan with no handoff changes nothing (compatibility guard, passes before and after)', async () => {
+        const run = calls()
+        expect(await runRtbRestore(picked, run.deps)).toEqual({ outcome: 'committed', cause: null })
     })
 })

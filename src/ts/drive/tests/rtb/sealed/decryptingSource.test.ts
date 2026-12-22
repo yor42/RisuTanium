@@ -49,7 +49,7 @@ interface Attempt {
 async function attempt(
     source: RangeSource | Uint8Array,
     answers: Array<string | null>,
-    options: { caps?: SealedCaps, kdf?: Kdf, aead?: AeadBackend } = {},
+    options: { caps?: SealedCaps, kdf?: Kdf, aead?: AeadBackend, keepNativeKey?: true } = {},
 ): Promise<Attempt> {
     const outer = source instanceof Uint8Array ? new TestOuter(Buffer.from(source)) : source
     const reasons: AskReason[] = []
@@ -72,6 +72,7 @@ async function attempt(
         },
         caps: options.caps ?? SMALL_CAPS,
         aead: options.aead,
+        ...(options.keepNativeKey === true ? { keepNativeKey: true as const } : {}),
     }
     const result = await openSealedRtb(outer, deps)
     return { result, reasons, kdfCalls, events }
@@ -709,5 +710,63 @@ describe('chunk cache', () => {
         const source = await openOrThrow(new TestOuter(file))
         await source.read(TOTAL - 10, 10)
         expect(source.chunksDecrypted).toBe(0)
+    })
+})
+
+
+describe('the payload key local and the native handoff (NP-K4)', () => {
+    /** A backend that keeps the argument of every `importKey` itself, not a copy, and a copy of what it held at the call. */
+    function spyAead(): { aead: AeadBackend, held: Uint8Array[], atCall: Uint8Array[] } {
+        const real = webCryptoAead()
+        const held: Uint8Array[] = []
+        const atCall: Uint8Array[] = []
+        const aead: AeadBackend = {
+            name: real.name,
+            importKey: async (raw) => {
+                held.push(raw)
+                atCall.push(Uint8Array.from(raw))
+                return await real.importKey(raw)
+            },
+            seal: (key, nonce, plain, aad) => real.seal(key, nonce, plain, aad),
+            open: (key, nonce, sealed, aad) => real.open(key, nonce, sealed, aad),
+        }
+        return { aead, held, atCall }
+    }
+
+    // Regression reproducer: the base never zero-fills the payload key it hands to `importKey`, so "all zero" fails there.
+    test('the payload key bytes given to importKey are zero once the open returns, with or without a handoff', async () => {
+        for (const keepNativeKey of [undefined, true] as const) {
+            const spy = spyAead()
+            const { result } = await attempt(ev(), [PASSWORD], { aead: spy.aead, keepNativeKey })
+            expect(result.kind).toBe('open')
+            const payload = spy.held[spy.held.length - 1]
+            expect(payload.length).toBe(32)
+            expect(payload.every((byte) => byte === 0)).toBe(true)
+            expect(spy.atCall[spy.atCall.length - 1].some((byte) => byte !== 0)).toBe(true)
+        }
+    })
+
+    test('keepNativeKey hands over the payload key that importKey received, with the file geometry', async () => {
+        const spy = spyAead()
+        const file = ev()
+        const { result } = await attempt(file, [PASSWORD], { aead: spy.aead, keepNativeKey: true })
+        if (result.kind !== 'open') {
+            throw new Error('the file did not open')
+        }
+        const handoff = result.nativeKey!
+        expect({ outer: handoff.outerSize, plain: handoff.plainSize }).toEqual({ outer: file.length, plain: result.source.size })
+        const key = handoff.take()
+        expect(Array.from(key!)).toEqual(Array.from(spy.atCall[spy.atCall.length - 1]))
+        key!.fill(0)
+    })
+
+    test('an open that ends damaged holds no handoff, and the payload key local is still zeroed', async () => {
+        const spy = spyAead()
+        const file = ev()
+        file[file.length - 1] ^= 0xff
+        const { result } = await attempt(file, [PASSWORD], { aead: spy.aead, keepNativeKey: true })
+        expect(endedClass(result)).toBe('damaged')
+        expect('nativeKey' in result).toBe(false)
+        expect(spy.held[spy.held.length - 1].every((byte) => byte === 0)).toBe(true)
     })
 })

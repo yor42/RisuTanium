@@ -24,6 +24,7 @@ import { verifyRtb, type NewerItem, type RtbVerdict, type SidePlanItem, type Sto
 import { liveBlockInflater } from './rtbBlockClient'
 import type { ImportSource } from '../importSource'
 import type { NativeSource } from './nativeImport'
+import type { NativeKeyHandoff } from './rtb/sealed/nativeKeyHandoff'
 import { nodePieceStore } from './assetPieces'
 import { ExportCancelledError } from '../exportCancel'
 import { refuseBackupLoadWhileBusy } from './backupWorkGuard'
@@ -56,7 +57,7 @@ export interface PickedRtb {
     size: number
     lastModified: number | null
     source: ImportSource
-    /** The content link or path the file was picked or opened from; null when a pick captured none. Only a content link of a plain file reaches the plan. */
+    /** The content link or path the file was picked or opened from; null when a pick captured none. A content link reaches the plan for a plain file and, with its key handoff, for a sealed one. */
     native?: NativeSource | null
 }
 
@@ -98,8 +99,10 @@ export interface RestorePlan {
     /** Set when the newer-data warning was shown and accepted. */
     newer: NewerCheck | null
     notice: RestoreNoticeItems
-    /** The content link of a plain (not sealed) file; absent otherwise. */
+    /** The content link the native copy reads the file by; absent when the file has none. */
     native?: NativeSource
+    /** The payload key of a sealed file read by `native`; the native copy takes it, every other exit wipes it. */
+    nativeSealed?: NativeKeyHandoff
 }
 
 export type RtbPrepareCause =
@@ -284,8 +287,10 @@ export interface VerifiedRtb {
     side: readonly SidePlanItem[]
     newer: NewerCheck | null
     notice: RestoreNoticeItems
-    /** The content link of a plain (not sealed) file; absent otherwise. */
+    /** The content link the native copy reads the file by; absent when the file has none. */
     native?: NativeSource
+    /** The payload key of a sealed file read by `native`; `verifyAndConfirm` hands it over only with an `ok` result. */
+    nativeSealed?: NativeKeyHandoff
 }
 
 export type RtbVerifyDeps = Pick<RtbPrepareDeps, 'verify' | 'password' | 'assetDeps' | 'confirmScale' | 'confirm' | 'error' | 'wait'>
@@ -314,6 +319,22 @@ export function realVerifyDeps(): RtbVerifyDeps {
  * in `prepareRtbRestore` or in the restore run: the start-up restore shares this middle and would otherwise need a second copy.
  */
 export async function verifyAndConfirm(picked: PickedRtb, deps: RtbVerifyDeps, options: { newerBase: BaseRead | null, beforeAssetPlan?: () => Promise<RtbEnded | null>, cancel?: RestoreCancelGate }): Promise<RtbVerifyEnd> {
+    // A sealed content-link file's payload key waits in `held` until this returns `ok`, which hands it to the caller inside
+    // `verified.nativeSealed`; every other end, a throw included, wipes it here.
+    const held: { key: NativeKeyHandoff | null } = { key: null }
+    let handedOver = false
+    try {
+        const end = await verifyAndConfirmBody(picked, deps, options, held)
+        handedOver = end.kind === 'ok' && end.verified.nativeSealed !== undefined
+        return end
+    } finally {
+        if (!handedOver) {
+            held.key?.wipe()
+        }
+    }
+}
+
+async function verifyAndConfirmBody(picked: PickedRtb, deps: RtbVerifyDeps, options: { newerBase: BaseRead | null, beforeAssetPlan?: () => Promise<RtbEnded | null>, cancel?: RestoreCancelGate }, held: { key: NativeKeyHandoff | null }): Promise<RtbVerifyEnd> {
     // A Cancel pressed before the next prompt or read ends the run here; the caller's `finally` releases what it holds.
     const stopped = (): RtbEnded | null => options.cancel?.cancelRequested === true ? ended('canceled', 'cancelled') : null
     // V: the file.
@@ -326,6 +347,7 @@ export async function verifyAndConfirm(picked: PickedRtb, deps: RtbVerifyDeps, o
     if (opened.kind === 'ended') {
         return opened.end
     }
+    held.key = opened.nativeKey ?? null
     const source = opened.source
     const verdict = sealedVerdict(opened, await deps.verify(source, {
         onProgress: (percent) => {
@@ -447,8 +469,8 @@ export async function verifyAndConfirm(picked: PickedRtb, deps: RtbVerifyDeps, o
         }
     }
 
-    // Only a content link of a plain file may carry the native copy; a sealed file's bytes are decrypted by the page.
-    const link = picked.native?.kind === 'contentUri' && opened.sealed === null ? picked.native : null
+    // A content link carries the native copy: a plain file's, or a sealed file's with its payload key in the handoff.
+    const link = picked.native?.kind === 'contentUri' && (opened.sealed === null || held.key !== null) ? picked.native : null
     return {
         kind: 'ok',
         verified: {
@@ -464,6 +486,7 @@ export async function verifyAndConfirm(picked: PickedRtb, deps: RtbVerifyDeps, o
             newer,
             notice: noticeOf(verified),
             ...(link === null ? {} : { native: link }),
+            ...(link === null || held.key === null ? {} : { nativeSealed: held.key }),
         },
     }
 }
@@ -476,6 +499,8 @@ export async function prepareRtbRestore(picked: PickedRtb, busy: BusyHandle, opt
     const cancelPressed = (): boolean => options.cancel?.cancelRequested === true
     /** The marker P.1b wrote and the committer that holds it; set by the P.1b closure, read by `finally`. */
     const standing: { held: HeldBulk | null, committer: Committer | null } = { held: null, committer: null }
+    /** The payload key of a sealed content-link file once the verification returned `ok`; wiped by `finally` unless the plan is ready. */
+    let sealedKey: NativeKeyHandoff | null = null
     try {
         // R0.1: the refusals that need nothing held.
         if (await deps.refuseOnReadOnlyPage()) {
@@ -654,6 +679,7 @@ export async function prepareRtbRestore(picked: PickedRtb, busy: BusyHandle, opt
             }
             return verifiedEnd
         }
+        sealedKey = verifiedEnd.verified.nativeSealed ?? null
         // The point of no return: the copy that follows is the first write of what the backup holds. A Cancel that came
         // first wins and the `finally` below clears the marker and releases the hold; a granted lock is final.
         if (options.cancel !== undefined && !options.cancel.lockCancel()) {
@@ -671,6 +697,8 @@ export async function prepareRtbRestore(picked: PickedRtb, busy: BusyHandle, opt
         return ended('failed', 'unexpected')
     } finally {
         if (!ready) {
+            // Every end but a ready plan, a Cancel that won the lock and a throw after `ok` included, destroys the key.
+            sealedKey?.wipe()
             // The marker is cleared while the locks are still held, and a clear that throws never keeps the release from running.
             if (standing.held !== null && standing.committer !== null && standing.committer.clearHeld !== undefined) {
                 try {

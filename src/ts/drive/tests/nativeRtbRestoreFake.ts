@@ -1,5 +1,5 @@
 /**
- * A TypeScript stand-in of the six `native_rtb_restore_*` commands (`src-tauri/src/native_rtb_restore.rs`) and of the import
+ * A TypeScript stand-in of the seven `native_rtb_restore_*` commands (`src-tauri/src/native_rtb_restore.rs`) and of the import
  * slot's status command, for the page-side tests of the native `.rtb` restore copy. It mirrors the Rust contract the page
  * relies on: camelCase arguments (a wrong argument name rejects as Tauri's deserializer does), an empty slot answers
  * `{state:'none'}` to a status with no token and `noJob` to a status with one, `open` answers `changed` for a wrong size and
@@ -47,6 +47,19 @@ interface FakeJob {
     bytesDone: number
     pollsLeft: number
     failure: { cause: string, entry: number | null, detail: string } | null
+    /** The sealed file's twin and key when the opened bytes are a sealed file; null for a plain one. */
+    sealed: RestoreFakeSealed | null
+    /** True from the open of a sealed file until a good unseal; a locked job refuses every plan page. */
+    locked: boolean
+    unsealTried: boolean
+}
+
+/** What a sealed `content://` source stands for: the plain `.rtb` its payload decrypts to and the key and geometry that open it. */
+export interface RestoreFakeSealed {
+    key: Uint8Array
+    twin: Uint8Array
+    headerLen: number
+    chunkSize: number
 }
 
 export interface RestoreFakeHold {
@@ -107,6 +120,8 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 export function createNativeRtbRestoreFake(files: Map<string, Uint8Array>) {
     /** The bytes a `content://` URI opens. */
     const sources = new Map<string, Uint8Array>()
+    /** The sealed sources among `sources`, by URI; the source bytes are the sealed file as stored. */
+    const sealedSources = new Map<string, RestoreFakeSealed>()
     const calls: RestoreFakeCall[] = []
     /** Every plan page the page sent, in order. */
     const planned: RestoreFakeItem[][] = []
@@ -262,7 +277,7 @@ export function createNativeRtbRestoreFake(files: Map<string, Uint8Array>) {
                 }
                 job = {
                     token: newToken(), bytes, state: 'opened', items: [], invalid: [], ingested: 0, ingestedBytes: 0, plannedBytes: 0,
-                    written: 0, present: 0, bytesDone: 0, pollsLeft: 0, failure: null,
+                    written: 0, present: 0, bytesDone: 0, pollsLeft: 0, failure: null, sealed: sealedSources.get(args.uri) ?? null, locked: sealedSources.has(args.uri), unsealTried: false,
                 }
                 return { job: job.token, size: bytes.length }
             }
@@ -271,6 +286,9 @@ export function createNativeRtbRestoreFake(files: Map<string, Uint8Array>) {
                 const current = slotJob(args.job)
                 if (current.state !== 'opened' && current.state !== 'planned') {
                     throw 'badState'
+                }
+                if (current.locked) {
+                    refuse(current, 'unsupported', null)
                 }
                 const entries = args.entries as Record<string, unknown>[]
                 if (!Array.isArray(entries)) {
@@ -320,6 +338,29 @@ export function createNativeRtbRestoreFake(files: Map<string, Uint8Array>) {
                 current.plannedBytes += queuedBytes
                 current.state = 'planned'
                 return { accepted: queued.length, refused: invalid.length }
+            }
+            case 'native_rtb_restore_unseal': {
+                requireArgs(args, ['job', 'key', 'chunkSize', 'headerLen', 'plainSize'])
+                const current = slotJob(args.job)
+                if (current.state !== 'opened' || !current.locked || current.unsealTried || current.sealed === null) {
+                    throw 'badState'
+                }
+                current.unsealTried = true
+                const decoded = typeof args.key === 'string' ? Buffer.from(args.key, 'base64') : Buffer.alloc(0)
+                const sealed = current.sealed
+                const code = decoded.length !== 32 ? 'sealBad'
+                    : args.chunkSize !== sealed.chunkSize || args.headerLen !== sealed.headerLen || args.plainSize !== sealed.twin.length ? 'sealHeader'
+                        : !sameBytes(new Uint8Array(decoded), sealed.key) ? 'sealAuth' : null
+                if (code !== null) {
+                    // A refused unseal drops the source and ends the job `refused`, as the Rust command does.
+                    current.state = 'refused'
+                    current.bytes = new Uint8Array(0)
+                    current.failure = { cause: 'plan', entry: null, detail: code }
+                    throw code
+                }
+                current.bytes = sealed.twin
+                current.locked = false
+                return { sealed: true, size: sealed.twin.length }
             }
             case 'native_rtb_restore_start': {
                 requireArgs(args, ['job', 'expect', 'workers'])
@@ -390,6 +431,11 @@ export function createNativeRtbRestoreFake(files: Map<string, Uint8Array>) {
 
     return {
         sources,
+        /** Registers a sealed file at `uri`: the stored bytes are `outer`, and a good unseal turns the job's source into `twin`. */
+        sealSource(uri: string, outer: Uint8Array, sealed: RestoreFakeSealed): void {
+            sources.set(uri, outer)
+            sealedSources.set(uri, sealed)
+        },
         files,
         calls,
         planned,
@@ -433,6 +479,7 @@ export function createNativeRtbRestoreFake(files: Map<string, Uint8Array>) {
             job = {
                 token: newToken(), bytes: new Uint8Array(0), state: seed.state, items: [], invalid: [], ingested: 0, ingestedBytes: 0,
                 plannedBytes: seed.plannedBytes ?? 0, written: 0, present: 0, bytesDone: seed.bytesDone ?? 0, pollsLeft: seed.copyingPolls ?? 0, failure: null,
+                sealed: null, locked: false, unsealTried: false,
             }
             return job.token
         },
@@ -452,6 +499,7 @@ export function createNativeRtbRestoreFake(files: Map<string, Uint8Array>) {
         },
         reset(): void {
             sources.clear()
+            sealedSources.clear()
             calls.length = 0
             planned.length = 0
             counts.clear()
