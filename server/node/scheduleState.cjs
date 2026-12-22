@@ -93,6 +93,20 @@ function decodeStateFile(fs, filePath, limitBytes) {
     return { mode: 'ok', rev: parsed.rev, doc: parsed.doc, extra };
 }
 
+// The doc's restore generation as the outbox reads it: a safe integer of at
+// least 0, otherwise 0 (an absent or unreadable doc gives 0).
+function restoreGenOf(doc) {
+    const value = isPlainObject(doc) ? doc.restoreGen : undefined;
+    return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+// The server-owned wrapper member that renews on every restore clear; a build
+// that does not know it copies it as an unknown member.
+function outboxEpochOf(extra) {
+    const value = isPlainObject(extra) ? extra.outboxEpoch : undefined;
+    return typeof value === 'string' ? value : '';
+}
+
 function badRequest(error) {
     return { status: 400, body: { error, code: 'schedule-bad-request' } };
 }
@@ -163,6 +177,8 @@ function createScheduleState({ fs, saveDir, lease, limitBytes = STATE_LIMIT_BYTE
         maxSeenRev: 0,
         writeIds: new Map(),
         warnedNoDirSync: false,
+        loadGeneration: 0,
+        acquisitions: 0,
     };
     const loggedCodes = new Set();
 
@@ -178,6 +194,7 @@ function createScheduleState({ fs, saveDir, lease, limitBytes = STATE_LIMIT_BYTE
     }
 
     function loadSync() {
+        memory.loadGeneration += 1;
         try {
             const decoded = decodeDisk();
             memory.mode = decoded.mode;
@@ -218,6 +235,7 @@ function createScheduleState({ fs, saveDir, lease, limitBytes = STATE_LIMIT_BYTE
 
     lease.setCallbacks({
         onAcquired() {
+            memory.acquisitions += 1;
             memory.loaded = false;
             loadSync();
             sweepTemps();
@@ -246,6 +264,17 @@ function createScheduleState({ fs, saveDir, lease, limitBytes = STATE_LIMIT_BYTE
         }
         const decoded = decodeDisk();
         return { mode: decoded.mode, rev: decoded.mode === 'ok' ? decoded.rev : 0, doc: decoded.doc };
+    }
+
+    // What the outbox needs of the doc: its mode, restore generation and
+    // epoch. Memory for a valid holder, the disk otherwise; throws
+    // StateIoError like `view`.
+    function outboxView() {
+        if (memoryValid()) {
+            return { mode: memory.mode, g: restoreGenOf(memory.doc), epoch: outboxEpochOf(memory.extra) };
+        }
+        const decoded = decodeDisk();
+        return { mode: decoded.mode, g: restoreGenOf(decoded.doc), epoch: outboxEpochOf(decoded.extra) };
     }
 
     function read({ since, writeId } = {}) {
@@ -365,7 +394,8 @@ function createScheduleState({ fs, saveDir, lease, limitBytes = STATE_LIMIT_BYTE
             removeTemp(tmp);
             return { status: 500, body: { error: 'The schedule lock could not be checked.', code: 'schedule-lock-io' } };
         }
-        const same = disk.mode === memory.mode && (disk.mode !== 'ok' || disk.rev === memory.rev);
+        const same = disk.mode === memory.mode
+            && (disk.mode !== 'ok' || (disk.rev === memory.rev && outboxEpochOf(disk.extra) === outboxEpochOf(memory.extra)));
         if (!same) {
             removeTemp(tmp);
             loadSync();
@@ -379,6 +409,29 @@ function createScheduleState({ fs, saveDir, lease, limitBytes = STATE_LIMIT_BYTE
 
     function lockRefusal(kind, reason) {
         return { status: 423, body: { error: 'schedule-lock', code: 'schedule-lock', kind, reason } };
+    }
+
+    // Takes the lock if needed and loads the memory: a refusal answer, or null
+    // when this process is the holder with valid memory.
+    function holderReady(kind) {
+        const ensured = lease.ensure();
+        if (ensured.ioError) {
+            return { status: 500, body: { error: 'The schedule lock could not be taken.', code: 'schedule-lock-io' } };
+        }
+        if (!lease.isHolder()) {
+            if (lease.state() === 'holder') {
+                memory.loaded = false;
+                return lockRefusal(kind, 'fenced');
+            }
+            return lockRefusal(kind, 'not-holder');
+        }
+        if (!memory.loaded) {
+            loadSync();
+            if (!memory.loaded) {
+                return { status: 500, body: { error: 'The schedule file could not be read.', code: 'schedule-io' } };
+            }
+        }
+        return null;
     }
 
     function put(value) {
@@ -400,22 +453,9 @@ function createScheduleState({ fs, saveDir, lease, limitBytes = STATE_LIMIT_BYTE
             }
         }
 
-        const ensured = lease.ensure();
-        if (ensured.ioError) {
-            return { status: 500, body: { error: 'The schedule lock could not be taken.', code: 'schedule-lock-io' } };
-        }
-        if (!lease.isHolder()) {
-            if (lease.state() === 'holder') {
-                memory.loaded = false;
-                return lockRefusal(kind, 'fenced');
-            }
-            return lockRefusal(kind, 'not-holder');
-        }
-        if (!memory.loaded) {
-            loadSync();
-            if (!memory.loaded) {
-                return { status: 500, body: { error: 'The schedule file could not be read.', code: 'schedule-io' } };
-            }
+        const notReady = holderReady(kind);
+        if (notReady !== null) {
+            return notReady;
         }
         if (ifRev !== memory.rev) {
             return { status: 409, body: { error: 'The schedule file is at another revision.', code: 'schedule-rev', rev: memory.rev, mode: memory.mode } };
@@ -425,13 +465,27 @@ function createScheduleState({ fs, saveDir, lease, limitBytes = STATE_LIMIT_BYTE
         }
 
         const nextRev = memory.rev + 1;
-        const text = encodeStateFile({ rev: nextRev, doc, extra: memory.mode === 'ok' ? memory.extra : {} });
+        // A copy, never memory itself: memory takes it only at the rename. A
+        // restore clear, or any put over a doc that was not readable, renews
+        // the epoch, so every record present before it lists as dropped.
+        const nextExtra = {};
+        if (memory.mode === 'ok') {
+            for (const key of Object.keys(memory.extra)) {
+                // defineProperty keeps a member named `__proto__` an own member.
+                Object.defineProperty(nextExtra, key, { value: memory.extra[key], enumerable: true, writable: true, configurable: true });
+            }
+        }
+        const renewsEpoch = kind === 'restore-clear' || memory.mode !== 'ok';
+        if (renewsEpoch) {
+            nextExtra.outboxEpoch = randomBytes(16).toString('hex');
+        }
+        const text = encodeStateFile({ rev: nextRev, doc, extra: nextExtra });
         const bytes = Buffer.from(text, 'utf8');
         if (bytes.length > limitBytes) {
             return { status: 413, body: { error: 'The schedule file would be too large.', code: 'schedule-too-large' } };
         }
 
-        if (memory.mode === 'ok' && JSON.stringify(doc) === JSON.stringify(memory.doc)) {
+        if (kind !== 'restore-clear' && memory.mode === 'ok' && JSON.stringify(doc) === JSON.stringify(memory.doc)) {
             const refusal = guard(kind, null);
             if (refusal !== null) {
                 return refusal;
@@ -474,7 +528,7 @@ function createScheduleState({ fs, saveDir, lease, limitBytes = STATE_LIMIT_BYTE
 
         // The rename is the commit point: memory advances here and nowhere
         // earlier, so a failed write never leaves memory ahead of the file.
-        memory.extra = memory.mode === 'ok' ? memory.extra : {};
+        memory.extra = nextExtra;
         memory.mode = 'ok';
         memory.rev = nextRev;
         memory.doc = doc;
@@ -494,6 +548,11 @@ function createScheduleState({ fs, saveDir, lease, limitBytes = STATE_LIMIT_BYTE
         loadSync,
         sweepTemps,
         isLoaded: () => memory.loaded,
+        outboxView,
+        holderReady,
+        guardWrite: guard,
+        loadGeneration: () => memory.loadGeneration,
+        acquisitionCount: () => memory.acquisitions,
     };
 }
 
@@ -504,6 +563,8 @@ module.exports = {
     StateIoError,
     encodeStateFile,
     decodeStateFile,
+    restoreGenOf,
+    outboxEpochOf,
     parsePutBody,
     parseReadQuery,
     createScheduleState,

@@ -20,7 +20,7 @@ const DEFAULT_PERIODS = Object.freeze({ refreshMs: 60000, staleMs: 180000, pollM
 // holder with a longer period is not taken over early and a hostile lock cannot
 // park the schedule forever.
 const DECLARED_STALE_CAP_MS = 1800000;
-const DEFAULT_TRIGGER_NAMES = Object.freeze(['__schedule-state.json', '__schedule-runner.json']);
+const DEFAULT_TRIGGER_NAMES = Object.freeze(['__schedule-state.json', '__schedule-runner.json', '__schedule-runner-code.request']);
 
 function describeError(error) {
     return error?.code ?? error?.message ?? String(error);

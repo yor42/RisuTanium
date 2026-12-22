@@ -107,7 +107,15 @@ describe('caps (R-8)', () => {
         const fixture = await start()
         const reply = await call(fixture, 'GET', '/api/caps')
         expect(reply.status).toBe(200)
-        expect(reply.json).toMatchObject({ scheduleState: 1, scheduleLock: 1, scheduleRunner: false })
+        expect(reply.json).toMatchObject({ scheduleState: 1, scheduleLock: 1, scheduleRunner: false, scheduleOutbox: 1 })
+    })
+
+    test('R-8. a bound runner key makes caps scheduleRunner true', async () => {
+        const binding = JSON.stringify({ v: 1, keyHash: 'a'.repeat(64), pairedAt: 1 })
+        const fixture = await start({ workDir: await seededWorkDir({ '__schedule-runner.json': binding }) })
+        const reply = await call(fixture, 'GET', '/api/caps')
+        expect(reply.status).toBe(200)
+        expect(reply.json).toMatchObject({ scheduleRunner: true, scheduleOutbox: 1 })
     })
 })
 

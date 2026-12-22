@@ -347,6 +347,16 @@ describe('T1-5k transitions arm exactly their target timer', () => {
         expectTimers(rig, [60_000])
     })
 
+    test('X2: the pairing request file alone is a start trigger', () => {
+        const rig = timerRig()
+        rig.lease.startIfTriggered()
+        expect(rig.lease.state()).toBe('idle')
+        writeFileSync(join(rig.dir, '__schedule-runner-code.request'), '')
+        rig.lease.startIfTriggered()
+        expect(rig.lease.state()).toBe('holder')
+        expectTimers(rig, [60_000])
+    })
+
     test('X3: a start against a live lock becomes a contender with the poll timer and no callback', () => {
         const { counts, callbacks } = counting()
         const rig = timerRig(callbacks)

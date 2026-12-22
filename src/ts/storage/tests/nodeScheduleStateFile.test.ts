@@ -7,7 +7,7 @@
  * Every row is a new rule proven by its mutant: the base has no schedule
  * routes, so there is no pre-fix reproducer.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import {
@@ -40,6 +40,18 @@ afterEach(() => {
 const STRAY = '__schedule-state.json.tmp-0123456789abcdef'
 const STRAY_B = '__schedule-state.json.tmp-fedcba9876543210'
 const RENAME_STATE = 'renameSync state-tmp>state'
+
+// The epoch the rig's seeded generator yields on its nth draw: the 16 bytes
+// are the 2-byte draw counter, the seed byte and a zero last byte.
+function epochHex(draw: number): string {
+    return `${draw.toString(16).padStart(4, '0')}${'65'.repeat(13)}00`
+}
+
+// A state file as the server writes it after a first put or a clear: the
+// epoch member follows the doc.
+function stateText(rev: number, doc: string, draw: number): string {
+    return `{"v":1,"rev":${rev},"doc":${doc},"outboxEpoch":"${epochHex(draw)}"}`
+}
 
 function stateTemps(dir: string): string[] {
     return listDir(dir).filter((name) => name.startsWith('__schedule-state.json.tmp-'))
@@ -179,7 +191,7 @@ describe('T1-4b write order and the directory sync', () => {
         expect(rig.rec.log[0]).toMatchObject({ flags: 'wx', mode: 0o600 })
         expect(rig.rec.openFds()).toEqual([])
         expect(stateTemps(rig.dir)).toEqual([])
-        expect(readStateText(rig.dir)).toBe('{"v":1,"rev":2,"doc":{"a":2}}')
+        expect(readStateText(rig.dir)).toBe(stateText(2, '{"a":2}', 1))
     })
 
     test.each(['EPERM', 'EISDIR', 'EINVAL'])('a directory sync %s answers 200 flushed:false and warns once over two writes', (code) => {
@@ -204,7 +216,7 @@ describe('T1-4b write order and the directory sync', () => {
         const answer = rig.state.put(value)
         expect(answer.status).toBe(500)
         expect(answer.body).toMatchObject({ code: 'schedule-flush-failed', rev: 1, applied: true })
-        expect(readStateText(rig.dir)).toBe('{"v":1,"rev":1,"doc":{"a":1}}')
+        expect(readStateText(rig.dir)).toBe(stateText(1, '{"a":1}', 1))
         expect(rig.state.read().body).toMatchObject({ rev: 1, mode: 'ok' })
         expect(rig.state.read({ writeId: value.writeId }).body).toMatchObject({ applied: true, rev: 1 })
         expect(rig.rec.openFds()).toEqual([])
@@ -273,7 +285,7 @@ describe('T1-5d / T1-5e / T1-5h fencing and the own-nonce rule', () => {
         expect(answer).toEqual({ status: 423, body: { error: 'schedule-lock', code: 'schedule-lock', kind: 'change', reason: 'lost' } })
         expect(rig.rec.ops()).not.toContain(RENAME_STATE)
         expect(stateTemps(rig.dir)).toEqual([])
-        expect(readStateText(rig.dir)).toBe('{"v":1,"rev":1,"doc":{"a":1}}')
+        expect(readStateText(rig.dir)).toBe(stateText(1, '{"a":1}', 1))
     })
 
     test('a foreign nonce followed by a refresh tick stays foreign and the next put is 423', () => {
@@ -284,7 +296,7 @@ describe('T1-5d / T1-5e / T1-5h fencing and the own-nonce rule', () => {
         rig.lease.tick()
         expect(readFileSync(lockPathOf(rig.dir), 'utf8')).toBe(text)
         expect(rig.state.put(change(1, { a: 2 })).status).toBe(423)
-        expect(readStateText(rig.dir)).toBe('{"v":1,"rev":1,"doc":{"a":1}}')
+        expect(readStateText(rig.dir)).toBe(stateText(1, '{"a":1}', 1))
     })
 
     test('an applied writeId stays applied after the lock is lost', () => {
@@ -318,7 +330,7 @@ describe('T1-5d / T1-5e / T1-5h fencing and the own-nonce rule', () => {
         expect(answer.status).toBe(423)
         expect(answer.body).toMatchObject({ code: 'schedule-lock', kind: 'change', reason: 'fenced' })
         expect(rig.state.isLoaded()).toBe(false)
-        expect(readStateText(rig.dir)).toBe('{"v":1,"rev":2,"doc":{"a":2}}')
+        expect(readStateText(rig.dir)).toBe(stateText(2, '{"a":2}', 1))
     })
 
     test('every kind is refused during the fence', () => {
@@ -341,7 +353,7 @@ describe('T1-5d / T1-5e / T1-5h fencing and the own-nonce rule', () => {
         expect(rig.rec.ops()).not.toContain('statSync state')
         expect(rig.rec.ops()).not.toContain('readFileSync state')
         expect(ok(rig.state.put(change(2, {}, 'restore-clear')))).toMatchObject({ rev: 3 })
-        expect(readStateText(rig.dir)).toBe('{"v":1,"rev":3,"doc":{}}')
+        expect(readStateText(rig.dir)).toBe(stateText(3, '{}', 3))
     })
 
     test('h2: one put refused during the fence, then the late refresh reloads the disk doc', () => {
@@ -608,7 +620,7 @@ describe('R-1 / R-3 / R-4 / R-9 put rules', () => {
         expect(answer.status).toBe(409)
         expect(answer.body).toMatchObject({ code: 'schedule-rev', rev: 1, mode: 'ok' })
         expect(rig.rec.ops()).not.toContain('openSync state-tmp')
-        expect(readStateText(rig.dir)).toBe('{"v":1,"rev":1,"doc":{"a":1}}')
+        expect(readStateText(rig.dir)).toBe(stateText(1, '{"a":1}', 1))
     })
 
     test('a wrapper over the cap, with a large seeded extra member, answers 413 and leaves the file', () => {
@@ -694,7 +706,7 @@ describe('R-6 unreadable files are kept', () => {
         expect(readStateText(dir)).toBe(text)
         const replaced = rig.state.put({ ...change(0, {}, 'restore-clear'), replaceUnreadable: true })
         expect(ok(replaced)).toMatchObject({ rev: 1 })
-        expect(readStateText(dir)).toBe('{"v":1,"rev":1,"doc":{}}')
+        expect(readStateText(dir)).toBe(stateText(1, '{}', 1))
     })
 
     test('a file that turns unreadable after rev 2 is replaced at rev 3, never at a repeated rev', () => {
@@ -718,5 +730,144 @@ describe('R-7 unknown members survive', () => {
         expect(rig.state.put(change(1, { a: 2 })).status).toBe(200)
         expect(rig.state.put(change(2, { a: 3 })).status).toBe(200)
         expect(readStateText(dir)).toBe('{"v":1,"rev":3,"doc":{"a":3},"z":1,"a":{"b":2}}')
+    })
+})
+
+describe('outbox epoch rules', () => {
+    function epochOnDisk(dir: string): string {
+        return stateModule.outboxEpochOf(JSON.parse(readStateText(dir)) as Record<string, unknown>)
+    }
+
+    test('the first put writes an epoch after the doc and a later change keeps it', () => {
+        const rig = createStateRig()
+        expect(rig.state.put(change(0, { a: 1 })).status).toBe(200)
+        expect(rig.state.outboxView()).toEqual({ mode: 'ok', g: 0, epoch: epochHex(1) })
+        expect(rig.state.put(change(1, { a: 2 })).status).toBe(200)
+        expect(readStateText(rig.dir)).toBe(stateText(2, '{"a":2}', 1))
+    })
+
+    test('a restore-clear renews the epoch in the same rename that raises the doc', () => {
+        const rig = writtenRig()
+        const before = epochOnDisk(rig.dir)
+        expect(ok(rig.state.put(change(1, { a: 1, restoreGen: 1 }, 'restore-clear')))).toMatchObject({ rev: 2 })
+        const after = epochOnDisk(rig.dir)
+        expect(after).toMatch(/^[0-9a-f]{32}$/)
+        expect(after).not.toBe(before)
+        expect(rig.state.outboxView()).toEqual({ mode: 'ok', g: 1, epoch: after })
+    })
+
+    test('a restore-clear of an unchanged doc still renames and renews the epoch', () => {
+        const rig = writtenRig()
+        const before = epochOnDisk(rig.dir)
+        rig.rec.clearLog()
+        const body = ok(rig.state.put(change(1, { a: 1 }, 'restore-clear')))
+        expect(body).toEqual({ rev: 2, flushed: true })
+        expect(rig.rec.ops()).toContain(RENAME_STATE)
+        expect(epochOnDisk(rig.dir)).not.toBe(before)
+    })
+
+    test('a change of an unchanged doc renames nothing and keeps the epoch', () => {
+        const rig = writtenRig()
+        const before = epochOnDisk(rig.dir)
+        rig.rec.clearLog()
+        expect(ok(rig.state.put(change(1, { a: 1 })))).toEqual({ rev: 1, flushed: true, unchanged: true })
+        expect(rig.rec.ops()).not.toContain(RENAME_STATE)
+        expect(epochOnDisk(rig.dir)).toBe(before)
+    })
+
+    test('the epoch commits at the rename: a failed clear rename keeps the epoch in memory and on disk', () => {
+        const rig = writtenRig()
+        const before = readStateText(rig.dir)
+        rig.rec.fail('renameSync', 'state-tmp>state', { code: 'EPERM' })
+        expect(rig.state.put(change(1, { a: 1, restoreGen: 1 }, 'restore-clear')).status).toBe(500)
+        expect(readStateText(rig.dir)).toBe(before)
+        expect(rig.state.outboxView().epoch).toBe(epochHex(1))
+        expect(rig.state.outboxView().g).toBe(0)
+    })
+
+    test('a put over an unreadable file writes an epoch', () => {
+        const dir = makeTempDir()
+        writeFileSync(statePathOf(dir), 'torn')
+        const rig = createStateRig({ dir })
+        expect(ok(rig.state.put({ ...change(0, {}, 'restore-clear'), replaceUnreadable: true }))).toMatchObject({ rev: 1 })
+        expect(epochOnDisk(dir)).toBe(epochHex(1))
+    })
+
+    test('a doc deleted by hand and recreated by a change gets a new epoch', () => {
+        const rig = writtenRig()
+        const before = epochOnDisk(rig.dir)
+        rmSync(statePathOf(rig.dir))
+        rig.state.loadSync()
+        expect(rig.state.outboxView().mode).toBe('absent')
+        expect(rig.state.put(change(1, { a: 2 })).status).toBe(200)
+        const after = epochOnDisk(rig.dir)
+        expect(after).toMatch(/^[0-9a-f]{32}$/)
+        expect(after).not.toBe(before)
+    })
+
+    test('a member named __proto__ stays an own member through a write', () => {
+        const dir = makeTempDir()
+        writeFileSync(statePathOf(dir), '{"v":1,"rev":1,"doc":{},"__proto__":{"x":1},"z":2}')
+        const rig = createStateRig({ dir })
+        expect(rig.state.put(change(1, { a: 1 })).status).toBe(200)
+        expect(readStateText(dir)).toBe('{"v":1,"rev":2,"doc":{"a":1},"__proto__":{"x":1},"z":2}')
+    })
+
+    test('the guard refuses a same-rev doc whose epoch differs, with a 409 and no rename', () => {
+        const rig = writtenRig()
+        writeStateDoc(rig.dir, 1, { a: 1 }, { outboxEpoch: 'f'.repeat(32) })
+        rig.rec.clearLog()
+        const answer = rig.state.put(change(1, { a: 2 }))
+        expect(answer.status).toBe(409)
+        expect(answer.body).toMatchObject({ code: 'schedule-rev', rev: 1, mode: 'ok' })
+        expect(rig.rec.ops()).not.toContain(RENAME_STATE)
+        expect(rig.state.outboxView().epoch).toBe('f'.repeat(32))
+    })
+
+    test('guardWrite answers null for an unchanged holder and refuses a foreign lock', () => {
+        const rig = writtenRig()
+        expect(rig.state.guardWrite('outbox', null)).toBeNull()
+        writeLockText(rig.dir, foreignLockText())
+        expect(rig.state.guardWrite('outbox', null)).toMatchObject({ status: 423, body: { kind: 'outbox', reason: 'lost' } })
+    })
+
+    test('holderReady refuses a non-holder with its kind and answers null for the holder', () => {
+        const clock = createClock()
+        const dir = makeTempDir()
+        const holder = createStateRig({ dir, clock, seed: 1 })
+        expect(holder.state.holderReady('outbox')).toBeNull()
+        const other = createStateRig({ dir, clock, seed: 2 })
+        expect(other.state.holderReady('outbox')).toEqual({ status: 423, body: { error: 'schedule-lock', code: 'schedule-lock', kind: 'outbox', reason: 'not-holder' } })
+    })
+
+    test('loadGeneration rises on every load and acquisitionCount only on an acquisition', () => {
+        const dir = makeTempDir()
+        writeStateDoc(dir, 1, { a: 1 })
+        const rig = createStateRig({ dir })
+        expect(rig.state.acquisitionCount()).toBe(0)
+        const gen = rig.state.loadGeneration()
+        rig.lease.startIfTriggered()
+        expect(rig.state.acquisitionCount()).toBe(1)
+        expect(rig.state.loadGeneration()).toBeGreaterThan(gen)
+        const afterAcquire = rig.state.loadGeneration()
+        rig.state.loadSync()
+        expect(rig.state.loadGeneration()).toBe(afterAcquire + 1)
+        expect(rig.state.acquisitionCount()).toBe(1)
+    })
+
+    test('restoreGenOf takes a safe integer of at least 0 and otherwise 0', () => {
+        expect(stateModule.restoreGenOf({ restoreGen: 4 })).toBe(4)
+        for (const value of [-1, 1.5, '3', null, Number.MAX_SAFE_INTEGER + 1]) {
+            expect(stateModule.restoreGenOf({ restoreGen: value })).toBe(0)
+        }
+        expect(stateModule.restoreGenOf(null)).toBe(0)
+        expect(stateModule.restoreGenOf({})).toBe(0)
+    })
+
+    test('outboxEpochOf takes the string member and otherwise an empty string', () => {
+        expect(stateModule.outboxEpochOf({ outboxEpoch: 'ab' })).toBe('ab')
+        expect(stateModule.outboxEpochOf({ outboxEpoch: 3 })).toBe('')
+        expect(stateModule.outboxEpochOf({})).toBe('')
+        expect(stateModule.outboxEpochOf(undefined)).toBe('')
     })
 })

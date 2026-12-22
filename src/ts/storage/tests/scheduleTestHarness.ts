@@ -83,12 +83,23 @@ export interface DecodedState {
     extra: Record<string, unknown>
 }
 
+export interface OutboxView {
+    mode: 'absent' | 'unreadable' | 'ok'
+    g: number
+    epoch: string
+}
+
 export interface StateApi {
     read(query?: { since?: number, writeId?: string }): Answer
     put(value: PutValue): Answer
     loadSync(): void
     sweepTemps(): void
     isLoaded(): boolean
+    outboxView(): OutboxView
+    holderReady(kind: string): Answer | null
+    guardWrite(kind: string, tmp: string | null): Answer | null
+    loadGeneration(): number
+    acquisitionCount(): number
 }
 
 export interface StateModule {
@@ -98,6 +109,8 @@ export interface StateModule {
     StateIoError: new (code: string, message?: string) => Error & { code: string }
     encodeStateFile(value: { rev: number, doc: Record<string, unknown>, extra?: Record<string, unknown> }): string
     decodeStateFile(fs: ScheduleFs, filePath: string, limitBytes: number): DecodedState
+    restoreGenOf(doc: Record<string, unknown> | null): number
+    outboxEpochOf(extra: Record<string, unknown> | undefined): string
     parsePutBody(body: unknown): { ok: true, value: PutValue } | { status: number, body: Record<string, unknown> }
     parseReadQuery(query: unknown): { ok: true, value: { since?: number, writeId?: string } } | { status: number, body: Record<string, unknown> }
     createScheduleState(options: Record<string, unknown>): StateApi
@@ -115,6 +128,60 @@ export interface ScheduleFs {
     existsSync(target: string): boolean
     statSync(target: string): nodeFs.Stats
     readdirSync(target: string): string[]
+    mkdirSync(target: string, options?: nodeFs.MakeDirectoryOptions): void
+    readSync(fd: number, buffer: Buffer, offset: number, length: number, position: number): number
+    fstatSync(fd: number): nodeFs.Stats
+}
+
+export interface OutboxLimits {
+    count: number
+    bytes: number
+    headerBytes: number
+    bodyBytes: number
+    rangeBytes: number
+    headFirst: number
+    headMax: number
+}
+
+export type OutboxClass = 'deliver' | 'dropped' | 'unreadable'
+
+export interface ClassifyHead {
+    size: number
+    bytes: Buffer
+}
+
+export interface ClassifyContext {
+    docMode: 'absent' | 'unreadable' | 'ok'
+    g: number
+    epoch: string
+}
+
+export interface ClassifyResult {
+    class: OutboxClass
+    header?: Record<string, unknown>
+    headLen?: number
+}
+
+export interface OutboxApi {
+    append(request: unknown): Answer
+    list(query?: Record<string, unknown>): Answer
+    readBody(request: { key: unknown, offset: unknown, len: unknown }): Answer
+    consume(request: { key: unknown, as: unknown, restoreGen?: unknown }): Answer
+    full(): boolean
+    totals(): { count: number, bytes: number }
+}
+
+export interface OutboxModule {
+    OUTBOX_DIR: string
+    KEY_PATTERN: RegExp
+    OUTBOX_LIMITS: OutboxLimits
+    MAX_RECORD_BYTES: number
+    REQUEST_LIMIT: number
+    KNOWN_NEEDS: string[]
+    TEMP_NAME_PATTERN: RegExp
+    encodeRecord(value: { epoch: string, storedAt: number, headerLine: string, body: Buffer }): Buffer
+    classifyRecord(head: ClassifyHead, context: ClassifyContext, fileKey: string, limits?: OutboxLimits): ClassifyResult
+    createScheduleOutbox(options: Record<string, unknown>): OutboxApi
 }
 
 const requireModule = createRequire(import.meta.url)
@@ -129,6 +196,7 @@ function moduleFile(name: string): string {
 
 export const leaseModule = requireModule(moduleFile('scheduleLease.cjs')) as LeaseModule
 export const stateModule = requireModule(moduleFile('scheduleState.cjs')) as StateModule
+export const outboxModule = requireModule(moduleFile('scheduleOutbox.cjs')) as OutboxModule
 
 /* ---------------------------------------------------------------- tmp dirs */
 
@@ -304,16 +372,30 @@ export function createRecordingFs(saveDir: string, options: { fakeDirSync?: bool
     const fakeFds = new Set<number>()
     let nextFakeFd = 100000
     const saveRoot = resolve(saveDir)
+    const outboxRoot = join(saveRoot, '__schedule-outbox')
 
     function labelOf(target: string): string {
-        if (resolve(target) === saveRoot) {
+        const resolved = resolve(target)
+        if (resolved === saveRoot) {
             return 'dir'
+        }
+        if (resolved === outboxRoot) {
+            return 'outbox-dir'
         }
         const name = basename(target)
         if (name === '__schedule-state.json') return 'state'
         if (name === '__schedule.lock') return 'lock'
         if (name.startsWith('__schedule-state.json.tmp-')) return 'state-tmp'
         if (name.startsWith('__schedule.lock.tmp-')) return 'lock-tmp'
+        if (name.endsWith('.rec')) return 'rec'
+        if (name.includes('.rec.tmp-')) return 'rec-tmp'
+        if (name === '__schedule-runner.json') return 'binding'
+        if (name.startsWith('__schedule-runner.json.tmp-')) return 'binding-tmp'
+        if (name === '__schedule-runner-code.request') return 'code-request'
+        if (name === '__schedule-runner-code') return 'code'
+        if (name.startsWith('__schedule-runner-code.tmp-')) return 'code-tmp'
+        if (name === '__known_public_key_hashes.json') return 'keys'
+        if (name.startsWith('__known_public_key_hashes.json.tmp-')) return 'keys-tmp'
         return name
     }
 
@@ -368,7 +450,7 @@ export function createRecordingFs(saveDir: string, options: { fakeDirSync?: bool
             const label = labelOf(target)
             const names = [basename(target)]
             return run('openSync', label, names, { flags, mode }, () => {
-                if (label === 'dir' && fakeDirSync) {
+                if ((label === 'dir' || label === 'outbox-dir') && fakeDirSync) {
                     nextFakeFd += 1
                     fakeFds.add(nextFakeFd)
                     fdLabels.set(nextFakeFd, label)
@@ -424,6 +506,17 @@ export function createRecordingFs(saveDir: string, options: { fakeDirSync?: bool
         },
         readdirSync(target) {
             return run('readdirSync', labelOf(target), [basename(target)], {}, () => nodeFs.readdirSync(target))
+        },
+        mkdirSync(target, options) {
+            run('mkdirSync', labelOf(target), [basename(target)], {}, () => {
+                nodeFs.mkdirSync(target, options)
+            })
+        },
+        readSync(fd, buffer, offset, length, position) {
+            return run('readSync', fdLabel(fd), [fdLabel(fd)], {}, () => nodeFs.readSync(fd, buffer, offset, length, position))
+        },
+        fstatSync(fd) {
+            return run('fstatSync', fdLabel(fd), [fdLabel(fd)], {}, () => nodeFs.fstatSync(fd))
         },
     }
 
@@ -561,6 +654,31 @@ export function createStateRig(options: StateRigOptions = {}): StateRig {
         randomBytes: createRandom((options.seed ?? 1) + 100),
     })
     return { ...rig, state }
+}
+
+export interface OutboxRig extends StateRig {
+    outbox: OutboxApi
+}
+
+export interface OutboxRigOptions extends StateRigOptions {
+    limits?: Partial<OutboxLimits>
+}
+
+// The outbox shares the rig's lease, recording fs and state, so a doc write and
+// a record write interleave exactly as on the server.
+export function createOutboxRig(options: OutboxRigOptions = {}): OutboxRig {
+    const rig = createStateRig(options)
+    const outbox = outboxModule.createScheduleOutbox({
+        fs: rig.rec.fs,
+        saveDir: rig.dir,
+        lease: rig.lease,
+        state: rig.state,
+        log: (message: string) => rig.logs.push(message),
+        randomBytes: createRandom((options.seed ?? 1) + 200),
+        wallNow: () => 1_700_000_000_000 + rig.clock.now() + rig.wall.offset,
+        limits: { ...outboxModule.OUTBOX_LIMITS, ...options.limits },
+    })
+    return { ...rig, outbox }
 }
 
 let writeCounter = 0
