@@ -31,6 +31,16 @@ export type ModelGridSource = {
     label: string
     /** Every value that changes the fetched list (API key, endpoint flags...). Read reactively. */
     cacheKey: () => string
+    /**
+     * True while the saved key is wrapped and not readable yet. The picker then neither reads nor
+     * fills the list cache and starts no list request. Read reactively; never starts a vault call.
+     */
+    keyUnavailable: () => boolean
+    /**
+     * Starts a read of the saved key so a temporarily unreadable key is tried again. Always resolves
+     * and never touches the list cache. Call only from an effect, never from a derived or a template.
+     */
+    retryKey: () => Promise<void>
     fetchItems: () => Promise<ModelGridItem[]>
     /** Database field holding the request model id */
     modelKey: DBKeyOf<string>

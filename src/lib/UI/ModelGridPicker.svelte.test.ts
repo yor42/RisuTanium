@@ -5,11 +5,13 @@
  * registered under the OpenRouter id and `ModelGrid` recording its props. Loading: the first load, a cache hit and a
  * switch from manual back to the list start at once; typing a key is debounced by 400 ms; any mode but 'manual' is the
  * list; a rejected load is shown in place of the grid and cleared by the next load or a cached list. Selecting: a pick
- * stores the display name, typing clears it, and both call `onModelChange`. Every test builds its cache ids from its
- * own prefix because the list cache is module state.
+ * stores the display name, typing clears it, and both call `onModelChange`. While the source reports its key as
+ * unavailable the picker reads and fills no cache, loads nothing, shows the hint and retries the key once per effect
+ * run. Every test builds its cache ids from its own prefix because the list cache is module state.
  */
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { language } from 'src/lang'
 import type { Database } from 'src/ts/storage/database.svelte'
 import type { ModelGridItem } from 'src/ts/model/modelGrid'
 
@@ -26,6 +28,7 @@ const h = vi.hoisted(() => ({
     grids: [] as GridProps[],
     fetchItems: undefined as undefined | ((keyRef: string) => Promise<unknown[]>),
     onModelChange: undefined as undefined | (() => void),
+    retryKey: undefined as undefined | (() => Promise<void>),
 }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
@@ -36,11 +39,15 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 vi.mock('src/ts/model/modelGridSources', async () => {
     const { DBState } = await import('src/ts/stores.svelte')
     const keyRef = () => (DBState.db as unknown as { keyRef: string }).keyRef
+    const unavailable = () => (DBState.db as unknown as { keyUnavailable: boolean }).keyUnavailable
     return {
         modelGridSources: {
             openrouter: {
                 label: 'Test',
-                cacheKey: () => `${h.prefix}:${keyRef()}`,
+                // An unreadable key reads as empty, exactly as the real sources' UI key does
+                cacheKey: () => `${h.prefix}:${unavailable() ? '' : keyRef()}`,
+                keyUnavailable: () => unavailable(),
+                retryKey: () => h.retryKey!(),
                 fetchItems: () => h.fetchItems!(keyRef()),
                 modelKey: 'openrouterRequestModel',
                 nameKey: 'openrouterRequestModelName',
@@ -51,6 +58,16 @@ vi.mock('src/ts/model/modelGridSources', async () => {
     }
 })
 
+// Passthrough spies: the real list cache stays in use, the spies only record who reads it
+vi.mock('src/ts/model/modelGrid', async (importOriginal) => {
+    const original = await importOriginal<typeof import('src/ts/model/modelGrid')>()
+    return {
+        ...original,
+        getCachedModelGridItems: vi.fn(original.getCachedModelGridItems),
+        hasModelGridCache: vi.fn(original.hasModelGridCache),
+    }
+})
+
 vi.mock('src/lib/UI/ModelGrid.svelte', () => ({
     default: (_anchor: unknown, props: GridProps) => {
         h.grids.push(props)
@@ -58,11 +75,13 @@ vi.mock('src/lib/UI/ModelGrid.svelte', () => ({
 }))
 
 import { DBState } from 'src/ts/stores.svelte'
+import { getCachedModelGridItems, hasModelGridCache } from 'src/ts/model/modelGrid'
 import ModelGridPicker from './ModelGridPicker.svelte'
 
 let mounted: Array<{ target: HTMLElement, app: Record<string, unknown> }> = []
 let testCounter = 0
 const fetchItems = vi.fn<(keyRef: string) => Promise<unknown[]>>()
+const retryKey = vi.fn<() => Promise<void>>()
 
 function item(id: string): ModelGridItem {
     return { id, displayName: id, providerName: 'T', description: '', context_length: 0, sortPrice: 1, prices: [] }
@@ -75,6 +94,7 @@ function db(): Record<string, unknown> {
 function mountPicker(extra: Record<string, unknown> = {}): HTMLElement {
     DBState.db = {
         keyRef: 'one',
+        keyUnavailable: false,
         openrouterRequestModel: 'm',
         openrouterRequestModelName: 'M',
         openrouterInputMode: 'list',
@@ -106,6 +126,11 @@ beforeEach(() => {
     fetchItems.mockReset()
     fetchItems.mockImplementation(async (keyRef) => [item(`${keyRef}/a`)])
     h.fetchItems = fetchItems
+    retryKey.mockReset()
+    retryKey.mockResolvedValue(undefined)
+    h.retryKey = retryKey
+    vi.mocked(getCachedModelGridItems).mockClear()
+    vi.mocked(hasModelGridCache).mockClear()
 })
 
 afterEach(async () => {
@@ -186,6 +211,68 @@ describe('loading', () => {
         mountPicker({ openrouterInputMode: 'manual' })
         await advance(1000)
         expect(fetchItems).not.toHaveBeenCalled()
+    })
+})
+
+describe('an unavailable key', () => {
+    test('a list is fetched for the real key at once after an unavailable spell, not debounced', async () => {
+        mountPicker()
+        await advance(0)
+        expect(lastGrid().items?.map((entry) => entry.id)).toEqual(['one/a'])
+
+        db().keyUnavailable = true
+        flushSync()
+        db().keyRef = 'two'
+        db().keyUnavailable = false
+        flushSync()
+        await advance(0)
+        expect(fetchItems).toHaveBeenLastCalledWith('two')
+        expect(lastGrid().loading).toBe(false)
+        expect(lastGrid().items?.map((entry) => entry.id)).toEqual(['two/a'])
+    })
+
+    test('reads no cache and starts no request while unavailable, and shows the hint', async () => {
+        const target = mountPicker({ keyRef: '' })
+        await advance(0)
+        expect(fetchItems).toHaveBeenCalledTimes(1)
+        vi.mocked(getCachedModelGridItems).mockClear()
+        vi.mocked(hasModelGridCache).mockClear()
+
+        db().keyRef = 'two'
+        db().keyUnavailable = true
+        flushSync()
+        await advance(1000)
+        expect(getCachedModelGridItems).not.toHaveBeenCalled()
+        expect(hasModelGridCache).not.toHaveBeenCalled()
+        expect(fetchItems).toHaveBeenCalledTimes(1)
+        expect(target.textContent).toContain(language.vaultKeyTemporarilyUnavailableHint)
+    })
+
+    test('retries the key once per effect run while unavailable and never otherwise', async () => {
+        mountPicker({ keyUnavailable: true })
+        await advance(0)
+        expect(retryKey).toHaveBeenCalledTimes(1)
+        expect(fetchItems).not.toHaveBeenCalled()
+
+        db().openrouterInputMode = 'manual'
+        flushSync()
+        expect(retryKey).toHaveBeenCalledTimes(1)
+        db().openrouterInputMode = 'list'
+        flushSync()
+        expect(retryKey).toHaveBeenCalledTimes(2)
+
+        db().keyUnavailable = false
+        flushSync()
+        await advance(0)
+        expect(retryKey).toHaveBeenCalledTimes(2)
+        expect(fetchItems).toHaveBeenCalledTimes(1)
+    })
+
+    test('manual mode keeps working while unavailable', async () => {
+        const target = mountPicker({ keyUnavailable: true, openrouterInputMode: 'manual' })
+        await advance(0)
+        expect(target.querySelector('input[type="text"]')).not.toBeNull()
+        expect(retryKey).not.toHaveBeenCalled()
     })
 })
 

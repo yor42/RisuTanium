@@ -4,7 +4,7 @@ import {
     isMalformedStore, isRecord, nextConnectionId, ownedConnection, proxyName, providerLabel, slotConnection,
     storedConnections, uniqueName, type Connection, type ConnectionProvider, type ConnectionSlot, type GlobalSlot,
 } from './connections'
-import { connectionKeyForUi, connectionKeyTemporarilyUnavailable, setConnectionKey } from './keyAccess'
+import { connectionKey, connectionKeyForUi, connectionKeyTemporarilyUnavailable, setConnectionKey } from './keyAccess'
 
 /*
  * The writers behind the settings fields. A setter edits the connection its owner resolves to; with
@@ -23,6 +23,17 @@ export function slotEditorValue(db: Database, slot: ConnectionSlot): string {
 export function slotKeyTemporarilyUnavailable(db: Database, slot: ConnectionSlot): boolean {
     const conn = slotConnection(db, slot)
     return conn !== undefined && connectionKeyTemporarilyUnavailable(conn)
+}
+
+/**
+ * Starts a read of the slot's saved key so a temporarily unreadable key is tried again. The result and
+ * any rejection are dropped: readiness shows through slotKeyTemporarilyUnavailable, because the key
+ * store changes on success and on permanent failure. Always resolves.
+ */
+export function retrySlotKey(db: Database, slot: ConnectionSlot): Promise<void> {
+    const conn = slotConnection(db, slot)
+    if (!conn) return Promise.resolve()
+    return connectionKey(conn).then(() => {}, () => {})
 }
 
 /** The URL text of the working proxy. */

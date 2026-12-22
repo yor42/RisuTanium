@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
         ollamaModelSource: 'local',
     } as Record<string, unknown>,
     keys: {} as Record<string, string>,
+    unavailable: new Set<string>(),
 }))
 
 vi.mock('../../stores.svelte', () => ({
@@ -15,6 +16,11 @@ vi.mock('../../stores.svelte', () => ({
 
 vi.mock('../../process/request/secretKey', () => ({
     currentKeyForUi: (field: string) => state.keys[field] ?? '',
+}))
+
+vi.mock('../../connections/slotEditor', () => ({
+    slotKeyTemporarilyUnavailable: vi.fn((_db: unknown, slot: string) => state.unavailable.has(slot)),
+    retrySlotKey: vi.fn(async (_db: unknown, _slot: string) => {}),
 }))
 
 // Partial provider mocks: no source exports, as in the BotSettings suites.
@@ -32,6 +38,7 @@ vi.mock('../ollama', () => ({
 }))
 
 import { modelGridKeyDigest, modelGridSources } from '../modelGridSources'
+import { retrySlotKey, slotKeyTemporarilyUnavailable } from '../../connections/slotEditor'
 import { getNanoGPTModels, getNanoGPTSubscriptionModels } from '../nanogpt'
 import { getOllamaModels } from '../ollama'
 import { getOpenRouterModels } from '../openrouter'
@@ -41,6 +48,7 @@ const SECRET = 'sk-or-v1-SECRET-KEY-VALUE'
 
 beforeEach(() => {
     state.keys = {}
+    state.unavailable = new Set()
     state.db.nanogptUseSubscriptionEndpoint = false
     state.db.ollamaModelSource = 'local'
     vi.clearAllMocks()
@@ -115,6 +123,31 @@ describe('cacheKey', () => {
         const regular = modelGridSources.nanogpt.cacheKey()
         state.db.nanogptUseSubscriptionEndpoint = true
         expect(modelGridSources.nanogpt.cacheKey()).not.toBe(regular)
+    })
+})
+
+describe('key availability', () => {
+    test.each([
+        ['openrouter', 'openrouterKey'],
+        ['nanogpt', 'nanogptKey'],
+        ['ollama-cloud', 'ollamaApiKey'],
+    ] as const)('%s gates and retries on its own slot only', (id, field) => {
+        const source = modelGridSources[id]
+        expect(source.keyUnavailable()).toBe(false)
+        expect(slotKeyTemporarilyUnavailable).toHaveBeenLastCalledWith(state.db, field)
+
+        state.unavailable.add(field)
+        expect(source.keyUnavailable()).toBe(true)
+
+        void source.retryKey()
+        expect(retrySlotKey).toHaveBeenCalledTimes(1)
+        expect(retrySlotKey).toHaveBeenCalledWith(state.db, field)
+    })
+
+    test('another source slot being unavailable does not gate a source', () => {
+        state.unavailable.add('openrouterKey')
+        expect(modelGridSources.nanogpt.keyUnavailable()).toBe(false)
+        expect(modelGridSources['ollama-cloud'].keyUnavailable()).toBe(false)
     })
 })
 
