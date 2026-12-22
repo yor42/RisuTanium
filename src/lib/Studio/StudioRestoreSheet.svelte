@@ -8,7 +8,7 @@
     import { resolveRiskyRefusal } from '../../ts/studio/edit/riskyReplay'
     import { createStudioToasts, refusalTextOf } from '../../ts/studio/edit/studioToasts'
     import { fieldLabelText } from '../../ts/studio/history/fieldAccess'
-    import { listChangedElsewhere, RESTORE_DISPLAY_ORDER, type ObjRefusal, type RestorePath, type SetPath } from '../../ts/studio/history/historyModel'
+    import { isRestoreFollower, listChangedElsewhere, RESTORE_DISPLAY_ORDER, type ObjRefusal, type RestorePath, type SetPath } from '../../ts/studio/history/historyModel'
     import type { ObjListName } from '../../ts/studio/history/objectLists'
     import type { StudioRefusal } from '../../ts/studio/history/ownerHistory.svelte'
     import { hasChatNote as hasChatNoteOf } from '../../ts/studio/history/ownerKindRules'
@@ -38,7 +38,8 @@
     const restore = $derived(service && owner !== null ? service.view(owner).restore : null)
     // The note about chats applies to a character's restore point only.
     const hasChatNote = $derived(hasChatNoteOf(parseOwnerKey(owner ?? '')))
-    const paths = $derived(restore ? RESTORE_DISPLAY_ORDER.filter((path) => restore.fields[path] !== undefined) : [])
+    // A follower path (the OpenRouter model's display name) has no row while its leader is in the same restore point.
+    const paths = $derived(restore ? RESTORE_DISPLAY_ORDER.filter((path) => restore.fields[path] !== undefined && !isRestoreFollower(path, restore)) : [])
     // Paths whose live value was changed outside Studio's history since the visit.
     const changed = $derived.by((): RestorePath[] => {
         if (!restore || owner === null) return []
@@ -46,7 +47,7 @@
         // id makes this derivation follow the publish.
         const resolved = resolveOwnerTarget(owner, openStudioModuleId)
         if (!resolved.ok) return []
-        return listChangedElsewhere(restore, liveReaderOf(resolved.target))
+        return listChangedElsewhere(restore, liveReaderOf(resolved.target)).filter((path) => !isRestoreFollower(path, restore))
     })
     // A changed path is kept unless the user chooses to overwrite it.
     let overwritten = $state<RestorePath[]>([])

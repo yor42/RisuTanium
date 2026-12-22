@@ -432,6 +432,9 @@ export const FIELD_SPECS = {
     // Lore Plus S3: the entries a character or group recalls per message. The one number path a stored character holds;
     // typing coalesces through `editValue`, and an undo of a first edit deletes the key (absent reads as three).
     loreMaxPicks: { value: 'number', holders: ['character'], absent: 'delete', editWhenAbsent: true },
+    // The display name of the OpenRouter model a preset's grid pick chose (session-only). It is written only together with
+    // `presetOpenrouterRequestModel` in one pick step, and restore never writes it without the model.
+    presetOpenrouterRequestModelName: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
 } as const satisfies Record<string, FieldFacts>
 
 // The containers a dotted path names, with the value an absent container reads as: the classic character select's own
@@ -743,6 +746,7 @@ export const FIELD_PRESENTATION: { readonly [P in SetPath]: FieldPresentation } 
     exampleMessageFix: { labelKey: 'exampleMessage', focus: 'example' },
     presetPromptTemplate: { labelKey: 'promptTemplate', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetPromptTemplate' } },
     loreMaxPicks: { labelKey: 'lorePlusMaxPicks', focus: { form: 'studio-lore-settings', part: 'studio-lore-plus-picks' } },
+    presetOpenrouterRequestModelName: { labelKey: 'studioPresetOpenrouterModel', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetOpenrouterRequestModel' } },
 }
 
 // Compile-time check: every registered path's holder property (`property`, else the path) is a key of each listed
