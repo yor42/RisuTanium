@@ -7,9 +7,19 @@
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+const h = vi.hoisted(() => ({ available: false, list: vi.fn() }))
+
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+// Off desktop unless a case turns it on, so the existing cases keep their lines; the list reply is the exact `parseList` shape.
+vi.mock('../../mcp/folder/folderGrants', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../mcp/folder/folderGrants')>()),
+    grantsAvailable: () => h.available,
+    listFolderGrants: () => h.list(),
+}))
 
 import { language } from 'src/lang'
+import { refreshFolderGrants, resetFolderGrantsCacheForTests } from '../../../manager/assistantFolders.svelte'
+import type { FolderGrantView } from '../../mcp/folder/folderGrants'
 import { DBState } from '../../../stores.svelte'
 import { createAssistant, setAssistantMemory } from '../assistants/assistantStore'
 import { bindConfirmText } from '../bindConfirm'
@@ -35,7 +45,28 @@ const schedules = () => language.utility.bind.bindSchedules
 
 const runItem = runRaw
 
+const folderAccess = () => language.utility.bind.bindFolderAccess(NAME)
+
+function grantOf(assistantId: string, duration: FolderGrantView['duration'] = 'session'): FolderGrantView {
+    return {
+        id: `g-${assistantId}-${duration}`,
+        subject: { kind: 'assistant', id: assistantId },
+        label: 'docs',
+        canon: 'C:\\docs',
+        rights: ['discover', 'read'],
+        duration,
+        state: 'ok',
+        at: 1,
+        name: null,
+        auto: null,
+        always: { changes: false, delete: null },
+    }
+}
+
 beforeEach(() => {
+    h.available = false
+    h.list.mockReset()
+    resetFolderGrantsCacheForTests()
     ;(DBState as unknown as { db: Db }).db = { taskPresets: [{ id: 'p-1', name: 'One' }] }
     A = (createAssistant({ presetId: 'p-1', name: NAME }) as { id: string }).id
 })
@@ -75,5 +106,38 @@ describe('T66: bindConfirmText', () => {
         db().utilitySchedules = [runItem('r-other', 'chat-2'), runItem('r-1', 'chat-1')]
 
         expect(lines()).toEqual([lead(), memoryOff(), preset(), readOnly(), schedules()])
+    })
+})
+
+describe('B-T5 / B-T6 (unit): the folder access line', () => {
+    test('bind_confirm_line_when_assistant_holds_grants: yes and unknown show the line before the schedules line; no leaves it out', async () => {
+        h.available = true
+        // Unknown: nothing has been listed yet (MC-15183). Killed here: MB13 (the line left out on unknown).
+        expect(lines()).toEqual([lead(), memoryOff(), preset(), readOnly(), folderAccess()])
+
+        h.list.mockResolvedValueOnce({ ok: false, code: 'io' })
+        await refreshFolderGrants()
+        expect(lines()).toContain(folderAccess())
+
+        h.list.mockResolvedValueOnce({ ok: true, grants: [grantOf(A)], store: 'loaded' })
+        await refreshFolderGrants()
+        db().utilitySchedules = [runItem('r-1', 'chat-1')]
+        expect(lines()).toEqual([lead(), memoryOff(), preset(), readOnly(), folderAccess(), schedules()])
+
+        db().utilitySchedules = []
+        h.list.mockResolvedValueOnce({ ok: true, grants: [grantOf(A, 'once'), grantOf('other')], store: 'loaded' })
+        await refreshFolderGrants()
+        expect(lines()).toEqual([lead(), memoryOff(), preset(), readOnly()])
+    })
+
+    test('bind_line_absent_off_desktop: a ready snapshot with the assistant\'s grant shows no line once the page cannot use grants (MB16)', async () => {
+        h.available = true
+        h.list.mockResolvedValueOnce({ ok: true, grants: [grantOf(A)], store: 'loaded' })
+        await refreshFolderGrants()
+        expect(lines()).toContain(folderAccess())
+
+        h.available = false
+
+        expect(lines()).toEqual([lead(), memoryOff(), preset(), readOnly()])
     })
 })

@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
     confirm: vi.fn(async (_message: string) => true),
     disarm: null as null | (() => Promise<{ ok: boolean, reason?: string }>),
     noPreset: null as null | string,
+    grants: [] as unknown[],
 }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
@@ -32,6 +33,11 @@ vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
     isDesktopTransport: () => true,
 }))
 vi.mock('src/ts/process/request/request', () => ({ requestChatDataMain: h.request }))
+// The list call answers the rows of `h.grants` in the exact `parseList` shape; the availability predicate stays real.
+vi.mock('src/ts/process/mcp/folder/folderGrants', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/process/mcp/folder/folderGrants')>()),
+    listFolderGrants: async () => ({ ok: true, grants: h.grants, store: 'loaded' }),
+}))
 vi.mock('src/ts/alert', () => ({ alertConfirm: (message: string) => h.confirm(message) }))
 vi.mock('src/ts/model/modellist', async () => {
     const types = await import('src/ts/model/types')
@@ -61,6 +67,7 @@ import {
     newUtilityConversation, openUtilityConversation, sendUtility, utilityConversation, utilitySelection,
 } from 'src/ts/process/utility/utilityConversation.svelte'
 import { DBState } from 'src/ts/stores.svelte'
+import { assistantHoldsFolderAccess, folderGrantsSnapshot, refreshFolderGrants, resetFolderGrantsCacheForTests } from 'src/ts/manager/assistantFolders.svelte'
 import { closeManager } from 'src/ts/manager/managerOpen'
 import { startUtilityRun } from 'src/ts/process/utility/utilityRuns.svelte'
 import { notePageRun, resetPageRunMirrorForTests } from 'src/ts/process/utility/schedules/pageRunMirror.svelte'
@@ -146,6 +153,8 @@ beforeEach(async () => {
     h.confirm.mockResolvedValue(true)
     h.disarm = null
     h.noPreset = null
+    h.grants = []
+    resetFolderGrantsCacheForTests()
     resetPageStorageModeForTests()
     resetConversationWriter()
     seed()
@@ -319,5 +328,51 @@ describe('T67: the picker of a saved chat', () => {
         expect(optionOf(root, assistantValue(ann)).disabled).toBe(true)
         expect(reasonOf(root)!.textContent).toBe(language.utility.bind.bindUnavailable.notSaved)
         utilityConversation.turns = []
+    })
+})
+
+describe('B-T5 (screen): the confirm reads a fresh grants list', () => {
+    const grantOf = (assistantId: string) => ({
+        id: 'g-1',
+        subject: { kind: 'assistant', id: assistantId },
+        label: 'docs',
+        canon: 'C:\\docs',
+        rights: ['discover', 'read'],
+        duration: 'session',
+        state: 'ok',
+        at: 1,
+        name: null,
+        auto: null,
+        always: { changes: false, delete: null },
+    })
+
+    test('bind_confirm_reads_fresh_list (a): a ready snapshot without the grant, then a grant added; the confirm shows the line', async () => {
+        await savedChatWithTurns()
+        const root = open()
+        await refreshFolderGrants()
+        expect(folderGrantsSnapshot().kind).toBe('ready')
+        expect(assistantHoldsFolderAccess(ann)).toBe('no')
+        h.grants = [grantOf(ann)]
+
+        choose(root, assistantValue(ann))
+        await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+        await settle()
+
+        expect(h.confirm.mock.calls[0][0]).toContain(language.utility.bind.bindFolderAccess('Ann'))
+    })
+
+    test('bind_confirm_reads_fresh_list (b): a ready snapshot with the grant, then the grant dropped; the confirm has no line', async () => {
+        await savedChatWithTurns()
+        const root = open()
+        h.grants = [grantOf(ann)]
+        await refreshFolderGrants()
+        expect(assistantHoldsFolderAccess(ann)).toBe('yes')
+        h.grants = []
+
+        choose(root, assistantValue(ann))
+        await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+        await settle()
+
+        expect(h.confirm.mock.calls[0][0]).not.toContain(language.utility.bind.bindFolderAccess('Ann'))
     })
 })

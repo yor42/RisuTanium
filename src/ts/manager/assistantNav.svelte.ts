@@ -32,6 +32,8 @@ export class AssistantNav {
     profileFocus = $state(false)
     /** A request to focus the Voice section's heading of the open assistant once; the section clears it. */
     voiceFocus = $state(false)
+    /** A request to focus the folder access section's heading of the open assistant once; the section clears it. */
+    foldersFocus = $state(false)
     /** The preset the create view has chosen. */
     createPresetId = $state<string | null>(null)
     createName = $state('')
