@@ -8,13 +8,14 @@
     import { selectedCharID } from "../../ts/stores.svelte";
     import { isTauri } from 'src/ts/platform';
     import { translate } from "src/ts/translator/translator";
-    import { CopyIcon, LanguagesIcon, RefreshCcwIcon } from "@lucide/svelte";
+    import { CornerDownLeft, LanguagesIcon, RefreshCcwIcon } from "@lucide/svelte";
     import { alertConfirm } from "src/ts/alert";
     import { language } from "src/lang";
     import { getUserName, replacePlaceholders } from "../../ts/util";
     import { onDestroy, untrack } from 'svelte';
     import { chatSurface } from "./chatSurface.svelte";
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
+    import { tooltip } from "src/ts/gui/tooltip";
     import {defaultAutoSuggestPrompt} from "../../ts/storage/defaultPrompts.js";
 
     interface Props {
@@ -217,15 +218,15 @@
     });
 </script>
 
-<div class="ml-4 flex flex-wrap">
+<div class="mx-4 mb-2 flex min-w-0 flex-col gap-2">
     {#if progress}
-        <div class="flex bg-textcolor2 p-2 rounded-lg items-center">
+        <div class="flex self-start bg-textcolor2 p-2 rounded-lg items-center">
             <div class="loadmove mx-2"></div>
             <div>{language.creatingSuggestions}</div>
         </div>        
     {:else if !shownBusy}
-        {#if DBState.db.translator !== ''}
-            <div class="flex mr-2 mb-2">
+        <div class="flex gap-2">
+            {#if DBState.db.translator !== ''}
                 <button class={"hover:bg-darkbutton font-bold py-2 px-4 rounded-sm text-textcolor " + (toggleTranslate ? 'bg-selected ring-1 ring-borderc hover:ring-2' : 'bg-textcolor2')}
                     aria-label={language.translate}
                     aria-pressed={toggleTranslate}
@@ -235,11 +236,7 @@
                 >
                     <LanguagesIcon aria-hidden="true"/>
                 </button>
-            </div>    
-        {/if}
-        
-
-        <div class="flex mr-2 mb-2">
+            {/if}
             <button class="bg-textcolor2 hover:bg-darkbutton font-bold py-2 px-4 rounded-sm text-textcolor"
                 aria-label={language.reroll}
                 onclick={() => {
@@ -256,8 +253,8 @@
             </button>
         </div>
         {#each suggestMessages??[] as suggest, i}
-            <div class="flex mr-2 mb-2">
-                <button class="bg-textcolor2 hover:bg-darkbutton text-textcolor font-bold py-2 px-4 rounded-sm" onclick={() => {
+            <div class="flex w-full min-w-0 gap-1">
+                <button class="suggestion-text min-w-0 flex-1 bg-textcolor2 hover:bg-darkbutton text-textcolor text-left font-normal wrap-anywhere py-2 px-4 rounded-sm" onclick={() => {
                     if(shownTarget && isComposerLockedIn(shownTarget)){
                         return
                     }
@@ -269,13 +266,13 @@
                     {@html md}
                 {/await}
                 </button>
-                <button class="bg-textcolor2 hover:bg-darkbutton text-textcolor font-bold py-2 px-4 rounded-sm ml-1" aria-label={language.suggestionToInput} onclick={() => {
+                <button class="shrink-0 bg-textcolor2 hover:bg-darkbutton text-textcolor py-2 px-4 rounded-sm" use:tooltip={language.suggestionToInput} aria-label={language.suggestionToInput} onclick={() => {
                     if(shownTarget && isComposerLockedIn(shownTarget)){
                         return
                     }
                     messageInput(suggest)
                 }}>
-                    <CopyIcon aria-hidden="true"/>
+                    <CornerDownLeft aria-hidden="true"/>
                 </button>
             </div>
         {/each}
@@ -302,6 +299,30 @@
     @keyframes spin {
         0% { transform: rotate(0deg); }
         100% { transform: rotate(360deg); }
+    }
+
+    .suggestion-text :global(mark[risu-mark="quote1"]) {
+        background-color: transparent;
+        color: var(--FontColorQuote1);
+    }
+
+    .suggestion-text :global(mark[risu-mark="quote2"]) {
+        background-color: transparent;
+        color: var(--FontColorQuote2);
+    }
+
+    .suggestion-text :global(mark[risu-mark="blockquote1"]) {
+        border-left: 4px solid var(--FontColorQuote1);
+        background-color: color-mix(in srgb, transparent 90%, var(--FontColorQuote1) 10%);
+        padding: 0.5rem 1rem;
+        color: var(--FontColorQuote1);
+    }
+
+    .suggestion-text :global(mark[risu-mark="blockquote2"]) {
+        border-left: 4px solid var(--FontColorQuote2);
+        background-color: color-mix(in srgb, transparent 90%, var(--FontColorQuote2) 10%);
+        padding: 0.5rem 1rem;
+        color: var(--FontColorQuote2);
     }
 </style>
 
