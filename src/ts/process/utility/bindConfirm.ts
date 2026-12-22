@@ -1,13 +1,15 @@
 import { language } from 'src/lang'
 import { DBState } from '../../stores.svelte'
+import { assistantHoldsFolderAccess } from '../../manager/assistantFolders.svelte'
 import { assistantLabel, findAssistant } from './assistants/assistantModel'
 import { readMemory } from './assistants/memoryModel'
 import { runIdsOfConversation } from './schedules/scheduleList'
 
 /**
  * The text a bind asks the user to confirm: the lead, one memory line (older chats left out, memory off, or memory on), the
- * preset the chat will use, the read-only consequence of deleting the assistant, and, only when the conversation has
- * scheduled runs, that they are paused. Read live from the assistant, the memory container and the schedule list.
+ * preset the chat will use, the read-only consequence of deleting the assistant, the folder access line unless the
+ * assistant is known to hold none, and, only when the conversation has scheduled runs, that they are paused. Read live from
+ * the assistant, the memory container, the folder grants snapshot and the schedule list.
  */
 export function bindConfirmText(conversationId: string, assistantId: string): string {
     const view = findAssistant(assistantId)
@@ -24,6 +26,10 @@ export function bindConfirmText(conversationId: string, assistantId: string): st
         language.utility.bind.bindPreset(name),
         language.utility.bind.bindDeleteReadOnly(name),
     ]
+    // Left out only when the assistant is known to hold none: an unknown answer shows the line (MC-15183).
+    if (assistantHoldsFolderAccess(assistantId) !== 'no') {
+        lines.push(language.utility.bind.bindFolderAccess(name))
+    }
     if (runIdsOfConversation(DBState.db, conversationId).length > 0) {
         lines.push(language.utility.bind.bindSchedules)
     }

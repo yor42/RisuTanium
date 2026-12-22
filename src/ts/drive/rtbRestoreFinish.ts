@@ -6,6 +6,7 @@ import { RtbCouldNotReadError } from './rtb/rangeSource'
 import { applySideAction, defaultSideBackends, sideResultIsNamed, type SideBackends, type SideBodyReader, type SideRestoreResult } from './rtb/sideStores'
 import { readEntry } from './rtb/zip64Reader'
 import { shownSkippedNames, skippedNoticesOf } from './backuplocal'
+import { markRestoreEnded } from './restoreMarker'
 import { reloadAfterRestore } from './restoreReload'
 import type { RtbInstallFacts } from './rtbRestoreCopy'
 import type { RestoreHold } from './rtbRestoreHold'
@@ -37,7 +38,7 @@ import type { RestorePlan } from './rtbRestorePlan'
 
 /** The part of the plan this stage reads. */
 export type RtbFinishPlan = Pick<RestorePlan, 'source' | 'index' | 'side' | 'notice' | 'assets'>
-export type RtbFinishHold = Pick<RestoreHold, 'release'>
+export type RtbFinishHold = Pick<RestoreHold, 'release' | 'busy'>
 /**
  * `staged` is the result of the connection-keys staging the install ran before the commit; null when that action is not a `restore`.
  * `stdioApprovalsKept` names the saved MCP program approvals that could not be read and were left untouched.
@@ -219,6 +220,8 @@ export async function finishRtbRestore(plan: RtbFinishPlan, hold: RtbFinishHold,
     const deps: RtbFinishDeps = { ...realFinishDeps(), ...options }
     try {
         const results = await restoreSides(plan, deps, landed.staged)
+        // The profile landed and its side data is done: the restore is no longer interrupted, whatever the notices below do.
+        await markRestoreEnded(hold.busy)
         leaveCard(deps)
         if (plan.notice.outsideEntryCount > 0 || plan.notice.unreadableLists > 0) {
             console.warn(`rtb restore: ${plan.notice.outsideEntryCount} entries outside the known sections, ${plan.notice.unreadableLists} unreadable lists`)
@@ -243,6 +246,8 @@ export async function finishRtbRestore(plan: RtbFinishPlan, hold: RtbFinishHold,
         await deps.reload()
     } catch (error) {
         console.error(error)
+        // The person is told next that the restore saved; the marker would only add a second, false notice.
+        await markRestoreEnded(hold.busy)
         try {
             await hold.release(true)
         } catch (releaseError) {

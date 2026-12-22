@@ -86,6 +86,13 @@ function proposalFor(args: unknown, index = 0): IrisProposal {
 const run = (service: OwnerHistoryService, proposal: IrisProposal, isLive: () => boolean = () => true): Promise<IrisApplyOutcome> =>
     applyIrisProposal(proposal, isLive, { loadService: async () => service })
 
+async function tick(p: IrisProposal): Promise<void> {
+    const review = await import('../irisReview.svelte')
+    review.createReview(p)
+    review.markFullOpened(p, 'backgroundHTML')
+    expect(review.setTicked(p, true)).toBe(true)
+}
+
 const doneIds = (service: OwnerHistoryService): string[] => service.view(A).done.map((step) => step.id)
 const noteOf = (text: string, lang: string): string => notesLanguages(text)[lang]
 
@@ -305,6 +312,45 @@ describe('a refused apply', () => {
         expect(studioScreen.chaId).toBe('')
     })
 
+    test('E4-T1 a background embedding without the review tick is refused: failed, nothing written, no step', async () => {
+        const { service } = build()
+        const before = doneIds(service)
+        const only = proposalFor({ backgroundEmbedding: '<div>new</div>' })
+        expect(await run(service, only)).toEqual({ kind: 'failed' })
+        expect(Object.hasOwn(live(), 'backgroundHTML')).toBe(false)
+        expect(doneIds(service)).toEqual(before)
+
+        DBState.db.characters = [fresh('A', { name: 'Alice', backgroundHTML: 'old' })] as unknown as typeof DBState.db.characters
+        const mixed = proposalFor({ description: 'new', backgroundEmbedding: '<div>new</div>' })
+        expect(await run(service, mixed)).toEqual({ kind: 'failed' })
+        expect(live().backgroundHTML).toBe('old')
+        expect(live().desc).toBe('d0')
+        expect(doneIds(service)).toEqual(before)
+    })
+
+    test('E4-T2 a ticked background embedding applies once through Studio History, and the tick is consumed', async () => {
+        const { service } = build()
+        const before = doneIds(service)
+        const p = proposalFor({ backgroundEmbedding: '<div>new</div>' })
+        await tick(p)
+        const outcome = await run(service, p)
+        expect(outcome.kind).toBe('applied')
+        expect(live().backgroundHTML).toBe('<div>new</div>')
+        expect(doneIds(service)).toHaveLength(before.length + 1)
+        expect(await run(service, p)).toEqual({ kind: 'failed' })
+        expect(doneIds(service)).toHaveLength(before.length + 1)
+    })
+
+    test('E4-T5 a tick on one proposal object does not carry to an equal-content object', async () => {
+        const { service } = build()
+        const first = proposalFor({ backgroundEmbedding: '<div>new</div>' })
+        const second = proposalFor({ backgroundEmbedding: '<div>new</div>' })
+        await tick(first)
+        expect(await run(service, second)).toEqual({ kind: 'failed' })
+        expect(Object.hasOwn(live(), 'backgroundHTML')).toBe(false)
+        expect((await run(service, first)).kind).toBe('applied')
+    })
+
     test('T1o a service that fails to load gives failed', async () => {
         const outcome = await applyIrisProposal(proposalFor({ description: 'x' }), () => true, { loadService: async () => { throw new Error('no service') } })
         expect(outcome).toEqual({ kind: 'failed' })
@@ -376,6 +422,7 @@ describe('all or nothing', () => {
         const { service } = build()
         const before = doneIds(service)
         const proposal = proposalFor({ description: 'new', backgroundEmbedding: '<b>bg</b>' })
+        await tick(proposal)
         let calls = 0
         let presentAfterWrite: boolean | null = null
         let lengthAfterWrite = -1

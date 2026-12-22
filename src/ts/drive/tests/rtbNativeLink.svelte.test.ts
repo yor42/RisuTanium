@@ -7,9 +7,12 @@
  *
  * Labels: T1 and T3 are regression reproducers (on the base the link is dropped at `pickedRtbOf`, `pickedRtbOfSource`,
  * `verifyAndConfirm` and the router, so each assertion on the link fails). T2 is a compatibility guard that passes before and
- * after for a path link, a first-run route and the boot route, which never carry a link; its sealed rows guard the new rule
- * (a sealed content link carries the link and the handoff, and fails on the base by design). M1 (a link or key forwarded
- * where it must not be), M24 (the first-run route forwards the link) and MP6 and MP9 turn T2 red.
+ * after for a path link and the boot route without a captured link; its sealed rows guard the new rule (a sealed content
+ * link carries the link and the handoff, and fails on the base by design). R9 (the Welcome first-run picker forwards the link
+ * and keeps `firstRun`) and R10 (the Welcome opened route forwards its link; mechanism only, the desktop link is a path the
+ * `.rtb` copy ignores) are regression reproducers: on the base both strip the link. R11 and R12 are reproducers for the boot
+ * route (the base never passes a link to `loadRtb`). M1 (a link or key forwarded where it must not be) and MP6 and MP9 turn T2
+ * red.
  */
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -219,24 +222,36 @@ describe('the link through the picker entries and the router (T2, T3)', () => {
         expect(seen.rtb.map((call) => call.picked.native)).toEqual([LINK, LINK])
     })
 
-    test('T2 a first-run picker route forwards no link and keeps firstRun (compatibility guard; M24 fails it)', async () => {
+    test('R9 a first-run picker route forwards the link and keeps firstRun (regression reproducer: the base strips the link)', async () => {
         await routePickedBackup(fileOf(plainBytes), {}, { firstRun: true, card: true, native: LINK })
         expect(seen.rtb).toHaveLength(1)
-        expect(seen.rtb[0].picked.native ?? null).toBeNull()
+        expect(seen.rtb[0].picked.native).toEqual(LINK)
         expect(seen.rtb[0].run).toEqual({ firstRun: true, card: true })
     })
 
-    test('T2 a first-run opened route forwards no link (compatibility guard; M24 fails it)', async () => {
-        await routeOpenedBackup(openedOf(plainBytes, LINK), {}, { firstRun: true, card: true })
+    test('R10 a first-run opened route forwards its link (regression reproducer, mechanism only: the base strips it; the desktop link is a path the copy ignores)', async () => {
+        await routeOpenedBackup(openedOf(plainBytes, PATH_LINK), {}, { firstRun: true, card: true })
         expect(seen.rtb).toHaveLength(1)
-        expect(seen.rtb[0].picked.native ?? null).toBeNull()
+        expect(seen.rtb[0].picked.native).toEqual(PATH_LINK)
         expect(seen.rtb[0].run).toEqual({ firstRun: true, card: true })
     })
 
-    test('T2 the boot picker route carries no link (compatibility guard)', async () => {
+    test('T2 the boot picker route without a captured link carries none (compatibility guard)', async () => {
         const target = {} as BootImportTarget
         await routeBootPickedBackup(fileOf(plainBytes), target)
         expect(seen.boot).toHaveLength(1)
         expect(seen.boot[0].native).toBeUndefined()
+    })
+
+    test('R11 the boot picker route forwards the captured link into the .rtb boot restore (regression reproducer: the base builds the PickedRtb with none)', async () => {
+        const target = {} as BootImportTarget
+        await routeBootPickedBackup(fileOf(plainBytes), target, {}, LINK)
+        expect(seen.boot).toHaveLength(1)
+        expect(seen.boot[0].native).toEqual(LINK)
+    })
+
+    test('R12 an armed boot pick that captured nothing forwards a null link (regression reproducer: the base builds none)', async () => {
+        await routeBootPickedBackup(fileOf(plainBytes), {} as BootImportTarget, {}, null)
+        expect(seen.boot[0].native).toBeNull()
     })
 })

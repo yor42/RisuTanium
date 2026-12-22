@@ -8,12 +8,10 @@
     import type { IrisPersona } from "src/ts/iris/irisPersona";
     import { isListProposal } from "src/ts/iris/irisListKind";
     import { isScriptProposal } from "src/ts/iris/irisScriptKind";
-    import { createScriptReview, scriptReviewReady } from "src/ts/iris/irisScriptReview.svelte";
+    import { IRIS_CARD_COLLAPSE_OVER } from "src/ts/iris/irisCardClip";
+    import { createReview, markFullOpened, needsReview, reviewReady, reviewTicked, reviewUnlocked, setTicked } from "src/ts/iris/irisReview.svelte";
     import IrisListChangeRows from "./IrisListChangeRows.svelte";
     import IrisScriptChanges from "./IrisScriptChanges.svelte";
-
-    // A value whose escaped text is longer opens collapsed; its size line stays visible either way.
-    const COLLAPSE_OVER = 400;
 
     let {
         card,
@@ -36,7 +34,7 @@
     // The review record is made here, once, before any child reads it: never from a template or a derived.
     // A card shows one proposal for its whole life, so the first one is the one to record.
     untrack(() => {
-        if (isScriptProposal(card.proposal)) createScriptReview(card.proposal);
+        if (needsReview(card.proposal)) createReview(card.proposal);
     });
 
     const proposal = $derived(card.proposal);
@@ -46,12 +44,21 @@
         ...(proposal.addedMore > 0 ? [`+${proposal.addedMore}`] : []),
     ]);
 
+    const hintId = $derived(`iris-background-hint-${proposal.id}`);
+
+    function onTick(event: Event & { currentTarget: HTMLInputElement }) {
+        const input = event.currentTarget;
+        // A refused tick leaves the box as the record has it.
+        setTicked(proposal, input.checked);
+        input.checked = reviewTicked(proposal);
+    }
+
     function shown(value: string, singleLine: boolean): string {
         return escapeForApproval(value, { singleLine });
     }
 
     function body(text: string, id: string): string {
-        return text.length > COLLAPSE_OVER && !expanded[id] ? `${text.slice(0, COLLAPSE_OVER)}…` : text;
+        return text.length > IRIS_CARD_COLLAPSE_OVER && !expanded[id] ? `${text.slice(0, IRIS_CARD_COLLAPSE_OVER)}…` : text;
     }
 </script>
 
@@ -87,11 +94,15 @@
                 {@const escaped = shown(side.text, single)}
                 <div class="text-xs font-semibold text-textcolor2" data-part="iris-proposal-text">{side.title}</div>
                 <div class="max-w-full whitespace-pre-wrap break-words {sideIndex === 0 ? 'border-s-2 border-dashed border-textcolor2 py-1 ps-2 text-textcolor2' : 'rounded-e-md border-s-4 border-borderc bg-bgcolor px-2 py-1 text-textcolor'} text-sm" data-part="iris-proposal-text">{escaped === "" ? language.iris.proposalEmpty : body(escaped, side.id)}</div>
-                {#if escaped.length > COLLAPSE_OVER}
+                {#if escaped.length > IRIS_CARD_COLLAPSE_OVER}
                     <button
                         class="risu-focus-ring min-h-11 self-start rounded-lg px-2 text-xs text-textcolor2 underline"
                         data-part="iris-proposal-toggle"
-                        onclick={() => { expanded[side.id] = !expanded[side.id]; }}
+                        data-side={sideIndex === 0 ? "before" : "after"}
+                        onclick={() => {
+                            expanded[side.id] = !expanded[side.id];
+                            if (expanded[side.id] && sideIndex === 1 && change.path === "backgroundHTML") markFullOpened(proposal, "backgroundHTML");
+                        }}
                     >
                         {expanded[side.id] ? language.othersUi.showLess : language.othersUi.showMore}
                     </button>
@@ -99,6 +110,22 @@
             {/each}
         </div>
     {/each}
+    {#if card.state === "pending" && needsReview(proposal)}
+        <label class="flex min-h-11 items-center gap-2 text-sm text-textcolor" data-part="iris-background-confirm">
+            <input
+                type="checkbox"
+                class="risu-focus-ring size-5 shrink-0"
+                checked={reviewTicked(proposal)}
+                disabled={!reviewUnlocked(proposal)}
+                aria-describedby={reviewUnlocked(proposal) ? undefined : hintId}
+                onchange={onTick}
+            />
+            <span>{language.iris.backgroundConfirm}</span>
+        </label>
+        {#if !reviewUnlocked(proposal)}
+            <div class="text-xs text-textcolor2" id={hintId} data-part="iris-background-hint">{language.iris.backgroundConfirmLocked}</div>
+        {/if}
+    {/if}
     {/if}
 
     {#if linkNames.length > 0}
@@ -114,7 +141,7 @@
                 <button
                     class="risu-focus-ring min-h-11 rounded-lg border border-borderc bg-selected px-4 text-sm font-medium risu-on-selected disabled:opacity-40"
                     data-part="iris-proposal-apply"
-                    disabled={running || applyingAny || (isScriptProposal(proposal) && !scriptReviewReady(proposal))}
+                    disabled={running || applyingAny || (needsReview(proposal) && !reviewReady(proposal))}
                     onclick={onapply}
                 >
                     {language.iris.proposalApply}

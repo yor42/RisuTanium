@@ -27,6 +27,10 @@ vi.mock('@tauri-apps/api/core', async () => {
 const alerts = vi.hoisted(() => ({ normal: [] as string[] }))
 vi.mock('../../alert', () => ({ alertNormal: (text: string) => { alerts.normal.push(text) } }))
 
+// The marker module's real notice path pulls page modules whose effects need a
+// live page; the follower's marker clear is covered by the route and marker suites.
+vi.mock('../restoreMarker', () => ({ clearAdoptedRestoreMarker: async () => {} }))
+
 const cardBox = vi.hoisted(() => ({ left: 0, bytes: [] as number[] }))
 vi.mock('../restoreProgress', () => ({
     nativeReattachCardDef: () => ({}),

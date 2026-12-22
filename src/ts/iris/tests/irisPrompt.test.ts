@@ -66,4 +66,26 @@ describe('getIrisSystemPrompt', () => {
         expect(await getIrisSystemPrompt({ ...base, skills: [] })).not.toContain('most tool rounds')
         expect(await getIrisSystemPrompt({ ...base, afterCap: true, skills: [] })).toContain('most tool rounds')
     })
+
+    test('P1 a tool-free run names no tool, skill or after-cap note, whatever the caller passes, and says it cannot read or apply anything', async () => {
+        for (const persona of ['iris', 'plain'] as const) {
+            const prompt = await getIrisSystemPrompt({ characterName: 'Alice', group: false, afterCap: true, skills: irisSkillIndex(), toolless: true, persona })
+            expect(prompt).not.toContain('iris-')
+            expect(prompt).not.toContain('With your tools')
+            expect(prompt).not.toContain('most tool rounds')
+            expect(prompt).not.toContain('Skills (')
+            expect(prompt).not.toContain('"Alice"')
+            expect(prompt).toContain('This conversation has no tools.')
+            expect(prompt).toContain('cannot read')
+            expect(prompt).toContain('propose edits that the user can apply')
+            expect(prompt).toContain('[Note]')
+        }
+    })
+
+    test('P1b G: the tool wording is unchanged while toolless is absent or false', async () => {
+        const absent = await getIrisSystemPrompt({ ...base, skills: [] })
+        const off = await getIrisSystemPrompt({ ...base, skills: [], toolless: false })
+        expect(off).toBe(absent)
+        expect(absent).toContain('With your tools')
+    })
 })

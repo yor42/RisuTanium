@@ -46,6 +46,57 @@ function unusableIdCounts(list: readonly unknown[] | undefined): Map<unknown, nu
 }
 
 /**
+ * Why a write of one chat is refused: the save codec's own predicate over the
+ * chat shapes, so the write is refused exactly when the next save would throw.
+ * The chat must be a non-null, non-list object, `message` must be absent, null
+ * or a list, and every message slot must be a non-null, non-list object. Slots
+ * are read by index, so a hole of a sparse list is seen as the missing value the
+ * codec reads it as. A function or symbol as `message` is refused too, though the
+ * codec would read it as absent and store no messages. The reason names the
+ * index path in `where`, never any content.
+ */
+export function chatShapeProblem(chat: unknown, where: string): string | null {
+    if (!isCharacterEntry(chat)) {
+        return `${where} must be a chat object.`
+    }
+    const message = chat.message
+    if (message === undefined || message === null) {
+        return null
+    }
+    if (!Array.isArray(message)) {
+        return `${where}.message must be a list.`
+    }
+    for (let i = 0; i < message.length; i++) {
+        if (!isCharacterEntry(message[i])) {
+            return `${where}.message[${i}] must be a message object.`
+        }
+    }
+    return null
+}
+
+/**
+ * Why the chats of one character are refused: `chats` must be absent, null or a
+ * list, and every slot must pass `chatShapeProblem`. Checked whatever the id,
+ * so a character whose id is missing or unusable is judged the same way.
+ */
+export function characterChatsProblem(character: Record<string, unknown>, where: string): string | null {
+    const chats = character.chats
+    if (chats === undefined || chats === null) {
+        return null
+    }
+    if (!Array.isArray(chats)) {
+        return `${where}.chats must be a list.`
+    }
+    for (let i = 0; i < chats.length; i++) {
+        const problem = chatShapeProblem(chats[i], `${where}.chats[${i}]`)
+        if (problem !== null) {
+            return problem
+        }
+    }
+    return null
+}
+
+/**
  * Why a write of `incoming` as the whole character list is refused, given the
  * list the page holds now.
  */
@@ -58,6 +109,10 @@ export function characterListProblem(live: readonly unknown[] | undefined, incom
         const entry: unknown = incoming[i]
         if (!isCharacterEntry(entry)) {
             return `Entry ${i} of characters is not a character.`
+        }
+        const chatsProblem = characterChatsProblem(entry, `characters[${i}]`)
+        if (chatsProblem !== null) {
+            return chatsProblem
         }
         const id = entry.chaId
         if (isMissingCharacterId(id) || isUsableCharacterId(id)) {
@@ -89,6 +144,10 @@ export function singleCharacterProblem(incoming: unknown, replaced: unknown): st
     }
     if (!isCharacterEntry(incoming)) {
         return 'The character must be an object.'
+    }
+    const chatsProblem = characterChatsProblem(incoming, 'character')
+    if (chatsProblem !== null) {
+        return chatsProblem
     }
     const id = incoming.chaId
     if (isMissingCharacterId(id) || isUsableCharacterId(id)) {

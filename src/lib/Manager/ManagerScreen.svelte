@@ -54,6 +54,7 @@
     if (request.focusAssistantId !== undefined && findAssistant(request.focusAssistantId) !== undefined) {
         assistantNav.openDetail(request.focusAssistantId)
         assistantNav.voiceFocus = request.focusVoice === true
+        assistantNav.foldersFocus = request.focusFolders === true
     }
     // A grid entry for one library character: a live one opens its preview at once, an archived one is read by the source
     // step first, and one that is gone shows the source step with the reason.

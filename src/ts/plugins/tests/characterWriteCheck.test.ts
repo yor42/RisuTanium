@@ -11,7 +11,10 @@
  * (G) marks a case that passes with or without the check.
  */
 import { describe, test, expect } from 'vitest'
-import { databaseWriteProblem, selectedCharacterMismatch } from '../characterWriteCheck'
+import { databaseWriteProblem, selectedCharacterMismatch, characterListProblem, singleCharacterProblem } from '../characterWriteCheck'
+import { normalizeCharacter } from '../../storage/store2/codec/split'
+import { CodecInputError } from '../../storage/store2/codec/types'
+import { stubFromEntry } from '../../storage/store2/codec/stub'
 
 describe('selectedCharacterMismatch', () => {
     test('(R) two present ids that differ are a mismatch with a message', () => {
@@ -109,5 +112,104 @@ describe('databaseWriteProblem and pluginV2', () => {
         ['no pluginV2 key', { modules: [] }],
     ])('(G) %s is accepted, as the save codec accepts it', (_label, write) => {
         expect(databaseWriteProblem(live, write)).toBeNull()
+    })
+})
+
+/** A chat shaped like `createChat` output. */
+function goodChat(): Record<string, unknown> {
+    return { id: 'c1', name: 'chat', note: '', localLore: [], message: [{ role: 'user', data: 'hi', time: 1 }] }
+}
+
+function charWith(extra: Record<string, unknown>): Record<string, unknown> {
+    return { chaId: 'a', name: 'A', type: 'character', ...extra }
+}
+
+const sparse = <T>(...items: T[]): T[] => {
+    const list: T[] = []
+    list[items.length + 1] = items[0]
+    return list
+}
+
+/** Shapes the save codec refuses on a non-stub character; each is a character the plugin write checks must refuse. */
+const MALFORMED_CHARACTERS: Array<[string, () => Record<string, unknown>]> = [
+    ['chats that is an object', () => charWith({ chats: {} })],
+    ['chats that is a string', () => charWith({ chats: 'x' })],
+    ['chats that is a function', () => charWith({ chats: () => [] })],
+    ['a chat slot that is a number', () => charWith({ chats: [goodChat(), 5] })],
+    ['a chat slot that is null', () => charWith({ chats: [goodChat(), null] })],
+    ['a chat slot that is a list', () => charWith({ chats: [[]] })],
+    ['a chat slot that is a hole', () => charWith({ chats: sparse(goodChat()) })],
+    ['message that is an object', () => charWith({ chats: [{ ...goodChat(), message: {} }] })],
+    ['message that is a string', () => charWith({ chats: [{ ...goodChat(), message: 'x' }] })],
+    ['message that is a function', () => charWith({ chats: [{ ...goodChat(), message: () => [] }] })],
+    ['a message slot that is a string', () => charWith({ chats: [{ ...goodChat(), message: ['x'] }] })],
+    ['a message slot that is null', () => charWith({ chats: [{ ...goodChat(), message: [null] }] })],
+    ['a message slot that is a hole', () => charWith({ chats: [{ ...goodChat(), message: sparse({ role: 'user', data: 'x', time: 1 }) }] })],
+]
+
+/** Shapes the save codec accepts: absent, null or empty lists. */
+const WELL_FORMED_CHARACTERS: Array<[string, () => Record<string, unknown>]> = [
+    ['chats absent', () => charWith({})],
+    ['chats null', () => charWith({ chats: null })],
+    ['chats empty', () => charWith({ chats: [] })],
+    ['message absent', () => charWith({ chats: [{ id: 'c1', name: 'x' }] })],
+    ['message null', () => charWith({ chats: [{ id: 'c1', message: null }] })],
+    ['message empty', () => charWith({ chats: [{ id: 'c1', message: [] }] })],
+    ['a full chat', () => charWith({ chats: [goodChat()] })],
+]
+
+describe('chats and message shapes (SA1, SA2)', () => {
+    const live = { characters: [] as unknown[] }
+
+    test.each(MALFORMED_CHARACTERS)('(R) characterListProblem refuses %s, with a usable id', (_label, make) => {
+        const problem = characterListProblem([], [make()])
+        expect(problem).toEqual(expect.stringMatching(/characters\[0\]\.chats/))
+    })
+
+    test.each(MALFORMED_CHARACTERS)('(R) characterListProblem refuses %s, with a missing id', (_label, make) => {
+        expect(characterListProblem([], [{ ...make(), chaId: undefined }])).not.toBeNull()
+    })
+
+    test.each(MALFORMED_CHARACTERS)('(R) singleCharacterProblem refuses %s, with a usable id', (_label, make) => {
+        expect(singleCharacterProblem(make(), { chaId: 'a' })).toEqual(expect.stringMatching(/\.chats/))
+    })
+
+    test.each(MALFORMED_CHARACTERS)('(R) singleCharacterProblem refuses %s, with an unusable id the slot holds', (_label, make) => {
+        expect(singleCharacterProblem({ ...make(), chaId: 'config' }, { chaId: 'config' })).not.toBeNull()
+    })
+
+    test.each(MALFORMED_CHARACTERS)('(R) databaseWriteProblem refuses %s', (_label, make) => {
+        expect(databaseWriteProblem(live, { characters: [make()] })).not.toBeNull()
+    })
+
+    test('(R) the reason names the index path and never the content', () => {
+        const problem = characterListProblem([], [charWith({}), charWith({ chats: [{ ...goodChat(), message: [{ data: 'ok' }, 'secret-text'] }] })])
+        expect(problem).toBe('characters[1].chats[0].message[1] must be a message object.')
+        expect(String(problem)).not.toMatch(/secret-text/)
+    })
+
+    test.each(WELL_FORMED_CHARACTERS)('(G) %s is accepted by both checks', (_label, make) => {
+        expect(characterListProblem([], [make()])).toBeNull()
+        expect(singleCharacterProblem(make(), { chaId: 'a' })).toBeNull()
+    })
+
+    test.each(MALFORMED_CHARACTERS.filter(([label]) => !/function/.test(label)))('(G) the save codec refuses %s as well', (_label, make) => {
+        expect(() => normalizeCharacter(make() as never, 0)).toThrow(CodecInputError)
+    })
+
+    test.each(WELL_FORMED_CHARACTERS)('(G) the save codec accepts %s', (_label, make) => {
+        expect(() => normalizeCharacter(make() as never, 0)).not.toThrow()
+    })
+
+    test('(R) a function-valued chats or message is read by the codec as absent, and the write check refuses it anyway', () => {
+        expect(() => normalizeCharacter(charWith({ chats: () => [] }) as never, 0)).not.toThrow()
+        expect(() => normalizeCharacter(charWith({ chats: [{ ...goodChat(), message: () => [] }] }) as never, 0)).not.toThrow()
+        expect(singleCharacterProblem(charWith({ chats: () => [] }), { chaId: 'a' })).not.toBeNull()
+    })
+
+    test('(G) a stub built from a shard entry passes both checks', () => {
+        const stub = stubFromEntry({ u: 'unit', type: 'character', name: 'A', chaId: 'a', creatorNotes: '', chats: [{}] } as never)
+        expect(characterListProblem([], [stub])).toBeNull()
+        expect(singleCharacterProblem(stub, stub)).toBeNull()
     })
 })

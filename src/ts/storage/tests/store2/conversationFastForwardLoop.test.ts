@@ -52,8 +52,8 @@ import {
 } from 'src/ts/process/utility/utilityConversation.svelte'
 import { startUtilityRun } from 'src/ts/process/utility/utilityRuns.svelte'
 import { setFastForwardHostForTest } from 'src/ts/storage/store2/fastForward'
-import { conv, editTurn, ffSetup, ffTeardown, listOf, mergeWorld, peerCommits, remove, sleepMs, turnsOf } from './ffFixtures'
-import { parsedKey } from './lineFixtures'
+import { conv, editTurn, ffSetup, ffTeardown, listOf, mergeWorld, peerCommits, remove, scheduledImporter, signal, sleepMs, turnsOf } from './ffFixtures'
+import { parsedKey, until } from './lineFixtures'
 
 /**
  * The real save loop over a booted page whose conversation seam is the page's own (#2571 S3): the host members the loop
@@ -127,23 +127,81 @@ describe('the real save loop with the page\'s own conversation seam', () => {
         expect(w.world.crashed).toEqual([])
     })
 
-    test('L3 a live run in the conversation parks a peer change to it and nothing is taken or tombstoned', async () => {
+    test('L3 a live run in the conversation defers a peer change to it, nothing is taken or tombstoned meanwhile, and the change is taken once the run ends', async () => {
         const w = await world()
         await openUtilityConversation('A', async () => true)
         const run = startUtilityRun('A')
         expect(run).not.toBeNull()
 
-        const parked = await peerCommits(w, (db) => { editTurn(listOf(db), 'A', 'peer edit of A') })
+        const deferred = await peerCommits(w, (db) => { editTurn(listOf(db), 'A', 'peer edit of A') })
 
-        expect(parked).toEqual({ kind: 'park', reason: 'conversations' })
+        expect(deferred.kind).toBe('deferred')
         expect(turnsOf(listOf(w.b.db)[0])[1].content).not.toBe('peer edit of A')
         expect(isConversationTombstoned('A')).toBe(false)
         run?.end()
+        await until(() => turnsOf(listOf(w.b.db)[0])[1].content === 'peer edit of A', 'the take once the run ended', 8000)
+        expect(utilityConversation.turns[1].content).toBe('peer edit of A')
+        expect(isConversationTombstoned('A')).toBe(false)
+        expect(w.world.crashed).toEqual([])
+    })
+
+    test('C-R5 a wait that lasts past the line threshold sets the waiting line, which the take clears', async () => {
+        const w = await world()
+        await openUtilityConversation('A', async () => true)
+        const run = startUtilityRun('A')
+
+        const deferred = await peerCommits(w, (db) => { editTurn(listOf(db), 'A', 'peer edit of A') })
+
+        expect(deferred.kind).toBe('deferred')
+        expect(w.world.peerWaitingLog).not.toContain(true)
+        const real = Date.now.bind(Date)
+        vi.spyOn(Date, 'now').mockImplementation(() => real() + 31_000)
+        await until(() => w.world.peerWaitingLog.includes(true), 'the waiting line', 8000)
+        run?.end()
+        await until(() => turnsOf(listOf(w.b.db)[0])[1].content === 'peer edit of A', 'the take once the run ended', 8000)
+        await until(() => !w.world.peerWaiting, 'the line cleared', 8000)
+    })
+})
+
+describe('B-L1 D1 two pages import the same scheduled pair', () => {
+    test('B-L1 the second committer takes the first one\'s copy: both idle, equal conversation, and no commit follows', async () => {
+        const importScheduled = await scheduledImporter()
+        const w = await world()
+        importScheduled(w.b.db, 'A', { key: 'k1', now: 100, usageTokens: 5 })
+
+        const outcome = await peerCommits(w, (db) => { importScheduled(db, 'A', { key: 'k1', now: 200, usageTokens: 5 }) })
+
+        expect(outcome).toEqual({ kind: 'applied' })
+        const mine = turnsOf(listOf(w.b.db)[0])
+        expect(mine[mine.length - 1].at).toBe(200)
+        const key = (await parsedKey(w.memory)).current?.key
+        await sleepMs(300)
+        expect((await parsedKey(w.memory)).current?.key).toBe(key)
+        expect(w.world.state.saved).toBe(0)
+        expect(w.world.crashed).toEqual([])
+    })
+
+    test('D1 diagnostic: a converge under a marked pass ends as a saved pass that wrote nothing, so a commit callback fires with no commit', async () => {
+        const importScheduled = await scheduledImporter()
+        const w = await world()
+        importScheduled(w.b.db, 'A', { key: 'k1', now: 100 })
+        await w.page.commitEdit((db) => { importScheduled(db, 'A', { key: 'k1', now: 200 }) })
+        const key = (await parsedKey(w.memory)).current?.key
+
+        w.world.state.dirty = true
+        w.world.state.due = true
+        signal(w.world)
+        await until(() => w.world.state.saved >= 1, 'the marked pass to end saved', 8000)
+
+        expect((await parsedKey(w.memory)).current?.key).toBe(key)
+        const mine = turnsOf(listOf(w.b.db)[0])
+        expect(mine[mine.length - 1].at).toBe(200)
+        expect(w.world.crashed).toEqual([])
     })
 })
 
 describe('the real host built by the page loads the conversation seam', () => {
-    test('L4 a peer edit of the open conversation is taken and the view shows it; with a run live in it the change parks', async () => {
+    test('L4 a peer edit of the open conversation is taken and the view shows it; with a run live in it the change waits, then is taken', async () => {
         setFastForwardHostForTest(null)
         const w = await world()
         await openUtilityConversation('A', async () => true)
@@ -158,7 +216,9 @@ describe('the real host built by the page loads the conversation seam', () => {
 
         expect(otherTaken.kind).toBe('applied')
         const blocked = await peerCommits(w, (db) => { editTurn(listOf(db), 'A', 'second peer edit of A') })
-        expect(blocked).toEqual({ kind: 'park', reason: 'conversations' })
+        expect(blocked.kind).toBe('deferred')
+        expect(utilityConversation.turns[1].content).toBe('peer edit of A')
         run?.end()
+        await until(() => utilityConversation.turns[1].content === 'second peer edit of A', 'the take once the run ended', 8000)
     })
 })

@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use serde_json::{json, Value};
 
@@ -81,9 +81,36 @@ struct Doc {
     scratch: Option<PathBuf>,
 }
 
+/// Holds every call of one verb at the transport until `release`, so a test can make the
+/// caller's wait run out while the worker call is still pending.
+pub(crate) struct Gate {
+    open: Mutex<bool>,
+    changed: Condvar,
+}
+
+impl Gate {
+    pub(crate) fn new() -> Arc<Gate> {
+        Arc::new(Gate { open: Mutex::new(false), changed: Condvar::new() })
+    }
+
+    fn pass(&self) {
+        let mut open = self.open.lock().unwrap();
+        while !*open {
+            open = self.changed.wait(open).unwrap();
+        }
+    }
+
+    /// Lets every held and later call through.
+    pub(crate) fn release(&self) {
+        *self.open.lock().unwrap() = true;
+        self.changed.notify_all();
+    }
+}
+
 struct State {
     fold: Fold,
     docs: BTreeMap<String, Doc>,
+    gates: BTreeMap<String, Arc<Gate>>,
     queues: BTreeMap<String, VecDeque<Injection>>,
     calls: Vec<(String, Value)>,
     modes: Vec<String>,
@@ -242,16 +269,48 @@ impl State {
         }
     }
 
-    /// `ReturnId`: with `apply`, the document the id names is made empty.
-    fn answer_id(&mut self, id: &str, apply: bool) -> Result<Value, CallError> {
+    /// `ReturnId`: with `apply`, the document the id names is made empty (a directory when
+    /// the verb makes directories).
+    fn answer_id(&mut self, id: &str, apply: bool, dir: bool) -> Result<Value, CallError> {
         if apply {
             if let Some(rel) = rel_of_id(id) {
                 if self.is_dir(split(&rel).0) && !self.docs.contains_key(&rel) {
-                    self.insert_file(&rel, 0);
+                    if dir {
+                        self.docs.insert(rel, Doc { dir: true, size: 0, flags: 0, scratch: None });
+                    } else {
+                        self.insert_file(&rel, 0);
+                    }
                 }
             }
         }
         Ok(json!({ "id": esc(id) }))
+    }
+
+    fn create_dir(&mut self, args: &Value) -> Result<Value, CallError> {
+        let parent = rel_of_uri(&args["parentUri"]).filter(|rel| self.is_dir(rel)).ok_or(CallError::Kotlin(KotlinKind::FileNotFound))?;
+        let name = percent_decode(args["nameEnc"].as_str().unwrap_or(""));
+        let leaf = self.unique(&parent, &name, None);
+        let rel = join(&parent, &leaf);
+        self.docs.insert(rel.clone(), Doc { dir: true, size: 0, flags: 0, scratch: None });
+        Ok(json!({ "id": esc(&doc_id(&rel)) }))
+    }
+
+    /// `openRead`: a read-only descriptor on the document's bytes.
+    fn open_read(&mut self, args: &Value) -> Result<Value, CallError> {
+        let rel = rel_of_uri(&args["docUri"]).filter(|rel| self.docs.contains_key(rel)).ok_or(CallError::Kotlin(KotlinKind::FileNotFound))?;
+        if self.docs[&rel].dir {
+            return Err(CallError::Kotlin(KotlinKind::Io));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::fd::IntoRawFd;
+            let path = self.scratch_of(&rel);
+            Ok(json!({ "fd": std::fs::File::open(path).unwrap().into_raw_fd() }))
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(json!({ "fd": 0 }))
+        }
     }
 
     fn create(&mut self, args: &Value) -> Result<Value, CallError> {
@@ -358,6 +417,7 @@ impl FakeProvider {
         let state = State {
             fold,
             docs: BTreeMap::new(),
+            gates: BTreeMap::new(),
             queues: BTreeMap::new(),
             calls: Vec::new(),
             modes: Vec::new(),
@@ -376,6 +436,30 @@ impl FakeProvider {
 
     pub(crate) fn add_file(&self, rel: &str, size: u64) {
         self.lock().insert_file(rel, size);
+    }
+
+    /// A file holding exactly `bytes`; reads and writes through a descriptor see them.
+    #[cfg(unix)]
+    pub(crate) fn add_file_bytes(&self, rel: &str, bytes: &[u8]) {
+        let mut state = self.lock();
+        state.insert_file(rel, bytes.len() as u64);
+        let path = state.scratch_of(rel);
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    /// The bytes of a file the fake holds (its descriptor scratch), if it has any.
+    #[cfg(unix)]
+    pub(crate) fn bytes_of(&self, rel: &str) -> Option<Vec<u8>> {
+        let state = self.lock();
+        let path = state.docs.get(rel)?.scratch.clone()?;
+        std::fs::read(path).ok()
+    }
+
+    /// Holds every call of `verb` until the returned gate is released.
+    pub(crate) fn gate(&self, verb: &str) -> Arc<Gate> {
+        let gate = Gate::new();
+        self.lock().gates.insert(verb.to_owned(), Arc::clone(&gate));
+        gate
     }
 
     pub(crate) fn set_flags(&self, rel: &str, flags: i32) {
@@ -441,6 +525,11 @@ impl Transport for FakeProvider {
     fn call(&self, verb: &str, args: Value) -> Result<Value, CallError> {
         let mut state = self.lock();
         state.calls.push((verb.to_owned(), args.clone()));
+        if let Some(gate) = state.gates.get(verb).cloned() {
+            drop(state);
+            gate.pass();
+            state = self.lock();
+        }
         let injection = state.queues.get_mut(verb).and_then(VecDeque::pop_front).unwrap_or_else(Injection::normal);
         match verb {
             "persisted" => Ok(json!({ "rows": [{ "uri": TREE_URI, "read": true, "write": true }] })),
@@ -453,21 +542,33 @@ impl Transport for FakeProvider {
                 let rows: Vec<Value> = state.children(&dir).iter().map(|rel| state.row(rel)).collect();
                 Ok(json!({ "rows": rows }))
             }
+            "openRead" => {
+                if let Some(error) = State::fail_of(&injection.fail) {
+                    return Err(error);
+                }
+                state.open_read(&args)
+            }
             "createFile" => {
                 if let Fail::ReturnId(id) = &injection.fail {
-                    return state.answer_id(id, injection.apply);
+                    return state.answer_id(id, injection.apply, false);
                 }
                 state.settle(&injection, |st| st.create(&args))
             }
+            "createDir" => {
+                if let Fail::ReturnId(id) = &injection.fail {
+                    return state.answer_id(id, injection.apply, true);
+                }
+                state.settle(&injection, |st| st.create_dir(&args))
+            }
             "rename" => {
                 if let Fail::ReturnId(id) = &injection.fail {
-                    return state.answer_id(id, injection.apply);
+                    return state.answer_id(id, injection.apply, false);
                 }
                 state.settle(&injection, |st| st.rename(&args))
             }
             "move" => {
                 if let Fail::ReturnId(id) = &injection.fail {
-                    return state.answer_id(id, injection.apply);
+                    return state.answer_id(id, injection.apply, false);
                 }
                 if injection.fail == Fail::CopyThenFail {
                     let _ = state.move_doc(&args, true);

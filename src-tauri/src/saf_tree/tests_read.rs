@@ -48,6 +48,9 @@ impl TreeIo for Lent<'_> {
     fn create_exact(&self, dir: &Vec<String>, name: &str) -> TreeResult<FakeWrite> {
         self.0.create_exact(dir, name)
     }
+    fn create_dir_exact(&self, dir: &Vec<String>, name: &str) -> TreeResult<()> {
+        self.0.create_dir_exact(dir, name)
+    }
     fn open_write(&self, dir: &Vec<String>, name: &str, mode: WriteMode) -> TreeResult<FakeWrite> {
         self.0.open_write(dir, name, mode)
     }

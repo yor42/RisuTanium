@@ -10,9 +10,10 @@ import { readIrisCardLimit, readIrisToolRounds } from './irisLimits'
 import { suppressInterceptorsFor } from '../process/request/interceptorSuppression'
 import { ensureCurrentModulesOrAlert } from '../process/moduleEnsure'
 import { hasModuleStubs } from '../process/moduleRefList'
-import { getModelInfo, LLMFormat } from '../model/modellist'
+import { getModelInfo, isResolvedModelId, LLMFormat } from '../model/modellist'
 import { isPluginModel } from '../model/pluginModel'
 import { auxSlotModel } from '../process/request/auxModelSlot'
+import { collectStreamText } from '../process/request/streamText'
 import { getIrisSystemPrompt } from '../iris'
 import { irisToolList, IRIS_URL } from '../process/mcp/irisclient'
 import { irisSkillIndex } from './irisSkills'
@@ -135,9 +136,16 @@ export function irisModelId(): string {
     return auxSlotModel(DBState.db.seperateModels, 'otherAx') || DBState.db.subModel
 }
 
-/** Whether the model Iris would use speaks a format the tool loop supports. */
+/**
+ * Whether Iris cannot send to the model it would use. A plugin model is sendable without tools once its plugin is
+ * registered, and cannot be sent while it is not; every other model must speak a format the tool loop supports.
+ */
 export function irisModelUnsupported(): boolean {
-    const format = getModelInfo(irisModelId()).format
+    const id = irisModelId()
+    if (isPluginModel(id)) {
+        return !isResolvedModelId(id)
+    }
+    const format = getModelInfo(id).format
     return !(
         format === LLMFormat.Anthropic
         || format === LLMFormat.OpenAICompatible
@@ -146,7 +154,7 @@ export function irisModelUnsupported(): boolean {
     )
 }
 
-/** Whether the model Iris would use is answered by a plugin provider; such a model is also unsupported, and the notice says why. */
+/** Whether the model Iris would use is answered by a plugin provider; such a run is sent without tools, and the notice says so. */
 export function irisModelIsPlugin(): boolean {
     return isPluginModel(irisModelId())
 }
@@ -286,8 +294,12 @@ export function syncIrisEntry(): void {
     void showBucket(key)
 }
 
+type ListedTool = Awaited<ReturnType<typeof irisToolList>>[number]
+
 async function runRequest(current: Run): Promise<void> {
     const signal = current.controller.signal
+    // Decided once, before any await, for the request being built: Send and Continue both read the model that is current now.
+    const toolless = irisModelIsPlugin()
     try {
         // A failed wait has already alerted.
         if (hasModuleStubs() && !(await ensureCurrentModulesOrAlert())) {
@@ -299,32 +311,39 @@ async function runRequest(current: Run): Promise<void> {
         if (signal.aborted) {
             return
         }
-        const withCharacter = current.binding.subject !== null
-        const listed = await irisToolList(withCharacter)
-        if (signal.aborted) {
-            return
-        }
-        const tools = listed.map((tool) => ({ ...tool, mcpURL: IRIS_URL }))
-        const loop = newToolLoop(signal)
-        // Send and Continue each read the limits once, when their own loop starts.
-        loop.maxRounds = readIrisToolRounds(DBState.db)
-        const cardLimit = readIrisCardLimit(DBState.db)
-        loop.advertised = new Set(tools.map((tool) => advertisedToolKey(tool.name, IRIS_URL)))
-        registerIrisProposalSink(loop, (proposal) => {
-            if (signal.aborted || run !== current || irisSession.key !== current.key || cards.filter(undecided).length >= cardLimit) {
-                return false
+        // A plugin model gets a tool-free run: no listed tools, no tool loop, no proposal sink or target.
+        let loop: ToolLoopState | null = null
+        const tools: Array<ListedTool & { mcpURL: string }> = []
+        if (!toolless) {
+            const withCharacter = current.binding.subject !== null
+            const listed = await irisToolList(withCharacter)
+            if (signal.aborted) {
+                return
             }
-            cards = [...cards, cardOf(proposal, 'pending', '')]
-            return true
-        })
-        registerIrisTarget(loop, current.binding.target)
-        current.loop = loop
+            tools.push(...listed.map((tool) => ({ ...tool, mcpURL: IRIS_URL })))
+            const toolLoop = newToolLoop(signal)
+            // Send and Continue each read the limits once, when their own loop starts.
+            toolLoop.maxRounds = readIrisToolRounds(DBState.db)
+            const cardLimit = readIrisCardLimit(DBState.db)
+            toolLoop.advertised = new Set(tools.map((tool) => advertisedToolKey(tool.name, IRIS_URL)))
+            registerIrisProposalSink(toolLoop, (proposal) => {
+                if (signal.aborted || run !== current || irisSession.key !== current.key || cards.filter(undecided).length >= cardLimit) {
+                    return false
+                }
+                cards = [...cards, cardOf(proposal, 'pending', '')]
+                return true
+            })
+            registerIrisTarget(toolLoop, current.binding.target)
+            current.loop = toolLoop
+            loop = toolLoop
+        }
         const system = await getIrisSystemPrompt({
             characterName: current.binding.characterName,
             group: current.binding.group,
-            afterCap: current.afterCap,
-            skills: irisSkillIndex(),
+            afterCap: toolless ? false : current.afterCap,
+            skills: toolless ? [] : irisSkillIndex(),
             persona: current.binding.persona,
+            ...(toolless ? { toolless: true } : {}),
         })
         if (signal.aborted) {
             return
@@ -333,22 +352,28 @@ async function runRequest(current: Run): Promise<void> {
             formated: [{ role: 'system', content: system }, ...irisRequestWindow(current.bucket.lines)],
             bias: {},
             tools,
-            toolLoop: loop,
+            ...(loop === null ? {} : { toolLoop: loop }),
             ...(current.binding.subject === null ? {} : { subject: current.binding.subject }),
             noMultiGen: true,
             useStreaming: false,
             extractJson: '',
             noJsonSchema: true,
-            blockPlugins: true,
+            // A tool-loop request must never reach a plugin provider that cannot run the loop; a tool-free one is meant to.
+            blockPlugins: !toolless,
         }, 'otherAx', signal)
         if (signal.aborted || run !== current) {
             return
         }
-        if (result.type === 'success') {
-            current.bucket.lines.push({ speaker: 'Iris', text: result.result })
+        if (result.type === 'success' || result.type === 'streaming') {
+            // A plugin provider may answer with a stream whatever `useStreaming` says; its last cumulative chunk is the reply.
+            const text = result.type === 'streaming' ? (await collectStreamText(result.result, signal)) ?? '' : result.result
+            if (signal.aborted || run !== current) {
+                return
+            }
+            current.bucket.lines.push({ speaker: 'Iris', text })
             refresh(current.key)
             enqueueSave(current.key)
-        } else if (loop.capped) {
+        } else if (loop !== null && loop.capped) {
             cappedRun = current
             irisSession.capRounds = roundLimitOf(loop)
             irisSession.capped = true
@@ -400,7 +425,7 @@ export async function sendIris(text: string): Promise<void> {
 export async function continueIris(): Promise<void> {
     const previous = cappedRun
     if (previous === null || run !== null || irisSession.applying || irisSession.status !== 'ready' || irisSession.key !== previous.key
-        || settled.get(previous.key) !== previous.bucket) {
+        || settled.get(previous.key) !== previous.bucket || irisModelUnsupported()) {
         return
     }
     const controller = new AbortController()

@@ -62,6 +62,8 @@ import { parseInlayEntryName } from "./inlayBackupCodec";
 import { ExportReadError, nodePieceOpener, openFirstPiece, writeInlaysToBackup, type PieceOpener, type ReadPiece } from "./inlayBackupExport";
 import { createNativeImportPlanner } from "./nativeImportPlan";
 import { assetCopyRunning } from "./nativeRtbRestore";
+import { markRestoreEnded, markRestoreStarted } from "./restoreMarker";
+import { armImportPickToken, takePickedLink } from "./importPickLink";
 import { closeNativeJobQuietly, firstIndexDifference, nativeImportWorkers, openNativeImport, planNativeImport, readRoutingName, runNativeCopy, type NativeOpenResult, type NativePlanResult, type NativeSource } from "./nativeImport";
 import { chainHeldPieces, createHeldAssetJudge, type HeldAssetJudge, type HeldListingEntry, type HeldSource } from "./binAssetHeld";
 import { ANDROID_EXPORT_PIECE_BYTES, ANDROID_PIECE_SOURCE, DESKTOP_PIECE_SOURCE, desktopStreamingUsable, exportTauriPieceSource, nodeAssetPieceSource, nodePieceStore, type AssetPieceSource } from "./assetPieces";
@@ -2777,6 +2779,10 @@ export function loadBackupAtBoot(target: BootImportTarget): Promise<BootImportEn
             if (accept !== null) {
                 input.accept = accept;
             }
+            // Armed before the click in this same turn and never awaited: the host binds the chooser the click opens to this
+            // token, and only this page can take the link it captured. Null off Android and where the host cannot capture;
+            // the restore then runs the in-page copy.
+            const pickToken = armImportPickToken();
             input.onchange = async () => {
                 const file = input.files?.[0];
                 input.remove();
@@ -2785,8 +2791,9 @@ export function loadBackupAtBoot(target: BootImportTarget): Promise<BootImportEn
                     return;
                 }
                 try {
+                    const native = pickToken === null ? undefined : await takePickedLink(pickToken);
                     const { routeBootPickedBackup } = await import('./backupRouter');
-                    resolve(await routeBootPickedBackup(file, target));
+                    resolve(await routeBootPickedBackup(file, target, {}, native));
                 } catch (error) {
                     // Only the router's own load can throw here; nothing was read or written.
                     console.error(error);
@@ -3463,6 +3470,8 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 // A sweep's delete in flight settles before the first asset of this restore is written.
                 await assetDeletionSettled();
                 writeMayHaveBegun = true;
+                // The marker is set after every refusal above and before the first asset write, JS or native.
+                await markRestoreStarted(busy);
                 if (nativePlanned === null) {
                     const yieldBudget = createYieldBudget({ budgetMs: RESTORE_YIELD_INTERVAL_MS, yieldFn: yieldToEventLoop });
                     let lastProgressText: string | null = null;
@@ -3915,6 +3924,8 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                         reader: createBinImportReader(file, store2Import.index, store2Import.boot.readColdStorageItem),
                         onAccepted: (items) => { facts.incomplete = items; },
                     });
+                    // Before the consent and skipped-asset notices: a kill while a notice waits must not show the interrupted text.
+                    await markRestoreEnded(busy);
                     const bootOutcome: ImportConsentOutcome = bootEnd.kind === 'cancelled'
                         ? 'boot-cancelled'
                         : bootEnd.result.status === 'installed' ? 'boot-installed' : 'boot-kept';
@@ -4014,6 +4025,8 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                         facts.incomplete = end.incomplete;
                         // After the flags that keep the write lock closed, in the segment of the first notice.
                         progress.leave();
+                        // Before the notices and the reload: announceStore2Import shows notices and then reloads, so the finally is too late.
+                        await markRestoreEnded(busy);
                         await announceStore2Import(end, [...landedConsentNotices, ...skippedNoticesOf(skippedAssets, skippedInlays, assetLimit)], () => reloadOntoRestoredState(releaseExclusiveHold), restoreRouteNote(nativePlanned !== null, nativeOffered));
                         return ended('committed');
                     }
@@ -4059,6 +4072,8 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 if (nativeJob !== null) {
                     await closeNativeJobQuietly(nativeJob);
                 }
+                // Every other reached end; a no-op when the landed or boot clear already ran. Before the busy entry ends.
+                await markRestoreEnded(busy);
                 if (!writeLockStaysClosed) {
                     if (releaseDbWriteLock) {
                         releaseDbWriteLock();

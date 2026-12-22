@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { bytesToBase64, isAndroidTransport } from '../../../storage/tauriByteTransport'
 
 /**
  * The page side of the external folder commands (#1269). Every method answers `{ ok: true, ... }` or
@@ -69,8 +70,17 @@ export type FolderResult<T> = ({ ok: true } & T) | FolderFailure
 export type FolderUnknown = { ok: false, unknown: true }
 export type FolderWriteResult<T> = FolderResult<T> | FolderUnknown
 
+/**
+ * The reply of a write that landed: `flushed` is whether the data reached stable storage, and `verified` is present only as
+ * `false` (an Android write whose read-back could not be confirmed); absent means verified.
+ */
+export type FolderFlushed = { flushed: boolean, verified?: false }
+
 /** The header that carries the JSON arguments of `folder_write`, whose body is the raw bytes. */
 export const FOLDER_WRITE_ARGS_HEADER = 'x-risu-folder-args'
+
+/** The one key of an Android `folder_write` body object; the native decoder names the same string (`WRITE_BODY_FIELD`). */
+export const FOLDER_WRITE_BODY_FIELD = 'bodyBase64'
 
 export type FolderPick =
     | { cancelled: true, canon?: undefined }
@@ -123,10 +133,15 @@ export interface FolderBackend {
      * is an automatic create: by handle, with `absent`, no `mode` and no runnable name, and it spends one count of the handle's
      * allowance. The key is sent only when true.
      */
-    write(at: string | FolderAddress, rel: string, bytes: Uint8Array, expectPreHash: string, tmp: string, mode?: number, auto?: true): Promise<FolderWriteResult<{ flushed: boolean }>>
-    move(at: string | FolderAddress, from: string, to: string, expectPreHash: string, token: string): Promise<FolderWriteResult<{ flushed: boolean }>>
-    delete(at: string | FolderAddress, rel: string, expectPreHash: string, token: string): Promise<FolderWriteResult<{ flushed: boolean }>>
+    write(at: string | FolderAddress, rel: string, bytes: Uint8Array, expectPreHash: string, tmp: string, mode?: number, auto?: true): Promise<FolderWriteResult<FolderFlushed>>
+    move(at: string | FolderAddress, from: string, to: string, expectPreHash: string, token: string): Promise<FolderWriteResult<FolderFlushed>>
+    delete(at: string | FolderAddress, rel: string, expectPreHash: string, token: string): Promise<FolderWriteResult<FolderFlushed>>
     removeTemp(at: string | FolderAddress, dir: string, tmp: string, token: string): Promise<FolderWriteResult<{ removed: boolean, flushed: boolean }>>
+    /**
+     * Whether a native write of an earlier page may still be running. True when the count is above zero and also when the query
+     * rejects or answers any other shape: a caller that cannot tell must not conclude that nothing is running.
+     */
+    writesOutstanding(): Promise<boolean>
 }
 
 /** 16 lower-case hex digits, fresh per call: the native record keys a write call by it. */
@@ -368,7 +383,9 @@ export function createFolderBackend(): FolderBackend {
                 args.auto = true
             }
             const headers = { [FOLDER_WRITE_ARGS_HEADER]: encodeURIComponent(JSON.stringify(args)) }
-            return writeCall('folder_write', bytes, { headers }, parseFlushed)
+            // The Android bridge cannot carry a raw binary body, so a phone sends the bytes as one base64 text field.
+            const body = isAndroidTransport() ? { [FOLDER_WRITE_BODY_FIELD]: bytesToBase64(bytes) } : bytes
+            return writeCall('folder_write', body, { headers }, parseFlushed)
         }),
         move: (at, from, to, expectPreHash, token) => addressed(at, (address) => writeCall('folder_move', { ...address, from, to, expectPreHash, token }, undefined, parseFlushed)),
         delete: (at, rel, expectPreHash, token) => addressed(at, (address) => writeCall('folder_delete', { ...address, rel, expectPreHash, token }, undefined, parseFlushed)),
@@ -379,17 +396,28 @@ export function createFolderBackend(): FolderBackend {
             }
             return { ok: true, removed: reply.removed, flushed: reply.flushed }
         })),
+        writesOutstanding: async () => {
+            try {
+                const reply = asFields(await invoke<unknown>('folder_writes_outstanding'))
+                return !(reply !== null && isCount(reply.outstanding) && reply.outstanding === 0)
+            } catch {
+                return true
+            }
+        },
     }
 }
 
 const UNKNOWN: FolderUnknown = { ok: false, unknown: true }
 
-function parseFlushed(raw: unknown): { ok: true, flushed: boolean } | FolderUnknown {
+function parseFlushed(raw: unknown): ({ ok: true } & FolderFlushed) | FolderUnknown {
     const reply = asFields(raw)
     if (!reply || typeof reply.flushed !== 'boolean') {
         return UNKNOWN
     }
-    return { ok: true, flushed: reply.flushed }
+    if (reply.verified === undefined || reply.verified === true) {
+        return { ok: true, flushed: reply.flushed }
+    }
+    return reply.verified === false ? { ok: true, flushed: reply.flushed, verified: false } : UNKNOWN
 }
 
 function parseRoots(raw: unknown): FolderResult<{ roots: number, kept: boolean }> {

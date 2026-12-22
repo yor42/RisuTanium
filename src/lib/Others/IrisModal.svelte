@@ -470,9 +470,13 @@
                         {current.tip}
                     </div>
                 {/if}
-                {#if isUnsupportedModel}
+                {#if isPluginModelSelected && !isUnsupportedModel}
+                    <div class="mt-2 rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="modal-text">
+                        {language.iris.pluginModelNoTools}
+                    </div>
+                {:else if isUnsupportedModel}
                     <div class="mt-2 rounded-md border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text">
-                        {isPluginModelSelected ? language.iris.pluginModelNoTools : language.iris.unsupportedModel}
+                        {isPluginModelSelected ? language.pluginProviderNotFound : language.iris.unsupportedModel}
                     </div>
                 {/if}
                 {#if irisSession.status === "failed"}

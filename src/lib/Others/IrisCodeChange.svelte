@@ -3,7 +3,7 @@
     import { fillLang } from "src/lang/fill";
     import { escapeForApproval } from "src/ts/process/mcp/risuaccess/writeApproval";
     import type { IrisScriptChange, IrisScriptProposal } from "src/ts/iris/irisScriptKind";
-    import { markFullOpened, scriptChangeOpened } from "src/ts/iris/irisScriptReview.svelte";
+    import { markFullOpened, changeOpened } from "src/ts/iris/irisReview.svelte";
 
     let {
         proposal,
@@ -14,7 +14,7 @@
     } = $props();
 
     let more = $state(false);
-    const opened = $derived(scriptChangeOpened(proposal, change.id));
+    const opened = $derived(changeOpened(proposal, change.id));
     let full = $state(false);
 
     const view = $derived(change.view);
