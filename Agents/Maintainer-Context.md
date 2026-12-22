@@ -57224,49 +57224,49 @@ The entries below were recorded after the block ran out. They were assigned MC-1
 
 ### MC-14855 — An unattended Node run asks about tools exactly as an attended run does, and any signed-in page of the server may give every answer, 2026-12-21
 
-Assigned MC-14855 at fold (placeholder MC-14855; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
+Assigned MC-14855 at fold (placeholder d0design-P1; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer rulings** (AskUserQuestion, #2395 D0 r2 NQ1, NQ3 and NQ4). Kind: product ruling. NQ1, offered "Every tool call (Recommended)" and "Same as attended runs", the maintainer chose "Same as attended runs": reads run without asking and saved grants (including "always for this workspace") apply to a scheduled run on the Node runner as on an attended page. NQ3 and NQ4, offered "Allow once/Deny, any page (Recommended)", "Allow once/Deny, marked pages" and "Full answers, any page", the maintainer chose "Full answers, any page": a remote approver may also answer "this reply" and "always for this workspace", which widens grants held by the runner's store, and any signed-in browser page of that server may answer. Nothing is ever auto-approved (MC-12894).
 
 ### MC-14856 — An approval waits until the run's own time limit; tool use is a per-schedule choice confirmed at set time, 2026-12-21
 
-Assigned MC-14856 at fold (placeholder MC-14856; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
+Assigned MC-14856 at fold (placeholder d0design-P2; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer rulings** (AskUserQuestion, #2395 D0 r2 NQ2 and NQ-T; recommended option each time). Kind: product ruling. NQ2 "Run's own time limit": a run waiting for an approval ends as any limit stop when its minutes limit (1-15 min) runs out; no new caps member. NQ-T "Per-run 'may use tools'": an additive member in the schedule definition, confirmed by the set-time card; hosts that do not know it skip such a run; without it a Node run stays tool-free (MC-13207).
 
 ### MC-14857 — A server process that does not hold the schedule lock refuses every schedule change, Off and Stop included, 2026-12-21
 
-Assigned MC-14857 at fold (placeholder MC-14857; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
+Assigned MC-14857 at fold (placeholder d0design-P3; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 D0 r2 NQ5; recommended option). Kind: product ruling. "No, refuse all": on a non-holder process every schedule write is refused, switch Off and Stop included, as the restore is (MC-14219); the person uses the server that holds the lock. One writer per file.
 
 ### MC-14858 — Telling a person that a Node approval waits: web push later, not in this ticket, 2026-12-21
 
-Assigned MC-14858 at fold (placeholder MC-14858; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
+Assigned MC-14858 at fold (placeholder d0design-P4; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 Gate 1 r2 MQ1). Kind: scope cut, bounded to #2395. Offered "Open pages only (Recommended)", "Browser notification" and "Web push, later", the maintainer chose "Web push, later". Until a web push ticket ships, a waiting approval is seen only on an open page of the server and otherwise ends at the run's minutes limit (MC-14856), stated as a known limitation. Deferred part: web push for waiting Node approvals; follow-up ticket proposed in `Agents/stages/2395/D0-DESIGN.md` section 9.
 
 ### MC-14859 — The runner role and the approval channel ship as two stages, both before the Node gate opens, 2026-12-21
 
-Assigned MC-14859 at fold (placeholder MC-14859; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
+Assigned MC-14859 at fold (placeholder d0design-P5; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 Gate 1 r2 MQ2; recommended option). Kind: product ruling. MC-14218's "Include in the runner stage" is met by two stages, S3a (runner role) and S3b (approval channel), each its own PR, both before S4 opens Utility and Hybrid on Node pages (MC-14217). Tool-using runs stay off until S3b ships.
 
 ### MC-14860 — A schedule lock not refreshed for 3 minutes is taken over, from any host, 2026-12-21
 
-Assigned MC-14860 at fold (placeholder MC-14860; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
+Assigned MC-14860 at fold (placeholder d0design-P6; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 Gate 1 r2 MQ4; recommended option). Kind: product ruling. The holder refreshes the lock about every minute; a new server process takes over a lock not refreshed for 3 minutes whatever host or container wrote it, and a holder re-checks the lock before every schedule write and stops writing once it has lost it. No manual step after a container recreate.
 
 ### MC-14861 — The Node runner targets the 4 GB host class; the S0 spike's memory bar is set for it, 2026-12-21
 
-Assigned MC-14861 at fold (placeholder MC-14861; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
+Assigned MC-14861 at fold (placeholder d0design-P7; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 senior-advisor QM-2; recommended option). Kind: product ruling. "4 GB class": the headless runner must fit a Pi 4 or 5, a mini PC or a NAS with about 4 GB; the throwaway S0 spike measures against a bar for that class. The Pi 3 floor (MC-003, MC-690) is not a runner host; the server alone keeps its floor.
 
 ### MC-14862 — The Node schedule state stays a server-only file with its own routes, 2026-12-21
 
-Assigned MC-14862 at fold (placeholder MC-14862; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
+Assigned MC-14862 at fold (placeholder d0design-P8; block exhausted in the original file, ids from lane A's request to the mcfold2 session).
 
 **Maintainer ruling** (AskUserQuestion, #2395 senior-advisor QM-1; recommended option). Kind: product ruling. Confirms MC-14211's reading for the headless-page runner: the state lives in the server-only `__` file reached through its own routes, not in the desktop's byte-store key through the shared save route.
 
@@ -58906,7 +58906,7 @@ Kind: scope cut
 
 Kind: scope cut
 
-- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Not in this ticket, build later (Recommended)", "Build it in S3b" and "Never / not wanted", the maintainer chose "Not in this ticket, build later": S3b ships assistant-scoped authority, the per-schedule narrowing row and `onException` without the remote approval channel of MC-14218 (the "request additional authorization" outcome). MC-14218 and MC-14855/P2 stay in force for that later ticket; nothing here refuses the asker. Until it ships, an operation outside a run's authority follows `onException` only (MC-14242). Deferred part: approvals store, routes, viewer dialog and the asker seam; follow-up: #2610, best paired with web push (#2459).
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Not in this ticket, build later (Recommended)", "Build it in S3b" and "Never / not wanted", the maintainer chose "Not in this ticket, build later": S3b ships assistant-scoped authority, the per-schedule narrowing row and `onException` without the remote approval channel of MC-14218 (the "request additional authorization" outcome). MC-14218, MC-14855 and MC-14856 stay in force for that later ticket; nothing here refuses the asker. Until it ships, an operation outside a run's authority follows `onException` only (MC-14242). Deferred part: approvals store, routes, viewer dialog and the asker seam; follow-up: #2610, best paired with web push (#2459).
 
 ### MC-14693 — The per-schedule authority row is two switches: "May use tools" and "File operations", 2026-12-22
 
@@ -59929,7 +59929,7 @@ Kind: scope cut
 
 Kind: product ruling
 
-- Tag: decisions. Maintainer ruling on #2448 Q7 (2026-12-22), recorded in the ticket comment on #2634. Port these as one batch (one Gate 1, one implementation, one Gate 2; MC-14550): Lua `getCharacterFirstMessage` alternates (upstream 4c6a8209e); the HypaV3 close button on narrow screens (4a80e7be5, redone against the fork's markup); plugin load-order drag (the arrows exist); media drop on the classic chat screen (the shell composer already has it); the non-service-worker `getFileSrc` empty-file caching check. Not included, skipped: Pyodide removal (parked, MC-12761).
+- Tag: decisions. Maintainer ruling on #2448 Q7 (2026-12-22), recorded in the body of #2634. Port these five items as one batch (one Gate 1, one implementation, one Gate 2; MC-14550): Lua `getCharacterFirstMessage` alternates (upstream 4c6a8209e); the HypaV3 close button on narrow screens (4a80e7be5, redone against the fork's markup); plugin load-order drag (the arrows exist); media drop on the classic chat screen (the shell composer already has it); the non-service-worker `getFileSrc` empty-file caching check. Not included, skipped: Pyodide removal (parked, MC-12761).
 - Built in #2685; its session's own choices are MC-14925..14929. The fetch-log response logging and SSE multi-line `data:` parse that lane A's brief listed beside these four are not in the #2634 ticket comment: they were ruled with the H-1 batch (#2470, #2632) and are MC-14896 and MC-14899.
 - Related: `MC-14550`, `MC-12761`.
 
