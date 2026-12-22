@@ -32,6 +32,7 @@ pub(crate) const VERB_ROOT_INFO: &str = "rootInfo";
 pub(crate) const VERB_LIST: &str = "list";
 pub(crate) const VERB_OPEN_READ: &str = "openRead";
 pub(crate) const VERB_CREATE_FILE: &str = "createFile";
+pub(crate) const VERB_CREATE_DIR: &str = "createDir";
 pub(crate) const VERB_OPEN_WRITE: &str = "openWrite";
 pub(crate) const VERB_RENAME: &str = "rename";
 pub(crate) const VERB_MOVE: &str = "move";
@@ -156,6 +157,11 @@ fn encoded_name(name: &str) -> String {
 
 /// `createFile`: the parent document and the requested name.
 pub(crate) fn args_create_file(parent_uri: &str, name: &str) -> Decoded<Value> {
+    Ok(json!({ "parentUri": checked_uri(parent_uri)?, "nameEnc": encoded_name(name) }))
+}
+
+/// `createDir`: the parent document and the requested directory name.
+pub(crate) fn args_create_dir(parent_uri: &str, name: &str) -> Decoded<Value> {
     Ok(json!({ "parentUri": checked_uri(parent_uri)?, "nameEnc": encoded_name(name) }))
 }
 

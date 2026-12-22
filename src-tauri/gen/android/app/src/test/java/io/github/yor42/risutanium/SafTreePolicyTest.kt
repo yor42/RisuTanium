@@ -306,6 +306,45 @@ class SafTreePolicyTest {
   }
 
   @Test
+  fun createDirAsksForTheDirectoryMimeAndReplyIsTheProvidersId() {
+    val parent = "content://com.android.externalstorage.documents/tree/primary%3ANotes/document/primary%3ANotes"
+    val seen = mutableListOf<Pair<String, String>>()
+    val reply = SafTreePolicy.createDirReply(parent, "new%20dir", { name, mime ->
+      seen.add(name to mime)
+      "created"
+    }, { "primary:Notes/new dir" })
+    assertEquals(listOf("new dir" to "vnd.android.document/directory"), seen)
+    assertEquals("{\"id\":\"primary:Notes/new dir\"}", reply)
+  }
+
+  @Test
+  fun createDirRefusesBeforeTheProviderCall() {
+    val parent = "content://com.android.externalstorage.documents/tree/primary%3ANotes/document/primary%3ANotes"
+    var called = false
+    val create = { _: String, _: String -> called = true; "created" }
+    for (badName in listOf("%G1", "", "a b", "é")) {
+      val error = thrownBy { SafTreePolicy.createDirReply(parent, badName, create, { "id" }) }
+      assertEquals(badName, "refused", SafTreePolicy.kindFor(error!!))
+    }
+    val badParent = thrownBy { SafTreePolicy.createDirReply("not a uri", "x", create, { "id" }) }
+    assertEquals("refused", SafTreePolicy.kindFor(badParent!!))
+    assertFalse("no provider call was made", called)
+  }
+
+  @Test
+  fun createDirAfterTheCallIsUncertainAndTheReplyNeverThrows() {
+    val parent = "content://com.android.externalstorage.documents/tree/primary%3ANotes/document/primary%3ANotes"
+    val thrown = thrownBy { SafTreePolicy.createDirReply<String>(parent, "x", { _, _ -> throw IllegalStateException("Failed to create") }, { "id" }) }
+    assertEquals("uncertain", SafTreePolicy.kindFor(thrown!!))
+    val nullResult = thrownBy { SafTreePolicy.createDirReply<String>(parent, "x", { _, _ -> null }, { "id" }) }
+    assertEquals("uncertain", SafTreePolicy.kindFor(nullResult!!))
+    val denied = thrownBy { SafTreePolicy.createDirReply<String>(parent, "x", { _, _ -> throw SecurityException("no grant") }, { "id" }) }
+    assertEquals("security", SafTreePolicy.kindFor(denied!!))
+    // An id that cannot be read after the call is the unrepresentable marker, not a thrown error.
+    assertEquals("{\"unrepresentable\":true}", SafTreePolicy.createDirReply(parent, "x", { _, _ -> "made" }, { throw IllegalArgumentException("bad") }))
+  }
+
+  @Test
   fun mutatingRejectionsSettleOnceWithTheirKinds() {
     val cases = listOf<Pair<Throwable, String>>(Refused() to "refused", IsDirectory() to "is-directory", Uncertain(null) to "uncertain")
     for ((error, kind) in cases) {

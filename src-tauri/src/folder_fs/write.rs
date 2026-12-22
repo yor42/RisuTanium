@@ -165,7 +165,7 @@ pub(crate) fn tmp_digits(tmp: &str) -> Option<&str> {
 }
 
 /// 64 lower-case hex digits.
-fn is_hash(text: &str) -> bool {
+pub(crate) fn is_hash(text: &str) -> bool {
     lower_hex(text, 64)
 }
 
@@ -184,7 +184,7 @@ pub(crate) fn fingerprint<A: Serialize>(op: &str, args: &A, body: &[u8]) -> Fing
     out
 }
 
-fn changed_if_missing(code: Code) -> Code {
+pub(crate) fn changed_if_missing(code: Code) -> Code {
     if code == Code::NotFound {
         Code::Changed
     } else {
@@ -351,7 +351,7 @@ fn flush_all<F: FolderWriteFs>(fs: &F, dirs: &[&DirNode<F::Dir>]) -> bool {
     flushed
 }
 
-fn file_leaf<'a>(segments: &[&'a str]) -> FResult<&'a str> {
+pub(crate) fn file_leaf<'a>(segments: &[&'a str]) -> FResult<&'a str> {
     let leaf = *segments.last().ok_or(Code::Invalid)?;
     if walk::is_write_temp(leaf) {
         return Err(Code::Invalid);

@@ -376,11 +376,16 @@ describe('caps, trim and sweep', () => {
         expect(selectCaps({ v: 1, entries }, new Set(entries.map((e) => e.id)))).toEqual([])
     })
 
-    test('done entries go before pending ones that are not protected (E1)', () => {
-        const entries = [entry({ id: 'p0', op: 'create', rel: 'p.md', state: 'pending', at: 1 }), ...many(50, { at: 100 })]
+    test('pending entries are neither counted nor evicted; the caps count and evict done entries only (E1)', () => {
+        const entries = [entry({ id: 'p0', op: 'create', rel: 'p.md', state: 'pending', at: 1 }), ...many(51, { at: 100 })]
         expect(selectCaps({ v: 1, entries }, new Set())).toEqual(['e0'])
-        const onlyPending = many(51, { state: 'pending' })
-        expect(selectCaps({ v: 1, entries: onlyPending }, new Set())).toEqual(['e0'])
+        // (i) 51 pending entries alone are not over the caps and none is evicted.
+        expect(selectCaps({ v: 1, entries: many(51, { state: 'pending' }) }, new Set())).toEqual([])
+        // (ii) 51 pending plus one done entry: the done entry is the only one counted, so nothing goes.
+        expect(selectCaps({ v: 1, entries: [...many(51, { state: 'pending' }), entry({ id: 'd0', op: 'create', rel: 'd.md', at: 500 })] }, new Set())).toEqual([])
+        // (iii) pending copies of 30 MiB each do not push a fresh done entry out.
+        const heavy = many(2, { state: 'pending', size: 30 * 1024 * 1024 })
+        expect(selectCaps({ v: 1, entries: [...heavy, entry({ id: 'd1', op: 'replace', rel: 'd.md', at: 500, size: 1024 * 1024 })] }, new Set())).toEqual([])
     })
 
     test('an undo entry stays while a step it reverses remains, and goes once they are gone', () => {

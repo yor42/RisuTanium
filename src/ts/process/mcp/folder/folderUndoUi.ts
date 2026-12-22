@@ -17,16 +17,17 @@ export type UndoLine = { parts: UndoPart[], tone: 'info' | 'warn', row: boolean 
 
 type Words = typeof language.utility.workspaces
 type PrecheckRefusal = Extract<FolderUndoPrecheck, { kind: 'refused' }>['reason']
-type ExecuteRefusal = 'not-consented' | 'root-missing' | 'expired'
+type ExecuteRefusal = 'not-consented' | 'root-missing' | 'root-revoked' | 'expired'
 type FailedReason = Extract<FolderUndoStop, { kind: 'failed' }>['reason']
 
-export type UndoRefusalKey = 'folderNotBound' | 'folderNotFound' | 'folderUndoNothingRestored'
+export type UndoRefusalKey = 'folderNotBound' | 'folderNotFound' | 'folderUndoAccessRemoved' | 'folderUndoNothingRestored'
 export type UndoSkipKey = 'folderUndoSkippedTooLarge' | 'folderUndoSkippedChained' | 'folderUndoSkippedUnverifiable' | 'folderUndoCopyUnreadable'
 
 /** Pre-check and execution refusals to their words. */
 export const UNDO_REFUSAL_KEY = {
     'not-consented': 'folderNotBound',
     'root-missing': 'folderNotFound',
+    'root-revoked': 'folderUndoAccessRemoved',
     'journal-disabled': 'folderUndoNothingRestored',
     'empty-scope': 'folderUndoNothingRestored',
     expired: 'folderUndoNothingRestored',

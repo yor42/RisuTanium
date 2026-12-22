@@ -166,6 +166,17 @@ object SafTreePolicy {
     return if (id == null) UNREPRESENTABLE_REPLY else "{\"id\":\"" + jsonEscape(id) + "\"}"
   }
 
+  // createDir: a directory is a document of the directory MIME type. The parent shape and the name are
+  // refused before the provider call; once `create` is issued every failure but a permission one is
+  // "uncertain" (afterCall), and the reply never throws (changedReply), so Rust compares the id it gets
+  // with the name it asked for. `create` receives the decoded name and the MIME type.
+  fun <T : Any> createDirReply(parentUri: String, nameEnc: String, create: (String, String) -> T?, idOf: (T) -> String?): String {
+    refuseUnless(isDocumentUriShape(parentUri))
+    val name = refuseName(nameEnc)
+    val created = afterCall { create(name, DIRECTORY_MIME) }
+    return changedReply { idOf(created) }
+  }
+
   fun fdReply(fd: Int): String = "{\"fd\":$fd}"
 
   // The text is printable ASCII already (asciiEscape): only the quote and the backslash need escaping.

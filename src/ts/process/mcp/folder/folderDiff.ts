@@ -272,10 +272,18 @@ export async function buildFolderCard(binding: FolderBinding, diffImpl?: DiffImp
         const pre = lfText(binding.preImage)
         diff = pre === null ? null : await computeFolderDiff(pre, '', diffImpl)
     }
-    return {
+    const card: ToolApprovalFolderCard = {
         action: actionOf(binding),
         diff,
         size: binding.op === 'delete' && binding.preSize !== null ? formatFolderSize(binding.preSize) : null,
         undo: binding.undo === 'keep' ? 'available' : 'none',
     }
+    // The flags exist only on a phone folder, so a desktop card keeps its exact shape.
+    if (binding.inPlaceRoot) {
+        card.inPlaceTier = true
+        if (binding.op === 'create' || binding.op === 'replace') {
+            card.inPlace = true
+        }
+    }
+    return card
 }
