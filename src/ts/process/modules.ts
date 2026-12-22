@@ -946,12 +946,13 @@ let lastModuleList:RisuModule[] | undefined = undefined
 let lastModuleRows:RisuModule[] = []
 let lastModuleKeys:(string | undefined)[] = []
 let lastModuleData:RisuModule[] = []
-function moduleRowsUnchanged(list:RisuModule[]){
-    if(list.length !== lastModuleRows.length){
+// `list` is undefined before a database is installed; it then matches an empty snapshot.
+function moduleRowsUnchanged(list:RisuModule[] | undefined){
+    if((list?.length ?? 0) !== lastModuleRows.length){
         return false
     }
-    for(let i=0;i<list.length;i++){
-        const row = list[i]
+    for(let i=0;i<lastModuleRows.length;i++){
+        const row = list![i]
         if(row !== lastModuleRows[i] || row?.id !== lastModuleKeys[i * 2] || row?.namespace !== lastModuleKeys[i * 2 + 1]){
             return false
         }
@@ -969,8 +970,8 @@ export function getModules(subject?: RunSubject){
     let modules:RisuModule[] = moduleListOf(ids)
     lastModules = idsJoined
     lastModuleList = list
-    lastModuleRows = list.slice()
-    lastModuleKeys = list.flatMap((row) => [row?.id, row?.namespace])
+    lastModuleRows = list ? list.slice() : []
+    lastModuleKeys = (list ?? []).flatMap((row) => [row?.id, row?.namespace])
     lastModuleData = modules
     return modules
 
