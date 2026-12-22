@@ -1,0 +1,223 @@
+import type { JsonObject, JsonValue } from '../../../storage/blockFrame'
+import { utf8Length } from '../../../storage/store2/codec/normalize'
+import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
+import type { Conversation, Turn } from './conversationModel'
+
+/**
+ * The suggestion cards of an assistant turn: the proposals a Hybrid run made with the `iris-propose-*` tools, stored as the
+ * turn extra `irisCards: { v: 1, items: [...] }`.
+ *
+ * A pending item holds the tool, its target, the model's arguments (without `id`) and `fp`, the fingerprint of the facts the
+ * suggestion was made against. A decided item holds only `parts` and `outcome` (labels and outcome, never the text). Only the
+ * person's tap decides a pending item, through `writeIrisCardOutcome`.
+ *
+ * Read rule: absent reads as no cards. A member that is not `v: 1`, whose items are not a list, or whose items carry a
+ * missing, non-integer or repeated `n` reads as `newer`: shown read-only, never written, so no writer can address an
+ * ambiguous item. An item with an unknown `tool` or target kind, or a malformed shape, reads as `unknown` and is carried
+ * unchanged by every outcome write. A leaf: only types, `canonicalJson` and `utf8Length` are imported.
+ */
+
+export const IRIS_CARDS_KEY = 'irisCards'
+/** Bytes held back in the turn budget for each item, so an outcome write never forces a cut. */
+export const IRIS_CARD_RESERVE_BYTES = 128
+
+/** The advertised propose tools a card can hold. */
+export const IRIS_CARD_TOOLS: readonly string[] = [
+    'iris-propose-character-edit',
+    'iris-propose-lorebook-edit',
+    'iris-propose-regex-edit',
+    'iris-propose-greeting-edit',
+    'iris-propose-script-edit',
+]
+
+/** The tool arguments of a field suggestion that name a field, in apply order. */
+const FIELD_ARGS: readonly string[] = ['name', 'description', 'greeting', 'replaceGlobalNote', 'backgroundEmbedding', 'creatorNotes']
+
+export type IrisCardTarget = { k: 'character', id: string }
+
+/** What a run stores for one suggestion. */
+export interface IrisCardDraft {
+    tool: string
+    target: IrisCardTarget
+    args: JsonObject
+    fp: string
+}
+
+export interface PendingIrisItem extends IrisCardDraft {
+    n: number
+    state: 'pending'
+}
+
+export type IrisDecidedState = 'applied' | 'partial' | 'refused' | 'stale' | 'discarded'
+export type IrisItemOutcome = 'applied' | 'partial' | 'stale' | 'failed' | 'discarded' | 'not-open' | 'unusable'
+
+const DECIDED_STATES: readonly string[] = ['applied', 'partial', 'refused', 'stale', 'discarded']
+const ITEM_OUTCOMES: readonly string[] = ['applied', 'partial', 'stale', 'failed', 'discarded', 'not-open', 'unusable']
+
+/**
+ * The (state, outcome) pair each decision is stored as. An import throw or a refused apply is `refused/failed`; the
+ * Apply-entry settle and the Discard of an unusable card are `refused/unusable`; the Discard of a changed card is `stale`.
+ */
+export const IRIS_DECISIONS = {
+    applied: { state: 'applied', outcome: 'applied' },
+    partial: { state: 'partial', outcome: 'partial' },
+    stale: { state: 'stale', outcome: 'stale' },
+    failed: { state: 'refused', outcome: 'failed' },
+    unusable: { state: 'refused', outcome: 'unusable' },
+    discarded: { state: 'discarded', outcome: 'discarded' },
+} as const satisfies Record<string, { state: IrisDecidedState, outcome: IrisItemOutcome }>
+
+export type IrisDecision = keyof typeof IRIS_DECISIONS
+
+export interface DecidedIrisItem {
+    n: number
+    state: IrisDecidedState
+    at: number
+    tool: string
+    target: IrisCardTarget
+    parts: JsonObject
+    outcome: IrisItemOutcome
+}
+
+export type IrisCardShape =
+    | { kind: 'pending', n: number, item: PendingIrisItem }
+    | { kind: 'decided', n: number, item: DecidedIrisItem }
+    | { kind: 'unknown', n: number }
+
+export type IrisCardsRead = { kind: 'none' } | { kind: 'newer' } | { kind: 'items', items: IrisCardShape[] }
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readTarget(value: unknown): IrisCardTarget | null {
+    return isObject(value) && value.k === 'character' && typeof value.id === 'string' && value.id !== '' ? { k: 'character', id: value.id } : null
+}
+
+function readShape(value: Record<string, unknown>, n: number): IrisCardShape {
+    const target = readTarget(value.target)
+    if (typeof value.tool !== 'string' || !IRIS_CARD_TOOLS.includes(value.tool) || target === null) {
+        return { kind: 'unknown', n }
+    }
+    if (value.state === 'pending') {
+        if (!isObject(value.args) || typeof value.fp !== 'string' || value.fp === '') {
+            return { kind: 'unknown', n }
+        }
+        return { kind: 'pending', n, item: { n, state: 'pending', tool: value.tool, target, args: value.args as JsonObject, fp: value.fp } }
+    }
+    if (typeof value.state === 'string' && DECIDED_STATES.includes(value.state)) {
+        if (typeof value.at !== 'number' || !Number.isFinite(value.at) || !isObject(value.parts) || typeof value.outcome !== 'string' || !ITEM_OUTCOMES.includes(value.outcome)) {
+            return { kind: 'unknown', n }
+        }
+        return {
+            kind: 'decided',
+            n,
+            item: { n, state: value.state as IrisDecidedState, at: value.at, tool: value.tool, target, parts: value.parts as JsonObject, outcome: value.outcome as IrisItemOutcome },
+        }
+    }
+    return { kind: 'unknown', n }
+}
+
+/** The items of a stored turn. Never throws. */
+export function readIrisCardShapes(turn: Turn): IrisCardsRead {
+    try {
+        if (!Object.hasOwn(turn, IRIS_CARDS_KEY)) {
+            return { kind: 'none' }
+        }
+        const member = turn[IRIS_CARDS_KEY]
+        if (!isObject(member) || member.v !== 1 || !Array.isArray(member.items)) {
+            return { kind: 'newer' }
+        }
+        const items: IrisCardShape[] = []
+        const seen = new Set<number>()
+        for (const raw of member.items as unknown[]) {
+            if (!isObject(raw)) {
+                return { kind: 'newer' }
+            }
+            const n = raw.n
+            if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || seen.has(n)) {
+                return { kind: 'newer' }
+            }
+            seen.add(n)
+            items.push(readShape(raw, n))
+        }
+        return { kind: 'items', items }
+    } catch {
+        return { kind: 'newer' }
+    }
+}
+
+/** The member a run stores: every draft numbered 1..k and written `pending`, whatever the run's own copy says. */
+export function irisCardsMember(drafts: readonly IrisCardDraft[]): JsonObject {
+    return {
+        v: 1,
+        items: drafts.map((draft, index): JsonObject => ({
+            n: index + 1, state: 'pending', tool: draft.tool, target: { k: draft.target.k, id: draft.target.id }, args: draft.args, fp: draft.fp,
+        })),
+    }
+}
+
+/** The canonical bytes one draft takes in a turn. */
+export function irisCardBytes(draft: IrisCardDraft): number {
+    return utf8Length(canonicalJson({ n: 1, state: 'pending', tool: draft.tool, target: draft.target, args: draft.args, fp: draft.fp }))
+}
+
+/** The reserve a turn's items hold back from its budget; zero for a turn without readable items. */
+export function irisCardReserve(turn: Turn): number {
+    const read = readIrisCardShapes(turn)
+    return read.kind === 'items' ? read.items.length * IRIS_CARD_RESERVE_BYTES : 0
+}
+
+/** The pending items of every assistant turn of `conversation`. */
+export function pendingCount(conversation: Conversation): number {
+    let count = 0
+    for (const turn of conversation.turns) {
+        if (turn.role !== 'assistant') {
+            continue
+        }
+        const read = readIrisCardShapes(turn)
+        if (read.kind === 'items') {
+            count += read.items.filter((item) => item.kind === 'pending').length
+        }
+    }
+    return count
+}
+
+/** The language-neutral parts of a suggestion, computed from its arguments. */
+export function partsOf(tool: string, args: JsonObject): JsonObject {
+    if (tool === 'iris-propose-character-edit') {
+        const fields: JsonValue[] = []
+        for (const arg of FIELD_ARGS) {
+            if (args[arg] === undefined) {
+                continue
+            }
+            const given = args[arg]
+            const language = arg === 'creatorNotes' && isObject(given) && typeof given.language === 'string' && given.language !== '' ? given.language : 'en'
+            fields.push(arg === 'creatorNotes' ? { arg, language } : { arg })
+        }
+        return { fields }
+    }
+    if (tool === 'iris-propose-script-edit') {
+        const count = (key: string): number => (Array.isArray(args[key]) ? (args[key] as unknown[]).length : 0)
+        return { lua: typeof args.lua === 'string', count: count('edit') + count('add') + count('delete') }
+    }
+    const list = tool === 'iris-propose-lorebook-edit' ? 'globalLore' : tool === 'iris-propose-regex-edit' ? 'customscript' : 'alternateGreetings'
+    return { list, count: Array.isArray(args.changes) ? args.changes.length : 0 }
+}
+
+/**
+ * The decided form of a pending item: the tool, target, `parts` and the pair for `decision`, with no `args`, no `fp` and
+ * none of the item's extra members (labels and outcome only).
+ */
+export function decidedItem(pending: PendingIrisItem, decision: IrisDecision, at: number): DecidedIrisItem {
+    const pair = IRIS_DECISIONS[decision]
+    return {
+        n: pending.n,
+        state: pair.state,
+        at,
+        tool: pending.tool,
+        target: { k: pending.target.k, id: pending.target.id },
+        parts: partsOf(pending.tool, pending.args),
+        outcome: pair.outcome,
+    }
+}

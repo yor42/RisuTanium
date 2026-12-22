@@ -172,10 +172,13 @@ export function creatorNotesEditable(stored: string, lang: string, text: string)
     return !untaggedTextWouldBeLost(stored) && notesRoundTrip(stored, lang, text)
 }
 
-function labelOf(path: IrisProposalPath, lang: string | undefined): string {
+/** The label of a field in the current language, with the creator-notes language when there is one. */
+export function irisFieldLabel(path: IrisProposalPath, lang: string | undefined): string {
     const label = fieldLabelText(path, language)
     return lang === undefined ? label : `${label} (${languageName(lang)})`
 }
+
+const labelOf = irisFieldLabel
 
 /**
  * Reads the parsed fields against the stored values of `owner` and freezes the result. Refused: a stored value that is

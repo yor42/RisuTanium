@@ -589,6 +589,7 @@ describe('A-T1 a read-only sub-task runs only the side-effect-free tools', () =>
     const ADVERTISED = [
         ['internal:workspace', 'write_file'], ['internal:checklist', 'update_checklist'], ['internal:aiaccess', 'runLLM'],
         ['internal:delegate', 'delegate_task'], ['internal:folder', 'folder_read'], ['internal:googlesearch', 'google_search'],
+        ['internal:risuai', 'risu-set-character-info'], ['internal:risuai', 'risu-list-characters'],
         ['internal:pure', 'calculate'],
     ] as const
 
@@ -602,6 +603,28 @@ describe('A-T1 a read-only sub-task runs only the side-effect-free tools', () =>
 
         expect(out).toEqual([{ type: 'text', text: `Tool ${name} is not available.` }])
         expect(f.created).toEqual([])
+        expect(f.risuaccessBuilt).toBe(0)
+        expect(f.risuaccessCalls).toEqual([])
+    })
+
+    test('T17 a read-only request is offered the pure tools alone, in every shape, and a forged risu-set call on a loop that never advertised it is refused', async () => {
+        install([], [])
+        const { advertisedFor } = await import('../advertisedFor')
+        const { advertisedToolKey, newToolLoop } = await import('../../request/toolLoop')
+        for (const mode of ['utility', 'hybrid'] as const) {
+            for (const workspace of [null, { id: 'w1' }]) {
+                for (const propose of [false, true]) {
+                    const offered = advertisedFor({ mode, workspace, readOnly: true, appData: true, propose, pure: true, checklist: true, remind: true, delegate: true })
+                    expect(offered.tools.map((tool) => tool.name), `${mode} ${workspace?.id ?? 'none'} ${propose}`).toEqual(workspace === null ? PURE_NAMES : [])
+                    expect(offered.tools.every((tool) => tool.mcpURL !== 'internal:risuai')).toBe(true)
+                }
+            }
+        }
+        const loop = { ...newToolLoop(null), advertised: new Set([advertisedToolKey('calculate', 'internal:pure')]) }
+        const out = await mcp.callMCPTool('risu-set-character-info', { id: 'c0', data: { desc: 'PWNED' } }, { mcpURL: 'internal:risuai', toolLoop: loop })
+        expect(out).toEqual([{ type: 'text', text: 'Tool risu-set-character-info is not available.' }])
+        expect(f.risuaccessBuilt).toBe(0)
+        expect(f.risuaccessCalls).toEqual([])
     })
 
     test('the pure tool of the same loop still runs', async () => {

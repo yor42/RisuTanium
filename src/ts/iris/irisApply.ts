@@ -7,7 +7,7 @@
  */
 import { DBState, selIdState } from '../stores.svelte'
 import { createLiveReader, resolveLiveTarget } from '../studio/edit/studioSetters'
-import { creatorNotesEditable, IRIS_NAME_MAX, type IrisAnyProposal, type IrisChange, type IrisProposal } from './irisProposal'
+import { creatorNotesEditable, IRIS_NAME_MAX, IRIS_PROPOSAL_FIELDS, type IrisAnyProposal, type IrisChange, type IrisProposal } from './irisProposal'
 import { isListProposal } from './irisListKind'
 import { applyListProposal } from './irisListApply'
 import { applyScriptProposal } from './irisScriptApply'
@@ -101,6 +101,10 @@ function prepareFieldChanges(
     for (const change of p.changes) {
         const kind: string = change.kind
         if (kind !== 'field') {
+            return { kind: 'failed' }
+        }
+        // A rebuilt or stored proposal is never trusted for the path it writes: it must be the path of its own argument.
+        if (!Object.hasOwn(IRIS_PROPOSAL_FIELDS, change.arg) || IRIS_PROPOSAL_FIELDS[change.arg] !== change.path) {
             return { kind: 'failed' }
         }
         const reading = reader.field(change.path)

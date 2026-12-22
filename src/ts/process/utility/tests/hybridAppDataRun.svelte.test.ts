@@ -44,7 +44,7 @@ import { makePreset } from '../../mcp/appdata/tests/moduleFixtures'
 import { resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import type { ToolLoopState } from '../../request/toolLoop'
 import { createAssistant, removeAssistantRecord, setAssistantReadsAppData } from '../assistants/assistantStore'
-import { deleteConversation, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
+import { createConversation, deleteConversation, getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks, setConversationWriterParams } from '../conversations/conversationStore'
 import { appDataReadingEntry, bindAppDataReading, clearAppDataReading, readingChaId } from '../appDataReading.svelte'
 import { newUtilityConversation, sendUtility, setUtilityAssistant, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection, type DeleteOldestPrompt } from '../utilityConversation.svelte'
 
@@ -148,7 +148,7 @@ async function send(id: string | null, during?: (loop: ToolLoopState, seen: Seen
 const call = (loop: ToolLoopState, tool: string, args: Record<string, unknown>) => client.callTool(tool, args, { toolLoop: loop }).then(textOf)
 
 describe('T-RUN1 an opted-in run reads its open character, a preset and the settings unasked', () => {
-    test('the five read tools are offered, the run is registered, and the asker is not used', async () => {
+    test('the five read tools and the open tool are offered, the run is registered, and the asker is not used', async () => {
         const id = makeAssistant(true)
         let reads: string[] = []
         const seen = await send(id, async (loop) => {
@@ -160,12 +160,150 @@ describe('T-RUN1 an opted-in run reads its open character, a preset and the sett
             ]
         })
         expect(seen.run).toBe(true)
-        expect(seen.names.filter((name) => name.startsWith('app_')).sort()).toEqual(['app_list', 'app_read', 'app_read_chat', 'app_read_settings', 'app_search'])
+        expect(seen.names.filter((name) => name.startsWith('app_')).sort()).toEqual(['app_list', 'app_open_character', 'app_read', 'app_read_chat', 'app_read_settings', 'app_search'])
         expect(reads[0]).toContain('ALICE-DESC')
         expect(reads[1]).toContain('Story preset')
         expect(reads[2]).toContain('"entries"')
         expect(reads[3]).toContain('"settings"')
         expect(h.confirm).not.toHaveBeenCalled()
+    })
+})
+
+describe('E3b suggestion cards of a saved opted-in run', () => {
+    const PROPOSE_NAMES = ['iris-propose-character-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit', 'iris-propose-script-edit']
+
+    /** Sends one reply that proposes through the Iris client from inside the request; the conversation stays saved. */
+    async function proposeOnce(id: string): Promise<{ names: string[], text: string }> {
+        await newUtilityConversation(async () => true)
+        utilityConversation.mode = 'hybrid'
+        expect(setUtilityAssistant(id)).toBe(true)
+        const out = { names: [] as string[], text: '' }
+        h.request.mockImplementation(async (arg: Arg) => {
+            out.names = (arg.tools ?? []).map((tool) => tool.name)
+            if (arg.toolLoop) {
+                const { IrisClient } = await import('../../mcp/irisclient')
+                out.text = textOf(await new IrisClient().callTool('iris-propose-character-edit', { description: 'PROPOSED-DESC' }, { toolLoop: arg.toolLoop }))
+            }
+            return { type: 'success', result: 'reply' }
+        })
+        expect((await sendUtility('p1', 'suggest')).status).toBe('sent')
+        return out
+    }
+
+    test('T1 and T2 a saved opted-in run offers the propose tools; a propose stores a pending card with no id and leaves the field alone', async () => {
+        const out = await proposeOnce(makeAssistant(true))
+        for (const name of PROPOSE_NAMES) {
+            expect(out.names).toContain(name)
+        }
+        expect(out.names).toContain('app_open_character')
+        expect(out.names).not.toContain('risu-set-character-info')
+        const saved = getSavedConversation(utilityConversation.conversationId)!
+        const member = saved.turns.find((turn) => turn.role === 'assistant')!['irisCards'] as { v: number, items: Array<Record<string, unknown>> }
+        expect(member.v).toBe(1)
+        expect(member.items).toHaveLength(1)
+        expect(member.items[0]).toMatchObject({ n: 1, state: 'pending', tool: 'iris-propose-character-edit', target: { k: 'character', id: alice.chaId } })
+        expect(member.items[0].args).not.toHaveProperty('id')
+        expect((alice as unknown as { desc: string }).desc).toBe('ALICE-DESC')
+    })
+
+    test('T17 a forged risu-set write on the run is refused and the character is untouched', async () => {
+        let text = ''
+        await send(makeAssistant(true), async (loop) => {
+            const { IrisClient } = await import('../../mcp/irisclient')
+            text = textOf(await new IrisClient().callTool('risu-set-character-info', { id: alice.chaId, data: { desc: 'PWNED' } }, { toolLoop: loop }))
+        })
+        expect(text).not.toBe('')
+        expect((alice as unknown as { desc: string }).desc).toBe('ALICE-DESC')
+    })
+
+    test('T1 an opted-in run that is not saved offers no propose tool', async () => {
+        const id = makeAssistant(true)
+        await newUtilityConversation(async () => true)
+        utilityConversation.mode = 'hybrid'
+        expect(setUtilityAssistant(id)).toBe(true)
+        setPageStorageMode({ kind: 'none' } as never)
+        let names: string[] = []
+        h.request.mockImplementation(async (arg: Arg) => {
+            names = (arg.tools ?? []).map((tool) => tool.name)
+            return { type: 'success', result: 'reply' }
+        })
+        const result = await sendUtility('p1', 'hello')
+        setPageStorageMode({ kind: 'store2' })
+        expect(result.status).toBe('sent')
+        expect(names.filter((name) => name.startsWith('iris-'))).toEqual([])
+        expect(names).not.toContain('app_open_character')
+    })
+
+    test('T1 an opted-in run whose first send could not be saved reads app data but offers no propose tool and no open tool', async () => {
+        const id = makeAssistant(true)
+        await newUtilityConversation(async () => true)
+        utilityConversation.mode = 'hybrid'
+        expect(setUtilityAssistant(id)).toBe(true)
+        // One page of one entry holds the filler conversation, so creating this conversation is refused (too-many-pages).
+        setConversationWriterParams({ pageEntries: 1, maxPages: 1 })
+        expect(createConversation({ id: 'filler', record: newConversationRecord({ workspaceId: null, preset: null, firstText: 'filler', at: 1 }), turns: [] }).ok).toBe(true)
+        let names: string[] = []
+        let registered = false
+        h.request.mockImplementation(async (arg: Arg) => {
+            names = (arg.tools ?? []).map((tool) => tool.name)
+            registered = isAppDataRun(arg.toolLoop)
+            return { type: 'success', result: 'reply' }
+        })
+        const result = await sendUtility('p1', 'hello')
+        expect(result).toMatchObject({ status: 'sent', saved: false })
+        expect(registered).toBe(true)
+        expect(names).toContain('app_read')
+        expect(names.filter((name) => name.startsWith('iris-'))).toEqual([])
+        expect(names).not.toContain('app_open_character')
+    })
+
+    test('T1 a run that is off offers no propose tool', async () => {
+        const off = await send(makeAssistant(false))
+        expect(off.names.filter((name) => name.startsWith('iris-'))).toEqual([])
+    })
+
+    test('T14 and T14b a decided card shows its [Note] in the next request, after the reminder line, and nothing loads without a card', async () => {
+        const id = makeAssistant(true)
+        await proposeOnce(id)
+        const conversationId = utilityConversation.conversationId
+        const { discardHybridCard } = await import('../../../iris/irisCardApply')
+        const turnId = getSavedConversation(conversationId)!.turns.find((turn) => turn.role === 'assistant')!.id
+        const result = await discardHybridCard(conversationId, turnId, 1, { requestSave: () => {} })
+        expect(result.kind).toBe('decided')
+        h.request.mockReset()
+        h.request.mockImplementation(async () => ({ type: 'success', result: 'again' }))
+        expect((await sendUtility('p1', 'next')).status).toBe('sent')
+        const sent = (h.request.mock.calls[0][0] as { formated: Array<{ content: string }> }).formated.map((chat) => chat.content).join('\n')
+        expect(sent).toContain('[Note] ')
+        expect(sent).not.toContain('PROPOSED-DESC')
+    })
+
+    test('T14 a turn that holds a reminder card and a decided suggestion carries both [Note] lines, the reminder line first', async () => {
+        await proposeOnce(makeAssistant(true))
+        const conversationId = utilityConversation.conversationId
+        const { discardHybridCard } = await import('../../../iris/irisCardApply')
+        const assistantTurn = getSavedConversation(conversationId)!.turns.find((turn) => turn.role === 'assistant')!
+        expect((await discardHybridCard(conversationId, assistantTurn.id, 1, { requestSave: () => {} })).kind).toBe('decided')
+        // The reminder member is added to the stored turn the way a reminder run stores it: one dismissed card.
+        const stored = getSavedConversation(conversationId)!.turns.find((turn) => turn.id === assistantTurn.id)! as Record<string, unknown>
+        stored.reminderCards = { v: 1, items: [{ n: 1, reminderId: 'rem-1', text: 'Call back', date: '2099-01-01', h: 9, m: 0, zone: 'UTC', state: 'dismissed' }] }
+        h.request.mockReset()
+        h.request.mockImplementation(async () => ({ type: 'success', result: 'again' }))
+        expect((await sendUtility('p1', 'next')).status).toBe('sent')
+        const sent = (h.request.mock.calls[0][0] as { formated: Array<{ content: string }> }).formated.map((chat) => chat.content).join('\n')
+        const lines = sent.split('\n').filter((line) => line.startsWith('[Note] ') || line.startsWith('[Reminder card'))
+        expect(lines).toHaveLength(2)
+        expect(lines[0]).toBe('[Reminder card 1: dismissed by the user]')
+        expect(lines[1].startsWith('[Note] ')).toBe(true)
+    })
+
+    test('T14b a conversation with no suggestion card never loads the note module', async () => {
+        const loaded = vi.fn()
+        vi.doMock('../conversations/irisCardNote', () => { loaded(); return { irisCardNotes: () => ({ byTurn: new Map(), afterSummary: '' }) } })
+        await send(makeAssistant(true))
+        await sendUtility('p1', 'again')
+        expect(loaded).not.toHaveBeenCalled()
+        vi.doUnmock('../conversations/irisCardNote')
     })
 })
 

@@ -1,5 +1,6 @@
 import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import { utf8Length } from '../../../storage/store2/codec/normalize'
+import { irisCardReserve } from './irisCards'
 import { reminderCardReserve } from './reminderCards'
 
 /**
@@ -402,9 +403,9 @@ export function boundAssistantTurn(turn: Turn, turnBytesLimit: number): Turn {
         }
         return next
     }
-    // The reminder cards are never cut: their reserve is held back from the budget, so the content is cut first and a later
-    // outcome write always fits.
-    const reserve = reminderCardReserve(turn)
+    // The reminder and suggestion cards are never cut: their reserve is held back from the budget, so the content is cut
+    // first and a later outcome write always fits.
+    const reserve = reminderCardReserve(turn) + irisCardReserve(turn)
     let built = build(turn.content)
     if (turnBytes(built) + reserve <= budget) {
         return built

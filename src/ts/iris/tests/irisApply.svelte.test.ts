@@ -146,6 +146,23 @@ describe('a landed apply', () => {
         expect(doneIds(service)).toEqual([])
     })
 
+    test('T5b a field change whose path is not the path of its own argument fails closed and writes nothing', async () => {
+        const { service } = build()
+        const proposal = proposalFor({ description: 'new desc' })
+        // The forged path is a real field of the character and its `before` equals the live value, so only the path rule refuses it.
+        const forged = {
+            ...proposal,
+            changes: [{ ...proposal.changes[0], path: 'systemPrompt', before: { had: true, value: 's0' } }],
+        } as unknown as IrisProposal
+        expect(await run(service, forged)).toEqual({ kind: 'failed' })
+        expect(live().systemPrompt).toBe('s0')
+        expect(live().desc).toBe('d0')
+        expect(doneIds(service)).toEqual([])
+        const unknownArg = { ...proposal, changes: [{ ...proposal.changes[0], arg: 'constructor' }] } as unknown as IrisProposal
+        expect(await run(service, unknownArg)).toEqual({ kind: 'failed' })
+        expect(live().desc).toBe('d0')
+    })
+
     test('X1 a list proposal never reaches the script apply and a script proposal never reaches the list apply', async () => {
         const { service } = build()
         const shared = { key: 'dialogue:A', chaId: 'A', characterName: 'Alice', addedHosts: [], addedMore: 0 }

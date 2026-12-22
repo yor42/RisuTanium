@@ -3,6 +3,7 @@
  * redacts the whole composition, so every snippet, preview, range and search runs over text that holds no known key.
  * Search folds case per code point and maps each match back to a code point offset of the original text.
  */
+import { regexReadName } from '../../../iris/irisReadNames'
 import type { AdmittedSource, AppDataPart } from './appDataAdmit'
 
 /** The parts that are one text; every other part is a list of entries. */
@@ -83,6 +84,17 @@ function regexText(value: unknown): string {
     ])
 }
 
+/**
+ * A character's regex row. A row with no comment is addressed by the name the propose tool checks (`regexReadName`), so
+ * that name leads the text; a named row is already addressed by its comment. Module and preset rows use `regexText`.
+ */
+function characterRegexText(value: unknown): string {
+    const script = recordOf(value)
+    const named = typeof script.comment === 'string' && script.comment !== ''
+    const name = named ? null : regexReadName(value)
+    return name === null ? regexText(value) : `name: ${name}\n${regexText(value)}`
+}
+
 function triggerText(value: unknown): string {
     const row = recordOf(value)
     return lines([
@@ -105,7 +117,7 @@ function entryText(source: AdmittedSource, part: AppDataPart, index: number): st
             switch (part) {
                 case 'greetings': return shown(listOf(owner.alternateGreetings)[index])
                 case 'lorebook': return loreText(listOf(owner.globalLore)[index])
-                case 'regex': return regexText(listOf(owner.customscript)[index])
+                case 'regex': return characterRegexText(listOf(owner.customscript)[index])
                 case 'scripts': return triggerText(listOf(owner.triggerscript)[index])
                 case 'chat': return shown(recordOf(listOf(source.chat?.message)[index]).data)
                 default: return ''

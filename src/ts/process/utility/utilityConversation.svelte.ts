@@ -56,7 +56,11 @@ import {
 } from './conversations/conversationStore'
 import { checklistPromptBlock, readChecklist, type ChecklistItem, type ChecklistState } from './conversations/checklist'
 import { registerChecklistSink } from '../mcp/checklistSink'
-import { registerAppDataRun, type AppDataRunInput } from '../mcp/appdata/appDataRun'
+import { registerAppDataRun, stillAllowed, type AppDataRunInput } from '../mcp/appdata/appDataRun'
+import { createIrisCardSink, type IrisCardSink } from '../../iris/irisCardSink'
+import { registerIrisProposalSink } from '../../iris/irisProposalSink'
+import { readIrisCardLimit } from '../../iris/irisLimits'
+import { IRIS_CARDS_KEY, irisCardsMember, pendingCount, readIrisCardShapes } from './conversations/irisCards'
 import { appDataTargetOfEntry } from '../mcp/appdata/appDataTarget'
 import { createAppDataAsker } from './appDataAsker'
 import { appDataReadingEntry, clearAppDataReading, readingChaId, readingEpoch } from './appDataReading.svelte'
@@ -1920,6 +1924,8 @@ async function runSendWith(
     let usedMemory: UsedMemoryMember | null = null
     // The run's reminder proposals; set only for a run whose conversation is saved.
     let reminderSink: ReminderSink | null = null
+    // The run's suggestion cards; set only for a saved app-data run that is offered the propose tools.
+    let irisSink: IrisCardSink | null = null
 
     // The settled assistant turn is stored once, however the run ends. A conversation deleted meanwhile ignores the write.
     const persistSettled = (): void => {
@@ -1943,6 +1949,11 @@ async function runSendWith(
         const proposed = reminderSink?.cards() ?? []
         if (proposed.length > 0) {
             stored[REMINDER_CARDS_KEY] = reminderCardsMember(proposed)
+        }
+        // The suggestion cards are stored pending too, in the same turn.
+        const suggested = irisSink?.items() ?? []
+        if (suggested.length > 0) {
+            stored[IRIS_CARDS_KEY] = irisCardsMember(suggested)
         }
         if (usedMemory !== null) {
             stored[USED_MEMORY_KEY] = usedMemory
@@ -2122,9 +2133,11 @@ async function runSendWith(
                     ...(readingEpochAtStart === null ? {} : { targetHeld: () => readingEpoch() === readingEpochAtStart }),
                 }
                 : null
+            // Suggestions are offered only to a saved run that reads app data: a card is read back from the stored turn.
+            const propose = appDataInput !== null && persisted
             const scope = toolFree
                 ? buildTurnScope({ mode, workspace: null })
-                : buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate, appData: appDataInput !== null, grants: runGrants })
+                : buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate, appData: appDataInput !== null, propose, grants: runGrants })
             applyTurnScope(toolLoop, scope)
             // The notice is shown only when the run would otherwise have had tools: a workspace, the built-in switch, or an
             // assistant that reads app data.
@@ -2133,6 +2146,17 @@ async function runSendWith(
             }
             if (appDataInput !== null) {
                 registerAppDataRun(toolLoop, appDataInput)
+            }
+            if (propose) {
+                const saved = getSavedConversation(conversationId)
+                irisSink = createIrisCardSink({
+                    limit: readIrisCardLimit(db),
+                    storedPending: saved === undefined ? 0 : pendingCount(saved),
+                    turnBytesLimit: limits.turnBytes,
+                    signal: run.signal,
+                    allowed: () => stillAllowed(toolLoop),
+                })
+                registerIrisProposalSink(toolLoop, irisSink.sink)
             }
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
@@ -2293,10 +2317,21 @@ async function runSendWith(
                     priorCards.set(meta.id, meta.reminderCards)
                 }
             }
+            // The suggestion-card notes load only when some earlier turn holds a readable `irisCards` member.
+            const holdsIrisCards = getSavedConversation(conversationId)?.turns.some((stored) => priorIds.includes(stored.id) && readIrisCardShapes(stored).kind === 'items') === true
+            const irisNoteModule = holdsIrisCards ? await import('./conversations/irisCardNote') : null
             const assemble = (memoryBlock = ''): OpenAIChat[] => {
                 const notes = reminderNotes({ conversationId, priorIds, memoryCards: priorCards, through, canNotify })
-                const noted = summary !== undefined && notes.afterSummary !== '' ? `${summary}\n\n${notes.afterSummary}` : summary
-                return assembleUtilityPrompt(preset, [...promptTurnsAfter(priorShown, priorIds, through, notes.byTurn), userMessage], instructions, noted, preset.persona, checklistBlock, memoryBlock)
+                const irisNotes = irisNoteModule?.irisCardNotes({ conversationId, priorIds, through })
+                // A turn's suggestion lines follow its reminder lines.
+                const byTurn = new Map(notes.byTurn)
+                for (const [id, lines] of irisNotes?.byTurn ?? []) {
+                    const before = byTurn.get(id)
+                    byTurn.set(id, before === undefined || before === '' ? lines : `${before}\n${lines}`)
+                }
+                const afterSummary = [notes.afterSummary, irisNotes?.afterSummary ?? ''].filter((part) => part !== '').join('\n')
+                const noted = summary !== undefined && afterSummary !== '' ? `${summary}\n\n${afterSummary}` : summary
+                return assembleUtilityPrompt(preset, [...promptTurnsAfter(priorShown, priorIds, through, byTurn), userMessage], instructions, noted, preset.persona, checklistBlock, memoryBlock)
             }
             // Keyed on the send's copy, not the live preset: a pin removed mid-send must not move a later count to the global tokenizer.
             const estimate = (messages: readonly OpenAIChat[]): Promise<number> => estimatePrompt(messages, preset.connectionPin !== null)

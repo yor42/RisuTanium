@@ -15,7 +15,7 @@ import { regexProblems } from '../studio/edit/regexCheck'
 import { regexTwinCount } from '../studio/edit/regexListOps'
 import { canonicalJson } from '../studio/history/objectListOps'
 import { splitLoreKeys } from '../process/loreKeys'
-import { pickHashRand } from '../hashRand'
+import { loreReadName, regexReadName } from './irisReadNames'
 import { escapeForApproval, clipMiddle } from '../process/mcp/risuaccess/writeApproval'
 import { IRIS_MAX_CHARS, irisBucketKey } from './irisDialogue'
 import { irisIdNamesTarget } from './irisTarget'
@@ -160,20 +160,7 @@ function headerFor(name: string, fallback: string): string {
     return name === '' ? fallback : clipMiddle(escapeForApproval(name, { singleLine: true }), IRIS_HEADER_NAME_POINTS)
 }
 
-/** The name the lorebook read tool and the propose tools share: the comment, else `Unnamed` and a hash of the content. Null when it cannot be computed. */
-export function loreReadName(row: unknown): string | null {
-    if (!isLoreRow(row)) return null
-    if (typeof row.comment === 'string' && row.comment !== '') return row.comment
-    if (typeof row.content === 'string') return 'Unnamed ' + pickHashRand(5515, row.content)
-    return null
-}
-
-export function regexReadName(row: unknown): string | null {
-    if (!isLoreRow(row)) return null
-    if (typeof row.comment === 'string' && row.comment !== '') return row.comment
-    if (typeof row.in === 'string' && typeof row.out === 'string') return 'Unnamed ' + pickHashRand(5515, row.in + row.out)
-    return null
-}
+export { loreReadName, regexReadName }
 
 /** The name a lore row is listed under: its comment, else its key. Empty when it has neither. */
 function loreShownName(row: unknown): string {

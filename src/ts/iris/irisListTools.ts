@@ -7,7 +7,7 @@
 import type { MCPTool, RPCToolCallContent } from '../process/mcp/mcplib'
 import type { RunSubject } from '../process/chatOrigin'
 import type { ToolLoopState } from '../process/request/toolLoop'
-import { irisProposalSinkOf } from './irisProposalSink'
+import { irisProposalSinkOf, irisSinkRefusalText } from './irisProposalSink'
 import type { IrisListName } from './irisListKind'
 import { irisIdNamesTarget, irisTargetOf, resolveIrisTargetCharacter } from './irisTarget'
 
@@ -165,7 +165,7 @@ const LISTS: Record<string, IrisListName> = {
     [IRIS_PROPOSE_GREETING_TOOL]: 'alternateGreetings',
 }
 
-async function propose(list: IrisListName, args: unknown, ctx?: Context): Promise<RPCToolCallContent[]> {
+async function propose(list: IrisListName, tool: string, args: unknown, ctx?: Context): Promise<RPCToolCallContent[]> {
     const target = irisTargetOf(ctx)
     if (!target) {
         return refusal('No character is open for this conversation, so there is nothing to suggest.')
@@ -175,7 +175,7 @@ async function propose(list: IrisListName, args: unknown, ctx?: Context): Promis
         return refusal('suggestions are not available in this run')
     }
     const { parseListArgs, snapshotListProposal } = await import('./irisListProposal')
-    const owner = resolveIrisTargetCharacter(target)
+    const owner = resolveIrisTargetCharacter(target, ctx)
     if (!owner) {
         return refusal('The open chat is not a character that can be changed now.')
     }
@@ -188,8 +188,9 @@ async function propose(list: IrisListName, args: unknown, ctx?: Context): Promis
         return refusal(snapshot.error)
     }
     const proposal = snapshot.proposal
-    if (!sink(proposal)) {
-        return refusal('the suggestion was not shown to the user, so nothing is pending. Do not assume it was shown.')
+    const shown = sink(proposal, { tool, args })
+    if (!shown) {
+        return refusal(irisSinkRefusalText(sink.sizeRefused?.() === true))
     }
     const labels = proposal.changes.map((change) => change.label).join(', ')
     return [{ type: 'text', text: `Shown to the user as a suggestion card for "${proposal.characterName}": ${labels}. Nothing has changed; the user applies or discards it and you will see the outcome as a [Note] line.` }]
@@ -201,7 +202,7 @@ async function readLore(args: unknown, ctx?: Context): Promise<RPCToolCallConten
     if (!target) {
         return refusal('No character is open for this conversation, so there is nothing to read.')
     }
-    const owner = resolveIrisTargetCharacter(target)
+    const owner = resolveIrisTargetCharacter(target, ctx)
     if (!owner) {
         return refusal('The open chat is not a character that can be read now.')
     }
@@ -231,5 +232,5 @@ export async function callIrisListTool(toolName: string, args: unknown, ctx?: Co
     if (list === undefined) {
         return refusal(`Iris cannot use ${toolName}.`)
     }
-    return await propose(list, args, ctx)
+    return await propose(list, toolName, args, ctx)
 }

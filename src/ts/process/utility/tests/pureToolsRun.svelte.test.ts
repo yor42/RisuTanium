@@ -588,3 +588,53 @@ describe('a workspace-free Hybrid or Utility run on an Anthropic model offers an
         expect(lastTurn().state).toBe('failed')
     })
 })
+
+describe('T17 MC-14714: no run shape is offered an internal:risuai tool (guard: passes with or without the Iris suggestion tools)', () => {
+    const RISU_URL = 'internal:risuai'
+    type Shape = { mode: 'utility' | 'hybrid', workspace: { id: string } | null, appData: boolean, propose: boolean, readOnly: boolean }
+    const SHAPES: Shape[] = []
+    for (const mode of ['utility', 'hybrid'] as const) {
+        for (const workspace of [null, { id: 'w1' }]) {
+            for (const appData of [false, true]) {
+                for (const propose of [false, true]) {
+                    for (const readOnly of [false, true]) {
+                        SHAPES.push({ mode, workspace, appData, propose, readOnly })
+                    }
+                }
+            }
+        }
+    }
+
+    test.each(SHAPES)('advertisedFor %j offers no tool of the risuaccess client, whatever else it adds', async (shape) => {
+        const { advertisedFor } = await import('../advertisedFor')
+        const offered = advertisedFor({ ...shape, pure: true, checklist: true, remind: true, delegate: true })
+        for (const tool of offered.tools) {
+            expect(tool.mcpURL, tool.name).not.toBe(RISU_URL)
+            expect(tool.name.startsWith('risu-'), tool.name).toBe(false)
+        }
+        expect([...offered.advertised].some((key) => key.includes(RISU_URL))).toBe(false)
+        expect(offered.advertised.size).toBe(offered.tools.length)
+    })
+
+    test('a plugin-model run is built with no tool at all', async () => {
+        const { buildTurnScope } = await import('../turnScope')
+        for (const mode of ['utility', 'hybrid'] as const) {
+            expect(buildTurnScope({ mode, workspace: null }).tools).toEqual([])
+        }
+    })
+
+    test.each(['utility', 'hybrid'] as const)('%s: a forged risu-set call from a real send is refused by the advertised gate and the client is never built', async (mode) => {
+        install([], [])
+        utility.utilityConversation.mode = mode
+        h.script.push(reply(toolUseWith('toolu_1', 'risu-set-character-info', { id: 'c0', data: { desc: 'PWNED' } })), reply(text('done')))
+
+        await sendUtility()
+
+        const names = (h.fetches[0].body.tools as Array<{ name: string }>).map((tool) => tool.name)
+        expect(names.some((name) => name.startsWith('risu-'))).toBe(false)
+        expect(resultTexts(1)).toEqual(['Tool risu-set-character-info is not available.'])
+        expect(f.risuaccessBuilt).toBe(0)
+        expect(f.risuaccessCalls).toEqual([])
+        expect((DBState.db.characters[0] as unknown as { desc?: string }).desc).toBeUndefined()
+    })
+})

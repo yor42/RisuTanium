@@ -191,6 +191,18 @@ export function scopeOf(loop: ToolLoopState): ReadonlySet<string> {
     return scope
 }
 
+/**
+ * The run's Iris target now. The initial target's latch runs first, so a target whose holder has said no is dropped before
+ * it is read; a tool that reads the target through here never acts on a dropped one.
+ */
+export function currentTargetOf(loop: ToolLoopState): IrisTarget | null {
+    const record = runs.get(loop)
+    if (record !== undefined) {
+        initialTargetHeld(loop, record)
+    }
+    return irisTargetOf({ toolLoop: loop })
+}
+
 /** The initial target of the run, so re-opening it restores the subject-bound target. */
 export function initialTargetOf(loop: ToolLoopState): IrisTarget | null {
     const record = runs.get(loop)

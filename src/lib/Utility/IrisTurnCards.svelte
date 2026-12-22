@@ -1,0 +1,189 @@
+<script lang="ts">
+    import { language } from 'src/lang'
+    import { getSavedConversation } from 'src/ts/process/utility/conversations/conversationStore'
+    import { readIrisCardShapes, type DecidedIrisItem, type IrisCardsRead } from 'src/ts/process/utility/conversations/irisCards'
+    import type { IrisCardRead } from 'src/ts/iris/irisCardLive'
+    import type { IrisCard } from 'src/ts/iris/irisSession.svelte'
+    import { changeCharOrAlert } from 'src/ts/characterPick'
+    import { DBState, selIdState } from 'src/ts/stores.svelte'
+    import IrisProposalCard from 'src/lib/Others/IrisProposalCard.svelte'
+
+    interface Props {
+        /** The saved conversation the assistant turn belongs to. */
+        conversationId: string
+        /** The stored id of the assistant turn whose suggestion cards this shows. */
+        turnId: string
+        /** Changes whenever the stored turn may have changed (a run ended), so the cards are read again. */
+        refreshKey?: string
+        /** Whether a run of this conversation is in flight; Apply waits for it. */
+        running?: boolean
+    }
+    let { conversationId, turnId, refreshKey = '', running = false }: Props = $props()
+
+    type Row =
+        | { n: number, kind: 'newer' }
+        | { n: number, kind: 'decided', text: string }
+        | { n: number, kind: 'pending', read: IrisCardRead, chaId: string, selected: boolean }
+
+    let rows = $state.raw<Row[]>([])
+    let version = $state(0)
+    let busyN = $state<number | null>(null)
+    let notOpenN = $state<Record<number, boolean>>({})
+
+    function loadStored(): IrisCardsRead {
+        const turn = getSavedConversation(conversationId)?.turns.find((candidate) => candidate.id === turnId && candidate.role === 'assistant')
+        return turn === undefined ? { kind: 'none' } : readIrisCardShapes(turn)
+    }
+
+    async function decidedText(item: DecidedIrisItem): Promise<string> {
+        const { irisCardOutcomeText } = await import('src/ts/process/utility/conversations/irisCardNote')
+        return irisCardOutcomeText(item) ?? ''
+    }
+
+    // Read again after a tap, a run and a change of the stored turn or of the selected character; every pending card is rebuilt
+    // from the stored item against the live character, so an edit made elsewhere shows without a reload.
+    $effect(() => {
+        void version
+        void refreshKey
+        void selIdState.selId
+        const found = loadStored()
+        let current = true
+        if (found.kind === 'none') {
+            rows = []
+            return
+        }
+        if (found.kind === 'newer') {
+            rows = [{ n: 0, kind: 'newer' }]
+            return
+        }
+        Promise.all(found.items.map(async (shape): Promise<Row> => {
+            if (shape.kind === 'unknown') {
+                return { n: shape.n, kind: 'newer' }
+            }
+            if (shape.kind === 'decided') {
+                return { n: shape.n, kind: 'decided', text: await decidedText(shape.item) }
+            }
+            const live = await import('src/ts/iris/irisCardLive')
+            const read = await live.readIrisCard(conversationId, turnId, shape.n)
+            const holder = live.holderOf(shape.item.target.id)
+            return { n: shape.n, kind: 'pending', read, chaId: shape.item.target.id, selected: holder.kind !== 'gone' && holder.selected }
+        })).then((next) => {
+            if (current) {
+                rows = next
+            }
+        }).catch((error: unknown) => {
+            console.error('Iris: A suggestion card could not be read:', error)
+        })
+        return () => {
+            current = false
+        }
+    })
+
+    // Leaving the turn drops its cached cards, so a card seen again starts with no tick.
+    $effect(() => {
+        return () => {
+            void import('src/ts/iris/irisCardLive').then((live) => { live.evictIrisCards(conversationId, turnId) }).catch(() => {})
+        }
+    })
+
+    function cardOf(read: Extract<IrisCardRead, { kind: 'live' }>, n: number): IrisCard {
+        return Object.freeze({ proposal: read.proposal, state: busyN === n ? 'applying' as const : 'pending' as const, message: '' })
+    }
+
+    async function apply(n: number): Promise<void> {
+        if (busyN !== null) {
+            return
+        }
+        busyN = n
+        try {
+            const { applyHybridCard } = await import('src/ts/iris/irisCardApply')
+            const result = await applyHybridCard(conversationId, turnId, n)
+            notOpenN = { ...notOpenN, [n]: result.kind === 'not-open' }
+        } catch (error) {
+            console.error('Iris: A suggestion could not be applied:', error)
+        } finally {
+            busyN = null
+            version++
+        }
+    }
+
+    async function discard(n: number): Promise<void> {
+        if (busyN !== null && busyN !== n) {
+            return
+        }
+        try {
+            const { discardHybridCard } = await import('src/ts/iris/irisCardApply')
+            await discardHybridCard(conversationId, turnId, n)
+        } catch (error) {
+            console.error('Iris: A suggestion could not be discarded:', error)
+        }
+        version++
+    }
+
+    function openCharacter(chaId: string): void {
+        const index = (DBState.db.characters ?? []).findIndex((slot) => slot?.chaId === chaId)
+        if (index >= 0) {
+            void changeCharOrAlert('utility.irisCard', index)
+        }
+    }
+
+    function stateText(read: IrisCardRead): string {
+        switch (read.kind) {
+            case 'changed': return language.iris.hybridCardChanged
+            case 'unusable': return language.iris.hybridCardUnusable
+            case 'not-resident': return language.iris.hybridCardNotResident
+            default: return language.iris.hybridCardNewer
+        }
+    }
+</script>
+
+{#if rows.length > 0}
+    <div class="mt-2 flex flex-col gap-2" role="group" data-part="utility-iris-cards">
+        {#each rows as row (row.kind === 'pending' && row.read.kind === 'live' ? row.read.proposal : `${row.kind}:${row.n}`)}
+            {#if row.kind === 'newer'}
+                <p class="rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">{language.iris.hybridCardNewer}</p>
+            {:else if row.kind === 'decided'}
+                {#if row.text !== ''}
+                    <p class="rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">{row.text}</p>
+                {/if}
+            {:else if row.read.kind === 'live'}
+                <IrisProposalCard
+                    card={cardOf(row.read, row.n)}
+                    persona="plain"
+                    {running}
+                    applyingAny={busyN !== null}
+                    onapply={() => { void apply(row.n) }}
+                    ondiscard={() => { void discard(row.n) }}
+                />
+                {#if !row.selected || notOpenN[row.n]}
+                    <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
+                        <span>{language.iris.hybridCardOpenToApply}</span>
+                        <button
+                            class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc bg-darkbutton px-4 text-sm text-textcolor"
+                            data-part="utility-iris-card-open"
+                            onclick={() => { openCharacter(row.chaId) }}
+                        >{language.iris.hybridCardOpen}</button>
+                    </div>
+                {/if}
+            {:else if row.read.kind !== 'absent'}
+                <div class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
+                    <span>{stateText(row.read)}</span>
+                    {#if row.read.kind === 'not-resident'}
+                        <button
+                            class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc bg-darkbutton px-4 text-sm text-textcolor"
+                            data-part="utility-iris-card-open"
+                            onclick={() => { openCharacter(row.chaId) }}
+                        >{language.iris.hybridCardOpen}</button>
+                    {/if}
+                    {#if row.read.kind !== 'unknown'}
+                        <button
+                            class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc px-4 text-sm text-textcolor hover:bg-darkbutton"
+                            data-part="utility-iris-card-discard"
+                            onclick={() => { void discard(row.n) }}
+                        >{language.iris.proposalDiscard}</button>
+                    {/if}
+                </div>
+            {/if}
+        {/each}
+    </div>
+{/if}

@@ -9,6 +9,7 @@ import {
     TITLE_MAX, turnBytes, type Conversation, type ConversationRecord, type Placeholder, type RecordPreset, type SavedConversation, type Step, type Turn,
 } from './conversationModel'
 import { checklistJson, readChecklist, type ChecklistItem } from './checklist'
+import { IRIS_CARDS_KEY, readIrisCardShapes, type DecidedIrisItem } from './irisCards'
 import { REMINDER_CARDS_KEY, readReminderCards } from './reminderCards'
 import { fitUsedMemory, readUsedMemory, USED_MEMORY_KEY, withoutUsedMemory } from './usedMemory'
 
@@ -524,6 +525,58 @@ export function writeReminderCardOutcome(
     member.items = member.items.map(item => item.n === n ? { ...item, state: outcome.state, decidedAt: outcome.decidedAt } : item)
     const turns = [...held.turns]
     turns[turnIndex] = { ...turn, [REMINDER_CARDS_KEY]: member }
+    assign(replaceAt(index, { id: held.id, record: held.record, turns }))
+    return { ok: true }
+}
+
+export type IrisOutcomeRefusal = 'absent' | 'read-only' | 'no-turn' | 'newer' | 'no-card' | 'not-pending' | 'not-expected'
+
+/**
+ * The person's decision on a suggestion card: item `n` of one stored assistant turn moves from `pending` to `decided`.
+ * Only that item is replaced. A placeholder, deleted or newer-mode conversation, a missing turn, a member this build reads
+ * as `newer` (any other version, a repeated or malformed `n`), a missing item, an item that is not pending, and a pending
+ * item whose canonical JSON is not `expected` (a peer replaced it since the caller read it) are refused with nothing
+ * assigned. Every other item, unknown ones included, and every other member of the turn are written back unchanged in
+ * content, through a plain JSON copy so no reactive proxy is stored. No save is requested: the caller asks for it.
+ */
+export function writeIrisCardOutcome(
+    conversationId: string,
+    turnId: string,
+    n: number,
+    decided: DecidedIrisItem,
+    expected: string,
+): { ok: true } | { ok: false, reason: IrisOutcomeRefusal } {
+    const index = indexOfReadable(conversationId)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    if (readOnlyReason(held) !== null) {
+        return { ok: false, reason: 'read-only' }
+    }
+    const turnIndex = held.turns.findIndex(turn => turn.id === turnId && turn.role === 'assistant')
+    if (turnIndex < 0) {
+        return { ok: false, reason: 'no-turn' }
+    }
+    const turn = held.turns[turnIndex]
+    const read = readIrisCardShapes(turn)
+    if (read.kind === 'newer') {
+        return { ok: false, reason: 'newer' }
+    }
+    const shape = read.kind === 'items' ? read.items.find(item => item.n === n) : undefined
+    if (shape === undefined) {
+        return { ok: false, reason: 'no-card' }
+    }
+    if (shape.kind !== 'pending' || decided.n !== n) {
+        return { ok: false, reason: 'not-pending' }
+    }
+    const member = JSON.parse(JSON.stringify(turn[IRIS_CARDS_KEY])) as { items: Array<Record<string, JsonValue>> }
+    if (canonicalJson(member.items.find(item => item.n === n)) !== expected) {
+        return { ok: false, reason: 'not-expected' }
+    }
+    member.items = member.items.map(item => item.n === n ? decided as unknown as Record<string, JsonValue> : item)
+    const turns = [...held.turns]
+    turns[turnIndex] = { ...turn, [IRIS_CARDS_KEY]: member }
     assign(replaceAt(index, { id: held.id, record: held.record, turns }))
     return { ok: true }
 }
