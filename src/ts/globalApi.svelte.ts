@@ -98,6 +98,7 @@ import { MEASURE } from "./process/memory/measureFlag";
 import { noteChatSelect } from "./process/chatPhaseRing";
 import { draftContentOrphanGate } from "./draftContentOrphanGate";
 import { setConversationHooks } from "./process/utility/conversations/conversationStore";
+import { attachFetchLogResponse } from "./fetchLogResponse";
 
 export const forageStorage = new AutoStorage()
 
@@ -3244,12 +3245,13 @@ export async function fetchNative(url: string, arg: {
     try {
         // The userscript hook has no destination policy, so an untrusted request on Tauri never takes it.
         if (window.userScriptFetch && !throughProxy && !(internal && isTauri)) {
-            return await window.userScriptFetch(url, {
+            const scriptResponse = await window.userScriptFetch(url, {
             body: realBody as any,
             headers: headers,
             method: arg.method,
             signal: requestSignal
         })
+            return logEntry ? attachFetchLogResponse(logEntry, scriptResponse, fetchLogRedactor()) : scriptResponse
         }
         else if (isTauri) {
         while (!streamedFetchListening) {
@@ -3604,18 +3606,20 @@ export async function fetchNative(url: string, arg: {
             throw refusal;
         }
 
-        return new Response(r.body, {
+        const proxied = new Response(r.body, {
             headers: r.headers,
             status: r.status
         })
+        return logEntry ? attachFetchLogResponse(logEntry, proxied, fetchLogRedactor()) : proxied
     }
     else {
-        return await fetch(url, {
+        const plainResponse = await fetch(url, {
             body: realBody as any,
             headers: headers,
             method: arg.method,
             signal: requestSignal,
         })
+        return logEntry ? attachFetchLogResponse(logEntry, plainResponse, fetchLogRedactor()) : plainResponse
     }
     } finally {
         timeoutSignal.cleanup()
