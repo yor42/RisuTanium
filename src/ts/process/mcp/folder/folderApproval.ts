@@ -81,6 +81,8 @@ export type FolderBinding = {
     readonly preMode?: number | null
     readonly afterBytes: Uint8Array | null
     readonly undo: FolderUndoMode
+    /** The target folder is an Android phone folder (a `saf:` canon), where a write overwrites the file in place. Set by the gate for every op. */
+    readonly inPlaceRoot: boolean
     /** The matches an edit replaces; null for every other tool. */
     readonly replacements: number | null
 }
@@ -289,6 +291,10 @@ export const FOLDER_SYNC_FOLDER_TEXT = 'This is the folder the app syncs backups
 export const FOLDER_COPY_FAILED_TEXT = 'A copy of the file for Undo could not be saved, so nothing was written.'
 export const FOLDER_UNKNOWN_TEXT = 'The folder did not answer, so the file may or may not have changed. Read it before trying again.'
 export const FOLDER_DESTINATION_EXISTS_TEXT = 'A file already exists at the destination; nothing was moved.'
+export const FOLDER_CASE_ONLY_RENAME_TEXT = "Renaming only the letter case isn't possible here. Rename through a temporary name."
+/** What the model is told of a write that landed but could not be verified; the second sentence is left out when no Undo copy was kept. */
+export const FOLDER_UNVERIFIED_TEXT = "The file was written but couldn't be verified."
+export const FOLDER_UNVERIFIED_UNDO_TEXT = `${FOLDER_UNVERIFIED_TEXT} Undo can restore the earlier version.`
 export const FOLDER_TOO_LARGE_TEXT = JSON.stringify({ error: 'The file is too large to change.', code: 'too-large' })
 export const FOLDER_BINARY_TEXT = JSON.stringify({ error: 'The file is not text.', code: 'binary' })
 

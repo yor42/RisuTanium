@@ -49,6 +49,10 @@ export interface ToolApprovalFolderCard {
     diff: { lines: ToolApprovalFolderDiffLine[], added: number, removed: number, hidden: number } | null
     size: string | null
     undo: 'available' | 'none'
+    /** A create or replace on an Android phone folder: the file is overwritten in place, so an interrupted write can leave it incomplete. */
+    inPlace?: boolean
+    /** The folder is an Android phone folder: the file-changes note is followed by the in-place sentence. */
+    inPlaceTier?: boolean
 }
 
 /**

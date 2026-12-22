@@ -525,31 +525,29 @@ function orphanMarks(entries: readonly FolderUndoEntry[], gone: Set<string>): vo
 }
 
 /**
- * The ids to evict so the index is within both caps (marks are not counted): oldest done entries first, then the oldest
- * pending ones that are not protected. Never a protected id, and never an undo entry while a step it reverses remains.
- * Marks whose steps are all gone go too. If only protected entries remain the caps stay exceeded.
+ * The ids to evict so the index is within both caps (marks are not counted): the oldest done entries first. Pending entries
+ * are neither counted nor evicted; with only protected entries left the caps stay exceeded. Never a protected id, and never
+ * an undo entry while a step it reverses remains. Marks whose steps are all gone go too.
  */
 export function selectCaps(index: FolderUndoIndex, protectedIds: ReadonlySet<string>): string[] {
     const { entries } = index
     const gone = new Set<string>()
-    const counted = () => entries.filter((entry) => entry.op !== 'mark' && !gone.has(entry.id))
+    const counted = () => entries.filter((entry) => entry.op !== 'mark' && entry.state !== 'pending' && !gone.has(entry.id))
     const over = () => {
         const rest = counted()
         return rest.length > FOLDER_UNDO_CAPS.entries || rest.reduce((sum, entry) => sum + entry.size, 0) > FOLDER_UNDO_CAPS.bytes
     }
-    for (const tier of ['done', 'pending'] as const) {
-        for (;;) {
-            if (!over()) {
-                break
-            }
-            const remaining = remainingIds(entries, gone)
-            const victim = entries.find((entry) => entry.op !== 'mark' && entry.state === tier && !gone.has(entry.id)
-                && !protectedIds.has(entry.id) && !reversesRemaining(entry, remaining))
-            if (!victim) {
-                break
-            }
-            gone.add(victim.id)
+    for (;;) {
+        if (!over()) {
+            break
         }
+        const remaining = remainingIds(entries, gone)
+        const victim = entries.find((entry) => entry.op !== 'mark' && entry.state === 'done' && !gone.has(entry.id)
+            && !protectedIds.has(entry.id) && !reversesRemaining(entry, remaining))
+        if (!victim) {
+            break
+        }
+        gone.add(victim.id)
     }
     orphanMarks(entries, gone)
     return entries.filter((entry) => gone.has(entry.id)).map((entry) => entry.id)

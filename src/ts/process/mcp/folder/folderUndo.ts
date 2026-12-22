@@ -45,7 +45,8 @@ export type JournaledWriteInput = {
 }
 
 export type JournaledWriteResult =
-    | { ok: true, entryId: string | null, settled: boolean }
+    /** `verified` is present only as `false`: the write landed but its read-back could not be confirmed. Its entry is settled done all the same. */
+    | { ok: true, entryId: string | null, settled: boolean, verified?: false }
     | { ok: false, kind: 'code', code: FolderCode }
     | { ok: false, kind: 'copy-failed' }
     | { ok: false, kind: 'stopped' }
@@ -79,7 +80,7 @@ export type FolderUndoResult = {
 }
 export type FolderUndoTicket = { readonly token: symbol }
 export type FolderUndoPrecheck =
-    | { kind: 'refused', reason: 'not-consented' | 'root-missing' | 'journal-disabled' | 'empty-scope' }
+    | { kind: 'refused', reason: 'not-consented' | 'root-missing' | 'root-revoked' | 'journal-disabled' | 'empty-scope' }
     | { kind: 'done', result: FolderUndoResult }
     | {
         kind: 'choose'
@@ -421,6 +422,11 @@ async function resolveHeld(rootKey: string, resolveAt: ResolveAt): Promise<void>
         } else if (!resolveAt.holds()) {
             return
         }
+        // A native write of an earlier page may still be running; resolving now could remove the copy of a write that has not landed.
+        // A failed or unreadable answer counts as outstanding, and the entries stay pending for a later pass.
+        if (await backend.writesOutstanding()) {
+            return
+        }
         const snapshot = await journalStep(async (): Promise<FolderUndoEntry[] | null> => {
             const read = await readIndex(await getAppStore())
             return read.kind === 'ok'
@@ -593,14 +599,18 @@ async function writeHeld(spec: WriteSpec, rootKey: string): Promise<JournaledWri
                 ? await backend.delete(at, op.rel, op.preHash, mintWriteToken())
                 : await backend.move(at, op.rel, op.to, op.preHash, mintWriteToken())
     if (result.ok === true) {
+        const unverified = result.verified === false ? { verified: false as const } : {}
         if (entry === null) {
-            return { ok: true, entryId: null, settled: true }
+            return { ok: true, entryId: null, settled: true, ...unverified }
         }
         const settled = await doneLink(entry.id)
         if (settled) {
+            // The append-time pass did not count this entry while it was pending; the caps are applied again now that it is done,
+            // with the entry still in flight so the pass never evicts the write it follows.
+            await capsLink()
             inFlight.delete(entry.id)
         }
-        return { ok: true, entryId: entry.id, settled }
+        return { ok: true, entryId: entry.id, settled, ...unverified }
     }
     if ('unknown' in result) {
         return { ok: false, kind: 'unknown', entryId: entry?.id ?? null }
@@ -762,12 +772,16 @@ export async function replyUndoAvailable(ws: string, canon: string, run: string)
 
 // ---- undo ----
 
-type Refusal = { refused: 'not-consented' | 'root-missing' }
+type Refusal = { refused: 'not-consented' | 'root-missing' | 'root-revoked' }
 
 /** The codes of a lost consent or a lost grant: an undo that meets one is refused as `not-consented`. */
 const CONSENT_LOST_CODES: readonly FolderCode[] = ['not-consented', 'grant-expired', 'bad-handle', 'no-right', 'identity-changed']
 
+/** A revoked folder access (Android) is refused with its own reason: re-picking the folder, not finding it, is what restores it. */
 function refusalOfCode(code: FolderCode): Refusal {
+    if (code === 'root-revoked') {
+        return { refused: 'root-revoked' }
+    }
     return { refused: CONSENT_LOST_CODES.includes(code) ? 'not-consented' : 'root-missing' }
 }
 
@@ -809,7 +823,7 @@ async function observePaths(backend: FolderBackend, at: string | FolderAddress, 
             continue
         }
         if (seen.kind === 'code') {
-            if (seen.code === 'root-missing' || CONSENT_LOST_CODES.includes(seen.code)) {
+            if (seen.code === 'root-missing' || seen.code === 'root-revoked' || CONSENT_LOST_CODES.includes(seen.code)) {
                 return refusalOfCode(seen.code)
             }
             observed.set(rel, { kind: 'blocked' })
@@ -820,7 +834,7 @@ async function observePaths(backend: FolderBackend, at: string | FolderAddress, 
             observed.set(rel, { kind: 'blocked' })
         } else if (probe.code === 'not-found') {
             observed.set(rel, { kind: 'absent' })
-        } else if (probe.code === 'root-missing' || CONSENT_LOST_CODES.includes(probe.code)) {
+        } else if (probe.code === 'root-missing' || probe.code === 'root-revoked' || CONSENT_LOST_CODES.includes(probe.code)) {
             return refusalOfCode(probe.code)
         } else {
             observed.set(rel, { kind: 'blocked' })
@@ -960,7 +974,7 @@ async function precheckAt(target: UndoTarget, scope: FolderUndoScope): Promise<F
     })
 }
 
-export type FolderUndoExecuted = FolderUndoResult | { refused: 'not-consented' | 'root-missing' | 'expired' }
+export type FolderUndoExecuted = FolderUndoResult | { refused: 'not-consented' | 'root-missing' | 'root-revoked' | 'expired' }
 
 /**
  * Runs the undo the ticket's pre-check described, under the choice. Consent and root are checked again, the copies are read
@@ -1159,9 +1173,11 @@ async function runAction(
             : await backend.write(at, rel, target as Uint8Array, action.expect, tmp as string)
     if (result.ok === true) {
         if (await doneLink(id)) {
+            await capsLink()
             inFlight.delete(id)
         }
-        return null
+        // A restore the read-back could not confirm stops the undo as unknown, after its entry is settled done.
+        return result.verified === false ? { kind: 'failed', rel, reason: 'unknown' } : null
     }
     if ('unknown' in result) {
         return { kind: 'failed', rel, reason: 'unknown' }

@@ -357,7 +357,7 @@ describe('A6 an approval serves one call on one target', () => {
     function forged(args: unknown, over: Partial<FolderBinding> = {}): FolderBinding {
         return {
             tool: 'folder_write', op: 'replace', rels: ['a.txt'], rootKey: ROOT_KEY, alias: 'docs', handle: A, argsJson: folderArgsJson(args) as string,
-            preHash: sha('x\n'), preImage: enc('x\n'), preSize: 2, afterBytes: enc('n'), undo: 'off', replacements: null, ...over,
+            preHash: sha('x\n'), preImage: enc('x\n'), preSize: 2, afterBytes: enc('n'), undo: 'off', inPlaceRoot: false, replacements: null, ...over,
         }
     }
 

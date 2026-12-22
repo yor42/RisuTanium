@@ -19,6 +19,9 @@ import org.json.JSONObject
 // main looper, so every provider call runs on this plugin's own single worker thread; each one settles
 // its invoke exactly once, whatever the task throws. The picker is the one command that does not use the
 // worker: it only starts the activity and settles in the result callback, which has no side effect.
+// Invariant (S3-I11): every provider call of a tree runs on that one FIFO worker, so a hash or a preview
+// queued after a late truncate or write observes it. A worker pool or a second provider route would need
+// the late-landing analysis of the write path redone.
 @TauriPlugin
 class SafTreePlugin(activity: Activity) : Plugin(activity) {
   private val ops = SafTreeOps(activity.applicationContext)
@@ -89,6 +92,9 @@ class SafTreePlugin(activity: Activity) : Plugin(activity) {
 
   @Command
   fun createFile(invoke: Invoke) = onWorker(invoke) { ops.createFile(it.getString("parentUri"), it.getString("nameEnc")) }
+
+  @Command
+  fun createDir(invoke: Invoke) = onWorker(invoke) { ops.createDir(it.getString("parentUri"), it.getString("nameEnc")) }
 
   @Command
   fun openWrite(invoke: Invoke) = onWorker(invoke, lost = { ops.closeDetached(it) }) { ops.openWrite(it.getString("docUri"), it.getString("mode")) }
