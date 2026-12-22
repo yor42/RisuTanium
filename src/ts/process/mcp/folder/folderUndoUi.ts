@@ -1,6 +1,7 @@
 import { language } from 'src/lang'
 import type { ToolApprovalFolderAction } from 'src/ts/alert'
 import { escapeBidiControls } from '../bidiEscape'
+import type { FolderCode } from './folderBackend'
 import type { FolderUndoItem,FolderUndoPrecheck, FolderUndoResult, FolderUndoSkip, FolderUndoStop } from './folderUndo'
 
 /**
@@ -32,6 +33,14 @@ export const UNDO_REFUSAL_KEY = {
     'empty-scope': 'folderUndoNothingRestored',
     expired: 'folderUndoNothingRestored',
 } satisfies Record<PrecheckRefusal | ExecuteRefusal, UndoRefusalKey>
+
+export type GrantUndoRefusalKey = UndoRefusalKey | 'folderUndoNoGrant'
+
+/** The same table for a grant's Undo: a lost access has its own word, every other reason keeps the shared one. */
+export const GRANT_UNDO_REFUSAL_KEY = {
+    ...UNDO_REFUSAL_KEY,
+    'not-consented': 'folderUndoNoGrant',
+} as const satisfies Record<PrecheckRefusal | ExecuteRefusal, GrantUndoRefusalKey>
 
 /** A skipped file's reason to its row word. */
 export const UNDO_SKIP_KEY = {
@@ -100,6 +109,31 @@ export function refusalLine(reason: PrecheckRefusal | ExecuteRefusal): UndoLine 
     return sentence(language.utility.workspaces[UNDO_REFUSAL_KEY[reason]])
 }
 
+/** The line of a refused grant Undo: a lost access names the assistant and the folder, not a workspace. */
+export function grantRefusalLine(reason: PrecheckRefusal | ExecuteRefusal): UndoLine {
+    return sentence(language.utility.workspaces[GRANT_UNDO_REFUSAL_KEY[reason]])
+}
+
+/** The open failures that mean the grant itself is gone: its access can no longer be used by this assistant. */
+const GRANT_GONE_CODES: readonly FolderCode[] = ['not-consented', 'grant-expired', 'root-revoked', 'once-used']
+
+/**
+ * The line of an undo run that did not open a handle for the grant. `code` is the open's failure (or the grant's own refusal);
+ * undefined means the run answered nothing for the grant. Only a gone grant says the assistant lost access; a missing folder
+ * and any other failure (I/O, a run limit) keep the shared workspace words, so the line never blames a grant that is still there.
+ */
+export function grantOpenFailureLine(code: FolderCode | undefined): UndoLine {
+    if (code === undefined || GRANT_GONE_CODES.includes(code)) {
+        return grantRefusalLine('not-consented')
+    }
+    return refusalLine(code === 'root-missing' ? 'root-missing' : 'expired')
+}
+
+/** The label of one folder's "Undo this reply" button when a reply changed several folders; the name is its own isolated part. */
+export function replyUndoParts(alias: string): UndoPart[] {
+    return fillTemplate(language.utility.workspaces.folderUndoThisReplyIn, { name: pathPart(alias) })
+}
+
 function skipRow(rel: string, reason: FolderUndoSkip['reason']): UndoLine {
     return { parts: [pathPart(rel), { text: `: ${language.utility.workspaces[UNDO_SKIP_KEY[reason]]}` }], tone: 'info', row: true }
 }
@@ -134,6 +168,11 @@ export function undoResultLines(result: FolderUndoResult): UndoLine[] {
 /** The lines of what `executeFolderUndo` answered: a result, or a refusal. */
 export function executeLines(answer: FolderUndoResult | { refused: ExecuteRefusal }): UndoLine[] {
     return 'refused' in answer ? [refusalLine(answer.refused)] : undoResultLines(answer)
+}
+
+/** The lines of what `executeGrantFolderUndo` answered: a result, or a refusal in the grant's words. */
+export function grantExecuteLines(answer: FolderUndoResult | { refused: ExecuteRefusal }): UndoLine[] {
+    return 'refused' in answer ? [grantRefusalLine(answer.refused)] : undoResultLines(answer)
 }
 
 export type ConflictView = {

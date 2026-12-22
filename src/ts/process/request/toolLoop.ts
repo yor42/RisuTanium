@@ -202,12 +202,30 @@ export type ToolStep = {
     readonly undo?: ToolStepUndo
 }
 
-/** The settled folder-journal entry of a step: its id, the workspace it belongs to and the run id the reply's entries share. */
-export type ToolStepUndo = {
+/** The settled folder-journal entry of a workspace step: its id, the workspace it belongs to and the run id the reply's entries share. */
+export type ToolStepWorkspaceUndo = {
+    readonly kind?: 'workspace'
     readonly id: string
     readonly ws: string
     readonly run: string
 }
+
+/**
+ * The settled journal entry of a step written under an assistant folder grant: the entry, the subject and folder it belongs to
+ * and the run id the reply's entries share. `alias` is the name the reply addressed the folder by and is display only: the
+ * Undo is keyed by `sub` and `rootKey`, never by the name. Live only; never stored.
+ */
+export type ToolStepGrantUndo = {
+    readonly kind: 'grant'
+    readonly id: string
+    readonly sub: GrantSubject
+    readonly rootKey: string
+    readonly run: string
+    readonly alias: string
+}
+
+/** The settled folder-journal entry of a step. A workspace ref and a grant ref never stand in for each other. */
+export type ToolStepUndo = ToolStepWorkspaceUndo | ToolStepGrantUndo
 
 /** How a client says a result ended when its text alone would not: the outcome, the reason of a `refused` one and the undo of a `ran` one. */
 export type StepTag = {

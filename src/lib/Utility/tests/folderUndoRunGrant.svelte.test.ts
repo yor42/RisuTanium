@@ -12,9 +12,10 @@ import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage
 import { createMemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
 import { defaultFolderReply, installFolderWire, RejectWith, type FolderWire } from 'src/ts/process/mcp/folder/tests/folderWire'
 import { resetFolderGrantsForTests, sealFolderGrants, setFolderGrantRunProbe, type GrantSubject } from 'src/ts/process/mcp/folder/folderGrants'
-import { refusalLine } from 'src/ts/process/mcp/folder/folderUndoUi'
+import { language } from 'src/lang'
+import { grantRefusalLine, refusalLine, type UndoLine } from 'src/ts/process/mcp/folder/folderUndoUi'
 import type { FolderUndoPrecheck, FolderUndoTicket } from 'src/ts/process/mcp/folder/folderUndo'
-import { createFolderUndoController, folderGrantUndoBlocked, folderUndoPanelBlocked, loadFolderUndoModules, type FolderUndoPanel } from '../folderUndoRun.svelte'
+import { createFolderUndoController, folderGrantUndoBlocked, folderGrantUndoEpoch, folderUndoPanelBlocked, loadFolderUndoModules, type FolderUndoPanel } from '../folderUndoRun.svelte'
 import FolderUndoPanelView from '../FolderUndoPanel.svelte'
 
 const h = vi.hoisted(() => ({
@@ -71,6 +72,15 @@ function install(): void {
             default: return defaultFolderReply(cmd)
         }
     }
+}
+
+/**
+ * A grant refusal for a lost access is its own sentence, never the workspace line. The text check runs first, so a regression
+ * fails on the wording itself.
+ */
+function expectGrantLine(lines: readonly UndoLine[]): void {
+    expect(lines[0].parts[0].text).not.toBe(language.utility.workspaces.folderNotBound)
+    expect(lines).toEqual([grantRefusalLine('not-consented')])
 }
 
 const opens = () => fw.callsOf('folder_run_open')
@@ -145,19 +155,51 @@ describe('the undo run of a grant pre-check and of its execution (T20)', () => {
         await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
 
         expect(h.precheck).not.toHaveBeenCalled()
-        expect(controller.lines).toEqual([refusalLine('not-consented')])
+        expectGrantLine(controller.lines)
         expect(closes()).toEqual(['rx'])
     })
 
-    test('an open that fails shows the refusal line and has no run to close', async () => {
+    test('an open that fails for another reason than a gone grant says so in the workspace words, not as a lost access', async () => {
         replies.folder_run_open = new RejectWith('io')
         const controller = createFolderUndoController(() => { })
 
         await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
 
         expect(h.precheck).not.toHaveBeenCalled()
-        expect(controller.lines).toEqual([refusalLine('not-consented')])
+        expect(controller.lines).toEqual([refusalLine('expired')])
+        expect(controller.lines[0].parts[0].text).not.toBe(language.utility.workspaces.folderUndoNoGrant)
         expect(closes()).toEqual([])
+    })
+
+    test('a run limit refusal of the grant is not a lost access either, and a missing folder keeps its own line', async () => {
+        replies.folder_run_open = { run: 'rl', handles: [], refused: [{ grant: GRANT, code: 'run-limit' }] }
+        const controller = createFolderUndoController(() => { })
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
+        expect(controller.lines).toEqual([refusalLine('expired')])
+
+        replies.folder_run_open = { run: 'rm', handles: [], refused: [{ grant: GRANT, code: 'root-missing' }] }
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o2')
+        expect(controller.lines).toEqual([refusalLine('root-missing')])
+        expect(closes()).toEqual(['rl', 'rm'])
+    })
+
+    test('a finished grant undo bumps the shared epoch, and a refused open does not', async () => {
+        const controller = createFolderUndoController(() => { })
+        const before = folderGrantUndoEpoch()
+
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
+        expect(folderGrantUndoEpoch()).toBe(before + 1)
+
+        replies.folder_run_open = new RejectWith('io')
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o2')
+        expect(folderGrantUndoEpoch()).toBe(before + 1)
+
+        replies.folder_run_open = undefined
+        h.precheck.mockResolvedValue(CHOOSE)
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o3')
+        expect(folderGrantUndoEpoch()).toBe(before + 1)
+        await controller.choose('skip')
+        expect(folderGrantUndoEpoch()).toBe(before + 2)
     })
 
     test('no live grant shows the refusal line and opens nothing', async () => {
@@ -167,20 +209,42 @@ describe('the undo run of a grant pre-check and of its execution (T20)', () => {
         await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
 
         expect(opens()).toHaveLength(0)
-        expect(controller.lines).toEqual([refusalLine('not-consented')])
+        expectGrantLine(controller.lines)
+    })
+
+    test('precheck_refused_not_consented_shows_grant_line', async () => {
+        h.precheck.mockResolvedValue({ kind: 'refused', reason: 'not-consented' } satisfies FolderUndoPrecheck)
+        const controller = createFolderUndoController(() => { })
+
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
+
+        expectGrantLine(controller.lines)
+        expect(closes()).toEqual(['r1'])
+    })
+
+    test('execute_refused_not_consented_shows_grant_line', async () => {
+        h.precheck.mockResolvedValue(CHOOSE)
+        h.execute.mockResolvedValue({ refused: 'not-consented' })
+        const controller = createFolderUndoController(() => { })
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
+
+        await controller.choose('skip')
+
+        expect(h.execute).toHaveBeenCalledTimes(1)
+        expectGrantLine(controller.lines)
     })
 
     test('a refused open at the execution cancels the ticket, shows the refusal line and closes what opened', async () => {
         h.precheck.mockResolvedValue(CHOOSE)
         const controller = createFolderUndoController(() => { })
         await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
-        replies.folder_run_open = { run: 'rz', handles: [], refused: [{ grant: GRANT, code: 'no-right' }] }
+        replies.folder_run_open = { run: 'rz', handles: [], refused: [{ grant: GRANT, code: 'grant-expired' }] }
 
         await controller.choose('skip')
 
         expect(h.execute).not.toHaveBeenCalled()
         expect(h.cancel).toHaveBeenCalledWith(TICKET)
-        expect(controller.lines).toEqual([refusalLine('not-consented')])
+        expectGrantLine(controller.lines)
         expect(closes()).toEqual(['r1', 'rz'])
         expect(controller.panel).toBeNull()
     })

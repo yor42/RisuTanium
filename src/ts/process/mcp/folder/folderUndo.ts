@@ -690,48 +690,77 @@ export async function listFolderUndo(ws: string, canon: string, limit = 50): Pro
         if (!(await boundTo(ws, canon))) {
             return { status: 'ok', items: [], hiddenOtherFolder: 0 }
         }
-        const rootKey = await folderRootKey(canon)
-        const { entries } = read.index
-        const live = liveEffects(entries)
-        const items: FolderUndoItem[] = []
-        let hidden = 0
-        for (let index = entries.length - 1; index >= 0; index--) {
-            const entry = entries[index]
-            if (entry.ws !== ws || entry.state !== 'done' || entry.op === 'mark') {
-                continue
-            }
-            if (entry.rootKey !== rootKey) {
-                hidden++
-                continue
-            }
-            if (items.length >= limit) {
-                continue
-            }
-            const effects = live.get(entry.id) ?? []
-            let undoable: FolderUndoItem['undoable'] = effects.length === 0 ? 'no-live-effect' : 'yes'
-            for (const effect of effects) {
-                if (effect.before === 'absent') {
-                    continue
-                }
-                if (effect.blobKey === null) {
-                    undoable = 'no-copy'
-                } else if (!(await listedBlobOk(store, effect.blobKey, effect.before))) {
-                    undoable = 'copy-unreadable'
-                    break
-                }
-            }
-            const item: FolderUndoItem = {
-                id: entry.id, at: entry.at, run: entry.run, conv: entry.conv, op: entry.op, rel: entry.rel,
-                isUndo: entry.undoOf !== undefined, undoable,
-            }
-            if (entry.to !== undefined) {
-                item.to = entry.to
-            }
-            items.push(item)
-        }
-        return { status: 'ok', items, hiddenOtherFolder: hidden }
+        const listed = await listedItems(store, read.index.entries, (entry) => ownsEntry(entry, ws), await folderRootKey(canon), limit)
+        return { status: 'ok', items: listed.items, hiddenOtherFolder: listed.hidden }
     } catch (error) {
         console.error('Folder: Failed to list the undo journal:', error)
+        return { status: 'disabled', items: [], hiddenOtherFolder: 0 }
+    }
+}
+
+/**
+ * The done entries `owns` accepts, newest first: the ones at `rootKey` become items (at most `limit`), and the owner's entries
+ * at another folder are only counted. `mark` and pending entries are never listed.
+ */
+async function listedItems(store: ByteStore, entries: readonly FolderUndoEntry[], owns: (entry: FolderUndoEntry) => boolean, rootKey: string, limit: number): Promise<{ items: FolderUndoItem[], hidden: number }> {
+    const live = liveEffects(entries)
+    const items: FolderUndoItem[] = []
+    let hidden = 0
+    for (let index = entries.length - 1; index >= 0; index--) {
+        const entry = entries[index]
+        if (!owns(entry) || entry.state !== 'done' || entry.op === 'mark') {
+            continue
+        }
+        if (entry.rootKey !== rootKey) {
+            hidden++
+            continue
+        }
+        if (items.length >= limit) {
+            continue
+        }
+        const effects = live.get(entry.id) ?? []
+        let undoable: FolderUndoItem['undoable'] = effects.length === 0 ? 'no-live-effect' : 'yes'
+        for (const effect of effects) {
+            if (effect.before === 'absent') {
+                continue
+            }
+            if (effect.blobKey === null) {
+                undoable = 'no-copy'
+            } else if (!(await listedBlobOk(store, effect.blobKey, effect.before))) {
+                undoable = 'copy-unreadable'
+                break
+            }
+        }
+        const item: FolderUndoItem = {
+            id: entry.id, at: entry.at, run: entry.run, conv: entry.conv, op: entry.op, rel: entry.rel,
+            isUndo: entry.undoOf !== undefined, undoable,
+        }
+        if (entry.to !== undefined) {
+            item.to = entry.to
+        }
+        items.push(item)
+    }
+    return { items, hidden }
+}
+
+/**
+ * The done entries of a grant's subject at one folder, newest first. Read only and display only: it answers empty when no live
+ * grant of the subject covers the folder, and the undo itself re-checks that grant. `hiddenOtherFolder` is always 0.
+ */
+export async function listGrantFolderUndo(sub: GrantSubject, rootKey: string, limit = 50): Promise<FolderUndoListing> {
+    try {
+        const store = await getAppStore()
+        const read = await journalStep(() => readIndex(store))
+        if (read.kind !== 'ok') {
+            return { status: 'disabled', items: [], hiddenOtherFolder: 0 }
+        }
+        if (await findFolderUndoGrant(sub, rootKey) === null) {
+            return { status: 'ok', items: [], hiddenOtherFolder: 0 }
+        }
+        const listed = await listedItems(store, read.index.entries, (entry) => ownsEntry(entry, { kind: 'grant', sub }), rootKey, limit)
+        return { status: 'ok', items: listed.items, hiddenOtherFolder: 0 }
+    } catch (error) {
+        console.error('Folder: Failed to list the grant undo journal:', error)
         return { status: 'disabled', items: [], hiddenOtherFolder: 0 }
     }
 }
@@ -758,6 +787,27 @@ export async function replyUndoAvailable(ws: string, canon: string, run: string)
         }
         const store = await getAppStore()
         const scope = replyScope(read.index.entries, ws, await folderRootKey(canon), run)
+        for (const step of scope.steps) {
+            if (await stepHasCopies(store, step.effects)) {
+                return true
+            }
+        }
+        return false
+    } catch (error) {
+        console.error(error)
+        return false
+    }
+}
+
+/** `replyUndoAvailable` for a grant's subject and folder; false when no live grant of the subject covers the folder. */
+export async function grantReplyUndoAvailable(sub: GrantSubject, rootKey: string, run: string): Promise<boolean> {
+    try {
+        const read = await journalStep(async () => readIndex(await getAppStore()))
+        if (read.kind !== 'ok' || await findFolderUndoGrant(sub, rootKey) === null) {
+            return false
+        }
+        const store = await getAppStore()
+        const scope = replyScope(read.index.entries, { kind: 'grant', sub }, rootKey, run)
         for (const step of scope.steps) {
             if (await stepHasCopies(store, step.effects)) {
                 return true
