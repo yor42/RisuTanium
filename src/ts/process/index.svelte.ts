@@ -46,7 +46,7 @@ import { isAndroidTransport } from "../storage/tauriByteTransport";
 import { getGenerationModelString } from "./models/modelString";
 import { runInlayScreen } from "./inlayScreen";
 import { addRerolls, renameContinuedMessage } from "./prereroll";
-import { isTruncatedFinishReason, stopReasonOf, streamCandidates } from "./request/finishReason";
+import { isTruncatedFinishReason, stopReasonOf, streamCandidates, withStopReason } from "./request/finishReason";
 import { branchStateOf } from "./chatTree";
 import { effectiveJailbreak, effectiveMemory } from "../parser/chatToggleScope";
 import { getGlobalChatVar } from "../parser/chatVar.svelte";
@@ -719,7 +719,7 @@ export async function applyRecoveredReply(input: RecoveredReplyInput): Promise<A
             data: result,
             saying: blob.saying,
             time: Date.now(),
-            generationInfo: blob.generationInfo,
+            generationInfo: withStopReason(blob.generationInfo, input.stopReason),
             promptInfo: blob.promptInfo,
             chatId: key,
         })
@@ -793,6 +793,8 @@ export async function applyRecoveredReply(input: RecoveredReplyInput): Promise<A
  */
 export async function applyRecoveredStreamReply(input: RecoveredStreamInput): Promise<ApplyOutcome> {
     const { key, blob, modelText, complete, meter, how, signatures } = input
+    // A reason is recorded only for a body read to its end, as a live stream records one only when it finished.
+    const stopReason = complete ? input.stopReason : undefined
     const origin: Origin = { chaId: blob.target.chaId, chatId: blob.target.chatId }
     const active = activeUnits.unit(origin)
     // The wake-up runs only for a take that succeeded: a refused apply must not clear its own new deferral.
@@ -866,6 +868,16 @@ export async function applyRecoveredStreamReply(input: RecoveredStreamInput): Pr
             if(complete){
                 delete writeCtx.chat.message[writeIndex].interrupted
             }
+            if(stopReason !== undefined){
+                const upgraded = writeCtx.chat.message[writeIndex]
+                if(upgraded.generationInfo){
+                    upgraded.generationInfo.stopReason = stopReason
+                    upgraded.generationInfo.truncated = isTruncatedFinishReason(stopReason)
+                }
+                else{
+                    upgraded.generationInfo = withStopReason(blob.generationInfo, stopReason)
+                }
+            }
         }
         else{
             if(writeIndex !== -1){
@@ -876,7 +888,7 @@ export async function applyRecoveredStreamReply(input: RecoveredStreamInput): Pr
                 data: processed.data,
                 saying: blob.saying,
                 time: Date.now(),
-                generationInfo: blob.generationInfo,
+                generationInfo: withStopReason(blob.generationInfo, stopReason),
                 promptInfo: blob.promptInfo,
                 chatId: key,
                 ...(complete ? {} : { interrupted: true as const }),
@@ -1113,7 +1125,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         if(!target){
             return subject.resolve() !== null
         }
-        if(target.ctx.chat.message[target.index].generationInfo){
+        if(target.ctx.chat.message[target.index].generationInfo || arg.continue){
             target.ctx.chat.message[target.index].generationInfo = generationInfo
         }
         return true

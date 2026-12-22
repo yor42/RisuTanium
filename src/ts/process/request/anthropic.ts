@@ -21,6 +21,7 @@ import { limitedField, sendArgKey, sendKeyLine, sendPinnedOr } from './secretKey
 import { inPageKey, isSecretRef } from 'src/ts/secretRef'
 import { parseAnthropicUsage } from '../../usage/usageParse'
 import { createAnthropicStreamReader } from './anthropicStreamRead'
+import { FINISH_REASON_KEY, finishReasonOf } from './finishReason'
 import { midSystemPlacement } from './claudeMidSystem'
 import { bindOwnedStream, endOwnedRead, retireFailedHead, retireOwnedStream } from 'src/ts/nativeReply/ownedStream'
 import { takeAnnounced } from 'src/ts/nativeReply/pageState'
@@ -602,12 +603,14 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
         if(arg.extractJson && db.jsonSchemaEnabled){
             return {
                 type: 'success',
-                result: extractJSON(resText, arg.extractJson, {subject: arg.subject})
+                result: extractJSON(resText, arg.extractJson, {subject: arg.subject}),
+                finishReason: finishReasonOf(res.data.stop_reason)
             }
         }
         return {
             type: 'success',
-            result: resText
+            result: resText,
+            finishReason: finishReasonOf(res.data.stop_reason)
         }
     }
 
@@ -872,7 +875,8 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
                                     thinking = false
                                 }
 
-                                controller.enqueue({ "0": resText })
+                                const batchReason = finishReasonOf(batchData.result.message.stop_reason)
+                                controller.enqueue(batchReason === undefined ? { "0": resText } : { "0": resText, [FINISH_REASON_KEY]: batchReason })
                                 addFetchLog({
                                     body: batchRequestBody,
                                     headers: headers,
@@ -1006,6 +1010,11 @@ async function requestClaudeHTTP(replacerURL:string, headers:{[key:string]:strin
                         onFailed: () => arg.usageMeter?.markFailed(),
                         retryOverload: () => Boolean(db.antiServerOverloads) && retries < (db.requestRetrys ?? 0),
                     })
+                    // A text chunk carries the stop reason of the stream being read once its `message_delta` arrived.
+                    const chunkOf = (text: string): StreamResponseChunk => {
+                        const reason = parser.stopReason()
+                        return reason === undefined ? { "0": text } : { "0": text, [FINISH_REASON_KEY]: reason }
+                    }
                     let breakWhile = false
                     let retired = false
                     while(true){
@@ -1064,9 +1073,7 @@ async function requestClaudeHTTP(replacerURL:string, headers:{[key:string]:strin
                             }
 
                             if(emit){
-                                controller.enqueue({
-                                    "0": parser.text()
-                                })
+                                controller.enqueue(chunkOf(parser.text()))
                             }
 
                         } catch (error) {
@@ -1082,9 +1089,7 @@ async function requestClaudeHTTP(replacerURL:string, headers:{[key:string]:strin
                     const beforeFinish = parser.text()
                     const finished = parser.finish()
                     if(finished !== beforeFinish){
-                        controller.enqueue({
-                            "0": finished
-                        })
+                        controller.enqueue(chunkOf(finished))
                     }
                     parser.reportUsage()
                     controller.close()
@@ -1282,11 +1287,13 @@ async function requestClaudeHTTP(replacerURL:string, headers:{[key:string]:strin
     if(arg.extractJson && db.jsonSchemaEnabled){
         return {
             type: 'success',
-            result: arg.additionalOutput + extractJSON(resText, arg.extractJson, {subject: arg.subject})
+            result: arg.additionalOutput + extractJSON(resText, arg.extractJson, {subject: arg.subject}),
+            finishReason: finishReasonOf(res.data.stop_reason)
         }
     }
     return {
         type: 'success',
-        result: arg.additionalOutput + resText
+        result: arg.additionalOutput + resText,
+        finishReason: finishReasonOf(res.data.stop_reason)
     }
 }

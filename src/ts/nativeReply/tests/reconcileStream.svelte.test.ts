@@ -152,6 +152,17 @@ describe('a finished stream record', () => {
         expect(r.consume).not.toHaveBeenCalled()
     })
 
+    test('the stop reason the replay found reaches the apply; a replay with none passes none', async () => {
+        setChat([{ data: 'hi' }])
+        const r = rig([done()])
+        r.replayStream.mockResolvedValueOnce({ modelText: 'Hello, world.', meter: createUsageMeter(), signatures: [], stopReason: 'max_tokens' })
+        await pass(r)
+        expect(r.applyStream.mock.calls[0][0].stopReason).toBe('max_tokens')
+        const plain = rig([done()])
+        await pass(plain)
+        expect(plain.applyStream.mock.calls[0][0].stopReason).toBeUndefined()
+    })
+
     test('an apply outcome of present is held by the apply: the reconcile does not consume, and posts no note', async () => {
         setChat([{ data: 'hi' }, { chatId: K1, data: 'Hello, world.' }])
         const r = rig([done()], { apply: 'present' })

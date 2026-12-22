@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'
 
 const h = vi.hoisted(() => ({
@@ -56,10 +56,11 @@ import { callTool } from '../mcp/mcp'
 import { LLMFlags, LLMFormat, LLMProvider, LLMTokenizer, type LLMModel } from '../../model/types'
 import { createUsageMeter } from '../../usage/usageMeter'
 import { requestClaude } from './anthropic'
+import { FINISH_REASON_KEY } from './finishReason'
 import { requestGoogleCloudVertex } from './google'
 import { requestOpenAI } from './openAI/requests'
 import { requestOpenAIResponseAPI } from './openAI/responses'
-import type { RequestDataArgumentExtended } from './request'
+import type { RequestDataArgumentExtended, requestDataResponse } from './request'
 
 /**
  * Non-stream usage reporting of each provider's real request function with a real meter: one report per HTTP
@@ -80,6 +81,7 @@ function modelInfo(overrides: Partial<LLMModel>): LLMModel {
 }
 
 const ok = (data: unknown) => ({ ok: true, data, headers: {}, status: 200 })
+const reasonOf = (result: requestDataResponse): string | undefined => ('finishReason' in result ? result.finishReason : undefined)
 
 beforeEach(() => {
     for (const key of Object.keys(h.db)) { delete h.db[key] }
@@ -180,8 +182,29 @@ describe('Responses API non-stream usage', () => {
         globalFetchMock.mockResolvedValueOnce(ok({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output_text: 'cut', usage }))
         const arg = responsesArg()
         const result = await requestOpenAIResponseAPI(arg)
-        expect(result.type).toBe('fail')
+        expect(result).toEqual({ type: 'success', result: 'cut', finishReason: 'max_output_tokens' })
         expect(arg.usageMeter.reported()).toEqual({ input: 12, output: 6, cacheRead: 8, cacheWrite: 0 })
+    })
+
+    test('a completed response carries its status as the finish reason', async () => {
+        globalFetchMock.mockResolvedValueOnce(ok({ status: 'completed', output_text: 'ok', usage }))
+        expect(await requestOpenAIResponseAPI(responsesArg())).toEqual({ type: 'success', result: 'ok', finishReason: 'completed' })
+    })
+
+    test('the final success of a tool round forwards the follow-up finish reason', async () => {
+        callToolMock.mockResolvedValue([{ type: 'text', text: 'tool says ok' }])
+        globalFetchMock
+            .mockResolvedValueOnce(ok({ status: 'completed', output: [{ type: 'function_call', call_id: 'call_1', name: 'lookup', arguments: '{}', status: 'completed' }] }))
+            .mockResolvedValueOnce(ok({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output_text: 'cut', usage }))
+        const arg = openAIArg({
+            customURL: 'https://api.example.invalid/v1/responses',
+            modelInfo: modelInfo({ format: LLMFormat.OpenAIResponseAPI }),
+            tools: [{ name: 'lookup', description: 'd', inputSchema: { type: 'object', properties: {} } }],
+        } as Partial<RequestDataArgumentExtended>)
+        const result = await requestOpenAIResponseAPI(arg)
+        expect(globalFetchMock).toHaveBeenCalledTimes(2)
+        expect(result.type).toBe('success')
+        expect(reasonOf(result)).toBe('max_output_tokens')
     })
 })
 
@@ -243,5 +266,140 @@ describe('Gemini non-stream usage', () => {
         } as unknown as Parameters<typeof requestGoogleCloudVertex>[0])
         expect(result.type).toBe('success')
         expect(meter.reported()).toEqual({ input: 20, output: 10, cacheRead: 10, cacheWrite: 0 })
+    })
+})
+
+describe('non-stream finish reasons', () => {
+    const claudeArg = (extra: Record<string, unknown> = {}) => ({
+        formated: [{ role: 'user', content: 'hello' }],
+        aiModel: 'claude-3-5-sonnet-20241022',
+        maxTokens: 100,
+        mode: 'model',
+        useStreaming: false,
+        bias: {},
+        modelInfo: modelInfo({ id: 'claude-3-5-sonnet-20241022', internalID: 'claude-3-5-sonnet-20241022', provider: LLMProvider.Anthropic, format: LLMFormat.Anthropic, tokenizer: LLMTokenizer.Claude }),
+        ...extra,
+    } as unknown as Parameters<typeof requestClaude>[0])
+    const bedrockId = 'anthropic.claude-3-5-sonnet-20241022-v2:0'
+    const bedrockArg = (extra: Record<string, unknown> = {}) => ({
+        formated: [{ role: 'user', content: 'hello' }],
+        aiModel: bedrockId,
+        key: 'AKIDEXAMPLE:secretexample:us-east-1',
+        maxTokens: 100,
+        mode: 'model',
+        useStreaming: false,
+        bias: {},
+        modelInfo: modelInfo({ id: bedrockId, internalID: bedrockId, provider: LLMProvider.AWS, format: LLMFormat.AWSBedrockClaude, tokenizer: LLMTokenizer.Claude }),
+        ...extra,
+    } as unknown as Parameters<typeof requestClaude>[0])
+    const geminiArg = (extra: Record<string, unknown> = {}) => ({
+        formated: [{ role: 'user', content: 'hello' }],
+        modelInfo: modelInfo({ id: 'dynamic_google_gemini-x', internalID: 'gemini-x', provider: LLMProvider.GoogleCloud, format: LLMFormat.GoogleCloud, tokenizer: LLMTokenizer.GoogleCloud }),
+        maxTokens: 100,
+        useStreaming: false,
+        mode: 'model',
+        ...extra,
+    } as unknown as Parameters<typeof requestGoogleCloudVertex>[0])
+
+    test('the Anthropic HTTP reply carries stop_reason as its finish reason', async () => {
+        globalFetchMock.mockResolvedValueOnce(ok({ content: [{ type: 'text', text: 'hi' }], stop_reason: 'max_tokens' }))
+        expect(await requestClaude(claudeArg())).toEqual({ type: 'success', result: 'hi', finishReason: 'max_tokens' })
+    })
+
+    test('the Anthropic HTTP reply with a JSON extraction carries stop_reason too', async () => {
+        h.db.jsonSchemaEnabled = true
+        globalFetchMock.mockResolvedValueOnce(ok({ content: [{ type: 'text', text: '{"a":"x"}' }], stop_reason: 'max_tokens' }))
+        const result = await requestClaude(claudeArg({ extractJson: '$.a' }))
+        expect(result.type).toBe('success')
+        expect(reasonOf(result)).toBe('max_tokens')
+    })
+
+    test('guard: an Anthropic reply without stop_reason has no finish reason', async () => {
+        globalFetchMock.mockResolvedValueOnce(ok({ content: [{ type: 'text', text: 'hi' }] }))
+        expect(reasonOf(await requestClaude(claudeArg()))).toBeUndefined()
+    })
+
+    test('the Bedrock invoke reply carries stop_reason as its finish reason', async () => {
+        globalFetchMock.mockResolvedValueOnce(ok({ content: [{ type: 'text', text: 'hi' }], stop_reason: 'max_tokens' }))
+        expect(await requestClaude(bedrockArg())).toEqual({ type: 'success', result: 'hi', finishReason: 'max_tokens' })
+    })
+
+    test('the Bedrock invoke reply with a JSON extraction carries stop_reason too', async () => {
+        h.db.jsonSchemaEnabled = true
+        globalFetchMock.mockResolvedValueOnce(ok({ content: [{ type: 'text', text: '{"a":"x"}' }], stop_reason: 'max_tokens' }))
+        const result = await requestClaude(bedrockArg({ extractJson: '$.a' }))
+        expect(result.type).toBe('success')
+        expect(reasonOf(result)).toBe('max_tokens')
+    })
+
+    test('the Anthropic final success after a tool round keeps the follow-up reply stop_reason', async () => {
+        callToolMock.mockResolvedValue([{ type: 'text', text: 'tool says ok' }])
+        globalFetchMock
+            .mockResolvedValueOnce(ok({ content: [{ type: 'tool_use', id: 'tu_1', name: 'lookup', input: {} }], stop_reason: 'tool_use' }))
+            .mockResolvedValueOnce(ok({ content: [{ type: 'text', text: 'done' }], stop_reason: 'max_tokens' }))
+        const result = await requestClaude(claudeArg({ tools: [{ name: 'lookup', description: 'd', inputSchema: { type: 'object', properties: {} } }] }))
+        expect(globalFetchMock).toHaveBeenCalledTimes(2)
+        expect(result.type).toBe('success')
+        expect(reasonOf(result)).toBe('max_tokens')
+    })
+
+    test('the Gemini reply takes the finish reason of the last item that names one', async () => {
+        const reply = [
+            { candidates: [{ content: { parts: [{ text: 'a' }] }, finishReason: 'STOP' }] },
+            { candidates: [{ content: { parts: [{ text: 'b' }] }, finishReason: 'MAX_TOKENS' }] },
+            { usageMetadata: { promptTokenCount: 3 } },
+        ]
+        fetchNativeMock.mockImplementation(async () => new Response(JSON.stringify(reply), { status: 200 }))
+        const result = await requestGoogleCloudVertex(geminiArg())
+        expect(result.type).toBe('success')
+        expect(reasonOf(result)).toBe('MAX_TOKENS')
+    })
+
+    test('a Gemini object reply carries its finish reason', async () => {
+        const reply = { candidates: [{ content: { parts: [{ text: 'b' }] }, finishReason: 'STOP' }] }
+        fetchNativeMock.mockImplementation(async () => new Response(JSON.stringify(reply), { status: 200 }))
+        expect(reasonOf(await requestGoogleCloudVertex(geminiArg()))).toBe('STOP')
+    })
+
+    test('the Gemini final success after a tool round forwards the follow-up finish reason', async () => {
+        callToolMock.mockResolvedValue([{ type: 'text', text: 'tool says ok' }])
+        const replies = [
+            { candidates: [{ content: { parts: [{ functionCall: { name: 'lookup', args: {} } }] }, finishReason: 'STOP' }] },
+            { candidates: [{ content: { parts: [{ text: 'done' }] }, finishReason: 'MAX_TOKENS' }] },
+        ]
+        let next = 0
+        fetchNativeMock.mockImplementation(async () => new Response(JSON.stringify(replies[next++]), { status: 200 }))
+        const result = await requestGoogleCloudVertex(geminiArg({ tools: [{ name: 'lookup', description: 'd', inputSchema: { type: 'object', properties: {} } }] }))
+        expect(next).toBe(2)
+        expect(result.type).toBe('success')
+        expect(reasonOf(result)).toBe('MAX_TOKENS')
+    })
+    describe('the Anthropic batch result', () => {
+        const batchReply = (stopReason: string) => JSON.stringify({ custom_id: 'x', result: { type: 'succeeded', message: { content: [{ type: 'text', text: '0' }], stop_reason: stopReason } } })
+        async function readBatchChunk(stopReason: string) {
+            h.db.claudeBatching = true
+            fetchNativeMock.mockImplementation(async (url: unknown) => {
+                const u = String(url)
+                if (u.endsWith('/results')) { return new Response(batchReply(stopReason), { status: 200 }) }
+                if (u.endsWith('/batches')) { return new Response(JSON.stringify({ id: 'b1' }), { status: 200 }) }
+                return new Response(JSON.stringify({ processing_status: 'ended' }), { status: 200 })
+            })
+            const result = await requestClaude(claudeArg())
+            expect(result.type).toBe('streaming')
+            if (result.type !== 'streaming') { throw new Error('not streaming') }
+            const read = result.result.getReader().read()
+            await vi.advanceTimersByTimeAsync(3000)
+            return (await read).value
+        }
+        beforeEach(() => { vi.useFakeTimers() })
+        afterEach(() => { vi.useRealTimers() })
+
+        test('a succeeded batch with stop_reason max_tokens enqueues that finish reason', async () => {
+            expect(await readBatchChunk('max_tokens')).toEqual({ '0': '0', [FINISH_REASON_KEY]: 'max_tokens' })
+        })
+
+        test('a succeeded batch with stop_reason end_turn enqueues that finish reason', async () => {
+            expect(await readBatchChunk('end_turn')).toEqual({ '0': '0', [FINISH_REASON_KEY]: 'end_turn' })
+        })
     })
 })

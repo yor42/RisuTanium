@@ -12,6 +12,7 @@ import { language } from "src/lang";
 import { fillLang } from "src/lang/fill";
 import { addFetchLog } from "src/ts/globalApi.svelte"
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from './request'
+import { FINISH_REASON_KEY, finishReasonOf } from './finishReason'
 import { applyAdditionalParameters, applyParameters, requestAdditionalParameters, type LLMParameter } from './shared'
 import { notifyBodyInterceptors } from "./bodyInterceptors"
 import { isSecretRef } from "src/ts/secretRef"
@@ -815,6 +816,13 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         }
     } catch (error) {}
 
+    // The last item that names a finish reason ends the reply, as the last stream line does.
+    const reasonItems:{candidates?:{finishReason?:unknown}[]}[] = Array.isArray(resData) ? resData : [resData]
+    let lastFinishReason: string | undefined
+    for(const item of reasonItems){
+        lastFinishReason = finishReasonOf(item?.candidates?.[0]?.finishReason) ?? lastFinishReason
+    }
+
     const calls: GeminiFunctionCall[] = []
     for (const p of parts) {
         if (p?.functionCall) {
@@ -971,7 +979,8 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         } else if(resRec.type === 'success'){
             return {
                 type: 'success',
-                result: result + '\n\n' + resRec.result
+                result: result + '\n\n' + resRec.result,
+                finishReason: resRec.finishReason
             }
         }
         
@@ -991,7 +1000,8 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
     console.log(result)
     return {
         type: 'success',
-        result: result
+        result: result,
+        finishReason: lastFinishReason
     }
 }
 
@@ -1256,9 +1266,14 @@ function wrapToolStream(
                 
                 lastValue = value
 
-                controller.enqueue({
+                const display: StreamResponseChunk = {
                     "0": composeGeminiDisplay({ content, thoughts, lastThought }, rule.streamThoughts, prefix)
-                })
+                }
+                const finishReason = finishReasonOf(value[FINISH_REASON_KEY])
+                if(finishReason !== undefined){
+                    display[FINISH_REASON_KEY] = finishReason
+                }
+                controller.enqueue(display)
             }
         }
     })

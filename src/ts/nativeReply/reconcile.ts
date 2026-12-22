@@ -29,6 +29,8 @@ export interface RecoveredReplyInput {
     blob: ReplyBlob
     /** The finished text: parsed, escaped, replaced and trimmed. */
     text: string
+    /** The provider's stop reason the body carries; absent when it has none. */
+    stopReason?: string
 }
 
 /**
@@ -46,6 +48,8 @@ export interface RecoveredStreamInput {
     how: 'finished' | 'failed'
     /** The thought signatures the replay collected; only a Gemini replay has any. */
     signatures: GeminiSignatureRecord[]
+    /** The stop reason the replay read; the apply records it only for a whole body. */
+    stopReason?: string
 }
 
 /**
@@ -63,11 +67,11 @@ export interface ReconcileDeps {
     /** Queues a note the person closes. */
     notice(text: string): void
     notes: ReconcileNotes
-    /** The text of a finished body as the live request would have produced it; null when there is none. */
-    recoverText(listing: ReplyListing, blob: ReplyBlob, bodyText: string): Promise<string | null>
+    /** The text of a finished body as the live request would have produced it, with its stop reason when it reads one; null when there is no text. */
+    recoverText(listing: ReplyListing, blob: ReplyBlob, bodyText: string): Promise<string | RecoveredBody | null>
     apply(input: RecoveredReplyInput): Promise<ApplyOutcome>
     /** Reads the bytes of a recorded stream through the transform the live request used; `modelText` is empty when they hold no reply. */
-    replayStream(blob: StreamReplyBlob, bytes: Uint8Array, complete: boolean): Promise<{ modelText: string, meter: UsageMeterState, signatures: GeminiSignatureRecord[] }>
+    replayStream(blob: StreamReplyBlob, bytes: Uint8Array, complete: boolean): Promise<{ modelText: string, meter: UsageMeterState, signatures: GeminiSignatureRecord[], stopReason?: string }>
     /** Applies a replayed stream record: upgrades an interrupted message, appends an absent one, or holds a present one. */
     applyStream(input: RecoveredStreamInput): Promise<ApplyOutcome>
     /** Settles the usage of a reply that is parked instead of applied; the apply settles its own. */
@@ -190,6 +194,25 @@ export async function recoveredText(
     blob: ReplyBlob,
     tools: RecoverTools,
 ): Promise<string | null> {
+    return (await recoveredReply(status, bodyText, blob, tools))?.text ?? null
+}
+
+/** A recovered body's finished text and the stop reason the live parser reads from it, when it reads one. */
+export interface RecoveredBody {
+    text: string
+    stopReason?: string
+}
+
+/**
+ * `recoveredText` with the stop reason of the same parse: the finish reason of a single-text body, none for a multiline
+ * one, as the live request stores a reason only for a single-text success.
+ */
+export async function recoveredReply(
+    status: number | undefined,
+    bodyText: string,
+    blob: ReplyBlob,
+    tools: RecoverTools,
+): Promise<RecoveredBody | null> {
     const parse = blob.parse
     if (parse.kind !== 'openai-chat') {
         // A stream record is read by the stream path; its body is never sniffed as a JSON body.
@@ -211,10 +234,12 @@ export async function recoveredText(
     }
     let text: string
     let single: boolean
+    let stopReason: string | undefined
     try {
         const parsed = parseOpenAIChatBody(data, parse, tools.subject)
         single = parsed.type !== 'multiline'
         text = parsed.type === 'multiline' ? (parsed.result[0]?.[1] ?? '') : parsed.result
+        stopReason = parsed.type === 'success' ? parsed.finishReason : undefined
     } catch {
         return null
     }
@@ -226,7 +251,10 @@ export async function recoveredText(
         text = await tools.replacers(text)
     }
     text = text.trim()
-    return text === '' ? null : text
+    if (text === '') {
+        return null
+    }
+    return stopReason === undefined ? { text } : { text, stopReason }
 }
 
 /** The chat a listed record replies into, from its ticket blob; null when the listing has no readable blob. */
@@ -300,7 +328,7 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
         }
     }
 
-    async function placeFinished(listing: ReplyListing, blob: ReplyBlob, text: string, items: ParkedReply[]): Promise<void> {
+    async function placeFinished(listing: ReplyListing, blob: ReplyBlob, text: string, stopReason: string | undefined, items: ParkedReply[]): Promise<void> {
         const key = listing.key
         const state = await settleTarget(blob, key)
         switch (state.kind) {
@@ -318,7 +346,7 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
                 await consumeReply(key)
                 return
             case 'ok': {
-                const outcome = await deps.apply({ key, blob, text })
+                const outcome = await deps.apply(stopReason === undefined ? { key, blob, text } : { key, blob, text, stopReason })
                 if (outcome === 'retired') {
                     await dropRetired(key)
                     return
@@ -381,7 +409,7 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
         }
         // The live request keeps a stream only for status 200, not any 2xx; a partial implies it.
         const readable = !complete || listing.status === undefined || listing.status === 200
-        let replayed: { modelText: string, meter: UsageMeterState, signatures: GeminiSignatureRecord[] } | null = null
+        let replayed: { modelText: string, meter: UsageMeterState, signatures: GeminiSignatureRecord[], stopReason?: string } | null = null
         if (readable) {
             try {
                 replayed = await deps.replayStream(blob, bytes, complete)
@@ -451,6 +479,7 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
                     meter: replayed.meter,
                     how,
                     signatures: replayed.signatures,
+                    stopReason: replayed.stopReason,
                 })
                 if (outcome === 'retired') {
                     await dropRetired(key)
@@ -526,7 +555,15 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
             console.error(error)
             return
         }
-        const text = await deps.recoverText(listing, blob, bodyText)
+        const recovered = await deps.recoverText(listing, blob, bodyText)
+        let text: string | null = null
+        let stopReason: string | undefined
+        if (typeof recovered === 'string') {
+            text = recovered
+        } else if (recovered !== null) {
+            text = recovered.text
+            stopReason = recovered.stopReason
+        }
         if (text === null) {
             if (listing.parked) {
                 // Discard is the person's act: a parked record that no longer reads as text stays parked and is reported.
@@ -541,7 +578,7 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
             await queueParked(listing, blob, text, items)
             return
         }
-        await placeFinished(listing, blob, text, items)
+        await placeFinished(listing, blob, text, stopReason, items)
     }
 
     async function pass(): Promise<void> {

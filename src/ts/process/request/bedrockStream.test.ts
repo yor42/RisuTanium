@@ -259,6 +259,23 @@ describe('Bedrock streaming request', () => {
         expect(values[values.length - 1]).toBe('ok')
     })
 
+    test('the last chunk carries the stop reason of the message_delta frame', async () => {
+        const cutOff = join([
+            chunk({ type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 5 } }),
+            chunk({ type: 'message_stop' }),
+        ])
+        fetchNativeMock.mockResolvedValueOnce(chunkedResponse(join([start(), textDelta('Hi'), cutOff]), 33))
+        const response = await ask()
+        const reader = (response as { result: ReadableStream<Record<string, string>> }).result.getReader()
+        let last: Record<string, string> | undefined
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) { break }
+            last = value
+        }
+        expect(last).toEqual({ '0': 'Hi', __finish_reason: 'max_tokens' })
+    })
+
     test('a stop before the read ends the stream without error', async () => {
         const controller = new AbortController()
         fetchNativeMock.mockResolvedValueOnce(chunkedResponse(join([start(), textDelta('a'), end()]), 10))
