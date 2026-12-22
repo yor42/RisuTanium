@@ -52,3 +52,23 @@ Both E3 and E2 start only after the maintainer is asked (MC-3621).
 
 ### E2 (#2376: built-in record, seeding, default selection)
 Unchanged from SIZING.md section 4 row E2; it waits for #2366 and #2344 to merge. No dependency on E1 beyond the shared `toolCapability.ts` rows.
+
+---
+
+# Iris v2 unified design pass (#2374, #2375, #2376; tracker #2377), docs-only PR `claude/irisv2-design`
+
+## Done
+- `Agents/stages/2374/DESIGN.md` (revision 6): the remaining Iris v2 work as nine engine stages, the Hybrid plugin-model stage H-P3, two UI sessions and three follow-ups, each with mechanism, files, persisted-format impact, acceptance, R/C/D tests with mutants and failure scenarios (S11..S20). Gate reports in `Agents/stages/2374/design-gate/`.
+- Maintainer rulings (all via AskUserQuestion, 2026-12-22): MC-14710..14719 and overflow entries irisv2-P1..P11 in `Agents/mc/irisv2-design.md` (the block was full; lane A assigns IDs to the overflow entries at fold). Scope cuts: irisv2-P6 (remembered grants), irisv2-P9 (scheduled plugin runs), irisv2-P11 (markup disclosure list).
+- Build issues filed: H-P3 #2637, #2638 (follow-up), E4 #2639, E2a #2640, E3b #2641, E2b #2642, E5 #2643, E9 #2644, E6 #2645, E7 #2646, UI-1 #2647, UI-2 #2648, E8 #2649, #2650 and #2651 (follow-ups). The design PR closes #2374, #2375 and #2376 (lane A ruling 2026-12-22: a design ticket closes once it has become build tickets); #2377 and #2150 stay open.
+
+## Gates
+Gate 1 by fresh `opus-reviewer` rounds 1..6: REJECT x5 (9, 6, 1, 2, 1 substantive findings, each new and local), then [EDITORIAL] on revision 6 (editorial fix applied in section 17). Senior-advisor: REJECT (C1-C11), REJECT (3 items), [EDITORIAL] on revision 3; three-reject escalation (`advisor-esc.md`) gave the R3-S1 direction. The gate loop on the E4 markup classifier was ended by the maintainer scope cut irisv2-P11.
+
+## Key findings carried into the stages
+- Hybrid and the Iris sheet refuse plugin-added models today (`utilityRefusal`, `blockPlugins`); H-P3 lifts this for attended runs, and must merge before E8 and E2a.
+- The 13 `internal:risuai` write tools ship upstream and stay for module runs (MC-14714); E3b adds the guard that no assistant run advertises them.
+- Persisted cards store tool arguments plus a staleness fingerprint and rebuild through the validator (`prepareFieldChanges` does not re-check the field allow-list, S11).
+
+## Next
+Order (design section 16): H-P3 #2637 and E4 #2639 first (parallel); then E2a #2640 and E3b #2641 (E3b also waits for PR #2576); then E2b, E5, E9; then E6, E7, UI-1, UI-2; E8 last. Each Tier 2 stage gets its own designer plan, Gate 1 and Gate 2, and starts only after the maintainer is asked (MC-3621).
