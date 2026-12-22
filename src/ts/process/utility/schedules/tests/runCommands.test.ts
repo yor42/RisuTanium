@@ -830,7 +830,7 @@ describe('the read-only state (I6, A8)', () => {
                 expect(mine.caps).toEqual(theirs.caps)
                 expect([...mine.views.keys()]).toEqual([...theirs.views.keys()])
                 for (const [id, view] of theirs.views) {
-                    expect(mine.views.get(id)).toEqual({ armAt: view.arm?.at ?? null, entry: view.entry })
+                    expect(mine.views.get(id)).toEqual({ armAt: view.arm?.at ?? null, auth: { tools: false, files: false }, entry: view.entry })
                 }
             }
         }
@@ -846,7 +846,7 @@ describe('the read-only state (I6, A8)', () => {
         putFile(world, { v: 1, arms: { a1: makeArm(hash, 5) }, ledger: 'junk' })
         await compare()
         const mine = await readRunState(items)
-        expect(mine.ok && mine.views.get('a1')).toEqual({ armAt: 5, entry: 'opaque' })
+        expect(mine.ok && mine.views.get('a1')).toEqual({ armAt: 5, auth: { tools: false, files: false }, entry: 'opaque' })
     })
 })
 
@@ -983,7 +983,9 @@ describe('the listing (A1, A14, A15, E1)', () => {
     test('readRunFields reads the stored fields and refuses a damaged item', () => {
         expect(readRunFields(runRaw('r1', 'c1', { repeat: { kind: 'weekly', days: [2, 4] } }))).toEqual({
             id: 'r1', conversationId: 'c1', presetId: 'p1', text: 'Check the plants', h: 13, m: 0, repeat: { kind: 'weekly', days: [2, 4] },
+            tools: false, onException: 'deny',
         })
+        expect(readRunFields({ ...runRaw('r1', 'c1'), tools: true, onException: 'notify' })).toMatchObject({ tools: true, onException: 'notify' })
         expect(readRunFields({ ...runRaw('r1', 'c1'), run: 'x' })).toBeNull()
     })
 

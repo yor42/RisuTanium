@@ -11,6 +11,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import type { JsonObject } from 'src/ts/storage/blockFrame'
 import { DBState } from '../../../../stores.svelte'
 import { SCHEDULE_ACTIONS } from '../scheduleActions'
+import { runOnExceptionOf, runToolsOf } from '../scheduleRunRule'
 import { readSchedule, readSchedules, schedulesLeftOut } from '../scheduleList'
 import { createSchedule, setSchedulePaused, updateSchedule } from '../scheduleStore'
 
@@ -84,6 +85,40 @@ describe('the run rule', () => {
         const hostile = run()
         Object.defineProperty(hostile, 'run', { get() { throw new Error('boom') }, enumerable: true })
         expect(status(hostile)).toBe('inert')
+    })
+})
+
+describe('T3b-2 the tools and onException members', () => {
+    test.each<[string, Record<string, unknown>, 'deny' | 'skip' | 'notify']>([
+        ['onException absent', {}, 'deny'],
+        ['onException pause (a later build)', { onException: 'pause' }, 'deny'],
+        ['onException empty', { onException: '' }, 'deny'],
+        ['onException deny', { onException: 'deny' }, 'deny'],
+        ['onException skip', { onException: 'skip' }, 'skip'],
+        ['onException notify', { onException: 'notify' }, 'notify'],
+    ])('%s is readable and reads %s', (_name, extra, expected) => {
+        const raw = run(extra)
+        expect(status(raw)).toBe('readable')
+        expect(runOnExceptionOf(raw)).toBe(expected)
+    })
+
+    test.each<[string, Record<string, unknown>]>([
+        ['onException 1', { onException: 1 }],
+        ['onException null', { onException: null }],
+        ['onException an object', { onException: {} }],
+        ['tools false', { tools: false }],
+        ['tools the string true', { tools: 'true' }],
+        ['tools null', { tools: null }],
+        ['tools 1', { tools: 1 }],
+    ])('%s is inert', (_name, extra) => {
+        expect(status(run(extra))).toBe('inert')
+    })
+
+    test('tools true is readable and read as on; absent reads off; an unknown member stays readable', () => {
+        expect(status(run({ tools: true }))).toBe('readable')
+        expect(runToolsOf(run({ tools: true }))).toBe(true)
+        expect(runToolsOf(run())).toBe(false)
+        expect(status(run({ futureMember: { a: 1 } }))).toBe('readable')
     })
 })
 

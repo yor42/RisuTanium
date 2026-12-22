@@ -8,7 +8,9 @@ import type { ScheduleActionRule } from './scheduleActions'
  * `target` = `{kind:'utility', conversationId: non-empty string}`, `trigger` = `{kind:'wall', time:{h:0-23, m:0-59}, repeat}`
  * with `repeat.kind` `once` (`date` a real `YYYY-MM-DD`), `daily`, `weekdays` or `weekly` (`days` a non-empty array of distinct
  * integers 0-6, 0 = Sunday), and non-empty string `run.presetId` and `text`. Any other shape is inert, so a newer build's entry is
- * kept and never run. A member this build does not know never makes an entry inert. The rule never throws.
+ * kept and never run. Two optional members are checked when present: `tools` must be exactly `true` and `onException` a string
+ * (`deny`, `skip` or `notify`; any other string reads `deny`). A member this build does not know never makes an entry inert.
+ * The rule never throws.
  */
 
 function isObject(value: unknown): value is JsonObject {
@@ -54,6 +56,18 @@ function repeatReadable(repeat: unknown): boolean {
     }
 }
 
+export type ScheduleOnException = 'deny' | 'skip' | 'notify'
+
+/** Whether the entry is marked to use tools. Only the exact `true` counts; the rule has made any other value inert. */
+export function runToolsOf(raw: JsonObject): boolean {
+    return raw.tools === true
+}
+
+/** What a refused tool step does: `skip` and `notify` as stored, every other value (absent, unknown string) is `deny`. */
+export function runOnExceptionOf(raw: JsonObject): ScheduleOnException {
+    return raw.onException === 'skip' || raw.onException === 'notify' ? raw.onException : 'deny'
+}
+
 export const runRule: ScheduleActionRule = {
     read(raw: JsonObject): 'readable' | 'inert' {
         try {
@@ -66,6 +80,12 @@ export const runRule: ScheduleActionRule = {
                 return 'inert'
             }
             if (!isObject(run) || !isNonEmptyString(run.presetId) || !isNonEmptyString(raw.text)) {
+                return 'inert'
+            }
+            if (Object.hasOwn(raw, 'tools') && raw.tools !== true) {
+                return 'inert'
+            }
+            if (Object.hasOwn(raw, 'onException') && typeof raw.onException !== 'string') {
                 return 'inert'
             }
             return 'readable'

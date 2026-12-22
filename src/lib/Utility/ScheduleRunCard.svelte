@@ -4,14 +4,18 @@
     import { createRun, editRun, prepareRun, type RunFields, type RunInput, type RunRepeatInput } from 'src/ts/process/utility/schedules/runCommands'
     import { failureText } from 'src/ts/process/utility/schedules/runCopy'
     import { SCHEDULE_TEXT_MAX_CODE_POINTS, type ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
+    import type { ScheduleOnException } from 'src/ts/process/utility/schedules/scheduleRunRule'
+    import type { ScheduleArmAuth } from 'src/ts/process/utility/schedules/scheduleState'
+    import { fileOperationLimits, fileOperationsAvailable, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
     import Button from '../UI/GUI/Button.svelte'
+    import CheckInput from '../UI/GUI/CheckInput.svelte'
     import WeekStrip from './WeekStrip.svelte'
 
     interface Props {
         /** The saved Utility or Hybrid conversation a new run belongs to. */
         conversationId: string
         /** Set to edit a run, or to turn it on again with its stored fields; `fields` then holds what it says now. */
-        editing?: { view: ScheduleView, fields: RunFields }
+        editing?: { view: ScheduleView, fields: RunFields, auth?: ScheduleArmAuth }
         onclose: () => void
         /** Called once after a save, before the card closes. */
         onsaved?: () => void
@@ -57,10 +61,29 @@
     let limits = $state('')
     let count = $derived([...text].length)
 
+    // Tool authority. `toolHost` is null until the seam has answered; Save waits for it. The full controls need a tool host and a
+    // conversation with an assistant; elsewhere an item already marked `tools` shows one switch that can only be turned off.
+    function startAuthority(): { tools: boolean, files: boolean, onException: ScheduleOnException } {
+        return { tools: editing?.fields.tools ?? false, files: editing?.auth?.files ?? false, onException: editing?.fields.onException ?? 'deny' }
+    }
+    const authorityStart = startAuthority()
+    const markedAtOpen = authorityStart.tools
+    let toolHost = $state<boolean | null>(null)
+    let assistantName = $state<string | null>(null)
+    let previewOk = $state(false)
+    let tools = $state(authorityStart.tools)
+    let files = $state(authorityStart.files)
+    let onException = $state<ScheduleOnException>(authorityStart.onException)
+    let filesLimits = $state('')
+    const EXCEPTIONS: ScheduleOnException[] = ['deny', 'skip', 'notify']
+    let fullControls = $derived(toolHost === true && assistantName !== null)
+    let offSwitch = $derived(toolHost !== null && !fullControls && markedAtOpen)
+
     // The preset line is what Save will store now, so it is read for a new run, an edit and Turn on again alike.
     $effect(() => {
         const id = conversationId
         let current = true
+        const hostAnswer = scheduleToolHost().catch(() => false)
         void prepareRun(id).then((prepared) => {
             if (!current) {
                 return
@@ -68,16 +91,60 @@
             if (prepared.ok === false) {
                 runsWith = ''
                 limits = ''
+                assistantName = null
+                previewOk = false
                 error = failureText(prepared)
                 return
             }
             runsWith = language.scheduledRuns.runsWith(prepared.presetName)
             limits = language.scheduledRuns.limitsInForce(prepared.caps.replyTokens, prepared.caps.minutes)
+            assistantName = prepared.assistantName ?? null
+            previewOk = true
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the preset:', caught)
+        }).then(async () => {
+            const host = await hostAnswer
+            if (current) {
+                toolHost = host
+            }
         })
         return () => { current = false }
     })
+
+    $effect(() => {
+        if (!fullControls || !fileOperationsAvailable()) {
+            filesLimits = ''
+            return
+        }
+        let current = true
+        void fileOperationLimits().then((found) => {
+            if (current) {
+                filesLimits = language.scheduledRuns.cardFilesLimits(found.changes, found.megabytes)
+            }
+        }).catch((caught) => {
+            console.error('Scheduled runs: The card could not read the file limits:', caught)
+        })
+        return () => { current = false }
+    })
+
+    function exceptionLabel(value: ScheduleOnException): string {
+        switch (value) {
+            case 'deny': return language.scheduledRuns.cardExceptionDeny
+            case 'skip': return language.scheduledRuns.cardExceptionSkip
+            case 'notify': return language.scheduledRuns.cardExceptionNotify
+        }
+    }
+
+    /** The authority this card sets: the full controls, or the removal of `tools` once the single switch was turned off; else none. */
+    function authorityInput(): RunInput['authority'] {
+        if (fullControls) {
+            return { tools, files: tools && files && fileOperationsAvailable(), onException }
+        }
+        if (offSwitch && !tools) {
+            return { tools: false, files: false, onException: 'deny' }
+        }
+        return undefined
+    }
 
     function toggleDay(day: number): void {
         days = days.includes(day) ? days.filter((candidate) => candidate !== day) : [...days, day].sort((a, b) => a - b)
@@ -116,6 +183,10 @@
             return
         }
         const input: RunInput = { text, h: Number(match[1]), m: Number(match[2]), repeat }
+        const authority = authorityInput()
+        if (authority !== undefined) {
+            input.authority = authority
+        }
         busy = true
         error = ''
         try {
@@ -199,11 +270,46 @@
             <span>{limits}</span>
         </div>
     {/if}
+    {#if fullControls}
+        <div class="flex flex-col gap-1" data-testid="schedule-run-tools">
+            <CheckInput bind:check={tools} name={language.scheduledRuns.cardToolsLabel} />
+            <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-note">{language.scheduledRuns.cardToolsNote(assistantName ?? '')}</span>
+        </div>
+        <div class="flex flex-col gap-1" role="radiogroup" aria-labelledby="{uid}-exceptions" data-testid="schedule-run-exceptions">
+            <span id="{uid}-exceptions" class="text-textcolor2">{language.scheduledRuns.cardExceptionLabel}</span>
+            <div class="flex flex-wrap gap-2">
+                {#each EXCEPTIONS as value (value)}
+                    <label class="relative flex min-h-11 items-center {tools ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}">
+                        <input class="peer sr-only" type="radio" name="{uid}-exception" value={value} disabled={!tools} data-testid="schedule-run-exception-{value}" bind:group={onException} />
+                        <span class="flex min-h-11 items-center rounded-md border border-darkborderc px-3 risu-focus-ring-peer {onException === value ? 'bg-selected text-textcolor' : 'bg-darkbutton text-textcolor2'}">{exceptionLabel(value)}</span>
+                    </label>
+                {/each}
+            </div>
+        </div>
+        {#if fileOperationsAvailable()}
+            <div class="flex flex-col gap-1" data-testid="schedule-run-files">
+                <CheckInput bind:check={files} name={language.scheduledRuns.cardFilesLabel} disabled={!tools} />
+                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardFilesNote(assistantName ?? '')}</span>
+                {#if tools && files && filesLimits !== ''}
+                    <span class="text-sm text-textcolor2" data-testid="schedule-run-files-limits">{filesLimits}</span>
+                {/if}
+            </div>
+        {/if}
+    {:else if offSwitch}
+        <div class="flex flex-col gap-1" data-testid="schedule-run-tools-off">
+            <CheckInput bind:check={tools} name={language.scheduledRuns.cardToolsOffLabel} disabled={!tools} />
+            {#if toolHost === false}
+                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardToolsOffNote}</span>
+            {:else if previewOk}
+                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardToolsOffNoteNoAssistant}</span>
+            {/if}
+        </div>
+    {/if}
     {#if error !== ''}
         <p id="{uid}-error" class="text-draculared" role="alert" data-testid="schedule-run-error">{error}</p>
     {/if}
     <div class="flex flex-wrap gap-2">
-        <Button className="min-h-11" disabled={busy} onclick={() => { void save() }}>{language.scheduledRuns.cardSave}</Button>
+        <Button className="min-h-11" disabled={busy || toolHost === null} onclick={() => { void save() }}>{language.scheduledRuns.cardSave}</Button>
         <Button className="min-h-11" styled="outlined" onclick={onclose}>{language.scheduledRuns.cardCancel}</Button>
     </div>
 </div>

@@ -93,6 +93,24 @@ describe('isArmed and makeArm', () => {
         expect(isArmed(arm, 'abd')).toBe(false)
     })
 
+    test('T3b-9 makeArm writes auth only with tools on, and files only then; the arm with auth is armed as without', () => {
+        expect(makeArm('abc', 10, { tools: true, files: true })).toEqual({ hv: 1, hash: 'abc', at: 10, auth: { tools: true, files: true } })
+        expect(makeArm('abc', 10, { tools: true, files: false })).toEqual({ hv: 1, hash: 'abc', at: 10, auth: { tools: true, files: false } })
+        expect(makeArm('abc', 10, { tools: false, files: true })).toEqual({ hv: 1, hash: 'abc', at: 10 })
+        expect(makeArm('abc', 10, undefined)).toEqual({ hv: 1, hash: 'abc', at: 10 })
+        expect(isArmed(makeArm('abc', 10, { tools: true, files: true }), 'abc')).toBe(true)
+        expect(isArmed(makeArm('abc', 10, { tools: true, files: true }), 'abd')).toBe(false)
+    })
+
+    test('T3b-1 the hash of a definition without the members is unchanged, and each member changes it', async () => {
+        const base = { v: 1, id: 'r', action: 'run', text: 'hi' }
+        const golden = '{"hv":1,"item":{"action":"run","id":"r","text":"hi","v":1}}'
+        expect(await scheduleArmHash(base)).toBe(sha(golden))
+        const withTools = await scheduleArmHash({ ...base, tools: true, onException: 'deny' })
+        expect(withTools).not.toBe(sha(golden))
+        expect(withTools).not.toBe(await scheduleArmHash({ ...base, tools: true, onException: 'skip' }))
+    })
+
     test('a null hash, another hv, a non-finite at and a non-arm read unarmed', () => {
         expect(isArmed({ hv: 1, hash: 'abc', at: 1 }, null)).toBe(false)
         expect(isArmed({ hv: 1, hash: null, at: 1 }, null)).toBe(false)

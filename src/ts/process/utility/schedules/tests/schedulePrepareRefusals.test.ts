@@ -300,6 +300,16 @@ describe('A2-T1 the refusals, one row each', () => {
         expect(await prepare()).toEqual(final('needs-tools'))
     })
 
+    test('T3b-10b tools-marked: an armed tools item is refused before any preview or key read; without the member it prepares', async () => {
+        await ready({ itemExtra: { tools: true, onException: 'skip' } })
+        rig.request.mockClear()
+        expect(await prepare()).toEqual(final('tools-marked'))
+        expect(rig.request).not.toHaveBeenCalled()
+        expect(isTransientRefusal('tools-marked')).toBe(false)
+        await ready()
+        expect((await prepare()).ok).toBe(true)
+    })
+
     test('header-control: CR, LF, NUL, DEL, a bad name, a reserved name', async () => {
         await ready()
         for (const edit of [

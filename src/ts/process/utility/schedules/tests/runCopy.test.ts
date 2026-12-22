@@ -10,7 +10,7 @@ import type { RunFailureReason } from '../runCommands'
 import type { PrepareRefusal } from '../scheduledRequestRest'
 import {
     capLabel, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, groupTitle, lastLine, nextLine,
-    noticeName, outcomeHeadline, outcomesSummary, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
+    noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
     runnerStatusText, weekdayLabel,
 } from '../runCopy'
 
@@ -60,7 +60,7 @@ const PREPARE_REASONS: Record<PrepareRefusal, string> = {
     'secret-ref': 'key', 'key-unknown': 'key', 'key-not-wrapped': 'key', 'key-reentry': 'key', 'multi-line-key': 'key',
     'key-mismatch': 'key', 'placement': 'key', 'tripwire': 'key',
     'format': 'connection', 'vertex': 'connection', 'bedrock': 'connection', 'http': 'connection', 'needs-plugin': 'page-only',
-    'needs-tools': 'connection', 'header-control': 'connection',
+    'needs-tools': 'connection', 'header-control': 'connection', 'tools-marked': 'tools',
     'too-large': 'too-large', 'conversation': 'conversation',
     'stamp-unknown': 'generic', 'ledger-unreadable': 'generic', 'prepare-threw': 'generic', 'key-pending': 'generic',
     'key-unavailable': 'generic', 'key-changed': 'generic',
@@ -75,6 +75,19 @@ describe('notice copy', () => {
     test('T8 a reason from a newer build, or an inherited property name, is generic', () => {
         expect(prepareGroupOf('from-a-newer-build')).toBe('generic')
         expect(prepareGroupOf('constructor')).toBe('generic')
+    })
+
+    test('T3b-33 a tools-marked refusal has its own group and words; needs-tools keeps the connection words; the skip headline names the remedy', () => {
+        expect(prepareGroupOf('tools-marked')).toBe('tools')
+        expect(prepareRefusedText('tools')).toBe(language.scheduledRuns.prepareRefusedTools)
+        expect(prepareRefusedText('tools')).not.toBe(prepareRefusedText('generic'))
+        expect(prepareRefusedText('tools')).not.toBe(prepareRefusedText('connection'))
+        expect(prepareGroupOf('needs-tools')).toBe('connection')
+        expect(outcomeHeadlineFor('skipped', 'tools-marked')).toBe(language.scheduledRuns.outcomeSkippedTools)
+        expect(outcomeHeadlineFor('skipped', 'tools-marked')).not.toBe(outcomeHeadline('skipped'))
+        expect(outcomeHeadlineFor('missed', 'tools-marked')).toBe(outcomeHeadline('missed'))
+        expect(language.scheduledRuns.outcomeSkippedTools).toContain('Use tools')
+        expect(language.scheduledRuns.prepareRefusedTools).toContain('Use tools')
     })
 
     test('S4 the six groups and the outcome states each have their own words, and the page-only group says the schedule needs the app open', () => {

@@ -42,7 +42,7 @@ import { beginRestoreRun } from '../../../../drive/restoreInProgress'
 import { abortAllUtilityRuns, startUtilityRun, utilityRunLive } from '../../utilityRuns.svelte'
 import { readSchedules, type ScheduleView } from '../scheduleList'
 import { setSchedulePaused, updateSchedule } from '../scheduleStore'
-import { createScheduledRunner, SCHEDULE_GRACE_MS } from '../scheduledRun'
+import { createScheduledRunner, SCHEDULE_GRACE_MS, type ScheduledRunSeams } from '../scheduledRun'
 import { disarmSchedulesForRestore } from '../scheduleRestoreClear'
 import { DBState } from '../../../../stores.svelte'
 import { CONVERSATION_ID, ITEM_ID, NOW, SLOT, SLOT_AT, flush, setup, until, streamOf, type Harness } from './scheduledRunHarness'
@@ -143,6 +143,45 @@ describe('T10-T13: static preconditions, grace and waits', () => {
         h.clock.now = SLOT_AT + SCHEDULE_GRACE_MS + 60_000
         await h.runner.trigger()
         expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'needs-confirmation' })
+    })
+
+    test('T3b-10 an armed tools item is skipped tools-marked at its slot before the claim and reported; the same item without tools runs', async () => {
+        h = await setup({ itemExtra: { tools: true, onException: 'deny' } })
+        reply()
+        const claim = vi.spyOn(h.port, 'claim')
+        await h.runner.trigger()
+        expect(claim).not.toHaveBeenCalled()
+        expect(rig.request).not.toHaveBeenCalled()
+        expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'tools-marked' })
+        expect(h.reports()).toMatchObject([{ state: 'skipped', reason: 'tools-marked' }])
+        h.runner.stop()
+        h = await setup()
+        reply()
+        await h.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+    })
+
+    test('T3b-10 an unarmed tools item reports tools-marked, not needs-confirmation, and stays skipped past the grace', async () => {
+        h = await setup({ armed: false, itemExtra: { tools: true } })
+        h.clock.now = SLOT_AT + SCHEDULE_GRACE_MS + 60_000
+        await h.runner.trigger()
+        expect(rig.request).not.toHaveBeenCalled()
+        expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'tools-marked' })
+    })
+
+    test('T3b-10 a runner with the server runner seam does not skip a tools item as tools-marked', async () => {
+        h = await setup({ itemExtra: { tools: true } })
+        reply()
+        const node: NonNullable<ScheduledRunSeams['nodeRunner']> = {
+            append: async () => ({ status: 200, code: null }),
+            outboxFull: async () => false,
+            restoreGen: async () => 0,
+            baselineStamp: () => ({ known: true, stamp: 'stamp-1' }),
+        }
+        const runner = createScheduledRunner({ ...h.seams, nodeRunner: node, storeKind: async () => 'node' })
+        await runner.trigger()
+        runner.stop()
+        expect(h.ledger()?.reason).not.toBe('tools-marked')
     })
 
     test('a conversation that is gone is skipped: conversation', async () => {

@@ -15,8 +15,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { RunFailureReason, RunFields } from '../../ts/process/utility/schedules/runCommands'
 import type { ScheduleView } from '../../ts/process/utility/schedules/scheduleList'
 
-const mocks = vi.hoisted(() => ({ alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+    alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(),
+    scheduleToolHost: vi.fn(), fileOperationsAvailable: vi.fn(), fileOperationLimits: vi.fn(),
+}))
 vi.mock('../../ts/alert', () => ({ alertToast: mocks.alertToast }))
+vi.mock('../../ts/process/utility/schedules/scheduleToolHost', () => ({
+    scheduleToolHost: mocks.scheduleToolHost, fileOperationsAvailable: mocks.fileOperationsAvailable, fileOperationLimits: mocks.fileOperationLimits,
+}))
 vi.mock('../../ts/process/utility/schedules/runCommands', () => ({ createRun: mocks.createRun, editRun: mocks.editRun, prepareRun: mocks.prepareRun }))
 
 import { language } from '../../lang'
@@ -34,7 +40,7 @@ async function settle(): Promise<void> {
     }
 }
 
-async function open(props: { conversationId?: string, editing?: { view: ScheduleView, fields: RunFields } } = {}): Promise<{ root: HTMLElement, onclose: ReturnType<typeof vi.fn>, onsaved: ReturnType<typeof vi.fn> }> {
+async function open(props: { conversationId?: string, editing?: { view: ScheduleView, fields: RunFields, auth?: { tools: boolean, files: boolean } } } = {}): Promise<{ root: HTMLElement, onclose: ReturnType<typeof vi.fn>, onsaved: ReturnType<typeof vi.fn> }> {
     const onclose = vi.fn()
     const onsaved = vi.fn()
     const target = document.createElement('div')
@@ -73,7 +79,10 @@ beforeEach(() => {
     vi.clearAllMocks()
     mocks.createRun.mockResolvedValue({ ok: true, id: 'r1', armed: true })
     mocks.editRun.mockResolvedValue({ ok: true, armed: true })
-    mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps })
+    mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: null })
+    mocks.scheduleToolHost.mockResolvedValue(false)
+    mocks.fileOperationsAvailable.mockReturnValue(false)
+    mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
 })
 
 afterEach(() => {
@@ -329,5 +338,213 @@ describe('the busy guard', () => {
         expect(saveButton(root).disabled).toBe(false)
         await save(root)
         expect(mocks.createRun).toHaveBeenCalledTimes(2)
+    })
+})
+
+describe('T3b-14 the tool switches', () => {
+    const view = { status: 'readable', raw: {}, index: 4, envelope: {} } as unknown as ScheduleView
+    const fields: RunFields = { id: 'r9', conversationId: 'conv-1', presetId: 'p1', text: 'Old text', h: 7, m: 0, repeat: { kind: 'daily' } }
+    const toolsFields: RunFields = { ...fields, tools: true, onException: 'skip' }
+    const switchOf = (root: HTMLElement, testid: string): HTMLInputElement | null => root.querySelector<HTMLInputElement>(`[data-testid="${testid}"] input[type="checkbox"]`)
+    const exception = (root: HTMLElement, value: string): HTMLInputElement => root.querySelector<HTMLInputElement>(`[data-testid="schedule-run-exception-${value}"]`)!
+    const toolHost = (assistantName: string | null = 'Ada'): void => {
+        mocks.scheduleToolHost.mockResolvedValue(true)
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName })
+    }
+    const toggle = async (input: HTMLInputElement): Promise<void> => {
+        input.click()
+        await settle()
+    }
+
+    test('a page that is no tool host shows no switch and Save sends exactly the input of before', async () => {
+        const { root } = await open()
+        for (const id of ['schedule-run-tools', 'schedule-run-exceptions', 'schedule-run-files', 'schedule-run-tools-off']) {
+            expect(root.querySelector(`[data-testid="${id}"]`)).toBeNull()
+        }
+        fill(root, { text: 'x', time: '08:05' })
+        await save(root)
+        expect(Object.keys(mocks.createRun.mock.calls[0][0]).sort()).toEqual(['conversationId', 'h', 'm', 'repeat', 'text'])
+    })
+
+    test('a page that is no tool host shows no switch even when the conversation has an assistant', async () => {
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada' })
+        const { root } = await open()
+        expect(root.querySelector('[data-testid="schedule-run-tools"]')).toBeNull()
+        expect(root.querySelector('[data-testid="schedule-run-exceptions"]')).toBeNull()
+        fill(root, { text: 'x', time: '08:05' })
+        await save(root)
+        expect(mocks.createRun.mock.calls[0][0]).not.toHaveProperty('authority')
+    })
+
+    test('a tool host with no assistant shows no switch for a run without tools', async () => {
+        toolHost(null)
+        const { root } = await open()
+        expect(root.querySelector('[data-testid="schedule-run-tools"]')).toBeNull()
+        expect(root.querySelector('[data-testid="schedule-run-tools-off"]')).toBeNull()
+        fill(root, { text: 'x', time: '08:05' })
+        await save(root)
+        expect(mocks.createRun.mock.calls[0][0]).not.toHaveProperty('authority')
+    })
+
+    test('Save stays disabled until the seam has answered, then is enabled', async () => {
+        let answer: (value: boolean) => void = () => {}
+        mocks.scheduleToolHost.mockReturnValue(new Promise<boolean>((resolve) => { answer = resolve }))
+        const { root } = await open()
+        expect(saveButton(root).disabled).toBe(true)
+        answer(false)
+        await settle()
+        expect(saveButton(root).disabled).toBe(false)
+    })
+
+    test('a throwing seam answers false and enables Save', async () => {
+        mocks.scheduleToolHost.mockRejectedValue(new Error('no store'))
+        const { root } = await open()
+        expect(saveButton(root).disabled).toBe(false)
+        expect(root.querySelector('[data-testid="schedule-run-tools"]')).toBeNull()
+    })
+
+    test('a tool host with an assistant shows the switch with the assistant named, and the exception options disabled while tools is off', async () => {
+        toolHost()
+        const { root } = await open()
+        expect(switchOf(root, 'schedule-run-tools')!.checked).toBe(false)
+        expect(root.querySelector('[data-testid="schedule-run-tools-note"]')!.textContent).toBe(
+            'Nobody is present when it runs. It uses the tool permissions Ada has in its settings on this server. A restore clears these permissions, and the run stays off until you turn it on again.',
+        )
+        expect(text.cardToolsNote('Ada')).toContain('Ada')
+        for (const value of ['deny', 'skip', 'notify']) {
+            expect(exception(root, value).disabled).toBe(true)
+        }
+        expect(root.querySelector('[data-testid="schedule-run-files"]')).toBeNull()
+        fill(root, { text: 'x', time: '08:05' })
+        await save(root)
+        expect(mocks.createRun).toHaveBeenCalledTimes(1)
+        expect(mocks.createRun.mock.calls[0][0].authority).toEqual({ tools: false, files: false, onException: 'deny' })
+    })
+
+    test('turning tools on and picking notify sends that authority once', async () => {
+        toolHost()
+        const { root } = await open()
+        await toggle(switchOf(root, 'schedule-run-tools')!)
+        expect(exception(root, 'notify').disabled).toBe(false)
+        await toggle(exception(root, 'notify'))
+        fill(root, { text: 'x', time: '08:05' })
+        await save(root)
+        expect(mocks.createRun).toHaveBeenCalledTimes(1)
+        expect(mocks.createRun.mock.calls[0][0].authority).toEqual({ tools: true, files: false, onException: 'notify' })
+    })
+
+    test('File operations is absent while the seam says unavailable and sends files false', async () => {
+        toolHost()
+        const { root } = await open()
+        await toggle(switchOf(root, 'schedule-run-tools')!)
+        expect(root.querySelector('[data-testid="schedule-run-files"]')).toBeNull()
+        fill(root, { text: 'x', time: '08:05' })
+        await save(root)
+        expect(mocks.createRun.mock.calls[0][0].authority.files).toBe(false)
+    })
+
+    test('File operations, when available, is disabled while tools is off, states the limits when on, and tools off sends files false', async () => {
+        toolHost()
+        mocks.fileOperationsAvailable.mockReturnValue(true)
+        mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
+        const { root } = await open()
+        expect(switchOf(root, 'schedule-run-files')!.disabled).toBe(true)
+        await toggle(switchOf(root, 'schedule-run-tools')!)
+        expect(switchOf(root, 'schedule-run-files')!.disabled).toBe(false)
+        expect(root.querySelector('[data-testid="schedule-run-files-limits"]')).toBeNull()
+        await toggle(switchOf(root, 'schedule-run-files')!)
+        expect(root.querySelector('[data-testid="schedule-run-files-limits"]')!.textContent).toBe(text.cardFilesLimits(20, 5))
+        fill(root, { text: 'x', time: '08:05' })
+        await save(root)
+        expect(mocks.createRun.mock.calls[0][0].authority).toEqual({ tools: true, files: true, onException: 'deny' })
+        mocks.createRun.mockClear()
+        await toggle(switchOf(root, 'schedule-run-tools')!)
+        await save(root)
+        expect(mocks.createRun.mock.calls[0][0].authority).toEqual({ tools: false, files: false, onException: 'deny' })
+    })
+
+    test('the file limits line is singular for one change', () => {
+        expect(text.cardFilesLimits(1, 5)).toContain('1 file change per run')
+        expect(text.cardFilesLimits(2, 5)).toContain('2 file changes per run')
+    })
+
+    test('an edit starts from the item and the arm: tools on, the stored exception, files from the arm', async () => {
+        toolHost()
+        mocks.fileOperationsAvailable.mockReturnValue(true)
+        const { root } = await open({ editing: { view, fields: toolsFields, auth: { tools: true, files: true } } })
+        expect(switchOf(root, 'schedule-run-tools')!.checked).toBe(true)
+        expect(switchOf(root, 'schedule-run-files')!.checked).toBe(true)
+        expect(exception(root, 'skip').checked).toBe(true)
+        await save(root)
+        expect(mocks.editRun.mock.calls[0][1].authority).toEqual({ tools: true, files: true, onException: 'skip' })
+    })
+
+    test('MC-15311 a non-tool host with a tools item shows one "Use tools" switch, on, and no other tool controls', async () => {
+        const { root } = await open({ editing: { view, fields: toolsFields } })
+        const only = switchOf(root, 'schedule-run-tools-off')!
+        expect(only.checked).toBe(true)
+        expect(only.disabled).toBe(false)
+        expect(root.querySelector('[data-testid="schedule-run-tools-off"]')!.textContent).toContain(text.cardToolsOffLabel)
+        expect(root.querySelector('[data-testid="schedule-run-tools-off"]')!.textContent).toContain(
+            "This device can't run tools, so this run is skipped here until you turn this off.",
+        )
+        expect(root.querySelector('[data-testid="schedule-run-tools-off"]')!.textContent).not.toContain(text.cardToolsOffNoteNoAssistant)
+        expect(root.querySelector('[data-testid="schedule-run-tools"]')).toBeNull()
+        expect(root.querySelector('[data-testid="schedule-run-files"]')).toBeNull()
+        expect(root.querySelector('[data-testid="schedule-run-exceptions"]')).toBeNull()
+        expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(1)
+    })
+
+    test('MC-15311 leaving the switch on sends no authority', async () => {
+        const { root } = await open({ editing: { view, fields: toolsFields } })
+        await save(root)
+        expect(mocks.editRun.mock.calls[0][1]).not.toHaveProperty('authority')
+    })
+
+    test('MC-15311 turning it off sends the removal authority and it cannot be turned back on', async () => {
+        const { root } = await open({ editing: { view, fields: toolsFields } })
+        await toggle(switchOf(root, 'schedule-run-tools-off')!)
+        expect(switchOf(root, 'schedule-run-tools-off')!.checked).toBe(false)
+        expect(switchOf(root, 'schedule-run-tools-off')!.disabled).toBe(true)
+        await toggle(switchOf(root, 'schedule-run-tools-off')!)
+        expect(switchOf(root, 'schedule-run-tools-off')!.checked).toBe(false)
+        await save(root)
+        expect(mocks.editRun.mock.calls[0][1].authority).toEqual({ tools: false, files: false, onException: 'deny' })
+    })
+
+    test('MC-15311 a non-tool host with an item without tools shows no switch', async () => {
+        const { root } = await open({ editing: { view, fields } })
+        expect(root.querySelector('[data-testid="schedule-run-tools-off"]')).toBeNull()
+        expect(root.querySelector('[data-testid="schedule-run-tools"]')).toBeNull()
+    })
+
+    test('MC-15311 a tool host whose conversation has no assistant shows the same single switch for a tools item', async () => {
+        toolHost(null)
+        const { root } = await open({ editing: { view, fields: toolsFields } })
+        expect(switchOf(root, 'schedule-run-tools-off')!.checked).toBe(true)
+        expect(root.querySelector('[data-testid="schedule-run-tools"]')).toBeNull()
+        const note = root.querySelector('[data-testid="schedule-run-tools-off"]')!.textContent
+        expect(note).toContain("This conversation has no assistant, so tool permissions can't be set here. Turn this off to run the schedule without tools.")
+        expect(note).not.toContain(text.cardToolsOffNote)
+        await toggle(switchOf(root, 'schedule-run-tools-off')!)
+        await save(root)
+        expect(mocks.editRun.mock.calls[0][1].authority).toEqual({ tools: false, files: false, onException: 'deny' })
+    })
+
+    test('MC-15311 a tool host whose preview failed shows the single switch without claiming the conversation has no assistant', async () => {
+        toolHost(null)
+        mocks.prepareRun.mockResolvedValue({ ok: false, reason: 'no-model' })
+        const { root } = await open({ editing: { view, fields: toolsFields } })
+        expect(switchOf(root, 'schedule-run-tools-off')!.checked).toBe(true)
+        const note = root.querySelector('[data-testid="schedule-run-tools-off"]')!.textContent
+        expect(note).not.toContain(text.cardToolsOffNoteNoAssistant)
+        expect(note).not.toContain(text.cardToolsOffNote)
+    })
+
+    test('MC-15311 a tool host with an assistant shows the full controls, not the single switch', async () => {
+        toolHost()
+        const { root } = await open({ editing: { view, fields: toolsFields } })
+        expect(root.querySelector('[data-testid="schedule-run-tools"]')).not.toBeNull()
+        expect(root.querySelector('[data-testid="schedule-run-tools-off"]')).toBeNull()
     })
 })

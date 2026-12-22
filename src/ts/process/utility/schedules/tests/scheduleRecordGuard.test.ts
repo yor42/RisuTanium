@@ -12,7 +12,7 @@ describe('isForbiddenMemberName', () => {
             expect(isForbiddenMemberName(name)).toBe(true)
         })
 
-    test.each(['id', 'slot', 'slotAt', 'state', 'owner', 'host', 'incarnation', 'instance', 'presetId', 'conversationId', 'text', 'hash', 'attempts'])(
+    test.each(['id', 'slot', 'slotAt', 'state', 'owner', 'host', 'incarnation', 'instance', 'presetId', 'conversationId', 'text', 'hash', 'attempts', 'tools', 'onException', 'auth', 'files'])(
         '%s is allowed', (name) => {
             expect(isForbiddenMemberName(name)).toBe(false)
         })
