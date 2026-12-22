@@ -65,7 +65,7 @@ None that need a real finger. DV3 and DV4 can run once the guard's `pick --name`
 
 ## Issues to file (failures become issues, not fixes)
 
-1. Guard `pick --name` exit 4 "protected-node answer of the dump is malformed" on the DocumentsUI Downloads list of phone 1 (build `969e2dac5` debug APK run, guard r26 or later), three times in a row, with the target name on screen; `pick --id android:id/button1` worked on the save sheet in the same run. Blocks every native-pick row (DV1 native leg, DV2 native leg, DV3, DV4).
+1. (#2718) Guard `pick --name` exit 4 "protected-node answer of the dump is malformed" on the DocumentsUI Downloads list of phone 1 (build `969e2dac5` debug APK run, guard r26 or later), three times in a row, with the target name on screen; `pick --id android:id/button1` worked on the save sheet in the same run. Blocks every native-pick row (DV1 native leg, DV2 native leg, DV3, DV4).
 2. In-page restore: the task card is not shown while an app notice sheet is in front (observation above).
 
 ## Cleanup
