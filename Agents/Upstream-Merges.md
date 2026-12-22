@@ -760,3 +760,58 @@ No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`, `MC-223`).
 
 - Optional dependency ticket (maintainer's choice): raise `vite` to `~8.4.2`. CI evidence it would need: `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm check:dist` (release check, `util/checkReleaseDist.mjs`, which asserts source-map exclusion for `vite build --sourcemap`), bundle smoke and the server smoke job, on its own PR.
 - **Next merge:** `git log --first-parent f7c9b759a..upstream/main`. The version suffix did not move (`appSubVer`, `version.json` unchanged). The #1830 notes from the previous merge apply unchanged.
+
+## 2026-12-21 — hand ports of upstream/main `f7c9b759a..95b12369d` (triage #2448; `-s ours` merge not yet done)
+
+**Upstream range:** `f7c9b759a..95b12369d`, 241 commits by the triage (`Agents/stages/2448/TRIAGE.md`, PR #2468; 143 non-merge, 98 merge). Rule: new upstream commits are triaged, then ported, then a `git merge -s ours` PR is merged with a merge commit and recorded here, so `git rev-list --count HEAD..upstream/main` returns to 0 (MC-2341, MC-2976, MC-4470). **The `-s ours` merge PR is not done.** It waits for the open ports below (T1 #2470, T14 #2483 on maintainer triage questions Q1 and Q6, and T2 #2471 not chosen). This section records only the ports merged so far; the merge PR adds the final range, the tree-unchanged check and the next-merge pointer. Rulings: MC-14270 (sionyw account stack skipped for good), MC-14271 (plugin database filters and embedding API ported), MC-14272 (badge, breakdown, model picker, bookmark sort ported; others skipped, not rejected), MC-14273 (Hide All Images ported, inlay options deferred). Every port is a hand port against the fork's code; none was cherry-picked, so `git cherry` shows them as `+`. Search `main` for the hash before treating one as new.
+
+### Port batches (one PR each, merge commits, all merged 2026-12-21)
+
+| Batch | PR (merge commit) | Tickets |
+|---|---|---|
+| A | #2494 (`cf7519f29`) | #2474 T5, #2475 T6, #2481 T12, #2492 |
+| B | #2496 (`703a95964`) | #2477 T8, #2478 T9, #2479 T10, #2482 T13, #2493 |
+| C | #2498 (`13876ca46`) | #2473 T4, #2476 T7, #2480 T11, #2490 T21, #2491 |
+| D | #2500 (`ab985ba5d`) | #2472 T3, #2485 T16 |
+| E | #2543 (`910f88889`) | #2487 T18, #2488 T19 |
+| F | #2535 (`89fc184a9`), #2540 (`1d237a8b2`) | #2484 T15; #2486 T17, #2501 |
+| G | #2547 (`1ee960656`), #2534 (`265b3674d`) | #2489 T20; #2495, #2497, #2499 |
+
+### Disposition
+
+| Upstream commit | Disposition | Reason / where |
+|---|---|---|
+| `40a682e95` dynamic assets run with no regex scripts | PORTED (A, #2494, closes #2474) | Early return in `scripts.ts` removed. |
+| `4b004f54e`, `ae6e35a19` skip CBS re-parse when a script leaves the text unchanged | PORTED (A, #2494, closes #2492; `MC-14275`) | Output no longer depends on the number of non-matching scripts; pinned by `scripts.cbsReparse.test.ts`. |
+| `582adb645` combine translation renders inline | PORTED (A, #2494, closes #2475; `MC-14320`) | A text node that renders to one paragraph drops the `<p>` wrapper; block rules stay, which `renderInline` would lose. |
+| `6f7eb01ac`, `67e870d69`, `8f4c69dce` nested `<Thoughts>` | PORTED (A, #2494, closes #2481; `MC-14321`), remainder in G (#2534, closes #2495; `MC-14470`) | Through the fork's `replaceThoughtsBlocks` at the prompt-side sites; #2534 adds the ChroMemory `recordTextOf` site and the newline strip after a removed block (maintainer approved). |
+| `97b9c8816` llama3 half | PORTED (B, #2496, closes #2477) | Custom and plugin llama3 tokenizer route to the Llama 3 vocab. The Gemma vocab half is not taken: the fork keeps its Gemini sentencepiece model and #2493 deletes the unreferenced 18 MB `public/token/gemma/tokenizer.json` (`MC-14330`). |
+| `5127cfccc` DeepSeek reasoning effort Low | PORTED (B, #2496, closes #2478) | Widened string union only; an effect defaults an unset select to `high` so Low being first does not change the request default. |
+| `224492b03` default `seperateModels` on load | PORTED (B, #2496, closes #2479) | Load default only. |
+| `0d3a29763` GPT-5.6 explicit prompt cache breakpoints | PORTED (B, #2496, closes #2482; `MC-14331`), checked in G (#2534, closes #2497; `MC-14472`) | `cachePoint` stripped at one place for every chat body message. #2534 checked `prompt_cache_breakpoint` against the public OpenAI documentation (no service called) and removed `refusal` from the allow-list; `gemmaTokenize` is live, not dead. |
+| `3a4cc4aee`, `6f79d6c29` edit-protected characters can be removed | PORTED (C, #2498, closes #2473) | Submenu reset moved out of the template; fork `aria-label` and `aria-current` kept. |
+| `b6be8e413` Firefox translation registry source and error recovery | PORTED (C, #2498, closes #2476), hash check in G (#2534, closes #2499; `MC-14473`) | `declare registryUrl` added for the type check. #2534 adds sha256 verification on download and on cache hits through the repo's `sha256Hex`; a mismatch or missing hash throws and caches nothing. |
+| `18fbc1be0` Node password setup "already set" | PORTED (C, #2498, closes #2480) | Falls back to the password prompt; no auth rule change. |
+| `43f3a7b9c`, `e00663524` bookmark list message-order sort, compact rows | PORTED (C, #2498, closes #2490) | Default order changes from added-order to message order; 2 en keys and 7 locales. |
+| `4bed0d384` Google search MCP custom Custom Search address | PORTED (C, #2498, closes #2491; `MC-14340`, `MC-14341`) | https only, checked when typed, loaded and built; 1 en key and 7 locales. |
+| `4f20ff207`, `7b2169ce1`, `0bfd0fb19` Plugin V3 mutation batches, `abortSignal`, `noRetry` | PORTED (D, #2500, closes #2472) | Mutation records on text-node targets map to the parent element; `runLLMModel` accepts `abortSignal`; provider results may set `noRetry`. |
+| `347323243`, `8a362f91f`, `a732db92c`, `bbe3ad701`, `8916c3c72`, `59a3e90f4`, `3830d10e4`, `31a581245`, `807719ebf` plugin `getDatabase` filters and `patchDatabase` | PORTED (D, #2500, closes #2485; `MC-14350` to `MC-14352`, `MC-14271`) | A plugin reads and writes nothing beyond today's `getDatabase`/`setDatabase` reach. The upstream queued-save commits are not applicable (`MC-14354`). Dirty tracking: every patched character gets `markCharacterForSave`. |
+| `a00d3eeab`, `bb3a697f6`, `7eaeb1ee8`, `4909a6cc5`, `21afbbd20` plugin embedding API | PORTED (F, #2540, closes #2486; `MC-14461`) | New `embedding` permission with its own consent text, rechecked on every call; `customEmbeddingUrl` stays dropped (`MC-14271`). #2540 also closes #2501 (`pluginV2` setter reach fixed, `MC-14462`; vector-cache cap deferred to #2539, `MC-14463`). |
+| `95217f9eb` truncated-generation badge from `finish_reason` | PORTED (E, #2543, closes #2487; `MC-14450`, `MC-14452`) | Optional `generationInfo` fields with upstream's names; Anthropic, Gemini, Responses and native-recovered replies carry no reason (scope cut). |
+| `4025d59f8` input token breakdown by prompt source | PORTED (E, #2543, closes #2488; `MC-14451`, `MC-14453`) | Optional `generationInfo.tokenBreakdown`; the sent prompt is unchanged. |
+| `cf6aa9528`, `de37c3716`, `99daebe47`, `5b00e98a3`, `bc5ea34b0` Hide All Images | PORTED (F, #2535, closes #2484; `MC-14273`, `MC-14460`) | Final state of upstream PR #1635 as `parser/hideImages.ts` with a themed placeholder; inlay options (`e496e3c30`) not ported. Known limitation as upstream: an external `@import` sheet may load images. |
+| `406b2e572`, `1d54e23ab`, `3afabe771`, `09906a56d` shared model picker | PORTED (G, #2547, closes #2489; `MC-14272`, `MC-14474` to `MC-14477`) | One `ModelGridPicker` for OpenRouter, NanoGPT and Ollama Cloud; new fork fields travel through the settings `.rtb` and `.bin` unknown-field rule. The studio preset-form pick does not yet write the OpenRouter name (scope cut, `MC-14475`). |
+| `82252f19e`, `8511c40e7` MCP helper OAuth state check, SSE CRLF parse (T1) | NOT YET PORTED (#2470) | Waits on maintainer triage question Q1: whether the live helper returns `state` cannot be probed under the network rule. |
+| `5d076d986`, `49217f05b` Voyage Context 4 embedding model and token-budget batching (T14) | NOT YET PORTED (#2483) | Waits on maintainer triage question Q6. |
+| `d416a3cf7` svelte 5.61.0 (T2) | NOT YET PORTED (#2471) | Not chosen by the maintainer so far; never take the upstream lock hunk. |
+| the sionyw account stack and the other hashes the triage marks SKIP, NOT APPLICABLE or ALREADY COVERED | SKIPPED, NOT APPLICABLE, ALREADY COVERED | Per hash in `Agents/stages/2448/TRIAGE.md` (the authority for those rows) and `MC-14270`; this section does not copy them. |
+
+### Persistence
+
+New fork fields from the ports: `deepseekReasoningEffort` gains `low`; `openrouterRequestModelName`, `openrouterInputMode`, `nanogptInputMode` and the preset field `openrouterRequestModelName` (forward migration keeps the mode the old heuristic showed); optional `generationInfo.stopReason`, `truncated` and `tokenBreakdown` (upstream's names); plugin grants for the new `embedding` permission live in the `plugin_permissions` store, not in `.bin`. No other stored shape, `.rtb` or migration changes (`MC-175`, `MC-223`, `MC-350`).
+
+### Follow-ups
+
+- T1 #2470 and T14 #2483 need the maintainer's triage answers; T2 #2471 waits for a decision.
+- Filed from the ports: #2537, #2538, #2539 (plugin follow-ups), #2541 (ci-relevance for `lib.rs`).
+- **Next merge:** the `git merge -s ours upstream/main` PR, merged with a merge commit once T1, T14 and T2 are dispositioned (ported, or recorded as skipped with a reason). Until then `git log --first-parent f7c9b759a..upstream/main` is the open range.
