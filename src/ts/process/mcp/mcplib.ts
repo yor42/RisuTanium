@@ -8,6 +8,7 @@ import { ALERT_INPUT_CANCEL } from "../../alertCancel";
 import { language } from "src/lang";
 import { fillLang } from "src/lang/fill";
 import type { RunSubject } from "../chatOrigin";
+import { sseFields, takeSseEvents } from "./sseEvents";
 
 export type MCPPrompt = {
     name: string;              // Unique identifier for the prompt
@@ -224,23 +225,13 @@ export class MCPClient{
 
             buffer += decoder.decode(value, {stream: true})
 
-            let parts = buffer.split("\n\n")
-            buffer = parts.pop() || ""
+            const taken = takeSseEvents(buffer, false)
+            buffer = taken.rest
 
-            for(const part of parts){
-                let lines = part.split("\n")
-                let data = ""
-                let eventName = ""
-                for(const line of lines){
-                    if(line.startsWith("data: ")){
-                        data += line.slice(6) + "\n"
-                    }
-                    else if(line.startsWith("event: ")){
-                        eventName = line.slice(7).trim()
-                    }
-                }
-
-                data = data.trim()
+            for(const part of taken.events){
+                const fields = sseFields(part)
+                const eventName = fields.event
+                let data = (fields.data ?? "").trim()
                 if(data){
                     console.log("MCP SSE Data", {
                         eventName: eventName,
@@ -813,7 +804,8 @@ export class MCPClient{
         authUrl.searchParams.set("response_type", "code")
         authUrl.searchParams.set("redirect_uri", redirectURL)
         authUrl.searchParams.set("scope", "")
-        authUrl.searchParams.set("state", v4())
+        const state = v4()
+        authUrl.searchParams.set("state", state)
         authUrl.searchParams.set("code_challenge", code_challenge)
         authUrl.searchParams.set("code_challenge_method", "S256")
 
@@ -840,6 +832,11 @@ export class MCPClient{
         }
 
         const payload = authHelperResponseJson.payload
+
+        // A helper that reports a state must echo the one sent; one that reports none (or null) is accepted as before.
+        if(payload?.state != null && payload.state !== state){
+            throw new Error("OAuth state mismatch")
+        }
 
         const tokenResponse = await this.sendFetch(discoveryURLS.token_endpoint, {
             method: "POST",
