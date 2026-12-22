@@ -604,8 +604,8 @@ describe('contexts that bypass the cache', () => {
     })
 
     // A teardown that the write itself triggers reads the lists as the teardown sees them (the pre-write values);
-    // the scan must return exactly what direct reads of the live lists return in that same teardown, never an older
-    // cached copy, and must leave no wrong copy behind for later scans.
+    // the scan must return exactly what direct reads of the live lists return in that same teardown, and must leave
+    // no wrong copy behind for later scans (the later-scan assertions are what detect a stale holder).
     test('invariant: a teardown caused by a lorebook write scans what the live lists show there and leaves later scans correct', async () => {
         load()
         await send()
