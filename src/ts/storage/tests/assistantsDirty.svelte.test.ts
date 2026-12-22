@@ -21,7 +21,7 @@ vi.mock(import('../../stores.svelte'), () => {
 })
 
 import { DBState } from '../../stores.svelte'
-import { removeAssistantRecord, clearDefaultAssistant, createAssistant, duplicateAssistant, renameAssistant, setAssistantIcon, setAssistantPreset, setAssistantStateImage, setDefaultAssistant } from '../../process/utility/assistants/assistantStore'
+import { removeAssistantRecord, clearDefaultAssistant, clearSideChatAssistant, createAssistant, duplicateAssistant, renameAssistant, setAssistantIcon, setAssistantPreset, setAssistantStateImage, setDefaultAssistant, setSideChatAssistant } from '../../process/utility/assistants/assistantStore'
 
 function makeTracker(): toSaveType {
     return { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }
@@ -86,6 +86,17 @@ describe('T10: the assistant writers mark the page dirty', () => {
         expect(marks(markChanged, () => { setAssistantStateImage(id, 'idle', key) })).toBe(true)
         expect(marks(markChanged, () => { setAssistantStateImage(id, 'idle', null) })).toBe(true)
         expect(marks(markChanged, () => { setAssistantIcon(id, null) })).toBe(true)
+    })
+
+    test('E2b-T31: setting and clearing the side-chat assistant key mark the page dirty (guard: the generic effect covers root keys)', () => {
+        const markChanged = startEffects()
+        const id = (createAssistant({ presetId: 'p-1' }) as { id: string }).id
+
+        expect(marks(markChanged, () => { setSideChatAssistant(id) })).toBe(true)
+        expect(marks(markChanged, () => { clearSideChatAssistant() })).toBe(true)
+        expect(marks(markChanged, () => { setSideChatAssistant(id) })).toBe(true)
+        expect(marks(markChanged, () => { removeAssistantRecord(id) })).toBe(true)
+        expect(Object.hasOwn(DBState.db, 'sideChatAssistantId')).toBe(false)
     })
 
     test('deleting the default key alone marks the page dirty', () => {

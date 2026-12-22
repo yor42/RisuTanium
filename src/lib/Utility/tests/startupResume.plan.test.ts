@@ -202,3 +202,25 @@ describe('T3: the candidate', () => {
         expect(planStartupResume(deps())).toEqual({ kind: 'open', id: 'nan' })
     })
 })
+
+describe('E2b-T34: the launch never lands on a side chat (MC-15371)', () => {
+    function sideChat(id: string, updatedAt: number, key: unknown): Conversation {
+        const base = chat(id, { updatedAt })
+        return { ...base, record: { ...base.record, sideChatOf: key } }
+    }
+
+    test('(a) a newer side chat with a readable key is skipped for the older ordinary chat', () => {
+        world.conversations = [chat('O', { updatedAt: 5 }), sideChat('S', 9, { k: 'general' })]
+        expect(planStartupResume(deps())).toEqual({ kind: 'open', id: 'O' })
+    })
+
+    test('(b) a newer side chat with a key this build cannot read is skipped as well (presence decides)', () => {
+        world.conversations = [chat('O', { updatedAt: 5 }), sideChat('S', 9, { k: 'module', id: 'm' })]
+        expect(planStartupResume(deps())).toEqual({ kind: 'open', id: 'O' })
+    })
+
+    test('(c) with only a side chat the plan is a fresh chat for the default assistant', () => {
+        world.conversations = [sideChat('S', 9, { k: 'general' })]
+        expect(planStartupResume(deps())).toEqual({ kind: 'fresh', assistantId: ASSISTANT })
+    })
+})

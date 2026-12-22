@@ -844,8 +844,8 @@ function pageSlashCommands(db: Database): JsonValue | undefined {
  * when the page holds a value, and verbatim. A container that is not an array, a record this build cannot read and a default id
  * that names nothing survive (data a build cannot read is kept). A `.bin` carries neither, so the profile keeps the page's own.
  */
-function pageAssistants(db: Database): { utilityAssistants: JsonValue | undefined, defaultUtilityAssistantId: JsonValue | undefined } {
-    return { utilityAssistants: toPlainJson(db.utilityAssistants), defaultUtilityAssistantId: toPlainJson(db.defaultUtilityAssistantId) }
+function pageAssistants(db: Database): { utilityAssistants: JsonValue | undefined, defaultUtilityAssistantId: JsonValue | undefined, sideChatAssistantId: JsonValue | undefined } {
+    return { utilityAssistants: toPlainJson(db.utilityAssistants), defaultUtilityAssistantId: toPlainJson(db.defaultUtilityAssistantId), sideChatAssistantId: toPlainJson(db.sideChatAssistantId) }
 }
 
 /**
@@ -954,7 +954,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
     // And the custom slash commands: not in a `.bin` either, so the profile keeps the page's own, by value and verbatim.
     const slashCommands = pageSlashCommands(getDatabase())
     // And the Hybrid assistants and the default's id: not in a `.bin` either, so the profile keeps the page's own, by value and verbatim.
-    const { utilityAssistants, defaultUtilityAssistantId } = pageAssistants(getDatabase())
+    const { utilityAssistants, defaultUtilityAssistantId, sideChatAssistantId } = pageAssistants(getDatabase())
     // And the assistant memory container: not in a `.bin` either, so the profile keeps the page's own, by value and verbatim.
     const utilityMemory = pageAssistantMemory(getDatabase())
     // And the schedule list: not in a `.bin` either, so the profile keeps the page's own, by value and verbatim.
@@ -1007,7 +1007,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
         }
         const streamRequest = stream === undefined
             ? null
-            : { stream, reader: request.reader, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, irisToolRounds, irisCardLimit, irisHigherLimits,utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, utilityMemory, utilitySchedules, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts, yieldToMain: request.yieldToMain ?? yieldToEventLoop, baseContent }
+            : { stream, reader: request.reader, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, irisToolRounds, irisCardLimit, irisHigherLimits,utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, sideChatAssistantId, utilityMemory, utilitySchedules, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts, yieldToMain: request.yieldToMain ?? yieldToEventLoop, baseContent }
         // The library releases the tree it is handed once the tree is resolved; nothing here may keep another reference.
         let source: ImportSource | null = null
         // What the streamed prepare decided when it did not hand the file back to the whole path.
@@ -1047,7 +1047,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
                 }
                 outcome = await importLegacyTree(
                     {
-                        source, reader: request.reader, committer, backend: request.target.backend, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, irisToolRounds, irisCardLimit, irisHigherLimits,utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, utilityMemory, utilitySchedules, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts,
+                        source, reader: request.reader, committer, backend: request.target.backend, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, irisToolRounds, irisCardLimit, irisHigherLimits,utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, sideChatAssistantId, utilityMemory, utilitySchedules, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts,
                         baseContent,
                     },
                     hooks,

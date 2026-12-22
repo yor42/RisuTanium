@@ -27,6 +27,7 @@
  * set lives here so that the conversation engine and the store can both read it without an import cycle.
  */
 import { DBState } from '../../../stores.svelte'
+import { BUILTIN_IRIS_ID } from './builtinIris'
 import { isAssistantImageKey, isAssistantStateName, readAssistants, type AssistantView } from './assistantRead'
 
 // The reader lives in a leaf that imports no page store (the storage library reads the format in node); the old exports stay here.
@@ -99,6 +100,16 @@ export function findAssistant(id: string): AssistantView | undefined {
 export function defaultAssistant(): AssistantView | undefined {
     const stored: unknown = DBState.db.defaultUtilityAssistantId
     return typeof stored === 'string' ? findAssistant(stored) : undefined
+}
+
+/**
+ * The assistant side chats use: the stored `sideChatAssistantId` when it names a readable assistant, else the built-in.
+ * An absent, non-string or stale id reads as the built-in (undefined when that is not readable either) and is never rewritten.
+ */
+export function sideChatAssistant(): AssistantView | undefined {
+    const stored: unknown = DBState.db.sideChatAssistantId
+    const chosen = typeof stored === 'string' ? findAssistant(stored) : undefined
+    return chosen ?? findAssistant(BUILTIN_IRIS_ID)
 }
 
 /**

@@ -233,7 +233,7 @@ const EXCLUDED_BY_NAME = [
     // the custom slash commands
     'slashCommands',
     // the Hybrid assistants and which one is the default
-    'utilityAssistants', 'defaultUtilityAssistantId',
+    'utilityAssistants', 'defaultUtilityAssistantId', 'sideChatAssistantId',
     // the assistant memory: notes belong to the profile, so a settings-only file leaves them out
     'utilityMemory',
     // the reminders and scheduled runs: they belong to the profile, so a settings-only file leaves them out

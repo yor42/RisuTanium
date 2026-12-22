@@ -12,9 +12,10 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import { irisPersonaBlock } from '../../../../iris'
 import { DBState } from '../../../../stores.svelte'
 import { BUILTIN_IRIS_ID, BUILTIN_IRIS_PRESET_ID } from '../builtinIris'
-import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS } from '../assistantModel'
+import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS, sideChatAssistant } from '../assistantModel'
 import {
-    clearDefaultAssistant, createAssistant, duplicateAssistant, renameAssistant, seedBuiltinIris, setAssistantPreset, setDefaultAssistant,
+    clearDefaultAssistant, clearSideChatAssistant, createAssistant, duplicateAssistant, removeAssistantRecord, renameAssistant, seedBuiltinIris,
+    setAssistantPreset, setDefaultAssistant, setSideChatAssistant,
 } from '../assistantStore'
 
 const PRESETS = [{ id: 'p-1', name: 'One' }, { id: 'p-2', name: 'Two' }]
@@ -200,6 +201,52 @@ describe('the default', () => {
         expect(DBState.db.defaultUtilityAssistantId).toBe('a-1')
         clearDefaultAssistant()
         expect(Object.hasOwn(DBState.db, 'defaultUtilityAssistantId')).toBe(false)
+    })
+})
+
+describe('E2b-T14: the side-chat assistant pointer is deleted with its assistant', () => {
+    test('removing the pointed-at assistant deletes the key; removing another keeps it', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1' }, { v: 1, id: 'a-2', presetId: 'p-1' }] })
+        Reflect.set(DBState.db, 'sideChatAssistantId', 'a-1')
+        removeAssistantRecord('a-2')
+        expect(Reflect.get(DBState.db, 'sideChatAssistantId')).toBe('a-1')
+        removeAssistantRecord('a-1')
+        expect(Object.hasOwn(DBState.db, 'sideChatAssistantId')).toBe(false)
+    })
+
+    test('set needs a readable assistant; clear deletes the key rather than writing undefined', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1' }, { v: 2, id: 'f', presetId: 'p-1' }] })
+        expect(setSideChatAssistant('nope')).toEqual({ ok: false, reason: 'absent' })
+        expect(setSideChatAssistant('f')).toEqual({ ok: false, reason: 'absent' })
+        expect(Object.hasOwn(DBState.db, 'sideChatAssistantId')).toBe(false)
+        expect(setSideChatAssistant('a-1')).toEqual({ ok: true, id: 'a-1' })
+        expect(DBState.db.sideChatAssistantId).toBe('a-1')
+        clearSideChatAssistant()
+        expect(Object.hasOwn(DBState.db, 'sideChatAssistantId')).toBe(false)
+    })
+})
+
+describe('E2b-T39: sideChatAssistant reads the pointer with the built-in as fallback', () => {
+    test('absent and stale ids give the built-in and write nothing; a readable id gives it', () => {
+        page({ taskPresets: [{ id: BUILTIN_IRIS_PRESET_ID, name: 'Iris' }, ...PRESETS] })
+        expect(seedBuiltinIris({ readsAppData: false }).ok).toBe(true)
+        const other = idOf(createAssistant({ presetId: 'p-1' }))
+        expect(sideChatAssistant()?.id).toBe(BUILTIN_IRIS_ID)
+        Reflect.set(DBState.db, 'sideChatAssistantId', 'gone')
+        expect(sideChatAssistant()?.id).toBe(BUILTIN_IRIS_ID)
+        expect(Reflect.get(DBState.db, 'sideChatAssistantId')).toBe('gone')
+        Reflect.set(DBState.db, 'sideChatAssistantId', 7)
+        expect(sideChatAssistant()?.id).toBe(BUILTIN_IRIS_ID)
+        expect(Reflect.get(DBState.db, 'sideChatAssistantId')).toBe(7)
+        Reflect.set(DBState.db, 'sideChatAssistantId', other)
+        expect(sideChatAssistant()?.id).toBe(other)
+    })
+
+    test('absent with no built-in gives undefined', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1' }] })
+        expect(sideChatAssistant()).toBeUndefined()
+        Reflect.set(DBState.db, 'sideChatAssistantId', 'gone')
+        expect(sideChatAssistant()).toBeUndefined()
     })
 })
 

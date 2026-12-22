@@ -1,6 +1,13 @@
 #requires -Version 7.0
 $ErrorActionPreference = 'Stop'
-$fixture = Join-Path $env:TEMP ('risu-write-guard-' + [guid]::NewGuid().ToString('N'))
+if (-not ($IsWindows -or $IsLinux)) { throw 'The write-guard suite runs on Windows and Linux.' }
+# Portable fixture roots: the temporary base is the one the guard validates (TEMP on Windows, TMPDIR else /tmp on Linux).
+$sep = [IO.Path]::DirectorySeparatorChar
+$tempBase = if ($IsWindows) { $env:TEMP } else { [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('/') }
+$outsideBase = if ($IsWindows) { $env:USERPROFILE } else { $HOME }
+$tempVar = if ($IsWindows) { 'TEMP' } else { 'TMPDIR' }
+$linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+$fixture = Join-Path $tempBase ('risu-write-guard-' + [guid]::NewGuid().ToString('N'))
 $repo = Join-Path $fixture 'repository'
 $scripts = Join-Path $repo '.claude/scripts'
 [IO.Directory]::CreateDirectory($scripts) | Out-Null
@@ -17,6 +24,109 @@ $target = Join-Path $repo 'src/example.ts'
 [IO.Directory]::CreateDirectory((Split-Path $target)) | Out-Null
 $sentinel = 'PRIVATE_CONTENT_SENTINEL_DO_NOT_EMIT'
 $passed = 0; $skipped = 0
+if (Test-GuardWithin $outsideBase $tempBase) { throw 'Fixture setup: the outside base must not lie under the temporary base.' }
+function Assert-FixtureThrows([string]$Name, [string]$Message, [scriptblock]$Block) {
+    try { $null = & $Block }
+    catch {
+        if ($_.Exception.Message -cne $Message) { throw "$Name threw '$($_.Exception.Message)', expected '$Message'." }
+        $script:passed++; return
+    }
+    throw "$Name did not throw."
+}
+function Assert-FixtureNoThrow([string]$Name, [scriptblock]$Block) {
+    try { $null = & $Block } catch { throw "$Name threw '$($_.Exception.Message)'." }
+    $script:passed++
+}
+function Assert-FixtureEqual([string]$Name, [object]$Actual, [object]$Expected) {
+    if ($Actual -cne $Expected) { throw "$Name expected '$Expected', got '$Actual'." }
+    $script:passed++
+}
+function Use-FixtureFamily([string]$Family, [scriptblock]$Block) {
+    # Injects a path family for pure checks and always restores the native one.
+    $previous = $script:GuardPathFamily; $script:GuardPathFamily = $Family
+    try { & $Block } finally { $script:GuardPathFamily = $previous }
+}
+function New-FixtureLink([string]$Path, [string]$Target, [string]$Label) {
+    # Windows may lack junction rights, which is a counted skip; Linux symlinks must work.
+    try { New-Item -ItemType $linkType -Path $Path -Target $Target -ErrorAction Stop | Out-Null; return $true }
+    catch {
+        if (-not $IsWindows) { throw "Link creation failed for $Label`: $($_.Exception.Message)" }
+        $script:skipped++; Write-Output "SKIP $Label`: creation unavailable."; return $false
+    }
+}
+function Remove-FixtureLink([string]$Path, [string]$Target) {
+    # Only the link itself is removed; its target must survive.
+    if (-not [IO.Path]::GetFullPath($Path).StartsWith([IO.Path]::GetFullPath($fixture) + $sep, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe fixture cleanup path.' }
+    Remove-Item -LiteralPath $Path -Force
+    if ($Target -and -not (Test-Path -LiteralPath $Target)) { throw "Removing the link also removed its target: $Target" }
+}
+
+# Pure checks of the path-family seam. They run on both platforms by injecting the non-native family where needed.
+$foreignFamily = if ($IsWindows) { 'Posix' } else { 'Windows' }
+$foreignPath = if ($IsWindows) { '/nx-' + [guid]::NewGuid().ToString('N') + '/r/src/a.ts' } else { 'C:/nx-' + [guid]::NewGuid().ToString('N') + '/r/src/a.ts' }
+Assert-FixtureThrows 'P1 non-native family stops at the platform check' 'Path family does not match this platform.' { Use-FixtureFamily $foreignFamily { Get-GuardPath $foreignPath } }
+Assert-FixtureEqual 'P2 posix nested path is within' (Use-FixtureFamily 'Posix' { Test-GuardWithin '/r/a/b' '/r/a' }) $true
+Assert-FixtureEqual 'P2 posix equal path is within' (Use-FixtureFamily 'Posix' { Test-GuardWithin '/r/a' '/r/a' }) $true
+Assert-FixtureEqual 'P2 posix root with trailing separator' (Use-FixtureFamily 'Posix' { Test-GuardWithin '/r/a/b' '/r/a/' }) $true
+Assert-FixtureEqual 'P2 posix sibling prefix is not within' (Use-FixtureFamily 'Posix' { Test-GuardWithin '/r/ab' '/r/a' }) $false
+Assert-FixtureEqual 'P2 posix compares case exactly' (Use-FixtureFamily 'Posix' { Test-GuardWithin '/r/A/b' '/r/a' }) $false
+Assert-FixtureEqual 'P2 windows nested path is within' (Use-FixtureFamily 'Windows' { Test-GuardWithin 'C:\r\A\b' 'C:\r\a' }) $true
+$posixSyntax = 'Expected an ordinary absolute POSIX path.'; $posixAmbiguous = 'Ambiguous, reserved or traversal path.'
+foreach ($case in @(@('', $posixSyntax), @('src/a.ts', $posixSyntax), @('C:/x/a.ts', $posixSyntax), @('/r/a\b', $posixSyntax), @("/r/a`tb", $posixSyntax), @('/r/*.ts', $posixSyntax),
+    @('/r/a?.ts', $posixSyntax), @('/r/a|b', $posixSyntax), @('/r/"a"', $posixSyntax), @('\\server\share\a', $posixSyntax), @('//r/a', $posixAmbiguous), @('/r//a', $posixAmbiguous),
+    @('/r/a/', $posixAmbiguous), @('/', $posixAmbiguous), @('/r/./a', $posixAmbiguous), @('/r/../a', $posixAmbiguous))) {
+    $invalid = $case[0]
+    Assert-FixtureThrows "P3 posix rejects '$invalid'" $case[1] { Use-FixtureFamily 'Posix' { ConvertTo-GuardOrdinaryPath $invalid } }
+}
+Assert-FixtureThrows 'P3 posix rejects a null path' $posixSyntax { Use-FixtureFamily 'Posix' { ConvertTo-GuardOrdinaryPath $null } }
+Assert-FixtureThrows 'P3 posix rejects a non-string path' $posixSyntax { Use-FixtureFamily 'Posix' { ConvertTo-GuardOrdinaryPath 42 } }
+foreach ($valid in @('/r/src/a.ts', '/r/src/CON.txt', '/r/src/trailing.', '/r/src/a:b.ts', '/r/src/한글.md')) {
+    Assert-FixtureEqual "P3 posix accepts '$valid' unchanged" (Use-FixtureFamily 'Posix' { ConvertTo-GuardOrdinaryPath $valid }) $valid
+}
+$windowsSyntax = 'Expected an ordinary absolute Windows path.'
+foreach ($case in @(@('/home/u/x', $windowsSyntax), @('relative\x', $windowsSyntax), @('C:\r\CON.txt', $posixAmbiguous), @('C:\r\a.', $posixAmbiguous), @('C:\r\a:s', 'Alternate streams are not grantable.'))) {
+    $invalid = $case[0]
+    Assert-FixtureThrows "P4 windows rejects '$invalid'" $case[1] { Use-FixtureFamily 'Windows' { ConvertTo-GuardOrdinaryPath $invalid } }
+}
+Assert-FixtureEqual 'P4 windows maps forward slashes' (Use-FixtureFamily 'Windows' { ConvertTo-GuardOrdinaryPath 'C:/r/src/a.ts' }) 'C:\r\src\a.ts'
+$secretBase = '/nx-' + [guid]::NewGuid().ToString('N') + '/r/'
+foreach ($name in @('.git', '.git/config', '.aws/credentials', '.codex/auth.json', '.env', '.env.local', 'android/keystore.properties', 'src-tauri/key.txt', 'server/node/ssl/certificate',
+    'server/node/ssl/certificate/a.crt', '.claude/settings.local.json', '.GIT/config', 'SRC-TAURI/KEY.TXT', 'a.jks', 'b.key', 'c.pem')) {
+    $secretPath = $secretBase + $name
+    Assert-FixtureThrows "P5 posix secret '$name'" 'Secret or repository metadata targets are forbidden.' { Use-FixtureFamily 'Posix' { Assert-GuardNotSecret $secretPath } }
+}
+foreach ($ordinary in @('/r/src/a.ts', '/r/.github/x.yml', '/r/docs/git.md', '/r/src/environment.ts', '/r/src/key.txt', '/r/keys/readme.md')) {
+    Assert-FixtureNoThrow "P6 posix allows '$ordinary'" { Use-FixtureFamily 'Posix' { Assert-GuardSecretName $ordinary } }
+}
+Assert-FixtureEqual 'P7 posix same-path is exact' (Use-FixtureFamily 'Posix' { Test-GuardSamePath '/r/a' '/r/A' }) $false
+Assert-FixtureEqual 'P7 posix same-path equal' (Use-FixtureFamily 'Posix' { Test-GuardSamePath '/r/a' '/r/a' }) $true
+Assert-FixtureEqual 'P7 windows same-path ignores case' (Use-FixtureFamily 'Windows' { Test-GuardSamePath 'C:\r\a' 'C:\r\A' }) $true
+Assert-FixtureEqual 'P7 posix path set is exact' (Use-FixtureFamily 'Posix' { $set = New-GuardPathSet; $null = $set.Add('/r/A.md'); $set.Contains('/r/a.md') }) $false
+Assert-FixtureEqual 'P7 posix path set holds the exact name' (Use-FixtureFamily 'Posix' { $set = New-GuardPathSet; $null = $set.Add('/r/A.md'); $set.Contains('/r/A.md') }) $true
+Assert-FixtureEqual 'P7 windows path set ignores case' (Use-FixtureFamily 'Windows' { $set = New-GuardPathSet; $null = $set.Add('C:\r\A.md'); $set.Contains('C:\r\a.md') }) $true
+foreach ($family in @('Posix', 'Windows')) {
+    $worktree = if ($family -eq 'Posix') { '/wt' } else { 'C:\wt' }
+    $join = if ($family -eq 'Posix') { '/' } else { '\' }
+    foreach ($relative in @('src/.claude/agents/x.md', '.mcp.json', 'src/CLAUDE.md', 'src/claude.md')) {
+        $instructionPath = $worktree + $join + $relative.Replace('/', $join)
+        Assert-FixtureEqual "P8 $family instruction target $relative" (Use-FixtureFamily $family { Test-GuardInstructionTarget $worktree $instructionPath }) $true
+    }
+    foreach ($relative in @('src/CLAUDE-notes.md', 'src/AGENTS.md.ts', 'docs/.claudex/a.md')) {
+        $instructionPath = $worktree + $join + $relative.Replace('/', $join)
+        Assert-FixtureEqual "P8 $family ordinary target $relative" (Use-FixtureFamily $family { Test-GuardInstructionTarget $worktree $instructionPath }) $false
+    }
+}
+Assert-FixtureThrows 'P9 unsupported family fails the repository check' 'Unsupported platform for the write guard.' { Use-FixtureFamily 'Unsupported' { Assert-GuardRepository } }
+Assert-FixtureThrows 'P9 unsupported family fails the containment check' 'Unsupported platform for the write guard.' { Use-FixtureFamily 'Unsupported' { Test-GuardWithin '/r/a' '/r' } }
+# A checkout whose .GIT resolves is a case-folding one: refused on POSIX, expected on NTFS.
+if ($IsWindows) {
+    if (-not (Test-Path -LiteralPath (Join-Path $repo '.GIT'))) { throw 'Fixture setup: NTFS did not fold the .git directory name.' }
+    Assert-FixtureThrows 'C1 posix family refuses a case-folding checkout' 'Case-insensitive checkouts are not supported.' { Use-FixtureFamily 'Posix' { Assert-GuardRepository } }
+} else {
+    Assert-FixtureNoThrow 'C1 a case-sensitive checkout is accepted' { Assert-GuardRepository }
+}
+Assert-FixtureEqual 'C3 case probe on the fixture checkout' (Test-GuardCaseInsensitiveCheckout $repo) $IsWindows
+Assert-FixtureEqual 'C4 case probe without a .git entry' (Test-GuardCaseInsensitiveCheckout $fixture) $false
 function Invoke-FixtureProcess([string]$Script, [string[]]$Arguments = @(), [string]$InputText = '', [hashtable]$Environment = @{}) {
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $pwshPath; $start.UseShellExecute = $false; $start.CreateNoWindow = $true
@@ -81,7 +191,17 @@ $manifestPath = Get-GuardManifestPath $session $agent $role
 $originalManifest = [IO.File]::ReadAllBytes($manifestPath)
 Test-FixtureHook 'exact Write' (New-FixturePayload) 0
 $payload = New-FixturePayload; $payload.tool_name = 'Edit'; Test-FixtureHook 'exact Edit' $payload 0
-Test-FixtureHook 'case and separators' (New-FixturePayload $target.ToUpperInvariant().Replace('\', '/')) 0
+$caseVariant = $target.ToUpperInvariant().Replace('\', '/')
+if ($IsWindows) { Test-FixtureHook 'case and separators' (New-FixturePayload $caseVariant) 0 }
+else {
+    if ($caseVariant -ceq $target -or (Test-GuardWithin $caseVariant $tempBase)) { throw 'Fixture setup: the upper-cased path must name a different location outside the temporary base.' }
+    Test-FixtureHook 'case variant names a different path' (New-FixturePayload $caseVariant)
+    Test-FixtureHook 'L3 case variant of a granted file' (New-FixturePayload (Join-Path $repo 'src/EXAMPLE.ts'))
+    # A path that is syntactically invalid for POSIX is refused even for a main session.
+    foreach ($invalidPosix in @("$repo//src/a.ts", "$repo/./src/a.ts", "$repo/src/a\b.ts", "$repo/src/a`tb.ts", "$repo/src/a<b.ts", "$repo/src/a|b.ts", "$repo/src/a`"b.ts", "$repo/src/a?b.ts", 'src/a.ts', 'C:/x/a.ts')) {
+        Test-FixtureHook 'L2 main invalid POSIX path' (New-FixtureMain $invalidPosix)
+    }
+}
 $payload = New-FixturePayload; $payload.agent_id = 'other-agent'; Test-FixtureHook 'same role wrong instance' $payload
 $payload = New-FixturePayload; $payload.session_id = 'other-session'; Test-FixtureHook 'wrong session' $payload
 Test-FixtureHook 'sibling target' (New-FixturePayload (Join-Path $repo 'src/sibling.ts'))
@@ -119,11 +239,13 @@ foreach ($key in @('hook_event_name', 'tool_name')) {
     $payload[$key] = @($payload[$key])
     Test-FixtureHook "main one-element array $key" $payload
 }
-foreach ($path in @((Join-Path $repo '../escape.ts'), ($target + ':stream'), (Join-Path $repo 'src/*.ts'),
-    (Join-Path $repo 'src/CON.txt'), (Join-Path $repo 'src/COM1.ts'), (Join-Path $repo 'src/COM¹.ts'),
-    (Join-Path $repo 'src/LPT².ts'), (Join-Path $repo 'src/LPT³.ts'), (Join-Path $repo 'src/CONIN$.txt'), (Join-Path $repo 'src/CONOUT$.txt'),
-    (Join-Path $repo 'src/trailing.'), (Join-Path $repo 'src/trailing '), ('\\?\' + $target), ('\\.\' + $target),
+foreach ($path in @((Join-Path $repo '../escape.ts'), (Join-Path $repo 'src/*.ts'), ('\\?\' + $target), ('\\.\' + $target),
     '\\server\share\file.ts', '\??\C:\file.ts')) { Test-FixtureHook 'main invalid path namespace or component' (New-FixtureMain $path) }
+# Stream, DOS device and trailing dot or space names are Windows aliases. Linux treats them as ordinary names, and a main session may write any ordinary path.
+$aliasExpected = if ($IsWindows) { 2 } else { 0 }
+foreach ($path in @(($target + ':stream'), (Join-Path $repo 'src/CON.txt'), (Join-Path $repo 'src/COM1.ts'), (Join-Path $repo 'src/COM¹.ts'),
+    (Join-Path $repo 'src/LPT².ts'), (Join-Path $repo 'src/LPT³.ts'), (Join-Path $repo 'src/CONIN$.txt'), (Join-Path $repo 'src/CONOUT$.txt'),
+    (Join-Path $repo 'src/trailing.'), (Join-Path $repo 'src/trailing '))) { Test-FixtureHook 'main Windows-aliasing name' (New-FixtureMain $path) $aliasExpected }
 foreach ($path in @($manifestPath, (Join-Path $repo 'src/lang/en.ts'), (Join-Path $repo 'src/lang/index.ts'))) {
     $deniedRole = if ($path -eq $manifestPath) { $role } else { 'translator' }
     Test-FixtureRegistrationDenial 'target bounds at registration' $path $deniedRole
@@ -147,7 +269,12 @@ Test-FixtureHook 'ungranted doc-writer external non-Markdown' (New-RolePayload (
 Test-FixtureHook 'ungranted record-clerk external non-Markdown' (New-RolePayload (Join-Path $fixture 'work-1.txt') 'record-clerk' 'ungranted-clerk-agent') 0
 Test-FixtureHook 'doc-writer external extensionless' (New-RolePayload (Join-Path $fixture 'commit-msg') 'doc-writer' $docAgent) 0
 Test-FixtureHook 'doc-writer non-repository nested directory under TEMP' (New-RolePayload (Join-Path $fixture 'sub/dir/notes.json') 'doc-writer' $docAgent) 0
-Test-FixtureHook 'doc-writer external lower-cased TEMP path' (New-RolePayload $externalNotes.ToLowerInvariant() 'doc-writer' $docAgent) 0
+if ($IsWindows) { Test-FixtureHook 'doc-writer external lower-cased TEMP path' (New-RolePayload $externalNotes.ToLowerInvariant() 'doc-writer' $docAgent) 0 }
+else {
+    $upperTemp = $tempBase.ToUpperInvariant()
+    if ($upperTemp -ceq $tempBase) { throw 'Fixture setup: the upper-cased temporary base must differ.' }
+    Test-FixtureHook 'L6 doc-writer upper-cased temporary base' (New-RolePayload ($upperTemp + '/x/notes.txt') 'doc-writer' $docAgent)
+}
 Test-FixtureHook 'doc-writer external Markdown' (New-RolePayload (Join-Path $fixture 'result.md') 'doc-writer' $docAgent) 0
 foreach ($documentRole in @('doc-writer', 'record-clerk')) {
     Register-Fixture (Join-Path $fixture 'draft.txt') -Role $documentRole -AgentId "register-$documentRole"
@@ -163,55 +290,82 @@ foreach ($forgedDoc in $forgedDocs) {
     Test-FixtureHook "forged $($forgedDoc.Role) repository non-Markdown manifest" (New-RolePayload $forgedDoc.File $forgedDoc.Role $forgedDoc.Agent)
 }
 Test-FixtureRegistrationDenial 'record-clerk repository non-Markdown registration' (Join-Path $repo 'Agents/notes.txt') 'record-clerk'
-Test-FixtureRegistrationDenial 'case-variant repository non-Markdown registration' (Join-Path $fixture 'REPOSITORY/DOCS/NOTES.TXT') 'doc-writer'
+if ($IsWindows) { Test-FixtureRegistrationDenial 'case-variant repository non-Markdown registration' (Join-Path $fixture 'REPOSITORY/DOCS/NOTES.TXT') 'doc-writer' }
+Test-FixtureRegistrationDenial 'D1 case-variant path inside the repository non-Markdown' (Join-Path $repo 'DOCS/NOTES.TXT') 'doc-writer'
 Test-FixtureRegistrationDenial 'ignored scratch directory in the repository registration' (Join-Path $repo '.claude/scratch/notes.txt') 'doc-writer'
 Test-FixtureRegistrationDenial 'directory named like Markdown registration' (Join-Path $repo 'docs/x.md/notes.txt') 'doc-writer'
 Test-FixtureRegistrationDenial 'record-clerk per-PR MC record file registration' (Join-Path $repo 'Agents/mc/481.md') 'record-clerk'
 Test-FixtureRegistrationDenial 'double extension ending outside Markdown registration' (Join-Path $repo 'Agents/notes.md.txt') 'record-clerk'
 Register-Fixture (Join-Path $repo 'docs/NOTES.MD') -Role 'doc-writer' -AgentId 'upper-md-doc'
 $passed++
-Test-FixtureRegistrationDenial 'outside TEMP non-Markdown registration' (Join-Path $env:USERPROFILE 'outside-temp.txt') 'doc-writer'
+Test-FixtureRegistrationDenial 'outside TEMP non-Markdown registration' (Join-Path $outsideBase 'outside-temp.txt') 'doc-writer'
 $docForeign = Join-Path $fixture 'doc-foreign-repository'; [IO.Directory]::CreateDirectory((Join-Path $docForeign '.git')) | Out-Null
 Test-FixtureRegistrationDenial 'foreign repository non-Markdown registration' (Join-Path $docForeign 'notes.txt') 'record-clerk'
 Test-FixtureHook 'ungranted doc-writer ignored repository scratch' (New-RolePayload (Join-Path $repo '.claude/scratch/notes.txt') 'doc-writer' 'ungranted-doc-agent')
 Test-FixtureHook 'granted doc-writer ungranted ignored repository Markdown scratch' (New-RolePayload (Join-Path $repo '.claude/scratch/notes.md') 'doc-writer' $docAgent)
-Test-FixtureHook 'doc-writer outside TEMP' (New-RolePayload (Join-Path $env:USERPROFILE 'outside-temp.txt') 'doc-writer' $docAgent)
-Test-FixtureHook 'record-clerk outside TEMP' (New-RolePayload (Join-Path $env:USERPROFILE 'outside-temp.txt') 'record-clerk' $clerkAgent)
-Test-FixtureHook 'doc-writer job-like directory outside TEMP' (New-RolePayload (Join-Path $env:USERPROFILE '.claude/jobs/fixture/notes.txt') 'doc-writer' $docAgent)
+Test-FixtureHook 'doc-writer outside TEMP' (New-RolePayload (Join-Path $outsideBase 'outside-temp.txt') 'doc-writer' $docAgent)
+Test-FixtureHook 'record-clerk outside TEMP' (New-RolePayload (Join-Path $outsideBase 'outside-temp.txt') 'record-clerk' $clerkAgent)
+Test-FixtureHook 'doc-writer job-like directory outside TEMP' (New-RolePayload (Join-Path $outsideBase '.claude/jobs/fixture/notes.txt') 'doc-writer' $docAgent)
 Test-FixtureHook 'doc-writer foreign repository under TEMP' (New-RolePayload (Join-Path $docForeign 'notes.txt') 'doc-writer' $docAgent)
 Test-FixtureHook 'record-clerk foreign repository under TEMP' (New-RolePayload (Join-Path $docForeign 'notes.txt') 'record-clerk' $clerkAgent)
-Test-FixtureHook 'doc-writer traversal into the repository' (New-RolePayload ($fixture + '\x\..\repository\src\notes.txt') 'doc-writer' $docAgent)
-Test-FixtureHook 'doc-writer traversal out of TEMP' (New-RolePayload ($env:TEMP + '\..\escape-notes.txt') 'doc-writer' $docAgent)
-Test-FixtureHook 'doc-writer case-variant repository path' (New-RolePayload (Join-Path $fixture 'REPOSITORY/DOCS/NOTES.TXT') 'doc-writer' $docAgent)
-Test-FixtureHook 'doc-writer alternate stream' (New-RolePayload ($fixture + '\notes.md:s.txt') 'doc-writer' $docAgent)
+Test-FixtureHook 'doc-writer traversal into the repository' (New-RolePayload ($fixture + $sep + 'x' + $sep + '..' + $sep + 'repository' + $sep + 'src' + $sep + 'notes.txt') 'doc-writer' $docAgent)
+Test-FixtureHook 'doc-writer traversal out of TEMP' (New-RolePayload ($tempBase + $sep + '..' + $sep + 'escape-notes.txt') 'doc-writer' $docAgent)
+# The same string names the repository's docs directory on a case-folding platform; on Linux it is a new directory beside the repository.
+$caseVariantExpected = if ($IsWindows) { 2 } else { 0 }
+Test-FixtureHook 'doc-writer case-variant repository path' (New-RolePayload (Join-Path $fixture 'REPOSITORY/DOCS/NOTES.TXT') 'doc-writer' $docAgent) $caseVariantExpected
+Test-FixtureHook 'D2 doc-writer case-variant path inside the repository' (New-RolePayload (Join-Path $repo 'DOCS/NOTES.TXT') 'doc-writer' $docAgent)
+# A colon is a stream on Windows and an ordinary character on Linux.
+Test-FixtureHook 'doc-writer alternate stream' (New-RolePayload ($fixture + $sep + 'notes.md:s.txt') 'doc-writer' $docAgent) $aliasExpected
+Test-FixtureHook 'D3 doc-writer colon name inside the repository' (New-RolePayload (Join-Path $repo 'docs/notes.md:s.txt') 'doc-writer' $docAgent)
 Test-FixtureHook 'doc-writer ungranted directory named like Markdown' (New-RolePayload (Join-Path $repo 'docs/x.md') 'doc-writer' $docAgent)
 Test-FixtureHook 'doc-writer secret-pattern key name' (New-RolePayload (Join-Path $fixture 'notes.key') 'doc-writer' $docAgent)
 Test-FixtureHook 'doc-writer secret-pattern env name' (New-RolePayload (Join-Path $fixture '.env') 'doc-writer' $docAgent)
 Test-FixtureHook 'record-clerk secret-pattern key name' (New-RolePayload (Join-Path $fixture 'notes.key') 'record-clerk' $clerkAgent)
 # Junction cases: the links live inside this fixture and only the link itself is removed.
 $srcAlias = Join-Path $fixture 'src-alias'
-try { New-Item -ItemType Junction -Path $srcAlias -Target (Join-Path $repo 'src') -ErrorAction Stop | Out-Null }
-catch { $skipped++; Write-Output 'SKIP documentation-role junction cases: creation unavailable.' }
-if (Test-Path -LiteralPath $srcAlias) {
+if (New-FixtureLink $srcAlias (Join-Path $repo 'src') 'documentation-role junction cases') {
     try {
         Test-FixtureHook 'doc-writer junction to a repository subdirectory' (New-RolePayload (Join-Path $srcAlias 'notes.txt') 'doc-writer' $docAgent)
         Test-FixtureHook 'record-clerk junction to a repository subdirectory' (New-RolePayload (Join-Path $srcAlias 'notes.txt') 'record-clerk' $clerkAgent)
-    } finally {
-        if (-not [IO.Path]::GetFullPath($srcAlias).StartsWith([IO.Path]::GetFullPath($fixture) + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe fixture cleanup path.' }
-        Remove-Item -LiteralPath $srcAlias -Force
-    }
+    } finally { Remove-FixtureLink $srcAlias (Join-Path $repo 'src') }
 }
 $tempRootOverride = Join-Path $fixture 'temp-root'; $outsideDir = Join-Path $fixture 'outside-dir'
 [IO.Directory]::CreateDirectory($tempRootOverride) | Out-Null; [IO.Directory]::CreateDirectory($outsideDir) | Out-Null
 $escapeAlias = Join-Path $tempRootOverride 'outside-alias'
-try { New-Item -ItemType Junction -Path $escapeAlias -Target $outsideDir -ErrorAction Stop | Out-Null }
-catch { $skipped++; Write-Output 'SKIP TEMP-escape junction case: creation unavailable.' }
-if (Test-Path -LiteralPath $escapeAlias) {
+if (New-FixtureLink $escapeAlias $outsideDir 'TEMP-escape junction case') {
     try {
-        Test-FixtureHook 'doc-writer junction escaping TEMP' (New-RolePayload (Join-Path $escapeAlias 'notes.txt') 'doc-writer' $docAgent) -Environment @{ TEMP = $tempRootOverride }
-    } finally {
-        if (-not [IO.Path]::GetFullPath($escapeAlias).StartsWith([IO.Path]::GetFullPath($fixture) + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe fixture cleanup path.' }
-        Remove-Item -LiteralPath $escapeAlias -Force
+        Test-FixtureHook 'doc-writer junction escaping TEMP' (New-RolePayload (Join-Path $escapeAlias 'notes.txt') 'doc-writer' $docAgent) -Environment @{ $tempVar = $tempRootOverride }
+    } finally { Remove-FixtureLink $escapeAlias $outsideDir }
+}
+if ($IsWindows) {
+    # A junction whose target was removed is still a reparse point and an ancestor of the requested file.
+    $danglingJunction = Join-Path $fixture 'dangling-junction'; $danglingTarget = Join-Path $fixture 'dangling-target'
+    [IO.Directory]::CreateDirectory($danglingTarget) | Out-Null
+    if (New-FixtureLink $danglingJunction $danglingTarget 'dangling junction case') {
+        try {
+            Remove-Item -LiteralPath $danglingTarget -Force
+            Test-FixtureHook 'W-dangle doc-writer dangling junction ancestor' (New-RolePayload (Join-Path $danglingJunction 'notes.txt') 'doc-writer' $docAgent)
+        } finally { Remove-FixtureLink $danglingJunction $null }
+    }
+} else {
+    # Linux: the override names the only accepted temporary root, normalised.
+    Test-FixtureHook 'L5 write under the TMPDIR override' (New-RolePayload (Join-Path $tempRootOverride 'notes.txt') 'doc-writer' $docAgent) 0 -Environment @{ TMPDIR = $tempRootOverride }
+    Test-FixtureHook 'L5 write outside the TMPDIR override' (New-RolePayload (Join-Path $fixture 'x.txt') 'doc-writer' $docAgent) -Environment @{ TMPDIR = $tempRootOverride }
+    Test-FixtureHook 'L5b TMPDIR with a dot segment is normalised' (New-RolePayload (Join-Path $tempRootOverride 'notes.txt') 'doc-writer' $docAgent) 0 -Environment @{ TMPDIR = ($tempRootOverride + '/./') }
+    Test-FixtureHook 'L5b TMPDIR with a doubled separator is normalised' (New-RolePayload (Join-Path $tempRootOverride 'notes.txt') 'doc-writer' $docAgent) 0 -Environment @{ TMPDIR = ($fixture + '//temp-root') }
+    # Links at the final component or an ancestor are refused whether or not they resolve.
+    $realOutside = Join-Path $outsideDir 'real.ts'; [IO.File]::WriteAllText($realOutside, "x`n")
+    foreach ($danglingCase in @(
+        @{ Name = 'L4d dangling file link as the final component'; Link = (Join-Path $fixture 'dangle-file'); Target = (Join-Path $fixture 'nowhere/x.txt'); Request = (Join-Path $fixture 'dangle-file'); Main = $false; KeepTarget = $null },
+        @{ Name = 'L4e dangling file link inside the repository'; Link = (Join-Path $repo 'src/dangle.ts'); Target = (Join-Path $outsideDir 'new.ts'); Request = (Join-Path $repo 'src/dangle.ts'); Main = $true; KeepTarget = $null },
+        @{ Name = 'L4f dangling directory link as an ancestor'; Link = (Join-Path $fixture 'dangle-dir'); Target = (Join-Path $fixture 'no-such-dir'); Request = (Join-Path $fixture 'dangle-dir/notes.txt'); Main = $false; KeepTarget = $null },
+        @{ Name = 'L4g live file link inside the repository'; Link = (Join-Path $repo 'src/link.ts'); Target = $realOutside; Request = (Join-Path $repo 'src/link.ts'); Main = $true; KeepTarget = $realOutside })) {
+        if (New-FixtureLink $danglingCase.Link $danglingCase.Target $danglingCase.Name) {
+            try {
+                $linkPayload = if ($danglingCase.Main) { New-FixtureMain $danglingCase.Request } else { New-RolePayload $danglingCase.Request 'doc-writer' $docAgent }
+                Test-FixtureHook $danglingCase.Name $linkPayload
+            } finally { Remove-FixtureLink $danglingCase.Link $danglingCase.KeepTarget }
+        }
     }
 }
 Test-FixtureRegistrationDenial 'clerk governance scope' (Join-Path $repo 'AGENTS.md') 'record-clerk'
@@ -225,7 +379,7 @@ $forged = @{ version=1; sessionId=$session; agentId=$agent; role='opus-reviewer'
 Test-FixtureHook 'read-only repository even with forged grant' $readonly
 $scratch = Join-Path $fixture 'probe.txt'; Register-Fixture $scratch -Role 'opus-reviewer'
 $readonly.tool_input.file_path = $scratch; Test-FixtureHook 'exact external temporary scratch' $readonly 0
-$readonly.tool_input.file_path = Join-Path $env:USERPROFILE 'outside-temp.txt'; Test-FixtureHook 'external outside TEMP' $readonly
+$readonly.tool_input.file_path = Join-Path $outsideBase 'outside-temp.txt'; Test-FixtureHook 'external outside TEMP' $readonly
 Test-FixtureRegistrationDenial 'external outside TEMP registration' $readonly.tool_input.file_path 'opus-reviewer'
 $unregistered = New-FixturePayload (Join-Path $fixture 'ad-hoc-probe.txt'); $unregistered.agent_id = 'unregistered-agent'; $unregistered.agent_type = 'opus-reviewer'
 Test-FixtureHook 'ungranted external temporary scratch for a scratch role' $unregistered 0
@@ -236,7 +390,7 @@ foreach ($scratchOnlyRole in @('designer', 'code-searcher', 'haiku-triager', 'do
     $probe = New-FixturePayload (Join-Path $fixture 'scratch-only-probe.md'); $probe.agent_id = 'scratch-only-agent'; $probe.agent_type = $scratchOnlyRole
     Test-FixtureHook "scratch-only role $scratchOnlyRole external temporary scratch" $probe 0
     $probe.tool_input.file_path = Join-Path $repo 'src/scratch-only.ts'; Test-FixtureHook "scratch-only role $scratchOnlyRole repository target" $probe
-    $probe.tool_input.file_path = Join-Path $env:USERPROFILE 'outside-temp.md'; Test-FixtureHook "scratch-only role $scratchOnlyRole outside TEMP" $probe
+    $probe.tool_input.file_path = Join-Path $outsideBase 'outside-temp.md'; Test-FixtureHook "scratch-only role $scratchOnlyRole outside TEMP" $probe
     Test-FixtureRegistrationDenial "scratch-only role $scratchOnlyRole repository registration" (Join-Path $repo 'src/scratch-only.ts') $scratchOnlyRole
 }
 $foreign = Join-Path $fixture 'foreign-repository'; [IO.Directory]::CreateDirectory((Join-Path $foreign '.git')) | Out-Null
@@ -271,16 +425,11 @@ finally { Move-Item -LiteralPath $disabled -Destination $common }
 
 # Junctions are created only inside this temporary fixture; remove the link itself, never recursively.
 $junction = Join-Path $fixture 'checkout-alias'
-try { New-Item -ItemType Junction -Path $junction -Target $repo -ErrorAction Stop | Out-Null }
-catch { $skipped++; Write-Output 'SKIP junction cases: creation unavailable.' }
-if (Test-Path -LiteralPath $junction) {
+if (New-FixtureLink $junction $repo 'junction cases') {
     try {
         Test-FixtureHook 'main junction target alias' (New-FixtureMain (Join-Path $junction 'src/example.ts'))
         Test-FixtureHook 'main junction checkout root' (New-FixtureMain (Join-Path $junction 'src/example.ts')) -Script (Join-Path $junction '.claude/scripts/guard-write.ps1')
-    } finally {
-        if (-not [IO.Path]::GetFullPath($junction).StartsWith([IO.Path]::GetFullPath($fixture) + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe fixture cleanup path.' }
-        Remove-Item -LiteralPath $junction -Force
-    }
+    } finally { Remove-FixtureLink $junction $repo }
 }
 # Linked worktrees nested under the repository, as Claude Code creates them (MC-2750). The per-worktree git
 # directory holds commondir; the forged ones lack it or point nowhere.
@@ -300,6 +449,8 @@ function New-WorktreePayload([string]$Path, [string]$Role = 'sonnet-coder', [obj
 }
 $wt = New-FixtureWorktree 'wt'; $wt2 = New-FixtureWorktree 'wt2'
 $noCommon = New-FixtureWorktree 'no-common' -NoCommondir; $dangling = New-FixtureWorktree 'dangling' -Dangling; $noBack = New-FixtureWorktree 'no-back' -NoBackLink
+if ($IsWindows) { Assert-FixtureThrows 'C2 posix family refuses a case-folding nested checkout' 'Case-insensitive checkouts are not supported.' { Use-FixtureFamily 'Posix' { Get-GuardCheckout (Join-Path $wt 'src') } } }
+else { Assert-FixtureEqual 'C2 a case-sensitive nested checkout resolves' (Get-GuardCheckout (Join-Path $wt 'src')).Root $wt }
 Test-FixtureHook 'own worktree Write without a grant' (New-WorktreePayload (Join-Path $wt 'src/a.ts') -Cwd $wt) 0
 Test-FixtureHook 'own worktree Edit without a grant' (New-WorktreePayload (Join-Path $wt 'src/a.ts') -Cwd $wt -Tool 'Edit') 0
 Test-FixtureHook 'own worktree new nested directory' (New-WorktreePayload (Join-Path $wt 'src/new/dir/b.ts') -Cwd $wt) 0
@@ -321,7 +472,7 @@ foreach ($cwdCase in @(
     if ($cwdDenial.ExitCode -ne 2 -or -not $cwdDenial.Stderr.Contains($cwdCase.Cwd) -or -not $cwdDenial.Stderr.Contains($cwdCase.Worktree)) { throw "Denial for $($cwdCase.Name) must name the cwd and worktree: $($cwdDenial.Stderr)" }
     $passed++
 }
-foreach ($badCwd in @('', 42, @($wt), 'relative\wt', ($wt + '\..\wt2'), ($wt + ':stream'))) {
+foreach ($badCwd in @('', 42, @($wt), 'relative\wt', ($wt + $sep + '..' + $sep + 'wt2'), ($wt + ':stream'))) {
     Test-FixtureHook 'malformed cwd falls back to exact grants' (New-WorktreePayload (Join-Path $wt 'src/a.ts') -Cwd $badCwd)
 }
 Test-FixtureHook 'missing cwd falls back to exact grants' (New-WorktreePayload (Join-Path $wt 'src/a.ts'))
@@ -428,10 +579,39 @@ foreach ($identityRole in @('designer', 'opus-reviewer', 'sonnet-coder')) {
     }
     $passed++
 }
+$clause = 'Hook-visible temporary root on this host:'
+$scratchStart = @{ session_id=$session; agent_id='identity-clause'; agent_type='designer'; hook_event_name='SubagentStart' } | ConvertTo-Json -Compress
+$clauseResult = Invoke-FixtureProcess (Join-Path $scripts 'subagent-identity.ps1') -InputText $scratchStart
+$clauseContext = (Read-GuardObject $clauseResult.Stdout).hookSpecificOutput.additionalContext
+if ($clauseResult.ExitCode -ne 0 -or $clauseResult.Stderr -or $clauseContext -notmatch 'Scratch files under %TEMP%') { throw 'Identity context failed for the temporary-root clause cases.' }
+if ($IsWindows) {
+    if ($clauseContext -match [regex]::Escape($clause)) { throw 'W-id the Windows identity context must not name a hook-visible temporary root.' }
+    $passed++
+} else {
+    if (-not $clauseContext.Contains("$clause $tempBase.")) { throw "L7 the identity context must name the temporary root $tempBase." }
+    $passed++
+    $overrideResult = Invoke-FixtureProcess (Join-Path $scripts 'subagent-identity.ps1') -InputText $scratchStart -Environment @{ TMPDIR = $tempRootOverride }
+    $overrideContext = (Read-GuardObject $overrideResult.Stdout).hookSpecificOutput.additionalContext
+    if ($overrideResult.ExitCode -ne 0 -or -not $overrideContext.Contains("$clause $tempRootOverride.")) { throw 'L7 the identity context must name the TMPDIR override.' }
+    $passed++
+    $noRoot = "$clause none usable; scratch Write/Edit will be denied."
+    $tmpLink = Join-Path $fixture 'tmp-link'
+    if (New-FixtureLink $tmpLink $tempRootOverride 'L7c TMPDIR link') {
+        try {
+            foreach ($unusable in @(@{ Name = 'L7b TMPDIR is the filesystem root'; Value = '/' }, @{ Name = 'L7c TMPDIR is a symlink'; Value = $tmpLink })) {
+                $unusableResult = Invoke-FixtureProcess (Join-Path $scripts 'subagent-identity.ps1') -InputText $scratchStart -Environment @{ TMPDIR = $unusable.Value }
+                $unusableContext = if ($unusableResult.Stdout) { (Read-GuardObject $unusableResult.Stdout).hookSpecificOutput.additionalContext } else { '' }
+                if ($unusableResult.ExitCode -ne 0 -or $unusableResult.Stderr -or -not $unusableContext.Contains($noRoot) -or -not $unusableContext.Contains('identity-clause')) { throw "$($unusable.Name): the identity context must keep the agent ID and name no usable root." }
+                $passed++
+            }
+        } finally { Remove-FixtureLink $tmpLink $tempRootOverride }
+    }
+}
 $malformedStart = @{ session_id=$session; agent_id=$agent; agent_type=$role; hook_event_name=@('SubagentStart') } | ConvertTo-Json -Compress
 $startFailure = Invoke-FixtureProcess (Join-Path $scripts 'subagent-identity.ps1') -InputText $malformedStart
 if ($startFailure.ExitCode -ne 0 -or $startFailure.Stdout -or -not $startFailure.Stderr) { throw 'Wrong-type SubagentStart emitted misleading identity context.' }
 $passed++
+if ($IsLinux -and $skipped -gt 0) { throw "Linux must run every group; skipped: $skipped." }
 Write-Output "Synthetic guard checks passed: $passed; skipped groups: $skipped."
 Write-Output "Retained outside-repository fixture: $fixture"
 Write-Output 'Synthetic stdin/process checks do not establish native Claude hook execution or actual Haiku pilot outcomes.'

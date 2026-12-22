@@ -20,7 +20,7 @@ state.routeHealth = { agy: { reason: 'fixture', resetAt: null }, codex: { reason
 fs.writeFileSync(path.join(fixture, 'Agents/Workflow-State.json'), JSON.stringify(state));
 await registerDispatch({ id: 'fixture-native', logicalJobId: 'fixture-scout', mode: 'scout', role: 'investigator', question: 'Return fixture completion', acceptance: ['Synthetic only'], owner: 'fixture-child', inputIdentity: 'synthetic', readScope: [], allowedWrites: [] }, { root: fixture });
 const broken = process.env.RISU_SMOKE_BROKEN_HOOK === '1';
-const command = '$ErrorActionPreference = "Stop"; & "$env:CLAUDE_PROJECT_DIR\\.claude\\scripts\\workflow-hook.ps1"; exit $LASTEXITCODE';
+const command = '$ErrorActionPreference = "Stop"; & "$env:CLAUDE_PROJECT_DIR/.claude/scripts/workflow-hook.ps1"; exit $LASTEXITCODE';
 const hook = { type: 'command', command, shell: 'powershell', timeout: 10, onFailure: 'block' };
 const settings = { model: 'sonnet', hooks: { SessionStart: [{ hooks: [hook] }], PreToolUse: [{ matcher: 'Agent', hooks: [hook] }] }, enabledPlugins: { 'cheapag@cheapag': false }, permissions: { allow: ['Agent'] } };
 if (broken) settings.hooks.PreToolUse[0].hooks[0] = { ...hook, command: command.replace('workflow-hook.ps1', 'missing-hook.ps1') };

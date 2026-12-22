@@ -39,8 +39,9 @@ import { readUtilityLimits, type UtilityLimits } from './conversations/conversat
 import { bindConfirmText } from './bindConfirm'
 import { disarmConversationRuns } from './schedules/runCommands'
 import {
-    checkUserTurn, readAssistantBinding, readCompaction, readLastPrompt, readOnlyReason, RUNNABLE_MODES, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type Step, type Turn,
+    checkUserTurn, exemptFromCount, readAssistantBinding, readCompaction, readLastPrompt, readOnlyReason, readSideChatKey, RUNNABLE_MODES, sameSideChatKey, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type SideChatKey, type SideChatRead, type Step, type Turn,
 } from './conversations/conversationModel'
+import { recordTargetOf } from './conversations/sideChat'
 import { assistantAcceptsWork, findAssistant, type AssistantView } from './assistants/assistantModel'
 import { canStartHybrid, sendPersonaOf } from './assistants/hybridPersona'
 import { DEFAULT_RECALL_LIMITS, recallMemory, renderMemoryBlock, revalidate, type RecalledItem } from './memory/memoryRecall'
@@ -52,7 +53,7 @@ import {
 import { getModelContextLimit } from '../../model/modelData/modelDataService.svelte'
 import {
     appendUserTurn, bindConversationAssistant, canAddConversation, continueCapped, conversationBytes, createConversation, deleteAllConversations, deleteConversation, deleteOldest, tombstoneConversation,
-    deletionCandidates, entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, readableConversations, recordPresetOf, saveUnsavedWhole,
+    deletionCandidates, entryGuardTripped, findSideChat, getSavedConversation, isConversationTombstoned, newConversationRecord, nonExemptReadableCount, readableConversations, recordPresetOf, saveUnsavedWhole,
     settleAssistantTurn, storedAssistantTurn, storedStep, totalSavedBytes, writeChecklist, writeRecordField,
 } from './conversations/conversationStore'
 import { checklistPromptBlock, readChecklist, type ChecklistItem, type ChecklistState } from './conversations/checklist'
@@ -64,7 +65,7 @@ import { readIrisCardLimit } from '../../iris/irisLimits'
 import { IRIS_CARDS_KEY, irisCardsMember, pendingCount, readIrisCardShapes } from './conversations/irisCards'
 import { appDataTargetOfEntry } from '../mcp/appdata/appDataTarget'
 import { createAppDataAsker } from './appDataAsker'
-import { appDataReadingEntry, clearAppDataReading, readingChaId, readingEpoch } from './appDataReading.svelte'
+import { appDataReadingEntry, appDataTargetOfChaId, clearAppDataReading, readingChaId, readingEpoch } from './appDataReading.svelte'
 import { createReminderSink, registerReminderSink, type ReminderSink } from '../mcp/reminderSink'
 import { REMINDER_CARDS_KEY, reminderCardsMember, type ReminderCard } from './conversations/reminderCards'
 import { readUsedMemory, USED_MEMORY_KEY, usedMemoryMember, withoutUsedMemory, type UsedMemoryMember } from './conversations/usedMemory'
@@ -274,9 +275,15 @@ export interface UtilityConversationState {
     workspaceId: string | null
     /**
      * The assistant this conversation is bound to, in either mode, or null. Locked with the workspace (`isUtilityWorkspaceLocked`); a
-     * saved record carries it from its first send and never changes it.
+     * saved record carries it from its first send and never changes it. A side chat is fixed for its whole life.
      */
     assistantId: string | null
+    /**
+     * The side-chat key of the open conversation: none, a key, or a key member this build cannot read (still a side chat).
+     * A side chat is fixed for its whole life: only New, an open of another conversation or a non-side-chat entry leaves it.
+     * Changes only together with conversationId.
+     */
+    sideChat: SideChatRead
     /** The tool steps of the current run, in call order. Emptied when a turn is sent and by New. */
     steps: ToolStep[]
     /** Which instruction files fed the current run (no text), or null when it has no workspace or has not read them yet. Cleared with steps. */
@@ -335,6 +342,7 @@ export const utilityConversation: UtilityConversationState = $state({
     presetName: null,
     workspaceId: null,
     assistantId: null,
+    sideChat: { kind: 'none' },
     steps: [],
     instructions: null,
     serverNotices: [],
@@ -487,9 +495,29 @@ export function getUtilityWorkspace(): string | null {
     return utilityConversation.workspaceId
 }
 
-/** Whether the choice can no longer change: the conversation has turns, a send is being checked or a run is live. Only New unlocks it. */
+/**
+ * Whether the choice can no longer change: the conversation has turns, a send is being checked, a run is live, or it is a
+ * side chat (fixed for its whole life). Only New, or an entry that leaves a side chat through New, unlocks it.
+ */
 export function isUtilityWorkspaceLocked(): boolean {
-    return utilityConversation.turns.length > 0 || utilityConversation.runId !== null || utilityConversation.preparing
+    return utilityConversation.turns.length > 0 || utilityConversation.runId !== null || utilityConversation.preparing || utilityConversation.sideChat.kind !== 'none'
+}
+
+/** The side-chat state of the open conversation, as a copy. */
+export function getUtilitySideChat(): SideChatRead {
+    const current = utilityConversation.sideChat
+    return copySideChatRead(current)
+}
+
+function copySideChatRead(read: SideChatRead): SideChatRead {
+    if (read.kind === 'key') {
+        return { kind: 'key', key: copySideChatKey(read.key) }
+    }
+    return read.kind === 'unreadable' ? { kind: 'unreadable' } : { kind: 'none' }
+}
+
+function copySideChatKey(key: SideChatKey): SideChatKey {
+    return key.k === 'general' ? { k: 'general' } : { k: key.k, id: key.id }
 }
 
 /**
@@ -1205,6 +1233,7 @@ function clearOpenConversation(): void {
     utilityConversation.presetName = null
     utilityConversation.workspaceId = null
     utilityConversation.assistantId = null
+    utilityConversation.sideChat = { kind: 'none' }
     utilityConversation.steps = []
     utilityConversation.instructions = null
     utilityConversation.serverNotices = []
@@ -1387,6 +1416,12 @@ function hookRefusal(decision: Exclude<BeforeSendDecision, { kind: 'go' }>): Sen
     return refused('hooks-unreadable', decision.kind === 'locked' ? hookLockMessage(decision.lock) : language.utility.refusalHooksCorrupt)
 }
 
+/** The key a new record of the open conversation carries: only a readable side chat has one. An unreadable state never reaches a creation site. */
+function openSideChatKey(): SideChatKey | undefined {
+    const current = utilityConversation.sideChat
+    return current.kind === 'key' ? copySideChatKey(current.key) : undefined
+}
+
 /** The conversation as the open state holds it, for a save of an unsaved one: its first `keepTurns` turns, then `extra`. */
 function openAsConversation(limits: UtilityLimits, mode: UtilityMode, preset: PresetCopy, extra: Turn[], keepTurns: number): Conversation {
     const turns: Turn[] = []
@@ -1402,6 +1437,7 @@ function openAsConversation(limits: UtilityLimits, mode: UtilityMode, preset: Pr
         firstText: first?.content ?? '',
         at: utilityConversation.createdAt,
         assistantId: utilityConversation.assistantId,
+        sideChatOf: openSideChatKey(),
     })
     return { id: utilityConversation.conversationId, record, turns }
 }
@@ -1540,7 +1576,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
         }
     }
     const candidates = deletionCandidates(conversationId)
-    let remove = saved === undefined && limits.count > 0 ? Math.max(readableConversations().length - limits.count + 1, 0) : 0
+    let remove = saved === undefined && limits.count > 0 && !exemptFromCount(measured.record) ? Math.max(nonExemptReadableCount() - limits.count + 1, 0) : 0
     let reason: 'count' | 'total' = 'count'
     let blocked = false
     if (limits.totalBytes > 0) {
@@ -1835,9 +1871,19 @@ async function runSendWith(
     // The open character this reply starts from, read in the same stretch: a later selection changes the next send, never this run.
     // With no selection (the Utility screen), the screen's reading binding names the target instead, resolved by chaId here;
     // a binding that no longer resolves is cleared for good. The epoch read with it lets the run drop the target the moment the binding changes.
+    // A side chat or an Iris-history record takes its target from the record, never from the selection or the binding: the saved
+    // record's own members when it is saved, else the transient state (a first send creates the record later in this stretch).
     let appDataTargetAtStart: ReturnType<typeof appDataTargetOfEntry>
     let readingEpochAtStart: number | null = null
-    if (selIdState.selId >= 0 || readingChaId() === null) {
+    const savedNow = getSavedConversation(conversationId)
+    const recordTarget = savedNow !== undefined
+        ? recordTargetOf(readSideChatKey(savedNow.record), Object.hasOwn(savedNow.record, 'importedFrom'))
+        : recordTargetOf(utilityConversation.sideChat, false)
+    if (recordTarget.kind === 'character') {
+        appDataTargetAtStart = appDataTargetOfEntry(appDataTargetOfChaId(recordTarget.chaId) ?? undefined)
+    } else if (recordTarget.kind === 'none') {
+        appDataTargetAtStart = null
+    } else if (selIdState.selId >= 0 || readingChaId() === null) {
         appDataTargetAtStart = appDataTargetOfEntry(DBState.db.characters?.[selIdState.selId])
     } else {
         const reading = appDataReadingEntry()
@@ -1875,7 +1921,7 @@ async function runSendWith(
         else if (keepTurns === 0) {
             const created = createConversation({
                 id: conversationId,
-                record: newConversationRecord({ mode, workspaceId, preset: recordPresetOf(preset), firstText: userTurn.content, at: utilityConversation.createdAt, assistantId: prepared.assistantId }),
+                record: newConversationRecord({ mode, workspaceId, preset: recordPresetOf(preset), firstText: userTurn.content, at: utilityConversation.createdAt, assistantId: prepared.assistantId, sideChatOf: openSideChatKey() }),
                 turns: [],
             })
             const written = created.ok ? appendUserTurn(conversationId, userTurn, recordPresetOf(preset)) : created
@@ -2809,12 +2855,13 @@ export async function newUtilityConversation(confirmDiscard: () => Promise<boole
  * Makes `mode` the open mode for an entry. A mode outside `RUNNABLE_MODES` changes nothing and asks nothing. The current
  * mode is true. Unlocked (an empty idle conversation) the mode is set at once. Otherwise a New runs first, with the same ask
  * (`newUtilityConversation`, which also holds the end-of-allowance hooks); declined changes nothing and resolves false.
+ * A side chat is never kept by an entry, even in the same mode: it is locked, so it leaves through New with the same ask.
  */
 export async function enterUtilityMode(mode: string, confirmDiscard: () => Promise<boolean>): Promise<boolean> {
     if (!RUNNABLE_MODES.includes(mode)) {
         return false
     }
-    if (utilityConversation.mode === mode) {
+    if (utilityConversation.mode === mode && utilityConversation.sideChat.kind === 'none') {
         return true
     }
     // A first send's preparation is not yet a saved conversation to ask about; New here would clear it, then the
@@ -2946,9 +2993,66 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     // opens read-only (`showRecordOf`). The record is never written here.
     const binding = readAssistantBinding(target.record)
     utilityConversation.assistantId = binding.kind === 'bound' ? binding.id : null
+    // Always taken from the record, as a copy: a previous side chat's key never survives an open, and an unreadable key stays a side chat.
+    utilityConversation.sideChat = copySideChatRead(readSideChatKey(target.record))
     showRecordOf(target)
     invalidateSpeech('opened')
     return 'opened'
+}
+
+/** The answer of `openSideChat` and `startFreshSideChat`: opened or started, the user declined the discard ask, or the assistant cannot start Hybrid or a send is being prepared. */
+export type SideChatOpenResult = 'opened' | 'declined' | 'refused'
+
+/**
+ * Starts a fresh side chat of (`key`, `assistantId`): an empty, unsaved Hybrid conversation that carries the key until its
+ * first send writes it. The full record, if any, is never touched. Refuses with no ask while a send is being prepared or
+ * when the assistant cannot start Hybrid; asks the usual discard question when the open conversation needs it.
+ */
+export async function startFreshSideChat(key: SideChatKey, assistantId: string, confirmDiscard: () => Promise<boolean>): Promise<SideChatOpenResult> {
+    if (utilityConversation.preparing || !canStartHybrid(assistantId)) {
+        return 'refused'
+    }
+    if (needsDiscardAsk() && !(await confirmDiscard())) {
+        return 'declined'
+    }
+    // The answer can come after a send began or the assistant went away.
+    if (utilityConversation.preparing || !canStartHybrid(assistantId)) {
+        return 'refused'
+    }
+    stopUtility()
+    clearOpenConversation()
+    // Direct assignments: the setters refuse once the key is set, and no wait separates these from the clear.
+    utilityConversation.mode = 'hybrid'
+    utilityConversation.assistantId = assistantId
+    utilityConversation.sideChat = { kind: 'key', key: copySideChatKey(key) }
+    return 'opened'
+}
+
+/**
+ * Opens the side chat of (`key`, `assistantId`): the one that ran unsaved and has turns, else the newest saved one, else a
+ * fresh one. An empty draft of the same pair is not kept, so the full record is offered again until the first send.
+ */
+export async function openSideChat(key: SideChatKey, assistantId: string, confirmDiscard: () => Promise<boolean>): Promise<SideChatOpenResult> {
+    const open = utilityConversation.sideChat
+    if (!isUtilityConversationSaved() && utilityConversation.turns.length > 0 && open.kind === 'key' && sameSideChatKey(open.key, key)
+        && utilityConversation.assistantId === assistantId) {
+        return 'opened'
+    }
+    let asked = false
+    const askOnce = async (): Promise<boolean> => {
+        const answer = await confirmDiscard()
+        asked = true
+        return answer
+    }
+    const found = findSideChat(key, assistantId)
+    if (found !== undefined) {
+        const result = await openUtilityConversation(found.id, askOnce)
+        if (result !== 'unavailable') {
+            return result
+        }
+    }
+    // The found record vanished during the ask: the answer already given stands, and nothing asks twice.
+    return startFreshSideChat(key, assistantId, asked ? async () => true : confirmDiscard)
 }
 
 /**

@@ -5,7 +5,7 @@
  * itself is pinned by the folderGrants suite; this file pins the wiring through the real boot. The mocked/real split mirrors
  * bootstrap.folderJournal.test.ts. A mocked file system is not evidence of native behavior.
  */
-import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
+import { describe, test, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest'
 import { COLD_TRANSFORM_HOOK_MS } from 'src/ts/tests/coldTransform.test-helpers'
 import { warmBootstrap, expectBootstrapTransformed } from 'src/ts/tests/bootstrapWarmup.test-helpers'
 import { registerRealDispatch } from 'src/ts/tests/realDispatchBoot.test-helpers'
@@ -349,6 +349,14 @@ beforeAll(warmBootstrap, COLD_TRANSFORM_HOOK_MS)
 afterEach(async () => {
     const { resetToastHostForTests } = await import('src/ts/toast/toastHost.svelte')
     resetToastHostForTests()
+})
+// The boot starts work it never awaits (dynamic imports whose mocked modules lack exports, so they log an error some
+// milliseconds after the last test body returned). Left alone, that console write is still in flight when the worker
+// tears down and vitest reports an EnvironmentTeardownError after all tests passed. The last test drains it here.
+afterAll(async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => { })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    errors.mockRestore()
 })
 
 beforeEach(expectBootstrapTransformed)
