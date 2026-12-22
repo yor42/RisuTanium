@@ -7,11 +7,12 @@ import { describe, expect, test, vi } from 'vitest'
 
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
+import { irisBucketKey, IRIS_GENERAL_KEY } from '../../../../iris/irisDialogue'
 import {
-    exemptFromCount, isSideChatRecord, readSideChatKey, sameSideChatKey, type Conversation, type SideChatKey, type Turn,
+    exemptFromCount, importedKeyOf, IRIS_IMPORT_GENERAL_KEY, isSideChatRecord, readImportedFrom, readSideChatKey, sameSideChatKey, type Conversation, type ImportedFromRead, type SideChatKey, type Turn,
 } from '../conversationModel'
 import { newConversationRecord } from '../conversationStore'
-import { earlierSideChatIds, findSideChatIn, recordTargetOf, sideChatSubjectOf } from '../sideChat'
+import { earlierSideChatIds, findSideChatIn, irisHistoryClassOf, recordTargetOf, sideChatSubjectOf } from '../sideChat'
 
 const turns: Turn[] = [{ id: 't1', role: 'user', content: 'q', at: 1 }]
 
@@ -127,13 +128,71 @@ describe('E2b-T6: the display facts', () => {
 })
 
 describe('recordTargetOf', () => {
-    test('a character key names its character; group, general and unreadable name none; importedFrom names none', () => {
-        expect(recordTargetOf({ kind: 'key', key: { k: 'character', id: 'x' } }, false)).toEqual({ kind: 'character', chaId: 'x' })
-        expect(recordTargetOf({ kind: 'key', key: { k: 'group', id: 'x' } }, false)).toEqual({ kind: 'none' })
-        expect(recordTargetOf({ kind: 'key', key: K }, false)).toEqual({ kind: 'none' })
-        expect(recordTargetOf({ kind: 'unreadable' }, false)).toEqual({ kind: 'none' })
-        expect(recordTargetOf({ kind: 'none' }, true)).toEqual({ kind: 'none' })
-        expect(recordTargetOf({ kind: 'none' }, false)).toEqual({ kind: 'rule' })
+    const NONE: ImportedFromRead = { kind: 'none' }
+
+    test('a character key names its character; group, general and unreadable name none; the rule applies to neither', () => {
+        expect(recordTargetOf({ kind: 'key', key: { k: 'character', id: 'x' } }, NONE)).toEqual({ kind: 'character', chaId: 'x' })
+        expect(recordTargetOf({ kind: 'key', key: { k: 'group', id: 'x' } }, NONE)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'key', key: K }, NONE)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'unreadable' }, NONE)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'none' }, NONE)).toEqual({ kind: 'rule' })
+    })
+
+    test('T23: an import of a character bucket names that character; a general or unreadable import names none', () => {
+        expect(recordTargetOf({ kind: 'none' }, { kind: 'entry', id: 'x' })).toEqual({ kind: 'character', chaId: 'x' })
+        expect(recordTargetOf({ kind: 'none' }, { kind: 'general' })).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'none' }, { kind: 'unreadable' })).toEqual({ kind: 'none' })
+    })
+
+    test('T23: a side-chat key decides before an import, and an unreadable key names none even beside an entry import', () => {
+        expect(recordTargetOf({ kind: 'key', key: K }, { kind: 'entry', id: 'x' })).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'key', key: { k: 'character', id: 'a' } }, { kind: 'entry', id: 'x' })).toEqual({ kind: 'character', chaId: 'a' })
+        expect(recordTargetOf({ kind: 'unreadable' }, { kind: 'entry', id: 'x' })).toEqual({ kind: 'none' })
+    })
+})
+
+describe('T23: reading importedFrom and producing it', () => {
+    test.each([
+        ['current_dialogue', { kind: 'general' }],
+        ['dialogue:abc', { kind: 'entry', id: 'abc' }],
+        ['dialogue:', { kind: 'unreadable' }],
+        ['unreadable:current_dialogue', { kind: 'unreadable' }],
+        [42, { kind: 'unreadable' }],
+        [null, { kind: 'unreadable' }],
+    ])('%o reads as %o', (member, expected) => {
+        expect(readImportedFrom(conv('i', { extra: { importedFrom: member } }).record)).toEqual(expected)
+    })
+
+    test('an absent member is none, and a present one makes the record exempt', () => {
+        expect(readImportedFrom(conv('plain').record)).toEqual({ kind: 'none' })
+        expect(exemptFromCount(conv('i', { extra: { importedFrom: 42 } }).record)).toBe(true)
+    })
+
+    test('the producer writes the member once, as a string, and only when given', () => {
+        const base = { mode: 'hybrid', workspaceId: null, preset: null, firstText: 'x', at: 1, assistantId: 'A' }
+        expect(newConversationRecord({ ...base, importedFrom: 'dialogue:c' })).toEqual({ ...newConversationRecord(base), importedFrom: 'dialogue:c' })
+        expect(Object.hasOwn(newConversationRecord(base), 'importedFrom')).toBe(false)
+    })
+
+    test('the model keys are the keys irisDialogue writes', () => {
+        expect(IRIS_IMPORT_GENERAL_KEY).toBe(IRIS_GENERAL_KEY)
+        expect(importedKeyOf(readImportedFrom({ ...conv('e').record, importedFrom: irisBucketKey({ chaId: 'abc' }) }))).toBe(irisBucketKey({ chaId: 'abc' }))
+        expect(importedKeyOf({ kind: 'general' })).toBe(irisBucketKey(null))
+    })
+})
+
+describe('T2: the display class of an import', () => {
+    const slots = [{ chaId: 'char', type: 'character' }, { chaId: 'grp', type: 'group' }, { chaId: 'trashed', type: 'character', trashTime: 5 } as { chaId: string }]
+    const imported = (member: unknown) => conv('i', { extra: { importedFrom: member } })
+
+    test('general, group, character, removed, trashed-holder and unreadable', () => {
+        expect(irisHistoryClassOf(imported('current_dialogue'), slots)).toEqual({ kind: 'general' })
+        expect(irisHistoryClassOf(imported('dialogue:grp'), slots)).toEqual({ kind: 'group', id: 'grp' })
+        expect(irisHistoryClassOf(imported('dialogue:char'), slots)).toEqual({ kind: 'character', chaId: 'char' })
+        expect(irisHistoryClassOf(imported('dialogue:trashed'), slots)).toEqual({ kind: 'character', chaId: 'trashed' })
+        expect(irisHistoryClassOf(imported('dialogue:gone'), slots)).toEqual({ kind: 'removed', chaId: 'gone' })
+        expect(irisHistoryClassOf(imported(7), slots)).toEqual({ kind: 'unreadable' })
+        expect(irisHistoryClassOf(conv('plain'), slots)).toBeNull()
     })
 })
 

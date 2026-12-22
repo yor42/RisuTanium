@@ -6390,6 +6390,14 @@ export const languageSpanish = {
         sideChatAssistantHint: "El asistente que responde en los chats laterales. El chat rápido sigue usando el asistente predeterminado.",
         sideChatGeneralTitle: "Chat lateral general",
         sideChatRemovedCharacter: "Personaje eliminado",
+        irisHistoryTitle: "Historial de Iris",
+        irisHistoryRemovedCharacter: "Historial de Iris de un personaje eliminado",
+        irisHistoryWaiting: (count: number) => count === 1
+            ? "Una conversación de Iris no cabe en tus límites del historial y no se añadió al Historial. Sube los límites o elimina conversaciones guardadas para añadirla en el próximo inicio."
+            : `${count} conversaciones de Iris no caben en tus límites del historial y no se añadieron al Historial. Sube los límites o elimina conversaciones guardadas para añadirlas en el próximo inicio.`,
+        irisHistoryUnreadable: (count: number) => count === 1
+            ? "No se pudo leer una conversación de Iris y no se añadió al Historial. Este dispositivo la conserva y las copias completas .rtb la incluyen."
+            : `No se pudieron leer ${count} conversaciones de Iris y no se añadieron al Historial. Este dispositivo las conserva y las copias completas .rtb las incluyen.`,
         sideChatEarlier: "Chat lateral anterior",
         sideChatStartFresh: "Iniciar un chat lateral nuevo",
         sideChatFull: "Este chat lateral está lleno. Inicia uno nuevo; este se queda en el Historial.",

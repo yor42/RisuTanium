@@ -6378,6 +6378,14 @@ export const languageVietnamese = {
         sideChatAssistantHint: "Trợ lý trả lời trong các cuộc trò chuyện bên lề. Trò chuyện nhanh vẫn dùng trợ lý mặc định.",
         sideChatGeneralTitle: "Trò chuyện bên lề chung",
         sideChatRemovedCharacter: "Nhân vật đã xóa",
+        irisHistoryTitle: "Lịch sử Iris",
+        irisHistoryRemovedCharacter: "Lịch sử Iris của một nhân vật đã xóa",
+        irisHistoryWaiting: (count: number) => count === 1
+            ? "Có 1 cuộc trò chuyện Iris không nằm trong giới hạn lịch sử của bạn nên chưa được thêm vào Lịch sử. Hãy tăng giới hạn hoặc xóa các cuộc trò chuyện đã lưu để thêm vào ở lần khởi động tiếp theo."
+            : `Có ${count} cuộc trò chuyện Iris không nằm trong giới hạn lịch sử của bạn nên chưa được thêm vào Lịch sử. Hãy tăng giới hạn hoặc xóa các cuộc trò chuyện đã lưu để thêm vào ở lần khởi động tiếp theo.`,
+        irisHistoryUnreadable: (count: number) => count === 1
+            ? "Có 1 cuộc trò chuyện Iris không đọc được nên chưa được thêm vào Lịch sử. Thiết bị này vẫn giữ nó, và bản sao lưu .rtb đầy đủ có bao gồm nó."
+            : `Có ${count} cuộc trò chuyện Iris không đọc được nên chưa được thêm vào Lịch sử. Thiết bị này vẫn giữ chúng, và bản sao lưu .rtb đầy đủ có bao gồm chúng.`,
         sideChatEarlier: "Trò chuyện bên lề trước đó",
         sideChatStartFresh: "Bắt đầu trò chuyện bên lề mới",
         sideChatFull: "Cuộc trò chuyện bên lề này đã đầy. Hãy bắt đầu một cuộc mới; cuộc này vẫn nằm trong Lịch sử.",

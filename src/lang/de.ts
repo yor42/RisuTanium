@@ -6408,6 +6408,14 @@ export const languageGerman = {
         "sideChatAssistantHint": "Der Assistent, der in Nebenchats antwortet. Der Schnellchat verwendet weiterhin den Standardassistenten.",
         "sideChatGeneralTitle": "Allgemeiner Nebenchat",
         "sideChatRemovedCharacter": "Entfernte Figur",
+        "irisHistoryTitle": "Iris-Verlauf",
+        "irisHistoryRemovedCharacter": "Iris-Verlauf einer entfernten Figur",
+        "irisHistoryWaiting": (count: number) => count === 1
+            ? "Eine Iris-Unterhaltung passt nicht in Ihre Verlaufslimits und wurde nicht zum Verlauf hinzugefügt. Erhöhen Sie die Limits oder löschen Sie gespeicherte Unterhaltungen, um sie beim nächsten Start hinzuzufügen."
+            : `${count} Iris-Unterhaltungen passen nicht in Ihre Verlaufslimits und wurden nicht zum Verlauf hinzugefügt. Erhöhen Sie die Limits oder löschen Sie gespeicherte Unterhaltungen, um sie beim nächsten Start hinzuzufügen.`,
+        "irisHistoryUnreadable": (count: number) => count === 1
+            ? "Eine Iris-Unterhaltung konnte nicht gelesen werden und wurde nicht zum Verlauf hinzugefügt. Dieses Gerät behält sie, und vollständige .rtb-Backups enthalten sie."
+            : `${count} Iris-Unterhaltungen konnten nicht gelesen werden und wurden nicht zum Verlauf hinzugefügt. Dieses Gerät behält sie, und vollständige .rtb-Backups enthalten sie.`,
         "sideChatEarlier": "Früherer Nebenchat",
         "sideChatStartFresh": "Neuen Nebenchat starten",
         "sideChatFull": "Dieser Nebenchat ist voll. Starten Sie einen neuen; dieser bleibt im Verlauf.",

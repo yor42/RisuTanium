@@ -6423,6 +6423,14 @@ export const languageChineseTraditional = {
         "sideChatAssistantHint": "在側邊聊天中回答的助手。快速聊天繼續使用預設助手。",
         "sideChatGeneralTitle": "一般側邊聊天",
         "sideChatRemovedCharacter": "已刪除的角色",
+        "irisHistoryTitle": "Iris 歷史記錄",
+        "irisHistoryRemovedCharacter": "已刪除角色的 Iris 歷史記錄",
+        "irisHistoryWaiting": (count: number) => count === 1
+            ? "有 1 個 Iris 對話超出歷史記錄上限，未加入歷史記錄。提高上限或刪除已儲存的對話後，下次啟動時即可加入。"
+            : `有 ${count} 個 Iris 對話超出歷史記錄上限，未加入歷史記錄。提高上限或刪除已儲存的對話後，下次啟動時即可加入。`,
+        "irisHistoryUnreadable": (count: number) => count === 1
+            ? "有 1 個 Iris 對話無法讀取，未加入歷史記錄。此裝置會保留它，完整的 .rtb 備份也包含它。"
+            : `有 ${count} 個 Iris 對話無法讀取，未加入歷史記錄。此裝置會保留這些對話，完整的 .rtb 備份也包含它們。`,
         "sideChatEarlier": "較早的側邊聊天",
         "sideChatStartFresh": "開始新的側邊聊天",
         "sideChatFull": "此側邊聊天已滿。請開始新的側邊聊天；此聊天仍保留在歷史記錄中。",

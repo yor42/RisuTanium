@@ -6547,6 +6547,14 @@ export const languageEnglish = {
         sideChatAssistantHint: "The assistant that answers in side chats. Quick Chat keeps using the default assistant.",
         sideChatGeneralTitle: "General side chat",
         sideChatRemovedCharacter: "Removed character",
+        irisHistoryTitle: "Iris history",
+        irisHistoryRemovedCharacter: "Iris history of a removed character",
+        irisHistoryWaiting: (count: number) => count === 1
+            ? "An Iris conversation does not fit your History limits and was not added to History. Raise the limits, or delete saved conversations, to add it at the next start."
+            : `${count} Iris conversations do not fit your History limits and were not added to History. Raise the limits, or delete saved conversations, to add them at the next start.`,
+        irisHistoryUnreadable: (count: number) => count === 1
+            ? "An Iris conversation could not be read and was not added to History. This device keeps it, and full .rtb backups include it."
+            : `${count} Iris conversations could not be read and were not added to History. This device keeps them, and full .rtb backups include them.`,
         sideChatEarlier: "Earlier side chat",
         sideChatStartFresh: "Start a fresh side chat",
         sideChatFull: "This side chat is full. Start a fresh one; this one stays in History.",
