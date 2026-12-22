@@ -671,13 +671,13 @@ describe('the first-load allow-set reconcile', () => {
         expect(narrowing()).toEqual([['folder_grants_revoke_all'], ['retain', [X]], ['folder_pick']])
     })
 
-    test('R4 no_retain_off_store2_or_off_desktop', async () => {
+    test('R4 no retain off store2; android store2 retains and checks', async () => {
         setPageStorageMode({ kind: 'unset' })
         putFile({ w1: X })
         expect(await getFolderConsent('w1')).toBe(X)
         expect(fw.calls).toEqual([])
 
-        // A desktop wire never reconciles a page that is not store2 and never sends a call for an unset one.
+        // An Android store2 page retains its saf: binding and checks its root once at load.
         resetFolderConsentForTests()
         setPageStorageMode({ kind: 'store2' })
         useOs('android')

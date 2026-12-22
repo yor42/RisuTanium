@@ -32,7 +32,7 @@ export type AndroidPickWords = {
     folderOverlapWorkspace: string
 }
 
-const VERBATIM_UNC =/^\\\\\?\\UNC\\([^\\]+)\\([^\\]+)/i
+const VERBATIM_UNC = /^\\\\\?\\UNC\\([^\\]+)\\([^\\]+)/i
 const PLAIN_UNC = /^\\\\([^\\?][^\\]*)\\([^\\]+)/
 
 /**
