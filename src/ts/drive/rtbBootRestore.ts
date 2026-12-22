@@ -155,8 +155,9 @@ function realBootDeps(box: CardBox): RtbBootDeps {
         refuseWhileBusy: (own) => refuseBackupLoadWhileBusy(own),
         acquireHold: (busy) => acquireRestoreHold(busy, bootHoldOptions(box.card)),
         verify: (picked) => verifyAndConfirm(picked, box.card === null ? realVerifyDeps() : { ...realVerifyDeps(), ...bootCardWiring(box.card).verifyDeps }, { newerBase: null }),
-        // The start-up shell alone closes an earlier page's finished job: nothing else holds a page between the reload and the
-        // restore (MC-15044). It passes the closer with or without the card.
+        // An earlier page's finished job is closed by the early reattach follower, which holds the page with a busy entry from
+        // the start of the boot. The closer passed here covers a job that follower gave up on (MC-15044). It is passed with or
+        // without the card.
         copy: (plan, hold) => copyRtbEntries(plan, hold, { ...(box.card === null ? {} : bootCardWiring(box.card).copyDeps), closeEndedNative: closeEndedNativeRtbJob }),
         reread: (plan) => rereadUnits(plan, liveBlockInflater),
         planRestore,

@@ -20,7 +20,7 @@ import { isTauri } from '../platform'
 import { foldAssetKey } from './assetBatchPipeline'
 import { NATIVE_PLAN_PAGE, NATIVE_POLL_MS, NativeRefusal, type NativeSource } from './nativeImport'
 import { setNativeRestoreJob } from './nativeRestoreFlag'
-import { clearAdoptedRestoreMarker, type SlotDecision } from './restoreMarker'
+import { adoptRestoreMarker, type SlotDecision } from './restoreMarker'
 import { unescAssetName } from './rtb/assetName'
 import { CRC32_INIT, crc32Final, crc32Update } from './rtb/crc32Running'
 import { cardRestoreProgress, nativeReattachCardDef } from './restoreProgress'
@@ -574,6 +574,8 @@ export interface FollowOptions {
  * held. After `FOLLOW_CLOSE_ATTEMPTS` failed closes the follower gives up and keeps the flag.
  */
 export async function followNativeRtbRestore(busy: BusyHandle, options: FollowOptions): Promise<void> {
+    // Only the reattach follower is an adopter; a handover follower shows nothing and clears nothing.
+    const adopted = options.card === 'reattach' ? adoptRestoreMarker() : null
     const progress = options.card === 'reattach' ? cardRestoreProgress(nativeReattachCardDef(), null) : null
     let closeFailures = 0
     try {
@@ -606,6 +608,7 @@ export async function followNativeRtbRestore(busy: BusyHandle, options: FollowOp
                     if (closeFailures >= FOLLOW_CLOSE_ATTEMPTS) {
                         busy.end()
                         progress?.leave()
+                        await adopted?.end('kept')
                         return
                     }
                 }
@@ -616,26 +619,29 @@ export async function followNativeRtbRestore(busy: BusyHandle, options: FollowOp
         console.error(error)
         busy.end()
         progress?.leave()
+        await adopted?.end('kept')
         return
     }
     setNativeRestoreJob(false)
     busy.end()
-    if (progress !== null) {
+    if (progress !== null && adopted !== null) {
         progress.leave()
         alertNormal(language.nativeImportReattachDone)
         // Only after the text was shown: a kill before this point leaves the marker for the next start's one notice. The
         // handover follower (no card) shows nothing and clears nothing; its shell cleared as the marker's owner.
-        await clearAdoptedRestoreMarker()
+        await adopted.end('shown')
     }
 }
 
 /**
- * Runs at boot before anything that reads the job flag or the busy entries. A slot left holding a job before its copy began
+ * Runs at boot before the boot screen, the install and anything else that reads the job flag or the busy entries. A slot left holding a job before its copy began
  * is closed at once (nothing was written); a copy that runs or has ended is followed on the reattach card. Asks for the
  * status once and never throws. Answers what it found, for the interrupted-restore check: `none` (empty slot), `closed` (a
  * job that never began copying), `following` (a follower owns the text and the marker's clear) or `status-failed`.
  */
-export async function nativeRtbRestoreAtBoot(deps: { sleep?: (ms: number) => Promise<void> } = {}): Promise<SlotDecision> {
+export async function nativeRtbRestoreAtBoot(
+    deps: { sleep?: (ms: number) => Promise<void>, beforeFollow?: () => Promise<void> } = {},
+): Promise<SlotDecision> {
     try {
         let status: RtbNativeStatus
         try {
@@ -657,7 +663,15 @@ export async function nativeRtbRestoreAtBoot(deps: { sleep?: (ms: number) => Pro
             }
             return 'closed'
         }
-        // Both before this function returns, so the maintenance step and the launch drains below see them.
+        // The hook runs first (it sets the card's language); the flag and the busy entry follow at once, before this function
+        // returns, so no boot screen, maintenance step or launch drain sees the page without them.
+        if (deps.beforeFollow !== undefined) {
+            try {
+                await deps.beforeFollow()
+            } catch (error) {
+                console.error(error)
+            }
+        }
         setNativeRestoreJob(true)
         const busy = beginBusy('backupLoad')
         void followNativeRtbRestore(busy, { card: 'reattach', sleep: deps.sleep })

@@ -1,6 +1,7 @@
 /**
- * `loadData()` on Tauri finds a native import copy a previous page left running before it starts the store2 maintenance step
- * (whose asset sweep reads the job flag live) and before the launch drains. A page that is not Tauri never asks. The
+ * `loadData()` on Tauri finds a native import or restore copy a previous page left running right after the write-temp sweep
+ * and before the boot dispatch, so the flag, the busy entry and the card stand before any boot screen, the store2 maintenance
+ * step (whose asset sweep reads the job flag live) and the launch drains. A page that is not Tauri never asks. The
  * mocked/real split mirrors `bootstrap.vectorSweep.test.ts`; the native boot and the maintenance step are recorded, not run.
  * A mocked file system is not evidence of native behavior.
  */
@@ -11,6 +12,8 @@ import { registerRealDispatch } from 'src/ts/tests/realDispatchBoot.test-helpers
 
 const world = vi.hoisted(() => ({
     events: [] as string[],
+    hooks: [] as boolean[],
+    interrupted: [] as { slots: string[], mode: string }[],
 }))
 const platformBox = vi.hoisted(() => ({ isTauri: true }))
 
@@ -162,27 +165,57 @@ vi.mock(import('src/ts/storage/store2/maintenance'), async (importOriginal) => (
     startStore2Maintenance: vi.fn(() => { world.events.push('maintenance'); return null }),
 }))
 
+// The two slot checks answer different decisions, so a swapped or dropped decision shows in the interrupted-restore check's arguments.
 vi.mock(import('src/ts/drive/nativeImport'), async (importOriginal) => ({
     ...await importOriginal(),
-    nativeImportAtBoot: vi.fn(async () => {
+    nativeImportAtBoot: vi.fn(async (deps?: { beforeFollow?: () => Promise<void> }) => {
         world.events.push('native-boot-start')
+        world.hooks.push(deps?.beforeFollow !== undefined)
         await Promise.resolve()
         world.events.push('native-boot-end')
-        return 'none' as const
+        return 'following' as const
     }),
 }))
 
-// The native .rtb restore boot check is recorded in the same sequence: it must finish after the import check and before maintenance.
+// The native .rtb restore boot check is recorded in the same sequence: it must finish after the import check, before the
+// boot dispatch is entered and before maintenance.
 vi.mock(import('src/ts/drive/nativeRtbRestore'), async (importOriginal) => ({
     ...await importOriginal(),
-    nativeRtbRestoreAtBoot: vi.fn(async () => {
+    nativeRtbRestoreAtBoot: vi.fn(async (deps?: { beforeFollow?: () => Promise<void> }) => {
         world.events.push('restore-boot-start')
+        world.hooks.push(deps?.beforeFollow !== undefined)
         // A timer, not a microtask: a boot that does not await this check reaches maintenance before it ends.
         await new Promise<void>((resolve) => setTimeout(resolve, 20))
         world.events.push('restore-boot-end')
-        return 'none' as const
+        return 'closed' as const
     }),
 }))
+
+// The write-temp sweep ends before either native check starts: the Rust sweep holds `assets/` from the native slots as they
+// stand then.
+vi.mock(import('src/ts/storage/tauriAtomicWrite'), async (importOriginal) => {
+    const actual = await importOriginal()
+    return {
+        ...actual,
+        sweepAllWriteTemps: vi.fn(async () => {
+            await actual.sweepAllWriteTemps()
+            world.events.push('sweep-end')
+        }),
+    }
+})
+
+// The interrupted-restore check runs once, after the install, with the decisions the early checks returned in slot order.
+vi.mock(import('src/ts/drive/restoreMarker'), async (importOriginal) => {
+    const actual = await importOriginal()
+    return {
+        ...actual,
+        restoreInterruptedAtBoot: vi.fn(async (slots: readonly string[]) => {
+            const { getPageStorageMode } = await import('src/ts/storage/pageStorageMode')
+            world.events.push('interrupted-check')
+            world.interrupted.push({ slots: [...slots], mode: getPageStorageMode().kind })
+        }),
+    }
+})
 
 // The rtb native boot runs over a seam whose command never answers: the page must not wait for it. The seam records whether
 // loadedStore was already true when the command left; the table it reads is set per test through rtbBoot.
@@ -314,7 +347,7 @@ function armTauriBoot() {
 
 async function bootOnce(): Promise<void> {
     armTauriBoot()
-    await registerRealDispatch({ kind: 'tauri', injectBackend: true, acknowledgeAlerts: true })
+    await registerRealDispatch({ kind: 'tauri', injectBackend: true, acknowledgeAlerts: true, onEnter: () => { world.events.push('dispatch-enter') } })
     const { loadData } = await import('src/ts/bootstrap')
     await loadData()
 }
@@ -336,6 +369,8 @@ beforeEach(() => {
     fsStore.clear()
     dbState.current = {}
     world.events.length = 0
+    world.hooks.length = 0
+    world.interrupted.length = 0
     platformBox.isTauri = true
     rtbBoot.on = false
     vi.stubGlobal('open', vi.fn())
@@ -368,12 +403,42 @@ describe('loadData(): the native import reattach', () => {
 
         const rtb = world.events.filter((event) => event.startsWith('rtb:'))
         expect(rtb).toEqual(['rtb:rtb_native_boot:loaded=false'])
-        // The call never resolves; every step the page takes after it still ran, in order.
-        const order = world.events.filter((event) => event.startsWith('rtb:') || event === 'native-boot-start' || event === 'native-boot-end' || event === 'maintenance' || event === 'launch-navigation')
+        // The call never resolves; every step the page takes after it still ran, in order. The export-slot dispose
+        // (`rtb_native_boot`) has no ordering contract with the restore and import status reads, so the native boot checks are
+        // not part of this order.
+        const order = world.events.filter((event) => event.startsWith('rtb:') || event === 'maintenance' || event === 'launch-navigation')
         expect(order[0]).toBe('rtb:rtb_native_boot:loaded=false')
-        expect(order).toContain('native-boot-end')
         expect(order).toContain('maintenance')
         expect(order).toContain('launch-navigation')
+        expect(world.events).toContain('native-boot-end')
+    })
+
+    test('T1: both native boot checks end after the write-temp sweep and before the boot dispatch is entered (regression reproducer)', async () => {
+        await bootOnce()
+
+        const early = world.events.filter((event) => event === 'sweep-end' || event.startsWith('native-boot') || event.startsWith('restore-boot') || event === 'dispatch-enter')
+        expect(early).toEqual(['sweep-end', 'native-boot-start', 'native-boot-end', 'restore-boot-start', 'restore-boot-end', 'dispatch-enter'])
+    })
+
+    test('T2: each native boot check runs exactly once per load (compatibility guard)', async () => {
+        await bootOnce()
+
+        expect(world.events.filter((event) => event === 'native-boot-start')).toHaveLength(1)
+        expect(world.events.filter((event) => event === 'restore-boot-start')).toHaveLength(1)
+    })
+
+    test('T2b: both native boot checks are handed the boot-screen language hook (regression reproducer)', async () => {
+        await bootOnce()
+
+        expect(world.hooks).toEqual([true, true])
+    })
+
+    test('T3: the interrupted-restore check runs once after the install, in a store2 page, with the early decisions in slot order (compatibility guard)', async () => {
+        await bootOnce()
+
+        expect(world.interrupted).toEqual([{ slots: ['following', 'closed'], mode: 'store2' }])
+        expect(world.events.indexOf('interrupted-check')).toBeGreaterThan(world.events.indexOf('dispatch-enter'))
+        expect(world.events.indexOf('interrupted-check')).toBeLessThan(world.events.indexOf('maintenance'))
     })
 
     test('T12: with every cell off and no knob the page makes no rtb native call at boot', async () => {
