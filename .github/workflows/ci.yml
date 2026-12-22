@@ -6,6 +6,9 @@ name: CI
 # Agents/ and docs/ outside docs/design/ skip the heavy jobs, except Agents/Tools, src and theme-packs (tests collect or read
 # files there) and docs/design (tests read its theme sheets, validator scripts and fixtures).
 # The rules live in .github/scripts/ci-relevance.sh and fail toward running everything.
+# The write-guard job runs the direct Write/Edit guard's test suite under pwsh on Linux. It runs only in a relevant run whose
+# changed paths include .claude/scripts, .claude/settings.json or .github (the guard output of the changes job); the gate
+# requires success then and skipped otherwise.
 on:
   push:
     branches: [main]
@@ -36,6 +39,7 @@ jobs:
     outputs:
       relevant: ${{ steps.decide.outputs.relevant }}
       android: ${{ steps.decide.outputs.android }}
+      guard: ${{ steps.decide.outputs.guard }}
 
     steps:
       - uses: actions/checkout@v7
@@ -258,13 +262,33 @@ jobs:
           echo "test classes: $expected, result files: $got"
           [ "$expected" -gt 0 ] && [ "$got" -ge "$expected" ] || { echo "::error::The Android app tests did not all run."; exit 1; }
 
+  # The guard and hook scripts' test suite, run under pwsh 7 on Linux (a platform the hooks must support). Gated by the
+  # guard output of the changes job, like android-jvm.
+  write-guard:
+    name: Write guard on Linux (pwsh)
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.guard == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Guard suite
+        run: |
+          pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          pwsh -NoProfile -File .claude/scripts/test-write-guard.ps1
+
   # The one check the main ruleset requires. It runs even when an upstream job failed or was skipped (a skipped job
   # would otherwise count as a pass), and it needs no repository access. It is strict both ways: when the change is
-  # relevant every heavy job must have succeeded, and when it is not every heavy job must have been skipped.
+  # relevant every heavy job must have succeeded, and when it is not every heavy job must have been skipped. The Android and
+  # write-guard jobs are path-gated inside a relevant run: success when their paths changed, skipped otherwise.
   gate:
     name: CI gate
     if: always()
-    needs: [changes, test, check, node-server, android-jvm]
+    needs: [changes, test, check, node-server, android-jvm, write-guard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -279,6 +303,8 @@ jobs:
           RESULT_check: ${{ needs.check.result }}
           RESULT_node_server: ${{ needs.node-server.result }}
           RESULT_android_jvm: ${{ needs.android-jvm.result }}
+          GUARD: ${{ needs.changes.outputs.guard }}
+          RESULT_write_guard: ${{ needs.write-guard.result }}
         run: |
           # gate-begin
           set -u
@@ -303,6 +329,12 @@ jobs:
           esac
           if [ "$RELEVANT" = true ] && [ "$ANDROID" = true ]; then android_want=success; else android_want=skipped; fi
           [ "$RESULT_android_jvm" = "$android_want" ] || problem "Android JVM unit tests ended $RESULT_android_jvm, expected $android_want (relevant=$RELEVANT, android=$ANDROID)"
+          case "$GUARD" in
+            true | false) ;;
+            *) problem "the changes job gave guard='$GUARD'" ;;
+          esac
+          if [ "$RELEVANT" = true ] && [ "$GUARD" = true ]; then guard_want=success; else guard_want=skipped; fi
+          [ "$RESULT_write_guard" = "$guard_want" ] || problem "Write guard on Linux ended $RESULT_write_guard, expected $guard_want (relevant=$RELEVANT, guard=$GUARD)"
           [ "$bad" -eq 0 ] && echo "CI gate passed (relevant=$RELEVANT)"
           exit "$bad"
           # gate-end

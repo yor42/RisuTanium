@@ -77,12 +77,26 @@ android_case 'mixed web and android' true src/a.ts src-tauri/gen/android/build.g
 check 'android: a docs-only change is never relevant' false "$(printf 'docs/a.md
 ' | bash "$script" paths | relevant_of)"
 
+guard_of() { sed -n 's/^guard=//p' | head -n 1; }
+guard_case() { local name=$1 expected=$2; shift 2; check "guard: $name" "$expected" "$(printf '%s\n' "$@" | bash "$script" paths | guard_of)"; }
+guard_case 'guard script' true .claude/scripts/write-guard-common.ps1
+guard_case 'settings' true .claude/settings.json
+guard_case 'workflow' true .github/workflows/ci.yml
+guard_case 'ci script' true .github/scripts/ci-relevance.sh
+guard_case 'web code only' false src/ts/foo.ts
+guard_case 'other claude config' false .claude/workflow-policy.json
+guard_case 'markdown under claude scripts (light)' false .claude/scripts/README.md
+guard_case 'docs only' false docs/a.md
+guard_case 'empty list is doubt' true
+guard_case 'mixed web and guard' true src/a.ts .claude/scripts/guard-write.ps1
+check 'guard: workflow_dispatch is doubt' true "$(cd /tmp && bash "$script" git workflow_dispatch | guard_of)"
+
 # Names with spaces, a newline or workflow-command text never reach the output raw.
 out=$(printf 'src/a b.ts\0' | bash "$script" paths -0)
 check 'paths -0: space in name' true "$(printf '%s\n' "$out" | relevant_of)"
 out=$(printf 'docs/a.md\0src/x\nrelevant=false\0' | bash "$script" paths -0)
 check 'paths -0: newline in name' true "$(printf '%s\n' "$out" | relevant_of)"
-check 'paths -0: injected output line is not echoed' 3 "$(printf '%s\n' "$out" | grep -c '=')"
+check 'paths -0: injected output line is not echoed' 4 "$(printf '%s\n' "$out" | grep -c '=')"
 out=$(printf '::error::boom\n' | bash "$script" paths)
 check 'paths: workflow-command name is sanitised' 0 "$(printf '%s\n' "$out" | grep -c '^::')"
 check 'paths: no trailing newline on the last path' true "$(printf 'docs/a.md\nsrc/b.ts' | bash "$script" paths | relevant_of)"

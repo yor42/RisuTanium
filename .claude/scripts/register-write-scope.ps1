@@ -17,7 +17,7 @@ if ($Revoke) {
     exit 0
 }
 if (-not $Files -or $Files.Count -eq 0) { throw 'Supply exact named files already authorized by the parent.' }
-$targets = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$targets = New-GuardPathSet
 foreach ($file in $Files) {
     $target = Get-GuardPath $file
     Assert-GuardTarget $Role $target

@@ -13,12 +13,12 @@ pass() { echo "ok   $1"; }
 body=$(sed -n '/# gate-begin/,/# gate-end/p' "$workflow" | sed '1d;$d' | sed 's/^          //')
 [ -n "$body" ] || { echo 'FAIL no gate step between gate-begin and gate-end'; exit 1; }
 
-# gate_exit RELEVANT changes test check node_server [android_jvm=skipped] [ANDROID=false] -> exit status of the real gate step
+# gate_exit RELEVANT changes test check node_server [android_jvm=skipped] [ANDROID=false] [write_guard=skipped] [GUARD=false] -> exit status of the real gate step
 gate_exit() {
-  env -i PATH="$PATH" RELEVANT="$1" RESULT_changes="$2" RESULT_test="$3" RESULT_check="$4" RESULT_node_server="$5" RESULT_android_jvm="${6-skipped}" ANDROID="${7-false}" bash -c "$body" > /dev/null 2>&1
+  env -i PATH="$PATH" RELEVANT="$1" RESULT_changes="$2" RESULT_test="$3" RESULT_check="$4" RESULT_node_server="$5" RESULT_android_jvm="${6-skipped}" ANDROID="${7-false}" RESULT_write_guard="${8-skipped}" GUARD="${9-false}" bash -c "$body" > /dev/null 2>&1
   echo $?
 }
-gate_case() { # name expected(pass|fail) relevant changes test check node_server [android_jvm] [android]
+gate_case() { # name expected(pass|fail) relevant changes test check node_server [android_jvm] [android] [write_guard] [guard]
   local name=$1 expected=$2 got
   shift 2
   got=$(gate_exit "$@")
@@ -63,8 +63,25 @@ gate_case 'android output empty' fail true $S $S $S $S $K ''
 gate_case 'android output not a boolean' fail true $S $S $S $S $S maybe
 gate_case 'android job failed beside a red heavy job' fail true $S $F $S $S $F true
 gate_case 'a green android job does not hide a red shard' fail true $S $F $S $S $S true
-unset_android=$(env -i PATH="$PATH" RELEVANT=true RESULT_changes=success RESULT_test=success RESULT_check=success RESULT_node_server=success RESULT_android_jvm=skipped bash -c "$body" > /dev/null 2>&1; echo $?)
+unset_android=$(env -i PATH="$PATH" RELEVANT=true RESULT_changes=success RESULT_test=success RESULT_check=success RESULT_node_server=success RESULT_android_jvm=skipped RESULT_write_guard=skipped GUARD=false bash -c "$body" > /dev/null 2>&1; echo $?)
 [ "$unset_android" != 0 ] && pass 'gate: a missing android output fails' || fail 'gate: a missing android output passed'
+# The write guard job: required to succeed only when relevant and a guard path changed, otherwise skipped.
+gate_case 'guard paths, guard job succeeded' pass true $S $S $S $S $K false $S true
+gate_case 'guard paths, guard job failed' fail true $S $S $S $S $K false $F true
+gate_case 'guard paths, guard job cancelled' fail true $S $S $S $S $K false $C true
+gate_case 'guard paths, guard job skipped' fail true $S $S $S $S $K false $K true
+gate_case 'guard paths, guard job missing result' fail true $S $S $S $S $K false '' true
+gate_case 'no guard paths, guard job skipped' pass true $S $S $S $S $K false $K false
+gate_case 'no guard paths, guard job ran' fail true $S $S $S $S $K false $S false
+gate_case 'no guard paths, guard job failed' fail true $S $S $S $S $K false $F false
+gate_case 'light run, guard job skipped' pass false $S $K $K $K $K false $K false
+gate_case 'light run, guard flagged, guard job skipped' pass false $S $K $K $K $K false $K true
+gate_case 'light run, guard job failed' fail false $S $K $K $K $K false $F false
+gate_case 'guard output empty' fail true $S $S $S $S $K false $K ''
+gate_case 'guard output not a boolean' fail true $S $S $S $S $K false $S maybe
+gate_case 'a green guard job does not hide a red shard' fail true $S $F $S $S $K false $S true
+unset_guard=$(env -i PATH="$PATH" RELEVANT=true RESULT_changes=success RESULT_test=success RESULT_check=success RESULT_node_server=success RESULT_android_jvm=skipped ANDROID=false RESULT_write_guard=success bash -c "$body" > /dev/null 2>&1; echo $?)
+[ "$unset_guard" != 0 ] && pass 'gate: a missing guard output fails' || fail 'gate: a missing guard output passed'
 unset_exit=$(env -i PATH="$PATH" RELEVANT=true RESULT_changes=success RESULT_test=success RESULT_check=success bash -c "$body" > /dev/null 2>&1; echo $?)
 [ "$unset_exit" != 0 ] && pass 'gate: a missing result variable fails' || fail 'gate: a missing result variable passed'
 
@@ -77,6 +94,18 @@ has "$gate" "^    name: CI gate$" && pass 'structure: the gate is named exactly 
 has "$gate" "^    if: always\(\)$" && pass 'structure: the gate runs always' || fail 'structure: gate if'
 has "$gate" "^    permissions: \{\}$" && pass 'structure: the gate has no permissions' || fail 'structure: gate permissions'
 has "$gate" "^    runs-on:" && ! has "$gate" "uses:" && pass 'structure: the gate uses no action' || fail 'structure: gate uses an action'
+# Each result the gate reads names its own job and each path output names its own decision, so a red job
+# cannot be hidden behind another job's green result.
+for pair in 'RESULT_changes:changes' 'RESULT_test:test' 'RESULT_check:check' 'RESULT_node_server:node-server' 'RESULT_android_jvm:android-jvm' 'RESULT_write_guard:write-guard'; do
+  var=${pair%%:*}; id=${pair#*:}
+  has "$gate" "^          $var: \\$\\{\\{ needs\\.$id\\.result \\}\\}$" && pass "structure: $var reads the $id result" || fail "structure: $var does not read the $id result"
+done
+for pair in 'RELEVANT:relevant' 'ANDROID:android' 'GUARD:guard'; do
+  var=${pair%%:*}; out=${pair#*:}
+  has "$gate" "^          $var: \\$\\{\\{ needs\\.changes\\.outputs\\.$out \\}\\}$" && pass "structure: $var reads the $out decision" || fail "structure: $var does not read the $out decision"
+done
+has "$(job write-guard)" "^    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.guard == 'true'$" && pass 'structure: write-guard runs on the guard decision' || fail 'structure: write-guard is not gated on the guard decision'
+has "$(job android-jvm)" "^    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.android == 'true'$" && pass 'structure: android-jvm runs on the android decision' || fail 'structure: android-jvm is not gated on the android decision'
 
 jobs=$(awk '/^jobs:/ {on=1; next} on && /^  [A-Za-z_-]+:/ {sub(/^  /,""); sub(/:.*/,""); print}' "$workflow")
 needs_line=$(grep -E '^    needs: \[' <<< "$gate")
@@ -86,7 +115,7 @@ for id in $jobs; do
 done
 for id in $jobs; do
   case "$id" in gate | changes) continue ;; esac
-  has "$(job "$id")" "^    if: needs.changes.outputs.relevant == 'true'( && needs.changes.outputs.android == 'true')?$" && has "$(job "$id")" "^    needs: changes$" \
+  has "$(job "$id")" "^    if: needs.changes.outputs.relevant == 'true'( && needs.changes.outputs.(android|guard) == 'true')?$" && has "$(job "$id")" "^    needs: changes$" \
     && pass "structure: $id waits for the decision" || fail "structure: $id is not gated on the decision"
 done
 ! has "$(job changes)" "^    if:" && pass 'structure: the changes job has no condition' || fail 'structure: the changes job is conditional'
