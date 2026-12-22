@@ -102,7 +102,7 @@ import { StoreInvalidKeyError } from 'src/ts/storage/store/errors'
 import { rtbWorld, type RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
 import { inlayFixture, repackRtb, writeRtbFile, type InlayFixture } from './rtb/rtbRestoreFixtures'
 import { MemoryByteStore, planOfBytes, type PlanOptions } from './rtb/rtbInstallFixtures'
-import type { NativeRtbRestoreFake } from './nativeRtbRestoreFake'
+import type { NativeRtbRestoreFake, RestoreFakeItem } from './nativeRtbRestoreFake'
 
 probe.busy = () => isBusy()
 
@@ -429,13 +429,21 @@ describe('the decision (T10)', () => {
         copiedOf((await noNative(a)).end)
     })
 
-    test('T10 check 5: a deflated asset runs the in-page copy (guard)', async () => {
+    test('NR-DEF-T1 T10 check 5: a deflated asset runs the native copy (reproducer: the gate declined every deflated asset)', async () => {
         const name = assetEntryName('z.png')
         const a = await arrange({ 'plain.png': 'abcd' }, { repack: (bytes) => repackRtb(bytes, { add: [{ name, bytes: encoder.encode('z'.repeat(400)), method: 8 }] }) })
         const deflated = [...a.plan.assets.copy].map((i) => a.plan.index.entry(i)).filter((entry) => entry.compressedSize !== entry.uncompressedSize)
         expect(deflated.length).toBe(1)
-        const r = await noNative(a)
-        expect(r.adds.sort()).toEqual(['assets/plain.png', 'assets/z.png'])
+        const r = await run(a)
+        copiedOf(r.end)
+        expect(sent('open_uri')).toHaveLength(1)
+        const planned = sent('plan').flatMap((call) => call.args.entries as RestoreFakeItem[])
+        const z = planned.find((item) => item.key === 'assets/z.png')
+        expect(z?.method).toBe(8)
+        expect(z!.compressedSize).toBeLessThan(z!.size)
+        expect(r.adds).toEqual([])
+        expect(fake.files.get('assets/z.png')).toEqual(encoder.encode('z'.repeat(400)))
+        expect(fake.files.get('assets/plain.png')).toEqual(encoder.encode('abcd'))
     })
 })
 
@@ -844,14 +852,16 @@ describe('a sealed file on a content link (#2506: NP-R1, NP-R3, NP-D1, NP-K3, NP
         expect(nativeRestoreJobActive()).toBe(false)
     })
 
-    test('NP-D1 a sealed file with a deflated asset declines the native route before open_uri, copies in the page, and the key storage is zero (MP11)', async () => {
+    test('NR-DEF-T2 NP-D1 a sealed file with a deflated asset runs the native copy after the unseal, and the key storage is zero (reproducer: the gate declined it and wiped the key)', async () => {
         const name = assetEntryName('z.png')
         const s = await arrangeSealed({ 'plain.png': 'abcd' }, { repack: (bytes) => repackRtb(bytes, { add: [{ name, bytes: encoder.encode('z'.repeat(400)), method: 8 }] }) })
         expect(s.plan.nativeSealed).toBeDefined()
         const r = await runSealed(s)
         copiedOf(r.end)
-        expect(nativeCommandsSent()).toEqual([])
-        expect(r.adds.sort()).toEqual(['assets/plain.png', 'assets/z.png'])
+        expect(nativeCommandsSent().slice(0, 3)).toEqual([cmd('open_uri'), cmd('unseal'), cmd('plan')])
+        expect(r.adds).toEqual([])
+        expect(fake.files.get('assets/z.png')).toEqual(encoder.encode('z'.repeat(400)))
+        expect(fake.files.get('assets/plain.png')).toEqual(encoder.encode('abcd'))
         expect(zero(s.storage[0])).toBe(true)
         expect(s.plan.nativeSealed!.take()).toBeNull()
     })

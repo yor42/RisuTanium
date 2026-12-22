@@ -4,11 +4,12 @@
  * relies on: camelCase arguments (a wrong argument name rejects as Tauri's deserializer does), an empty slot answers
  * `{state:'none'}` to a status with no token and `noJob` to a status with one, `open` answers `changed` for a wrong size and
  * leaves no job, a refused plan page moves the job to `refused`, `start` checks `expect` against the planned totals, and
- * `close` answers `busy` while copying. The copy reads the planned entries out of the `.rtb` bytes it was given and checks
- * each local header, name CRC and body CRC before it writes into the in-memory file model the test passes in. A mocked
- * command is not evidence about the native side: the Rust behaviour is covered by the `native_rtb_restore` tests of
- * `src-tauri`. Rejections are strings, as the Tauri bridge rejects.
+ * `close` answers `busy` while copying. The copy reads the planned entries out of the `.rtb` bytes it was given (a method 8
+ * entry is inflated) and checks each local header, name CRC and body CRC before it writes into the in-memory file model the
+ * test passes in. A mocked command is not evidence about the native side: the Rust behaviour is covered by the
+ * `native_rtb_restore` tests of `src-tauri`. Rejections are strings, as the Tauri bridge rejects.
  */
+import { inflateSync } from 'fflate'
 import { CRC32_INIT, crc32Final, crc32Update } from '../rtb/crc32Running'
 
 export interface RestoreFakeItem {
@@ -200,6 +201,15 @@ export function createNativeRtbRestoreFake(files: Map<string, Uint8Array>) {
         }
     }
 
+    /** The bytes of a raw deflate extent, or null for a stream fflate refuses (Rust ends such an entry corrupt as well). */
+    function inflated(extent: Uint8Array): Uint8Array | null {
+        try {
+            return inflateSync(extent)
+        } catch {
+            return null
+        }
+    }
+
     /** Checks one planned entry against the file the way Rust does before it gives the final name; false ends the copy corrupt. */
     function copyOne(current: FakeJob, item: RestoreFakeItem): boolean {
         const { bytes } = current
@@ -217,8 +227,8 @@ export function createNativeRtbRestoreFake(files: Map<string, Uint8Array>) {
         if (start + item.compressedSize > item.limit) {
             return false
         }
-        const body = bytes.slice(start, start + item.size)
-        if (body.length !== item.size || crcOf(body) !== item.crc) {
+        const body = item.method === 8 ? inflated(bytes.subarray(start, start + item.compressedSize)) : bytes.slice(start, start + item.size)
+        if (body === null || body.length !== item.size || crcOf(body) !== item.crc) {
             return false
         }
         const held = files.get(item.key)
@@ -309,10 +319,10 @@ export function createNativeRtbRestoreFake(files: Map<string, Uint8Array>) {
                 let bytes = 0
                 let queuedBytes = 0
                 for (const item of items) {
-                    if (item.method !== 0) {
+                    if (item.method !== 0 && item.method !== 8) {
                         refuse(current, 'unsupported', item.entry)
                     }
-                    if (item.compressedSize !== item.size || item.mode > 1) {
+                    if ((item.method === 0 && item.compressedSize !== item.size) || item.mode > 1) {
                         refuse(current, 'badItem', item.entry)
                     }
                     if (new TextEncoder().encode(item.key).length > 4096) {

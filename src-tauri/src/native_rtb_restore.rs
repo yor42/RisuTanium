@@ -17,6 +17,10 @@
 //! and is never handed to a `FileOps` call, so only `assets/` keys that pass the
 //! creatable rules can be written.
 //!
+//! A deflated (method 8) asset entry is inflated natively: the output never
+//! goes past the declared size, and the stream end and the CRC are checked
+//! before the entry gets its final name.
+//!
 //! `AssetClaim` is the one word that keeps a restore copy and a native import
 //! copy start from overlapping; both write `assets/`.
 
@@ -25,6 +29,9 @@ use crate::durable_write::FileOps;
 use crate::native_import::{self, FileSource};
 use crate::rtb_native::{chunk_nonce, decode_exact, SealKey};
 use crate::store2_gate::ungated_write_refusal;
+use miniz_oxide::inflate::core::inflate_flags::{TINFL_FLAG_HAS_MORE_INPUT, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF};
+use miniz_oxide::inflate::core::{decompress_with_limit, DecompressorOxide};
+use miniz_oxide::inflate::TINFLStatus;
 use ring::aead::{Aad, Nonce};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -39,6 +46,11 @@ use zeroize::Zeroizing;
 
 /// The pieces a body is read and written in.
 const PIECE_BYTES: usize = 1024 * 1024;
+/// The history window of a deflate stream, and the size of the buffer the
+/// decompressor writes into. A power of two: the output position wraps by mask.
+const INFLATE_WINDOW: usize = 32 * 1024;
+/// The compressed bytes read from the source per refill.
+const INFLATE_INPUT_BYTES: usize = 64 * 1024;
 /// The longest key a plan item may carry; a longer one answers `badKey`.
 const MAX_KEY_BYTES: usize = 4096;
 /// The most items one `plan` call carries; more answers `overBound`.
@@ -594,6 +606,8 @@ struct RunKnobs {
     key_tag: AtomicU64,
     /// Counts the chunk decrypts of the next unsealed source.
     decrypts: Mutex<Option<Arc<AtomicU64>>>,
+    /// Counts the inflaters the workers build.
+    inflaters: AtomicU64,
 }
 
 static SLOT: OnceLock<Arc<Slot>> = OnceLock::new();
@@ -651,10 +665,10 @@ fn ingest_page(
     };
     for item in items {
         let entry = item.entry;
-        if item.method != 0 {
+        if item.method != 0 && item.method != 8 {
             return Err(("unsupported", Some(entry)));
         }
-        if item.compressed_size != item.size || item.mode > 1 {
+        if (item.method == 0 && item.compressed_size != item.size) || item.mode > 1 {
             return Err(("badItem", Some(entry)));
         }
         if item.key.len() > MAX_KEY_BYTES {
@@ -715,6 +729,7 @@ impl Slot {
                 panic_unseal: AtomicBool::new(false),
                 key_tag: AtomicU64::new(0),
                 decrypts: Mutex::new(None),
+                inflaters: AtomicU64::new(0),
             },
         }
     }
@@ -1066,6 +1081,158 @@ enum Why {
     SourceRead,
     Crc,
     SealedAuth,
+    /// The compressed stream is damaged, truncated or not a deflate stream.
+    Inflate,
+    /// The stream yields fewer or more bytes than the entry declares.
+    Size,
+}
+
+/// The decompressor state and buffers of one worker, reused by every deflated
+/// entry it copies. Nothing in it scales with the compressed or the declared
+/// size, and nothing of one entry is read by the next: the cursor resets the
+/// decompressor, and the window is read only below the entry's own output.
+struct Inflater {
+    decomp: Box<DecompressorOxide>,
+    window: Box<[u8]>,
+    input: Vec<u8>,
+}
+
+impl Inflater {
+    fn new(input_bytes: usize) -> Inflater {
+        Inflater {
+            decomp: Box::<DecompressorOxide>::default(),
+            window: vec![0u8; INFLATE_WINDOW].into_boxed_slice(),
+            input: vec![0u8; input_bytes],
+        }
+    }
+}
+
+/// What one decompressor call did: where in the window it wrote and how much.
+struct Inflated {
+    at: usize,
+    wrote: usize,
+}
+
+/// The raw deflate stream of one entry, read from `[start, start + compressed)`
+/// of the source and decoded in bounded steps. The output is exactly what the
+/// caller asks for: a call never writes past the room it is given, so a stream
+/// that yields more than declared is seen after its first extra byte.
+struct InflateCursor<'a> {
+    inflater: &'a mut Inflater,
+    source: &'a dyn RestoreSource,
+    stopping: &'a dyn Fn() -> bool,
+    next: u64,
+    end: u64,
+    input_at: usize,
+    input_len: usize,
+    window_pos: usize,
+    produced: u64,
+    ended: bool,
+}
+
+impl<'a> InflateCursor<'a> {
+    fn new(inflater: &'a mut Inflater, source: &'a dyn RestoreSource, stopping: &'a dyn Fn() -> bool, start: u64, compressed: u64) -> Self {
+        inflater.decomp.init();
+        InflateCursor {
+            inflater,
+            source,
+            stopping,
+            next: start,
+            end: start + compressed,
+            input_at: 0,
+            input_len: 0,
+            window_pos: 0,
+            produced: 0,
+            ended: false,
+        }
+    }
+
+    /// Reads the next compressed bytes once the held ones are used up, after a
+    /// stop poll.
+    fn refill(&mut self) -> Result<(), Why> {
+        if self.input_at < self.input_len || self.next >= self.end {
+            return Ok(());
+        }
+        if (self.stopping)() {
+            return Err(Why::Stop);
+        }
+        let want = (self.end - self.next).min(self.inflater.input.len() as u64) as usize;
+        match read_full_at(self.source, self.next, &mut self.inflater.input[..want]) {
+            Ok(count) if count == want => {}
+            Err(error) if is_sealed_auth(&error) => return Err(Why::SealedAuth),
+            _ => return Err(Why::SourceRead),
+        }
+        self.next += want as u64;
+        self.input_at = 0;
+        self.input_len = want;
+        Ok(())
+    }
+
+    /// One decompressor call that writes at most `room` bytes into the window.
+    /// While the entry has produced less than one window the output buffer does
+    /// not wrap, so a distance that reaches before the stream's own start is an
+    /// error; afterwards the window holds a full history and wraps.
+    fn step(&mut self, room: usize) -> Result<Inflated, Why> {
+        self.refill()?;
+        let mut flags = TINFL_FLAG_HAS_MORE_INPUT;
+        if self.produced < INFLATE_WINDOW as u64 {
+            flags |= TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+        }
+        let at = self.window_pos;
+        let (status, used, wrote) = decompress_with_limit(
+            &mut self.inflater.decomp,
+            &self.inflater.input[self.input_at..self.input_len],
+            &mut self.inflater.window,
+            at,
+            room,
+            flags,
+        );
+        self.input_at += used;
+        self.produced += wrote as u64;
+        self.window_pos = (at + wrote) & (INFLATE_WINDOW - 1);
+        let drained = self.input_at == self.input_len && self.next >= self.end;
+        match status {
+            TINFLStatus::Done => self.ended = true,
+            TINFLStatus::NeedsMoreInput if drained => return Err(Why::Inflate),
+            TINFLStatus::NeedsMoreInput | TINFLStatus::HasMoreOutput => {}
+            _ => return Err(Why::Inflate),
+        }
+        // A call that neither used nor wrote anything, with nothing left to refill, can never progress.
+        let can_refill = self.input_at == self.input_len && self.next < self.end;
+        if used == 0 && wrote == 0 && !self.ended && !can_refill {
+            return Err(Why::Inflate);
+        }
+        Ok(Inflated { at, wrote })
+    }
+
+    /// Fills `out` completely from the stream. A stream that ended before `out`
+    /// is full is a size error, and the source is not read past the refill
+    /// that holds the stream's end.
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), Why> {
+        let mut filled = 0;
+        while filled < out.len() {
+            if self.ended {
+                return Err(Why::Size);
+            }
+            let step = self.step(out.len() - filled)?;
+            out[filled..filled + step.wrote].copy_from_slice(&self.inflater.window[step.at..step.at + step.wrote]);
+            filled += step.wrote;
+        }
+        Ok(())
+    }
+
+    /// Checks that the stream ends right where the output does: one more byte
+    /// is a size error (written into the window, never handed out), a missing
+    /// end of stream an inflate error. Once the stream has ended, no refill
+    /// follows: bytes after the end are never decoded.
+    fn finish(&mut self) -> Result<(), Why> {
+        while !self.ended {
+            if self.step(1)?.wrote > 0 {
+                return Err(Why::Size);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The claim a running restore holds. It gives the claim back once: in the
@@ -1192,7 +1359,12 @@ fn target_holds<O: FileOps>(ops: &O, target: &Path, size: u64, crc: u32, buffer:
 }
 
 /// Copies one entry. `Ok` means the entry is accounted for (written or present).
-fn process_entry<O: FileOps + Sync>(run: &Run<'_, O>, buffer: &mut [u8], index: usize) -> Result<(), Halt> {
+fn process_entry<O: FileOps + Sync>(
+    run: &Run<'_, O>,
+    buffer: &mut [u8],
+    inflater: &mut Option<Inflater>,
+    index: usize,
+) -> Result<(), Halt> {
     if run.stopping() {
         return Err(Halt::Stop);
     }
@@ -1259,6 +1431,36 @@ fn process_entry<O: FileOps + Sync>(run: &Run<'_, O>, buffer: &mut [u8], index: 
         progress.touch();
         return Ok(());
     }
+    let stopping = || run.stopping();
+    let halt_of = |why: Why| match why {
+        Why::Stop => Halt::Stop,
+        Why::Crc => run.corrupt(item, "crc"),
+        Why::SealedAuth => run.corrupt(item, "sealed-auth"),
+        Why::SourceRead => read_failed(),
+        Why::Inflate => run.corrupt(item, "inflate"),
+        Why::Size => run.corrupt(item, "size"),
+    };
+    // A deflated entry with a declared size but no stream yields nothing.
+    if item.method == 8 && item.size > 0 && item.compressed_size == 0 {
+        return Err(halt_of(Why::Size));
+    }
+    let mut cursor = if item.method == 8 && item.compressed_size > 0 {
+        let inflater = inflater.get_or_insert_with(|| {
+            #[cfg(test)]
+            run.slot.knobs.inflaters.fetch_add(1, Ordering::SeqCst);
+            Inflater::new(INFLATE_INPUT_BYTES)
+        });
+        Some(InflateCursor::new(inflater, run.source, &stopping, data_start, item.compressed_size))
+    } else {
+        None
+    };
+    // An empty entry never reaches the piece callback: its stream, if any, must
+    // end without yielding a byte.
+    if item.size == 0 {
+        if let Some(cursor) = cursor.as_mut() {
+            cursor.finish().map_err(halt_of)?;
+        }
+    }
     let mut hasher = crc32fast::Hasher::new();
     let mut why: Option<Why> = None;
     let written = {
@@ -1268,21 +1470,32 @@ fn process_entry<O: FileOps + Sync>(run: &Run<'_, O>, buffer: &mut [u8], index: 
                 return Err("stopped".to_string());
             }
             let want = (item.size - done).min(out.len() as u64) as usize;
-            match read_full_at(run.source, data_start + done, &mut out[..want]) {
-                Ok(count) if count == want => {}
-                Err(error) if is_sealed_auth(&error) => {
-                    why = Some(Why::SealedAuth);
-                    return Err("a sealed chunk failed authentication".to_string());
+            let last = done + want as u64 == item.size;
+            if let Some(cursor) = cursor.as_mut() {
+                // The stream end is checked before the CRC and both before the
+                // last piece is handed back.
+                let inflated = cursor.fill(&mut out[..want]).and_then(|()| if last { cursor.finish() } else { Ok(()) });
+                if let Err(reason) = inflated {
+                    why = Some(reason);
+                    return Err("the compressed body failed".to_string());
                 }
-                _ => {
-                    why = Some(Why::SourceRead);
-                    return Err("the source read failed".to_string());
+            } else {
+                match read_full_at(run.source, data_start + done, &mut out[..want]) {
+                    Ok(count) if count == want => {}
+                    Err(error) if is_sealed_auth(&error) => {
+                        why = Some(Why::SealedAuth);
+                        return Err("a sealed chunk failed authentication".to_string());
+                    }
+                    _ => {
+                        why = Some(Why::SourceRead);
+                        return Err("the source read failed".to_string());
+                    }
                 }
             }
             hasher.update(&out[..want]);
             // The last piece is compared before it is handed back, so a body that
             // fails its CRC never gets its final name.
-            if done + want as u64 == item.size && hasher.clone().finalize() != item.crc {
+            if last && hasher.clone().finalize() != item.crc {
                 why = Some(Why::Crc);
                 return Err("the CRC does not match".to_string());
             }
@@ -1300,10 +1513,7 @@ fn process_entry<O: FileOps + Sync>(run: &Run<'_, O>, buffer: &mut [u8], index: 
             Ok(())
         }
         Err(StreamedFailure::Piece(message)) => Err(match why {
-            Some(Why::Stop) => Halt::Stop,
-            Some(Why::Crc) => run.corrupt(item, "crc"),
-            Some(Why::SealedAuth) => run.corrupt(item, "sealed-auth"),
-            Some(Why::SourceRead) => read_failed(),
+            Some(why) => halt_of(why),
             None => Halt::Verdict(Verdict::failed("internal", Some(item.entry), message)),
         }),
         Err(StreamedFailure::Write(message)) => Err(Halt::Verdict(Verdict::failed("write", Some(item.entry), message))),
@@ -1315,6 +1525,8 @@ fn process_entry<O: FileOps + Sync>(run: &Run<'_, O>, buffer: &mut [u8], index: 
 fn worker<O: FileOps + Sync>(run: &Run<'_, O>, order: &[u32], runs: &[(u32, u32, u32)], next: &AtomicUsize) {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         let mut buffer = vec![0u8; PIECE_BYTES];
+        // Built by the first deflated entry this worker copies.
+        let mut inflater: Option<Inflater> = None;
         loop {
             if run.stop.load(Ordering::SeqCst) {
                 return;
@@ -1323,7 +1535,7 @@ fn worker<O: FileOps + Sync>(run: &Run<'_, O>, order: &[u32], runs: &[(u32, u32,
                 return;
             };
             for &index in &order[start as usize..end as usize] {
-                if let Err(halt) = process_entry(run, &mut buffer, index as usize) {
+                if let Err(halt) = process_entry(run, &mut buffer, &mut inflater, index as usize) {
                     run.halt(halt);
                     return;
                 }
@@ -2538,7 +2750,7 @@ mod tests {
         let scratch = Scratch::new("ingest1");
         let claim = AssetClaim::new();
         let cases: Vec<(&str, Box<dyn Fn(&mut RestoreItem)>)> = vec![
-            ("unsupported", Box::new(|i| i.method = 8)),
+            ("unsupported", Box::new(|i| i.method = 12)),
             ("badItem", Box::new(|i| i.compressed_size = i.size + 1)),
             ("badItem", Box::new(|i| i.mode = 2)),
         ];
@@ -2629,7 +2841,7 @@ mod tests {
         let token = planned_job(&slot, &claim, &scratch.path());
         assert_eq!(slot.plan(&token, vec![item(0, "assets/a", 2)]).unwrap()["accepted"], 1);
         let mut bad = item(1, "assets/b", 2);
-        bad.method = 8;
+        bad.method = 93;
         assert_eq!(slot.plan(&token, vec![bad]).unwrap_err(), "unsupported");
         assert_eq!(read_job(&slot, |job| job.state), State::Refused);
         assert_ne!(read_job(&slot, |job| job.state), State::Planned);
@@ -3238,7 +3450,7 @@ mod tests {
         let rig = Rig::new(container);
         rig.slot.plan(&rig.token, vec![rig.items[0].clone()]).unwrap();
         let mut bad = rig.items[1].clone();
-        bad.method = 8;
+        bad.method = 93;
         assert_eq!(rig.slot.plan(&rig.token, vec![bad]).unwrap_err(), "unsupported");
         let page_one = Expect { items: 1, bytes: 10 };
         let outcome = start(&rig.slot, rig.claim, &rig.token, page_one, Some(1), || false, rig.ops.clone());
@@ -3689,6 +3901,809 @@ mod tests {
         rig.reopen(simple_container(2));
         let status = rig.run(Some(1));
         assert_eq!(status["state"], "done", "the next job does not inherit the mark: {}", status);
+    }
+
+    // -----------------------------------------------------------------------
+    // The copy: deflated entries
+    // -----------------------------------------------------------------------
+
+    /// Raw deflate by `miniz_oxide`, the zlib family that zip tools use.
+    fn deflate_of(body: &[u8]) -> Vec<u8> {
+        miniz_oxide::deflate::compress_to_vec(body, 6)
+    }
+
+    /// Raw deflate made of stored blocks only: no Huffman coding, so it does not
+    /// depend on any encoder or on the decoder under test.
+    fn stored_stream(body: &[u8]) -> Vec<u8> {
+        if body.is_empty() {
+            return vec![1, 0, 0, 0xff, 0xff];
+        }
+        let mut out = Vec::new();
+        let count = body.chunks(65535).count();
+        for (n, chunk) in body.chunks(65535).enumerate() {
+            out.push(u8::from(n + 1 == count));
+            out.extend_from_slice(&(chunk.len() as u16).to_le_bytes());
+            out.extend_from_slice(&(!(chunk.len() as u16)).to_le_bytes());
+            out.extend_from_slice(chunk);
+        }
+        out
+    }
+
+    /// A fixed-Huffman deflate writer, so a test can place a literal or a match
+    /// exactly where it needs one.
+    struct Bits {
+        out: Vec<u8>,
+        acc: u32,
+        n: u32,
+    }
+
+    impl Bits {
+        /// A writer that has written the header of one final fixed-Huffman block.
+        fn new() -> Bits {
+            let mut bits = Bits { out: Vec::new(), acc: 0, n: 0 };
+            bits.put(1, 1);
+            bits.put(1, 2);
+            bits
+        }
+
+        /// `count` bits of `value`, least significant first.
+        fn put(&mut self, value: u32, count: u32) {
+            for i in 0..count {
+                self.acc |= ((value >> i) & 1) << self.n;
+                self.n += 1;
+                if self.n == 8 {
+                    self.out.push(self.acc as u8);
+                    self.acc = 0;
+                    self.n = 0;
+                }
+            }
+        }
+
+        /// A Huffman code, most significant bit first.
+        fn code(&mut self, code: u32, len: u32) {
+            for i in (0..len).rev() {
+                self.put((code >> i) & 1, 1);
+            }
+        }
+
+        fn lit(&mut self, value: u8) {
+            if value < 144 {
+                self.code(0x30 + u32::from(value), 8);
+            } else {
+                self.code(0x190 + u32::from(value) - 144, 9);
+            }
+        }
+
+        /// A match of length 258 at a distance of 24577 to 32768.
+        fn far258(&mut self, dist: u32) {
+            self.code(0xC5, 8);
+            self.code(29, 5);
+            self.put(dist - 24577, 13);
+        }
+
+        /// A match of length 258 at distance 1.
+        fn near258(&mut self) {
+            self.code(0xC5, 8);
+            self.code(0, 5);
+        }
+
+        /// A match of length 3 at distance 1.
+        fn near3(&mut self) {
+            self.code(1, 7);
+            self.code(0, 5);
+        }
+
+        fn end_block(&mut self) {
+            self.code(0, 7);
+        }
+
+        fn bytes(mut self) -> Vec<u8> {
+            if self.n > 0 {
+                self.out.push(self.acc as u8);
+            }
+            self.out
+        }
+    }
+
+    /// Literals `0..lits`, then `matches` far matches at `dist`, then the end of
+    /// the block; with the bytes a conforming decoder yields, or `None` when a
+    /// match reaches before the stream's start.
+    fn crafted(lits: usize, dist: usize, matches: usize) -> (Vec<u8>, Option<Vec<u8>>) {
+        let mut bits = Bits::new();
+        let mut plain = Vec::new();
+        for n in 0..lits {
+            bits.lit((n % 251) as u8);
+            plain.push((n % 251) as u8);
+        }
+        let mut valid = true;
+        for _ in 0..matches {
+            bits.far258(dist as u32);
+            if dist > plain.len() {
+                valid = false;
+                break;
+            }
+            for _ in 0..258 {
+                plain.push(plain[plain.len() - dist]);
+            }
+        }
+        bits.end_block();
+        (bits.bytes(), valid.then_some(plain))
+    }
+
+    /// One zero literal and `matches` matches of length 258 at distance 1: each
+    /// 13 bits of stream yield 258 bytes, the shape of a decompression bomb.
+    fn bomb(matches: usize) -> Vec<u8> {
+        let mut bits = Bits::new();
+        bits.lit(0);
+        for _ in 0..matches {
+            bits.near258();
+        }
+        bits.end_block();
+        bits.bytes()
+    }
+
+    /// Fixed-Huffman deflate of 50 lines of `risu tanium restore\n`, written by
+    /// fflate 0.8.3 `deflateSync` at level 6 (the producer of the page's own
+    /// `repackRtb`).
+    const FFLATE_VECTOR: &str = "2bca2c2e552849cccb2ccd55284a2d2ec92f4ae51a151b151b151b5e6200";
+
+    fn fflate_plain() -> Vec<u8> {
+        b"risu tanium restore\n".repeat(50)
+    }
+
+    /// Pseudo-random bytes that no deflate encoder shrinks.
+    fn noise(seed: u64, len: usize) -> Vec<u8> {
+        let mut state = seed | 1;
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 24) as u8
+            })
+            .collect()
+    }
+
+    impl Container {
+        /// An entry whose body is the deflate `stream`. The plan item, the local
+        /// header (method 8) and the descriptor record all say that it inflates to
+        /// `size` bytes of CRC `crc`; the compressed extent is the whole stream.
+        fn add_stream(&mut self, key: &str, stream: &[u8], size: u64, crc: u32, form: Form, group: u32) -> usize {
+            let index = self.add_form(key, stream, form, group);
+            let at = self.items[index].offset as usize;
+            self.bytes[at + 8..at + 10].copy_from_slice(&8u16.to_le_bytes());
+            match form {
+                Form::Local => {
+                    self.bytes[at + 14..at + 18].copy_from_slice(&crc.to_le_bytes());
+                    self.bytes[at + 22..at + 26].copy_from_slice(&(size as u32).to_le_bytes());
+                }
+                Form::Descriptor => {
+                    let record = self.items[index].limit as usize - 24;
+                    self.bytes[record + 4..record + 8].copy_from_slice(&crc.to_le_bytes());
+                    self.bytes[record + 16..record + 24].copy_from_slice(&size.to_le_bytes());
+                }
+            }
+            let item = &mut self.items[index];
+            item.method = 8;
+            item.size = size;
+            item.crc = crc;
+            index
+        }
+
+        /// A deflated entry of the plain bytes `plain`, compressed by `miniz_oxide`.
+        fn add_deflated(&mut self, key: &str, plain: &[u8], form: Form, group: u32) -> usize {
+            self.add_stream(key, &deflate_of(plain), plain.len() as u64, crc32fast::hash(plain), form, group)
+        }
+
+        /// A deflated entry of `plain` whose stream is the `stream` of another producer.
+        fn add_produced(&mut self, key: &str, stream: &[u8], plain: &[u8], form: Form, group: u32) -> usize {
+            self.add_stream(key, stream, plain.len() as u64, crc32fast::hash(plain), form, group)
+        }
+    }
+
+    /// Remembers the highest source offset a read started at.
+    fn track_reads(made: &Made) -> Arc<AtomicU64> {
+        let highest = Arc::new(AtomicU64::new(0));
+        let seen = highest.clone();
+        *lock(&made.shared.on_read) = Some(Arc::new(move |at| {
+            seen.fetch_max(at, Ordering::SeqCst);
+        }));
+        highest
+    }
+
+    fn why_name(why: Why) -> &'static str {
+        match why {
+            Why::Stop => "stop",
+            Why::SourceRead => "sourceRead",
+            Why::Crc => "crc",
+            Why::SealedAuth => "sealedAuth",
+            Why::Inflate => "inflate",
+            Why::Size => "size",
+        }
+    }
+
+    /// Runs the cursor over `stream` as the copy does: pieces of `piece` bytes of
+    /// the declared `size`, then the end check. `Err` names the refusal.
+    fn inflate_through(inflater: &mut Inflater, stream: &[u8], size: usize, piece: usize) -> Result<Vec<u8>, &'static str> {
+        let made = Made::new(stream.to_vec());
+        let source = made.handle();
+        let stopping = || false;
+        let mut cursor = InflateCursor::new(inflater, &source, &stopping, 0, stream.len() as u64);
+        let mut out = vec![0u8; size];
+        let mut done = 0;
+        while done < size {
+            let want = (size - done).min(piece);
+            cursor.fill(&mut out[done..done + want]).map_err(why_name)?;
+            done += want;
+        }
+        cursor.finish().map_err(why_name)?;
+        Ok(out)
+    }
+
+    #[test]
+    fn nr_def_r0_ingest_takes_stored_and_deflated_and_refuses_the_rest() {
+        let scratch = Scratch::new("def-ingest");
+        let claim = AssetClaim::new();
+        let cases: Vec<(Result<(), &str>, Box<dyn Fn(&mut RestoreItem)>)> = vec![
+            (Ok(()), Box::new(|i| i.method = 8)),
+            (Ok(()), Box::new(|i| {
+                i.method = 8;
+                i.compressed_size = 1;
+                i.size = 1_000_000;
+            })),
+            (Ok(()), Box::new(|i| {
+                i.method = 8;
+                i.mode = 1;
+            })),
+            (Err("unsupported"), Box::new(|i| i.method = 12)),
+            (Err("unsupported"), Box::new(|i| i.method = 93)),
+            (Err("badItem"), Box::new(|i| i.compressed_size = i.size + 1)),
+            (Err("badItem"), Box::new(|i| i.compressed_size = i.size - 1)),
+            (Err("badItem"), Box::new(|i| i.mode = 2)),
+            (Err("badItem"), Box::new(|i| {
+                i.method = 8;
+                i.mode = 2;
+            })),
+        ];
+        for (outcome, change) in cases {
+            let slot = Slot::new();
+            let token = planned_job(&slot, &claim, &scratch.path());
+            let mut changed = item(0, "assets/a", 10);
+            change(&mut changed);
+            match outcome {
+                Ok(()) => assert_eq!(slot.plan(&token, vec![changed]).unwrap()["accepted"], 1),
+                Err(code) => {
+                    assert_eq!(slot.plan(&token, vec![changed]).unwrap_err(), code);
+                    assert_eq!(state_of(&slot), "refused");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nr_def_r1_deflated_assets_restore_byte_for_byte_from_every_producer() {
+        const MIB: usize = 1024 * 1024;
+        let text = fflate_plain();
+        let fflate = hex_bytes(FFLATE_VECTOR);
+        let one = body_of(5, 1);
+        let small = body_of(6, 100);
+        let under = body_of(7, 1000);
+        let exact = body_of(8, MIB);
+        let big = body_of(9, 3 * MIB + 17);
+        let hard = noise(3, 300 * 1024);
+        for workers in [Some(1u32), None] {
+            let mut container = Container::new();
+            let mut group = 0;
+            let mut want: Vec<(String, Vec<u8>)> = Vec::new();
+            let mut forms = [Form::Local, Form::Descriptor].into_iter().cycle();
+            let mut add = |container: &mut Container, name: &str, stream: Vec<u8>, plain: &[u8]| {
+                let key = format!("assets/{}", name);
+                container.add_produced(&key, &stream, plain, forms.next().unwrap(), group);
+                group += 1;
+                want.push((key, plain.to_vec()));
+            };
+            for (name, plain) in [("one", &one), ("small", &small), ("under", &under), ("exact", &exact), ("big", &big), ("hard", &hard)] {
+                add(&mut container, &format!("miniz-{}", name), deflate_of(plain), plain);
+            }
+            for (name, plain) in [("one", &one), ("small", &small), ("hard", &hard)] {
+                add(&mut container, &format!("stored-{}", name), stored_stream(plain), plain);
+            }
+            add(&mut container, "fflate", fflate.clone(), &text);
+            add(&mut container, "empty-stored", stored_stream(b""), b"");
+            let count = container.items.len() as u64;
+            let rig = Rig::new(container);
+            let status = rig.run(workers);
+            assert_eq!(status["state"], "done", "{}", status);
+            assert_eq!(status["counts"]["written"], count);
+            assert_eq!(status["bytes"], status["plannedBytes"], "progress counts the uncompressed bytes");
+            for (key, plain) in &want {
+                assert!(rig.file(key).as_deref() == Some(plain.as_slice()), "{} (workers {:?})", key, workers);
+            }
+            assert!(rig.temps().is_empty());
+        }
+    }
+
+    #[test]
+    fn nr_def_r2_a_worker_resets_the_decoder_and_window_for_every_entry() {
+        let first = body_of(1, 200 * 1024);
+        let second = noise(4, 90 * 1024);
+        let third = body_of(3, 5000);
+        let mut container = Container::new();
+        container.add_deflated("assets/d1", &first, Form::Local, 0);
+        container.add_deflated("assets/d2", &second, Form::Descriptor, 1);
+        container.add("assets/s", &body_of(4, 3000));
+        container.add_deflated("assets/d3", &third, Form::Local, 3);
+        container.add_deflated("assets/d4", &first, Form::Local, 4);
+        let rig = Rig::new(container);
+        let status = rig.run(Some(1));
+        assert_eq!(status["state"], "done", "{}", status);
+        assert!(rig.file("assets/d1").unwrap() == first);
+        assert!(rig.file("assets/d2").unwrap() == second);
+        assert_eq!(rig.file("assets/s").unwrap(), body_of(4, 3000));
+        assert_eq!(rig.file("assets/d3").unwrap(), third);
+        assert!(rig.file("assets/d4").unwrap() == first);
+    }
+
+    #[test]
+    fn nr_def_r3_bytes_after_the_end_of_the_stream_are_ignored_and_not_refilled() {
+        // Trailing bytes inside the compressed extent are ignored.
+        let plain = body_of(1, 5000);
+        let mut stream = deflate_of(&plain);
+        stream.extend_from_slice(&[0xab; 100]);
+        let mut container = Container::new();
+        container.add_stream("assets/t", &stream, plain.len() as u64, crc32fast::hash(&plain), Form::Local, 0);
+        let rig = Rig::new(container);
+        assert_eq!(rig.run(Some(1))["state"], "done");
+        assert_eq!(rig.file("assets/t").unwrap(), plain);
+
+        // Past the stream's end nothing is read: after the one refill that holds
+        // it, the source is not asked for another, even with 200 KiB of tail.
+        let plain = body_of(2, 5000);
+        let mut stream = deflate_of(&plain);
+        stream.extend_from_slice(&[0xab; 200 * 1024]);
+        let mut container = Container::new();
+        container.add_stream("assets/t", &stream, plain.len() as u64, crc32fast::hash(&plain), Form::Local, 0);
+        let start = container.data_start(0);
+        let rig = Rig::new(container);
+        let highest = track_reads(&rig.made);
+        assert_eq!(rig.run(Some(1))["state"], "done");
+        assert_eq!(rig.file("assets/t").unwrap(), plain);
+        assert!(highest.load(Ordering::SeqCst) < start + INFLATE_INPUT_BYTES as u64, "a refill read past the end of the stream");
+    }
+
+    #[test]
+    fn nr_def_r3b_a_stream_that_ended_before_the_declared_size_reads_no_more_input() {
+        // 65531 stored bytes make a stream of exactly one input refill. Declared
+        // one byte larger, the stream has ended by the last piece, which must
+        // answer "size" without asking the source for the bytes behind it.
+        let plain = noise(5, INFLATE_INPUT_BYTES - 5);
+        let stream = stored_stream(&plain);
+        assert_eq!(stream.len(), INFLATE_INPUT_BYTES);
+        let mut tail = stream.clone();
+        tail.extend_from_slice(&[0xcd; 100 * 1024]);
+        let mut container = Container::new();
+        container.add_stream("assets/t", &tail, plain.len() as u64 + 1, 0, Form::Local, 0);
+        let start = container.data_start(0);
+        let rig = Rig::new(container);
+        let highest = track_reads(&rig.made);
+        let status = rig.run(Some(1));
+        assert_ended(&status, "corrupt", "corrupt", Some("size"));
+        assert!(highest.load(Ordering::SeqCst) < start + INFLATE_INPUT_BYTES as u64, "a refill read past the end of the stream");
+        assert!(rig.file("assets/t").is_none());
+        assert!(rig.temps().is_empty());
+    }
+
+    #[test]
+    fn nr_def_r4_a_damaged_stream_is_corrupt_inflate_and_names_no_file() {
+        let plain = body_of(1, 4000);
+        let stream = deflate_of(&plain);
+        let crc = crc32fast::hash(&plain);
+        let size = plain.len() as u64;
+        // A conforming-looking end of the stream is missing: the output is all there.
+        let mut bits = Bits::new();
+        for n in 0..50u8 {
+            bits.lit(n);
+        }
+        let no_end = bits.bytes();
+        let no_end_plain: Vec<u8> = (0..50u8).collect();
+        let cases: Vec<(&str, Vec<u8>, u64, u32)> = vec![
+            ("garbage", vec![0xff; 40], size, crc),
+            ("half the stream", stream[..stream.len() / 2].to_vec(), size, crc),
+            ("last byte dropped", stream[..stream.len() - 1].to_vec(), size, crc),
+            ("no end of block", no_end, 50, crc32fast::hash(&no_end_plain)),
+        ];
+        for (name, bad, size, crc) in cases {
+            let mut container = Container::new();
+            container.add("assets/a", &body_of(1, 10));
+            container.add_stream("assets/b", &bad, size, crc, Form::Local, 100);
+            container.add("assets/c", &body_of(3, 10));
+            let rig = Rig::new(container);
+            rig.put("assets/b", b"old bytes");
+            let status = rig.run(Some(1));
+            assert_ended(&status, "corrupt", "corrupt", Some("inflate"));
+            assert_eq!(status["failure"]["entry"], 1, "{}", name);
+            assert_eq!(rig.file("assets/a").unwrap(), body_of(1, 10));
+            assert_eq!(rig.file("assets/b").unwrap(), b"old bytes", "{}", name);
+            assert!(rig.file("assets/c").is_none());
+            assert!(rig.temps().is_empty());
+            assert_eq!(rig.ops.renames().len(), 1, "{}: only the good entry was renamed", name);
+        }
+    }
+
+    #[test]
+    fn nr_def_r5_a_stream_that_yields_more_or_less_than_declared_is_corrupt_size() {
+        let plain = body_of(1, 4000);
+        let stream = deflate_of(&plain);
+        let size = plain.len() as u64;
+        let mut rows: Vec<(String, Vec<u8>, u64, u32)> = vec![
+            ("size - 1".to_string(), stream.clone(), size - 1, crc32fast::hash(&plain[..plain.len() - 1])),
+            ("size + 1".to_string(), stream.clone(), size + 1, 0),
+        ];
+        let bomb_stream = bomb(600_000);
+        for declared in [1000u64, 3 * 1024 * 1024] {
+            rows.push((format!("bomb for {}", declared), bomb_stream.clone(), declared, crc32fast::hash(&vec![0u8; declared as usize])));
+        }
+        for (name, bad, declared, crc) in rows {
+            let mut container = Container::new();
+            container.add_stream("assets/b", &bad, declared, crc, Form::Local, 0);
+            let start = container.data_start(0);
+            let rig = Rig::new(container);
+            rig.put("assets/b", b"old bytes");
+            let highest = track_reads(&rig.made);
+            let status = rig.run(Some(1));
+            assert_ended(&status, "corrupt", "corrupt", Some("size"));
+            assert_eq!(rig.file("assets/b").unwrap(), b"old bytes", "{}", name);
+            assert!(rig.temps().is_empty(), "{}", name);
+            assert!(rig.ops.renames().is_empty(), "{}: no rename", name);
+            if name.starts_with("bomb") {
+                assert!(
+                    highest.load(Ordering::SeqCst) < start + 2 * INFLATE_INPUT_BYTES as u64,
+                    "{}: reads went past the second refill",
+                    name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn nr_def_r6_a_bad_crc_of_a_deflated_body_never_gets_its_final_name() {
+        const BIG: usize = 3 * 1024 * 1024;
+        for len in [100usize, BIG] {
+            let plain = body_of(2, len);
+            let mut container = Container::new();
+            container.add("assets/a", &body_of(1, 10));
+            container.add_stream("assets/b", &deflate_of(&plain), len as u64, crc32fast::hash(&plain) ^ 1, Form::Local, 100);
+            let rig = Rig::new(container);
+            rig.put("assets/b", b"old bytes");
+            let status = rig.run(Some(1));
+            assert_ended(&status, "corrupt", "corrupt", Some("crc"));
+            assert_eq!(rig.file("assets/b").unwrap(), b"old bytes");
+            assert!(rig.temps().is_empty());
+            assert_eq!(rig.ops.renames().len(), 1);
+        }
+    }
+
+    #[test]
+    fn nr_def_r7_a_distance_before_the_start_of_the_stream_is_corrupt_inflate() {
+        // Length 3 at distance 1 with no literal before it; the CRC is the one of
+        // the zeros a zero-filled window would produce.
+        let mut bits = Bits::new();
+        bits.near3();
+        bits.end_block();
+        let before_start = bits.bytes();
+        let zeros_crc = crc32fast::hash(&[0u8; 3]);
+        let mut container = Container::new();
+        container.add_stream("assets/z", &before_start, 3, zeros_crc, Form::Local, 0);
+        let rig = Rig::new(container);
+        let status = rig.run(Some(1));
+        assert_ended(&status, "corrupt", "corrupt", Some("inflate"));
+        assert!(rig.file("assets/z").is_none());
+
+        // Again after an entry that filled the window and the history of the
+        // worker with other bytes: nothing of it is reachable.
+        let first = noise(6, 100 * 1024);
+        let mut container = Container::new();
+        container.add_deflated("assets/first", &first, Form::Local, 0);
+        container.add_stream("assets/z", &before_start, 3, zeros_crc, Form::Local, 1);
+        let rig = Rig::new(container);
+        let status = rig.run(Some(1));
+        assert_ended(&status, "corrupt", "corrupt", Some("inflate"));
+        assert_eq!(status["failure"]["entry"], 1);
+        assert!(rig.file("assets/first").unwrap() == first);
+        assert!(rig.file("assets/z").is_none());
+    }
+
+    #[test]
+    fn nr_def_r8_empty_extents_follow_the_page() {
+        let mut one_literal = Bits::new();
+        one_literal.lit(b'x');
+        one_literal.end_block();
+        let one_literal = one_literal.bytes();
+        // (name, stream, declared size, expected state, expected detail)
+        let rows: Vec<(&str, Vec<u8>, u64, &str, Option<&str>)> = vec![
+            ("no stream, size 5", vec![], 5, "corrupt", Some("size")),
+            ("no stream, size 0", vec![], 0, "done", None),
+            ("empty final block", vec![0x03, 0x00], 0, "done", None),
+            ("empty stored block", vec![1, 0, 0, 0xff, 0xff], 0, "done", None),
+            ("one byte of output, size 0", one_literal, 0, "corrupt", Some("size")),
+            ("garbage, size 0", vec![0xff; 8], 0, "corrupt", Some("inflate")),
+            ("truncated, size 0", vec![0x00], 0, "corrupt", Some("inflate")),
+        ];
+        for (name, stream, size, state, detail) in rows {
+            let mut container = Container::new();
+            container.add_stream("assets/e", &stream, size, 0, Form::Local, 0);
+            let rig = Rig::new(container);
+            rig.put("assets/e", b"old");
+            let status = rig.run(Some(1));
+            assert_eq!(status["state"], state, "{}: {}", name, status);
+            match detail {
+                Some(detail) => {
+                    assert_ended(&status, "corrupt", "corrupt", Some(detail));
+                    assert_eq!(rig.ops.total(), 0, "{}: no file operation ran", name);
+                    assert_eq!(rig.file("assets/e").unwrap(), b"old", "{}", name);
+                }
+                None => assert_eq!(rig.file("assets/e").unwrap(), Vec::<u8>::new(), "{}", name),
+            }
+        }
+    }
+
+    #[test]
+    fn nr_def_r8b_a_present_target_is_skipped_before_an_empty_extent_is_judged() {
+        // Mode 1 and a target that holds the declared bytes: the entry is not
+        // read, as for a stored entry.
+        let mut container = Container::new();
+        container.add_stream("assets/e", &[0xff; 4], 0, 0, Form::Local, 0);
+        container.add_stream("assets/f", &[], 5, crc32fast::hash(b"hello"), Form::Local, 1);
+        for item in &mut container.items {
+            item.mode = 1;
+        }
+        let rig = Rig::new(container);
+        rig.put("assets/e", b"");
+        rig.put("assets/f", b"hello");
+        let status = rig.run(Some(1));
+        assert_eq!(status["state"], "done", "{}", status);
+        assert_eq!(status["counts"]["present"], 2);
+        assert_eq!(rig.ops.total(), 0);
+        assert_eq!(rig.file("assets/f").unwrap(), b"hello");
+
+        // A target that does not hold them does not skip it.
+        let mut container = Container::new();
+        container.add_stream("assets/f", &[], 5, crc32fast::hash(b"hello"), Form::Local, 0);
+        container.items[0].mode = 1;
+        let rig = Rig::new(container);
+        rig.put("assets/f", b"other");
+        let status = rig.run(Some(1));
+        assert_ended(&status, "corrupt", "corrupt", Some("size"));
+        assert_eq!(rig.file("assets/f").unwrap(), b"other");
+    }
+
+    #[test]
+    fn nr_def_r9_a_stop_is_seen_between_the_input_refills_of_one_piece() {
+        // A 900 KiB incompressible body is one piece and about fourteen refills.
+        let plain = noise(7, 900 * 1024);
+        let mut container = Container::new();
+        let a = container.add_produced("assets/a", &stored_stream(&plain), &plain, Form::Local, 0);
+        let at = container.data_start(a) + INFLATE_INPUT_BYTES as u64;
+        let rig = Rig::new(container);
+        rig.plan();
+        let park = park_at_read(&rig.made, at);
+        rig.start(Some(1)).unwrap();
+        park.wait_reached(1);
+        rig.slot.abort(&rig.token).unwrap();
+        park.allow_all();
+        let status = rig.finish();
+        assert_eq!(status["state"], "aborted", "{}", status);
+        assert!(rig.file("assets/a").is_none());
+        assert!(rig.temps().is_empty());
+        assert_released(&rig);
+
+        // And between the pieces of a larger one, at a refill after the first piece.
+        let plain = noise(8, 3 * 1024 * 1024);
+        let mut container = Container::new();
+        let a = container.add_produced("assets/a", &stored_stream(&plain), &plain, Form::Local, 0);
+        let at = container.data_start(a) + 20 * INFLATE_INPUT_BYTES as u64;
+        let rig = Rig::new(container);
+        rig.plan();
+        let park = park_at_read(&rig.made, at);
+        rig.start(Some(1)).unwrap();
+        park.wait_reached(1);
+        rig.slot.abort(&rig.token).unwrap();
+        park.allow_all();
+        let status = rig.finish();
+        assert_eq!(status["state"], "aborted", "{}", status);
+        assert!(rig.ops.appends() < 3, "appends {}", rig.ops.appends());
+        assert!(rig.file("assets/a").is_none());
+        assert!(rig.temps().is_empty());
+    }
+
+    #[test]
+    fn nr_def_r10_a_source_that_shrinks_or_changes_under_a_stream_is_not_called_damage() {
+        // The source ends inside the compressed extent.
+        let plain = noise(9, 200 * 1024);
+        let mut container = Container::new();
+        let a = container.add_produced("assets/a", &stored_stream(&plain), &plain, Form::Local, 0);
+        let trigger = container.data_start(a) + INFLATE_INPUT_BYTES as u64;
+        let keep = container.data_start(a) + 150 * 1024;
+        let rig = Rig::new(container);
+        let shared = rig.made.shared.clone();
+        on_read_once(&rig.made, trigger, move || lock(&shared.bytes).truncate(keep as usize));
+        let status = rig.run(Some(1));
+        assert_ended(&status, "sourceRead", "sourceRead", None);
+        assert!(rig.file("assets/a").is_none());
+        assert!(rig.temps().is_empty());
+
+        // A damaged stream in a file that changed reports the change.
+        for (bump_time, state) in [(true, "changed"), (false, "corrupt")] {
+            let mut container = Container::new();
+            container.add_stream("assets/a", &[0xff; 40], 20, 0, Form::Local, 0);
+            let trigger = container.data_start(0);
+            let rig = Rig::new(container);
+            let shared = rig.made.shared.clone();
+            on_read_once(&rig.made, trigger, move || {
+                if bump_time {
+                    lock(&shared.stamp).modified = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(99));
+                }
+            });
+            let status = rig.run(Some(1));
+            assert_ended(&status, state, state, None);
+            assert!(rig.file("assets/a").is_none());
+        }
+    }
+
+    #[test]
+    fn nr_def_r11_sealed_and_deflated_restores_and_a_failed_tag_is_sealed_auth() {
+        let make = || {
+            let mut container = Container::new();
+            container.add_deflated("assets/a", &body_of(1, 3000), Form::Local, 0);
+            container.add_deflated("assets/b", &noise(2, 4000), Form::Descriptor, 1);
+            container.add("assets/c", &body_of(3, 500));
+            container.add_deflated("assets/d", &body_of(4, 20_000), Form::Local, 3);
+            container
+        };
+        for workers in [1u32, 4] {
+            let (rig, plain) = sealed_rig(make(), 64);
+            let status = run_sealed(&rig, 64, plain, workers);
+            assert_eq!(status["state"], "done", "{}", status);
+            assert_eq!(rig.file("assets/a").unwrap(), body_of(1, 3000));
+            assert_eq!(rig.file("assets/b").unwrap(), noise(2, 4000));
+            assert_eq!(rig.file("assets/c").unwrap(), body_of(3, 500));
+            assert_eq!(rig.file("assets/d").unwrap(), body_of(4, 20_000));
+        }
+        // A flipped byte inside a compressed extent fails its chunk tag.
+        let container = make();
+        let at = container.data_start(1) + 10;
+        let (rig, plain) = sealed_rig(container, 64);
+        lock(&rig.made.shared.bytes)[(chunk_start(64, at) + at % 64) as usize] ^= 0x01;
+        let status = run_sealed(&rig, 64, plain, 1);
+        assert_ended(&status, "corrupt", "corrupt", Some("sealed-auth"));
+        assert_eq!(status["failure"]["entry"], 1);
+        assert_eq!(rig.file("assets/a").unwrap(), body_of(1, 3000));
+        assert!(rig.file("assets/b").is_none());
+        assert!(rig.temps().is_empty());
+    }
+
+    #[test]
+    fn nr_def_r12_a_worker_builds_at_most_one_inflater_and_a_stored_plan_none() {
+        let built = |rig: &Rig| rig.slot.knobs.inflaters.load(Ordering::SeqCst);
+        let rig = Rig::new(simple_container(5));
+        assert_eq!(rig.run(Some(4))["state"], "done");
+        assert_eq!(built(&rig), 0, "a stored-only plan builds no inflater");
+
+        let mut container = Container::new();
+        for n in 0..6u32 {
+            container.add_deflated(&format!("assets/d{}", n), &body_of(n as u8, 3000 + n as usize), Form::Local, n);
+        }
+        container.add_deflated("assets/e", b"", Form::Local, 6);
+        let rig = Rig::new(container.clone());
+        assert_eq!(rig.run(Some(1))["state"], "done");
+        assert_eq!(built(&rig), 1, "one worker, one inflater for all entries");
+
+        let rig = Rig::new(container);
+        assert_eq!(rig.run(Some(4))["state"], "done");
+        assert!((1..=4).contains(&built(&rig)), "built {}", built(&rig));
+
+        // An empty extent builds none.
+        let mut container = Container::new();
+        container.add_stream("assets/e", &[], 0, 0, Form::Local, 0);
+        let rig = Rig::new(container);
+        assert_eq!(rig.run(Some(1))["state"], "done");
+        assert_eq!(built(&rig), 0);
+    }
+
+    #[test]
+    fn nr_def_r13_the_cursor_equals_the_body_for_every_feed_and_piece_size() {
+        let mid = noise(10, 100 * 1024 + 3);
+        let mut mixed = body_of(11, 3 * 1024 * 1024 + 17);
+        for (n, byte) in noise(12, 40_000).into_iter().enumerate() {
+            mixed[n * 70 + 3] = byte;
+        }
+        // The one-byte feed runs on a body of about 100 KiB that crosses the
+        // window switch and wraps; the larger feeds run on the 3 MiB body.
+        for (feed, piece, plain) in [
+            (1usize, 1000usize, &mid),
+            (1, 1 << 20, &mid),
+            (7, 1000, &mixed),
+            (7, 1 << 20, &mixed),
+            (4096, 1000, &mixed),
+            (4096, 1 << 20, &mixed),
+            (INFLATE_INPUT_BYTES, 1 << 20, &mixed),
+        ] {
+            for stream in [deflate_of(plain), stored_stream(plain)] {
+                let mut inflater = Inflater::new(feed);
+                let out = inflate_through(&mut inflater, &stream, plain.len(), piece).unwrap();
+                assert!(out == *plain, "feed {} piece {}", feed, piece);
+                // The same inflater serves the next stream.
+                let again = inflate_through(&mut inflater, &stream, plain.len(), piece).unwrap();
+                assert!(again == *plain, "second run, feed {} piece {}", feed, piece);
+            }
+        }
+    }
+
+    #[test]
+    fn nr_def_r13b_the_window_switch_keeps_the_refusal_of_a_distance_before_the_start() {
+        // (literals, distance, matches of 258): the first window does not wrap, the
+        // following ones do. A distance that reaches before the stream's start is
+        // refused up to the byte; one that reaches exactly to it is not.
+        let rows: [(usize, usize, usize); 7] = [
+            (32767, 32767, 3),
+            (32767, 32768, 1),
+            (32768, 32768, 1),
+            (32768, 32768, 300),
+            (40000, 32768, 5),
+            (100, 24577, 1),
+            (24577, 24577, 200),
+        ];
+        for (lits, dist, matches) in rows {
+            let (stream, plain) = crafted(lits, dist, matches);
+            for feed in [1usize, 7, 4096, INFLATE_INPUT_BYTES] {
+                for piece in [1000usize, 1 << 20] {
+                    // A dirty window must change nothing: the same inflater has just decoded other bytes.
+                    let mut inflater = Inflater::new(feed);
+                    let noisy = noise(13, 70_000);
+                    inflate_through(&mut inflater, &stored_stream(&noisy), noisy.len(), piece).unwrap();
+                    let size = plain.as_ref().map_or(lits + 258, Vec::len);
+                    let result = inflate_through(&mut inflater, &stream, size, piece);
+                    match &plain {
+                        Some(plain) => {
+                            assert!(result.as_ref().map(|out| out == plain).unwrap_or(false), "{:?} feed {} piece {}", (lits, dist, matches), feed, piece)
+                        }
+                        None => assert_eq!(result.unwrap_err(), "inflate", "{:?} feed {} piece {}", (lits, dist, matches), feed, piece),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nr_def_r13c_the_cursor_refuses_a_bomb_after_the_first_extra_byte() {
+        let stream = bomb(600_000);
+        let mut inflater = Inflater::new(INFLATE_INPUT_BYTES);
+        assert_eq!(inflate_through(&mut inflater, &stream, 1000, 1 << 20).unwrap_err(), "size");
+        assert_eq!(inflate_through(&mut inflater, &stream, 3 * 1024 * 1024, 1 << 20).unwrap_err(), "size");
+        // The exact size is not a bomb.
+        let small = bomb(1000);
+        let out = inflate_through(&mut inflater, &small, 1 + 1000 * 258, 1 << 20).unwrap();
+        assert!(out.iter().all(|byte| *byte == 0) && out.len() == 1 + 1000 * 258);
+    }
+
+    #[test]
+    fn nr_def_r14_mode_1_skips_a_deflated_target_that_holds_and_rewrites_one_that_does_not() {
+        let plain = body_of(3, 5000);
+        let mut container = Container::new();
+        container.add_deflated("assets/a", &plain, Form::Local, 0);
+        container.add_deflated("assets/b", &plain, Form::Local, 1);
+        for item in &mut container.items {
+            item.mode = 1;
+        }
+        let rig = Rig::new(container);
+        rig.put("assets/a", &plain);
+        rig.put("assets/b", b"different");
+        let status = rig.run(Some(1));
+        assert_eq!(status["state"], "done", "{}", status);
+        assert_eq!(status["counts"]["present"], 1);
+        assert_eq!(status["counts"]["written"], 1);
+        assert_eq!(rig.file("assets/b").unwrap(), plain);
+        assert_eq!(rig.ops.creates(), 1, "the present target is not written");
     }
 
     // -----------------------------------------------------------------------
@@ -4415,9 +5430,9 @@ mod tests {
         let tag = fresh_tag();
         rig.slot.knobs.key_tag.store(tag, Ordering::SeqCst);
         unseal_rig(&rig, &TWIN_KEY, 64, plain).unwrap();
-        let mut deflated = rig.items[0].clone();
-        deflated.method = 8;
-        assert_eq!(rig.slot.plan(&rig.token, vec![deflated]).unwrap_err(), "unsupported");
+        let mut foreign = rig.items[0].clone();
+        foreign.method = 93;
+        assert_eq!(rig.slot.plan(&rig.token, vec![foreign]).unwrap_err(), "unsupported");
         assert_key_wiped(tag);
         assert!(source_gone(&rig));
         // A start whose expectation is not the plan (`badPlan`).

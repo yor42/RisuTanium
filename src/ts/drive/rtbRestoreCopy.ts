@@ -554,8 +554,9 @@ async function copyInlays(state: CopyState): Promise<Halt | null> {
 /**
  * The content link the native copy reads the file by, when every check of the decision holds, else null and the in-page copy
  * runs with no native call: a content link, no Node asset limit, the page offers the native route, there is an asset to copy,
- * and every asset to copy is stored (the native copy cannot inflate). A null answer wipes the sealed file's payload key,
- * which only the native copy may take.
+ * and a verified plan's asset entries are stored or deflated, both of which the native copy handles (any other method or an
+ * unequal stored size makes the file damaged before a plan exists, and the native ingest refuses them as a backstop). A null
+ * answer wipes the sealed file's payload key, which only the native copy may take.
  */
 async function nativeLinkOf(plan: RtbCopyPlan, all: RtbCopyDeps): Promise<NativeContentLink | null> {
     const link = await nativeLinkDecision(plan, all)
@@ -573,15 +574,8 @@ async function nativeLinkDecision(plan: RtbCopyPlan, all: RtbCopyDeps): Promise<
     if (!await all.nativeOffered()) {
         return null
     }
-    const { copy } = plan.assets
-    if (copy.length === 0) {
+    if (plan.assets.copy.length === 0) {
         return null
-    }
-    for (let n = 0; n < copy.length; n++) {
-        const entry = plan.index.entry(copy[n])
-        if (entry.method !== 0 || entry.compressedSize !== entry.uncompressedSize) {
-            return null
-        }
     }
     return link
 }

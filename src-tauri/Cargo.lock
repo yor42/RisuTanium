@@ -3785,6 +3785,7 @@ dependencies = [
  "jpeg-decoder",
  "jpeg-encoder",
  "libc",
+ "miniz_oxide 0.9.1",
  "png",
  "rayon",
  "reqwest 0.12.28",
