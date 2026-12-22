@@ -27,6 +27,8 @@ const { createKnownKeys } = require('./knownKeys.cjs');
 const { REQUEST_LIMIT: OUTBOX_REQUEST_LIMIT, createScheduleOutbox } = require('./scheduleOutbox.cjs');
 const { BindingIoError, createRunnerBinding } = require('./scheduleRunnerBinding.cjs');
 const { createRunnerWriteGuard } = require('./runnerWriteGuard.cjs');
+const { createWorkspaceEngine, isWorkspaceId, parseWriteArgs } = require('./workspaceFs.cjs');
+const { createWorkspaceState, prepareWorkspaceRoot } = require('./workspaceState.cjs');
 const { classifyAddress, isKindAllowed, redirectPolicy, literalHostKind, createCheckedLookup, blockedError, ProxyPolicyError, InvalidHeaderError, sanitizeOutboundHeaders } = require('./proxyPolicy.cjs');
 const { SECRET_REF_ERROR_HEADER, SecretRefUnavailableError, secretRefErrorBody, substituteReferences } = require('./envSecretRef.cjs');
 
@@ -405,6 +407,53 @@ const runnerWriteGuard = createRunnerWriteGuard({
 scheduleLease.startIfTriggered()
 runnerBinding.start()
 installReleaseOnSignals({ proc: process, lease: scheduleLease, exit: (code) => process.exit(code) })
+
+// The assistant workspace. Nothing here throws: a refused or unusable root is
+// logged once and the server runs without the workspace, and an unreadable
+// switch file is kept as it is.
+const WORKSPACE_MAX_BYTES = positiveIntegerFromEnv('RISU_WORKSPACE_MAX_BYTES', 1073741824)
+const WORKSPACE_MAX_FILES = positiveIntegerFromEnv('RISU_WORKSPACE_MAX_FILES', 10000)
+const workspaceLog = (message) => console.error(`[Workspace] ${message}`)
+const workspaceState = createWorkspaceState({
+    fs: require('fs'),
+    saveDir: savePath,
+    path,
+    randomBytes: crypto.randomBytes,
+    now: Date.now,
+    log: workspaceLog,
+})
+workspaceState.load()
+const workspaceEngine = (() => {
+    const nodeFs = require('fs')
+    const configured = (process.env.RISU_WORKSPACE_ROOT ?? '').trim() || path.join(savePath, '__workspaces')
+    const prepared = prepareWorkspaceRoot({
+        root: path.resolve(process.cwd(), configured),
+        savePath,
+        distPath: path.join(process.cwd(), 'dist'),
+        codeDir: __dirname,
+        platform: process.platform,
+        path,
+        realpath: nodeFs.realpathSync.native,
+        lstat: nodeFs.lstatSync,
+        mkdirSync: nodeFs.mkdirSync,
+        openSync: nodeFs.openSync,
+        closeSync: nodeFs.closeSync,
+        unlinkSync: nodeFs.unlinkSync,
+        randomBytes: crypto.randomBytes,
+        log: workspaceLog,
+    })
+    if (!prepared.ok) {
+        return null
+    }
+    return createWorkspaceEngine({
+        fs: nodeFs,
+        realRoot: prepared.realRoot,
+        caps: { maxBytes: WORKSPACE_MAX_BYTES, maxFiles: WORKSPACE_MAX_FILES },
+        isOn: workspaceState.isOn,
+        randomBytes: crypto.randomBytes,
+        log: workspaceLog,
+    })
+})()
 
 // Appends one record per key in `keys` (their current in-memory revisions) to
 // the revision log. Does NOT queue itself — callers must already be inside
@@ -791,6 +840,15 @@ const scheduleEnrolLimiter = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many attempts. Please wait and try again later.' }
+});
+// The workspace routes draw on a bucket of their own; the maximum is
+// overridable so a test can spend it.
+const workspaceRouteLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: positiveIntegerFromEnv('RISU_WORKSPACE_RATE_LIMIT_MAX', 6000),
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please retry shortly.' }
 });
 function isHex(str) {
     return typeof str === 'string' && hexRegex.test(str);
@@ -2368,7 +2426,7 @@ app.get('/api/caps', storageRouteLimiter, asyncRoute(async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, ...exportJobs.caps(), now: Date.now() });
+    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, ...(workspaceEngine ? { workspace: 1 } : {}), ...exportJobs.caps(), now: Date.now() });
 }));
 
 // The server-owned schedule file. The module calls are synchronous and never
@@ -2566,6 +2624,165 @@ app.get('/api/schedule/outbox/:key/body', scheduleRouteLimiter, noStore, authBef
 app.delete('/api/schedule/outbox/:key', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, scheduleOutbox.consume({ key: req.params.key, as: req.query.as, restoreGen: req.query.restoreGen }));
 }));
+
+// The assistant workspace routes. `fs/*` take the page's key or the runner's
+// and answer 404 `workspace-unavailable` while the root is refused; the other
+// routes belong to the page (the runner key is refused) and answer at any root
+// state. A page names a workspace as `node-workspace:<lowercase uuid>`.
+const WORKSPACE_ROOT_PREFIX = 'node-workspace:'
+function workspaceIdOf(root) {
+    if(typeof root !== 'string' || !root.startsWith(WORKSPACE_ROOT_PREFIX)){
+        return null
+    }
+    const id = root.slice(WORKSPACE_ROOT_PREFIX.length)
+    return isWorkspaceId(id) ? id : null
+}
+function sendWorkspaceInvalid(res) {
+    res.status(400).send({ ok: false, code: 'invalid' })
+}
+// An engine answer: ok is 200, `invalid` is 400, every other refusal is 409.
+function sendWorkspaceAnswer(res, answer) {
+    if(answer.ok === true){
+        res.status(200).send(answer)
+        return
+    }
+    res.status(answer.code === 'invalid' ? 400 : 409).send({ ok: false, code: answer.code })
+}
+function sendWorkspaceMutation(res, answer, okBody) {
+    if(answer.ok === true){
+        res.status(200).send(okBody)
+        return
+    }
+    res.status(answer.status).send(answer.body)
+}
+function requireWorkspaceEngine(req, res, next) {
+    if(!workspaceEngine){
+        res.status(404).send({ ok: false, code: 'workspace-unavailable' })
+        return
+    }
+    next()
+}
+const workspaceJsonParser = express.json({ limit: NODE_BODY_LIMIT_BYTES })
+function workspaceFsRoute(name, call) {
+    app.post(`/api/workspace/fs/${name}`, workspaceRouteLimiter, noStore, authBeforeBody(checkAuth), requireWorkspaceEngine, workspaceJsonParser, asyncRoute(async (req, res) => {
+        const body = req.body
+        const id = body !== null && typeof body === 'object' ? workspaceIdOf(body.root) : null
+        if(id === null){
+            sendWorkspaceInvalid(res)
+            return
+        }
+        sendWorkspaceAnswer(res, await call(id, body))
+    }))
+}
+workspaceFsRoute('check', (id) => workspaceEngine.check(id))
+workspaceFsRoute('list', (id, body) => workspaceEngine.list(id, body.dir, body.cap))
+workspaceFsRoute('walk', (id, body) => workspaceEngine.walk(id, body.prefix, body.caps))
+workspaceFsRoute('hash', (id, body) => workspaceEngine.hash(id, body.rel))
+workspaceFsRoute('move', (id, body) => workspaceEngine.move(id, body))
+workspaceFsRoute('delete', (id, body) => workspaceEngine.delete(id, body))
+workspaceFsRoute('remove-temp', (id, body) => workspaceEngine.removeTemp(id, body))
+app.post('/api/workspace/fs/read-many', workspaceRouteLimiter, noStore, authBeforeBody(checkAuth), requireWorkspaceEngine, workspaceJsonParser, asyncRoute(async (req, res) => {
+    const body = req.body
+    const id = body !== null && typeof body === 'object' ? workspaceIdOf(body.root) : null
+    if(id === null){
+        sendWorkspaceInvalid(res)
+        return
+    }
+    const answer = await workspaceEngine.readMany(id, body.rels, body.options)
+    if(answer.ok !== true){
+        sendWorkspaceAnswer(res, answer)
+        return
+    }
+    res.status(200).type('application/octet-stream').send(answer.frame)
+}))
+// fs/bound answers from the switch file; like every fs/* route it needs a
+// passed root and answers 404 otherwise.
+app.post('/api/workspace/fs/bound', workspaceRouteLimiter, noStore, authBeforeBody(checkAuth), requireWorkspaceEngine, workspaceJsonParser, asyncRoute(async (req, res) => {
+    res.status(200).send({ ok: true, ...workspaceState.bound() })
+}))
+// The body is read as raw bytes of any content type; the arguments travel in a
+// header, so the authorisation and the refused-root answer come first.
+app.post('/api/workspace/fs/write', workspaceRouteLimiter, noStore, authBeforeBody(checkAuth), requireWorkspaceEngine, express.raw({ type: () => true, limit: NODE_BODY_LIMIT_BYTES }), asyncRoute(async (req, res) => {
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
+    const header = req.headers['x-risu-folder-args']
+    const parsed = typeof header === 'string' ? parseWriteArgs(header, bytes.length) : { ok: false }
+    const id = parsed.ok ? workspaceIdOf(parsed.args.root) : null
+    if(id === null){
+        sendWorkspaceInvalid(res)
+        return
+    }
+    sendWorkspaceAnswer(res, await workspaceEngine.write(id, parsed.args, bytes))
+}))
+
+app.get('/api/workspace', workspaceRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
+    const rowIds = workspaceState.bound().on
+    if(!workspaceEngine){
+        res.status(200).send({ root: false, folders: [...rowIds].sort().map((id) => ({ id, on: true })) })
+        return
+    }
+    const scan = await workspaceEngine.scanRoot()
+    if(scan.ok !== true){
+        res.status(500).send({ ok: false, code: 'workspace-io' })
+        return
+    }
+    const folders = []
+    for(const id of scan.folders){
+        const usage = await workspaceEngine.usage(id)
+        folders.push(usage.ok === true
+            ? { id, on: workspaceState.isOn(id), files: usage.files, bytes: usage.bytes }
+            : { id, on: workspaceState.isOn(id), files: null, bytes: null })
+    }
+    for(const id of rowIds){
+        if(!scan.folders.includes(id)){
+            folders.push({ id, on: true, files: 0, bytes: 0 })
+        }
+    }
+    folders.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    res.status(200).send({ root: true, maxBytes: WORKSPACE_MAX_BYTES, maxFiles: WORKSPACE_MAX_FILES, folders, unknown: scan.unknown })
+}))
+app.put('/api/workspace/:id/switch', workspaceRouteLimiter, noStore, authBeforeBody(checkViewerKey), express.json({ limit: 1024 }), asyncRoute(async (req, res) => {
+    const id = req.params.id
+    const on = req.body?.on
+    if(!isWorkspaceId(id) || typeof on !== 'boolean'){
+        sendWorkspaceInvalid(res)
+        return
+    }
+    if(!on){
+        sendWorkspaceMutation(res, await workspaceState.switchOff(id), { ok: true, on: false })
+        return
+    }
+    if(!workspaceEngine){
+        res.status(409).send({ ok: false, code: 'root-refused' })
+        return
+    }
+    sendWorkspaceMutation(res, await workspaceState.switchOn(id, () => workspaceEngine.ensureFolder(id)), { ok: true, on: true })
+}))
+// The switch row goes first; the folder is then removed (or kept, when the
+// engine refuses or the root is refused).
+app.delete('/api/workspace/:id', workspaceRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
+    const id = req.params.id
+    if(!isWorkspaceId(id)){
+        sendWorkspaceInvalid(res)
+        return
+    }
+    const dropped = await workspaceState.dropRow(id)
+    if(dropped.ok !== true){
+        res.status(dropped.status).send(dropped.body)
+        return
+    }
+    let folder = 'kept'
+    if(workspaceEngine){
+        const removed = await workspaceEngine.removeWorkspace(id)
+        if(removed.ok === true){
+            folder = 'removed'
+        }
+    }
+    res.status(200).send({ ok: true, folder })
+}))
+app.post('/api/workspace/restore-clear', workspaceRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
+    const answer = await workspaceState.clearAll()
+    sendWorkspaceMutation(res, answer, { ok: true, off: answer.off })
+}))
 
 // Only whole, even-length hex names are keys. Everything else in the
 // directory (write temps `<hex>.tmp-<random>`, the revision snapshot
@@ -3796,6 +4013,13 @@ async function startServer() {
         }
         if (isEmptyPasswordDigest(password)) {
             console.warn('[Server] WARNING: save/__password holds the digest of an empty password, so anyone who can reach this server can sign in without a password. To set a new one, stop the server, delete save/__password, start it again and set the password from the app.');
+        }
+        if (workspaceEngine) {
+            // Never rejects; a failed sweep leaves its leftovers for the next start.
+            const swept = await workspaceEngine.sweepAtStart();
+            if (swept.ok && (swept.trash > 0 || swept.temps > 0)) {
+                console.log(`[Workspace] Removed ${swept.trash} interrupted deletions and ${swept.temps} leftover temporary files.`);
+            }
         }
         const port = process.env.PORT || 6001;
         // HOST narrows the address the server binds; unset, it listens on every interface.

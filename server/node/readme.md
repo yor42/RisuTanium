@@ -13,6 +13,21 @@ This is the Node.js server for RisuTanium, for self-hosting purposes, who want t
 - `RISU_SCHEDULE_LOCK_REFRESH_MS`, `RISU_SCHEDULE_LOCK_STALE_MS` and `RISU_SCHEDULE_LOCK_POLL_MS`: how often the server holding the schedule lock (`save/__schedule.lock`) refreshes it (default `60000`), how long another server process waits on an unchanged lock before it takes it over (default `180000`) and how often a waiting process checks (default `30000`). They exist for tests. A stale period under twice the refresh period is ignored and all three revert to their defaults. Shortening this server's stale period never shortens another process's wait, which uses the larger of its own value and the one the lock declares, capped at 30 minutes.
 
 - `RISU_SCHEDULE_RUNNER_POLL_MS`: how often the server holding the schedule lock checks for a pairing request (`save/__schedule-runner-code.request`). Default `10000`; it exists for tests.
+- `RISU_WORKSPACE_ROOT`: the folder that holds the assistant workspaces. Unset or blank, it is `save/__workspaces`. A relative path is resolved against the server's working directory. See "Assistant workspaces" for the places it may not be.
+- `RISU_WORKSPACE_MAX_BYTES` and `RISU_WORKSPACE_MAX_FILES`: how many bytes (default 1 GiB) and files (default `10000`) one workspace may hold. A value that is not a positive integer is ignored.
+- `RISU_WORKSPACE_RATE_LIMIT_MAX`: how many workspace requests one client may send per minute. Default `6000`; it exists for tests.
+
+## Assistant workspaces
+
+An assistant workspace is one folder, `<root>/<uuid>/`, that the page may read and write while its switch is on. The server checks every path against that folder and follows no link. In the root, `.trash-*` folders are deletions that were interrupted; the server finishes them at its next start. Any other entry that is not a workspace folder is listed as `unknown` and is yours to delete by hand. A `.rt-probe-<hex>` file left at the root by a crash during the start-up probe is listed as `unknown` and can be deleted by hand.
+
+The switches live in `save/__workspace-state.json`, which the key routes do not list. A file that cannot be read, or that has a newer version, is kept as it is: every workspace reads as off, turning one on or off and clearing answer 409 `state-unreadable`, and deleting a workspace still removes its folder. A switch file larger than 4 MiB is treated as unreadable. Fix or remove the file and restart to use it again.
+
+The root is checked on resolved real paths, so a link or a different spelling of the same place does not get around the rules. The root may not be the save folder or lie inside it (only `save/__workspaces` itself is allowed), may not be or contain or lie inside the served `dist` folder, and may not be or contain or lie inside the server's own code folder. A root that breaks a rule, cannot be created or cannot be written to is refused at start: one log line names the rule and the cause, and the server runs without the workspace (no `workspace` in `/api/caps`). Fix `RISU_WORKSPACE_ROOT` and restart. The switches still answer while the root is refused, so a workspace can be turned off or deleted.
+
+Docker keeps the server root (MC-14699). Bind-mount ownership shows up two ways. A root the server cannot write at all is refused at start: one log line names the cause, and the server runs without the workspace. A folder under a working root that the server cannot write answers `read-only`. Do not mount or name any part of `save` as the root by another route (`-v ./save/__exports:/ws`, or a case variant on a case-insensitive Linux mount): the server cannot see that two spellings are one place.
+
+Orphan folders (a folder with no switch) are removed by hand on the host. Running a second server process on one `save` folder is unsupported.
 
 ## Schedule runner pairing
 
