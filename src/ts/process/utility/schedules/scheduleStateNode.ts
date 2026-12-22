@@ -182,6 +182,23 @@ export async function pollNodeState(since: number | null): Promise<NodePoll> {
     return typeof body.rev === 'number' && Number.isSafeInteger(body.rev) && body.rev >= 0 ? { kind: 'changed', rev: body.rev } : { kind: 'failed' }
 }
 
+export type NodeDocRead = { kind: 'doc', doc: StateObject, rev: number } | { kind: 'absent' | 'unreadable' | 'failed' }
+
+/**
+ * One plain read of the server's doc over the backend's own transport, for the runner's cancel and restore poll. Never rejects;
+ * an unreadable or unanswered read is not a doc.
+ */
+export async function readNodeStateDoc(): Promise<NodeDocRead> {
+    const read = await getState()
+    if (!read.ok) {
+        return { kind: 'failed' }
+    }
+    if (read.mode === 'ok' && read.doc !== null) {
+        return { kind: 'doc', doc: read.doc, rev: read.rev }
+    }
+    return { kind: read.mode === 'absent' ? 'absent' : 'unreadable' }
+}
+
 function newWriteId(): string {
     const bytes = new Uint8Array(16)
     globalThis.crypto.getRandomValues(bytes)

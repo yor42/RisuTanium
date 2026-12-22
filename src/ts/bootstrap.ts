@@ -110,6 +110,7 @@ import { maximizeAtBoot } from "./quickChat/compactNative";
 import { defaultCall } from "./quickChat/shortcutNative";
 import { registerModelDynamic } from "./model/modellist";
 import { isRendererUnavailable } from "./parser/rendererChunk.svelte";
+import { isRunnerPage } from "./process/utility/schedules/runnerPage";
 
 const appWindow = isTauriDesktop ? getCurrentWebviewWindow() : null
 
@@ -588,21 +589,27 @@ export async function loadData() {
                 // A read-only legacy page saves nothing, so it does not prune at start; a writable page applies the retention
                 // setting once at start (the record path applies it again when the local month changes).
                 try {
-                    applyUsageRetention(getDatabase(), new Date(), { force: true })
+                    if (!isRunnerPage()) {
+                        applyUsageRetention(getDatabase(), new Date(), { force: true })
+                    }
                 } catch (error) {
                     console.error(error)
                 }
                 // After the boot trash purge and `assignIds`: drops the unsent edits of chats this profile no longer has
                 // (a purged character, or chats an imported profile lacks). A trashed character keeps its own.
                 try {
-                    reconcileChatDraftsAtBoot()
+                    if (!isRunnerPage()) {
+                        reconcileChatDraftsAtBoot()
+                    }
                 } catch (error) {
                     console.error(error)
                 }
                 // The same ownership rule for the saved search vectors: an engine or retrieval that is off, a deleted owner or a
                 // deleted chat loses its folder; cold stubs and trashed characters keep theirs. Queued, never awaited.
                 try {
-                    void sweepVectorsAtBoot(getDatabase().characters)
+                    if (!isRunnerPage()) {
+                        void sweepVectorsAtBoot(getDatabase().characters)
+                    }
                 } catch (error) {
                     console.error(error)
                 }
@@ -632,7 +639,9 @@ export async function loadData() {
                 // The reminder timer and the removal of delivered reminders older than 30 days. Writable page only, never
                 // awaited, and a throw never reaches the outer catch.
                 try {
-                    void startReminders()
+                    if (!isRunnerPage()) {
+                        void startReminders()
+                    }
                 } catch (error) {
                     console.error(error)
                 }
@@ -682,14 +691,17 @@ export async function loadData() {
             // it is reported here the same way. The call stays un-awaited.
             // A store2 page that found its profile ready deletes the old-format files after its first quiet moment; the runner
             // starts nothing on any other page, keeps its own try/catch and is never awaited.
-            startStore2Maintenance({ store: getAppStore, listBackupTimes })
-            // Detached: its own store, its own try/catch, never awaited so a
-            // slow or failing sweep can't hold up boot.
-            void startAvatarThumbSweep()
-            // Drains a `?realm=` link recorded as pending before the
-            // upstream-services agreement was given: not awaited,
-            // so boot never blocks on the user's answer.
-            void handlePendingRealmLink()
+            // The runner page starts none of the three below: they write or delete server files, and the runner never does.
+            if (!isRunnerPage()) {
+                startStore2Maintenance({ store: getAppStore, listBackupTimes })
+                // Detached: its own store, its own try/catch, never awaited so a
+                // slow or failing sweep can't hold up boot.
+                void startAvatarThumbSweep()
+                // Drains a `?realm=` link recorded as pending before the
+                // upstream-services agreement was given: not awaited,
+                // so boot never blocks on the user's answer.
+                void handlePendingRealmLink()
+            }
             // Files and deep links the operating system passed in; not
             // awaited, and a boot before first setup leaves them queued.
             if (isTauri && getDatabase().didFirstSetup) {

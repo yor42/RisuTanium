@@ -79,11 +79,36 @@ export interface IntakeSeams {
     importPair(conversationId: string, user: Turn, assistant: Turn, preset: RecordPreset | null): WriteResult
     reload(conversationId: string): void
     addUsage(conversationId: string, entry: UsageSinkEntry): void
-    replay(readRule: StreamReplyBlob['parse'], bytes: Uint8Array): Promise<{ modelText: string, usage: TokenUsage | null }>
+    replay(readRule: IntakeReadRule, bytes: Uint8Array): Promise<{ modelText: string, usage: TokenUsage | null }>
     /** Offers a report to the page's listeners; true when a listener has been told of it (now or earlier this page life). */
     deliver(report: ScheduleOutcomeReport): boolean
     emit(event: ScheduleRunEvent): void
+    /** Whether the ticket's read rule is one this host replays. Absent: the four stream kinds (Android). Node: `node-text` v1 only. */
+    acceptsReadRule?(rule: unknown): rule is IntakeReadRule
+    /**
+     * Runs after the covered commit and before the record is consumed (I-11); a rejection holds the occurrence (`after-import`).
+     * Absent: nothing runs.
+     */
+    afterImport?(key: string, blob: IntakeBlob): Promise<void> | void
+    /**
+     * Dead discard (Node only; absent on Android, where a held record stays held). Runs `judge` synchronously under the write
+     * lock only while the page's tree is proven the store's current tree; `{ current: false }` otherwise.
+     */
+    proveDead?<T>(judge: () => T): Promise<{ current: true, value: T } | { current: false }>
+    /** What of the occurrence is gone: the schedule (list readable, no entry of that id) or the conversation (tombstoned or absent from the list); null otherwise. */
+    goneOf?(blob: IntakeBlob): 'schedule' | 'conversation' | null
+    /** Tells the person one discarded reply; called at most once per occurrence per page life, before the record is consumed. */
+    discardDead?(notice: { id: string, slot: string, slotAt: number, gone: 'schedule' | 'conversation' }): void
 }
+
+/** The Node runner's read rule: the body is the reply text as UTF-8 and `usage` the run's token usage over all its attempts. */
+export interface NodeTextRule {
+    kind: 'node-text'
+    v: 1
+    usage: TokenUsage | null
+}
+
+export type IntakeReadRule = StreamReplyBlob['parse'] | NodeTextRule
 
 type JsonRecord = Record<string, unknown>
 
@@ -98,6 +123,8 @@ interface Listing {
     outcome: string | null
     status: number | null
     detail: string | null
+    /** The header's `needs` list (Node records); null when the listing carries none (every Android listing). */
+    needs: readonly unknown[] | null
 }
 
 function readListing(item: JsonRecord): Listing | null {
@@ -111,11 +138,12 @@ function readListing(item: JsonRecord): Listing | null {
         outcome: typeof item.outcome === 'string' ? item.outcome : null,
         status: typeof item.status === 'number' ? item.status : null,
         detail: typeof item.detail === 'string' ? item.detail : null,
+        needs: Array.isArray(item.needs) ? item.needs : null,
     }
 }
 
 /** The ticket blob the host wrote for one attempt (`SchedSender.blobOf`); only the occurrence members are required. */
-interface SchedBlob {
+export interface IntakeBlob {
     id: string
     slot: string
     slotAt: number
@@ -126,6 +154,8 @@ interface SchedBlob {
     format: string | null
     readRule: unknown
 }
+
+type SchedBlob = IntakeBlob
 
 function readBlob(text: string | null): SchedBlob | null {
     if (text === null) {
@@ -161,6 +191,15 @@ const STREAM_KINDS: readonly string[] = ['openai-chat-stream', 'openai-responses
 
 function isStreamParse(value: unknown): value is StreamReplyBlob['parse'] {
     return isRecord(value) && typeof value.kind === 'string' && STREAM_KINDS.includes(value.kind)
+}
+
+function isTokenUsage(value: unknown): value is TokenUsage {
+    return isRecord(value) && ['input', 'output', 'cacheRead', 'cacheWrite'].every((member) => typeof value[member] === 'number' && Number.isFinite(value[member]))
+}
+
+/** The Node host's read rule: `node-text` v1 with `usage` null or a full token usage; nothing else is replayed. */
+export function isNodeTextRule(value: unknown): value is NodeTextRule {
+    return isRecord(value) && value.kind === 'node-text' && value.v === 1 && (value.usage === null || isTokenUsage(value.usage))
 }
 
 interface Occurrence {
@@ -277,12 +316,22 @@ function callAll<T extends unknown[]>(listeners: Set<(...args: T) => void>, what
 
 export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
     const announced = new Set<string>()
+    /** The occurrences whose discard notice was shown this page life. */
+    const noticed = new Set<string>()
     let heldNow = 0
     let lastCount: IntakeCount | null = null
     let running: Promise<IntakeCount | null> | null = null
     let rerun = false
     /** The holds of the running pass that waited for a busy conversation; reset at the start of each pass. */
     let busyHolds = 0
+
+    /** The read rule when this host replays it: the seam's answer, or the four stream kinds when the host gives no seam. */
+    function acceptedReadRule(value: unknown): IntakeReadRule | null {
+        if (seams.acceptsReadRule !== undefined) {
+            return seams.acceptsReadRule(value) ? value : null
+        }
+        return isStreamParse(value) ? value : null
+    }
 
     /** Why this occurrence's import is blocked right now, or null. Every check is synchronous, so the stretch can repeat it. */
     function blockedBy(blob: SchedBlob, root: unknown): { reason: string } | { conversationId: string, saved: Conversation } {
@@ -366,13 +415,60 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         return answer.kind === 'ok' && settled.length === occurrence.rows.length ? { kind: 'acked' } : { kind: 'deferred', counted: false }
     }
 
+    /**
+     * What of the occurrence is gone, judged synchronously: the page-state checks of an import are repeated first (a restore that
+     * has begun, a replaced root, a page that cannot save, an unknown or different stamp stop the record before anything is read),
+     * then the host seam names the gone schedule or conversation. Null is not dead.
+     */
+    function deadOf(blob: SchedBlob, root: unknown): 'schedule' | 'conversation' | null {
+        if (seams.sealed() || seams.restoring() || seams.root() !== root || seams.cannotSave() !== null) {
+            return null
+        }
+        const stamp = seams.stamp()
+        if (!stamp.known || blob.stamp === undefined || stamp.stamp !== blob.stamp) {
+            return null
+        }
+        return seams.goneOf?.(blob) ?? null
+    }
+
+    /**
+     * The Node-only dead discard of a record whose schedule or conversation is gone. The unlocked pass runs first and holds
+     * unless it answers dead; only then does the proof run `deadOf` again under the write lock, and only that locked answer
+     * counts. Not proven current, a lock not taken in time or a locked answer that is not dead holds the record: no notice,
+     * nothing consumed. On dead: one notice per occurrence per page life, then the consume, then the acknowledgement; a failed
+     * consume is retried by the next pass without a second notice.
+     */
+    async function discardIfDead(occurrence: Occurrence, blob: SchedBlob, root: unknown, others: readonly string[], successKey: string, heldReason: string): Promise<Outcome> {
+        const prove = seams.proveDead
+        if (prove === undefined || seams.discardDead === undefined || seams.goneOf === undefined || deadOf(blob, root) === null) {
+            return hold(occurrence, heldReason)
+        }
+        const proof = await prove.call(seams, () => deadOf(blob, root))
+        if (!proof.current || proof.value === null) {
+            return hold(occurrence, heldReason)
+        }
+        const key = occurrenceKey(occurrence.id, occurrence.slot, occurrence.slotAt)
+        if (!noticed.has(key)) {
+            noticed.add(key)
+            seams.discardDead({ id: occurrence.id, slot: occurrence.slot, slotAt: occurrence.slotAt, gone: proof.value })
+        }
+        if (!await consumeAll([...others, successKey])) {
+            return hold(occurrence, 'consume', null)
+        }
+        return await ack(occurrence)
+    }
+
     async function importOccurrence(occurrence: Occurrence, successKey: string, blob: SchedBlob, others: readonly string[]): Promise<Outcome> {
         const root = seams.root()
         const early = blockedBy(blob, root)
         if ('reason' in early) {
+            if (early.reason === 'id' || early.reason === 'conversation') {
+                return await discardIfDead(occurrence, blob, root, others, successKey, early.reason)
+            }
             return hold(occurrence, early.reason)
         }
-        if (!isStreamParse(blob.readRule)) {
+        const readRule = acceptedReadRule(blob.readRule)
+        if (readRule === null) {
             return hold(occurrence, 'parse')
         }
         const body = await readBody(seams.host, successKey)
@@ -381,7 +477,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         }
         let replayed: { modelText: string, usage: TokenUsage | null }
         try {
-            replayed = await seams.replay(blob.readRule, body)
+            replayed = await seams.replay(readRule, body)
         } catch {
             return hold(occurrence, 'parse')
         }
@@ -420,6 +516,13 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         if (exit !== 'covered' || seams.cannotSave() !== null) {
             return hold(occurrence, 'not-saved', null)
         }
+        if (seams.afterImport !== undefined) {
+            try {
+                await seams.afterImport(successKey, blob)
+            } catch {
+                return hold(occurrence, 'after-import', null)
+            }
+        }
         if (!await consumeAll([...others, successKey])) {
             return hold(occurrence, 'consume', null)
         }
@@ -443,6 +546,10 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         }
         const success = verdicts.find((entry) => entry.verdict.cls === 'success')
         if (success !== undefined) {
+            if (success.listing.needs !== null && success.listing.needs.length > 0) {
+                // A record that needs something this build does not do is kept (MC-350): never imported, consumed or discarded.
+                return hold(occurrence, 'needs')
+            }
             const others = verdicts.filter((entry) => entry !== success).map((entry) => entry.listing.key)
             return await importOccurrence(occurrence, success.listing.key, success.blob, others)
         }
@@ -579,6 +686,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         held: () => heldNow,
         resetForTests(): void {
             announced.clear()
+            noticed.clear()
             heldNow = 0
             lastCount = null
             running = null
@@ -611,13 +719,25 @@ export async function replayScheduledBody(readRule: StreamReplyBlob['parse'], by
     return { modelText, usage: meter.reported() }
 }
 
+/**
+ * The Node host's replay: the body is the reply text as UTF-8 (a body that is not valid UTF-8 throws, so the record is held)
+ * and the usage is the one the runner wrote into the rule.
+ */
+export async function replayNodeText(readRule: IntakeReadRule, bytes: Uint8Array): Promise<{ modelText: string, usage: TokenUsage | null }> {
+    if (!isNodeTextRule(readRule)) {
+        throw new Error('Not a node-text read rule.')
+    }
+    return { modelText: new TextDecoder('utf-8', { fatal: true }).decode(bytes), usage: readRule.usage }
+}
+
 /** The production `deliver` seam: true when a listener has been told of the report, now or earlier this page life. */
 export function deliverForIntake(report: ScheduleOutcomeReport): boolean {
     const shown = showReport(report)
     return shown === 'shown' || shown === 'already'
 }
 
-function productionIntakeSeams(): IntakeSeams {
+/** The Android seams over the production page; the Node host replaces the host, the replay and the Node-only seams (`nodeIntakeHost.ts`). */
+export function productionIntakeSeams(): IntakeSeams {
     return {
         host: {
             listOutcomes: schedListOutcomes,
