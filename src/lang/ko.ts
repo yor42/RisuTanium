@@ -6053,6 +6053,8 @@ export const languageKorean = {
         noteDiscarded: "{name}의 제안을 버렸어요: {fields}",
         codeConfirm: "이 코드를 읽었습니다. 이 코드는 채팅에서 실행됩니다.",
         codeConfirmLocked: "확인하려면 먼저 전체 코드를 여세요.",
+        backgroundConfirm: "이 백그라운드 임베딩을 읽었으며 사용하겠습니다.",
+        backgroundConfirmLocked: "확인하려면 먼저 전체 텍스트를 여세요.",
         codeShowFull: "전체 코드 보기",
         codeHideFull: "전체 코드 접기",
         codeUnchanged: "변경 없는 줄 {count}개",

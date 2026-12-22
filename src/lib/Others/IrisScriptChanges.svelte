@@ -1,7 +1,7 @@
 <script lang="ts">
     import { language } from "src/lang";
     import type { IrisScriptProposal } from "src/ts/iris/irisScriptKind";
-    import { scriptReviewTicked, scriptReviewUnlocked, setTicked } from "src/ts/iris/irisScriptReview.svelte";
+    import { reviewTicked, reviewUnlocked, setTicked } from "src/ts/iris/irisReview.svelte";
     import IrisCodeChange from "./IrisCodeChange.svelte";
 
     let {
@@ -12,15 +12,15 @@
         pending: boolean;
     } = $props();
 
-    const unlocked = $derived(scriptReviewUnlocked(proposal));
-    const ticked = $derived(scriptReviewTicked(proposal));
+    const unlocked = $derived(reviewUnlocked(proposal));
+    const ticked = $derived(reviewTicked(proposal));
     const hintId = $derived(`iris-code-hint-${proposal.id}`);
 
     function onchange(event: Event & { currentTarget: HTMLInputElement }) {
         const input = event.currentTarget;
         // A refused tick leaves the box as the record has it.
         setTicked(proposal, input.checked);
-        input.checked = scriptReviewTicked(proposal);
+        input.checked = reviewTicked(proposal);
     }
 </script>
 

@@ -6058,6 +6058,8 @@ export const languageSpanish = {
         noteDiscarded: "Sugerencia descartada para {name}: {fields}",
         codeConfirm: "He leído este código; se ejecuta en los chats.",
         codeConfirmLocked: "Abre el código completo para confirmar.",
+        backgroundConfirm: "He leído esta incrustación de fondo y quiero usarla.",
+        backgroundConfirmLocked: "Abre el texto completo para confirmar.",
         codeShowFull: "Mostrar código completo",
         codeHideFull: "Ocultar código completo",
         codeUnchanged: "{count} líneas sin cambios",

@@ -6097,6 +6097,8 @@ export const languageChineseTraditional = {
         "noteDiscarded": "已捨棄對 {name} 的建議：{fields}",
         "codeConfirm": "我已閱讀此程式碼；它會在聊天中執行。",
         "codeConfirmLocked": "請先開啟完整程式碼再確認。",
+        "backgroundConfirm": "我已閱讀此對話背景 HTML，並要使用它。",
+        "backgroundConfirmLocked": "請先開啟完整內容再確認。",
         "codeShowFull": "顯示完整程式碼",
         "codeHideFull": "隱藏完整程式碼",
         "codeUnchanged": "{count} 行未變更",

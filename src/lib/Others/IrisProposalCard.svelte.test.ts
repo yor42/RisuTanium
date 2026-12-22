@@ -9,6 +9,7 @@ import { flushSync, mount, unmount } from 'svelte'
 
 vi.mock('localforage', () => ({ default: { createInstance: () => ({}) } }))
 
+import { language } from 'src/lang'
 import IrisProposalCard from './IrisProposalCard.svelte'
 import type { IrisCard } from 'src/ts/iris/irisSession.svelte'
 import type { IrisChange, IrisProposal } from 'src/ts/iris/irisProposal'
@@ -91,6 +92,56 @@ describe('the suggestion card', () => {
         const root = show(cardOf([change('backgroundHTML', 'b'.repeat(401), null)]))
         expect(root.textContent).toContain('401')
         expect(root.querySelector('[data-part="iris-proposal-toggle"]')).not.toBeNull()
+    })
+
+    test('E4-T14 a background embedding needs the tick, and a long one needs its proposed side opened in full first', () => {
+        const part = (root: HTMLElement, name: string): HTMLElement | null => root.querySelector(`[data-part="${name}"]`)
+        const apply = (root: HTMLElement): HTMLButtonElement => part(root, 'iris-proposal-apply') as HTMLButtonElement
+        const tick = (root: HTMLElement): HTMLInputElement => part(root, 'iris-background-confirm')?.querySelector('input') as HTMLInputElement
+        const toggles = (root: HTMLElement): HTMLButtonElement[] => Array.from(root.querySelectorAll('[data-part="iris-proposal-toggle"]'))
+
+        const long = show(cardOf([change('backgroundHTML', '<div>' + 'x'.repeat(600) + '</div>', 'o'.repeat(500))]))
+        expect(apply(long).disabled).toBe(true)
+        expect(tick(long).disabled).toBe(true)
+        expect(part(long, 'iris-background-hint')?.textContent).toContain(language.iris.backgroundConfirmLocked)
+        expect(toggles(long)).toHaveLength(2)
+        toggles(long)[0].click()
+        flushSync()
+        expect(tick(long).disabled).toBe(true)
+        toggles(long)[1].click()
+        flushSync()
+        expect(tick(long).disabled).toBe(false)
+        expect(part(long, 'iris-background-hint')).toBeNull()
+        expect(apply(long).disabled).toBe(true)
+        tick(long).click()
+        flushSync()
+        expect(apply(long).disabled).toBe(false)
+        toggles(long)[1].click()
+        flushSync()
+        expect(tick(long).disabled).toBe(false)
+        expect(apply(long).disabled).toBe(false)
+
+        const short = show(cardOf([change('backgroundHTML', '<b>x</b>')]))
+        expect(tick(short).disabled).toBe(false)
+        expect(apply(short).disabled).toBe(true)
+        tick(short).click()
+        flushSync()
+        expect(apply(short).disabled).toBe(false)
+
+        const plain = show(cardOf([change('desc', 'new')]))
+        expect(part(plain, 'iris-background-confirm')).toBeNull()
+        expect(apply(plain).disabled).toBe(false)
+    })
+
+    test('E4-T13 guard: background markup renders as text, never as elements, on the proposed side', () => {
+        const markup = '<iframe src="https://h.invalid/"></iframe><script>x()</script><style>@import url(https://h.invalid/x.css);</style>'
+        const root = show(cardOf([change('backgroundHTML', markup + 'p'.repeat(500))]))
+        const toggle = root.querySelector('[data-part="iris-proposal-toggle"]') as HTMLButtonElement
+        toggle.click()
+        flushSync()
+        expect(root.querySelector('iframe, script, style')).toBeNull()
+        expect(root.textContent).toContain('<iframe')
+        expect(root.textContent).toContain('@import')
     })
 
     test('the link line names the hosts, escapes a reordering character, and is absent when empty', () => {

@@ -6215,6 +6215,8 @@ export const languageEnglish = {
         noteDiscarded: "Discarded the suggestion for {name}: {fields}",
         codeConfirm: "I have read this code; it runs in chats.",
         codeConfirmLocked: "Open the full code to confirm.",
+        backgroundConfirm: "I have read this background embedding and want to use it.",
+        backgroundConfirmLocked: "Open the full text to confirm.",
         codeShowFull: "Show full code",
         codeHideFull: "Hide full code",
         codeUnchanged: "{count} unchanged lines",

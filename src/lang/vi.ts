@@ -6052,6 +6052,8 @@ export const languageVietnamese = {
         noteDiscarded: "Đã bỏ qua đề xuất cho {name}: {fields}",
         codeConfirm: "Tôi đã đọc mã này; nó chạy trong các cuộc trò chuyện.",
         codeConfirmLocked: "Hãy mở toàn bộ mã để xác nhận.",
+        backgroundConfirm: "Tôi đã đọc phần nhúng nền này và muốn sử dụng.",
+        backgroundConfirmLocked: "Hãy mở toàn bộ văn bản để xác nhận.",
         codeShowFull: "Hiện toàn bộ mã",
         codeHideFull: "Ẩn toàn bộ mã",
         codeUnchanged: "{count} dòng không thay đổi",
