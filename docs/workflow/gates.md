@@ -30,6 +30,10 @@ Routing is native first (MC-2748): a fresh native Sonnet reviewer or coder by de
 
 A batch is one Gate 1, one implementation and one Gate 2 over tickets in the same area (shared files or mechanism), normally one PR; per-ticket commits inside it are fine. It is not one session working several tickets one after another: the earlier ticket's context rides along into the next, costs tokens, and a failure in the first spoils the rest. Tickets that do not share one gate round, and the stages of one design (S1, S2, S3, ...), each get their own fresh session, worktree, branch and PR, seeded from the stage handoff, the design documents and the repository, not the previous transcript. Lane A groups tickets into a batch only when they pass that test, and says so in the staging prompt; when unsure it stages separate sessions. Kind: product ruling (maintainer, 2026-12-21, Agents/mc/batchrule.md).
 
+### Closing a sizing or design ticket (MC-14770)
+
+When sizing is done, each stage is split into its own build ticket. The sizing or design PR files one issue per build stage first, lists them in its PR body and closes the concept issue with its own keyword (`Closes #N`, one keyword per issue, MC-2775); the closed sizing issue is never offered as a candidate again, its stage issues are. A docs PR alone does not close a concept issue that has no stage issues yet: it stays open and becomes a candidate again later. Tracker and umbrella issues (campaign trackers such as #2150, #2305, #2377) stay open until their stages are done. A design that concludes "do not build yet" files a trigger-condition issue, or keeps the issue open and says why in the PR body. Lane A checks before offering a ticket that it is not a sizing issue whose stages are already filed; if the sizing PR merged without closing it, lane A closes it by hand (standing permission for exactly this case, MC-14770) and names it in the handoff. Kind: product ruling (maintainer, 2026-12-22, Agents/mc/sizingclose.md).
+
 ## Outcomes and remediation
 
 - `[REJECT]`: substantive design, logic, data-safety or test correction required.

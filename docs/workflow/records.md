@@ -7,7 +7,7 @@ An item is **COMPLETE** when (MC-2747):
 - its card on project board 1 has moved; and
 - every leftover is dispositioned: fixed, a known limitation in the PR body, a follow-up issue under the [follow-up policy](gates.md#follow-up-policy-mc-2745), or dropped with a reason.
 
-The PR body carries the gate dispositions, the decisions the session recorded (IDs from its own MC block, MC-2713) and its device rows. Technical acceptance alone is not COMPLETE. The items owed administrative closeout under the earlier record-heavy definition are bulk-closed in one sweep batch (MC-2747); no item is closed by reconstructing the old record set.
+The PR body carries the gate dispositions, the decisions the session recorded (IDs from its own MC block, MC-2713) and its device rows. Technical acceptance alone is not COMPLETE. The items owed administrative closeout under the earlier record-heavy definition are bulk-closed in one sweep batch (MC-2747); no item is closed by reconstructing the old record set. A sizing or design item is COMPLETE once its stage issues are filed and its PR closes the concept issue; a docs PR that files no stage issues leaves the concept issue open ([gates](gates.md#closing-a-sizing-or-design-ticket-mc-14770)).
 
 ## Incremental closure
 
