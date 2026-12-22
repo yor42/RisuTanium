@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 import {
-    assembleDatabase, encodeScoped, planScopedEncode, previousFrom, sameJsonValue,
+    assembleDatabase, encodeScoped, planScopedEncode, previousFrom, sameJsonValue, storedEntryOf,
     type ConversationParams, type EncodedTree, type PreviousEncoding, type UnitSource,
 } from 'src/ts/storage/store2/codec'
 import { defaultKeyEnv, encodeUnit, keyOfRef, newUnitKey, readUnit, refOfFrame, UNIT_TYPE, type ConversationPage } from 'src/ts/storage/store2/format'
@@ -70,15 +70,17 @@ export interface HostState {
 /** The conversation members of a test host: what is busy or tombstoned here, and every hook call in order. */
 export interface ConversationHostState {
     busy: Set<string>
+    /** Ids with a run that has not ended, aborted or not. */
+    unwinding: Set<string>
     tombstoned: Set<string>
-    /** Every `taken` and `dropped` call in order, as `taken:<id>` and `dropped:<id>`. */
+    /** Every `taken`, `restored` and `dropped` call in order, as `taken:<id>`, `restored:<id>` and `dropped:<id>`. */
     events: string[]
     /** Ids whose `dropped` or `taken` hook throws after recording its call. */
     throwOn: Set<string>
 }
 
 export function conversationHostState(): ConversationHostState {
-    return { busy: new Set(), tombstoned: new Set(), events: [], throwOn: new Set() }
+    return { busy: new Set(), unwinding: new Set(), tombstoned: new Set(), events: [], throwOn: new Set() }
 }
 
 
@@ -117,7 +119,7 @@ export function testHost(state: HostState = { inUse: new Set(), writing: new Set
             if (seam === undefined) {
                 return undefined
             }
-            const record = (kind: 'taken' | 'dropped', id: string): void => {
+            const record = (kind: 'taken' | 'dropped' | 'restored', id: string): void => {
                 seam.events.push(`${kind}:${id}`)
                 if (seam.throwOn.has(id)) {
                     throw new Error(`The ${kind} hook of ${id} failed.`)
@@ -125,7 +127,12 @@ export function testHost(state: HostState = { inUse: new Set(), writing: new Set
             }
             return {
                 busy: id => seam.busy.has(id),
+                unwinding: id => seam.unwinding.has(id),
                 tombstoned: id => seam.tombstoned.has(id),
+                restored: (id) => {
+                    seam.tombstoned.delete(id)
+                    record('restored', id)
+                },
                 taken: id => record('taken', id),
                 dropped: id => record('dropped', id),
             }
@@ -793,10 +800,31 @@ export function attempt(chain: Chain, options: AttemptOptions): Attempt {
     return { prepared, next, target, old, db, state }
 }
 
+/**
+ * An attempt that answers a `need` the way the run does: the units it names are read from the full source into the
+ * target's source and everything is decided again, at most twice. Without a `need` it is `attempt`.
+ */
+export function attemptReading(chain: Chain, options: AttemptOptions): Attempt {
+    let target = options.target
+    for (let reads = 0; ; reads++) {
+        const run = attempt(chain, { ...options, target })
+        if (run.prepared.kind !== 'need') {
+            return run
+        }
+        if (reads >= 2) {
+            throw new Error('The prepare still needs units after two reads.')
+        }
+        const full = sourceOf(chain)
+        const fetched = new Map(run.prepared.units.map(unit => [keyOfRef(unit.ref), full.get(keyOfRef(unit.ref))]))
+        const held = target.source
+        target = { ...target, source: { get: key => held.get(key) ?? fetched.get(key) } }
+    }
+}
+
 /** Takes the head of `chain` over `db` acknowledged at `old`; the steps are applied and their hooks run. */
 export function takeHead(chain: Chain, db: Database, old: PreviousEncoding, options: Partial<AttemptOptions> = {}): Attempt {
     const target = options.target ?? leanTarget(chain, old)
-    const run = attempt(chain, { db, old, target, ...options })
+    const run = attemptReading(chain, { db, old, target, ...options })
     if (run.prepared.kind !== 'ready') {
         throw new Error(`The prepare came to ${run.prepared.kind} ${run.prepared.kind === 'park' ? run.prepared.reason : ''}.`)
     }
@@ -815,6 +843,70 @@ export function planOver(db: Database, next: PreviousEncoding, params: Partial<C
 /** The conversations a tree holds, as an assembled database lists them. */
 export const savedOf = (chain: Chain): Obj[] => listOf(dbAt(chain))
 export const sameList = (a: Obj[], b: Obj[]): boolean => sameJsonValue(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)))
+
+/** What this page's conversation list held before a fast-forward applied: its objects, and the ids it had changed from the acknowledged encoding. */
+export interface MineBefore {
+    objects: readonly Obj[]
+    changed: ReadonlySet<string>
+}
+
+/** The conversation ids that a plan's written units name (a record `uc:<id>` or a chunk `uct:<id>:<k>`). */
+function conversationIdsWritten(written: ReadonlyMap<string, string>): Set<string> {
+    const ids = new Set<string>()
+    for (const identity of written.keys()) {
+        if (identity.startsWith('uct:')) {
+            const rest = identity.slice('uct:'.length)
+            ids.add(rest.slice(0, rest.lastIndexOf(':')))
+        } else if (identity.startsWith('uc:')) {
+            ids.add(identity.slice('uc:'.length))
+        }
+    }
+    return ids
+}
+
+/** Taken before the fast-forward applies: the changed ids are those a plan over the acknowledged encoding would write. */
+export async function mineBeforeOf(db: Database, old: PreviousEncoding, params: Partial<ConversationParams>): Promise<MineBefore> {
+    const plan = await planOver(db, old, params)
+    return { objects: [...listOf(db)], changed: conversationIdsWritten(plan.written) }
+}
+
+const isPlaceholder = (item: Obj): boolean => !Array.isArray(item.turns)
+
+/**
+ * The conversation oracle, asked after a fast-forward applied (test side: a wrong apply fails here, not in the production run).
+ * (a) Every readable conversation that was taken (the live object is not one of mine's before) or that this page had not
+ * changed encodes with nothing to write over `run.next`. Ids this page changed and kept are left to (c).
+ * (b) Every placeholder object is the same reference, and the placeholder count is unchanged.
+ * (c) Every id this page changed that was not taken is still present as mine's object.
+ */
+export async function expectConversationOracle(chain: Chain, run: Attempt, mine: MineBefore): Promise<void> {
+    const plan = await planOver(run.db, run.next, chain.params)
+    const written = conversationIdsWritten(plan.written)
+    const before = new Set<Obj>(mine.objects)
+    const live = listOf(run.db)
+    for (const item of live) {
+        if (isPlaceholder(item)) {
+            continue
+        }
+        const id = String(item.id)
+        if (!before.has(item) || !mine.changed.has(id)) {
+            expect(written.has(id), `conversation ${id} is taken or unchanged here, so the next plan writes nothing over it`).toBe(false)
+        }
+    }
+    const heldBefore = mine.objects.filter(isPlaceholder)
+    expect(live.filter(isPlaceholder).length, 'the placeholder count').toBe(heldBefore.length)
+    for (const held of heldBefore) {
+        expect(live.includes(held), 'a placeholder keeps its reference').toBe(true)
+    }
+    const takenIds = new Set((run.state?.events ?? []).filter(event => event.startsWith('taken:')).map(event => event.slice('taken:'.length)))
+    for (const id of mine.changed) {
+        if (takenIds.has(id)) {
+            continue
+        }
+        const was = mine.objects.find(item => !isPlaceholder(item) && item.id === id)
+        expect(was !== undefined && live.includes(was), `conversation ${id} changed here and not taken is still this page's object`).toBe(true)
+    }
+}
 
 
 export interface ScheduledImport {
@@ -888,6 +980,35 @@ export async function heldWorld(): Promise<{ chain: Chain, db: Database, ack: Pr
 }
 
 export type HeldWorld = Awaited<ReturnType<typeof heldWorld>>
+
+/** The page entry of `id` in `tree`'s conversation pages. */
+function entryOfTree(chain: Chain, tree: EncodedTree, id: string): ConversationPage['conversations'][number] {
+    for (const ref of tree.manifest.fixed.utilityConversations ?? []) {
+        const parsed = readUnit(sourceOf(chain).get(keyOfRef(ref)) ?? new Uint8Array(), UNIT_TYPE.utilityConversationPage)
+        const found = parsed.status === 'ok' ? (parsed.value.body as ConversationPage).conversations.find(entry => entry.id === id) : undefined
+        if (found !== undefined) {
+            return found
+        }
+    }
+    throw new Error(`No page entry ${id}.`)
+}
+
+/**
+ * A page that lists A twice: the committed tree holds [A, A', B, C] where A' is a `duplicate` placeholder whose entry names
+ * C's units under the id A (so its stored entry is canonically distinct from A's), built by the real writer over the
+ * placeholder object; the page boots over that tree and its acknowledged encoding is the boot base.
+ */
+export async function dupWorld(): Promise<{ chain: Chain, db: Database, old: PreviousEncoding }> {
+    const chain = seedChain([conv('A'), conv('B'), conv('C')])
+    const donor = storedEntryOf(entryOfTree(chain, chain.trees[0], 'C'))
+    const withTwin = dbAt(chain)
+    listOf(withTwin).splice(1, 0, { id: 'A', storedEntry: { ...donor, id: 'A' }, cause: 'duplicate' })
+    await commit(chain, () => { }, withTwin)
+    const db = dbAt(chain)
+    expect(idsOf(db)).toEqual(['A', 'A', 'B', 'C'])
+    expect(isPlaceholder(listOf(db)[1])).toBe(true)
+    return { chain, db, old: oldAt(chain) }
+}
 
 /** The peer reads the same damaged unit, holds X as well, and edits Y. */
 export const peerEditsY = (world: HeldWorld, text: string): Promise<EncodedTree> =>

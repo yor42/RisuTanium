@@ -11,7 +11,7 @@
  * (G) marks a case that passes with or without the check.
  */
 import { describe, test, expect } from 'vitest'
-import { databaseWriteProblem, selectedCharacterMismatch, characterListProblem, singleCharacterProblem } from '../characterWriteCheck'
+import { databaseWriteProblem, selectedCharacterMismatch, characterListProblem, singleCharacterProblem, replacementChatsProblem } from '../characterWriteCheck'
 import { normalizeCharacter } from '../../storage/store2/codec/split'
 import { CodecInputError } from '../../storage/store2/codec/types'
 import { stubFromEntry } from '../../storage/store2/codec/stub'
@@ -211,5 +211,61 @@ describe('chats and message shapes (SA1, SA2)', () => {
         const stub = stubFromEntry({ u: 'unit', type: 'character', name: 'A', chaId: 'a', creatorNotes: '', chats: [{}] } as never)
         expect(characterListProblem([], [stub])).toBeNull()
         expect(singleCharacterProblem(stub, stub)).toBeNull()
+    })
+})
+
+// N4 (MC-15264): a refused chats shape is accepted only one-for-one against holders of the same id that are already broken.
+describe('a character with a refused chats shape is accepted only where the page holds that id broken (N4)', () => {
+    const broken = (chaId: unknown) => charWith({ chaId, chats: {} })
+    const good = (chaId: unknown) => charWith({ chaId, chats: [] })
+    const live = () => [broken('a'), good('b')]
+
+    test('(R) N4-R1 the page round trip of a list that holds the broken character is accepted', () => {
+        expect(characterListProblem(live(), [broken('a'), good('b')])).toBeNull()
+        expect(databaseWriteProblem({ characters: live() }, { characters: [broken('a'), good('b')] })).toBeNull()
+    })
+
+    test('(R) the same id as text or number is the same holder', () => {
+        expect(characterListProblem([broken(7)], [broken('7')])).toBeNull()
+    })
+
+    test('(R) two broken holders of one id on the page keep both accepted', () => {
+        expect(characterListProblem([broken('a'), broken('a')], [broken('a'), broken('a')])).toBeNull()
+    })
+
+    test('(R) a single-character write over the broken holder of the same id is accepted', () => {
+        expect(singleCharacterProblem(broken('a'), broken('a'))).toBeNull()
+        expect(replacementChatsProblem(broken('a'), broken('a'), 'character')).toBeNull()
+    })
+
+    test('(G) N4-R4 a list that adds a holder of the broken id is refused, whichever shape the second one has', () => {
+        expect(characterListProblem(live(), [broken('a'), broken('a'), good('b')])).toEqual(expect.stringMatching(/\.chats/))
+        expect(characterListProblem(live(), [broken('a'), good('a'), good('b')])).not.toBeNull()
+        expect(characterListProblem(live(), [good('a'), broken('a'), good('b')])).not.toBeNull()
+    })
+
+    test('(G) a list never carries more broken holders of an id than the page does, even at the same holder count', () => {
+        expect(characterListProblem([broken('a'), good('a')], [broken('a'), good('a')])).toBeNull()
+        expect(characterListProblem([broken('a'), good('a')], [broken('a'), broken('a')])).toEqual(expect.stringMatching(/characters\[1\]\.chats/))
+    })
+
+    test('(G) N4-G1 a broken character with a new id, or an id the page holds well formed, is refused', () => {
+        expect(characterListProblem(live(), [broken('a'), good('b'), broken('c')])).toEqual(expect.stringMatching(/characters\[2\]\.chats/))
+        expect(characterListProblem(live(), [broken('a'), broken('b')])).toEqual(expect.stringMatching(/characters\[1\]\.chats/))
+    })
+
+    test('(G) a broken character with no id is refused though the page holds a broken one', () => {
+        expect(characterListProblem(live(), [broken('a'), good('b'), broken(undefined)])).not.toBeNull()
+    })
+
+    test('(G) a single-character write is refused unless the replaced character is broken with the same id', () => {
+        expect(replacementChatsProblem(broken('a'), good('a'), 'character')).toEqual(expect.stringMatching(/\.chats/))
+        expect(replacementChatsProblem(broken('a'), broken('b'), 'character')).toEqual(expect.stringMatching(/\.chats/))
+        expect(replacementChatsProblem(broken('a'), undefined, 'character')).toEqual(expect.stringMatching(/\.chats/))
+        expect(singleCharacterProblem(broken('a'), broken('b'))).not.toBeNull()
+    })
+
+    test('(G) a well-formed character is not judged by the replaced one', () => {
+        expect(replacementChatsProblem(good('a'), broken('b'), 'character')).toBeNull()
     })
 })

@@ -123,14 +123,17 @@ function parkOfCheck(checked: UnitCheck, ref: Ref): PeerTreeRead | null {
 /**
  * The saved Utility conversations of the peer's tree, read only when its page list differs from the acknowledged
  * encoding's: every page, then the record and the chunks of each conversation (its first holder, a repeated id is
- * not read) except a unit the old encoding holds under the same identity or names as a kept unit by its own key.
- * Every unit read passes the codec's own check. Null when all is read and checked; otherwise the result to return.
+ * not read) except a unit the old encoding holds under the same identity or names as a kept unit by its own key, and a
+ * unit this page's own placeholders name (`heldKeys`): those are carried by reference and never read here, so a record the
+ * store no longer yields cannot park a change to another conversation. Every unit read passes the codec's own check.
+ * Null when all is read and checked; otherwise the result to return.
  */
 async function loadConversationUnits(
     manifest: Manifest,
     old: PreviousEncoding,
     load: (keys: readonly string[]) => Promise<PeerTreeRead | null>,
     source: UnitSource,
+    heldKeys: ReadonlySet<string>,
 ): Promise<PeerTreeRead | null> {
     const pageRefs = manifest.fixed.utilityConversations ?? []
     if (sameKeyList(pageRefs, old.objects?.manifest.fixed.utilityConversations ?? [])) {
@@ -162,7 +165,7 @@ async function loadConversationUnits(
             ]
             for (const unit of named) {
                 const key = keyOfRef(unit.ref)
-                if (old.units.get(unit.identity)?.key !== key && !old.units.has(`${IDENTITY_CONVERSATION_KEPT}${key}`)) {
+                if (old.units.get(unit.identity)?.key !== key && !old.units.has(`${IDENTITY_CONVERSATION_KEPT}${key}`) && !heldKeys.has(key)) {
                     wanted.push({ ref: unit.ref, type: unit.type })
                 }
             }
@@ -184,8 +187,9 @@ async function loadConversationUnits(
 /**
  * Reads the tree `manifestKey` names, against `old`, the acknowledged encoding. After the units are read the commit key
  * is read once more: a `current` that is no longer `manifestKey` is `moved` (a later peer commit), never damage.
+ * `heldKeys` are the unit keys this page's placeholders name; the conversation read leaves them out.
  */
-export async function readPeerTree(backend: Store2Backend, manifestKey: string, old: PreviousEncoding): Promise<PeerTreeRead> {
+export async function readPeerTree(backend: Store2Backend, manifestKey: string, old: PreviousEncoding, heldKeys: ReadonlySet<string> = new Set<string>()): Promise<PeerTreeRead> {
     const refused = checkManifestKey(manifestKey)
     if (refused !== null) {
         return { status: 'park', reason: 'structure', detail: `${manifestKey} is not a manifest key.` }
@@ -255,7 +259,7 @@ export async function readPeerTree(backend: Store2Backend, manifestKey: string, 
                 return { status: 'park', reason: 'structure', detail: `${keyOfRef(item.ref)}: ${checked.reason}` }
         }
     }
-    const conversations = await loadConversationUnits(manifest, old, load, source)
+    const conversations = await loadConversationUnits(manifest, old, load, source, heldKeys)
     if (conversations !== null) {
         return conversations
     }

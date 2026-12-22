@@ -230,6 +230,32 @@ describe('readPeerTree over saved conversations', () => {
         expect(requested.filter(key => [...old.units.entries()].some(([identity, unit]) => unit.key === key && identity.startsWith('uc')))).toEqual([])
     })
 
+    test('U-R2 SU2 a boot base without X\'s record: a peer change elsewhere reads, and never requests the units the page\'s placeholders name', async () => {
+        const { first, second, backend } = await conversationWorld()
+        const recordKey = unitOf(first, 'uc:c0').key
+        const chunkKey = unitOf(first, 'uct:c0:0').key
+        const boot = previousOfTree({ manifestKey: first.manifestKey, manifest: first.manifest, source: { get: key => key === recordKey ? undefined : storeOf(first).get(key) } })
+        expect(boot.units.has('uc:c0')).toBe(false)
+        const requested: string[] = []
+        const lacking: Store2Backend = {
+            ...backend,
+            readUnits: async (keys) => {
+                requested.push(...keys)
+                const found = await backend.readUnits(keys)
+                found.delete(recordKey)
+                return found
+            },
+            readCommit: () => backend.readCommit(),
+        }
+        const read = await readPeerTree(lacking, second.manifestKey, boot, new Set([recordKey, chunkKey]))
+        expect(read.status).toBe('ok')
+        expect(requested).not.toContain(recordKey)
+        expect(requested).not.toContain(chunkKey)
+        expect(requested).toContain(unitOf(second, 'uc:c65').key)
+        // Compatibility guard (also true before the change): a read that names nothing held asks for the record and parks on its absence.
+        expect(await readPeerTree(lacking, second.manifestKey, boot)).toMatchObject({ status: 'park', reason: 'structure' })
+    })
+
     test('R5 a changed record the store lacks is a structure park, a damaged chunk too', async () => {
         const { second, backend, old } = await conversationWorld()
         const recordKey = unitOf(second, 'uc:c65').key

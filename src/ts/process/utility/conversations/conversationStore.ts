@@ -611,6 +611,14 @@ export function tombstoneConversation(id: string): void {
 }
 
 /**
+ * Not a mutation of the list: the fast-forward took a peer's changed copy of a conversation this page deleted, so the id
+ * is this page's again and its reads and writes work.
+ */
+export function untombstoneConversation(id: string): void {
+    tombstones.delete(id)
+}
+
+/**
  * Mutation 10: Delete all removes every readable conversation (when `only` is given, every readable conversation in it) and
  * leaves the placeholders. Returns how many it removed.
  */
