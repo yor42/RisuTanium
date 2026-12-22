@@ -338,6 +338,36 @@ for (const arm of ['whole', 'stream'] as const) describe(`the Hybrid assistants 
         expect(JSON.stringify(stored)).not.toContain('file-1')
     })
 
+    test('E2b-T4 reproducer: the page\'s side-chat assistant id is kept by value, a non-string included; the file\'s own is dropped', async () => {
+        const page = await openPage()
+        await pageHolds(page, { utilityAssistants: [pageEntry()], sideChatAssistantId: 'page-1' })
+
+        await loadBin(page, await binWith(page, { utilityAssistants: [fileEntry()], sideChatAssistantId: 'file-side-marker' }))
+
+        const stored = await storedDatabase(page)
+        expect(stored.sideChatAssistantId).toBe('page-1')
+        expect(JSON.stringify(stored)).not.toContain('file-side-marker')
+    })
+
+    test('E2b-T4 reproducer: a non-string side-chat id on the page survives verbatim', async () => {
+        const page = await openPage()
+        await pageHolds(page, { sideChatAssistantId: 7 })
+
+        await loadBin(page, await binWith(page, { sideChatAssistantId: 'file-side-marker' }))
+
+        expect((await storedDatabase(page)).sideChatAssistantId).toBe(7)
+    })
+
+    test('E2b-T4 guard: a page without the pointer ends without it, whatever the file carries', async () => {
+        const page = await openPage()
+
+        await loadBin(page, await binWith(page, { sideChatAssistantId: 'file-side-marker' }))
+
+        const stored = await storedDatabase(page)
+        expect(Object.hasOwn(stored, 'sideChatAssistantId')).toBe(false)
+        expect(JSON.stringify(stored)).not.toContain('file-side-marker')
+    })
+
     test('T10 reproducer: an assistant with an icon and a state image survives the import, and the stored config list names both images', async () => {
         const icon = `assets/${'4f'.repeat(32)}.png`
         const state = `assets/${'5a'.repeat(32)}.gif`
@@ -502,5 +532,14 @@ describe('the Hybrid assistants over the imports that have no page', () => {
 
         expect(config.utilityAssistants).toEqual([pageEntry()])
         expect(config.defaultUtilityAssistantId).toBe('page-1')
+    })
+
+    test('E2b-T4 reproducer: prepareImport drops the tree\'s own side-chat id without a carry and sets the request\'s with one', async () => {
+        await openPage()
+        const { makeDb: freshDb } = await import('src/ts/storage/tests/saveLoopSupport')
+        const tree = { ...freshDb('file', ['alpha']), sideChatAssistantId: 'file-side-marker' } as Entry
+
+        expect(Object.hasOwn(await buildConfig(tree, {}), 'sideChatAssistantId')).toBe(false)
+        expect((await buildConfig(tree, { sideChatAssistantId: 'page-1' })).sideChatAssistantId).toBe('page-1')
     })
 })

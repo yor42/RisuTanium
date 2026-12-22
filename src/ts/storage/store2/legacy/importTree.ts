@@ -119,6 +119,8 @@ export interface ImportRequest {
     utilityAssistants?: JsonValue
     /** The page's own default Hybrid assistant id, kept by value and verbatim: a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
     defaultUtilityAssistantId?: JsonValue
+    /** The page's own side-chat assistant id, kept by value and verbatim: a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
+    sideChatAssistantId?: JsonValue
     /** The page's own assistant memory container, kept by value and verbatim (an inert container and an unreadable entry included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
     utilityMemory?: JsonValue
     /** The page's own schedule list, kept by value and verbatim (a non-array container, an inert entry and an unreadable entry included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
@@ -300,7 +302,7 @@ export function repairImportRoot(tree: Database): void {
  * Iris record's `readsAppData` is set off, `builtinReadsOffAfterImport`. The record, its preset and its conversations stay.
  */
 export function applyImportOverlay(
-    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'irisToolRounds' | 'irisCardLimit' | 'irisHigherLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
+    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'irisToolRounds' | 'irisCardLimit' | 'irisHigherLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'sideChatAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
 ): void {
     if (request.taskPresets !== undefined && request.taskPresets.length > 0) {
         // The objects stay open: the type names the fields this build reads, the stored object keeps every key.
@@ -363,6 +365,7 @@ export function applyImportOverlay(
     // The Hybrid assistants and the default's id sit in the config root too: the file's own keys are removed, then the page's values are set as they are.
     delete database.utilityAssistants
     delete database.defaultUtilityAssistantId
+    delete database.sideChatAssistantId
     if (request.utilityAssistants !== undefined) {
         database.utilityAssistants = structuredClone(request.utilityAssistants) as unknown as Database['utilityAssistants']
         // Iris ends off whenever the imported tree does not turn it on, and an Iris that is off reads nothing: the built-in's
@@ -373,6 +376,9 @@ export function applyImportOverlay(
     }
     if (request.defaultUtilityAssistantId !== undefined) {
         database.defaultUtilityAssistantId = structuredClone(request.defaultUtilityAssistantId) as unknown as Database['defaultUtilityAssistantId']
+    }
+    if (request.sideChatAssistantId !== undefined) {
+        database.sideChatAssistantId = structuredClone(request.sideChatAssistantId) as unknown as Database['sideChatAssistantId']
     }
     // The assistant memory container sits in the config root too: the file's own key is removed, then the page's value is set as it is.
     delete database.utilityMemory
@@ -509,7 +515,7 @@ export type PrepareStop = Extract<ImportOutcome, { status: 'declined' | 'read-fa
  * repair would replace.
  */
 export async function prepareImport(
-    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'irisToolRounds' | 'irisCardLimit' | 'irisHigherLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
+    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'irisToolRounds' | 'irisCardLimit' | 'irisHigherLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'sideChatAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
 ): Promise<PreparedImport | PrepareStop> {
     let tree = request.source.tree
     if (tree === null) {

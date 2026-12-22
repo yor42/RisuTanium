@@ -425,6 +425,7 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     // default id); both keys are removed, not set to undefined, and the page keeps its values.
     delete plain.utilityAssistants
     delete plain.defaultUtilityAssistantId
+    delete plain.sideChatAssistantId
     // The assistant memory has no place in a .bin either (the export confirm names the notes only; the choice, the recall count
     // and the suppressions are dropped without being named); the key is removed, not set to undefined, and the page keeps its value.
     delete plain.utilityMemory

@@ -28,13 +28,15 @@ export function readingEpoch(): number {
     return reading.epoch
 }
 
-/** The bound character now: the slot holding the chaId when it is listable (not trashed, not a group, the only holder), else null. */
-export function appDataReadingEntry(): character | null {
-    const chaId = reading.chaId
-    if (chaId === null) {
-        return null
-    }
+/** The character holding `chaId` now when its slot is listable (not trashed, not a group, the only holder), else null. */
+export function appDataTargetOfChaId(chaId: string): character | null {
     const slots = DBState.db.characters ?? []
     const slot = slots.find((candidate) => candidate?.chaId === chaId)
     return listable(slot, slots) ? slot : null
+}
+
+/** The bound character now: the slot holding the chaId when it is listable (not trashed, not a group, the only holder), else null. */
+export function appDataReadingEntry(): character | null {
+    const chaId = reading.chaId
+    return chaId === null ? null : appDataTargetOfChaId(chaId)
 }

@@ -661,8 +661,8 @@ describe('M1: file-context marks through the writers (memory eligibility)', () =
     test('T13 guard: the writer exports are a closed list, so a new mutation needs its own mark guard', () => {
         expect(Object.keys(conversationStoreExports).sort()).toEqual([
             'appendUserTurn', 'bindConversationAssistant', 'canAddConversation', 'continueCapped', 'conversationBytes', 'createConversation', 'deleteAllConversations',
-            'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'getSavedConversation', 'importScheduledPair', 'isConversationTombstoned',
-            'newConversationRecord', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
+            'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'findSideChat', 'getSavedConversation', 'importScheduledPair', 'isConversationTombstoned',
+            'newConversationRecord', 'nonExemptReadableCount', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
             'saveUnsavedWhole', 'scrubStoredError', 'setConversationHooks', 'setConversationWriterParams', 'settleAssistantTurn',
             'storedAssistantTurn', 'storedStep', 'titleOf', 'tombstoneConversation', 'totalSavedBytes', 'untombstoneConversation', 'writeChecklist', 'writeIrisCardOutcome', 'writeRecordField', 'writeReminderCardOutcome',
         ])

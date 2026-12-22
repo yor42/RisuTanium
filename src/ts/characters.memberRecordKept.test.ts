@@ -231,6 +231,7 @@ import { DBState, selectedCharID } from 'src/ts/stores.svelte'
 import { liveCharacterCheck } from 'src/ts/globalApi.svelte'
 import { removeChar, removeTrashedCharacters } from 'src/ts/characters'
 import type { Database } from 'src/ts/storage/database.svelte'
+import { newConversationRecord } from 'src/ts/process/utility/conversations/conversationStore'
 
 type Ch = Database['characters'][number]
 
@@ -282,5 +283,31 @@ describe('permanent deletion keeps the group member record', () => {
         expect(DBState.db.characters.some((c) => c.chaId === 'b')).toBe(false)
         expect(recordsNow()).toBe(before)
         expect(JSON.parse(recordsNow())).toEqual(RECORDS())
+    })
+})
+
+describe('E2b-T6a: no purge path writes saved conversations', () => {
+    // Compatibility guard: passes before and after; a side chat keyed to a purged character stays as it was saved.
+    function seedSideChat(chaId: string): string {
+        const record = newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: 'side', at: 1, assistantId: 'asst', sideChatOf: { k: 'character', id: chaId } })
+        const list = [{ id: 'sc', record, turns: [{ id: 't1', role: 'user', content: 'q', at: 1 }] }]
+        ;(DBState.db as unknown as { utilityConversations: unknown }).utilityConversations = list
+        return JSON.stringify(list)
+    }
+    const conversationsNow = () => JSON.stringify((DBState.db as unknown as { utilityConversations: unknown }).utilityConversations)
+
+    test('removeChar permanentForce leaves the side chat of the purged character unchanged', async () => {
+        const before = seedSideChat('a')
+        await removeChar(listed('a'), 'Alicia', 'permanentForce')
+        expect(DBState.db.characters.some((c) => c.chaId === 'a')).toBe(false)
+        expect(conversationsNow()).toBe(before)
+    })
+
+    test('removeTrashedCharacters leaves the side chat of the purged character unchanged', async () => {
+        const before = seedSideChat('b')
+        listed('b').trashTime = 1234
+        await removeTrashedCharacters([listed('b')], { matching: false })
+        expect(DBState.db.characters.some((c) => c.chaId === 'b')).toBe(false)
+        expect(conversationsNow()).toBe(before)
     })
 })

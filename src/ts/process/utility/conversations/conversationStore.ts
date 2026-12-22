@@ -5,9 +5,10 @@ import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import { DBState } from '../../../stores.svelte'
 import { escapeBidiControls } from '../../mcp/bidiEscape'
 import {
-    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, isPlaceholder, PRESET_NAME_MAX, readAssistantBinding, readOnlyReason, STEP_NAME_MAX, STEP_SUMMARY_MAX,
-    TITLE_MAX, turnBytes, type Conversation, type ConversationRecord, type Placeholder, type RecordPreset, type SavedConversation, type Step, type Turn,
+    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, exemptFromCount, isPlaceholder, PRESET_NAME_MAX, readAssistantBinding, readOnlyReason, SIDE_CHAT_KEY, STEP_NAME_MAX, STEP_SUMMARY_MAX,
+    TITLE_MAX, turnBytes, type Conversation, type ConversationRecord, type Placeholder, type RecordPreset, type SavedConversation, type SideChatKey, type Step, type Turn,
 } from './conversationModel'
+import { findSideChatIn } from './sideChat'
 import { checklistJson, readChecklist, type ChecklistItem } from './checklist'
 import { IRIS_CARDS_KEY, readIrisCardShapes, type DecidedIrisItem } from './irisCards'
 import { REMINDER_CARDS_KEY, readReminderCards } from './reminderCards'
@@ -106,13 +107,29 @@ export function placeholderConversations(): Placeholder[] {
     return out
 }
 
+/** The readable conversations that count toward the conversation limit: every one except side chats and Iris history imports. */
+export function nonExemptReadableCount(): number {
+    let count = 0
+    for (const conversation of readableConversations()) {
+        if (!exemptFromCount(conversation.record)) {
+            count++
+        }
+    }
+    return count
+}
+
+/** The side chat of (`key`, `assistantId`) that opens now, or undefined; see `findSideChatIn`. */
+export function findSideChat(key: SideChatKey, assistantId: string): Conversation | undefined {
+    return findSideChatIn(readableConversations(), key, assistantId)
+}
+
 /**
- * The readable conversations other than `excludeId`, least recently updated first (the order a delete-oldest offers
- * them; ties keep creation order).
+ * The readable, non-exempt conversations other than `excludeId`, least recently updated first (the order a delete-oldest
+ * offers them; ties keep creation order). Side chats and Iris history imports are never offered.
  */
 export function deletionCandidates(excludeId: string | null): Conversation[] {
     return readableConversations()
-        .filter(conversation => conversation.id !== excludeId)
+        .filter(conversation => conversation.id !== excludeId && !exemptFromCount(conversation.record))
         .map((conversation, index) => ({ conversation, index }))
         .sort((a, b) => (a.conversation.record.updatedAt - b.conversation.record.updatedAt) || (a.index - b.index))
         .map(entry => entry.conversation)
@@ -220,7 +237,7 @@ export function recordPresetOf(preset: { id: string, name: string } | null): Rec
 }
 
 /** A conversation's record for a first send; the title is that of the first user text. `mode` is written once, here, and never changed; absent means 'utility'. */
-export function newConversationRecord(input: { mode?: string, workspaceId: string | null, preset: RecordPreset | null, firstText: string, at: number, assistantId?: string | null }): ConversationRecord {
+export function newConversationRecord(input: { mode?: string, workspaceId: string | null, preset: RecordPreset | null, firstText: string, at: number, assistantId?: string | null, sideChatOf?: SideChatKey }): ConversationRecord {
     const record: ConversationRecord = {
         mode: input.mode ?? 'utility',
         workspaceId: input.workspaceId,
@@ -232,6 +249,11 @@ export function newConversationRecord(input: { mode?: string, workspaceId: strin
     // The assistant binding is written here, once, and only when there is one; no later writer touches the key.
     if (typeof input.assistantId === 'string') {
         record.assistantId = input.assistantId
+    }
+    // The side-chat key is written here, once, as a fresh plain object and only when given: an ordinary record never
+    // carries the member, because its presence alone makes a record a side chat.
+    if (input.sideChatOf !== undefined) {
+        record[SIDE_CHAT_KEY] = input.sideChatOf.k === 'general' ? { k: 'general' } : { k: input.sideChatOf.k, id: input.sideChatOf.id }
     }
     return record
 }

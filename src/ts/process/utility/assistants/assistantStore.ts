@@ -370,8 +370,28 @@ export function clearDefaultAssistant(): void {
     delete DBState.db.defaultUtilityAssistantId
 }
 
+/** Makes a readable assistant the one side chats use. */
+export function setSideChatAssistant(id: string): AssistantWrite {
+    if (isAssistantDeleting(id)) {
+        return { ok: false, reason: 'deleting' }
+    }
+    if (!Array.isArray(DBState.db.utilityAssistants) && DBState.db.utilityAssistants !== undefined) {
+        return { ok: false, reason: 'container' }
+    }
+    if (findAssistantIn(DBState.db.utilityAssistants, id) === undefined) {
+        return { ok: false, reason: 'absent' }
+    }
+    DBState.db.sideChatAssistantId = id
+    return { ok: true, id }
+}
+
+/** Removes the side-chat assistant key (never sets it to undefined). */
+export function clearSideChatAssistant(): void {
+    delete DBState.db.sideChatAssistantId
+}
+
 /**
- * Removes the record of `id` from the live list and, when it is the default, the default key. Used by the delete step 7 only: it
+ * Removes the record of `id` from the live list and, when it is the default or the side-chat assistant, those keys. Used by the delete step 7 only: it
  * re-reads the live list at assign time and filters by id, so an edit or creation made while the delete waited survives.
  * Every entry that carries this exact id goes, the unreadable repeats of a corrupt list included: a repeat left behind would
  * read as the readable record of the id and take over the identity (the conversations and the grants bound to it).
@@ -383,6 +403,9 @@ export function removeAssistantRecord(id: string): void {
     }
     if (DBState.db.defaultUtilityAssistantId === id) {
         delete DBState.db.defaultUtilityAssistantId
+    }
+    if (DBState.db.sideChatAssistantId === id) {
+        delete DBState.db.sideChatAssistantId
     }
 }
 
