@@ -146,7 +146,7 @@ describe('a blank direct credential on a server with no password', () => {
         expect(reply.body).not.toContain(ENV_VALUE)
     }, 60_000)
 
-    test.each(['/proxy', '/proxy2'])('%s GET refuses it and reaches no target', async (route) => {
+    test.each(['/proxy', '/proxy2', '/proxy-library'])('%s GET refuses it and reaches no target', async (route) => {
         const fx = await startUnset()
         const reply = await rawRequest(fx.baseUrl, 'GET', route, { 'risu-auth': BLANK, 'risu-url': encodeURIComponent(targetUrl('/get-hit')) })
         await waitForHits()
@@ -155,7 +155,7 @@ describe('a blank direct credential on a server with no password', () => {
         expect(hits.get('/get-hit') ?? 0).toBe(0)
     }, 60_000)
 
-    test.each(['/proxy', '/proxy2'])('%s POST refuses it and reaches no target', async (route) => {
+    test.each(['/proxy', '/proxy2', '/proxy-library'])('%s POST refuses it and reaches no target', async (route) => {
         const fx = await startUnset()
         const reply = await rawRequest(fx.baseUrl, 'POST', route, {
             ...jsonType,
@@ -263,7 +263,7 @@ describe('authorization on an initialized server', () => {
         expect(hits.get('/digest-hit') ?? 0).toBe(0)
     }, 60_000)
 
-    test.each(['/proxy', '/proxy2'])('the stored password digest is no bearer on %s GET and reaches no target', async (route) => {
+    test.each(['/proxy', '/proxy2', '/proxy-library'])('the stored password digest is no bearer on %s GET and reaches no target', async (route) => {
         const fx = await startInitialized()
         const digest = await passwordDigest(fx)
         const reply = await rawRequest(fx.baseUrl, 'GET', route, { 'risu-auth': digest, 'risu-url': encodeURIComponent(targetUrl('/digest-get-hit')) })

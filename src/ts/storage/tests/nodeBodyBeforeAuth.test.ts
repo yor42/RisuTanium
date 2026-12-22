@@ -136,6 +136,7 @@ describe('a stalled unauthenticated body is answered without being read', { time
         ['S3-T1b /api/write-checked', 'POST', '/api/write-checked', () => ({ 'content-type': 'application/octet-stream', 'file-path': hexOfKey('k') })],
         ['S3-T1c /proxy', 'POST', '/proxy', () => ({ 'content-type': 'application/json', 'risu-url': encodeURIComponent(echoUrl) })],
         ['S3-T1d /proxy2', 'POST', '/proxy2', () => ({ 'content-type': 'application/json', 'risu-url': encodeURIComponent(echoUrl) })],
+        ['M1-T8a /proxy-library', 'POST', '/proxy-library', () => ({ 'content-type': 'application/octet-stream', 'risu-url': encodeURIComponent(echoUrl) })],
         ['S3-T1e /proxy-stream-jobs', 'POST', '/proxy-stream-jobs', () => ({ 'content-type': 'application/json' })],
         ['S3-T1f /api/env-secret', 'POST', '/api/env-secret', () => ({ 'content-type': 'application/json' })],
         ['S3-T1g GET /api/list with a json content type', 'GET', '/api/list', () => ({ 'content-type': 'application/json' })],
