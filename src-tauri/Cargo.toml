@@ -82,6 +82,10 @@ tauri-plugin-updater = "~2.14.1"
 tauri-plugin-global-shortcut = "~2.4.1"
 auto-launch = "=0.6.1"
 
+# Reads the Run value the login entry is stored in (HKCU only); the version is the one auto-launch resolves.
+[target.'cfg(windows)'.dependencies]
+windows-registry = "=0.6.1"
+
 [dev-dependencies]
 # Test-only fixture producers and a one-thread pool for the peak measurement rows.
 jpeg-encoder = "=0.7.1"
