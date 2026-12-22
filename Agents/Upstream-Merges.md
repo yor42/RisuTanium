@@ -309,7 +309,7 @@ At `ba8fa93b3` (`upstream-e773240\u5\`): `pnpm check` 0 errors, 0 warnings; `pnp
 - **Ticketed in the Roadmap:** CHORE-187 to CHORE-193 (writer-supplied export errors hidden, a warning text that is false for same-name assets, the double conflict prompt, the A2 residuals, the `chatParseFailed` trailing comma, the `addTTSPreprocessor` JSDoc, load-sensitive test flakes). CHORE-186 is fixed by U3.
 - **U1 non-blocking:** the `handleWrite` catch has no `res.headersSent` guard (cannot happen today); optional test hardening O1 to O3 in `u1\g2r2-verdict.md`.
 - **Base64 transport:** landed after this merge. `main` fast-forwarded to `cd49e8271` (merges `2862940fe` into `feat/b64-transport`, carries `ac5b4e105`; pushed). Final checks at `cd49e8271`: `pnpm check` 0/0, `pnpm build` ok, `pnpm test` 20108 passed, 1 failed (`assetPieceSave` "without crypto.subtle" 5 s timeout; 23/23 alone three times; CHORE-193).
-- **Next merge:** use `git log --no-merges 61d0eb79a..upstream/main`.
+- **Next merge:** none pending. The next upstream triage starts from `95b12369d`; `git rev-list --count HEAD..upstream/main` counts only commits upstream adds after it.
 
 ## 2026-10-25 — merge of upstream/main `f50b5942e`
 
@@ -761,9 +761,9 @@ No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`, `MC-223`).
 - Optional dependency ticket (maintainer's choice): raise `vite` to `~8.4.2`. CI evidence it would need: `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm check:dist` (release check, `util/checkReleaseDist.mjs`, which asserts source-map exclusion for `vite build --sourcemap`), bundle smoke and the server smoke job, on its own PR.
 - **Next merge:** `git log --first-parent f7c9b759a..upstream/main`. The version suffix did not move (`appSubVer`, `version.json` unchanged). The #1830 notes from the previous merge apply unchanged.
 
-## 2026-12-21 — hand ports of upstream/main `f7c9b759a..95b12369d` (triage #2448; `-s ours` merge not yet done)
+## 2026-12-21 — hand ports of upstream/main `f7c9b759a..95b12369d` (triage #2448; `-s ours` merge done 2026-12-22)
 
-**Upstream range:** `f7c9b759a..95b12369d`, 241 commits by the triage (`Agents/stages/2448/TRIAGE.md`, PR #2468; 143 non-merge, 98 merge). Rule: new upstream commits are triaged, then ported, then a `git merge -s ours` PR is merged with a merge commit and recorded here, so `git rev-list --count HEAD..upstream/main` returns to 0 (MC-2341, MC-2976, MC-4470). **The `-s ours` merge PR is not done.** It waits for the open ports below (T1 #2470, T14 #2483 on maintainer triage questions Q1 and Q6, and T2 #2471 not chosen). This section records only the ports merged so far; the merge PR adds the final range, the tree-unchanged check and the next-merge pointer. Rulings: MC-14270 (sionyw account stack skipped for good), MC-14271 (plugin database filters and embedding API ported), MC-14272 (badge, breakdown, model picker, bookmark sort ported; others skipped, not rejected), MC-14273 (Hide All Images ported, inlay options deferred). Every port is a hand port against the fork's code; none was cherry-picked, so `git cherry` shows them as `+`. Search `main` for the hash before treating one as new.
+**Upstream range:** `f7c9b759a..95b12369d`, 241 commits by the triage (`Agents/stages/2448/TRIAGE.md`, PR #2468; 143 non-merge, 98 merge). Rule: new upstream commits are triaged, then ported, then a `git merge -s ours` PR is merged with a merge commit and recorded here, so `git rev-list --count HEAD..upstream/main` returns to 0 (MC-2341, MC-2976, MC-4470). **The `-s ours` merge is done (2026-12-22):** every port below is merged, T2 #2471 was ported as a Tier 2 re-port (PR #2716), and the merge commit records `upstream/main` `95b12369d` as merged with the tree unchanged (`git diff origin/main HEAD` is empty; `git rev-list --count HEAD..upstream/main` is 0). Rulings: MC-14270 (sionyw account stack skipped for good), MC-14271 (plugin database filters and embedding API ported), MC-14272 (badge, breakdown, model picker, bookmark sort ported; others skipped, not rejected), MC-14273 (Hide All Images ported, inlay options deferred). Every port is a hand port against the fork's code; none was cherry-picked, so `git cherry` shows them as `+`. Search `main` for the hash before treating one as new.
 
 ### Port batches (one PR each, merge commits, all merged 2026-12-21)
 
@@ -811,7 +811,7 @@ No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`, `MC-223`).
 | `3909cac65`, merge `08f329c2e` (#1619) attach media by dropping on the chat input | PORTED in part (#2685, closes #2634; `MC-14926`, `MC-14927`) | The classic chat composer row accepts dropped media through the shared `composerDrop.ts`; paste stays images-only (follow-up #2684). The shell composer already had it. |
 | `c9f1f7967` plugin load-order window (drag) | PORTED in part (#2685, closes #2634; `MC-14925`) | The fork already had arrow reorder; drag exists only in Arrange mode. Merge `ed32466a7` (#1704) stays ALREADY COVERED. |
 | non-service-worker `getFileSrc` empty-file caching check | CHECKED, no change (#2685, closes #2634) | The fork has no service worker or blob cache since #265 stage 4d; a guard test pins empty-then-recovered reads. |
-| `d416a3cf7` svelte 5.61.0 (T2) | NOT YET PORTED (#2471) | Not chosen by the maintainer so far; never take the upstream lock hunk. |
+| `d416a3cf7` svelte 5.61.0 (T2) | PORTED differently (#2716, closes #2471; `MC-15200` to `MC-15205`) | The fork serves a patched Svelte proxy runtime that refuses any other Svelte version (`MC-1391`), so the bump shipped as a Tier 2 re-port of the patch onto svelte 5.61.1 (`patches/svelte-5.61.1`), not as a lockfile change; the upstream lock hunk was never taken. `package.json` pins `"svelte": "5.61.1"` exactly where upstream has `^5.61.0`, and dependabot ignores `svelte`, on purpose (`MC-15201`): every later Svelte bump is its own ticket that re-ports the patch. Device rows (`MC-15203`) passed on a PC production build and on a Note 9 (findings `Agents/Findings-2026-12-22-svelte-gate-rows.md` and `-r2.md`); the stream-gate flip behind the one `ChatBody.svelte` change is covered by a unit test, not on device. |
 | the sionyw account stack and the other hashes the triage marks SKIP, NOT APPLICABLE or ALREADY COVERED | SKIPPED, NOT APPLICABLE, ALREADY COVERED | Per hash in `Agents/stages/2448/TRIAGE.md` (the authority for those rows) and `MC-14270`; this section does not copy them. |
 
 ### Persistence
@@ -820,6 +820,6 @@ New fork fields from the ports: `deepseekReasoningEffort` gains `low`; `openrout
 
 ### Follow-ups
 
-- T1 #2470 and T14 #2483 were ruled and ported (rows above); T2 #2471 waits for a decision. Deferred from the ports: #2661 (chat and Gemini multi-line SSE join, bare-CR), #2682 (Voyage Context 4 dense floor), #2684 (classic chat paste of all file types).
+- T1 #2470, T14 #2483 and T2 #2471 were ruled and ported (rows above). Deferred from the ports: #2661 (chat and Gemini multi-line SSE join, bare-CR), #2682 (Voyage Context 4 dense floor), #2684 (classic chat paste of all file types).
 - Filed from the ports: #2537, #2538, #2539 (plugin follow-ups), #2541 (ci-relevance for `lib.rs`).
 - **Next merge:** the `git merge -s ours upstream/main` PR, merged with a merge commit once T2 is dispositioned (ported, or recorded as skipped with a reason); T1, T14 and the small optionals are ported. Until then `git log --first-parent f7c9b759a..upstream/main` is the open range.
