@@ -14,7 +14,7 @@ import { suppressInterceptorsFor } from '../../request/interceptorSuppression'
 import type { ToolLoopState } from '../../request/toolLoop'
 import { shouldAutoCompact } from '../conversations/compaction'
 import { readUtilityLimits } from '../conversations/conversationLimits'
-import { readCompaction, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
+import { boundAssistantTurn, readCompaction, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
 import {
     appendUserTurn, conversationBytes, entryGuardTripped, getSavedConversation, recordPresetOf, settleAssistantTurn,
 } from '../conversations/conversationStore'
@@ -39,6 +39,11 @@ import { emitScheduleRunEvent, reportOutcomes, type ScheduleRunEvent } from './s
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
 import { scheduleStateSealed } from './scheduleState'
 import { scheduledRequestRest } from './scheduledRequestRest'
+import { schedRecordKey } from './scheduleRecordKey'
+import { carriesSecretReference, parsePreviewRequest } from './schedulePrepare'
+import { isPluginModel } from '../../../model/pluginModel'
+import type { BaselineStamp } from '../../../storage/store2/baselineStamp'
+import type { TokenUsage } from '../../../usage/usageTypes'
 
 /**
  * The page runner of scheduled runs: a due slot of an armed `run` item sends its text to the item's Utility conversation as an
@@ -79,6 +84,57 @@ export interface ScheduledRunSeams {
     commitDeps: RunCommitDeps
     /** The prompt size in tokens; the page's tokenizer in production. */
     estimate: (messages: readonly OpenAIChat[], localOnly: boolean) => Promise<number>
+    /** The tool loop one run uses and whether it executed a tool; the page's own is tool-free (`newToolFreeLoop`, never executes one). */
+    loopFor?: (id: string, signal: AbortSignal) => RunLoop
+    /** Present only on the Node runner page: the run takes the delivery path of `NodeRunnerSeams` instead of writing the conversation. */
+    nodeRunner?: NodeRunnerSeams
+}
+
+export type RunLoop = { state: ToolLoopState, executedTool: () => boolean }
+
+/** The server's answer to one outbox append: the status and the error `code` of its JSON body (null when there is none). */
+export type NodeAppendAnswer = { status: number, code: string | null }
+
+/**
+ * What the Node runner page supplies in place of the conversation writes: nothing it does touches store2. The reply goes to the
+ * server's outbox and `done` is written only after the server kept it.
+ */
+export interface NodeRunnerSeams {
+    /** Posts one outbox record: the header line exactly as built and the body in base64. Rejects on a transport failure. */
+    append: (headerLine: string, body64: string) => Promise<NodeAppendAnswer>
+    /** Whether the outbox is at its caps; null when the server cannot say. */
+    outboxFull: () => Promise<boolean | null>
+    /** The state doc's restore generation as this runner reads it now; null when it cannot be read. */
+    restoreGen: () => Promise<number | null>
+    baselineStamp: () => BaselineStamp
+}
+
+/** The longest an append and the settle keep trying after the reply is complete, unless the run's own minutes end first. */
+const DELIVERY_WINDOW_MS = 240_000
+const DELIVERY_RETRY_MS: readonly number[] = [2_000, 4_000, 8_000, 15_000]
+
+/** The usage a Node reply carries in its record: what the provider reported, summed over every attempt; null when nothing was reported. */
+function sumReported(entries: readonly UsageSinkEntry[]): TokenUsage | null {
+    const sum: TokenUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+    let any = false
+    for (const entry of entries) {
+        if (entry.reported !== null) {
+            any = true
+            sum.input += entry.reported.input
+            sum.output += entry.reported.output
+            sum.cacheRead += entry.reported.cacheRead
+            sum.cacheWrite += entry.reported.cacheWrite
+        }
+    }
+    return any ? sum : null
+}
+
+function utf8ToBase64(bytes: Uint8Array): string {
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    }
+    return btoa(binary)
 }
 
 export interface ScheduledRunner {
@@ -111,6 +167,10 @@ type RunContext = {
     cause: ScheduleAbortCause | 'timeout' | null
     run: UtilityRun | null
     settleWait: AbortController
+    /** Node runner: the time the delivery window (append and settle) ends; set when the reply is complete. */
+    windowEnd: number | null
+    /** Node runner: the restore generation the claim was made under (the record's header carries it). */
+    restoreGen: number
 }
 
 type Attempt =
@@ -268,11 +328,55 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         return null
     }
 
+    /**
+     * The Node runner's skips that come before the claim and are not static: a baseline stamp that is not known (the record
+     * would carry none), a full outbox, and a connection whose request names a `${NAME}` secret reference (the runner never
+     * resolves one). The reference is read from a preview of the very request a run sends, which sends nothing and calls no
+     * secret route; a preview that cannot be read does not skip, the run then ends by its own reasons.
+     */
+    async function nodePreClaimSkip(item: Item, node: NodeRunnerSeams, replyTokens: number): Promise<string | null> {
+        if (!node.baselineStamp().known) {
+            return 'stamp-unknown'
+        }
+        if (await node.outboxFull() === true) {
+            return 'outbox-full'
+        }
+        const { saved, copy } = item
+        if (saved === undefined || copy === null) {
+            return null
+        }
+        const controller = new AbortController()
+        const loop = seams.loopFor?.(item.id, controller.signal).state ?? newToolFreeLoop(controller.signal)
+        applyTurnScope(loop, buildTurnScope({ mode: item.mode, workspace: null, readOnly: true }))
+        let response: requestDataResponse
+        try {
+            response = await seams.request(
+                copy,
+                { ...scheduledRequestRest({ formated: promptMessages(copy, saved, item.text), maxTokens: Math.min(copy.maxTokens ?? Number.POSITIVE_INFINITY, replyTokens), temperature: copy.temperature, toolLoop: loop, usagePurpose: item.mode }), previewBody: true },
+                controller.signal,
+            )
+        } catch {
+            return null
+        }
+        if (response.type !== 'success' || typeof response.result !== 'string') {
+            return null
+        }
+        const captured = parsePreviewRequest(response.result)
+        return captured !== null && carriesSecretReference(captured, undefined) ? 'key-reference' : null
+    }
+
     async function handleDue(item: Item, snapshot: Extract<ScheduleSnapshotRead, { ok: true }>, due: Extract<DueResult, { kind: 'due' }>, armHash: string | null, armed: boolean, staleBefore: boolean): Promise<boolean> {
         const key = waitKey(item.id, due.slotAt)
         const reason = await staticReason(item, armed)
         if (reason !== null) {
             await record(item, due, 'skipped', reason)
+            return false
+        }
+        const nodeRunner = seams.nodeRunner
+        // A static precondition of the server runner, so it holds whatever the lateness: a plugin model needs a consent the
+        // runner page cannot hold. Nothing is claimed or sent; every other page still runs a plugin model.
+        if (nodeRunner !== undefined && item.copy !== null && isPluginModel(item.copy.model)) {
+            await record(item, due, 'skipped', 'runner-plugin-model')
             return false
         }
         if (seams.now() > due.slotAt + SCHEDULE_GRACE_MS) {
@@ -284,6 +388,20 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             waits.set(key, waiting)
             return false
         }
+        let restoreGen = 0
+        if (nodeRunner !== undefined) {
+            const skip = await nodePreClaimSkip(item, nodeRunner, snapshot.caps.replyTokens)
+            if (skip !== null) {
+                await record(item, due, 'skipped', skip)
+                return false
+            }
+            // Read before the claim: a restore in between leaves the record on an older generation, which the server refuses.
+            const gen = await nodeRunner.restoreGen()
+            if (gen === null) {
+                return false
+            }
+            restoreGen = gen
+        }
         // The caller obligation of the claim: the item, read just now, is still present, unpaused and what the arm confirmed.
         // A pass that finds otherwise claims nothing and runs again once; a second pass in a row that finds the same waits for the timer.
         const fresh = itemNow(DBState.db, item.id)
@@ -294,7 +412,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             stale = true
             return false
         }
-        const ctx: RunContext = { cause: null, run: null, settleWait: new AbortController() }
+        const ctx: RunContext = { cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen }
         const claim = await port.claim({
             id: item.id, slot: due.slot, slotAt: due.slotAt, armHash,
             abort: (cause) => {
@@ -332,7 +450,17 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     /** Everything after a granted claim. The first stretch up to `startUtilityRun` and the append has no await. */
     async function runClaimed(item: Item, due: { slot: string, slotAt: number }, ticket: ScheduleClaimTicket, caps: ScheduleCaps, ctx: RunContext): Promise<void> {
         const settle = async (verdict: Verdict): Promise<void> => {
-            const result = await port.settle(ticket, ({ sealed, owned }) => (sealed || !owned ? null : verdict))
+            const settleOnce = (): ReturnType<typeof port.settle> => port.settle(ticket, ({ sealed, owned }) => (sealed || !owned ? null : verdict))
+            let result = await settleOnce()
+            let failed = result.ok === false && result.reason === 'failed'
+            // On the Node runner the reply is already in the outbox: a `done` the server could not take is tried again inside
+            // the delivery window, since only a settle that lands keeps the boot pass from reading the slot as interrupted.
+            for (let step = 0; seams.nodeRunner !== undefined && verdict.state === 'done' && failed
+                && ctx.windowEnd !== null && seams.now() < ctx.windowEnd && ctx.cause !== 'restore'; step++) {
+                await seams.sleep(DELIVERY_RETRY_MS[Math.min(step, DELIVERY_RETRY_MS.length - 1)], new AbortController().signal)
+                result = await settleOnce()
+                failed = result.ok === false && result.reason === 'failed'
+            }
             waits.delete(waitKey(item.id, due.slotAt))
             if (result.ok && verdict.state !== 'done') {
                 await seams.outcomes([item.id], [])
@@ -385,6 +513,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (busyOn(item.conversationId)) {
                 return miss('busy')
             }
+            if (seams.nodeRunner !== undefined) {
+                // The runner page appends no turn and reloads nothing: the reply goes to the outbox and the attended page imports it.
+                const nodeRun = startUtilityRun(item.conversationId)
+                return nodeRun === null ? miss('busy') : { run: nodeRun, copy }
+            }
             reloadOpenConversation(item.conversationId)
             const run = startUtilityRun(item.conversationId)
             if (run === null) {
@@ -435,13 +568,22 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     ): Promise<Verdict> {
         const db = DBState.db
         // Exhausted before the first round: a tool request ends the reply at once and sets `capped`.
-        const toolLoop: ToolLoopState = newToolFreeLoop(run.signal)
+        const runLoop: RunLoop = seams.loopFor?.(item.id, run.signal) ?? { state: newToolFreeLoop(run.signal), executedTool: () => false }
+        const toolLoop: ToolLoopState = runLoop.state
+        const node = seams.nodeRunner
+        const startedAt = seams.now()
+        // Node: what the provider reported over every attempt, carried in the record instead of being added to the conversation.
+        const reportedEntries: UsageSinkEntry[] = []
         applyTurnScope(toolLoop, buildTurnScope({ mode: item.mode, workspace: null, readOnly: true }))
         if (suppressesInterceptors(item.mode, null, item.assistantId)) {
             suppressInterceptorsFor(run.signal)
         }
 
         const schedLast = (): boolean => {
+            if (node !== undefined) {
+                // No turn was appended, so there is none to find; the conversation is checked again when the reply is imported.
+                return true
+            }
             const last = getSavedConversation(item.conversationId)?.turns.at(-1)
             const sched = last?.sched
             return last !== undefined && last.role === 'user' && isObject(sched) && sched.id === item.id && sched.slot === due.slot
@@ -472,7 +614,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 usagePurpose: item.mode,
                 usageSink: (entry) => {
                     entries.push(entry)
-                    addUsageTo(item.conversationId, entry)
+                    if (node === undefined) {
+                        addUsageTo(item.conversationId, entry)
+                    } else {
+                        reportedEntries.push(entry)
+                    }
                 },
             })
             const done = (partial: { kind: 'text', text: string } | { kind: 'failed', reason: string, transient: boolean } | { kind: 'aborted' }): Attempt => {
@@ -548,7 +694,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         let last = await attemptOnce()
         let tokens = last.tokens
         let refused: Verdict | null = null
-        while (last.kind === 'failed' && last.transient && n < MAX_ATTEMPTS && refused === null) {
+        while (last.kind === 'failed' && last.transient && n < MAX_ATTEMPTS && refused === null && !runLoop.executedTool()) {
             await seams.sleep(RETRY_DELAYS_MS[n - 1], run.signal)
             if (interruptedCause() !== null) {
                 last = { kind: 'aborted', tokens: last.tokens }
@@ -593,6 +739,13 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (last.kind !== 'text') {
             return { state: 'failed', reason: last.kind === 'failed' ? last.reason : 'stopped', tokens }
         }
+        if (node !== undefined) {
+            // The reply is complete: a Stop or a minutes end from here on no longer undoes it, only the delivery window bounds the rest.
+            run.end()
+            keepAlive.settled()
+            clearMinutes()
+            return await deliverNode(node, item, due, ctx, caps, copy, last.text, n, tokens, sumReported(reportedEntries), startedAt)
+        }
         if (!schedLast()) {
             return { state: 'failed', reason: 'conversation changed', tokens }
         }
@@ -616,6 +769,67 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         return exit === 'covered' ? { state: 'done', tokens } : { state: 'failed', reason: 'not-saved', tokens }
     }
 
+    /**
+     * The Node runner's end of a run: bound the reply to the turn budget, build the record once (the key, the header with its
+     * `at`, the body) and post those same bytes until the server answers 200 (`stored` or `exists`) or the window ends. `done` is
+     * answered only after that 200, so a `done` never precedes a durable record. The window is the shorter of 240 s and what is
+     * left of the run's minutes; an append answered `stale` ends the run `interrupted`, any other final refusal `not-delivered`.
+     */
+    async function deliverNode(
+        node: NodeRunnerSeams, item: Item, due: { slot: string, slotAt: number }, ctx: RunContext, caps: ScheduleCaps, copy: PresetCopy,
+        text: string, attempt: number, tokens: number, usage: TokenUsage | null, startedAt: number,
+    ): Promise<Verdict> {
+        const stamp = node.baselineStamp()
+        if (!stamp.known) {
+            return { state: 'failed', reason: 'not-delivered', tokens }
+        }
+        const bounded = boundAssistantTurn({ id: randomUuid(), role: 'assistant', content: text, at: seams.now(), state: 'done' }, readUtilityLimits(DBState.db).turnBytes)
+        const body = new TextEncoder().encode(typeof bounded.content === 'string' ? bounded.content : '')
+        const blob = {
+            kind: 'sched', v: 1, id: item.id, slot: due.slot, slotAt: due.slotAt, conversationId: item.conversationId, stamp: stamp.stamp,
+            text: item.text, preset: recordPresetOf(copy), format: copy.model, readRule: { kind: 'node-text', v: 1, usage },
+        }
+        const headerLine = JSON.stringify({
+            v: 1, kind: 'reply', key: schedRecordKey(item.id, due.slot, due.slotAt, attempt), restoreGen: ctx.restoreGen, at: seams.now(),
+            bodyBytes: body.length, blob,
+        })
+        const body64 = utf8ToBase64(body)
+        const windowEnd = Math.min(seams.now() + DELIVERY_WINDOW_MS, startedAt + caps.minutes * 60_000)
+        ctx.windowEnd = windowEnd
+        for (let step = 0; ; step++) {
+            if (ctx.cause === 'restore' || scheduleStateSealed()) {
+                return { state: 'failed', reason: 'interrupted', tokens }
+            }
+            let answer: NodeAppendAnswer | null
+            try {
+                answer = await node.append(headerLine, body64)
+            } catch {
+                answer = null
+            }
+            if (answer !== null) {
+                if (answer.status === 200) {
+                    return { state: 'done', tokens }
+                }
+                if (answer.status === 409 && answer.code === 'schedule-outbox-stale') {
+                    return { state: 'failed', reason: 'interrupted', tokens }
+                }
+                const again = answer.status === 423 || answer.status >= 500 || (answer.status === 409 && answer.code === 'schedule-rev')
+                if (!again) {
+                    return { state: 'failed', reason: 'not-delivered', tokens }
+                }
+            }
+            if (seams.now() >= windowEnd) {
+                break
+            }
+            // Never aborted: a Stop or a minutes end after the reply is complete must not cut the wait short.
+            await seams.sleep(DELIVERY_RETRY_MS[Math.min(step, DELIVERY_RETRY_MS.length - 1)], new AbortController().signal)
+            if (seams.now() >= windowEnd) {
+                break
+            }
+        }
+        return { state: 'failed', reason: 'not-delivered', tokens }
+    }
+
     async function pass(): Promise<void> {
         const staleBefore = stale
         stale = false
@@ -628,7 +842,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         } catch {
             return
         }
-        if (kind !== 'tauri') {
+        // The Node store runs only on the runner page, which says so by supplying the Node seams.
+        if (kind !== 'tauri' && !(kind === 'node' && seams.nodeRunner !== undefined)) {
             return
         }
         if (!abandonedResolved) {
@@ -781,7 +996,7 @@ function sleepUntil(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** The runner over the page's own clock, visibility, store, request path and save loop. */
-export function createPageScheduledRunner(port: ScheduleClaimPort): ScheduledRunner {
+export function createPageScheduledRunner(port: ScheduleClaimPort, overrides: Partial<ScheduledRunSeams> = {}): ScheduledRunner {
     return createScheduledRunner({
         now: () => Date.now(),
         zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -794,5 +1009,6 @@ export function createPageScheduledRunner(port: ScheduleClaimPort): ScheduledRun
         sleep: sleepUntil,
         commitDeps: productionRunCommitDeps(),
         estimate: estimatePrompt,
+        ...overrides,
     })
 }

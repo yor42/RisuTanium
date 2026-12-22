@@ -78,6 +78,30 @@ export function onHostHidden(fn: () => void): () => void {
 /** Registers the intake's start. With none registered `runIntake` settles at once. */
 export function registerIntake(start: IntakeStart | null): void {
     intake = start
+    intakeDecided = start === null ? 'absent' : 'registered'
+}
+
+export type IntakeStatus = 'registered' | 'absent' | 'pending' | 'undecided'
+let intakeDecided: IntakeStatus = 'undecided'
+
+/** A Node page's boot calls this before it asks the server for its capabilities, so a reader waits instead of reading 'absent'. A page whose boot never asks stays `undecided`. */
+export function markIntakePending(): void {
+    intakeDecided = 'pending'
+}
+
+/** The boot's capabilities read failed: nothing is known, so a reader asks for itself instead of reading `absent`. */
+export function markIntakeUndecided(): void {
+    intakeDecided = 'undecided'
+}
+
+/** The boot found no outbox on the server: no intake will ever be registered on this page life. */
+export function markIntakeAbsent(): void {
+    intakeDecided = 'absent'
+}
+
+/** Whether an intake is registered, will never be (`absent`), or the boot has not decided yet (`pending`, or `undecided` before any boot asked). */
+export function intakeStatus(): IntakeStatus {
+    return intakeDecided
 }
 
 /** Runs the registered intake once and settles when its pass ends; a rejection is logged and counts as settled. */
@@ -152,5 +176,6 @@ export function resetHostLifecycleForTests(): void {
     visibleSubscribers.clear()
     hiddenSubscribers.clear()
     intake = null
+    intakeDecided = 'undecided'
     busyPending = false
 }

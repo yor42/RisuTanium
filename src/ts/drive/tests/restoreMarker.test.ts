@@ -137,6 +137,65 @@ describe('the owner rule', () => {
         expect(store.files.has(KEY)).toBe(false)
     })
 
+    test('the last adopter to end deletes the marker, and only when one showed the text: an earlier end leaves it', async () => {
+        const { marker, store } = await load()
+        store.files.set(KEY, new TextEncoder().encode('adopted'))
+        const first = marker.adoptRestoreMarker()
+        const second = marker.adoptRestoreMarker()
+        await first.end('shown')
+        expect(store.files.has(KEY)).toBe(true)
+        await second.end('shown')
+        expect(store.files.has(KEY)).toBe(false)
+    })
+
+    test('an adopter that ended without the text keeps the marker, and the next launch round starts clean', async () => {
+        const { marker, store } = await load()
+        store.files.set(KEY, new TextEncoder().encode('adopted'))
+        const first = marker.adoptRestoreMarker()
+        const second = marker.adoptRestoreMarker()
+        await first.end('kept')
+        await second.end('shown')
+        expect(store.files.has(KEY)).toBe(true)
+        // The flags reset once the set emptied: a later round with one shown adopter deletes.
+        await marker.adoptRestoreMarker().end('shown')
+        expect(store.files.has(KEY)).toBe(false)
+    })
+
+    test('adopters that all ended neutral delete nothing, and a hold keeps an early shown end from deleting until it is released', async () => {
+        const { marker, store } = await load()
+        store.files.set(KEY, new TextEncoder().encode('adopted'))
+        await marker.adoptRestoreMarker().end('none')
+        expect(store.files.has(KEY)).toBe(true)
+        const release = marker.holdAdoptedClears()
+        await marker.adoptRestoreMarker().end('shown')
+        expect(store.files.has(KEY)).toBe(true)
+        release()
+        await vi.waitFor(() => { expect(store.files.has(KEY)).toBe(false) })
+    })
+
+    test('an adopter ends once: a second end of the same adopter changes nothing (idempotent end)', async () => {
+        const { marker, store } = await load()
+        store.files.set(KEY, new TextEncoder().encode('adopted'))
+        const first = marker.adoptRestoreMarker()
+        const second = marker.adoptRestoreMarker()
+        await first.end('shown')
+        await first.end('shown')
+        expect(store.files.has(KEY)).toBe(true)
+        await second.end('shown')
+        expect(store.files.has(KEY)).toBe(false)
+    })
+
+    test('the last adopter leaves the marker while a live owner exists', async () => {
+        const { marker, store } = await load()
+        const owner = handle()
+        await marker.markRestoreStarted(owner)
+        const first = marker.adoptRestoreMarker()
+        const second = marker.adoptRestoreMarker()
+        await first.end('shown')
+        await second.end('shown')
+        expect(store.files.has(KEY)).toBe(true)
+    })
+
     test('set and delete run in the order requested even when the write is slow (one chain)', async () => {
         const store = new MemoryByteStore()
         const realWrite = store.write.bind(store)

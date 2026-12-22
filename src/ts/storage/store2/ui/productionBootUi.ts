@@ -1,9 +1,8 @@
-import { switchLanguage } from 'src/lang'
 import { markAppInitiatedReload } from 'src/ts/reloadGuard'
 import type { Store2BootUi } from '../bootDispatch'
 import { askBootScreen, showTerminalBootScreen } from './bootScreen.svelte'
 import {
-    bootLanguage, confirmConvertScreen, confirmConvertWithoutScreen, confirmFlaggedOpenScreen, confirmFromBackupScreen,
+    applyBootScreenLanguage, confirmConvertScreen, confirmConvertWithoutScreen, confirmFlaggedOpenScreen, confirmFromBackupScreen,
     confirmIncompleteScreen, declinedScreen, foreignMarkerScreen, offerScreen, stoppedScreen, tooNewScreen, blockedScreen,
     type BootQuestion, type BootScreenModel,
 } from './bootText'
@@ -46,7 +45,7 @@ export function createProductionBootUi(options: ProductionBootUiOptions = {}): S
 
     /** Resolves once the browser language's table is applied; a failed chunk leaves English, so a screen is never held back. */
     function ensureLanguage(): Promise<void> {
-        languageSet ??= switchLanguage(bootLanguage(options.browserLanguage === undefined ? pageLanguage() : options.browserLanguage))
+        languageSet ??= applyBootScreenLanguage(options.browserLanguage === undefined ? pageLanguage() : options.browserLanguage)
         return languageSet
     }
 

@@ -18,8 +18,8 @@ use serde_json::{json, Value};
 use super::commands::{Addr, Ctx};
 use super::fake::{logical, Fake, FinalMode};
 use super::grants::{
-    lock_grants, new_state, Always, CreateArgs, CreateReply, Duration, Grant, GrantPickReply, GrantState, GrantsLock, KeptReply,
-    Now, Rights, Subject, SubjectArg, SubjectKind,
+    lock_grants, new_state, Always, AutoArg, CreateArgs, CreateReply, Duration, Grant, GrantPickReply, GrantState, GrantsLock,
+    KeptReply, Now, Rights, Subject, SubjectArg, SubjectKind,
 };
 use super::grants_file::{
     decode, encode, exit_attempt, grants_file_path, install, Auto, Pending, AUTO_CREATE_MAX, EMPTY_V2,
@@ -28,6 +28,7 @@ use super::grants_file::{
 use super::ident::DirIdent;
 use super::roots::{is_roots_temp_name, new_state as new_roots, roots_file_path, roots_temp_name, EnvInput, Policy, RawEnv, RootsLock};
 use super::sync_fence::SyncSource;
+use super::write::WriteArgs;
 use super::{Code, FResult};
 #[cfg(windows)]
 use super::RealFs;
@@ -301,6 +302,7 @@ impl FRig {
             duration: duration.to_owned(),
             run: None,
             name: None,
+            auto: None,
         };
         ctx.grant_create(&args, NOW)
     }
@@ -795,6 +797,7 @@ fn folder_grants_n9_session_and_once_never_reach_the_file() {
         duration: "once".into(),
         run: Some(run),
         name: None,
+        auto: None,
     };
     rig.ctx().grant_create(&args, NOW).expect("the once grant is created");
     assert_eq!(rig.grant_count(), 3);
@@ -952,8 +955,83 @@ fn folder_grants_n17_grants_write_holds_grants_lock_roots_write_does_not() {
 }
 
 // ---------------------------------------------------------------------------
-// auto: stored, never honoured
+// auto: stored, armed at run open and spent by automatic creates
 // ---------------------------------------------------------------------------
+
+/// A remembered grant of `a1` over `dir` created with an `auto` allowance, then a run
+/// that opens it: the grant id and the armed handle.
+fn remember_with_auto(rig: &FRig, dir: &str, auto: u64) -> (String, String) {
+    let claim = rig.claim(dir);
+    let args = CreateArgs {
+        claim,
+        subject: sub("a1"),
+        rights: strs(&["discover", "read", "create"]),
+        duration: "remembered".into(),
+        run: None,
+        name: None,
+        auto: Some(AutoArg { create: auto }),
+    };
+    let grant = rig.ctx().grant_create(&args, NOW).expect("the remembered grant is created").grant.id;
+    let opened = rig.ctx().run_open(&sub("a1"), &[grant.clone()], false).expect("the run opens");
+    assert_eq!(opened.handles[0].auto, u32::try_from(auto).ok());
+    (grant, opened.handles[0].handle.clone())
+}
+
+fn auto_write(handle: &str, rel: &str, n: u64) -> WriteArgs {
+    WriteArgs {
+        root: None,
+        handle: Some(handle.to_owned()),
+        rel: rel.to_owned(),
+        expect_pre_hash: "absent".to_owned(),
+        tmp: format!(".rt-{n:016x}.tmp"),
+        size: 3,
+        mode: None,
+        auto: true,
+    }
+}
+
+#[test]
+fn folder_grants_e1_remembered_auto_counter_bounds_creates_per_run_grant() {
+    let rig = FRig::new();
+    let (_, handle) = remember_with_auto(&rig, "/work/proj", 2);
+    let ctx = rig.ctx();
+    assert!(ctx.write(&auto_write(&handle, "a.txt", 1), b"abc").is_ok());
+    assert!(ctx.write(&auto_write(&handle, "b.txt", 2), b"abc").is_ok());
+    let calls = rig.fake.total_calls();
+    assert_eq!(ctx.write(&auto_write(&handle, "c.txt", 3), b"abc").err(), Some(Code::Invalid));
+    assert_eq!(rig.fake.total_calls(), calls);
+    assert_eq!(lock_grants(&rig.grants).handle_counter(&handle), Some((0, 2)));
+}
+
+#[test]
+fn folder_grants_e1_auto_narrow_remembered_is_written_and_keeps_rev() {
+    let mut rig = FRig::new();
+    let (grant, handle) = remember_with_auto(&rig, "/work/proj", 20);
+    let rights = strs(&["discover", "read", "create"]);
+    let lowered = rig.ctx().grant_narrow_with(&grant, &rights, Some(5)).expect("the allowance lowers");
+    assert!(lowered.kept);
+    assert_eq!(rig.rows()[0]["auto"], json!({"create": 5}), "the file row is lowered");
+    assert!(rig.ctx().list_at(&Addr::Handle(&handle), "", 10).is_ok(), "the revision did not move");
+    let removed = rig.ctx().grant_narrow_with(&grant, &rights, Some(0)).expect("the allowance is removed");
+    assert!(removed.kept);
+    assert!(rig.rows()[0].get("auto").is_none(), "{:?}", rig.rows()[0]);
+    rig.restart();
+    assert_eq!(lock_grants(&rig.grants).grants.get(&grant).expect("the grant loaded").auto, None);
+}
+
+#[test]
+fn folder_grants_e1_auto_lower_with_failed_write_keeps_the_lower_in_memory() {
+    let rig = FRig::new();
+    let (grant, handle) = remember_with_auto(&rig, "/work/proj", 20);
+    let faults = FaultOps::failing_all();
+    let lowered = rig
+        .ctx_with(&faults)
+        .grant_narrow_with(&grant, &strs(&["discover", "read", "create"]), Some(4))
+        .expect("the lower applies in memory");
+    assert!(!lowered.kept);
+    assert_eq!(lock_grants(&rig.grants).handle_counter(&handle), Some((4, 0)));
+    assert_eq!(lock_grants(&rig.grants).grants.get(&grant).unwrap().auto, Some(Auto { create: 4 }));
+}
 
 /// A store seeded with `grants` through the writer, as a start would load it.
 fn seeded(grants: &[&Grant]) -> FRig {
@@ -1097,6 +1175,7 @@ fn create_named(rig: &FRig, claim: &str, name: Option<&str>) -> FResult<CreateRe
         duration: "remembered".into(),
         run: None,
         name: name.map(str::to_owned),
+        auto: None,
     };
     rig.ctx().grant_create(&args, NOW)
 }
@@ -1490,7 +1569,7 @@ mod windows_real {
             GrantPickReply::Picked { claim, .. } => claim,
             other => panic!("{other:?}"),
         };
-        let args = CreateArgs { claim, subject: sub("a1"), rights: strs(&["discover"]), duration: "remembered".into(), run: None, name: None };
+        let args = CreateArgs { claim, subject: sub("a1"), rights: strs(&["discover"]), duration: "remembered".into(), run: None, name: None, auto: None };
         let made = ctx.grant_create(&args, NOW).expect("the grant is remembered");
         let open = || ctx.run_open(&sub("a1"), &[made.grant.id.clone()], false).expect("the run opens");
         assert_eq!(open().handles.len(), 1, "the folder is as it was");

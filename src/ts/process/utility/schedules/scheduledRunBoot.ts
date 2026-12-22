@@ -3,14 +3,16 @@ import {
 } from 'src/ts/android/schedHost'
 import { createNativeClaimPort } from './nativeClaimPort'
 import { createStateFileClaimPort, type ScheduleClaimPort } from './scheduleClaimPort'
-import { pageScheduleOwner, setStrandedClaimConverter, setStrandedClaimListener } from './scheduleClaimRegistry'
-import { registerIntake, runIntake, startHostLifecycle } from './scheduleHostLifecycle'
+import {
+    abortScheduledRuns, isInFlight, pageScheduleOwner, setStrandedClaimConverter, setStrandedClaimListener, ticketKey, type ScheduleClaimTicket,
+} from './scheduleClaimRegistry'
+import { markIntakeAbsent, markIntakePending, markIntakeUndecided, registerIntake, runIntake, startHostLifecycle } from './scheduleHostLifecycle'
 import type { ScheduleOwner } from './scheduleLedger'
 import { runIdsOf } from './scheduleList'
 import { createStateFileReportStore, drainStoredReports } from './scheduleReportStore'
 import { emitScheduleRunEvent, requestReportDrain, setReportDrain, showReport, type ScheduleRunnerStatus } from './scheduleRunEvents'
 import { currentRunnerStatus, resetRunnerStatusForTests, setRunnerStatus } from './scheduleRunnerStatus'
-import type { ScheduledRunner } from './scheduledRun'
+import type { ScheduledRunner, ScheduledRunSeams } from './scheduledRun'
 
 /**
  * The page's scheduled-run start. It reads the state file, never creates it, and loads the runner only when the device switch
@@ -34,7 +36,9 @@ import type { ScheduledRunner } from './scheduledRun'
  * On the native path the drain also asks the intake for a `report` pass, since a runner outcome of the host reaches the page only
  * through the intake; the state-file part of the drain covers the ledger the page wrote before the host took over.
  *
- * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port.
+ * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port. The one exception is the
+ * runner page (`#risu-runner`, `bootNodeRunner`): it reads the server's binding and, only when its own key is the bound runner,
+ * takes a state-file claim port and starts the runner.
  *
  * `runnerStatus()` is `waiting-for-host` until the boot ends or the probe answers; `no-host` without the Tauri store; `running`
  * once the boot ended with a port (a runner start that rejects afterwards leaves it, and is retried by the next start);
@@ -48,6 +52,13 @@ let bootReady = false
 let continued = false
 let nativeSyncStart: (trigger: 'boot') => Promise<void> = async () => { }
 let stopViewer: (() => void) | null = null
+/** The attended Node page's intake triggers (its own visibility listener). */
+let stopNodeTriggers: Array<() => void> = []
+/** The Node runner page's timers and its runner, ended together by stopNodeRunner. */
+let stopRunnerWork: Array<() => void> = []
+let runnerStopped = false
+/** The Node runner page's seams (delivery, visibility, notices); null on every other page, which runs as it always did. */
+let runnerSeams: Partial<ScheduledRunSeams> | null = null
 
 /** What the runner is doing now; see the header for the values. The state itself lives in `scheduleRunnerStatus`. */
 export function runnerStatus(): ScheduleRunnerStatus {
@@ -125,7 +136,7 @@ export async function startScheduledRunsIfOn(): Promise<boolean> {
     }
     const attempt = (async (): Promise<ScheduledRunner | null> => {
         const { createPageScheduledRunner } = await import('./scheduledRun')
-        const runner = createPageScheduledRunner(port as ScheduleClaimPort)
+        const runner = createPageScheduledRunner(port as ScheduleClaimPort, runnerSeams ?? {})
         await runner.start()
         return runner
     })()
@@ -196,8 +207,10 @@ async function bootNative(owner: ScheduleOwner): Promise<void> {
  */
 async function bootNodeViewer(): Promise<void> {
     setStatus('no-host')
+    markIntakePending()
     const { openNodeBackend } = await import('./scheduleStateNode')
     if (await openNodeBackend('run') === 'unsupported') {
+        markIntakeAbsent()
         return
     }
     const reports = stateFileDrain()
@@ -206,9 +219,211 @@ async function bootNodeViewer(): Promise<void> {
         await reports(ids)
         await viewer.drainNotices()
     })
-    stopViewer = viewer.startNoticeViewer()
+    // A server whose capabilities report the outbox gets the intake and the dropped drain; the runner page registers neither.
+    const transport = await import('./nodeRunnerTransport')
+    let onRevision: (() => void) | undefined
+    const caps = await transport.outboxCapable()
+    if (caps === 'capable') {
+        const [{ startNodeScheduleIntake }, { drainDroppedOutbox }] = await Promise.all([import('./nodeIntakeHost'), import('./nodeOutboxDrain')])
+        registerIntake(startNodeScheduleIntake)
+        const pass = (trigger: 'boot' | 'visible' | 'report'): void => {
+            void runIntake(trigger)
+            void drainDroppedOutbox()
+        }
+        // Its own listener: the lifecycle hub's visibility hook returns unless the Android probe is open.
+        const onVisibility = (): void => {
+            if (document.visibilityState === 'visible') {
+                pass('visible')
+            }
+        }
+        document.addEventListener('visibilitychange', onVisibility)
+        stopNodeTriggers.push(() => document.removeEventListener('visibilitychange', onVisibility))
+        onRevision = () => pass('report')
+        pass('boot')
+    } else if (caps === 'not-capable') {
+        markIntakeAbsent()
+    } else {
+        // A failed read says nothing about the server: the export asks for itself rather than reading "no outbox".
+        markIntakeUndecided()
+    }
+    stopViewer = viewer.startNoticeViewer({ ...(onRevision === undefined ? {} : { onRevision }) })
 }
 
+const RUNNER_HEARTBEAT_MS = 30_000
+
+function randomHex(): string {
+    const bytes = crypto.getRandomValues(new Uint8Array(16))
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function runnerZone(): string {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    } catch {
+        return 'UTC'
+    }
+}
+
+/** The runner page's claim port, remembering each ticket it granted so the page knows whether a run is held. */
+function trackTickets(inner: ScheduleClaimPort, tickets: Map<string, ScheduleClaimTicket>): ScheduleClaimPort {
+    return {
+        ...inner,
+        async claim(args) {
+            const result = await inner.claim(args)
+            if (result.ok) {
+                tickets.set(ticketKey(result.ticket), result.ticket)
+            }
+            return result
+        },
+    }
+}
+
+/** Ends the runner page's timers and its runner. Safe to call twice. */
+async function stopNodeRunner(): Promise<void> {
+    runnerStopped = true
+    const work = stopRunnerWork
+    stopRunnerWork = []
+    for (const stop of work) {
+        stop()
+    }
+    const running = started === null ? null : await started.catch(() => null)
+    running?.stop()
+}
+
+/**
+ * The Node runner page's boot. Nothing runs when the page is already blocked. A server without the schedule state, or one that
+ * cannot be read, blocks the page (the retry reload asks again); a key that is not the bound runner is `unpaired` and does nothing
+ * more. The bound runner takes the owner ``{ host: 'node-runner' }`` and the state-file claim port, repeats the abandoned-claim
+ * pass, then starts the runner, unless the boot watchdog already blocked this page life. The runner registers no intake, drain or
+ * poller: it never shows a reply.
+ *
+ * While running it keeps a heartbeat every 30 s (a 403 ``replaced`` stops the runner and leaves the page ``unpaired``), polls the
+ * doc every 2 s while a ticket is held, and maps the page's save loop to the runner state.
+ */
+async function bootNodeRunner(): Promise<void> {
+    setStatus('no-host')
+    const page = await import('./runnerPage')
+    if (page.runnerState() === 'blocked') {
+        return
+    }
+    const block = (reason: string): void => {
+        page.setRunnerState('blocked', reason)
+        page.requestRunnerReload('retry')
+    }
+    const node = await import('./scheduleStateNode')
+    const open = await node.openNodeBackend('run')
+    if (open !== 'open') {
+        block(open === 'unsupported' ? 'no-schedule-state' : 'schedule-caps')
+        return
+    }
+    const transport = await import('./nodeRunnerTransport')
+    let binding: Awaited<ReturnType<typeof transport.runnerGet>> = null
+    try {
+        binding = await transport.runnerGet()
+    } catch {
+        binding = null
+    }
+    if (page.runnerState() === 'blocked') {
+        return
+    }
+    if (binding === null) {
+        block('runner-read')
+        return
+    }
+    if (!binding.isMe) {
+        page.setRunnerState('unpaired')
+        return
+    }
+    runnerStopped = false
+    const owner: ScheduleOwner = { host: 'node-runner', incarnation: randomHex(), instance: randomHex() }
+    const tickets = new Map<string, ScheduleClaimTicket>()
+    const held = (): ScheduleClaimTicket[] => {
+        for (const [key] of tickets) {
+            if (!isInFlight(key)) {
+                tickets.delete(key)
+            }
+        }
+        return [...tickets.values()]
+    }
+    page.setRunnerTicketProbe(() => held().length > 0)
+    const claimPort = trackTickets(createStateFileClaimPort({ now: Date.now, owner }), tickets)
+    port = claimPort
+    portKind = 'state-file'
+    listenForStranded()
+    await resolveAbandoned(claimPort)
+    bootReady = true
+    setStatus('running')
+    if (!page.noteRunnerBootComplete()) {
+        return
+    }
+    const poll = await import('./nodeRunnerPoll')
+    stopRunnerWork.push(poll.startRunnerPoll({
+        held,
+        read: node.readNodeStateDoc,
+        abort: abortScheduledRuns,
+        onReleased: page.runnerTicketReleased,
+    }))
+    const loop = await import('src/ts/storage/store2/saveLoop')
+    stopRunnerWork.push(poll.startSaveObserver({
+        isParked: loop.isSaveLoopParked,
+        isTreeReplaced: loop.isSaveLoopTreeReplaced,
+        isStopped: loop.isSaveLoopStopped,
+        setState: page.setRunnerState,
+        requestReload: page.requestRunnerReload,
+    }))
+    const stamps = await import('src/ts/storage/store2/baselineStamp')
+    const state = await import('./scheduleState')
+    runnerSeams = {
+        isVisible: () => true,
+        notify: await state.createNodeNoticeNotifier(),
+        // The runner shows no outcome: viewers read the ledger and the server's notices.
+        outcomes: async () => { },
+        nodeRunner: {
+            append: async (headerLine, body64) => {
+                const answer = await transport.outboxAppend(headerLine, body64)
+                const body = answer.body
+                const code = typeof body === 'object' && body !== null && 'code' in body && typeof body.code === 'string' ? body.code : null
+                return { status: answer.status, code }
+            },
+            outboxFull: async () => {
+                try {
+                    return (await transport.runnerGet())?.outboxFull ?? null
+                } catch {
+                    return null
+                }
+            },
+            restoreGen: async () => {
+                const read = await node.readNodeStateDoc()
+                if (read.kind !== 'doc') {
+                    return null
+                }
+                const gen = read.doc.restoreGen
+                return typeof gen === 'number' && Number.isSafeInteger(gen) && gen >= 0 ? gen : 0
+            },
+            baselineStamp: stamps.bootBaselineStamp,
+        },
+    }
+    const zone = runnerZone()
+    const beat = async (): Promise<void> => {
+        if (await transport.runnerHeartbeat(zone) === 'replaced' && !runnerStopped) {
+            await stopNodeRunner()
+            page.setRunnerState('unpaired', 'replaced')
+        }
+    }
+    void beat()
+    const beatTimer = setInterval(() => { void beat() }, RUNNER_HEARTBEAT_MS)
+    stopRunnerWork.push(() => clearInterval(beatTimer))
+    try {
+        await startScheduledRunsIfOn()
+        if (runnerStopped) {
+            await stopNodeRunner()
+        }
+    } catch (error) {
+        console.error('Schedules: The runner did not start:', error)
+        await stopNodeRunner()
+        block('runner-start')
+    }
+}
 async function continueBoot(state: NativeSyncAnswer, owner: ScheduleOwner): Promise<void> {
     if (state === 'open') {
         await bootNative(owner)
@@ -230,7 +445,11 @@ async function bootPage(): Promise<void> {
     const { getAppStoreKind } = await import('src/ts/storage/store/appStore')
     const kind = await getAppStoreKind()
     if (kind === 'node') {
-        await bootNodeViewer()
+        if ((await import('./runnerPage')).isRunnerPage()) {
+            await bootNodeRunner()
+        } else {
+            await bootNodeViewer()
+        }
         return
     }
     if (kind !== 'tauri') {
@@ -272,6 +491,16 @@ async function bootPage(): Promise<void> {
 export function resetScheduledRunBootForTests(): void {
     stopViewer?.()
     stopViewer = null
+    for (const stop of stopNodeTriggers) {
+        stop()
+    }
+    stopNodeTriggers = []
+    for (const stop of stopRunnerWork) {
+        stop()
+    }
+    stopRunnerWork = []
+    runnerStopped = false
+    runnerSeams = null
     started = null
     port = null
     portKind = null

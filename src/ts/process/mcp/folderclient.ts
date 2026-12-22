@@ -2,14 +2,14 @@ import { language } from "src/lang";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import type { RunSubject } from "../chatOrigin";
-import { denyListedToolContent, refusedToolContent, tagStepResult, type ToolLoopState } from "../request/toolLoop";
+import { denyListedToolContent, refusedToolContent, tagStepResult, type StepTag, type ToolLoopState } from "../request/toolLoop";
 import { decodeWorkspaceBytes } from "../utility/workspace/textGuard";
 import { filterDeniedPaths, getWorkspacePolicyView, type WorkspacePolicyView } from "../utility/workspace/workspacePolicy";
 import { createFolderBackend, type FolderCode, type FolderListEntry, type FolderWalkEntry } from "./folder/folderBackend";
 import { floorRefuses } from "./folder/folderFloor";
 import type { JournaledWriteResult } from "./folder/folderUndo";
 import {
-    FOLDER_COPY_FAILED_TEXT, FOLDER_GRANT_ARG, FOLDER_UNKNOWN_TEXT, FOLDER_UNVERIFIABLE_WRITE_TEXT, FOLDER_WRITE_NAMES, folderAddressOf, folderArgString, folderArgsJson, folderChangedKey,
+    FOLDER_COPY_FAILED_TEXT, FOLDER_GRANT_ARG, FOLDER_UNKNOWN_TEXT, FOLDER_UNVERIFIABLE_WRITE_TEXT, FOLDER_UNVERIFIED_TEXT, FOLDER_UNVERIFIED_UNDO_TEXT, FOLDER_WRITE_NAMES, folderAddressOf, folderArgString, folderArgsJson, folderChangedKey,
     folderCodeTag, folderPathArg, folderPlainContent, folderSharedCodeContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, folderWriteRightOf,
     noteFolderChanged, takeFolderAuthority, type FolderBinding, type FolderTarget,
 } from "./folder/folderApproval";
@@ -523,7 +523,14 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
             const undo = target.kind === 'root' && result.entryId !== null && result.settled && run !== null
                 ? { id: result.entryId, ws: target.folder.workspaceId, run }
                 : undefined;
-            return tagStepResult(asContent(writeSuccess(binding)), undo === undefined ? { outcome: 'ran' } : { outcome: 'ran', undo });
+            const tag: StepTag = undo === undefined ? { outcome: 'ran' } : { outcome: 'ran', undo };
+            if (result.verified === false) {
+                // The write landed but its read-back could not be confirmed: its step keeps the undo id, and the user is told.
+                const { queueNotice } = await import("src/ts/alertPrompts");
+                queueNotice(language.utility.workspaces.folderWriteUnverified);
+                return tagStepResult(folderPlainContent(binding.undo === 'off' ? FOLDER_UNVERIFIED_TEXT : FOLDER_UNVERIFIED_UNDO_TEXT), tag);
+            }
+            return tagStepResult(asContent(writeSuccess(binding)), tag);
         }
         switch (result.kind) {
             case 'code':

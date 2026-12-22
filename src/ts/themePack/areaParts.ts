@@ -158,6 +158,8 @@ export const MANAGER_PART_NAMES: readonly string[] = [
     'manager-assistant-source', 'manager-assistant-source-empty', 'manager-assistant-source-list', 'manager-assistant-source-row', 'manager-assistant-start', 'manager-assistant-start-option',
     'manager-assistant-subtitle', 'manager-assistant-title', 'manager-assistant-unreadable', 'manager-assistants',
     'manager-back', 'manager-badge', 'manager-body', 'manager-choose', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
+    'manager-folder-actions', 'manager-folder-alias', 'manager-folder-form', 'manager-folder-meta', 'manager-folder-rights', 'manager-folder-row',
+    'manager-folders', 'manager-folders-heading', 'manager-folders-help', 'manager-folders-notice', 'manager-folders-remove-all',
     'manager-pin', 'manager-pin-heading', 'manager-pin-proxy', 'manager-pin-state',
     'manager-preset-actions', 'manager-preset-damaged', 'manager-preset-editor', 'manager-preset-empty', 'manager-preset-item', 'manager-preset-items', 'manager-preset-list',
     'manager-preset-new', 'manager-preset-note', 'manager-preset-persona-count', 'manager-preset-persona-help', 'manager-preset-persona-unreadable', 'manager-preset-row',

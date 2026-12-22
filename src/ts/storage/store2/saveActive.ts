@@ -92,6 +92,11 @@ export interface Store2SaveContext {
     lineage?: Store2Lineage
     /** Present for node only, with `lineage`: a descent-proven peer commit is taken instead of parking. */
     fastForward?: FastForward
+    /**
+     * Present and true for the runner page only: every pass still reads, judges, fast-forwards and parks, but returns before it
+     * plans, so the page never commits and never reports a save.
+     */
+    noCommit?: boolean
 }
 
 /** A context handed to `activateStore2Save` that cannot save: the session has no committer. */

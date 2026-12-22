@@ -2953,7 +2953,10 @@ export async function deleteAllSavedConversations(confirm: (info: { count: numbe
     return deleteAllConversations(counted)
 }
 
-/** Whether a reply is running or being prepared in the saved conversation `id` here (the fast-forward parks a peer change to it). */
+/**
+ * Whether a reply is running or being prepared in the saved conversation `id` here (the fast-forward waits, with no cap,
+ * on a peer change to it). No busy period of a conversation may await a commit: that wait would deadlock the page's saves.
+ */
 export function conversationBusyHere(id: string): boolean {
     return utilityRunLive(id)
         || (utilityConversation.conversationId === id && (utilityConversation.preparing || utilityConversation.runId !== null))

@@ -1146,6 +1146,7 @@ pub fn run() {
             folder_fs::commands::folder_move,
             folder_fs::commands::folder_delete,
             folder_fs::commands::folder_remove_temp,
+            folder_fs::commands::folder_writes_outstanding,
             folder_fs::commands::folder_grant_pick,
             folder_fs::commands::folder_grant_create,
             folder_fs::commands::folder_grant_narrow,
@@ -1192,7 +1193,9 @@ pub fn run() {
             #[cfg(all(feature = "measure", target_os = "android"))]
             saf_tree::selftest::saf_selftest,
             #[cfg(all(feature = "measure", target_os = "android"))]
-            saf_tree::measure_release::saf_measure_release
+            saf_tree::measure_release::saf_measure_release,
+            #[cfg(all(feature = "measure", target_os = "android"))]
+            saf_tree::measure_hold::saf_measure_hold_write
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

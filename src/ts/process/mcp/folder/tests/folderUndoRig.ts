@@ -127,6 +127,10 @@ export type Rig = {
     holdWire(cmd: string): { release(): void }
     /** While on, `folder_check_root` answers `root-missing`. */
     rootMissing(on: boolean): void
+    /** One-shot: the next `folder_write` lands in the fake and its reply carries `verified: false`, as an Android write whose read-back failed. */
+    unverifiedNext(): void
+    /** What `folder_writes_outstanding` answers: a count (the default is 0) or a rejection with this value. */
+    setOutstanding(value: number | RejectWith): void
     /** Fresh module state, as a new launch. */
     newLaunch(): void
     dispose(): void
@@ -156,8 +160,13 @@ export function createRig(h: StoreHolder, options: { os?: WireOs, fake?: WriteFa
     const inner = fw.reply
     const once = new Map<string, (args: unknown, options: unknown) => unknown>()
     let missing = false
+    let outstanding: number | RejectWith = 0
     const sent: SentCall[] = []
     fw.reply = (cmd, args, wireOptions) => {
+        if (cmd === 'folder_writes_outstanding') {
+            // Not recorded in `sent`: it is a query of the page's resolution, not a folder operation the rows count.
+            return outstanding instanceof RejectWith ? outstanding : { outstanding }
+        }
         sent.push({ cmd, fields: cmd === 'folder_write' ? argsOf(wireOptions) : (args ?? {}) as Record<string, unknown> })
         const hook = once.get(cmd)
         if (hook) {
@@ -215,6 +224,15 @@ export function createRig(h: StoreHolder, options: { os?: WireOs, fake?: WriteFa
         },
         rootMissing(on) {
             missing = on
+        },
+        unverifiedNext() {
+            once.set('folder_write', (args, wireOptions) => {
+                const answer = inner('folder_write', args, wireOptions)
+                return answer instanceof RejectWith ? answer : { ...(answer as Record<string, unknown>), verified: false }
+            })
+        },
+        setOutstanding(value) {
+            outstanding = value
         },
         newLaunch() {
             resetFolderUndoForTests()

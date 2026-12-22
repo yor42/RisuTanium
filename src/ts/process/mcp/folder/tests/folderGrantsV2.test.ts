@@ -108,7 +108,7 @@ describe('the list view (C-T7)', () => {
         if (!listed.ok) {
             throw new Error('list failed')
         }
-        const handles = listed.grants.map((view) => ({ grant: view.id, handle: `h${view.id.slice(1)}`, rights: view.rights }))
+        const handles = listed.grants.map((view) => ({ grant: view.id, handle: `h${view.id.slice(1)}`, rights: view.rights, auto: null }))
         const entries = await grantRunEntries(A1, handles, listed.grants)
         expect(entries.map((entry) => entry.alias)).toEqual(['Notes', 'other', 'Notes (2)'])
     })

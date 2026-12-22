@@ -101,6 +101,15 @@ class SafTreeOps(private val context: Context) {
     return SafTreePolicy.changedReply { DocumentsContract.getDocumentId(created) }
   }
 
+  // Creates a directory named as asked, or whatever the provider made of the name; Rust compares the id.
+  fun createDir(parentUri: String, nameEnc: String): String =
+    SafTreePolicy.createDirReply(
+      parentUri,
+      nameEnc,
+      { name, mime -> DocumentsContract.createDocument(resolver, Uri.parse(parentUri), mime, name) },
+      { DocumentsContract.getDocumentId(it) },
+    )
+
   // Opens a writable descriptor and detaches it. Mode "r" goes through openRead and "w" is never allowed.
   fun openWrite(docUri: String, mode: String): String {
     SafTreePolicy.refuseUnless(SafTreePolicy.isDocumentUriShape(docUri))

@@ -4,6 +4,7 @@ import { base64url, getKeypairStore, saveKeypairStore } from "../util"
 import { createAssetTokenSource } from "./nodeAssetToken"
 import { getPageSoftwareNodeKey, webCryptoAvailable, webCryptoNodeKey, type NodeKey } from "./nodeKey"
 import { retryTransientRequest } from "./store/nodeHttpStore"
+import { awaitRunnerEnrolment, isRunnerPage, markRunnerBooting, setRunnerKeySource } from "../process/utility/schedules/runnerPage"
 
 /**
  * Thrown by NodeStorage.setItem() when the self-hosted Node server rejects a
@@ -394,6 +395,17 @@ export class NodeStorage{
         })).json()
 
         let status = data.status
+        if(isRunnerPage()){
+            // The runner page never sets the password and never logs in: its key is registered only by an enrol request.
+            if(status === 'unset' || status === 'incorrect'){
+                setRunnerKeySource(async () => await (await this.getNodeKey()).publicJwk())
+                await awaitRunnerEnrolment()
+            }
+            else{
+                markRunnerBooting()
+            }
+            return
+        }
         if(status === 'unset'){
             const digest = await digestPassword(await promptNonBlankPassword(language.setNodePassword))
             const set = await fetch('/api/set_password',{

@@ -615,6 +615,8 @@ type Outcome =
      * written, counted or reported, and the next net slot redoes it.
      */
     | { kind: 'cut' }
+    /** The runner page judged and fast-forwarded, and holds nothing to commit by design: no save is reported and no mark is kept. */
+    | { kind: 'withheld' }
 
 /**
  * Thrown by `planOf` when the module valve reports a load that waits for the person. `attemptRun` turns it into the
@@ -733,6 +735,25 @@ export function isSaveLoopStopped(): boolean {
     return readStopped !== null && readStopped()
 }
 
+/** The longest `withCurrentTree` waits for the write lock before it answers that the tree is not proven current. */
+export const CURRENT_TREE_LOCK_WAIT_MS = 30_000
+
+/** The answer of `withCurrentTree`: `judge`'s value when the tree was proven current, otherwise nothing is claimed. */
+export type CurrentTreeAnswer<T> = { current: true, value: T } | { current: false }
+
+/** Proves the running loop's tree current under the write lock; `null` until a loop starts on this page. */
+let readCurrentTree: (<T>(judge: () => T) => Promise<CurrentTreeAnswer<T>>) | null = null
+
+/**
+ * Runs `judge` synchronously, under the write lock, only while this page's tree is proven to be the store's current
+ * tree: the loop is neither parked nor stopped, no attempt is pending, and a fresh commit-key read parses and names the
+ * encoder's own manifest key. Any other state, a failed read, no loop, or a lock not taken within
+ * `CURRENT_TREE_LOCK_WAIT_MS` answers `{ current: false }`. A read only: no loop state changes.
+ */
+export function withCurrentTree<T>(judge: () => T): Promise<CurrentTreeAnswer<T>> {
+    return readCurrentTree === null ? Promise.resolve({ current: false }) : readCurrentTree(judge)
+}
+
 /** Reads the running loop's own acknowledged base; `null` until a loop starts on this page. */
 let readOwnBase: (() => string | null) | null = null
 
@@ -811,6 +832,47 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     /** The stop followed a bulk commit whose own marker may still stand: the stopped loop keeps clearing it until it is gone. */
     let markerPending = false
     readStopped = () => stopped
+    readCurrentTree = <T>(judge: () => T): Promise<CurrentTreeAnswer<T>> => {
+        let abandoned = false
+        const notCurrent: CurrentTreeAnswer<T> = { current: false }
+        const locked = port.withWriteLock(async (): Promise<CurrentTreeAnswer<T>> => {
+            if (abandoned || park !== null || stopped || encoder.pendingKey !== null) {
+                return notCurrent
+            }
+            let currentKey: string | null
+            try {
+                const classified = classifyCommitRead(await committer.readCommit())
+                currentKey = classified.status === 'parsed' ? (classified.value.current?.key ?? null) : null
+                if (abandoned || currentKey === null || park !== null || stopped || encoder.pendingKey !== null) {
+                    return notCurrent
+                }
+                if (currentKey !== encoder.manifestKey) {
+                    return notCurrent
+                }
+            } catch (error) {
+                if (error instanceof PreviousUnavailableError) {
+                    return notCurrent
+                }
+                console.error(error)
+                return notCurrent
+            }
+            return { current: true, value: judge() }
+        })
+        return new Promise<CurrentTreeAnswer<T>>((resolve) => {
+            const timer = setTimeout(() => {
+                abandoned = true
+                resolve(notCurrent)
+            }, CURRENT_TREE_LOCK_WAIT_MS)
+            locked.then((answer) => {
+                clearTimeout(timer)
+                resolve(abandoned ? notCurrent : answer)
+            }, (error: Error) => {
+                clearTimeout(timer)
+                console.error(error)
+                resolve(notCurrent)
+            })
+        })
+    }
     /** The epoch the person agreed to overwrite with Save mine. */
     let consent: string | null = null
     /**
@@ -2119,6 +2181,10 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         if (judged.kind === 'stop' && !(consent !== null && judged.reason === 'peer-commit' && judged.key?.epoch === consent)) {
             return { kind: 'park', park: parkOf(judged) }
         }
+        if (context.noCommit === true) {
+            // After the read, the judgement, the fast-forward and the park decision, so the runner's tree stays current.
+            return { kind: 'withheld' }
+        }
         const saveMine = judged.kind === 'stop'
         clearPeerWaiting()
         if (!saveMine) {
@@ -2518,6 +2584,11 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                     }
                     const notFlushedDelay = backedOffWait(port.reportFailure(new Store2NotFlushedError(), savetrys), savetrys)
                     await backOff(notFlushedDelay)
+                    break
+                case 'withheld':
+                    // The snapshot's marks are dropped, not folded back: nothing reports a save, settles an item or counts a
+                    // retry, and the pass is no activity, so the loop neither spins nor holds the page dirty.
+                    endedUnchanged = true
                     break
                 case 'cut':
                     // A tick takes no snapshot, so this folds nothing; it is no failure, so no counter, report or wait.

@@ -1,0 +1,634 @@
+// @vitest-environment jsdom
+
+/**
+ * B-T1, B-T2, B-T3 and the section half of B-T6 (G): the assistant's folder access section. Every case has pre-fix base "none";
+ * the evidence is the named mutant kill. Killed here: MB1 (Read not forced), MB2 (widen by narrow), MB3 (Remove all without a
+ * confirm), MB4 (Remember enabled while not held), MB6 (no off-desktop guard), MB7 (a duplicate accepted), MB8 (a re-pick omits
+ * the name), MB9 (the label sent when unedited), MB10 (length counted in characters), MB14 (no replace detection), MB15
+ * (Narrow or Remove asks to confirm), MB17 (the own alias not excluded at replace).
+ *
+ * REAL: the section, the snapshot module, `grantAlias`, the form helpers, the assistant store and the en.ts copy. MOCKED: the
+ * grant wrappers (list, pick, create, narrow, revoke, revoke of a subject, revoke all; rows in the exact `FolderGrantView` shape
+ * `parseList` emits), `grantsAvailable`, the confirm dialog and `DBState`.
+ */
+import { flushSync, mount, tick, unmount } from 'svelte'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { FolderCode } from 'src/ts/process/mcp/folder/folderBackend'
+import type { CreateFolderGrantInput, FolderGrantView, FolderGrantsStore } from 'src/ts/process/mcp/folder/folderGrants'
+
+type PickReply = { ok: true, cancelled: true } | { ok: true, cancelled: false, claim: string, canon: string, label: string } | { ok: false, code: FolderCode }
+
+const h = vi.hoisted(() => ({
+    available: true,
+    rows: [] as unknown[],
+    store: 'loaded' as string,
+    listFails: false,
+    pickReply: { ok: true, cancelled: true } as unknown,
+    createReply: null as null | { ok: false, code: string },
+    narrowKept: true,
+    revokeKept: true,
+    revokeSubjectKept: true,
+    list: vi.fn(),
+    pick: vi.fn(),
+    create: vi.fn(),
+    narrow: vi.fn(),
+    revoke: vi.fn(),
+    revokeSubject: vi.fn(),
+    revokeAll: vi.fn(),
+    confirm: vi.fn(async (_message: string) => true),
+}))
+
+vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+vi.mock('src/ts/alert', () => ({ alertConfirm: (message: string) => h.confirm(message) }))
+vi.mock('src/ts/process/mcp/folder/folderGrants', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/process/mcp/folder/folderGrants')>()),
+    grantsAvailable: () => h.available,
+    listFolderGrants: (...args: unknown[]) => h.list(...args),
+    pickFolderGrant: (...args: unknown[]) => h.pick(...args),
+    createFolderGrant: (...args: unknown[]) => h.create(...args),
+    narrowFolderGrant: (...args: unknown[]) => h.narrow(...args),
+    revokeFolderGrant: (...args: unknown[]) => h.revoke(...args),
+    revokeFolderGrantsOfSubject: (...args: unknown[]) => h.revokeSubject(...args),
+    revokeAllFolderGrants: (...args: unknown[]) => h.revokeAll(...args),
+}))
+
+import { language } from 'src/lang'
+import { createAssistantNav } from 'src/ts/manager/assistantNav.svelte'
+import { resetFolderGrantsCacheForTests } from 'src/ts/manager/assistantFolders.svelte'
+import { FOLDER_RIGHTS } from 'src/ts/process/mcp/folder/folderRights'
+import { createAssistant } from 'src/ts/process/utility/assistants/assistantStore'
+import { DBState } from 'src/ts/stores.svelte'
+import ManagerAssistantFolders from './ManagerAssistantFolders.svelte'
+
+const text = language.utility.manager.folders
+const mounted: Array<{ instance: object, target: HTMLElement }> = []
+let A = ''
+
+function grant(id: string, over: Partial<FolderGrantView> = {}): FolderGrantView {
+    return {
+        id,
+        subject: { kind: 'assistant', id: A },
+        label: `label-${id}`,
+        canon: `C:\\canon\\${id}`,
+        rights: ['discover', 'read'],
+        duration: 'session',
+        state: 'ok',
+        at: 1,
+        name: null,
+        auto: null,
+        always: { changes: false, delete: null },
+        ...over,
+    }
+}
+
+function pickOf(canon: string, label: string, claim = 'claim-1'): PickReply {
+    return { ok: true, cancelled: false, claim, canon, label }
+}
+
+function open(): HTMLElement {
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    const instance = mount(ManagerAssistantFolders as never, { target, props: { nav: createAssistantNav(), id: A } })
+    mounted.push({ instance, target })
+    flushSync()
+    return target
+}
+
+async function settle(): Promise<void> {
+    for (let round = 0; round < 3; round++) {
+        flushSync()
+        await tick()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    flushSync()
+}
+
+const byId = (root: ParentNode, testId: string) => root.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+const button = (root: ParentNode, testId: string) => byId(root, testId) as HTMLButtonElement
+const input = (root: ParentNode, testId: string) => byId(root, testId) as HTMLInputElement
+const rowOf = (root: ParentNode, index = 0) => root.querySelectorAll<HTMLElement>('[data-testid="manager-folder-row"]')[index]
+const withinRow = (row: HTMLElement, testId: string) => row.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!
+
+async function click(element: HTMLElement | null): Promise<void> {
+    element!.click()
+    await settle()
+}
+
+async function setName(root: ParentNode, value: string): Promise<void> {
+    const field = input(root, 'manager-folder-name')
+    field.value = value
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+}
+
+/** Taps Add folder and waits for the form the pick opens. */
+async function openAdd(root: HTMLElement, reply: PickReply): Promise<void> {
+    h.pickReply = reply
+    await click(button(root, 'manager-folder-add'))
+}
+
+async function give(root: HTMLElement): Promise<void> {
+    await click(button(root, 'manager-folder-give'))
+}
+
+function lastCreate(): CreateFolderGrantInput {
+    return h.create.mock.calls[h.create.mock.calls.length - 1][0] as CreateFolderGrantInput
+}
+
+beforeEach(() => {
+    for (const fn of [h.list, h.pick, h.create, h.narrow, h.revoke, h.revokeSubject, h.revokeAll]) fn.mockReset()
+    h.confirm.mockReset()
+    h.confirm.mockResolvedValue(true)
+    h.available = true
+    h.rows = []
+    h.store = 'loaded'
+    h.listFails = false
+    h.createReply = null
+    h.narrowKept = true
+    h.revokeKept = true
+    h.revokeSubjectKept = true
+    h.pickReply = { ok: true, cancelled: true }
+    h.list.mockImplementation(async () => h.listFails ? { ok: false, code: 'io' } : { ok: true, grants: h.rows, store: h.store as FolderGrantsStore })
+    h.pick.mockImplementation(async () => h.pickReply)
+    // The create stand-in replaces a row of the same canon and otherwise appends, as the native side does.
+    h.create.mockImplementation(async (request: CreateFolderGrantInput) => {
+        if (h.createReply !== null) return h.createReply
+        const pick = h.pickReply as { canon: string, label: string }
+        const old = (h.rows as FolderGrantView[]).find((row) => row.canon === pick.canon)
+        const made = grant(old?.id ?? `new-${(h.rows as unknown[]).length}`, {
+            canon: pick.canon, label: pick.label, rights: [...request.rights], duration: request.duration, name: request.name ?? old?.name ?? null,
+        })
+        h.rows = [...(h.rows as FolderGrantView[]).filter((row) => row !== old), made]
+        return { ok: true, grant: made, kept: true }
+    })
+    h.narrow.mockImplementation(async (id: string, rights: string[]) => {
+        h.rows = (h.rows as FolderGrantView[]).map((row) => row.id === id ? { ...row, rights } : row)
+        return { ok: true, grant: grant(id, { rights: rights as FolderGrantView['rights'] }), kept: h.narrowKept }
+    })
+    h.revoke.mockImplementation(async (id: string) => {
+        h.rows = (h.rows as FolderGrantView[]).filter((row) => row.id !== id)
+        return { ok: true, kept: h.revokeKept }
+    })
+    h.revokeSubject.mockImplementation(async () => {
+        h.rows = []
+        return { ok: true, revoked: 1, kept: h.revokeSubjectKept }
+    })
+    h.revokeAll.mockImplementation(async () => {
+        h.rows = []
+        h.store = 'loaded'
+        return { ok: true }
+    })
+    resetFolderGrantsCacheForTests()
+    ;(DBState as unknown as { db: object }).db = { taskPresets: [{ id: 'p-1', name: 'One' }] }
+    A = (createAssistant({ presetId: 'p-1', name: 'Ann' }) as { id: string }).id
+})
+
+afterEach(async () => {
+    for (const { instance, target } of mounted.splice(0)) {
+        await unmount(instance as never).catch(() => {})
+        target.remove()
+    }
+})
+
+describe('B-T1: the add form sends what it shows', () => {
+    test('manager_sends_shown_name_rights_duration: the edited name, the checked rights in native order and the chosen duration, in one create', async () => {
+        const root = open()
+        await settle()
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+
+        await setName(root, 'Notes')
+        await click(input(root, 'manager-folder-form-right-create'))
+        await click(input(root, 'manager-folder-duration-remembered'))
+        await give(root)
+
+        expect(h.create).toHaveBeenCalledTimes(1)
+        expect(h.create.mock.calls[0][0]).toEqual({
+            claim: 'claim-1',
+            subject: { kind: 'assistant', id: A },
+            rights: ['discover', 'read', 'create'],
+            duration: 'remembered',
+            name: 'Notes',
+        })
+    })
+
+    test('unedited_name_not_sent: the name key is absent when the field still holds the label, and when it is emptied', async () => {
+        const root = open()
+        await settle()
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+        await give(root)
+        expect('name' in lastCreate()).toBe(false)
+
+        await openAdd(root, pickOf('C:\\more', 'more', 'claim-2'))
+        await setName(root, '')
+        await give(root)
+        expect('name' in lastCreate()).toBe(false)
+    })
+
+    test('defaults_discover_and_read: a new folder starts with Discover and Read on and nothing else, for the session', async () => {
+        const root = open()
+        await settle()
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+
+        for (const right of FOLDER_RIGHTS) {
+            expect(input(root, `manager-folder-form-right-${right}`).checked, right).toBe(right === 'discover' || right === 'read')
+        }
+        expect(input(root, 'manager-folder-duration-session').checked).toBe(true)
+        expect(input(root, 'manager-folder-name').value).toBe('docs')
+    })
+
+    test('write_right_forces_read: a write right turns Read on and keeps it on', async () => {
+        const root = open()
+        await settle()
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+        await click(input(root, 'manager-folder-form-right-read'))
+        expect(input(root, 'manager-folder-form-right-read').checked).toBe(false)
+
+        await click(input(root, 'manager-folder-form-right-modify'))
+
+        expect(input(root, 'manager-folder-form-right-read').checked).toBe(true)
+        expect(input(root, 'manager-folder-form-right-read').disabled).toBe(true)
+        expect(root.textContent).toContain(text.readRequired)
+        await give(root)
+        expect(lastCreate().rights).toEqual(['discover', 'read', 'modify'])
+    })
+
+    test('no_once_offered: only Session and Remember are choices', async () => {
+        const root = open()
+        await settle()
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+
+        const values = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="radio"]')).map((radio) => radio.value)
+
+        expect(values).toEqual(['session', 'remembered'])
+    })
+
+    test('duplicate_name_refused: an exact, a case-only and an unedited label that equals another alias are refused, and nothing is sent', async () => {
+        h.rows = [grant('g1', { name: 'Notes', canon: 'C:\\one' }), grant('g2', { label: 'Plans', canon: 'C:\\two', duration: 'remembered' })]
+        const root = open()
+        await settle()
+
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+        await setName(root, 'Notes')
+        await give(root)
+        expect(byId(root, 'manager-folder-form-error')!.textContent).toBe(text.nameDuplicate)
+
+        await setName(root, 'notes')
+        await give(root)
+        expect(byId(root, 'manager-folder-form-error')!.textContent).toBe(text.nameDuplicate)
+
+        await click(button(root, 'manager-folder-cancel'))
+        await openAdd(root, pickOf('C:\\three', 'plans', 'claim-3'))
+        await give(root)
+        expect(byId(root, 'manager-folder-form-error')!.textContent).toBe(text.nameDuplicate)
+
+        expect(h.create).not.toHaveBeenCalled()
+    })
+
+    test('name_over_128_bytes_refused: 43 Hangul syllables (129 bytes) are refused and 42 are sent', async () => {
+        const root = open()
+        await settle()
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+
+        await setName(root, '\uAC00'.repeat(43))
+        await give(root)
+        expect(byId(root, 'manager-folder-form-error')!.textContent).toBe(text.nameTooLong)
+        expect(h.create).not.toHaveBeenCalled()
+
+        await setName(root, '\uAC00'.repeat(42))
+        await give(root)
+        expect(h.create).toHaveBeenCalledTimes(1)
+    })
+
+    test('a claim that is gone closes the form with its text, and a successful add focuses the new row', async () => {
+        const root = open()
+        await settle()
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+        h.createReply = { ok: false, code: 'claim-gone' }
+        await give(root)
+        expect(byId(root, 'manager-folder-form')).toBeNull()
+        expect(byId(root, 'manager-folders-notice')!.textContent).toBe(text.claimGone)
+
+        h.createReply = null
+        await openAdd(root, pickOf('C:\\docs', 'docs', 'claim-2'))
+        await give(root)
+        expect(rowOf(root)).toBeDefined()
+        expect(document.activeElement).toBe(withinRow(rowOf(root), 'manager-folder-alias'))
+    })
+})
+
+describe('B-T2: changes', () => {
+    const named = (over: Partial<FolderGrantView> = {}) => grant('g1', { canon: 'C:\\docs', label: 'docs', name: 'Notes', ...over })
+
+    test('widen_only_by_repick: a right the folder lacks cannot be turned on in Change access; a re-pick can add it', async () => {
+        h.rows = [named()]
+        const root = open()
+        await settle()
+        await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+
+        const create = input(root, 'manager-folder-right-create')
+        expect(create.disabled).toBe(true)
+        expect(rowOf(root).textContent).toContain(text.rightNotHeld)
+        create.click()
+        await settle()
+        expect(h.narrow).not.toHaveBeenCalled()
+        expect(h.create).not.toHaveBeenCalled()
+
+        h.pickReply = pickOf('C:\\docs', 'docs')
+        await click(withinRow(rowOf(root), 'manager-folder-choose-again'))
+        await click(input(root, 'manager-folder-form-right-create'))
+        await give(root)
+        expect(lastCreate().rights).toEqual(['discover', 'read', 'create'])
+    })
+
+    test('repick_sends_current_name: a named row sends its name; a row with no name sends no key', async () => {
+        h.rows = [named()]
+        const root = open()
+        await settle()
+        h.pickReply = pickOf('C:\\docs', 'docs')
+        await click(withinRow(rowOf(root), 'manager-folder-choose-again'))
+        expect(input(root, 'manager-folder-name').value).toBe('Notes')
+        await give(root)
+        expect(lastCreate().name).toBe('Notes')
+
+        h.rows = [named({ name: null })]
+        h.create.mockClear()
+        const second = open()
+        await settle()
+        h.pickReply = pickOf('C:\\docs', 'docs', 'claim-2')
+        await click(withinRow(rowOf(second), 'manager-folder-choose-again'))
+        await give(second)
+        expect('name' in lastCreate()).toBe(false)
+    })
+
+    test('repick_own_alias_not_duplicate: a re-pick of a named row, unedited, and of an unnamed row, unedited, each create once', async () => {
+        for (const over of [{ name: 'Notes' }, { name: null }]) {
+            h.create.mockClear()
+            h.rows = [named(over)]
+            const root = open()
+            await settle()
+            h.pickReply = pickOf('C:\\docs', 'docs')
+            await click(withinRow(rowOf(root), 'manager-folder-choose-again'))
+            await give(root)
+            expect(h.create).toHaveBeenCalledTimes(1)
+        }
+    })
+
+    test('add_of_held_folder_keeps_name: Add folder on a held folder is a replace, titled and named as the row', async () => {
+        h.rows = [named()]
+        const root = open()
+        await settle()
+
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+
+        expect(root.querySelector('[data-testid="manager-folder-form"] h4')!.textContent).toBe(text.formReplace('docs'))
+        expect(input(root, 'manager-folder-name').value).toBe('Notes')
+        await give(root)
+        expect(lastCreate().name).toBe('Notes')
+        expect(root.querySelectorAll('[data-testid="manager-folder-row"]').length).toBe(1)
+    })
+
+    test('other_folder_from_choose_again_is_add: another folder is an add form and the old row is not revoked', async () => {
+        h.rows = [named()]
+        const root = open()
+        await settle()
+        h.pickReply = pickOf('C:\\elsewhere', 'elsewhere')
+
+        await click(withinRow(rowOf(root), 'manager-folder-choose-again'))
+
+        expect(root.querySelector('[data-testid="manager-folder-form"] h4')!.textContent).toBe(text.formAdd('elsewhere'))
+        expect(input(root, 'manager-folder-form-right-discover').checked).toBe(true)
+        expect(input(root, 'manager-folder-form-right-read').checked).toBe(true)
+        await give(root)
+        expect(h.revoke).not.toHaveBeenCalled()
+        expect(root.querySelectorAll('[data-testid="manager-folder-row"]').length).toBe(2)
+    })
+
+    test('narrow_and_remove_act_without_dialog: unchecking a held right narrows at once and Remove revokes at once', async () => {
+        h.rows = [named()]
+        const root = open()
+        await settle()
+        await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+
+        await click(input(root, 'manager-folder-right-read'))
+        expect(h.narrow).toHaveBeenCalledWith('g1', ['discover'])
+        expect(h.confirm).not.toHaveBeenCalled()
+
+        await click(withinRow(rowOf(root), 'manager-folder-remove'))
+        expect(h.revoke).toHaveBeenCalledWith('g1')
+        expect(h.confirm).not.toHaveBeenCalled()
+        expect(rowOf(root)).toBeUndefined()
+    })
+
+    test('the last held right and Read under a write right cannot be unchecked', async () => {
+        h.rows = [named({ rights: ['discover'] }), grant('g2', { canon: 'C:\\w', rights: ['read', 'modify'] })]
+        const root = open()
+        await settle()
+        await click(withinRow(rowOf(root, 0), 'manager-folder-change-access'))
+        await click(withinRow(rowOf(root, 1), 'manager-folder-change-access'))
+
+        expect((withinRow(rowOf(root, 0), 'manager-folder-right-discover') as HTMLInputElement).disabled).toBe(true)
+        expect((withinRow(rowOf(root, 1), 'manager-folder-right-read') as HTMLInputElement).disabled).toBe(true)
+        expect((withinRow(rowOf(root, 1), 'manager-folder-right-modify') as HTMLInputElement).disabled).toBe(false)
+    })
+
+    test('remove_all_confirms: a declined confirm sends nothing; an accepted one revokes the subject', async () => {
+        h.rows = [named(), grant('g2', { canon: 'C:\\two' })]
+        const root = open()
+        await settle()
+        h.confirm.mockResolvedValue(false)
+
+        await click(button(root, 'manager-folder-remove-all'))
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+        expect(h.confirm).toHaveBeenCalledWith(text.removeAllConfirm('Ann', 2))
+        expect(h.revokeSubject).not.toHaveBeenCalled()
+
+        h.confirm.mockResolvedValue(true)
+        await click(button(root, 'manager-folder-remove-all'))
+        expect(h.revokeSubject).toHaveBeenCalledWith({ kind: 'assistant', id: A })
+        expect(root.querySelectorAll('[data-testid="manager-folder-row"]').length).toBe(0)
+    })
+})
+
+describe('B-T3: store states, texts and failures', () => {
+    test('unreadable_notice_confirmed_revoke_all: the notice offers one action; declined sends nothing, accepted revokes all and lists again', async () => {
+        h.store = 'unreadable'
+        const root = open()
+        await settle()
+        expect(byId(root, 'manager-folders-unreadable')!.textContent).toContain(text.unreadable)
+        h.confirm.mockResolvedValueOnce(false)
+
+        const action = byId(root, 'manager-folders-unreadable')!.querySelector('button')!
+        await click(action)
+        expect(h.revokeAll).not.toHaveBeenCalled()
+
+        const lists = h.list.mock.calls.length
+        await click(action)
+        expect(h.revokeAll).toHaveBeenCalledTimes(1)
+        expect(h.list.mock.calls.length).toBeGreaterThan(lists)
+        expect(byId(root, 'manager-folders-unreadable')).toBeNull()
+    })
+
+    test('revoke_all_confirm_names_every_assistant: the confirm says it covers every assistant, saved and session', async () => {
+        h.store = 'unreadable'
+        const root = open()
+        await settle()
+
+        await click(byId(root, 'manager-folders-unreadable')!.querySelector('button'))
+
+        expect(h.confirm).toHaveBeenCalledWith(text.removeAllSavedConfirm)
+        expect(text.removeAllSavedConfirm).toContain('every assistant')
+        expect(text.removeAllSavedConfirm).toContain('saved and session')
+    })
+
+    test('a failed revoke-all says it could not clear', async () => {
+        h.store = 'unreadable'
+        h.revokeAll.mockResolvedValue({ ok: false, code: 'io' })
+        const root = open()
+        await settle()
+
+        await click(byId(root, 'manager-folders-unreadable')!.querySelector('button'))
+
+        expect(byId(root, 'manager-folders-notice')!.textContent).toBe(text.removeAllSavedFailed)
+    })
+
+    test('kept_false_text: Narrow, Remove and Remove all say the change may not be saved', async () => {
+        h.rows = [grant('g1', { canon: 'C:\\docs' }), grant('g2', { canon: 'C:\\two' })]
+        h.narrowKept = false
+        const root = open()
+        await settle()
+        await click(withinRow(rowOf(root, 0), 'manager-folder-change-access'))
+        await click(input(root, 'manager-folder-right-read'))
+        expect(byId(root, 'manager-folders-notice')!.textContent).toBe(text.narrowedNotKept)
+
+        h.revokeKept = false
+        await click(withinRow(rowOf(root, 1), 'manager-folder-remove'))
+        expect(byId(root, 'manager-folders-notice')!.textContent).toBe(text.removedNotKept)
+
+        h.revokeSubjectKept = false
+        await click(button(root, 'manager-folder-remove-all'))
+        expect(byId(root, 'manager-folders-notice')!.textContent).toBe(text.removedNotKept)
+    })
+
+    test('a refused narrow puts the checkbox back: the box shows what the row still holds', async () => {
+        h.rows = [grant('g1', { canon: 'C:\\docs' })]
+        h.narrow.mockResolvedValueOnce({ ok: false, code: 'io' })
+        const root = open()
+        await settle()
+        await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+        expect(input(root, 'manager-folder-right-read').checked).toBe(true)
+
+        await click(input(root, 'manager-folder-right-read'))
+
+        expect(h.narrow).toHaveBeenCalledTimes(1)
+        expect(byId(root, 'manager-folders-notice')!.textContent).toBe(text.refusedIo)
+        expect(input(root, 'manager-folder-right-read').checked).toBe(true)
+        expect(withinRow(rowOf(root), 'manager-folder-rights').textContent).toContain(text.rights.read)
+    })
+
+    test('remember_disabled_with_reason_when_not_held: not-held and unreadable disable Remember with a reason; loaded enables it', async () => {
+        const expectations: Array<[string, string | null]> = [['not-held', text.rememberNotHeld], ['unreadable', text.rememberUnreadable], ['loaded', null]]
+        for (const [store, reason] of expectations) {
+            h.store = store
+            const root = open()
+            await settle()
+            await openAdd(root, pickOf('C:\\docs', 'docs'))
+
+            const remember = input(root, 'manager-folder-duration-remembered')
+            expect(remember.disabled, store).toBe(reason !== null)
+            if (reason !== null) {
+                expect(byId(root, 'manager-folder-remember-why')!.textContent, store).toBe(reason)
+                expect(remember.getAttribute('aria-describedby'), store).toBe(byId(root, 'manager-folder-remember-why')!.id)
+            }
+            await click(button(root, 'manager-folder-cancel'))
+            h.pickReply = { ok: true, cancelled: true }
+            await unmount(mounted.pop()!.instance as never)
+            document.body.innerHTML = ''
+            resetFolderGrantsCacheForTests()
+        }
+    })
+
+    test('remembered_repick_unheld_store_blocks_submit: no duration can be chosen, both reasons show and nothing is sent', async () => {
+        h.rows = [grant('g1', { canon: 'C:\\docs', label: 'docs', duration: 'remembered' })]
+        h.store = 'not-held'
+        const root = open()
+        await settle()
+        h.pickReply = pickOf('C:\\docs', 'docs')
+
+        await click(withinRow(rowOf(root), 'manager-folder-choose-again'))
+
+        expect(button(root, 'manager-folder-give').disabled).toBe(true)
+        expect(byId(root, 'manager-folder-session-why')!.textContent).toBe(text.sessionLocked)
+        expect(byId(root, 'manager-folder-remember-why')!.textContent).toBe(text.rememberNotHeld)
+        button(root, 'manager-folder-give').click()
+        await settle()
+        expect(h.create).not.toHaveBeenCalled()
+    })
+
+    test('a Session row can be re-picked as Remembered when the store holds, and a Remembered row cannot drop to Session', async () => {
+        h.rows = [grant('g1', { canon: 'C:\\docs', label: 'docs', duration: 'remembered' })]
+        const root = open()
+        await settle()
+        h.pickReply = pickOf('C:\\docs', 'docs')
+
+        await click(withinRow(rowOf(root), 'manager-folder-choose-again'))
+
+        expect(input(root, 'manager-folder-duration-session').disabled).toBe(true)
+        expect(input(root, 'manager-folder-duration-remembered').checked).toBe(true)
+        await give(root)
+        expect(lastCreate().duration).toBe('remembered')
+    })
+
+    test('list_failed_shows_retry_add_disabled: a failed list shows its text and Retry, Add stays off until a list succeeds', async () => {
+        h.listFails = true
+        const root = open()
+        await settle()
+
+        expect(byId(root, 'manager-folders-failed')!.textContent).toContain(text.listFailed)
+        expect(button(root, 'manager-folder-add').disabled).toBe(true)
+
+        h.listFails = false
+        await click(byId(root, 'manager-folders-failed')!.querySelector('button'))
+
+        expect(byId(root, 'manager-folders-failed')).toBeNull()
+        expect(button(root, 'manager-folder-add').disabled).toBe(false)
+    })
+
+    test('refusal_texts_io_invalid_unsupported: each code has its own text, and the form stays open', async () => {
+        const root = open()
+        await settle()
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+        for (const [code, expected] of [['io', text.refusedIo], ['invalid', text.refusedInvalid], ['folder-unsupported', text.refusedUnsupported]] as const) {
+            h.createReply = { ok: false, code }
+            await give(root)
+            expect(byId(root, 'manager-folder-form-error')!.textContent, code).toBe(expected)
+            expect(expected, code).not.toBe(language.utility.workspaces.folderRefusedUnusable)
+            expect(byId(root, 'manager-folder-form')).not.toBeNull()
+        }
+    })
+
+    test('a refused or cancelled pick opens no form', async () => {
+        const root = open()
+        await settle()
+
+        await openAdd(root, { ok: false, code: 'drive-root' })
+        expect(byId(root, 'manager-folder-form')).toBeNull()
+        expect(byId(root, 'manager-folders-notice')!.textContent).toBe(language.utility.workspaces.folderRefusedDriveRoot)
+
+        await openAdd(root, { ok: true, cancelled: true })
+        expect(byId(root, 'manager-folder-form')).toBeNull()
+        expect(h.create).not.toHaveBeenCalled()
+    })
+})
+
+describe('B-T6 (section): off the desktop app the section is absent', () => {
+    test('section_hidden_off_desktop: no node renders and no list or pick call is made', async () => {
+        h.available = false
+        const root = open()
+        await settle()
+
+        expect(byId(root, 'manager-folders')).toBeNull()
+        expect(root.textContent).toBe('')
+        expect(h.list).not.toHaveBeenCalled()
+        expect(h.pick).not.toHaveBeenCalled()
+    })
+})

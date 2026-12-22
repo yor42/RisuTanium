@@ -58,7 +58,8 @@ export type FolderGrantPick =
 
 export type FolderGrantsStore = 'loaded' | 'missing' | 'unreadable' | 'not-held'
 
-export type FolderRunHandle = { grant: string, handle: string, rights: string[] }
+/** `auto` is the count of automatic creates the handle was armed with, or `null` when it is unarmed (an undo handle, a repeated id, a handle made by a create). */
+export type FolderRunHandle = { grant: string, handle: string, rights: string[], auto: number | null }
 
 export type FolderRunOpened = {
     run: string
@@ -198,7 +199,15 @@ function parseRunOpened(raw: unknown): FolderResult<FolderRunOpened> {
         if (entry === null || typeof entry.grant !== 'string' || typeof entry.handle !== 'string' || !isStringArray(entry.rights)) {
             return IO
         }
-        handles.push({ grant: entry.grant, handle: entry.handle, rights: entry.rights })
+        // An absent key reads as unarmed: no skip follows from it.
+        let auto: number | null = null
+        if (entry.auto !== undefined && entry.auto !== null) {
+            if (typeof entry.auto !== 'number' || !Number.isInteger(entry.auto) || entry.auto < 0) {
+                return IO
+            }
+            auto = entry.auto
+        }
+        handles.push({ grant: entry.grant, handle: entry.handle, rights: entry.rights, auto })
     }
     const refused: FolderRunOpened['refused'] = []
     for (const item of reply.refused) {
@@ -475,9 +484,11 @@ export type CreateFolderGrantInput = {
     run?: string
     /** The user's edited name only (MC-15010), at most 128 bytes; never the default label. Sent only when defined. */
     name?: string
+    /** The per-run allowance of automatic creates, 1 to 50; needs Create and a duration other than once. Sent only when defined. */
+    auto?: { create: number }
 }
 
-/** Redeems a pick claim into a grant, and into a handle when `run` is given. */
+/** Redeems a pick claim into a grant, and into a handle when `run` is given. A handle made here is never armed. */
 export function createFolderGrant(input: CreateFolderGrantInput): Promise<FolderResult<{ grant: FolderGrantView, kept: boolean, handle?: string }>> {
     return gatedCall(input.subject, () => {
         const args: Record<string, unknown> = {
@@ -492,16 +503,27 @@ export function createFolderGrant(input: CreateFolderGrantInput): Promise<Folder
         if (input.name !== undefined) {
             args.name = input.name
         }
+        if (input.auto !== undefined) {
+            args.auto = { create: input.auto.create }
+        }
         return grantCall('folder_grant_create', args, parseCreated)
     })
 }
 
-/** Removes rights from a grant. Never gated: refusing a removal would keep authority. */
-export function narrowFolderGrant(grant: string, rights: readonly FolderRight[]): Promise<FolderResult<{ grant: FolderGrantView, kept: boolean }>> {
+/**
+ * Removes rights from a grant. Never gated: refusing a removal would keep authority. `auto` lowers the allowance of
+ * automatic creates (0 removes it) and is never a raise; sent with the grant's current rights it changes only the allowance
+ * and keeps the live handles. Sent only when defined.
+ */
+export function narrowFolderGrant(grant: string, rights: readonly FolderRight[], auto?: number): Promise<FolderResult<{ grant: FolderGrantView, kept: boolean }>> {
     if (!grantsAvailable()) {
         return Promise.resolve(UNSUPPORTED)
     }
-    return grantCall('folder_grant_narrow', { grant, rights: [...rights] }, parseNarrowed)
+    const args: Record<string, unknown> = { grant, rights: [...rights] }
+    if (auto !== undefined) {
+        args.auto = auto
+    }
+    return grantCall('folder_grant_narrow', args, parseNarrowed)
 }
 
 /** Revokes one grant. Never gated. */

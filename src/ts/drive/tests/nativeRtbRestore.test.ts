@@ -43,10 +43,15 @@ vi.mock('src/ts/platform', async (importOriginal) => ({
 const alerts = vi.hoisted(() => ({ normal: [] as string[] }))
 vi.mock('../../alert', () => ({ alertNormal: (text: string) => { alerts.normal.push(text) } }))
 
-// The marker module is replaced so no follower waits on the real page store; each call records how many texts were shown before it.
-const markerBox = vi.hoisted(() => ({ clears: [] as number[] }))
+// The marker module is replaced so no follower waits on the real page store; each adoption and each end records its outcome and
+// how many texts were shown at that moment.
+const markerBox = vi.hoisted(() => ({ adopts: 0, ends: [] as { outcome: string, texts: number }[] }))
 vi.mock('../restoreMarker', () => ({
-    clearAdoptedRestoreMarker: async () => { markerBox.clears.push(alerts.normal.length) },
+    clearAdoptedRestoreMarker: async () => { },
+    adoptRestoreMarker: () => {
+        markerBox.adopts += 1
+        return { end: async (outcome: string) => { markerBox.ends.push({ outcome, texts: alerts.normal.length }) } }
+    },
 }))
 
 const cardBox = vi.hoisted(() => ({ opened: 0, left: 0, bytes: [] as number[] }))
@@ -217,7 +222,8 @@ beforeEach(async () => {
     cardBox.left = 0
     cardBox.bytes.length = 0
     alerts.normal.length = 0
-    markerBox.clears.length = 0
+    markerBox.adopts = 0
+    markerBox.ends.length = 0
     platformBox.tauri = true
     gate.frozen = false
     thaw = () => { }
@@ -985,8 +991,8 @@ describe('boot and the follower (T22)', () => {
         expect(commandsOf('close')).toHaveLength(20)
         expect(cardBox.left).toBe(1)
         expect(alerts.normal).toEqual([])
-        // A follower that gave up shows nothing and clears nothing: the marker stays for the next start's one notice.
-        expect(markerBox.clears).toEqual([])
+        // A follower that gave up shows nothing and ends as kept: the marker stays for the next start's one notice.
+        await vi.waitFor(() => { expect(markerBox.ends).toEqual([{ outcome: 'kept', texts: 0 }]) })
     })
 
     test('the boot check answers what it found: none, closed, following, status-failed (M8 status-failed as none, M4 following ignored)', async () => {
@@ -1003,13 +1009,14 @@ describe('boot and the follower (T22)', () => {
         await expect(nativeRtbRestoreAtBoot()).resolves.toBe('status-failed')
     })
 
-    test('the follower clears the adopted marker only after the text was shown (M13 clear on give-up, M14 never clears)', async () => {
+    test('the follower ends its adoption as shown only after the text was shown (M13 shown on give-up, M14 never ends shown)', async () => {
         fake.seedSlot({ state: 'copying', copyingPolls: 1, plannedBytes: 10, bytesDone: 1 })
         await nativeRtbRestoreAtBoot()
         await followerDone()
         expect(alerts.normal).toEqual([language.nativeImportReattachDone])
-        // One clear, made when exactly one text had been shown.
-        expect(markerBox.clears).toEqual([1])
+        // One adoption, ended as shown when exactly one text had been shown.
+        expect(markerBox.adopts).toBe(1)
+        expect(markerBox.ends).toEqual([{ outcome: 'shown', texts: 1 }])
     })
 
     test('a handover follower shows no text and clears no marker: its shell cleared as the marker\'s owner', async () => {
@@ -1018,7 +1025,50 @@ describe('boot and the follower (T22)', () => {
         await vi.waitFor(() => { expect(fake.slotState()).toBe('none') })
         await followerDone()
         expect(alerts.normal).toEqual([])
-        expect(markerBox.clears).toEqual([])
+        expect(markerBox.adopts).toBe(0)
+        expect(markerBox.ends).toEqual([])
+    })
+
+    test('T10 beforeFollow is awaited once before the flag, the busy entry and the card on an adopted copy', async () => {
+        fake.seedSlot({ state: 'copying', copyingPolls: 1, plannedBytes: 10, bytesDone: 1 })
+        const before = busySnapshot().begun
+        let release: () => void = () => { }
+        const gated = new Promise<void>((resolve) => { release = resolve })
+        const hook = vi.fn(() => gated)
+        const boot = nativeRtbRestoreAtBoot({ beforeFollow: hook })
+        await vi.waitFor(() => { expect(hook).toHaveBeenCalledTimes(1) })
+        expect(nativeRestoreJobActive()).toBe(false)
+        expect(busySnapshot().begun).toBe(before)
+        expect(cardBox.opened).toBe(0)
+        release()
+        await expect(boot).resolves.toBe('following')
+        expect(nativeRestoreJobActive()).toBe(true)
+        expect(busySnapshot().begun).toBe(before + 1)
+        expect(cardBox.opened).toBe(1)
+        expect(hook).toHaveBeenCalledTimes(1)
+        await followerDone()
+    })
+
+    test('T10 beforeFollow is not called for an empty, a never-started or a failed status read', async () => {
+        const hook = vi.fn(async () => { })
+        await nativeRtbRestoreAtBoot({ beforeFollow: hook })
+        fake.seedSlot({ state: 'opened' })
+        await nativeRtbRestoreAtBoot({ beforeFollow: hook })
+        fake.reset()
+        fake.ctl.fail(cmd('status'), 1, 'internal')
+        await nativeRtbRestoreAtBoot({ beforeFollow: hook })
+        expect(hook).not.toHaveBeenCalled()
+    })
+
+    test('T10 a beforeFollow that rejects is logged and the copy is still adopted', async () => {
+        fake.seedSlot({ state: 'copying', copyingPolls: 1, plannedBytes: 10, bytesDone: 1 })
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => { })
+        await expect(nativeRtbRestoreAtBoot({ beforeFollow: async () => { throw new Error('locale chunk failed') } })).resolves.toBe('following')
+        expect(logged).toHaveBeenCalled()
+        expect(nativeRestoreJobActive()).toBe(true)
+        expect(cardBox.opened).toBe(1)
+        await followerDone()
+        logged.mockRestore()
     })
 })
 

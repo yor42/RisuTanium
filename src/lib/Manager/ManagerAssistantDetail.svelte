@@ -15,6 +15,7 @@
     import Button from '../UI/GUI/Button.svelte'
     import TextAreaInput from '../UI/GUI/TextAreaInput.svelte'
     import AssistantMemoryControls from '../Utility/memory/AssistantMemoryControls.svelte'
+    import ManagerAssistantFolders from './ManagerAssistantFolders.svelte'
     import ManagerAssistantIcon from './ManagerAssistantIcon.svelte'
     import ManagerAssistantStatusImages from './ManagerAssistantStatusImages.svelte'
     import ManagerAssistantVoice from './ManagerAssistantVoice.svelte'
@@ -274,6 +275,8 @@
                 onfocusdone={() => { nav.notesReturnFor = null }}
             />
         </div>
+
+        <ManagerAssistantFolders {nav} {id} disabled={busy} />
 
         <div class="flex flex-col gap-2 border-t border-darkborderc pt-4" data-testid="manager-start" data-part="manager-start">
             {#each startModes as startMode (startMode)}

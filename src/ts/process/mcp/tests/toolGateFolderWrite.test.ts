@@ -46,7 +46,8 @@ import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
 import { flushAudit, listAudit, resetToolAuditForTests } from '../toolAudit'
 import { FolderClient } from '../folderclient'
 import { listFolderUndo, settleFolderJournalForTests } from '../folder/folderUndo'
-import { FOLDER_BINARY_TEXT, FOLDER_CHANGED_CAP, FOLDER_COPY_FAILED_TEXT, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_TOO_LARGE_TEXT, FOLDER_DESTINATION_EXISTS_TEXT } from '../folder/folderApproval'
+import { language } from 'src/lang'
+import { FOLDER_BINARY_TEXT, FOLDER_CASE_ONLY_RENAME_TEXT, FOLDER_CHANGED_CAP, FOLDER_COPY_FAILED_TEXT, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_TOO_LARGE_TEXT, FOLDER_DESTINATION_EXISTS_TEXT, FOLDER_UNVERIFIED_UNDO_TEXT } from '../folder/folderApproval'
 import { FOLDER_UNDO_INDEX_KEY } from '../folder/folderUndoPlan'
 import { NOT_APPROVED } from '../risuaccess/approvalBinding'
 import { createRig, readIndexOf, sha, type Rig } from '../folder/tests/folderUndoRig'
@@ -731,5 +732,107 @@ describe('G12 a path that keeps changing is closed for the reply (#1916)', () =>
         }
 
         expect(textOf(await run('folder_delete', { path: 'a.txt' }, loop))).toBe(FOLDER_PATH_CLOSED_TEXT)
+    })
+})
+
+describe('S3b a phone folder (a saf canon)', () => {
+    const SAF = `saf:${'ab'.repeat(16)}`
+
+    async function phoneRig(fake?: { insensitive?: boolean }): Promise<void> {
+        rig.dispose()
+        rig = createRig(h, { os: 'android', canon: SAF, fake })
+        await rig.bind()
+    }
+
+    const cardOf = () => h.asked[0].view?.folder
+
+    test('T-S3-P7 a create and a replace carry the in-place line, a move and a delete only the tier flag', async () => {
+        await phoneRig()
+        rig.fake.file('a.txt', 'old\n').file('m.txt', 'm\n').file('d.txt', 'd\n')
+
+        await run('folder_write', { path: 'a.txt', text: 'new\n' })
+        await run('folder_write', { path: 'n.txt', text: 'n\n' })
+        await run('folder_move', { from: 'm.txt', to: 'm2.txt' })
+        await run('folder_delete', { path: 'd.txt' })
+
+        expect(h.asked.map((request) => [request.view?.folder?.action.kind, request.view?.folder?.inPlace, request.view?.folder?.inPlaceTier])).toEqual([
+            ['replace', true, true], ['create', true, true], ['move', undefined, true], ['delete', undefined, true],
+        ])
+    })
+
+    test('T-S3-P7 a desktop folder card has neither flag (compatibility guard, passes before and after)', async () => {
+        rig.fake.file('a.txt', 'old\n')
+
+        await run('folder_write', { path: 'a.txt', text: 'new\n' })
+
+        expect(cardOf()).toBeDefined()
+        expect(cardOf()).not.toHaveProperty('inPlace')
+        expect(cardOf()).not.toHaveProperty('inPlaceTier')
+    })
+
+    test('T-S3-P8 a replace with the journal unreadable still shows a card: undo none, in place', async () => {
+        await phoneRig()
+        rig.store.files.set(FOLDER_UNDO_INDEX_KEY, enc('not an index'))
+        rig.fake.file('a.txt', 'old\n')
+
+        await run('folder_write', { path: 'a.txt', text: 'new\n' })
+
+        expect(h.asked).toHaveLength(1)
+        expect(cardOf()).toMatchObject({ undo: 'none', inPlace: true, inPlaceTier: true })
+        expect(rig.fake.dump().files['a.txt'].text).toBe('new\n')
+    })
+
+    test('T-S3-P12 a case-only move is refused with its own text on a phone and with the destination text on a desktop', async () => {
+        // The phone read path matches listing names exactly, so a case variant hashes not-found: no `insensitive` here.
+        await phoneRig()
+        rig.fake.file('a.txt', 'x\n')
+        expect(textOf(await run('folder_move', { from: 'a.txt', to: 'A.txt' }))).toBe(FOLDER_CASE_ONLY_RENAME_TEXT)
+        expect(h.asked).toHaveLength(0)
+        rig.fake.file('b.txt', 'y\n')
+        expect(textOf(await run('folder_move', { from: 'a.txt', to: 'b.txt' }))).toBe(FOLDER_DESTINATION_EXISTS_TEXT)
+        expect(h.asked).toHaveLength(0)
+
+        rig.dispose()
+        rig = createRig(h, { fake: { insensitive: true } })
+        await rig.bind()
+        rig.fake.file('a.txt', 'x\n')
+        expect(textOf(await run('folder_move', { from: 'a.txt', to: 'A.txt' }))).toBe(FOLDER_DESTINATION_EXISTS_TEXT)
+    })
+
+    test('T-S3-P8 (d) a phone write over an existing file above 1 MiB is refused as too large and shows no card (kills M116)', async () => {
+        await phoneRig()
+        rig.fake.file('big.txt', 'a'.repeat(1024 * 1024 + 1))
+
+        const result = await run('folder_write', { path: 'big.txt', text: 'x\n' })
+
+        expect(textOf(result)).toBe(FOLDER_TOO_LARGE_TEXT)
+        expect(h.asked).toHaveLength(0)
+        expect(wireWrites()).toEqual([])
+    })
+
+    test('T-S3-P11 a phone write is offered this reply with the tier sentence on its card, and a second write in that reply asks nothing', async () => {
+        await phoneRig()
+        rig.fake.file('a.txt', 'old\n').file('b.txt', 'old\n')
+        h.answer = 'run'
+        const loop = loopFor()
+
+        await run('folder_write', { path: 'a.txt', text: 'new\n' }, loop)
+        await run('folder_write', { path: 'b.txt', text: 'new\n' }, loop)
+
+        expect(h.asked).toHaveLength(1)
+        expect(h.asked[0].view).toMatchObject({ offerRun: true, runClass: 'folder-write', folder: { inPlace: true, inPlaceTier: true } })
+        expect(rig.fake.dump().files['b.txt'].text).toBe('new\n')
+    })
+
+    test('T-S3-P3 an unverified write tells the model, queues the notice and keeps the step undo id', async () => {
+        await phoneRig()
+        rig.fake.file('a.txt', 'old\n')
+        rig.unverifiedNext()
+
+        const result = await run('folder_write', { path: 'a.txt', text: 'new\n' })
+
+        expect(textOf(result)).toBe(FOLDER_UNVERIFIED_UNDO_TEXT)
+        expect(h.notices).toEqual([language.utility.workspaces.folderWriteUnverified])
+        expect(stepResultTag(result)).toMatchObject({ outcome: 'ran', undo: { ws: 'ws1' } })
     })
 })

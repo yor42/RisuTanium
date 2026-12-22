@@ -149,17 +149,39 @@ impl AndroidTreeIo {
     }
 
     fn open_call(&self, doc: &str, mode: WriteMode) -> Result<SafWriteFile, CallError> {
-        self.link.call(wire::VERB_OPEN_WRITE, wire::args_open_write(doc, mode.as_str()), move |reply| {
+        self.link.call_mut(wire::VERB_OPEN_WRITE, wire::args_open_write(doc, mode.as_str()), move |reply| {
             Ok(SafWriteFile::from_file(adopt_fd(wire::decode_fd(&reply)?)?, mode))
         })
     }
 
     fn rename_call(&self, doc: &str, name: &str) -> Result<Changed, CallError> {
-        self.link.call(wire::VERB_RENAME, wire::args_rename(doc, name), |reply| wire::decode_changed(&reply))
+        self.link.call_mut(wire::VERB_RENAME, wire::args_rename(doc, name), |reply| wire::decode_changed(&reply))
     }
 
     fn move_call(&self, doc: &str, from_parent: &str, to_parent: &str) -> Result<Changed, CallError> {
-        self.link.call(wire::VERB_MOVE, wire::args_move(doc, from_parent, to_parent), |reply| wire::decode_changed(&reply))
+        self.link.call_mut(wire::VERB_MOVE, wire::args_move(doc, from_parent, to_parent), |reply| wire::decode_changed(&reply))
+    }
+
+    /// Creates the directory `name` in `dir`. The provider's answer is compared with the
+    /// name asked for: another valid leaf is a stray directory, answered `Exists` and left
+    /// alone (a directory is never deleted here); an answer that cannot be reasoned about
+    /// is `Unknown`.
+    pub(super) fn write_create_dir(&self, dir: &Vec<String>, name: &str) -> TreeResult<()> {
+        self.uris(&child(dir, name))?;
+        let (_, parent_doc) = self.uris(dir)?;
+        let reply = self
+            .link
+            .call_mut(wire::VERB_CREATE_DIR, wire::args_create_dir(&parent_doc, name), |reply| wire::decode_changed(&reply));
+        let id = match reply {
+            Err(error) => return Err(self.settle_mutation(error, None)),
+            Ok(Changed::Unrepresentable) => return Err(TreeErr::Unknown),
+            Ok(Changed::Id(id)) => id,
+        };
+        match self.leaf_of(dir, &id) {
+            Some(leaf) if leaf == name => Ok(()),
+            Some(_) => Err(TreeErr::Exists),
+            None => Err(TreeErr::Unknown),
+        }
     }
 
     pub(super) fn write_create_exact(&self, dir: &Vec<String>, name: &str) -> TreeResult<SafWriteFile> {
@@ -167,7 +189,7 @@ impl AndroidTreeIo {
         let (_, parent_doc) = self.uris(dir)?;
         let reply = self
             .link
-            .call(wire::VERB_CREATE_FILE, wire::args_create_file(&parent_doc, name), |reply| wire::decode_changed(&reply));
+            .call_mut(wire::VERB_CREATE_FILE, wire::args_create_file(&parent_doc, name), |reply| wire::decode_changed(&reply));
         let id = match reply {
             Err(error) => return Err(self.settle_mutation(error, None)),
             Ok(Changed::Unrepresentable) => return Err(TreeErr::Unknown),
@@ -309,7 +331,7 @@ impl AndroidTreeIo {
         let (_, doc) = self.uris(&path)?;
         let still_listed = || self.holds(dir, name, true);
         self.link
-            .call(wire::VERB_DELETE_FILE, wire::args_delete_file(&doc), |reply| wire::decode_empty(&reply))
+            .call_mut(wire::VERB_DELETE_FILE, wire::args_delete_file(&doc), |reply| wire::decode_empty(&reply))
             .map_err(|error| self.settle_mutation(error, Some(&still_listed)))
     }
 }

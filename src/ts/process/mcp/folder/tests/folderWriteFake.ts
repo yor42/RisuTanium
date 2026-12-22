@@ -7,7 +7,7 @@
  * synchronous, so two calls never overlap.
  */
 import { createHash } from 'node:crypto'
-import { FOLDER_WRITE_ARGS_HEADER, type FolderCode } from '../folderBackend'
+import { FOLDER_WRITE_ARGS_HEADER, FOLDER_WRITE_BODY_FIELD, type FolderCode } from '../folderBackend'
 import { readFloor, writeFloor } from '../folderFloor'
 import type { FolderRight } from '../folderRights'
 import { RejectWith, defaultFolderReply, readManyFrame, type FolderAnswer, type FolderWire, type FrameFile } from './folderWire'
@@ -77,6 +77,25 @@ function parts(rel: string, allowEmpty: boolean): string[] {
 
 function asRecord(value: unknown): Record<string, unknown> | null {
     return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null
+}
+
+/**
+ * The body of a `folder_write` call as the native side reads it: the raw bytes, or on an Android wire the object
+ * `{ bodyBase64 }` holding canonical standard padded base64 (decoded, re-encoded and compared, so a non-canonical spelling is
+ * refused as the native decoder does). Null for anything else, an extra key included.
+ */
+function bodyBytes(args: unknown): Uint8Array | null {
+    if (args instanceof Uint8Array) {
+        return args
+    }
+    const object = asRecord(args)
+    const keys = object === null ? [] : Object.keys(object)
+    const text = object?.[FOLDER_WRITE_BODY_FIELD]
+    if (keys.length !== 1 || typeof text !== 'string') {
+        return null
+    }
+    const decoded = Buffer.from(text, 'base64')
+    return decoded.toString('base64') === text ? new Uint8Array(decoded) : null
 }
 
 export class FolderWriteFake {
@@ -334,11 +353,11 @@ export class FolderWriteFake {
         if (!fields) {
             return { code: 'invalid' }
         }
-        const body = cmd === 'folder_write' ? args : null
-        if (cmd === 'folder_write' && (!(body instanceof Uint8Array) || fields.size !== body.byteLength)) {
+        const body = cmd === 'folder_write' ? bodyBytes(args) : null
+        if (cmd === 'folder_write' && (body === null || fields.size !== body.byteLength)) {
             return { code: 'invalid' }
         }
-        const bytes = body instanceof Uint8Array ? body : new Uint8Array(0)
+        const bytes = body ?? new Uint8Array(0)
         if ((fields.root === undefined) === (fields.handle === undefined)) {
             return { code: 'invalid' }
         }
@@ -790,7 +809,7 @@ const READ_MANY_TOTAL = 32 * 1024 * 1024
 
 /** The argument order of the fingerprint, as the native structs serialize them. */
 const FIELD_ORDER: Record<string, string[]> = {
-    folder_write: ['root', 'handle', 'rel', 'expectPreHash', 'tmp', 'size', 'mode'],
+    folder_write: ['root', 'handle', 'rel', 'expectPreHash', 'tmp', 'size', 'mode', 'auto'],
     folder_move: ['root', 'handle', 'from', 'to', 'expectPreHash', 'token'],
     folder_delete: ['root', 'handle', 'rel', 'expectPreHash', 'token'],
     folder_remove_temp: ['root', 'handle', 'dir', 'tmp', 'token'],
