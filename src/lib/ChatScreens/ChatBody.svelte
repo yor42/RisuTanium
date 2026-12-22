@@ -468,15 +468,17 @@
     // `sanitizeInput` is a former `displayHtml`, never raw text. On a streaming tail an html display waits for the cadence
     // (one release per interval, the leading edge at once, a trailing refresh by timer); a held evaluation returns the
     // previous string, so `sanitized` does not run and the DOM stays as it was. Every other display passes through in the
-    // same pull. A held `sanitizeInput` re-executes on every upstream invalidation, because its value, and so its write
-    // version, does not change while `displayHtml`'s does; that is why the gate branch of `startRun` may clear the hold's
-    // timer. The sanitize stays a tracked read of the hooks' DB flags (hideAllImages) through `sanitized`.
+    // same pull. A gate flip re-evaluates a held `sanitizeInput` through the tracked `gatePending` read below, which is why
+    // the gate branch of `startRun` may clear the hold's timer. The sanitize stays a tracked read of the hooks' DB flags (hideAllImages) through `sanitized`.
     let displayHtml = $derived(htmlOf(display))
     // `displayHtml` is read first and tracked: it brings the run and the display up to date before the untracked reads.
     // The tick read is conditional, so an instance that is not a streaming tail gains no dependency. The writes are to
     // plain variables and a timer; the `$state` write happens in the timer's callback.
     let sanitizeInput = $derived.by(() => {
         const html = displayHtml
+        // The gate is a tracked read: a flip re-evaluates a held evaluation, so the reset the gate branch of `startRun`
+        // makes to the cadence is acted on (the held string releases at once) rather than left without a timer.
+        gatePending
         const throttled = untrack(() => throttlesDisplay(runStreamingTail, display.kind))
         if(throttled){
             sanitizeTick
