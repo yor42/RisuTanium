@@ -1,12 +1,12 @@
 import { toBase64, SyncNativeError, HELD_OWNER, PUT_CHANGED, PUT_INTERNAL, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_UNREADABLE } from '../syncNative'
 import type {
     AssetPutResult, AssetReq, BaseReadReply, HashResult, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer,
-    PruneReply, PullBeginBody, PullFree, PullPre, PullReplacing, PullTarget, PutResult, RecoverReply, SlotsListReply, StageReadReply, StageReply, SyncNative,
+    PruneReply, PullBeginBody, PullCommitting, PullFree, PullItem, PullPre, PullReplacing, PullTarget, PutResult, RecoverReply, SlotsListReply, StageReadReply, StageReply, SyncNative,
     SyncSessionNative, ViewReply,
 } from '../syncNative'
 import { pullBeginRefusal, type BaseRead, type PendingSummary } from '../baseRecord'
 import { classifySlot } from '../syncKeys'
-import { id32FromText, id32ToText, oidOf } from '../objectIds'
+import { id32FromText, id32ToText, isId26, oidOf } from '../objectIds'
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
 import { classifyRoot, type RootBody } from '../snapshotRoot'
@@ -59,6 +59,11 @@ export interface FakeBase {
     tableCheck: string
 }
 
+/** A replacing entry with the failed writes N20 counted; the count is absent at zero in the record Rust writes. */
+export interface FakeReplacing extends PullReplacing {
+    failed?: number
+}
+
 export interface FakePending {
     kind: 'push' | 'pull'
     snapId: string
@@ -70,10 +75,14 @@ export interface FakePending {
     /** The members of a pull pending (N14); a push pending holds none of them. */
     target?: PullTarget
     pre?: PullPre
-    replacing?: PullReplacing[]
+    replacing?: FakeReplacing[]
     committing?: boolean
     landed?: boolean
-    sideStarted?: boolean
+    /** The side whose write began (N19); null or absent while none did. */
+    sideStarted?: string | null
+    /** What N16 recorded for the base advance; absent otherwise. */
+    lineage?: string[]
+    omittedList?: string
 }
 
 export interface FakeRecord {
@@ -103,14 +112,22 @@ function idBytes(text: string): Uint8Array {
     return out
 }
 
+/** A table's check as Rust names it: the SHA-256 of its bytes as lower-case hex. */
 function checkOf(bytes: Uint8Array): string {
-    let h = 5381
-    for (const byte of bytes) {
-        h = ((h * 33) ^ byte) >>> 0
-    }
-    return `chk${h.toString(16)}`
+    return Array.from(sha256(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/** A replacing entry as Rust's summary shows it: `failed` only when it is above zero. */
+function summaryEntry(entry: FakeReplacing): FakeReplacing {
+    const { failed, ...rest } = entry
+    return failed !== undefined && failed > 0 ? { ...rest, failed } : rest
+}
+
+const LINEAGE_CAP = 256
+const REF_CAP = 1024
+const TOKEN_TEXT = /^[A-Za-z0-9_-]{1,128}$/
+/** Rust's `TABLE_READ_CAP`: the largest table `pull_advance` takes. */
+const TABLE_READ_CAP = 256 * 1024 * 1024
 /** What `stage_objects` holds for an oid: the object's kind and plaintext (Rust holds the folder envelope; the page never sees it). */
 export interface StagedObject {
     readonly kind: number
@@ -227,6 +244,12 @@ const FAILABLE: Readonly<Record<string, readonly string[]>> = {
     pullBegin: ['io'],
     pullAddReplacing: ['io', 'internal'],
     pullDrop: ['io'],
+    pullCommitting: ['io'],
+    pullUncommit: ['io'],
+    pullLanded: ['io'],
+    pullSideStarted: ['io'],
+    pullItemFailed: ['io', 'internal'],
+    pullAdvance: ['io', 'internal'],
     pullFree: ['io'],
     pullProbeKeys: ['io', 'bad-request'],
     readObjects: ['io'],
@@ -580,8 +603,10 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                         ...(pending.tableCheck === null ? {} : { tableCheck: pending.tableCheck }),
                         ...(pending.baseState === null ? {} : { baseState: pending.baseState }),
                         ...(pending.kind === 'pull' ? {
-                            target: pending.target, pre: pending.pre, replacing: pending.replacing ?? [],
+                            target: pending.target, pre: pending.pre, replacing: (pending.replacing ?? []).map(summaryEntry),
                             committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? false,
+                            ...(pending.lineage === undefined ? {} : { lineage: pending.lineage }),
+                            ...(pending.omittedList === undefined ? {} : { omittedList: pending.omittedList }),
                         } : {}),
                     },
                     verifyFailed,
@@ -666,8 +691,9 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         const summary: PendingSummary | null = pending === null ? null : {
             kind: pending.kind, snapId: pending.snapId, packs: pending.packs, startedAt: 1, choice: pending.choice,
             tableGen: pending.tableGen, tableCheck: pending.tableCheck, baseState: pending.baseState,
-            target: pending.target ?? null, pre: pending.pre ?? null, replacing: pending.replacing ?? [],
-            committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? false,
+            target: pending.target ?? null, pre: pending.pre ?? null, replacing: (pending.replacing ?? []).map(entry => ({ ...entry, failed: entry.failed ?? 0 })),
+            committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? null,
+            lineage: pending.lineage ?? null, omittedList: pending.omittedList ?? null,
         }
         return { kind: 'ok', record: { folderId: this.folderId, base, pending: summary, verifyFailed }, table: 'none', tableBytes: new Uint8Array(0) }
     }
@@ -684,7 +710,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             const carried = record.pending?.packs ?? []
             record.pending = {
                 kind: 'pull', snapId: body.snapId, packs: [...carried], choice: null, tableGen: null, tableCheck: null, baseState: null,
-                target: structuredClone(body.target), pre: structuredClone(body.pre), replacing: [], committing: false, landed: false, sideStarted: false,
+                target: structuredClone(body.target), pre: structuredClone(body.pre), replacing: [], committing: false, landed: false, sideStarted: null,
             }
             return { packs: carried.length }
         }, token)
@@ -716,6 +742,119 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         }, token)
     }
 
+    /** The pull pending the N16-N21 edits act on: a record that stops comes first, then no pull pending is `order`. */
+    private pullEdit(): FakePending & { kind: 'pull' } {
+        this.stopStale()
+        return this.pullPendingOf()
+    }
+
+    /** N16: `committing` and the three members the advance adopts; a body Rust would refuse is `bad-request` before the record is looked at. */
+    pullCommitting(token: number, body: PullCommitting): Promise<void> {
+        return this.call('pullCommitting', () => {
+            if (!TOKEN_TEXT.test(body.baseState) || body.lineage.length > LINEAGE_CAP || !body.lineage.every(isId26)
+                || (body.omittedList !== null && !TOKEN_TEXT.test(body.omittedList))) {
+                throw new SyncNativeError('bad-request')
+            }
+            const pending = this.pullEdit()
+            if (pending.committing === true || pending.landed === true) {
+                this.order()
+            }
+            pending.committing = true
+            pending.baseState = body.baseState
+            pending.lineage = [...body.lineage]
+            if (body.omittedList === null) {
+                delete pending.omittedList
+            } else {
+                pending.omittedList = body.omittedList
+            }
+        }, token)
+    }
+
+    /** N17: a commit that did not happen is undone and the members N16 wrote are cleared. */
+    pullUncommit(token: number): Promise<void> {
+        return this.call('pullUncommit', () => {
+            const pending = this.pullEdit()
+            if (pending.committing !== true || pending.landed === true) {
+                this.order()
+            }
+            pending.committing = false
+            pending.baseState = null
+            delete pending.lineage
+            delete pending.omittedList
+        }, token)
+    }
+
+    /** N18: the commit is durable; a pull already landed changes nothing. */
+    pullLanded(token: number): Promise<void> {
+        return this.call('pullLanded', () => {
+            const pending = this.pullEdit()
+            if (pending.landed === true) {
+                return
+            }
+            if (pending.committing !== true) {
+                this.order()
+            }
+            pending.landed = true
+        }, token)
+    }
+
+    /** N19: the side whose write begins; an empty id or one over 1,024 bytes is `bad-request`, a pull not landed is `order`. */
+    pullSideStarted(token: number, id: string): Promise<void> {
+        return this.call('pullSideStarted', () => {
+            if (id.length === 0 || new TextEncoder().encode(id).length > REF_CAP) {
+                throw new SyncNativeError('bad-request')
+            }
+            const pending = this.pullEdit()
+            if (pending.landed !== true) {
+                this.order()
+            }
+            pending.sideStarted = id
+        }, token)
+    }
+
+    /** N20: one more failure on the entry of (kind, ref), saturating at u32; no entry is `internal` and none is made. */
+    pullItemFailed(token: number, item: PullItem): Promise<void> {
+        return this.call('pullItemFailed', () => {
+            const pending = this.pullEdit()
+            if (pending.landed !== true) {
+                this.order()
+            }
+            const entry = pending.replacing?.find(held => held.kind === item.kind && held.ref === item.ref)
+            if (entry === undefined) {
+                throw new SyncNativeError('internal')
+            }
+            entry.failed = Math.min((entry.failed ?? 0) + 1, 0xffffffff)
+        }, token)
+    }
+
+    /** N21: the landed pull becomes the base in one step, the table first; the old table and the stage go with it. */
+    pullAdvance(token: number, table: Uint8Array): Promise<void> {
+        return this.call('pullAdvance', () => {
+            if (table.length === 0 || table.length > TABLE_READ_CAP) {
+                throw new SyncNativeError('bad-request')
+            }
+            const pending = this.pullEdit()
+            const record = this.ensureRecord()
+            if (pending.landed !== true || record.verifyFailed.includes(pending.snapId)) {
+                this.order()
+            }
+            if (pending.baseState === null || pending.lineage === undefined || pending.target === undefined) {
+                throw new SyncNativeError('internal')
+            }
+            const gen = Math.max(0, ...this.tables.keys(), record.base?.tableGen ?? 0, pending.tableGen ?? 0) + 1
+            this.tables.set(gen, table.slice())
+            const oldGen = record.base?.tableGen
+            record.base = {
+                snapId: pending.snapId, state: pending.baseState, manifestOid: pending.target.manifestOid, lineage: [...pending.lineage],
+                tableGen: gen, tableCheck: checkOf(table),
+            }
+            record.pending = null
+            this.stageDirs.delete(pending.snapId)
+            if (oldGen !== undefined && oldGen !== gen) {
+                this.tables.delete(oldGen)
+            }
+        }, token)
+    }
     /** Rust's envelope length: the 16-byte salt, the plaintext and one 16-byte tag per chunk of `stageChunk` (at least one chunk). */
     private envelopeLen(plainLen: number): number {
         return 16 + plainLen + 16 * Math.max(1, Math.ceil(plainLen / this.stageChunk))

@@ -14,6 +14,12 @@
 //! unknown member; a push pending refuses the pull members. A push record is written with
 //! none of them, byte for byte as before.
 //!
+//! The commit of a pull adds `baseState`, `lineage` and `omittedList` (written by
+//! `commit_pull`, cleared by `uncommit_pull`), a side id in `sideStarted` and a `failed`
+//! count per `replacing` entry. `sideStarted` is `false` while no side is being written (the
+//! form S4a wrote and `begin_pull` still writes), absent or `null` read the same, a string is
+//! the side's id, and `true` makes the record unparsable. `failed` is absent at zero.
+//!
 //! Decode order: missing, read failure, unparsable (over the cap, invalid JSON, a top-level
 //! value that is not an object, a `v` that is not a positive integer), a newer `v`, then the
 //! strict v1 shape, whose violations (a shape violation, another folder's id) are unparsable
@@ -196,6 +202,40 @@ pub(crate) struct Replacing {
     pub(crate) kind: RefKind,
     pub(crate) pre_oid: Option<String>,
     pub(crate) target_oid: String,
+    /// How many times a write of this item failed in a recovery run; absent at zero.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) failed: u32,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
+/// `pending.sideStarted` of a pull: `false` while no side is being written, otherwise the id of the side whose
+/// write began. Absent and `null` read as `false` (the `Option` around it); `true` and any other type do not parse.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SideMark {
+    Idle,
+    Side(String),
+}
+
+impl Serialize for SideMark {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            SideMark::Idle => serializer.serialize_bool(false),
+            SideMark::Side(id) => serializer.serialize_str(id),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SideMark {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<SideMark, D::Error> {
+        match Value::deserialize(deserializer)? {
+            Value::Bool(false) => Ok(SideMark::Idle),
+            Value::String(id) => Ok(SideMark::Side(id)),
+            _ => Err(serde::de::Error::custom("sideStarted is false or a side id")),
+        }
+    }
 }
 
 /// Why a pull cannot begin over the record. The page-facing codes are `session.rs`'s.
@@ -242,7 +282,11 @@ pub(crate) struct Pending {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) landed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) side_started: Option<bool>,
+    pub(crate) side_started: Option<SideMark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) lineage: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) omitted_list: Option<String>,
     #[serde(flatten)]
     pub(crate) rest: Map<String, Value>,
 }
@@ -252,7 +296,7 @@ fn ref_valid(kind: RefKind, text: &str) -> bool {
     !text.is_empty() && text.len() <= cap
 }
 
-fn side_id_valid(text: &str) -> bool {
+pub(crate) fn side_id_valid(text: &str) -> bool {
     !text.is_empty() && text.len() <= REF_CAP
 }
 
@@ -268,6 +312,16 @@ impl Pending {
             || self.committing.is_some()
             || self.landed.is_some()
             || self.side_started.is_some()
+            || self.lineage.is_some()
+            || self.omitted_list.is_some()
+    }
+
+    /// The side whose write began, `None` while none did.
+    pub(crate) fn side_started_id(&self) -> Option<&str> {
+        match &self.side_started {
+            Some(SideMark::Side(id)) => Some(id),
+            _ => None,
+        }
     }
 
     /// The shape rules of a pending record: a push pending carries no pull member, a pull
@@ -302,7 +356,13 @@ impl Pending {
             list.len() <= PULL_LIST_CAP
                 && list.iter().all(|r| ref_valid(r.kind, &r.reference) && oid_valid(&r.pre_oid) && is_token(&r.target_oid))
         });
-        target && pre && replacing
+        let commit = self.lineage.as_ref().map_or(true, |lineage| ids_valid(lineage, LINEAGE_CAP))
+            && self.omitted_list.as_deref().map_or(true, is_token)
+            && match &self.side_started {
+                Some(SideMark::Side(id)) => side_id_valid(id),
+                _ => true,
+            };
+        target && pre && replacing && commit
     }
 }
 
@@ -321,7 +381,7 @@ pub(crate) struct BaseFile {
     pub(crate) run_seq: u64,
 }
 
-fn ids_valid(ids: &[String], cap: usize) -> bool {
+pub(crate) fn ids_valid(ids: &[String], cap: usize) -> bool {
     ids.len() <= cap && ids.iter().all(|id| is_id(id))
 }
 
@@ -389,6 +449,8 @@ impl BaseFile {
             committing: None,
             landed: None,
             side_started: None,
+            lineage: None,
+            omitted_list: None,
             rest: Map::new(),
         });
     }
@@ -441,7 +503,9 @@ impl BaseFile {
             replacing: Some(Vec::new()),
             committing: Some(false),
             landed: Some(false),
-            side_started: Some(false),
+            side_started: Some(SideMark::Idle),
+            lineage: None,
+            omitted_list: None,
             rest: Map::new(),
         };
         if !pending.valid() {
@@ -468,13 +532,121 @@ impl BaseFile {
         };
         let list = pending.replacing.get_or_insert_with(Vec::new);
         if let Some(held) = list.iter().find(|held| held.kind == entry.kind && held.reference == entry.reference) {
-            return if *held == entry { Ok(false) } else { Err(BaseErr::Conflict) };
+            // A retried entry is the same item whatever the recovery counted since: `failed` is not compared.
+            return if held.pre_oid == entry.pre_oid && held.target_oid == entry.target_oid { Ok(false) } else { Err(BaseErr::Conflict) };
         }
         if list.len() >= PULL_LIST_CAP || !ref_valid(entry.kind, &entry.reference) || !oid_valid(&entry.pre_oid) || !is_token(&entry.target_oid) {
             return Err(BaseErr::Io);
         }
-        list.push(entry);
+        // The count is the record's own: the page cannot name one.
+        list.push(Replacing { failed: 0, ..entry });
         Ok(true)
+    }
+
+    fn pull_pending_mut(&mut self) -> Result<&mut Pending, BaseErr> {
+        self.pending.as_mut().filter(|pending| pending.kind == "pull").ok_or(BaseErr::Order)
+    }
+
+    /// N16: the pull starts to commit, with what its base will adopt (`baseState`, `lineage`, the staged
+    /// omitted-units list or `None`). A pull pending that is already committing or landed, and any other
+    /// record state, is `order`; members that would make the record unparsable are `io`. Nothing changes on an error.
+    pub(crate) fn commit_pull(&mut self, base_state: &str, lineage: &[String], omitted_list: Option<&str>) -> Result<(), BaseErr> {
+        let pending = self.pull_pending_mut()?;
+        if pending.committing == Some(true) || pending.landed == Some(true) {
+            return Err(BaseErr::Order);
+        }
+        if !is_token(base_state) || !ids_valid(lineage, LINEAGE_CAP) || !omitted_list.map_or(true, is_token) {
+            return Err(BaseErr::Io);
+        }
+        pending.committing = Some(true);
+        pending.base_state = Some(base_state.to_owned());
+        pending.lineage = Some(lineage.to_vec());
+        pending.omitted_list = omitted_list.map(str::to_owned);
+        Ok(())
+    }
+
+    /// N17: a commit that did not happen is undone, the members N16 wrote cleared. Not committing, or landed: `order`.
+    pub(crate) fn uncommit_pull(&mut self) -> Result<(), BaseErr> {
+        let pending = self.pull_pending_mut()?;
+        if pending.committing != Some(true) || pending.landed == Some(true) {
+            return Err(BaseErr::Order);
+        }
+        pending.committing = Some(false);
+        pending.base_state = None;
+        pending.lineage = None;
+        pending.omitted_list = None;
+        Ok(())
+    }
+
+    /// N18: the commit is durable. Answers whether the record changed: a pull already landed is `Ok(false)`, a pull
+    /// that is not committing is `order`.
+    pub(crate) fn land_pull(&mut self) -> Result<bool, BaseErr> {
+        let pending = self.pull_pending_mut()?;
+        if pending.landed == Some(true) {
+            return Ok(false);
+        }
+        if pending.committing != Some(true) {
+            return Err(BaseErr::Order);
+        }
+        pending.landed = Some(true);
+        Ok(true)
+    }
+
+    /// N19: the side whose write begins, durable before it does. A pull that is not landed is `order`.
+    pub(crate) fn start_side(&mut self, side: &str) -> Result<(), BaseErr> {
+        let pending = self.pull_pending_mut()?;
+        if pending.landed != Some(true) {
+            return Err(BaseErr::Order);
+        }
+        if !side_id_valid(side) {
+            return Err(BaseErr::Io);
+        }
+        pending.side_started = Some(SideMark::Side(side.to_owned()));
+        Ok(())
+    }
+
+    /// N20: one more failed write of an item the pull names. A pull that is not landed is `order`; an item the
+    /// record does not name is a `conflict`, and no entry is made for it.
+    pub(crate) fn fail_item(&mut self, kind: RefKind, reference: &str) -> Result<(), BaseErr> {
+        let pending = self.pull_pending_mut()?;
+        if pending.landed != Some(true) {
+            return Err(BaseErr::Order);
+        }
+        let entry = pending
+            .replacing
+            .as_mut()
+            .and_then(|list| list.iter_mut().find(|held| held.kind == kind && held.reference == reference))
+            .ok_or(BaseErr::Conflict)?;
+        entry.failed = entry.failed.saturating_add(1);
+        Ok(())
+    }
+
+    /// What N21 adopts, checked: the pull's snapId and the `state`, manifest oid and lineage its base takes. A pull
+    /// that is not landed, a snapId in `verifyFailed` (a base never names one) or no pull pending is `order`; a landed
+    /// pull without its `baseState` or `lineage` is a `conflict`.
+    fn pull_adoption(&self) -> Result<(Id26, String, String, Vec<String>), BaseErr> {
+        let pending = self.pending.as_ref().filter(|pending| pending.kind == "pull").ok_or(BaseErr::Order)?;
+        if pending.landed != Some(true) {
+            return Err(BaseErr::Order);
+        }
+        let snap = pending.snap_id.as_deref().and_then(Id26::parse).ok_or(BaseErr::Conflict)?;
+        if self.is_verify_failed(&snap) {
+            return Err(BaseErr::Order);
+        }
+        match (&pending.base_state, &pending.lineage, &pending.target) {
+            (Some(state), Some(lineage), Some(target)) => Ok((snap, state.clone(), target.manifest_oid.clone(), lineage.clone())),
+            _ => Err(BaseErr::Conflict),
+        }
+    }
+
+    /// N21: the landed pull becomes the base, with table generation `gen` named by `check`; pending clears. Answers
+    /// the generation the old base named when it is no longer the base's.
+    pub(crate) fn advance_pull(&mut self, gen: u64, check: &str) -> Result<Option<u64>, BaseErr> {
+        let (snap, state, manifest_oid, lineage) = self.pull_adoption()?;
+        let old_gen = self.base.as_ref().map(|base| base.table_gen).filter(|old| *old != gen);
+        self.base = Some(BaseInfo { snap_id: snap.as_str().to_owned(), state, manifest_oid, lineage, table_gen: gen, table_check: check.to_owned() });
+        self.pending = None;
+        Ok(old_gen)
     }
 
     /// Clears a pull pending that has not started to commit. Answers the snapId it named.
@@ -767,6 +939,23 @@ impl BaseStore {
             let _ = ops.remove(&self.table_path(gen));
         }
         Ok(())
+    }
+
+    /// The base advance of a landed pull (N21): what it adopts is checked first, so a refusal writes nothing; then
+    /// the table file is durable, then one record write names it, then the old table goes best effort. `file`
+    /// changes only when the write succeeded. Answers the snapId the pull named, whose stage the caller removes.
+    pub(crate) fn commit_pull_advance<O: FileOps>(&self, ops: &O, file: &mut BaseFile, table: &[u8]) -> Result<Id26, BaseErr> {
+        let (snap, ..) = file.pull_adoption()?;
+        let gen = self.next_table_gen(file);
+        let check = self.write_table(ops, gen, table)?;
+        let mut next = file.clone();
+        let old_gen = next.advance_pull(gen, &check)?;
+        self.write(ops, &next)?;
+        *file = next;
+        if let Some(old) = old_gen {
+            let _ = ops.remove(&self.table_path(old));
+        }
+        Ok(snap)
     }
 
     /// An own-tip repair that dropped a rotted entry from the table (D4.13): the new table

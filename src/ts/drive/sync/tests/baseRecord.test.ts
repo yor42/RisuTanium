@@ -123,7 +123,7 @@ describe('S4a-RECORD (page half): the pull members of the pending record (N14; g
             kind: 'pull', snapId: snap('t'), packs: [], choice: null, tableGen: null,
             target: { state: 'st-t', manifestOid: 'm-t' }, pre: pullBody().pre,
             replacing: [{ ref: 'assets/x.png', kind: 'asset', preOid: null, targetOid: 'oid-3' }],
-            committing: false, landed: false, sideStarted: false,
+            committing: false, landed: false, sideStarted: null, lineage: null, omittedList: null,
         } } })
     })
 
@@ -131,7 +131,10 @@ describe('S4a-RECORD (page half): the pull members of the pending record (N14; g
         const { native, token } = await opened()
         await native.pushBegin(token, snap('b'))
         const read = await readBase(native, token)
-        expect(read).toMatchObject({ kind: 'ok', record: { pending: { kind: 'push', target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: false } } })
+        expect(read).toMatchObject({
+            kind: 'ok',
+            record: { pending: { kind: 'push', target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: null, lineage: null, omittedList: null } },
+        })
     })
 
     test('a pull member that is not the shape Rust writes makes the record damaged, never half-trusted', () => {
@@ -153,7 +156,6 @@ describe('S4a-RECORD (page half): the pull members of the pending record (N14; g
             { replacing: [{ ref: 'r', kind: 'nope', preOid: null, targetOid: 't' }] },
             { committing: 'no' },
             { landed: 1 },
-            { sideStarted: null },
         ]) {
             expect(damaged(change), JSON.stringify(change)).toEqual({ kind: 'damaged' })
         }
@@ -164,7 +166,7 @@ describe('T1 pullBeginRefusal: one classifier for N1, driven by the same cases a
     const rootIds = new Set([snap('s'), snap('t')])
     const pending = (change: Partial<PendingSummary>): PendingSummary => ({
         kind: 'push', snapId: snap('s'), packs: [], startedAt: 1, choice: null, tableGen: null, tableCheck: null, baseState: null,
-        target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: false, ...change,
+        target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: null, lineage: null, omittedList: null, ...change,
     })
     const record = (value: PendingSummary | null, verifyFailed: string[] = []): BaseRead => ({
         kind: 'ok', table: 'none', tableBytes: new Uint8Array(0), record: { folderId: FOLDER, base: null, pending: value, verifyFailed },
@@ -200,5 +202,69 @@ describe('T1 pullBeginRefusal: one classifier for N1, driven by the same cases a
     test('no record and no pending go on', () => {
         expect(pullBeginRefusal({ kind: 'missing' }, quiet)).toBeNull()
         expect(pullBeginRefusal(record(null), quiet)).toBeNull()
+    })
+})
+
+describe('S4b-LENIENT (page half): the members a committing pull adds to the pending record (N22; MB10a-d)', () => {
+    const base = { kind: 'pull', snapId: snap('t'), packs: [], target: { state: 's', manifestOid: 'm' }, pre: pullBody().pre, replacing: [{ ref: 'assets/a.png', kind: 'asset', preOid: null, targetOid: 't' }], committing: false, landed: false }
+    const read = (change: Record<string, unknown>, drop: readonly string[] = []): BaseRead => {
+        const pending: Record<string, unknown> = { ...base, ...change }
+        for (const name of drop) {
+            delete pending[name]
+        }
+        return baseReadOf({ status: 'ok', table: new Uint8Array(0), summary: { v: 1, folderId: FOLDER, base: null, pending, verifyFailed: [], table: 'none' } })
+    }
+    const pendingOf = (value: BaseRead): PendingSummary | null => (value.kind === 'ok' ? value.record.pending : null)
+
+    test('sideStarted absent, null and false are no side (S4a\'s false form is read); a side id is that id', () => {
+        expect(pendingOf(read({}, ['sideStarted']))?.sideStarted).toBeNull()
+        expect(pendingOf(read({ sideStarted: null }))?.sideStarted).toBeNull()
+        expect(pendingOf(read({ sideStarted: false }))?.sideStarted).toBeNull()
+        expect(pendingOf(read({ sideStarted: 'side.iris' }))?.sideStarted).toBe('side.iris')
+        expect(pendingOf(read({ sideStarted: 'é'.repeat(512) }))?.sideStarted).toBe('é'.repeat(512))
+    })
+
+    test('sideStarted true, another type, an empty id and an id over 1,024 bytes make the record damaged and kept, never read as a side or as none', () => {
+        for (const bad of [true, 1, {}, [], '', 'x'.repeat(1025), 'é'.repeat(513)]) {
+            expect(read({ sideStarted: bad }), JSON.stringify(bad)).toEqual({ kind: 'damaged' })
+        }
+        expect(pendingOf(read({ sideStarted: 'x'.repeat(1024) }))?.sideStarted).toBe('x'.repeat(1024))
+    })
+
+    test('replacing[i].failed defaults to 0 and reads a count up to u32', () => {
+        expect(pendingOf(read({}))?.replacing).toEqual([{ ref: 'assets/a.png', kind: 'asset', preOid: null, targetOid: 't', failed: 0 }])
+        const counted = (failed: unknown): BaseRead => read({ replacing: [{ ...base.replacing[0], failed }] })
+        expect(pendingOf(counted(3))?.replacing[0].failed).toBe(3)
+        expect(pendingOf(counted(4294967295))?.replacing[0].failed).toBe(4294967295)
+        for (const bad of [-1, 1.5, '2', null, 4294967296]) {
+            expect(counted(bad), JSON.stringify(bad)).toEqual({ kind: 'damaged' })
+        }
+    })
+
+    test('lineage and omittedList default absent and read when written; a lineage with a bad id, over 256 ids, or an omittedList that is no token is damaged', () => {
+        const none = pendingOf(read({}))
+        expect(none).toMatchObject({ lineage: null, omittedList: null, baseState: null })
+        const committed = pendingOf(read({ committing: true, baseState: 'st-after', lineage: [snap('a'), snap('b')], omittedList: 'om-1' }))
+        expect(committed).toMatchObject({ committing: true, baseState: 'st-after', lineage: [snap('a'), snap('b')], omittedList: 'om-1' })
+        expect(pendingOf(read({ lineage: [] }))?.lineage).toEqual([])
+        expect(pendingOf(read({ lineage: null, omittedList: null }))).toMatchObject({ lineage: null, omittedList: null })
+        for (const change of [
+            { lineage: ['x'] }, { lineage: 'a' }, { lineage: [1] }, { lineage: Array.from({ length: 257 }, () => snap('a')) },
+            { omittedList: '' }, { omittedList: 'a b' }, { omittedList: 'a'.repeat(129) }, { omittedList: 5 },
+        ]) {
+            expect(read(change), JSON.stringify(change).slice(0, 40)).toEqual({ kind: 'damaged' })
+        }
+        expect(pendingOf(read({ lineage: Array.from({ length: 256 }, () => snap('a')) }))?.lineage).toHaveLength(256)
+    })
+
+    test('a push pending reads with no pull member, in the S3b form it was always written in (push records byte-identical)', () => {
+        const value = baseReadOf({
+            status: 'ok', table: new Uint8Array(0),
+            summary: { v: 1, folderId: FOLDER, base: null, pending: { kind: 'push', snapId: snap('b'), packs: [], startedAt: 2 }, verifyFailed: [], table: 'none' },
+        })
+        expect(pendingOf(value)).toEqual({
+            kind: 'push', snapId: snap('b'), packs: [], startedAt: 2, choice: null, tableGen: null, tableCheck: null, baseState: null,
+            target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: null, lineage: null, omittedList: null,
+        })
     })
 })

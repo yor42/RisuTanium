@@ -517,6 +517,7 @@ fn entry(reference: &str, pre_oid: Option<&str>, target_oid: &str) -> Replacing 
         kind: RefKind::Asset,
         pre_oid: pre_oid.map(str::to_owned),
         target_oid: target_oid.to_owned(),
+        failed: 0,
     }
 }
 
@@ -821,4 +822,261 @@ fn base_err_texts_stay_bare_codes() {
     for err in [BaseErr::Io, BaseErr::Order, BaseErr::Conflict] {
         assert!(is_code_text(err.as_str()), "{err:?}");
     }
+}
+
+// ---------------------------------------------------------------- S4b-LENIENT and the commit members (S4b-1)
+
+fn read_pending(edit: &dyn Fn(&mut Map<String, Value>)) -> BaseState {
+    decode_base(&pulling_bytes(edit), &folder())
+}
+
+fn parsed(state: BaseState) -> BaseFile {
+    match state {
+        BaseState::Ok(file) => file,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn s4b_lenient_side_started_reads_s4a_false_absence_and_an_id_and_keeps_true_damaged() {
+    let started = |edit: &dyn Fn(&mut Map<String, Value>)| parsed(read_pending(edit)).pending.unwrap().side_started_id().map(str::to_owned);
+    assert_eq!(started(&|_| {}), None, "the S4a false form is read as no side");
+    assert_eq!(started(&|p| drop(p.remove("sideStarted"))), None, "an absent member is no side");
+    assert_eq!(started(&|p| drop(p.insert("sideStarted".into(), Value::Null))), None, "null is no side");
+    assert_eq!(started(&|p| drop(p.insert("sideStarted".into(), json!("side.iris")))), Some("side.iris".to_owned()), "an id is read as that id");
+    for (label, bad) in [
+        ("true", json!(true)),
+        ("a number", json!(1)),
+        ("an empty id", json!("")),
+        ("an id over the cap", json!("s".repeat(REF_CAP + 1))),
+        ("an array", json!(["side.iris"])),
+    ] {
+        assert_eq!(read_pending(&|p| drop(p.insert("sideStarted".into(), bad.clone()))), BaseState::Damaged, "{label}");
+    }
+    assert!(matches!(read_pending(&|p| drop(p.insert("sideStarted".into(), json!("s".repeat(REF_CAP))))), BaseState::Ok(_)), "an id at the cap");
+}
+
+#[test]
+fn s4b_lenient_failed_defaults_to_zero_is_omitted_at_zero_and_round_trips_above_it() {
+    let file = parsed(read_pending(&|_| {}));
+    assert_eq!(file.pending.as_ref().unwrap().replacing.as_ref().unwrap()[0].failed, 0, "an S4a entry has no failed member");
+    let written: Value = serde_json::to_value(&file).unwrap();
+    assert!(written["pending"]["replacing"][0].get("failed").is_none(), "zero is not written");
+    let counted = parsed(read_pending(&|p| p["replacing"][0]["failed"] = json!(3)));
+    assert_eq!(counted.pending.as_ref().unwrap().replacing.as_ref().unwrap()[0].failed, 3);
+    assert_eq!(serde_json::to_value(&counted).unwrap()["pending"]["replacing"][0]["failed"], json!(3));
+    for (label, bad) in [("negative", json!(-1)), ("a string", json!("1")), ("a bool", json!(false)), ("over u32", json!(4_294_967_296u64))] {
+        assert_eq!(read_pending(&|p| p["replacing"][0]["failed"] = bad.clone()), BaseState::Damaged, "{label}");
+    }
+}
+
+#[test]
+fn s4b_lenient_lineage_and_omitted_list_default_absent_and_are_bounded_when_present() {
+    let file = parsed(read_pending(&|_| {}));
+    let pending = file.pending.as_ref().unwrap();
+    assert_eq!((&pending.lineage, &pending.omitted_list), (&None, &None));
+    let written = serde_json::to_value(&file).unwrap();
+    assert!(written["pending"].get("lineage").is_none() && written["pending"].get("omittedList").is_none());
+    let full = parsed(read_pending(&|p| {
+        p.insert("lineage".into(), json!(ids("ab")));
+        p.insert("omittedList".into(), json!("om-1"));
+    }));
+    assert_eq!(full.pending.as_ref().unwrap().lineage, Some(ids("ab")));
+    assert_eq!(full.pending.as_ref().unwrap().omitted_list.as_deref(), Some("om-1"));
+    let over: Vec<String> = (0..257).map(|_| id('a').as_str().to_owned()).collect();
+    let at_cap: Vec<String> = (0..256).map(|_| id('a').as_str().to_owned()).collect();
+    assert!(matches!(read_pending(&|p| drop(p.insert("lineage".into(), json!(at_cap)))), BaseState::Ok(_)));
+    for (label, member, bad) in [
+        ("a bad id", "lineage", json!(["x"])),
+        ("a lineage over the cap", "lineage", json!(over)),
+        ("an omittedList that is no token", "omittedList", json!("a b")),
+        ("an empty omittedList", "omittedList", json!("")),
+        ("a numeric omittedList", "omittedList", json!(5)),
+    ] {
+        assert_eq!(read_pending(&|p| drop(p.insert(member.into(), bad.clone()))), BaseState::Damaged, "{label}");
+    }
+    // They are pull members: a push pending refuses them.
+    let mut push = BaseFile::fresh(&folder());
+    push.begin_push(&id('a'), None, 1);
+    let mut value = serde_json::to_value(&push).unwrap();
+    value["pending"]["lineage"] = json!(ids("a"));
+    assert_eq!(decode_base(&serde_json::to_vec(&value).unwrap(), &folder()), BaseState::Damaged);
+}
+
+#[test]
+fn s4b_lenient_a_push_record_and_a_begin_pull_record_are_written_in_their_s4a_bytes() {
+    let mut push = BaseFile::fresh(&folder());
+    push.begin_push(&id('a'), None, 5);
+    let want = format!(
+        r#"{{"v":1,"folderId":"{}","base":null,"pending":{{"kind":"push","snapId":"{}","packs":[],"startedAt":5}},"verifyFailed":[],"bad":{{}},"seen":{{}},"gc":{{}},"runSeq":0}}"#,
+        id('f').as_str(),
+        id('a').as_str()
+    );
+    assert_eq!(String::from_utf8(serde_json::to_vec(&push).unwrap()).unwrap(), want, "a push record carries no pull member");
+    let begun = serde_json::to_value(pulling()).unwrap();
+    let pending = begun["pending"].as_object().unwrap();
+    assert_eq!(pending["sideStarted"], json!(false), "begin_pull keeps the S4a form");
+    for absent in ["failed", "lineage", "omittedList", "baseState"] {
+        assert!(!pending.contains_key(absent), "{absent}");
+    }
+}
+
+#[test]
+fn s4b_committing_uncommit_landed_sidestarted_and_failed_move_one_pull_pending_through_its_phases() {
+    let mut file = pulling();
+    file.add_replacing(entry("assets/x.png", Some("a"), "b")).unwrap();
+    let phase = |f: &BaseFile| {
+        let p = f.pending.as_ref().unwrap();
+        (p.committing, p.landed)
+    };
+    assert_eq!(file.land_pull(), Err(BaseErr::Order), "not committing");
+    assert_eq!(file.uncommit_pull(), Err(BaseErr::Order));
+    assert_eq!(file.start_side("side.iris"), Err(BaseErr::Order), "not landed");
+    assert_eq!(file.fail_item(RefKind::Asset, "assets/x.png"), Err(BaseErr::Order), "not landed");
+    assert_eq!(file.commit_pull("st-after", &ids("a"), Some("om")), Ok(()));
+    assert_eq!(phase(&file), (Some(true), Some(false)));
+    let pending = file.pending.as_ref().unwrap();
+    assert_eq!((pending.base_state.as_deref(), pending.lineage.clone(), pending.omitted_list.as_deref()), (Some("st-after"), Some(ids("a")), Some("om")));
+    assert_eq!(file.commit_pull("st-2", &[], None), Err(BaseErr::Order), "already committing");
+    assert_eq!(file.uncommit_pull(), Ok(()));
+    assert_eq!(phase(&file), (Some(false), Some(false)));
+    let pending = file.pending.as_ref().unwrap();
+    assert_eq!((&pending.base_state, &pending.lineage, &pending.omitted_list), (&None, &None, &None), "the members are cleared");
+    assert_eq!(file.commit_pull("st-after", &ids("a"), None), Ok(()));
+    assert_eq!(file.land_pull(), Ok(true));
+    assert_eq!(file.land_pull(), Ok(false), "already landed writes nothing");
+    assert_eq!(phase(&file), (Some(true), Some(true)));
+    assert_eq!(file.commit_pull("st-3", &[], None), Err(BaseErr::Order), "landed");
+    assert_eq!(file.uncommit_pull(), Err(BaseErr::Order), "landed");
+    assert_eq!(file.start_side("side.iris"), Ok(()));
+    assert_eq!(file.pending.as_ref().unwrap().side_started_id(), Some("side.iris"));
+    assert_eq!(file.fail_item(RefKind::Asset, "assets/x.png"), Ok(()));
+    assert_eq!(file.fail_item(RefKind::Asset, "assets/x.png"), Ok(()));
+    assert_eq!(file.pending.as_ref().unwrap().replacing.as_ref().unwrap()[0].failed, 2);
+    assert_eq!(file.fail_item(RefKind::Inlay, "assets/x.png"), Err(BaseErr::Conflict), "another kind is another entry");
+    assert_eq!(file.fail_item(RefKind::Asset, "assets/none.png"), Err(BaseErr::Conflict));
+    let mut push = BaseFile::fresh(&folder());
+    push.begin_push(&id('a'), None, 1);
+    for result in [push.commit_pull("s", &[], None), push.uncommit_pull(), push.land_pull().map(|_| ()), push.start_side("side.iris"), push.fail_item(RefKind::Asset, "x")] {
+        assert_eq!(result, Err(BaseErr::Order), "a push pending has no pull phases");
+    }
+}
+
+#[test]
+fn s4b_failed_saturates_instead_of_wrapping() {
+    let mut file = pulling();
+    file.add_replacing(entry("assets/x.png", None, "b")).unwrap();
+    file.commit_pull("st-after", &[], None).unwrap();
+    file.land_pull().unwrap();
+    file.pending.as_mut().unwrap().replacing.as_mut().unwrap()[0].failed = u32::MAX;
+    assert_eq!(file.fail_item(RefKind::Asset, "assets/x.png"), Ok(()));
+    assert_eq!(file.pending.as_ref().unwrap().replacing.as_ref().unwrap()[0].failed, u32::MAX);
+}
+
+#[test]
+fn s4b_add_replacing_ignores_the_failed_count_when_it_compares_and_stores_zero() {
+    let mut file = pulling();
+    file.add_replacing(entry("assets/x.png", Some("a"), "b")).unwrap();
+    file.pending.as_mut().unwrap().replacing.as_mut().unwrap()[0].failed = 2;
+    assert_eq!(file.add_replacing(entry("assets/x.png", Some("a"), "b")), Ok(false), "a retried entry is not a conflict");
+    assert_eq!(file.pending.as_ref().unwrap().replacing.as_ref().unwrap()[0].failed, 2, "and keeps its count");
+    let mut counted = entry("assets/y.png", None, "c");
+    counted.failed = 9;
+    assert_eq!(file.add_replacing(counted), Ok(true));
+    assert_eq!(file.pending.as_ref().unwrap().replacing.as_ref().unwrap()[1].failed, 0, "the page cannot name a count");
+}
+
+/// A record with a base at table generation 1 and a landed pull pending of `t`.
+fn landed_over_a_base(rig: &Rig) -> BaseFile {
+    let check = rig.store.write_table(&RealOps, 1, b"old-table").unwrap();
+    let mut file = pulling();
+    file.base = Some(super::base::BaseInfo {
+        snap_id: id('a').as_str().to_owned(),
+        state: "st-r".to_owned(),
+        manifest_oid: "m-r".to_owned(),
+        lineage: Vec::new(),
+        table_gen: 1,
+        table_check: check,
+    });
+    file.commit_pull("st-after", &ids("ab"), Some("om")).unwrap();
+    file.land_pull().unwrap();
+    rig.store.write(&RealOps, &file).unwrap();
+    file
+}
+
+#[test]
+fn s4b_advance_writes_the_table_then_the_record_and_only_then_removes_the_old_table() {
+    let rig = Rig::new();
+    let mut file = landed_over_a_base(&rig);
+    let ops = LogOps::new();
+    assert_eq!(rig.store.commit_pull_advance(&ops, &mut file, b"new-table"), Ok(id('t')));
+    assert_eq!(ops.events(), vec![format!("rename:{}", rig.table(2)), format!("rename:{}", base_file_name(&folder())), format!("remove:{}", rig.table(1))]);
+    let base = file.base.clone().unwrap();
+    assert_eq!(
+        (base.snap_id.as_str(), base.state.as_str(), base.manifest_oid.as_str(), base.lineage.clone(), base.table_gen, base.table_check.clone()),
+        (id('t').as_str(), "st-after", "m-t", ids("ab"), 2, table_check_of(b"new-table")),
+        "the state comes from the pending, never from a caller"
+    );
+    assert!(file.pending.is_none());
+    assert_eq!(rig.read_file(), file, "the record on disk is the one in memory");
+    assert_eq!(fs::read(rig.path(&rig.table(2))).unwrap(), b"new-table");
+    assert!(!rig.path(&rig.table(1)).exists());
+}
+
+#[test]
+fn s4b_advance_a_table_that_cannot_be_made_durable_leaves_the_record_and_the_old_table() {
+    let rig = Rig::new();
+    let mut file = landed_over_a_base(&rig);
+    let before = file.clone();
+    let on_disk = fs::read(rig.path(&base_file_name(&folder()))).unwrap();
+    let ops = LogOps::new();
+    ops.fail_renames_ending(".table");
+    assert_eq!(rig.store.commit_pull_advance(&ops, &mut file, b"new-table"), Err(BaseErr::Io));
+    assert_eq!(file, before);
+    assert_eq!(fs::read(rig.path(&base_file_name(&folder()))).unwrap(), on_disk, "no record write before the table is durable");
+    assert!(ops.renamed().is_empty() && rig.path(&rig.table(1)).exists());
+}
+
+#[test]
+fn s4b_advance_a_record_write_that_fails_keeps_the_pending_and_the_old_table() {
+    let rig = Rig::new();
+    let mut file = landed_over_a_base(&rig);
+    let before = file.clone();
+    let on_disk = fs::read(rig.path(&base_file_name(&folder()))).unwrap();
+    let ops = LogOps::new();
+    ops.fail_renames_ending(".json");
+    assert_eq!(rig.store.commit_pull_advance(&ops, &mut file, b"new-table"), Err(BaseErr::Io));
+    assert_eq!(file, before);
+    assert_eq!(fs::read(rig.path(&base_file_name(&folder()))).unwrap(), on_disk);
+    assert!(rig.path(&rig.table(1)).exists(), "the old table goes only after the record names the new one");
+    assert!(!ops.events().contains(&format!("remove:{}", rig.table(1))));
+}
+
+#[test]
+fn s4b_advance_refuses_what_it_cannot_adopt_and_writes_no_table() {
+    let rig = Rig::new();
+    let landed = landed_over_a_base(&rig);
+    let listing = rig.names();
+    let refused = |label: &str, mut file: BaseFile, want: BaseErr| {
+        let before = file.clone();
+        assert_eq!(rig.store.commit_pull_advance(&RealOps, &mut file, b"t"), Err(want), "{label}");
+        assert_eq!(file, before, "{label}");
+        assert_eq!(rig.names(), listing, "{label}: no table file written");
+    };
+    let mut not_landed = landed.clone();
+    not_landed.pending.as_mut().unwrap().landed = Some(false);
+    refused("not landed", not_landed, BaseErr::Order);
+    let mut no_state = landed.clone();
+    no_state.pending.as_mut().unwrap().base_state = None;
+    refused("no baseState", no_state, BaseErr::Conflict);
+    let mut no_lineage = landed.clone();
+    no_lineage.pending.as_mut().unwrap().lineage = None;
+    refused("no lineage", no_lineage, BaseErr::Conflict);
+    let mut failed_root = landed.clone();
+    failed_root.mark_verify_failed(&id('t'));
+    refused("the target is verify-failed", failed_root, BaseErr::Order);
+    let mut push = BaseFile::fresh(&folder());
+    push.begin_push(&id('a'), None, 1);
+    refused("a push pending", push, BaseErr::Order);
+    refused("no pending", BaseFile::fresh(&folder()), BaseErr::Order);
 }

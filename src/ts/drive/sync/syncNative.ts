@@ -228,6 +228,19 @@ export interface PullBeginBody {
     readonly pre: PullPre
 }
 
+/** What the commit adopts as the base, written with `committing` in one record write (N16): the state digest, the lineage and the staged omitted-units list (`null`: none). */
+export interface PullCommitting {
+    readonly baseState: string
+    readonly lineage: readonly string[]
+    readonly omittedList: string | null
+}
+
+/** The (kind, ref) of an item the pull replaces; `pull_item_failed` counts a failure on its entry (N20). */
+export interface PullItem {
+    readonly kind: PullRefKind
+    readonly ref: string
+}
+
 /** `locate` per oid: where an index entry says it is, or that it is not there or only in locations already known bad. */
 export type LocateReply =
     | { readonly status: 'ok', readonly oid: Uint8Array, readonly kind: number, readonly plainLen: number, readonly len: number }
@@ -304,6 +317,19 @@ export interface SyncSessionNative {
     pullDrop(token: number): Promise<void>
     pullFree(token: number): Promise<PullFree>
     pullProbeKeys(token: number, keys: readonly string[]): Promise<ProbeAnswer[]>
+    // ---- the pull's commit (#410 S4b); each is one durable record write, or none where it says so
+    /** N16: `committing` and the three members the base advance adopts. */
+    pullCommitting(token: number, body: PullCommitting): Promise<void>
+    /** N17: a commit that did not happen is undone and its members cleared. */
+    pullUncommit(token: number): Promise<void>
+    /** N18: the commit is durable; an already landed pull answers ok and writes nothing. */
+    pullLanded(token: number): Promise<void>
+    /** N19: the side whose write begins, durable before it does. */
+    pullSideStarted(token: number, id: string): Promise<void>
+    /** N20: one more failed write of an item the pull names. */
+    pullItemFailed(token: number, item: PullItem): Promise<void>
+    /** N21: the landed pull becomes the base; `table` is the new base's table bytes. */
+    pullAdvance(token: number, table: Uint8Array): Promise<void>
 }
 
 // ---------------------------------------------------------------- wire codecs
@@ -509,6 +535,21 @@ export function encodePullBegin(body: PullBeginBody): Uint8Array {
 /** The JSON body of `pull_add_replacing`. */
 export function encodePullReplacing(entry: PullReplacing): Uint8Array {
     return UTF8.encode(JSON.stringify({ ref: entry.ref, kind: entry.kind, preOid: entry.preOid, targetOid: entry.targetOid }))
+}
+
+/** The JSON body of `pull_committing`: exactly the three members Rust takes. */
+export function encodePullCommitting(body: PullCommitting): Uint8Array {
+    return UTF8.encode(JSON.stringify({ baseState: body.baseState, lineage: body.lineage, omittedList: body.omittedList }))
+}
+
+/** The JSON body of `pull_side_started`. */
+export function encodePullSide(id: string): Uint8Array {
+    return UTF8.encode(JSON.stringify({ id }))
+}
+
+/** The JSON body of `pull_item_failed`. */
+export function encodePullItem(item: PullItem): Uint8Array {
+    return UTF8.encode(JSON.stringify({ kind: item.kind, ref: item.ref }))
 }
 
 /** `keyLen u32le | key` per key, in order. */
@@ -745,6 +786,12 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     },
     pullAddReplacing: (token, entry) => rawVoid('sync_folder_pull_add_replacing', token, encodePullReplacing(entry)),
     pullDrop: token => command(() => invoke<void>('sync_folder_pull_drop', { token })),
+    pullCommitting: (token, body) => rawVoid('sync_folder_pull_committing', token, encodePullCommitting(body)),
+    pullUncommit: token => command(() => invoke<void>('sync_folder_pull_uncommit', { token })),
+    pullLanded: token => command(() => invoke<void>('sync_folder_pull_landed', { token })),
+    pullSideStarted: (token, id) => rawVoid('sync_folder_pull_side_started', token, encodePullSide(id)),
+    pullItemFailed: (token, item) => rawVoid('sync_folder_pull_item_failed', token, encodePullItem(item)),
+    pullAdvance: (token, table) => rawVoid('sync_folder_pull_advance', token, table),
     pullFree: async token => pullFreeOf(await command(() => invoke<unknown>('sync_folder_pull_free', { token }))),
     pullProbeKeys: async (token, keys) => {
         const out: ProbeAnswer[] = []

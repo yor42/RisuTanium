@@ -22,6 +22,11 @@ export interface BaseInfoSummary {
     readonly tableCheck: string
 }
 
+/** An item the pull replaces, with the failed writes the recovery counted for it (N20). */
+export interface PullReplacingState extends PullReplacing {
+    readonly failed: number
+}
+
 export interface PendingSummary {
     readonly kind: string
     readonly snapId: string | null
@@ -32,13 +37,17 @@ export interface PendingSummary {
     readonly tableGen: number | null
     readonly tableCheck: string | null
     readonly baseState: string | null
-    /** The members of a pending pull (N14); a push pending holds none of them: `null`, an empty list and `false`. */
+    /** The members of a pending pull (N14); a push pending holds none of them: `null`, an empty list, `false` and no side, lineage or list. */
     readonly target: PullTarget | null
     readonly pre: PullPre | null
-    readonly replacing: readonly PullReplacing[]
+    readonly replacing: readonly PullReplacingState[]
     readonly committing: boolean
     readonly landed: boolean
-    readonly sideStarted: boolean
+    /** The side whose write began (N19), `null` while none did; `sideStarted: true` is no reading, the record is damaged. */
+    readonly sideStarted: string | null
+    /** What `pull_committing` (N16) recorded for the base advance: the lineage and the staged omitted-units list; `null` while none. */
+    readonly lineage: readonly string[] | null
+    readonly omittedList: string | null
 }
 
 export interface BaseSummary {
@@ -58,6 +67,8 @@ export type BaseRead =
         /** The table file's bytes; empty unless `table` is `ok`. */
         readonly tableBytes: Uint8Array
     }
+
+const UTF8 = new TextEncoder()
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -130,22 +141,55 @@ function parsePre(value: unknown): PullPre | null | undefined {
     return { state: value.state, manifestOid: value.manifestOid, baseSeq: value.baseSeq, sides, omitted: omitted as PullOmitted[] }
 }
 
-function parseReplacing(value: unknown): readonly PullReplacing[] | undefined {
+const U32_MAX = 0xffffffff
+const REF_CAP = 1024
+const LINEAGE_CAP = 256
+const TOKEN = /^[A-Za-z0-9_-]{1,128}$/
+
+function parseReplacing(value: unknown): readonly PullReplacingState[] | undefined {
     if (value === undefined || value === null) {
         return []
     }
     if (!Array.isArray(value)) {
         return undefined
     }
-    const out: PullReplacing[] = []
+    const out: PullReplacingState[] = []
     for (const item of value) {
         if (!isRecord(item) || typeof item.ref !== 'string' || typeof item.kind !== 'string' || !REF_KINDS.has(item.kind)
             || typeof item.targetOid !== 'string' || !oidOrNull(item.preOid)) {
             return undefined
         }
-        out.push({ ref: item.ref, kind: item.kind as PullRefKind, preOid: item.preOid ?? null, targetOid: item.targetOid })
+        // `failed` is absent at zero; a count is a u32, as Rust holds it.
+        const failed = item.failed === undefined ? 0 : count(item.failed) && item.failed <= U32_MAX ? item.failed : undefined
+        if (failed === undefined) {
+            return undefined
+        }
+        out.push({ ref: item.ref, kind: item.kind as PullRefKind, preOid: item.preOid ?? null, targetOid: item.targetOid, failed })
     }
     return out
+}
+
+/** `sideStarted`: absent, `null` and `false` (S4a's form) are no side, a string of 1 to 1,024 bytes is the side id; `true` and any other value do not read. */
+function parseSide(value: unknown): string | null | undefined {
+    if (value === undefined || value === null || value === false) {
+        return null
+    }
+    return typeof value === 'string' && value.length > 0 && UTF8.encode(value).length <= REF_CAP ? value : undefined
+}
+
+function parseLineage(value: unknown): readonly string[] | null | undefined {
+    if (value === undefined || value === null) {
+        return null
+    }
+    const ids = strings(value)
+    return ids !== null && ids.length <= LINEAGE_CAP && ids.every(isId26) ? ids : undefined
+}
+
+function parseOmittedList(value: unknown): string | null | undefined {
+    if (value === undefined || value === null) {
+        return null
+    }
+    return typeof value === 'string' && TOKEN.test(value) ? value : undefined
 }
 
 function flag(value: unknown): boolean | undefined {
@@ -170,8 +214,11 @@ function parsePending(value: unknown): PendingSummary | null | undefined {
     const replacing = parseReplacing(value.replacing)
     const committing = flag(value.committing)
     const landed = flag(value.landed)
-    const sideStarted = flag(value.sideStarted)
-    if (target === undefined || pre === undefined || replacing === undefined || committing === undefined || landed === undefined || sideStarted === undefined) {
+    const sideStarted = parseSide(value.sideStarted)
+    const lineage = parseLineage(value.lineage)
+    const omittedList = parseOmittedList(value.omittedList)
+    if (target === undefined || pre === undefined || replacing === undefined || committing === undefined || landed === undefined
+        || sideStarted === undefined || lineage === undefined || omittedList === undefined) {
         return undefined
     }
     return {
@@ -189,6 +236,8 @@ function parsePending(value: unknown): PendingSummary | null | undefined {
         committing,
         landed,
         sideStarted,
+        lineage,
+        omittedList,
     }
 }
 

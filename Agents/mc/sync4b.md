@@ -55,3 +55,10 @@ Kind: scope cut
 - Ruling: one PR, three commits, each with its own Gate 2: S4b-1 native (about 1,650 lines), S4b-D the power-cut safety layer (Rust flush command, record flag, write-set module and their tests, about 1,600), S4b-2 the TS sync steps (about 5,200). Amends MC-15733; passing 1.5x of a commit's new estimate (2,475 / 2,400 / 7,800) stops and asks.
 - Cause: Gate 1 r2 G2-1 required flushing the pull's whole write set before the base advance.
 - Rejected: two commits at about 2,800 / 5,650; two PRs.
+
+### MC-15737 — #2584: commit S4b-1 continues at about 2,540 lines, past its 2,475 trigger, 2026-12-24
+
+Kind: scope cut
+
+- Ruling: S4b-1 (native pull commands N16-N21 and their TS mirrors) goes to Gate 2 at 2,538 added lines (about 530 production; the rest tests, the fake and 308 lines of generated vectors), about 2.6% past MC-15736's trigger. The S4b-D and S4b-2 triggers (2,400 / 7,800) are unchanged.
+- Rejected: trimming test rows before Gate 2; pausing S4b to rethink scope.

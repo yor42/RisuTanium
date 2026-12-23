@@ -162,11 +162,34 @@ describe('S3-SESSION (page half)', () => {
         const native = await world()
         await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
         const serial = serialNative(native)
-        for (const name of ['locate', 'leafHead', 'stageObjects', 'stageRead', 'pullBegin', 'pullAddReplacing', 'pullDrop', 'pullFree', 'pullProbeKeys'] as const) {
+        for (const name of [
+            'locate', 'leafHead', 'stageObjects', 'stageRead', 'pullBegin', 'pullAddReplacing', 'pullDrop', 'pullFree', 'pullProbeKeys',
+            'pullCommitting', 'pullUncommit', 'pullLanded', 'pullSideStarted', 'pullItemFailed', 'pullAdvance',
+        ] as const) {
             expect(typeof serial[name], name).toBe('function')
         }
         await expect(serial.locate(1, [])).resolves.toEqual([])
         expect(native.log).toContain('locate')
+    })
+
+    test('S4b-1: the six commit commands run through the session one at a time, in call order, and each reaches the native', async () => {
+        const native = await world()
+        await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
+        await native.pullBegin(1, { snapId: 't'.repeat(26), target: { state: 'st-t', manifestOid: 'm-t' }, pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] } })
+        await native.pullAddReplacing(1, { ref: 'assets/a.png', kind: 'asset', preOid: null, targetOid: 'tgt' })
+        native.log.length = 0
+        const serial = serialNative(native)
+        await Promise.all([
+            serial.pullCommitting(1, { baseState: 'st-new', lineage: ['c'.repeat(26)], omittedList: null }),
+            serial.pullUncommit(1),
+            serial.pullCommitting(1, { baseState: 'st-new', lineage: ['c'.repeat(26)], omittedList: null }),
+            serial.pullLanded(1),
+            serial.pullSideStarted(1, 'side.iris'),
+            serial.pullItemFailed(1, { kind: 'asset', ref: 'assets/a.png' }),
+            serial.pullAdvance(1, Uint8Array.of(1, 2, 3)),
+        ])
+        expect(native.overlapped).toBe(false)
+        expect(native.log).toEqual(['pullCommitting', 'pullUncommit', 'pullCommitting', 'pullLanded', 'pullSideStarted', 'pullItemFailed', 'pullAdvance'])
     })
 
     test('a call after a failed one still runs', async () => {

@@ -6,6 +6,10 @@
 //!   pull pending names go, and the record is written once.
 //! - `pull_add_replacing` and `pull_drop` stop on a newer record or view before they touch
 //!   anything. `pull_drop` writes the cleared record before it deletes the stage.
+//! - `pull_committing`, `pull_uncommit`, `pull_landed`, `pull_side_started`, `pull_item_failed` and
+//!   `pull_advance` move the pending pull through its commit (#410 S4b): each is at most one durable
+//!   record write after the same stale-record stop (`pull_landed` on a pull already landed writes
+//!   nothing), and `pull_advance` makes the table file durable first.
 //! - `stage_objects` copies verified envelopes into the stage of one snapshot and
 //!   `stage_read` answers one authenticated chunk of a staged copy.
 //! - `pull_free` answers the free bytes of the two file systems a pull writes to.
@@ -24,7 +28,7 @@ use std::sync::atomic::Ordering;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
-use super::base::{BaseFile, BaseState, PullPre, PullTarget, Replacing};
+use super::base::{ids_valid, is_token, side_id_valid, BaseErr, BaseFile, BaseState, PullPre, PullTarget, RefKind, Replacing, LINEAGE_CAP, TABLE_READ_CAP};
 use super::envelope::{Entry, ObjKeys};
 use super::ids::{Id32, ID32_LEN};
 use super::push::{asset_path, AssetEnv, KEY_CAP};
@@ -169,6 +173,116 @@ pub(crate) fn run_pull_drop<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Resul
         let session = lease.session();
         remove_stage(session.store().dir(), session.folder_id(), &snap);
     }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- the commit commands (S4b)
+
+/// Edits the pull pending of the stored record and writes it durably when `edit` answers that it changed something.
+/// A record or view that stops comes first and writes nothing; no record at all is `order`.
+fn edit_pull<O: FileOps>(lease: &mut Lease<'_>, ops: &O, edit: impl FnOnce(&mut BaseFile) -> Result<bool, BaseErr>) -> Result<(), SessionCode> {
+    let Some(file) = stop_stale(lease, ops)? else {
+        return Err(SessionCode::Order);
+    };
+    let mut next = file;
+    if edit(&mut next).map_err(SessionCode::from)? {
+        write_record(lease, ops, next)?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct CommittingBody {
+    base_state: String,
+    lineage: Vec<String>,
+    omitted_list: Option<String>,
+}
+
+/// `pull_committing` (N16): one durable write sets `committing` and the three members the base advance adopts, the
+/// state digest, the lineage and the staged omitted-units list (`null`: none). Body not JSON, a `baseState` that is
+/// no token, a lineage over `LINEAGE_CAP` or with a bad id, an `omittedList` that is neither null nor a token, or any
+/// unknown member: `bad-request`, nothing written. A record or view that stops comes next; then no pull pending, a
+/// committing one and a landed one are `order`.
+pub(crate) fn run_pull_committing<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    let body: CommittingBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    if !is_token(&body.base_state) || !ids_valid(&body.lineage, LINEAGE_CAP) || !body.omitted_list.as_deref().map_or(true, is_token) {
+        return Err(SessionCode::BadRequest);
+    }
+    edit_pull(lease, ops, |file| file.commit_pull(&body.base_state, &body.lineage, body.omitted_list.as_deref()).map(|()| true))
+}
+
+/// `pull_uncommit` (N17): a commit that did not happen is undone in one durable write, the members cleared.
+/// Not committing, landed, or no pull pending: `order`.
+pub(crate) fn run_pull_uncommit<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    edit_pull(lease, ops, |file| file.uncommit_pull().map(|()| true))
+}
+
+/// `pull_landed` (N18): the commit is durable. An already landed pull answers ok and writes nothing; a pull that is
+/// not committing, or no pull pending, is `order`.
+pub(crate) fn run_pull_landed<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    edit_pull(lease, ops, BaseFile::land_pull)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SideBody {
+    id: String,
+}
+
+/// `pull_side_started` (N19): `sideStarted` names the side about to be written, durably. An id that is empty or over
+/// `REF_CAP` is `bad-request`; a pull that is not landed is `order`.
+pub(crate) fn run_pull_side_started<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    let body: SideBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    if !side_id_valid(&body.id) {
+        return Err(SessionCode::BadRequest);
+    }
+    edit_pull(lease, ops, |file| file.start_side(&body.id).map(|()| true))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemBody {
+    kind: RefKind,
+    #[serde(rename = "ref")]
+    reference: String,
+}
+
+/// `pull_item_failed` (N20): one more failure counted on the `replacing` entry of (kind, ref), saturating. A pull that
+/// is not landed is `order`; an entry the record does not hold is `internal`, and none is made.
+pub(crate) fn run_pull_item_failed<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    let body: ItemBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    edit_pull(lease, ops, |file| file.fail_item(body.kind, &body.reference).map(|()| true))
+}
+
+/// `pull_advance` (N21): the body is the table bytes. A landed pull becomes the base: the table file (the next
+/// generation) is durable first, then one record write names it with the state, manifest and lineage the pending
+/// holds and clears the pending, then the stage goes and the old generation with it. An empty table or one over
+/// `TABLE_READ_CAP` is `bad-request`. A pull that is not landed (or a verify-failed snapId) is `order`; a landed pull
+/// with no `baseState` or `lineage` is `internal`; both write nothing, not even a table file.
+pub(crate) fn run_pull_advance<O: FileOps>(lease: &mut Lease<'_>, ops: &O, table: &[u8]) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    if table.is_empty() || table.len() > TABLE_READ_CAP {
+        return Err(SessionCode::BadRequest);
+    }
+    let Some(file) = stop_stale(lease, ops)? else {
+        return Err(SessionCode::Order);
+    };
+    let mut next = file;
+    let snap = {
+        let parts = lease.session_mut().push_parts();
+        let snap = parts.store.commit_pull_advance(ops, &mut next, table).map_err(SessionCode::from)?;
+        *parts.base = Some(BaseState::Ok(next));
+        *parts.dirty = false;
+        snap
+    };
+    let session = lease.session();
+    remove_stage(session.store().dir(), session.folder_id(), &snap);
     Ok(())
 }
 
@@ -615,6 +729,110 @@ pub(crate) async fn sync_folder_pull_drop(app: AppHandle, token: u64) -> Result<
         let sessions = app.state::<SessionState>();
         let mut lease = sessions.lease(token)?;
         run_pull_drop(&mut lease, &crate::durable_write::RealOps)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Starts the commit of a pull: `committing` and the members the base advance adopts, in one record write.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_committing(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_committing(&mut lease, &crate::durable_write::RealOps, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Undoes a commit that did not happen.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_uncommit(app: AppHandle, token: u64) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_uncommit(&mut lease, &crate::durable_write::RealOps)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Marks the commit durable.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_landed(app: AppHandle, token: u64) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_landed(&mut lease, &crate::durable_write::RealOps)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Names the side about to be written.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_side_started(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_side_started(&mut lease, &crate::durable_write::RealOps, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Counts one failed write of a replacing item.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_item_failed(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_item_failed(&mut lease, &crate::durable_write::RealOps, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Adopts the landed pull as the base: the body is the table bytes.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_advance(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_advance(&mut lease, &crate::durable_write::RealOps, &body)
     })
     .await
     .map_err(|_| failed(SessionCode::Io))?

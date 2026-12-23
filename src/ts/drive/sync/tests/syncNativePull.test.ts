@@ -10,10 +10,11 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 const invoke = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
+import { sha256 } from '@noble/hashes/sha2.js'
 import { id32ToText } from '../objectIds'
 import { FakeSyncNative } from './syncNativeFake'
 import {
-    decodeLocates, decodeStageRead, encodeProbeKeys, encodePullBegin, encodePullReplacing, encodeSnapOids, encodeStageRead, KEY_CAP, PROBE_BODY_CAP, PROBE_MAX_KEYS, probeKeyViolation,
+    decodeLocates, decodeStageRead, encodeProbeKeys, encodePullBegin, encodePullCommitting, encodePullReplacing, encodeSnapOids, encodeStageRead, KEY_CAP, PROBE_BODY_CAP, PROBE_MAX_KEYS, probeKeyViolation,
     PULL_OID_BATCH, SyncNativeError, tauriSyncSessionNative, type PullBeginBody,
 } from '../syncNative'
 
@@ -518,5 +519,261 @@ describe('the fake mirrors of N7, N8 and N12 (guard; the native halves are Rust\
         fake.folders.write('assets/f.png')
         fake.folders.cannotHold('assets/long.png')
         expect(await fake.pullProbeKeys(token, ['assets/p', 'assets/f.png', 'assets/n.png', 'assets/f.png/x.png', 'assets/long.png'])).toEqual(['folder', 'file', 'absent', 'cannot-hold', 'cannot-hold'])
+    })
+})
+
+describe('S4b-1 (wrapper half): the commit commands send what Rust takes and pass its codes on (guard; no native behaviour proven)', () => {
+    const committing = { baseState: 'st-new', lineage: ['c'.repeat(26)], omittedList: 'om-2' }
+    const json = (call: Call): unknown => JSON.parse(new TextDecoder().decode(call.body as Uint8Array))
+    const token = { 'x-risu-token': String(TOKEN) }
+
+    test('pull_committing sends exactly baseState, lineage and omittedList as a JSON body with the token', async () => {
+        answer = () => undefined
+        await tauriSyncSessionNative.pullCommitting(TOKEN, committing)
+        await tauriSyncSessionNative.pullCommitting(TOKEN, { ...committing, omittedList: null })
+        expect(calls[0]).toMatchObject({ name: 'sync_folder_pull_committing', headers: token })
+        expect(json(calls[0])).toEqual(committing)
+        expect(json(calls[1])).toEqual({ ...committing, omittedList: null })
+        expect(encodePullCommitting({ ...committing, extra: 1 } as typeof committing)).toEqual(encodePullCommitting(committing))
+    })
+
+    test('pull_uncommit and pull_landed carry the token alone, like pull_drop', async () => {
+        answer = () => undefined
+        await tauriSyncSessionNative.pullUncommit(TOKEN)
+        await tauriSyncSessionNative.pullLanded(TOKEN)
+        expect(calls.map(call => ({ name: call.name, body: call.body }))).toEqual([
+            { name: 'sync_folder_pull_uncommit', body: { token: TOKEN } },
+            { name: 'sync_folder_pull_landed', body: { token: TOKEN } },
+        ])
+    })
+
+    test('pull_side_started sends the side id, pull_item_failed the kind and ref, pull_advance the table bytes untouched', async () => {
+        answer = () => undefined
+        const table = Uint8Array.of(9, 8, 7)
+        await tauriSyncSessionNative.pullSideStarted(TOKEN, 'side.iris')
+        await tauriSyncSessionNative.pullItemFailed(TOKEN, { kind: 'inlay', ref: 'i1.png' })
+        await tauriSyncSessionNative.pullAdvance(TOKEN, table)
+        expect(calls.map(call => call.name)).toEqual(['sync_folder_pull_side_started', 'sync_folder_pull_item_failed', 'sync_folder_pull_advance'])
+        for (const call of calls) {
+            expect(call.headers).toEqual(token)
+        }
+        expect(json(calls[0])).toEqual({ id: 'side.iris' })
+        expect(json(calls[1])).toEqual({ kind: 'inlay', ref: 'i1.png' })
+        expect(calls[2].body).toEqual(table)
+    })
+
+    test('every wire code Rust lists for these commands passes through as a SyncNativeError of that code', async () => {
+        const runs: readonly (readonly [string, () => Promise<unknown>])[] = [
+            ['pullCommitting', () => tauriSyncSessionNative.pullCommitting(TOKEN, committing)],
+            ['pullUncommit', () => tauriSyncSessionNative.pullUncommit(TOKEN)],
+            ['pullLanded', () => tauriSyncSessionNative.pullLanded(TOKEN)],
+            ['pullSideStarted', () => tauriSyncSessionNative.pullSideStarted(TOKEN, 'side.iris')],
+            ['pullItemFailed', () => tauriSyncSessionNative.pullItemFailed(TOKEN, { kind: 'asset', ref: 'a' })],
+            ['pullAdvance', () => tauriSyncSessionNative.pullAdvance(TOKEN, Uint8Array.of(1))],
+        ]
+        for (const [name, run] of runs) {
+            for (const code of ['order', 'internal', 'bad-request', 'io', 'newer', 'base-damaged', 'session-gone', 'busy']) {
+                answer = () => {
+                    throw code
+                }
+                expect(await rejected(run), `${name} ${code}`).toBe(code)
+            }
+        }
+    })
+})
+
+describe('S4b-1: the fake mirrors of N16-N21 follow Rust\'s rules (guard; each branch is a mutant of the fake, and the shared vectors bind them)', () => {
+    const PULL: PullBeginBody = { snapId: SNAP, target: { state: 'st-t', manifestOid: 'm-t' }, pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] } }
+    const COMMIT = { baseState: 'st-new', lineage: ['c'.repeat(26)], omittedList: 'om-2' }
+    const ENTRY = { ref: 'assets/a.png', kind: 'asset', preOid: null, targetOid: 'tgt' } as const
+    const hexOf = (bytes: Uint8Array): string => Array.from(sha256(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
+
+    async function pulling(): Promise<{ fake: FakeSyncNative, token: number }> {
+        const fake = new FakeSyncNative('f'.repeat(26))
+        const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        fake.setBase('a'.repeat(26), 'st-a', Uint8Array.of(1), 1)
+        await fake.pullBegin(token, PULL)
+        await fake.pullAddReplacing(token, ENTRY)
+        return { fake, token }
+    }
+    async function landed(): Promise<{ fake: FakeSyncNative, token: number }> {
+        const world = await pulling()
+        await world.fake.pullCommitting(world.token, COMMIT)
+        await world.fake.pullLanded(world.token)
+        return world
+    }
+    const snapshot = (fake: FakeSyncNative): string => JSON.stringify(fake.record)
+
+    test('N16: once, on a pull pending that neither commits nor landed; the three members are written, a null omittedList writes none', async () => {
+        const { fake, token } = await pulling()
+        await fake.pullCommitting(token, { ...COMMIT, omittedList: null })
+        expect(fake.record?.pending).toMatchObject({ committing: true, baseState: 'st-new', lineage: COMMIT.lineage })
+        expect(fake.record?.pending?.omittedList).toBeUndefined()
+        expect(await rejected(() => fake.pullCommitting(token, COMMIT))).toBe('order')
+        await fake.pullUncommit(token)
+        await fake.pullCommitting(token, COMMIT)
+        expect(fake.record?.pending?.omittedList).toBe('om-2')
+        const empty = new FakeSyncNative('f'.repeat(26))
+        const open = await empty.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        expect(await rejected(() => empty.pullCommitting(open.token, COMMIT))).toBe('order')
+        await empty.pushBegin(open.token, 'p'.repeat(26))
+        expect(await rejected(() => empty.pullCommitting(open.token, COMMIT))).toBe('order')
+        const hand = await pulling()
+        hand.fake.record!.pending!.landed = true
+        expect(await rejected(() => hand.fake.pullCommitting(hand.token, COMMIT))).toBe('order')
+    })
+
+    test('N16: a body Rust refuses is bad-request and writes nothing, before the record is looked at', async () => {
+        const { fake, token } = await pulling()
+        const before = snapshot(fake)
+        for (const bad of [
+            { ...COMMIT, baseState: '' }, { ...COMMIT, baseState: 'a b' }, { ...COMMIT, baseState: 'a'.repeat(129) },
+            { ...COMMIT, lineage: ['x'] }, { ...COMMIT, lineage: Array.from({ length: 257 }, () => 'c'.repeat(26)) },
+            { ...COMMIT, omittedList: '' }, { ...COMMIT, omittedList: 'a b' },
+        ]) {
+            expect(await rejected(() => fake.pullCommitting(token, bad)), JSON.stringify(bad).slice(0, 50)).toBe('bad-request')
+        }
+        expect(snapshot(fake)).toBe(before)
+        fake.recordDamaged = true
+        expect(await rejected(() => fake.pullCommitting(token, { ...COMMIT, baseState: '' }))).toBe('bad-request')
+        expect(await rejected(() => fake.pullCommitting(token, COMMIT))).toBe('base-damaged')
+    })
+
+    test('N17: undoes a commit that is not landed and clears all three members; anything else is order', async () => {
+        const { fake, token } = await pulling()
+        expect(await rejected(() => fake.pullUncommit(token))).toBe('order')
+        await fake.pullCommitting(token, COMMIT)
+        await fake.pullUncommit(token)
+        const pending = fake.record?.pending
+        expect(pending).toMatchObject({ committing: false, baseState: null })
+        expect(pending?.lineage).toBeUndefined()
+        expect(pending?.omittedList).toBeUndefined()
+        const done = await landed()
+        expect(await rejected(() => done.fake.pullUncommit(done.token))).toBe('order')
+    })
+
+    test('N18: lands a committing pull, an already landed one answers ok and changes nothing, a pull not committing is order', async () => {
+        const { fake, token } = await pulling()
+        expect(await rejected(() => fake.pullLanded(token))).toBe('order')
+        await fake.pullCommitting(token, COMMIT)
+        await fake.pullLanded(token)
+        expect(fake.record?.pending?.landed).toBe(true)
+        const before = snapshot(fake)
+        await fake.pullLanded(token)
+        expect(snapshot(fake)).toBe(before)
+    })
+
+    test('N19: names the side once landed; not landed is order, an empty or over-long id is bad-request', async () => {
+        const { fake, token } = await pulling()
+        expect(await rejected(() => fake.pullSideStarted(token, 'side.iris'))).toBe('order')
+        const done = await landed()
+        for (const bad of ['', 'x'.repeat(1025)]) {
+            expect(await rejected(() => done.fake.pullSideStarted(done.token, bad)), bad.length.toString()).toBe('bad-request')
+        }
+        await done.fake.pullSideStarted(done.token, 'side.iris')
+        expect(done.fake.record?.pending?.sideStarted).toBe('side.iris')
+        await done.fake.pullSideStarted(done.token, 'side.search')
+        expect(done.fake.record?.pending?.sideStarted).toBe('side.search')
+    })
+
+    test('N20: counts one failure on the entry of (kind, ref), saturating; no entry is internal and makes none; not landed is order', async () => {
+        const { fake, token } = await pulling()
+        expect(await rejected(() => fake.pullItemFailed(token, { kind: 'asset', ref: ENTRY.ref }))).toBe('order')
+        const done = await landed()
+        const before = snapshot(done.fake)
+        expect(await rejected(() => done.fake.pullItemFailed(done.token, { kind: 'asset', ref: 'assets/none.png' }))).toBe('internal')
+        expect(await rejected(() => done.fake.pullItemFailed(done.token, { kind: 'inlay', ref: ENTRY.ref }))).toBe('internal')
+        expect(snapshot(done.fake)).toBe(before)
+        await done.fake.pullItemFailed(done.token, { kind: 'asset', ref: ENTRY.ref })
+        await done.fake.pullItemFailed(done.token, { kind: 'asset', ref: ENTRY.ref })
+        expect(done.fake.record?.pending?.replacing).toEqual([{ ...ENTRY, failed: 2 }])
+        await done.fake.pullAddReplacing(done.token, { ...ENTRY, kind: 'inlay' })
+        await done.fake.pullItemFailed(done.token, { kind: 'inlay', ref: ENTRY.ref })
+        expect(done.fake.record?.pending?.replacing?.map(item => [item.kind, item.failed])).toEqual([['asset', 2], ['inlay', 1]])
+        const entry = done.fake.record!.pending!.replacing![0]
+        entry.failed = 4294967295
+        await done.fake.pullItemFailed(done.token, { kind: 'asset', ref: ENTRY.ref })
+        expect(entry.failed).toBe(4294967295)
+    })
+
+    test('N20: a retried add of a counted entry is not a conflict and leaves the count', async () => {
+        const done = await landed()
+        await done.fake.pullItemFailed(done.token, { kind: 'asset', ref: ENTRY.ref })
+        await done.fake.pullAddReplacing(done.token, ENTRY)
+        expect(done.fake.record?.pending?.replacing?.[0].failed).toBe(1)
+        expect(await rejected(() => done.fake.pullAddReplacing(done.token, { ...ENTRY, targetOid: 'other' }))).toBe('internal')
+    })
+
+    test('N21: the landed pull becomes the base with the pending\'s state and lineage and the target\'s manifest, a new table generation named by its SHA-256, the old one and the stage gone', async () => {
+        const { fake, token } = await landed()
+        const table = new TextEncoder().encode('table-v2')
+        await fake.pullAdvance(token, table)
+        expect(fake.record?.base).toEqual({
+            snapId: SNAP, state: 'st-new', manifestOid: 'm-t', lineage: COMMIT.lineage, tableGen: 2, tableCheck: hexOf(table),
+        })
+        expect(fake.record?.pending).toBeNull()
+        expect([...fake.tables.keys()]).toEqual([2])
+        expect(fake.tables.get(2)).toEqual(table)
+        expect(fake.stageDirs.size).toBe(0)
+        const read = await fake.baseRead(token)
+        expect(read).toMatchObject({ status: 'ok', summary: { table: 'ok' }, table })
+    })
+
+    test('N21: not landed, a verify-failed snapId, an empty table and a landed pull with no baseState or lineage write nothing', async () => {
+        const { fake, token } = await pulling()
+        fake.stageDirs.set(SNAP, new Map())
+        expect(await rejected(() => fake.pullAdvance(token, Uint8Array.of(1)))).toBe('order')
+        await fake.pullCommitting(token, COMMIT)
+        expect(await rejected(() => fake.pullAdvance(token, Uint8Array.of(1)))).toBe('order')
+        await fake.pullLanded(token)
+        expect(await rejected(() => fake.pullAdvance(token, new Uint8Array(0)))).toBe('bad-request')
+        fake.record!.verifyFailed.push(SNAP)
+        expect(await rejected(() => fake.pullAdvance(token, Uint8Array.of(1)))).toBe('order')
+        fake.record!.verifyFailed.length = 0
+        const pending = fake.record!.pending!
+        pending.baseState = null
+        expect(await rejected(() => fake.pullAdvance(token, Uint8Array.of(1)))).toBe('internal')
+        pending.baseState = 'st-new'
+        delete pending.lineage
+        expect(await rejected(() => fake.pullAdvance(token, Uint8Array.of(1)))).toBe('internal')
+        expect([...fake.tables.keys()]).toEqual([1])
+        expect(fake.stageDirs.has(SNAP)).toBe(true)
+        expect(fake.record?.base?.tableGen).toBe(1)
+    })
+
+    test('every new command stops on a newer or unreadable record and a newer view before anything is written, and needs the session token', async () => {
+        const { fake, token } = await landed()
+        const runs: readonly (() => Promise<unknown>)[] = [
+            () => fake.pullCommitting(token, COMMIT), () => fake.pullUncommit(token), () => fake.pullLanded(token),
+            () => fake.pullSideStarted(token, 'side.iris'), () => fake.pullItemFailed(token, { kind: 'asset', ref: ENTRY.ref }), () => fake.pullAdvance(token, Uint8Array.of(1)),
+        ]
+        const before = snapshot(fake)
+        fake.newerIndex = true
+        for (const run of runs) {
+            expect(await rejected(run)).toBe('newer')
+        }
+        fake.newerIndex = false
+        fake.recordDamaged = true
+        for (const run of runs) {
+            expect(await rejected(run)).toBe('base-damaged')
+        }
+        fake.recordDamaged = false
+        fake.recordNewer = true
+        for (const run of runs) {
+            expect(await rejected(run)).toBe('newer')
+        }
+        fake.recordNewer = false
+        expect(snapshot(fake)).toBe(before)
+        expect(await rejected(() => fake.pullLanded(token + 1))).toBe('session-gone')
+        expect(await rejected(() => fake.pullAdvance(token + 1, Uint8Array.of(1)))).toBe('session-gone')
+    })
+
+    test('failAt accepts io for each new command and refuses a code its line does not list', async () => {
+        const { fake, token } = await pulling()
+        for (const name of ['pullCommitting', 'pullUncommit', 'pullLanded', 'pullSideStarted', 'pullItemFailed', 'pullAdvance']) {
+            expect(() => fake.failAt(name, 'needs-choice'), name).toThrow()
+        }
+        fake.failAt('pullCommitting', 'io')
+        expect(await rejected(() => fake.pullCommitting(token, COMMIT))).toBe('io')
     })
 })
