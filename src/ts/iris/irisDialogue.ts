@@ -123,6 +123,49 @@ export async function loadIrisBucket(key: string, persona: IrisPersona = 'iris')
     return { status: 'ready', lines: lines.length > 0 ? lines : buildIntroDialogue(persona) }
 }
 
+/** A bucket as the import reads it: its lines, a value this build cannot fully read, or a read that failed (retried later). */
+export type IrisImportRead =
+    | { status: 'lines', lines: IrisLine[] }
+    | { status: 'unreadable' }
+    | { status: 'failed' }
+
+/** The speakers a build ever wrote; a line of any other speaker makes its bucket not fully readable. */
+function isKnownSpeaker(speaker: string): boolean {
+    return speaker === 'You' || speaker === 'Iris' || speaker === IRIS_NOTE_SPEAKER
+}
+
+/**
+ * The bucket keys the import copies, sorted: the general bucket and every `dialogue:<id>` with a non-empty id. Unreadable
+ * copies and keys of a later build are never listed. Read-only; rejects when the store does.
+ */
+export async function irisBucketKeys(): Promise<string[]> {
+    const keys = await store().keys()
+    return keys
+        .filter((key) => key === IRIS_GENERAL_KEY || (key.startsWith(BUCKET_PREFIX) && key.length > BUCKET_PREFIX.length))
+        .sort()
+}
+
+/**
+ * Reads one bucket for the import and never writes: no bucket, no `unreadable:` copy, nothing is set, removed or cleared. A
+ * missing value is no lines. A value that is not an array of lines, or holds a speaker no build wrote, is `unreadable` and
+ * stays exactly as stored. A rejected read is `failed`. The lines are not capped: the import keeps every stored line.
+ */
+export async function readBucketForImport(key: string): Promise<IrisImportRead> {
+    let raw: unknown
+    try {
+        raw = await store().getItem<unknown>(key)
+    } catch {
+        return { status: 'failed' }
+    }
+    if (raw === null || raw === undefined) {
+        return { status: 'lines', lines: [] }
+    }
+    if (!Array.isArray(raw) || !raw.every((line) => isIrisLine(line) && isKnownSpeaker(line.speaker))) {
+        return { status: 'unreadable' }
+    }
+    return { status: 'lines', lines: plainLines(raw as IrisLine[]) }
+}
+
 /** Writes one bucket after the cap. Rejects when the store does; the caller decides what to show. */
 export async function saveIrisLines(key: string, lines: readonly IrisLine[]): Promise<void> {
     await store().setItem(key, plainLines(capIrisLines(lines)))

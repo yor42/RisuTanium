@@ -113,6 +113,8 @@ export interface ConversationRecord {
     boundLater?: { v: 1, at: number, afterTurn?: string }
     /** The side-chat key, written once at creation by `newConversationRecord` and never rewritten. Read through `readSideChatKey`. */
     sideChatOf?: unknown
+    /** The Iris history bucket this conversation was copied from, written once by the import; read through `readImportedFrom`. */
+    importedFrom?: unknown
     [extra: string]: unknown
 }
 
@@ -173,9 +175,82 @@ export function sameSideChatKey(a: SideChatKey, b: SideChatKey): boolean {
     return a.k === 'general' || (b.k !== 'general' && a.id === b.id)
 }
 
+export const IMPORTED_FROM_KEY = 'importedFrom'
+
+/**
+ * The Iris history bucket keys as `irisDialogue.ts` writes them. They are repeated here because that module pulls in the
+ * browser store and the language tables, which this DBState-free model must not import.
+ */
+export const IRIS_IMPORT_GENERAL_KEY = 'current_dialogue'
+export const IRIS_IMPORT_ENTRY_PREFIX = 'dialogue:'
+
+/** How a record names the Iris history bucket it was copied from: absent, a bucket this build knows, or a value it cannot read. */
+export type ImportedFromRead = { kind: 'none' } | { kind: 'general' } | { kind: 'entry', id: string } | { kind: 'unreadable' }
+
+/**
+ * The import marker of a record, read leniently; it never writes and never throws. `none` exactly when the member is
+ * absent: a present member makes the record an import whether or not this build can read it.
+ */
+export function readImportedFrom(record: ConversationRecord): ImportedFromRead {
+    if (!Object.hasOwn(record, IMPORTED_FROM_KEY)) {
+        return { kind: 'none' }
+    }
+    const stored: unknown = record[IMPORTED_FROM_KEY]
+    if (stored === IRIS_IMPORT_GENERAL_KEY) {
+        return { kind: 'general' }
+    }
+    if (typeof stored === 'string' && stored.startsWith(IRIS_IMPORT_ENTRY_PREFIX) && stored.length > IRIS_IMPORT_ENTRY_PREFIX.length) {
+        return { kind: 'entry', id: stored.slice(IRIS_IMPORT_ENTRY_PREFIX.length) }
+    }
+    return { kind: 'unreadable' }
+}
+
+/** The bucket key a readable import names, or null for a record that is not a readable import. */
+export function importedKeyOf(read: ImportedFromRead): string | null {
+    if (read.kind === 'general') {
+        return IRIS_IMPORT_GENERAL_KEY
+    }
+    return read.kind === 'entry' ? `${IRIS_IMPORT_ENTRY_PREFIX}${read.id}` : null
+}
+
+/**
+ * The root map of bucket keys whose imported conversation the person removed. A key's presence is the marker: its value
+ * is never read, and an entry a newer build wrote is kept as it is.
+ */
+export type ImportMarkers = { [bucketKey: string]: { at: number } }
+
+export type ImportMarkersRead = { kind: 'absent' } | { kind: 'map', map: ImportMarkers } | { kind: 'unreadable' }
+
+/** The marker map as stored: absent, a plain object, or a container this build must leave alone. */
+export function readImportMarkers(value: unknown): ImportMarkersRead {
+    if (value === undefined) {
+        return { kind: 'absent' }
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return { kind: 'unreadable' }
+    }
+    return { kind: 'map', map: value as ImportMarkers }
+}
+
+/**
+ * A new map with each key that is not already an own key added as `{ at }`; existing and unknown entries are kept as they
+ * are. Null when no key is added.
+ */
+export function withRemovedImports(held: ImportMarkers, keys: readonly string[], at: number): ImportMarkers | null {
+    const next: ImportMarkers = { ...held }
+    let added = false
+    for (const key of keys) {
+        if (!Object.hasOwn(held, key) && !Object.hasOwn(next, key)) {
+            next[key] = { at }
+            added = true
+        }
+    }
+    return added ? next : null
+}
+
 /** Side chats and Iris history imports neither count toward the conversation limit nor are offered for deletion by it. */
 export function exemptFromCount(record: ConversationRecord): boolean {
-    return isSideChatRecord(record) || Object.hasOwn(record, 'importedFrom')
+    return isSideChatRecord(record) || Object.hasOwn(record, IMPORTED_FROM_KEY)
 }
 
 export interface Conversation {

@@ -1,7 +1,7 @@
 import { language } from 'src/lang'
 import type { RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
-import { advertisedToolKey, approverOf, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, rootOf, type LoopAsk, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
+import { advertisedToolKey, approverOf, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, rootOf, type LoopAsk, type ToolLoopGrantEntry, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
 import { baseCapability, capabilityFlags, classifyCapability, isSideEffectFree, SCRIPT_URL, type CapabilityClass } from './toolCapability'
@@ -9,7 +9,7 @@ import { denyPathMatches, getWorkspacePolicyView, type WorkspacePolicyView } fro
 import { hookRefuses, hookToolAuditKey, hookWorkspaceIdOf, type HookToolRefusal } from '../utility/workspace/hookEngine'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
 import { addFolderTierGrant, addToolGrant, lookupFolderTierGrant, lookupToolGrant, toolGrantsOffered, type FolderTierSlot } from './toolGrants'
-import { ceilingAllows, folderTierAllowanceKey, folderTierEligible, FOLDER_DELETE_KEY, FOLDER_TIER_KEY, readFolderChangeLimit, reserveFolderCover } from './folder/folderTier'
+import { ceilingAllows, folderGrantScope, folderTierAllowanceKey, folderTierEligible, folderTierRightOf, FOLDER_DELETE_KEY, FOLDER_TIER_KEY, grantAlwaysState, readFolderChangeLimit, reserveFolderCover } from './folder/folderTier'
 import { endFolderDeleteCover, folderDeleteAllowanceKey, folderDeleteEligible, folderDeleteSwitchGeneration, readFolderDeleteSwitch } from './folder/folderDeleteSwitch'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
@@ -17,6 +17,7 @@ import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
 import { folderFloorRefuses, folderTargetCheck, folderTargetHolds, previewFolderWrite } from './folder/folderGate'
 import { FOLDER_GRANT_ARG, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_SYNC_FOLDER_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderChangedContent, folderCodeTag, folderGrantAuditOf, folderPlainContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, recordFolderApproval, type FolderBinding, type FolderPreviewStop, type FolderTarget } from './folder/folderApproval'
 import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy, type FolderGrantAudit } from './toolAudit'
+import type { FolderResult } from './folder/folderBackend'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
 import { recordApproval } from './risuaccess/approvalBinding'
@@ -455,6 +456,39 @@ async function askApprover(approve: NonNullable<ToolLoopState['approve']>, ask: 
     }
 }
 
+/** The grant wrappers, loaded on demand like the gate's other folder-grant checks. */
+type FolderGrantRule = typeof import('./folder/folderGrants')
+
+/**
+ * The saved "always" of a grant's slot as the native list shows it now, and whether an "always" answer may be offered: a Session
+ * grant lives in native memory, a Remembered one only while the grants file is held or absent. A list that fails, rejects or
+ * cannot be read gives no saved approval and offers no "always". Never throws.
+ */
+async function grantAlwaysOf(rule: FolderGrantRule, entry: ToolLoopGrantEntry, slot: 'changes' | 'delete', binding: FolderBinding, epoch: string | null): Promise<{ row: 'active' | 'stale' | 'none', offerable: boolean }> {
+    try {
+        const listed = await rule.listFolderGrants()
+        if(listed.ok === false) {
+            return { row: 'none', offerable: false }
+        }
+        const view = listed.grants.find((candidate) => candidate.id === entry.grant)
+        const offerable = entry.duration === 'session' || listed.store === 'loaded' || listed.store === 'missing'
+        return { row: grantAlwaysState(view, entry, slot, folderTierRightOf(binding.op), epoch), offerable }
+    } catch (error) {
+        console.error(error)
+        return { row: 'none', offerable: false }
+    }
+}
+
+/** Saves a grant's "always" of one slot through its handle; a throw reads as an unreadable reply. Never throws. */
+async function setGrantAlways(rule: FolderGrantRule, entry: ToolLoopGrantEntry, slot: 'changes' | 'delete', epoch: string | undefined): Promise<FolderResult<{ kept: boolean }>> {
+    try {
+        return await rule.setFolderGrantAlways(entry.sub, entry.handle, slot, epoch)
+    } catch (error) {
+        console.error(error)
+        return { ok: false, code: 'io' }
+    }
+}
+
 async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, folderTarget: FolderTarget | null): Promise<ToolDecision> {
     const url = info.mcpURL
     if(!url) {
@@ -635,16 +669,22 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         }
         return stopped() ? stoppedBefore(name, cap) : goVia(src, { dec: 'covered', src, why: null, cap, target: planTarget })
     }
-    // The folder tiers of the workspace's folder: a saved row or this reply's permission covers an eligible change (#2411: an Undo
-    // copy kept, nothing runnable, not an instruction file) or, while the delete switch is on, an eligible delete (an Undo copy
-    // kept), and both share the reply's count. The previewed binding is the one the cover records, so what runs is exactly what
-    // was previewed; the arguments are compared with it synchronously after every await and right before the cover is recorded or
-    // the card asked.
+    // The folder tiers of the workspace's folder or of an assistant folder grant: a saved row or this reply's permission covers an
+    // eligible change (#2411: an Undo copy kept, nothing runnable, not an instruction file) or, while the delete switch is on, an
+    // eligible delete (an Undo copy kept; for a grant also nothing runnable), and both share the reply's count. The previewed binding
+    // is the one the cover records, so what runs is exactly what was previewed; the arguments are compared with it synchronously
+    // after every await and right before the cover is recorded or the card asked. A grant is scoped, keyed and audited as its own.
     const tierLoop = info.toolLoop
-    const tierBase = folderPlan?.ok === true && tierLoop !== undefined && folderTarget?.kind === 'root'
-        ? { binding: folderPlan.binding, ws: folderTarget.folder.workspaceId, loop: tierLoop }
+    const tierBase = folderPlan?.ok === true && tierLoop !== undefined && folderTarget !== null
+        ? {
+            binding: folderPlan.binding,
+            ws: folderTarget.kind === 'root' ? folderTarget.folder.workspaceId : folderGrantScope(folderTarget.entry.grant),
+            loop: tierLoop,
+            grant: folderTarget.kind === 'grant' ? folderTarget.entry : null,
+            audit: folderGrantAuditOf(info.toolLoop, folderTarget),
+        }
         : null
-    let tier: { slot: FolderTierSlot, binding: FolderBinding, ws: string, loop: ToolLoopState, key: AllowanceKey } | null = null
+    let tier: { slot: FolderTierSlot, binding: FolderBinding, ws: string, loop: ToolLoopState, key: AllowanceKey, grant: ToolLoopGrantEntry | null, audit: FolderGrantAudit | undefined } | null = null
     if(tierBase !== null && folderTarget !== null) {
         if(folderTierEligible(folderTarget, cap, base, tierBase.binding, tierBase.loop)) {
             tier = { ...tierBase, slot: FOLDER_TIER_KEY, key: folderTierAllowanceKey(tierBase.ws) }
@@ -652,6 +692,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             tier = { ...tierBase, slot: FOLDER_DELETE_KEY, key: folderDeleteAllowanceKey(tierBase.ws) }
         }
     }
+    // The subject of a grant tier, taken before the tier's first await and kept even when the tier ends later (the switch read off,
+    // the grants module failed): every await of the tier block is followed by a check of it before any cover or card.
+    const tierSubject = tier?.grant?.sub ?? null
     // The delete switch's count when this call began, taken before the first await and again right after its first read of the
     // switch: an off, a restore or a seal after it ends the delete tier's cover and offers for this call. The file-changes tier
     // has no switch. The epoch that first read returns is the one this call is covered and its "always" is stamped under.
@@ -662,6 +705,33 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     let tierOffers = tier !== null
     let tierSpent = false
     let tierLimit = 0
+    // The grant wrappers of a grant tier; null when they could not be loaded, which ends the tier and refuses the call below.
+    let grantRule: FolderGrantRule | null = null
+    if(tier !== null && tierSubject !== null) {
+        try {
+            grantRule = await import('./folder/folderGrants')
+        } catch (error) {
+            console.error(error)
+            tier = null
+            tierOffers = false
+        }
+    }
+    // Whether the grant's subject still holds (no restore or import clear, an assistant that accepts work): synchronous and never
+    // throws; constantly true for a workspace folder, false when the grant wrappers are missing or their rule throws.
+    const subjectHolds = (): boolean => {
+        if(tierSubject === null) {
+            return true
+        }
+        if(grantRule === null) {
+            return false
+        }
+        try {
+            return grantRule.folderGrantSubjectHolds(tierSubject) === true
+        } catch {
+            return false
+        }
+    }
+    let alwaysOfferable = true
     if(tier !== null) {
         // The limit is read before the row, so a revoke that lands between the two reads is seen by the second.
         tierLimit = await readFolderChangeLimit()
@@ -677,12 +747,20 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         }
     }
     if(tier !== null) {
-        // A scope the server owns holds no stored tier row, so a planted row is neither read nor honoured.
-        const row = nodeTierOpen(tier.ws) ? await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined) : 'none'
-        if(row === 'stale') {
-            // A stored row that is not honoured for this folder is reported once per launch.
+        let row: 'active' | 'stale' | 'none' = 'none'
+        if(tier.grant === null) {
+            // A scope the server owns holds no stored tier row, so a planted row is neither read nor honoured.
+            row = nodeTierOpen(tier.ws) ? await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined) : 'none'
+        } else if(grantRule !== null) {
+            // A grant's saved "always" is the native row of the grant, read from the list (never from the workspace grants file).
+            const saved = await grantAlwaysOf(grantRule, tier.grant, tier.slot === FOLDER_TIER_KEY ? 'changes' : 'delete', tier.binding, tierEpoch)
+            row = saved.row
+            alwaysOfferable = saved.offerable
+        }
+        if(row === 'stale' && subjectHolds()) {
+            // A stored row that is not honoured for this folder is reported once per launch, per workspace or per grant.
             try {
-                appendAuditOnce(`${tier.ws}\n${url}\n${tier.slot}\nstale`, { dec: 'expired', src: 'grant', cap, tool: name, url, args, toolLoop: info.toolLoop })
+                appendAuditOnce(`${tier.ws}\n${url}\n${tier.slot}\nstale`, { dec: 'expired', src: 'grant', cap, tool: name, url, args, toolLoop: info.toolLoop, ...(tier.audit === undefined ? {} : { folderGrant: tier.audit }) })
             } catch (error) {
                 console.error(error)
             }
@@ -693,13 +771,13 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             if(folderArgsJson(args) !== tier.binding.argsJson) {
                 return folderRefusal(refused(folderArgsChangedText(name)), cap)
             }
-            if(!switchHolds() || !ceilingAllows(tier.loop, { cap, url, ws: tier.ws })) {
+            if(!switchHolds() || !subjectHolds() || !ceilingAllows(tier.loop, { cap, url, ws: tier.ws })) {
                 tierOffers = false
             } else if(!reserveFolderCover(tier.loop, tierLimit)) {
                 tierSpent = true
             } else {
                 // The cover is logged first, awaited, like every class that requires its record; a reserved slot is never given back.
-                const written = await appendAuditAwaited({ dec: 'covered', src, cap, tool: name, url, args, toolLoop: info.toolLoop, target: null }, signal)
+                const written = await appendAuditAwaited({ dec: 'covered', src, cap, tool: name, url, args, toolLoop: info.toolLoop, target: null, ...(tier.audit === undefined ? {} : { folderGrant: tier.audit }) }, signal)
                 if(stopped()) {
                     return stoppedBefore(name, cap)
                 }
@@ -719,7 +797,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
                     if(!stillOn) {
                         endFolderDeleteCover()
                     }
-                    if(stillOn && switchHolds()) {
+                    if(stillOn && switchHolds() && subjectHolds()) {
                         recordFolderApproval(args, tier.binding)
                         return goVia(src)
                     }
@@ -810,14 +888,21 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         // The card shows one exact change. A widening answer is offered only for an eligible change while the reply's count has
         // room, and the ceiling is asked again here; an ineligible or spent card offers none, so "always" never seems to cover it.
         const offers = tier !== null && tierOffers && !tierSpent && switchHolds() && ceilingAllows(tier.loop, { cap, url, ws: tier.ws })
+        // A Remembered grant's "always" is offered only while the grants file can hold it; a scope the server owns offers none
+        // while its tier stays closed.
+        const offerAlways = offers && nodeTierOpen(tier.ws) && toolGrantsOffered() && alwaysOfferable
+        // Every grant card names the folder by its alias, escaped; the Session line follows the "always" it speaks of. Display only.
+        const grantEntry = folderTarget?.kind === 'grant' ? folderTarget.entry : null
         request.view = {
             action: [],
             instructionTarget: cap === 'instruction-write',
             replacement: null,
-            offerAlways: offers && nodeTierOpen(tier.ws) && toolGrantsOffered(),
+            offerAlways,
             folder: folderPlan.card,
             ...(offers && tier !== null ? { offerRun: true, runClass: tier.slot, changeLimit: tierLimit } : {}),
             ...(tierSpent ? { capReached: tierLimit } : {}),
+            ...(grantEntry !== null ? { grantFolder: escapeBidiControls(grantEntry.alias) } : {}),
+            ...(grantEntry !== null && offerAlways && grantEntry.duration === 'session' ? { grantSession: true } : {}),
         }
     } else if(wsmcp) {
         // A workspace server's dialog names no file and offers no server-wide grant: once, this reply, always for this exact
@@ -845,6 +930,11 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     // awaits above (the tier's reads and its log entry) never leave a card for arguments that moved.
     if(folderPlan?.ok && folderArgsJson(args) !== folderPlan.binding.argsJson) {
         return folderRefusal(refused(folderArgsChangedText(name)), cap)
+    }
+    // A grant card follows a true subject check with no await between it and the question: the preview's when the gate added no
+    // await, this one when the tier block ran. A subject that stopped holding gets the preview's own refusal, no card and no binding.
+    if(folderPlan?.ok && tierSubject !== null && !subjectHolds()) {
+        return folderStopDecision({ kind: 'code', code: 'grant-expired' }, name, cap)
     }
     // The asking run's label is display-only: a label that throws leaves the request without one and the decision as is.
     try {
@@ -899,15 +989,41 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         // allowances it covered, and this answer, given after it, is a fresh one.
         grantAllowance(toolLoop, allowKey)
     }
-    // A delete answered after the switch went off (or a restore began) creates nothing and runs this delete once.
-    const tierHolds = switchHolds()
+    // A delete answered after the switch went off (or a restore began), and a grant whose subject stopped holding while the card
+    // was open, create nothing and run this call once.
+    const tierHolds = switchHolds() && subjectHolds()
     if(!tierHolds && (decision === 'run' || decision === 'always')) {
         answered = 'once'
     }
     if(decision === 'run' && tier !== null && tierHolds) {
-        grantAllowance(tier.loop, tier.key)
+        grantAllowance(tier.loop, tier.key, tier.audit)
     }
-    if(decision === 'always' && tier !== null && tierHolds && folderPlan?.ok) {
+    if(decision === 'always' && tier !== null && tierHolds && folderPlan?.ok && tier.grant !== null) {
+        // A grant's "always" is its native row, set through the handle this call previewed with; the delete slot is stamped with
+        // the switch's epoch. An expired grant (a seal, a deleted assistant, a dead handle) saves nothing and says nothing; any
+        // other refusal is a single approval with a notice.
+        const saved = grantRule === null ? null : await setGrantAlways(grantRule, tier.grant, deleteTier ? 'delete' : 'changes', deleteTier ? tierEpoch ?? undefined : undefined)
+        if(saved !== null && saved.ok === true && saved.kept) {
+            if(deleteTier && !(toolGrantsOffered() && await readFolderDeleteSwitch() === tierEpoch)) {
+                // The switch no longer reads the epoch the row was stamped with: the row stays inert and this answer is a single approval.
+                endFolderDeleteCover()
+                answered = 'once'
+            }
+        } else if(saved === null || (saved.ok === false && saved.code === 'grant-expired')) {
+            answered = 'once'
+        } else {
+            const { queueNotice } = await import('src/ts/alertPrompts')
+            queueNotice(language.alerts.workspaceToolGrantNotSaved)
+            answered = 'once'
+        }
+        if(stopped()) {
+            return stoppedBefore(name, cap)
+        }
+        // The saving awaited: arguments that moved meanwhile are not run.
+        if(folderArgsJson(args) !== folderPlan.binding.argsJson) {
+            return folderRefusal(refused(folderArgsChangedText(name)), cap)
+        }
+    } else if(decision === 'always' && tier !== null && tierHolds && folderPlan?.ok) {
         // The row is given for the folder this call previewed; a row that cannot be saved is a single approval, as for a workspace tool.
         if(!(await addFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined))) {
             const { queueNotice } = await import('src/ts/alertPrompts')

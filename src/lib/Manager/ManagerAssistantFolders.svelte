@@ -8,10 +8,12 @@
         refreshFolderGrants, replacedRow, withRequiredRead, type FormDuration, type GrantPickResult,
     } from 'src/ts/manager/assistantFolders.svelte'
     import {
-        createFolderGrant, grantAlias, grantsAvailable, narrowFolderGrant, pickFolderGrant, revokeAllFolderGrants, revokeFolderGrant, revokeFolderGrantsOfSubject,
+        clearFolderGrantAlways, createFolderGrant, grantAlias, grantsAvailable, narrowFolderGrant, pickFolderGrant, revokeAllFolderGrants, revokeFolderGrant, revokeFolderGrantsOfSubject,
         type FolderGrantView, type GrantSubject,
     } from 'src/ts/process/mcp/folder/folderGrants'
+    import { endFolderGrantAllowances, readFolderDeleteSwitch } from 'src/ts/process/mcp/folder/folderDeleteSwitch'
     import { FOLDER_RIGHTS, type FolderRight } from 'src/ts/process/mcp/folder/folderRights'
+    import { FOLDER_DELETE_KEY, FOLDER_TIER_KEY } from 'src/ts/process/mcp/folder/folderTier'
     import { assistantLabel, findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
     import ManagerFolderUndo from './ManagerFolderUndo.svelte'
 
@@ -52,12 +54,17 @@
     let opened = $state<Record<string, boolean>>({})
     // Per row: whether some change of the folder can still be undone, which Remove would end.
     let undoable = $state<Record<string, boolean>>({})
+    // The delete switch's current epoch: a saved delete approval stamped under another one covers nothing and is not shown.
+    let deleteEpoch = $state<string | null>(null)
     let heading = $state<HTMLElement>()
     let opener: HTMLElement | null = null
     const off = $derived(disabled || acting)
 
     $effect(() => {
-        if (available) void refreshFolderGrants()
+        if (available) {
+            void refreshFolderGrants()
+            void readDeleteEpoch()
+        }
     })
 
     // A tap on the chat's paused line opens this section with its heading focused, once.
@@ -72,6 +79,23 @@
     const aliasId = (grantId: string): string => `${uid}-alias-${grantId}`
     const rightId = (grantId: string, right: FolderRight): string => `${uid}-right-${grantId}-${right}`
     const toggleId = (grantId: string): string => `${uid}-toggle-${grantId}`
+    type SavedSlot = 'changes' | 'delete'
+
+    const alwaysLineId = (grantId: string): string => `${uid}-always-line-${grantId}`
+    const savedRemoveId = (grantId: string, slot: SavedSlot): string => `${uid}-saved-remove-${grantId}-${slot}`
+
+    /** The saved "always" approvals a row shows: its file changes, and its deletes only while stamped with the switch's current epoch. */
+    function savedOf(row: FolderGrantView): { changes: boolean, deletes: boolean, any: boolean } {
+        const changes = row.always.changes
+        const deletes = row.always.delete !== null && row.always.delete === deleteEpoch
+        return { changes, deletes, any: changes || deletes }
+    }
+
+    /** The space-separated ids of the lines that describe a control, or undefined when none shows. */
+    function describedBy(...ids: (string | null)[]): string | undefined {
+        const shown = ids.filter((each): each is string => each !== null)
+        return shown.length === 0 ? undefined : shown.join(' ')
+    }
 
     async function focusAfterRender(target: HTMLElement | null | undefined): Promise<void> {
         await tick()
@@ -95,8 +119,13 @@
         return state === 'ok' ? '' : (state !== 'other' && labels[state]) || text.stateLabel.other
     }
 
+    async function readDeleteEpoch(): Promise<void> {
+        deleteEpoch = await readFolderDeleteSwitch()
+    }
+
     async function settle(): Promise<void> {
         await refreshFolderGrants()
+        await readDeleteEpoch()
     }
 
     async function narrow(row: FolderGrantView, right: FolderRight): Promise<void> {
@@ -104,6 +133,8 @@
         acting = true
         notice = ''
         try {
+            // A narrow ends the folder's saved approvals natively; its "this reply" permissions end here first, in every run.
+            endFolderGrantAllowances(row.id)
             const result = await narrowFolderGrant(row.id, heldRights(row).filter((held) => held !== right))
             if (result.ok === false) notice = grantRefusalText(result.code)
             else if (!result.kept) notice = text.narrowedNotKept
@@ -132,6 +163,7 @@
         acting = true
         notice = ''
         try {
+            endFolderGrantAllowances(row.id)
             const result = await revokeFolderGrant(row.id)
             if (result.ok === false) notice = grantRefusalText(result.code)
             else if (!result.kept) notice = text.removedNotKept
@@ -150,6 +182,7 @@
         acting = true
         notice = ''
         try {
+            for (const each of rows) endFolderGrantAllowances(each.id)
             const result = await revokeFolderGrantsOfSubject(subject)
             if (result.ok === false) notice = grantRefusalText(result.code)
             else if (!result.kept) notice = text.removedNotKept
@@ -167,6 +200,11 @@
         acting = true
         notice = ''
         try {
+            // Every subject's grants end; the page knows their ids only from a ready list.
+            const all = folderGrantsSnapshot()
+            if (all.kind === 'ready') {
+                for (const each of all.grants) endFolderGrantAllowances(each.id)
+            }
             const result = await revokeAllFolderGrants()
             if (result.ok === false) notice = text.removeAllSavedFailed
             await settle()
@@ -174,6 +212,26 @@
             acting = false
         }
         await focusAfterRender(heading)
+    }
+
+    async function removeSaved(row: FolderGrantView, slot: SavedSlot): Promise<void> {
+        if (off) return
+        acting = true
+        notice = ''
+        try {
+            // The "this reply" permission of the same slot ends with the saved approval, before the native clear.
+            endFolderGrantAllowances(row.id, slot === 'changes' ? FOLDER_TIER_KEY : FOLDER_DELETE_KEY)
+            const result = await clearFolderGrantAlways(row.id, slot)
+            if (result.ok === false) notice = grantRefusalText(result.code)
+            else if (!result.kept) notice = text.savedRemovedNotKept
+            else live = text.announceSavedRemoved
+            await settle()
+        } finally {
+            acting = false
+        }
+        await tick()
+        const other = document.getElementById(savedRemoveId(row.id, slot === 'changes' ? 'delete' : 'changes'))
+        await focusAfterRender(other ?? document.getElementById(aliasId(row.id)) ?? heading)
     }
 
     async function retry(): Promise<void> {
@@ -255,6 +313,8 @@
         let created: string | null = null
         let closed = false
         try {
+            // Choosing a held folder again replaces its grant, saved approvals included; its "this reply" permissions end first.
+            if (current.replaces !== null) endFolderGrantAllowances(current.replaces.id)
             const result = await createFolderGrant(request.input)
             if (result.ok === false) {
                 // A claim is redeemed once and expires, so its refusal closes the form; every other refusal keeps it open.
@@ -316,6 +376,8 @@
             {@const held = heldRights(row)}
             {@const writes = held.some((right) => WRITE_RIGHTS.includes(right))}
             {@const shownState = stateText(row.state)}
+            {@const saved = savedOf(row)}
+            {@const alwaysLine = saved.any ? alwaysLineId(row.id) : null}
             <div class="flex flex-col gap-2 rounded-md border border-darkborderc bg-darkbg p-3" data-testid="manager-folder-row" data-part="manager-folder-row">
                 <span id={aliasId(row.id)} tabindex="-1" class="font-bold text-textcolor [overflow-wrap:anywhere]" data-testid="manager-folder-alias" data-part="manager-folder-alias">{grantAlias(row)}</span>
                 <div class="flex flex-col gap-1 text-sm text-textcolor2" data-part="manager-folder-meta">
@@ -329,8 +391,11 @@
                 {#if undoable[row.id] === true}
                     <p id="{uid}-undo-line-{row.id}" class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="manager-folder-undo-line" data-part="manager-folder-undo-line">{text.removeEndsUndo}</p>
                 {/if}
+                {#if alwaysLine !== null}
+                    <p id={alwaysLine} class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="manager-folder-always-line" data-part="manager-folder-always-line">{text.endsAlways}</p>
+                {/if}
                 <div class="flex flex-wrap gap-2" data-part="manager-folder-actions">
-                    <button type="button" class={buttonClass} disabled={off} aria-label={text.chooseAgainFor(grantAlias(row))} onclick={(event) => pick(event.currentTarget)} data-testid="manager-folder-choose-again">{text.chooseAgain}</button>
+                    <button type="button" class={buttonClass} disabled={off} aria-label={text.chooseAgainFor(grantAlias(row))} aria-describedby={alwaysLine ?? undefined} onclick={(event) => pick(event.currentTarget)} data-testid="manager-folder-choose-again">{text.chooseAgain}</button>
                     <button
                         type="button"
                         id={toggleId(row.id)}
@@ -339,10 +404,11 @@
                         aria-expanded={opened[row.id] === true}
                         aria-controls="{uid}-access-{row.id}"
                         aria-label={text.changeAccessFor(grantAlias(row))}
+                        aria-describedby={alwaysLine ?? undefined}
                         onclick={() => { opened[row.id] = opened[row.id] !== true }}
                         data-testid="manager-folder-change-access"
                     >{text.changeAccess}</button>
-                    <button type="button" class={dangerClass} disabled={off} aria-label={text.removeFor(grantAlias(row))} aria-describedby={undoable[row.id] === true ? `${uid}-undo-line-${row.id}` : undefined} onclick={() => remove(row)} data-testid="manager-folder-remove">{text.remove}</button>
+                    <button type="button" class={dangerClass} disabled={off} aria-label={text.removeFor(grantAlias(row))} aria-describedby={describedBy(undoable[row.id] === true ? `${uid}-undo-line-${row.id}` : null, alwaysLine)} onclick={() => remove(row)} data-testid="manager-folder-remove">{text.remove}</button>
                 </div>
                 {#if opened[row.id] === true}
                     <fieldset id="{uid}-access-{row.id}" class="flex flex-col gap-1" data-testid="manager-folder-access">
@@ -357,7 +423,7 @@
                                     class="risu-focus-ring h-5 w-5 shrink-0"
                                     checked={isHeld}
                                     disabled={off || reason !== null}
-                                    aria-describedby={reason === null ? undefined : `${rightId(row.id, right)}-why`}
+                                    aria-describedby={describedBy(reason === null ? null : `${rightId(row.id, right)}-why`, alwaysLine)}
                                     onchange={() => narrow(row, right)}
                                     data-testid="manager-folder-right-{right}"
                                 />
@@ -370,6 +436,23 @@
                     </fieldset>
                 {/if}
                 <ManagerFolderUndo {subject} {row} disabled={off} onundoable={(value) => { undoable[row.id] = value }} />
+                {#if saved.any}
+                    <div class="flex flex-col gap-1" data-testid="manager-folder-saved" data-part="manager-folder-saved">
+                        <p class="text-sm text-textcolor2">{text.savedApprovals}</p>
+                        {#if saved.changes}
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-sm text-textcolor [overflow-wrap:anywhere]" data-testid="manager-folder-saved-changes">{text.savedChanges}</span>
+                                <button type="button" id={savedRemoveId(row.id, 'changes')} class={buttonClass} disabled={off} aria-label={text.removeSavedChangesFor(grantAlias(row))} onclick={() => removeSaved(row, 'changes')} data-testid="manager-folder-saved-remove-changes">{text.remove}</button>
+                            </div>
+                        {/if}
+                        {#if saved.deletes}
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-sm text-textcolor [overflow-wrap:anywhere]" data-testid="manager-folder-saved-deletes">{text.savedDeletes}</span>
+                                <button type="button" id={savedRemoveId(row.id, 'delete')} class={buttonClass} disabled={off} aria-label={text.removeSavedDeletesFor(grantAlias(row))} onclick={() => removeSaved(row, 'delete')} data-testid="manager-folder-saved-remove-delete">{text.remove}</button>
+                            </div>
+                        {/if}
+                    </div>
+                {/if}
             </div>
         {/each}
 
@@ -438,11 +521,14 @@
         {#if rows.some((candidate) => undoable[candidate.id] === true)}
             <p id="{uid}-undo-line-all" class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="manager-folders-undo-line-all" data-part="manager-folder-undo-line">{text.removeAllEndsUndo}</p>
         {/if}
+        {#if rows.some((candidate) => savedOf(candidate).any)}
+            <p id="{uid}-always-line-all" class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="manager-folders-always-line-all" data-part="manager-folder-always-line">{text.removeAllEndsAlways}</p>
+        {/if}
 
         <div class="flex flex-wrap gap-2">
             <button type="button" class={buttonClass} disabled={off || snapshot.kind !== 'ready' || form !== null} onclick={(event) => pick(event.currentTarget)} data-testid="manager-folder-add">{text.addFolder}</button>
             {#if rows.length > 0}
-                <button type="button" class={dangerClass} disabled={off} aria-describedby={rows.some((candidate) => undoable[candidate.id] === true) ? `${uid}-undo-line-all` : undefined} onclick={removeAll} data-testid="manager-folder-remove-all" data-part="manager-folders-remove-all">{text.removeAll}</button>
+                <button type="button" class={dangerClass} disabled={off} aria-describedby={describedBy(rows.some((candidate) => undoable[candidate.id] === true) ? `${uid}-undo-line-all` : null, rows.some((candidate) => savedOf(candidate).any) ? `${uid}-always-line-all` : null)} onclick={removeAll} data-testid="manager-folder-remove-all" data-part="manager-folders-remove-all">{text.removeAll}</button>
             {/if}
         </div>
         <p class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="manager-folders-live">{live}</p>

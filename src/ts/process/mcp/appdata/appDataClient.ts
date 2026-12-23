@@ -28,7 +28,7 @@ import {
 import { resolveCharacter, resolveModule, resolvePreset } from './appDataResolve'
 import {
     APPDATA_URL, CHAT_NOT_LOADED, FAILED, MODULE_PRIVATE, MODULE_SCOPE, NOT_LOADED, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE,
-    askerOf, auditAppData, auditRefusalOnce, finishResult, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, privateGrantsOf, refusal, scopeOf, stillAllowed,
+    askerOf, auditAppData, auditRefusalOnce, finishResult, grantForConversation, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, privateGrantsOf, refusal, scopeOf, stillAllowed,
     targetChaIdOf, type AppDataQuestion,
 } from './appDataRun'
 
@@ -236,7 +236,8 @@ export class AppDataClient extends MCPClientLike {
                     auditRefusalOnce(loop, tool, { kind: 'character', id: listed.chaId })
                     return { answer: refusal(SCOPE) }
                 }
-                if (!await this.ask(loop, tool, asker, { kind: 'character', id: listed.chaId, name: listed.name })) {
+                const granted = await this.ask(loop, tool, asker, { kind: 'character', id: listed.chaId, name: listed.name })
+                if (granted === false) {
                     return { answer: refusal(SCOPE) }
                 }
                 grantOnce(loop, listed.chaId)
@@ -248,12 +249,18 @@ export class AppDataClient extends MCPClientLike {
 
     /**
      * Puts one question to the run's asker and audits the decision. An answer that arrives after the run was aborted or
-     * revoked is a refusal, audited as such, whatever it says.
+     * revoked is a refusal, audited as such, whatever it says. `'conversation'` counts only on a `character` question; the
+     * grant is recorded here, in the step after the answer, and audited `session` only when it was recorded.
      */
-    private async ask(loop: ToolLoopState, tool: string, asker: NonNullable<ReturnType<typeof askerOf>>, question: AppDataQuestion): Promise<boolean> {
-        let answer = false
+    private async ask(loop: ToolLoopState, tool: string, asker: NonNullable<ReturnType<typeof askerOf>>, question: AppDataQuestion): Promise<false | 'run' | 'conversation'> {
+        let answer: false | 'run' | 'conversation' = false
         try {
-            answer = await asker(question) === true
+            const given = await asker(question)
+            if (given === true) {
+                answer = 'run'
+            } else if (given === 'conversation' && question.kind === 'character') {
+                answer = 'conversation'
+            }
         } catch {
             answer = false
         }
@@ -262,14 +269,19 @@ export class AppDataClient extends MCPClientLike {
             auditAppData(loop, tool, target, { dec: 'refused', src: 'run' })
             return false
         }
-        auditAppData(loop, tool, target, answer ? { dec: 'once', src: 'dialog' } : { dec: 'deny', src: 'dialog' })
+        if (answer === 'conversation') {
+            const recorded = grantForConversation(loop, question.id)
+            auditAppData(loop, tool, target, { dec: recorded ? 'session' : 'once', src: 'dialog' })
+            return recorded ? 'conversation' : 'run'
+        }
+        auditAppData(loop, tool, target, answer === 'run' ? { dec: 'once', src: 'dialog' } : { dec: 'deny', src: 'dialog' })
         return answer
     }
 
     /** Asks whether the run may read the content of the private character `item`; with no asker, or on a no, it may not. */
     private async confirmPrivate(loop: ToolLoopState, tool: string, item: AdmittedItem): Promise<boolean> {
         const asker = askerOf(loop)
-        if (asker === undefined || !await this.ask(loop, tool, asker, { kind: 'private-character', id: item.chaId, name: item.name })) {
+        if (asker === undefined || await this.ask(loop, tool, asker, { kind: 'private-character', id: item.chaId, name: item.name }) !== 'run') {
             return false
         }
         grantPrivateOnce(loop, item.chaId)

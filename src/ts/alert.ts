@@ -86,6 +86,10 @@ export interface ToolApprovalView {
     capReached?: number
     /** Set on a folder card that offers the file-changes answers: the per-reply count the note names. */
     changeLimit?: number
+    /** Display only. Set on every card of an assistant folder grant: the folder's alias, escaped. The card names it and words its answers for it. */
+    grantFolder?: string
+    /** Display only. Set on a Session grant's card that offers "always": the card says that "always" ends with the session. */
+    grantSession?: boolean
 }
 
 /**
@@ -144,6 +148,8 @@ export interface alertData{
     ownScheme?: 'saveGuard'
     /** Set on an `ask` prompt that offers a third button: its label. The button answers `stop`; Back and Escape still answer `no`. */
     stopLabel?: string
+    /** Set on an `ask` prompt that offers a wider yes: its label. The button answers `wider` only when activated; Back still answers `no` and the global Enter `yes`. */
+    widerLabel?: string
 }
 
 type AlertGenerationInfoStoreData = {
@@ -555,15 +561,22 @@ export async function alertSelectChar(){
 /**
  * Asks yes or no. With `stop`, the prompt also offers a third button: answering it runs `onStop` once and resolves false,
  * so a stop never reads as a yes. Only that button calls `onStop`; Back, Escape, a withdrawn prompt and a dropped one never do.
+ * With `wider`, the prompt also offers a button that resolves `'wider'`; without it the answer is only ever a boolean.
  */
-export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}}){
+export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider?:undefined}):Promise<boolean>
+export async function alertConfirm(msg:string, options:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider:{label:string}}):Promise<boolean|'wider'>
+export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider?:{label:string}}):Promise<boolean|'wider'>{
 
     const answer = await askPrompt({
         'type': 'ask',
         'msg': msg,
         ...(options?.ownScheme !== undefined ? { 'ownScheme': options.ownScheme } : {}),
-        ...(options?.stop !== undefined ? { 'stopLabel': options.stop.label } : {})
+        ...(options?.stop !== undefined ? { 'stopLabel': options.stop.label } : {}),
+        ...(options?.wider !== undefined ? { 'widerLabel': options.wider.label } : {})
     }, options)
+    if(answer === 'wider' && options?.wider !== undefined){
+        return 'wider'
+    }
     if(answer === 'stop' && options?.stop !== undefined){
         try{
             options.stop.onStop()

@@ -661,6 +661,17 @@ export async function loadData() {
                 } catch (error) {
                     console.error(error)
                 }
+                // The copy-import of the Iris history buckets into History. It must follow saveDb(): saveDb() registers the
+                // change effects synchronously, so the import's write is marked as a change; a write before them would join
+                // the effects' first-run baseline and never be saved. Loaded on demand and never awaited. The module holds
+                // the switch, which is off until the stage that turns the import on.
+                try {
+                    if (!isRunnerPage()) {
+                        void import('./iris/irisImport').then((boot) => boot.irisImportAtBoot()).catch(console.error)
+                    }
+                } catch (error) {
+                    console.error(error)
+                }
                 // After saving has started: the reconcile appends replies the native side received while this page
                 // could not see them, and their saves are waited for through the commits saveDb makes.
                 startNativeReply()

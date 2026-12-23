@@ -249,7 +249,7 @@ describe('the stop button on the app-data question, through the real queue and t
         vi.useFakeTimers()
         const run = startUtilityRun('conversation-1')!
         const ask = createAppDataAsker({ signal: run.signal, onStop: () => { abortUtilityRun(run.id) } })
-        const answers: boolean[] = []
+        const answers: Array<boolean | 'conversation'> = []
         void ask({ kind: 'character', id: 'bob', name: 'Bob' }).then((answer) => { answers.push(answer) })
         const target = mountAlertComp()
         await settle()
@@ -266,7 +266,7 @@ describe('the stop button on the app-data question, through the real queue and t
         vi.useFakeTimers()
         const run = startUtilityRun('conversation-2')!
         const ask = createAppDataAsker({ signal: run.signal, onStop: () => { abortUtilityRun(run.id) } })
-        const answers: Record<string, boolean> = {}
+        const answers: Record<string, boolean | 'conversation'> = {}
         void ask({ kind: 'character', id: 'bob', name: 'Bob' }).then((answer) => { answers.bob = answer })
         void ask({ kind: 'character', id: 'cy', name: 'Cy' }).then((answer) => { answers.cy = answer })
         const target = mountAlertComp()
@@ -281,5 +281,66 @@ describe('the stop button on the app-data question, through the real queue and t
         expect(target.textContent).not.toContain('Cy')
         expect(run.signal.aborted).toBe(true)
         run.end()
+    })
+})
+
+describe('E9 the wider button of the ask dialog', () => {
+    test('E9-T10: wider shows No, Stop, the wider label and Yes in a row of four; the wider button resolves wider', async () => {
+        vi.useFakeTimers()
+        const answers: Array<boolean | 'wider'> = []
+        void alertConfirm('Read Bob?', { stop: { label: 'Stop reply', onStop: vi.fn() }, wider: { label: 'Allow for this conversation' } }).then((answer) => { answers.push(answer) })
+        const target = mountAlertComp()
+        await settle()
+        expect(actions(target).getAttribute('data-count')).toBe('4')
+        expect(Array.from(actions(target).querySelectorAll('button')).map((button) => button.textContent?.trim())).toEqual([language.alertComp.no, 'Stop reply', 'Allow for this conversation', language.alertComp.yes])
+        expect(buttonNamed(target, language.alertComp.yes).getAttribute('data-variant')).toBe('confirm')
+        await vi.advanceTimersByTimeAsync(GUARD_MS)
+        buttonNamed(target, 'Allow for this conversation').click()
+        await settle()
+        expect(answers).toEqual(['wider'])
+    })
+
+    test('E9-T10: an abort of a prompt that offers wider answers false, never wider', async () => {
+        vi.useFakeTimers()
+        const answers: Array<boolean | 'wider'> = []
+        const controller = new AbortController()
+        void alertConfirm('Read Bob?', { signal: controller.signal, wider: { label: 'Allow for this conversation' } }).then((answer) => { answers.push(answer) })
+        mountAlertComp()
+        await settle()
+        await vi.advanceTimersByTimeAsync(GUARD_MS)
+        controller.abort()
+        await settle()
+        expect(answers).toEqual([false])
+    })
+
+    test('E9-T10b: a confirm that did not offer wider never resolves wider, whatever the store says, and shows no such button', async () => {
+        vi.useFakeTimers()
+        const answers: boolean[] = []
+        void alertConfirm('Proceed?').then((answer) => { answers.push(answer) })
+        const target = mountAlertComp()
+        await settle()
+        expect(actions(target).getAttribute('data-count')).toBe('2')
+        await vi.advanceTimersByTimeAsync(GUARD_MS)
+        alertStore.set({ type: 'none', msg: 'wider' } as never)
+        await settle()
+        expect(answers).toEqual([false])
+    })
+
+    test('E9: through the real asker the wider button answers conversation, and the private card shows no wider button', async () => {
+        vi.useFakeTimers()
+        const ask = createAppDataAsker({ signal: new AbortController().signal, offerConversation: true })
+        const answers: Array<boolean | 'conversation'> = []
+        void ask({ kind: 'character', id: 'bob', name: 'Bob' }).then((answer) => { answers.push(answer) })
+        const target = mountAlertComp()
+        await settle()
+        await vi.advanceTimersByTimeAsync(GUARD_MS)
+        buttonNamed(target, language.utility.appDataAskConversation).click()
+        await settle()
+        expect(answers).toEqual(['conversation'])
+        void ask({ kind: 'private-character', id: 'bob', name: 'Bob' })
+        await vi.advanceTimersByTimeAsync(GUARD_MS)
+        await settle()
+        expect(target.textContent).toContain(language.utility.appDataAskPrivate('Bob'))
+        expect(target.textContent).not.toContain(language.utility.appDataAskConversation)
     })
 })

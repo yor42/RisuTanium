@@ -678,7 +678,7 @@
             {/if}
 
             {#if a.type === 'ask'}
-                <div data-part="pattern-warn-actions" data-count={a.stopLabel !== undefined ? 3 : 2}>
+                <div data-part="pattern-warn-actions" data-count={2 + (a.stopLabel !== undefined ? 1 : 0) + (a.widerLabel !== undefined ? 1 : 0)}>
                     <button type="button" class="pattern-button" onclick={() => {
                         alertStore.set({
                             type: 'none',
@@ -692,6 +692,14 @@
                                 msg: 'stop'
                             })
                         }}>{a.stopLabel}</button>
+                    {/if}
+                    {#if a.widerLabel !== undefined}
+                        <button type="button" class="pattern-button" onclick={() => {
+                            alertStore.set({
+                                type: 'none',
+                                msg: 'wider'
+                            })
+                        }}>{a.widerLabel}</button>
                     {/if}
                     <button type="button" class="pattern-button" data-variant="confirm" onclick={() => {
                         alertStore.set({

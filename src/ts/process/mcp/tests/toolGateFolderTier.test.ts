@@ -40,7 +40,8 @@ vi.mock('../toolApproval', () => ({
 
 import { DBState } from 'src/ts/stores.svelte'
 import { authorizeToolCall } from '../toolAuthorize'
-import { listToolGrants, resetToolGrantsForTests, revokeAllToolGrants, revokeToolGrant } from '../toolGrants'
+import { addFolderTierGrant, listToolGrants, resetToolGrantsForTests, revokeAllToolGrants, revokeToolGrant } from '../toolGrants'
+import { endFolderDeleteCover, FOLDER_DELETE_SWITCH_KEY, resetFolderDeleteSwitchForTests } from '../folder/folderDeleteSwitch'
 import { allowanceClasses, allowanceKey, grantAllowance } from '../toolAllowance.svelte'
 import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
 import { flushAudit, listAudit, resetToolAuditForTests, TOOL_AUDIT_KEY } from '../toolAudit'
@@ -123,6 +124,7 @@ beforeEach(async () => {
     resetToolGrantsForTests()
     resetToolAuditForTests()
     resetServerChatGrantsForTests()
+    resetFolderDeleteSwitchForTests()
     DBState.db = { utilityWorkspaces: [{ id: 'ws1', name: 'A', createdAt: 1, files: [] }] } as unknown as Database
     rig = createRig(h)
     await rig.bind()
@@ -607,5 +609,30 @@ describe('T13 the authority ceiling only narrows', () => {
         expect(result.via).toBeNull()
         expect(h.asked).toHaveLength(1)
         expect(lastAsked().view?.offerRun ?? false).toBe(false)
+    })
+})
+
+describe('D-C2 a stale delete row of a workspace folder is logged however the switch moves meanwhile', () => {
+    test('(CG) root_stale_entry_survives_switch_generation_move: the stale row is logged once though the switch generation moved while the row was read', async () => {
+        const epochOne = '0123456789abcdef0123456789abcdef'
+        const epochTwo = 'fedcba9876543210fedcba9876543210'
+        rig.store.files.set(FOLDER_DELETE_SWITCH_KEY, enc(JSON.stringify({ v: 1, on: true, epoch: epochTwo })))
+        expect(await addFolderTierGrant('ws1', await folderRootKey(rig.canon), 'folder-delete', epochOne)).toBe(true)
+        rig.fake.file('n.txt', 'x\n')
+        const read = rig.store.read.bind(rig.store)
+        let moved = 0
+        rig.store.read = async (key) => {
+            if (key === GRANTS_KEY) {
+                moved++
+                endFolderDeleteCover()
+            }
+            return await read(key)
+        }
+        h.answer = 'deny'
+
+        await run('folder_delete', { path: 'n.txt' }, loopFor())
+
+        expect(moved).toBeGreaterThan(0)
+        expect((await audit()).filter((entry) => entry.dec === 'expired' && (entry as { tool?: string }).tool === 'folder_delete')).toHaveLength(1)
     })
 })

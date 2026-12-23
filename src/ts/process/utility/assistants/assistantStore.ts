@@ -9,6 +9,7 @@ import {
     MAX_ASSISTANTS,
     type UtilityAssistantRecord,
 } from './assistantModel'
+import { clearAssistantConversationGrants } from '../../mcp/appdata/appDataSessionGrants'
 import { BUILTIN_IRIS_ID, BUILTIN_IRIS_NAME, BUILTIN_IRIS_PERSONA, BUILTIN_IRIS_PRESET_ID, isBuiltinIris } from './builtinIris'
 
 /**
@@ -338,6 +339,10 @@ export function setAssistantMemory(id: string, on: boolean): AssistantWrite {
 
 /** Turns the assistant's app-data reading on or off; the flag only. The identity and every other key stay. */
 export function setAssistantReadsAppData(id: string, on: boolean): AssistantWrite {
+    // Turning the switch off ends the assistant's conversation-long grants whether or not the write lands: no refusal leaves a readable assistant that could run.
+    if (!on) {
+        clearAssistantConversationGrants(id)
+    }
     const list = liveList()
     if (list === null) {
         return { ok: false, reason: 'container' }
@@ -407,6 +412,7 @@ export function removeAssistantRecord(id: string): void {
     if (DBState.db.sideChatAssistantId === id) {
         delete DBState.db.sideChatAssistantId
     }
+    clearAssistantConversationGrants(id)
 }
 
 function carriesId(entry: unknown, id: string): boolean {
