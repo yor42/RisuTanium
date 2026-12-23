@@ -1,14 +1,4 @@
-import { writable } from 'svelte/store'
-import { describe, expect, test, vi } from 'vitest'
-import type { Database } from 'src/ts/storage/database.svelte'
-
-// The row helper reaches the OAuth store for its one shape predicate; that store's graph needs the reactive state module,
-// which is replaced here as in the page suites (the helper itself reads no state).
-vi.mock(import('src/ts/stores.svelte'), () => ({
-    DBState: { db: {} as unknown as Database },
-    selectedCharID: writable(-1),
-    selIdState: { selId: -1 },
-}) as unknown as typeof import('src/ts/stores.svelte'))
+import { describe, expect, test } from 'vitest'
 import { language } from 'src/lang'
 import type { ModelRefusalReason } from 'src/ts/process/mcp/library/mcpServerModel.svelte'
 import type { McpServerRecord, Slot } from 'src/ts/process/mcp/library/mcpServerRecord'
@@ -114,6 +104,10 @@ describe('U4 rowRunState', () => {
         lan.http = { url: 'http://192.168.1.2/mcp' }
         expect(rowRunState(lan, ctx())).toBe('needsLan')
         expect(rowRunState(lan, ctx({ lanAllowed: true }))).toBe('ok')
+        // On a Node page the same row waits for the server's operator, not for a permission on this page.
+        expect(rowRunState(lan, ctx({ onNodePage: true }))).toBe('needsServerLan')
+        expect(rowRunState(lan, ctx({ onNodePage: false }))).toBe('needsLan')
+        expect(rowRunState(lan, ctx({ onNodePage: true, lanAllowed: true }))).toBe('ok')
         const loop = cloned(WRITER_SHAPED)
         loop.http = { url: 'http://localhost:8080/mcp' }
         expect(rowRunState(loop, ctx())).toBe('ok')

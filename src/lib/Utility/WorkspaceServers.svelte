@@ -110,8 +110,9 @@
             lanAllowed: !needsLanCheck(record) || (nodePage ? (serverLan ?? true) : (lanKnown[lanKey(record.id, record.http.url)] ?? true)),
             hasKey,
             oauthUsable: !nodePage,
+            onNodePage: nodePage,
         })
-        return state === 'desktopOnly' || state === 'needsSecret' || state === 'needsLan' || state === 'needsSignIn' ? text.run[state] : ''
+        return state === 'desktopOnly' || state === 'needsSecret' || state === 'needsLan' || state === 'needsServerLan' || state === 'needsSignIn' ? text.run[state] : ''
     }
 
     function changedNoteOf(record: McpServerRecord | null): string {

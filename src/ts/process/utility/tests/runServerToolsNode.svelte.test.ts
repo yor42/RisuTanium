@@ -328,6 +328,30 @@ describe('M2-T4 OAuth-bound servers on a Node page', () => {
         const listing = await list()
         expect(keys(listing)).toEqual([`signInAppOnly:${ID_A}`])
     })
+
+    test.each([
+        ['header', { slot: 'k', use: 'header' as const, header: 'X-Key' }],
+        ['bearer', { slot: 'k', use: 'bearer' as const }],
+    ])('a server with its own %s key that answers 401 says the server rejected the key, not to sign in', async (_name, slot) => {
+        add(ID_A, 'Alpha', { slots: [slot] })
+        refsFromLive([ID_A])
+        rig.values.set(`mcp:${ID_A}:k`, 'own-key')
+        rig.handler = () => new Response('no', { status: 401 })
+        const listing = await list()
+        expect(keys(listing)).toEqual([`keyRejected:${ID_A}`])
+        expect(textOf(listing, `keyRejected:${ID_A}`)).toBe(language.utility.servers.keyRejected('Alpha'))
+    })
+
+    test('guard: on Tauri a 401 from a server with its own key keeps the sign-in notice', async () => {
+        h.isTauri = true
+        h.isNodeServer = false
+        add(ID_A, 'Alpha', { slots: [{ slot: 'k', use: 'header', header: 'X-Key' }] })
+        refsFromLive([ID_A])
+        rig.values.set(`mcp:${ID_A}:k`, 'own-key')
+        rig.handler = () => new Response('no', { status: 401 })
+        const listing = await list({ isTauri: true })
+        expect(keys(listing)).toEqual([`needsSignIn:${ID_A}`])
+    })
 })
 
 describe('M2-T5 private destinations follow the server', () => {

@@ -372,6 +372,17 @@ describe('M2-T7 the legacy stream bound', () => {
         expect(sent).toHaveLength(3)
     })
 
+    test('three GETs started together without awaiting: exactly one is refused and two are sent', async () => {
+        handler = () => openStream()
+        const outcomes = await Promise.all(['a', 'b', 'c'].map((name) => get(`https://${name}.example.invalid/sse`).then(
+            () => 'sent' as const,
+            (reason: unknown) => (reason instanceof Error && reason.message.includes('Too many') ? 'refused' as const : Promise.reject(reason)),
+        )))
+        expect(outcomes.filter((outcome) => outcome === 'refused')).toHaveLength(1)
+        expect(outcomes.filter((outcome) => outcome === 'sent')).toHaveLength(NODE_LIBRARY_GET_STREAMS)
+        expect(sent).toHaveLength(NODE_LIBRARY_GET_STREAMS)
+    })
+
     test('POSTs are never counted', async () => {
         handler = () => openStream()
         for (let index = 0; index < NODE_LIBRARY_GET_STREAMS + 3; index++) {

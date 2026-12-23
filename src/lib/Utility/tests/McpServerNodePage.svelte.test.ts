@@ -191,6 +191,27 @@ describe('M2-T8 the library on a Node page (NM)', () => {
         expect(all(root, 'server-entry')).toHaveLength(0)
     })
 
+    test('a private-address library row shows the server-must-allow label when privateProxy is off, nothing when on, never the page permission', async () => {
+        addHttp(ID_LAN, 'Lan', LAN_URL)
+        const off = mountInto(McpServerLibrary, { onclose: () => {} })
+        await vi.waitFor(() => expect(all(off, 'server-needs-server-lan').map((node) => node.textContent)).toEqual([page.needsServerLan]))
+        h.privateProxy = true
+        const on = mountInto(McpServerLibrary, { onclose: () => {} })
+        await vi.waitFor(() => expect(all(on, 'server-entry')).toHaveLength(1))
+        await Promise.resolve()
+        expect(all(on, 'server-needs-server-lan')).toHaveLength(0)
+        expect(h.allowPrivateReads).toBe(0)
+        expect(h.consentReads).toBe(0)
+    })
+
+    test('a failed caps read shows the label; a public-address row never shows it', async () => {
+        h.capsFail = true
+        addHttp(ID_LAN, 'Lan', LAN_URL)
+        addHttp(ID_HTTP, 'Docs')
+        const root = mountInto(McpServerLibrary, { onclose: () => {} })
+        await vi.waitFor(() => expect(all(root, 'server-needs-server-lan')).toHaveLength(1))
+    })
+
     test('an OAuth-bound server reads needs-sign-in even though its refresh key is held', () => {
         addSignedIn(ID_OAUTH, 'Auth')
         const root = mountInto(McpServerLibrary, { onclose: () => {} })
@@ -227,11 +248,12 @@ describe('M2-T8 the workspace section on a Node page (NM)', () => {
         expect(stored()).toBe(before)
     })
 
-    test('a private-address row follows the server: needs-LAN when privateProxy is off, no label when on, the page permission never read', async () => {
+    test('a private-address row follows the server: needs the server to allow it when privateProxy is off, no label when on, the page permission never read', async () => {
         addHttp(ID_LAN, 'Lan', LAN_URL)
         const id = workspaceWith(ID_LAN)
         const off = mountInto(WorkspaceServers, { workspaceId: id, workspaceName: 'Notes' })
-        await vi.waitFor(() => expect(all(off, 'workspace-server-run').map((node) => node.textContent)).toEqual([workspaceText.run.needsLan]))
+        await vi.waitFor(() => expect(all(off, 'workspace-server-run').map((node) => node.textContent)).toEqual([workspaceText.run.needsServerLan]))
+        expect(workspaceText.run.needsServerLan).not.toBe(workspaceText.run.needsLan)
         h.privateProxy = true
         // The server's answer is read once per mount; a fresh mount reads the changed answer.
         const on = mountInto(WorkspaceServers, { workspaceId: id, workspaceName: 'Notes' })
@@ -240,12 +262,12 @@ describe('M2-T8 the workspace section on a Node page (NM)', () => {
         expect(h.consentReads).toBe(0)
     })
 
-    test('a failed caps read leaves a private-address row needing LAN, not allowed', async () => {
+    test('a failed caps read leaves a private-address row needing the server to allow it, not allowed', async () => {
         h.capsFail = true
         addHttp(ID_LAN, 'Lan', LAN_URL)
         const id = workspaceWith(ID_LAN)
         const root = mountInto(WorkspaceServers, { workspaceId: id, workspaceName: 'Notes' })
-        await vi.waitFor(() => expect(all(root, 'workspace-server-run').map((node) => node.textContent)).toEqual([workspaceText.run.needsLan]))
+        await vi.waitFor(() => expect(all(root, 'workspace-server-run').map((node) => node.textContent)).toEqual([workspaceText.run.needsServerLan]))
     })
 
     test('an OAuth-bound row reads needs-sign-in even though its refresh key is held', async () => {

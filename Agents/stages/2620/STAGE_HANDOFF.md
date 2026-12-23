@@ -18,19 +18,19 @@ Date: 2026-12-23. Branch `claude/nodem2`, base `origin/main` 3b2136957, then `or
 - **Listing** (`src/ts/process/utility/runServerTools.ts`): the route is `native`, `node` or `null` (`null` keeps `appOnly`). On the `node` route:
   - stdio is skipped silently (MC-14767).
   - LAN access follows `privateProxy`, and `blocked-private` gives `needsServerLan`.
-  - An OAuth-bound record is skipped before any token read or send, with `signInAppOnly` (P3). On `node`, `auth-required` also gives `signInAppOnly` (I3).
+  - An OAuth-bound record is skipped before any token read or send, with `signInAppOnly` (P3). On `node`, `auth-required` gives `keyRejected` for a record with its own header or bearer key (MC-15560) and `signInAppOnly` otherwise (I3).
   - The bearer is null.
-- **OAuth-bound predicate** `oauthBoundShape` is exported from `mcpOAuthStore.ts` and shared by the listing and `rowRunState` (I5).
+- **OAuth-bound predicate** `oauthBoundShape` lives in `mcpServerRecord.ts` (N3) and is shared by the listing, `rowRunState` and `mcpOAuthStore` (I5).
 - **Library UI on Node** (`McpServerLibrary`, `McpServerSheet`, `WorkspaceServers`, `McpServerEditor`, `mcpServerRows`):
   - stdio rows, starters, the kind choice and the LAN consent control are hidden. Records are untouched.
   - OAuth-bound rows show "Sign-in needed", and sign-in answers app-only with no LAN question.
   - A caps failure reads as not allowed.
-- **Copy:** `servers.needsServerLan`, `servers.signInAppOnly` (en + 7 locales via translator; localeParity passes).
+- **Copy:** `servers.needsServerLan`, `servers.signInAppOnly`, `servers.keyRejected`, `servers.page.needsServerLan` and `servers.workspace.run.needsServerLan` (en + 7 locales via translator; localeParity passes).
 - **Not built (R-4):** scheduled runs advertise no HTTP MCP tools; deferred to #2612. Slots keep refusing `${NAME}` (P2). No plugin-provider refusal (MC-14640).
 
 ## Decisions
 
-- No maintainer decisions were needed; no MC entries were written (block 15560..15569 unused).
+- Maintainer rulings MC-15560 and MC-15561 are in `Agents/mc/nodem2.md` (block 15560..15569; 15562..15569 unused). They were asked after Gate 2, and the maintainer answered.
 - Gate 1 improvements adopted by the session's arbitration (not product rulings): I1, I2, I3, I5 and I6.
 - I4 was not adopted. A `PROXY_DESTINATION_BLOCKED` from an inward redirect after a public hop (DNS rebinding) still shows the `needsServerLan` hint. This is rare, and the request is refused either way.
 
@@ -40,7 +40,7 @@ Date: 2026-12-23. Branch `claude/nodem2`, base `origin/main` 3b2136957, then `or
 - Implementation: `impl-report.md` and `impl-report-2.md` (sonnet-coder). Translations: `tr-report.md`.
 - Independent mutant run: `mutants.md` (opus-reviewer, scratch only).
   - 77 mutants: 65 killed, 5 argued equivalent, 7 test gaps.
-  - The gaps (K16b, K19m, K5b, K5c, K9g, K9i, K19q) were closed in `impl-report-2.md`. Each is killed in a scratch copy.
+  - The gaps (K16b, K19m, K5b, K5c, K9g, K9i, K19q) and the equivalent K2b were closed in `impl-report-2.md`. Each is killed in a scratch copy.
 - Red before green: no RR applies, since today's Node `appOnly` is intended behaviour. The NR rows fail at base, 77 of 133 rows with the seam stub (`mutants.md`).
 - Gate 2: `g2-r1.md` [EDITORIAL] (opus-reviewer, security boundary). It ruled on secret handling, key-slot reference refusal and scheduled-run advertising, and all three hold.
   - Its one editorial finding (the fixture row did not assert the absence of `risu-header` upstream) was applied by the session. The row passes.
@@ -52,9 +52,23 @@ Date: 2026-12-23. Branch `claude/nodem2`, base `origin/main` 3b2136957, then `or
 - The worktree's `node_modules` junction was replaced by a real folder (`pnpm install --offline --frozen-lockfile` in the worktree) because main's install lags the svelte pin.
 - `src/lib/Utility/tests/mcpServerRows.test.ts` has LF in the working copy and LF in the index. The committed bytes are unchanged in style.
 
+## Gate 2 advisories folded in (maintainer choice, 2026-12-23)
+
+The maintainer was asked with AskUserQuestion and chose to fold all four Gate 2 advisories into this PR (`impl-report-3.md`, translations `tr-report-2.md` and `tr-report-3.md`):
+- N1 (MC-15560): on Node, a 401 from a server with its own key gives `keyRejected`; `signInAppOnly` only for servers without one. `keyRejected` reads "{server} didn't accept the key saved for it. Check the key in {server}'s settings. Its tools are unavailable in this reply." (maintainer wording).
+- N2: a concurrency row (three parallel GET streams, exactly one refusal), which kills G21.
+- N3: `oauthBoundShape` moved to `mcpServerRecord.ts`, which has no OAuth-store or reactive-state import (`mcpServerRows.test.ts` no longer mocks `stores.svelte`).
+- N4 (MC-15561): Node rows at a private address while `privateProxy` is off show "Host must allow local addresses" (maintainer wording).
+The post-Gate-2 head (records, editorial line, merge of origin/main, N1-N4) had independent re-checks: `g2-recheck.md`, `g2-recheck-2.md`, and `g2-recheck-3.md` for the final wording and record edits.
+
+## Evidence on the merged tree
+
+- Before N1-N4: the 48 suites importing the changed modules, localeParity among them, passed (762 tests), and `pnpm check` gave 0 errors.
+- After N1-N4: see `impl-report-3.md`, `g2-recheck-2.md` and `g2-recheck-3.md`. The "Gates and evidence" results above are for the Gate 2 snapshot before the merge.
+
 ## Leftovers
 
 - HTTP MCP for scheduled runs: #2612 (deferred, R-4).
 - stdio on Node: MC-14767 (scope cut, later ticket).
-- Gate 2 advisory G21 is a concurrency guard against a future regression, not a defect today. It is listed in `g2-r1.md` for S4b's opener to weigh.
-- I4 hint wording, as above.
+- I4 hint wording, as above. Not adopted at Gate 1; there is no follow-up issue, since it is rare and the request is refused either way.
+- ko `keyRejected` wording: `g2-recheck-3.md` B1 suggests a closer rendering; left for the maintainer, who edits ko directly (MC-058).

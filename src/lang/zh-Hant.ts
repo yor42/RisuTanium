@@ -7152,6 +7152,7 @@ export const languageChineseTraditional = {
             "desktopOnly": (server: string) => `${server} 僅在桌面應用程式中執行。`,
             "appOnly": "工作區伺服器僅能在應用程式中使用，無法在瀏覽器中使用。其工具在本次回覆中無法使用。",
             "needsServerLan": (server: string) => `${server} 位於區域網路。僅當伺服器營運者設定 RISU_PROXY_ALLOW_PRIVATE=1 時，伺服器才能存取它。`,
+            "keyRejected": (server: string) => `${server} 未接受為其儲存的金鑰。請在 ${server} 的設定中檢查金鑰。其工具在本次回覆中無法使用。`,
             "signInAppOnly": (server: string) => `${server} 需要登入，而登入僅能在應用程式中使用。其工具在本次回覆中無法使用。`,
             "serverChanged": (server: string) => `${server} 在本次回覆開始時發生了變更。其工具在本次回覆中無法使用。`,
             "timedOut": (server: string) => `${server} 在 20 秒內未回應。`,
@@ -7194,6 +7195,7 @@ export const languageChineseTraditional = {
                 "kindHttp": "HTTP",
                 "kindStdio": "程式（stdio）",
                 "desktopOnly": "僅限桌面應用程式",
+                "needsServerLan": "主機須允許本機位址",
                 "signedIn": "已登入",
                 "needsSignIn": "需要登入",
                 "unreadable": "此版本的應用程式無法讀取",
@@ -7297,6 +7299,7 @@ export const languageChineseTraditional = {
                 "askedAgain": (server: string) => `${server} 下次啟動前會先詢問。`,
                 "run": {
                     "needsLan": "需要區域網路存取",
+                    "needsServerLan": "主機須允許本機位址",
                     "needsSecret": "缺少金鑰",
                     "needsSignIn": "需要登入",
                     "desktopOnly": "僅限桌面應用程式",

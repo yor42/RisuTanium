@@ -7107,6 +7107,7 @@ export const languageVietnamese = {
             desktopOnly: (server: string) => `${server} chỉ chạy trong ứng dụng máy tính.`,
             appOnly: "Máy chủ không gian làm việc chỉ hoạt động trong ứng dụng, không hoạt động trong trình duyệt. Các công cụ của chúng không khả dụng trong câu trả lời này.",
             needsServerLan: (server: string) => `${server} nằm trong mạng cục bộ. Máy chủ chỉ truy cập được khi người vận hành đặt RISU_PROXY_ALLOW_PRIVATE=1.`,
+            keyRejected: (server: string) => `${server} không chấp nhận khóa đã lưu cho nó. Hãy kiểm tra khóa trong phần cài đặt của ${server}. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
             signInAppOnly: (server: string) => `${server} cần đăng nhập, và đăng nhập chỉ hoạt động trong ứng dụng. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
             serverChanged: (server: string) => `${server} đã thay đổi trong lúc câu trả lời này đang bắt đầu. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
             timedOut: (server: string) => `${server} không phản hồi trong vòng 20 giây.`,
@@ -7149,6 +7150,7 @@ export const languageVietnamese = {
                 kindHttp: "HTTP",
                 kindStdio: "Chương trình (stdio)",
                 desktopOnly: "Chỉ có trên ứng dụng máy tính",
+                needsServerLan: "Máy host phải cho phép địa chỉ cục bộ",
                 signedIn: "Đã đăng nhập",
                 needsSignIn: "Cần đăng nhập",
                 unreadable: "Phiên bản ứng dụng này không đọc được",
@@ -7252,6 +7254,7 @@ export const languageVietnamese = {
                 askedAgain: (server: string) => `${server} sẽ hỏi trước khi khởi chạy ở lần sau.`,
                 run: {
                     needsLan: "Cần truy cập mạng cục bộ",
+                    needsServerLan: "Máy host phải cho phép địa chỉ cục bộ",
                     needsSecret: "Thiếu bí mật",
                     needsSignIn: "Cần đăng nhập",
                     desktopOnly: "Chỉ có trên ứng dụng máy tính",

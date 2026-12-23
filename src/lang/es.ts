@@ -7123,6 +7123,7 @@ export const languageSpanish = {
             desktopOnly: (server: string) => `${server} solo se ejecuta en la aplicación de escritorio.`,
             appOnly: "Los servidores de espacio de trabajo solo funcionan en la aplicación, no en un navegador. Sus herramientas no están disponibles en esta respuesta.",
             needsServerLan: (server: string) => `${server} está en una red local. El servidor solo puede acceder a él si su operador establece RISU_PROXY_ALLOW_PRIVATE=1.`,
+            keyRejected: (server: string) => `${server} no aceptó la clave guardada para él. Revisa la clave en los ajustes de ${server}. Sus herramientas no están disponibles en esta respuesta.`,
             signInAppOnly: (server: string) => `${server} requiere iniciar sesión, algo que solo funciona en la aplicación. Sus herramientas no están disponibles en esta respuesta.`,
             serverChanged: (server: string) => `${server} cambió mientras esta respuesta se iniciaba. Sus herramientas no están disponibles en esta respuesta.`,
             timedOut: (server: string) => `${server} no respondió en 20 segundos.`,
@@ -7165,6 +7166,7 @@ export const languageSpanish = {
                 kindHttp: "HTTP",
                 kindStdio: "Programa (stdio)",
                 desktopOnly: "Solo en la aplicación de escritorio",
+                needsServerLan: "El host debe permitir direcciones locales",
                 signedIn: "Sesión iniciada",
                 needsSignIn: "Requiere iniciar sesión",
                 unreadable: "No se puede leer con esta versión de la aplicación",
@@ -7268,6 +7270,7 @@ export const languageSpanish = {
                 askedAgain: (server: string) => `${server} preguntará antes de iniciarse la próxima vez.`,
                 run: {
                     needsLan: "Requiere acceso a la red local",
+                    needsServerLan: "El host debe permitir direcciones locales",
                     needsSecret: "Falta un secreto",
                     needsSignIn: "Requiere iniciar sesión",
                     desktopOnly: "Solo en la aplicación de escritorio",

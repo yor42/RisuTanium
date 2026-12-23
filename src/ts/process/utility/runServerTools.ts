@@ -9,10 +9,10 @@ import { isAndroidTransport } from '../../storage/tauriByteTransport'
 import { DBState } from '../../stores.svelte'
 import { defHash } from '../mcp/library/mcpServerHash'
 import {
-    admitServerUrl, readServerList, vaultCarriers,
+    admitServerUrl, oauthBoundShape, readServerList, vaultCarriers,
     type McpServerRecord,
 } from '../mcp/library/mcpServerRecord'
-import { bearerFor, oauthBoundShape } from '../mcp/library/mcpOAuthStore'
+import { bearerFor } from '../mcp/library/mcpOAuthStore'
 import { createLibraryTransport, type BearerSource, type TransportFailure, type TransportSeams, type TransportSlot } from '../mcp/libraryTransport'
 import { MCPClient } from '../mcp/mcplib'
 import {
@@ -68,6 +68,8 @@ type PreparedRef = OfferedRef & {
     slots: TransportSlot[]
     /** The OAuth access-token source, set only when the live record may use OAuth; it never carries a refresh token. */
     bearer: BearerSource | null
+    /** Whether the record carries its own header or bearer key; read from the record's slots, never from a secret. */
+    ownKey: boolean
 }
 
 type Prepared = { ok: true, ref: PreparedRef } | { ok: false, notice: ServerNotice | null }
@@ -248,7 +250,7 @@ function stampChanged(ref: OfferedRef, workspaceId: string): boolean {
     return now.epoch !== ref.stamp.epoch || now.wsEpoch !== ref.stamp.wsEpoch
 }
 
-function failureNotice(ref: OfferedRef, failure: TransportFailure | null, route: ListingRoute): ServerNotice {
+function failureNotice(ref: OfferedRef, failure: TransportFailure | null, route: ListingRoute, ownKey: boolean): ServerNotice {
     const servers = language.utility.servers
     if (failure === 'redirect-refused') {
         return notice(`redirectRefused:${ref.id}`, servers.redirectRefused(ref.name))
@@ -259,10 +261,14 @@ function failureNotice(ref: OfferedRef, failure: TransportFailure | null, route:
             : notice(`needsLan:${ref.id}`, servers.needsLan(ref.name))
     }
     if (failure === 'auth-required') {
-        // The server's sign-in page answers app-only on a Node page, so that is the one reason to give.
-        return route === 'node'
-            ? notice(`signInAppOnly:${ref.id}`, servers.signInAppOnly(ref.name))
-            : notice(`needsSignIn:${ref.id}`, servers.needsSignIn(ref.name))
+        if (route === 'node') {
+            // A server with its own key was refused for that key, so a sign-in is no remedy; only a server with no key of its
+            // own can be waiting for one, and sign-in works only in the app.
+            return ownKey
+                ? notice(`keyRejected:${ref.id}`, servers.keyRejected(ref.name))
+                : notice(`signInAppOnly:${ref.id}`, servers.signInAppOnly(ref.name))
+        }
+        return notice(`needsSignIn:${ref.id}`, servers.needsSignIn(ref.name))
     }
     if (failure === 'secret-unavailable') {
         return notice(`secretUnavailable:${ref.id}`, servers.secretUnavailable(ref.name))
@@ -538,7 +544,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
             continue
         }
         if (outcome.ok === false) {
-            notices.push(failureNotice(ref, outcome.failure, route ?? 'native'))
+            notices.push(failureNotice(ref, outcome.failure, route ?? 'native', result.ref.ownKey))
             continue
         }
         // A server whose client was closed after it settled (an edit or a disable during the later servers' waits) offers nothing.
@@ -653,5 +659,5 @@ async function prepareHttpRef(
     // The bearer source is built only after the definition recheck, from the live stored address it must still equal at
     // every `current` and `renew`.
     const bearer = route === 'node' ? null : bearerFor(ref.id, rawUrl)
-    return { ok: true, ref: { ...ref, url: admission.url, origin, slots, bearer } }
+    return { ok: true, ref: { ...ref, url: admission.url, origin, slots, bearer, ownKey: slots.length > 0 } }
 }

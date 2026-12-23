@@ -7108,6 +7108,7 @@ export const languageKorean = {
             desktopOnly: (server: string) => `${server}은(는) 데스크톱 앱에서만 실행됩니다.`,
             appOnly: "워크스페이스 서버는 브라우저가 아닌 앱에서만 작동합니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.",
             needsServerLan: (server: string) => `${server}은(는) 로컬 네트워크에 있습니다. 서버는 운영자가 RISU_PROXY_ALLOW_PRIVATE=1을 설정한 경우에만 이 서버에 접근할 수 있습니다.`,
+            keyRejected: (server: string) => `${server}에 저장된 키를 허용하지 않았습니다. ${server}의 설정에서 키를 확인하세요. 이 답변에서는 해당 도구를 사용할 수 없습니다.`,
             signInAppOnly: (server: string) => `${server}은(는) 로그인이 필요하며, 로그인은 앱에서만 가능합니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.`,
             serverChanged: (server: string) => `이 답변을 시작하는 동안 ${server}이(가) 변경되었습니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.`,
             timedOut: (server: string) => `${server}이(가) 20초 안에 응답하지 않았습니다.`,
@@ -7150,6 +7151,7 @@ export const languageKorean = {
                 kindHttp: "HTTP",
                 kindStdio: "프로그램(stdio)",
                 desktopOnly: "데스크톱 앱 전용",
+                needsServerLan: "호스트가 로컬 주소를 허용해야 함",
                 signedIn: "로그인됨",
                 needsSignIn: "로그인 필요",
                 unreadable: "이 버전의 앱에서는 읽을 수 없습니다",
@@ -7253,6 +7255,7 @@ export const languageKorean = {
                 askedAgain: (server: string) => `${server}은(는) 다음에 시작하기 전에 확인을 요청합니다.`,
                 run: {
                     needsLan: "로컬 네트워크 접근 필요",
+                    needsServerLan: "호스트가 로컬 주소를 허용해야 함",
                     needsSecret: "비밀 값 없음",
                     needsSignIn: "로그인 필요",
                     desktopOnly: "데스크톱 앱 전용",

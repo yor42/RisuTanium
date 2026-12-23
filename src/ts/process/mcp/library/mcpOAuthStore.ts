@@ -10,7 +10,7 @@ import {
     oauthWriteRefusal, writeOAuthSlotValue, writeServerRecord,
     type ModelRefusalReason, type ModelResult, type OAuthBinding, type OAuthSlotUse, type OAuthValues,
 } from './mcpServerModel.svelte'
-import { readServerList, vaultCarriers, type McpServerRecord } from './mcpServerRecord'
+import { oauthBoundShape, readServerList, vaultCarriers, type McpServerRecord } from './mcpServerRecord'
 
 /**
  * The one owner of a library server's OAuth state at run time. The access token lives here, in memory, per entry; the
@@ -88,21 +88,6 @@ function liveShape(entryId: string): LiveShape | null {
         return null
     }
     return { record, binding: { ...record.oauth } }
-}
-
-/**
- * Whether the record is bound to OAuth: `http` with an `oauth` binding, no user header or bearer slot (such a server has its
- * own key), and an `oauth.url` equal to its `http.url`. The run-time check, the Node listing and the row badge all judge it
- * here, so they cannot drift apart.
- */
-export function oauthBoundShape(record: McpServerRecord): boolean {
-    if (record.kind !== 'http' || record.http === undefined || record.oauth === undefined) {
-        return false
-    }
-    if ((record.secrets ?? []).some(slot => slot.use === 'header' || slot.use === 'bearer')) {
-        return false
-    }
-    return record.oauth.url === record.http.url
 }
 
 /**

@@ -33,6 +33,26 @@
     // Programs never run on a Node page: its readable program records and program starters are not shown (render only, nothing is written).
     const nodePage = libraryOnNodePage()
     const starters = MCP_STARTERS.filter((starter) => !(nodePage && starter.kind === 'stdio'))
+    // On a Node page whether a private address works is the server's own setting; unknown (null) shows no label yet.
+    let serverLan = $state<boolean | null>(null)
+
+    $effect(() => {
+        if (!nodePage) {
+            return
+        }
+        let live = true
+        void import('src/ts/storage/nodeStorage')
+            .then(({ nodeCaps }) => nodeCaps())
+            .then((caps) => { if (live) { serverLan = caps.privateProxy } })
+            .catch(() => { if (live) { serverLan = false } })
+        return () => { live = false }
+    })
+
+    /** Whether a Node page's row waits for the server's operator to allow its private address. */
+    function needsServerLan(record: McpServerRecord): boolean {
+        return nodePage && serverLan === false
+            && rowRunState(record, { desktop: true, lanAllowed: false, hasKey: () => true, onNodePage: true }) === 'needsServerLan'
+    }
 
     function hiddenOnNode(entry: ServerListEntry): boolean {
         return nodePage && entry.read.ok && entry.read.record.kind === 'stdio'
@@ -161,6 +181,9 @@
                                         <span data-testid="server-kind">{record.kind === 'http' ? text.kindHttp : text.kindStdio}</span>
                                         {#if record.kind === 'stdio' && !desktop}
                                             <span data-testid="server-desktop-only">{text.desktopOnly}</span>
+                                        {/if}
+                                        {#if needsServerLan(record)}
+                                            <span data-testid="server-needs-server-lan">{text.needsServerLan}</span>
                                         {/if}
                                         {#if badge !== null}
                                             <span data-testid="server-signin-badge">{badge === 'signedIn' ? text.signedIn : text.needsSignIn}</span>
