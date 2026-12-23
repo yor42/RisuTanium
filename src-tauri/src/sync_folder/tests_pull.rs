@@ -1,0 +1,1113 @@
+//! Rows of the native half of a pull: S4a-PENDING and S4a-STAGECLEAN at the command level,
+//! the stage commands of S4a-STAGE, S4a-PROBE, S4a-FREE and the diagnostic D-PROBECOST. The
+//! decision states DS1-DS13 the shared cases name are built here and consumed by
+//! `tests_vectors.rs`. `cargo test --lib sync_folder::tests_pull` selects them. The folder is
+//! a real scratch directory written by the real push commands; the record is written by the
+//! real `BaseFile` writer. Synthetic data only.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use super::base::{BaseFile, BaseState, RefKind, Replacing, ASSET_REF_CAP, BASE_READ_CAP, REF_CAP};
+use super::envelope::{ObjKeys, KIND_ROOT};
+use super::ids::{oid_of, root_id32, Id32};
+use super::pack::PackWriter;
+use super::push::{
+    asset_path, open_asset_file, run_advance, run_begin, run_flush_pack, run_prepare, run_publish_root, run_put_objects,
+    run_recover, run_verify, AssetEnv, KEY_CAP,
+};
+use super::pull::{
+    free_pair, stage_all, probe_asset_keys, run_probe_keys, run_pull_add_replacing, run_pull_begin, run_pull_drop, run_stage_objects, run_stage_read,
+    PullBeginReply, PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT, PROBE_FILE, PROBE_FOLDER,
+};
+use super::session::{Lease, SessionCode};
+use super::sink::{Id26, ObjName, SyncSink, Tag8};
+use super::sink_desktop::DesktopSink;
+use super::test_util::Scratch;
+use super::tests_envelope::{plain_of, seal_self};
+use super::tests_session::{id, raw_keys, Rig};
+use super::view::{build_view, run_view, BadSet, ViewCache, MAX_REQUEST_OIDS, RANGE_GAP, RANGE_MAX, STATUS_DAMAGED, STATUS_MISSING, STATUS_OK};
+use super::test_mem_sink::MemSink;
+use super::tests_envelope::{folder_id, keys};
+use crate::durable_write::{FileOps, RealOps};
+use std::io;
+
+pub(super) fn snap(c: char) -> Id26 {
+    id(c)
+}
+
+// ---------------------------------------------------------------- fixtures
+
+pub(super) fn rjson(snap: &Id26, parent: Option<&str>, lineage: &[&str], manifest: &str) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "rts": 1,
+        "snapId": snap.as_str(),
+        "folderId": id('f').as_str(),
+        "parent": parent,
+        "lineage": lineage,
+        "supersedes": [],
+        "manifest": { "oid": manifest, "req": 1 },
+    }))
+    .unwrap()
+}
+
+pub(super) fn record(rig: &Rig) -> BaseFile {
+    match rig.base_store().read(&RealOps) {
+        BaseState::Ok(file) => file,
+        other => panic!("{other:?}"),
+    }
+}
+
+pub(super) fn file_of(rig: &Rig, name: &ObjName) -> PathBuf {
+    name.components().iter().fold(rig.folder_dir.clone(), |path, part| path.join(part))
+}
+
+pub(super) fn flip_file(path: &Path, at: usize) {
+    let mut bytes = fs::read(path).unwrap();
+    let at = at % bytes.len();
+    bytes[at] ^= 0x01;
+    fs::write(path, bytes).unwrap();
+}
+
+/// A new session over the rig with its view taken.
+pub(super) fn viewed(rig: &Rig) -> Lease<'_> {
+    rig.sessions.revoke_on_reload();
+    let token = rig.open().expect("open").token;
+    let mut lease = rig.sessions.lease(token).unwrap();
+    run_view(&mut lease, &RealOps, 7).expect("a view");
+    lease
+}
+
+/// Another PC's root, sealed with this folder's keys.
+pub(super) fn plant_root(rig: &Rig, lease: &Lease<'_>, c: char, plain: &[u8]) {
+    let k = lease.session().obj_keys().unwrap();
+    let dir = rig.folder_dir.join("snapshots");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(format!("{}.rts", snap(c).as_str())), seal_self(&k, KIND_ROOT, plain, 64, 5, root_id32(k.id, &snap(c)))).unwrap();
+}
+
+fn frame(kind: u8, oid: Id32, plain: &[u8]) -> Vec<u8> {
+    let mut out = vec![kind];
+    out.extend_from_slice(oid.as_bytes());
+    out.extend_from_slice(&(plain.len() as u64).to_le_bytes());
+    out.extend_from_slice(plain);
+    out
+}
+
+fn put_one(lease: &mut Lease<'_>, kind: u8, plain: &[u8]) -> Id32 {
+    let oid = oid_of(lease.session().keys().id().expect("live keys"), kind, plain);
+    run_put_objects(lease, &RealOps, &frame(kind, oid, plain)).expect("put");
+    oid
+}
+
+fn begin_push(lease: &mut Lease<'_>, c: char) {
+    run_view(lease, &RealOps, 1).expect("a view");
+    run_begin(lease, &RealOps, snap(c).as_str(), None, 5).expect("begin");
+}
+
+/// A whole push up to and including its root: a leaf pack, a tree pack, the commit point and
+/// the root. The closure comes back.
+fn push_to_root(lease: &mut Lease<'_>, c: char, seed: u8, state: &str, parent: Option<&str>, lineage: &[&str]) -> Vec<Id32> {
+    begin_push(lease, c);
+    let leaf = put_one(lease, 1, &plain_of(300, seed));
+    let tree = put_one(lease, 2, &plain_of(200, seed.wrapping_add(1)));
+    run_prepare(lease, &RealOps, Some(state), format!("table-{c}").as_bytes()).expect("prepare");
+    run_publish_root(lease, &RealOps, &rjson(&snap(c), parent, lineage, &tree.to_text())).expect("publish");
+    vec![leaf, tree]
+}
+
+pub(super) fn closure_bytes(oids: &[Id32]) -> Vec<u8> {
+    oids.iter().flat_map(|oid| oid.as_bytes().iter().copied()).collect()
+}
+
+/// The first push of a folder, adopted in the run that made it.
+fn adopt_first(rig: &Rig, c: char, seed: u8, state: &str) -> Vec<Id32> {
+    let token = rig.open().unwrap().token;
+    let mut lease = rig.sessions.lease(token).unwrap();
+    let closure = push_to_root(&mut lease, c, seed, state, None, &[]);
+    run_verify(&mut lease, &RealOps, &closure_bytes(&closure)).expect("verified");
+    run_advance(&mut lease, &RealOps).expect("adopted");
+    closure
+}
+
+pub(super) fn begin_body(c: char) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "snapId": snap(c).as_str(),
+        "target": { "state": "st-t", "manifestOid": "m-t" },
+        "pre": { "state": "st-a", "manifestOid": "m-a", "baseSeq": 4, "sides": {}, "omitted": [] },
+    }))
+    .unwrap()
+}
+
+pub(super) fn replacing_body(reference: &str, pre: Option<&str>, target: &str) -> Vec<u8> {
+    serde_json::to_vec(&json!({ "ref": reference, "kind": "asset", "preOid": pre, "targetOid": target })).unwrap()
+}
+
+pub(super) fn stage_dirs(rig: &Rig) -> Vec<String> {
+    let mut names: Vec<String> = match fs::read_dir(rig.local.join("sync-stage").join(id('f').as_str())) {
+        Ok(entries) => entries.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect(),
+        Err(_) => Vec::new(),
+    };
+    names.sort();
+    names
+}
+
+pub(super) fn mk_stage(rig: &Rig, c: char) {
+    let dir = rig.local.join("sync-stage").join(id('f').as_str()).join(snap(c).as_str());
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("x.rss"), b"staged").unwrap();
+}
+
+pub(super) fn bytes_and_stages(rig: &Rig) -> (Option<Vec<u8>>, Vec<String>) {
+    (fs::read(rig.base_path()).ok(), stage_dirs(rig))
+}
+
+pub(super) fn stage_body(c: char, oids: &[Id32]) -> Vec<u8> {
+    let mut body = snap(c).as_str().as_bytes().to_vec();
+    body.extend(closure_bytes(oids));
+    body
+}
+
+pub(super) fn read_body(c: char, oid: &Id32, chunk: u32) -> Vec<u8> {
+    let mut body = snap(c).as_str().as_bytes().to_vec();
+    body.extend_from_slice(oid.as_bytes());
+    body.extend_from_slice(&chunk.to_le_bytes());
+    body
+}
+
+/// The record of A after B pushed T on A's base R: R adopted, T's root in the folder.
+fn b_pushed_t_on_a(rig: &Rig) -> Vec<Id32> {
+    let closure = adopt_first(rig, 'a', 1, "st-a");
+    let lease = viewed(rig);
+    plant_root(rig, &lease, 't', &rjson(&snap('t'), Some(snap('a').as_str()), &[snap('a').as_str()], "m-t"));
+    closure
+}
+
+// ---------------------------------------------------------------- the decision states
+
+/// DS1 to DS13 of the plan: each state is produced by the commands that make it, over a
+/// folder those commands could have met.
+pub(super) fn ds(n: u8) -> Rig {
+    let rig = Rig::new();
+    match n {
+        1 => {}
+        2 | 5 => {
+            let lease = viewed(&rig);
+            plant_root(&rig, &lease, 't', &rjson(&snap('t'), None, &[], "m-t"));
+            drop(lease);
+            if n == 5 {
+                let mut lease = viewed(&rig);
+                run_pull_begin(&mut lease, &RealOps, &begin_body('t'), 6).expect("a join pull pending");
+            }
+        }
+        3 => {
+            b_pushed_t_on_a(&rig);
+        }
+        4 | 6 | 11 | 12 | 13 => {
+            let closure = b_pushed_t_on_a(&rig);
+            {
+                let mut lease = viewed(&rig);
+                run_pull_begin(&mut lease, &RealOps, &begin_body('t'), 6).expect("a pull pending");
+                let reply = run_stage_objects(&mut lease, &RealOps, &stage_body('t', &closure[..1])).expect("staged");
+                assert_eq!(reply[0], STATUS_OK);
+            }
+            match n {
+                6 => fs::remove_file(file_of(&rig, &ObjName::Root(snap('t')))).unwrap(),
+                11 => {
+                    let lease = viewed(&rig);
+                    plant_root(&rig, &lease, 'n', br#"{"rts":2}"#);
+                }
+                12 => {
+                    let mut bytes = fs::read(rig.base_path()).unwrap();
+                    bytes.pop();
+                    fs::write(rig.base_path(), bytes).unwrap();
+                }
+                13 => {
+                    // `pull_drop` stopped between its record write and the stage delete.
+                    let mut file = record(&rig);
+                    file.drop_pull().unwrap();
+                    rig.base_store().write(&RealOps, &file).unwrap();
+                }
+                _ => {}
+            }
+        }
+        7..=9 => {
+            adopt_first(&rig, 'a', 1, "st-a");
+            let closure = {
+                let mut lease = viewed(&rig);
+                if n == 7 {
+                    begin_push(&mut lease, 's');
+                    put_one(&mut lease, 1, &plain_of(300, 40));
+                    run_flush_pack(&mut lease, &RealOps).expect("a pack flushed");
+                    Vec::new()
+                } else {
+                    push_to_root(&mut lease, 's', 40, "st-s", Some(snap('a').as_str()), &[snap('a').as_str()])
+                }
+            };
+            if n == 9 {
+                let packs = record(&rig).pending.unwrap().packs;
+                flip_file(&file_of(&rig, &ObjName::Pack(Id26::parse(&packs[0]).unwrap())), 20);
+                let mut lease = viewed(&rig);
+                assert_eq!(run_recover(&mut lease, &RealOps).unwrap().action, "present");
+                assert_eq!(run_verify(&mut lease, &RealOps, &closure_bytes(&closure)), Err(SessionCode::VerifyFailed));
+            }
+            // B pushed T on R while A's push was in flight.
+            let lease = viewed(&rig);
+            plant_root(&rig, &lease, 't', &rjson(&snap('t'), Some(snap('a').as_str()), &[snap('a').as_str()], "m-t"));
+        }
+        10 => {
+            b_pushed_t_on_a(&rig);
+            let mut lease = viewed(&rig);
+            run_begin(&mut lease, &RealOps, snap('s').as_str(), Some(json!({ "kind": "keep" })), 5).expect("begin with a choice");
+        }
+        other => panic!("no decision state {other}"),
+    }
+    rig
+}
+
+// ---------------------------------------------------------------- S4a-PENDING at the command level
+
+fn begin(rig: &Rig, c: char) -> Result<PullBeginReply, SessionCode> {
+    let mut lease = viewed(rig);
+    run_pull_begin(&mut lease, &RealOps, &begin_body(c), 9)
+}
+
+#[test]
+fn s4a_pending_begin_writes_a_pull_pending_over_a_fast_forward_a_join_and_no_record() {
+    // DS3: base R, T on R.
+    let rig = ds(3);
+    assert_eq!(begin(&rig, 't'), Ok(PullBeginReply { packs: 0 }));
+    let pending = record(&rig).pending.expect("pending");
+    assert_eq!((pending.kind.as_str(), pending.snap_id.as_deref()), ("pull", Some(snap('t').as_str())));
+    assert_eq!(pending.committing, Some(false));
+    assert_eq!(record(&rig).base.unwrap().snap_id, snap('a').as_str(), "the base is untouched");
+    // DS2: no record at all.
+    let rig = ds(2);
+    assert!(!rig.base_path().exists());
+    assert_eq!(begin(&rig, 't'), Ok(PullBeginReply { packs: 0 }));
+    assert_eq!(record(&rig).pending.unwrap().kind, "pull");
+    // The session's own copy is the one the next command in the run sees.
+    let mut lease = viewed(&rig);
+    assert_eq!(run_pull_begin(&mut lease, &RealOps, &begin_body('t'), 9), Err(SessionCode::PullPending));
+}
+
+#[test]
+fn s4a_pending_each_refusal_writes_and_deletes_nothing_and_is_answered_in_order() {
+    // A pull pending: DS4.
+    let rig = ds(4);
+    let before = bytes_and_stages(&rig);
+    mk_stage(&rig, 'o');
+    let with_orphan = bytes_and_stages(&rig);
+    assert_ne!(before, with_orphan);
+    assert_eq!(begin(&rig, 'c'), Err(SessionCode::PullPending));
+    assert_eq!(bytes_and_stages(&rig), with_orphan, "an orphan stage stays when the begin is refused");
+    // A push pending with a choice: DS10.
+    let rig = ds(10);
+    mk_stage(&rig, 'o');
+    let before = bytes_and_stages(&rig);
+    assert_eq!(begin(&rig, 't'), Err(SessionCode::NeedsChoice));
+    assert_eq!(bytes_and_stages(&rig), before);
+    // A present, not verify-failed push pending: DS8.
+    let rig = ds(8);
+    mk_stage(&rig, 'o');
+    let before = bytes_and_stages(&rig);
+    assert_eq!(begin(&rig, 't'), Err(SessionCode::Order));
+    assert_eq!(bytes_and_stages(&rig), before);
+}
+
+#[test]
+fn s4a_pending_a_push_pending_whose_root_is_absent_or_failed_verification_hands_its_packs_on() {
+    for n in [7u8, 9] {
+        let rig = ds(n);
+        let pushed = record(&rig).pending.unwrap().packs;
+        assert!(!pushed.is_empty());
+        assert_eq!(begin(&rig, 't'), Ok(PullBeginReply { packs: pushed.len() }), "DS{n}");
+        let pending = record(&rig).pending.unwrap();
+        assert_eq!((pending.kind.as_str(), pending.packs), ("pull", pushed), "DS{n}");
+    }
+}
+
+#[test]
+fn s4a_pending_a_damaged_record_is_base_damaged_and_kept_and_a_newer_view_is_newer_and_writes_nothing() {
+    // DS12: the record's last byte is cut; the stage it names stays.
+    let rig = ds(12);
+    let before = bytes_and_stages(&rig);
+    assert_eq!(begin(&rig, 't'), Err(SessionCode::BaseDamaged));
+    assert_eq!(bytes_and_stages(&rig), before, "the record and every stage are kept");
+    // DS11: a root a later version wrote; the session's writes stop.
+    let rig = ds(11);
+    let before = bytes_and_stages(&rig);
+    let mut lease = viewed(&rig);
+    assert_eq!(run_pull_begin(&mut lease, &RealOps, &begin_body('t'), 9), Err(SessionCode::Newer));
+    assert!(lease.session().writes_stopped());
+    drop(lease);
+    assert_eq!(bytes_and_stages(&rig), before);
+    // A record a later version wrote.
+    let rig = ds(3);
+    let mut value: Value = serde_json::from_slice(&fs::read(rig.base_path()).unwrap()).unwrap();
+    value["v"] = json!(2);
+    fs::write(rig.base_path(), serde_json::to_vec(&value).unwrap()).unwrap();
+    let before = bytes_and_stages(&rig);
+    assert_eq!(begin(&rig, 't'), Err(SessionCode::Newer));
+    assert_eq!(bytes_and_stages(&rig), before);
+}
+
+#[test]
+fn s4a_pending_begin_needs_a_view_and_a_readable_body_and_an_unreadable_one_writes_nothing() {
+    let rig = ds(3);
+    let before = bytes_and_stages(&rig);
+    rig.sessions.revoke_on_reload();
+    let token = rig.open().unwrap().token;
+    let mut lease = rig.sessions.lease(token).unwrap();
+    assert_eq!(run_pull_begin(&mut lease, &RealOps, &begin_body('t'), 9), Err(SessionCode::Order), "no view yet");
+    run_view(&mut lease, &RealOps, 7).unwrap();
+    for body in [
+        b"not json".to_vec(),
+        serde_json::to_vec(&json!({ "snapId": "short", "target": { "state": "a", "manifestOid": "b" }, "pre": {} })).unwrap(),
+        serde_json::to_vec(&json!({ "snapId": snap('t').as_str(), "target": { "state": "a b", "manifestOid": "b" },
+            "pre": { "state": "a", "manifestOid": "b", "baseSeq": 1, "sides": {}, "omitted": [] } })).unwrap(),
+        serde_json::to_vec(&json!({ "snapId": snap('t').as_str(), "extra": 1, "target": { "state": "a", "manifestOid": "b" },
+            "pre": { "state": "a", "manifestOid": "b", "baseSeq": 1, "sides": {}, "omitted": [] } })).unwrap(),
+    ] {
+        assert_eq!(run_pull_begin(&mut lease, &RealOps, &body, 9), Err(SessionCode::BadRequest), "{}", String::from_utf8_lossy(&body));
+    }
+    drop(lease);
+    assert_eq!(bytes_and_stages(&rig), before);
+}
+
+#[test]
+fn s4a_pending_a_pull_pending_beyond_the_record_bound_stops_io_and_writes_nothing() {
+    let rig = ds(3);
+    let before = bytes_and_stages(&rig);
+    let omitted: Vec<Value> = (0..9_000).map(|i| json!({ "kind": "asset", "ref": format!("assets/{i:0>1000}"), "oid": null })).collect();
+    let body = serde_json::to_vec(&json!({
+        "snapId": snap('t').as_str(),
+        "target": { "state": "st-t", "manifestOid": "m-t" },
+        "pre": { "state": "st-a", "manifestOid": "m-a", "baseSeq": 4, "sides": {}, "omitted": omitted },
+    }))
+    .unwrap();
+    assert!(body.len() > BASE_READ_CAP);
+    let mut lease = viewed(&rig);
+    assert_eq!(run_pull_begin(&mut lease, &RealOps, &body, 9), Err(SessionCode::Io));
+    drop(lease);
+    assert_eq!(bytes_and_stages(&rig), before);
+}
+
+// ---------------------------------------------------------------- N4
+
+#[test]
+fn s4a_pending_add_replacing_appends_once_per_ref_and_refuses_a_different_entry() {
+    let rig = ds(4);
+    let mut lease = viewed(&rig);
+    let first = replacing_body("assets/a.png", Some("pre-1"), "tgt-1");
+    run_pull_add_replacing(&mut lease, &RealOps, &first).expect("a new entry");
+    let after_first = fs::read(rig.base_path()).unwrap();
+    let list = record(&rig).pending.unwrap().replacing.unwrap();
+    assert_eq!(list, vec![Replacing { reference: "assets/a.png".into(), kind: RefKind::Asset, pre_oid: Some("pre-1".into()), target_oid: "tgt-1".into() }]);
+    run_pull_add_replacing(&mut lease, &RealOps, &first).expect("an identical entry succeeds");
+    assert_eq!(fs::read(rig.base_path()).unwrap(), after_first, "an identical entry writes nothing");
+    let different = replacing_body("assets/a.png", Some("pre-2"), "tgt-1");
+    assert_eq!(run_pull_add_replacing(&mut lease, &RealOps, &different), Err(SessionCode::Internal));
+    assert_eq!(fs::read(rig.base_path()).unwrap(), after_first, "a different entry writes nothing");
+    run_pull_add_replacing(&mut lease, &RealOps, &replacing_body("assets/b.png", None, "tgt-2")).expect("another ref");
+    assert_eq!(record(&rig).pending.unwrap().replacing.unwrap().len(), 2);
+    assert_eq!(run_pull_add_replacing(&mut lease, &RealOps, b"{}"), Err(SessionCode::BadRequest));
+}
+
+#[test]
+fn s4a_pending_an_asset_ref_of_any_length_rule_1_admits_is_recorded_and_one_byte_more_is_refused() {
+    // The record's ref bound is the key bound of every sync_folder command, so a key the page's
+    // step 1.6a admits always fits `replacing` and `pre.omitted`.
+    assert!(ASSET_REF_CAP >= KEY_CAP);
+    let at_cap = format!("assets/{}", "k".repeat(KEY_CAP - "assets/".len()));
+    let over = format!("{at_cap}k");
+    assert_eq!((at_cap.len(), over.len()), (KEY_CAP, KEY_CAP + 1));
+    let rig = ds(4);
+    let mut lease = viewed(&rig);
+    run_pull_add_replacing(&mut lease, &RealOps, &replacing_body(&at_cap, Some("pre-1"), "tgt-1")).expect("a key at KEY_CAP");
+    drop(lease);
+    assert_eq!(record(&rig).pending.unwrap().replacing.unwrap()[0].reference, at_cap, "it reads back");
+    let mut lease = viewed(&rig);
+    assert_eq!(run_pull_add_replacing(&mut lease, &RealOps, &replacing_body(&over, None, "tgt-2")), Err(SessionCode::Io));
+    drop(lease);
+    let rig = ds(3);
+    let omitted = |reference: &str| {
+        serde_json::to_vec(&json!({
+            "snapId": snap('t').as_str(),
+            "target": { "state": "st-t", "manifestOid": "m-t" },
+            "pre": { "state": "st-a", "manifestOid": "m-a", "baseSeq": 4, "sides": {},
+                     "omitted": [{ "kind": "asset", "ref": reference, "oid": null }] },
+        }))
+        .unwrap()
+    };
+    let mut lease = viewed(&rig);
+    assert_eq!(run_pull_begin(&mut lease, &RealOps, &omitted(&over), 9), Err(SessionCode::BadRequest));
+    drop(lease);
+    let mut lease = viewed(&rig);
+    run_pull_begin(&mut lease, &RealOps, &omitted(&at_cap), 9).expect("an omitted ref at KEY_CAP");
+    drop(lease);
+    assert_eq!(record(&rig).pending.unwrap().pre.unwrap().omitted[0].reference, at_cap);
+}
+
+#[test]
+fn s4a_pending_an_inlay_ref_and_a_side_id_keep_the_smaller_bound() {
+    let at_cap = "i".repeat(REF_CAP);
+    let over = "i".repeat(REF_CAP + 1);
+    assert!(REF_CAP < ASSET_REF_CAP);
+    let inlay = |reference: &str| {
+        serde_json::to_vec(&json!({ "ref": reference, "kind": "inlay", "preOid": null, "targetOid": "tgt-1" })).unwrap()
+    };
+    let rig = ds(4);
+    let mut lease = viewed(&rig);
+    run_pull_add_replacing(&mut lease, &RealOps, &inlay(&at_cap)).expect("an inlay ref at its bound");
+    drop(lease);
+    let held = record(&rig);
+    assert_eq!(held.pending.unwrap().replacing.unwrap()[0].reference, at_cap, "it reads back");
+    let before = fs::read(rig.base_path()).unwrap();
+    let mut lease = viewed(&rig);
+    assert_eq!(run_pull_add_replacing(&mut lease, &RealOps, &inlay(&over)), Err(SessionCode::Io));
+    drop(lease);
+    assert_eq!(fs::read(rig.base_path()).unwrap(), before, "a refused entry writes nothing");
+    let begin = |sides: serde_json::Value, omitted: serde_json::Value| {
+        serde_json::to_vec(&json!({
+            "snapId": snap('t').as_str(),
+            "target": { "state": "st-t", "manifestOid": "m-t" },
+            "pre": { "state": "st-a", "manifestOid": "m-a", "baseSeq": 4, "sides": sides, "omitted": omitted },
+        }))
+        .unwrap()
+    };
+    let rig = ds(3);
+    for (label, body) in [
+        ("a side id over the bound", begin(json!({ over.clone(): "oid-a" }), json!([]))),
+        ("an inlay omitted ref over the bound", begin(json!({}), json!([{ "kind": "inlay", "ref": over, "oid": null }]))),
+        ("a side omitted ref over the bound", begin(json!({}), json!([{ "kind": "side", "ref": over, "oid": null }]))),
+    ] {
+        let mut lease = viewed(&rig);
+        assert_eq!(run_pull_begin(&mut lease, &RealOps, &body, 9), Err(SessionCode::BadRequest), "{label}");
+    }
+    let mut lease = viewed(&rig);
+    run_pull_begin(
+        &mut lease,
+        &RealOps,
+        &begin(json!({ at_cap.clone(): "oid-a" }), json!([{ "kind": "inlay", "ref": at_cap, "oid": null }])),
+        9,
+    )
+    .expect("a side id and an inlay ref at the bound");
+}
+
+#[test]
+fn s4a_pending_add_replacing_without_a_pull_pending_is_order_and_over_the_bound_is_io() {
+    // No record at all, a push pending, no pending.
+    let rig = ds(1);
+    let mut lease = viewed(&rig);
+    assert_eq!(run_pull_add_replacing(&mut lease, &RealOps, &replacing_body("assets/a", None, "t")), Err(SessionCode::Order));
+    drop(lease);
+    assert!(!rig.base_path().exists(), "nothing was created");
+    for n in [3u8, 7] {
+        let rig = ds(n);
+        let before = bytes_and_stages(&rig);
+        let mut lease = viewed(&rig);
+        assert_eq!(run_pull_add_replacing(&mut lease, &RealOps, &replacing_body("assets/a", None, "t")), Err(SessionCode::Order), "DS{n}");
+        drop(lease);
+        assert_eq!(bytes_and_stages(&rig), before);
+    }
+    // A record close to the 8 MiB bound: the append that would cross it is `io`.
+    let rig = ds(4);
+    let mut file = record(&rig);
+    let entry_len = serde_json::to_vec(&Replacing { reference: format!("assets/{:0>1000}", 0), kind: RefKind::Asset, pre_oid: None, target_oid: "tgt".into() })
+        .unwrap()
+        .len()
+        + 1;
+    let room = BASE_READ_CAP - serde_json::to_vec(&file).unwrap().len() - 2_000;
+    for index in 0..room / entry_len {
+        let reference = format!("assets/{index:0>1000}");
+        file.add_replacing(Replacing { reference, kind: RefKind::Asset, pre_oid: None, target_oid: "tgt".into() }).unwrap();
+    }
+    assert!(serde_json::to_vec(&file).unwrap().len() <= BASE_READ_CAP);
+    rig.base_store().write(&RealOps, &file).unwrap();
+    let before = bytes_and_stages(&rig);
+    let mut lease = viewed(&rig);
+    let mut refused = None;
+    for i in 0..3 {
+        let body = replacing_body(&format!("assets/z{i:0>1000}"), None, "tgt");
+        if let Err(code) = run_pull_add_replacing(&mut lease, &RealOps, &body) {
+            refused = Some(code);
+            break;
+        }
+    }
+    assert_eq!(refused, Some(SessionCode::Io));
+    drop(lease);
+    assert!(fs::read(rig.base_path()).unwrap().len() <= BASE_READ_CAP);
+    assert_ne!(bytes_and_stages(&rig), before, "the entries that fit were written");
+}
+
+#[test]
+fn s4a_pending_add_replacing_and_drop_stop_on_a_newer_view_or_a_damaged_record_before_writing() {
+    for (n, want) in [(11u8, SessionCode::Newer), (12, SessionCode::BaseDamaged)] {
+        let rig = ds(n);
+        let before = bytes_and_stages(&rig);
+        let mut lease = viewed(&rig);
+        assert_eq!(run_pull_add_replacing(&mut lease, &RealOps, &replacing_body("assets/a", None, "t")), Err(want), "DS{n} add");
+        assert_eq!(run_pull_drop(&mut lease, &RealOps), Err(want), "DS{n} drop");
+        assert_eq!(lease.session().writes_stopped(), want == SessionCode::Newer);
+        drop(lease);
+        assert_eq!(bytes_and_stages(&rig), before, "DS{n}");
+    }
+}
+
+// ---------------------------------------------------------------- N5 and the stage cleanup
+
+#[test]
+fn s4a_stageclean_drop_clears_the_pending_then_deletes_the_stage_and_refuses_while_committing() {
+    let rig = ds(4);
+    assert_eq!(stage_dirs(&rig), vec![snap('t').as_str().to_owned()]);
+    let mut lease = viewed(&rig);
+    run_pull_drop(&mut lease, &RealOps).expect("dropped");
+    assert!(record(&rig).pending.is_none());
+    assert!(stage_dirs(&rig).is_empty(), "the stage went with the pending pull");
+    assert_eq!(run_pull_drop(&mut lease, &RealOps), Err(SessionCode::Order), "no pull pending left");
+    drop(lease);
+    // A join pull pending has no stage directory to delete.
+    let rig = ds(5);
+    let mut lease = viewed(&rig);
+    run_pull_drop(&mut lease, &RealOps).expect("dropped");
+    drop(lease);
+    assert!(record(&rig).pending.is_none());
+    // Committing: nothing is written or deleted.
+    let rig = ds(4);
+    let mut file = record(&rig);
+    file.pending.as_mut().unwrap().committing = Some(true);
+    rig.base_store().write(&RealOps, &file).unwrap();
+    let before = bytes_and_stages(&rig);
+    let mut lease = viewed(&rig);
+    assert_eq!(run_pull_drop(&mut lease, &RealOps), Err(SessionCode::Order));
+    drop(lease);
+    assert_eq!(bytes_and_stages(&rig), before);
+    // A push pending, and no pending: order.
+    for n in [3u8, 7] {
+        let rig = ds(n);
+        let before = bytes_and_stages(&rig);
+        let mut lease = viewed(&rig);
+        assert_eq!(run_pull_drop(&mut lease, &RealOps), Err(SessionCode::Order), "DS{n}");
+        drop(lease);
+        assert_eq!(bytes_and_stages(&rig), before);
+    }
+}
+
+#[test]
+fn s4a_stageclean_begin_deletes_orphan_stages_after_its_refusals_and_before_its_write() {
+    // DS13: the drop stopped after its record write; stage T is an orphan the begin deletes.
+    let rig = ds(13);
+    assert_eq!(stage_dirs(&rig), vec![snap('t').as_str().to_owned()]);
+    mk_stage(&rig, 'o');
+    assert_eq!(begin(&rig, 't'), Ok(PullBeginReply { packs: 0 }));
+    assert!(stage_dirs(&rig).is_empty(), "every orphan went, the target's own too: step 3 restages it");
+    assert_eq!(record(&rig).pending.unwrap().kind, "pull");
+    // A missing record: the orphans of a folder with no record go as well.
+    let rig = ds(2);
+    mk_stage(&rig, 'o');
+    assert_eq!(begin(&rig, 't'), Ok(PullBeginReply { packs: 0 }));
+    assert!(stage_dirs(&rig).is_empty());
+}
+
+// ---------------------------------------------------------------- the stage commands
+
+/// A pack of multi-chunk objects (chunk 64) planted in the folder.
+pub(super) fn plant_pack(rig: &Rig, pack: &Id26, objects: &[(u8, Vec<u8>)]) -> Vec<Id32> {
+    let raw = raw_keys();
+    let (id_key, enc_key): ([u8; 32], [u8; 32]) = (raw[..32].try_into().unwrap(), raw[32..].try_into().unwrap());
+    let k = ObjKeys { id: &id_key, enc: &enc_key };
+    let sink = DesktopSink::open(&rig.folder_dir, Tag8::parse("0123abcd").unwrap()).unwrap();
+    let mut writer = PackWriter::new(&sink).unwrap();
+    let mut oids = Vec::new();
+    for (kind, plain) in objects {
+        let oid = oid_of(k.id, *kind, plain);
+        writer.add_object(&k, *kind, oid, plain, 64).unwrap();
+        oids.push(oid);
+    }
+    writer.finish(&k, pack).unwrap();
+    oids
+}
+
+pub(super) fn statuses(reply: &[u8]) -> Vec<(u8, Vec<u8>)> {
+    reply.chunks_exact(33).map(|c| (c[0], c[1..].to_vec())).collect()
+}
+
+#[test]
+fn s4a_stage_objects_stages_each_oid_and_stage_read_opens_its_chunks() {
+    let rig = Rig::new();
+    let (a, b) = (plain_of(300, 1), plain_of(70, 2));
+    let oids = plant_pack(&rig, &Id26::parse(&"a".repeat(26)).unwrap(), &[(3, a.clone()), (4, b.clone())]);
+    let unknown = Id32([9; 32]);
+    let mut lease = viewed(&rig);
+    let reply = run_stage_objects(&mut lease, &RealOps, &stage_body('t', &[oids[1], unknown, oids[0]])).unwrap();
+    assert_eq!(
+        statuses(&reply),
+        vec![(STATUS_OK, oids[1].as_bytes().to_vec()), (STATUS_MISSING, unknown.as_bytes().to_vec()), (STATUS_OK, oids[0].as_bytes().to_vec())]
+    );
+    let dir = rig.local.join("sync-stage").join(id('f').as_str()).join(snap('t').as_str());
+    let mut names: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    let mut want = vec![format!("{}.rss", oids[0].to_text()), format!("{}.rss", oids[1].to_text())];
+    want.sort();
+    assert_eq!(names, want, "no temp is left and the missing oid has no file");
+    let mut plain = Vec::new();
+    for chunk in 0..5u32 {
+        let got = run_stage_read(&mut lease, &read_body('t', &oids[0], chunk)).unwrap();
+        assert_eq!(got[0], STATUS_OK);
+        plain.extend_from_slice(&got[1..]);
+    }
+    assert_eq!(plain, a);
+    assert_eq!(run_stage_read(&mut lease, &read_body('t', &oids[0], 5)).unwrap(), vec![STATUS_DAMAGED], "a chunk past the last");
+    // A second staging replaces the file with an equal one.
+    let again = run_stage_objects(&mut lease, &RealOps, &stage_body('t', &oids[..1])).unwrap();
+    assert_eq!(statuses(&again)[0].0, STATUS_OK);
+    assert_eq!(run_stage_read(&mut lease, &read_body('t', &oids[0], 0)).unwrap()[0], STATUS_OK);
+}
+
+#[test]
+fn s4a_stage_objects_answers_damaged_for_a_flipped_object_and_keeps_the_failing_location_in_the_record() {
+    let rig = Rig::new();
+    let pack = Id26::parse(&"a".repeat(26)).unwrap();
+    let oids = plant_pack(&rig, &pack, &[(3, plain_of(300, 1)), (4, plain_of(300, 2))]);
+    flip_file(&file_of(&rig, &ObjName::Pack(pack.clone())), 30);
+    let token = rig.open().unwrap().token;
+    {
+        let mut lease = rig.sessions.lease(token).unwrap();
+        run_view(&mut lease, &RealOps, 7).unwrap();
+        let reply = run_stage_objects(&mut lease, &RealOps, &stage_body('t', &oids)).unwrap();
+        let answers = statuses(&reply);
+        assert_eq!(answers[0].0, STATUS_DAMAGED);
+        assert_eq!(answers[1].0, STATUS_OK, "the neighbour is staged");
+        assert!(lease.session().run_view().bad().contains(&pack, &oids[0]));
+        let dir = rig.local.join("sync-stage").join(id('f').as_str()).join(snap('t').as_str());
+        assert!(!dir.join(format!("{}.rss", oids[0].to_text())).exists(), "a damaged object leaves no final file");
+    }
+    rig.sessions.close(&RealOps, token).unwrap();
+    assert!(record(&rig).bad.contains_key(pack.as_str()), "the failing location is in the base record after the close");
+}
+
+#[test]
+fn s4a_stage_objects_refuses_a_request_over_the_oid_cap_before_staging_and_a_bad_snap_id() {
+    let rig = Rig::new();
+    let oids = plant_pack(&rig, &Id26::parse(&"a".repeat(26)).unwrap(), &[(3, plain_of(100, 1))]);
+    let mut lease = viewed(&rig);
+    let mut over = snap('t').as_str().as_bytes().to_vec();
+    over.extend(vec![7u8; (MAX_REQUEST_OIDS + 1) * 32]);
+    assert_eq!(run_stage_objects(&mut lease, &RealOps, &over), Err(SessionCode::BadRequest));
+    assert_eq!(run_stage_objects(&mut lease, &RealOps, b"short"), Err(SessionCode::BadRequest));
+    let mut upper = b"T".repeat(26);
+    upper.extend_from_slice(oids[0].as_bytes());
+    assert_eq!(run_stage_objects(&mut lease, &RealOps, &upper), Err(SessionCode::BadRequest));
+    let mut ragged = stage_body('t', &oids);
+    ragged.push(0);
+    assert_eq!(run_stage_objects(&mut lease, &RealOps, &ragged), Err(SessionCode::BadRequest));
+    drop(lease);
+    assert!(stage_dirs(&rig).is_empty(), "nothing was staged");
+    // No view: order.
+    rig.sessions.revoke_on_reload();
+    let token = rig.open().unwrap().token;
+    let mut lease = rig.sessions.lease(token).unwrap();
+    assert_eq!(run_stage_objects(&mut lease, &RealOps, &stage_body('t', &oids)), Err(SessionCode::Order));
+}
+
+#[test]
+fn s4a_stage_read_answers_missing_and_damaged_without_touching_bad() {
+    let rig = Rig::new();
+    let pack = Id26::parse(&"a".repeat(26)).unwrap();
+    let oids = plant_pack(&rig, &pack, &[(3, plain_of(300, 1))]);
+    let mut lease = viewed(&rig);
+    run_stage_objects(&mut lease, &RealOps, &stage_body('t', &oids)).unwrap();
+    let file = rig.local.join("sync-stage").join(id('f').as_str()).join(snap('t').as_str()).join(format!("{}.rss", oids[0].to_text()));
+    let good = fs::read(&file).unwrap();
+    let before_bad = lease.session().run_view().bad().clone();
+    let read = |lease: &mut Lease<'_>, chunk: u32| run_stage_read(lease, &read_body('t', &oids[0], chunk)).unwrap();
+    assert_eq!(read(&mut lease, 0)[0], STATUS_OK);
+    // A header with v 2 and a removed file: missing.
+    let mut v2 = good.clone();
+    v2[4] = 2;
+    fs::write(&file, &v2).unwrap();
+    assert_eq!(read(&mut lease, 0), vec![STATUS_MISSING]);
+    fs::remove_file(&file).unwrap();
+    assert_eq!(read(&mut lease, 0), vec![STATUS_MISSING]);
+    // A flipped byte in chunk 1 and a file cut inside chunk 1: chunk 0 still opens, chunk 1 is damaged.
+    let chunk1 = 32 + 16 + 64 + 16;
+    let mut flipped = good.clone();
+    flipped[chunk1 + 3] ^= 1;
+    fs::write(&file, &flipped).unwrap();
+    assert_eq!(read(&mut lease, 0)[0], STATUS_OK);
+    assert_eq!(read(&mut lease, 1), vec![STATUS_DAMAGED]);
+    fs::write(&file, &good[..chunk1 + 10]).unwrap();
+    assert_eq!(read(&mut lease, 0)[0], STATUS_OK);
+    assert_eq!(read(&mut lease, 1), vec![STATUS_DAMAGED]);
+    assert_eq!(lease.session().run_view().bad(), &before_bad, "a stage file is no folder location");
+    // A request that is not snapId, oid and chunk.
+    assert_eq!(run_stage_read(&mut lease, &read_body('t', &oids[0], 0)[..60]), Err(SessionCode::BadRequest));
+}
+
+// ---------------------------------------------------------------- S4a-FREE
+
+#[test]
+fn s4a_free_answers_numbers_for_both_directories_and_the_nearest_ancestor_of_a_missing_one() {
+    let scratch = Scratch::new();
+    let reply = free_pair(scratch.path(), &scratch.path().join("not").join("yet"));
+    // Diagnostic: the values are host-dependent; only their presence is asserted.
+    eprintln!("pull_free on this host: {reply:?}");
+    assert!(reply.app_data.is_some() && reply.stage.is_some());
+    assert!(reply.app_data.unwrap() <= (1u64 << 53) - 1);
+    assert_eq!(free_pair(Path::new(""), Path::new("")).app_data, None, "a path with no existing ancestor is unknown");
+}
+
+// ---------------------------------------------------------------- S4a-PROBE
+
+pub(super) fn env_of(base: &Path) -> AssetEnv<'_> {
+    AssetEnv { base, open: &open_asset_file, windows: cfg!(windows) }
+}
+
+pub(super) fn probe_body(keys: &[&str]) -> Vec<u8> {
+    keys.iter().flat_map(|k| (k.len() as u32).to_le_bytes().into_iter().chain(k.bytes())).collect()
+}
+
+pub(super) fn write_key(base: &Path, key: &str, id: &str, last: bool) {
+    crate::chunked_io::write_chunk_key(base, key, id, 0, "AAAA", last, false, None).expect("write");
+}
+
+fn dir_snapshot(base: &Path) -> Vec<String> {
+    fn walk(dir: &Path, prefix: &str, out: &mut Vec<String>) {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let name = format!("{prefix}/{}", entry.file_name().to_string_lossy());
+                out.push(name.clone());
+                if entry.path().is_dir() {
+                    walk(&entry.path(), &name, out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(base, "", &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn s4a_probe_answers_folder_file_and_absent_per_key_in_request_order() {
+    let scratch = Scratch::new();
+    let base = scratch.path();
+    // An empty folder: written and removed.
+    write_key(base, "assets/p/q.png", "0123456789abcdef", true);
+    crate::app_fs::remove_key(base, "assets/p/q.png").unwrap();
+    // A folder holding only the temp of a writer that never finished.
+    write_key(base, "assets/t/incoming-x", "fedcba9876543210", false);
+    // A file; its descendants are absent (the ancestor is a file).
+    write_key(base, "assets/f.png", "00000000000000aa", true);
+    let keys = ["assets/p", "assets/t", "assets/f.png", "assets/n.png", "assets/f.png/x.png", "assets/p/zz.png"];
+    let reply = probe_asset_keys(&env_of(base), &probe_body(&keys)).unwrap();
+    assert_eq!(reply, vec![PROBE_FOLDER, PROBE_FOLDER, PROBE_FILE, PROBE_ABSENT, PROBE_ABSENT, PROBE_ABSENT]);
+    assert_eq!(probe_asset_keys(&env_of(base), &[]).unwrap(), Vec::<u8>::new());
+    assert_eq!(probe_asset_keys(&env_of(base), &probe_body(&["assets/n.png", "assets/p"])).unwrap(), vec![PROBE_ABSENT, PROBE_FOLDER], "request order");
+}
+
+#[cfg(unix)]
+#[test]
+fn s4a_probe_never_follows_a_link_so_a_link_to_a_folder_is_a_file() {
+    let scratch = Scratch::new();
+    let base = scratch.path();
+    fs::create_dir_all(base.join("assets/real")).unwrap();
+    std::os::unix::fs::symlink(base.join("assets/real"), base.join("assets/link")).unwrap();
+    assert_eq!(probe_asset_keys(&env_of(base), &probe_body(&["assets/link", "assets/real"])).unwrap(), vec![PROBE_FILE, PROBE_FOLDER]);
+}
+
+#[test]
+fn s4a_probe_refuses_the_whole_request_for_an_unsafe_key_a_bad_body_or_a_size_over_a_cap_and_touches_nothing() {
+    let scratch = Scratch::new();
+    let base = scratch.path();
+    write_key(base, "assets/f.png", "00000000000000aa", true);
+    let before = dir_snapshot(base);
+    let long_key = format!("assets/{}/{}", vec!["a".repeat(240); 16].join("/"), "b".repeat(234));
+    assert_eq!(long_key.len(), KEY_CAP + 1);
+    let refused: Vec<(&str, Vec<u8>)> = vec![
+        ("outside assets", probe_body(&["assets/f.png", "docs/x.png"])),
+        ("parent segment", probe_body(&["assets/../x"])),
+        ("dot-only segment", probe_body(&["assets/a/.../b"])),
+        ("empty key", probe_body(&[""])),
+        ("over KEY_CAP", probe_body(&[&long_key])),
+        ("not utf-8", [4u32.to_le_bytes().to_vec(), vec![0xff, 0xfe, 0xfd, 0xfc]].concat()),
+        ("truncated key", [10u32.to_le_bytes().to_vec(), b"assets".to_vec()].concat()),
+        ("truncated length", vec![1, 0]),
+    ];
+    for (what, body) in refused {
+        assert_eq!(probe_asset_keys(&env_of(base), &body), Err(SessionCode::BadRequest), "{what}");
+    }
+    // Sixteen segments of 240 and one of 233, as a store key within every segment limit.
+    let at_cap = format!("assets/{}/{}", vec!["a".repeat(240); 16].join("/"), "b".repeat(233));
+    assert_eq!(at_cap.len(), KEY_CAP);
+    // The request is accepted; the host may still refuse a path that long when it looks it up.
+    assert_ne!(probe_asset_keys(&env_of(base), &probe_body(&[&at_cap])), Err(SessionCode::BadRequest), "a key of exactly KEY_CAP bytes is not refused");
+    // Every key is valid and the count is within its cap: only the body size is over.
+    let padded: Vec<String> = (0..MAX_REQUEST_OIDS).map(|i| format!("assets/{i:0>57}")).collect();
+    let refs: Vec<&str> = padded.iter().map(String::as_str).collect();
+    let big = probe_body(&refs);
+    assert!(big.len() > PROBE_BODY_CAP && refs.len() <= MAX_REQUEST_OIDS);
+    assert_eq!(probe_asset_keys(&env_of(base), &big), Err(SessionCode::BadRequest), "a body over PROBE_BODY_CAP");
+    let small = |count: usize| -> Vec<u8> {
+        (0..count).flat_map(|_| 8u32.to_le_bytes().into_iter().chain(*b"assets/a")).collect()
+    };
+    assert_eq!(probe_asset_keys(&env_of(base), &small(MAX_REQUEST_OIDS)).unwrap().len(), MAX_REQUEST_OIDS, "exactly 65,536 keys are probed");
+    assert_eq!(probe_asset_keys(&env_of(base), &small(MAX_REQUEST_OIDS + 1)), Err(SessionCode::BadRequest), "more than 65,536 keys");
+    assert_eq!(dir_snapshot(base), before, "nothing was created or removed");
+    assert!(asset_path(&env_of(base), "assets/a.png").is_some(), "the guard the probe uses admits an ordinary key");
+}
+
+/// A key the sync commands carry but this PC's path limit cannot name is answered `cannot` for
+/// that key alone; the keys around it are still answered.
+#[cfg(target_os = "linux")]
+#[test]
+fn s4a_probe_a_key_whose_path_this_host_cannot_name_is_answered_cannot_and_the_others_still_answer() {
+    let scratch = Scratch::new();
+    let base = scratch.path();
+    write_key(base, "assets/f.png", "00000000000000aa", true);
+    let at_cap = format!("assets/{}/{}", vec!["a".repeat(240); 16].join("/"), "b".repeat(233));
+    assert_eq!(at_cap.len(), KEY_CAP);
+    let answers = probe_asset_keys(&env_of(base), &probe_body(&["assets/f.png", &at_cap, "assets/none.png"])).unwrap();
+    assert_eq!(answers, vec![PROBE_FILE, PROBE_CANNOT, PROBE_ABSENT]);
+}
+
+#[test]
+fn s4a_probe_a_session_call_needs_a_live_session() {
+    let rig = Rig::new();
+    let scratch = Scratch::new();
+    rig.sessions.revoke_on_reload();
+    let token = rig.open().unwrap().token;
+    let mut lease = rig.sessions.lease(token).unwrap();
+    assert_eq!(run_probe_keys(&mut lease, &env_of(scratch.path()), &probe_body(&["assets/a.png"])).unwrap(), vec![PROBE_ABSENT]);
+    rig.sessions.revoke_on_reload();
+    assert_eq!(run_probe_keys(&mut lease, &env_of(scratch.path()), &probe_body(&["assets/a.png"])), Err(SessionCode::SessionGone));
+}
+
+/// D-PROBECOST: 100k absent keys and 100k present files, probed in one request each. Run by
+/// hand: `cargo test --lib --locked sync_folder::tests_pull::d_probecost -- --ignored --nocapture`.
+#[test]
+#[ignore = "diagnostic: measures the cost of the probe on this host"]
+fn d_probecost_a_hundred_thousand_keys_present_and_absent() {
+    let scratch = Scratch::new();
+    let base = scratch.path();
+    fs::create_dir_all(base.join("assets")).unwrap();
+    let present: Vec<String> = (0..100_000).map(|i| format!("assets/f{i:06}.bin")).collect();
+    for key in &present {
+        fs::write(base.join(key), b"x").unwrap();
+    }
+    let absent: Vec<String> = (0..100_000).map(|i| format!("assets/a{i:06}.bin")).collect();
+    for (what, keys, want) in [("present", &present, PROBE_FILE), ("absent", &absent, PROBE_ABSENT)] {
+        for batch in keys.chunks(MAX_REQUEST_OIDS) {
+            let refs: Vec<&str> = batch.iter().map(String::as_str).collect();
+            let body = probe_body(&refs);
+            assert!(body.len() <= PROBE_BODY_CAP);
+            let started = std::time::Instant::now();
+            let reply = probe_asset_keys(&env_of(base), &body).unwrap();
+            eprintln!("D-PROBECOST {what}: {} keys in {:?}", batch.len(), started.elapsed());
+            assert!(reply.iter().all(|b| *b == want));
+        }
+    }
+}
+
+// ---------------------------------------------------------------- order of effects
+
+/// `RealOps` whose renames fail: a record write cannot land.
+struct NoRename;
+
+impl FileOps for NoRename {
+    fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+        RealOps.create_synced(temp, bytes)
+    }
+    fn create_empty(&self, temp: &Path) -> io::Result<()> {
+        RealOps.create_empty(temp)
+    }
+    fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+        RealOps.append(temp, offset, bytes)
+    }
+    fn sync_file(&self, path: &Path) -> io::Result<()> {
+        RealOps.sync_file(path)
+    }
+    fn rename(&self, _from: &Path, _to: &Path) -> io::Result<()> {
+        Err(io::Error::new(io::ErrorKind::Other, "refused"))
+    }
+    fn rename_open(&self, _file: &std::fs::File, _from: &Path, _to: &Path) -> io::Result<()> {
+        Err(io::Error::new(io::ErrorKind::Other, "refused"))
+    }
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        RealOps.sync_dir(dir)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        RealOps.remove(path)
+    }
+    fn sleep_ms(&self, _ms: u64) {}
+    fn temp_name(&self) -> String {
+        RealOps.temp_name()
+    }
+}
+
+#[test]
+fn s4a_stageclean_a_drop_whose_record_write_fails_keeps_the_stage_and_the_pending() {
+    let rig = ds(4);
+    let before = bytes_and_stages(&rig);
+    let mut lease = viewed(&rig);
+    assert_eq!(run_pull_drop(&mut lease, &NoRename), Err(SessionCode::Io));
+    drop(lease);
+    assert_eq!(bytes_and_stages(&rig), before, "the stage is deleted only after the record no longer names it");
+    // A begin whose write fails has already deleted the orphans (N9 precedes the write) and wrote nothing.
+    let rig = ds(13);
+    let mut lease = viewed(&rig);
+    let record_before = fs::read(rig.base_path()).unwrap();
+    assert_eq!(run_pull_begin(&mut lease, &NoRename, &begin_body('t'), 9), Err(SessionCode::Io));
+    drop(lease);
+    assert_eq!(fs::read(rig.base_path()).unwrap(), record_before);
+}
+
+#[test]
+fn s4a_stage_objects_tries_a_location_in_bad_last_and_reads_nothing_of_it_while_another_answers() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let objects: Vec<(u8, Vec<u8>)> = vec![(3, plain_of(100, 4))];
+    let mut oids = Vec::new();
+    for pack in ['a', 'b'] {
+        let mut writer = PackWriter::new(&sink).unwrap();
+        for (kind, plain) in &objects {
+            let oid = oid_of(k.id, *kind, plain);
+            writer.add_object(&k, *kind, oid, plain, 64).unwrap();
+            oids.push(oid);
+        }
+        writer.finish(&k, &id(pack)).unwrap();
+    }
+    let view = build_view(&sink, &k, &mut ViewCache::default(), &folder_id(), &|| false).unwrap();
+    let mut bad = BadSet::default();
+    bad.add(&id('a'), oids[0]);
+    let scratch = Scratch::new();
+    let before = sink.read_ranges(&ObjName::Pack(id('a'))).len();
+    let reply = stage_all(&sink, &RealOps, &k, &view, &mut bad, scratch.path(), &oids[..1], &|| false).unwrap();
+    assert_eq!(reply[0], STATUS_OK);
+    assert_eq!(sink.read_ranges(&ObjName::Pack(id('a'))).len(), before, "the location in bad is not read");
+    assert!(sink.read_ranges(&ObjName::Pack(id('b'))).len() > 0);
+}
+
+/// One pack of `MemSink` holding `objects` as (kind, plaintext, chunk size); the oids and the view.
+fn mem_pack(sink: &MemSink, pack: char, objects: &[(u8, Vec<u8>, u32)]) -> Vec<Id32> {
+    let ks = keys();
+    let k = ks.obj();
+    let mut writer = PackWriter::new(sink).unwrap();
+    let mut oids = Vec::new();
+    for (kind, plain, chunk) in objects {
+        let oid = oid_of(k.id, *kind, plain);
+        writer.add_object(&k, *kind, oid, plain, *chunk).unwrap();
+        oids.push(oid);
+    }
+    writer.finish(&k, &id(pack)).unwrap();
+    oids
+}
+
+fn mem_view(sink: &MemSink) -> super::view::ViewData {
+    let ks = keys();
+    build_view(sink, &ks.obj(), &mut ViewCache::default(), &folder_id(), &|| false).unwrap()
+}
+
+#[test]
+fn s4a_range_stage_objects_reads_a_packs_neighbours_in_one_range_and_splits_at_the_gap_edge() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    // Many small multi-chunk objects, a filler of just under RANGE_GAP that merges its neighbours,
+    // then a filler of just over RANGE_GAP that splits them.
+    let small = |seed: u8| (3u8, plain_of(300, seed), 64u32);
+    let near = (4u8, plain_of((RANGE_GAP as usize) - 1_000, 7), 65_536u32);
+    let far = (4u8, plain_of((RANGE_GAP as usize) + 4_000, 8), 65_536u32);
+    let oids = mem_pack(&sink, 'a', &[small(1), small(2), small(3), near.clone(), small(4), far.clone(), small(5)]);
+    let wanted = [oids[0], oids[1], oids[2], oids[4], oids[6]];
+    let view = mem_view(&sink);
+    let pack = ObjName::Pack(id('a'));
+    let before = sink.read_ranges(&pack).len();
+    let mut bad = BadSet::default();
+    let scratch = Scratch::new();
+    let reply = stage_all(&sink, &RealOps, &k, &view, &mut bad, scratch.path(), &wanted, &|| false).unwrap();
+    assert!(statuses(&reply).iter().all(|(status, _)| *status == STATUS_OK));
+    let reads = sink.read_ranges(&pack)[before..].to_vec();
+    // The reads are the three planned ranges of the folder: the gap of just under RANGE_GAP is read
+    // through, the one just over is not. A read per object or per chunk shows as many more.
+    let at = |oid: &Id32| view.locations[oid][0].entry;
+    let end_of = |oid: &Id32| at(oid).offset + at(oid).len;
+    assert_eq!(
+        reads,
+        vec![
+            (at(&oids[0]).offset, end_of(&oids[4]) - at(&oids[0]).offset),
+            (at(&oids[6]).offset, end_of(&oids[6]) - at(&oids[6]).offset),
+        ],
+        "one read per coalesced range"
+    );
+    assert!(bad.is_empty(), "a range read marks nothing in bad");
+}
+
+#[test]
+fn s4a_range_stage_objects_a_range_that_fails_falls_back_per_oid_and_marks_only_the_failing_location() {
+    let ks = keys();
+    let k = ks.obj();
+    let small = |seed: u8| (3u8, plain_of(300, seed), 64u32);
+    // PastEof: the pack is cut inside its last member after the view was built, so the range read
+    // fails while the first two members still lie before the cut.
+    let sink = MemSink::new();
+    let oids = mem_pack(&sink, 'a', &[small(1), small(2), small(3)]);
+    let view = mem_view(&sink);
+    let pack = ObjName::Pack(id('a'));
+    let last = view.locations[&oids[2]][0].entry;
+    let whole = sink.get(&pack).unwrap();
+    sink.put_raw(pack.clone(), &whole[..(last.offset + 10) as usize]);
+    let before = sink.read_ranges(&pack).len();
+    let mut bad = BadSet::default();
+    let scratch = Scratch::new();
+    let reply = stage_all(&sink, &RealOps, &k, &view, &mut bad, scratch.path(), &oids, &|| false).expect("not a request-level failure");
+    let answers: Vec<u8> = statuses(&reply).iter().map(|(status, _)| *status).collect();
+    assert_eq!(answers, [STATUS_OK, STATUS_OK, STATUS_DAMAGED], "the intact members stage, the cut one is damaged");
+    assert!(sink.read_ranges(&pack)[before..].len() > 1, "the failed range was read, then each member alone");
+    assert!(!bad.contains(&id('a'), &oids[0]) && !bad.contains(&id('a'), &oids[1]), "an intact member is not marked");
+    assert!(bad.contains(&id('a'), &oids[2]), "the failing location is marked");
+    // NotFound: the pack of the first location is gone, another location holds every member.
+    let sink = MemSink::new();
+    let oids = mem_pack(&sink, 'a', &[small(1), small(2)]);
+    mem_pack(&sink, 'b', &[small(1), small(2)]);
+    let view = mem_view(&sink);
+    let gone = ObjName::Pack(id('a'));
+    let size = sink.get(&gone).unwrap().len() as u64;
+    sink.delete_if_size(&gone, size).unwrap();
+    let mut bad = BadSet::default();
+    let scratch = Scratch::new();
+    let reply = stage_all(&sink, &RealOps, &k, &view, &mut bad, scratch.path(), &oids, &|| false).expect("not a request-level failure");
+    assert!(statuses(&reply).iter().all(|(status, _)| *status == STATUS_OK), "every member stages from the other location");
+    assert!(!sink.read_ranges(&gone).is_empty(), "the missing pack was tried first");
+    assert!(bad.is_empty(), "a missing pack marks nothing in bad");
+}
+
+#[test]
+fn s4a_range_stage_objects_stages_an_object_above_the_range_cap_chunk_by_chunk() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let chunk = 65_536u32;
+    let huge = (4u8, plain_of(RANGE_MAX as usize + 1, 9), chunk);
+    let oids = mem_pack(&sink, 'a', &[(3, plain_of(300, 1), 64), huge, (3, plain_of(300, 2), 64)]);
+    let view = mem_view(&sink);
+    let pack = ObjName::Pack(id('a'));
+    let before = sink.read_ranges(&pack).len();
+    let mut bad = BadSet::default();
+    let scratch = Scratch::new();
+    let reply = stage_all(&sink, &RealOps, &k, &view, &mut bad, scratch.path(), &oids, &|| false).unwrap();
+    assert!(statuses(&reply).iter().all(|(status, _)| *status == STATUS_OK));
+    let entry = view.locations[&oids[1]][0].entry;
+    let inside: Vec<(u64, u64)> = sink.read_ranges(&pack)[before..]
+        .iter()
+        .copied()
+        .filter(|(off, _)| *off >= entry.offset && *off < entry.offset + entry.len)
+        .collect();
+    assert!(inside.len() > 100, "the object is read in pieces, not as one range");
+    assert!(inside.iter().all(|(_, len)| *len <= u64::from(chunk) + 16), "no read of it is wider than a sealed chunk");
+}

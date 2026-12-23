@@ -26,16 +26,23 @@ use std::sync::atomic::Ordering;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use tauri::AppHandle;
+use zeroize::Zeroizing;
 
-use super::envelope::{body_len, open_self, parse_header, Class, Entry, EnvErr, ObjKeys, HEADER_LEN, KIND_ROOT};
-use super::ids::{root_id32, Id32, ID32_LEN};
+use super::envelope::{
+    body_len, check_chunk_size, chunk_count, chunk_nonce, open_in_pack, open_self, pack_chunk_span, parse_header, Class, Entry, EnvErr,
+    Header, ObjKeys, HEADER_LEN, KIND_ROOT, SALT_LEN,
+};
+use super::ids::{root_id32, Id32, OidHasher, ID32_LEN};
+use super::keys::hkdf32;
 use super::pack::{classify_pair, read_object, PackIndex, Pair, ReadErr};
 use super::push::{parse_root_body, RootBody};
 use super::session::{Lease, SessionCode, SessionState};
 use super::sink::{Id26, ObjName, SinkCode, SinkError, SyncSink, READ_RANGE_CAP};
+use super::stage::StageErr;
 use crate::durable_write::FileOps;
 
 /// The largest plaintext `read_objects` returns for one object.
@@ -46,6 +53,12 @@ pub(crate) const READ_REPLY_CAP: u64 = 64 * 1024 * 1024;
 pub(crate) const MAX_REQUEST_OIDS: usize = 1 << 16;
 /// The request header that carries the session token next to a raw body.
 pub(crate) const TOKEN_HEADER: &str = "x-risu-token";
+/// The widest gap between two wanted objects of one pack that a coalesced range reads through.
+pub(crate) const RANGE_GAP: u64 = 1 << 20;
+/// The most bytes one coalesced range covers; an object longer than this is read alone.
+pub(crate) const RANGE_MAX: u64 = 16 << 20;
+/// The plaintext bytes `leaf_head` answers per object: the frame header the page checks.
+pub(crate) const FRAME_HEADER_BYTES: usize = 16;
 
 pub(crate) const STATUS_OK: u8 = 0;
 pub(crate) const STATUS_MISSING: u8 = 1;
@@ -495,8 +508,133 @@ pub(crate) fn read_objects<S: SyncSink>(
     read_objects_within(sink, keys, view, bad, oids, READ_REPLY_CAP, revoked)
 }
 
+/// One object's place in a pack, for the range planner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Span {
+    pub(crate) pack: Id26,
+    pub(crate) offset: u64,
+    pub(crate) len: u64,
+}
+
+/// One read of a pack and the spans it serves, as indexes into the planner's input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RangePlan {
+    pub(crate) pack: Id26,
+    pub(crate) start: u64,
+    pub(crate) end: u64,
+    pub(crate) members: Vec<usize>,
+}
+
+/// Groups spans by pack, sorts them by offset and merges neighbours into ranges: a gap of at
+/// most `RANGE_GAP` is read through, a range never grows past `RANGE_MAX`, and an object
+/// longer than `RANGE_MAX` is a range of its own.
+pub(crate) fn plan_ranges(spans: &[Span]) -> Vec<RangePlan> {
+    let mut order: Vec<usize> = (0..spans.len()).collect();
+    order.sort_by(|a, b| (&spans[*a].pack, spans[*a].offset, *a).cmp(&(&spans[*b].pack, spans[*b].offset, *b)));
+    let mut out: Vec<RangePlan> = Vec::new();
+    for index in order {
+        let span = &spans[index];
+        let end = span.offset.saturating_add(span.len);
+        if let Some(current) = out.last_mut() {
+            let reach = current.end.max(end);
+            if current.pack == span.pack && span.offset <= current.end.saturating_add(RANGE_GAP) && reach - current.start <= RANGE_MAX {
+                current.end = reach;
+                current.members.push(index);
+                continue;
+            }
+        }
+        out.push(RangePlan { pack: span.pack.clone(), start: span.offset, end, members: vec![index] });
+    }
+    out
+}
+
+/// The locations of `oid` in the order a read tries them: those not in `bad`, then those in it.
+pub(crate) fn tried_order<'a>(locs: &'a [Location], oid: &Id32, bad: &BadSet) -> Vec<&'a Location> {
+    let (fine, failing): (Vec<&Location>, Vec<&Location>) = locs.iter().partition(|loc| !bad.contains(&loc.pack, oid));
+    fine.into_iter().chain(failing).collect()
+}
+
+/// The oids of a request in the order their first locations lie in the folder: pack by pack,
+/// by offset, so the reads of a pack run forward. Oids with no location keep their place at the end.
+pub(crate) fn read_order(view: &ViewData, bad: &BadSet, oids: &[Id32]) -> Vec<usize> {
+    let keys: Vec<Option<(Id26, u64)>> = oids
+        .iter()
+        .map(|oid| {
+            let locs = view.locations.get(oid)?;
+            tried_order(locs, oid, bad).first().map(|loc| (loc.pack.clone(), loc.entry.offset))
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..oids.len()).collect();
+    order.sort_by(|a, b| (keys[*a].is_none(), &keys[*a], *a).cmp(&(keys[*b].is_none(), &keys[*b], *b)));
+    order
+}
+
+/// How one oid fared across its locations.
+enum OneRead {
+    Found(u8, Vec<u8>),
+    Damaged,
+    Missing,
+}
+
+/// Reads one oid from every location in turn, the ones not in `bad` first. A location whose
+/// bytes fail to open is added to `bad`; a pack that vanished is skipped.
+fn read_one<S: SyncSink>(
+    sink: &S,
+    keys: &ObjKeys,
+    locs: &[Location],
+    oid: &Id32,
+    bad: &mut BadSet,
+    revoked: &dyn Fn() -> bool,
+) -> Result<OneRead, SessionCode> {
+    let mut damaged = false;
+    for loc in tried_order(locs, oid, bad) {
+        if revoked() {
+            return Err(SessionCode::SessionGone);
+        }
+        match read_object(sink, keys, &loc.pack, &loc.entry) {
+            Ok(verified) => return Ok(OneRead::Found(loc.entry.kind, verified.into_vec())),
+            Err(ReadErr::Env(_)) => {
+                bad.add(&loc.pack, *oid);
+                damaged = true;
+            }
+            Err(ReadErr::Sink(e)) => match e.code() {
+                SinkCode::NotFound => {}
+                SinkCode::PastEof => {
+                    bad.add(&loc.pack, *oid);
+                    damaged = true;
+                }
+                _ => return Err(SessionCode::Io),
+            },
+        }
+    }
+    Ok(if damaged { OneRead::Damaged } else { OneRead::Missing })
+}
+
+fn read_of(oid: &Id32, one: OneRead) -> ObjRead {
+    match one {
+        OneRead::Found(kind, plain) => ObjRead::Ok { oid: *oid, kind, plain },
+        OneRead::Damaged => ObjRead::Damaged(*oid),
+        OneRead::Missing => ObjRead::Missing(*oid),
+    }
+}
+
+/// `len` bytes of a pack at `off`, in reads the sink accepts.
+pub(crate) fn read_at<S: SyncSink>(sink: &S, name: &ObjName, off: u64, len: u64) -> Result<Vec<u8>, SinkError> {
+    let mut out = Vec::with_capacity(len.min(RANGE_MAX) as usize);
+    let mut at = 0u64;
+    while at < len {
+        let take = (len - at).min(READ_RANGE_CAP);
+        out.extend_from_slice(&sink.read_range(name, off + at, take)?);
+        at += take;
+    }
+    Ok(out)
+}
+
 /// As `read_objects`, deferring the rest of a request once `reply_cap` plaintext bytes are
-/// out.
+/// out. Which oids are deferred is decided first, in request order, from the sizes the index
+/// records. The rest are read from their first location not in `bad`, coalesced per pack; an
+/// oid whose range failed, or whose bytes did not open, is read again alone from every
+/// location, so a range failure marks nothing in `bad` by itself.
 pub(crate) fn read_objects_within<S: SyncSink>(
     sink: &S,
     keys: &ObjKeys,
@@ -506,61 +644,241 @@ pub(crate) fn read_objects_within<S: SyncSink>(
     reply_cap: u64,
     revoked: &dyn Fn() -> bool,
 ) -> Result<Vec<ObjRead>, SessionCode> {
-    let mut out = Vec::with_capacity(oids.len());
+    let mut out: Vec<Option<ObjRead>> = oids.iter().map(|_| None).collect();
+    let mut admitted: Vec<usize> = Vec::new();
     let mut produced = 0u64;
-    for oid in oids {
+    for (i, oid) in oids.iter().enumerate() {
         if revoked() {
             return Err(SessionCode::SessionGone);
         }
         let Some(locs) = view.locations.get(oid) else {
-            out.push(ObjRead::Missing(*oid));
+            out[i] = Some(ObjRead::Missing(*oid));
             continue;
         };
         let plain_len = locs[0].entry.plain_len;
         if plain_len > READ_OBJECT_CAP {
-            out.push(ObjRead::TooLarge(*oid));
+            out[i] = Some(ObjRead::TooLarge(*oid));
             continue;
         }
         if produced > 0 && produced + plain_len > reply_cap {
-            out.push(ObjRead::Deferred(*oid));
+            out[i] = Some(ObjRead::Deferred(*oid));
             continue;
         }
-        let (fine, failing): (Vec<&Location>, Vec<&Location>) = locs.iter().partition(|loc| !bad.contains(&loc.pack, oid));
+        produced += plain_len;
+        admitted.push(i);
+    }
+    // The first location not in `bad` of each admitted oid; an oid with none goes to the loop below.
+    let mut spans: Vec<Span> = Vec::new();
+    let mut span_oid: Vec<usize> = Vec::new();
+    let mut again: Vec<usize> = Vec::new();
+    let mut entries: Vec<Entry> = Vec::new();
+    for &i in &admitted {
+        let oid = &oids[i];
+        let first = view.locations[oid].iter().find(|loc| !bad.contains(&loc.pack, oid) && loc.entry.validate().is_ok());
+        match first {
+            Some(loc) => {
+                spans.push(Span { pack: loc.pack.clone(), offset: loc.entry.offset, len: loc.entry.len });
+                span_oid.push(i);
+                entries.push(loc.entry);
+            }
+            None => again.push(i),
+        }
+    }
+    for range in plan_ranges(&spans) {
+        if revoked() {
+            return Err(SessionCode::SessionGone);
+        }
+        let bytes = match read_at(sink, &ObjName::Pack(range.pack.clone()), range.start, range.end - range.start) {
+            Ok(bytes) => bytes,
+            Err(e) if matches!(e.code(), SinkCode::NotFound | SinkCode::PastEof) => {
+                again.extend(range.members.iter().map(|m| span_oid[*m]));
+                continue;
+            }
+            Err(_) => return Err(SessionCode::Io),
+        };
+        for &member in &range.members {
+            let (entry, i) = (&entries[member], span_oid[member]);
+            let from = (spans[member].offset - range.start) as usize;
+            match open_in_pack(keys, entry, &bytes[from..from + entry.len as usize]) {
+                Ok(verified) => out[i] = Some(ObjRead::Ok { oid: oids[i], kind: entry.kind, plain: verified.into_vec() }),
+                Err(_) => again.push(i),
+            }
+        }
+    }
+    again.sort_unstable();
+    for i in again {
+        let oid = &oids[i];
+        let one = read_one(sink, keys, &view.locations[oid], oid, bad, revoked)?;
+        out[i] = Some(read_of(oid, one));
+    }
+    Ok(out.into_iter().map(|read| read.expect("every oid has an answer")).collect())
+}
+
+// ---------------------------------------------------------------- locate and leaf_head
+
+/// What the index says about one oid, with nothing opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Located {
+    /// A location not in `bad`: the first one's kind, plaintext length and envelope length.
+    Good { oid: Id32, kind: u8, plain_len: u64, len: u64 },
+    /// Every location is in `bad`.
+    BadOnly(Id32),
+    /// No complete location.
+    Missing(Id32),
+}
+
+/// N7: per oid, from the index entry of its first location not in `bad`. No envelope is read.
+pub(crate) fn locate(view: &ViewData, bad: &BadSet, oids: &[Id32]) -> Vec<Located> {
+    oids.iter()
+        .map(|oid| match view.locations.get(oid).filter(|locs| !locs.is_empty()) {
+            None => Located::Missing(*oid),
+            Some(locs) => match locs.iter().find(|loc| !bad.contains(&loc.pack, oid)) {
+                Some(loc) => Located::Good { oid: *oid, kind: loc.entry.kind, plain_len: loc.entry.plain_len, len: loc.entry.len },
+                None => Located::BadOnly(*oid),
+            },
+        })
+        .collect()
+}
+
+/// The reply frames of `locate`, one per oid in request order: `status u8 | oid[32] | kind u8 |
+/// plainLen u64le | len u64le`. The status is ok, missing or (every location in `bad`) damaged;
+/// only an ok frame has a kind and lengths.
+pub(crate) fn encode_locates(located: &[Located]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(located.len() * (1 + ID32_LEN + 1 + 16));
+    for item in located {
+        let (status, oid, kind, plain_len, len) = match item {
+            Located::Good { oid, kind, plain_len, len } => (STATUS_OK, oid, *kind, *plain_len, *len),
+            Located::BadOnly(oid) => (STATUS_DAMAGED, oid, 0, 0, 0),
+            Located::Missing(oid) => (STATUS_MISSING, oid, 0, 0, 0),
+        };
+        out.push(status);
+        out.extend_from_slice(oid.as_bytes());
+        out.push(kind);
+        out.extend_from_slice(&plain_len.to_le_bytes());
+        out.extend_from_slice(&len.to_le_bytes());
+    }
+    out
+}
+
+/// The object key of an in-pack envelope, as `envelope.rs` derives it from the rebuilt header.
+/// `tests_view.rs` opens a real `PackWriter` envelope through it, so a drift fails there.
+fn chunk_key(keys: &ObjKeys, entry: &Entry, salt: &[u8; SALT_LEN]) -> Option<LessSafeKey> {
+    check_chunk_size(entry.chunk_size).ok()?;
+    let header = Header { kind: entry.kind, chunk_size: entry.chunk_size, plain_len: entry.plain_len, salt: *salt, id32: entry.oid }.encode();
+    let k_obj = hkdf32(keys.enc, salt, &[b"RTS v1 obj", &header]);
+    UnboundKey::new(&AES_256_GCM, &k_obj[..]).map(LessSafeKey::new).ok()
+}
+
+/// The plaintext of sealed chunk `index`, authenticated; `None` when it does not open.
+fn open_chunk(key: &LessSafeKey, entry: &Entry, index: u64, sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    let last = index + 1 == chunk_count(entry.plain_len, entry.chunk_size);
+    let mut buf = Zeroizing::new(sealed.to_vec());
+    let nonce = Nonce::assume_unique_for_key(chunk_nonce(index, last));
+    let opened = key.open_in_place(nonce, Aad::empty(), &mut buf[..]).ok()?.len();
+    buf.truncate(opened);
+    Some(buf)
+}
+
+fn stage_err_of(code: SinkCode) -> StageErr {
+    match code {
+        SinkCode::NotFound => StageErr::Missing,
+        SinkCode::PastEof => StageErr::Damaged,
+        _ => StageErr::Io,
+    }
+}
+
+fn read_whole_range<S: SyncSink>(sink: &S, name: &ObjName, off: u64, len: u64) -> Result<Vec<u8>, StageErr> {
+    let bytes = sink.read_range(name, off, len).map_err(|e| stage_err_of(e.code()))?;
+    if bytes.len() as u64 == len {
+        Ok(bytes)
+    } else {
+        Err(StageErr::Damaged)
+    }
+}
+
+/// Opens every chunk of the envelope `entry` of `pack`, one sealed chunk in memory at a time,
+/// hashes the plaintext against `entry.oid` and answers its first `FRAME_HEADER_BYTES` bytes
+/// only when the whole object matched.
+fn verified_head<S: SyncSink>(
+    sink: &S,
+    keys: &ObjKeys,
+    pack: &Id26,
+    entry: &Entry,
+    revoked: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, StageErr> {
+    entry.validate().map_err(|_| StageErr::Damaged)?;
+    let name = ObjName::Pack(pack.clone());
+    let salt_bytes = read_whole_range(sink, &name, entry.offset, SALT_LEN as u64)?;
+    let mut salt = [0u8; SALT_LEN];
+    salt.copy_from_slice(&salt_bytes);
+    let key = chunk_key(keys, entry, &salt).ok_or(StageErr::Damaged)?;
+    let mut hasher = OidHasher::new(keys.id, entry.kind);
+    let mut head: Vec<u8> = Vec::with_capacity(FRAME_HEADER_BYTES);
+    for index in 0..chunk_count(entry.plain_len, entry.chunk_size) {
+        if revoked() {
+            return Err(StageErr::Revoked);
+        }
+        let (at, len) = pack_chunk_span(entry, index).ok_or(StageErr::Damaged)?;
+        let sealed = read_whole_range(sink, &name, entry.offset + at, len)?;
+        let plain = open_chunk(&key, entry, index, &sealed).ok_or(StageErr::Damaged)?;
+        hasher.update(&plain);
+        let want = FRAME_HEADER_BYTES - head.len();
+        head.extend_from_slice(&plain[..plain.len().min(want)]);
+    }
+    let oid = hasher.finish();
+    if oid.as_bytes().iter().zip(entry.oid.as_bytes()).fold(0u8, |diff, (a, b)| diff | (a ^ b)) != 0 {
+        return Err(StageErr::Damaged);
+    }
+    Ok(head)
+}
+
+/// N8 `leaf_head`: per oid, the first `FRAME_HEADER_BYTES` plaintext bytes once the whole oid
+/// matched at a location. Every location is tried, those in `bad` last; each one that fails to
+/// open is added to `bad`. No location opened: damaged; none left in the folder: missing. The
+/// reads run in folder order; the answers are in request order and use `ObjRead::Ok` frames
+/// whose plaintext is the head.
+pub(crate) fn leaf_head<S: SyncSink>(
+    sink: &S,
+    keys: &ObjKeys,
+    view: &ViewData,
+    bad: &mut BadSet,
+    oids: &[Id32],
+    revoked: &dyn Fn() -> bool,
+) -> Result<Vec<ObjRead>, SessionCode> {
+    let mut out: Vec<Option<ObjRead>> = oids.iter().map(|_| None).collect();
+    for i in read_order(view, bad, oids) {
+        if revoked() {
+            return Err(SessionCode::SessionGone);
+        }
+        let oid = &oids[i];
+        let Some(locs) = view.locations.get(oid) else {
+            out[i] = Some(ObjRead::Missing(*oid));
+            continue;
+        };
         let mut damaged = false;
         let mut found = None;
-        for loc in fine.into_iter().chain(failing) {
-            if revoked() {
-                return Err(SessionCode::SessionGone);
-            }
-            match read_object(sink, keys, &loc.pack, &loc.entry) {
-                Ok(verified) => {
-                    found = Some((loc.entry.kind, verified.into_vec()));
+        for loc in tried_order(locs, oid, bad) {
+            match verified_head(sink, keys, &loc.pack, &loc.entry, revoked) {
+                Ok(head) => {
+                    found = Some((loc.entry.kind, head));
                     break;
                 }
-                Err(ReadErr::Env(_)) => {
+                Err(StageErr::Damaged) => {
                     bad.add(&loc.pack, *oid);
                     damaged = true;
                 }
-                Err(ReadErr::Sink(e)) => match e.code() {
-                    SinkCode::NotFound => {}
-                    SinkCode::PastEof => {
-                        bad.add(&loc.pack, *oid);
-                        damaged = true;
-                    }
-                    _ => return Err(SessionCode::Io),
-                },
+                Err(StageErr::Missing) => {}
+                Err(StageErr::Revoked) => return Err(SessionCode::SessionGone),
+                Err(StageErr::Io) => return Err(SessionCode::Io),
             }
         }
-        match found {
-            Some((kind, plain)) => {
-                produced += plain.len() as u64;
-                out.push(ObjRead::Ok { oid: *oid, kind, plain });
-            }
-            None if damaged => out.push(ObjRead::Damaged(*oid)),
-            None => out.push(ObjRead::Missing(*oid)),
-        }
+        out[i] = Some(match found {
+            Some((kind, plain)) => ObjRead::Ok { oid: *oid, kind, plain },
+            None if damaged => ObjRead::Damaged(*oid),
+            None => ObjRead::Missing(*oid),
+        });
     }
-    Ok(out)
+    Ok(out.into_iter().map(|read| read.expect("every oid has an answer")).collect())
 }
 
 /// The reply frames, one per requested oid in request order: `status u8 | oid[32] | kind u8
@@ -756,6 +1074,52 @@ pub(crate) fn run_read_objects<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body:
     }
 }
 
+/// `locate`: the frames of `encode_locates` for the oids, from the run's view and `bad`.
+pub(crate) fn run_locate(lease: &mut Lease<'_>, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
+    lease.checkpoint()?;
+    let oids = parse_oids(body)?;
+    let run = lease.session().run_view();
+    let Some(view) = run.data() else {
+        return Err(SessionCode::Order);
+    };
+    Ok(encode_locates(&locate(view, run.bad(), &oids)))
+}
+
+/// `leaf_head`: the frames of `encode_reads` for the oids, each carrying the head of its
+/// plaintext. The failing locations found before an answer or a stop are kept.
+pub(crate) fn run_leaf_head<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
+    lease.checkpoint()?;
+    let oids = parse_oids(body)?;
+    let flag = lease.revoked_flag();
+    let revoked = move || flag.load(Ordering::SeqCst);
+    let (result, changed) = {
+        let parts = lease.session_mut().parts();
+        let obj = match (parts.keys.id(), parts.keys.enc()) {
+            (Some(id), Some(enc)) => ObjKeys { id, enc },
+            _ => return Err(SessionCode::SessionGone),
+        };
+        let Some((view, bad)) = parts.run_view.split() else {
+            return Err(SessionCode::Order);
+        };
+        let before = bad.clone();
+        let result = leaf_head(parts.sink, &obj, view, bad, &oids, &revoked);
+        let changed = *bad != before;
+        (result, changed)
+    };
+    if changed {
+        lease.session_mut().persist_view_state(ops);
+    }
+    match result {
+        Ok(reads) => Ok(encode_reads(&reads)),
+        Err(code) => {
+            if code == SessionCode::SessionGone {
+                let _ = lease.checkpoint();
+            }
+            Err(code)
+        }
+    }
+}
+
 /// `need`: one byte per item, 1 when the oid must be uploaded.
 pub(crate) fn run_need<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
     lease.checkpoint()?;
@@ -843,6 +1207,46 @@ pub(crate) async fn sync_folder_need(app: AppHandle, request: tauri::ipc::Reques
         let sessions = app.state::<SessionState>();
         let mut lease = sessions.lease(token)?;
         run_need(&mut lease, &crate::durable_write::RealOps, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map(tauri::ipc::Response::new)
+    .map_err(failed)
+}
+
+/// Where each oid lies and how large it is, from the index alone. The body is the oids back
+/// to back; the reply is `encode_locates`.
+#[tauri::command]
+pub(crate) async fn sync_folder_locate(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = crate::asset_batch::raw_body(request.body()).map_err(|_| failed(SessionCode::BadRequest))?.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_locate(&mut lease, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map(tauri::ipc::Response::new)
+    .map_err(failed)
+}
+
+/// The first bytes of the plaintext of large leaves, after the whole oid matched. The body is
+/// the oids back to back; the reply is `encode_reads` with the head as each plaintext.
+#[tauri::command]
+pub(crate) async fn sync_folder_leaf_head(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = crate::asset_batch::raw_body(request.body()).map_err(|_| failed(SessionCode::BadRequest))?.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_leaf_head(&mut lease, &crate::durable_write::RealOps, &body)
     })
     .await
     .map_err(|_| failed(SessionCode::Io))?

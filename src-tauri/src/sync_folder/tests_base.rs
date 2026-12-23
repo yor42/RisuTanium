@@ -4,6 +4,7 @@
 //! is a real scratch directory; the log ops record the order of durable renames. Synthetic
 //! data only.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -13,7 +14,8 @@ use serde_json::{json, Map, Value};
 
 use super::base::{
     base_file_name, cleanup_own_temps, decode_base, table_check_of, table_file_name, BaseErr, BaseFile, BaseState,
-    BaseStore, TableState, BASE_READ_CAP, BASE_TEMP_PREFIX,
+    BaseStore, OmittedRef, PullPre, PullRefusal, PullTarget, RefKind, Replacing, TableState, BASE_READ_CAP,
+    ASSET_REF_CAP, BASE_TEMP_PREFIX, PULL_LIST_CAP, REF_CAP,
 };
 use super::sink::{Id26, ObjName, SyncSink, Tag8};
 use super::test_mem_sink::MemSink;
@@ -157,7 +159,7 @@ fn decode_round_trips_a_full_record_and_keeps_unknown_pending_members() {
     file.add_pack(&id('p')).unwrap();
     file.prepare(3, &table_check_of(b"x"), Some("state-1")).unwrap();
     let mut rest = Map::new();
-    rest.insert("target".to_owned(), json!({"future": true}));
+    rest.insert("futureMember".to_owned(), json!({"future": true}));
     file.pending.as_mut().unwrap().rest = rest;
     file.bad.insert("loc".to_owned(), json!([1, 2]));
     file.run_seq = 9;
@@ -487,5 +489,336 @@ fn s3_owntemp_no_temp_is_deleted_when_the_record_is_not_a_parsed_v1() {
         let tag = Tag8::parse("aaaaaaaa").unwrap();
         assert_eq!(cleanup_own_temps(&sink, &listing, &tag, &state), 0);
         assert!(sink.names().contains(&temp("aaaaaaaa", 'a')));
+    }
+}
+
+// ---------------------------------------------------------------- S4a-RECORD, S4a-PENDING, S4a-PACKS
+
+fn target() -> PullTarget {
+    PullTarget { state: "st-t".to_owned(), manifest_oid: "m-t".to_owned() }
+}
+
+fn pre() -> PullPre {
+    PullPre {
+        state: "st-r".to_owned(),
+        manifest_oid: "m-r".to_owned(),
+        base_seq: 7,
+        sides: BTreeMap::from([("side.iris".to_owned(), "oid-a".to_owned()), ("side.plugin-safe".to_owned(), "unreadable".to_owned())]),
+        omitted: vec![
+            OmittedRef { kind: RefKind::Asset, reference: "assets/o.png".to_owned(), oid: Some("oid-o".to_owned()) },
+            OmittedRef { kind: RefKind::Inlay, reference: "inlay-1".to_owned(), oid: None },
+        ],
+    }
+}
+
+fn entry(reference: &str, pre_oid: Option<&str>, target_oid: &str) -> Replacing {
+    Replacing {
+        reference: reference.to_owned(),
+        kind: RefKind::Asset,
+        pre_oid: pre_oid.map(str::to_owned),
+        target_oid: target_oid.to_owned(),
+    }
+}
+
+fn in_view(present: &'static [char]) -> impl Fn(&Id26) -> bool {
+    move |snap: &Id26| present.iter().any(|c| id(*c) == *snap)
+}
+
+/// A record holding a pending pull of snap `t`, started the way `pull_begin` starts one.
+fn pulling() -> BaseFile {
+    let mut file = BaseFile::fresh(&folder());
+    file.begin_pull(&id('t'), target(), pre(), &in_view(&[]), 9).expect("a pull pending");
+    file
+}
+
+fn round_trip(file: &BaseFile) -> BaseState {
+    decode_base(&serde_json::to_vec(file).unwrap(), &folder())
+}
+
+#[test]
+fn s4a_record_pull_members_round_trip_in_the_planned_shape() {
+    let mut file = pulling();
+    assert_eq!(file.add_replacing(entry("assets/x.png", Some("oid-1"), "oid-2")), Ok(true));
+    assert_eq!(file.add_replacing(entry("assets/y.png", None, "oid-3")), Ok(true));
+    match round_trip(&file) {
+        BaseState::Ok(back) => assert_eq!(back, file),
+        other => panic!("{other:?}"),
+    }
+    let written: Value = serde_json::to_value(&file).unwrap();
+    assert_eq!(
+        written["pending"],
+        json!({
+            "kind": "pull",
+            "snapId": id('t').as_str(),
+            "packs": [],
+            "startedAt": 9,
+            "target": {"state": "st-t", "manifestOid": "m-t"},
+            "pre": {
+                "state": "st-r", "manifestOid": "m-r", "baseSeq": 7,
+                "sides": {"side.iris": "oid-a", "side.plugin-safe": "unreadable"},
+                "omitted": [
+                    {"kind": "asset", "ref": "assets/o.png", "oid": "oid-o"},
+                    {"kind": "inlay", "ref": "inlay-1", "oid": null},
+                ],
+            },
+            "replacing": [
+                {"ref": "assets/x.png", "kind": "asset", "preOid": "oid-1", "targetOid": "oid-2"},
+                {"ref": "assets/y.png", "kind": "asset", "preOid": null, "targetOid": "oid-3"},
+            ],
+            "committing": false,
+            "landed": false,
+            "sideStarted": false,
+        })
+    );
+}
+
+/// The record of `pulling()` as JSON, edited by `edit` on its `pending` object.
+fn pulling_bytes(edit: &dyn Fn(&mut Map<String, Value>)) -> Vec<u8> {
+    let mut file = pulling();
+    file.add_replacing(entry("assets/x.png", Some("oid-1"), "oid-2")).unwrap();
+    let mut value = serde_json::to_value(&file).unwrap();
+    edit(value["pending"].as_object_mut().unwrap());
+    serde_json::to_vec(&value).unwrap()
+}
+
+#[test]
+fn s4a_record_a_pull_pending_that_breaks_a_member_rule_makes_the_record_damaged() {
+    let sub = |name: &'static str, edit: fn(&mut Value)| move |p: &mut Map<String, Value>| edit(p.get_mut(name).unwrap());
+    let cases: Vec<(&str, Box<dyn Fn(&mut Map<String, Value>)>)> = vec![
+        ("unknown pending member", Box::new(|p| drop(p.insert("extra".into(), json!(1))))),
+        ("unknown target member", Box::new(sub("target", |v| drop(v.as_object_mut().unwrap().insert("x".into(), json!(1)))))),
+        ("unknown pre member", Box::new(sub("pre", |v| drop(v.as_object_mut().unwrap().insert("x".into(), json!(1)))))),
+        ("unknown omitted member", Box::new(sub("pre", |v| drop(v["omitted"][0].as_object_mut().unwrap().insert("x".into(), json!(1)))))),
+        ("unknown replacing member", Box::new(sub("replacing", |v| drop(v[0].as_object_mut().unwrap().insert("x".into(), json!(1)))))),
+        ("bad replacing kind", Box::new(sub("replacing", |v| v[0]["kind"] = json!("unit")))),
+        ("bad omitted kind", Box::new(sub("pre", |v| v["omitted"][0]["kind"] = json!("unit")))),
+        ("target state not a token", Box::new(sub("target", |v| v["state"] = json!("no good")))),
+        ("pre manifest not a token", Box::new(sub("pre", |v| v["manifestOid"] = json!("")))),
+        ("side oid not a token", Box::new(sub("pre", |v| v["sides"]["side.iris"] = json!("a b")))),
+        ("target oid not a token", Box::new(sub("replacing", |v| v[0]["targetOid"] = json!("a b")))),
+        ("pre oid not a token", Box::new(sub("replacing", |v| v[0]["preOid"] = json!("a b")))),
+        ("omitted oid not a token", Box::new(sub("pre", |v| v["omitted"][0]["oid"] = json!("a b")))),
+        ("empty ref", Box::new(sub("replacing", |v| v[0]["ref"] = json!("")))),
+        ("asset ref over the cap", Box::new(sub("replacing", |v| v[0]["ref"] = json!("r".repeat(ASSET_REF_CAP + 1))))),
+        ("omitted asset ref over the cap", Box::new(sub("pre", |v| v["omitted"][0]["ref"] = json!("r".repeat(ASSET_REF_CAP + 1))))),
+        ("inlay replacing ref over the cap", Box::new(sub("replacing", |v| {
+            v[0]["kind"] = json!("inlay");
+            v[0]["ref"] = json!("r".repeat(REF_CAP + 1));
+        }))),
+        ("side replacing ref over the cap", Box::new(sub("replacing", |v| {
+            v[0]["kind"] = json!("side");
+            v[0]["ref"] = json!("r".repeat(REF_CAP + 1));
+        }))),
+        ("omitted inlay ref over the cap", Box::new(sub("pre", |v| v["omitted"][1]["ref"] = json!("r".repeat(REF_CAP + 1))))),
+        ("side id over the cap", Box::new(sub("pre", |v| {
+            v["sides"] = json!({ "s".repeat(REF_CAP + 1): "oid-a" });
+        }))),
+        ("empty side id", Box::new(sub("pre", |v| v["sides"] = json!({ "": "oid-a" })))),
+        ("baseSeq not a number", Box::new(sub("pre", |v| v["baseSeq"] = json!("7")))),
+        ("committing not a bool", Box::new(|p| drop(p.insert("committing".into(), json!(1))))),
+        ("landed not a bool", Box::new(|p| drop(p.insert("landed".into(), json!("no"))))),
+        ("a pull member on a push pending", Box::new(|p| drop(p.insert("kind".into(), json!("push"))))),
+    ];
+    for (label, edit) in cases {
+        assert_eq!(decode_base(&pulling_bytes(&*edit), &folder()), BaseState::Damaged, "{label}");
+    }
+    // The members at their limits are accepted.
+    let mut at_cap = pulling();
+    at_cap.add_replacing(entry(&"r".repeat(ASSET_REF_CAP), None, "o")).unwrap();
+    let inlay = Replacing { kind: RefKind::Inlay, ..entry(&"i".repeat(REF_CAP), None, "o") };
+    at_cap.add_replacing(inlay).unwrap();
+    let pre = at_cap.pending.as_mut().unwrap().pre.as_mut().unwrap();
+    pre.omitted[1].reference = "i".repeat(REF_CAP);
+    pre.sides.insert("s".repeat(REF_CAP), "oid-a".to_owned());
+    assert!(matches!(round_trip(&at_cap), BaseState::Ok(_)));
+    assert!(matches!(decode_base(&pulling_bytes(&|_| {}), &folder()), BaseState::Ok(_)));
+}
+
+#[test]
+fn s4a_record_the_list_caps_hold_in_memory() {
+    let mut file = pulling();
+    let pending = file.pending.as_mut().unwrap();
+    pending.replacing = Some((0..PULL_LIST_CAP).map(|n| entry(&n.to_string(), None, "o")).collect());
+    assert!(file.valid_for(&folder()), "the cap itself is accepted");
+    file.pending.as_mut().unwrap().replacing.as_mut().unwrap().push(entry("one-more", None, "o"));
+    assert!(!file.valid_for(&folder()), "one past the replacing cap");
+    let mut file = pulling();
+    let omitted = |n: usize| OmittedRef { kind: RefKind::Asset, reference: n.to_string(), oid: None };
+    file.pending.as_mut().unwrap().pre.as_mut().unwrap().omitted = (0..PULL_LIST_CAP).map(omitted).collect();
+    assert!(file.valid_for(&folder()), "the omitted cap itself is accepted");
+    let mut file = pulling();
+    file.pending.as_mut().unwrap().pre.as_mut().unwrap().omitted = (0..=PULL_LIST_CAP).map(omitted).collect();
+    assert!(!file.valid_for(&folder()), "one past the omitted cap");
+    let mut file = pulling();
+    file.pending.as_mut().unwrap().pre.as_mut().unwrap().sides = (0..PULL_LIST_CAP).map(|n| (n.to_string(), "oid".to_owned())).collect();
+    assert!(file.valid_for(&folder()), "the sides cap itself is accepted");
+    let mut file = pulling();
+    file.pending.as_mut().unwrap().pre.as_mut().unwrap().sides = (0..=PULL_LIST_CAP).map(|n| (n.to_string(), "oid".to_owned())).collect();
+    assert!(!file.valid_for(&folder()), "one past the sides cap");
+}
+
+#[test]
+fn s4a_record_a_pull_pending_above_the_writer_bound_is_refused_with_io_and_the_record_stays() {
+    let rig = Rig::new();
+    let mut file = pulling();
+    rig.store.write(&RealOps, &file).unwrap();
+    let before = fs::read(rig.path(&base_file_name(&folder()))).unwrap();
+    let big: Vec<OmittedRef> = (0..9_000)
+        .map(|n| OmittedRef { kind: RefKind::Asset, reference: format!("{n:0>1024}"), oid: None })
+        .collect();
+    file.pending.as_mut().unwrap().pre.as_mut().unwrap().omitted = big;
+    assert_eq!(rig.store.write(&RealOps, &file), Err(BaseErr::Io));
+    assert_eq!(fs::read(rig.path(&base_file_name(&folder()))).unwrap(), before);
+}
+
+#[test]
+fn s4a_pushrec_a_push_record_keeps_its_bytes_and_its_unknown_members() {
+    let mut file = BaseFile::fresh(&folder());
+    file.begin_push(&id('a'), Some(json!({"kind": "keep"})), 7);
+    file.add_pack(&id('p')).unwrap();
+    file.prepare(3, &table_check_of(b"x"), Some("state-1")).unwrap();
+    let expected = format!(
+        concat!(
+            r#"{{"v":1,"folderId":"{f}","base":null,"pending":{{"kind":"push","snapId":"{a}","packs":["{p}"],"#,
+            r#""startedAt":7,"choice":{{"kind":"keep"}},"tableGen":3,"tableCheck":"{c}","baseState":"state-1"}},"#,
+            r#""verifyFailed":[],"bad":{{}},"seen":{{}},"gc":{{}},"runSeq":0}}"#
+        ),
+        f = folder().as_str(),
+        a = id('a').as_str(),
+        p = id('p').as_str(),
+        c = table_check_of(b"x"),
+    );
+    assert_eq!(String::from_utf8(serde_json::to_vec(&file).unwrap()).unwrap(), expected);
+    // A push pending with a member this build does not know is carried verbatim.
+    let with_future = expected.replace(r#""baseState":"state-1"}"#, r#""baseState":"state-1","futureMember":[1,2]}"#);
+    match decode_base(with_future.as_bytes(), &folder()) {
+        BaseState::Ok(back) => assert_eq!(String::from_utf8(serde_json::to_vec(&back).unwrap()).unwrap(), with_future),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn s4a_pending_begin_pull_refuses_in_the_order_of_the_plan_and_changes_nothing() {
+    let start = |file: &mut BaseFile, snap: char, choice: Option<Value>| file.begin_push(&id(snap), choice, 1);
+    // A pull pending first.
+    let mut file = pulling();
+    let before = file.clone();
+    assert_eq!(file.begin_pull(&id('u'), target(), pre(), &in_view(&['t']), 2), Err(PullRefusal::PullPending));
+    assert_eq!(file, before);
+    // A push pending with a choice, whatever its root.
+    for present in [&['a'][..], &[][..]] {
+        let mut file = BaseFile::fresh(&folder());
+        start(&mut file, 'a', Some(json!({"kind": "keep"})));
+        let before = file.clone();
+        let seen: Vec<char> = present.to_vec();
+        let got = file.begin_pull(&id('t'), target(), pre(), &move |s: &Id26| seen.iter().any(|c| id(*c) == *s), 2);
+        assert_eq!(got, Err(PullRefusal::NeedsChoice));
+        assert_eq!(file, before);
+    }
+    // A push pending whose root is in the view and not verify-failed.
+    let mut file = BaseFile::fresh(&folder());
+    start(&mut file, 'a', None);
+    let before = file.clone();
+    assert_eq!(file.begin_pull(&id('t'), target(), pre(), &in_view(&['a']), 2), Err(PullRefusal::Order));
+    assert_eq!(file, before);
+    // A body that cannot be written back is refused with nothing changed.
+    let mut file = BaseFile::fresh(&folder());
+    let before = file.clone();
+    let mut bad = pre();
+    bad.state = "no good".to_owned();
+    assert_eq!(file.begin_pull(&id('t'), target(), bad, &in_view(&[]), 2), Err(PullRefusal::Invalid));
+    assert_eq!(file, before);
+    // Nothing pending, or no record content at all: 0 packs.
+    assert_eq!(BaseFile::fresh(&folder()).begin_pull(&id('t'), target(), pre(), &in_view(&['a']), 2), Ok(0));
+}
+
+#[test]
+fn s4a_packs_a_root_absent_or_verify_failed_push_hands_its_packs_to_the_pull() {
+    for failed in [false, true] {
+        let mut file = BaseFile::fresh(&folder());
+        file.begin_push(&id('a'), None, 1);
+        file.add_pack(&id('p')).unwrap();
+        file.add_pack(&id('q')).unwrap();
+        let present: &'static [char] = if failed { &['a'] } else { &[] };
+        if failed {
+            file.mark_verify_failed(&id('a'));
+        }
+        assert_eq!(file.begin_pull(&id('t'), target(), pre(), &in_view(present), 5), Ok(2), "failed: {failed}");
+        let pending = file.pending.as_ref().unwrap();
+        assert_eq!((pending.kind.as_str(), pending.packs.clone()), ("pull", ids("pq")));
+        assert!(file.is_verify_failed(&id('a')) == failed, "verifyFailed is untouched");
+        match round_trip(&file) {
+            BaseState::Ok(back) => assert_eq!(back.pending.unwrap().packs, ids("pq")),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn s4a_pending_begin_pull_leaves_base_and_verify_failed_alone() {
+    let rig = Rig::new();
+    let ops = LogOps::new();
+    let mut file = BaseFile::fresh(&folder());
+    prepared(&rig, &ops, &mut file, 'a', 1, "st-a");
+    file.advance(&id('a'), "m-a", &[], &[]).unwrap();
+    file.mark_verify_failed(&id('v'));
+    let (base, failed) = (file.base.clone(), file.verify_failed.clone());
+    file.begin_pull(&id('t'), target(), pre(), &in_view(&[]), 5).unwrap();
+    assert_eq!((file.base, file.verify_failed), (base, failed));
+}
+
+#[test]
+fn s4a_pending_add_replacing_appends_once_and_refuses_what_it_cannot_take() {
+    let mut file = pulling();
+    assert_eq!(file.add_replacing(entry("assets/x.png", Some("a"), "b")), Ok(true));
+    let after_first = file.clone();
+    assert_eq!(file.add_replacing(entry("assets/x.png", Some("a"), "b")), Ok(false), "an identical entry is a no-op");
+    assert_eq!(file, after_first);
+    assert_eq!(file.add_replacing(entry("assets/x.png", Some("a"), "other")), Err(BaseErr::Conflict));
+    assert_eq!(file.add_replacing(entry("assets/x.png", None, "b")), Err(BaseErr::Conflict));
+    assert_eq!(file, after_first);
+    let mut inlay = entry("assets/x.png", Some("a"), "b");
+    inlay.kind = RefKind::Inlay;
+    assert_eq!(file.add_replacing(inlay), Ok(true), "the same ref under another kind is another entry");
+    // Without a pull pending: order, whatever else the record holds.
+    let mut none = BaseFile::fresh(&folder());
+    assert_eq!(none.add_replacing(entry("a", None, "b")), Err(BaseErr::Order));
+    let mut push = BaseFile::fresh(&folder());
+    push.begin_push(&id('a'), None, 1);
+    assert_eq!(push.add_replacing(entry("a", None, "b")), Err(BaseErr::Order));
+    // The list cap refuses with io.
+    let mut full = pulling();
+    full.pending.as_mut().unwrap().replacing = Some((0..PULL_LIST_CAP).map(|n| entry(&n.to_string(), None, "o")).collect());
+    assert_eq!(full.add_replacing(entry("one-more", None, "o")), Err(BaseErr::Io));
+}
+
+#[test]
+fn s4a_stageclean_drop_pull_clears_only_an_uncommitted_pull_pending() {
+    let mut file = pulling();
+    file.add_replacing(entry("assets/x.png", None, "b")).unwrap();
+    file.pending.as_mut().unwrap().committing = Some(true);
+    let committing = file.clone();
+    assert_eq!(file.drop_pull(), Err(BaseErr::Order));
+    assert_eq!(file, committing, "a committing pull pending is never dropped");
+    file.pending.as_mut().unwrap().committing = Some(false);
+    assert_eq!(file.drop_pull(), Ok(Some(id('t'))));
+    assert!(file.pending.is_none());
+    assert_eq!(file.drop_pull(), Err(BaseErr::Order), "no pull pending");
+    let mut push = BaseFile::fresh(&folder());
+    push.begin_push(&id('a'), None, 1);
+    let before = push.clone();
+    assert_eq!(push.drop_pull(), Err(BaseErr::Order), "a push pending is not a pull pending");
+    assert_eq!(push, before);
+    // The record keeps its base and verifyFailed.
+    let mut keep = pulling();
+    keep.mark_verify_failed(&id('v'));
+    keep.drop_pull().unwrap();
+    assert!(keep.is_verify_failed(&id('v')));
+}
+
+#[test]
+fn base_err_texts_stay_bare_codes() {
+    for err in [BaseErr::Io, BaseErr::Order, BaseErr::Conflict] {
+        assert!(is_code_text(err.as_str()), "{err:?}");
     }
 }

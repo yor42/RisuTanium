@@ -48,11 +48,11 @@ import { readView, type SyncView, type ViewRoot } from './syncView'
 
 export type PushStopCode =
     | 'busy' | 'session-gone' | 'order' | 'folder-changed' | 'newer' | 'not-fast-forward' | 'needs-choice' | 'store-damaged'
-    | 'unstable' | 'moved' | 'base-damaged' | 'verify-failed' | 'io' | 'internal'
+    | 'unstable' | 'moved' | 'base-damaged' | 'verify-failed' | 'pull-pending' | 'io' | 'internal'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PushStopCode>([
     'busy', 'session-gone', 'order', 'folder-changed', 'newer', 'not-fast-forward', 'needs-choice', 'store-damaged', 'unstable',
-    'moved', 'base-damaged', 'verify-failed', 'io', 'internal',
+    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal',
 ])
 
 /** Why a push stopped: a code, and for the asks and the divergence the case that decides what the person is asked. */
@@ -392,6 +392,11 @@ export async function pushInSession(session: SyncSession, deps: PushDeps): Promi
     const pending = record?.pending ?? null
     const verifyFailed = record?.verifyFailed ?? []
 
+    // A pending pull is the pull's to resume or drop. It stops here, after recovery (which leaves it alone) and before the
+    // fast-forward check, which would answer not-fast-forward over the pull's own target.
+    if (pending !== null && pending.kind === 'pull') {
+        return stopped('pull-pending')
+    }
     // Precondition 2.
     if (!publishCheck(base?.snapId ?? null, view.roots, verifyFailed).ok) {
         return stopped('not-fast-forward', divergenceCase(base, view))

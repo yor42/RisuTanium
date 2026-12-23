@@ -158,6 +158,17 @@ describe('S3-SESSION (page half)', () => {
         expect(native.log.slice(native.log.indexOf('view'), native.log.indexOf('view') + 4)).toEqual(['view', 'baseRead', 'recover', 'readObjects'])
     })
 
+    test('the pull commands are serialized with the rest: a wrapper exists for each and a call through it reaches the native', async () => {
+        const native = await world()
+        await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
+        const serial = serialNative(native)
+        for (const name of ['locate', 'leafHead', 'stageObjects', 'stageRead', 'pullBegin', 'pullAddReplacing', 'pullDrop', 'pullFree', 'pullProbeKeys'] as const) {
+            expect(typeof serial[name], name).toBe('function')
+        }
+        await expect(serial.locate(1, [])).resolves.toEqual([])
+        expect(native.log).toContain('locate')
+    })
+
     test('a call after a failed one still runs', async () => {
         const native = await world()
         await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)

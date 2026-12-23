@@ -7,9 +7,11 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use serde_json::{json, Map, Value};
 
+use super::base::{ASSET_REF_CAP, REF_CAP};
 use super::envelope::{Entry, IdSpec, SealSpec, Sealer, KIND_ROOT};
 use super::ids::{index_id32, oid_of, root_id32};
 use super::keys::{derive_key, KeyLabel};
@@ -141,6 +143,7 @@ pub(super) fn rust_section() -> Value {
         "pack": pack_json(&k),
         "headers": headers_json(),
         "entryCases": entry_cases_json(),
+        "s4a": s4a_section().clone(),
     }))
 }
 
@@ -482,4 +485,566 @@ fn s3_vec_rust_checks_the_portable_parent_the_table_and_the_root() {
     assert_eq!(parsed["inlays"].as_array().unwrap().len(), 64);
     assert_eq!(parsed["omitted"]["list"].as_str().unwrap(), oid_text(s3["omittedList"]["oid"].as_str().unwrap()));
     assert_eq!(parsed["omitted"]["counts"], s3["omittedList"]["counts"]);
+}
+// ---------------------------------------------------------------- S4a-VEC, the Rust half
+
+use super::push::{asset_path, run_base_read, run_begin, run_recover, AssetEnv, KEY_CAP};
+use super::pull::{
+    free_pair, probe_asset_keys, run_pull_add_replacing, run_pull_begin, run_pull_drop, run_stage_objects, run_stage_read, FreeReply,
+    PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT, PROBE_FILE, PROBE_FOLDER,
+};
+use super::session::SessionCode;
+use super::test_util::Scratch;
+use super::tests_pull::{
+    begin_body, ds, env_of, plant_pack, probe_body, read_body, replacing_body, stage_body, stage_dirs, statuses, viewed,
+    write_key,
+};
+use super::tests_session::{id, Rig};
+use super::view::{encode_locates, encode_reads, leaf_head, locate, BadSet, ViewCache, FRAME_HEADER_BYTES, MAX_REQUEST_OIDS};
+use crate::durable_write::RealOps;
+
+/// A pack id stands in for each random one a push drew, in order, so the committed case does
+/// not move between runs.
+fn stable_pack_ids(summary: &mut Value) {
+    if let Some(Value::Array(packs)) = summary.pointer_mut("/pending/packs") {
+        for (i, pack) in packs.iter_mut().enumerate() {
+            *pack = json!(char::from(b'p' + i as u8).to_string().repeat(26));
+        }
+    }
+}
+
+/// The bytes `base_read` answers over the record, pack ids made stable: the status byte, the
+/// summary of a parsed record as sorted JSON (`startedAt` and `table` included) and the table.
+/// The page reads the status and the summary out of them as its own reader does, and leaves
+/// `startedAt` and `table` out of what it compares, the two members the fake does not model.
+fn record_hex(rig: &Rig) -> String {
+    let mut lease = viewed(rig);
+    let bytes = run_base_read(&mut lease, &RealOps).expect("base_read");
+    let len = u32::from_le_bytes(bytes[1..5].try_into().unwrap()) as usize;
+    let table = bytes[5 + len..].to_vec();
+    let mut summary = if bytes[0] == 0 { serde_json::from_slice::<Value>(&bytes[5..5 + len]).unwrap() } else { Value::Null };
+    stable_pack_ids(&mut summary);
+    let mut whole = vec![bytes[0]];
+    let body = if bytes[0] == 0 { serde_json::to_vec(&sorted(&summary)).unwrap() } else { Vec::new() };
+    whole.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    whole.extend_from_slice(&body);
+    whole.extend_from_slice(&table);
+    hex(&whole)
+}
+
+/// The roots of the view as `snapId:state:plain`, the plain as hex or `-`, sorted by snapId.
+fn roots_case(rig: &Rig) -> (Vec<String>, bool) {
+    let lease = viewed(rig);
+    let view = lease.session().run_view().data().expect("a view");
+    let mut roots: Vec<String> = view
+        .roots
+        .iter()
+        .map(|root| {
+            let (state, plain) = match &root.state {
+                super::view::RootState::Ok(plain) => ("ok", hex(plain)),
+                super::view::RootState::Damaged(_) => ("damaged", "-".to_owned()),
+                super::view::RootState::Newer(_) => ("newer", "-".to_owned()),
+            };
+            format!("{}:{state}:{plain}", root.snap.as_str())
+        })
+        .collect();
+    roots.sort();
+    (roots, view.newer())
+}
+
+fn answer_text<T>(result: &Result<T, SessionCode>) -> String {
+    match result {
+        Ok(_) => "ok".to_owned(),
+        Err(code) => code.as_str().to_owned(),
+    }
+}
+
+/// The distinct `base_read` byte strings of the decision cases, each named by its index.
+#[derive(Default)]
+struct RecordTable {
+    records: Vec<String>,
+}
+
+impl RecordTable {
+    fn id(&mut self, hex: String) -> usize {
+        self.records.iter().position(|held| *held == hex).unwrap_or_else(|| {
+            self.records.push(hex);
+            self.records.len() - 1
+        })
+    }
+}
+
+/// One command's outcome as a delta from the state it ran over: a bare answer when the record
+/// and the stage directories are as they were and nothing else is to say, otherwise an object
+/// with the answer and only what differs (`record`, `stageDirs`, and the command's own members).
+fn delta(table: &mut RecordTable, rig: &Rig, state: &(String, Vec<String>), answer: String, mut extra: Map<String, Value>) -> Value {
+    let hex = record_hex(rig);
+    if hex != state.0 {
+        extra.insert("record".into(), json!(table.id(hex)));
+    }
+    let dirs = stage_dirs(rig);
+    if dirs != state.1 {
+        extra.insert("stageDirs".into(), json!(dirs));
+    }
+    if extra.is_empty() {
+        return json!(answer);
+    }
+    extra.insert("answer".into(), json!(answer));
+    Value::Object(extra)
+}
+
+/// The answers of N1-N5 over one decision state, each command run on a world of its own.
+fn decision_case(n: u8, table: &mut RecordTable) -> Value {
+    let world = ds(n);
+    let hex = record_hex(&world);
+    let (roots, newer) = roots_case(&world);
+    let state = (hex.clone(), stage_dirs(&world));
+    let mut case = Map::new();
+    case.insert("name".into(), json!(format!("DS{n}")));
+    let mut shown = json!({ "record": table.id(hex), "roots": roots, "newer": newer });
+    if !state.1.is_empty() {
+        shown["stageDirs"] = json!(state.1);
+    }
+    case.insert("state".into(), shown);
+    drop(world);
+    if ![1, 6].contains(&n) {
+        let rig = ds(n);
+        let mut lease = viewed(&rig);
+        let result = run_pull_begin(&mut lease, &RealOps, &begin_body('t'), 6);
+        let mut extra = Map::new();
+        if let Ok(reply) = &result {
+            if reply.packs != 0 {
+                extra.insert("packs".into(), json!(reply.packs));
+            }
+        }
+        drop(lease);
+        case.insert("pullBegin".into(), delta(table, &rig, &state, answer_text(&result), extra));
+    }
+    if [4, 5, 6, 11, 12].contains(&n) {
+        for (name, choice) in [("pushBeginWithout", None), ("pushBeginWith", Some(json!({ "kind": "keep" })))] {
+            let rig = ds(n);
+            let mut lease = viewed(&rig);
+            let result = run_begin(&mut lease, &RealOps, snap_c(), choice, 8);
+            drop(lease);
+            case.insert(name.into(), delta(table, &rig, &state, answer_text(&result), Map::new()));
+        }
+    }
+    {
+        let rig = ds(n);
+        let mut lease = viewed(&rig);
+        let result = run_recover(&mut lease, &RealOps);
+        let mut extra = Map::new();
+        if let Ok(reply) = &result {
+            if reply.action != "none" {
+                extra.insert("action".into(), json!(reply.action));
+            }
+            if let Some(snap) = &reply.snap_id {
+                extra.insert("snapId".into(), json!(snap));
+            }
+            if reply.packs != 0 {
+                extra.insert("packs".into(), json!(reply.packs));
+            }
+            if reply.stages_removed != 0 {
+                extra.insert("stagesRemoved".into(), json!(reply.stages_removed));
+            }
+        }
+        drop(lease);
+        case.insert("recover".into(), delta(table, &rig, &state, answer_text(&result), extra));
+    }
+    {
+        let rig = ds(n);
+        let mut lease = viewed(&rig);
+        let bodies = [
+            replacing_body("assets/a.png", Some("pre-1"), "tgt-1"),
+            replacing_body("assets/a.png", Some("pre-1"), "tgt-1"),
+            replacing_body("assets/a.png", Some("pre-2"), "tgt-1"),
+        ];
+        let answers: Vec<String> = bodies.iter().map(|body| answer_text(&run_pull_add_replacing(&mut lease, &RealOps, body))).collect();
+        drop(lease);
+        case.insert("addReplacing".into(), delta(table, &rig, &state, answers.join(","), Map::new()));
+    }
+    {
+        let rig = ds(n);
+        let mut lease = viewed(&rig);
+        let result = run_pull_drop(&mut lease, &RealOps);
+        drop(lease);
+        case.insert("pullDrop".into(), delta(table, &rig, &state, answer_text(&result), Map::new()));
+    }
+    Value::Object(case)
+}
+
+fn snap_c() -> &'static str {
+    static SNAP: OnceLock<String> = OnceLock::new();
+    SNAP.get_or_init(|| id('c').as_str().to_owned())
+}
+
+/// `{ records, cases }`: every case names its records by index into `records`.
+fn decisions_json() -> Value {
+    let mut table = RecordTable::default();
+    let cases: Vec<Value> = (1..=13).map(|n| decision_case(n, &mut table)).collect();
+    json!({ "records": table.records, "cases": cases })
+}
+
+fn located_json(items: &[super::view::Located]) -> Vec<Value> {
+    items
+        .iter()
+        .map(|item| match item {
+            super::view::Located::Good { oid, kind, plain_len, len } => {
+                json!({ "status": "ok", "oid": hex(oid.as_bytes()), "kind": kind, "plainLen": plain_len, "len": len })
+            }
+            super::view::Located::BadOnly(oid) => json!({ "status": "damaged", "oid": hex(oid.as_bytes()) }),
+            super::view::Located::Missing(oid) => json!({ "status": "missing", "oid": hex(oid.as_bytes()) }),
+        })
+        .collect()
+}
+
+/// The chunk size the `locate` objects are written with; the case carries it so a consumer can
+/// derive the same envelope lengths.
+const LOCATE_CHUNK: u32 = 64;
+
+/// `locate` and `leaf_head` replies over a pack the real writer made with fixed salts.
+fn read_replies() -> (Value, Value) {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let objects: Vec<(u8, Vec<u8>)> = vec![(3, plain_of(150, 61)), (4, plain_of(9, 62)), (6, plain_of(10, 63))];
+    let mut writer = PackWriter::new(&sink).expect("a writer");
+    writer.fix_salts(0x70);
+    let mut oids = Vec::new();
+    for (kind, plain) in &objects {
+        let oid = oid_of(k.id, *kind, plain);
+        writer.add_object(&k, *kind, oid, plain, LOCATE_CHUNK).expect("added");
+        oids.push(oid);
+    }
+    writer.finish(&k, &pack_id()).expect("finished");
+    let view = super::view::build_view(&sink, &k, &mut ViewCache::default(), &folder_id(), &|| false).expect("a view");
+    let unknown = super::ids::Id32([0x99; 32]);
+    let mut bad = BadSet::default();
+    bad.add(&pack_id(), oids[1]);
+    let request = [oids[0], unknown, oids[1], oids[2]];
+    let located = locate(&view, &bad, &request);
+    let request_hex = hex(&request.iter().flat_map(|oid| oid.as_bytes().iter().copied()).collect::<Vec<u8>>());
+    let locate_case = json!({
+        "name": "ok, missing, bad-only, ok",
+        "bad": [{ "pack": pack_id().as_str(), "oid": hex(oids[1].as_bytes()) }],
+        "chunkSize": LOCATE_CHUNK,
+        "request": request_hex,
+        "reply": hex(&encode_locates(&located)),
+        "expect": located_json(&located),
+    });
+    let mut bad = BadSet::default();
+    let request = [oids[0], unknown, oids[1]];
+    let reads = leaf_head(&sink, &k, &view, &mut bad, &request, &|| false).expect("heads");
+    let head_case = json!({
+        "name": "ok, missing, ok shorter than the head",
+        "request": hex(&request.iter().flat_map(|oid| oid.as_bytes().iter().copied()).collect::<Vec<u8>>()),
+        "reply": hex(&encode_reads(&reads)),
+        "headBytes": FRAME_HEADER_BYTES,
+        "head0": hex(&objects[0].1[..FRAME_HEADER_BYTES]),
+        "plain2": hex(&objects[1].1),
+    });
+    (json!([locate_case]), json!([head_case]))
+}
+
+/// `stage_objects` and `stage_read` replies over a real session and folder.
+fn stage_replies() -> (Value, Value) {
+    let rig = Rig::new();
+    let pack = id('a');
+    let (a, b) = (plain_of(300, 1), plain_of(70, 2));
+    let oids = plant_pack(&rig, &pack, &[(3, a.clone()), (4, b)]);
+    let unknown = super::ids::Id32([0x98; 32]);
+    let mut lease = viewed(&rig);
+    let request = [oids[1], unknown, oids[0]];
+    let body = stage_body('t', &request);
+    let reply = run_stage_objects(&mut lease, &RealOps, &body).expect("staged");
+    let stage_case = json!({
+        "name": "staged, missing, staged",
+        "request": hex(&body),
+        "reply": hex(&reply),
+        "statuses": statuses(&reply).iter().map(|(status, oid)| json!({ "status": status, "oid": hex(oid) })).collect::<Vec<_>>(),
+    });
+    let ok = run_stage_read(&mut lease, &read_body('t', &oids[0], 0)).expect("a chunk");
+    let past = run_stage_read(&mut lease, &read_body('t', &oids[0], 5)).expect("a chunk past the last");
+    let file = rig.local.join("sync-stage").join(id('f').as_str()).join(id('t').as_str()).join(format!("{}.rss", oids[0].to_text()));
+    let good = std::fs::read(&file).unwrap();
+    let mut flipped = good.clone();
+    flipped[32 + 16 + 64 + 16 + 3] ^= 1;
+    std::fs::write(&file, &flipped).unwrap();
+    let damaged = run_stage_read(&mut lease, &read_body('t', &oids[0], 1)).expect("a flipped chunk");
+    std::fs::remove_file(&file).unwrap();
+    let missing = run_stage_read(&mut lease, &read_body('t', &oids[0], 0)).expect("a removed file");
+    let read_case = |name: &str, chunk: u32, reply: &[u8]| {
+        json!({ "name": name, "request": hex(&read_body('t', &oids[0], chunk)), "reply": hex(reply) })
+    };
+    let reads = json!([
+        read_case("ok", 0, &ok),
+        read_case("past the last chunk", 5, &past),
+        read_case("a flipped byte in chunk 1", 1, &damaged),
+        read_case("a removed stage file", 0, &missing),
+    ]);
+    assert_eq!(ok[1..], a[..64]);
+    drop(lease);
+    (json!([stage_case]), reads)
+}
+
+fn probe_replies() -> Value {
+    let scratch = Scratch::new();
+    let base = scratch.path();
+    write_key(base, "assets/p/q.png", "0123456789abcdef", true);
+    crate::app_fs::remove_key(base, "assets/p/q.png").unwrap();
+    write_key(base, "assets/t/incoming-x", "fedcba9876543210", false);
+    write_key(base, "assets/f.png", "00000000000000aa", true);
+    let keys = ["assets/p", "assets/t", "assets/f.png", "assets/n.png", "assets/f.png/x.png"];
+    let body = probe_body(&keys);
+    let reply = probe_asset_keys(&env_of(base), &body).expect("a probe");
+    json!([{ "name": "folder, folder, file, absent, absent", "keys": keys, "request": hex(&body), "reply": hex(&reply) }])
+}
+
+fn free_replies() -> Value {
+    let known = serde_json::to_value(FreeReply { app_data: Some(4_096), stage: Some(9_007_199_254_740_991) }).unwrap();
+    let unknown = serde_json::to_value(FreeReply { app_data: None, stage: Some(0) }).unwrap();
+    let live = free_pair(std::env::temp_dir().as_path(), std::env::temp_dir().as_path());
+    assert!(live.app_data.is_some_and(|n| n <= 9_007_199_254_740_991));
+    json!([{ "name": "both known", "reply": known }, { "name": "one unknown", "reply": unknown }])
+}
+
+/// N12: operation sequences on a real app data directory, with the entries a listing would
+/// show and the probe's answer for the keys they leave.
+fn folder_cases() -> Value {
+    struct Case {
+        name: &'static str,
+        ops: Vec<Value>,
+        probes: Vec<&'static str>,
+    }
+    let cases = vec![
+        Case {
+            name: "written then removed leaves an empty folder",
+            ops: vec![json!({"op": "write", "key": "assets/p/q.png"}), json!({"op": "remove", "key": "assets/p/q.png"})],
+            probes: vec!["assets/p", "assets/p/q.png", "assets/p/other.png"],
+        },
+        Case {
+            name: "an abandoned writer leaves its temp in its folder",
+            ops: vec![json!({"op": "open", "key": "assets/t/incoming-x"})],
+            probes: vec!["assets/t", "assets/t/incoming-x"],
+        },
+        Case {
+            name: "an aborted writer keeps the folders chunk 0 made",
+            ops: vec![json!({"op": "open", "key": "assets/u/v/incoming-x"}), json!({"op": "abort", "key": "assets/u/v/incoming-x"})],
+            probes: vec!["assets/u", "assets/u/v"],
+        },
+        Case {
+            name: "finish refuses a final key outside the writer folder",
+            ops: vec![json!({"op": "open", "key": "assets/w/incoming-x"}), json!({"op": "finish", "key": "assets/w/incoming-x", "finalKey": "assets/other.png"})],
+            probes: vec!["assets/w", "assets/other.png"],
+        },
+        Case {
+            name: "finish onto a folder fails",
+            ops: vec![
+                json!({"op": "write", "key": "assets/d/inner.png"}),
+                json!({"op": "open", "key": "assets/incoming-y"}),
+                json!({"op": "finish", "key": "assets/incoming-y", "finalKey": "assets/d"}),
+            ],
+            probes: vec!["assets/d", "assets/d/inner.png"],
+        },
+        Case {
+            name: "a written file is a file and its descendants are absent",
+            ops: vec![json!({"op": "write", "key": "assets/f.png"})],
+            probes: vec!["assets/f.png", "assets/f.png/x.png"],
+        },
+    ];
+    let mut out = Vec::new();
+    for case in cases {
+        let scratch = Scratch::new();
+        let base = scratch.path();
+        let mut outcomes = Vec::new();
+        for (i, op) in case.ops.iter().enumerate() {
+            let key = op["key"].as_str().unwrap();
+            let writer = format!("{:016x}", i + 1);
+            let outcome = match op["op"].as_str().unwrap() {
+                "write" => crate::chunked_io::write_chunk_key(base, key, &writer, 0, "AAAA", true, false, None).map(|_| ()),
+                "open" => crate::chunked_io::write_chunk_key(base, key, &writer, 0, "AAAA", false, false, None).map(|_| ()),
+                "abort" => crate::chunked_io::abort_chunk_key(base, key, &format!("{:016x}", i)),
+                "finish" => {
+                    let final_key = op["finalKey"].as_str().unwrap();
+                    crate::chunked_io::write_chunk_key(base, key, &format!("{:016x}", i), 4, "AAAA", true, false, Some(final_key)).map(|_| ())
+                }
+                "remove" => crate::app_fs::remove_key(base, key),
+                other => panic!("{other}"),
+            };
+            outcomes.push(json!(if outcome.is_ok() { "ok" } else { "refused" }));
+        }
+        let probes: Vec<Value> = case
+            .probes
+            .iter()
+            .map(|key| {
+                let reply = probe_asset_keys(&env_of(base), &probe_body(&[key])).expect("a probe");
+                json!({ "key": key, "answer": reply[0] })
+            })
+            .collect();
+        out.push(json!({ "name": case.name, "ops": case.ops, "outcomes": outcomes, "probes": probes }));
+    }
+    Value::Array(out)
+}
+
+fn s4a_section() -> &'static Value {
+    static SECTION: OnceLock<Value> = OnceLock::new();
+    SECTION.get_or_init(|| {
+        let (locate_replies, leaf_head_replies) = read_replies();
+        let (stage_objects_replies, stage_read_replies) = stage_replies();
+        sorted(&json!({
+            "limits": {
+                "maxRequestOids": MAX_REQUEST_OIDS,
+                "keyCap": KEY_CAP,
+                "probeBodyCap": PROBE_BODY_CAP,
+                "assetRefCap": ASSET_REF_CAP,
+                "refCap": REF_CAP,
+                "probeAnswers": { "absent": PROBE_ABSENT, "file": PROBE_FILE, "folder": PROBE_FOLDER, "cannot-hold": PROBE_CANNOT },
+            },
+            "decisions": decisions_json(),
+            "replies": {
+                "locate": locate_replies,
+                "leafHead": leaf_head_replies,
+                "stageObjects": stage_objects_replies,
+                "stageRead": stage_read_replies,
+                "probe": probe_replies(),
+                "free": free_replies(),
+            },
+            "folderCases": folder_cases(),
+        }))
+    })
+}
+
+/// A command's answer in a case: the bare string, or the object's `answer`.
+fn entry_answer(entry: &Value) -> Option<String> {
+    entry.as_str().or_else(|| entry["answer"].as_str()).map(str::to_owned)
+}
+
+#[test]
+fn s4a_vec_rust_producer_regenerates_the_committed_section_and_carries_every_case_the_plan_names() {
+    let built = s4a_section();
+    let records = built["decisions"]["records"].as_array().unwrap();
+    let decisions = built["decisions"]["cases"].as_array().unwrap();
+    assert_eq!(decisions.len(), 13);
+    for (i, case) in decisions.iter().enumerate() {
+        assert_eq!(case["name"], format!("DS{}", i + 1));
+        assert!(records[case["state"]["record"].as_u64().unwrap() as usize].as_str().is_some_and(|hex| !hex.is_empty()));
+        assert!(entry_answer(&case["recover"]).is_some() && entry_answer(&case["pullDrop"]).is_some() && entry_answer(&case["addReplacing"]).is_some());
+    }
+    let answer = |ds: usize, command: &str| entry_answer(&decisions[ds - 1][command]);
+    assert_eq!(answer(4, "pullBegin"), Some("pull-pending".into()));
+    assert_eq!(answer(6, "pushBeginWith"), Some("pull-pending".into()));
+    assert_eq!(answer(11, "pushBeginWithout"), Some("newer".into()));
+    assert_eq!(answer(12, "recover"), Some("base-damaged".into()));
+    assert_eq!(answer(8, "pullBegin"), Some("order".into()));
+    assert_eq!(answer(10, "pullBegin"), Some("needs-choice".into()));
+    assert_eq!(decisions[12]["recover"]["stagesRemoved"], 1, "DS13: the orphan stage is removed by recover");
+    assert_eq!(decisions[6]["pullBegin"]["packs"], 1, "DS7: the push's pack is handed on");
+    assert!(decisions[0].get("pullBegin").is_none() && decisions[5].get("pullBegin").is_none(), "(a): no pullBegin over DS1 and DS6");
+    if writing() {
+        // `rust_section` carries the `s4a` member, so the S2 producer test writes it; two tests
+        // writing one file at once would lose a section.
+        return;
+    }
+    let committed = read_file().expect("syncVectors.json exists and parses");
+    assert_eq!(committed["rust"].get("s4a"), Some(built), "regenerate with SYNC_VECTORS_WRITE=1 and review the diff");
+}
+
+#[test]
+fn s4a_vec_rust_section_is_stable_between_two_worlds() {
+    // The section is memoised per process, so a second build proves nothing; rebuild two states
+    // from scratch and compare them.
+    for n in [4u8, 9] {
+        let (mut first, mut second) = (RecordTable::default(), RecordTable::default());
+        assert_eq!(decision_case(n, &mut first), decision_case(n, &mut second), "DS{n}");
+        assert_eq!(first.records, second.records, "DS{n} records");
+    }
+}
+
+/// The `ts.s4a` section: bodies the page encodes, which each command's own parser must take, and
+/// the key rule's answers, which the probe's guard must not contradict. `None` until the TS
+/// producer has written it.
+fn ts_s4a() -> Option<Value> {
+    read_file()?.get("ts")?.get("s4a").cloned()
+}
+
+fn unhex_all(values: &Value) -> Vec<Vec<u8>> {
+    values.as_array().map(|items| items.iter().map(|v| unhex(v.as_str().expect("hex"))).collect()).unwrap_or_default()
+}
+
+/// Runs every body of `ts.s4a.bodies` and every key case through Rust's own parsers.
+fn consume_ts_s4a(ts: &Value) {
+    let bodies = &ts["bodies"];
+    let rig = ds(3);
+    let mut lease = viewed(&rig);
+    for body in unhex_all(&bodies["locate"]) {
+        assert!(super::view::run_locate(&mut lease, &body).is_ok(), "a locate body the page encodes");
+    }
+    for body in unhex_all(&bodies["leafHead"]) {
+        assert!(super::view::run_leaf_head(&mut lease, &RealOps, &body).is_ok(), "a leaf_head body");
+    }
+    for body in unhex_all(&bodies["stageObjects"]) {
+        let reply = run_stage_objects(&mut lease, &RealOps, &body);
+        assert!(reply.is_ok(), "a stage_objects body: {reply:?}");
+    }
+    for body in unhex_all(&bodies["stageRead"]) {
+        assert!(matches!(run_stage_read(&mut lease, &body), Ok(_)), "a stage_read body");
+    }
+    for body in unhex_all(&bodies["addReplacing"]) {
+        assert_ne!(run_pull_add_replacing(&mut lease, &RealOps, &body), Err(SessionCode::BadRequest), "an add_replacing entry");
+    }
+    for body in unhex_all(&bodies["pullBegin"]) {
+        assert_ne!(run_pull_begin(&mut lease, &RealOps, &body, 6), Err(SessionCode::BadRequest), "a pull_begin body");
+    }
+    let scratch = Scratch::new();
+    for case in bodies["probe"].as_array().unwrap_or(&Vec::new()) {
+        let body = unhex(case["body"].as_str().unwrap());
+        let keys = case["keys"].as_array().unwrap().len();
+        assert_eq!(probe_asset_keys(&env_of(scratch.path()), &body).unwrap().len(), keys, "a probe body the page encodes");
+    }
+    for (key, platforms) in ts["keyCases"].as_object().unwrap_or(&Map::new()) {
+        let platforms = platforms.as_str().unwrap();
+        for (letter, windows) in [('p', false), ('w', true)] {
+            if platforms.contains(letter) {
+                let env = AssetEnv { base: scratch.path(), open: &super::push::open_asset_file, windows };
+                assert!(key.len() <= KEY_CAP && asset_path(&env, key).is_some(), "the probe's guard admits every key rule 1 admits: {key:?}");
+            }
+        }
+    }
+    let limits = &ts["limits"];
+    if !limits.is_null() {
+        assert!(limits["pullOidBatch"].as_u64().unwrap() <= MAX_REQUEST_OIDS as u64);
+        assert_eq!(limits["keyCap"].as_u64().unwrap(), KEY_CAP as u64);
+        assert_eq!(limits["probeBodyCap"].as_u64().unwrap(), PROBE_BODY_CAP as u64);
+    }
+}
+
+#[test]
+fn s4a_vec_rust_consumes_the_ts_section_when_the_page_has_produced_it() {
+    match ts_s4a() {
+        Some(ts) => consume_ts_s4a(&ts),
+        None => eprintln!("S4a-VEC: no ts.s4a section yet; run the TS producer with SYNC_VECTORS_WRITE=1 (consumer exercised by the next test)"),
+    }
+}
+
+#[test]
+fn s4a_vec_the_consumer_takes_a_section_in_the_documented_shape() {
+    let rig = ds(3);
+    let a_pack = id('a');
+    let oids = plant_pack(&rig, &a_pack, &[(3, plain_of(100, 1))]);
+    let join = |oids: &[super::ids::Id32]| hex(&oids.iter().flat_map(|oid| oid.as_bytes().iter().copied()).collect::<Vec<u8>>());
+    let ts = json!({
+        "bodies": {
+            "locate": [join(&oids)],
+            "leafHead": [join(&oids)],
+            "stageObjects": [hex(&stage_body('t', &oids))],
+            "stageRead": [hex(&read_body('t', &oids[0], 0))],
+            "addReplacing": [hex(&replacing_body("assets/a.png", None, "t-1"))],
+            "pullBegin": [hex(&begin_body('t'))],
+            "probe": [{ "keys": ["assets/a.png", "assets/b/c.png"], "body": hex(&probe_body(&["assets/a.png", "assets/b/c.png"])) }],
+        },
+        "keyCases": { "assets/a.png": "pw", "assets/a:b.png": "p", "docs/x.png": "" },
+        "limits": { "pullOidBatch": 512, "keyCap": KEY_CAP, "probeBodyCap": PROBE_BODY_CAP },
+    });
+    consume_ts_s4a(&ts);
+    drop(rig);
 }
