@@ -228,8 +228,12 @@ export async function loadAdmitted(item: AdmittedItem, part: AppDataPart, option
 
 /** The string refs of the loaded character's own `modules` list: the one non-output read of a character field, used only for module scope. */
 export function attachedModuleRefs(source: AdmittedCharacterSource): string[] {
-    const refs: unknown = source.character.modules
-    return Array.isArray(refs) ? refs.filter((ref): ref is string => typeof ref === 'string') : []
+    return moduleRefsOf(source.character.modules)
+}
+
+/** The string entries of a `modules` list; a value that is not an array, and entries that are not strings, give nothing and never throw. */
+export function moduleRefsOf(value: unknown): string[] {
+    return Array.isArray(value) ? value.filter((ref): ref is string => typeof ref === 'string') : []
 }
 
 // ---- modules ----

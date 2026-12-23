@@ -5,7 +5,7 @@
  */
 import type { JsonObject } from '../storage/blockFrame'
 import { turnBudget } from '../process/utility/conversations/conversationModel'
-import { irisCardBytes, IRIS_CARD_TOOLS, IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, IRIS_LIFECYCLE_TOOLS, IRIS_OWNED_TOOLS, IRIS_SETTINGS_TOOL, type IrisCardDraft } from '../process/utility/conversations/irisCards'
+import { irisCardBytes, IRIS_CARD_TOOLS, IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, IRIS_LIFECYCLE_TOOLS, IRIS_MODULE_TOOLS, IRIS_OWNED_TOOLS, IRIS_PRESET_TOOLS, IRIS_SETTINGS_TOOL, type IrisCardDraft, type IrisCardTarget } from '../process/utility/conversations/irisCards'
 import { fpOf, LIFECYCLE_FP } from './irisCardFacts'
 import type { IrisLifecycleDraft, IrisLifecycleStored, IrisOwnedDraft, IrisOwnedStored, IrisProposalSink } from './irisProposalSink'
 
@@ -42,6 +42,20 @@ function argsWithoutId(args: unknown): JsonObject | null {
     const copy = JSON.parse(JSON.stringify(args)) as JsonObject
     delete copy.id
     return copy
+}
+
+/** Whether `target` is the kind of whom `tool` makes a card: the settings, a persona, a module (with its `cha`) or a preset. */
+function ownedTargetFits(tool: string, target: IrisCardTarget): boolean {
+    if (tool === IRIS_SETTINGS_TOOL) {
+        return target.k === 'settings'
+    }
+    if (IRIS_MODULE_TOOLS.includes(tool)) {
+        return target.k === 'module' && target.id !== '' && target.cha !== ''
+    }
+    if (IRIS_PRESET_TOOLS.includes(tool)) {
+        return target.k === 'preset' && target.id !== ''
+    }
+    return target.k === 'persona' && target.id !== ''
 }
 
 export function createIrisCardSink(input: IrisCardSinkInput): IrisCardSink {
@@ -113,7 +127,7 @@ export function createIrisCardSink(input: IrisCardSinkInput): IrisCardSink {
             return 'limit'
         }
         const args = argsWithoutId(owned.args)
-        const kindFits = owned.tool === IRIS_SETTINGS_TOOL ? owned.target.k === 'settings' : owned.target.k === 'persona' && owned.target.id !== ''
+        const kindFits = ownedTargetFits(owned.tool, owned.target)
         if (args === null || !kindFits || owned.fp === '') {
             return 'refused'
         }

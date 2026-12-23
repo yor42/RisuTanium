@@ -6,7 +6,10 @@ import { irisIdNamesTarget, irisTargetOf, registerIrisCharacterLookup, resolveIr
 import { irisSkillIndex, readIrisSkill } from '../../iris/irisSkills'
 import { irisProposalSinkOf, irisSinkRefusalText } from '../../iris/irisProposalSink'
 import { callLifecycleTool, CREATE_TOOL, DELETE_TOOL, IRIS_PROPOSE_CREATE_TOOL, IRIS_PROPOSE_DELETE_TOOL, isIrisLifecycleTool } from '../../iris/irisLifecycleTools'
-import { callOwnedTool, IRIS_PROPOSE_PERSONA_TOOL, IRIS_PROPOSE_SETTINGS_TOOL, isIrisOwnedTool, PERSONA_TOOL, SETTINGS_TOOL } from '../../iris/irisOwnedTools'
+import {
+    callOwnedTool, IRIS_PROPOSE_MODULE_LORE_TOOL, IRIS_PROPOSE_MODULE_REGEX_TOOL, IRIS_PROPOSE_MODULE_TOOL, IRIS_PROPOSE_PERSONA_TOOL, IRIS_PROPOSE_PRESET_REGEX_TOOL,
+    IRIS_PROPOSE_PRESET_TEMPLATE_TOOL, IRIS_PROPOSE_PRESET_TOOL, IRIS_PROPOSE_SETTINGS_TOOL, isIrisOwnedTool, ownedStudioToolDefs, PERSONA_TOOL, SETTINGS_TOOL,
+} from '../../iris/irisOwnedTools'
 import { callIrisListTool, IRIS_LIST_PROPOSE_TOOLS, IRIS_READ_LORE_TOOL, irisListToolDefs, isIrisListTool } from '../../iris/irisListTools'
 import { IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_TRIGGERS_TOOL, PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL, proposeScript, readTriggers } from '../../iris/irisScriptTools'
 import { languageName, notesLanguages } from '../../studio/edit/creatorNotesLanguages'
@@ -123,6 +126,7 @@ export async function irisToolList(withCharacter: boolean): Promise<MCPTool[]> {
 const HYBRID_TOOL_NAMES: readonly string[] = [
     IRIS_SKILL_TOOL, IRIS_PROPOSE_TOOL, ...IRIS_LIST_PROPOSE_TOOLS, IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_LORE_TOOL, IRIS_READ_TRIGGERS_TOOL,
     IRIS_PROPOSE_DELETE_TOOL, IRIS_PROPOSE_CREATE_TOOL, IRIS_PROPOSE_SETTINGS_TOOL, IRIS_PROPOSE_PERSONA_TOOL,
+    IRIS_PROPOSE_MODULE_TOOL, IRIS_PROPOSE_MODULE_LORE_TOOL, IRIS_PROPOSE_MODULE_REGEX_TOOL, IRIS_PROPOSE_PRESET_TOOL, IRIS_PROPOSE_PRESET_REGEX_TOOL, IRIS_PROPOSE_PRESET_TEMPLATE_TOOL,
 ]
 
 /** Where a Hybrid description sends the model to read what the Iris sheet's risuaccess reads give: the app-data read tool. */
@@ -158,7 +162,7 @@ export function hybridIrisTools(): MCPTool[] {
     return [skill, ...[PROPOSE_TOOL, ...irisListToolDefs(), PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL].map((tool): MCPTool => {
         const copy: MCPTool = JSON.parse(JSON.stringify(tool))
         return { ...copy, description: String(hybridWording(copy.description)), inputSchema: hybridWording(copy.inputSchema) }
-    }), ...[DELETE_TOOL, CREATE_TOOL, SETTINGS_TOOL, PERSONA_TOOL].map((tool): MCPTool => JSON.parse(JSON.stringify(tool)))]
+    }), ...[DELETE_TOOL, CREATE_TOOL, SETTINGS_TOOL, PERSONA_TOOL].map((tool): MCPTool => JSON.parse(JSON.stringify(tool))), ...ownedStudioToolDefs()]
 }
 
 function refusal(text: string): RPCToolCallContent[] {
@@ -266,8 +270,9 @@ export class IrisClient extends MCPClientLike {
             return made.map((part) => (part.type === 'text' ? { ...part, text: hide(part.text) } : part))
         }
         if (isIrisOwnedTool(toolName)) {
-            // The settings and the personas belong to no character, so the character's private refusal does not apply.
-            const made = await callOwnedTool(toolName, args, { sink: irisProposalSinkOf(loop) })
+            // The settings, the personas and the presets belong to no character, and a module is found through the run's
+            // targets with their own private rule, so the character's private refusal does not apply.
+            const made = await callOwnedTool(toolName, args, { sink: irisProposalSinkOf(loop), loop })
             const hide = owners.appDataRedactorFor(owner)
             return made.map((part) => (part.type === 'text' ? { ...part, text: hide(part.text) } : part))
         }

@@ -486,6 +486,9 @@ describe('baseCapability', () => {
         expect(baseCapability('internal:iris', 'iris-propose-character-create')).toBe('free')
         expect(baseCapability('internal:iris', 'iris-propose-settings-edit')).toBe('free')
         expect(baseCapability('internal:iris', 'iris-propose-persona-edit')).toBe('free')
+        for (const name of ['iris-propose-module-edit', 'iris-propose-module-lorebook-edit', 'iris-propose-module-regex-edit', 'iris-propose-preset-edit', 'iris-propose-preset-regex-edit', 'iris-propose-preset-template-edit']) {
+            expect(baseCapability('internal:iris', name), name).toBe('free')
+        }
         expect(baseCapability('internal:iris', 'iris-read-skill')).toBe('read')
         expect(baseCapability(WS, 'write_file')).toBe('workspace-write')
         expect(baseCapability(WS, 'move_file')).toBe('workspace-write')

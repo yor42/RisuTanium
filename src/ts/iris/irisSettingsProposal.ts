@@ -254,7 +254,7 @@ export function snapshotSettings(parsed: ParsedSettings): { ok: true, proposal: 
 export function settingsRefused(proposal: IrisOwnedProposal): boolean {
     let toggles = false
     for (const change of proposal.changes) {
-        if (!(IRIS_SETTINGS_WRITE_KEYS as readonly string[]).includes(change.path)) {
+        if (change.kind === 'list' || change.kind === 'template' || !(IRIS_SETTINGS_WRITE_KEYS as readonly string[]).includes(change.path)) {
             return true
         }
         if (change.kind === 'scalar') {
