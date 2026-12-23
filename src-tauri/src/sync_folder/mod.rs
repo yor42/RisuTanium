@@ -16,6 +16,10 @@
 //! - `view`: the fresh view of the folder, the index cache, locations, `read_objects`
 //!   and `need`.
 //! - `push`: the state machine of a push and the commands that put objects into packs.
+//! - `pull`: the pending pull, the stage commands, the free-space answer and the probe of asset
+//!   keys.
+//! - `stage`: the pull's stage under `<app_local_data>/sync-stage`: verified copies of folder
+//!   envelopes, their reader and the cleanup of orphan stage directories.
 //!
 //! Every error a command sends to the page is a bare code from `SyncCode::as_str`;
 //! no reply carries an absolute path, and the only path component it ever sends is
@@ -32,12 +36,14 @@ pub(crate) mod keys;
 pub(crate) mod pack;
 pub(crate) mod pick;
 pub(crate) mod policy;
+pub(crate) mod pull;
 pub(crate) mod push;
 pub(crate) mod record;
 pub(crate) mod session;
 pub(crate) mod sink;
 pub(crate) mod sink_desktop;
 pub(crate) mod slots;
+pub(crate) mod stage;
 pub(crate) mod view;
 
 #[cfg(test)]
@@ -55,6 +61,8 @@ mod tests_pick;
 #[cfg(test)]
 mod tests_policy;
 #[cfg(test)]
+mod tests_pull;
+#[cfg(test)]
 mod tests_push;
 #[cfg(test)]
 mod tests_record;
@@ -68,6 +76,8 @@ mod tests_session;
 mod tests_sink;
 #[cfg(test)]
 mod tests_slots;
+#[cfg(test)]
+mod tests_stage;
 #[cfg(test)]
 mod tests_vectors;
 #[cfg(test)]

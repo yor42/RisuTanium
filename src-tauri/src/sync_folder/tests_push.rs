@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 
-use super::base::{table_check_of, table_file_name, BaseFile, BaseState};
+use super::base::{table_check_of, table_file_name, BaseFile, BaseState, PullPre, PullTarget};
 use super::envelope::{Entry, ObjKeys, KIND_ROOT, WRITE_CHUNK};
 use super::ids::{oid_of, root_id32, Id32};
 use super::pack::{open_index, read_object, PackWriter};
@@ -1972,4 +1972,231 @@ fn a_verified_push_cannot_be_verified_twice() {
     let closure = push_to_root(&mut lease, 'a', 1, "st-a", None, &[], &[]);
     assert_eq!(run_verify_with(&mut lease, &RealOps, &closure_bytes(&closure), VERIFY_FULL_LIMIT), Ok(()));
     assert_eq!(run_verify(&mut lease, &RealOps, &[]), Err(SessionCode::Order), "verified once");
+}
+
+// ---------------------------------------------------------------- S4a-CLOBBER, S4a-RECOVERPULL, S4a-PUSHREC
+
+fn pull_target() -> PullTarget {
+    PullTarget { state: "st-t".to_owned(), manifest_oid: "m-t".to_owned() }
+}
+
+fn pull_pre() -> PullPre {
+    PullPre { state: "st-a".to_owned(), manifest_oid: "m-a".to_owned(), base_seq: 4, sides: Default::default(), omitted: Vec::new() }
+}
+
+/// The state B's push of `t` on A's base leaves: A adopted `a`, B's root `t` is in the folder.
+fn b_pushed_t_on_a(rig: &Rig) {
+    adopt_first(rig, 'a', 1, "st-a");
+    let token = reopen(rig);
+    let lease = rig.sessions.lease(token).unwrap();
+    plant_root(rig, &lease, 't', &rjson(&snap('t'), Some(snap('a').as_str()), &[snap('a').as_str()], &[], "m-t"));
+}
+
+/// The state `pull_begin` of `t` leaves in the record: a pull pending next to the base.
+fn pull_pending_of_t(rig: &Rig, stage: bool) {
+    let mut file = record(rig);
+    let present = |s: &Id26| *s == snap('t');
+    file.begin_pull(&snap('t'), pull_target(), pull_pre(), &present, 6).expect("a pull pending");
+    rig.base_store().write(&RealOps, &file).unwrap();
+    if stage {
+        let dir = rig.local.join("sync-stage").join(id('f').as_str()).join(snap('t').as_str());
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("x.rss"), b"staged").unwrap();
+    }
+}
+
+fn stage_dirs(rig: &Rig) -> Vec<String> {
+    let mut names: Vec<String> = match fs::read_dir(rig.local.join("sync-stage").join(id('f').as_str())) {
+        Ok(entries) => entries.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect(),
+        Err(_) => Vec::new(),
+    };
+    names.sort();
+    names
+}
+
+fn ds4() -> Rig {
+    let rig = Rig::new();
+    b_pushed_t_on_a(&rig);
+    pull_pending_of_t(&rig, true);
+    rig
+}
+
+fn begin_over(rig: &Rig, choice: Option<serde_json::Value>) -> Result<BeginReply, SessionCode> {
+    let token = reopen(rig);
+    let mut lease = rig.sessions.lease(token).unwrap();
+    run_view(&mut lease, &RealOps, 7).expect("a view");
+    run_begin(&mut lease, &RealOps, snap('c').as_str(), choice, 8)
+}
+
+#[test]
+fn s4a_clobber_push_begin_never_replaces_a_pull_pending_with_or_without_a_choice() {
+    let keep = Some(json!({ "kind": "keep" }));
+    // DS4: the target is a tip beside the base. With a choice only precondition 1 ran before.
+    let rig = ds4();
+    let before = bytes_and_listing(&rig);
+    assert_eq!(begin_over(&rig, keep.clone()), Err(SessionCode::PullPending), "ds4, with a choice");
+    assert_eq!(begin_over(&rig, None), Err(SessionCode::PullPending), "ds4, without a choice: not not-fast-forward");
+    assert_eq!(bytes_and_listing(&rig), before);
+    assert_eq!(stage_dirs(&rig), vec![snap('t').as_str().to_owned()]);
+    // DS6: the target's root left the folder; the base is the single tip, so the begin passes
+    // precondition 2 and would have replaced the pull pending.
+    let rig = ds4();
+    fs::remove_file(file_of(&rig, &ObjName::Root(snap('t')))).unwrap();
+    let before = bytes_and_listing(&rig);
+    assert_eq!(begin_over(&rig, None), Err(SessionCode::PullPending), "ds6, without a choice");
+    assert_eq!(begin_over(&rig, keep.clone()), Err(SessionCode::PullPending), "ds6, with a choice");
+    assert_eq!(bytes_and_listing(&rig), before);
+    assert_eq!(record(&rig).pending.unwrap().kind, "pull");
+    // DS5: a join pull pending, no base, the folder holds the target only.
+    let rig = Rig::new();
+    let token = rig.open().unwrap().token;
+    {
+        let lease = rig.sessions.lease(token).unwrap();
+        plant_root(&rig, &lease, 't', &rjson(&snap('t'), None, &[], &[], "m-t"));
+    }
+    let mut file = BaseFile::fresh(&id('f'));
+    file.begin_pull(&snap('t'), pull_target(), pull_pre(), &|s: &Id26| *s == snap('t'), 6).unwrap();
+    rig.base_store().write(&RealOps, &file).unwrap();
+    let before = bytes_and_listing(&rig);
+    assert_eq!(begin_over(&rig, None), Err(SessionCode::PullPending), "ds5, without a choice");
+    assert_eq!(begin_over(&rig, keep), Err(SessionCode::PullPending), "ds5, with a choice");
+    assert_eq!(bytes_and_listing(&rig), before);
+}
+
+#[test]
+fn s4a_clobber_a_newer_view_stops_newer_first_and_ends_the_sessions_writes() {
+    let rig = ds4();
+    let token = reopen(&rig);
+    let mut lease = rig.sessions.lease(token).unwrap();
+    plant_root(&rig, &lease, 'n', br#"{"rts":2}"#);
+    run_view(&mut lease, &RealOps, 7).unwrap();
+    let before = bytes_and_listing(&rig);
+    assert_eq!(run_begin(&mut lease, &RealOps, snap('c').as_str(), None, 8), Err(SessionCode::Newer));
+    assert!(lease.session().writes_stopped(), "a newer view is not answered pull-pending");
+    drop(lease);
+    let token = reopen(&rig);
+    let mut lease = rig.sessions.lease(token).unwrap();
+    run_view(&mut lease, &RealOps, 7).unwrap();
+    let keep = Some(json!({ "kind": "keep" }));
+    assert_eq!(run_begin(&mut lease, &RealOps, snap('c').as_str(), keep, 8), Err(SessionCode::Newer));
+    assert!(lease.session().writes_stopped());
+    assert_eq!(bytes_and_listing(&rig), before);
+}
+
+#[test]
+fn s4a_clobber_preconditions_answer_pull_pending_after_newer_and_before_the_tip_rules() {
+    let w = World::new();
+    w.root('a', &folder_root('a'));
+    let view = build_view(&w.sink, &w.ks.obj(), &mut ViewCache::default(), &folder_id(), &|| false).unwrap();
+    let pull_with = |base: Option<char>| {
+        let mut file = BaseFile::fresh(&folder_id());
+        if let Some(base) = base {
+            file.begin_push(&snap(base), None, 1);
+            file.prepare(1, &table_check_of(b"t"), Some("st")).unwrap();
+            file.advance(&snap(base), "m", &[], &[]).unwrap();
+        }
+        file.begin_pull(&snap('t'), pull_target(), pull_pre(), &|_| true, 2).unwrap();
+        BaseState::Ok(file)
+    };
+    for with_choice in [false, true] {
+        // The target is a tip beside the base (the view holds `a` only; the base is `b`).
+        assert_eq!(preconditions(&view, &pull_with(Some('b')), &folder_id(), with_choice), Err(SessionCode::PullPending));
+        // The base is the single tip.
+        assert_eq!(preconditions(&view, &pull_with(Some('a')), &folder_id(), with_choice), Err(SessionCode::PullPending));
+        // No base.
+        assert_eq!(preconditions(&view, &pull_with(None), &folder_id(), with_choice), Err(SessionCode::PullPending));
+        // Newer comes first.
+        assert_eq!(preconditions(&view, &BaseState::Newer, &folder_id(), with_choice), Err(SessionCode::Newer));
+    }
+    let w = World::new();
+    w.root('a', br#"{"rts":2}"#);
+    let newer = build_view(&w.sink, &w.ks.obj(), &mut ViewCache::default(), &folder_id(), &|| false).unwrap();
+    for with_choice in [false, true] {
+        assert_eq!(preconditions(&newer, &pull_with(Some('a')), &folder_id(), with_choice), Err(SessionCode::Newer));
+    }
+}
+
+#[test]
+fn s4a_recoverpull_recovery_over_a_pull_pending_answers_none_and_removes_only_orphan_stages() {
+    for target_present in [true, false] {
+        let rig = Rig::new();
+        b_pushed_t_on_a(&rig);
+        pull_pending_of_t(&rig, true);
+        let orphan = rig.local.join("sync-stage").join(id('f').as_str()).join(snap('o').as_str());
+        fs::create_dir_all(&orphan).unwrap();
+        fs::write(orphan.join("x.rss"), b"orphan").unwrap();
+        if !target_present {
+            fs::remove_file(file_of(&rig, &ObjName::Root(snap('t')))).unwrap();
+        }
+        let token = reopen(&rig);
+        let mut lease = rig.sessions.lease(token).unwrap();
+        run_view(&mut lease, &RealOps, 7).unwrap();
+        let before = fs::read(rig.base_path()).unwrap();
+        let reply = run_recover(&mut lease, &RealOps).unwrap();
+        assert_eq!((reply.action, reply.snap_id, reply.packs, reply.stages_removed), ("none", None, 0, 1), "present: {target_present}");
+        assert_eq!(fs::read(rig.base_path()).unwrap(), before, "the record keeps its bytes");
+        assert_eq!(stage_dirs(&rig), vec![snap('t').as_str().to_owned()], "the named stage stays");
+        assert_eq!(lease.session().push_phase(), Phase::Idle);
+        assert_eq!(run_verify(&mut lease, &RealOps, &[]), Err(SessionCode::Order), "no push was resumed");
+    }
+}
+
+#[test]
+fn s4a_recoverpull_a_stage_goes_even_over_a_run_that_began_no_pull_and_a_newer_view_deletes_nothing() {
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    let orphan = rig.local.join("sync-stage").join(id('f').as_str()).join(snap('o').as_str());
+    fs::create_dir_all(&orphan).unwrap();
+    fs::write(orphan.join("x.rss"), b"orphan").unwrap();
+    let token = reopen(&rig);
+    let mut lease = rig.sessions.lease(token).unwrap();
+    plant_root(&rig, &lease, 'n', br#"{"rts":2}"#);
+    run_view(&mut lease, &RealOps, 7).unwrap();
+    assert_eq!(run_recover(&mut lease, &RealOps), Err(SessionCode::Newer));
+    assert!(orphan.exists(), "a newer view deletes nothing");
+    fs::remove_file(file_of(&rig, &ObjName::Root(snap('n')))).unwrap();
+    run_view(&mut lease, &RealOps, 8).unwrap();
+    assert_eq!(run_recover(&mut lease, &RealOps).unwrap().stages_removed, 1);
+    assert!(!orphan.exists());
+    // A record that is not parsable keeps every stage, and the record.
+    let orphan2 = rig.local.join("sync-stage").join(id('f').as_str()).join(snap('p').as_str());
+    fs::create_dir_all(&orphan2).unwrap();
+    fs::write(rig.base_path(), b"not json").unwrap();
+    drop(lease);
+    let token = reopen(&rig);
+    let mut lease = rig.sessions.lease(token).unwrap();
+    run_view(&mut lease, &RealOps, 9).unwrap();
+    assert_eq!(run_recover(&mut lease, &RealOps), Err(SessionCode::BaseDamaged));
+    assert!(orphan2.exists());
+    assert_eq!(fs::read(rig.base_path()).unwrap(), b"not json");
+}
+
+#[test]
+fn s4a_pushrec_base_read_shows_a_pull_pending_with_its_members_and_a_push_record_is_unchanged() {
+    let rig = ds4();
+    let token = reopen(&rig);
+    let mut lease = rig.sessions.lease(token).unwrap();
+    let (status, summary, _) = split_base_read(&run_base_read(&mut lease, &RealOps).unwrap());
+    assert_eq!(status, BASE_READ_OK);
+    let pending = &summary["pending"];
+    assert_eq!(pending["kind"], "pull");
+    assert_eq!(pending["snapId"], snap('t').as_str());
+    assert_eq!(pending["target"], json!({"state": "st-t", "manifestOid": "m-t"}));
+    assert_eq!(pending["pre"]["baseSeq"], 4);
+    assert_eq!((&pending["committing"], &pending["landed"], &pending["sideStarted"]), (&json!(false), &json!(false), &json!(false)));
+    assert_eq!(pending["replacing"], json!([]));
+    assert_eq!(summary["base"]["snapId"], snap('a').as_str());
+    // A push pending shows none of the pull members.
+    let rig = Rig::new();
+    let token = rig.open().unwrap().token;
+    {
+        let mut lease = rig.sessions.lease(token).unwrap();
+        run_view(&mut lease, &RealOps, 1).unwrap();
+        run_begin(&mut lease, &RealOps, snap('a').as_str(), None, 5).unwrap();
+    }
+    let token = reopen(&rig);
+    let mut lease = rig.sessions.lease(token).unwrap();
+    let (_, summary, _) = split_base_read(&run_base_read(&mut lease, &RealOps).unwrap());
+    let keys: Vec<&String> = summary["pending"].as_object().unwrap().keys().collect();
+    assert!(keys.iter().all(|k| !["target", "pre", "replacing", "committing", "landed", "sideStarted"].contains(&k.as_str())), "{keys:?}");
 }

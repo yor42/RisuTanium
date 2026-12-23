@@ -4,13 +4,22 @@
 //! `{"v":1,"folderId":...,"base":{snapId,state,manifestOid,lineage,tableGen,tableCheck}|null,
 //! "pending":null|{kind,snapId,packs,startedAt,choice?,tableGen?,tableCheck?,baseState?},
 //! "verifyFailed":[snapId],"bad":{},"seen":{},"gc":{},"runSeq":n}`. `choice` and every
-//! unknown `pending` member is carried verbatim; `bad`, `seen` and `gc` are objects whose
-//! members a later stage defines. There is no `root` member: a root is present by its name.
+//! unknown member of a push `pending` is carried verbatim; `bad`, `seen` and `gc` are objects
+//! whose members a later stage defines. There is no `root` member: a root is present by its
+//! name.
 //!
-//! Decode order: missing, read failure, unparsable (over the cap, invalid JSON, a `v` that
-//! is not a positive integer, a shape violation, another folder's id), a newer `v`, the
-//! strict v1 shape. An unparsable or newer record stays byte for byte: nothing here
-//! rewrites it, and a cleanup runs only over a parsed v1 record (`BaseState::Ok`).
+//! A pull `pending` (`kind` `pull`) holds typed members instead: `target`, `pre`,
+//! `replacing`, `committing`, `landed` and `sideStarted`, plus the `packs` a push pending
+//! handed on. Their sub-objects refuse unknown members, and a pull pending refuses any other
+//! unknown member; a push pending refuses the pull members. A push record is written with
+//! none of them, byte for byte as before.
+//!
+//! Decode order: missing, read failure, unparsable (over the cap, invalid JSON, a top-level
+//! value that is not an object, a `v` that is not a positive integer), a newer `v`, then the
+//! strict v1 shape, whose violations (a shape violation, another folder's id) are unparsable
+//! too, so a `v` above 1 is newer whatever else the record holds. An unparsable or newer
+//! record stays byte for byte: nothing here rewrites it, and a cleanup runs only over a
+//! parsed v1 record (`BaseState::Ok`) or, for the stage directories, a missing one.
 //!
 //! The table is opaque bytes from the page; this module hashes it (`tableCheck`, SHA-256
 //! as lower-case hex) and never parses it. The commit point of a push is one record write
@@ -25,6 +34,7 @@
 // The first non-test caller of most items is a later stage.
 #![cfg_attr(not(test), allow(dead_code))]
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -47,6 +57,14 @@ pub(crate) const BASE_READ_CAP: usize = 8 * 1024 * 1024;
 /// The largest table file the reader accepts.
 pub(crate) const TABLE_READ_CAP: usize = 256 * 1024 * 1024;
 pub(crate) const LINEAGE_CAP: usize = 256;
+/// The most entries one list of a pull pending (`replacing`, `omitted`, `sides`) may hold.
+pub(crate) const PULL_LIST_CAP: usize = 1 << 20;
+/// The longest asset `ref` of an entry of a pull pending, in bytes: the key bound of every
+/// sync_folder command (`push::KEY_CAP`), so a key those commands take always fits the record.
+pub(crate) const ASSET_REF_CAP: usize = 4096;
+/// The longest inlay or side `ref`, and the longest `pre.sides` id, in bytes: an inlay id with a
+/// meta key and every side id are far shorter.
+pub(crate) const REF_CAP: usize = 1024;
 pub(crate) const VERIFY_FAILED_CAP: usize = 256;
 const TOKEN_CAP: usize = 128;
 
@@ -56,6 +74,8 @@ pub(crate) enum BaseErr {
     Io,
     /// A step out of order, or a snapId in `verifyFailed` offered as the new base.
     Order,
+    /// An entry that contradicts the one the record already holds for the same ref.
+    Conflict,
 }
 
 impl BaseErr {
@@ -63,6 +83,7 @@ impl BaseErr {
         match self {
             BaseErr::Io => "io",
             BaseErr::Order => "order",
+            BaseErr::Conflict => "conflict",
         }
     }
 }
@@ -127,7 +148,71 @@ pub(crate) struct BaseInfo {
     pub(crate) table_check: String,
 }
 
-/// An in-flight push. Members of another kind (a later stage's pull) ride in `rest`.
+/// What a ref of a pull names: a store asset key, an inlay id or a side id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum RefKind {
+    Asset,
+    Inlay,
+    Side,
+}
+
+/// The root a pull fetches.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct PullTarget {
+    pub(crate) state: String,
+    pub(crate) manifest_oid: String,
+}
+
+/// What the target left out, and this PC's value for it when the pull decided.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct OmittedRef {
+    pub(crate) kind: RefKind,
+    #[serde(rename = "ref")]
+    pub(crate) reference: String,
+    pub(crate) oid: Option<String>,
+}
+
+/// This PC as the pull decided: its state, its manifest, the store sequence the decision
+/// read, its side oids (`unreadable` for a side it could not read) and the omitted refs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct PullPre {
+    pub(crate) state: String,
+    pub(crate) manifest_oid: String,
+    pub(crate) base_seq: u64,
+    pub(crate) sides: BTreeMap<String, String>,
+    pub(crate) omitted: Vec<OmittedRef>,
+}
+
+/// An item this PC holds that the pull will replace after its commit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct Replacing {
+    #[serde(rename = "ref")]
+    pub(crate) reference: String,
+    pub(crate) kind: RefKind,
+    pub(crate) pre_oid: Option<String>,
+    pub(crate) target_oid: String,
+}
+
+/// Why a pull cannot begin over the record. The page-facing codes are `session.rs`'s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PullRefusal {
+    /// A pull pending is already there.
+    PullPending,
+    /// A push pending that carries a `choice`.
+    NeedsChoice,
+    /// A push pending whose root is in the folder and has not failed verification.
+    Order,
+    /// A body that could not be read back from the record.
+    Invalid,
+}
+
+/// An in-flight push or pull. The members of a pull are typed; any other member of a push
+/// rides in `rest`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Pending {
@@ -146,8 +231,79 @@ pub(crate) struct Pending {
     pub(crate) table_check: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) base_state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) target: Option<PullTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pre: Option<PullPre>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) replacing: Option<Vec<Replacing>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) committing: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) landed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) side_started: Option<bool>,
     #[serde(flatten)]
     pub(crate) rest: Map<String, Value>,
+}
+
+fn ref_valid(kind: RefKind, text: &str) -> bool {
+    let cap = if kind == RefKind::Asset { ASSET_REF_CAP } else { REF_CAP };
+    !text.is_empty() && text.len() <= cap
+}
+
+fn side_id_valid(text: &str) -> bool {
+    !text.is_empty() && text.len() <= REF_CAP
+}
+
+fn oid_valid(oid: &Option<String>) -> bool {
+    oid.as_deref().map_or(true, is_token)
+}
+
+impl Pending {
+    fn pull_members(&self) -> bool {
+        self.target.is_some()
+            || self.pre.is_some()
+            || self.replacing.is_some()
+            || self.committing.is_some()
+            || self.landed.is_some()
+            || self.side_started.is_some()
+    }
+
+    /// The shape rules of a pending record: a push pending carries no pull member, a pull
+    /// pending carries no unknown member and its typed members meet their caps.
+    fn valid(&self) -> bool {
+        let common = !self.kind.is_empty()
+            && self.kind.len() <= 16
+            && self.kind.bytes().all(|b| b.is_ascii_lowercase())
+            && self.snap_id.as_deref().map_or(true, is_id)
+            && ids_valid(&self.packs, usize::MAX)
+            && self.table_check.as_deref().map_or(true, is_token)
+            && self.base_state.as_deref().map_or(true, is_token);
+        if !common {
+            return false;
+        }
+        if self.kind != "pull" {
+            return !self.pull_members();
+        }
+        if !self.rest.is_empty() {
+            return false;
+        }
+        let target = self.target.as_ref().map_or(true, |t| is_token(&t.state) && is_token(&t.manifest_oid));
+        let pre = self.pre.as_ref().map_or(true, |pre| {
+            is_token(&pre.state)
+                && is_token(&pre.manifest_oid)
+                && pre.sides.len() <= PULL_LIST_CAP
+                && pre.sides.iter().all(|(id, oid)| side_id_valid(id) && is_token(oid))
+                && pre.omitted.len() <= PULL_LIST_CAP
+                && pre.omitted.iter().all(|o| ref_valid(o.kind, &o.reference) && oid_valid(&o.oid))
+        });
+        let replacing = self.replacing.as_ref().map_or(true, |list| {
+            list.len() <= PULL_LIST_CAP
+                && list.iter().all(|r| ref_valid(r.kind, &r.reference) && oid_valid(&r.pre_oid) && is_token(&r.target_oid))
+        });
+        target && pre && replacing
+    }
 }
 
 /// A strict v1 base record. The field order is the written key order.
@@ -186,7 +342,7 @@ impl BaseFile {
     }
 
     /// The shape rules a decoded record must meet for `folder`.
-    fn valid_for(&self, folder: &Id26) -> bool {
+    pub(crate) fn valid_for(&self, folder: &Id26) -> bool {
         if self.v != 1 || self.folder_id != folder.as_str() || !ids_valid(&self.verify_failed, VERIFY_FAILED_CAP) {
             return false;
         }
@@ -202,14 +358,7 @@ impl BaseFile {
             }
         }
         if let Some(pending) = &self.pending {
-            let ok = !pending.kind.is_empty()
-                && pending.kind.len() <= 16
-                && pending.kind.bytes().all(|b| b.is_ascii_lowercase())
-                && pending.snap_id.as_deref().map_or(true, is_id)
-                && ids_valid(&pending.packs, usize::MAX)
-                && pending.table_check.as_deref().map_or(true, is_token)
-                && pending.base_state.as_deref().map_or(true, is_token);
-            if !ok {
+            if !pending.valid() {
                 return false;
             }
         }
@@ -234,8 +383,109 @@ impl BaseFile {
             table_gen: None,
             table_check: None,
             base_state: None,
+            target: None,
+            pre: None,
+            replacing: None,
+            committing: None,
+            landed: None,
+            side_started: None,
             rest: Map::new(),
         });
+    }
+
+    /// Why a pull cannot begin over this record, in the order the page is told: a pull
+    /// pending, a push pending with a `choice`, a push pending whose root `root_present`
+    /// finds in the folder and that has not failed verification.
+    pub(crate) fn pull_refusal(&self, root_present: &dyn Fn(&Id26) -> bool) -> Option<PullRefusal> {
+        let pending = self.pending.as_ref()?;
+        if pending.kind == "pull" {
+            return Some(PullRefusal::PullPending);
+        }
+        if pending.kind != "push" {
+            return None;
+        }
+        if pending.choice.is_some() {
+            return Some(PullRefusal::NeedsChoice);
+        }
+        let live = pending.snap_id.as_deref().and_then(Id26::parse).is_some_and(|snap| root_present(&snap) && !self.is_verify_failed(&snap));
+        live.then_some(PullRefusal::Order)
+    }
+
+    /// Starts the pull of `snap`: pending becomes durable state before the first local
+    /// write. A push pending whose root is absent or failed verification hands its packs on;
+    /// every refusal changes nothing. Answers the packs handed on. `base`, `verifyFailed`
+    /// and the rest of the record are untouched.
+    pub(crate) fn begin_pull(
+        &mut self,
+        snap: &Id26,
+        target: PullTarget,
+        pre: PullPre,
+        root_present: &dyn Fn(&Id26) -> bool,
+        started_at: u64,
+    ) -> Result<usize, PullRefusal> {
+        if let Some(refusal) = self.pull_refusal(root_present) {
+            return Err(refusal);
+        }
+        let packs = self.pending.iter().filter(|prior| prior.kind == "push").flat_map(|prior| prior.packs.clone()).collect::<Vec<_>>();
+        let pending = Pending {
+            kind: "pull".to_owned(),
+            snap_id: Some(snap.as_str().to_owned()),
+            packs,
+            started_at,
+            choice: None,
+            table_gen: None,
+            table_check: None,
+            base_state: None,
+            target: Some(target),
+            pre: Some(pre),
+            replacing: Some(Vec::new()),
+            committing: Some(false),
+            landed: Some(false),
+            side_started: Some(false),
+            rest: Map::new(),
+        };
+        if !pending.valid() {
+            return Err(PullRefusal::Invalid);
+        }
+        let carried = pending.packs.len();
+        self.pending = Some(pending);
+        Ok(carried)
+    }
+
+    /// The snapId a pull pending of this record names.
+    pub(crate) fn pull_snap(&self) -> Option<Id26> {
+        let pending = self.pending.as_ref().filter(|pending| pending.kind == "pull")?;
+        pending.snap_id.as_deref().and_then(Id26::parse)
+    }
+
+    /// Names an item the pull will replace, once per (kind, ref). Answers whether the entry
+    /// was added: an identical entry is already there (nothing to write); a different one
+    /// for the same (kind, ref) is a conflict; a list at its cap, or an entry whose ref or oid breaks
+    /// the record's bounds (`ASSET_REF_CAP`, `REF_CAP`), is `io`; without a pull pending the call is `order`.
+    pub(crate) fn add_replacing(&mut self, entry: Replacing) -> Result<bool, BaseErr> {
+        let Some(pending) = self.pending.as_mut().filter(|pending| pending.kind == "pull") else {
+            return Err(BaseErr::Order);
+        };
+        let list = pending.replacing.get_or_insert_with(Vec::new);
+        if let Some(held) = list.iter().find(|held| held.kind == entry.kind && held.reference == entry.reference) {
+            return if *held == entry { Ok(false) } else { Err(BaseErr::Conflict) };
+        }
+        if list.len() >= PULL_LIST_CAP || !ref_valid(entry.kind, &entry.reference) || !oid_valid(&entry.pre_oid) || !is_token(&entry.target_oid) {
+            return Err(BaseErr::Io);
+        }
+        list.push(entry);
+        Ok(true)
+    }
+
+    /// Clears a pull pending that has not started to commit. Answers the snapId it named.
+    /// No pull pending, or one that is committing: `order`, nothing changed.
+    pub(crate) fn drop_pull(&mut self) -> Result<Option<Id26>, BaseErr> {
+        let snap = match &self.pending {
+            Some(pending) if pending.kind == "pull" && pending.committing != Some(true) => self.pull_snap(),
+            _ => return Err(BaseErr::Order),
+        };
+        self.pending = None;
+        Ok(snap)
     }
 
     /// Names a pack of the pending push, once. Without a pending push: `order`.
@@ -416,6 +666,11 @@ fn durable<O: FileOps>(ops: &O, path: &Path, bytes: &[u8]) -> Result<(), BaseErr
 impl BaseStore {
     pub(crate) fn new(dir: &Path, folder: &Id26) -> BaseStore {
         BaseStore { dir: dir.to_path_buf(), folder: folder.clone() }
+    }
+
+    /// The directory the record, its tables and the stage root live in.
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
     }
 
     pub(crate) fn record_path(&self) -> PathBuf {
