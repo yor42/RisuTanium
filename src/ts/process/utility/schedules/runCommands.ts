@@ -3,6 +3,7 @@ import { toPlainJson } from 'src/ts/storage/store2/codec/normalize'
 import { randomUuid } from 'src/ts/util/randomUuid'
 import { DBState } from '../../../stores.svelte'
 import type { Database } from '../../../storage/database.svelte'
+import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { assistantLabel, findAssistant } from '../assistants/assistantModel'
 import { codePointLength } from '../assistants/memoryModel'
 import { readAssistantBinding, type ConversationRecord } from '../conversations/conversationModel'
@@ -10,6 +11,7 @@ import { getSavedConversation } from '../conversations/conversationStore'
 import { resolvePresetCopy, type SendResult, type UtilityMode } from '../utilityConversation.svelte'
 import { checkLeadTime, remindInstant } from './remindDue'
 import { isCalendarDate, isWallTime } from './remindRule'
+import { loadNodeDevGate, nodeDevGateOn } from './nodeDevGate'
 import { localZone, requestRescan } from './remindRuntime'
 import { isArmed, makeArm, scheduleArmHash } from './scheduleArmHash'
 import { abortScheduledRuns } from './scheduleClaimRegistry'
@@ -140,13 +142,19 @@ export function readRunFields(raw: JsonObject): RunFields | null {
 }
 
 /**
- * Whether this page has an arm store of its own (Tauri's byte store). The commands answer `unsupported` on a Node page while the
- * Node command gate is closed, and this is the same predicate, never a platform guess.
+ * Whether this page has an arm store of its own (Tauri's byte store), or is a Node store2 page with the development override on.
+ * The commands answer `unsupported` on a Node page while the Node command gate is closed, and this is the same predicate,
+ * never a platform guess.
  */
 export async function runsSupported(): Promise<boolean> {
     try {
         const module = await import('src/ts/storage/store/appStore')
-        return await module.getAppStoreKind() === 'tauri'
+        const kind = await module.getAppStoreKind()
+        if (kind === 'tauri') {
+            return true
+        }
+        await loadNodeDevGate()
+        return nodeDevGateOn() && getPageStorageMode().kind === 'store2'
     } catch {
         return false
     }

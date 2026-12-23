@@ -649,6 +649,13 @@ describe('T1-10u release on signals and exit', () => {
         expect(exits).toEqual([130])
     })
 
+    test('SIGHUP removes the own lock and exits 129', () => {
+        const { rig, proc, exits } = signalRig()
+        proc.emit('SIGHUP')
+        expect(existsSync(lockPathOf(rig.dir))).toBe(false)
+        expect(exits).toEqual([129])
+    })
+
     test('a foreign lock stays byte-identical and the exit code is still 143', () => {
         const text = foreignLockText()
         const { rig, proc, exits } = signalRig((prepared) => writeLockText(prepared.dir, text))

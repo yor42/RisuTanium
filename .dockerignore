@@ -23,6 +23,7 @@ dist.zip
 
 # User data and secrets: never part of an image or a build cache
 save
+runner-profile
 .env
 .env.*
 **/.env*

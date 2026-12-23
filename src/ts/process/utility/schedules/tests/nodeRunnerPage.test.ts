@@ -49,7 +49,7 @@ interface Rig {
     headless: ReturnType<typeof vi.fn>
 }
 
-async function install(options: { hash?: string, node?: boolean } = {}): Promise<Rig> {
+async function install(options: { hash?: string, node?: boolean, keySource?: boolean } = {}): Promise<Rig> {
     setNode(options.node ?? true)
     location.hash = options.hash ?? '#risu-runner'
     const mod = await loadModule()
@@ -57,7 +57,9 @@ async function install(options: { hash?: string, node?: boolean } = {}): Promise
     const reload = vi.fn()
     const headless = vi.fn()
     mod.installRunnerHooks({ headlessPrompts: headless, reload, fetch: fetchMock as unknown as typeof fetch })
-    mod.setRunnerKeySource(async () => ({ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }))
+    if (options.keySource !== false) {
+        mod.setRunnerKeySource(async () => ({ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }))
+    }
     return { mod, fetchMock, reload, headless }
 }
 
@@ -334,8 +336,8 @@ describe('the dialogs', () => {
     })
 })
 describe('the auth check at the marker', () => {
-    async function authRig(status: string): Promise<{ calls: string[], authHeader: () => Promise<string>, alertInput: ReturnType<typeof vi.fn>, rig: Rig }> {
-        const rig = await install()
+    async function authRig(status: string, options: { keySource?: boolean } = {}): Promise<{ calls: string[], authHeader: () => Promise<string>, alertInput: ReturnType<typeof vi.fn>, rig: Rig }> {
+        const rig = await install({ keySource: options.keySource })
         const calls: string[] = []
         const stub = vi.fn(async (url: string) => {
             calls.push(url)
@@ -375,4 +377,68 @@ describe('the auth check at the marker', () => {
         await authHeader()
         expect(window.__risuRunner!.state).toBe('booting')
     })
+
+    test('awaitingCode: a key the server knows reads false once the boot starts, with the key source set or not', async () => {
+        const withSource = await authRig('ok')
+        await withSource.authHeader()
+        expect(window.__risuRunner!.state).toBe('booting')
+        expect(window.__risuRunner!.awaitingCode).toBe(false)
+
+        const withoutSource = await authRig('ok', { keySource: false })
+        await withoutSource.authHeader()
+        expect(window.__risuRunner!.awaitingCode).toBe(false)
+    })
+
+    test.each(['unset', 'incorrect'])('awaitingCode: %s turns it on from the auth check itself, before any enrol', async (status) => {
+        const { authHeader } = await authRig(status, { keySource: false })
+        expect(window.__risuRunner!.awaitingCode).toBe(false)
+        void authHeader()
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(window.__risuRunner!.awaitingCode).toBe(true)
+        expect(window.__risuRunner!.state).toBe('enrolling')
+    })
+})
+
+describe('awaitingCode: true only while the auth check waits for an enrol', () => {
+    const KEY_SOURCE = async () => ({ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }) as JsonWebKey
+
+    test('a page that has not set its key source reads false', async () => {
+        await install({ keySource: false })
+        expect(window.__risuRunner!.awaitingCode).toBe(false)
+    })
+
+    test('setting the key source after the hooks turns it on', async () => {
+        const rig = await install({ keySource: false })
+        rig.mod.setRunnerKeySource(KEY_SOURCE)
+        expect(window.__risuRunner!.awaitingCode).toBe(true)
+    })
+
+    test('a key source set before the hooks exist shows true once they do', async () => {
+        setNode(true)
+        location.hash = '#risu-runner'
+        const mod = await loadModule()
+        mod.setRunnerKeySource(KEY_SOURCE)
+        mod.installRunnerHooks({ headlessPrompts: vi.fn(), reload: vi.fn(), fetch: vi.fn(async () => reply(200)) as unknown as typeof fetch })
+        expect(window.__risuRunner!.awaitingCode).toBe(true)
+    })
+
+    test('an enrol answered 200 clears it', async () => {
+        await install()
+        expect(window.__risuRunner!.awaitingCode).toBe(true)
+        expect(await window.__risuRunner!.enrol('1')).toEqual({ ok: true })
+        expect(window.__risuRunner!.awaitingCode).toBe(false)
+    })
+
+    test('a refused or failed enrol leaves it on', async () => {
+        const refused = await install()
+        refused.fetchMock.mockImplementation(async () => reply(400))
+        expect(await window.__risuRunner!.enrol('1')).toEqual({ ok: false })
+        expect(window.__risuRunner!.awaitingCode).toBe(true)
+
+        const failed = await install()
+        failed.fetchMock.mockImplementation(async () => { throw new Error('offline') })
+        expect(await window.__risuRunner!.enrol('1')).toEqual({ ok: false })
+        expect(window.__risuRunner!.awaitingCode).toBe(true)
+    })
+
 })

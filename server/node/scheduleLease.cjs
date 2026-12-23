@@ -502,7 +502,8 @@ function createScheduleLease(options) {
 
 // Releases the lock on every way the process ends that this code can see. A
 // signal handler replaces the default action, so it always exits itself, with
-// the conventional 128 + signal number.
+// the conventional 128 + signal number. SIGHUP covers a closed terminal and,
+// on Windows, a closed console window.
 function installReleaseOnSignals({ proc, lease, exit }) {
     const release = () => {
         try {
@@ -511,7 +512,7 @@ function installReleaseOnSignals({ proc, lease, exit }) {
             // releaseSync contains its own errors; a throw must not skip the exit.
         }
     };
-    for (const name of ['SIGTERM', 'SIGINT']) {
+    for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
         proc.on(name, () => {
             release();
             exit(128 + os.constants.signals[name]);

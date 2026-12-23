@@ -69,8 +69,13 @@ describe('the restore step module graph', () => {
     })
 
     test('the Node backend value-imports the ledger rules, the notice rules and the rate-limit helper only', () => {
-        expect(valueImports('scheduleStateNode.ts')).toEqual(['./scheduleLedger', './scheduleNotices', 'src/ts/storage/store/nodeHttpStore'])
+        expect(valueImports('scheduleStateNode.ts')).toEqual(['./nodeDevGate', './scheduleLedger', './scheduleNotices', 'src/ts/storage/store/nodeHttpStore'])
         expect(dynamicImports('scheduleStateNode.ts')).toEqual(['src/ts/storage/store/appStore'])
+    })
+
+    test('the development override gate has no value imports and loads only the override module on demand', () => {
+        expect(valueImports('nodeDevGate.ts')).toEqual([])
+        expect(dynamicImports('nodeDevGate.ts')).toEqual(['./nodeDevOverride'])
     })
 
     test('the restore step reaches neither the runner, its events nor the Utility conversation', () => {
