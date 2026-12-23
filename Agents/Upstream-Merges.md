@@ -825,3 +825,33 @@ New fork fields from the ports: `deepseekReasoningEffort` gains `low`; `openrout
 - T1 #2470, T14 #2483 and T2 #2471 were ruled and ported (rows above). Deferred from the ports: #2661 (chat and Gemini multi-line SSE join, bare-CR; ported 2026-12-23 in #2767), #2682 (Voyage Context 4 dense floor), #2684 (classic chat paste of all file types).
 - Filed from the ports: #2537, #2538, #2539 (plugin follow-ups), #2541 (ci-relevance for `lib.rs`).
 - **Next merge:** done. The `git merge -s ours upstream/main` commit `181b9f9c5` (2026-12-22) moved the checkpoint to `95b12369d`; `git rev-list --count HEAD..upstream/main` is 0 (checked after `git fetch upstream` on 2026-12-23). The next range starts at `git log --first-parent 95b12369d..upstream/main`.
+
+## 2026-12-23 — hand ports of upstream/main `95b12369d..3bf07ec45` (triage #2800; `-s ours` merge in this PR)
+
+**Upstream range:** `95b12369d..3bf07ec45`: 13 commits by `git log` (12 distinct changes; `efce99c81` and its merge `3bf07ec45` are the same patch). Triage: #2800 (`Agents/stages/2800/TRIAGE.md`, PR #2805). Strategy `ours`: the tree is unchanged; `git rev-list --count HEAD..upstream/main` is 0 after the merge. Recipe as MC-2341, MC-2976 and MC-4470: ports first, then this merge commit with a merge commit, never a squash.
+
+### Disposition
+
+| Upstream commit | Disposition | Reason / where |
+|---|---|---|
+| `e312b73f5` no fetch log on OAuth requests | PORTED (#2801, PR #2807; `MC-15740`) | The MCP OAuth calls skip the fetch log (`logFetch:false`); the `sionyw.ts` half is NOT APPLICABLE (`MC-14270`). |
+| `8c0b47a84` passthrough stream for fetch-log piping | PORTED in part (#2801, PR #2807) | The pump was already ported in #2670 (`MC-14899`); only the guards (status outside 200-599, locked body) were added. |
+| `5e53fba89` no hardcoded tool `cachePoint`, no `prompt_cache_key` on instruct | PORTED in part (#2803, PR #2808; `MC-15760`, `MC-15761`) | Tool half only: one breakpoint on the last split message. The instruct move is not needed (`MC-14331`). The fork's `prompt_cache_key` is hashed when longer than 64 characters (maintainer choice; OpenAI documents no limit). |
+| `5e1e3963c` default `chatSessionId` `prompt_cache_key` for GPT-5.6 | ALREADY COVERED | `providerOptions.ts` already sends `prompt_cache_key` (`risu-<chaId>-<chatId>`); the length point went to #2803. |
+| `8913552c1` reset `lastValue` before post-tool stream retry | ALREADY COVERED | `openAI/requests.ts`, `google.ts`. |
+| `962f3e276` ignore internal stream keys, `generationInfo` on continue | ALREADY COVERED | The fork's `streamCandidates` and `writeReplyGenerationInfo`; a cosmetic residual only. |
+| `08e813468` V3 sandbox abort controllers while bridged streams are open | PORTED (#2802, PR #2810) | Hand-ported onto the fork's `failReturn`/`endInFlight`/`activeStreamCleanups` structure; no MC entry needed. |
+| `72a9644f5` `int8shiftAll` gemm-precision for Firefox intgemm8 models | PORTED (#2804, PR #2809; `MC-15770`) | The effect is inferred from library source only; no model translate was run. |
+| `efce99c81`, `3bf07ec45` percent-encode the VOICEVOX `audio_query` text | PORTED (#2804, PR #2809); `3bf07ec45` is the same patch | The fork test is its own (`tts.voicevoxQuery.test.ts`). |
+| `1c5c8e916` Aurora theme `rounded-r-track` selector | NOT APPLICABLE | The fork has no Aurora theme. Carry the selector if the theme is ever ported (`src/styles.css` is a protected edit area). |
+| `e7d057786` pause `saveDb` retries when Sionyw re-login is declined | NOT APPLICABLE | No Sionyw login in the fork (`MC-14270`); the fork's save loop is `storage/store2/saveLoop.ts`. |
+| `b1ed21bd6` optional non-account local backup encryption on risuai.xyz | NOT APPLICABLE | The fork has no `cryptokey` code and refuses `encryption.risudat` backups (`MC-477`); sibling `1d7768a28` was ruled the same way. |
+
+### Persistence
+
+No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`, `MC-223`); request bodies, log rows and runtime lifetimes only.
+
+### Follow-ups
+
+- Optional (not filed): `pipeFetchLog` in `globalApi.svelte.ts` still tees and reads uncapped via `Response.text()` (noted by the #2801 triage).
+- **Next merge:** done by this PR. `git rev-list --count HEAD..upstream/main` is 0 (checked after `git fetch upstream` on 2026-12-23). The next range starts at `git log --first-parent 3bf07ec45..upstream/main`. The version suffix did not move (`appSubVer`, `version.json` unchanged).
