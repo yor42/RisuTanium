@@ -1,0 +1,9 @@
+# Stage handoff: rcbsspike (#2725, RapidCBS phone timing)
+
+- Deliverable: PR `claude/rcbsspike` (refs #2725, does not close it), docs only (`Agents/**`): `Agents/Findings-2026-12-23-rapidcbs-phone-timing.md` and this file. Base commit f4871b072 (origin/main at worktree creation). No application code, no MC entries (no decision was needed).
+- Decisions: none taken. The findings give numbers and a short judgement against soft bars (MC-7895); whether to build an opt-in experiment stays with the maintainer.
+- Headline: Grayhall frame on the Note 9 (WebView 156) 127 ms engine against 1,280 ms fork (warm); a 200-message chat pass 2.0 against 3.1 ms; wasm init about 10 ms and 1 MiB; first fallback about 15-17 ms, then about 195 ms per fallback after roughly 26 instance re-creations in one page (PC: instance creation fails with an out-of-memory error after about 124); budget-trip case holds 129 MiB (183 MiB at a 128 MiB budget).
+- Evidence: scratch only, `%TEMP%\risu-b715\rcbsspike\` (`pc2\`, `ph2\`, `summary.txt`; superseded first run in `pc\v1-*`, `ph1-v1-withconsole\`). Harness: scratch Vite build of the real fork parser with three mocked modules plus the SDK and the round-2 adapter. Phone leg: lease `rcbsspike-2725b` (released), one device-runner per dispatch, thermal gate met, Wi-Fi off, no APK built or installed.
+- Not measured (listed in the findings): the real app UI and stores, a fresh-process cold start, fork-only budget case on the phone, renderer PSS, an upstream `main` build with `b9ff2c49` (unreleased; no wasm32 toolchain set up).
+- Side observation for lane A, no action filed: `parser.svelte.ts` `console.log(matchResult)` / `console.log(func)` in `#func` handling; stripped in product builds.
+- Next: lane A reads the findings and decides about the #2725 experiment; nothing is staged.
