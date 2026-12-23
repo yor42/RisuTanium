@@ -1389,6 +1389,13 @@ function initMatcher(){
     matcherInitialized = true
 }
 
+// Whether `matcher` would resolve this name. The caller passes the name as `matcher` normalises it (lower case, with
+// whitespace, `_` and `-` removed).
+export function isRegisteredCbsName(name:string):boolean{
+    initMatcher()
+    return matcherMap.has(name)
+}
+
 function matcher (p1:string,matcherArg:matcherArg,vars:{[key:string]:string}|null = null ):{
     text:string,
     var:{[key:string]:string}
@@ -1477,6 +1484,9 @@ function makeArray(p1: unknown[]): string{
         return f
     }))
 }
+
+// The body prefixes `blockStartMatcher` accepts as a block opener.
+export const CBS_BLOCK_NAMES: readonly string[] = ['#if', '#when', '#pure', '#pure_display', '#puredisplay', '#code', '#escape', '#each', '#func']
 
 function blockStartMatcher(p1:string,matcherArg:matcherArg):{type:blockMatch,type2?:string,funcArg?:string[],mode?:string}{
     if(p1.startsWith('#if') || p1.startsWith('#if_pure ')){
@@ -1906,6 +1916,8 @@ export type RisuChatParserArg = {
     subject?:RunSubject
     // Set only by the parses that build the prompt; never read from `cbsConditions`.
     promptView?:PromptView
+    // Set only by the display parses. The engine router reads it and nothing else decides eligibility.
+    engineGroup?:'display'
 }
 
 // Pure: reads `arg` and the chat, writes nothing. The fork and an engine adapter resolve the character through this one function.
@@ -1956,6 +1968,10 @@ let parseEngineHook:ParseEngineHook|null = null
 
 export function setParseEngineHook(hook:ParseEngineHook|null){
     parseEngineHook = hook
+}
+
+export function hasParseEngineHook():boolean{
+    return parseEngineHook !== null
 }
 
 function dispatchParse(da:string, arg:RisuChatParserArg):string{
