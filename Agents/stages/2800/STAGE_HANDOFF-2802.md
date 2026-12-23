@@ -21,7 +21,7 @@ From triage #2800 (`Agents/stages/2800/TRIAGE.md`). Upstream commit `08e813468`,
 
 ## Gates
 
-Tier 1, in-session plan. Gate 2 r1: opus-reviewer [APPROVE], no findings (dispatch port2802-g2-r1, report `%TEMP%isu-g2-2802gate2-r1.md`); it reran the reproducers on the pre-fix file and the 249 targeted tests, and accepted the M4 and M5 equivalence claims. `pnpm check`: 0 errors.
+Tier 1, in-session plan. Gate 2 r1: opus-reviewer [APPROVE], no findings (dispatch port2802-g2-r1, report `%TEMP%\risu-g2-2802\gate2-r1.md`); it reran the reproducers on the pre-fix file and the 249 targeted tests, and accepted the M4 and M5 equivalence claims. `pnpm check`: 0 errors.
 
 ## Not changed
 
