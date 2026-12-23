@@ -4,22 +4,31 @@
         IRIS_CARD_LIMIT_DEFAULT,
         IRIS_CARD_LIMIT_MAX,
         IRIS_CARD_LIMIT_MIN,
+        IRIS_PENDING_LIMIT_DEFAULT,
+        IRIS_PENDING_LIMIT_MAX,
+        IRIS_PENDING_LIMIT_MIN,
         IRIS_TOOL_ROUNDS_DEFAULT,
         IRIS_TOOL_ROUNDS_MAX,
         IRIS_TOOL_ROUNDS_MIN,
         irisHigherLimitsOn,
         readIrisCardLimit,
+        readIrisPendingCreateLimit,
+        readIrisPendingDeleteLimit,
         readIrisToolRounds,
     } from 'src/ts/iris/irisLimits'
-    import { setIrisCardLimit, setIrisToolRounds, type SetIrisLimitRefusal, type SetIrisLimitResult } from 'src/ts/iris/irisLimitsSet'
+    import { setIrisCardLimit, setIrisPendingCreateLimit, setIrisPendingDeleteLimit, setIrisToolRounds, type SetIrisLimitRefusal, type SetIrisLimitResult } from 'src/ts/iris/irisLimitsSet'
     import { DBState } from 'src/ts/stores.svelte'
 
     const text = $derived(language.iris.limits)
     const rounds = $derived(readIrisToolRounds(DBState.db))
     const cards = $derived(readIrisCardLimit(DBState.db))
+    const deletes = $derived(readIrisPendingDeleteLimit(DBState.db))
+    const creates = $derived(readIrisPendingCreateLimit(DBState.db))
     const higher = $derived(irisHigherLimitsOn(DBState.db))
     let roundsRefusal = $state<SetIrisLimitRefusal | undefined>(undefined)
     let cardsRefusal = $state<SetIrisLimitRefusal | undefined>(undefined)
+    let deletesRefusal = $state<SetIrisLimitRefusal | undefined>(undefined)
+    let createsRefusal = $state<SetIrisLimitRefusal | undefined>(undefined)
 
     function refusalText(reason: SetIrisLimitRefusal, min: number, max: number, fallback: number): string {
         switch (reason) {
@@ -51,6 +60,25 @@
             input.value = String(cards)
         } else {
             cardsRefusal = undefined
+        }
+    }
+    function changeDeletes(input: HTMLInputElement) {
+        const result: SetIrisLimitResult = setIrisPendingDeleteLimit(entered(input))
+        if ('reason' in result) {
+            deletesRefusal = result.reason
+            input.value = String(deletes)
+        } else {
+            deletesRefusal = undefined
+        }
+    }
+
+    function changeCreates(input: HTMLInputElement) {
+        const result: SetIrisLimitResult = setIrisPendingCreateLimit(entered(input))
+        if ('reason' in result) {
+            createsRefusal = result.reason
+            input.value = String(creates)
+        } else {
+            createsRefusal = undefined
         }
     }
 </script>
@@ -88,6 +116,40 @@
         />
         {#if cardsRefusal !== undefined}
             <span class="text-sm text-draculared" role="alert" data-testid="iris-card-limit-refusal">{refusalText(cardsRefusal, IRIS_CARD_LIMIT_MIN, IRIS_CARD_LIMIT_MAX, IRIS_CARD_LIMIT_DEFAULT)}</span>
+        {/if}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <label class="min-w-48 text-textcolor2" for="iris-delete-limit">{language.settingsShellInputIrisDeleteLimit}</label>
+        <input
+            id="iris-delete-limit"
+            type="number"
+            inputmode="numeric"
+            min={IRIS_PENDING_LIMIT_MIN}
+            max={higher ? IRIS_PENDING_LIMIT_MAX : IRIS_PENDING_LIMIT_DEFAULT}
+            class="min-h-11 w-40 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+            value={deletes}
+            data-testid="iris-delete-limit-input"
+            onchange={(event) => changeDeletes(event.currentTarget)}
+        />
+        {#if deletesRefusal !== undefined}
+            <span class="text-sm text-draculared" role="alert" data-testid="iris-delete-limit-refusal">{refusalText(deletesRefusal, IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT)}</span>
+        {/if}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <label class="min-w-48 text-textcolor2" for="iris-create-limit">{language.settingsShellInputIrisCreateLimit}</label>
+        <input
+            id="iris-create-limit"
+            type="number"
+            inputmode="numeric"
+            min={IRIS_PENDING_LIMIT_MIN}
+            max={higher ? IRIS_PENDING_LIMIT_MAX : IRIS_PENDING_LIMIT_DEFAULT}
+            class="min-h-11 w-40 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+            value={creates}
+            data-testid="iris-create-limit-input"
+            onchange={(event) => changeCreates(event.currentTarget)}
+        />
+        {#if createsRefusal !== undefined}
+            <span class="text-sm text-draculared" role="alert" data-testid="iris-create-limit-refusal">{refusalText(createsRefusal, IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT)}</span>
         {/if}
     </div>
 </section>

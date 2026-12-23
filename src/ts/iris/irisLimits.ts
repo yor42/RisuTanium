@@ -2,7 +2,7 @@ import { TOOL_LOOP_MAX_ROUNDS, TOOL_ROUNDS_MAX } from '../process/request/toolLo
 
 /**
  * The limits of one Iris reply: the tool rounds it may spend and the suggestions that may wait for a decision at once.
- * The pure readers of `Database.irisToolRounds`, `Database.irisCardLimit` and `Database.irisHigherLimits`; the setters live
+ * The pure readers of `Database.irisToolRounds`, `Database.irisCardLimit`, `Database.irisHigherLimits`, `Database.irisPendingDeleteLimit` and `Database.irisPendingCreateLimit`; the setters live
  * in `irisLimitsSet.ts` so the session imports nothing that saves or reads the page's storage mode. An absent or non-numeric
  * number reads as its default; a finite number is cut to a whole number and clamped to the range, and above the default only
  * while `irisHigherLimits` is exactly `true`. Reads never write what is stored, so turning the toggle off keeps the saved numbers.
@@ -23,7 +23,20 @@ export const IRIS_CARD_LIMIT_MAX = 10
 /** The suggestions that may wait for a decision at once when nothing is saved or higher limits are off. */
 export const IRIS_CARD_LIMIT_DEFAULT = 3
 
-export type IrisLimitsDb = { irisToolRounds?: unknown, irisCardLimit?: unknown, irisHigherLimits?: unknown }
+export const IRIS_PENDING_LIMIT_MIN = 1
+
+export const IRIS_PENDING_LIMIT_MAX = 10
+
+/** The deletes, and likewise the new characters, that may wait for a decision at once when nothing is saved or higher limits are off. */
+export const IRIS_PENDING_LIMIT_DEFAULT = 1
+
+export type IrisLimitsDb = {
+    irisToolRounds?: unknown
+    irisCardLimit?: unknown
+    irisHigherLimits?: unknown
+    irisPendingDeleteLimit?: unknown
+    irisPendingCreateLimit?: unknown
+}
 
 /** Whether higher limits are on. Any value other than the boolean `true` counts as off. */
 export function irisHigherLimitsOn(db: Pick<IrisLimitsDb, 'irisHigherLimits'> | undefined | null): boolean {
@@ -45,4 +58,14 @@ export function readIrisToolRounds(db: IrisLimitsDb | undefined | null): number 
 /** The effective card limit of `db`. Never throws and never writes. */
 export function readIrisCardLimit(db: IrisLimitsDb | undefined | null): number {
     return readLimit(db?.irisCardLimit, IRIS_CARD_LIMIT_MIN, IRIS_CARD_LIMIT_MAX, IRIS_CARD_LIMIT_DEFAULT, irisHigherLimitsOn(db))
+}
+
+/** The effective number of delete suggestions that may wait at once. Never throws and never writes. */
+export function readIrisPendingDeleteLimit(db: IrisLimitsDb | undefined | null): number {
+    return readLimit(db?.irisPendingDeleteLimit, IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT, irisHigherLimitsOn(db))
+}
+
+/** The effective number of new-character suggestions that may wait at once. Never throws and never writes. */
+export function readIrisPendingCreateLimit(db: IrisLimitsDb | undefined | null): number {
+    return readLimit(db?.irisPendingCreateLimit, IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT, irisHigherLimitsOn(db))
 }

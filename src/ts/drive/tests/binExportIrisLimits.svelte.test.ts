@@ -429,6 +429,17 @@ describe('S-I11 a .bin export carries no tool rounds field', () => {
         expect(db).toMatchObject({ irisToolRounds: 40, irisCardLimit: 5, irisHigherLimits: true })
     }, 120_000)
 
+    test('E5-T8b reproducer: neither pending limit reaches the written database, and the page keeps both', async () => {
+        const db = page({ irisPendingDeleteLimit: 5, irisPendingCreateLimit: 4, irisHigherLimits: true } as never)
+
+        expect(await SaveLocalBackup()).toMatchObject({ status: 'saved' })
+
+        const written = await decodedDatabase()
+        for (const key of ['irisPendingDeleteLimit', 'irisPendingCreateLimit']) {
+            expect(Object.hasOwn(written, key), key).toBe(false)
+        }
+        expect(db).toMatchObject({ irisPendingDeleteLimit: 5, irisPendingCreateLimit: 4 })
+    }, 120_000)
     test('guard: a stored junk or out-of-range value is left out as well and stays on the page', async () => {
         const db = page({ irisToolRounds: 'x' })
         await SaveLocalBackup()
@@ -457,6 +468,11 @@ describe('S-I11 the tool rounds leave-out entry and prompt', () => {
         expect(await summaryOf({ irisCardLimit: null })).toEqual(entry)
     }, 120_000)
 
+    test('E5-T8b reproducer: a pending limit alone names the irisLimits kind', async () => {
+        const entry = [{ kind: 'irisLimits', count: 1 }]
+        expect(await summaryOf({ irisPendingDeleteLimit: 5 } as never)).toEqual(entry)
+        expect(await summaryOf({ irisPendingCreateLimit: 'x' } as never)).toEqual(entry)
+    }, 120_000)
     test('guard: the sheet names the setting in its app line and the kind label', async () => {
         const summary = await summaryOf({ irisToolRounds: 40 })
         expect(leftOutKindLabels(summary)).toEqual([language.settingsShellDataKindIrisLimits])
@@ -500,3 +516,36 @@ describe('S-I11 the tool rounds leave-out entry and prompt', () => {
     }, 120_000)
 })
 
+/** The character `createBlankChar` makes, key for key: the producer's shape, written out because the module is mocked here. */
+function blankChar(chaId: string): Record<string, unknown> {
+    return {
+        name: '', firstMessage: '', desc: '', notes: '',
+        chats: [{ id: `${chaId}-chat`, message: [], note: '', name: 'Chat 1', localLore: [] }],
+        chatFolders: [], chatPage: 0, emotionImages: [], bias: [], viewScreen: 'none', globalLore: [], chaId, type: 'character',
+        sdData: [], utilityBot: false, customscript: [], exampleMessage: '', creatorNotes: '', systemPrompt: '', postHistoryInstructions: '',
+        alternateGreetings: [], tags: [], creator: '', characterVersion: '', personality: '', scenario: '', firstMsgIndex: -1, replaceGlobalNote: '',
+        triggerscript: [{ comment: '', type: 'manual', conditions: [], effect: [{ type: 'v2Header', code: '', indent: 0 }] }, { comment: 'New Event', type: 'manual', conditions: [], effect: [] }],
+        additionalText: '',
+    }
+}
+
+describe('E5-T7 a created and a trashed character keep upstream shape in a .bin (compatibility guard: passes before and after)', () => {
+    test('the written database holds the same characters with the same keys and no new field', async () => {
+        const created = { ...blankChar('created-1'), name: 'Mira', desc: 'About', firstMessage: 'Hi' }
+        const trashed = { ...blankChar('trashed-1'), name: 'Gone', trashTime: 1_700_000_000_000 }
+        const db = page({})
+        db.characters = [created, trashed] as unknown as Database['characters']
+        db.characterOrder = ['created-1', 'trashed-1']
+        const keysOf = (value: object) => Object.keys(value).sort()
+
+        expect(await SaveLocalBackup()).toMatchObject({ status: 'saved' })
+
+        const written = await decodedDatabase()
+        const characters = written.characters as Array<Record<string, unknown>>
+        expect(characters.map((slot) => slot.chaId)).toEqual(['created-1', 'trashed-1'])
+        expect(keysOf(characters[0])).toEqual(keysOf(created))
+        expect(keysOf(characters[1])).toEqual(keysOf(trashed))
+        expect(characters[0]).toMatchObject({ name: 'Mira', desc: 'About', firstMessage: 'Hi' })
+        expect(characters[1].trashTime).toBe(1_700_000_000_000)
+    }, 120_000)
+})

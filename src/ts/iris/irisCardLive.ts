@@ -11,10 +11,12 @@ import { canonicalJson } from '../storage/store2/format/canonicalJson'
 import { DBState, selIdState } from '../stores.svelte'
 import { listable, type Slot } from '../process/mcp/appdata/appDataAdmit'
 import { getSavedConversation } from '../process/utility/conversations/conversationStore'
-import { IRIS_CARDS_KEY, readIrisCardShapes, type PendingIrisItem } from '../process/utility/conversations/irisCards'
-import { fpOf } from './irisCardFacts'
+import { IRIS_CARDS_KEY, IRIS_CREATE_TOOL, IRIS_LIFECYCLE_TOOLS, readIrisCardShapes, type PendingIrisItem } from '../process/utility/conversations/irisCards'
+import { isHiddenSystemCharacter } from '../hiddenCharacters'
+import { fpOf, LIFECYCLE_FP } from './irisCardFacts'
 import type { IrisAnyProposal } from './irisProposal'
 import type { IrisListName } from './irisListKind'
+import type { ParsedCreate } from './irisLifecycleProposal'
 
 export type IrisCardRead =
     | { kind: 'absent' }
@@ -23,6 +25,11 @@ export type IrisCardRead =
     | { kind: 'not-resident' }
     | { kind: 'changed' }
     | { kind: 'live', proposal: IrisAnyProposal, item: PendingIrisItem }
+    | { kind: 'live-create', fields: ParsedCreate, item: PendingIrisItem }
+    | { kind: 'live-delete', facts: DeleteFacts, selected: boolean, item: PendingIrisItem }
+
+/** What a delete card shows about the character it would move to the trash, read at each read. */
+export type DeleteFacts = { name: string, chats: number, assets: number }
 
 /** Where the character a card names stands now. */
 export type Holder =
@@ -110,6 +117,16 @@ export function holderOf(chaId: string): Holder {
     return { kind: 'resident', owner: slot, selected }
 }
 
+/** The holder of a character a delete names: a hidden system character counts as gone, a private one does not. */
+export function deletableHolderOf(chaId: string): Holder {
+    const holder = holderOf(chaId)
+    if (holder.kind === 'gone') {
+        return holder
+    }
+    const slot = (DBState.db.characters ?? []).find((candidate) => candidate?.chaId === chaId)
+    return isHiddenSystemCharacter(slot) ? { kind: 'gone' } : holder
+}
+
 type Built = { ok: true, proposal: IrisAnyProposal } | { ok: false, reason: 'unusable' | 'changed' }
 
 /** Runs the tool's parse (a refusal is `unusable`) and snapshot (a refusal is `changed`) of the stored arguments against `owner`. */
@@ -148,6 +165,43 @@ async function rebuild(item: PendingIrisItem, owner: character): Promise<Built> 
 }
 
 /**
+ * The state of a pending lifecycle item (a delete or a new character), dispatched before the target is classified and before
+ * the private refusal of the field cards. Nothing is cached: each read parses the stored arguments and reads the character
+ * again, so a rename or a new chat made elsewhere shows at the next read.
+ */
+async function readLifecycleCard(conversationId: string, turnId: string, n: number, item: PendingIrisItem, raw: object): Promise<IrisCardRead> {
+    if (item.fp !== LIFECYCLE_FP) {
+        return { kind: 'changed' }
+    }
+    const key = cacheKey(conversationId, turnId, n, raw)
+    const args = plain(item.args) as JsonObject
+    delete args.id
+    const parse = await import('./irisLifecycleProposal')
+    let read: IrisCardRead
+    if (item.tool === IRIS_CREATE_TOOL) {
+        const parsed = parse.parseCreateArgs(args)
+        read = parsed.ok ? { kind: 'live-create', fields: parsed.parsed, item } : { kind: 'unusable' }
+    } else if (item.target.k !== 'character' || !parse.parseDeleteArgs(args).ok) {
+        read = { kind: 'unusable' }
+    } else {
+        const holder = deletableHolderOf(item.target.id)
+        if (holder.kind === 'gone') {
+            read = { kind: 'unusable' }
+        } else if (holder.kind === 'stub') {
+            read = { kind: 'not-resident' }
+        } else {
+            read = { kind: 'live-delete', facts: await parse.deleteFactsOf(holder.owner), selected: holder.selected, item }
+        }
+    }
+    // The stored item may have been decided or replaced during the awaits above: a stale read is not served.
+    const current = storedItem(conversationId, turnId, n)
+    if (current === undefined || cacheKey(conversationId, turnId, n, current) !== key) {
+        return { kind: 'absent' }
+    }
+    return read
+}
+
+/**
  * The state of the pending item `n` of a stored turn. A card that is not a pending item reads `unknown` (an item this build
  * cannot read) or `absent` (anything else). Only `live` carries a proposal, and that same object is what Apply applies.
  */
@@ -167,6 +221,12 @@ export async function readIrisCard(conversationId: string, turnId: string, n: nu
         return { kind: 'absent' }
     }
     const item = shape.item
+    if (IRIS_LIFECYCLE_TOOLS.includes(item.tool)) {
+        return await readLifecycleCard(conversationId, turnId, n, item, raw)
+    }
+    if (item.target.k !== 'character') {
+        return { kind: 'unknown' }
+    }
     const holder = holderOf(item.target.id)
     if (holder.kind === 'gone') {
         return { kind: 'unusable' }
