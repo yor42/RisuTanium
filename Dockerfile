@@ -52,3 +52,27 @@ EXPOSE 6001
 CMD ["node", "server/node/server.cjs"]
 
 # ------------------------------------------------------------------------------------------
+
+# Docker runner (docker-compose.runner.yml): the server and the schedule runner supervisor in one container,
+# with Chromium as its own user and its sandbox on. It is not the default target.
+FROM runtime AS runner
+# The entry runs as root and starts the browser as uid and gid 10001 (RISU_RUNNER_CHROMIUM_UID and _GID). The
+# profile folder is created here, owned by that user, so a fresh volume mounted on it arrives usable.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends chromium tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 10001 risu \
+    && useradd -u 10001 -g 10001 -M -d /nonexistent -s /usr/sbin/nologin risu \
+    && mkdir -m 0700 /app/runner-profile \
+    && chown 10001:10001 /app/runner-profile
+ENV RISU_RUNNER_CHROMIUM_UID=10001 RISU_RUNNER_CHROMIUM_GID=10001
+ENTRYPOINT ["/usr/bin/tini","--"]
+CMD ["node","server/node/runnerContainer.cjs"]
+
+# ------------------------------------------------------------------------------------------
+
+# The default image: it must stay the last stage, because `docker build` without --target builds the last one.
+FROM runtime AS server
+CMD ["node", "server/node/server.cjs"]
+
+# ------------------------------------------------------------------------------------------

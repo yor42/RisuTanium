@@ -34,6 +34,7 @@ interface RunnerSettings {
     codePath: string
     pairedPath: string
     pidPath: string
+    dropUser: { uid: number, gid: number } | null
 }
 
 interface SpawnOptions {
@@ -41,6 +42,8 @@ interface SpawnOptions {
     env: Record<string, string | undefined>
     detached: boolean
     windowsHide: boolean
+    uid?: number
+    gid?: number
 }
 
 interface FakeChildLike extends EventEmitter {
@@ -85,6 +88,8 @@ interface RunnerModule {
     LINE_PRE_PAIRING: string
     LINE_UNBOUND: string
     LINE_UNPAIRED: string
+    LINE_SANDBOX: string
+    LINE_SANDBOX_OK: string
     createRestartPolicy(deps: { now(): number }): RestartPolicy
     createHangMonitor(deps: { now(): number }): HangMonitor
     createKillTree(deps: {
@@ -114,6 +119,10 @@ const runner = requireCjs('../../../../server/node/scheduleRunner.cjs') as Runne
 const CODES = Array.from({ length: 8 }, (_, index) => (0xc0 + index).toString(16).repeat(32))
 const START = 1_000_000
 const SAVE = '/srv/app/save'
+
+// The spike's chrome://sandbox page text, and the same page with a failing seccomp layer.
+const SANDBOX_POSITIVE = 'Sandbox Status\nLayer 1 Sandbox\tNamespace\nPID namespaces\tYes\nNetwork namespaces\tYes\nSeccomp-BPF sandbox\tYes\nSeccomp-BPF sandbox supports TSYNC\tYes\nPtrace Protection with Yama LSM (Broker)\tYes\nPtrace Protection with Yama LSM (Non-broker)\tNo\n\nYou are adequately sandboxed.'
+const SANDBOX_NEGATIVE = SANDBOX_POSITIVE.replace('Seccomp-BPF sandbox\tYes', 'Seccomp-BPF sandbox\tNo').replace('You are adequately sandboxed.', 'You are NOT adequately sandboxed.')
 
 function settingsFixture(): RunnerSettings {
     const parsed = runner.parseSettings(
@@ -159,6 +168,18 @@ interface Plan {
     failFirst?: number
     /** Fails every second snapshot evaluate. */
     failEveryOther?: boolean
+    /** The status a crashed browser reports; the default is 1. */
+    exitCode?: number
+    /** The text chrome://sandbox answers on its own session; '' is a page that shows nothing. The default is a passing page. */
+    sandbox?: string
+    /** A half-rendered page: the first N reads of the sandbox page answer this text before the real one. */
+    sandboxPartial?: { text: string, reads: number }
+    /** After a kill the browser exits once this many milliseconds have passed on the fake clock; without it a kill leaves the browser running. */
+    exitOnKill?: number
+    /** A crashing browser resets its pipe before the exit event, as a dying child does. */
+    resetPipe?: boolean
+    /** The pipe resets while the page is being opened and the browser exits only later (see exitAfterMs); the open gets no answer. */
+    resetOnCreate?: boolean
 }
 
 interface WorldOptions {
@@ -173,6 +194,8 @@ interface WorldOptions {
     onSleep?: (count: number) => void
     /** The platform the supervisor believes it runs on; the fixture default is linux. */
     platform?: string
+    /** The user the browser is dropped to; the fixture default is none. */
+    dropUser?: { uid: number, gid: number }
 }
 
 interface Sent {
@@ -193,6 +216,8 @@ interface Active {
     exited: boolean
     snapshotCursor: number
     evaluates: number
+    sandboxReads: number
+    exitAt: number | null
 }
 
 function makeWorld(options: WorldOptions) {
@@ -220,6 +245,8 @@ function makeWorld(options: WorldOptions) {
         plansDone: false,
         end: (): void => undefined,
         logsAtRequest: [] as number[],
+        events: [] as string[],
+        unlinked: [] as string[],
     }
     let planIndex = 0
 
@@ -243,6 +270,8 @@ function makeWorld(options: WorldOptions) {
             files.set(target, data)
         },
         unlinkSync: (target) => {
+            world.unlinked.push(target)
+            world.events.push('unlink:' + target.slice(target.lastIndexOf('/') + 1))
             if (!files.delete(target)) {
                 throw Object.assign(new Error('missing'), { code: 'ENOENT' })
             }
@@ -296,12 +325,25 @@ function makeWorld(options: WorldOptions) {
                 return { result: {} }
             case 'Target.getTargets':
                 return { result: { targetInfos: [{ targetId: 'target-1', type: 'page' }] } }
+            case 'Target.createTarget':
+                return { result: { targetId: 'sandbox-target' } }
             case 'Target.attachToTarget':
-                return { result: { sessionId: 'session-1' } }
+                return { result: { sessionId: message.params.targetId === 'sandbox-target' ? 'session-sandbox' : 'session-1' } }
             case 'Page.navigate':
                 return { result: { frameId: 'frame-1' } }
             case 'Runtime.evaluate': {
                 const expression = String(message.params.expression)
+                if (expression.includes('innerText')) {
+                    let text = message.sessionId === 'session-sandbox' ? (active.plan.sandbox ?? SANDBOX_POSITIVE) : ''
+                    const partial = active.plan.sandboxPartial
+                    if (partial !== undefined && message.sessionId === 'session-sandbox' && active.sandboxReads < partial.reads) {
+                        text = partial.text
+                    }
+                    if (message.sessionId === 'session-sandbox') {
+                        active.sandboxReads += 1
+                    }
+                    return { result: { result: { type: 'string', value: text } } }
+                }
                 if (expression.startsWith('globalThis.__risuRunner')) {
                     return { result: { result: { type: 'object', objectId: 'object-1' } } }
                 }
@@ -340,7 +382,8 @@ function makeWorld(options: WorldOptions) {
         const fromChrome = new EventEmitter()
         const child = new EventEmitter() as FakeChildLike
         child.pid = 1000 + planIndex
-        const active: Active = { child, plan, spawnedAt: world.t, exited: false, snapshotCursor: 0, evaluates: 0 }
+        world.events.push('spawn:' + child.pid)
+        const active: Active = { child, plan, spawnedAt: world.t, exited: false, snapshotCursor: 0, evaluates: 0, sandboxReads: 0, exitAt: null }
         child.stdio = [null, null, null, {
             write: (text: string) => {
                 for (const part of text.split('\0')) {
@@ -353,6 +396,10 @@ function makeWorld(options: WorldOptions) {
                     if (plan.crash) {
                         return
                     }
+                    if (plan.resetOnCreate && message.method === 'Target.createTarget') {
+                        queueMicrotask(() => fromChrome.emit('error', Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })))
+                        return
+                    }
                     const given = answer(active, message)
                     if (given !== null) {
                         fromChrome.emit('data', JSON.stringify({ id: parsed.id, ...given }) + '\0')
@@ -363,9 +410,21 @@ function makeWorld(options: WorldOptions) {
         world.active.push(active)
         if (plan.crash) {
             active.exited = true
-            queueMicrotask(() => child.emit('exit', 1))
+            queueMicrotask(() => {
+                if (plan.resetPipe) {
+                    fromChrome.emit('error', Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }))
+                }
+                world.events.push('exit:' + child.pid)
+                child.emit('exit', plan.exitCode ?? 1)
+            })
         }
         return child
+    }
+
+    function exitActive(active: Active, code: number): void {
+        active.exited = true
+        world.events.push('exit:' + active.child.pid)
+        active.child.emit('exit', code)
     }
 
     function sleep(ms: number): Promise<void> {
@@ -385,18 +444,23 @@ function makeWorld(options: WorldOptions) {
         }
         for (const active of world.active) {
             if (!active.exited && active.plan.exitAfterMs !== undefined && world.t - active.spawnedAt >= active.plan.exitAfterMs) {
-                active.exited = true
-                active.child.emit('exit', 1)
+                exitActive(active, 1)
+            } else if (!active.exited && active.exitAt !== null && world.t >= active.exitAt) {
+                exitActive(active, 0)
             }
         }
         return Promise.resolve()
     }
 
     const deps: SupervisorDeps = {
-        settings: options.platform === undefined ? settings : { ...settings, platform: options.platform },
+        settings: { ...settings, ...(options.platform === undefined ? {} : { platform: options.platform }), dropUser: options.dropUser ?? null },
         spawn,
         killTree: (pid) => {
             world.killed.push(pid)
+            const active = world.active.find((entry) => entry.child.pid === pid)
+            if (active !== undefined && !active.exited && active.exitAt === null && active.plan.exitOnKill !== undefined) {
+                active.exitAt = world.t + active.plan.exitOnKill
+            }
         },
         fsImpl,
         now: () => world.t,
@@ -1043,5 +1107,217 @@ describe('T4a-14 signals', () => {
         expect(calls.filter(([, signal]) => signal === 'SIGKILL')).toEqual([[4242, 'SIGKILL']])
         // No pid means no taskkill is running: nothing to wait for.
         expect(waits).toBe(0)
+    })
+})
+
+describe('the drop-user start: sandbox preflight and Singleton files', () => {
+    const drop = { uid: 10001, gid: 10001 }
+    const running = { snapshots: [{ state: 'running', awaitingCode: false }] }
+    const LOCKS = ['SingletonLock', 'SingletonSocket', 'SingletonCookie']
+    const lockPath = (name: string) => settings.profile + '/' + name
+    const seeded = (): Record<string, string> => ({
+        [lockPath('SingletonLock')]: 'host-1',
+        [lockPath('SingletonSocket')]: '/tmp/socket',
+        [lockPath('SingletonCookie')]: '1',
+        [settings.pairedPath]: '',
+        [settings.pidPath]: '1 2',
+        [lockPath('Cookies')]: 'kept',
+    })
+    const restartLine = (logs: string[]) => logs.some((entry) => entry.includes('starting it again'))
+
+    describe('TD-4 the preflight', () => {
+        test('(A) an exit before a verdict is exit 3 after one spawn, with the code and no restart', async () => {
+            const { world, run } = makeWorld({ dropUser: drop, plans: [{ crash: true, exitCode: 21 }] })
+            const { code } = await run()
+            expect(code).toBe(3)
+            expect(world.exits).toEqual([3])
+            expect(world.spawned).toHaveLength(1)
+            const line = world.logs.find((entry) => entry.startsWith(runner.LINE_SANDBOX))
+            expect(line).toContain('exited with code 21')
+            expect(restartLine(world.logs)).toBe(false)
+            expect(world.sleeps).not.toContain(1000)
+            expect(world.released).toBe(1)
+        })
+
+        test('(B) a negative verdict is exit 3 with the answer as the cause', async () => {
+            const { world, run } = makeWorld({ dropUser: drop, plans: [{ sandbox: SANDBOX_NEGATIVE }] })
+            const { code } = await run()
+            expect(code).toBe(3)
+            expect(world.spawned).toHaveLength(1)
+            expect(world.logs.find((entry) => entry.startsWith(runner.LINE_SANDBOX))).toContain('the check answered no')
+            expect(world.killed).toEqual([1001])
+            expect(restartLine(world.logs)).toBe(false)
+        })
+
+        test('(C) a positive verdict is logged, the check browser is gone before life 1, and no restart is counted', async () => {
+            const { world, run } = makeWorld({ dropUser: drop, plans: [{ exitOnKill: 2000 }, running] })
+            await run()
+            expect(world.logs).toContain(runner.LINE_SANDBOX_OK)
+            expect(world.spawned).toHaveLength(2)
+            expect(world.events.filter((entry) => entry.startsWith('spawn:') || entry.startsWith('exit:'))).toEqual(['spawn:1001', 'exit:1001', 'spawn:1002'])
+            expect(restartLine(world.logs)).toBe(false)
+            for (const entry of world.spawned) {
+                expect(entry.options.uid).toBe(10001)
+                expect(entry.options.gid).toBe(10001)
+                expect(entry.options.stdio).toEqual(['ignore', 'ignore', 'ignore', 'pipe', 'pipe'])
+                expect(entry.args).not.toContain('--no-sandbox')
+            }
+            const created = callsOf(world.sent, 'Target.createTarget')
+            expect(created.map((message) => message.params.url)).toEqual(['chrome://sandbox'])
+            const attached = callsOf(world.sent, 'Target.attachToTarget')[0]
+            expect(attached.params).toEqual({ targetId: 'sandbox-target', flatten: true })
+        })
+
+        test('the page text is read on the sandbox target\'s session only', async () => {
+            const { world, run } = makeWorld({ dropUser: drop, plans: [{ exitOnKill: 100 }, running] })
+            await run()
+            const reads = callsOf(world.sent, 'Runtime.evaluate').filter((message) => String(message.params.expression).includes('innerText'))
+            expect(reads.length).toBeGreaterThan(0)
+            expect(reads.every((message) => message.sessionId === 'session-sandbox')).toBe(true)
+        })
+
+        test('(D) a check that never answers is retried once after 5 s, then exit 3; a second attempt can recover', async () => {
+            const silent = makeWorld({ dropUser: drop, plans: [{ sandbox: '' }, { sandbox: '' }] })
+            const { code } = await silent.run()
+            expect(code).toBe(3)
+            expect(silent.world.spawned).toHaveLength(2)
+            expect(silent.world.logs.find((entry) => entry.startsWith(runner.LINE_SANDBOX))).toContain('no answer in 60 s')
+            expect(silent.world.spawnTimes[1] - silent.world.spawnTimes[0]).toBeGreaterThanOrEqual(65_000)
+            expect(restartLine(silent.world.logs)).toBe(false)
+            const recovered = makeWorld({ dropUser: drop, plans: [{ sandbox: '' }, { exitOnKill: 100 }, running] })
+            await recovered.run()
+            expect(recovered.world.exits).toEqual([])
+            expect(recovered.world.spawned).toHaveLength(3)
+            expect(recovered.world.logs).toContain(runner.LINE_SANDBOX_OK)
+        })
+
+        test('(A2) a pipe reset before the exit event is handled and the cause still names the exit', async () => {
+            const { world, run } = makeWorld({ dropUser: drop, plans: [{ crash: true, exitCode: 21, resetPipe: true }] })
+            const { code } = await run()
+            expect(code).toBe(3)
+            expect(world.logs.find((entry) => entry.startsWith(runner.LINE_SANDBOX))).toContain('exited with code 21')
+        })
+
+        test('(A3) a pipe reset whose exit comes one poll later still names the exit, not a silent browser', async () => {
+            const { world, run } = makeWorld({ dropUser: drop, plans: [{ resetOnCreate: true, exitAfterMs: 400 }] })
+            const { code } = await run()
+            expect(code).toBe(3)
+            const line = world.logs.find((entry) => entry.startsWith(runner.LINE_SANDBOX))
+            expect(line).toContain('exited with code 1')
+            expect(line).not.toContain('did not answer')
+        })
+
+        test('the sandbox preflight belongs to Linux: a drop-user start on darwin goes straight to the first life', async () => {
+            const { world, run } = makeWorld({ dropUser: drop, platform: 'darwin', plans: [running] })
+            await run()
+            expect(callsOf(world.sent, 'Target.createTarget').map((message) => message.params.url)).not.toContain('chrome://sandbox')
+            expect(world.logs).not.toContain(runner.LINE_SANDBOX_OK)
+            expect(world.spawned).toHaveLength(1)
+        })
+
+        test('(D2) a half-rendered page is polled again: it neither confirms nor fails the sandbox', async () => {
+            const heading = { text: 'Sandbox Status', reads: 3 }
+            const positive = makeWorld({ dropUser: drop, plans: [{ sandboxPartial: heading, exitOnKill: 100 }, running] })
+            await positive.run()
+            expect(positive.world.exits).toEqual([])
+            expect(positive.world.spawned).toHaveLength(2)
+            expect(positive.world.logs).toContain(runner.LINE_SANDBOX_OK)
+            expect(positive.world.logs.some((entry) => entry.startsWith(runner.LINE_SANDBOX))).toBe(false)
+            // A real negative that appears after the partial reads still stops with 3.
+            const negative = makeWorld({ dropUser: drop, plans: [{ sandboxPartial: heading, sandbox: SANDBOX_NEGATIVE }] })
+            const { code } = await negative.run()
+            expect(code).toBe(3)
+            expect(negative.world.spawned).toHaveLength(1)
+            expect(negative.world.logs.find((entry) => entry.startsWith(runner.LINE_SANDBOX))).toContain('the check answered no')
+        })
+
+        test('(D3) a page that stays half-rendered is never a confirmation: no answer in 60 s, then exit 3', async () => {
+            const stuck = { text: 'Sandbox Status', reads: 1_000_000 }
+            const { world, run } = makeWorld({ dropUser: drop, plans: [{ sandboxPartial: stuck }, { sandboxPartial: stuck }] })
+            const { code } = await run()
+            expect(code).toBe(3)
+            expect(world.logs).not.toContain(runner.LINE_SANDBOX_OK)
+            expect(world.logs.find((entry) => entry.startsWith(runner.LINE_SANDBOX))).toContain('no answer in 60 s')
+        })
+
+        test('(E) SIGTERM during the check kills the browser, removes the pid file and exits 143', async () => {
+            let deliver: () => void = () => undefined
+            const { world, run } = makeWorld({
+                dropUser: drop,
+                plans: [{ sandbox: '' }],
+                onSleep: (count) => {
+                    if (count === 3) {
+                        deliver()
+                    }
+                },
+            })
+            deliver = () => {
+                world.proc.emit('SIGTERM')
+            }
+            await run()
+            expect(world.exits).toEqual([143])
+            expect(world.killed).toEqual([1001])
+            expect(world.released).toBe(1)
+            expect(world.logs.some((entry) => entry.startsWith(runner.LINE_SANDBOX))).toBe(false)
+        })
+    })
+
+    describe('TD-4g without a drop user nothing of this runs', () => {
+        test('no sandbox page, no Singleton unlink, and the spawn sequence is unchanged', async () => {
+            const { world, run } = makeWorld({ files: seeded(), plans: [{ crash: true }, { crash: true }, { crash: true }] })
+            await run()
+            expect(callsOf(world.sent, 'Target.createTarget')).toEqual([])
+            expect(world.unlinked.filter((target) => LOCKS.some((name) => target.endsWith('/' + name)))).toEqual([])
+            for (const name of LOCKS) {
+                expect(world.files.has(lockPath(name))).toBe(true)
+            }
+            expect(world.spawnTimes.slice(0, 3)).toEqual([START, START + 1000, START + 6000])
+            expect(world.logs).not.toContain(runner.LINE_SANDBOX_OK)
+            expect(world.spawned[0].options.uid).toBeUndefined()
+        })
+    })
+
+    describe('TD-11 the Singleton files are cleared before every drop-mode spawn', () => {
+        test('(a) exactly the three names, before every spawn, with ENOENT ignored and nothing else removed', async () => {
+            const { world, run } = makeWorld({ dropUser: drop, files: seeded(), plans: [{ exitOnKill: 100 }, { crash: true }, { crash: true }] })
+            await run()
+            const spawnAt = world.events.flatMap((entry, index) => (entry.startsWith('spawn:') ? [index] : []))
+            expect(spawnAt.length).toBeGreaterThanOrEqual(3)
+            for (const index of spawnAt) {
+                expect(world.events.slice(index - 3, index).sort()).toEqual(LOCKS.map((name) => 'unlink:' + name).sort())
+            }
+            expect(world.unlinked.every((target) => LOCKS.some((name) => target === lockPath(name)))).toBe(true)
+            for (const name of LOCKS) {
+                expect(world.files.has(lockPath(name))).toBe(false)
+            }
+            expect(world.files.has(settings.pairedPath)).toBe(true)
+            expect(world.files.has(settings.pidPath)).toBe(true)
+            expect(world.files.has(lockPath('Cookies'))).toBe(true)
+        })
+
+        test('(b) after a kill the unlink waits for the previous browser to exit', async () => {
+            const { world, run } = makeWorld({
+                dropUser: drop,
+                files: seeded(),
+                plans: [{ exitOnKill: 100 }, { at: () => ({ state: 'running', awaitingCode: false, tick: 5 }), exitOnKill: 2000 }, running],
+            })
+            await run()
+            const exitAt = world.events.indexOf('exit:1002')
+            const spawnAt = world.events.indexOf('spawn:1003')
+            expect(spawnAt).toBeGreaterThan(0)
+            expect(exitAt).toBeGreaterThanOrEqual(0)
+            expect(exitAt).toBeLessThan(spawnAt - 3)
+            expect(world.events.slice(spawnAt - 3, spawnAt).every((entry) => entry.startsWith('unlink:Singleton'))).toBe(true)
+        })
+
+        test('(c) a browser that never exits is waited for 5 s, nothing is unlinked after that and the spawn proceeds', async () => {
+            const { world, run } = makeWorld({ dropUser: drop, files: seeded(), plans: [{}, running] })
+            await run()
+            const first = world.events.indexOf('spawn:1001')
+            const second = world.events.indexOf('spawn:1002')
+            expect(second).toBeGreaterThan(first)
+            expect(world.events.slice(first + 1, second).filter((entry) => entry.startsWith('unlink:'))).toEqual([])
+            expect(world.spawnTimes[1] - world.spawnTimes[0]).toBeGreaterThanOrEqual(5000)
+        })
     })
 })

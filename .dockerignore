@@ -53,3 +53,5 @@ server.bat
 vitest.config.ts
 vitest.setup.ts
 docker-compose.yml
+docker-compose.runner.yml
+runner-seccomp.json
