@@ -1293,7 +1293,7 @@ function decodeStyleContent(hexText:string):{css?:string, fallback?:string}{
             sanitizePurity.pure = false
         }
         // CBS runs on every decode; the memo is keyed by its output, so a changed variable yields a new key.
-        text = risuChatParser(text)
+        text = forkChatParser(text)
         // The scoped CSS depends on `hideAllImages`, so the flag is part of the key.
         const hideImages = !!DBState.db?.hideAllImages
         const memoKey = (hideImages ? 'h' : 'v') + text
@@ -1361,7 +1361,7 @@ function initMatcher(){
         getDatabase: getDatabase,
         getUserName: getUserName,
         getPersonaPrompt: getPersonaPrompt,
-        risuChatParser: risuChatParser,
+        risuChatParser: forkChatParser,
         makeArray: makeArray,
         safeStructuredClone: safeStructuredClone,
         parseArray: parseArray,
@@ -1889,7 +1889,7 @@ function measuredRisuChatParser(da:string, arg:Parameters<typeof risuChatParser>
     return result
 }
 
-export function risuChatParser(da:string, arg:{
+export type RisuChatParserArg = {
     chatID?:number
     db?:Database
     chara?:string|character|groupChat
@@ -1906,12 +1906,10 @@ export function risuChatParser(da:string, arg:{
     subject?:RunSubject
     // Set only by the parses that build the prompt; never read from `cbsConditions`.
     promptView?:PromptView
-} = {}):string{
-    if(MEASURE && cbsMeasureDepth === 0){
-        return measuredRisuChatParser(da, arg)
-    }
-    const chatID = arg.chatID ?? arg.promptView?.at ?? -1
-    const db = arg.db ?? DBState.db
+}
+
+// Pure: reads `arg` and the chat, writes nothing. The fork and an engine adapter resolve the character through this one function.
+export function resolveParseChara(arg:RisuChatParserArg):character|string{
     const aChara = arg.chara
     let chara:character|string = null
 
@@ -1948,6 +1946,54 @@ export function risuChatParser(da:string, arg:{
         }
     }
 
+    return chara
+}
+
+// Engine seam. `null` (the default) sends every parse to the fork. A hook returns the rendered text, or
+// `null` to refuse; a throw also counts as a refusal. Both re-render the whole text with the fork.
+export type ParseEngineHook = (da:string, arg:RisuChatParserArg) => string|null
+let parseEngineHook:ParseEngineHook|null = null
+
+export function setParseEngineHook(hook:ParseEngineHook|null){
+    parseEngineHook = hook
+}
+
+function dispatchParse(da:string, arg:RisuChatParserArg):string{
+    const hook = parseEngineHook
+    // A non-string input goes to the fork first: it throws as it always did, and an engine would return "".
+    if(!hook || typeof da !== 'string'){
+        return forkChatParser(da, arg)
+    }
+    const savedCallStack = arg.callStack
+    const savedFunctions = arg.functions
+    arg.callStack = (arg.callStack ?? 0) + 1
+    if(arg.callStack > 20){
+        return 'ERROR: Call stack limit reached'
+    }
+    try{
+        const out = hook(da, {...arg})
+        if(typeof out === 'string'){
+            return out
+        }
+    }
+    catch(e){}
+    // The fork runs on the caller's own object: callers that reuse one options object depend on its depth count.
+    arg.callStack = savedCallStack
+    arg.functions = savedFunctions
+    return forkChatParser(da, arg)
+}
+
+export function risuChatParser(da:string, arg:RisuChatParserArg = {}):string{
+    if(MEASURE && cbsMeasureDepth === 0){
+        return measuredRisuChatParser(da, arg)
+    }
+    return dispatchParse(da, arg)
+}
+
+function forkChatParser(da:string, arg:RisuChatParserArg = {}):string{
+    const chatID = arg.chatID ?? arg.promptView?.at ?? -1
+    const db = arg.db ?? DBState.db
+    const chara = resolveParseChara(arg)
     arg.callStack = (arg.callStack ?? 0) + 1
 
     if(arg.callStack > 20){
@@ -2141,7 +2187,7 @@ export function risuChatParser(da:string, arg:{
                             data = data.replaceAll(`{{arg::${i}}}`, argData[i])
                         }
                         arg.functions = functions
-                        nested[0] += risuChatParser(data, arg)
+                        nested[0] += forkChatParser(data, arg)
                         break
                     }
                 }
