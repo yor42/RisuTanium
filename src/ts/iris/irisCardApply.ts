@@ -28,6 +28,7 @@ export interface LifecycleOps {
     trashCharacterBySlot: (slot: character, commit: () => boolean, report?: TrashReport) => TrashBySlotResult
     createCharacterFrom: (fields: { name: string, desc: string, firstMessage: string, lore: loreBook[] }, commit: (chaId: string) => boolean) => string | null
     postTrashUndo: (batch: TrashedBatch) => void
+    postCreatedUndo: (chaId: string) => void
     irisLoreEntryOf: (values: IrisLoreValues, id: string) => loreBook
     parseCreateArgs: typeof parseCreateArgs
     parseDeleteArgs: typeof parseDeleteArgs
@@ -93,6 +94,7 @@ async function loadLifecycleOps(): Promise<LifecycleOps> {
         trashCharacterBySlot: characters.trashCharacterBySlot,
         createCharacterFrom: characters.createCharacterFrom,
         postTrashUndo: undo.postTrashUndo,
+        postCreatedUndo: undo.postCreatedUndo,
         irisLoreEntryOf: plan.irisLoreEntryOf,
         parseCreateArgs: parse.parseCreateArgs,
         parseDeleteArgs: parse.parseDeleteArgs,
@@ -125,7 +127,16 @@ async function applyLifecycle(conversationId: string, turnId: string, pending: P
             const { name, desc, firstMessage, lore } = parsed.parsed
             const rows = lore.map((values) => ops.irisLoreEntryOf(values, uuidv4()))
             const created = ops.createCharacterFrom({ name, desc, firstMessage, lore: rows }, (chaId) => decide(conversationId, turnId, pending, 'applied', expected, deps, { created: chaId }))
-            return created === null ? { kind: 'ignored' } : { kind: 'decided', decision: 'applied', outcome: null }
+            if (created === null) {
+                return { kind: 'ignored' }
+            }
+            // After the outcome write and the library push: a failing toast leaves the card decided with no Undo.
+            try {
+                ops.postCreatedUndo(created)
+            } catch (error) {
+                console.error('Iris: The Undo of a new character could not be posted:', error)
+            }
+            return { kind: 'decided', decision: 'applied', outcome: null }
         }
         if (pending.target.k !== 'character' || !ops.parseDeleteArgs(args).ok) {
             return decide(conversationId, turnId, pending, 'unusable', expected, deps) ? { kind: 'decided', decision: 'unusable', outcome: null } : { kind: 'ignored' }

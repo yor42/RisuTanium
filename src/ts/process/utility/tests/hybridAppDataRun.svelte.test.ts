@@ -354,6 +354,7 @@ describe('E5 new-character suggestions of a saved opted-in run', () => {
                 return 'new-1'
             },
             postTrashUndo: () => {},
+            postCreatedUndo: () => {},
             irisLoreEntryOf: plan.irisLoreEntryOf,
             parseCreateArgs: parse.parseCreateArgs,
             parseDeleteArgs: parse.parseDeleteArgs,

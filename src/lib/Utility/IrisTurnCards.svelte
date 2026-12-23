@@ -1,7 +1,10 @@
 <script lang="ts">
     import { language } from 'src/lang'
+    import { fillLang } from 'src/lang/fill'
     import { getSavedConversation } from 'src/ts/process/utility/conversations/conversationStore'
-    import { readIrisCardShapes, type DecidedIrisItem, type IrisCardsRead } from 'src/ts/process/utility/conversations/irisCards'
+    import { IRIS_DELETE_TOOL, readIrisCardShapes, type DecidedIrisItem, type IrisCardsRead } from 'src/ts/process/utility/conversations/irisCards'
+    import { lifecycleSubjectState } from 'src/ts/iris/irisLifecycleState'
+    import { escapeForApproval } from 'src/ts/process/mcp/risuaccess/writeApproval'
     import type { IrisCardRead } from 'src/ts/iris/irisCardLive'
     import type { IrisCard } from 'src/ts/iris/irisCardView'
     import { changeCharOrAlert } from 'src/ts/characterPick'
@@ -24,7 +27,7 @@
     type Row =
         | { n: number, kind: 'newer' }
         | { n: number, kind: 'decided', text: string }
-        | { n: number, kind: 'pending', read: IrisCardRead, chaId: string, selected: boolean }
+        | { n: number, kind: 'pending', read: IrisCardRead, chaId: string, selected: boolean, tool: string }
 
     let rows = $state.raw<Row[]>([])
     let version = $state(0)
@@ -57,6 +60,12 @@
             rows = [{ n: 0, kind: 'newer' }]
             return
         }
+        // Read synchronously so the effect tracks the library slots a decided create or delete card is about (its live text).
+        for (const shape of found.items) {
+            if (shape.kind === 'decided') {
+                void lifecycleSubjectState(shape.item, DBState.db.characters ?? [])
+            }
+        }
         Promise.all(found.items.map(async (shape): Promise<Row> => {
             if (shape.kind === 'unknown') {
                 return { n: shape.n, kind: 'newer' }
@@ -69,7 +78,7 @@
             // A lifecycle card carries its own selection (a delete) or has no character (a new one), so only a field card is classified here.
             const chaId = shape.item.target.k === 'character' ? shape.item.target.id : ''
             const holder = shape.item.target.k === 'character' && read.kind === 'live' ? live.holderOf(chaId) : null
-            return { n: shape.n, kind: 'pending', read, chaId, selected: read.kind === 'live-delete' ? read.selected : holder !== null && holder.kind !== 'gone' && holder.selected }
+            return { n: shape.n, kind: 'pending', read, chaId, selected: read.kind === 'live-delete' ? read.selected : holder !== null && holder.kind !== 'gone' && holder.selected, tool: shape.item.tool }
         })).then((next) => {
             if (current) {
                 rows = next
@@ -128,6 +137,12 @@
         if (index >= 0) {
             void changeCharOrAlert('utility.irisCard', index)
         }
+    }
+
+    /** The name a store2 stub slot keeps, read live by chaId. */
+    function stubName(chaId: string): string {
+        const slot = (DBState.db.characters ?? []).find((candidate) => candidate?.chaId === chaId)
+        return typeof slot?.name === 'string' ? slot.name : ''
     }
 
     function stateText(read: IrisCardRead): string {
@@ -189,6 +204,9 @@
                 {/if}
             {:else if row.read.kind !== 'absent'}
                 <div class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
+                    {#if row.tool === IRIS_DELETE_TOOL && row.read.kind === 'not-resident'}
+                        <span class="w-full font-semibold break-words text-textcolor">{fillLang(language.iris.hybridCardDeleteTitle, { name: escapeForApproval(stubName(row.chaId), { singleLine: true }) })}</span>
+                    {/if}
                     <span>{stateText(row.read)}</span>
                     {#if row.read.kind === 'not-resident'}
                         <button
