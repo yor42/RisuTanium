@@ -71,7 +71,6 @@
         const state = rowRunState(record, {
             desktop: true,
             lanAllowed: true,
-            oauthUsable: !nodePage,
             hasKey: (slot) => {
                 if (slot.use !== 'oauth-refresh') {
                     return true

@@ -7265,7 +7265,6 @@ export const languageJapanese = {
             appOnly: "ワークスペースのサーバーは、ブラウザではなくアプリでのみ動作します。この返信ではそのツールを使用できません。",
             needsServerLan: (server: string) => `${server} はローカルネットワーク上にあります。サーバーから接続できるのは、運営者が RISU_PROXY_ALLOW_PRIVATE=1 を設定した場合のみです。`,
             keyRejected: (server: string) => `${server} に保存されているキーが受け付けられませんでした。${server} の設定でキーを確認してください。この返信ではそのツールを使用できません。`,
-            signInAppOnly: (server: string) => `${server} にはサインインが必要ですが、サインインはアプリでのみ使用できます。この返信ではそのツールを使用できません。`,
             serverChanged: (server: string) => `この返信の開始中に ${server} が変更されました。この返信ではそのツールを使用できません。`,
             timedOut: (server: string) => `${server} が 20 秒以内に応答しませんでした。`,
             declinedOnPage: (server: string) => `${server} は拒否されたため開始されませんでした。再度確認を受けるには、ワークスペースのサーバーで「再度確認」を選択してください。`,
@@ -7294,6 +7293,7 @@ export const languageJapanese = {
                 done: (server: string) => `${server} にサインインしました。`,
                 ownKey: (server: string) => `${server} はすでに独自のキーを送信するため、サインインは使用されません。`,
                 appOnly: "サインインは、ブラウザーではなくアプリでのみ使用できます。",
+                openPage: (server: string) => `${server} のサインイン ページを開きますか？`,
             },
             page: {
                 heading: "MCP サーバー",

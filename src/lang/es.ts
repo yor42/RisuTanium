@@ -7126,7 +7126,6 @@ export const languageSpanish = {
             appOnly: "Los servidores de espacio de trabajo solo funcionan en la aplicación, no en un navegador. Sus herramientas no están disponibles en esta respuesta.",
             needsServerLan: (server: string) => `${server} está en una red local. El servidor solo puede acceder a él si su operador establece RISU_PROXY_ALLOW_PRIVATE=1.`,
             keyRejected: (server: string) => `${server} no aceptó la clave guardada para él. Revisa la clave en los ajustes de ${server}. Sus herramientas no están disponibles en esta respuesta.`,
-            signInAppOnly: (server: string) => `${server} requiere iniciar sesión, algo que solo funciona en la aplicación. Sus herramientas no están disponibles en esta respuesta.`,
             serverChanged: (server: string) => `${server} cambió mientras esta respuesta se iniciaba. Sus herramientas no están disponibles en esta respuesta.`,
             timedOut: (server: string) => `${server} no respondió en 20 segundos.`,
             declinedOnPage: (server: string) => `${server} no se inició porque lo rechazaste. Para que se te pregunte de nuevo, elige "Preguntar de nuevo" en los servidores del espacio de trabajo.`,
@@ -7155,6 +7154,7 @@ export const languageSpanish = {
                 done: (server: string) => `Sesión iniciada en ${server}.`,
                 ownKey: (server: string) => `${server} ya envía su propia clave, por lo que no se usa el inicio de sesión.`,
                 appOnly: "El inicio de sesión solo funciona en la aplicación, no en un navegador.",
+                openPage: (server: string) => `¿Abrir la página de inicio de sesión de ${server}?`,
             },
             page: {
                 heading: "Servidores MCP",

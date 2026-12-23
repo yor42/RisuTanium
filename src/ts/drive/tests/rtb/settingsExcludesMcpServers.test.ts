@@ -32,6 +32,17 @@ describe('a settings-only .rtb and the MCP servers', () => {
         expect(EXCLUDED_FIELDS).toContain('utilityMcpServers')
     })
 
+    test('T9r guard: a signed-in server leaves no token or binding in the records', () => {
+        const db = realisticDb()
+        const signedIn = cloned(WRITER_SHAPED)
+        signedIn.oauth = { url: URL_CANARY, clientId: 'client-1', tokenUrl: 'https://as.invalid/token', at: 1 }
+        signedIn.secrets = [{ id: 'mcp:signed-in-1:oauth-refresh', name: 'x', key: 'REFRESH-CANARY-2625', slot: 'oauth-refresh', use: 'oauth-refresh' }]
+        Object.assign(db, { utilityMcpServers: [signedIn] })
+        const { records } = buildSettingsRecords(sourceOf(db as Database, []))
+        expect(JSON.stringify(records)).not.toContain('REFRESH-CANARY-2625')
+        expect(JSON.stringify(records)).not.toContain('as.invalid')
+    })
+
     test('T6 guard: the records built over a database with servers carry no key, URL or slot value, and the key is never read', () => {
         const db = realisticDb()
         Object.assign(db, { utilityMcpServers: [cloned(WRITER_SHAPED)] })

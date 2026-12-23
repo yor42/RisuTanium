@@ -370,13 +370,16 @@ async function readBounded(response: Response): Promise<string> {
 /**
  * The only network path of the OAuth code. It takes no slot and no bearer, builds its own headers, never logs the
  * request or the response, masks `Authorization` should anything log it, and refuses an origin the caller's rule
- * does not name. Private-network access follows the global toggle or this entry's consent for the request origin.
+ * does not name. It runs in the app and on a Node page whose server offers the library route; elsewhere it refuses
+ * `app-only` with nothing sent. In the app, private-network access follows the global toggle or this entry's consent for
+ * the request origin; on a Node page the server's own private-address rule decides and neither is read.
  */
 export function createOAuthEgress(entryId: string, seams: TransportSeams = {}): OAuthEgress {
     return {
         async request(url, init, rule) {
-            if (!(seams.isTauri ?? platformIsTauri)) {
-                throw new OAuthEgressError('app-only', 'OAuth works only in the app')
+            const tauri = seams.isTauri ?? platformIsTauri
+            if (!tauri && !(await nodeLibraryAvailable())) {
+                throw new OAuthEgressError('app-only', 'OAuth works only in the app or on a page whose server offers the library route')
             }
             let parsed: URL
             try {
@@ -407,11 +410,14 @@ export function createOAuthEgress(entryId: string, seams: TransportSeams = {}): 
                 headers['Authorization'] = `Basic ${basicCredentials(init.basic.id, init.basic.secret)}`
             }
 
+            // On a Node page the server's own rule decides private destinations; the page toggle and consent are never read.
             let allowPrivate = false
-            try {
-                allowPrivate = (await getAllowPrivate()) || await hasServerLanConsent(entryId, parsed.href)
-            } catch {
-                allowPrivate = false
+            if (tauri) {
+                try {
+                    allowPrivate = (await getAllowPrivate()) || await hasServerLanConsent(entryId, parsed.href)
+                } catch {
+                    allowPrivate = false
+                }
             }
 
             const timeout = new AbortController()

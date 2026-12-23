@@ -158,7 +158,7 @@ describe('U5 refusal text', () => {
     })
 })
 
-describe('M2-T8r oauthUsable (NM)', () => {
+describe('T5 the sign-in state of a bound row follows its refresh slot on every page', () => {
     const ctx = (over: Partial<Parameters<typeof rowRunState>[1]> = {}) => ({ desktop: true, lanAllowed: true, hasKey: () => true, ...over })
     const BOUND_URL = 'https://as.invalid/mcp'
     /** The shape a finished sign-in leaves: an oauth binding on the record's own address, the refresh slot, and no user key. */
@@ -170,28 +170,23 @@ describe('M2-T8r oauthUsable (NM)', () => {
         return record
     }
 
-    test('an OAuth-bound server needs sign-in whatever its refresh slot holds, once OAuth is unusable', () => {
-        expect(rowRunState(bound(), ctx())).toBe('signedIn')
-        expect(rowRunState(bound(), ctx({ oauthUsable: false }))).toBe('needsSignIn')
-        expect(rowRunState(bound(), ctx({ oauthUsable: true }))).toBe('signedIn')
+    test('a held refresh key reads signed-in, an empty one needs sign-in, on a Node page as in the app', () => {
+        for (const onNodePage of [false, true]) {
+            expect(rowRunState(bound(), ctx({ onNodePage })), String(onNodePage)).toBe('signedIn')
+            expect(rowRunState(bound(), ctx({ onNodePage, hasKey: () => false })), String(onNodePage)).toBe('needsSignIn')
+        }
     })
 
-    test('a server that carries its own key is not OAuth-bound: it keeps its ordinary state', () => {
+    test('a server that carries its own key keeps its ordinary state', () => {
         const own = bound()
         own.secrets = [...(own.secrets ?? []), { id: `mcp:${WRITER_SHAPED_ID}:team`, name: 'x', key: '', slot: 'team', use: 'header', header: 'X-Team' }]
-        expect(rowRunState(own, ctx({ oauthUsable: false }))).toBe('signedIn')
+        expect(rowRunState(own, ctx({ onNodePage: true }))).toBe('signedIn')
         const without = cloned(own)
         delete without.oauth
-        expect(rowRunState(without, ctx({ oauthUsable: false }))).toBe('ok')
+        expect(rowRunState(without, ctx({ onNodePage: true }))).toBe('ok')
     })
 
-    test('a binding on another address is not the bound shape', () => {
-        const moved = bound()
-        moved.http = { url: 'https://elsewhere.invalid/mcp' }
-        expect(rowRunState(moved, ctx({ oauthUsable: false }))).toBe('signedIn')
-    })
-
-    test('guard: the default context is unchanged for a record with no binding', () => {
-        expect(rowRunState(WRITER_SHAPED, ctx({ oauthUsable: false }))).toBe('ok')
+    test('guard: a record with no binding shows no sign-in state', () => {
+        expect(rowRunState(WRITER_SHAPED, ctx({ onNodePage: true }))).toBe('ok')
     })
 })

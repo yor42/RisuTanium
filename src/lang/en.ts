@@ -7283,7 +7283,6 @@ export const languageEnglish = {
             appOnly: "Workspace servers work only in the app, not in a browser. Their tools are unavailable in this reply.",
             needsServerLan: (server: string) => `${server} is on a local network. The server reaches it only when its operator sets RISU_PROXY_ALLOW_PRIVATE=1.`,
             keyRejected: (server: string) => `${server} didn't accept the key saved for it. Check the key in ${server}'s settings. Its tools are unavailable in this reply.`,
-            signInAppOnly: (server: string) => `${server} needs a sign-in, which works only in the app. Its tools are unavailable in this reply.`,
             serverChanged: (server: string) => `${server} changed while this reply was starting. Its tools are unavailable in this reply.`,
             timedOut: (server: string) => `${server} did not respond within 20 seconds.`,
             declinedOnPage: (server: string) => `${server} was not started because you declined it. To be asked again, choose "Ask again" in the workspace's servers.`,
@@ -7312,6 +7311,7 @@ export const languageEnglish = {
                 done: (server: string) => `Signed in to ${server}.`,
                 ownKey: (server: string) => `${server} already sends its own key, so sign-in is not used.`,
                 appOnly: "Sign-in works only in the app, not in a browser.",
+                openPage: (server: string) => `Open the sign-in page for ${server}?`,
             },
             page: {
                 heading: "MCP servers",

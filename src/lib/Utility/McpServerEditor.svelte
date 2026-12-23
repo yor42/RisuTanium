@@ -117,7 +117,7 @@
     }
 
     const desktop = $derived(stdioSpawnRefusal() === null)
-    // A Node page reaches servers through its own server: no program servers, no page LAN permission and no sign-in.
+    // A Node page reaches servers through its own server: no program servers and no page LAN permission; sign-in runs through that server.
     const nodePage = libraryOnNodePage()
 
     function typedValueOf(row: SlotRow): string | undefined {

@@ -296,18 +296,33 @@ describe('M2-T4 OAuth-bound servers on a Node page', () => {
         refsFromLive([id])
     }
 
-    test('an OAuth-bound server sends nothing, reads no refresh token or client secret from the vault, builds no OAuth egress, and gives the sign-in-in-the-app notice', async () => {
+    /** The token endpoint of `BINDING` as the Node server would relay it: every request of the refresh goes through `/proxy-library`. */
+    function tokenServer(answer: () => Response): { forms: string[] } {
+        const forms: string[] = []
+        setNodeLibrarySourceForTests({
+            authHeader: async () => 'auth',
+            fetch: async (_url, init) => {
+                forms.push(new TextDecoder().decode(init.body as Uint8Array))
+                return answer()
+            },
+        })
+        return { forms }
+    }
+
+    test('T4 an OAuth-bound server is listed: the refresh goes through the Node route and the send carries the new bearer', async () => {
         signedIn(ID_A)
-        h.vaultReads.length = 0
+        const { forms } = tokenServer(() => json({ access_token: 'ACCESS-1', token_type: 'Bearer', refresh_token: 'REFRESH-2' }))
         const listing = await list()
-        expect(listing.tools).toEqual([])
-        expect(keys(listing)).toEqual([`signInAppOnly:${ID_A}`])
-        expect(textOf(listing, `signInAppOnly:${ID_A}`)).toBe(language.utility.servers.signInAppOnly('Alpha'))
-        expect(rig.calls).toHaveLength(0)
-        expect(rig.keyReads).toEqual([])
-        // The bearer source reads the vault itself, not through the listing's seam: a refresh would show here.
-        expect(h.vaultReads).toEqual([])
-        expect(h.egressBuilt).toBe(0)
+        expect(listing.tools.map((entry) => entry.name)).toEqual(['a_tool'])
+        expect(keys(listing)).toEqual([])
+        expect(forms).toHaveLength(1)
+        expect(new URLSearchParams(forms[0]).get('refresh_token')).toBe('REFRESH-1')
+        expect(rig.calls.length).toBeGreaterThan(0)
+        for (const call of rig.calls) {
+            expect(call.headers.Authorization).toBe('Bearer ACCESS-1')
+        }
+        expect(h.allowPrivateReads).toBe(0)
+        expect(h.consentReads).toBe(0)
     })
 
     test('the same server with its own header key is not bound and runs with that header', async () => {
@@ -322,11 +337,12 @@ describe('M2-T4 OAuth-bound servers on a Node page', () => {
         expect(Object.keys(rig.calls[0].headers).map((name) => name.toLowerCase())).not.toContain('authorization')
     })
 
-    test('a server that answers 401 gives the same notice, since the server page cannot sign in on a Node page', async () => {
+    test('T4b a server with no key of its own that answers 401 asks for a sign-in, as in the app', async () => {
         add(ID_A, 'Alpha', { slots: [] })
         rig.handler = () => new Response('no', { status: 401 })
         const listing = await list()
-        expect(keys(listing)).toEqual([`signInAppOnly:${ID_A}`])
+        expect(keys(listing)).toEqual([`needsSignIn:${ID_A}`])
+        expect(textOf(listing, `needsSignIn:${ID_A}`)).toBe(language.utility.servers.needsSignIn('Alpha'))
     })
 
     test.each([

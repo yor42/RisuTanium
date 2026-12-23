@@ -13,17 +13,20 @@ const h = vi.hoisted(() => ({
     allow: vi.fn(async (): Promise<boolean> => false),
     fetchNative: vi.fn(),
     globalFetch: vi.fn(),
+    addFetchLog: vi.fn(() => ({ success: true, response: '' })),
 }))
 
 vi.mock('src/ts/globalApi.svelte', () => ({
     fetchNative: h.fetchNative,
     globalFetch: h.globalFetch,
+    addFetchLog: h.addFetchLog,
+    fetchLogRedactor: () => (_field: string, text: string) => text,
 }))
 vi.mock('src/ts/network/privateNetworkConsent', () => ({
     getAllowPrivate: h.allow,
 }))
 
-import { libraryNativeFetch, NativeDestinationError, untrustedGlobalFetch, untrustedNativeFetch } from '../untrustedFetch'
+import { libraryNativeFetch, NativeDestinationError, nodeLibraryFetch, setNodeLibrarySourceForTests, untrustedGlobalFetch, untrustedNativeFetch } from '../untrustedFetch'
 
 const MARKER = 'NATIVE_DESTINATION_BLOCKED (private): 192.168.1.10'
 
@@ -163,5 +166,28 @@ describe('libraryNativeFetch', () => {
         const failure = new Error('connection refused')
         h.fetchNative.mockRejectedValue(failure)
         await expect(libraryNativeFetch('https://srv.example/', { method: 'GET', headers: {}, signal: new AbortController().signal }, { allowPrivate: false })).rejects.toBe(failure)
+    })
+})
+
+describe('T8 nodeLibraryFetch and the fetch log', () => {
+    const request = (policy: { allowPrivate: boolean, log?: false }) => nodeLibraryFetch(
+        'https://srv.example/token',
+        { method: 'POST', headers: {}, body: 'grant_type=refresh_token', signal: new AbortController().signal },
+        policy,
+    )
+
+    beforeEach(() => {
+        h.addFetchLog.mockClear()
+        setNodeLibrarySourceForTests({ origin: '', authHeader: async () => 'auth', fetch: async () => new Response('{}') })
+    })
+
+    test('log false adds no log entry, so no body or token reaches the page log', async () => {
+        await request({ allowPrivate: false, log: false })
+        expect(h.addFetchLog).not.toHaveBeenCalled()
+    })
+
+    test('guard: without log false the request is logged once', async () => {
+        await request({ allowPrivate: false })
+        expect(h.addFetchLog).toHaveBeenCalledTimes(1)
     })
 })

@@ -7144,7 +7144,6 @@ export const languageGerman = {
             "appOnly": "Arbeitsbereich-Server funktionieren nur in der App, nicht im Browser. Ihre Tools sind in dieser Antwort nicht verfügbar.",
             "needsServerLan": (server: string) => `${server} befindet sich in einem lokalen Netzwerk. Der Server erreicht es nur, wenn sein Betreiber RISU_PROXY_ALLOW_PRIVATE=1 setzt.`,
             "keyRejected": (server: string) => `${server} hat den dafür gespeicherten Schlüssel nicht akzeptiert. Prüfen Sie den Schlüssel in den Einstellungen von ${server}. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
-            "signInAppOnly": (server: string) => `${server} erfordert eine Anmeldung, die nur in der App funktioniert. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
             "serverChanged": (server: string) => `${server} hat sich geändert, während diese Antwort gestartet wurde. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
             "timedOut": (server: string) => `${server} hat nicht innerhalb von 20 Sekunden geantwortet.`,
             "declinedOnPage": (server: string) => `${server} wurde nicht gestartet, weil Sie es abgelehnt haben. Um erneut gefragt zu werden, wählen Sie bei den Servern des Arbeitsbereichs "Erneut fragen".`,
@@ -7173,6 +7172,7 @@ export const languageGerman = {
                 "done": (server: string) => `Bei ${server} angemeldet.`,
                 "ownKey": (server: string) => `${server} sendet bereits einen eigenen Schlüssel, daher wird die Anmeldung nicht verwendet.`,
                 "appOnly": "Die Anmeldung funktioniert nur in der App, nicht im Browser.",
+                "openPage": (server: string) => `Anmeldeseite von ${server} öffnen?`,
             },
             "page": {
                 "heading": "MCP-Server",

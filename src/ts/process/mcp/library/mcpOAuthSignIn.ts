@@ -8,6 +8,7 @@ import { restoreInProgress } from '../../../drive/restoreInProgress'
 import { openURL } from '../../../globalApi.svelte'
 import { hasServerLanConsent } from '../../../network/mcpServerNetworkConsent'
 import { getAllowPrivate } from '../../../network/privateNetworkConsent'
+import { nodeLibraryCaps } from '../../../network/untrustedFetch'
 import { isTauri as platformIsTauri } from '../../../platform'
 import { DBState } from '../../../stores.svelte'
 import { isPlainObject } from '../../utility/workspace/workspacePolicy'
@@ -25,6 +26,11 @@ import { admitServerUrl, readServerList, vaultCarriers, type McpServerRecord } f
  * registration or reuse, the browser, the pasted return address, the code exchange and the commit through the token
  * owner. Every request goes through `createOAuthEgress`. The code verifier, the state, the code and every token live in
  * this call only; nothing here logs, and a pasted address is never kept or shown.
+ *
+ * It runs in the app and on a Node page whose server offers the library route. On a Node page the server's own
+ * private-address rule decides (`privateProxy`) and the page's toggle and consent are never read; a refused private
+ * address ends with the server-LAN notice and nothing more is sent. Off the app, one confirm precedes each opening of the
+ * provider's page.
  */
 
 export type SignInUi = {
@@ -38,7 +44,7 @@ export type SignInUi = {
 export type SignInReason =
     | SignInFailure
     | 'app-only' | 'own-key' | 'secret-unavailable' | 'not-needed' | 'declined' | 'cancelled'
-    | 'busy' | 'restoring' | 'read-only' | 'changed' | 'oversize' | 'timeout' | 'network'
+    | 'busy' | 'restoring' | 'read-only' | 'changed' | 'oversize' | 'timeout' | 'network' | 'needs-server-lan'
 
 export type SignInOutcome = { ok: true } | { ok: false, reason: SignInReason }
 
@@ -63,7 +69,8 @@ export function resetSignInForTests(): void {
     forceRegister.clear()
 }
 
-type Context = { name: string, host: string }
+/** `lanOrigin` is the admitted server's origin on a Node page, where a private-address refusal of it means the host does not allow it; '' in the app. */
+type Context = { name: string, host: string, lanOrigin: string }
 
 class Stop extends Error {
     readonly reason: SignInReason
@@ -132,6 +139,7 @@ function noticeFor(reason: SignInReason | 'done', context: Context): string | nu
         case 'no-registration':
         case 'unsupported-client': return servers.signIn.noRegistration(context.name)
         case 'endpoint-refused': return context.host === '' ? servers.signIn.failed(context.name) : servers.signIn.endpointRefused(context.name, context.host)
+        case 'needs-server-lan': return servers.needsServerLan(context.name)
         case 'wrong-address': return servers.signIn.wrongAddress
         case 'state-mismatch': return servers.signIn.stateMismatch
         case 'denied': return servers.signIn.denied(context.name)
@@ -145,17 +153,18 @@ function noticeFor(reason: SignInReason | 'done', context: Context): string | nu
 
 type Egress = ReturnType<typeof createOAuthEgress>
 
-async function call(egress: Egress, url: string, init: OAuthEgressRequest, signal: AbortSignal): Promise<OAuthEgressResult> {
+async function call(egress: Egress, url: string, init: OAuthEgressRequest, signal: AbortSignal, context: Context): Promise<OAuthEgressResult> {
     const origin = originOf(url)
     try {
         return await egress.request(url, init, { allowed: (candidate) => candidate === origin, signal })
     } catch (error) {
-        throw new Stop(egressReason(error))
+        const kind = typeof error === 'object' && error !== null && 'kind' in error ? error.kind : undefined
+        throw new Stop(kind === 'blocked-private' && context.lanOrigin !== '' && origin === context.lanOrigin ? 'needs-server-lan' : egressReason(error))
     }
 }
 
-async function getJson(egress: Egress, url: string, signal: AbortSignal): Promise<unknown> {
-    const response = await call(egress, url, { method: 'GET' }, signal)
+async function getJson(egress: Egress, url: string, signal: AbortSignal, context: Context): Promise<unknown> {
+    const response = await call(egress, url, { method: 'GET' }, signal, context)
     if (response.status !== 200) {
         throw new Stop('failed')
     }
@@ -179,7 +188,7 @@ async function discover(egress: Egress, serverUrl: string, context: Context, sig
             method: 'initialize',
             params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'RisuTanium', version: '1' } },
         },
-    }, signal)
+    }, signal, context)
     if (probe.status >= 200 && probe.status < 300) {
         throw new Stop('not-needed')
     }
@@ -201,7 +210,7 @@ async function discover(egress: Egress, serverUrl: string, context: Context, sig
         if (originOf(resourceUrl) !== serverOrigin) {
             metadataHosts.push(hostOf(resourceUrl))
         }
-        const resource = validateResourceMetadata(await getJson(egress, resourceUrl, signal), serverUrl)
+        const resource = validateResourceMetadata(await getJson(egress, resourceUrl, signal, context), serverUrl)
         if (resource.ok === false) {
             if (resource.reason === 'endpoint-refused') {
                 context.host = resource.host
@@ -221,7 +230,7 @@ async function discover(egress: Egress, serverUrl: string, context: Context, sig
     if (originOf(asUrl) !== serverOrigin) {
         metadataHosts.push(hostOf(asUrl))
     }
-    const validated = validateAsMetadata(await getJson(egress, asUrl, signal), issuer, serverUrl, originFallback)
+    const validated = validateAsMetadata(await getJson(egress, asUrl, signal, context), issuer, serverUrl, originFallback)
     if (validated.ok === false) {
         if (validated.reason === 'endpoint-refused') {
             context.host = validated.host
@@ -276,7 +285,7 @@ async function storedSecret(entryId: string): Promise<string | null> {
 }
 
 async function clientFor(
-    egress: Egress, entryId: string, start: SignInStart, metadata: AsMetadata, allowReuse: boolean, signal: AbortSignal,
+    egress: Egress, entryId: string, start: SignInStart, metadata: AsMetadata, allowReuse: boolean, signal: AbortSignal, context: Context,
 ): Promise<Client> {
     const stored = start.binding
     if (allowReuse && stored !== null && stored.url === start.httpUrl && stored.tokenUrl === metadata.tokenEndpoint && !forceRegister.has(entryId)) {
@@ -285,7 +294,7 @@ async function clientFor(
             return { clientId: stored.clientId, clientSecret: secret, authMethod: secret === '' ? 'none' : 'client_secret_post', reused: true }
         }
     }
-    const response = await call(egress, metadata.registrationEndpoint, { method: 'POST', json: registrationBody(REDIRECT) }, signal)
+    const response = await call(egress, metadata.registrationEndpoint, { method: 'POST', json: registrationBody(REDIRECT) }, signal, context)
     const registered = parseRegistration(response.status, response.text)
     if (registered.ok === false) {
         throw new Stop(registered.reason)
@@ -316,8 +325,11 @@ function stillCurrent(entryId: string, start: SignInStart): SignInReason | null 
 }
 
 async function run(entryId: string, ui: SignInUi, seams: TransportSeams, context: Context): Promise<SignInOutcome> {
-    // Step 1: guards.
-    if (!(seams.isTauri ?? platformIsTauri)) {
+    // Step 1: guards. Off the app the page needs a server that offers the library route; its answer is read before the
+    // start snapshot so nothing interleaves between the snapshot and the admission.
+    const tauri = seams.isTauri ?? platformIsTauri
+    const caps = tauri ? null : await nodeLibraryCaps()
+    if (!tauri && caps === null) {
         return { ok: false, reason: 'app-only' }
     }
     const initial = liveEntry(entryId)
@@ -336,13 +348,16 @@ async function run(entryId: string, ui: SignInUi, seams: TransportSeams, context
         httpUrl,
         binding: initial.record.oauth === undefined ? null : { ...initial.record.oauth },
     }
-    const lan = (await getAllowPrivate()) || await hasServerLanConsent(entryId, httpUrl)
+    const lan = caps !== null ? caps.privateProxy === true : (await getAllowPrivate()) || await hasServerLanConsent(entryId, httpUrl)
     const admission = admitServerUrl(httpUrl, lan)
     if (admission.ok === false) {
         context.host = hostOf(httpUrl)
-        return { ok: false, reason: 'endpoint-refused' }
+        return { ok: false, reason: caps !== null && admission.reason === 'needs-lan' ? 'needs-server-lan' : 'endpoint-refused' }
     }
     const serverUrl = admission.url
+    if (caps !== null) {
+        context.lanOrigin = originOf(serverUrl)
+    }
     const signal = new AbortController().signal
     const egress = createOAuthEgress(entryId, seams)
 
@@ -356,10 +371,10 @@ async function run(entryId: string, ui: SignInUi, seams: TransportSeams, context
     let client: Client
     let tokens: Tokens
     for (;;) {
-        client = await clientFor(egress, entryId, start, metadata, allowReuse, signal)
+        client = await clientFor(egress, entryId, start, metadata, allowReuse, signal, context)
         const pair = await pkcePair()
         const state = newState()
-        ui.open(authorizationUrl({
+        const authorization = authorizationUrl({
             endpoint: metadata.authorizationEndpoint,
             clientId: client.clientId,
             redirectUri: REDIRECT,
@@ -367,7 +382,13 @@ async function run(entryId: string, ui: SignInUi, seams: TransportSeams, context
             state,
             resource: httpUrl,
             scope: discovery.scope,
-        }))
+        })
+        // Off the app the tab opens from this confirm's click, so a pop-up blocker does not stop it. It precedes every
+        // opening, including the one after a replaced client; declining opens nothing and keeps the stored client.
+        if (!tauri && !(await ui.confirm(language.utility.servers.signIn.openPage(context.name)))) {
+            return { ok: false, reason: 'declined' }
+        }
+        ui.open(authorization)
         const pasted = await ui.askAddress(language.utility.servers.signIn.pastePrompt)
         if (pasted === null) {
             if (client.reused) {
@@ -394,7 +415,7 @@ async function run(entryId: string, ui: SignInUi, seams: TransportSeams, context
         if (client.authMethod === 'client_secret_post') {
             form.client_secret = client.clientSecret
         }
-        const response = await call(egress, metadata.tokenEndpoint, { method: 'POST', form }, signal)
+        const response = await call(egress, metadata.tokenEndpoint, { method: 'POST', form }, signal, context)
         const parsed = parseTokenResponse(response.status, response.contentType, response.text)
         if (parsed.ok === true) {
             tokens = { accessToken: parsed.accessToken, refreshToken: parsed.refreshToken, expiresIn: parsed.expiresIn }
@@ -431,7 +452,7 @@ export async function signInServer(entryId: string, ui: SignInUi = defaultUi, se
         return { ok: false, reason: 'busy' }
     }
     busy.add(entryId)
-    const context: Context = { name: rawName(entryId), host: '' }
+    const context: Context = { name: rawName(entryId), host: '', lanOrigin: '' }
     let outcome: SignInOutcome
     try {
         outcome = await run(entryId, ui, seams, context)

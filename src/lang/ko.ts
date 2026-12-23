@@ -7111,7 +7111,6 @@ export const languageKorean = {
             appOnly: "워크스페이스 서버는 브라우저가 아닌 앱에서만 작동합니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.",
             needsServerLan: (server: string) => `${server}은(는) 로컬 네트워크에 있습니다. 서버는 운영자가 RISU_PROXY_ALLOW_PRIVATE=1을 설정한 경우에만 이 서버에 접근할 수 있습니다.`,
             keyRejected: (server: string) => `${server}에 저장된 키를 허용하지 않았습니다. ${server}의 설정에서 키를 확인하세요. 이 답변에서는 해당 도구를 사용할 수 없습니다.`,
-            signInAppOnly: (server: string) => `${server}은(는) 로그인이 필요하며, 로그인은 앱에서만 가능합니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.`,
             serverChanged: (server: string) => `이 답변을 시작하는 동안 ${server}이(가) 변경되었습니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.`,
             timedOut: (server: string) => `${server}이(가) 20초 안에 응답하지 않았습니다.`,
             declinedOnPage: (server: string) => `${server}을(를) 거부했으므로 시작하지 않았습니다. 다시 확인을 받으려면 워크스페이스의 서버에서 "다시 묻기"를 선택하세요.`,
@@ -7140,6 +7139,7 @@ export const languageKorean = {
                 done: (server: string) => `${server}에 로그인했습니다.`,
                 ownKey: (server: string) => `${server}이(가) 이미 자체 키를 보내므로 로그인을 사용하지 않습니다.`,
                 appOnly: "로그인은 브라우저가 아닌 앱에서만 작동합니다.",
+                openPage: (server: string) => `${server}의 로그인 페이지를 여시겠습니까?`,
             },
             page: {
                 heading: "MCP 서버",
