@@ -225,6 +225,13 @@ const RESPONSES_ROWS: ResponsesRow[] = [
     { name: 'response.failed after text', body: textDelta('part') + rev('response.failed', { error: { code: 'server_error', message: 'boom' } }), text: JSON.stringify({ code: 'server_error', message: 'boom' }) },
     { name: 'a body ending mid-event', body: textDelta('kept') + 'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"lo', text: 'kept' },
     { name: 'CRLF, Korean and emoji', body: (textDelta('가') + textDelta('😀 end') + DONE).replace(/\n/g, '\r\n'), text: '가😀 end' },
+    { name: 'bare CR line ends', body: (textDelta('A') + textDelta('B') + DONE).replace(/\n/g, '\r'), text: 'AB' },
+    { name: 'mixed CR, CRLF and LF line ends', body: textDelta('A').replace(/\n/g, '\r') + textDelta('B').replace(/\n/g, '\r\n') + textDelta('C') + DONE, text: 'ABC' },
+    {
+        name: 'an event whose JSON spans two data lines',
+        body: textDelta('A') + 'event: response.output_text.done\ndata: {"type":"response.output_text.done",\ndata: "text":"AB"}\n\n' + DONE,
+        text: 'AB',
+    },
 ]
 
 function responsesArg(row: ResponsesRow): RequestDataArgumentExtended {
@@ -365,6 +372,9 @@ const GEMINI_ROWS: GeminiRow[] = [
     { name: 'text then a malformed complete line', body: gtext('a') + gtext('b') + 'data: {not json}\n' + gtext('c'), text: 'ab' },
     { name: 'usageMetadata', body: gline([{ text: 'x' }], { usageMetadata: GEM_USAGE }) + gtext('y'), text: 'xy' },
     { name: 'CRLF, Korean and emoji', body: (gtext('가') + gtext('😀 end')).replace(/\n/g, '\r\n'), text: '가😀 end' },
+    { name: 'bare CR line ends', body: (gtext('A') + gtext('B')).replace(/\n/g, '\r'), text: 'AB' },
+    { name: 'a JSON split over two data lines', body: gtext('A') + 'data: {"candidates":[{"content":\ndata: {"parts":[{"text":"B"}]}}]}\n\n', text: 'AB' },
+    { name: 'a JSON split over two CRLF data lines', body: (gtext('A') + 'data: {"candidates":[{"content":\ndata: {"parts":[{"text":"B"}]}}]}\n\n').replace(/\n/g, '\r\n'), text: 'AB' },
 ]
 
 /** The tokens of one text numbered by first appearance, so two runs with different generated ids compare. */
@@ -378,12 +388,12 @@ function normalisedIds(text: string): string {
     })
 }
 
-/** One chunk per complete line, then the unterminated rest. */
+/** One chunk per complete line (it ends at an LF or at a bare CR, as `replayGeminiStream` writes), then the unterminated rest. */
 function perLineChunks(body: string): Uint8Array[] {
     const bytes = encoder.encode(body)
     const cuts: number[] = []
     bytes.forEach((value, i) => {
-        if (value === 0x0A && i + 1 < bytes.length) {
+        if ((value === 0x0A || (value === 0x0D && bytes[i + 1] !== 0x0A)) && i + 1 < bytes.length) {
             cuts.push(i + 1)
         }
     })

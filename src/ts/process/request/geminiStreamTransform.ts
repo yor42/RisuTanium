@@ -7,6 +7,7 @@ import type { InlaySignature } from '../files/inlays'
 import { extractJSON } from '../templates/jsonSchema'
 import { FINISH_REASON_KEY, finishReasonOf } from './finishReason'
 import type { StreamResponseChunk } from './request'
+import { LINE_END, lastLineEnd } from './streamLines'
 
 /**
  * What a Gemini stream is read with besides its bytes: the JSON extraction and the thought display the request was built
@@ -84,96 +85,116 @@ export function initGeminiStreamState(state?: {[key:string]:string}): {[key:stri
     return state;
 }
 
+/** What one stream line is: not a data line, a `[DONE]` line, or a data line with its trimmed payload. */
+export type GeminiLineKind = { kind: 'other' } | { kind: 'done' } | { kind: 'data', payload: string }
+
 /**
- * Applies one complete or incomplete SSE line to `readed`. Returns true for a `[DONE]` line, which ends the
- * stream; a malformed line throws, as `JSON.parse` does. A signature that becomes a token is handed to `onSignature`
- * right before its token is appended; the reader itself writes nothing.
+ * Classifies one SSE line. One optional space follows `data:`; a trailing CR is removed by the trim. A bare `data:` is not
+ * yet a data line: it is what a read cut right after the colon leaves in the tail, and it must not suppress that read's
+ * emission.
  */
-export function applyGeminiLine(
-    line:string,
+export function classifyGeminiLine(line:string):GeminiLineKind {
+    const bare = line === 'data:' || line === 'data:\r';
+    if (line.startsWith('data:') && !bare) {
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') return { kind: 'done' };
+        return { kind: 'data', payload };
+    }
+    return { kind: 'other' };
+}
+
+/** The parts of a parsed Gemini data line that the reader uses. */
+export interface GeminiStreamData {
+    candidates?: { content?: { parts?: GeminiStreamPart[] }, finishReason?: unknown }[]
+    usageMetadata?: object
+    modelStatus?: object
+}
+
+interface GeminiStreamPart {
+    text?: string
+    thought?: boolean
+    thoughtSignature?: string
+    functionCall?: { name: string, args?: unknown }
+}
+
+/**
+ * Applies one parsed data line to `readed`. A signature that becomes a token is handed to `onSignature` right before its
+ * token is appended; the reader itself writes nothing. Malformed content throws.
+ */
+export function applyGeminiData(
+    jsonData:GeminiStreamData,
     readed:{[key:string]:string},
     sig:GeminiSignatureRule,
     onSignature?:(record:GeminiSignatureRecord) => void
-):boolean {
-    // One optional space follows `data:`; a trailing CR is removed by the trim. A bare `data:` is not yet a data line: it
-    // is what a read cut right after the colon leaves in the tail, and it must not suppress that read's emission.
-    const bare = line === 'data:' || line === 'data:\r';
-    if (line.startsWith('data:') && !bare) {
-        const dataStr = line.slice(5).trim();
-        if (dataStr === '[DONE]') return true;
-
-        const jsonData = JSON.parse(dataStr);
-
-        if (jsonData.candidates?.[0]?.content?.parts) {
-            const parts = jsonData.candidates[0].content.parts;
-            for (const part of parts) {
-                if (part.text) {
-                    readed["__thoughts"] += readed["__last_thought"];
-                    readed["__last_thought"] = "";
-                    if (part.thought){
-                        readed["__last_thought"] = part.text;
-                    }
-                    else {
-                        readed["0"] += part.text;
-                    }
-                    if (part.thoughtSignature) {
-                        readed["__sign_text"] = part.thoughtSignature;
-                        if(sig.saveSignatures){
-                            const sigId = v4()
-                            onSignature?.({
-                                id: sigId,
-                                signature: {
-                                    source: sig.signatureSource,
-                                    sourceFormat: sig.signatureFormat,
-                                    signatures: [{
-                                        type: 'text',
-                                        content: part.text,
-                                    }]
-                                }
-                            })
-                            readed["0"] += `{{inlayeddata::${sigId}}}`;
-                        }
+):void {
+    if (jsonData.candidates?.[0]?.content?.parts) {
+        const parts = jsonData.candidates[0].content.parts;
+        for (const part of parts) {
+            if (part.text) {
+                readed["__thoughts"] += readed["__last_thought"];
+                readed["__last_thought"] = "";
+                if (part.thought){
+                    readed["__last_thought"] = part.text;
+                }
+                else {
+                    readed["0"] += part.text;
+                }
+                if (part.thoughtSignature) {
+                    readed["__sign_text"] = part.thoughtSignature;
+                    if(sig.saveSignatures){
+                        const sigId = v4()
+                        onSignature?.({
+                            id: sigId,
+                            signature: {
+                                source: sig.signatureSource,
+                                sourceFormat: sig.signatureFormat,
+                                signatures: [{
+                                    type: 'text',
+                                    content: part.text,
+                                }]
+                            }
+                        })
+                        readed["0"] += `{{inlayeddata::${sigId}}}`;
                     }
                 }
-                if (part.functionCall) {
-                    const toolCallsData = JSON.parse(readed["__tool_calls"]);
-                    toolCallsData.push(part.functionCall);
-                    readed["__tool_calls"] = JSON.stringify(toolCallsData);
-                    if(part.thoughtSignature){
-                        readed["__sign_function"] = part.thoughtSignature;
-                        const sigId = v4()
+            }
+            if (part.functionCall) {
+                const toolCallsData = JSON.parse(readed["__tool_calls"]);
+                toolCallsData.push(part.functionCall);
+                readed["__tool_calls"] = JSON.stringify(toolCallsData);
+                if(part.thoughtSignature){
+                    readed["__sign_function"] = part.thoughtSignature;
+                    const sigId = v4()
 
-                        if(sig.saveSignatures){
-                            onSignature?.({
-                                id: sigId,
-                                signature: {
-                                    source: sig.signatureSource,
-                                    sourceFormat: sig.signatureFormat,
-                                    signatures: [{
-                                        type: 'function',
-                                        content: `${part.functionCall.name}(${JSON.stringify(part.functionCall.args)})`,
-                                    }]
-                                }
-                            })
-                            readed["0"] += `{{inlayeddata::${sigId}}}`;
-                        }
+                    if(sig.saveSignatures){
+                        onSignature?.({
+                            id: sigId,
+                            signature: {
+                                source: sig.signatureSource,
+                                sourceFormat: sig.signatureFormat,
+                                signatures: [{
+                                    type: 'function',
+                                    content: `${part.functionCall.name}(${JSON.stringify(part.functionCall.args)})`,
+                                }]
+                            }
+                        })
+                        readed["0"] += `{{inlayeddata::${sigId}}}`;
                     }
                 }
             }
         }
-
-        if(jsonData.usageMetadata){
-            readed['__usageMetadata'] = JSON.stringify(jsonData.usageMetadata)
-        }
-        if(jsonData.modelStatus){
-            readed['__modelStatus'] = JSON.stringify(jsonData.modelStatus)
-        }
-        const finishReason = finishReasonOf(jsonData.candidates?.[0]?.finishReason)
-        if(finishReason !== undefined){
-            readed[FINISH_REASON_KEY] = finishReason
-        }
     }
-    return false
+
+    if(jsonData.usageMetadata){
+        readed['__usageMetadata'] = JSON.stringify(jsonData.usageMetadata)
+    }
+    if(jsonData.modelStatus){
+        readed['__modelStatus'] = JSON.stringify(jsonData.modelStatus)
+    }
+    const finishReason = finishReasonOf(jsonData.candidates?.[0]?.finishReason)
+    if(finishReason !== undefined){
+        readed[FINISH_REASON_KEY] = finishReason
+    }
 }
 
 /** What the Gemini stream transform reports to its caller besides the emissions. */
@@ -183,6 +204,52 @@ export interface GeminiStreamIo {
     onSignature?: (record: GeminiSignatureRecord) => void
 }
 
+/** The unparsed `data:` payload a stream holds: at most one, joined by newline with the next data line. */
+type HeldLine = { payload: string | null }
+
+/**
+ * Folds one line into `readed`. Returns 'end' when the stream ends there: a `[DONE]` line, a held line that still fails to
+ * parse when the next data line is joined to it, a blank line while a line is held, or a throw while applying a parsed line.
+ * A data line that does not parse alone is held, and the caller decides what a held line means.
+ */
+function readGeminiLine(
+    line:string,
+    readed:{[key:string]:string},
+    sig:GeminiSignatureRule,
+    held:HeldLine,
+    onSignature?:(record:GeminiSignatureRecord) => void,
+):'end'|'line' {
+    const classified = classifyGeminiLine(line);
+    if (classified.kind === 'done') return 'end';
+    if (classified.kind === 'other') {
+        if (held.payload !== null && (line === '' || line === '\r')) return 'end';
+        return 'line';
+    }
+    let jsonData:GeminiStreamData;
+    if (held.payload !== null) {
+        try {
+            jsonData = JSON.parse(held.payload + '\n' + classified.payload);
+        } catch (error) {
+            return 'end';
+        }
+        held.payload = null;
+    }
+    else {
+        try {
+            jsonData = JSON.parse(classified.payload);
+        } catch (error) {
+            held.payload = classified.payload;
+            return 'line';
+        }
+    }
+    try {
+        applyGeminiData(jsonData, readed, sig, onSignature);
+    } catch (error) {
+        return 'end';
+    }
+    return 'line';
+}
+
 export function geminiStreamTransform(
     rule: GeminiSignatureRule,
     io: GeminiStreamIo,
@@ -190,8 +257,10 @@ export function geminiStreamTransform(
     // Only the incomplete last line is kept between reads: each complete line is folded into `committed`
     // once, and the tail is applied to a copy so it never changes what later reads see.
     let carry = '';
-    // A committed `[DONE]` or malformed line ends all emission for good.
+    // A committed `[DONE]`, a failed join, a blank line while a line is held or a throw while applying ends all emission
+    // for good.
     let halted = false;
+    const held:HeldLine = { payload: null };
     const committed = initGeminiStreamState();
     // One decoder per stream, so a character split across chunks is joined instead of replaced.
     const decoder = new TextDecoder();
@@ -199,27 +268,25 @@ export function geminiStreamTransform(
         transform(chunk, control) {
             if (halted) return;
             carry += decoder.decode(chunk, {stream: true});
-            const lastBreak = carry.lastIndexOf('\n');
-            if (lastBreak >= 0) {
-                const complete = carry.slice(0, lastBreak).split('\n');
-                carry = carry.slice(lastBreak + 1);
-                try {
-                    for (const line of complete) {
-                        if (applyGeminiLine(line, committed, rule, io.onSignature)) {
-                            halted = true;
-                            return;
-                        }
+            const lineEnd = lastLineEnd(carry);
+            if (lineEnd) {
+                const complete = carry.slice(0, lineEnd.termStart).split(LINE_END);
+                carry = carry.slice(lineEnd.end);
+                for (const line of complete) {
+                    if (readGeminiLine(line, committed, rule, held, io.onSignature) === 'end') {
+                        halted = true;
+                        return;
                     }
-                } catch (error) {
-                    halted = true;
-                    return;
                 }
             }
 
-            // The enqueued object is fresh: `wrapToolStream` mutates what it receives.
+            // The enqueued object is fresh: `wrapToolStream` mutates what it receives. A read that leaves a line held
+            // enqueues nothing.
             const readed = {...committed};
+            const tailHeld:HeldLine = { payload: held.payload };
             try {
-                if (applyGeminiLine(carry, readed, rule, io.onSignature)) return;
+                if (carry !== '' && readGeminiLine(carry, readed, rule, tailHeld, io.onSignature) === 'end') return;
+                if (tailHeld.payload !== null) return;
                 control.enqueue(readed)
             } catch (error) {
 
@@ -227,6 +294,12 @@ export function geminiStreamTransform(
         },
         flush() {
             carry += decoder.decode();
+            // A carry that is a line plus the held-back CR is a complete line now that no byte can follow. It is committed
+            // without `onSignature`: the last read's tail copy already saved the signature of its token.
+            const lineEnd = halted ? null : lastLineEnd(carry, true);
+            if (lineEnd) {
+                readGeminiLine(carry.slice(0, lineEnd.termStart), committed, rule, held);
+            }
             // The cumulative usage of the committed lines only, parsed once.
             const rawUsage = committed['__usageMetadata']
             if(rawUsage){
