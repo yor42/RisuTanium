@@ -16,6 +16,7 @@ import { describe, expect, test } from 'vitest'
 const UTILITY_DIR = resolve(__dirname, '..')
 const OWNER_PATH = resolve(UTILITY_DIR, 'utilityConversation.svelte.ts')
 const SCOPE_PATH = resolve(UTILITY_DIR, 'turnScope.ts')
+const RUN_SCOPE_PATH = resolve(UTILITY_DIR, 'runScope.ts')
 
 /** Block comments, and `//` comments that start a line, so a doc comment naming a writer neither trips nor satisfies a rule. */
 function stripComments(source: string): string {
@@ -56,6 +57,13 @@ describe('S0: the turn scope has one writer', () => {
         const owner = stripComments(readFileSync(OWNER_PATH, 'utf8'))
 
         expect(writers(owner).map((writer) => writer.text)).toEqual([])
+    })
+
+    test('runScope.ts, which resolves and assembles a scope, assigns no loop field (the row skips while the file is absent)', () => {
+        if (!existsSync(RUN_SCOPE_PATH)) {
+            return
+        }
+        expect(writers(stripComments(readFileSync(RUN_SCOPE_PATH, 'utf8'))).map((writer) => writer.text)).toEqual([])
     })
 
     test('in turnScope.ts every such assignment is inside a synchronous applyTurnScope', () => {

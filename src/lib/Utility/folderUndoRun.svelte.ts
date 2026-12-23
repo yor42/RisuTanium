@@ -2,6 +2,7 @@ import { conflictView, executeLines, grantExecuteLines, grantOpenFailureLine, gr
 import type { FolderUndoScope, FolderUndoTicket } from 'src/ts/process/mcp/folder/folderUndo'
 import type { FolderRunOpened, GrantSubject } from 'src/ts/process/mcp/folder/folderGrants'
 import type { FolderResult } from 'src/ts/process/mcp/folder/folderBackend'
+import { nodeWorkspaceScopeKey } from 'src/ts/process/utility/nodeWorkspace/nodeWorkspaceAddress'
 
 /**
  * The run store of the folder undo surfaces: the lazily loaded engine modules, the Q7 rule (no undo starts while a reply in
@@ -53,7 +54,12 @@ export function folderUndoBlocked(ws: string): boolean {
         return true
     }
     const conversation = modules.conv.utilityConversation
-    return conversation.runId !== null && conversation.workspaceId === ws
+    if (conversation.runId === null) {
+        return false
+    }
+    // A run bound to an assistant works in that assistant's server folder, whose scope is the assistant's own.
+    const scope = conversation.assistantId === null ? null : nodeWorkspaceScopeKey(conversation.assistantId)
+    return conversation.workspaceId === ws || (scope !== null && scope === ws)
 }
 
 /**

@@ -2,11 +2,12 @@
 /**
  * The real folder in a Utility or Hybrid send (`runSend`, #1269 T6-2b, #1919): the run owner resolves the folder from device
  * consent and the native root check, offers the folder tools to a run of either mode whose workspace has a usable folder, and
- * shows one toast when a bound folder cannot be found.
+ * shows one toast when a bound folder cannot be found. On a Node page the owner also wires the assistant's folder on the server.
  *
  * Real: the conversation engine, `runSend`, `advertisedFor`, the folder consent over an in-memory byte store, the folder
  * backend and the gate, with the folder commands answered at the invoke wire (native reply shapes and codes).
- * MOCKED: the model request, the workspace-server listing, the toast, the byte store.
+ * MOCKED: the model request, the workspace-server listing, the toast, the byte store, the Node run-folder seam
+ * (`resolveNodeRunFolder`).
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
@@ -18,6 +19,7 @@ const h = vi.hoisted(() => ({
     parked: false,
     stopped: false,
     approve: null as null | (() => void),
+    node: vi.fn(),
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
@@ -41,6 +43,8 @@ vi.mock('../../mcp/toolApproval', async (importOriginal) => ({
         return 'once' as const
     }),
 }))
+// The assistant's server folder is resolved by this seam on a Node page; its own rows are in nodeFolderBackendServer and folderConsentNode.
+vi.mock('../nodeWorkspace/nodeWorkspace', () => ({ resolveNodeRunFolder: h.node }))
 vi.mock('../runServerTools', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../runServerTools')>()),
     listWorkspaceServerTools: async () => ({ tools: [], notices: [] }),
@@ -59,7 +63,8 @@ import { authorizeToolCall } from '../../mcp/toolAuthorize'
 import { WORKSPACE_TOOLS } from '../../mcp/workspaceclient'
 import { advertisedToolKey, refusedToolContent, type ToolLoopState } from '../../request/toolLoop'
 import { setWorkspaceFolderLabel } from '../workspace/workspaceConfig'
-import { newUtilityConversation, resolveRunFolder, sendUtility, setUtilityWorkspace, stopUtility, utilityConversation } from '../utilityConversation.svelte'
+import { createAssistant } from '../assistants/assistantStore'
+import { newUtilityConversation, resolveRunFolder, sendUtility, setUtilityAssistant, setUtilityWorkspace, stopUtility, utilityConversation } from '../utilityConversation.svelte'
 import { expectScopedRequests } from './requestScopeCheck'
 
 type Sent = {
@@ -111,6 +116,8 @@ beforeEach(async () => {
     h.parked = false
     h.stopped = false
     h.approve = null
+    h.node.mockReset()
+    h.node.mockResolvedValue({ kind: 'unavailable' })
     atRequest = []
     h.request.mockImplementation(async (request: Sent) => {
         atRequest.push({ folder: request.toolLoop?.folder, advertised: request.toolLoop?.advertised })
@@ -434,5 +441,72 @@ describe('T7d a folder write approved after the page can no longer save', () => 
         expect(content).toEqual([{ type: 'text', text: 'Stopped before folder_write ran.' }])
         expect(utilityConversation.steps.map((step) => step.outcome)).toEqual(['stopped'])
         expect(utilityConversation.turns.at(-1)).toMatchObject({ state: 'failed', error: 'This tab can no longer save, so the reply was stopped.' })
+    })
+})
+
+describe('W2-T26 the run owner wires the assistant folder', () => {
+    const nodeFolderOf = (id: string, policy: string | null) => ({ workspaceId: `assistant:${id}`, canon: `node-workspace:${id}`, policyWorkspaceId: policy })
+
+    async function boundAssistant(): Promise<string> {
+        const made = createAssistant({ presetId: 'p1', name: 'Ann' })
+        if (!made.ok) {
+            throw new Error('the assistant was not created')
+        }
+        expect(setUtilityAssistant(made.id)).toBe(true)
+        return made.id
+    }
+
+    beforeEach(() => {
+        h.node.mockReset()
+        h.node.mockImplementation(async (id: string, policy: string | null) => ({ kind: 'bound', folder: nodeFolderOf(id, policy) }))
+    })
+
+    test('(NR) a run of an assistant with no workspace is offered the folder tools and holds the assistant folder with no policy workspace', async () => {
+        const id = await boundAssistant()
+
+        await sendUtility('p1', 'go')
+
+        expect(h.node).toHaveBeenCalledWith(id, null)
+        expect(folderTools()).toEqual(expect.arrayContaining(FOLDER_NAMES))
+        expect(atRequest[0].folder).toEqual(nodeFolderOf(id, null))
+        expect(atRequest[0].advertised?.has(advertisedToolKey('folder_write', 'internal:folder'))).toBe(true)
+    })
+
+    test('(NR) a run of an assistant in workspace w1 with no folder of its own holds the assistant folder, judged by w1', async () => {
+        const id = await boundAssistant()
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(h.node).toHaveBeenCalledWith(id, 'w1')
+        expect(folderTools()).toEqual(expect.arrayContaining(FOLDER_NAMES))
+        expect(atRequest[0].folder).toEqual(nodeFolderOf(id, 'w1'))
+    })
+
+    test('(NR) a run with no assistant never looks up an assistant folder', async () => {
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(h.node).not.toHaveBeenCalled()
+        expect(folderTools()).toEqual([])
+    })
+
+    test('(NR) an assistant folder that cannot be reached gives one toast and no folder tools; an off switch gives neither', async () => {
+        await boundAssistant()
+        h.node.mockResolvedValue({ kind: 'missing' })
+
+        await sendUtility('p1', 'go')
+
+        expect(h.toast).toHaveBeenCalledTimes(1)
+        expect(h.toast).toHaveBeenCalledWith(language.utility.folderNotFoundNotice)
+        expect(folderTools()).toEqual([])
+        expect(atRequest[0].folder).toBeUndefined()
+
+        h.toast.mockClear()
+        h.node.mockResolvedValue({ kind: 'off' })
+        await sendUtility('p1', 'again')
+        expect(h.toast).not.toHaveBeenCalled()
+        expect(folderTools(1)).toEqual([])
     })
 })

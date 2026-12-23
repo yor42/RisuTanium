@@ -157,6 +157,16 @@ export type ToolLoopFolder = {
     readonly workspaceId: string
     /** The consented canonical root of the folder. Held in memory only; never stored, audited or shown. */
     readonly canon: string
+    /**
+     * The workspace whose deny rules and hooks judge this folder's calls, when that is not the folder's own workspaceId: an assistant's
+     * server folder is judged by the run's virtual workspace, or by none (null). Absent means workspaceId.
+     */
+    readonly policyWorkspaceId?: string | null
+}
+
+/** The workspace id whose policy view judges a folder's calls: its own unless policyWorkspaceId says otherwise; undefined for none. */
+export function folderPolicyWorkspaceIdOf(folder: ToolLoopFolder): string | undefined {
+    return folder.policyWorkspaceId === undefined ? folder.workspaceId : folder.policyWorkspaceId ?? undefined
 }
 
 /** One folder a run holds a grant for. The handle is held in memory only; never stored, audited or shown. */

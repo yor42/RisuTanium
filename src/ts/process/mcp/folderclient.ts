@@ -2,7 +2,7 @@ import { language } from "src/lang";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import type { RunSubject } from "../chatOrigin";
-import { denyListedToolContent, refusedToolContent, tagStepResult, type StepTag, type ToolLoopState, type ToolStepUndo } from "../request/toolLoop";
+import { denyListedToolContent, folderPolicyWorkspaceIdOf, refusedToolContent, tagStepResult, type StepTag, type ToolLoopState, type ToolStepUndo } from "../request/toolLoop";
 import { decodeWorkspaceBytes } from "../utility/workspace/textGuard";
 import { filterDeniedPaths, getWorkspacePolicyView, type WorkspacePolicyView } from "../utility/workspace/workspacePolicy";
 import { createFolderBackend, type FolderCode, type FolderListEntry, type FolderWalkEntry } from "./folder/folderBackend";
@@ -272,7 +272,11 @@ function pathRulesExist(view: WorkspacePolicyView): boolean {
  * A grant has no workspace, and a view of no workspace denies everything, so a grant must never reach the policy store.
  */
 function folderDenyViewOf(target: FolderTarget): WorkspacePolicyView | null {
-    return target.kind === 'root' ? getWorkspacePolicyView(target.folder.workspaceId) : null;
+    if (target.kind !== 'root') {
+        return null;
+    }
+    const policyId = folderPolicyWorkspaceIdOf(target.folder);
+    return policyId === undefined ? null : getWorkspacePolicyView(policyId);
 }
 
 async function listTool(target: FolderTarget, name: string, args: unknown): Promise<RPCToolCallContent[]> {

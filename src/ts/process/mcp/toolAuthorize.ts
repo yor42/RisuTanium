@@ -23,6 +23,7 @@ import { recordApproval } from './risuaccess/approvalBinding'
 import { allowanceKey, grantAllowance, hasAllowance, type AllowanceKey } from './toolAllowance.svelte'
 import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, NO_APPROVAL_SLOT, slotEligible, snapshotArgs } from './approvalSlot'
 import { raceAbort } from '../abortRace'
+import { nodeTierOpen } from '../utility/nodeWorkspace/nodeWorkspaceAddress'
 
 /** What an authorization needs to know about the call. */
 export type ToolCallInfo = {
@@ -676,7 +677,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         }
     }
     if(tier !== null) {
-        const row = await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined)
+        // A scope the server owns holds no stored tier row, so a planted row is neither read nor honoured.
+        const row = nodeTierOpen(tier.ws) ? await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined) : 'none'
         if(row === 'stale') {
             // A stored row that is not honoured for this folder is reported once per launch.
             try {
@@ -812,7 +814,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             action: [],
             instructionTarget: cap === 'instruction-write',
             replacement: null,
-            offerAlways: offers && toolGrantsOffered(),
+            offerAlways: offers && nodeTierOpen(tier.ws) && toolGrantsOffered(),
             folder: folderPlan.card,
             ...(offers && tier !== null ? { offerRun: true, runClass: tier.slot, changeLimit: tierLimit } : {}),
             ...(tierSpent ? { capReached: tierLimit } : {}),
