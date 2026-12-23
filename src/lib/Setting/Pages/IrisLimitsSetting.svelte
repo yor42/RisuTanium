@@ -92,13 +92,15 @@
             inputmode="numeric"
             min={IRIS_TOOL_ROUNDS_MIN}
             max={higher ? IRIS_TOOL_ROUNDS_MAX : IRIS_TOOL_ROUNDS_DEFAULT}
-            class="min-h-11 w-40 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+            class="min-h-11 w-24 rounded-md border border-darkborderc bg-transparent px-4 py-2 tabular-nums text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
             value={rounds}
+            aria-invalid={roundsRefusal !== undefined}
+            aria-describedby={roundsRefusal !== undefined ? "iris-tool-rounds-refusal" : undefined}
             data-testid="iris-tool-rounds-input"
             onchange={(event) => changeRounds(event.currentTarget)}
         />
         {#if roundsRefusal !== undefined}
-            <span class="text-sm text-draculared" role="alert" data-testid="iris-tool-rounds-refusal">{refusalText(roundsRefusal, IRIS_TOOL_ROUNDS_MIN, IRIS_TOOL_ROUNDS_MAX, IRIS_TOOL_ROUNDS_DEFAULT)}</span>
+            <span class="text-sm text-draculared" id="iris-tool-rounds-refusal" role="alert" data-testid="iris-tool-rounds-refusal">{refusalText(roundsRefusal, IRIS_TOOL_ROUNDS_MIN, IRIS_TOOL_ROUNDS_MAX, IRIS_TOOL_ROUNDS_DEFAULT)}</span>
         {/if}
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -109,13 +111,15 @@
             inputmode="numeric"
             min={IRIS_CARD_LIMIT_MIN}
             max={higher ? IRIS_CARD_LIMIT_MAX : IRIS_CARD_LIMIT_DEFAULT}
-            class="min-h-11 w-40 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+            class="min-h-11 w-24 rounded-md border border-darkborderc bg-transparent px-4 py-2 tabular-nums text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
             value={cards}
+            aria-invalid={cardsRefusal !== undefined}
+            aria-describedby={cardsRefusal !== undefined ? "iris-card-limit-refusal" : undefined}
             data-testid="iris-card-limit-input"
             onchange={(event) => changeCards(event.currentTarget)}
         />
         {#if cardsRefusal !== undefined}
-            <span class="text-sm text-draculared" role="alert" data-testid="iris-card-limit-refusal">{refusalText(cardsRefusal, IRIS_CARD_LIMIT_MIN, IRIS_CARD_LIMIT_MAX, IRIS_CARD_LIMIT_DEFAULT)}</span>
+            <span class="text-sm text-draculared" id="iris-card-limit-refusal" role="alert" data-testid="iris-card-limit-refusal">{refusalText(cardsRefusal, IRIS_CARD_LIMIT_MIN, IRIS_CARD_LIMIT_MAX, IRIS_CARD_LIMIT_DEFAULT)}</span>
         {/if}
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -126,13 +130,15 @@
             inputmode="numeric"
             min={IRIS_PENDING_LIMIT_MIN}
             max={higher ? IRIS_PENDING_LIMIT_MAX : IRIS_PENDING_LIMIT_DEFAULT}
-            class="min-h-11 w-40 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+            class="min-h-11 w-24 rounded-md border border-darkborderc bg-transparent px-4 py-2 tabular-nums text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
             value={deletes}
+            aria-invalid={deletesRefusal !== undefined}
+            aria-describedby={deletesRefusal !== undefined ? "iris-delete-limit-refusal" : undefined}
             data-testid="iris-delete-limit-input"
             onchange={(event) => changeDeletes(event.currentTarget)}
         />
         {#if deletesRefusal !== undefined}
-            <span class="text-sm text-draculared" role="alert" data-testid="iris-delete-limit-refusal">{refusalText(deletesRefusal, IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT)}</span>
+            <span class="text-sm text-draculared" id="iris-delete-limit-refusal" role="alert" data-testid="iris-delete-limit-refusal">{refusalText(deletesRefusal, IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT)}</span>
         {/if}
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -143,13 +149,15 @@
             inputmode="numeric"
             min={IRIS_PENDING_LIMIT_MIN}
             max={higher ? IRIS_PENDING_LIMIT_MAX : IRIS_PENDING_LIMIT_DEFAULT}
-            class="min-h-11 w-40 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+            class="min-h-11 w-24 rounded-md border border-darkborderc bg-transparent px-4 py-2 tabular-nums text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
             value={creates}
+            aria-invalid={createsRefusal !== undefined}
+            aria-describedby={createsRefusal !== undefined ? "iris-create-limit-refusal" : undefined}
             data-testid="iris-create-limit-input"
             onchange={(event) => changeCreates(event.currentTarget)}
         />
         {#if createsRefusal !== undefined}
-            <span class="text-sm text-draculared" role="alert" data-testid="iris-create-limit-refusal">{refusalText(createsRefusal, IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT)}</span>
+            <span class="text-sm text-draculared" id="iris-create-limit-refusal" role="alert" data-testid="iris-create-limit-refusal">{refusalText(createsRefusal, IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT)}</span>
         {/if}
     </div>
 </section>

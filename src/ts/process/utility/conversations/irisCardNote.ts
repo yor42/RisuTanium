@@ -3,6 +3,7 @@ import { fillLang } from 'src/lang/fill'
 import { DBState } from '../../../stores.svelte'
 import { IRIS_PROPOSAL_FIELDS, irisFieldLabel, type IrisProposalArg } from '../../../iris/irisProposal'
 import { noteName } from '../../../iris/irisListProposal'
+import { lifecycleSubjectState } from '../../../iris/irisLifecycleState'
 import { getSavedConversation } from './conversationStore'
 import { IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, readIrisCardShapes, type DecidedIrisItem } from './irisCards'
 
@@ -80,7 +81,14 @@ function lifecycleOutcomeText(item: DecidedIrisItem): string | null {
     const created = typeof item.parts.created === 'string' ? item.parts.created : ''
     const name = item.tool === IRIS_CREATE_TOOL ? nameOf(created) : item.target.k === 'character' ? nameOf(item.target.id) : noteName('', language.iris.scriptUnnamed)
     switch (item.outcome) {
-        case 'applied': return fillLang(item.tool === IRIS_CREATE_TOOL ? language.iris.noteCreated : language.iris.noteDeleted, { name })
+        case 'applied': {
+            // The live library state of the subject, so an Undo or a manual trash or restore shows without a stored change.
+            const state = lifecycleSubjectState(item, DBState.db.characters ?? [])
+            if (item.tool === IRIS_CREATE_TOOL) {
+                return fillLang(state === 'trashed' ? language.iris.noteCreateTrashed : language.iris.noteCreated, { name })
+            }
+            return fillLang(state === 'listed' ? language.iris.noteDeleteRestored : language.iris.noteDeleted, { name })
+        }
         case 'discarded': return item.tool === IRIS_CREATE_TOOL ? language.iris.noteCreateDiscarded : fillLang(language.iris.noteDeleteDiscarded, { name })
         case 'stale':
         case 'partial':
