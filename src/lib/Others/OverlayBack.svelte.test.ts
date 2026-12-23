@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
 /**
- * Android Back on six App-level overlays (bookmark list, easy panel, popup editor, loadout modal,
- * Iris, custom sidebar config) does what each surface's own close control does. (R) = regression
+ * Android Back on five App-level overlays (bookmark list, easy panel, popup editor, loadout modal,
+ * custom sidebar config) does what each surface's own close control does. (R) = regression
  * reproducer: fails on a base without the Back handler (the surface stays open and the quit
  * warning shows); (G) = guard that may pass before and after. The reproducers import only modules
  * that exist on the pre-fix base.
@@ -25,7 +25,6 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     const easyPanel = $state({ open: false })
     const popUpEditor = $state({ open: false, value: '', mode: 'default', language: '' })
     const loadout = $state({ open: false })
-    const iris = $state({ open: false, view: 'novel' })
     const customSideBar = $state({ open: false })
     return {
         DBState: state,
@@ -36,7 +35,6 @@ vi.mock(import('src/ts/stores.svelte'), () => {
         easyPanelStore: easyPanel,
         popUpEditorStore: popUpEditor,
         loadoutModalStore: loadout,
-        irisStore: iris,
         selIdState: { selId: -1 },
         customSideBarConfigDialogStore: customSideBar,
         alertStore: writable({ type: 'none', msg: '' }),
@@ -91,7 +89,6 @@ vi.mock('src/ts/process/request/request', () => ({ requestChatData: vi.fn() }))
 vi.mock('src/ts/process/mcp/risuaccess', () => ({
     RisuAccessClient: class { async getToolList() { return [] } },
 }))
-vi.mock('src/ts/iris', () => ({ getIrisSystemPrompt: vi.fn(async () => 'system') }))
 vi.mock('src/ts/setting/utils', () => ({
     getFullSettingsData: () => [],
     getLabel: (item: { id: string }) => item.id,
@@ -105,7 +102,6 @@ import {
     bookmarkListOpen,
     customSideBarConfigDialogStore,
     easyPanelStore,
-    irisStore,
     loadoutModalStore,
     popUpEditorStore,
 } from 'src/ts/stores.svelte'
@@ -114,7 +110,6 @@ import BookmarkList from './BookmarkList.svelte'
 import EasyPanel from './ProTools/EasyPanel.svelte'
 import PopupEditor from './PopupEditor.svelte'
 import LoadoutModal from './LoadoutModal.svelte'
-import IrisModal from './IrisModal.svelte'
 import CustomSidebarConfig from './CustomSidebarConfig.svelte'
 
 // happy-dom has no Web Animations API; Svelte transitions call `element.animate`. The stub reports
@@ -180,13 +175,7 @@ const surfaces: Surface[] = [
         isOpen: () => loadoutModalStore.open,
         clickX: (target) => buttonWhere(target, (b) => b.getAttribute('aria-label') === language.uiCommon.close).click(),
     },
-    {
-        name: 'Iris',
-        component: IrisModal as Component,
-        open: () => { irisStore.open = true },
-        isOpen: () => irisStore.open,
-        clickX: (target) => buttonWhere(target, (b) => b.getAttribute('aria-label') === language.uiCommon.close).click(),
-    },
+
     {
         name: 'custom sidebar config',
         component: CustomSidebarConfig as Component,
@@ -231,7 +220,6 @@ function closeEverything(): void {
     popUpEditorStore.open = false
     popUpEditorStore.value = ''
     loadoutModalStore.open = false
-    irisStore.open = false
     customSideBarConfigDialogStore.open = false
 }
 
@@ -356,37 +344,12 @@ describe('surface-specific Back', () => {
     })
 
     test('(G) the custom sidebar config closes from its add page too, not back to the list', async () => {
-        const surface = surfaces[5]
+        const surface = surfaces[4]
         const { target } = await mountSurface(surface)
         buttonWhere(target, (b) => b.textContent?.trim() === language.othersUi.addItem).click()
         flushSync()
         expect(pressBack()).toBe(true)
         expect(customSideBarConfigDialogStore.open).toBe(false)
         expect(showToast).not.toHaveBeenCalled()
-    })
-
-    test('(R) Iris closes the backlog first, then the dialogue, as its two close buttons do', async () => {
-        const surface = surfaces[4]
-        const { target } = await mountSurface(surface)
-        buttonWhere(target, (b) => b.getAttribute('title') === language.iris.viewBacklog).click()
-        flushSync()
-        expect(pressBack()).toBe(true)
-        expect(irisStore.open).toBe(true)
-        expect(showToast).not.toHaveBeenCalled()
-        expect(pressBack()).toBe(true)
-        expect(irisStore.open).toBe(false)
-        expect(showToast).not.toHaveBeenCalled()
-    })
-
-    test('(G) a Back during the Iris fade-out is not handled, the field keeps focus and the quit warning shows', async () => {
-        const surface = surfaces[4]
-        const { target } = await mountSurface(surface)
-        const input = target.querySelector('input[type="text"]') as HTMLInputElement
-        input.focus()
-        irisStore.open = false
-        flushSync()
-        expect(pressBack()).toBe(true)
-        expect(showToast).toHaveBeenCalledTimes(1)
-        expect(document.activeElement).toBe(input)
     })
 })

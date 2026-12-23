@@ -998,9 +998,10 @@ export interface Database{
      */
     utilityToolRounds?:number
     /**
-     * Tool rounds per Iris reply. Absent reads as 25; above 25 only while `irisHigherLimits` is true. Read only through
-     * `readIrisToolRounds`. A stored value outside 4..250 is read clamped and kept as stored. Fork-only; a `.bin` leaves it out
-     * and names it; settings-only and full `.rtb` carry it.
+     * Tool rounds per Iris reply. Kept and carried, but no run reads it: Iris side chats use `utilityToolRounds`. Absent reads
+     * as 25; above 25 only while `irisHigherLimits` is true. Read only through `readIrisToolRounds`. A stored value outside
+     * 4..250 is read clamped and kept as stored. Fork-only; a `.bin` leaves it out and names it; settings-only and full `.rtb`
+     * carry it.
      */
     irisToolRounds?:number
     /**
@@ -1082,8 +1083,8 @@ export interface Database{
     /** Shows the Iris assistant button on the chat screen. Absent means off; fork-only, never in a `.bin`. */
     irisEnabled?:boolean
     /**
-     * The voice of the assistant: 'iris' (her own voice and novel view) or 'plain' (neutral, chat view only). Absent and any
-     * other stored value read as Iris and are never written back; the rules and tools are the same. Fork-only, never in a `.bin`.
+     * The voice setting of the retired Iris sheet. No code reads it: it is carried in a `.rtb` and deleted from a `.bin`, and
+     * any stored value is kept as stored. Fork-only, never in a `.bin`.
      */
     assistantPersona?:'iris'|'plain'
     /** Selects ChroMemory, the fork-only memory engine; while true it wins over the legacy engine flags. Absent until chosen; fork-only, never in a `.bin`. */

@@ -5,21 +5,20 @@
  * while an alert that covers the page is shown.
  *
  * Mounts the REAL `TriggerV2List.svelte`, `PromptSettings.svelte`,
- * `BookmarkList.svelte`, `IrisModal.svelte` and `SourceDisclosure.svelte`, with
+ * `BookmarkList.svelte` and `SourceDisclosure.svelte`, with
  * the REAL document keydown listener that `initHotkey()` registers, the real
  * alert functions and a real `writable` standing in for `alertStore`. Keys are
  * dispatched at the page body, as the browser does when nothing is focused, and
  * the assertions read what the component did: the effects left in the trigger
  * list, the open state the prompt template reports to its items, the store a
- * component closes itself through, and the dialogue line the iris modal shows.
+ * component closes itself through.
  * `happy-dom` does not enforce `inert`, so these tests cover the listeners and
  * say nothing about what the browser does with the page behind an alert.
  *
  * Invariants pinned here:
  *  - a key that arrives while a confirm is up, or while a notice covers the
  *    page, is not acted on by these listeners: Delete removes no effect, Ctrl+Alt+O
- *    opens no prompt item, Escape closes the notice and nothing else, and Enter
- *    that closes a notice does not also advance the iris modal's dialogue;
+ *    opens no prompt item, and Escape closes the notice and nothing else;
  *  - the same keys act as usual when no alert is shown.
  *
  * Child components that need the app's whole dependency graph are replaced by
@@ -73,12 +72,10 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: { characters: [] } as unknown as Record<string, unknown> })
     const selId = $state({ selId: 0 })
-    const iris = $state({ open: true, view: 'novel' })
     const scrollTo = $state({ value: -1 })
     return {
         DBState: state,
         selIdState: selId,
-        irisStore: iris,
         ScrollToMessageStore: scrollTo,
         alertStore: writable({ type: 'none', msg: '' }),
         loadoutModalStore: { open: false },
@@ -136,10 +133,6 @@ vi.mock(import('src/ts/process/request/request'), () => ({
     requestChatData: vi.fn(),
 }) as unknown as typeof import('src/ts/process/request/request'))
 
-vi.mock(import('src/ts/iris'), () => ({
-    getIrisSystemPrompt: vi.fn(async () => ''),
-}) as unknown as typeof import('src/ts/iris'))
-
 vi.mock(import('src/ts/process/mcp/risuaccess'), () => ({
     RisuAccessClient: class {
         async getToolList() { return [] }
@@ -172,14 +165,13 @@ vi.mock('src/lib/ChatScreens/Chat.svelte', () => ({ default: () => {} }))
 
 //#endregion
 
-import { alertStore, bookmarkListOpen, DBState, irisStore } from 'src/ts/stores.svelte'
+import { alertStore, bookmarkListOpen, DBState } from 'src/ts/stores.svelte'
 import { initHotkey } from 'src/ts/hotkey'
 import { resetAlertPromptsForTests } from 'src/ts/alertPrompts'
 import { alertConfirm, alertNormal, type alertData } from 'src/ts/alert'
 import TriggerV2List from 'src/lib/SideBars/Scripts/TriggerV2List.svelte'
 import PromptSettings from 'src/lib/Setting/Pages/PromptSettings.svelte'
 import BookmarkList from 'src/lib/Others/BookmarkList.svelte'
-import IrisModal from 'src/lib/Others/IrisModal.svelte'
 import SourceDisclosure from 'src/lib/UI/SourceDisclosure.svelte'
 
 //#region helpers
@@ -238,7 +230,6 @@ afterEach(async () => {
     resetAlertPromptsForTests()
     alertStore.set(NONE as never)
     bookmarkListOpen.set(false)
-    irisStore.open = true
     promptItemProps.length = 0
 })
 
@@ -373,56 +364,6 @@ describe('BookmarkList.svelte: the Escape listener', () => {
 
         expect.soft(shown().type, 'the alert after Escape').toBe('none')
         expect.soft(get(bookmarkListOpen), 'the bookmark list is still open').toBe(true)
-    })
-})
-
-describe('IrisModal.svelte: the dialogue keys', () => {
-    /** The iris dialogue line's accessible name: it reads "Dialogue loading" while the line is still being typed out. */
-    function lineLabel(target: HTMLElement): string {
-        return target.querySelector('[aria-live="polite"]')?.getAttribute('aria-label') ?? ''
-    }
-
-    async function mountIris(): Promise<HTMLElement> {
-        vi.useFakeTimers()
-        DBState.db = { characters: [], language: 'en', subModel: '', seperateModels: {} } as unknown as Database
-        const { target } = mountComponent(IrisModal, {})
-        await vi.advanceTimersByTimeAsync(0)
-        flushSync()
-        // The modal focuses its own text field; the keys under test are the ones that arrive with focus elsewhere.
-        ;(document.activeElement as HTMLElement | null)?.blur()
-        expect(lineLabel(target), 'the first line before any key').toContain('loading')
-        return target
-    }
-
-    test('guard: with nothing shown, Enter finishes typing out the line', async () => {
-        const target = await mountIris()
-
-        press('Enter')
-        flushSync()
-
-        expect(lineLabel(target)).not.toContain('loading')
-    })
-
-    test('Enter that closes a notice over the modal does not advance the dialogue', async () => {
-        const target = await mountIris()
-        alertNormal('A notice')
-        await vi.advanceTimersByTimeAsync(PAUSE_MS)
-
-        press('Enter')
-        flushSync()
-
-        expect.soft(shown().type, 'the alert after Enter').toBe('none')
-        expect.soft(lineLabel(target), 'the line after Enter').toContain('loading')
-    })
-
-    test('Escape closes a notice over the modal and leaves the modal open', async () => {
-        await mountIris()
-        alertNormal('A notice')
-
-        press('Escape')
-
-        expect.soft(shown().type, 'the alert after Escape').toBe('none')
-        expect.soft(irisStore.open, 'the modal is still open').toBe(true)
     })
 })
 

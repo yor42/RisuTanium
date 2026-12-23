@@ -5,7 +5,7 @@
     import { fillLang } from "src/lang/fill";
     import { escapeForApproval } from "src/ts/process/mcp/risuaccess/writeApproval";
     import type { IrisCard } from "src/ts/iris/irisCardView";
-    import type { IrisPersona } from "src/ts/iris/irisPersona";
+    import type { IrisPersona } from "src/ts/iris/irisDialogue";
     import { isListProposal } from "src/ts/iris/irisListKind";
     import { isScriptProposal } from "src/ts/iris/irisScriptKind";
     import { IRIS_CARD_COLLAPSE_OVER } from "src/ts/iris/irisCardClip";

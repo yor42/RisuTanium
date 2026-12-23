@@ -1,8 +1,7 @@
 // @vitest-environment node
 /**
- * The Iris sheet and card take every colour from the scheme utilities (`bg-darkbg`, `text-textcolor2`, `border-borderc` and the like) and read
- * no shared token. The novel modal does the same except for its two scrims, which stay `bg-black/60` and `bg-black/70`: a scrim is a shade, not
- * a themed surface. A palette utility, a hex or functional colour or a `var(--...)` read in these files is a colour the scheme and a theme
+ * The Iris cards take every colour from the scheme utilities (`bg-darkbg`, `text-textcolor2`, `border-borderc` and the like) and read
+ * no shared token. A palette utility, a hex or functional colour or a `var(--...)` read in these files is a colour the scheme and a theme
  * pack cannot reach.
  */
 import { readFileSync } from 'node:fs'
@@ -13,7 +12,7 @@ import { describe, expect, test } from 'vitest'
 const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const read = (relPath: string) => readFileSync(path.join(root, relPath), 'utf8')
 
-/** The one token the sheet and the novel root read is the stacking layer (a z-index, not a colour): it keeps them above the chat shell's own controls. */
+/** The one token a card root may read is the stacking layer (a z-index, not a colour). */
 const STACKING_LAYER = 'z-[calc(var(--pattern-z-layer)-1)]'
 const withoutStacking = (source: string) => source.replaceAll(STACKING_LAYER, '')
 
@@ -31,22 +30,10 @@ function rawColours(source: string): string[] {
     return patterns.flatMap((pattern) => source.match(pattern) ?? [])
 }
 
-describe('T11 the sheet and the card read the scheme utilities only', () => {
-    test.each(['src/lib/Others/IrisSheet.svelte', 'src/lib/Others/IrisProposalCard.svelte', 'src/lib/Others/IrisScriptChanges.svelte', 'src/lib/Others/IrisCodeChange.svelte'])('compatibility guard (passes before and after): %s has no raw colour and no token read', (file) => {
+describe('T11 the cards read the scheme utilities only', () => {
+    test.each(['src/lib/Others/IrisProposalCard.svelte', 'src/lib/Others/IrisScriptChanges.svelte', 'src/lib/Others/IrisCodeChange.svelte'])('compatibility guard (passes before and after): %s has no raw colour and no token read', (file) => {
         const source = read(file)
         expect(rawColours(source)).toEqual([])
-        expect(withoutStacking(source)).not.toContain('var(--')
-        expect(source).not.toContain('--nexus')
-    })
-})
-
-describe('T11 the novel modal reads the scheme utilities except for its two scrims', () => {
-    test('regression reproducer: no raw colour is left but the root and backlog scrims, and no token is read', () => {
-        const source = read('src/lib/Others/IrisModal.svelte')
-        const found = rawColours(source)
-        expect(found.filter((token) => token !== 'bg-black/60' && token !== 'bg-black/70')).toEqual([])
-        expect(found.filter((token) => token === 'bg-black/60')).toHaveLength(1)
-        expect(found.filter((token) => token === 'bg-black/70')).toHaveLength(1)
         expect(withoutStacking(source)).not.toContain('var(--')
         expect(source).not.toContain('--nexus')
     })

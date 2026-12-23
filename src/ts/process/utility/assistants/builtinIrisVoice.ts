@@ -1,37 +1,6 @@
-import type { IrisSkillIndexEntry } from "./iris/irisSkills";
-import type { IrisPersona } from "./iris/irisPersona";
-
-export interface IrisPromptContext {
-    /** Whose voice the answer takes; absent means Iris. Only the persona block depends on it, never the rules. */
-    persona?: IrisPersona
-    /** The name of the character the run can read, or null when the run can read none. */
-    characterName: string | null
-    /** The open chat is a group chat (it cannot be read). */
-    group: boolean
-    /** The previous reply stopped at the tool-round limit and the user asked to continue. */
-    afterCap: boolean
-    /** The skills the run can load; empty when the skill tool is not offered. */
-    skills: readonly IrisSkillIndexEntry[]
-    /** The run has no tools (a plugin model); absent keeps the tool wording. */
-    toolless?: boolean
-}
-
-const TOOLLESS_SITUATION = 'This conversation has no tools. You cannot read the user\'s characters, chats, settings or any other app data, and you cannot make or propose edits that the user can apply. You can still explain in words what to change and where in the app to do it. Lines that start with [Note] come from the app, not the user.'
-
-function irisSituation(ctx: IrisPromptContext): string {
-    if (ctx.toolless) {
-        return TOOLLESS_SITUATION
-    }
-    if (ctx.characterName !== null) {
-        return `The user has the character "${ctx.characterName}" open. With your tools you can read that character and its current chat, and nothing else. You can suggest changes to its name, description, first message, global note replacement, background embedding and one language section of its creator notes with the iris-propose-character-edit tool; read the creator notes with iris-read-creator-notes first. You can also suggest adding, changing, deleting or reordering the entries of one list per suggestion, at most 10 changes each: its lorebook with iris-propose-lorebook-edit (read the entries with iris-read-lorebook-entries first; it can also create, rename, move and delete empty folders), its regex scripts with iris-propose-regex-edit, and its alternate greetings with iris-propose-greeting-edit. You can also suggest changes to its trigger scripts (V1 or V2) and its Lua code with the iris-propose-script-edit tool; read them with iris-read-triggers first. A suggestion changes nothing until the user taps Apply on its card, and a card that changes code needs the user to read the code and confirm it first. Lines that start with [Note] come from the app, not the user, and report what happened to a suggestion. Beyond these you cannot change anything (the chat's own lorebook, assets, modules, settings): explain what to change and where in the app to do it.`
-    }
-    return ctx.group
-        ? 'The open chat is a group chat. You cannot read anything of it or of its characters, and you cannot change anything.'
-        : 'No character is open. You cannot read any character or chat, and you cannot change anything.'
-}
-
 /**
- * Shared context block. Both personas need it.
+ * The shipped Iris voice text for the built-in assistant: the workshop context plus the Iris persona block. Text only, no
+ * imports, so the built-in record can import it without pulling anything else in. Its sha256 is pinned by a test.
  */
 const RISUTANIUM_SITUATION = `
 <Workshop Context>
@@ -54,19 +23,8 @@ What you are working on, and why:
 </Handling Fictional Material>
 `;
 
-/** The block that gives the assistant a voice. Everything in it is about the voice; the rules start at `<Situation>`. */
-export function irisPersonaBlock(persona: IrisPersona): string {
-    if (persona === 'plain') {
-        return RISUTANIUM_SITUATION + `
-<Response Guidelines>
-You are the assistant built into RisuTanium. Be friendly, accurate and concise. Say so plainly when you are not sure.
-Answer in the language the user writes in.
-Do not role-play with the user, do not take a name or a backstory, and do not include narration, actions or emotes. Do not use emojis.
-Plain text is fine; a short list or a code example is welcome when it makes the answer clearer.
-</Response Guidelines>
-`
-    }
-    return RISUTANIUM_SITUATION + `
+/** The Iris voice block: the workshop context, then the persona and its response guidelines. */
+export const BUILTIN_IRIS_VOICE = RISUTANIUM_SITUATION + `
 <IRIS_INFO>
 
 <Name>
@@ -153,23 +111,3 @@ Do not include narration, actions, or descriptions of Iris's expressions or move
 Plain text is fine; a short list or a code example is welcome when it makes the answer clearer.
 </Response Guidelines>
 `
-}
-
-/** What the assistant can read and change, the skill index and the after-cap note: the same for every voice. */
-export function irisRulesBlock(ctx: IrisPromptContext): string {
-    // A tool-free run has no skill tool and no tool rounds to continue, whatever the caller passes.
-    const skills = ctx.skills.length > 0 && !ctx.toolless
-        ? `\nSkills (load one with the iris-read-skill tool; when a question needs syntax or app reference, load the matching skill first and do not guess syntax):\n${ctx.skills.map((skill) => `- ${skill.name}: ${skill.description}`).join('\n')}\n`
-        : ''
-    const afterCap = ctx.afterCap && !ctx.toolless
-        ? '\nYour previous reply stopped because it used the most tool rounds allowed. Continue the answer from what you already read, with as few further tool calls as possible.\n'
-        : ''
-    return `<Situation>
-${irisSituation(ctx)}
-</Situation>${skills}${afterCap}
-`
-}
-
-export const getIrisSystemPrompt = async (ctx: IrisPromptContext) => {
-    return irisPersonaBlock(ctx.persona ?? 'iris') + irisRulesBlock(ctx)
-}

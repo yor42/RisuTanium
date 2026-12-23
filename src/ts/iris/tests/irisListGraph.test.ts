@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * The list suggestion's heavy modules (the proposal reader, the planner, the apply module and the Studio list ops behind
- * them) are loaded by dynamic import only: no static, value import path leads from the Iris sheet, the card, the Iris
+ * them) are loaded by dynamic import only: no static, value import path leads from the Iris card, the Iris
  * client or the list tools to any of them. The graph is walked over the source text, so the walk does not run the app's
  * module bodies. The apply module is one of the heavy names, so only the dynamic import of the Iris apply reaches it.
  */
@@ -12,7 +12,6 @@ import { describe, expect, test } from 'vitest'
 const ROOT = process.cwd()
 const HEAVY = ['irisListProposal', 'irisListPlan', 'irisListApply', 'loreListOps', 'regexListOps']
 const ENTRIES = [
-    'src/lib/Others/IrisSheet.svelte',
     'src/lib/Others/IrisProposalCard.svelte',
     'src/ts/process/mcp/irisclient.ts',
     'src/ts/iris/irisListTools.ts',

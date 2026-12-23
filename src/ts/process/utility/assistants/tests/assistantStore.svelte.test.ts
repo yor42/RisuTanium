@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
 import type { Database } from 'src/ts/storage/database.svelte'
-import { irisPersonaBlock } from '../../../../iris'
+import { BUILTIN_IRIS_VOICE } from '../builtinIrisVoice'
 import { DBState } from '../../../../stores.svelte'
 import { BUILTIN_IRIS_ID, BUILTIN_IRIS_PRESET_ID } from '../builtinIris'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS, sideChatAssistant } from '../assistantModel'
@@ -173,13 +173,13 @@ describe('E2-T5b: duplicate of the built-in stores the shipped persona (MC-15240
     test('no own persona: the copy holds the shipped Iris persona', () => {
         page({ taskPresets: [{ id: LITERAL_PRESET, name: 'Iris' }], utilityAssistants: [literalRecord] })
         const copyId = idOf(duplicateAssistant(LITERAL_ID))
-        expect(listOf().find((entry) => entry.id === copyId)!.persona).toBe(irisPersonaBlock('iris'))
+        expect(listOf().find((entry) => entry.id === copyId)!.persona).toBe(BUILTIN_IRIS_VOICE)
     })
 
     test('a blank own persona counts as none; an own persona is copied as it is', () => {
         page({ taskPresets: [{ id: LITERAL_PRESET, name: 'Iris' }], utilityAssistants: [{ ...literalRecord, persona: '  ' }] })
         const blankCopy = idOf(duplicateAssistant(LITERAL_ID))
-        expect(listOf().find((entry) => entry.id === blankCopy)!.persona).toBe(irisPersonaBlock('iris'))
+        expect(listOf().find((entry) => entry.id === blankCopy)!.persona).toBe(BUILTIN_IRIS_VOICE)
         page({ taskPresets: [{ id: LITERAL_PRESET, name: 'Iris' }], utilityAssistants: [{ ...literalRecord, persona: 'own' }] })
         const ownCopy = idOf(duplicateAssistant(LITERAL_ID))
         expect(listOf().find((entry) => entry.id === ownCopy)!.persona).toBe('own')

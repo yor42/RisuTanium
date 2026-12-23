@@ -4,7 +4,7 @@
  * The hint under a registry row describes the control: the select's `aria-describedby` lists its own label first (TalkBack speaks only the
  * description) and then the hint element's id, and no id in it dangles. Regression reproducer: on the old wiring the hint had no id and the
  * select described only itself, so the hint was never read with the control.
- * MOCKED: `alert` (`alertMd` only), `stores.svelte`, `platform` and the Iris session module (the persona row list imports it).
+ * MOCKED: `alert` (`alertMd` only), `stores.svelte` and `platform`.
  */
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -24,13 +24,12 @@ vi.mock('src/ts/platform', () => ({
     isTauri: false,
     isNodeServer: false,
 }))
-vi.mock('src/ts/iris/irisSession.svelte', () => ({ deleteAllIrisConversations: vi.fn(async () => {}) }))
 
 import { DBState } from 'src/ts/stores.svelte'
 import { accessibilitySettingsItems } from 'src/ts/setting/accessibilitySettingsData'
 import ShellSettingRow from './ShellSettingRow.svelte'
 
-const item = accessibilitySettingsItems.find((entry) => entry.id === 'acc.irisPersona')!
+const item = accessibilitySettingsItems.find((entry) => entry.id === 'acc.newMessageButtonStyle')!
 let ctx: SettingContext
 
 let mounted: Array<{ target: HTMLElement, app: Record<string, unknown> }> = []
@@ -38,14 +37,14 @@ let mounted: Array<{ target: HTMLElement, app: Record<string, unknown> }> = []
 function render(hintKey: string | undefined): HTMLElement {
     const target = document.createElement('div')
     document.body.appendChild(target)
-    const app = mount(ShellSettingRow, { target, props: { id: 'acc.irisPersona', ctx, item, hintKey } }) as unknown as Record<string, unknown>
+    const app = mount(ShellSettingRow, { target, props: { id: 'acc.newMessageButtonStyle', ctx, item, hintKey } }) as unknown as Record<string, unknown>
     mounted.push({ target, app })
     flushSync()
     return target
 }
 
 beforeEach(() => {
-    DBState.db = { irisEnabled: true } as unknown as Database
+    DBState.db = { autoScrollToNewMessage: true } as unknown as Database
     ctx = { db: DBState.db } as unknown as SettingContext
 })
 
@@ -57,9 +56,9 @@ afterEach(async () => {
     mounted = []
 })
 
-describe('the persona select and its hint', () => {
+describe('a select row and its hint', () => {
     test('the select is described by its label and then by the hint element', () => {
-        const target = render('settingsShellInputIrisPersonaHint')
+        const target = render('settingsShellInputAlwaysScrollHint')
         const select = target.querySelector('select')!
         const hint = target.querySelector('[data-part="settings-row-hint"]')!
         expect(hint.id).not.toBe('')

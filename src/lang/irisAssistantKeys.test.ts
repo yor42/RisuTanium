@@ -8,27 +8,19 @@ import { describe, expect, test } from 'vitest'
 import { languageEnglish } from './en'
 
 const iris = languageEnglish.iris as unknown as Record<string, string>
-const top = languageEnglish as unknown as Record<string, string>
 
 const IRIS_KEYS = [
-    'assistantName', 'assistantOpen', 'assistantIntroText', 'assistantIntroTip', 'assistantProposalTitle', 'assistantTyping',
-    'assistantResetConfirm', 'assistantResetConfirmGeneral', 'assistantLoadFailed', 'assistantSaveFailed', 'assistantProposalStale',
-]
-const SETTING_KEYS = [
-    'settingsShellInputIrisPersona', 'settingsShellInputIrisPersonaHint', 'settingsShellInputIrisPersonaIris', 'settingsShellInputIrisPersonaPlain',
+    'assistantName', 'assistantIntroText', 'assistantIntroTip', 'assistantProposalTitle', 'assistantProposalStale',
 ]
 const SLOTS: Record<string, string[]> = {
     assistantProposalTitle: ['{name}'],
-    assistantResetConfirm: ['{name}'],
-    assistantSaveFailed: ['{error}'],
     assistantProposalStale: ['{fields}'],
 }
 
 describe('L1 the assistant keys in English', () => {
-    test('all 15 keys exist and are non-empty', () => {
-        expect(IRIS_KEYS.length + SETTING_KEYS.length).toBe(15)
+    test('all 5 keys exist and are non-empty', () => {
+        expect(IRIS_KEYS.length).toBe(5)
         for (const key of IRIS_KEYS) expect(iris[key]?.trim(), `iris.${key}`).toBeTruthy()
-        for (const key of SETTING_KEYS) expect(top[key]?.trim(), key).toBeTruthy()
     })
 
     test('each sentence keeps the placeholder its caller fills', () => {
@@ -37,7 +29,7 @@ describe('L1 the assistant keys in English', () => {
         }
     })
 
-    test('the visible plain wording of the sheet names no Iris', () => {
+    test('the visible plain wording of the assistant names no Iris', () => {
         for (const key of IRIS_KEYS) expect(iris[key], `iris.${key}`).not.toMatch(/\bIris\b/)
     })
 })

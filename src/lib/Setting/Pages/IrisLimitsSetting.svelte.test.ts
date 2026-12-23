@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * The Iris limits row of the settings: two number inputs that show the effective value and refuse with a plain text.
+ * The Iris limits row of the settings: number inputs that show the effective value and refuse with a plain text.
  * REAL: the row and `irisLimits.ts` and `irisLimitsSet.ts`. MOCKED: `DBState` (a `$state` object), `requestSaveNow` (a spy) and
  * the restore flag.
  */
@@ -41,9 +41,7 @@ function open(): HTMLElement {
     return target
 }
 
-const rounds = (root: HTMLElement) => root.querySelector<HTMLInputElement>('[data-testid="iris-tool-rounds-input"]')!
 const cards = (root: HTMLElement) => root.querySelector<HTMLInputElement>('[data-testid="iris-card-limit-input"]')!
-const roundsRefusal = (root: HTMLElement) => root.querySelector('[data-testid="iris-tool-rounds-refusal"]')
 const cardsRefusal = (root: HTMLElement) => root.querySelector('[data-testid="iris-card-limit-refusal"]')
 
 function enter(input: HTMLInputElement, value: string) {
@@ -70,75 +68,49 @@ afterEach(async () => {
 })
 
 describe('the Iris limits row (T12)', () => {
-    test('it shows 25 and 3 when nothing is saved', () => {
+    test('it shows 3 when nothing is saved', () => {
         const root = open()
-        expect(rounds(root).value).toBe('25')
         expect(cards(root).value).toBe('3')
     })
 
-    test('a saved 100 and 7 with the switch off show 25 and 3 and stay saved', () => {
+    test('a saved 7 with the switch off shows 3 and stays saved, and a saved 100 tool rounds stays too', () => {
         DBState.db = { irisToolRounds: 100, irisCardLimit: 7 } as never
         const root = open()
-        expect(rounds(root).value).toBe('25')
         expect(cards(root).value).toBe('3')
         expect(stored().irisToolRounds).toBe(100)
         expect(stored().irisCardLimit).toBe(7)
     })
 
     test('with the switch on the saved numbers show and the ceilings follow the switch', () => {
-        DBState.db = { irisToolRounds: 100, irisCardLimit: 7, irisHigherLimits: true } as never
+        DBState.db = { irisCardLimit: 7, irisHigherLimits: true } as never
         const root = open()
-        expect(rounds(root).value).toBe('100')
         expect(cards(root).value).toBe('7')
-        expect(rounds(root).max).toBe('250')
         expect(cards(root).max).toBe('10')
 
         DBState.db.irisHigherLimits = false
         flushSync()
-        expect(rounds(root).value).toBe('25')
         expect(cards(root).value).toBe('3')
-        expect(rounds(root).max).toBe('25')
         expect(cards(root).max).toBe('3')
     })
 
     test('a valid value is stored and a save is requested', () => {
         DBState.db = { irisHigherLimits: true } as never
         const root = open()
-        enter(rounds(root), '40')
         enter(cards(root), '5')
-        expect(stored().irisToolRounds).toBe(40)
         expect(stored().irisCardLimit).toBe(5)
-        expect(h.saveNow).toHaveBeenCalledTimes(2)
-        expect(roundsRefusal(root)).toBeNull()
+        expect(h.saveNow).toHaveBeenCalledTimes(1)
         expect(cardsRefusal(root)).toBeNull()
     })
 
     test('above the default with the switch off is refused with the text that points at the switch, and the input is restored', () => {
         const root = open()
 
-        enter(rounds(root), '40')
         enter(cards(root), '5')
 
-        expect(roundsRefusal(root)?.textContent).toBe(language.iris.limits.needsOptIn(25))
         expect(cardsRefusal(root)?.textContent).toBe(language.iris.limits.needsOptIn(3))
-        expect(roundsRefusal(root)?.getAttribute('role')).toBe('alert')
-        expect(rounds(root).value).toBe('25')
+        expect(cardsRefusal(root)?.getAttribute('role')).toBe('alert')
         expect(cards(root).value).toBe('3')
-        expect(stored().irisToolRounds).toBeUndefined()
         expect(stored().irisCardLimit).toBeUndefined()
-        expect(h.saveNow).not.toHaveBeenCalled()
-    })
-
-    test.each([['3'], ['251'], ['40.5'], ['']])('%j rounds is refused with the range text and the old value comes back', (value) => {
-        DBState.db = { irisToolRounds: 30, irisHigherLimits: true } as never
-        const root = open()
-
-        enter(rounds(root), value)
-
-        expect(roundsRefusal(root)?.textContent).toBe(language.iris.limits.outOfRange(4, 250))
-        expect(roundsRefusal(root)?.textContent).toContain('from 4 to 250')
-        expect(rounds(root).value).toBe('30')
-        expect(stored().irisToolRounds).toBe(30)
         expect(h.saveNow).not.toHaveBeenCalled()
     })
 
@@ -149,6 +121,7 @@ describe('the Iris limits row (T12)', () => {
         enter(cards(root), value)
 
         expect(cardsRefusal(root)?.textContent).toBe(language.iris.limits.outOfRange(1, 10))
+        expect(cardsRefusal(root)?.textContent).toContain('from 1 to 10')
         expect(cards(root).value).toBe('4')
         expect(stored().irisCardLimit).toBe(4)
         expect(h.saveNow).not.toHaveBeenCalled()
@@ -156,23 +129,23 @@ describe('the Iris limits row (T12)', () => {
 
     test('a later valid value clears the refusal', () => {
         const root = open()
-        enter(rounds(root), '2')
-        expect(roundsRefusal(root)).not.toBeNull()
+        enter(cards(root), '0')
+        expect(cardsRefusal(root)).not.toBeNull()
 
-        enter(rounds(root), '10')
+        enter(cards(root), '2')
 
-        expect(roundsRefusal(root)).toBeNull()
-        expect(stored().irisToolRounds).toBe(10)
+        expect(cardsRefusal(root)).toBeNull()
+        expect(stored().irisCardLimit).toBe(2)
     })
 
     test('a restore in progress refuses the write and says so', () => {
         h.restoring = true
         const root = open()
 
-        enter(rounds(root), '10')
+        enter(cards(root), '2')
 
-        expect(roundsRefusal(root)?.textContent).toBe(language.iris.limits.restoring)
-        expect(stored().irisToolRounds).toBeUndefined()
+        expect(cardsRefusal(root)?.textContent).toBe(language.iris.limits.restoring)
+        expect(stored().irisCardLimit).toBeUndefined()
         expect(h.saveNow).not.toHaveBeenCalled()
     })
 
@@ -185,6 +158,24 @@ describe('the Iris limits row (T12)', () => {
         expect(cardsRefusal(root)?.textContent).toBe(language.iris.limits.readOnly)
         expect(stored().irisCardLimit).toBeUndefined()
         expect(h.saveNow).not.toHaveBeenCalled()
+    })
+})
+
+describe('E8-T16 the tool rounds field is gone and its stored value is left alone', () => {
+    test('there is no rounds input or label, and a saved 100 stays 100 through mount and a card change', () => {
+        DBState.db = { irisToolRounds: 100, irisHigherLimits: true } as never
+        const root = open()
+
+        expect(root.querySelector('[data-testid="iris-tool-rounds-input"]')).toBeNull()
+        expect(root.querySelector('#iris-tool-rounds')).toBeNull()
+        expect(root.textContent).not.toContain('Tool rounds per reply')
+        expect(stored().irisToolRounds).toBe(100)
+
+        enter(cards(root), '5')
+
+        expect(stored().irisCardLimit).toBe(5)
+        expect(stored().irisToolRounds).toBe(100)
+        expect(h.saveNow).toHaveBeenCalledTimes(1)
     })
 })
 
@@ -231,13 +222,12 @@ describe('E5-T17 the pending delete and create rows', () => {
 
 describe('UI2-T10 a refusal is announced and tied to its input', () => {
     const rows = [
-        { name: 'iris-tool-rounds', bad: '9999', good: '30' },
         { name: 'iris-card-limit', bad: '9999', good: '4' },
         { name: 'iris-delete-limit', bad: '99', good: '3' },
         { name: 'iris-create-limit', bad: '99', good: '3' },
     ]
 
-    test('a refused input is invalid and described by its refusal text, for all four rows; a valid value clears both', () => {
+    test('a refused input is invalid and described by its refusal text, for all three rows; a valid value clears both', () => {
         DBState.db = { irisHigherLimits: true } as never
         const root = open()
         for (const { name, bad, good } of rows) {

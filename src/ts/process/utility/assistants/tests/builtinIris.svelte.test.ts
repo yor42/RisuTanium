@@ -23,7 +23,7 @@ vi.mock('../../../../iris/irisImport', () => ({ irisImportAfterSeed: h.importAft
 import type { Database } from 'src/ts/storage/database.svelte'
 import { language } from 'src/lang'
 import { beginRestoreRun } from '../../../../drive/restoreInProgress'
-import { irisPersonaBlock } from '../../../../iris'
+import { BUILTIN_IRIS_VOICE } from '../builtinIrisVoice'
 import { addSeededPreset, taskPresetCarriesId } from '../../../../manager/presetActions'
 import { resetPageStorageModeForTests, setPageStorageMode } from '../../../../storage/pageStorageMode'
 import { DBState } from '../../../../stores.svelte'
@@ -71,7 +71,7 @@ describe('the constants', () => {
     test('the ids are the fixed literals and the persona is the shipped Iris voice', () => {
         expect(BUILTIN_IRIS_ID).toBe(ID)
         expect(BUILTIN_IRIS_PRESET_ID).toBe(PRESET)
-        expect(BUILTIN_IRIS_PERSONA).toBe(irisPersonaBlock('iris'))
+        expect(BUILTIN_IRIS_PERSONA).toBe(BUILTIN_IRIS_VOICE)
     })
 })
 

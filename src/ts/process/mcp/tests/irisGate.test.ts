@@ -149,16 +149,6 @@ async function registerFor(toolLoop: ToolLoopState, who: RunSubject = subject): 
 const textOf = (result: Array<{ type: string, text?: string }>) => result.map((part) => part.text ?? '').join('\n')
 
 describe('Iris calls through the gate', () => {
-    test('T-G1 a stamped read runs with no approval and returns the bound read', async () => {
-        const { steps, toolLoop } = irisLoop()
-        await registerFor(toolLoop)
-        const result = await mcp.callMCPTool('risu-get-chat-history', { id: '' }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
-        expect(textOf(result)).toBe('bound read')
-        expect(h.prompts).toBe(0)
-        expect(h.accessCalls).toEqual([{ name: 'risu-get-chat-history', args: { id: '' } }])
-        expect(steps.map((step) => step.outcome)).toEqual(['ran'])
-    })
-
     test('T-G2 guard: a call that names no server is refused, before and after', async () => {
         const { toolLoop } = irisLoop()
         const result = await mcp.callMCPTool('risu-get-chat-history', { id: '' }, { subject, toolLoop })

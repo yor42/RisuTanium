@@ -5,7 +5,6 @@
  */
 
 import type { SettingItem } from './types';
-import { irisPersonaOf } from '../iris/irisPersona';
 
 export const accessibilitySettingsItems: SettingItem[] = [
     // Header
@@ -249,28 +248,11 @@ export const accessibilitySettingsItems: SettingItem[] = [
         keywords: ['iris', 'assistant', 'airisu'],
     },
     {
-        id: 'acc.irisPersona',
-        type: 'select',
-        labelKey: 'settingsShellInputIrisPersona',
-        bindKey: 'assistantPersona',
-        // The select shows Iris for an absent or unknown stored value without writing it back.
-        getValue: (db) => irisPersonaOf(db),
-        setValue: (db, value) => { db.assistantPersona = value === 'plain' ? 'plain' : 'iris' },
-        condition: (ctx) => ctx.db.irisEnabled === true,
-        options: {
-            selectOptions: [
-                { value: 'iris', label: 'Iris', labelKey: 'settingsShellInputIrisPersonaIris' },
-                { value: 'plain', label: 'Plain assistant', labelKey: 'settingsShellInputIrisPersonaPlain' },
-            ]
-        },
-        keywords: ['iris', 'assistant', 'persona', 'personality', 'voice'],
-    },
-    {
         id: 'acc.irisLimits',
         type: 'custom',
         componentId: 'IrisLimitsSetting',
         condition: (ctx) => ctx.db.irisEnabled === true,
-        keywords: ['iris', 'limits', 'rounds', 'cards', 'suggestions'],
+        keywords: ['iris', 'limits', 'cards', 'suggestions'],
     },
     {
         id: 'acc.irisHigherLimits',
@@ -279,15 +261,7 @@ export const accessibilitySettingsItems: SettingItem[] = [
         bindKey: 'irisHigherLimits',
         helpKey: 'irisHigherLimits',
         condition: (ctx) => ctx.db.irisEnabled === true,
-        keywords: ['iris', 'limits', 'higher', 'rounds', 'cost'],
-    },
-    {
-        id: 'acc.irisDeleteAll',
-        type: 'button',
-        labelKey: 'settingsShellInputIrisDeleteAll',
-        // Imported on click: the session module is not needed to list the settings.
-        options: { onClick: async () => (await import('../iris/irisSession.svelte')).deleteAllIrisConversations() },
-        keywords: ['iris', 'delete', 'conversations', 'clear'],
+        keywords: ['iris', 'limits', 'higher', 'cost'],
     },
     { type: 'custom', id: 'acc.customSidebarConfig', componentId: 'CustomSidebarConfig' },
 

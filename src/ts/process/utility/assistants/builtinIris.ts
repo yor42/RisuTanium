@@ -1,4 +1,4 @@
-import { irisPersonaBlock } from '../../../iris'
+import { BUILTIN_IRIS_VOICE } from './builtinIrisVoice'
 
 /**
  * The built-in Iris assistant: an ordinary v1 record and an ordinary task preset whose ids are fixed. The ids are persisted
@@ -10,7 +10,7 @@ export const BUILTIN_IRIS_PRESET_ID = '6a2d4e81-3b5c-4f97-a0d8-1c2e3f4a5b6d'
 export const BUILTIN_IRIS_NAME = 'Iris'
 
 /** The shipped Iris voice text, whatever the "voice" setting says: the built-in's persona fallback and what Reset restores. */
-export const BUILTIN_IRIS_PERSONA = irisPersonaBlock('iris')
+export const BUILTIN_IRIS_PERSONA = BUILTIN_IRIS_VOICE
 
 export function isBuiltinIris(id: string | null | undefined): boolean {
     return id === BUILTIN_IRIS_ID

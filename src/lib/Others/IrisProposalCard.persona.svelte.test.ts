@@ -11,9 +11,9 @@ vi.mock('localforage', () => ({ default: { createInstance: () => ({}) } }))
 import IrisProposalCard from './IrisProposalCard.svelte'
 import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
-import type { IrisCard } from 'src/ts/iris/irisSession.svelte'
+import type { IrisCard } from 'src/ts/iris/irisCardView'
 import type { IrisChange, IrisProposal } from 'src/ts/iris/irisProposal'
-import type { IrisPersona } from 'src/ts/iris/irisPersona'
+import type { IrisPersona } from 'src/ts/iris/irisDialogue'
 
 function cardOf(): IrisCard {
     const change = Object.freeze({
