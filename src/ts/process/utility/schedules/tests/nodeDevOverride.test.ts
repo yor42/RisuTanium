@@ -63,6 +63,8 @@ function storageWith(value: string | null): void {
 beforeEach(() => {
     env.kind = 'node'
     env.isNodeServer = true
+    // `utilityAvailable` reads the server flag from the global rather than from the platform module.
+    vi.stubGlobal('__NODE__', true)
 })
 
 afterEach(() => {
@@ -172,6 +174,7 @@ describe('T4a-10b: the readers consult the gate only in a build made with the va
         vi.stubEnv(VARIABLE, '1')
         storageWith('1')
         env.isNodeServer = false
+        vi.stubGlobal('__NODE__', false)
         const { gate, utilityAvailable } = await readers()
         await gate.loadNodeDevGate()
         expect(utilityAvailable()).toBe(false)

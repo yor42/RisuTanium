@@ -60,6 +60,15 @@ Full reports are in scratch, `C:\Users\yor42\AppData\Local\Temp\nodes4a1\`.
   - That file then passed 4 times in a row on its own (66/66 each time).
   - Log: `full-suites.txt` in scratch.
 
+- Red CI on the first PR head (dc0eb9d3b) and its fix:
+  - Three unit tests failed with `window is not defined`: `utilityConversationNodeLoad`, `utilityConversationSpeechNodeLoad` and `usageCallSites`. They load `utilityAvailable.ts` with no window. This PR had made `utilityAvailable.ts` import `platform.ts`, which reads `window` as soon as it loads.
+  - Fix: `utilityAvailable.ts` reads the same `globalThis.__NODE__` flag itself, and `nodeDevOverride.test.ts` sets that flag directly instead of mocking `platform.ts`.
+  - The branch was merged with origin/main first. On the merged tree the three tests failed before the fix and pass after it.
+  - Independent re-check: [APPROVE]; verdict in `ci-r1.md` (scratch). It confirmed the flag is set before the page's module script loads, and a mutant proved the "without the server platform flag" row still guards the rule.
+  - `pnpm check`: 0 errors.
+  - Full unit run on the fixed tree: 4984 files and 97323 tests passed, 4 files failed. Three of them pass on rerun (load flakes, including the known `presetOpenrouter` one). `packBase.svelte.test.ts` fails locally only because the worktree's offline install lacks the native `@tailwindcss/oxide` binary; CI installs it normally.
+  - Lesson: a sweep of the test files that name a changed module directly misses tests that reach it through another import, so run the whole suite.
+
 ## Limitations and open items
 
 - **Switch off at boot (inherited from S3a-2).** A runner that boots before the device switch is on does not pick up scheduled runs until it boots again. The soak armed the schedules and turned the switch on before starting the supervisor. A later stage should make the runner react to the switch turning on.
