@@ -150,6 +150,24 @@ function insertIndexOf(rows: readonly unknown[], container: string | null): numb
     return folderAt === -1 ? null : Math.max(...subtreeIndexes(rows, folderAt)) + 1
 }
 
+/** The row an added entry is stored as: the values of the entry, the id drawn for it and, inside a folder, the folder's key. */
+export function irisLoreEntryOf(values: IrisLoreValues, id: string, container: string | null = null) {
+    return {
+        key: values.key,
+        comment: values.comment,
+        content: values.content,
+        mode: 'normal' as const,
+        insertorder: values.insertorder,
+        alwaysActive: values.alwaysActive,
+        secondkey: values.secondkey,
+        selective: values.selective,
+        useRegex: values.useRegex,
+        bookVersion: 2,
+        id,
+        ...(container === null ? {} : { folder: container }),
+    }
+}
+
 /**
  * Appends one entry at the end of its container (the list at top level, else after the folder's subtree): one `objInsert`.
  * The id was drawn before the first write.
@@ -160,20 +178,7 @@ export function irisLoreAdd(values: IrisLoreValues, id: string, container: strin
         if (rows === null || id === '' || rows.some((row) => idOf(row) === id)) return REFUSED
         const index = insertIndexOf(rows, container)
         if (index === null) return REFUSED
-        const entry: ObjEntry = {
-            key: values.key,
-            comment: values.comment,
-            content: values.content,
-            mode: 'normal',
-            insertorder: values.insertorder,
-            alwaysActive: values.alwaysActive,
-            secondkey: values.secondkey,
-            selective: values.selective,
-            useRegex: values.useRegex,
-            bookVersion: 2,
-            id,
-            ...(container === null ? {} : { folder: container }),
-        }
+        const entry = irisLoreEntryOf(values, id, container)
         return ready(labelOf('add', values.comment === '' ? null : values.comment), [{ op: 'objInsert', list: 'lore', index, entry }], null, { index, newId: id })
     })
 }

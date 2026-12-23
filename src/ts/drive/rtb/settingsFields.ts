@@ -93,8 +93,8 @@ const PRESET_LIST_FIELDS = ['botPresets', 'botPresetsId', 'presetFolders'] as co
 /** The tool rounds per reply in Utility and Hybrid: a setting with no credential or reference in it. A stored value outside the range travels as stored and is read clamped. */
 const UTILITY_FIELDS = ['utilityToolRounds'] as const satisfies readonly (keyof Database)[]
 
-/** The Iris limits: the rounds and card limit numbers and the higher-limits switch, none with a credential or reference in it. A stored value outside the range travels as stored and is read clamped. */
-const IRIS_FIELDS = ['irisToolRounds', 'irisCardLimit', 'irisHigherLimits'] as const satisfies readonly (keyof Database)[]
+/** The Iris limits: the rounds, card, trash and new-character limit numbers and the higher-limits switch, none with a credential or reference in it. A stored value outside the range travels as stored and is read clamped. */
+const IRIS_FIELDS = ['irisToolRounds', 'irisCardLimit', 'irisHigherLimits', 'irisPendingDeleteLimit', 'irisPendingCreateLimit'] as const satisfies readonly (keyof Database)[]
 
 /**
  * Every database field a settings-only `.rtb` may carry. A new `Database` field is excluded until it is added here
@@ -195,7 +195,7 @@ export const SETTINGS_FIELD_RULES: Readonly<Record<SettingsField, FieldRule>> = 
     //#endregion
 
     //#region iris
-    irisToolRounds: num, irisCardLimit: num, irisHigherLimits: bool,
+    irisToolRounds: num, irisCardLimit: num, irisHigherLimits: bool, irisPendingDeleteLimit: num, irisPendingCreateLimit: num,
     //#endregion
 }
 

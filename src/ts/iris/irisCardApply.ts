@@ -5,18 +5,35 @@
  * not exist: a run that goes live, a peer replacing the item or a wrong character leaves the item pending. Loaded only by
  * dynamic import.
  */
+import { v4 as uuidv4 } from 'uuid'
+import type { JsonObject } from '../storage/blockFrame'
+import type { character, loreBook } from '../storage/database.svelte'
+import type { TrashBySlotResult, TrashedBatch, TrashReport } from '../characters'
 import { getSavedConversation, writeIrisCardOutcome } from '../process/utility/conversations/conversationStore'
-import { decidedItem, readIrisCardShapes, type IrisDecision, type PendingIrisItem } from '../process/utility/conversations/irisCards'
+import { decidedItem, IRIS_CREATE_TOOL, IRIS_LIFECYCLE_TOOLS, readIrisCardShapes, type IrisDecision, type PendingIrisItem } from '../process/utility/conversations/irisCards'
 import { utilityRunLive } from '../process/utility/utilityRuns.svelte'
 import type { IrisApplyDeps, IrisApplyOutcome } from './irisApply'
-import { evictIrisCards, holderOf, readIrisCard, storedItemJson } from './irisCardLive'
+import { LIFECYCLE_FP } from './irisCardFacts'
+import { deletableHolderOf, evictIrisCards, holderOf, readIrisCard, storedItemJson } from './irisCardLive'
+import type { IrisLoreValues } from './irisListKind'
+import type { parseCreateArgs, parseDeleteArgs } from './irisLifecycleProposal'
 
 export type HybridApplyResult =
     | { kind: 'ignored' }
     | { kind: 'not-open' }
     | { kind: 'decided', decision: IrisDecision, outcome: IrisApplyOutcome | null }
 
-export type HybridCardDeps = Partial<IrisApplyDeps> & { requestSave?: () => void, now?: () => number }
+/** The library operations a lifecycle Apply needs, loaded on use so `characters.ts` and the Studio graph stay out of this module's own load. */
+export interface LifecycleOps {
+    trashCharacterBySlot: (slot: character, commit: () => boolean, report?: TrashReport) => TrashBySlotResult
+    createCharacterFrom: (fields: { name: string, desc: string, firstMessage: string, lore: loreBook[] }, commit: (chaId: string) => boolean) => string | null
+    postTrashUndo: (batch: TrashedBatch) => void
+    irisLoreEntryOf: (values: IrisLoreValues, id: string) => loreBook
+    parseCreateArgs: typeof parseCreateArgs
+    parseDeleteArgs: typeof parseDeleteArgs
+}
+
+export type HybridCardDeps = Partial<IrisApplyDeps> & { requestSave?: () => void, now?: () => number, lifecycle?: { load?: () => Promise<LifecycleOps> } }
 
 /** The cards whose Apply is in flight, by `conversationId|turnId|n`; a second tap on one does nothing. */
 const applying = new Set<string>()
@@ -45,8 +62,8 @@ function pendingOf(conversationId: string, turnId: string, n: number): PendingIr
 }
 
 /** Writes the decision of one pending item, evicts its cached card and asks for a save. */
-function decide(conversationId: string, turnId: string, pending: PendingIrisItem, decision: IrisDecision, expected: string, deps?: HybridCardDeps): boolean {
-    const written = writeIrisCardOutcome(conversationId, turnId, pending.n, decidedItem(pending, decision, (deps?.now ?? Date.now)()), expected)
+function decide(conversationId: string, turnId: string, pending: PendingIrisItem, decision: IrisDecision, expected: string, deps?: HybridCardDeps, extra?: { created?: string }): boolean {
+    const written = writeIrisCardOutcome(conversationId, turnId, pending.n, decidedItem(pending, decision, (deps?.now ?? Date.now)(), extra), expected)
     if (written.ok) {
         evictIrisCards(conversationId, turnId, pending.n)
         ;(deps?.requestSave ?? requestSaveLater)()
@@ -70,6 +87,69 @@ function decisionOf(outcome: IrisApplyOutcome | null): IrisDecision | null {
     }
 }
 
+async function loadLifecycleOps(): Promise<LifecycleOps> {
+    const [characters, undo, parse, plan] = await Promise.all([import('../characters'), import('../libraryUndo'), import('./irisLifecycleProposal'), import('./irisListPlan')])
+    return {
+        trashCharacterBySlot: characters.trashCharacterBySlot,
+        createCharacterFrom: characters.createCharacterFrom,
+        postTrashUndo: undo.postTrashUndo,
+        irisLoreEntryOf: plan.irisLoreEntryOf,
+        parseCreateArgs: parse.parseCreateArgs,
+        parseDeleteArgs: parse.parseDeleteArgs,
+    }
+}
+
+/**
+ * Applies a delete or a new-character card. One commit point per tap: the conversation outcome is written first, through
+ * the `commit` callback the library operation calls after its own pure checks, and the library is written only when that
+ * write returned ok. A refused outcome write (a read-only record, a peer's change) therefore creates or trashes nothing, and
+ * a decided item cannot be applied again. Everything after the loads runs in one synchronous block, so nothing interleaves
+ * between the outcome write and the library write. The `applying` key is taken before the first await.
+ */
+async function applyLifecycle(conversationId: string, turnId: string, pending: PendingIrisItem, expected: string, deps?: HybridCardDeps): Promise<HybridApplyResult> {
+    const key = keyOf(conversationId, turnId, pending.n)
+    applying.add(key)
+    const isLive = (): boolean => applying.has(key) && !utilityRunLive(conversationId) && storedItemJson(conversationId, turnId, pending.n) === expected
+    try {
+        const ops = await (deps?.lifecycle?.load ?? loadLifecycleOps)()
+        if (!isLive() || pending.fp !== LIFECYCLE_FP) {
+            return { kind: 'ignored' }
+        }
+        const args = JSON.parse(JSON.stringify(pending.args)) as JsonObject
+        delete args.id
+        if (pending.tool === IRIS_CREATE_TOOL) {
+            const parsed = ops.parseCreateArgs(args)
+            if (!parsed.ok) {
+                return decide(conversationId, turnId, pending, 'unusable', expected, deps) ? { kind: 'decided', decision: 'unusable', outcome: null } : { kind: 'ignored' }
+            }
+            const { name, desc, firstMessage, lore } = parsed.parsed
+            const rows = lore.map((values) => ops.irisLoreEntryOf(values, uuidv4()))
+            const created = ops.createCharacterFrom({ name, desc, firstMessage, lore: rows }, (chaId) => decide(conversationId, turnId, pending, 'applied', expected, deps, { created: chaId }))
+            return created === null ? { kind: 'ignored' } : { kind: 'decided', decision: 'applied', outcome: null }
+        }
+        if (pending.target.k !== 'character' || !ops.parseDeleteArgs(args).ok) {
+            return decide(conversationId, turnId, pending, 'unusable', expected, deps) ? { kind: 'decided', decision: 'unusable', outcome: null } : { kind: 'ignored' }
+        }
+        const holder = deletableHolderOf(pending.target.id)
+        if (holder.kind === 'gone') {
+            return decide(conversationId, turnId, pending, 'unusable', expected, deps) ? { kind: 'decided', decision: 'unusable', outcome: null } : { kind: 'ignored' }
+        }
+        if (holder.kind === 'stub' || !holder.selected) {
+            return { kind: 'not-open' }
+        }
+        const result = ops.trashCharacterBySlot(holder.owner, () => decide(conversationId, turnId, pending, 'applied', expected, deps), { onTrashed: ops.postTrashUndo })
+        if (result === 'not-trashable') {
+            return decide(conversationId, turnId, pending, 'unusable', expected, deps) ? { kind: 'decided', decision: 'unusable', outcome: null } : { kind: 'ignored' }
+        }
+        return result === 'trashed' ? { kind: 'decided', decision: 'applied', outcome: null } : { kind: 'ignored' }
+    } catch (error) {
+        console.error('Iris: A character suggestion could not be applied:', error)
+        return { kind: 'ignored' }
+    } finally {
+        applying.delete(key)
+    }
+}
+
 /**
  * Applies card `n` of a stored turn after the person's tap. Refused as a no-op while this card's Apply is in flight, while a
  * run of the conversation is live, or when the item is not pending. The target is classified first: a gone, trashed, twin or
@@ -85,6 +165,12 @@ export async function applyHybridCard(conversationId: string, turnId: string, n:
     const pending = pendingOf(conversationId, turnId, n)
     const expected = storedItemJson(conversationId, turnId, n)
     if (pending === null || expected === null) {
+        return { kind: 'ignored' }
+    }
+    if (IRIS_LIFECYCLE_TOOLS.includes(pending.tool)) {
+        return await applyLifecycle(conversationId, turnId, pending, expected, deps)
+    }
+    if (pending.target.k !== 'character') {
         return { kind: 'ignored' }
     }
     const holder = holderOf(pending.target.id)

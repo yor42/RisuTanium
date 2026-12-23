@@ -65,3 +65,6 @@ function factsFingerprint(facts: Json): string {
     hasher.update(new TextEncoder().encode(canonicalJson(facts)))
     return hasher.digestHex()
 }
+
+/** The fingerprint of a lifecycle card (a delete or a new character): it is made against no frozen before facts, so every one carries this value. */
+export const LIFECYCLE_FP: string = factsFingerprint({})

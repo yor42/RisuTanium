@@ -187,3 +187,44 @@ describe('the Iris limits row (T12)', () => {
         expect(h.saveNow).not.toHaveBeenCalled()
     })
 })
+
+describe('E5-T17 the pending delete and create rows', () => {
+    const deleteInput = (root: HTMLElement) => root.querySelector<HTMLInputElement>('[data-testid="iris-delete-limit-input"]')!
+    const createInput = (root: HTMLElement) => root.querySelector<HTMLInputElement>('[data-testid="iris-create-limit-input"]')!
+    const refusal = (root: HTMLElement, name: string) => root.querySelector(`[data-testid="${name}"]`)
+
+    test('both rows show 1 when nothing is saved, with their labels', () => {
+        const root = open()
+        expect(deleteInput(root).value).toBe('1')
+        expect(createInput(root).value).toBe('1')
+        expect(root.textContent).toContain(language.settingsShellInputIrisDeleteLimit)
+        expect(root.textContent).toContain(language.settingsShellInputIrisCreateLimit)
+    })
+
+    test('2 is refused without the switch with the opt-in text; 11 is refused with the range text; the input comes back', () => {
+        const root = open()
+        enter(deleteInput(root), '2')
+        expect(refusal(root, 'iris-delete-limit-refusal')?.textContent).toBe(language.iris.limits.needsOptIn(1))
+        expect(deleteInput(root).value).toBe('1')
+        enter(createInput(root), '11')
+        expect(refusal(root, 'iris-create-limit-refusal')?.textContent).toBe(language.iris.limits.outOfRange(1, 10))
+        expect(createInput(root).value).toBe('1')
+        expect((DBState.db as unknown as { irisPendingDeleteLimit?: unknown }).irisPendingDeleteLimit).toBeUndefined()
+        expect(h.saveNow).not.toHaveBeenCalled()
+    })
+
+    test('with the switch on a valid value is stored and a save is requested; the ceiling follows the switch', () => {
+        DBState.db = { irisHigherLimits: true } as never
+        const root = open()
+        expect(deleteInput(root).max).toBe('10')
+        enter(deleteInput(root), '4')
+        enter(createInput(root), '6')
+        expect((DBState.db as unknown as { irisPendingDeleteLimit?: unknown }).irisPendingDeleteLimit).toBe(4)
+        expect((DBState.db as unknown as { irisPendingCreateLimit?: unknown }).irisPendingCreateLimit).toBe(6)
+        expect(h.saveNow).toHaveBeenCalledTimes(2)
+        DBState.db.irisHigherLimits = false
+        flushSync()
+        expect(deleteInput(root).value).toBe('1')
+        expect(deleteInput(root).max).toBe('1')
+    })
+})

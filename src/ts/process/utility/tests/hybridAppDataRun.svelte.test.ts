@@ -308,6 +308,98 @@ describe('E3b suggestion cards of a saved opted-in run', () => {
     })
 })
 
+describe('E5 new-character suggestions of a saved opted-in run', () => {
+    const CREATE = 'iris-propose-character-create'
+
+    /** Sends one reply that proposes one create per name from inside the request; `fresh` starts a new conversation first. */
+    async function proposeCreates(id: string, names: string[], fresh: boolean): Promise<string[]> {
+        if (fresh) {
+            await newUtilityConversation(async () => true)
+            utilityConversation.mode = 'hybrid'
+            expect(setUtilityAssistant(id)).toBe(true)
+        }
+        const texts: string[] = []
+        h.request.mockReset()
+        h.request.mockImplementation(async (arg: Arg) => {
+            if (arg.toolLoop) {
+                const { IrisClient } = await import('../../mcp/irisclient')
+                for (const name of names) {
+                    texts.push(textOf(await new IrisClient().callTool(CREATE, { name, description: `About ${name}` }, { toolLoop: arg.toolLoop })))
+                }
+            }
+            return { type: 'success', result: 'reply' }
+        })
+        expect((await sendUtility('p1', 'suggest')).status).toBe('sent')
+        return texts
+    }
+
+    type Stored = { n: number, state: string, tool: string, target: Record<string, unknown>, outcome?: string, parts?: Record<string, unknown> }
+    const itemsOf = (): Array<{ turnId: string, item: Stored }> => getSavedConversation(utilityConversation.conversationId)!.turns.flatMap((turn) => {
+        const member = (turn as unknown as Record<string, unknown>)['irisCards'] as { items: Stored[] } | undefined
+        return (member?.items ?? []).filter((item) => item.tool === CREATE).map((item) => ({ turnId: turn.id, item }))
+    })
+
+    /** The library ops with the real parse and lore builders and a recording create in place of the library write. */
+    async function applyFirst(conversationId: string, turnId: string, n: number) {
+        const { applyHybridCard } = await import('../../../iris/irisCardApply')
+        const parse = await import('../../../iris/irisLifecycleProposal')
+        const plan = await import('../../../iris/irisListPlan')
+        const load = async () => ({
+            trashCharacterBySlot: () => 'not-trashable' as const,
+            createCharacterFrom: (fields: { name: string }, commit: (chaId: string) => boolean) => {
+                if (!commit('new-1')) {
+                    return null
+                }
+                db().characters.push(makeCharacter({ name: fields.name, chaId: 'new-1' }))
+                return 'new-1'
+            },
+            postTrashUndo: () => {},
+            irisLoreEntryOf: plan.irisLoreEntryOf,
+            parseCreateArgs: parse.parseCreateArgs,
+            parseDeleteArgs: parse.parseDeleteArgs,
+        })
+        return await applyHybridCard(conversationId, turnId, n, { requestSave: () => {}, lifecycle: { load } as never })
+    }
+
+    test('T10 a second create is refused, one in an earlier turn blocks, and once it is applied a new one is stored', async () => {
+        const id = makeAssistant(true)
+        const texts = await proposeCreates(id, ['A', 'B'], true)
+        expect(texts).toHaveLength(2)
+        expect(texts[1]).not.toBe(texts[0])
+        expect(itemsOf().map((entry) => entry.item.state)).toEqual(['pending'])
+
+        await proposeCreates(id, ['C'], false)
+        expect(itemsOf()).toHaveLength(1)
+
+        const first = itemsOf()[0]
+        expect((await applyFirst(utilityConversation.conversationId, first.turnId, first.item.n)).kind).toBe('decided')
+        await proposeCreates(id, ['D'], false)
+        expect(itemsOf().map((entry) => entry.item.state)).toEqual(['applied', 'pending'])
+    })
+
+    test('T11 a pending create is stored with no id, reads live with nothing selected, applies, and the next request names the character', async () => {
+        const id = makeAssistant(true)
+        await proposeCreates(id, ['Mira'], true)
+        const { item, turnId } = itemsOf()[0]
+        const conversationId = utilityConversation.conversationId
+        expect(item).toMatchObject({ state: 'pending', target: { k: 'new-character' } })
+        expect(Object.hasOwn(item.target, 'id')).toBe(false)
+        expect(JSON.parse(JSON.stringify(item))).toEqual(item)
+        select(-1)
+        const { readIrisCard } = await import('../../../iris/irisCardLive')
+        expect(await readIrisCard(conversationId, turnId, item.n)).toMatchObject({ kind: 'live-create', fields: { name: 'Mira' } })
+
+        expect((await applyFirst(conversationId, turnId, item.n)).kind).toBe('decided')
+        const decided = itemsOf()[0].item
+        expect(decided).toMatchObject({ state: 'applied', target: { k: 'new-character' }, parts: { created: 'new-1' } })
+
+        h.request.mockReset()
+        h.request.mockImplementation(async () => ({ type: 'success', result: 'again' }))
+        expect((await sendUtility('p1', 'next')).status).toBe('sent')
+        const sent = (h.request.mock.calls[0][0] as { formated: Array<{ content: string }> }).formated.map((chat) => chat.content).join('\n')
+        expect(sent).toContain('[Note] Created Mira')
+    })
+})
 describe('T-RUN2 anything but an opted-in assistant offers and registers nothing', () => {
     test.each([['off', false], ['absent', undefined], ['string', 'true'], ['number', 1], ['unbound', null]] as const)('%s', async (_label, flag) => {
         const id = flag === null ? null : makeAssistant(flag)

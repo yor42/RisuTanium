@@ -77,7 +77,9 @@ describe('the Iris settings rows', () => {
         expect(help).toContain('take longer')
         expect(help).toContain('requests')
         expect(help).toContain('costs more')
-        expect(help).toContain('25 and 3')
+        expect(help).toContain('25 tool rounds')
+        expect(help).toContain('3 waiting suggestions')
+        expect(help).toContain('1 waiting move to the trash')
         const menu = INPUT_SHELL_SECTIONS.find((section) => section.id === 'input.menu')
         const placed = menu?.rows.flatMap((row) => (row.kind === 'setting' ? [row] : [])) ?? []
         expect(placed.find((row) => row.item.id === 'acc.irisLimits')?.hintKey).toBe('settingsShellInputIrisLimitsHint')

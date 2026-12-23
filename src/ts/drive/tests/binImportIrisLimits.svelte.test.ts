@@ -322,6 +322,26 @@ for (const arm of ['whole', 'stream'] as const) describe(`the tool rounds over t
         expect(stored.irisHigherLimits).toBe(true)
     })
 
+    test('E5-T8 reproducer: the pending delete and create limits of the page win over the file\'s own', async () => {
+        const page = await openPage()
+        await pageHolds(page, { irisPendingDeleteLimit: 5, irisPendingCreateLimit: 4, irisHigherLimits: true })
+
+        await loadBin(page, await binWith(page, { irisPendingDeleteLimit: 2, irisPendingCreateLimit: 3 }))
+
+        const stored = await storedDatabase(page)
+        expect(stored.irisPendingDeleteLimit).toBe(5)
+        expect(stored.irisPendingCreateLimit).toBe(4)
+    })
+
+    test('E5-T8 reproducer: with nothing on the page, the file\'s pending limits create no key', async () => {
+        const page = await openPage()
+
+        await loadBin(page, await binWith(page, { irisPendingDeleteLimit: 2, irisPendingCreateLimit: 3 }))
+
+        const stored = await storedDatabase(page)
+        expect(Object.hasOwn(stored, 'irisPendingDeleteLimit')).toBe(false)
+        expect(Object.hasOwn(stored, 'irisPendingCreateLimit')).toBe(false)
+    })
     test('S-I12 guard: with nothing on the page, the file\'s card limit and switch create no key', async () => {
         const page = await openPage()
 
@@ -430,6 +450,19 @@ describe('the tool rounds over the imports that have no page', () => {
         expect(Object.hasOwn(config, 'irisToolRounds')).toBe(false)
     })
 
+    test('E5-T8 reproducer: prepareImport sets the pending limits the request names, and the tree\'s own are gone', async () => {
+        await openPage()
+        const { makeDb: freshDb } = await import('src/ts/storage/tests/saveLoopSupport')
+        const tree = { ...freshDb('file', ['alpha']), irisPendingDeleteLimit: 2, irisPendingCreateLimit: 3 } as Entry
+
+        const config = await buildConfig(tree, { irisPendingDeleteLimit: 5, irisPendingCreateLimit: 4 })
+        expect(config.irisPendingDeleteLimit).toBe(5)
+        expect(config.irisPendingCreateLimit).toBe(4)
+
+        const bare = await buildConfig(tree, {})
+        expect(Object.hasOwn(bare, 'irisPendingDeleteLimit')).toBe(false)
+        expect(Object.hasOwn(bare, 'irisPendingCreateLimit')).toBe(false)
+    })
     test('S-I12 guard: prepareImport sets the carry the request names, and the tree\'s own is gone', async () => {
         await openPage()
         const { makeDb: freshDb } = await import('src/ts/storage/tests/saveLoopSupport')

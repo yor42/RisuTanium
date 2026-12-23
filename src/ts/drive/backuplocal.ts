@@ -413,6 +413,8 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     delete plain.irisToolRounds
     delete plain.irisCardLimit
     delete plain.irisHigherLimits
+    delete plain.irisPendingDeleteLimit
+    delete plain.irisPendingCreateLimit
     // The skill library records and their limits are fork-only and have no place in a .bin (the export confirm names them first);
     // both keys are removed, not set to undefined, and the page keeps its values. The library's asset files are filtered from the
     // asset listing below.
@@ -1368,6 +1370,7 @@ async function confirmOmitSchedules(session: ExportSession, left: { count: numbe
  */
 function irisLimitsLeftOut(db: Database): boolean {
     return db.irisToolRounds !== undefined || db.irisCardLimit !== undefined || db.irisHigherLimits !== undefined
+        || db.irisPendingDeleteLimit !== undefined || db.irisPendingCreateLimit !== undefined
 }
 
 /**

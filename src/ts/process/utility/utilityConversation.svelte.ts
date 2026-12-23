@@ -61,8 +61,8 @@ import { registerChecklistSink } from '../mcp/checklistSink'
 import { registerAppDataRun, stillAllowed, type AppDataRunInput } from '../mcp/appdata/appDataRun'
 import { createIrisCardSink, type IrisCardSink } from '../../iris/irisCardSink'
 import { registerIrisProposalSink } from '../../iris/irisProposalSink'
-import { readIrisCardLimit } from '../../iris/irisLimits'
-import { IRIS_CARDS_KEY, irisCardsMember, pendingCount, readIrisCardShapes } from './conversations/irisCards'
+import { readIrisCardLimit, readIrisPendingCreateLimit, readIrisPendingDeleteLimit } from '../../iris/irisLimits'
+import { IRIS_CARDS_KEY, IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, irisCardsMember, pendingCount, pendingCountOf, readIrisCardShapes } from './conversations/irisCards'
 import { appDataTargetOfEntry } from '../mcp/appdata/appDataTarget'
 import { createAppDataAsker } from './appDataAsker'
 import { appDataReadingEntry, appDataTargetOfChaId, clearAppDataReading, readingChaId, readingEpoch } from './appDataReading.svelte'
@@ -2228,6 +2228,8 @@ async function runSendWith(
                 irisSink = createIrisCardSink({
                     limit: readIrisCardLimit(db),
                     storedPending: saved === undefined ? 0 : pendingCount(saved),
+                    toolLimits: { delete: readIrisPendingDeleteLimit(db), create: readIrisPendingCreateLimit(db) },
+                    storedByTool: { delete: saved === undefined ? 0 : pendingCountOf(saved, IRIS_DELETE_TOOL), create: saved === undefined ? 0 : pendingCountOf(saved, IRIS_CREATE_TOOL) },
                     turnBytesLimit: limits.turnBytes,
                     signal: run.signal,
                     allowed: () => stillAllowed(toolLoop),

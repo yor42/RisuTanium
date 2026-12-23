@@ -52,6 +52,29 @@ export function createNewCharacter() {
 }
 
 /**
+ * Adds the character an Iris suggestion describes at the end of the top level, in one synchronous stretch: a blank character
+ * with the three fields and the lorebook rows, and nothing else (no assets, scripts or import). It is not selected. The
+ * `chaId` is drawn first and `commit` is called with it before any library write; when `commit` returns false nothing is
+ * pushed and the result is null. Asks no confirmation: the card tap is the confirmation.
+ */
+export function createCharacterFrom(fields: { name: string, desc: string, firstMessage: string, lore: loreBook[] }, commit: (chaId: string) => boolean): string | null {
+    const draft = createBlankChar()
+    draft.name = fields.name
+    draft.desc = fields.desc
+    draft.firstMessage = fields.firstMessage
+    draft.globalLore = fields.lore
+    if (!commit(draft.chaId)) {
+        return null
+    }
+    markBootWrite()
+    DBState.db.characters.push(draft)
+    checkCharOrder()
+    markCharacterForSave(draft.chaId)
+    logChange(draft.chaId, 'new')
+    return draft.chaId
+}
+
+/**
  * Puts an independent copy of `source` into the character list: its own chat list (one empty chat), a new `chaId`,
  * the "(copy)" name, and no trash, realm, interaction, retained-asset or cold-storage state. `source` may be a live
  * slot or a copy read from cold storage; it is never written. The copy is pushed, marked for save and given the
@@ -1747,6 +1770,29 @@ export function trashImportedCharacters(slots: readonly (character | groupChat)[
         return 0
     }
     return trashSlotsNow(doomed, [])
+}
+
+/** How `trashCharacterBySlot` ended: trashed, refused before any write, or stopped because `commit` returned false. */
+export type TrashBySlotResult = 'trashed' | 'not-trashable' | 'not-committed'
+
+/**
+ * Moves one character to the trash with no confirmation: the card tap is the confirmation. `slot` is found again in the live
+ * list by reference and must be a character that is untrashed, visible and the only holder of its `chaId`. After those pure
+ * checks `commit` is called, and the first write happens only when it returns true; a false `commit` writes nothing.
+ */
+export function trashCharacterBySlot(slot: character | groupChat, commit: () => boolean, report?: TrashReport): TrashBySlotResult {
+    const characters = DBState.db.characters
+    if(!characters.includes(slot) || slot.type === 'group' || slot.trashTime || !visibleCharacterIds().has(slot.chaId)){
+        return 'not-trashable'
+    }
+    if(characters.filter((candidate) => candidate.chaId === slot.chaId).length !== 1){
+        return 'not-trashable'
+    }
+    if(!commit()){
+        return 'not-committed'
+    }
+    trashSlotsNow([slot], [], report)
+    return 'trashed'
 }
 
 /** A caller's own confirmation for `removeChatConfirmed`: it gets the chat and the advisory working flag. */

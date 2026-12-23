@@ -175,7 +175,9 @@ function regexShownName(row: unknown): string {
 
 // ---------------------------------------------------------------- parse
 
-const LORE_ARGS = ['op', 'index', 'name', 'before', 'comment', 'keys', 'secondaryKeys', 'content', 'alwaysActive', 'selective', 'insertOrder', 'useRegex', 'ref', 'folder']
+/** The arguments of a lorebook change that set an entry's own values, as a new entry takes them. */
+export const LORE_VALUE_ARGS: readonly string[] = ['comment', 'keys', 'secondaryKeys', 'content', 'alwaysActive', 'selective', 'insertOrder', 'useRegex']
+const LORE_ARGS = ['op', 'index', 'name', 'before', ...LORE_VALUE_ARGS, 'ref', 'folder']
 const REGEX_ARGS = ['op', 'index', 'name', 'before', 'comment', 'in', 'out', 'type', 'flags']
 const GREETING_ARGS = ['op', 'index', 'before', 'text']
 const OPS: readonly IrisListOp[] = ['add', 'change', 'delete', 'move']
@@ -591,6 +593,20 @@ function stepPosition(step: RowPlanStep | undefined, which: 'from' | 'after'): I
     return step === undefined ? null : step[which]
 }
 
+/**
+ * The values a parsed `add` gives its new entry, with the coupling and key checks the add path applies. The snapshot's add
+ * branch and the seed of a new character both go through it, so an entry is accepted in one place only.
+ */
+export function loreAddValues(change: ParsedLoreChange): { ok: true, values: IrisLoreValues } | { ok: false, problem: string } {
+    const values: IrisLoreValues = {
+        comment: change.set.comment ?? '', key: change.set.key ?? '', secondkey: change.set.secondkey ?? '', content: change.set.content ?? '',
+        alwaysActive: change.set.alwaysActive ?? false, selective: change.set.selective ?? false, insertorder: change.set.insertorder ?? 100,
+        useRegex: change.set.useRegex ?? false,
+    }
+    const merged = couplingProblem(values.useRegex, values.selective, values.alwaysActive) ?? parseKeyProblem(values.key, values.useRegex, change.keys) ?? parseKeyProblem(values.secondkey, values.useRegex, change.secondaryKeys)
+    return merged ? { ok: false, problem: merged } : { ok: true, values }
+}
+
 // ---------------------------------------------------------------- lorebook snapshot
 
 /** Why the row at `index` cannot be addressed as a folder (named `what` in the text): not a folder, or its key is shared. Null when it can. The key is never quoted. */
@@ -659,13 +675,9 @@ function loreSnapshot(owner: character, parsed: readonly ParsedLoreChange[]): { 
             continue
         }
         if (change.op === 'add') {
-            const values: IrisLoreValues = {
-                comment: change.set.comment ?? '', key: change.set.key ?? '', secondkey: change.set.secondkey ?? '', content: change.set.content ?? '',
-                alwaysActive: change.set.alwaysActive ?? false, selective: change.set.selective ?? false, insertorder: change.set.insertorder ?? 100,
-                useRegex: change.set.useRegex ?? false,
-            }
-            const merged = couplingProblem(values.useRegex, values.selective, values.alwaysActive) ?? parseKeyProblem(values.key, values.useRegex, change.keys) ?? parseKeyProblem(values.secondkey, values.useRegex, change.secondaryKeys)
-            if (merged) return problem(k, 'add', merged)
+            const added = loreAddValues(change)
+            if ('problem' in added) return problem(k, 'add', added.problem)
+            const values = added.values
             const dest = destOf(k, change.folder)
             if (isRefusal(dest)) return dest
             const shown = LORE_ORDER.filter((field) => field !== 'comment' && change.set[field] !== undefined)
