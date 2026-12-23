@@ -11,6 +11,7 @@
     import { stdioSpawnRefusal } from 'src/ts/process/mcp/stdioSpawn'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
+    import { libraryOnNodePage } from './mcpServerRows'
 
     interface Props {
         workspaceId: string
@@ -25,6 +26,8 @@
     const lib = $derived(language.utility.library)
     let notice = $state('')
     const desktop = $derived(stdioSpawnRefusal() === null)
+    // Programs never run on a Node page, so its readable program records are not offered (render only).
+    const nodePage = libraryOnNodePage()
 
     const stored = $derived(DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === workspaceId))
     const config = $derived(readWorkspaceConfig(stored?.config))
@@ -72,7 +75,7 @@
             <p class="text-textcolor2" data-testid="server-sheet-empty">{text.empty}</p>
         {:else}
             <ul class="flex flex-col gap-2" data-testid="server-sheet-list">
-                {#each list.entries as entry (entry.index)}
+                {#each list.entries.filter((item) => !(nodePage && item.read.ok && item.read.record.kind === 'stdio')) as entry (entry.index)}
                     {#if entry.read.ok && !entry.shared}
                         {@const record = entry.read.record}
                         <li class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc px-3 py-2" data-testid="server-sheet-row">

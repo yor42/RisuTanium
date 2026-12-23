@@ -468,6 +468,21 @@ function isPrivateIpv6(host: string): boolean {
     return (value & 0xfe00) === 0xfc00 || (value & 0xffc0) === 0xfe80
 }
 
+/**
+ * Whether the record is bound to OAuth: `http` with an `oauth` binding, no user header or bearer slot (such a server has its
+ * own key), and an `oauth.url` equal to its `http.url`. The run-time check, the Node listing and the row badge all judge it
+ * here, so they cannot drift apart.
+ */
+export function oauthBoundShape(record: McpServerRecord): boolean {
+    if (record.kind !== 'http' || record.http === undefined || record.oauth === undefined) {
+        return false
+    }
+    if ((record.secrets ?? []).some(slot => slot.use === 'header' || slot.use === 'bearer')) {
+        return false
+    }
+    return record.oauth.url === record.http.url
+}
+
 function isLoopbackHost(host: string): boolean {
     return host === 'localhost' || host === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
 }

@@ -234,3 +234,16 @@ describe('routes to an MCP client', () => {
         )
     })
 })
+
+describe('the Node page route (M2-T12, M2-T13)', () => {
+    test('M2-T12 the library proxy route is named, and its sender called, in production only by the network wrapper', () => {
+        expect(callersOf(/\/proxy-library\b/)).toEqual(['ts/network/untrustedFetch.ts'])
+        expect(callersOf(/\bnodeLibraryFetch\b/)).toEqual(['ts/network/untrustedFetch.ts'])
+    })
+
+    test('M2-T13 only the attended owner lists workspace servers, so a scheduled run advertises none', () => {
+        expect(callersOf(/\blistWorkspaceServerTools\(/).filter((path) => path !== 'ts/process/utility/runServerTools.ts')).toEqual([
+            'ts/process/utility/utilityConversation.svelte.ts',
+        ])
+    })
+})

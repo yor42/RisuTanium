@@ -104,6 +104,10 @@ describe('U4 rowRunState', () => {
         lan.http = { url: 'http://192.168.1.2/mcp' }
         expect(rowRunState(lan, ctx())).toBe('needsLan')
         expect(rowRunState(lan, ctx({ lanAllowed: true }))).toBe('ok')
+        // On a Node page the same row waits for the server's operator, not for a permission on this page.
+        expect(rowRunState(lan, ctx({ onNodePage: true }))).toBe('needsServerLan')
+        expect(rowRunState(lan, ctx({ onNodePage: false }))).toBe('needsLan')
+        expect(rowRunState(lan, ctx({ onNodePage: true, lanAllowed: true }))).toBe('ok')
         const loop = cloned(WRITER_SHAPED)
         loop.http = { url: 'http://localhost:8080/mcp' }
         expect(rowRunState(loop, ctx())).toBe('ok')
@@ -151,5 +155,43 @@ describe('U5 refusal text', () => {
         expect(refusalText('reference-only')).toContain('${NAME}')
         expect(refusalText('oauth')).toBe(language.utility.servers.editor.failed)
         expect(refusalText('too-many')).toBe(language.utility.servers.refusal['too-many'])
+    })
+})
+
+describe('M2-T8r oauthUsable (NM)', () => {
+    const ctx = (over: Partial<Parameters<typeof rowRunState>[1]> = {}) => ({ desktop: true, lanAllowed: true, hasKey: () => true, ...over })
+    const BOUND_URL = 'https://as.invalid/mcp'
+    /** The shape a finished sign-in leaves: an oauth binding on the record's own address, the refresh slot, and no user key. */
+    function bound(): McpServerRecord {
+        const record = cloned(WRITER_SHAPED)
+        record.http = { url: BOUND_URL }
+        record.oauth = { url: BOUND_URL, clientId: 'c', tokenUrl: 'https://as.invalid/token', at: 1 }
+        record.secrets = [{ id: `mcp:${WRITER_SHAPED_ID}:oauth-refresh`, name: 'x', key: '', slot: 'oauth-refresh', use: 'oauth-refresh' }]
+        return record
+    }
+
+    test('an OAuth-bound server needs sign-in whatever its refresh slot holds, once OAuth is unusable', () => {
+        expect(rowRunState(bound(), ctx())).toBe('signedIn')
+        expect(rowRunState(bound(), ctx({ oauthUsable: false }))).toBe('needsSignIn')
+        expect(rowRunState(bound(), ctx({ oauthUsable: true }))).toBe('signedIn')
+    })
+
+    test('a server that carries its own key is not OAuth-bound: it keeps its ordinary state', () => {
+        const own = bound()
+        own.secrets = [...(own.secrets ?? []), { id: `mcp:${WRITER_SHAPED_ID}:team`, name: 'x', key: '', slot: 'team', use: 'header', header: 'X-Team' }]
+        expect(rowRunState(own, ctx({ oauthUsable: false }))).toBe('signedIn')
+        const without = cloned(own)
+        delete without.oauth
+        expect(rowRunState(without, ctx({ oauthUsable: false }))).toBe('ok')
+    })
+
+    test('a binding on another address is not the bound shape', () => {
+        const moved = bound()
+        moved.http = { url: 'https://elsewhere.invalid/mcp' }
+        expect(rowRunState(moved, ctx({ oauthUsable: false }))).toBe('signedIn')
+    })
+
+    test('guard: the default context is unchanged for a record with no binding', () => {
+        expect(rowRunState(WRITER_SHAPED, ctx({ oauthUsable: false }))).toBe('ok')
     })
 })
