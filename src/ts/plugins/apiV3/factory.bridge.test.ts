@@ -2268,3 +2268,233 @@ describe('piece-wise results', () => {
 })
 
 //#endregion
+
+//#region abort lifetime of streamed results
+
+/**
+ * Bridge abort lifetime, both ends: the abort controllers a call registered for its AbortSignal arguments stay
+ * registered while a ReadableStream that call returned is still open across the bridge, and are released once every
+ * such stream has ended, been cancelled or rolled back after a failed post, or the host is disposed. A result without
+ * a stream releases them as soon as the call settles.
+ */
+describe('abort lifetime of streamed results', () => {
+    const signalRef = (abortId: string) => ({ __type: 'ABORT_SIGNAL_REF', abortId, aborted: false })
+    /** A stream that stays open: nothing is ever enqueued. */
+    const openStream = () => new ReadableStream({ pull() {} })
+    const endingStream = () => new ReadableStream({ start(controller) { controller.enqueue('only'); controller.close() } })
+
+    const waitFor = async (predicate: () => boolean) => {
+        for (let i = 0; i < 400 && !predicate(); i++) await new Promise((resolve) => setTimeout(resolve, 5))
+        expect(predicate()).toBe(true)
+    }
+    const openPorts: MessagePort[] = []
+    afterEach(() => {
+        for (const port of openPorts.splice(0)) port.close()
+    })
+
+    /** Pulls the stream behind `port` to its end; resolves once the end message has arrived. */
+    async function drain(port: MessagePort) {
+        const chunks: { done: boolean }[] = []
+        port.onmessage = (event: MessageEvent) => {
+            chunks.push(event.data)
+            if (!event.data.done) port.postMessage({ pull: true })
+        }
+        port.postMessage({ pull: true })
+        await waitFor(() => chunks.some((chunk) => chunk.done))
+    }
+
+    /** Cancels the stream behind `port` from the receiving side and lets the sending side see it. */
+    async function cancelPort(port: MessagePort, sent: { cancelled: number }, expected: number) {
+        port.postMessage({ cancel: true })
+        await waitFor(() => sent.cancelled >= expected)
+        await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+
+    describe('host', () => {
+        async function streamCall(rig: HostRig, method: string, abortId: string) {
+            const response = await rig.request({ type: 'CALL_ROOT', method, args: [{ signal: signalRef(abortId) }] })
+            expect(response.error).toBeUndefined()
+            const ports = rig.transfers[rig.posted.indexOf(response)] as MessagePort[]
+            openPorts.push(...ports)
+            return ports
+        }
+        const registered = (rig: HostRig) => (rig.host as unknown as { abortControllers: Map<string, AbortController> }).abortControllers
+
+        test('AL1 (R): an ABORT_SIGNAL that arrives after the RESPONSE of a streamed result aborts the signal the member received', async () => {
+            const signals: AbortSignal[] = []
+            const rig = makeHostRig({ stream: (opts: { signal: AbortSignal }) => { signals.push(opts.signal); return openStream() } })
+
+            const ports = await streamCall(rig, 'stream', 'hs1')
+            expect(ports).toHaveLength(1)
+            await rig.send({ type: 'ABORT_SIGNAL', abortId: 'hs1' })
+
+            expect(signals[0].aborted).toBe(true)
+        })
+
+        test('AL2 (G): a result without a stream releases its controller when the call settles', async () => {
+            const signals: AbortSignal[] = []
+            const rig = makeHostRig({ plain: (opts: { signal: AbortSignal }) => { signals.push(opts.signal); return 'done' } })
+
+            const ports = await streamCall(rig, 'plain', 'hp1')
+            expect(ports).toHaveLength(0)
+            expect(registered(rig).size).toBe(0)
+            await rig.send({ type: 'ABORT_SIGNAL', abortId: 'hp1' })
+
+            expect(signals[0].aborted).toBe(false)
+        })
+
+        test('AL3 (R): with two streams, cancelling one keeps the controller; cancelling both releases it', async () => {
+            const signals: AbortSignal[] = []
+            const sent = { cancelled: 0 }
+            const counted = () => new ReadableStream({ pull() {}, cancel() { sent.cancelled++ } })
+            const rig = makeHostRig({ pair: (opts: { signal: AbortSignal }) => { signals.push(opts.signal); return { a: counted(), b: counted() } } })
+
+            const ports = await streamCall(rig, 'pair', 'hd1')
+            expect(ports).toHaveLength(2)
+            await cancelPort(ports[0], sent, 1)
+            expect(registered(rig).has('hd1')).toBe(true)
+            await cancelPort(ports[1], sent, 2)
+
+            expect(registered(rig).size).toBe(0)
+            await rig.send({ type: 'ABORT_SIGNAL', abortId: 'hd1' })
+            expect(signals[0].aborted).toBe(false)
+        })
+
+        test('AL4 (G): a stream that ends releases the controller', async () => {
+            const signals: AbortSignal[] = []
+            const rig = makeHostRig({ stream: (opts: { signal: AbortSignal }) => { signals.push(opts.signal); return endingStream() } })
+
+            const ports = await streamCall(rig, 'stream', 'he1')
+            await drain(ports[0])
+            await new Promise((resolve) => setTimeout(resolve, 5))
+
+            expect(registered(rig).size).toBe(0)
+            await rig.send({ type: 'ABORT_SIGNAL', abortId: 'he1' })
+            expect(signals[0].aborted).toBe(false)
+        })
+
+        test('AL5 (G): a RESPONSE that fails to post rolls its stream back and releases the controller', async () => {
+            const signals: AbortSignal[] = []
+            let cancelled = false
+            const rig = makeHostRig({ stream: (opts: { signal: AbortSignal }) => { signals.push(opts.signal); return new ReadableStream({ pull() {}, cancel() { cancelled = true } }) } })
+            rig.onPost = (message) => {
+                if (message.type === 'RESPONSE' && message.result !== undefined) throw new Error('post failed')
+            }
+
+            const response = await rig.request({ type: 'CALL_ROOT', method: 'stream', args: [{ signal: signalRef('hf1') }] })
+            const failure = rig.posted.filter((m) => m.type === 'RESPONSE' && m.reqId === response.reqId).at(-1)!
+
+            expect(String(failure.error)).toContain('Failed to post message to iframe')
+            expect(cancelled).toBe(true)
+            expect(registered(rig).size).toBe(0)
+            await rig.send({ type: 'ABORT_SIGNAL', abortId: 'hf1' })
+            expect(signals[0].aborted).toBe(false)
+        })
+
+        test('AL6 (R): disposing the host while a streamed result is open cancels the stream and leaves no controller', async () => {
+            let cancelled = false
+            const rig = makeHostRig({ stream: () => new ReadableStream({ pull() {}, cancel() { cancelled = true } }) })
+
+            await streamCall(rig, 'stream', 'hx1')
+            expect(registered(rig).has('hx1')).toBe(true)
+            rig.host.terminate()
+            await new Promise((resolve) => setTimeout(resolve, 0))
+
+            expect(cancelled).toBe(true)
+            expect(registered(rig).size).toBe(0)
+        })
+    })
+
+    describe('guest', () => {
+        async function invokeWithSignal(guest: Guest, method: string, abortId: string) {
+            const request = guest.posted.find((m) => m.type === 'CALL_ROOT' && m.method === method)!
+            const id = ((request.args as Msg[])[0] as { id: string }).id
+            const reqId = 'cb_' + abortId
+            await guest.deliver({ type: 'INVOKE_CALLBACK', id, reqId, args: [signalRef(abortId)] })
+            const index = guest.posted.findIndex((m) => m.type === 'CALLBACK_RETURN' && m.reqId === reqId)
+            const ports = (index === -1 ? [] : guest.transfers[index]) as MessagePort[]
+            openPorts.push(...ports)
+            return { index, ports }
+        }
+
+        test('AL7 (R): an ABORT_SIGNAL that arrives after the CALLBACK_RETURN of a streamed result aborts the signal the callback received', async () => {
+            const guest = await startGuest()
+            const signals: AbortSignal[] = []
+            void guest.risuai.watch((signal: AbortSignal) => { signals.push(signal); return openStream() }).catch(() => {})
+
+            const { index, ports } = await invokeWithSignal(guest, 'watch', 'gs1')
+            expect(guest.posted[index].error).toBeUndefined()
+            expect(ports).toHaveLength(1)
+            await guest.deliver({ type: 'ABORT_SIGNAL', abortId: 'gs1' })
+
+            expect(signals[0].aborted).toBe(true)
+        })
+
+        test('AL8 (G): a callback result without a stream releases its controller when the callback settles', async () => {
+            const guest = await startGuest()
+            const signals: AbortSignal[] = []
+            void guest.risuai.watch((signal: AbortSignal) => { signals.push(signal); return 'done' }).catch(() => {})
+
+            const { ports } = await invokeWithSignal(guest, 'watch', 'gp1')
+            expect(ports).toHaveLength(0)
+            await guest.deliver({ type: 'ABORT_SIGNAL', abortId: 'gp1' })
+
+            expect(signals[0].aborted).toBe(false)
+        })
+
+        test('AL9 (R): with two streams, cancelling one keeps the controller; cancelling both releases it', async () => {
+            const guest = await startGuest()
+            const signals: AbortSignal[] = []
+            const sent = { cancelled: 0 }
+            const counted = () => new ReadableStream({ pull() {}, cancel() { sent.cancelled++ } })
+            void guest.risuai.watch((signal: AbortSignal) => { signals.push(signal); return { a: counted(), b: counted() } }).catch(() => {})
+
+            const { ports } = await invokeWithSignal(guest, 'watch', 'gd1')
+            expect(ports).toHaveLength(2)
+            await cancelPort(ports[0], sent, 1)
+            await guest.deliver({ type: 'ABORT_SIGNAL', abortId: 'gd1' })
+            expect(signals[0].aborted).toBe(true)
+
+            void guest.risuai.again((signal: AbortSignal) => { signals.push(signal); return { a: counted(), b: counted() } }).catch(() => {})
+            const pair = await invokeWithSignal(guest, 'again', 'gd2')
+            await cancelPort(pair.ports[0], sent, 2)
+            await cancelPort(pair.ports[1], sent, 3)
+            await guest.deliver({ type: 'ABORT_SIGNAL', abortId: 'gd2' })
+            expect(signals[1].aborted).toBe(false)
+        })
+
+        test('AL10 (G): a stream that ends releases the controller', async () => {
+            const guest = await startGuest()
+            const signals: AbortSignal[] = []
+            void guest.risuai.watch((signal: AbortSignal) => { signals.push(signal); return endingStream() }).catch(() => {})
+
+            const { ports } = await invokeWithSignal(guest, 'watch', 'ge1')
+            await drain(ports[0])
+            await new Promise((resolve) => setTimeout(resolve, 5))
+            await guest.deliver({ type: 'ABORT_SIGNAL', abortId: 'ge1' })
+
+            expect(signals[0].aborted).toBe(false)
+        })
+
+        test('AL11 (G): a CALLBACK_RETURN that fails to post rolls its stream back and releases the controller', async () => {
+            const guest = await startGuest()
+            const signals: AbortSignal[] = []
+            let cancelled = false
+            void guest.risuai.watch((signal: AbortSignal) => {
+                signals.push(signal)
+                return new ReadableStream({ pull() {}, cancel() { cancelled = true } })
+            }).catch(() => {})
+            guest.failPost((m) => m.type === 'CALLBACK_RETURN' && m.result !== undefined)
+
+            const { index } = await invokeWithSignal(guest, 'watch', 'gf1')
+            expect(String(guest.posted[index].error)).toContain('Failed to post message to parent')
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            expect(cancelled).toBe(true)
+            await guest.deliver({ type: 'ABORT_SIGNAL', abortId: 'gf1' })
+
+            expect(signals[0].aborted).toBe(false)
+        })
+    })
+})
+
+//#endregion
