@@ -17,6 +17,8 @@ Upstream merges whole PRs, so the hash in a trailer is usually the PR's merge co
 
 Toggle grammar check (#467): run `git show upstream/main:src/ts/util.ts` and read the destructuring line of `parseToggleSyntax` (`const [key, value, type, option] = line.split('=')` when this was written). The fork stores toggle defaults in a 5th '='-field that upstream ignores. Merges here use `-s ours`, so an upstream change to that line raises no conflict: if upstream reads a 5th field or changes the split, open a reconciliation ticket before the merge counts as ported.
 
+`#each` scan check (#2764): the fork's `risuChatParser` reads its text through `CbsScanCursor` (`src/ts/parser/cbsScanCursor.ts`), and a `#each` close splices its expansion in with `insertAfterCurrent` instead of rebuilding the string. Upstream still rebuilds `da` on every close. The output is byte-identical (MC-175). Run `git diff <last upstream commit merged>..upstream/main -- src/ts/parser/parser.svelte.ts` and read any change to the `risuChatParser` scan loop or its `#each` close. Port each one onto the cursor by hand: `-s ours` raises no conflict, so the change would silently not arrive.
+
 ## Fork point
 
 The fork's base is upstream `669b12ce` (2026-09-19, "feat: add Gemini 3.8 Flash model (#1615)"). The fork's first own commit is `f7e95130` (2026-09-19, "docs: add investigation baseline for perf, persistence, asset corruption, platform expansion"), whose parent is `669b12ce`.
