@@ -1,0 +1,28 @@
+{
+    "version": "0.3.2",
+    "wasmSha256": "9085eef73e716196292a642efaaff3ec51a886348cda390a6f5c0584e0e28cc0",
+    "wasmLength": 483454,
+    "wasmImports": [
+        "env.set_chat_var",
+        "env.utc_offset",
+        "env.get_chat_var",
+        "env.get_last_msg",
+        "env.get_list_len",
+        "env.get_msg_time",
+        "env.get_list_item",
+        "env.get_curr_index",
+        "env.get_global_var",
+        "env.to_locale_date",
+        "env.to_locale_time",
+        "env.get_module_asset",
+        "env.is_module_enabled",
+        "env.get_module_asset_len",
+        "env.now",
+        "env.random",
+        "env.get_bool",
+        "env.get_text"
+    ],
+    "wasmExports": ["memory", "ctx_buf", "out_len", "out_ptr", "render", "src_buf"],
+    "glueSha256": "2ec527920ff80577b6e468dde30da78c4460970b7a1d3fed60cd97a44b886271",
+    "tarballIntegrity": "sha512-FW9zpLwDGh6Xb2iPUH+aCC/p7B45NNvB+SSNRNe4bUTycR3Jb8Gw+OKOUpwS13PKfqwhjGlqJbPxDUC37IyB3Q=="
+}

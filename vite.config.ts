@@ -6,6 +6,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { svelteProxyPatch } from './patches/svelte-5.61.1/plugin.mjs'
 import { nodeDevPlugin } from './util/devServerNode.mjs'
 import { moduleTimingEnabled, moduleTimingPlugin } from './util/moduleTimingPlugin.mjs'
+import { thirdPartyNoticesPlugin } from './util/thirdPartyNoticesPlugin.mjs'
 // https://vitejs.dev/config/
 export default defineConfig(({command, mode}) => {
   return {
@@ -27,6 +28,8 @@ export default defineConfig(({command, mode}) => {
       }),
       tailwindcss(),
       wasm(),
+      // Emits THIRD_PARTY_NOTICES.md to the dist root; the build fails when the source file is missing.
+      thirdPartyNoticesPlugin(),
       // Set only by `pnpm dev:server` (util/devServer.mjs); plain `pnpm dev`, which Tauri runs, is unchanged.
       process.env.RISU_DEV_NODE_TARGET ? nodeDevPlugin(process.env.RISU_DEV_NODE_TARGET) : null,
       // Per-module top-level timing, measurement build only (Agents/Tools/module-timing-measure.md).

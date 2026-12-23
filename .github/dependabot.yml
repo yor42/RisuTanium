@@ -28,6 +28,8 @@ updates:
       - dependency-name: '@types/three'
       # update by hand: each bump re-ports patches/svelte-*
       - dependency-name: svelte
+      # update by hand: each bump is its own ticket that updates the pin (MC-15812)
+      - dependency-name: '@panpka/rapidcbs'
     groups:
       tauri:
         patterns:
