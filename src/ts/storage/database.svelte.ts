@@ -1126,6 +1126,8 @@ export interface Database{
     elevenLabKey:string
     voicevoxUrl:string
     useExperimental:boolean
+    /** Turns on the experimental RapidCBS engine; effective only together with `useExperimental === true`. Absent means off; fork-only, never in a `.bin`. */
+    rapidCbsEngine?:boolean
     showMemoryLimit:boolean
     roundIcons:boolean
     useStreaming:boolean

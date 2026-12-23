@@ -4,7 +4,8 @@
  * A `.bin` export never carries the Iris conversations (`iris_dialogues` store) and says so once, before the writer
  * opens: the leave-out summary gains an `irisHistory` entry while any bucket holds a line the user wrote or any
  * unreadable copy exists, the per-kind path asks `backupIrisHistoryConfirm`, and declining writes nothing. The
- * fork-only `irisEnabled` setting is left out silently and the page keeps its value.
+ * fork-only `irisEnabled` setting is left out silently and the page keeps its value; the fork-only `rapidCbsEngine`
+ * switch is treated the same way.
  *
  * `SaveLocalBackup` runs for real on an Android page over the file-system and command stand-ins
  * `exportChroMemory.svelte.test.ts` uses. The Iris store is an in-memory stand-in for localforage; a mocked
@@ -323,6 +324,8 @@ const IRIS_PROMPT = 'Iris conversations'
 
 interface PageFields {
     irisEnabled?: boolean
+    rapidCbsEngine?: boolean
+    useExperimental?: boolean
     assistantPersona?: 'iris' | 'plain'
     irisHistoryImports?: Record<string, { at: number }>
 }
@@ -500,5 +503,20 @@ describe('T-BIN-R a .bin export names the Iris conversations', () => {
         expect(summary.filter((entry) => entry.kind === 'irisHistory')).toEqual([])
         expect(irisPrompts()).toEqual([])
         expect(asked).toBe(0)
+    }, 120_000)
+})
+
+describe('the RapidCBS switch over a .bin export', () => {
+    test('reproducer: the key is absent from the written database, nothing is named or asked, and the page keeps true', async () => {
+        const db = page({ rapidCbsEngine: true, useExperimental: true })
+        let summary: readonly BinLeaveOutEntry[] = []
+        const outcome = await run({ askLeaveOut: async (given) => { summary = given; return true } })
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(summary).toEqual([])
+        expect(alertConfirmMock.mock.calls.map((call) => String(call[0])).filter((text) => /rapidcbs/i.test(text))).toEqual([])
+        const written = await decodedDatabase()
+        expect(Object.hasOwn(written, 'rapidCbsEngine')).toBe(false)
+        expect((db as unknown as PageFields).rapidCbsEngine).toBe(true)
     }, 120_000)
 })

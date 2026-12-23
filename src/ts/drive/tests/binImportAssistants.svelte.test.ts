@@ -461,6 +461,19 @@ for (const arm of ['whole', 'stream'] as const) describe(`the Hybrid assistants 
         expect(Object.hasOwn(stored, 'defaultUtilityAssistantId')).toBe(false)
     })
 
+    test('guard (passes before and after): an upstream-shaped .bin leaves the RapidCBS switch off, with the page holding true beforehand', async () => {
+        const page = await openPage()
+        await pageHolds(page, { rapidCbsEngine: true, useExperimental: true })
+        expect((await storedDatabase(page)).rapidCbsEngine).toBe(true)
+
+        await loadBin(page, await binWith(page, {}))
+
+        const stored = await storedDatabase(page)
+        expect(stored.mainPrompt).toBe('backup')
+        expect(stored.rapidCbsEngine).toBeUndefined()
+        expect(vi.mocked(window.location.reload)).toHaveBeenCalledTimes(1)
+    })
+
     // T5a/T5b (#2646). The record of removed Iris history imports is fork-only: no `.bin` carries it (the exporter deletes it),
     // so the import keeps the page's own, by value and verbatim, beside the page's conversations.
     const REMOVED_MAP = { 'current_dialogue': { at: 11 }, 'dialogue:gone': { at: 22, future: ['kept'] } }

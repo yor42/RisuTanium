@@ -192,6 +192,7 @@ export const ADVANCED_SHELL_SECTIONS: readonly ShellSection[] = [
             plain('adv.streamingDisplayOpt'),
             relabelled('adv.exp.googleToken', 'settingsShellAdvGoogleToken'),
             relabelled('adv.exp.cachePoint', 'settingsShellAdvCachePoint'),
+            plain('adv.exp.rapidCbs'),
             relabelled('adv.exp.googleTrans', 'settingsShellAdvGoogleTrans'),
             relabelled('adv.exp.claudeRet', 'settingsShellAdvClaudeRet'),
         ],

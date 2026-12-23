@@ -162,6 +162,10 @@ export const advancedSettingsItems: SettingItem[] = [
         id: 'adv.exp.cachePoint', type: 'check', labelKey: 'automaticCachePoint', bindKey: 'automaticCachePoint',
         condition: (ctx) => ctx.db.useExperimental, helpKey: 'automaticCachePoint', showExperimental: true, classes: 'mt-4'
     },
+    {
+        id: 'adv.exp.rapidCbs', type: 'check', labelKey: 'rapidCbsEngine', bindKey: 'rapidCbsEngine',
+        condition: (ctx) => ctx.db.useExperimental === true, helpKey: 'rapidCbsEngine', showExperimental: true, classes: 'mt-4'
+    },
     // Unrecommended Section
     {
         id: 'adv.cot', type: 'check', labelKey: 'cot', bindKey: 'chainOfThought',
