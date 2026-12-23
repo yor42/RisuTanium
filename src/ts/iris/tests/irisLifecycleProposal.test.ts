@@ -113,6 +113,13 @@ describe('what a card carries', () => {
         expect(facts.assets).toBeGreaterThanOrEqual(1)
     })
 
+    test('T15 hash-named assets, the shape the app\'s asset writer produces, count with the literal ones', async () => {
+        const hashed = `assets/${'ab'.repeat(32)}.png`
+        const other = `assets/${'cd'.repeat(32)}.webp`
+        const slot = { chaId: 'a', name: 'Ann', chats: [], image: hashed, additionalAssets: [['a', other, 'png'], ['b', 'literal.png', 'png']] } as unknown as character
+        const facts = await deleteFactsOf(slot)
+        expect(facts.assets).toBe(3)
+    })
     test('the trash holds a character for 30 days', () => {
         expect(TRASH_DAYS).toBe(30)
     })

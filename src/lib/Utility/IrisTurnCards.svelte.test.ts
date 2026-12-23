@@ -29,7 +29,10 @@ import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
 import { assembled, conversation as codecConversation, dbWith, turn as codecTurn } from 'src/ts/storage/tests/store2/conversationFixtures'
 import { roundTrip } from 'src/ts/storage/tests/store2/codecFixtures'
-import { resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
+import { getSavedConversation, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
+import { registerWork } from 'src/ts/process/chatOrigin'
+import { stubFromEntry } from 'src/ts/storage/store2/codec/stub'
+import type { ShardEntry } from 'src/ts/storage/store2/format'
 import { irisCardsMember, type IrisCardDraft } from 'src/ts/process/utility/conversations/irisCards'
 import type { Conversation } from 'src/ts/process/utility/conversations/conversationModel'
 import type { character } from 'src/ts/storage/database.svelte'
@@ -450,6 +453,69 @@ describe('UI2 the lifecycle cards: escaped text, labelled fields, destructive Ap
         expect(root.textContent).not.toContain(fillLang(language.iris.hybridCardDeleteCounts, { chats: 0, assets: 0 }))
     })
 
+    test('T12 a delete card shows the writing line while a reply is registered for its character and drops it when the reply ends', async () => {
+        seed(deleteCard('A'))
+        const root = await show(lifecycleShown, 'the delete card')
+        const line = (): Element | null => root.querySelector('[data-testid="iris-card-delete-writing"]')
+        expect(line()).toBeNull()
+        const handle = registerWork({ chaId: 'A', chatId: 'chat-1' }, undefined, 'reply')
+        flushSync()
+        expect(line()?.textContent).toBe(language.iris.hybridCardDeleteWriting)
+        const apply = part(root, 'utility-iris-card-apply')[0] as HTMLButtonElement
+        expect(apply.disabled).toBe(false)
+        expect(apply.getAttribute('aria-describedby')).toContain(line()!.id)
+        handle.end()
+        flushSync()
+        expect(line()).toBeNull()
+    })
+
+    test('T13 a reply for another character and a work registration show no writing line, and a create card never does', async () => {
+        seed(deleteCard('A'))
+        const root = await show(lifecycleShown, 'the delete card')
+        const other = registerWork({ chaId: 'B', chatId: 'chat-1' }, undefined, 'reply')
+        const work = registerWork({ chaId: 'A', chatId: 'chat-2' })
+        flushSync()
+        expect(root.querySelector('[data-testid="iris-card-delete-writing"]')).toBeNull()
+        other.end()
+        work.end()
+
+        for (const instance of mounted.splice(0)) await unmount(instance as never).catch(() => {})
+        document.body.innerHTML = ''
+        evictIrisCards('c1')
+        seed(createCard({ name: 'Mira' }))
+        const created = await show(lifecycleShown, 'the create card')
+        const handle = registerWork({ chaId: 'A', chatId: 'chat-1' }, undefined, 'reply')
+        flushSync()
+        expect(created.querySelector('[data-testid="iris-card-delete-writing"]')).toBeNull()
+        handle.end()
+    })
+
+    test('T14 a store2 stub delete row shows the chat count the stub keeps, not the placeholder chat', async () => {
+        const entry = { u: 'unit-A', type: 'character', name: 'Alice', image: '', chaId: 'A', creatorNotes: '', chatPage: 0, firstMsgIndex: 0, tags: [], creator: '', chats: [{}, {}, {}] } as unknown as ShardEntry
+        characters()[0] = stubFromEntry(entry) as unknown as Record<string, unknown>
+        seed(deleteCard('A'))
+        const root = await show(textShown(language.iris.hybridCardNotResident), 'the not-resident line')
+        expect(root.querySelector('[data-testid="iris-card-stub-chats"]')?.textContent).toBe(fillLang(language.iris.hybridCardDeleteChats, { chats: 3 }))
+    })
+
+    test('T18 in a read-only conversation Apply and Discard are disabled and one line says why', async () => {
+        seed(field({ description: 'new desc' }), deleteCard('A'))
+        ;(getSavedConversation('c1')!.record as unknown as Record<string, unknown>).mode = 'future'
+        const root = await show(lifecycleShown, 'the delete card')
+        await spinUntil(root, () => part(root, 'iris-proposal-apply').length === 1, 'the field card')
+        const buttons = [...part(root, 'utility-iris-card-apply'), ...part(root, 'utility-iris-card-discard'), ...part(root, 'iris-proposal-apply'), ...part(root, 'iris-proposal-discard')] as HTMLButtonElement[]
+        expect(buttons.length).toBeGreaterThanOrEqual(3)
+        expect(buttons.every((button) => button.disabled)).toBe(true)
+        expect(root.querySelectorAll('[data-testid="iris-cards-read-only"]')).toHaveLength(1)
+        expect(root.querySelector('[data-testid="iris-cards-read-only"]')?.textContent).toBe(language.iris.hybridCardsReadOnly)
+    })
+
+    test('C a runnable conversation shows no read-only line and its buttons are enabled', async () => {
+        seed(deleteCard('A'))
+        const root = await show(lifecycleShown, 'the delete card')
+        expect(root.querySelector('[data-testid="iris-cards-read-only"]')).toBeNull()
+        expect((part(root, 'utility-iris-card-apply')[0] as HTMLButtonElement).disabled).toBe(false)
+    })
     test('a stub module card shows the Load module chip and Discard, no not-resident line and no Open chip', async () => {
         const resident = { id: 'M1', name: 'Mod', description: 'd', lorebook: [], regex: [] }
         const stub = moduleStubOf({ ...moduleEntryFields(resident as unknown as JsonObject), unit: ['u1', 10, 0], al: ['a1', 0, 0, 1], il: null })

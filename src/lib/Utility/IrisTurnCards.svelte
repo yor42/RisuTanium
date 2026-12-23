@@ -2,6 +2,8 @@
     import { language } from 'src/lang'
     import { fillLang } from 'src/lang/fill'
     import { getSavedConversation } from 'src/ts/process/utility/conversations/conversationStore'
+    import { readOnlyReason } from 'src/ts/process/utility/conversations/conversationModel'
+    import { coldStubChatCount } from 'src/ts/process/coldCharacter'
     import { IRIS_DELETE_TOOL, readIrisCardShapes, type DecidedIrisItem, type IrisCardsRead } from 'src/ts/process/utility/conversations/irisCards'
     import { lifecycleSubjectState } from 'src/ts/iris/irisLifecycleState'
     import { escapeForApproval } from 'src/ts/process/mcp/risuaccess/writeApproval'
@@ -34,6 +36,8 @@
     let version = $state(0)
     let busyN = $state<number | null>(null)
     let notOpenN = $state<Record<number, boolean>>({})
+    /** Whether the saved conversation is read-only: the store refuses a card outcome there, so Apply and Discard are not offered. */
+    let readOnly = $state(false)
 
     function loadStored(): IrisCardsRead {
         const turn = getSavedConversation(conversationId)?.turns.find((candidate) => candidate.id === turnId && candidate.role === 'assistant')
@@ -51,6 +55,8 @@
         void version
         void refreshKey
         void selIdState.selId
+        const saved = getSavedConversation(conversationId)
+        readOnly = saved !== undefined && readOnlyReason(saved) !== null
         const found = loadStored()
         let current = true
         if (found.kind === 'none') {
@@ -151,6 +157,12 @@
         return typeof slot?.name === 'string' ? slot.name : ''
     }
 
+    /** The chat count a store2 stub keeps, read live by chaId; the stub has no cheap asset count, so the card shows chats only. */
+    function stubChats(chaId: string): number {
+        const slot = (DBState.db.characters ?? []).find((candidate) => candidate?.chaId === chaId)
+        return slot === undefined ? 0 : coldStubChatCount(slot)
+    }
+
     async function loadModule(id: string): Promise<void> {
         try {
             const { requestStudioModuleLoad } = await import('src/ts/studio/assets/moduleStubLoad.svelte')
@@ -173,6 +185,9 @@
 
 {#if rows.length > 0}
     <div class="mt-2 flex flex-col gap-2" role="group" data-part="utility-iris-cards">
+        {#if readOnly && rows.some((candidate) => candidate.kind === 'pending')}
+            <p class="text-xs text-textcolor2" data-testid="iris-cards-read-only">{language.iris.hybridCardsReadOnly}</p>
+        {/if}
         {#each rows as row (row.kind === 'pending' && (row.read.kind === 'live' || row.read.kind === 'live-owned') ? row.read.proposal : `${row.kind}:${row.n}`)}
             {#if row.kind === 'newer'}
                 <p class="rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">{language.iris.hybridCardNewer}</p>
@@ -184,7 +199,7 @@
                 <IrisProposalCard
                     card={cardOf(row.read, row.n)}
                     persona="plain"
-                    {running}
+                    running={running || readOnly}
                     applyingAny={busyN !== null}
                     onapply={() => { void apply(row.n) }}
                     ondiscard={() => { void discard(row.n) }}
@@ -204,7 +219,7 @@
                     read={row.read}
                     busy={busyN === row.n}
                     applyingAny={busyN !== null}
-                    {running}
+                    running={running || readOnly}
                     onapply={() => { void apply(row.n) }}
                     ondiscard={() => { void discard(row.n) }}
                 />
@@ -223,7 +238,7 @@
                     read={row.read}
                     busy={busyN === row.n}
                     applyingAny={busyN !== null}
-                    {running}
+                    running={running || readOnly}
                     onapply={() => { void apply(row.n) }}
                     ondiscard={() => { void discard(row.n) }}
                 />
@@ -243,6 +258,7 @@
                 <div class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
                     {#if row.tool === IRIS_DELETE_TOOL && row.read.kind === 'not-resident'}
                         <span class="w-full font-semibold break-words text-textcolor">{fillLang(language.iris.hybridCardDeleteTitle, { name: escapeForApproval(stubName(row.chaId), { singleLine: true }) })}</span>
+                        <span class="w-full text-xs" data-testid="iris-card-stub-chats">{fillLang(language.iris.hybridCardDeleteChats, { chats: stubChats(row.chaId) })}</span>
                     {/if}
                     {#if !(row.read.kind === 'not-resident' && row.moduleId !== '')}
                         <span>{stateText(row.read)}</span>
@@ -262,8 +278,9 @@
                     {/if}
                     {#if row.read.kind !== 'unknown'}
                         <button
-                            class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc px-4 text-sm text-textcolor hover:bg-darkbutton"
+                            class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc px-4 text-sm text-textcolor hover:bg-darkbutton disabled:opacity-40"
                             data-part="utility-iris-card-discard"
+                            disabled={readOnly}
                             onclick={() => { void discard(row.n) }}
                         >{language.iris.proposalDiscard}</button>
                     {/if}

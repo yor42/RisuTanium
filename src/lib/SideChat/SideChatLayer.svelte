@@ -132,7 +132,8 @@
     })))
 
     // The layer is the topmost pattern shell while mounted, so a sheet or dialog underneath takes no key and no focus.
-    $effect(() => registerShell({}))
+    // Its root is opaque and full-screen at the layer level, so toasts stay unpaused above it: a paused stack would sit beneath the root.
+    $effect(() => registerShell({}, undefined, { pausesToasts: false }))
 
     // Escape closes the layer unless an alert or task over it answers the key, or an IME composition owns it.
     $effect(() => {

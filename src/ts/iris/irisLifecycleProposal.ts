@@ -129,9 +129,12 @@ export function parseCreateArgs(args: unknown): { ok: true, parsed: ParsedCreate
 /** What a delete card shows about `slot`: its name, its chats and the assets it references. */
 export async function deleteFactsOf(slot: character): Promise<{ name: string, chats: number, assets: number }> {
     const { deriveCharacterAssets } = await import('../storage/store2/lists/assetList')
+    const { HASH_STEM_CHARS } = await import('../storage/store2/format/assetRefKey')
+    // Hash-named assets (the shape the app's asset writer produces) sit in `h` as fixed-width stems; the rest are literal names.
+    const list = deriveCharacterAssets(slot)
     return {
         name: typeof slot.name === 'string' ? slot.name : '',
         chats: Array.isArray(slot.chats) ? slot.chats.length : 0,
-        assets: deriveCharacterAssets(slot).l.length,
+        assets: list.l.length + list.h.length / HASH_STEM_CHARS,
     }
 }

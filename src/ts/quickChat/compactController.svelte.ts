@@ -99,7 +99,8 @@ export function createCompactController(deps: CompactDeps): CompactController {
         }
         view.shown = true
         setCompactLayerShown(true)
-        releaseShell = registerShell(shellToken)
+        // The compact layer is opaque and full-screen at the layer level, so toasts stay unpaused above it.
+        releaseShell = registerShell(shellToken, undefined, { pausesToasts: false })
         window.addEventListener('keydown', onCompactKey, true)
         void tick().then(focusComposer)
     }

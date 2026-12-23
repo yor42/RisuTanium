@@ -3,7 +3,7 @@
  * reload. A pure module; no store or mock is involved.
  */
 import { describe, expect, test, vi } from 'vitest'
-import { clearAssistantConversationGrants, clearConversationGrants, conversationGrantsOf, recordConversationGrant } from '../appDataSessionGrants'
+import { clearAssistantConversationGrants, clearConversationGrants, conversationGrantsOf, recordConversationGrant, retainConversationGrants } from '../appDataSessionGrants'
 
 describe('appDataSessionGrants', () => {
     test('a grant is read for its own conversation and assistant only, as a copy', () => {
@@ -48,6 +48,19 @@ describe('appDataSessionGrants', () => {
         vi.resetModules()
         const fresh = await import('../appDataSessionGrants')
         expect([...fresh.conversationGrantsOf('c1', 'a1')]).toEqual([])
+        clearConversationGrants('c1')
+    })
+    test('T11 retaining keeps the assistants the predicate accepts, removes the rest, and an entry whose predicate throws is removed', () => {
+        recordConversationGrant('c1', 'a1', 'bob')
+        recordConversationGrant('c2', 'a2', 'bob')
+        recordConversationGrant('c3', 'a3', 'bob')
+        retainConversationGrants((id) => {
+            if (id === 'a3') throw new Error('unreadable')
+            return id === 'a1'
+        })
+        expect([...conversationGrantsOf('c1', 'a1')]).toEqual(['bob'])
+        expect([...conversationGrantsOf('c2', 'a2')]).toEqual([])
+        expect([...conversationGrantsOf('c3', 'a3')]).toEqual([])
         clearConversationGrants('c1')
     })
 })

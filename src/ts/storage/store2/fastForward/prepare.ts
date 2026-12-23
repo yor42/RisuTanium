@@ -1,5 +1,7 @@
 import { v4 } from 'uuid'
 import { carriedCharId } from '../../../characterMetaRefs'
+import { retainConversationGrants } from '../../../process/mcp/appdata/appDataSessionGrants'
+import { readAssistants } from '../../../process/utility/assistants/assistantRead'
 import type { JsonObject, JsonValue } from '../../blockFrame'
 import type { Database, character, groupChat } from '../../database.svelte'
 import {
@@ -998,7 +1000,25 @@ export function prepareFastForward(input: PrepareInput): Prepared {
         return { kind: 'answered', choice }
     }
     const takeField = (name: string, value: Value): void => {
-        steps.push(fieldStep(db, name, value))
+        const step = fieldStep(db, name, value)
+        if (name === 'utilityAssistants') {
+            // A peer's change to the assistant list may turn reading off or remove an assistant: conversation-long grants
+            // survive only for assistants the list now holds as readable and reading. Any failure ends every grant.
+            step.after = () => {
+                try {
+                    const reading = new Set<string>()
+                    for (const view of readAssistants(Reflect.get(db, 'utilityAssistants'))) {
+                        if (view.readable && view.readsAppData && view.id !== null) {
+                            reading.add(view.id)
+                        }
+                    }
+                    retainConversationGrants(id => reading.has(id))
+                } catch {
+                    retainConversationGrants(() => false)
+                }
+            }
+        }
+        steps.push(step)
         guard.push({ kind: 'field', path: name, before: Object.hasOwn(baseConfig, name) ? baseConfig[name] : undefined, expected: value })
     }
     for (const name of config.park) {

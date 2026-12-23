@@ -19,6 +19,7 @@ import ShellSheet from '../../ChatShell/ShellSheet.svelte'
 import { resetBackHandlersForTests } from '../../../ts/backHandlers'
 import { createToastHost, resetToastHostForTests, toastHost, type ToastClock, type ToastHost, type UndoAction } from '../../../ts/toast/toastHost.svelte'
 import { modalLayerCount } from './modalLayers.svelte'
+import { registerShell } from './patternFocus'
 import PatternDialog from './PatternDialog.svelte'
 import ToastHostView from './ToastHost.svelte'
 
@@ -244,6 +245,28 @@ describe('overlays with a background list', () => {
         expect(host.visible).toHaveLength(1)
         clock.advance(1)
         expect(host.visible).toHaveLength(0)
+    })
+})
+
+describe('a shell that does not pause toasts', () => {
+    test('R6 the stack stays unpaused and pressable, and a default shell opened over it pauses again', () => {
+        mountView()
+        postUndo()
+        const quiet = registerShell({}, undefined, { pausesToasts: false })
+        flushSync()
+        expect(hostRoot().hasAttribute('data-paused')).toBe(false)
+        clock.advance(3000)
+        const dialog = registerShell({})
+        flushSync()
+        expect(hostRoot().hasAttribute('data-paused')).toBe(true)
+        clock.advance(60_000)
+        expect(host.visible).toHaveLength(1)
+        dialog()
+        flushSync()
+        expect(hostRoot().hasAttribute('data-paused')).toBe(false)
+        clock.advance(3000)
+        expect(host.visible).toHaveLength(0)
+        quiet()
     })
 })
 

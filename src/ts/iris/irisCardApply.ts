@@ -9,6 +9,7 @@ import { v4 as uuidv4 } from 'uuid'
 import type { JsonObject } from '../storage/blockFrame'
 import type { character, loreBook } from '../storage/database.svelte'
 import type { TrashBySlotResult, TrashedBatch, TrashReport } from '../characters'
+import { readOnlyReason } from '../process/utility/conversations/conversationModel'
 import { getSavedConversation, writeIrisCardOutcome } from '../process/utility/conversations/conversationStore'
 import { decidedItem, IRIS_CREATE_TOOL, IRIS_LIFECYCLE_TOOLS, IRIS_OWNED_TOOLS, readIrisCardShapes, type IrisDecision, type PendingIrisItem } from '../process/utility/conversations/irisCards'
 import { utilityRunLive } from '../process/utility/utilityRuns.svelte'
@@ -59,6 +60,15 @@ function requestSaveLater(): void {
     void import('../globalApi.svelte').then((api) => { api.requestSaveNow() }).catch((error: unknown) => {
         console.error('Iris: A save could not be requested:', error)
     })
+}
+
+/**
+ * Whether the saved conversation is read-only: the store refuses a card outcome there, so a tap must change nothing. An absent
+ * record is not read-only here; `pendingOf` already answers `ignored` for it.
+ */
+function conversationReadOnly(conversationId: string): boolean {
+    const saved = getSavedConversation(conversationId)
+    return saved !== undefined && readOnlyReason(saved) !== null
 }
 
 function pendingOf(conversationId: string, turnId: string, n: number): PendingIrisItem | null {
@@ -176,7 +186,7 @@ async function applyLifecycle(conversationId: string, turnId: string, pending: P
 async function applyOwned(conversationId: string, turnId: string, pending: PendingIrisItem, expected: string, deps?: HybridCardDeps): Promise<HybridApplyResult> {
     const key = keyOf(conversationId, turnId, pending.n)
     applying.add(key)
-    const isLive = (): boolean => applying.has(key) && !utilityRunLive(conversationId) && storedItemJson(conversationId, turnId, pending.n) === expected
+    const isLive = (): boolean => applying.has(key) && !utilityRunLive(conversationId) && !conversationReadOnly(conversationId) && storedItemJson(conversationId, turnId, pending.n) === expected
     try {
         const read = await readIrisCard(conversationId, turnId, pending.n)
         if (read.kind === 'unusable') {
@@ -212,7 +222,7 @@ async function applyOwned(conversationId: string, turnId: string, pending: Pendi
  */
 export async function applyHybridCard(conversationId: string, turnId: string, n: number, deps?: HybridCardDeps): Promise<HybridApplyResult> {
     const key = keyOf(conversationId, turnId, n)
-    if (applying.has(key) || utilityRunLive(conversationId)) {
+    if (applying.has(key) || utilityRunLive(conversationId) || conversationReadOnly(conversationId)) {
         return { kind: 'ignored' }
     }
     const pending = pendingOf(conversationId, turnId, n)
@@ -237,7 +247,7 @@ export async function applyHybridCard(conversationId: string, turnId: string, n:
         return { kind: 'not-open' }
     }
     applying.add(key)
-    const isLive = (): boolean => applying.has(key) && !utilityRunLive(conversationId) && storedItemJson(conversationId, turnId, n) === expected
+    const isLive = (): boolean => applying.has(key) && !utilityRunLive(conversationId) && !conversationReadOnly(conversationId) && storedItemJson(conversationId, turnId, n) === expected
     try {
         const read = await readIrisCard(conversationId, turnId, n)
         if (read.kind === 'unusable') {
@@ -281,7 +291,7 @@ export async function applyHybridCard(conversationId: string, turnId: string, n:
  */
 export async function discardHybridCard(conversationId: string, turnId: string, n: number, deps?: HybridCardDeps): Promise<HybridApplyResult> {
     const key = keyOf(conversationId, turnId, n)
-    if (applying.has(key)) {
+    if (applying.has(key) || conversationReadOnly(conversationId)) {
         return { kind: 'ignored' }
     }
     const pending = pendingOf(conversationId, turnId, n)

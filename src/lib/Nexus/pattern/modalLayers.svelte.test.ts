@@ -14,7 +14,7 @@ vi.mock('../../../ts/caughtErrors', () => ({ recordCaughtError: vi.fn() }))
 
 import ShellSheet from '../../ChatShell/ShellSheet.svelte'
 import { resetBackHandlersForTests } from '../../../ts/backHandlers'
-import { holdModalLayer, modalLayerCount, modalLayerOpen } from './modalLayers.svelte'
+import { holdModalLayer, modalLayerCount, modalLayerOpen, toastPausingLayerOpen } from './modalLayers.svelte'
 import { hasOpenShell, isTopmostShell, registerShell } from './patternFocus'
 
 const sheetBody = createRawSnippet(() => ({ render: () => '<div><button data-sheet-initial>First</button><button id="second">Second</button></div>' }))
@@ -48,6 +48,36 @@ describe('holdModalLayer', () => {
         expect(modalLayerCount()).toBe(base + 1)
         second()
         expect(modalLayerCount()).toBe(base)
+        expect(modalLayerOpen()).toBe(false)
+    })
+})
+
+describe('a layer that does not pause toasts', () => {
+    test('ML4 it counts as an open layer but leaves the toast-pausing reader false, and release is idempotent', () => {
+        const base = modalLayerCount()
+        const quiet = holdModalLayer({ pausesToasts: false })
+        expect(modalLayerCount()).toBe(base + 1)
+        expect(modalLayerOpen()).toBe(true)
+        expect(toastPausingLayerOpen()).toBe(false)
+        const loud = holdModalLayer()
+        expect(toastPausingLayerOpen()).toBe(true)
+        loud()
+        expect(toastPausingLayerOpen()).toBe(false)
+        quiet()
+        quiet()
+        expect(modalLayerCount()).toBe(base)
+        expect(modalLayerOpen()).toBe(false)
+    })
+
+    test('ML5 registerShell passes the option through and a default shell still pauses', () => {
+        const quiet = registerShell({}, undefined, { pausesToasts: false })
+        expect(modalLayerOpen()).toBe(true)
+        expect(toastPausingLayerOpen()).toBe(false)
+        const dialog = registerShell({})
+        expect(toastPausingLayerOpen()).toBe(true)
+        dialog()
+        expect(toastPausingLayerOpen()).toBe(false)
+        quiet()
         expect(modalLayerOpen()).toBe(false)
     })
 })

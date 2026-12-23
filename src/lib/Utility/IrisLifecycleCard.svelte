@@ -5,6 +5,7 @@
     import { fillLang } from 'src/lang/fill'
     import type { IrisCardRead } from 'src/ts/iris/irisCardLive'
     import { IRIS_CARD_COLLAPSE_OVER } from 'src/ts/iris/irisCardClip'
+    import { isGeneratingIn } from 'src/ts/process/chatOrigin'
     import { escapeForApproval } from 'src/ts/process/mcp/risuaccess/writeApproval'
     import { TRASH_PURGE_AGE_MS } from 'src/ts/storage/trashPurge'
 
@@ -29,6 +30,11 @@
     const restoreId = `${uid}-restore`
     const descId = `${uid}-desc`
     const greetingId = `${uid}-greeting`
+    const writingId = `${uid}-writing`
+
+    // Reactive through the reply registrations: the line follows a reply starting or ending without a remount. Apply stays enabled,
+    // since moving the character to the trash stops the reply.
+    const writing = $derived(read.kind === 'live-delete' && read.item.target.k === 'character' && isGeneratingIn({ chaId: read.item.target.id }))
 
     let descOpen = $state(false)
     let greetingOpen = $state(false)
@@ -52,6 +58,9 @@
         <div class="flex flex-col gap-0.5 rounded-md bg-bgcolor px-2 py-1.5">
             <div class="text-xs text-textcolor2">{fillLang(language.iris.hybridCardDeleteCounts, { chats: read.facts.chats, assets: read.facts.assets })}</div>
             <div class="text-xs text-textcolor2" id={restoreId}>{fillLang(language.iris.hybridCardDeleteRestore, { days: trashDays })}</div>
+            {#if writing}
+                <div class="text-xs text-textcolor2" id={writingId} data-testid="iris-card-delete-writing">{language.iris.hybridCardDeleteWriting}</div>
+            {/if}
         </div>
     {:else}
         <div class="flex items-start gap-2">
@@ -97,7 +106,7 @@
             <button
                 class="risu-focus-ring min-h-11 rounded-lg border border-draculared bg-draculared/15 px-4 text-sm font-medium text-draculared hover:bg-draculared/25 disabled:opacity-40"
                 data-part="utility-iris-card-apply"
-                aria-describedby={restoreId}
+                aria-describedby={writing ? `${restoreId} ${writingId}` : restoreId}
                 aria-busy={busy}
                 disabled={running || applyingAny || busy}
                 onclick={onapply}
