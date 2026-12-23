@@ -66,6 +66,8 @@ export function entryCount(source: AdmittedSource, part: AppDataPart): number | 
                 case 'regex': return listOf(source.preset.regex).length
                 default: return null
             }
+        case 'persona':
+            return null
     }
 }
 
@@ -136,6 +138,8 @@ function entryText(source: AdmittedSource, part: AppDataPart, index: number): st
                 case 'regex': return regexText(listOf(source.preset.regex)[index])
                 default: return ''
             }
+        case 'persona':
+            return ''
     }
 }
 
@@ -181,6 +185,11 @@ function textLines(source: AdmittedSource, part: AppDataPart): string {
                 ['min_p', source.preset.min_p], ['top_a', source.preset.top_a], ['mainPrompt', source.preset.mainPrompt],
                 ['jailbreak', source.preset.jailbreak], ['globalNote', source.preset.globalNote],
             ])
+        case 'persona':
+            if (part !== 'info') {
+                return ''
+            }
+            return lines([['name', source.persona.name], ['id', source.persona.id], ['description', source.persona.description], ['note', source.persona.note]])
     }
 }
 

@@ -36,6 +36,7 @@ import type { character } from 'src/ts/storage/database.svelte'
 import { createIrisCardSink } from 'src/ts/iris/irisCardSink'
 import { evictIrisCards } from 'src/ts/iris/irisCardLive'
 import { irisFieldLabel, parseProposalArgs, snapshotProposal } from 'src/ts/iris/irisProposal'
+import { callOwnedTool } from 'src/ts/iris/irisOwnedTools'
 import IrisTurnCards from './IrisTurnCards.svelte'
 
 const characters = (): Record<string, unknown>[] => DBState.db.characters as unknown as Record<string, unknown>[]
@@ -293,6 +294,62 @@ describe('E5 the delete and create cards of a turn', () => {
         const root = await show(textShown(language.iris.hybridCardNotResident), 'the not-resident line')
         expect(root.textContent).toContain(language.iris.hybridCardNotResident)
         expect(part(root, 'utility-iris-card-lifecycle')).toHaveLength(0)
+    })
+})
+describe('E6 the settings and persona cards of a turn', () => {
+    const ownedDraft = async (tool: string, args: Record<string, unknown>): Promise<IrisCardDraft> => {
+        const held = createIrisCardSink({ limit: 9, storedPending: 0, turnBytesLimit: 262144, signal: new AbortController().signal, allowed: () => true })
+        const out = await callOwnedTool(tool, args, { sink: held.sink })
+        expect(held.items(), JSON.stringify(out)).toHaveLength(1)
+        return held.items()[0]
+    }
+    const ownedShown = (root: HTMLElement) => root.querySelector('[data-part="utility-iris-card-owned"]') !== null
+    const db = () => DBState.db as unknown as Record<string, unknown>
+
+    beforeEach(() => {
+        Object.assign(db(), {
+            temperature: 80, maxResponse: 300, theme: '', lineHeight: 1.25, enabledModules: [],
+            modules: [{ id: 'M1', name: 'Plain module' }, { id: 'M2', name: '<b>Wide</b> module', lowLevelAccess: true }],
+            personas: [{ id: 'p1', name: 'Ann', personaPrompt: 'tall', note: 'n' }], selectedPersona: 0, username: 'Ann', personaPrompt: 'tall', userNote: 'n', userIcon: '',
+        })
+    })
+
+    test('a settings card shows the title and each value before and after as text, with Apply and Discard and no Open chip', async () => {
+        seed(await ownedDraft('iris-propose-settings-edit', { temperature: 90, enableModules: ['M1'] }))
+        const root = await show(ownedShown, 'the settings card')
+        expect(root.textContent).toContain(language.iris.settingsCardTitle)
+        expect(root.textContent).toContain('90')
+        expect(root.textContent).toContain(fillLang(language.iris.settingsModuleOn, { name: 'Plain module' }))
+        expect(part(root, 'utility-iris-card-apply')).toHaveLength(1)
+        expect(part(root, 'utility-iris-card-discard')).toHaveLength(1)
+        expect(part(root, 'utility-iris-card-owned-lowlevel')).toHaveLength(0)
+    })
+
+    test('G-T4 a module name and a persona text with markup are shown as text and create no element', async () => {
+        seed(await ownedDraft('iris-propose-settings-edit', { enableModules: ['M2'] }), await ownedDraft('iris-propose-persona-edit', { persona: 'p1', description: '<script>window.__pwn=3</script><b>x</b>' }))
+        const root = await show((node) => node.querySelectorAll('[data-part="utility-iris-card-owned"]').length === 2, 'both cards')
+        expect(root.querySelector('script')).toBeNull()
+        expect(root.querySelector('b')).toBeNull()
+        expect(root.textContent).toContain('<b>Wide</b> module')
+        expect(root.textContent).toContain('<script>window.__pwn=3</script>')
+        expect((window as unknown as { __pwn?: number }).__pwn).toBeUndefined()
+    })
+
+    test('S-T9 an enable of a module with Low Level Access shows the line next to the toggle; a plain one does not', async () => {
+        seed(await ownedDraft('iris-propose-settings-edit', { enableModules: ['M2'] }))
+        const root = await show(ownedShown, 'the settings card')
+        expect(part(root, 'utility-iris-card-owned-lowlevel')).toHaveLength(1)
+        expect(root.textContent).toContain(fillLang(language.iris.settingsModuleLowLevelOn, { name: '<b>Wide</b> module' }))
+    })
+
+    test('Discard of a persona card decides it, shows the discard note and leaves the persona as it was', async () => {
+        seed(await ownedDraft('iris-propose-persona-edit', { persona: 'p1', note: 'new note' }))
+        const root = await show(ownedShown, 'the persona card')
+        expect(root.textContent).toContain(fillLang(language.iris.personaCardTitle, { name: 'Ann' }))
+        ;(part(root, 'utility-iris-card-discard')[0] as HTMLButtonElement).click()
+        await spinUntil(root, () => part(root, 'utility-iris-card-owned').length === 0, 'the decided card')
+        expect(part(root, 'utility-iris-card-apply')).toHaveLength(0)
+        expect((db().personas as Array<Record<string, unknown>>)[0].note).toBe('n')
     })
 })
 

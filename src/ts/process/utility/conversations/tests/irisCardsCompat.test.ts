@@ -236,3 +236,44 @@ describe('T16b a turn with irisCards in the store2 frames a .rtb carries', () =>
         expect(toPlainJson(source.utilityConversations)).toEqual(plain(source.utilityConversations))
     })
 })
+
+describe('E6 owned items in the member', () => {
+    const settings = draft(1, { tool: 'iris-propose-settings-edit', target: { k: 'settings' }, args: { temperature: 90, enableModules: ['A'], disableModules: ['B'] } })
+    const persona = draft(2, { tool: 'iris-propose-persona-edit', target: { k: 'persona', id: 'p1' }, args: { name: 'N', note: 'n' } })
+
+    test('G-T2 each owned tool reads as pending with its own target kind and as unknown with any other', () => {
+        const ok = readIrisCardShapes(turnWith({ [IRIS_CARDS_KEY]: member(settings, persona) }))
+        expect(ok.kind === 'items' && ok.items.map((item) => item.kind)).toEqual(['pending', 'pending'])
+        const mismatched = readIrisCardShapes(turnWith({
+            [IRIS_CARDS_KEY]: member(
+                { ...settings, target: { k: 'character', id: 'x' } }, { ...persona, target: { k: 'settings' } }, { ...persona, target: { k: 'persona', id: '' } }, { ...persona, target: { k: 'character', id: 'p1' } },
+                { ...draft(4), target: { k: 'persona', id: 'p1' } }, { ...draft(5), target: { k: 'settings' } },
+            ),
+        }))
+        expect(mismatched.kind === 'items' && mismatched.items.map((item) => item.kind)).toEqual(['unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown'])
+    })
+
+    test('a decided owned item keeps its target and a parts summary, and drops the arguments and the fingerprint', () => {
+        const read = readIrisCardShapes(turnWith({ [IRIS_CARDS_KEY]: member(settings, persona) }))
+        const items = read.kind === 'items' ? read.items.flatMap((item) => (item.kind === 'pending' ? [item.item] : [])) : []
+        const first = decidedItem(items[0], 'applied', 3)
+        const second = decidedItem(items[1], 'stale', 3)
+        expect(first.target).toEqual({ k: 'settings' })
+        expect(first.parts).toEqual({ keys: ['temperature'], on: 1, off: 1 })
+        expect(second.target).toEqual({ k: 'persona', id: 'p1' })
+        expect(second.parts).toEqual({ persona: ['name', 'note'] })
+        for (const decided of [first, second]) {
+            expect(JSON.stringify(decided)).not.toContain('fp-')
+            expect(Object.keys(decided)).not.toContain('args')
+        }
+    })
+
+    test('G-C1 an item of a tool this build does not know is carried byte-identical through a decision on another item', () => {
+        const future = { n: 3, state: 'pending', tool: 'iris-propose-future-kind', target: { k: 'future', extra: [1, 2] }, args: { z: 1 }, fp: 'f', more: { deep: true } }
+        const turns: Turn[] = [codecTurn('u1', 'user', 'x') as unknown as Turn, codecTurn('a1', 'assistant', 'y', { [IRIS_CARDS_KEY]: { v: 1, items: [...(member(settings) as { items: unknown[] }).items, future] } }) as unknown as Turn]
+        const source = dbWith([codecConversation('c1', turns as never)])
+        const read = assembled(roundTrip(source).first)
+        const carried = ((read[0].turns as Turn[])[1].irisCards as { items: unknown[] }).items[1]
+        expect(canonicalJson(plain(carried) as never)).toBe(canonicalJson(future as never))
+    })
+})

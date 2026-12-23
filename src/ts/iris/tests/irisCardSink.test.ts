@@ -170,3 +170,43 @@ describe('E5 lifecycle suggestions (delete and new character)', () => {
         expect(held.sink.storeLifecycle!(DEL)).toBe('tool-limit')
     })
 })
+describe('E6 owned suggestions (settings and persona)', () => {
+    const SETTINGS = { tool: 'iris-propose-settings-edit', target: { k: 'settings' }, args: { temperature: 90 }, fp: 'fp-s' } as const
+    const PERSONA = { tool: 'iris-propose-persona-edit', target: { k: 'persona', id: 'p1' }, args: { note: 'n' }, fp: 'fp-p' } as const
+
+    test('G-T5 the character path stores nothing for an owned tool, whatever the proposal', () => {
+        const held = make()
+        expect(held.sink(proposalOf(), { tool: 'iris-propose-settings-edit', args: { temperature: 90 } })).toBe(false)
+        expect(held.sink(proposalOf(), { tool: 'iris-propose-persona-edit', args: { note: 'n' } })).toBe(false)
+        expect(held.items()).toEqual([])
+    })
+
+    test('an owned draft is stored as given and counts toward the card limit of the run', () => {
+        const held = make({ limit: 2 })
+        expect(held.sink.storeOwned!(SETTINGS)).toBe('stored')
+        expect(held.sink.storeOwned!(PERSONA)).toBe('stored')
+        expect(held.sink.storeOwned!(PERSONA)).toBe('limit')
+        expect(held.items()).toEqual([SETTINGS, PERSONA])
+    })
+
+    test('a revoked or aborted run, a wrong tool, a mismatched target kind, null arguments and an empty fingerprint are refused', () => {
+        let allowed = true
+        const held = make({ allowed: () => allowed })
+        expect(held.sink.storeOwned!({ ...SETTINGS, tool: 'iris-propose-character-edit' })).toBe('refused')
+        expect(held.sink.storeOwned!({ ...SETTINGS, target: { k: 'persona', id: 'p1' } })).toBe('refused')
+        expect(held.sink.storeOwned!({ ...PERSONA, target: { k: 'settings' } })).toBe('refused')
+        expect(held.sink.storeOwned!({ ...PERSONA, target: { k: 'character', id: 'p1' } })).toBe('refused')
+        expect(held.sink.storeOwned!({ ...SETTINGS, fp: '' })).toBe('refused')
+        expect(held.items()).toEqual([])
+        allowed = false
+        expect(held.sink.storeOwned!(SETTINGS)).toBe('refused')
+        expect(held.items()).toEqual([])
+    })
+
+    test('an oversized draft is refused by size and reports it', () => {
+        const held = make()
+        expect(held.sink.storeOwned!({ ...PERSONA, args: { note: 'y'.repeat(300_000) } })).toBe('size')
+        expect(held.sink.sizeRefused!()).toBe(true)
+        expect(held.items()).toEqual([])
+    })
+})

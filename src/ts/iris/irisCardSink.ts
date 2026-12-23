@@ -5,9 +5,9 @@
  */
 import type { JsonObject } from '../storage/blockFrame'
 import { turnBudget } from '../process/utility/conversations/conversationModel'
-import { irisCardBytes, IRIS_CARD_TOOLS, IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, IRIS_LIFECYCLE_TOOLS, type IrisCardDraft } from '../process/utility/conversations/irisCards'
+import { irisCardBytes, IRIS_CARD_TOOLS, IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, IRIS_LIFECYCLE_TOOLS, IRIS_OWNED_TOOLS, IRIS_SETTINGS_TOOL, type IrisCardDraft } from '../process/utility/conversations/irisCards'
 import { fpOf, LIFECYCLE_FP } from './irisCardFacts'
-import type { IrisLifecycleDraft, IrisLifecycleStored, IrisProposalSink } from './irisProposalSink'
+import type { IrisLifecycleDraft, IrisLifecycleStored, IrisOwnedDraft, IrisOwnedStored, IrisProposalSink } from './irisProposalSink'
 
 export interface IrisCardSinkInput {
     /** The most pending suggestions the conversation may hold, read once at run start. */
@@ -54,7 +54,7 @@ export function createIrisCardSink(input: IrisCardSinkInput): IrisCardSink {
     }
     const sink: IrisProposalSink = (proposal, origin) => {
         sizeRefused = false
-        if (origin === undefined || !IRIS_CARD_TOOLS.includes(origin.tool) || IRIS_LIFECYCLE_TOOLS.includes(origin.tool) || input.signal.aborted || input.allowed() !== true) {
+        if (origin === undefined || !IRIS_CARD_TOOLS.includes(origin.tool) || IRIS_LIFECYCLE_TOOLS.includes(origin.tool) || IRIS_OWNED_TOOLS.includes(origin.tool) || input.signal.aborted || input.allowed() !== true) {
             return false
         }
         if (input.storedPending + held.length >= input.limit) {
@@ -95,6 +95,29 @@ export function createIrisCardSink(input: IrisCardSinkInput): IrisCardSink {
             return 'refused'
         }
         const draft: IrisCardDraft = { tool: lifecycle.tool, target: lifecycle.target, args, fp: LIFECYCLE_FP }
+        const bytes = irisCardBytes(draft)
+        if (heldBytes + bytes > Math.floor(turnBudget(input.turnBytesLimit) / 2)) {
+            sizeRefused = true
+            return 'size'
+        }
+        held.push(draft)
+        heldBytes += bytes
+        return 'stored'
+    }
+    sink.storeOwned = (owned: IrisOwnedDraft): IrisOwnedStored => {
+        sizeRefused = false
+        if (!IRIS_OWNED_TOOLS.includes(owned.tool) || input.signal.aborted || input.allowed() !== true) {
+            return 'refused'
+        }
+        if (input.storedPending + held.length >= input.limit) {
+            return 'limit'
+        }
+        const args = argsWithoutId(owned.args)
+        const kindFits = owned.tool === IRIS_SETTINGS_TOOL ? owned.target.k === 'settings' : owned.target.k === 'persona' && owned.target.id !== ''
+        if (args === null || !kindFits || owned.fp === '') {
+            return 'refused'
+        }
+        const draft: IrisCardDraft = { tool: owned.tool, target: owned.target, args, fp: owned.fp }
         const bytes = irisCardBytes(draft)
         if (heldBytes + bytes > Math.floor(turnBudget(input.turnBytesLimit) / 2)) {
             sizeRefused = true
