@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { PlusIcon, SlidersHorizontalIcon, ToolboxIcon } from '@lucide/svelte'
+    import { PlusIcon, SlidersHorizontalIcon, SparklesIcon, ToolboxIcon } from '@lucide/svelte'
     import { language } from 'src/lang'
     import { openManager } from 'src/ts/manager/managerOpen'
     import { DBState } from 'src/ts/stores.svelte'
@@ -8,6 +8,7 @@
     import MainMenu from '../MainMenu.svelte'
     import { formatWhen } from '../../Utility/formatWhen'
     import { openHybridConversation, openPersonaPresetEditor, openUtilityHistory, startHybridConversation } from '../../Utility/hybridEntry'
+    import { openGeneralSideChat } from '../../SideChat/sideChatEntry'
     import HomeActivity from './HomeActivity.svelte'
     import HomeGreeting from './HomeGreeting.svelte'
     import HomeRunCard from './HomeRunCard.svelte'
@@ -67,6 +68,12 @@
             <SlidersHorizontalIcon size={18} />
             {language.utility.manager.manage}
         </button>
+        {#if DBState.db.irisEnabled === true}
+            <button type="button" data-testid="hybrid-home-side-chat" class={buttonClass} onclick={() => run(async () => (await openGeneralSideChat()) === 'opened')}>
+                <SparklesIcon size={18} />
+                {language.utility.sideChatGeneralTitle}
+            </button>
+        {/if}
         {#if band !== 'phone'}
             <button type="button" class={buttonClass} onclick={openHomePlayground}>
                 <ToolboxIcon size={18} />

@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto'
 import { FOLDER_WRITE_ARGS_HEADER, FOLDER_WRITE_BODY_FIELD, type FolderCode } from '../folderBackend'
 import { readFloor, writeFloor } from '../folderFloor'
+import { RUNNABLE_EXTENSIONS } from '../folderTier'
 import type { FolderRight } from '../folderRights'
 import { RejectWith, defaultFolderReply, readManyFrame, type FolderAnswer, type FolderWire, type FrameFile } from './folderWire'
 
@@ -46,9 +47,10 @@ export type WriteFakeOptions = {
 }
 
 /** A grant the fake answers handle-addressed calls for: the folder it resolves to, its rights, and whether one change spends it. */
-export type HandleGrantOptions = { rights: readonly FolderRight[], root?: string, once?: boolean }
+export type HandleGrantOptions = { rights: readonly FolderRight[], root?: string, once?: boolean, auto?: number }
 
-type HandleGrant = { root: string, rights: Set<FolderRight>, once: boolean, expired: boolean }
+/** `auto` is the handle's remaining automatic creates, or null when it is unarmed. */
+type HandleGrant = { root: string, rights: Set<FolderRight>, once: boolean, expired: boolean, auto: number | null }
 
 export type WriteFakeDump = { files: Record<string, { text: string, perm: number }>, dirs: string[] }
 
@@ -163,8 +165,22 @@ export class FolderWriteFake {
 
     /** Makes handle (32 lower hex) a known grant of this fake's root, or of options.root. */
     grant(handle: string, options: HandleGrantOptions): this {
-        this.handles.set(handle, { root: options.root ?? this.root, rights: new Set(options.rights), once: options.once === true, expired: false })
+        this.handles.set(handle, { root: options.root ?? this.root, rights: new Set(options.rights), once: options.once === true, expired: false, auto: options.auto ?? null })
         return this
+    }
+
+    /** The native per-handle allowance of automatic creates is now `remaining` (the lowering of a live handle's count). */
+    setAutoRemaining(handle: string, remaining: number): this {
+        const grant = this.handles.get(handle)
+        if (grant) {
+            grant.auto = remaining
+        }
+        return this
+    }
+
+    /** The automatic creates the handle has left, or null when it is unarmed. */
+    autoRemaining(handle: string): number | null {
+        return this.handles.get(handle)?.auto ?? null
     }
 
     /** The grant ended natively (revoked, or its run closed): its handle answers grant-expired from now on. */
@@ -425,6 +441,9 @@ export class FolderWriteFake {
                 if (mode !== undefined && (typeof mode !== 'number' || !Number.isInteger(mode))) {
                     throw new Refusal('invalid')
                 }
+                if (fields.auto !== undefined) {
+                    this.takeAuto(fields, text('rel'), text('expectPreHash'), mode)
+                }
                 return this.write(text('rel'), text('expectPreHash'), text('tmp'), mode, body)
             }
             case 'folder_move':
@@ -434,6 +453,24 @@ export class FolderWriteFake {
             default:
                 return this.removeTemp(text('dir'), text('tmp'))
         }
+    }
+
+    /**
+     * An automatic create as the native side judges it: by handle of an armed, non-Once grant with a count left, a create of an
+     * absent file with no mode and no runnable leaf. Anything else is `invalid`. The count goes down before any I/O and is never
+     * given back.
+     */
+    private takeAuto(fields: Record<string, unknown>, rel: string, expect: string, mode: unknown): void {
+        const grant = typeof fields.handle === 'string' ? this.handles.get(fields.handle) : undefined
+        if (fields.auto !== true || grant === undefined || grant.once || grant.auto === null || grant.auto <= 0 || expect !== 'absent' || mode !== undefined) {
+            throw new Refusal('invalid')
+        }
+        const leaf = rel.slice(rel.lastIndexOf('/') + 1).toLowerCase().replace(/[. ]+$/, '')
+        const dot = leaf.lastIndexOf('.')
+        if (leaf.includes(':') || (dot >= 0 && RUNNABLE_EXTENSIONS.has(leaf.slice(dot)))) {
+            throw new Refusal('invalid')
+        }
+        grant.auto -= 1
     }
 
     // Resolution --------------------------------------------------------------------------------------------------------

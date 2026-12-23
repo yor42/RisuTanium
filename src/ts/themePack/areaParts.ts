@@ -186,3 +186,9 @@ export function isAreaPart(area: ScopedArea, name: string): boolean {
 
 /** The data-part names the Quick Chat compact layer renders (src/lib/QuickChat). The layer is not a themed screen, so no stylesheet area names these; QuickChatCompact.svelte.test.ts holds the markup to this list. */
 export const QUICK_CHAT_COMPACT_PARTS: ReadonlySet<string> = new Set<string>(['quick-chat-compact', 'quick-chat-compact-turns', 'quick-chat-compact-input', 'quick-chat-compact-chibi'])
+
+/** The data-part names the side-chat layer renders (src/lib/SideChat). Like the compact layer it is no themed screen: no stylesheet area names these, no `chat-`, `home-`, `studio-` or `modal-` prefix is used, and the Utility cards the layer shows keep their own parts. SideChatLayer.svelte.test.ts holds the markup to this list. */
+export const SIDE_CHAT_PARTS: ReadonlySet<string> = new Set<string>([
+    'side-chat', 'side-chat-header', 'side-chat-face', 'side-chat-subject', 'side-chat-marker', 'side-chat-reading',
+    'side-chat-turns', 'side-chat-input', 'side-chat-fresh', 'side-chat-novel', 'side-chat-novel-sprite', 'side-chat-novel-text',
+])

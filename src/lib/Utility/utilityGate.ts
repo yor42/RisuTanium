@@ -15,7 +15,8 @@ export function utilityVisible(mode: PageStorageMode): boolean {
 
 /**
  * Whether the chat surface mounts the Utility screen: no character selected, Playground closed, the screen opened and
- * Utility available. A holder of the Utility questions exists only while this holds (or Home is shown instead).
+ * Utility available. A holder of the Utility questions exists only while this holds (or Home is shown instead, or a layer
+ * over the screens, the Quick Chat compact view or the side chat, is shown).
  */
 export function utilityScreenMounts(state: { selectedCharID: number, playground: number, utilityOpen: boolean, pageMode: PageStorageMode }): boolean {
     return state.selectedCharID < 0 && state.playground === 0 && state.utilityOpen && utilityVisible(state.pageMode)

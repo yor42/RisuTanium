@@ -12,7 +12,7 @@ import {
     exemptFromCount, importedKeyOf, IRIS_IMPORT_GENERAL_KEY, isSideChatRecord, readImportedFrom, readSideChatKey, sameSideChatKey, type Conversation, type ImportedFromRead, type SideChatKey, type Turn,
 } from '../conversationModel'
 import { newConversationRecord } from '../conversationStore'
-import { earlierSideChatIds, findSideChatIn, irisHistoryClassOf, recordTargetOf, sideChatSubjectOf } from '../sideChat'
+import { earlierSideChatIds, findSideChatIn, irisHistoryClassOf, recordTargetOf, sideChatSubjectOf, sideChatSubjectOfKey } from '../sideChat'
 
 const turns: Turn[] = [{ id: 't1', role: 'user', content: 'q', at: 1 }]
 
@@ -120,10 +120,21 @@ describe('E2b-T6: the display facts', () => {
     })
 
     test('group, general, unreadable and ordinary records', () => {
-        expect(sideChatSubjectOf(conv('g', { sideChatOf: { k: 'group', id: 'x' } }), slots)).toEqual({ kind: 'group', id: 'x' })
+        expect(sideChatSubjectOf(conv('g', { sideChatOf: { k: 'group', id: 'x' } }), [{ chaId: 'x', type: 'group' }])).toEqual({ kind: 'group', id: 'x', removed: false })
         expect(sideChatSubjectOf(conv('n', { sideChatOf: K }), slots)).toEqual({ kind: 'general' })
         expect(sideChatSubjectOf(conv('u', { member: 3 }), slots)).toEqual({ kind: 'unreadable' })
         expect(sideChatSubjectOf(conv('o'), slots)).toBeNull()
+    })
+
+    test('T15: a group no slot holds is removed; a held one is not; the open state and the saved record read alike', () => {
+        const key: SideChatKey = { k: 'group', id: 'x' }
+        expect(sideChatSubjectOf(conv('g', { sideChatOf: key }), slots)).toEqual({ kind: 'group', id: 'x', removed: true })
+        expect(sideChatSubjectOf(conv('g', { sideChatOf: key }), [{ chaId: 'x', type: 'group' }])).toEqual({ kind: 'group', id: 'x', removed: false })
+        // The transient open state (an unsaved draft) and its later saved record are the same subject.
+        expect(sideChatSubjectOfKey({ kind: 'key', key }, slots)).toEqual(sideChatSubjectOf(conv('g', { sideChatOf: key }), slots))
+        expect(sideChatSubjectOfKey({ kind: 'none' }, slots)).toBeNull()
+        expect(sideChatSubjectOfKey({ kind: 'unreadable' }, slots)).toEqual({ kind: 'unreadable' })
+        expect(sideChatSubjectOfKey({ kind: 'key', key: { k: 'character', id: 'gone' } }, slots)).toEqual({ kind: 'character', chaId: 'gone', removed: true })
     })
 })
 
@@ -131,23 +142,35 @@ describe('recordTargetOf', () => {
     const NONE: ImportedFromRead = { kind: 'none' }
 
     test('a character key names its character; group, general and unreadable name none; the rule applies to neither', () => {
-        expect(recordTargetOf({ kind: 'key', key: { k: 'character', id: 'x' } }, NONE)).toEqual({ kind: 'character', chaId: 'x' })
-        expect(recordTargetOf({ kind: 'key', key: { k: 'group', id: 'x' } }, NONE)).toEqual({ kind: 'none' })
-        expect(recordTargetOf({ kind: 'key', key: K }, NONE)).toEqual({ kind: 'none' })
-        expect(recordTargetOf({ kind: 'unreadable' }, NONE)).toEqual({ kind: 'none' })
-        expect(recordTargetOf({ kind: 'none' }, NONE)).toEqual({ kind: 'rule' })
+        expect(recordTargetOf({ kind: 'key', key: { k: 'character', id: 'x' } }, NONE, false)).toEqual({ kind: 'character', chaId: 'x' })
+        expect(recordTargetOf({ kind: 'key', key: { k: 'group', id: 'x' } }, NONE, false)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'key', key: K }, NONE, false)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'unreadable' }, NONE, false)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'none' }, NONE, false)).toEqual({ kind: 'rule' })
+    })
+
+    test('T31: the clear turns a character key into none and changes no other branch', () => {
+        expect(recordTargetOf({ kind: 'key', key: { k: 'character', id: 'x' } }, NONE, true)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'key', key: { k: 'character', id: 'x' } }, NONE, false)).toEqual({ kind: 'character', chaId: 'x' })
+        expect(recordTargetOf({ kind: 'key', key: { k: 'group', id: 'x' } }, NONE, true)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'key', key: K }, NONE, true)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'unreadable' }, NONE, true)).toEqual({ kind: 'none' })
+        // An import and the selection rule are never affected by the clear (guard half: passes on a base that ignores the argument).
+        expect(recordTargetOf({ kind: 'none' }, { kind: 'entry', id: 'x' }, true)).toEqual({ kind: 'character', chaId: 'x' })
+        expect(recordTargetOf({ kind: 'none' }, { kind: 'general' }, true)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'none' }, NONE, true)).toEqual({ kind: 'rule' })
     })
 
     test('T23: an import of a character bucket names that character; a general or unreadable import names none', () => {
-        expect(recordTargetOf({ kind: 'none' }, { kind: 'entry', id: 'x' })).toEqual({ kind: 'character', chaId: 'x' })
-        expect(recordTargetOf({ kind: 'none' }, { kind: 'general' })).toEqual({ kind: 'none' })
-        expect(recordTargetOf({ kind: 'none' }, { kind: 'unreadable' })).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'none' }, { kind: 'entry', id: 'x' }, false)).toEqual({ kind: 'character', chaId: 'x' })
+        expect(recordTargetOf({ kind: 'none' }, { kind: 'general' }, false)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'none' }, { kind: 'unreadable' }, false)).toEqual({ kind: 'none' })
     })
 
     test('T23: a side-chat key decides before an import, and an unreadable key names none even beside an entry import', () => {
-        expect(recordTargetOf({ kind: 'key', key: K }, { kind: 'entry', id: 'x' })).toEqual({ kind: 'none' })
-        expect(recordTargetOf({ kind: 'key', key: { k: 'character', id: 'a' } }, { kind: 'entry', id: 'x' })).toEqual({ kind: 'character', chaId: 'a' })
-        expect(recordTargetOf({ kind: 'unreadable' }, { kind: 'entry', id: 'x' })).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'key', key: K }, { kind: 'entry', id: 'x' }, false)).toEqual({ kind: 'none' })
+        expect(recordTargetOf({ kind: 'key', key: { k: 'character', id: 'a' } }, { kind: 'entry', id: 'x' }, false)).toEqual({ kind: 'character', chaId: 'a' })
+        expect(recordTargetOf({ kind: 'unreadable' }, { kind: 'entry', id: 'x' }, false)).toEqual({ kind: 'none' })
     })
 })
 

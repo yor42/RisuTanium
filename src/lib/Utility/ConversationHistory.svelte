@@ -13,9 +13,11 @@
 <script lang="ts">
     import { language } from 'src/lang'
     import { alertConfirm } from 'src/ts/alert'
-    import { readOnlyReason, type Conversation, type Placeholder } from 'src/ts/process/utility/conversations/conversationModel'
+    import { isSideChatRecord, readAssistantBinding, readOnlyReason, readSideChatKey, type Conversation, type Placeholder } from 'src/ts/process/utility/conversations/conversationModel'
     import { placeholderConversations, readableConversations } from 'src/ts/process/utility/conversations/conversationStore'
+    import { findSideChatIn, sideChatSubjectOf } from 'src/ts/process/utility/conversations/sideChat'
     import { deleteAllSavedConversations, deleteSavedConversation, openUtilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
+    import { DBState } from 'src/ts/stores.svelte'
     import { listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
@@ -73,7 +75,34 @@
         return typeof item.title === 'string' && item.title !== '' ? item.title : text.untitled
     }
 
+    /** What a side chat row says it is about; '' for a record that is not a side chat or whose key this build cannot read. */
+    function subjectText(conversation: Conversation): string {
+        const subject = sideChatSubjectOf(conversation, DBState.db.characters ?? [])
+        if (subject === null || subject.kind === 'unreadable') {
+            return ''
+        }
+        if (subject.kind === 'general') {
+            return language.utility.sideChatGeneralTitle
+        }
+        const id = subject.kind === 'character' ? subject.chaId : subject.id
+        if (subject.removed) {
+            return subject.kind === 'character' ? language.utility.sideChatRemovedCharacter : language.utility.sideChatRemovedGroup
+        }
+        const name = DBState.db.characters?.find((slot) => slot?.chaId === id)?.name
+        return typeof name === 'string' && name.trim() !== '' ? name : language.utility.sideChatUnnamed
+    }
+
+    /** A side chat that is not the one its (key, assistant) pair opens; a record whose key or assistant cannot be read is never earlier. */
+    function earlierSideChat(conversation: Conversation): boolean {
+        const read = readSideChatKey(conversation.record)
+        const binding = readAssistantBinding(conversation.record)
+        return read.kind === 'key' && binding.kind === 'bound' && findSideChatIn(saved, read.key, binding.id)?.id !== conversation.id
+    }
+
     function badge(conversation: Conversation): string {
+        if (isSideChatRecord(conversation.record)) {
+            return language.utility.sideChatMarker
+        }
         return conversation.record.mode === 'utility' ? text.modeUtility : conversation.record.mode === 'hybrid' ? text.modeHybrid : text.modeOther
     }
 
@@ -87,8 +116,11 @@
         return id !== null && !workspaces.some((workspace) => workspace.id === id)
     }
 
-    async function resume(id: string) {
-        const result = await openUtilityConversation(id, () => alertConfirm(text.leaveConfirm))
+    async function resume(conversation: Conversation) {
+        // A side chat opens in the layer over the open screen; the entry loads on the tap, as the layer does.
+        const result = isSideChatRecord(conversation.record)
+            ? await (await import('../SideChat/sideChatEntry')).openSideChatRecord(conversation.id)
+            : await openUtilityConversation(conversation.id, () => alertConfirm(text.leaveConfirm))
         if (result === 'opened') {
             onopen?.()
         }
@@ -131,6 +163,12 @@
                     <span class="break-words" data-testid="history-title">{titleOf(conversation)}</span>
                     <span class="text-sm text-textcolor2">
                         <span class="rounded-md border border-darkborderc px-1" data-testid="history-badge">{badge(conversation)}</span>
+                        {#if subjectText(conversation) !== ''}
+                            <span data-testid="history-side-chat-subject">{subjectText(conversation)}</span>
+                        {/if}
+                        {#if earlierSideChat(conversation)}
+                            <span data-testid="history-side-chat-earlier">{language.utility.sideChatEarlier}</span>
+                        {/if}
                         {text.updated(formatWhen(conversation.record.updatedAt))}
                         {#if workspaceOf(conversation) !== null}
                             · <span data-testid="history-workspace">{workspaceName(workspaceOf(conversation) as string)}</span>
@@ -151,13 +189,13 @@
                     <button
                         class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
                         data-testid="history-open-readonly"
-                        onclick={() => resume(conversation.id)}
+                        onclick={() => resume(conversation)}
                     >{text.openReadOnly}</button>
                 {:else}
                     <button
                         class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
                         data-testid="history-resume"
-                        onclick={() => resume(conversation.id)}
+                        onclick={() => resume(conversation)}
                     >{resumable(conversation) ? text.resume : text.openReadOnly}</button>
                 {/if}
                 <button

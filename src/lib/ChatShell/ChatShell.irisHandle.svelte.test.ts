@@ -10,9 +10,17 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vi
 import { COLD_TRANSFORM_HOOK_MS } from '../../ts/tests/coldTransform.test-helpers'
 
 const captured = vi.hoisted(() => ({
-    buttons: null as null | { iris?: (() => void) | null, irisPersona?: string, onheight?: (px: number) => void },
+    buttons: null as null | { iris?: (() => void) | null, sideChat?: boolean, irisPersona?: string, onheight?: (px: number) => void },
     anchored: 0,
+    desktop: false,
+    sideChatOpened: 0,
 }))
+
+vi.mock('../../ts/storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../ts/storage/tauriByteTransport')>()),
+    isDesktopTransport: () => captured.desktop,
+}))
+vi.mock('../SideChat/sideChatEntry', () => ({ openChatSideChat: async () => { captured.sideChatOpened += 1; return 'opened' } }))
 
 vi.mock('../../ts/stores.svelte', async () => {
     const { writable: store } = await import('svelte/store')
@@ -48,6 +56,7 @@ vi.mock('../../ts/process/composerActions.svelte', () => ({ isComposerBusy: () =
 
 import ChatShell from './ChatShell.svelte'
 import { DBState, irisStore } from '../../ts/stores.svelte'
+import { resetPageStorageModeForTests, setPageStorageMode } from '../../ts/storage/pageStorageMode'
 
 let target: HTMLElement
 let app: ReturnType<typeof mount> | undefined
@@ -89,6 +98,9 @@ beforeAll(async () => {
 beforeEach(() => {
     captured.buttons = null
     captured.anchored = 0
+    captured.desktop = false
+    captured.sideChatOpened = 0
+    resetPageStorageModeForTests()
     DBState.db.irisEnabled = undefined
     DBState.db.assistantPersona = undefined
     irisStore.open = false
@@ -130,6 +142,38 @@ describe('T-HANDLE-WIRE the Iris handle follows the setting', () => {
         expect(handle).not.toBeNull()
         handle!.click()
         expect(irisStore.open).toBe(true)
+    })
+})
+
+describe('T20 the chat button opens the side chat where Utility shows', () => {
+    test('with Utility visible a click opens the side chat and the old sheet stays closed', async () => {
+        captured.desktop = true
+        setPageStorageMode({ kind: 'store2' })
+        DBState.db.irisEnabled = true
+        await mountShell()
+        expect(captured.buttons?.sideChat).toBe(true)
+        target.querySelector<HTMLButtonElement>('[data-part="chat-iris-handle"]')!.click()
+        await vi.waitFor(() => expect(captured.sideChatOpened).toBe(1))
+        expect(irisStore.open).toBe(false)
+    })
+
+    test('without Utility the handle keeps the old sheet, and with Iris off there is no handle', async () => {
+        DBState.db.irisEnabled = true
+        await mountShell()
+        expect(captured.buttons?.sideChat).toBe(false)
+        target.querySelector<HTMLButtonElement>('[data-part="chat-iris-handle"]')!.click()
+        expect(irisStore.open).toBe(true)
+        expect(captured.sideChatOpened).toBe(0)
+
+        await unmount(app!)
+        app = undefined
+        captured.buttons = null
+        captured.desktop = true
+        setPageStorageMode({ kind: 'store2' })
+        DBState.db.irisEnabled = false
+        await mountShell()
+        expect(captured.buttons?.iris ?? null).toBeNull()
+        expect(captured.buttons?.sideChat).toBe(false)
     })
 })
 
