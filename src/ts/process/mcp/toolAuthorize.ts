@@ -26,6 +26,7 @@ import { recordApproval } from './risuaccess/approvalBinding'
 import { allowanceKey, grantAllowance, hasAllowance, type AllowanceKey } from './toolAllowance.svelte'
 import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, NO_APPROVAL_SLOT, slotEligible, snapshotArgs } from './approvalSlot'
 import { raceAbort } from '../abortRace'
+import { nodeTierOpen } from '../utility/nodeWorkspace/nodeWorkspaceAddress'
 
 /** What an authorization needs to know about the call. */
 export type ToolCallInfo = {
@@ -838,7 +839,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     if(tier !== null) {
         let row: 'active' | 'stale' | 'none' = 'none'
         if(tier.grant === null) {
-            row = await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined)
+            // A scope the server owns holds no stored tier row, so a planted row is neither read nor honoured.
+            row = nodeTierOpen(tier.ws) ? await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined) : 'none'
         } else if(grantRule !== null) {
             // A grant's saved "always" is the native row of the grant, read from the list (never from the workspace grants file).
             const saved = await grantAlwaysOf(grantRule, tier.grant, tier.slot === FOLDER_TIER_KEY ? 'changes' : 'delete', tier.binding, tierEpoch)
@@ -979,8 +981,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         // The card shows one exact change. A widening answer is offered only for an eligible change while the reply's count has
         // room, and the ceiling is asked again here; an ineligible or spent card offers none, so "always" never seems to cover it.
         const offers = tier !== null && tierOffers && !tierSpent && switchHolds() && ceilingAllows(tier.loop, { cap, url, ws: tier.ws })
-        // A Remembered grant's "always" is offered only while the grants file can hold it.
-        const offerAlways = offers && toolGrantsOffered() && alwaysOfferable
+        // A Remembered grant's "always" is offered only while the grants file can hold it; a scope the server owns offers none
+        // while its tier stays closed.
+        const offerAlways = offers && nodeTierOpen(tier.ws) && toolGrantsOffered() && alwaysOfferable
         // Every grant card names the folder by its alias, escaped; the Session line follows the "always" it speaks of. Display only.
         const grantEntry = folderTarget?.kind === 'grant' ? folderTarget.entry : null
         request.view = {

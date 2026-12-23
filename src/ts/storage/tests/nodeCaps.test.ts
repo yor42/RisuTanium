@@ -1,0 +1,133 @@
+// @vitest-environment node
+/**
+ * `nodeCaps()`: one memoized read of `/api/caps` per page life, never rejecting, with the server clock offset.
+ * The stub rows are offline; the offset rows run against the real server with tokens signed on the real clock while
+ * the page's `Date` is faked.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { nodeCaps, setNodeCapsSourceForTests } from '../nodeStorage'
+import { startNodeServer, type NodeServerFixture } from './nodeServerFixture'
+import { realClockAuth } from './realClockAuth'
+
+// nodeStorage imports the alert and language modules, which read `window`; every request here carries an explicit auth source.
+vi.mock('src/lang', () => ({ language: {} }))
+vi.mock('src/ts/alert', () => ({ alertError: vi.fn(), alertInput: vi.fn(), waitAlert: vi.fn(async () => { }) }))
+vi.mock('src/ts/util', () => ({
+    base64url: (source: Uint8Array | ArrayBuffer) => Buffer.from(source as Uint8Array).toString('base64url'),
+    getKeypairStore: vi.fn(),
+    saveKeypairStore: vi.fn(),
+}))
+
+function reply(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+afterEach(() => {
+    vi.useRealTimers()
+    setNodeCapsSourceForTests()
+})
+
+describe('nodeCaps with a fetch stub', () => {
+    test('reads once per page life and parses the flags', async () => {
+        const fetch = vi.fn(async () => reply({ workspace: 1, libraryProxy: 1, privateProxy: true, now: 1_000 }))
+        setNodeCapsSourceForTests({ url: 'u', fetch, authHeader: async () => 'tok' })
+        const first = await nodeCaps()
+        const second = await nodeCaps()
+        expect(fetch).toHaveBeenCalledTimes(1)
+        expect(second).toBe(first)
+        expect(first).toMatchObject({ ok: true, workspace: true, libraryProxy: true, privateProxy: true })
+        expect(fetch).toHaveBeenCalledWith('u', expect.objectContaining({ headers: { 'risu-auth': 'tok' } }))
+    })
+
+    test('a flag is true only for its exact value', async () => {
+        setNodeCapsSourceForTests({ fetch: async () => reply({ workspace: true, libraryProxy: 2, privateProxy: 1 }), authHeader: async () => 't' })
+        expect(await nodeCaps()).toMatchObject({ ok: true, workspace: false, libraryProxy: false, privateProxy: false, serverClockOffset: 0 })
+    })
+
+    test('a failure is memoized as ok:false with no flags and no offset, and never rejects', async () => {
+        const fetch = vi.fn(async () => { throw new TypeError('down') })
+        setNodeCapsSourceForTests({ fetch, authHeader: async () => 't' })
+        const caps = await nodeCaps()
+        expect(caps).toEqual({ ok: false, workspace: false, libraryProxy: false, privateProxy: false, serverClockOffset: 0 })
+        await nodeCaps()
+        expect(fetch).toHaveBeenCalledTimes(1)
+    })
+
+    test('a refusal, a rejected auth and a non-object body are all ok:false', async () => {
+        setNodeCapsSourceForTests({ fetch: async () => reply({}, 401), authHeader: async () => 't' })
+        expect((await nodeCaps()).ok).toBe(false)
+        setNodeCapsSourceForTests({ fetch: async () => reply({}), authHeader: async () => { throw new Error('no key') } })
+        expect((await nodeCaps()).ok).toBe(false)
+        setNodeCapsSourceForTests({ fetch: async () => new Response('null', { status: 200 }), authHeader: async () => 't' })
+        expect((await nodeCaps()).ok).toBe(false)
+    })
+
+    test('the offset is server time minus the page time at the request midpoint, and a malformed now gives 0', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(10_000)
+        setNodeCapsSourceForTests({ fetch: async () => reply({ now: 14_500 }), authHeader: async () => 't' })
+        expect((await nodeCaps()).serverClockOffset).toBe(4_500)
+        setNodeCapsSourceForTests({ fetch: async () => reply({ now: 5_000 }), authHeader: async () => 't' })
+        expect((await nodeCaps()).serverClockOffset).toBe(-5_000)
+        for (const now of ['x', null, Number.NaN, undefined]) {
+            setNodeCapsSourceForTests({ fetch: async () => reply({ now }), authHeader: async () => 't' })
+            expect((await nodeCaps()).serverClockOffset).toBe(0)
+        }
+    })
+
+    test('a slow request is measured at its midpoint, not at its start or end', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(10_000)
+        // The server stamps `now` as the request passes its middle: 1 s after the start of a 2 s round trip.
+        const fetch = vi.fn(async () => {
+            vi.setSystemTime(12_000)
+            return reply({ now: 15_000 })
+        })
+        setNodeCapsSourceForTests({ fetch, authHeader: async () => 't' })
+        expect((await nodeCaps()).serverClockOffset).toBe(4_000)
+    })
+
+    test('the setter drops the memo', async () => {
+        setNodeCapsSourceForTests({ fetch: async () => reply({ workspace: 1 }), authHeader: async () => 't' })
+        expect((await nodeCaps()).workspace).toBe(true)
+        setNodeCapsSourceForTests({ fetch: async () => reply({}), authHeader: async () => 't' })
+        expect((await nodeCaps()).workspace).toBe(false)
+    })
+})
+
+describe('the server clock offset against the real server', () => {
+    let fixture: NodeServerFixture
+
+    beforeAll(async () => {
+        fixture = await startNodeServer()
+    }, 60_000)
+
+    afterAll(async () => {
+        await fixture?.stop()
+    })
+
+    async function serverNow(): Promise<number> {
+        const response = await fetch(`${fixture.baseUrl}/api/caps`, { headers: { 'risu-auth': await realClockAuth(fixture)() } })
+        const body = await response.json() as { now: number }
+        return body.now
+    }
+
+    test.each([
+        { label: 'a page 15 minutes fast', skew: 15 * 60_000 },
+        { label: 'a page 2 hours slow', skew: -2 * 60 * 60_000 },
+    ])('$label measures an offset of the negated skew', async ({ skew }) => {
+        const auth = realClockAuth(fixture)
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(vi.getRealSystemTime() + skew)
+        setNodeCapsSourceForTests({ url: `${fixture.baseUrl}/api/caps`, authHeader: auth })
+        const before = await serverNow()
+        const caps = await nodeCaps()
+        const after = await serverNow()
+        expect(caps.ok).toBe(true)
+        // offset = server - page, and the page runs `skew` ahead of the server.
+        expect(caps.serverClockOffset).toBeGreaterThan(-skew - 2_000)
+        expect(caps.serverClockOffset).toBeLessThan(-skew + 2_000)
+        expect(before).toBeLessThanOrEqual(after)
+        expect(Math.abs(Date.now() + caps.serverClockOffset - after)).toBeLessThan(2_000)
+    })
+})

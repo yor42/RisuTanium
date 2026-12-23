@@ -1,7 +1,10 @@
 import { sha256Hex } from '../../../assetHash'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { isAndroidTransport, isDesktopTransport } from '../../../storage/tauriByteTransport'
-import type { ByteStore } from '../../../storage/store/contract'
+import type { ByteStore, StoreCondition, StoreVersion } from '../../../storage/store/contract'
+import { StoreVersionConflictError } from '../../../storage/store/errors'
+import { isRunnerPage } from '../../utility/schedules/runnerPage'
+import { parseNodeWorkspaceCanon } from '../../utility/nodeWorkspace/nodeWorkspaceAddress'
 import { createFolderBackend, mintWriteTemp, mintWriteToken, type FolderAddress, type FolderBackend, type FolderCode } from './folderBackend'
 import {
     blobKeyOf, classifyFolderUndo, decodeIndex, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_CAPS,
@@ -168,17 +171,68 @@ async function getAppStore(): Promise<ByteStore> {
     return (await import('src/ts/storage/store/appStore')).getAppStore()
 }
 
-type IndexRead = { kind: 'ok', index: FolderUndoIndex, missing: boolean } | { kind: 'disabled' }
+/** `version` is the index key's version at the read (null on a store that has none); a conditional write presents it. */
+type IndexRead = { kind: 'ok', index: FolderUndoIndex, missing: boolean, version: StoreVersion | null } | { kind: 'disabled' }
+
+/**
+ * Whether several pages share this journal: true only on the store that enforces `ifVersion` atomically, which is the Node
+ * server's. Its index writes are conditional, its foreign entries get a grace and its times are the server's; the Tauri
+ * stores keep their unconditional writes and the local clock.
+ */
+function sharedJournal(store: ByteStore): boolean {
+    return store.capabilities.conditionalWrites
+}
+
+/**
+ * The journal's clock: the page's own, plus on a shared journal the server's offset measured once per page life (a device
+ * clock that jumps after the measurement shifts this page's stamps by the jump, which the design accepts). Every `at`, entry
+ * id and boot `now` reads it, never `Date.now()`.
+ */
+async function journalNow(store: ByteStore): Promise<number> {
+    if (!sharedJournal(store)) {
+        return Date.now()
+    }
+    const { nodeCaps } = await import('src/ts/storage/nodeStorage')
+    return Date.now() + (await nodeCaps()).serverClockOffset
+}
+
+/** How long another page's pending entry is presumed to belong to a write still in flight: the journal's clock, not this page's. */
+const FOREIGN_ENTRY_GRACE_MS = 10 * 60_000
+
+/** journalNow of the page's store; an unavailable store or a failed clock reads as the page's own time, and the link that follows fails on its own terms. */
+async function stampNow(): Promise<number> {
+    try {
+        return await journalNow(await getAppStore())
+    } catch {
+        return Date.now()
+    }
+}
+
+/** The most times a link re-runs from its read after another page moved the index. */
+const MAX_LINK_ATTEMPTS = 5
+
+/** Runs one link attempt, again from its read after a version conflict on a shared journal, up to `MAX_LINK_ATTEMPTS`; the last conflict is thrown. */
+async function retryOnConflict<T>(store: ByteStore, attempt: () => Promise<T>): Promise<T> {
+    for (let tries = 1; ; tries++) {
+        try {
+            return await attempt()
+        } catch (error) {
+            if (!sharedJournal(store) || !(error instanceof StoreVersionConflictError) || tries >= MAX_LINK_ATTEMPTS) {
+                throw error
+            }
+        }
+    }
+}
 
 /** A fresh read with the decode check every link applies: unreadable, newer or failing reads disable the link. */
 async function readIndex(store: ByteStore): Promise<IndexRead> {
     try {
-        const { bytes } = await store.read(FOLDER_UNDO_INDEX_KEY)
+        const { bytes, version } = await store.read(FOLDER_UNDO_INDEX_KEY)
         if (bytes === null) {
-            return { kind: 'ok', index: { v: 1, entries: [] }, missing: true }
+            return { kind: 'ok', index: { v: 1, entries: [] }, missing: true, version }
         }
         const decoded = decodeIndex(bytes)
-        return decoded.kind === 'ok' ? { kind: 'ok', index: decoded.index, missing: false } : { kind: 'disabled' }
+        return decoded.kind === 'ok' ? { kind: 'ok', index: decoded.index, missing: false, version } : { kind: 'disabled' }
     } catch (error) {
         console.error('Folder: Failed to read the undo journal:', error)
         return { kind: 'disabled' }
@@ -186,11 +240,17 @@ async function readIndex(store: ByteStore): Promise<IndexRead> {
 }
 
 /** A journal key write; a directory flush that did not happen counts as written, with a warning (MC-9441). */
-async function putKey(store: ByteStore, key: string, bytes: Uint8Array): Promise<void> {
-    const result = await store.write(key, bytes, 'unconditional')
+async function putKey(store: ByteStore, key: string, bytes: Uint8Array, condition: StoreCondition = 'unconditional'): Promise<void> {
+    const result = await store.write(key, bytes, condition)
     if (result.flushed === false) {
         console.warn('Folder: The undo journal was written without a confirmed flush')
     }
+}
+
+/** The index write of a link: conditional on the version the link read when the journal is shared, else unconditional. */
+async function putIndex(store: ByteStore, read: { version: StoreVersion | null }, entries: readonly FolderUndoEntry[]): Promise<void> {
+    const condition: StoreCondition = sharedJournal(store) && read.version !== null ? { ifVersion: read.version } : 'unconditional'
+    await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(entries), condition)
 }
 
 async function deleteBlobs(store: ByteStore, keys: readonly string[]): Promise<void> {
@@ -210,8 +270,8 @@ function randomHex(bytes: number): string {
     return Array.from(buffer, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-function mintEntryId(): string {
-    return newEntryId(Date.now(), randomHex(8))
+function mintEntryId(now: number): string {
+    return newEntryId(now, randomHex(8))
 }
 
 function dirOf(rel: string): string {
@@ -236,22 +296,24 @@ function appendLink(entry: FolderUndoEntry, blob: Uint8Array | null): Promise<bo
     return journalStep(async () => {
         try {
             const store = await getAppStore()
-            const read = await readIndex(store)
-            if (read.kind !== 'ok') {
-                return false
-            }
-            if (blob !== null && entry.preKey !== null) {
-                await putKey(store, entry.preKey, blob)
-            }
-            try {
-                await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex([...read.index.entries, entry]))
-            } catch (error) {
-                if (blob !== null && entry.preKey !== null) {
-                    await deleteBlobs(store, [entry.preKey])
+            return await retryOnConflict(store, async () => {
+                const read = await readIndex(store)
+                if (read.kind !== 'ok') {
+                    return false
                 }
-                throw error
-            }
-            return true
+                if (blob !== null && entry.preKey !== null) {
+                    await putKey(store, entry.preKey, blob)
+                }
+                try {
+                    await putIndex(store, read, [...read.index.entries, entry])
+                } catch (error) {
+                    if (blob !== null && entry.preKey !== null) {
+                        await deleteBlobs(store, [entry.preKey])
+                    }
+                    throw error
+                }
+                return true
+            })
         } catch (error) {
             console.error('Folder: Failed to append to the undo journal:', error)
             return false
@@ -264,18 +326,20 @@ function removeLink(id: string): Promise<void> {
     return journalStep(async () => {
         try {
             const store = await getAppStore()
-            const read = await readIndex(store)
-            if (read.kind !== 'ok') {
-                return
-            }
-            const entry = read.index.entries.find((candidate) => candidate.id === id)
-            if (entry === undefined) {
-                return
-            }
-            await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(read.index.entries.filter((candidate) => candidate.id !== id)))
-            if (entry.preKey !== null) {
-                await deleteBlobs(store, [entry.preKey])
-            }
+            await retryOnConflict(store, async () => {
+                const read = await readIndex(store)
+                if (read.kind !== 'ok') {
+                    return
+                }
+                const entry = read.index.entries.find((candidate) => candidate.id === id)
+                if (entry === undefined) {
+                    return
+                }
+                await putIndex(store, read, read.index.entries.filter((candidate) => candidate.id !== id))
+                if (entry.preKey !== null) {
+                    await deleteBlobs(store, [entry.preKey])
+                }
+            })
         } catch (error) {
             console.error('Folder: Failed to remove an undo journal entry:', error)
         }
@@ -287,16 +351,18 @@ function doneLink(id: string): Promise<boolean> {
     return journalStep(async () => {
         try {
             const store = await getAppStore()
-            const read = await readIndex(store)
-            if (read.kind !== 'ok') {
-                return false
-            }
-            if (!read.index.entries.some((entry) => entry.id === id)) {
+            return await retryOnConflict(store, async () => {
+                const read = await readIndex(store)
+                if (read.kind !== 'ok') {
+                    return false
+                }
+                if (!read.index.entries.some((entry) => entry.id === id)) {
+                    return true
+                }
+                const entries = read.index.entries.map((entry) => entry.id === id ? { ...entry, state: 'done' as const } : entry)
+                await putIndex(store, read, entries)
                 return true
-            }
-            const entries = read.index.entries.map((entry) => entry.id === id ? { ...entry, state: 'done' as const } : entry)
-            await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(entries))
-            return true
+            })
         } catch (error) {
             console.error('Folder: Failed to settle an undo journal entry:', error)
             return false
@@ -309,26 +375,32 @@ function capsLink(): Promise<void> {
     return journalStep(async () => {
         try {
             const store = await getAppStore()
-            const read = await readIndex(store)
-            if (read.kind !== 'ok') {
-                return
-            }
-            const evict = new Set(selectCaps(read.index, protectedNow()))
-            if (evict.size === 0) {
-                return
-            }
-            const keys = read.index.entries.filter((entry) => evict.has(entry.id) && entry.preKey !== null).map((entry) => entry.preKey as string)
-            await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(read.index.entries.filter((entry) => !evict.has(entry.id))))
-            await deleteBlobs(store, keys)
+            await retryOnConflict(store, async () => {
+                const read = await readIndex(store)
+                if (read.kind !== 'ok') {
+                    return
+                }
+                const evict = new Set(selectCaps(read.index, protectedNow()))
+                if (evict.size === 0) {
+                    return
+                }
+                const keys = read.index.entries.filter((entry) => evict.has(entry.id) && entry.preKey !== null).map((entry) => entry.preKey as string)
+                await putIndex(store, read, read.index.entries.filter((entry) => !evict.has(entry.id)))
+                await deleteBlobs(store, keys)
+            })
         } catch (error) {
             console.error('Folder: Failed to apply the undo journal caps:', error)
         }
     })
 }
-
 // ---- keys and status ----
 
 export async function folderRootKey(canon: string): Promise<string> {
+    // A Node canon names a server folder, not a path: it hashes its own pair and is never folded as a path.
+    const nodeId = parseNodeWorkspaceCanon(canon)
+    if (nodeId !== null) {
+        return await sha256Hex(new TextEncoder().encode(JSON.stringify(['node-workspace', nodeId])))
+    }
     const { folderRootFold } = await import('./folderConsent')
     return await sha256Hex(new TextEncoder().encode(JSON.stringify(folderRootFold(canon))))
 }
@@ -427,11 +499,27 @@ async function resolveHeld(rootKey: string, resolveAt: ResolveAt): Promise<void>
         if (await backend.writesOutstanding()) {
             return
         }
+        // On a shared journal a pending entry outside this page's in-flight set may be another page's live write: one younger than
+        // the grace, on the journal's (server) clock, is left alone and the root stays unresolved on this pass.
+        let deferred = false
         const snapshot = await journalStep(async (): Promise<FolderUndoEntry[] | null> => {
-            const read = await readIndex(await getAppStore())
-            return read.kind === 'ok'
-                ? read.index.entries.filter((entry) => entry.state === 'pending' && entry.rootKey === rootKey && !inFlight.has(entry.id))
-                : null
+            const store = await getAppStore()
+            const read = await readIndex(store)
+            if (read.kind !== 'ok') {
+                return null
+            }
+            const shared = sharedJournal(store)
+            const now = shared ? await journalNow(store) : 0
+            return read.index.entries.filter((entry) => {
+                if (entry.state !== 'pending' || entry.rootKey !== rootKey || inFlight.has(entry.id)) {
+                    return false
+                }
+                if (shared && now - entry.at < FOREIGN_ENTRY_GRACE_MS) {
+                    deferred = true
+                    return false
+                }
+                return true
+            })
         })
         if (snapshot === null) {
             return
@@ -452,25 +540,27 @@ async function resolveHeld(rootKey: string, resolveAt: ResolveAt): Promise<void>
         const temps = await journalStep(async (): Promise<{ rel: string, tmp: string }[] | null> => {
             try {
                 const store = await getAppStore()
-                const read = await readIndex(store)
-                if (read.kind !== 'ok') {
-                    return null
-                }
-                const removed: FolderUndoEntry[] = []
-                const entries: FolderUndoEntry[] = []
-                for (const entry of read.index.entries) {
-                    const verdict = entry.state === 'pending' ? verdicts.get(entry.id) : undefined
-                    if (verdict === 'pre') {
-                        removed.push(entry)
-                    } else {
-                        entries.push(verdict === 'done' ? { ...entry, state: 'done' } : entry)
+                return await retryOnConflict(store, async () => {
+                    const read = await readIndex(store)
+                    if (read.kind !== 'ok') {
+                        return null
                     }
-                }
-                if (verdicts.size > 0) {
-                    await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(entries))
-                }
-                await deleteBlobs(store, removed.filter((entry) => entry.preKey !== null).map((entry) => entry.preKey as string))
-                return removed.filter((entry) => entry.tmp !== null).map((entry) => ({ rel: entry.rel, tmp: entry.tmp as string }))
+                    const removed: FolderUndoEntry[] = []
+                    const entries: FolderUndoEntry[] = []
+                    for (const entry of read.index.entries) {
+                        const verdict = entry.state === 'pending' ? verdicts.get(entry.id) : undefined
+                        if (verdict === 'pre') {
+                            removed.push(entry)
+                        } else {
+                            entries.push(verdict === 'done' ? { ...entry, state: 'done' } : entry)
+                        }
+                    }
+                    if (verdicts.size > 0) {
+                        await putIndex(store, read, entries)
+                    }
+                    await deleteBlobs(store, removed.filter((entry) => entry.preKey !== null).map((entry) => entry.preKey as string))
+                    return removed.filter((entry) => entry.tmp !== null).map((entry) => ({ rel: entry.rel, tmp: entry.tmp as string }))
+                })
             } catch (error) {
                 console.error('Folder: Failed to resolve the undo journal:', error)
                 return null
@@ -482,7 +572,9 @@ async function resolveHeld(rootKey: string, resolveAt: ResolveAt): Promise<void>
         for (const { rel, tmp } of temps) {
             await backend.removeTemp(at, dirOf(rel), tmp, mintWriteToken())
         }
-        resolved.add(rootKey)
+        if (!deferred) {
+            resolved.add(rootKey)
+        }
     } catch (error) {
         console.error('Folder: Failed to resolve pending folder writes:', error)
     }
@@ -561,10 +653,11 @@ async function writeHeld(spec: WriteSpec, rootKey: string): Promise<JournaledWri
     const tmp = op.op === 'create' || op.op === 'replace' ? mintWriteTemp() : null
     let entry: FolderUndoEntry | null = null
     if (spec.undo !== 'off') {
-        const id = mintEntryId()
+        const stamp = await stampNow()
+        const id = mintEntryId(stamp)
         const postHash = op.op === 'delete' ? 'absent' : op.op === 'move' ? op.preHash : await sha256Hex(op.bytes)
         const candidate: FolderUndoEntry = {
-            id, at: Date.now(), state: 'pending', run: spec.run, conv: spec.conv, ...ownerFields(spec.owner), rootKey,
+            id, at: stamp, state: 'pending', run: spec.run, conv: spec.conv, ...ownerFields(spec.owner), rootKey,
             op: op.op, rel: op.rel, preKey: image === null ? null : blobKeyOf(id), preHash: source.preHash, postHash, mode, tmp,
             size: image === null ? 0 : image.byteLength,
         }
@@ -1143,18 +1236,20 @@ async function runPlan(context: PlanContext): Promise<FolderUndoResult> {
     }
 
     if (plan.marks.length > 0 && (holds === null || holds())) {
-        const now = Date.now()
+        const now = await stampNow()
         const written: FolderUndoEntry[] = plan.marks.map((mark) => ({
-            id: mintEntryId(), at: now, state: 'done', run: executionRun, conv: convOf.get(mark.undoOf[0]) ?? null, ...ownerFields(owner), rootKey, op: 'mark',
+            id: mintEntryId(now), at: now, state: 'done', run: executionRun, conv: convOf.get(mark.undoOf[0]) ?? null, ...ownerFields(owner), rootKey, op: 'mark',
             rel: mark.rel, preKey: null, preHash: mark.hash, postHash: mark.hash, mode: null, tmp: null, size: 0, undoOf: mark.undoOf,
         }))
         await journalStep(async () => {
             try {
                 const store = await getAppStore()
-                const read = await readIndex(store)
-                if (read.kind === 'ok') {
-                    await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex([...read.index.entries, ...written]))
-                }
+                await retryOnConflict(store, async () => {
+                    const read = await readIndex(store)
+                    if (read.kind === 'ok') {
+                        await putIndex(store, read, [...read.index.entries, ...written])
+                    }
+                })
             } catch (error) {
                 console.error('Folder: Failed to mark the unchanged paths of an undo:', error)
             }
@@ -1204,9 +1299,10 @@ async function runAction(
     }
 
     const tmp = action.kind === 'delete' ? null : mintWriteTemp()
-    const id = mintEntryId()
+    const stamp = await stampNow()
+    const id = mintEntryId(stamp)
     const entry: FolderUndoEntry = {
-        id, at: Date.now(), state: 'pending', run: executionRun, conv: convOf.get(action.undoOf[0]) ?? null, ...ownerFields(owner), rootKey,
+        id, at: stamp, state: 'pending', run: executionRun, conv: convOf.get(action.undoOf[0]) ?? null, ...ownerFields(owner), rootKey,
         op: action.kind, rel, preKey: copy === null ? null : blobKeyOf(id),
         preHash: observed.kind === 'file' ? observed.hash : 'absent', postHash: action.target,
         mode: observed.kind === 'file' ? observed.mode : null, tmp, size: copy === null ? 0 : copy.byteLength, undoOf: action.undoOf,
@@ -1305,18 +1401,20 @@ export async function findFolderUndoGrant(subject: GrantSubject, rootKey: string
 function removeOwnedEntries(owns: (entry: FolderUndoEntry) => boolean): Promise<boolean | null> {
     return journalStep(async () => {
         const store = await getAppStore()
-        const read = await readIndex(store)
-        if (read.kind !== 'ok') {
-            return null
-        }
-        const gone = read.index.entries.filter(owns)
-        if (gone.length === 0) {
-            return false
-        }
-        const ids = new Set(gone.map((entry) => entry.id))
-        await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(read.index.entries.filter((entry) => !ids.has(entry.id))))
-        await deleteBlobs(store, gone.filter((entry) => entry.preKey !== null).map((entry) => entry.preKey as string))
-        return true
+        return await retryOnConflict(store, async () => {
+            const read = await readIndex(store)
+            if (read.kind !== 'ok') {
+                return null
+            }
+            const gone = read.index.entries.filter(owns)
+            if (gone.length === 0) {
+                return false
+            }
+            const ids = new Set(gone.map((entry) => entry.id))
+            await putIndex(store, read, read.index.entries.filter((entry) => !ids.has(entry.id)))
+            await deleteBlobs(store, gone.filter((entry) => entry.preKey !== null).map((entry) => entry.preKey as string))
+            return true
+        })
     })
 }
 
@@ -1361,33 +1459,42 @@ function folderPlatform(): boolean {
 
 /**
  * Launch work of the journal: the 30-day trim and the caps in one link, the orphan-blob sweep in another, then the
- * resolution of every bound root with a pending entry. Desktop, Android and store2 pages only. Never rejects, never writes while the
- * index is unreadable or newer (MC-350).
+ * resolution of every bound root with a pending entry. Desktop, Android and store2 pages, and a Node page whose server offers
+ * the workspace (`node`, which is false when the caps read failed: that page has no server time and does no boot work), never a
+ * runner page. Never rejects, never writes while the index is unreadable or newer (MC-350).
  */
-export async function folderJournalAtBoot(deps?: { desktop?: () => boolean }): Promise<void> {
+export async function folderJournalAtBoot(deps?: { desktop?: () => boolean, node?: () => Promise<boolean>, runnerPage?: () => boolean }): Promise<void> {
     try {
-        if (!(deps?.desktop ?? folderPlatform)() || getPageStorageMode().kind !== 'store2') {
+        if (getPageStorageMode().kind !== 'store2' || (deps?.runnerPage ?? isRunnerPage)()) {
             return
         }
+        if (!(deps?.desktop ?? folderPlatform)()) {
+            const node = deps?.node ?? (await import('./folderBackendNode')).nodeWorkspaceAvailable
+            if (!(await node())) {
+                return
+            }
+        }
         const store = await getAppStore()
-        const now = Date.now()
+        const now = await journalNow(store)
         const proceed = await journalStep(async (): Promise<boolean> => {
-            const read = await readIndex(store)
-            if (read.kind !== 'ok') {
-                return false
-            }
-            const guard = protectedNow()
-            const trimmed = new Set(selectTrim(read.index, now, guard))
-            const kept: FolderUndoIndex = { v: 1, entries: read.index.entries.filter((entry) => !trimmed.has(entry.id)) }
-            for (const id of selectCaps(kept, guard)) {
-                trimmed.add(id)
-            }
-            if (trimmed.size > 0) {
-                const keys = read.index.entries.filter((entry) => trimmed.has(entry.id) && entry.preKey !== null).map((entry) => entry.preKey as string)
-                await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(read.index.entries.filter((entry) => !trimmed.has(entry.id))))
-                await deleteBlobs(store, keys)
-            }
-            return true
+            return await retryOnConflict(store, async () => {
+                const read = await readIndex(store)
+                if (read.kind !== 'ok') {
+                    return false
+                }
+                const guard = protectedNow()
+                const trimmed = new Set(selectTrim(read.index, now, guard))
+                const kept: FolderUndoIndex = { v: 1, entries: read.index.entries.filter((entry) => !trimmed.has(entry.id)) }
+                for (const id of selectCaps(kept, guard)) {
+                    trimmed.add(id)
+                }
+                if (trimmed.size > 0) {
+                    const keys = read.index.entries.filter((entry) => trimmed.has(entry.id) && entry.preKey !== null).map((entry) => entry.preKey as string)
+                    await putIndex(store, read, read.index.entries.filter((entry) => !trimmed.has(entry.id)))
+                    await deleteBlobs(store, keys)
+                }
+                return true
+            })
         })
         if (!proceed) {
             return

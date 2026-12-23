@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { installTauriWire, type TauriWire } from '../../../../storage/tests/tauriWireFake'
-import { createFolderBackend, FOLDER_CODES, FOLDER_WRITE_ARGS_HEADER, mintWriteTemp, mintWriteToken, type FolderAddress, type FolderBackend } from '../folderBackend'
+import { createFolderBackend, FOLDER_CODES, NATIVE_FOLDER_CODES, NODE_FOLDER_CODES, FOLDER_WRITE_ARGS_HEADER, mintWriteTemp, mintWriteToken, type FolderAddress, type FolderBackend } from '../folderBackend'
 import { FOLDER_RIGHTS } from '../folderRights'
 
 type Invoke = (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>
@@ -498,7 +498,13 @@ describe('the native code twin', () => {
         const source = readFileSync(resolve(process.cwd(), 'src-tauri', 'src', 'folder_fs', 'mod.rs'), 'utf8')
         const arms = [...source.matchAll(/Code::\w+ => "([a-z-]+)",/g)].map((match) => match[1])
         expect(arms.length).toBeGreaterThan(0)
-        expect([...FOLDER_CODES]).toEqual(arms)
+        expect([...NATIVE_FOLDER_CODES]).toEqual(arms)
+    })
+
+    test('the Node codes follow the native ones and are not among them', () => {
+        expect([...NODE_FOLDER_CODES]).toEqual(['workspace-full'])
+        expect([...FOLDER_CODES]).toEqual([...NATIVE_FOLDER_CODES, ...NODE_FOLDER_CODES])
+        expect(NATIVE_FOLDER_CODES as readonly string[]).not.toContain('workspace-full')
     })
 
     test('R1 folder_rights_match_the_native_names', () => {
