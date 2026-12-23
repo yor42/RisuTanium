@@ -16,10 +16,11 @@ import {
     appendUserTurn, bindConversationAssistant, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
     entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, pagesFit, placeholderConversations, readableConversations,
     resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storedAssistantTurn,
-    storedStep, totalSavedBytes, writeChecklist, writeRecordField, writeReminderCardOutcome,
+    storedStep, tombstoneConversation, totalSavedBytes, writeChecklist, writeRecordField, writeReminderCardOutcome,
 } from '../conversations/conversationStore'
 import * as conversationStoreExports from '../conversations/conversationStore'
 import { classifyTurns, fileContextBoundary } from '../conversations/memoryEligibility'
+import { conversationGrantsOf, recordConversationGrant } from '../../mcp/appdata/appDataSessionGrants'
 
 type Db = { utilityConversations?: Array<Conversation | Placeholder> }
 const db = () => DBState.db as unknown as Db
@@ -720,5 +721,132 @@ describe('T3: the Hybrid assistant binding on a record', () => {
         }
         expect(readAssistantBinding({ ...record, assistantId: 'a-1' })).toEqual({ kind: 'bound', id: 'a-1' })
         expect(Object.hasOwn(record, 'assistantId')).toBe(false)
+    })
+})
+
+describe('E9-T8 a conversation ends its conversation-long grants wherever it goes', () => {
+    const grantsOf = (id: string) => [...conversationGrantsOf(id, 'as-1')]
+    const seedGrants = () => {
+        seed(conversation('g1', [turn('u1', 'user', 'hi')]), conversation('g2', [turn('u2', 'user', 'hi')]))
+        recordConversationGrant('g1', 'as-1', 'bob')
+        recordConversationGrant('g2', 'as-1', 'bob')
+    }
+
+    test('E9-T8a deleteConversation', () => {
+        seedGrants()
+        expect(deleteConversation('g1')).toBe(true)
+        expect(grantsOf('g1')).toEqual([])
+        expect(grantsOf('g2')).toEqual(['bob'])
+    })
+
+    test('E9-T8b deleteAllConversations(only)', () => {
+        seedGrants()
+        expect(deleteAllConversations(new Set(['g1']))).toBe(1)
+        expect(grantsOf('g1')).toEqual([])
+        expect(grantsOf('g2')).toEqual(['bob'])
+    })
+
+    test('E9-T8c deleteOldest', () => {
+        seedGrants()
+        expect(deleteOldest(['g1'])).toBe(1)
+        expect(grantsOf('g1')).toEqual([])
+        expect(grantsOf('g2')).toEqual(['bob'])
+    })
+
+    test('E9-T8d tombstoneConversation (a peer\'s delete)', () => {
+        seedGrants()
+        tombstoneConversation('g1')
+        expect(grantsOf('g1')).toEqual([])
+        expect(grantsOf('g2')).toEqual(['bob'])
+    })
+})
+
+describe('T25: a removal marks the Iris history imports it removes', () => {
+    type Marked = { irisHistoryImports?: unknown }
+    const marked = () => DBState.db as unknown as Marked
+    const imported = (id: string, member: unknown): Conversation => {
+        const base = conversation(id, [turn('t1', 'user', 'q')])
+        return { ...base, record: { ...base.record, importedFrom: member } }
+    }
+    const general = () => imported('gen', 'current_dialogue')
+    const entry = () => imported('ent', 'dialogue:abc')
+
+    test('T25a: deleteConversation of an entry import writes the key with a numeric at, at once, and keeps unknown and existing entries', () => {
+        marked().irisHistoryImports = { 'dialogue:old': { at: 1 }, 'dialogue:abc': { at: 5, extra: 'kept' }, future: { newer: true } }
+        seed(entry(), conversation('plain'))
+
+        expect(deleteConversation('ent')).toBe(true)
+
+        const map = marked().irisHistoryImports as Record<string, unknown>
+        expect(map['dialogue:abc']).toEqual({ at: 5, extra: 'kept' })
+        expect(map['dialogue:old']).toEqual({ at: 1 })
+        expect(map.future).toEqual({ newer: true })
+        seed(general())
+        deleteConversation('gen')
+        const next = marked().irisHistoryImports as Record<string, { at: number }>
+        expect(typeof next.current_dialogue.at).toBe('number')
+        expect(Object.keys(next).sort()).toEqual(['current_dialogue', 'dialogue:abc', 'dialogue:old', 'future'])
+    })
+
+    test('T25a: the marker is written in the same synchronous stretch as the removal', () => {
+        seed(entry())
+        let seen: unknown
+        queueMicrotask(() => { seen = marked().irisHistoryImports })
+        deleteConversation('ent')
+        expect(Object.keys(marked().irisHistoryImports as object)).toEqual(['dialogue:abc'])
+        expect(readableConversations()).toHaveLength(0)
+        return Promise.resolve().then(() => expect(seen).toEqual(marked().irisHistoryImports))
+    })
+
+    test('T25a: an ordinary or side-chat removal never creates the root key', () => {
+        seed(conversation('plain'), { ...conversation('side'), record: { ...conversation('side').record, sideChatOf: { k: 'general' } } })
+        deleteConversation('plain')
+        deleteConversation('side')
+        expect(Object.hasOwn(DBState.db, 'irisHistoryImports')).toBe(false)
+        seed(conversation('a'), conversation('b'))
+        deleteAllConversations()
+        deleteOldest(['nothing'])
+        expect(Object.hasOwn(DBState.db, 'irisHistoryImports')).toBe(false)
+    })
+
+    test('T25b: deleteAllConversations marks the imports it removes, and only those in `only`', () => {
+        seed(general(), entry(), conversation('plain'))
+        expect(deleteAllConversations(new Set(['gen', 'plain']))).toBe(2)
+        expect(Object.keys(marked().irisHistoryImports as object)).toEqual(['current_dialogue'])
+
+        DBState.db = {} as never
+        seed(general(), entry(), conversation('plain'))
+        expect(deleteAllConversations()).toBe(3)
+        expect(Object.keys(marked().irisHistoryImports as object).sort()).toEqual(['current_dialogue', 'dialogue:abc'])
+    })
+
+    test('T25c: deleteOldest of an import id marks it', () => {
+        seed(entry(), conversation('plain'))
+        expect(deleteOldest(['ent'])).toBe(1)
+        expect(Object.keys(marked().irisHistoryImports as object)).toEqual(['dialogue:abc'])
+    })
+
+    test.each([['a string', 'broken'], ['an array', [1, 2]]])('T25d: %s container: the delete proceeds and the container is byte-equal', (_name, container) => {
+        marked().irisHistoryImports = container
+        const before = JSON.stringify(container)
+        seed(entry(), general())
+        expect(deleteConversation('ent')).toBe(true)
+        expect(deleteAllConversations()).toBe(1)
+        expect(readableConversations()).toHaveLength(0)
+        expect(JSON.stringify(marked().irisHistoryImports)).toBe(before)
+        expect(marked().irisHistoryImports).toBe(container)
+    })
+
+    test('T25e: an unreadable importedFrom is removed and marks nothing (compatibility guard; passes before and after)', () => {
+        seed(imported('bad', 42), imported('bad2', 'dialogue:'))
+        expect(deleteConversation('bad')).toBe(true)
+        expect(deleteAllConversations()).toBe(1)
+        expect(Object.hasOwn(DBState.db, 'irisHistoryImports')).toBe(false)
+    })
+
+    test('a placeholder is never removed and marks nothing', () => {
+        seed(placeholder('ph'), entry())
+        expect(deleteConversation('ph')).toBe(false)
+        expect(Object.hasOwn(DBState.db, 'irisHistoryImports')).toBe(false)
     })
 })

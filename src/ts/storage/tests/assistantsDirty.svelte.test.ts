@@ -99,6 +99,14 @@ describe('T10: the assistant writers mark the page dirty', () => {
         expect(Object.hasOwn(DBState.db, 'sideChatAssistantId')).toBe(false)
     })
 
+    test('T19 guard: assigning, extending and deleting the removed-import record mark the page dirty (the generic effect covers root keys; passes before and after)', () => {
+        const markChanged = startEffects()
+
+        expect(marks(markChanged, () => { DBState.db.irisHistoryImports = { current_dialogue: { at: 1 } } })).toBe(true)
+        expect(marks(markChanged, () => { DBState.db.irisHistoryImports = { ...DBState.db.irisHistoryImports, 'dialogue:x': { at: 2 } } })).toBe(true)
+        expect(marks(markChanged, () => { delete DBState.db.irisHistoryImports })).toBe(true)
+    })
+
     test('deleting the default key alone marks the page dirty', () => {
         const markChanged = startEffects()
         const id = (createAssistant({ presetId: 'p-1' }) as { id: string }).id

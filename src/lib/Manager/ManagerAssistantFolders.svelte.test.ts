@@ -38,6 +38,13 @@ const h = vi.hoisted(() => ({
     revokeAll: vi.fn(),
     confirm: vi.fn(async (_message: string) => true),
     undoList: vi.fn(),
+    clearAlways: vi.fn(),
+    switchEpoch: null as string | null,
+}))
+
+vi.mock('src/ts/process/mcp/folder/folderDeleteSwitch', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/process/mcp/folder/folderDeleteSwitch')>()),
+    readFolderDeleteSwitch: async () => h.switchEpoch,
 }))
 
 vi.mock('src/ts/process/mcp/folder/folderUndo', async (importOriginal) => ({
@@ -57,6 +64,7 @@ vi.mock('src/ts/process/mcp/folder/folderGrants', async (importOriginal) => ({
     revokeFolderGrant: (...args: unknown[]) => h.revoke(...args),
     revokeFolderGrantsOfSubject: (...args: unknown[]) => h.revokeSubject(...args),
     revokeAllFolderGrants: (...args: unknown[]) => h.revokeAll(...args),
+    clearFolderGrantAlways: (...args: unknown[]) => h.clearAlways(...args),
 }))
 
 import { language } from 'src/lang'
@@ -66,6 +74,10 @@ import { folderGrantRunEnded, folderGrantRunStarted } from 'src/ts/process/mcp/f
 import { FOLDER_RIGHTS } from 'src/ts/process/mcp/folder/folderRights'
 import { createAssistant } from 'src/ts/process/utility/assistants/assistantStore'
 import { DBState } from 'src/ts/stores.svelte'
+import { newToolLoop, type ToolLoopState } from 'src/ts/process/request/toolLoop'
+import { grantAllowance, hasAllowance } from 'src/ts/process/mcp/toolAllowance.svelte'
+import { folderGrantScope, folderTierAllowanceKey } from 'src/ts/process/mcp/folder/folderTier'
+import { folderDeleteAllowanceKey } from 'src/ts/process/mcp/folder/folderDeleteSwitch'
 import ManagerAssistantFolders from './ManagerAssistantFolders.svelte'
 
 const text = language.utility.manager.folders
@@ -158,7 +170,15 @@ beforeAll(async () => {
 }, 60000)
 
 beforeEach(() => {
-    for (const fn of [h.list, h.pick, h.create, h.narrow, h.revoke, h.revokeSubject, h.revokeAll, h.undoList]) fn.mockReset()
+    for (const fn of [h.list, h.pick, h.create, h.narrow, h.revoke, h.revokeSubject, h.revokeAll, h.undoList, h.clearAlways]) fn.mockReset()
+    h.switchEpoch = null
+    // The clear stand-in empties the named slot (both without one), as the native side does.
+    h.clearAlways.mockImplementation(async (id: string, slot?: 'changes' | 'delete') => {
+        h.rows = (h.rows as FolderGrantView[]).map((row) => row.id !== id ? row : {
+            ...row, always: { changes: slot === 'delete' ? row.always.changes : false, delete: slot === 'changes' ? row.always.delete : null },
+        })
+        return { ok: true, kept: true }
+    })
     h.undoList.mockResolvedValue(listing([]))
     h.confirm.mockReset()
     h.confirm.mockResolvedValue(true)
@@ -741,6 +761,206 @@ describe('G-T3: a Remove that ends Undo says so first (MC-14947)', () => {
         await settle()
 
         expect(lineOf(root)?.textContent).toBe(text.removeEndsUndo)
+    })
+})
+
+describe('D-T6 always_line_on_narrow_and_remove: saved approvals and the line before an action that ends them (MC-14947)', () => {
+    const EPOCH = '0123456789abcdef0123456789abcdef'
+    const both = { always: { changes: true, delete: EPOCH } }
+    const savedOf = (root: ParentNode) => byId(root, 'manager-folder-saved')
+    const alwaysLine = (root: ParentNode) => byId(root, 'manager-folder-always-line')
+    const describes = (element: Element, id: string | undefined) => (element.getAttribute('aria-describedby') ?? '').split(' ').includes(id ?? '\u0000')
+
+    test('(NR) both saved approvals show with their own Remove and the line, which every action that ends them refers to', async () => {
+        h.rows = [grant('g1', { ...both, rights: ['discover', 'read', 'modify', 'delete'] })]
+        h.switchEpoch = EPOCH
+        const root = open()
+        await settle()
+
+        const saved = savedOf(root)!
+        expect(saved.getAttribute('data-part')).toBe('manager-folder-saved')
+        expect(saved.textContent).toContain(text.savedApprovals)
+        expect(byId(saved, 'manager-folder-saved-changes')!.textContent).toBe(text.savedChanges)
+        expect(byId(saved, 'manager-folder-saved-deletes')!.textContent).toBe(text.savedDeletes)
+        expect(button(saved, 'manager-folder-saved-remove-changes').getAttribute('aria-label')).toBe(text.removeSavedChangesFor('label-g1'))
+        expect(button(saved, 'manager-folder-saved-remove-delete').getAttribute('aria-label')).toBe(text.removeSavedDeletesFor('label-g1'))
+        const line = alwaysLine(root)!
+        expect(line.textContent).toBe(text.endsAlways)
+        expect(line.getAttribute('data-part')).toBe('manager-folder-always-line')
+        expect(line.id).not.toBe('')
+        const row = rowOf(root)
+        for (const testId of ['manager-folder-remove', 'manager-folder-choose-again', 'manager-folder-change-access']) {
+            expect(describes(withinRow(row, testId), line.id), testId).toBe(true)
+        }
+        await click(withinRow(row, 'manager-folder-change-access'))
+        expect(describes(input(root, 'manager-folder-right-modify'), line.id)).toBe(true)
+        const reasoned = input(root, 'manager-folder-right-create')
+        expect(describes(reasoned, line.id)).toBe(true)
+        expect(describes(reasoned, `${reasoned.id}-why`)).toBe(true)
+        const all = byId(root, 'manager-folders-always-line-all')!
+        expect(all.textContent).toBe(text.removeAllEndsAlways)
+        expect(describes(button(root, 'manager-folder-remove-all'), all.id)).toBe(true)
+    })
+
+    test('(NR) each saved Remove clears its own slot; a clear not kept and a refusal say so', async () => {
+        h.rows = [grant('g1', both)]
+        h.switchEpoch = EPOCH
+        const root = open()
+        await settle()
+
+        await click(button(root, 'manager-folder-saved-remove-changes'))
+        expect(h.clearAlways.mock.calls).toEqual([['g1', 'changes']])
+        expect(byId(root, 'manager-folders-live')!.textContent).toBe(text.announceSavedRemoved)
+        h.clearAlways.mockResolvedValueOnce({ ok: true, kept: false })
+        await click(button(root, 'manager-folder-saved-remove-delete'))
+        expect(h.clearAlways.mock.calls[1]).toEqual(['g1', 'delete'])
+        expect(byId(root, 'manager-folders-notice')!.textContent).toBe(text.savedRemovedNotKept)
+
+        const entry = mounted.pop()!
+        await unmount(entry.instance as never)
+        entry.target.remove()
+        h.rows = [grant('g1', both)]
+        h.clearAlways.mockResolvedValueOnce({ ok: false, code: 'io' })
+        const again = open()
+        await settle()
+        await click(button(again, 'manager-folder-saved-remove-changes'))
+        expect(byId(again, 'manager-folders-notice')!.textContent).toBe(text.refusedIo)
+    })
+
+    test('(NR) nothing shows without a saved approval, and a delete approval of another switch epoch is not shown', async () => {
+        for (const [label, over, epoch] of [
+            ['none', {}, EPOCH],
+            ['stale delete epoch', { always: { changes: false, delete: 'f'.repeat(32) } }, EPOCH],
+            ['switch off', { always: { changes: false, delete: EPOCH } }, null],
+        ] as [string, Partial<FolderGrantView>, string | null][]) {
+            h.rows = [grant('g1', over)]
+            h.switchEpoch = epoch
+            const root = open()
+            await settle()
+
+            expect(savedOf(root), label).toBeNull()
+            expect(alwaysLine(root), label).toBeNull()
+            expect(byId(root, 'manager-folders-always-line-all'), label).toBeNull()
+            expect(withinRow(rowOf(root), 'manager-folder-remove').hasAttribute('aria-describedby'), label).toBe(false)
+            expect(withinRow(rowOf(root), 'manager-folder-choose-again').hasAttribute('aria-describedby'), label).toBe(false)
+            const entry = mounted.pop()!
+            await unmount(entry.instance as never)
+            entry.target.remove()
+        }
+    })
+})
+
+describe('D-T6b removal_ends_this_reply_and_moves_focus (MC-14243)', () => {
+    const EPOCH = '0123456789abcdef0123456789abcdef'
+    const keysOf = (grantId: string) => [folderTierAllowanceKey(folderGrantScope(grantId)), folderDeleteAllowanceKey(folderGrantScope(grantId))]
+    const liveOf = (loop: ToolLoopState, grantId: string) => keysOf(grantId).map((key) => hasAllowance(loop, key))
+
+    function holdAll(loop: ToolLoopState, ...grantIds: string[]): void {
+        for (const grantId of grantIds) {
+            for (const key of keysOf(grantId)) grantAllowance(loop, key)
+        }
+    }
+
+    test('(NR) (i) and (ii) a saved Remove ends that slot\'s permission before the clear, then focus moves to the other slot\'s Remove, then to the alias', async () => {
+        h.rows = [grant('g1', { always: { changes: true, delete: EPOCH } })]
+        h.switchEpoch = EPOCH
+        const loop = newToolLoop(null)
+        holdAll(loop, 'g1')
+        const atClear: boolean[][] = []
+        const clear = h.clearAlways.getMockImplementation()!
+        h.clearAlways.mockImplementation(async (id: string, slot?: 'changes' | 'delete') => {
+            atClear.push(liveOf(loop, 'g1'))
+            return await clear(id, slot)
+        })
+        const root = open()
+        await settle()
+
+        await click(button(root, 'manager-folder-saved-remove-changes'))
+
+        expect(atClear).toEqual([[false, true]])
+        expect(liveOf(loop, 'g1')).toEqual([false, true])
+        expect(document.activeElement).toBe(button(root, 'manager-folder-saved-remove-delete'))
+
+        await click(button(root, 'manager-folder-saved-remove-delete'))
+
+        expect(atClear[1]).toEqual([false, false])
+        expect(byId(root, 'manager-folder-saved')).toBeNull()
+        expect(document.activeElement).toBe(withinRow(rowOf(root), 'manager-folder-alias'))
+    })
+
+    test('(NR) (iii) Remove, a narrow and a re-pick that replaces each end both permissions of that grant before the native call and leave another grant\'s', async () => {
+        const seen: Record<string, boolean[]> = {}
+        const loop = newToolLoop(null)
+        const wrap = (fn: typeof h.revoke, name: string) => {
+            const inner = fn.getMockImplementation()!
+            fn.mockImplementation(async (...args: unknown[]) => {
+                seen[name] = [...liveOf(loop, 'g1'), ...liveOf(loop, 'g2')]
+                return await inner(...args)
+            })
+        }
+        wrap(h.narrow, 'narrow')
+        wrap(h.create, 'create')
+        wrap(h.revoke, 'revoke')
+        h.rows = [grant('g1', { rights: ['discover', 'read', 'modify'], canon: 'C:\\one' }), grant('g2', { canon: 'C:\\two' })]
+        const root = open()
+        await settle()
+
+        holdAll(loop, 'g1', 'g2')
+        await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+        await click(input(root, 'manager-folder-right-modify'))
+        expect(seen.narrow).toEqual([false, false, true, true])
+
+        holdAll(loop, 'g1', 'g2')
+        h.pickReply = pickOf('C:\\one', 'one')
+        await click(withinRow(rowOf(root), 'manager-folder-choose-again'))
+        await give(root)
+        expect(h.create).toHaveBeenCalledTimes(1)
+        expect(seen.create).toEqual([false, false, true, true])
+
+        holdAll(loop, 'g1', 'g2')
+        const g1Row = Array.from(root.querySelectorAll<HTMLElement>('[data-testid="manager-folder-row"]')).find((row) => withinRow(row, 'manager-folder-path').textContent === 'C:\\one')!
+        await click(withinRow(g1Row, 'manager-folder-remove'))
+        expect(seen.revoke).toEqual([false, false, true, true])
+    })
+
+    test('(NR) (v) Remove all ends both permissions of every grant of the subject before the native call and leaves another subject\'s', async () => {
+        h.rows = [grant('g1', { canon: 'C:\\one' }), grant('g2', { canon: 'C:\\two' }), grant('g9', { subject: { kind: 'assistant', id: 'someone-else' } })]
+        const loop = newToolLoop(null)
+        let atRevoke: boolean[] = []
+        const inner = h.revokeSubject.getMockImplementation()!
+        h.revokeSubject.mockImplementation(async (...args: unknown[]) => {
+            atRevoke = [...liveOf(loop, 'g1'), ...liveOf(loop, 'g2'), ...liveOf(loop, 'g9')]
+            return await inner(...args)
+        })
+        h.confirm.mockResolvedValue(true)
+        const root = open()
+        await settle()
+        holdAll(loop, 'g1', 'g2', 'g9')
+
+        await click(button(root, 'manager-folder-remove-all'))
+
+        expect(h.revokeSubject).toHaveBeenCalledTimes(1)
+        expect(atRevoke).toEqual([false, false, false, false, true, true])
+    })
+
+    test('(NR) (iv) Remove all saved ends every grant\'s permissions of a ready list, of every assistant, before the native call', async () => {
+        h.store = 'unreadable'
+        h.rows = [grant('g1'), grant('g9', { subject: { kind: 'assistant', id: 'someone-else' } })]
+        const loop = newToolLoop(null)
+        let atRevoke: boolean[] = []
+        const inner = h.revokeAll.getMockImplementation()!
+        h.revokeAll.mockImplementation(async () => {
+            atRevoke = [...liveOf(loop, 'g1'), ...liveOf(loop, 'g9')]
+            return await inner()
+        })
+        const root = open()
+        await settle()
+        holdAll(loop, 'g1', 'g9')
+
+        await click(byId(root, 'manager-folders-unreadable')!.querySelector('button'))
+
+        expect(h.revokeAll).toHaveBeenCalledTimes(1)
+        expect(atRevoke).toEqual([false, false, false, false])
     })
 })
 

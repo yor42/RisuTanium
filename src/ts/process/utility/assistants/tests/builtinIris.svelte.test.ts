@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
     toast: vi.fn(),
     notice: vi.fn(),
     bootWrite: vi.fn(),
+    importAfterSeed: vi.fn(async () => ({ kind: 'off', imported: 0, waiting: 0, unreadable: 0 })),
 }))
 
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
@@ -17,6 +18,7 @@ vi.mock('../../../../storage/tauriByteTransport', async (importOriginal) => ({ .
 vi.mock('../../../../alert', () => ({ alertToast: h.toast, alertConfirm: vi.fn(async () => true), alertError: vi.fn(), alertNormal: vi.fn() }))
 vi.mock('../../../../alertPrompts', () => ({ queueNotice: h.notice }))
 vi.mock('../../../../bootWindow', () => ({ markBootWrite: h.bootWrite }))
+vi.mock('../../../../iris/irisImport', () => ({ irisImportAfterSeed: h.importAfterSeed }))
 
 import type { Database } from 'src/ts/storage/database.svelte'
 import { language } from 'src/lang'
@@ -56,6 +58,7 @@ beforeEach(() => {
     h.toast.mockReset()
     h.notice.mockReset()
     h.bootWrite.mockReset()
+    h.importAfterSeed.mockClear()
     setPageStorageMode({ kind: 'store2' })
     page()
 })
@@ -296,5 +299,36 @@ describe('E2-T11: a seed changes nothing else', () => {
         expect(DBState.db.defaultUtilityAssistantId).toBe('a-1')
         expect(readAssistants(DBState.db.utilityAssistants).filter((view) => view.readable).map((view) => view.id)).toEqual(['a-1', ID])
         expect(assistants()[0]).toEqual({ v: 1, id: 'a-1', presetId: 'p' })
+    })
+})
+
+describe('T29: the toggle starts the Iris history import', () => {
+    test('a seed and a present built-in start it once each; a toggle off, an off page and a refusal do not', async () => {
+        irisToggled(true)
+        await vi.waitFor(() => expect(h.importAfterSeed).toHaveBeenCalledTimes(1))
+        irisToggled(true)
+        await vi.waitFor(() => expect(h.importAfterSeed).toHaveBeenCalledTimes(2))
+
+        irisToggled(false)
+        DBState.db.irisEnabled = false
+        irisToggled(true)
+        page({ utilityAssistants: 'not a list' })
+        irisToggled(true)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(h.importAfterSeed).toHaveBeenCalledTimes(2)
+    })
+
+    test('a repaired built-in starts it', async () => {
+        page({ taskPresets: [], utilityAssistants: [{ v: 1, id: ID, presetId: PRESET, name: 'Iris' }] })
+        irisToggled(true)
+        await vi.waitFor(() => expect(h.importAfterSeed).toHaveBeenCalledTimes(1))
+    })
+
+    test('a rejected import is logged, never thrown into the toggle', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        h.importAfterSeed.mockRejectedValueOnce(new Error('boom'))
+        expect(() => irisToggled(true)).not.toThrow()
+        await vi.waitFor(() => expect(logged).toHaveBeenCalled())
+        logged.mockRestore()
     })
 })

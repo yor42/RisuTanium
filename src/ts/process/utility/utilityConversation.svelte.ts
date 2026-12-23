@@ -39,7 +39,7 @@ import { readUtilityLimits, type UtilityLimits } from './conversations/conversat
 import { bindConfirmText } from './bindConfirm'
 import { disarmConversationRuns } from './schedules/runCommands'
 import {
-    checkUserTurn, exemptFromCount, readAssistantBinding, readCompaction, readLastPrompt, readOnlyReason, readSideChatKey, RUNNABLE_MODES, sameSideChatKey, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type SideChatKey, type SideChatRead, type Step, type Turn,
+    checkUserTurn, exemptFromCount, readAssistantBinding, readCompaction, readImportedFrom, readLastPrompt, readOnlyReason, readSideChatKey, RUNNABLE_MODES, sameSideChatKey, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type SideChatKey, type SideChatRead, type Step, type Turn,
 } from './conversations/conversationModel'
 import { recordTargetOf } from './conversations/sideChat'
 import { assistantAcceptsWork, findAssistant, type AssistantView } from './assistants/assistantModel'
@@ -1901,8 +1901,8 @@ async function runSendWith(
     let readingEpochAtStart: number | null = null
     const savedNow = getSavedConversation(conversationId)
     const recordTarget = savedNow !== undefined
-        ? recordTargetOf(readSideChatKey(savedNow.record), Object.hasOwn(savedNow.record, 'importedFrom'), targetCleared)
-        : recordTargetOf(utilityConversation.sideChat, false, targetCleared)
+        ? recordTargetOf(readSideChatKey(savedNow.record), readImportedFrom(savedNow.record), targetCleared)
+        : recordTargetOf(utilityConversation.sideChat, { kind: 'none' }, targetCleared)
     if (recordTarget.kind === 'character') {
         appDataTargetAtStart = appDataTargetOfEntry(appDataTargetOfChaId(recordTarget.chaId) ?? undefined)
     } else if (recordTarget.kind === 'none') {
@@ -2203,8 +2203,9 @@ async function runSendWith(
             const appDataInput: AppDataRunInput | null = !toolFree && assistantId !== null && readsAppDataFor(assistantId)
                 ? {
                     target: appDataTargetAtStart,
-                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsAppDataFor(assistantId), onStop: () => { abortUtilityRun(run.id) } }),
+                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsAppDataFor(assistantId), onStop: () => { abortUtilityRun(run.id) }, offerConversation: true }),
                     allowed: () => readsAppDataFor(assistantId),
+                    grantKey: { conversationId, assistantId },
                     ...(readingEpochAtStart === null ? {} : { targetHeld: () => readingEpoch() === readingEpochAtStart }),
                 }
                 : null

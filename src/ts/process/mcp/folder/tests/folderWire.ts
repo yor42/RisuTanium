@@ -47,6 +47,8 @@ export function defaultFolderReply(cmd: string): FolderAnswer {
             return { files: [], truncated: false }
         case 'folder_read_many':
             return readManyFrame([])
+        case 'folder_grants_clear_delete_always':
+            return { kept: true }
         default:
             return {}
     }

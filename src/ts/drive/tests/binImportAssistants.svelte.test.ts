@@ -460,6 +460,46 @@ for (const arm of ['whole', 'stream'] as const) describe(`the Hybrid assistants 
         expect(Object.hasOwn(stored, 'utilityAssistants')).toBe(false)
         expect(Object.hasOwn(stored, 'defaultUtilityAssistantId')).toBe(false)
     })
+
+    // T5a/T5b (#2646). The record of removed Iris history imports is fork-only: no `.bin` carries it (the exporter deletes it),
+    // so the import keeps the page's own, by value and verbatim, beside the page's conversations.
+    const REMOVED_MAP = { 'current_dialogue': { at: 11 }, 'dialogue:gone': { at: 22, future: ['kept'] } }
+
+    test('T5a reproducer M6a: the page\'s removed-import record and its imported conversation survive a .bin that has none', async () => {
+        const page = await openPage()
+        const imported = conversation('imp-1', [turn('t1', 'user', 'hi'), turn('t2', 'assistant', 'yo')], { mode: 'hybrid', importedFrom: 'dialogue:alive' })
+        await pageHolds(page, { irisHistoryImports: REMOVED_MAP, utilityConversations: [imported] })
+
+        await loadBin(page, await binWith(page, {}))
+
+        const stored = await storedDatabase(page)
+        expect(stored.mainPrompt).toBe('backup')
+        expect(stored.irisHistoryImports).toEqual(REMOVED_MAP)
+        const conversations = stored.utilityConversations as Array<{ record: Entry }>
+        expect(conversations).toHaveLength(1)
+        expect(conversations[0].record.importedFrom).toBe('dialogue:alive')
+    })
+
+    test('T5b reproducer M6b: the file\'s own record is dropped when the page has none', async () => {
+        const page = await openPage()
+
+        await loadBin(page, await binWith(page, { irisHistoryImports: { 'dialogue:file-marker': { at: 5 } } }))
+
+        const stored = await storedDatabase(page)
+        expect(Object.hasOwn(stored, 'irisHistoryImports')).toBe(false)
+        expect(JSON.stringify(stored)).not.toContain('file-marker')
+    })
+
+    test('T5b reproducer M6b: a container this build cannot read on the page survives verbatim, and the file\'s own record is dropped', async () => {
+        const page = await openPage()
+        await pageHolds(page, { irisHistoryImports: 'not-a-map' })
+
+        await loadBin(page, await binWith(page, { irisHistoryImports: { 'dialogue:file-marker': { at: 5 } } }))
+
+        const stored = await storedDatabase(page)
+        expect(stored.irisHistoryImports).toBe('not-a-map')
+        expect(JSON.stringify(stored)).not.toContain('file-marker')
+    })
 })
 
 // The arm tests above ran first (one file, tests in order): what each import showed in the two arms must be equal.

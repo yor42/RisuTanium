@@ -81,3 +81,50 @@ describe('T18 the folder card', () => {
         expect(root.querySelector('[data-tool-approval-always]')?.textContent).toBe(language.toolApprovalAllowAlways)
     })
 })
+
+describe('D-T9 grant_card_names_alias_and_assistant: the file-changes card of an assistant folder grant', () => {
+    const offering = { offerRun: true, runClass: 'folder-write' as const, offerAlways: true, changeLimit: 12 }
+
+    test('(NR) a Remembered grant card names the folder and words its answers and note for the folder and the assistant, with no Session line', () => {
+        const answers: string[] = []
+        const root = open(viewOf({ ...offering, grantFolder: 'Notes' }), answers)
+
+        expect(root.querySelector('[data-tool-approval-grant-folder]')?.textContent).toBe(`${language.toolApprovalGrantFolder} Notes`)
+        expect(root.querySelector('[data-tool-approval-grant-folder] bdi')?.textContent).toBe('Notes')
+        const run = root.querySelector<HTMLElement>('[data-tool-approval-allow-run]')
+        const always = root.querySelector<HTMLElement>('[data-tool-approval-always]')
+        expect(run?.textContent).toBe(language.toolApprovalAllowRunGrantChanges)
+        expect(always?.textContent).toBe(language.toolApprovalAllowAlwaysGrantChanges)
+        expect(root.querySelector('[data-tool-approval-file-changes-note]')?.textContent).toBe(language.toolApprovalGrantChangesNote(12))
+        expect(root.querySelector('[data-tool-approval-grant-session]')).toBeNull()
+        run?.click()
+        always?.click()
+        expect(answers).toEqual(['run', 'always'])
+    })
+
+    test('(NR) a Session grant card that offers "always" adds the Session line', () => {
+        const root = open(viewOf({ ...offering, grantFolder: 'Notes', grantSession: true }))
+
+        expect(root.querySelector('[data-tool-approval-grant-session]')?.textContent).toBe(language.toolApprovalGrantSessionNote)
+        expect(root.querySelector('[data-tool-approval-always]')?.textContent).toBe(language.toolApprovalAllowAlwaysGrantChanges)
+    })
+
+    test('(NR) a grant card with no offers shows only the folder line', () => {
+        const root = open(viewOf({ grantFolder: 'Notes' }))
+
+        expect(root.querySelector('[data-tool-approval-grant-folder]')?.textContent).toBe(`${language.toolApprovalGrantFolder} Notes`)
+        expect(root.querySelector('[data-tool-approval-allow-run]')).toBeNull()
+        expect(root.querySelector('[data-tool-approval-always]')).toBeNull()
+        expect(root.querySelector('[data-tool-approval-file-changes-note]')).toBeNull()
+        expect(root.querySelector('[data-tool-approval-grant-session]')).toBeNull()
+    })
+
+    test('(CG) without a grant folder the workspace texts and run label stay, and no folder line shows', () => {
+        const root = open(viewOf(offering))
+
+        expect(root.querySelector('[data-tool-approval-grant-folder]')).toBeNull()
+        expect(root.querySelector('[data-tool-approval-allow-run]')?.textContent).toBe(language.toolApprovalAllowRunFileChanges)
+        expect(root.querySelector('[data-tool-approval-always]')?.textContent).toBe(language.toolApprovalAllowAlwaysFileChanges)
+        expect(root.querySelector('[data-tool-approval-file-changes-note]')?.textContent).toBe(language.toolApprovalFileChangesNote(12))
+    })
+})

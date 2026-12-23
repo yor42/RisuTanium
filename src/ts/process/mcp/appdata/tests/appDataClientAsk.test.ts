@@ -14,6 +14,7 @@ vi.mock('../../toolAudit', async (importOriginal) => ({ ...(await importOriginal
 
 import { AppDataClient } from '../appDataClient'
 import { PRIVATE, SCOPE, UNAVAILABLE, type AppDataQuestion } from '../appDataRun'
+import { clearConversationGrants, conversationGrantsOf } from '../appDataSessionGrants'
 import { CONNECTION_KEY, coldReader, makeCharacter, stubOf } from './fixtures'
 import { install, resultOf, startRun, textOf } from './clientFixtures'
 import { makeModule } from './moduleFixtures'
@@ -197,5 +198,44 @@ describe('T-REV1 a revoked run is refused for good', () => {
         expect(textOf(await readInfo(run, a.chaId))).toBe(PRIVATE)
         on = true
         expect(textOf(await readInfo(run, a.chaId))).toBe(UNAVAILABLE)
+    })
+})
+
+describe('E9-T6c a conversation answer to a private question grants nothing', () => {
+    test('the private card stays private, the answer is audited deny and no conversation grant is recorded', async () => {
+        const a = makeCharacter({ name: 'Alice', license: 'private', desc: 'ALICE-PRIVATE' })
+        install([a])
+        clearConversationGrants('c-t6c')
+        const run = startRun(a, { grantKey: { conversationId: 'c-t6c', assistantId: 'as-1' }, asker: async () => 'conversation' })
+        expect(textOf(await readInfo(run, a.chaId))).toBe(PRIVATE)
+        expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ dec: 'deny', src: 'dialog' }))
+        expect(h.audit).not.toHaveBeenCalledWith(expect.objectContaining({ dec: 'session' }))
+        expect([...conversationGrantsOf('c-t6c', 'as-1')]).toEqual([])
+    })
+})
+
+describe('E9-T12 the audit names the width of the grant', () => {
+    test('a conversation grant is audited session, a run grant once, both from the dialog', async () => {
+        const a = makeCharacter({ name: 'Alice' })
+        const b = makeCharacter({ name: 'Bob' })
+        const c = makeCharacter({ name: 'Cara' })
+        install([a, b, c])
+        clearConversationGrants('c-t12')
+        const run = startRun(a, { grantKey: { conversationId: 'c-t12', assistantId: 'as-1' }, asker: async (question) => (question.id === b.chaId ? 'conversation' : true) })
+        await readInfo(run, b.chaId)
+        expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ dec: 'session', src: 'dialog', target: { kind: 'character', id: b.chaId } }))
+        await readInfo(run, c.chaId)
+        expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ dec: 'once', src: 'dialog', target: { kind: 'character', id: c.chaId } }))
+        expect([...conversationGrantsOf('c-t12', 'as-1')]).toEqual([b.chaId])
+    })
+
+    test('a run with no grant key reads the character for the run and audits once, not session', async () => {
+        const a = makeCharacter({ name: 'Alice' })
+        const b = makeCharacter({ name: 'Bob', desc: 'BOB-DESC' })
+        install([a, b])
+        const run = startRun(a, { asker: async () => 'conversation' })
+        expect(textOf(await readInfo(run, b.chaId))).toContain('BOB-DESC')
+        expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ dec: 'once', src: 'dialog' }))
+        expect(h.audit).not.toHaveBeenCalledWith(expect.objectContaining({ dec: 'session' }))
     })
 })

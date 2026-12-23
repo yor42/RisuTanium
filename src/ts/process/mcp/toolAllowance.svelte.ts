@@ -1,5 +1,6 @@
 import type { ToolLoopState } from '../request/toolLoop'
 import type { CapabilityClass } from './toolCapability'
+import type { FolderGrantAudit } from './toolAudit'
 
 /**
  * "Allow for this reply" (MC-7192): a per-run permission to write or delete workspace files without asking again. It is
@@ -13,9 +14,9 @@ const WORKSPACE_URL = 'internal:workspace'
 
 /**
  * One allowance as held: the epoch and the key generation it was granted at, and the parts of its key, so ending it can log
- * what it covered.
+ * what it covered. An assistant folder grant's allowance also carries the grant fields its end entry is logged with.
  */
-type HeldAllowance = { readonly at: number, readonly gen: number, readonly cgen: number, readonly ws: string, readonly url: string, readonly cap: CapabilityClass }
+type HeldAllowance = { readonly at: number, readonly gen: number, readonly cgen: number, readonly ws: string, readonly url: string, readonly cap: CapabilityClass, readonly folderGrant?: FolderGrantAudit }
 
 /** What an allowance covers: one class of one workspace, and for a workspace server also that one server URL. */
 export type AllowanceKey = { readonly key: string, readonly ws: string, readonly url: string, readonly cap: CapabilityClass }
@@ -49,14 +50,17 @@ export function allowanceKey(workspaceId: string, cap: CapabilityClass, url: str
     return { key: url === WORKSPACE_URL ? `${workspaceId}|${cap}` : `${workspaceId}|${url}|${cap}`, ws: workspaceId, url, cap }
 }
 
-/** Records the allowance of `key` for the run `state`, valid until the epoch moves or the run ends it. */
-export function grantAllowance(state: ToolLoopState, key: AllowanceKey): void {
+/**
+ * Records the allowance of `key` for the run `state`, valid until the epoch moves or the run ends it. `folderGrant` is set for an
+ * assistant folder grant's allowance, so its end is logged as a grant entry.
+ */
+export function grantAllowance(state: ToolLoopState, key: AllowanceKey, folderGrant?: FolderGrantAudit): void {
     let held = allowances.get(state)
     if (held === undefined) {
         held = new Map<string, HeldAllowance>()
         allowances.set(state, held)
     }
-    held.set(key.key, { at: epoch, gen: generationOf(key.key), cgen: classGenerationOf(key.url, key.cap), ws: key.ws, url: key.url, cap: key.cap })
+    held.set(key.key, { at: epoch, gen: generationOf(key.key), cgen: classGenerationOf(key.url, key.cap), ws: key.ws, url: key.url, cap: key.cap, ...(folderGrant === undefined ? {} : { folderGrant }) })
     version++
 }
 
@@ -96,9 +100,9 @@ export function endAllowance(state: ToolLoopState): void {
         if (!live(key, entry)) {
             continue
         }
-        const { ws, url, cap } = entry
+        const { ws, url, cap, folderGrant } = entry
         void import('./toolAudit').then(({ appendAudit }) => appendAudit({
-            dec: 'revoked', src: 'run', cap, ws, tool: null, url, toolLoop: state,
+            dec: 'revoked', src: 'run', cap, ws, tool: null, url, toolLoop: state, ...(folderGrant === undefined ? {} : { folderGrant }),
         })).catch(() => { })
     }
 }

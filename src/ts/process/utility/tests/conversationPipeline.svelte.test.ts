@@ -602,6 +602,36 @@ describe('T35: delete during a live run', () => {
     })
 })
 
+describe('T25f: the History delete paths mark the Iris history imports they remove', () => {
+    const markers = () => (DBState.db as unknown as { irisHistoryImports?: Record<string, { at: number }> }).irisHistoryImports
+    const imported = (id: string, member: string) => saved(id, [turn('t', 'user', 'x')], 5, { importedFrom: member })
+
+    test('Delete one through deleteSavedConversation marks the bucket', async () => {
+        seedSaved(imported('imp', 'dialogue:abc'), saved('plain', [turn('t', 'user', 'x')], 6))
+
+        expect(await deleteSavedConversation('imp', async () => true)).toBe(true)
+
+        expect(Object.keys(markers()!)).toEqual(['dialogue:abc'])
+        expect(typeof markers()!['dialogue:abc'].at).toBe('number')
+    })
+
+    test('Delete one that is declined marks nothing', async () => {
+        seedSaved(imported('imp', 'dialogue:abc'))
+
+        expect(await deleteSavedConversation('imp', async () => false)).toBe(false)
+
+        expect(markers()).toBeUndefined()
+    })
+
+    test('Delete all through deleteAllSavedConversations marks every counted import and no ordinary record', async () => {
+        seedSaved(imported('gen', 'current_dialogue'), imported('ent', 'dialogue:abc'), saved('plain', [turn('t', 'user', 'x')], 6))
+
+        expect(await deleteAllSavedConversations(async () => true)).toBe(3)
+
+        expect(Object.keys(markers()!).sort()).toEqual(['current_dialogue', 'dialogue:abc'])
+    })
+})
+
 describe('T41 and R3-E5: persisted Continue on a capped turn', () => {
     test('a saved capped turn is continued: the pair is gone, the resend appears once, earlier ids are unchanged and a save is requested', async () => {
         await sendUtility('p1', 'earlier')

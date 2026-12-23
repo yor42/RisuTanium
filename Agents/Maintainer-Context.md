@@ -59988,3 +59988,578 @@ Kind: product ruling
 
 - Tag: decisions. Maintainer ruling, 2026-12-22, as lane A's handoff records it: collapse same-origin small follow-ups into batches (one unified Gate 1 and Gate 2), and future scope questions offer "Include in this PR (same area, small)" before "Not in this ticket, build later". "Not in this ticket, build later" stays apart from "Never / not wanted" (MC-14060, wording unchanged).
 - Applies the batch test of MC-14550 to follow-ups that already exist. Written into [gates](../docs/workflow/gates.md#before-gate-1-sizing-and-product-behavior) in the same PR as this entry.
+
+### MC-14970 — #410 S3: a damaged store2 unit during a push follows the .rtb export rule, 2026-12-22
+
+Kind: product ruling
+
+- Ruling: when the push finds an unreadable store2 unit, a unit in the export's omit-able set (O3 and the conversation rows) is left out and named as `unreadable`; any other damaged unit stops the push with `store-damaged`.
+- Rejected: stopping on every damaged unit; leaving out every damaged unit.
+
+### MC-14971 — #410 S3: forgetting a sync folder keeps this PC's base files, 2026-12-22
+
+Kind: product ruling
+
+- Ruling: forget keeps this PC's base record and table files for that folder (keyed by folderId), so re-picking the same folder resumes without a full upload.
+- Rejected: deleting them on forget.
+
+### MC-14972 — #410 S3: an unreadable base record stops the push and keeps the file, 2026-12-22
+
+Kind: product ruling
+
+- Ruling: when this PC's saved base record for the folder exists but cannot be parsed, the push stops with `base-damaged` before any write and keeps the file; the way out is the join dialog of the choices stage (Replace / Publish / Cancel), whose recorded choice replaces the file.
+- Rejected: treating the file as no base at once.
+
+### MC-15010 — An edited folder name is at most 128 bytes and is stored only when edited, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option; persisted format). Related: #2672, #2636, MC-14947, MC-14943.
+- Asked: how long the "name the assistant sees" for a granted folder may be. The name defaults to the folder's own name, which can exceed 128 bytes on Windows; the reader's limit is fixed once a release writes v2 (it can be raised later, never lowered without a version change). Offered "128 bytes, edits only (Recommended)", "Up to 1024 bytes", "Count characters, not bytes". Answer: **128 bytes, edits only.** The grants file stores `name` only when the user edits it, at most 128 bytes (about 42 Korean or 128 Latin characters). An unedited grant has no `name` and shows the full folder name (`grantAlias` falls back to the label), whatever its length.
+
+### MC-15130 — Tapping a plain .rtb in a file manager opens the app
+
+Kind: product ruling
+
+Maintainer ruling 2026-12-22 on #2573: tap-to-open of a plain `.rtb` from a file manager works, Share stays supported, and the VIEW filter is widened only as far as the captured intent needs, with the existing manifest edits preserved. A session captures the intent Samsung My Files sends on the Note 9 (leased, synthetic data) before the fix.
+
+### MC-15131 — The .rtb VIEW filter matches by name for any content host and any MIME type
+
+Kind: product ruling
+
+Captured 2026-12-22 on Note 9 phone 1 (Android 10), a diagnostic experiment and not a regression reproducer: a tap on a plain `.rtb` in My Files > Download sends `act=android.intent.action.VIEW`, `dat=content://com.sec.android.app.myfiles.FileProvider/device_storage/Download/<name>.rtb`, an empty-string MIME type (`typ=` printed empty, so the type is set and empty), `flg=0x1`. The existing VIEW filters name exact types, so none matched. Two typeless filters built for the tap did not match on the device (a filter without a type rejects a set, empty type), one scoped to the exact provider host and one to any host; the installed filter read back through dumpsys was as written. The host is left as `*` because the host-scoped filter was never tried with a type, so the host is not proven to match. The fix is one VIEW filter: scheme `content`, host `*`, MIME type `*/*`, path pattern `.*\.rtb` (as written in the manifest: `.*\\.rtb`). The `.rtb` name is the limit, which also covers other file managers that send the same intent. The app is not offered for any other file.
+
+### MC-15160 — Linux and macOS uninstall leftovers of the login entry are accepted, 2026-12-22
+
+Kind: product ruling
+
+**Maintainer answer** (AskUserQuestion, "Accept as harmless"). After an uninstall the Linux autostart file or the macOS LaunchAgent plist stays behind and points at a deleted app. It starts nothing. No cleanup is built: a deb/rpm remove script runs as root and cannot safely clean each user's home, and a macOS drag-to-Trash has no hook. The Windows NSIS uninstaller already removes the HKCU Run value. Consequence accepted: on Linux a later install elsewhere re-points the leftover entry at its next start (the repair follows the target-missing rule). Related: #2668, MC-14790, MC-14720.
+
+### MC-15161 — windows-registry 0.6.1 becomes a direct Windows dependency, 2026-12-22
+
+Kind: product ruling
+
+**Maintainer answer** (AskUserQuestion, "Yes, direct dependency"). The repair reads the registered HKCU Run value, so `windows-registry =0.6.1` (already locked, used by auto-launch) is declared in `src-tauri/Cargo.toml` under `cfg(windows)`. The only `Cargo.lock` change is one dependency line in the `risuai` package; no package is added or changed. Related: #2668, MC-14721.
+
+### MC-15162 — The stale-path repair skips macOS, 2026-12-22
+
+Kind: scope cut
+
+**Maintainer answer** (AskUserQuestion, "Skip macOS for now"; Gate 1 round 1 F1). A Login Items "Allow in the Background" switch-off cannot be read from the LaunchAgent plist, and rewriting the plist might switch the item back on (unverified, no Mac). The repair therefore never writes on macOS; a moved macOS app stays re-toggle only. Deferred part: reading that disable (or verifying on a Mac that a plist rewrite keeps it) and the macOS branch of the repair. Follow-up issue: #2698. Related: #2668, MC-14790.
+
+### MC-15163 — The stale-path repair rewrites only when the target is missing and the entry is enabled, 2026-12-22
+
+Kind: product ruling
+
+**Maintainer rule from issue #2668 and MC-14790.** At each desktop start the login entry is rewritten to the running copy only when the entry is enabled and the registered target no longer exists. It is never re-pointed to another existing copy (release, measure or second install), a desktop-level disable is never undone, and only the per-user entry is touched. Design choices of this session, not ruled by the maintainer: the entry counts as ours only when its stored text is byte-identical to what the app writes, the running copy and the target's volume must exist, and debug and measure builds never repair. Related: #2668, MC-14790, MC-14791.
+
+### MC-15030 — S3: an in-place overwrite whose undo copy can't be kept is allowed with "No undo", 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22). Source: `Agents/stages/1920/S3_PLAN.md` OQ-1. Related: MC-13151, MC-8001, MC-8008(3).
+
+Question: on Android a `saf:` file is overwritten in place (`"wt"`), and only the undo copy can recover it if the write is cut off. What happens when that copy can't be kept (the file is over the 5 MiB copy limit, or the undo journal is off)?
+Answer (maintainer): **allow, with no undo** (the designer recommended refusing). The approval card shows "No undo" and the in-place warning; a cut-off write can leave the file damaged with no way back. MC-13151's "refuse if the pre-image cannot be saved" keeps applying where a copy is expected: when the journal is on and the file is within the copy limit, a failed copy still refuses the write (MC-8008(3)).
+
+### MC-15031 — S3: Undo while folder access is removed says "Folder access was removed", 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22). Source: S3_PLAN OQ-2. Related: MC-13158(3), MC-14733.
+
+Answer (maintainer): **access removed** (recommended). An Undo on a `saf:` folder whose grant is revoked or evicted is refused with "Folder access was removed. Pick the folder again to undo." (final wording by `ui-copy`). MC-14733 (a revoked grant reads like missing) keeps covering tool and run texts.
+
+### MC-15032 — Undo caps never evict pending journal entries, on every platform, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22). Source: S3_PLAN OQ-3. Related: MC-8001, MC-13154, MC-13159.
+
+A `pending` entry (outcome unknown) can hold the only good copy of a half-written file. Answer (maintainer): **never evict pending** (recommended). The size and count caps skip `pending` entries on every platform; the 30-day trim stays as MC-8001 and MC-13159 define it. No format change.
+
+### MC-15033 — #2592 (S4 closeout) is folded into the #2591 PR, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22). Source: S3_PLAN "#2592 fold recommendation".
+
+Answer (maintainer): **include in this PR** (recommended). The PR adds device rows D-13 (second Note 9 `.rtb` restore) and D-22 (Hybrid parity) and the S4 docs, and says `Closes #2591, closes #2592`. If phone 2 is unavailable, D-13 stays owed on #2592 and #2592 stays open.
+
+### MC-15034 — The file-changes tier covers in-place writes to a phone folder, with the warning moved to the tier, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22). Source: `Agents/stages/1920/S3_GATE1_r1.md` F3 / Q1. Related: #2411, MC-13151, MC-7191.
+
+Question: should the file-changes approval tier (#2411: a saved row or "this reply") also cover in-place writes to a `saf:` folder, where the card's in-place warning would then never show?
+Answer (maintainer): **yes, warn at the tier** (recommended). Eligible `saf:` creates, replaces and edits run under the tier as on desktop (the tier still requires an undo copy, `keep`). The in-place disclosure of MC-13151 moves to where the tier is turned on (its offer card or settings text); writes that show a card still carry the in-place line.
+
+### MC-15035 — Pending journal entries do not count toward the undo caps, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22). Source: `Agents/stages/1920/S3_ADVISOR.md` A5. Refines MC-15032.
+
+Answer (maintainer): **don't count pending** (recommended). The 50-entry and 50 MiB caps are computed over non-pending entries only, so stuck pending entries never push out normal Undo history or the copy of an unverified write. Disk used by pending entries is bounded by the 30-day trim (MC-8001, MC-13159).
+
+### MC-15036 — An unflushed journal write before an in-place phone overwrite is accepted, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22). Source: S3_ADVISOR A6. Related: MC-9441, MC-13151.
+
+Answer (maintainer): **accept and record** (recommended). A journal write whose file is synced but whose directory entry is not flushed (`flushed:false`, MC-9441) still counts as a kept copy for a `saf:` replace. Recorded residual: for an in-place phone overwrite, a power cut at that moment and during the write can lose both the copy and the file content, not only the undo entry.
+
+### MC-15037 — S3 runs a short Tab S9 smoke with synthetic data, 2026-12-22
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-22; personal-device ask per MC-2776). Source: S3_ADVISOR A9.
+
+Answer (maintainer): **Tab S9 smoke** (the designer recommended a docs line only). Three rows (write, overwrite, cut-off write) run on the Tab S9 (Android 11+) with synthetic data in its own test folder only; no user folder is listed or touched. The Fold 7 is never touched.
+
+### MC-15040 — The Welcome first-run restore also uses the native copy, 2026-12-22
+
+Kind: product ruling. #2545 covers every first-run and recovery `.rtb` restore: the boot-screen picker (first-life and recovery) and the Welcome first-run route in `backupRouter.ts` keep the file's content link, so they take the native copy on Android when the plan qualifies, like the Settings and opened-file restores. Desktop stays on the in-page copy (no content link). Completes the part MC-14520 deferred.
+
+### MC-15041 — A reload mid boot-screen native copy shows the boot screen again, not the reattach card, 2026-12-22
+
+Kind: scope cut. Decided only to bound the nra batch (#2545). If the page reloads while a native copy started from the first-run or recovery screen runs, the next page shows that screen again with no reattach card, and a second restore is refused as still running until the copy ends; copied files are kept. Accepted as a known limitation. Deferred part: running the reattach check before the first-run/recovery screen. Follow-up: #2690.
+
+### MC-15042 — The interrupted-import notice covers every `.bin` import route, 2026-12-22
+
+Kind: product ruling. #2597 extends the E1 marker and one-time notice to the native `.bin` copy, the in-page `.bin` copy and the boot `.bin` import, from the one point before the first write that all three share. The notice is the same `nativeImportReattachDone` text (MC-14754).
+
+### MC-15043 — A stale boot-screen `.rtb` job may show the interrupted text once after a `.bin` lands, 2026-12-22
+
+Kind: scope cut. Decided only to bound the nra batch. After a reload mid boot-screen native `.rtb` copy (MC-15041), if the person waits for the copy to end and then imports a different `.bin` from the boot screen, going live closes the stale `.rtb` job and shows "The backup restore was interrupted..." once although the `.bin` landed. Accepted as part of the MC-15041 limitation. Deferred part: removing the case by running the reattach check before the boot screen. Follow-up: #2690.
+
+### MC-15044 — A boot-screen `.rtb` rerun closes a finished, unclosed native job, 2026-12-22
+
+Kind: product ruling. When a first-run or recovery `.rtb` restore will not use the native copy (nothing left to copy natively, or no content link) while a finished native `.rtb` job from an earlier, reloaded page is still open, the restore closes that job before copying, so a completed restore is never followed by the "restore was interrupted" text at the next launch.
+
+### MC-15045 — Two native followers at one launch may lose one interrupted notice, 2026-12-22
+
+Kind: scope cut. Decided only to bound the nra batch. If a native `.rtb` follower and a native `.bin` follower run at the same launch, one can delete the shared marker before the other ends, so one interrupted notice may be lost (never a wrong write). Known limitation in the PR body. Deferred part: one clear for both followers. Follow-up: #2523.
+
+### MC-15046 — The interrupted-restore marker key is `derived/restore-interrupted/restore.flag`, 2026-12-22
+
+Kind: product ruling. One presence-only key, `derived/restore-interrupted/restore.flag`, serves both `.rtb` and `.bin` restores. It supersedes the unshipped `derived/restore-interrupted/rtb.flag` of the #2463 design. The contract is on the exact key: from this build on its presence means "show the interrupted notice once, then delete", whatever its bytes (MC-14756, MC-350); it never gains meaningful bytes, and a later need to tell kinds apart adds a new key. A landed restore of either kind clears it.
+
+### MC-15180 — The add form pre-checks Discover and Read, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: #2673, #2636, MC-14947.
+- Asked: which rights are pre-checked when a folder is added to an assistant. Offered "Discover + Read (Recommended)", "Read only", "Not in this ticket, build later". Answer: **Discover + Read.** Read alone cannot list or search, so an assistant could not find files by default. A write right still forces Read (D-07). A re-pick starts from the row's current rights.
+
+### MC-15181 — Duplicate folder names are refused ignoring case, across all of the assistant's rows, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: #2673, MC-14947, MC-15010.
+- Asked: how strict the duplicate-name check is at add. Offered "Ignore case, all rows (Recommended)", "Exact match only", "Not in this ticket, build later". Answer: **ignore case, all rows.** "Notes" and "notes" are the same name for one assistant. An unedited label equal to another row's name counts too. The row being replaced is excluded.
+
+### MC-15182 — "Choose again" that returns another folder becomes an add form, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: #2673, MC-12540, MC-14947.
+- Asked: what happens when a row's "Choose again" picks a different folder. Offered "Becomes an add form (Recommended)", "Refuse", "Not in this ticket, build later". Answer: **becomes an add form** for the new folder; the old row stays untouched. Only the same folder is a re-pick that keeps the name.
+
+### MC-15183 — The bind confirm shows the folder line when folder access is unknown, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: #2673, MC-14946.
+- Asked: what the bind confirm does when the app cannot tell whether the assistant holds folder access (list failed or not loaded yet). Offered "Show the folder line (Recommended)", "Leave it out", "Not in this ticket, build later". Answer: **show the line.** The line is consent information, so an extra line is harmless and a missing one hides a consequence. Off desktop the line is never shown.
+
+### MC-15100 — Hybrid plugin models (#2637), 2026-12-22: scheduled runs keep the behaviour of #2599; no scheduled refusal is re-added
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Keep #2599 (Recommended)"). Date: 2026-12-22. Related: `MC-15058`, `MC-14640`, `MC-14641`, `MC-15052`, #2599, #2638.
+- Context: the Iris v2 design (revision 6, `Agents/stages/2374/DESIGN.md` section 4) and MC-15058 read origin/main 8262c0059, before PR #2599 merged. Since #2599 (MC-14640, MC-14641) a scheduled run on a plugin-added model runs on the page while the app is open, and only the Android background preparer refuses it, with the "runs only while the app is open" copy (`needs-plugin` → `page-only`).
+- Ruling: H-P3 keeps that. It adds no scheduled refusal, no run-kind input to `utilityRefusal` or `resolvePresetCopy`, and no rewording of a scheduled refusal. MC-15058's premise ("keeps today's refusal") is overtaken by #2599; its follow-up #2638 is checked against main rather than built as designed.
+
+### MC-15101 — Hybrid plugin models (#2637), 2026-12-22: what is left of H-P3 on current main is the Iris sheet
+
+Kind: scope cut
+
+- Tag: orchestrator record from source (origin/main ad399c309), not a maintainer decision. Date: 2026-12-22. Related: `MC-15052`, `MC-15100`, `MC-14641`.
+- Found: on main, attended Utility and Hybrid runs already send a plugin model with no tools (`utilityRefusal` returns null for a resolved plugin model; `runSendWith` builds a tool-free scope, skips app-data, server and script listing, and shows `pluginModelNoTools`; no `blockPlugins` on the Utility send or compaction). These were design section 4 site rows 1, 3 and 4, delivered by #2599.
+- Left for this PR: the Iris sheet (site row 5), which still refuses plugin models under MC-14641's "refuse with technical notice"; MC-15052 (later) lifts that refusal: the sheet sends a plugin model with `tools: []`, no tool loop and `blockPlugins: false`. Folded in: the `utility.refusalPluginModel` key, which no code reads any more.
+- Deferred: nothing new. Non-plugin formats outside the four tool-loop formats stay refused in the sheet and in Utility (design O5).
+
+### MC-15102 — Iris sheet (#2637), 2026-12-22: an unregistered plugin model is refused before send with the "provider not found" notice
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Refuse before send (Recommended)"). Date: 2026-12-22. Related: `MC-15052`, `MC-14640`, `MC-15101`.
+- Ruling: a `pluginmodel:::` id whose plugin is not registered (not installed or not loaded) cannot be sent, a technical impossibility. The Iris sheet refuses it before send with the existing `pluginProviderNotFound` notice, as `utilityRefusal` does since #2599. A registered plugin model is sent with no tools (MC-15052). Plan option B in `Agents/stages/2637/PLAN.md`.
+
+### MC-15120 — #2665 batch takes turn-id convergence and the busy wait; the conflict row, delete-versus-edit and unreadable/duplicate handling are left out, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended options), at the start of the store2b session. This batch builds #2538, #2665 item 4 (MC-14673) and item 5 (MC-14671). Deferred parts, each with its own issue: the keep-mine/theirs/copy conflict row for a conversation both pages changed (MC-14666, #2699), the delete-versus-edit rule (MC-14667, #2700) and merging around an unreadable or duplicate-id conversation (MC-14670, #2701). Offered "Not in this ticket, build later" apart from "Never / not wanted".
+
+### MC-15121 — Two pages importing the same scheduled reply converge: the second committer takes the first page's copy, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). When both pages changed one conversation and the two copies hold the same turn ids in the same order and differ only in the `at` of turns both hold and in the record's `updatedAt` (each page stamps these at import), the page that commits second takes the first page's copy without parking. Any other difference still parks. Offered "Take the first page's copy (Recommended)", "Keep parking until reload" and "Not in this ticket, build later". It ends the residual MC-14673 left. No new strings.
+
+### MC-15122 — A conversation with a live run or a preparing view makes the fast-forward wait, with no time cap, instead of parking, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). It replaces the park of MC-14671 with a wait on the existing whole-run wait: nothing is committed while a peer-changed conversation is busy here, the existing waiting line shows after 30 s, and the merge decides again over the live list once the page is idle. No time cap. If the reply wrote that conversation, it still parks as both-changed (MC-14666) until #2699 is built. Offered "Wait, no time cap (Recommended)", "Wait, then park at 2 hours" and "Not in this ticket, build later". No new strings.
+
+### MC-15123 — A plugin write of a character is refused when its chats or messages have a shape the store2 codec refuses, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Derived from MC-175/MC-011 and the pluginV2 rule (refuse exactly when the next save would throw); not a new maintainer question. A plugin write (setDatabase, setDatabaseLite, the V2 getDatabase proxy, setChar, setCharacter, setCharacterToIndex) is rejected before any assignment when a character's `chats` is a non-list, a chat or message slot is not a plain object, or a `message` is a non-list. Existing saved data that loads today is not affected. Refusal texts are developer-facing English errors like the neighbours in `characterWriteCheck.ts`, not locale strings.
+
+### MC-15124 — The chat-shape refusal of MC-15123 also covers V3 setChatToIndex, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Derived from MC-15123, no new maintainer question. A chat that `setChatToIndex` would write is refused, with a warning and nothing written, when the chat is not a plain object, its `message` is a non-list, or a message slot is not a plain object. `patchGuards` names setChatToIndex as the way to write a chat, so the same codec rule applies there. The shape check runs before an archived target is restored, so a refused write does not restore the character.
+
+### MC-15125 — Three small merge follow-ups from the store2b batch are left for later, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Scope cut by the session, not a maintainer question. Left out: Guard B entries with mine's pre-take digests on a converge (N1), a conversation oracle after apply (N2) and round-trip tolerance for a character with an already-malformed chats shape (N4). Follow-up issue #2709. The live check of the wait and the racing-import convergence is owed in #2710.
+
+### MC-15190 — An auto-create that carries a file mode is refused, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option; security enforcement). Related: #2676, #2636, MC-12923, MC-12926, MC-14941.
+- Asked: native code refuses runnable file names for card-free auto-creates (MC-12923), but a native create can also carry a file mode such as 0o755, which makes an executable file on Linux or macOS without a card. Assistant creates never send a mode; only Undo restore does. Offered "Refuse any mode (Recommended)", "Refuse execute bits only", "Name rule only (as designed)", "Not in this ticket, build later". Answer: **Refuse any mode.** A `folder_write` with `auto: true` that carries a `mode` answers `invalid` natively, with no I/O and no count spent; the call can still go through the usual card.
+
+### MC-14950 — A scheduled reply whose schedule or conversation was deleted is discarded with one notice, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion), answering SIZING-S3a Q3 and its refinement O-1. Offered "Discard with one notice (Recommended)", "Keep until a restore", "Not in this ticket, build later" and "Never / not wanted"; the maintainer chose the first, then, for the scope, "Only deleted schedule or conversation (Recommended)". A Node page consumes such a waiting reply (`as=deliver`) after one notice only when the schedule list is readable with no unreadable entry and none holds the id, or the conversation is absent or tombstoned and not a placeholder, and only on a tree proven current (`withCurrentTree`). Read-only, workspace-bound, too-large (`full`) and placeholder holds stay held, as on Android.
+
+### MC-14951 — A back-to-back run before any page opens does not see the earlier reply (limitation L-i accepted), 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion), answering SIZING-S3a Q4. Offered "Accept it (Recommended)", "Build a pending overlay now", "Not in this ticket, build later" and "Never / not wanted"; the maintainer chose to accept it. Android behaves the same; the runner self-import follow-up (#2570, MC-14631) narrows it later. No overlay is built.
+
+### MC-14952 — A Node backup warns about scheduled replies still waiting on the server, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion), answering SIZING-S3a Q5. Offered "Yes, in this PR (Recommended)", "Not in this ticket, build later" and "Never / not wanted"; the maintainer chose the first. The export runs one intake pass and then names what is still waiting, in the server wording ("the server holds"), with an unchecked variant when the check cannot run. An intake that has not decided yet is never read as "nothing is held".
+
+### MC-14953 — An unreadable runner binding counts as "not the runner" for storage writes, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion), answering plan item O-2. Offered "Keep saves working (Recommended)", "Refuse all writes (fail closed)" and "Not in this ticket, build later"; the maintainer chose the first. The runner-key storage-write block treats an I/O-unreadable binding as not the runner and logs once, so attended saves never stop because of it. The `${NAME}` substitution refusal (O-3) answers the coded 400 on an unreadable binding; that stays within MC-14660.
+
+### MC-14954 — If the P-1 probe cannot run, the runner-key write block moves to a follow-up; the probe ran, so it ships, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion), answering plan item O-4. Offered "Move it to a follow-up ticket (Recommended)", "Ship it unprobed" and "Never / not wanted"; the maintainer chose the first as the fallback. Deferred part: the whole write block (`runnerWriteGuard.cjs` and its handler sites). Follow-up condition: only if the probe could not run. The probe did run (`%TEMP%\nodes3a2\probe\P1-RESULT.md`: 30 min idle, descending edits, guard on and an empty store, zero runner write-class requests, zero 403), so the block ships in this PR. Phase B2 (a parking restore) was not exercised; the S4a soak owns it.
+
+### MC-14955 — #2614 items I-17 and I-18 are built later with S3b-2, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion), answering plan item O-5. Offered "Build later with S3b-2 (Recommended)", "Include in this PR" and "Never / not wanted"; the maintainer chose the first. Deferred: I-17 (a run failure names its slot and attempt; waits on the journal run-id survey) and I-18 (the claim answer carries remaining day tokens). Follow-up: S3b-2 (#2454).
+
+### MC-14956 — Plugin-model schedules are skipped before the claim on the Node runner; real support is a follow-up, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion), answering Gate 1 r2 finding F6. Offered "Skip before start; build later (Recommended)", "Honour a grant from an attended page" and "Never / not wanted"; the maintainer chose the first. A Node-runner schedule whose model is a plugin-added provider is recorded `skipped` with reason `runner-plugin-model` before the claim, because the plugin `provider` consent is a browser-local prompt that a headless runner cannot answer. Deferred: running plugin models on the Node runner. Follow-up issue filed at PR time. Plugin models are never refused anywhere else (MC-14640 stands).
+
+### MC-15200 — #2471 is widened to a Tier 2 re-port of the Svelte state-link patch, 2026-12-22
+
+Kind: product ruling
+
+**Maintainer answer** (AskUserQuestion, "Re-port the patch here (Tier 2)"). The fork serves a patched Svelte proxy runtime (patches/svelte-5.57.3, MC-1391) whose plugin refuses any other Svelte version, so the upstream bump to 5.61 cannot land as a lockfile change. The bump and the re-port of the patch onto svelte 5.61.1 ship in one PR, with a designer plan, Gate 1 and Gate 2 by opus-reviewer (dirty-dependencies contract). Related: #2471, MC-1391, MC-1548.
+
+### MC-15201 — svelte is pinned exactly and dependabot ignores it, 2026-12-22
+
+Kind: product ruling
+
+**Maintainer answer** (AskUserQuestion, "Pin 5.61.1 + dependabot ignore"). `package.json` pins `"svelte": "5.61.1"` (upstream has `^5.61.0`) and `.github/dependabot.yml` ignores `svelte`. Every later Svelte bump is a deliberate ticket that re-ports `patches/svelte-*`. Note for the `-s ours` merge record: this differs from upstream on purpose.
+
+### MC-15202 — The four Agents/Tools files that name the patch are updated in the same PR, 2026-12-22
+
+Kind: product ruling
+
+**Maintainer answer** (AskUserQuestion, "Yes, update all four here"). apply-cost/vite.config.mjs, ltm-eval/s4/vitest.s4.config.ts, device/apk-provenance.ps1 and save-gen/dirty-hook-cost.bench.mjs take the new folder path and marker so they keep working after the rename. Path and marker edits only.
+
+### MC-15203 — Device rows gate the Svelte re-port: PC production row and Note 9 row, 2026-12-22
+
+Kind: product ruling
+
+**Maintainer answer** (AskUserQuestion, "PC row + Note 9 row"). A dead write hook is a release blocker (MC-1337), so before merge a production build on the PC (synthetic profile) and a Note 9 APK (synthetic data) each show the hook live and an edit surviving a restart, in addition to full PR CI.
+
+### MC-15204 — The patch does not record initial_source proxies; a pending or discarded fork() is an accepted limit, 2026-12-22
+
+Kind: scope cut
+
+Gate 1 round 1 (E3). Svelte 5.61 proxies an untouched key's old value on first write (`initial_source`); that proxy gets no record and no link, which keeps 5.57.3 semantics. A write into it while a `fork()` is pending, or after one is discarded, would not be reported. The app calls no `fork()`. Deferred part: record those proxies if `fork()` is ever adopted; the follow-up is filed then, not now.
+
+### MC-15205 — Svelte 5.61 behavior changes are met by test updates plus one ChatBody read, 2026-12-22
+
+Kind: scope cut
+
+CI on the first push found tests pinned to 5.57.3 behavior. Test-environment shim: only Svelte's own transition runtime sees `Element.prototype.animate` (zero-duration no-op), components still see it absent. D1 (focus teardown) and the lore teardown-scan tests now pin the 5.61 behavior; the translator Google row stubs fetch and drains its work. One app change: `ChatBody.svelte` reads `gatePending` in `sanitizeInput`, because 5.61 no longer re-runs a held derived on every upstream invalidation and a gate flip could leave a held streaming chunk with no timer. Deferred part: no audit of every derived for the old re-run quirk beyond a comment/keyword search (the investigation found no other candidate); a follow-up is filed only if a failure shows one.
+
+### MC-15290 — A protected picker node with empty bounds is dropped at pick time; an inverted rect stays malformed, 2026-12-22
+
+Kind: product ruling
+
+- Tag: orchestrator decision under the maintainer's 2026-12-22 guard rulings (honest-agent guard for the empty-playground Note 9s; do not harden or weaken PICK-LOCK or the protected-node checks). Related: #2718, MC-14172, MC-14177, MC-14179.
+- Cause (measured on Note 9 phone 1 through the guard, the same screen failing on the unfixed guard and passing on the fixed one): the Open-document picker's dump lists `container_save` with bounds `[0,0][0,0]`. `pnrRects` read that as a malformed protected-node answer, so every `pick --name` there exited 4. The save sheet and tree picker give it real bounds, which is why `pick --id android:id/button1` worked in the same run.
+- Rule: a protected node whose rect has no area covers no pixel, so no locate can overlap it. `pnrRects` drops it and records the remaining rects. A rect with `r < l` or `b < t`, an unclean status, or more than 64 real rects still returns null (pick error 4, no lock). Nothing else about the gesture-time overlap check, the stored-record check or PICK-LOCK changes.
+
+### MC-15220 — Both native followers are checked before the first-run/recovery screen, 2026-12-22
+
+Kind: product ruling. #2690 runs the reattach check for the native `.bin` copy as well as the native `.rtb` copy before the first-run or recovery screen, so a reload mid either copy shows the reattach card and its end text instead of the bare screen.
+
+### MC-15221 — The early reattach card and text use the boot screen's language, 2026-12-22
+
+Kind: product ruling. A reattach card or end text shown before the profile installs uses the same language as the first-run/recovery screen (browser or system language, English fallback), not the saved UI language. Boot order is not changed to load the saved language earlier.
+
+### MC-15222 — A follower that ends on a stop screen shows its text and deletes the marker, 2026-12-22
+
+Kind: product ruling. When the early follower ends on a page that then stops (backup from a newer version, read-only legacy data), it shows the interrupted text there and deletes the presence-only marker, as a read-only page already did; the next launch shows nothing. No mode check is added at the early point.
+
+### MC-15223 — A stalled copy may block a boot-screen restore until the process ends, 2026-12-22
+
+Kind: scope cut. Decided only to bound the nrb batch (#2690). The reattach card keeps no Stop (MC-14444), so while it shows over the first-run/recovery screen a restore there is refused with the busy message until the copy ends, and a stalled copy blocks it until the app process ends. Known limitation in the PR body. Deferred part: a way out of a stalled copy. Follow-up: #2522, #2528.
+
+### MC-15250 — A reply that changed several granted folders gets one Undo button per folder, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: #2674, #2636, MC-13511, MC-12541.
+- Asked: how "Undo this reply" is offered in the step list when one reply changed files in two or more of the assistant's granted folders (the undo engine undoes one folder per run). Offered "One button per folder (Recommended)", "Only for one-folder replies", "Not in this ticket, build later", "Never / not wanted". Answer: **one button per folder.** The button reads "Undo this reply" when the reply changed one folder, and "Undo this reply in {folder name}" for each folder when it changed more.
+
+### MC-15251 — A grant Undo refused for lost access gets its own line, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: #2674, MC-12541.
+- Asked: whether a grant Undo refused because the assistant no longer has access to the folder keeps the generic workspace refusal line or gets its own, in this PR. Offered "Include in this PR (Recommended)", "Not in this ticket, build later", "Never / not wanted". Answer: **include in this PR**: "This assistant no longer has access to this folder. Add it again to undo its changes." (final wording follows docs/workflow/ui-copy.md).
+
+### MC-15252 — Three Gate 2 advisories are fixed in the stage G PR, 2026-12-22
+
+Kind: scope cut
+
+- Tag: maintainer answer (AskUserQuestion, multi-select). Related: #2674, MC-13512.
+- Asked: which non-blocking Gate 2 advisories of stage G are fixed in this PR. Answer: **all three offered**: (1) a grant Undo whose open failed for I/O or the run limit shows the matching existing line instead of the lost-access line; (3) the step list stops repeating a native grants-list call per step on each relist; (4) the manager row relists after an Undo made in the step list. Deferred: none of those. The fail-safe race between the last re-check and the pre-check (advisory 2) is recorded as a known limit, and the `utility-task` wording note goes to #2679.
+
+### MC-15240 — A duplicate of the built-in Iris carries the shipped Iris persona, 2026-12-22
+
+Kind: product ruling. When the user duplicates the built-in Iris and the built-in has no persona of its own, the copy stores the installed build's Iris persona text (`BUILTIN_IRIS_PERSONA`) as its own `persona`, so it can start a Hybrid chat at once; the user can edit it afterwards. A built-in with its own persona is duplicated as today (the own persona is copied). Related: MC-15053, MC-13896.
+
+### MC-15241 — The built-in Iris always falls back to the shipped Iris voice text, 2026-12-22
+
+Kind: product ruling. With no persona of its own, the built-in Iris sends the installed build's Iris voice text, whatever the Iris voice setting (`acc.irisPersona`, Iris or Plain assistant) says; Reset restores that same text. The voice setting keeps its effect on the Iris sheet only. Related: MC-15053.
+
+### MC-15242 — A `.bin` import that leaves Iris off also turns the built-in's reads off, 2026-12-22
+
+Kind: product ruling. A `.bin` import does not carry the Iris switch, so Iris is off afterwards; the built-in's "Read app data" is then set off too, applying MC-15059 to that path (included in #2640). The record, its preset, its conversations and its other settings stay. Related: MC-15059, MC-14715.
+
+### MC-15320 — The guard matches the save-bar button in the single-quote attribute form phone 2 writes, 2026-12-22
+
+Kind: product ruling
+
+- Tag: maintainer ruling of 2026-12-22 (the guard is an honest-agent guard for the empty-playground Note 9s; fix the parse/match bug only, do not harden or tighten, PICK-LOCK and protected-node checks stay as they are). Related: #2723, #2683, MC-14172, MC-14177, MC-14179.
+- Decision: `pick --confirm folder` accepts the English button as the dump of phone 2 writes it, `text='ALLOW ACCESS TO "NAME"'` (raw double quotes, attribute delimited by single quotes), as a third needle beside the Korean `'NAME'...` wording and the `&quot;` form. The host still demands exactly one of the three. Nothing else in the confirm path changed.
+
+### MC-15210 — Iris v2 E3b (#2641), 2026-12-22: E3b ships a minimal suggestion-card list with the Open chip; UI-1 keeps the visual design
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-22: "Minimal UI here", recommended). Date: 2026-12-22. Sweep ref: none.
+- Decided only to bound #2641: this PR renders a minimal card list on the Hybrid turn (a `live` card reuses the E4 proposal card with its tick; every other read state is one line with its actions), the Open chip, and advertises `app_open_character` with the propose tools, so a model is never told a card was shown that the user cannot see or apply. The issue body and design section 7 item 9 disagreed; this resolves it for this ticket.
+- Deferred: the side chat, VN theme and visual design of the cards stay in UI-1 (#2647), which may restyle or replace this list.
+- Related: `MC-14711`, `MC-14368`, `MC-14717`.
+
+### MC-15260 — Delete versus edit of one conversation: the edit wins, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), at sizing of the store2c batch (#2700). When one page deleted a saved Utility conversation and the other page changed it relative to the acknowledged encoding, the store2 fast-forward keeps the changed conversation on both pages and the deletion is undone, instead of parking (replaces the park MC-14667 left). No data is lost and no new strings. Offered "Include: edit wins (Recommended)", "Include: delete wins", "Not in this ticket, build later" and "Never / not wanted".
+
+### MC-15261 — The merge goes around a peer's unreadable or duplicate-id conversation, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), at sizing of the store2c batch (#2701). When a page holds an unreadable or duplicate-id conversation, the other conversations merge as usual; the unreadable or duplicate one is kept byte for byte (MC-350, MC-14668) and only a change that touches it parks. Replaces the park-everything behaviour MC-14670 left. Offered "Include: merge around (Recommended)", "Not in this ticket, build later" and "Never / not wanted".
+
+### MC-15262 — The both-changed conflict row is built after S4b, in its own ticket, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), at sizing of the store2c batch. The keep-mine/keep-theirs/keep-both-as-a-copy row (MC-14666) is new UI with strings in all 8 locales and is unreachable from the Node UI until S4b (#2455), so it is not in this batch. Deferred part: the conflict row, follow-up #2699, after #2455 merges so it can be live-checked. A conversation both pages changed still parks until then. Offered "Not in this ticket, build later, after S4b (Recommended)", "Include in this PR" and "Never / not wanted".
+
+### MC-15263 — A peer's edited copy of a conversation this page deleted lifts this page's tombstone and is taken, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), after the store2c plan r1 (OQ2). For MC-15260 (edit wins) the deleting page takes the peer's changed copy back and lifts its tombstone; a peer add of an id this page tombstoned is taken instead of parked, which replaces that clause of MC-14672. A conversation busy here still waits (MC-15122). Offered "Lift tombstone, take it (Recommended)", "Edit wins one way only", "Not in this ticket, build later" and "Never / not wanted".
+
+### MC-15264 — A plugin write may carry a character with a refused chats shape only when the page already holds that id with a refused shape, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), after the store2c plan r1 (OQ1, #2709 N4). Narrows MC-15123: a plugin write of a character whose `chats` or messages have a shape the store2 codec refuses is accepted when this page already holds that character id with a refused shape; the save keeps skipping it, reports it and keeps its last saved copy. Any other refused shape is still refused. Offered "Accept if already broken (Recommended)", "Only the identical object", "Not in this ticket, build later" and "Never / not wanted".
+
+### MC-15265 — A late usage estimate of a run aborted by a delete may count in the copy a peer's edit restored, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), after Gate 2 r2 of store2c (F2, `Agents/stages/2665/store2c/g2-r2.md`). When this page deleted a conversation mid-reply and a peer's edit restores it (MC-15260, MC-15263), the restore waits until the aborted run has ended, so its settled turn is never written. A token-usage estimate of that run that resolves after the restore is written to the restored copy's usage: those tokens were really spent, and no turn content is affected. The delete's guarantee covers turns, not that estimate. Offered "Let it count (Recommended)", "Block it in this PR" and "Let it count; block later".
+
+### MC-15266 — MC-15265 covers every late usage write and the last-prompt record of a run aborted by a delete, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), after Gate 2 r3 of store2c (E-r3-1). Widens MC-15265: besides the usage estimate, a sub-task's reported usage and, when the person reopened the conversation in that window, the stored last prompt of the aborted run may land in the copy a peer's edit restored. Settled turns never do. Offered "Yes, cover both (Recommended)", "Usage yes, last prompt no" and "Usage yes; prompt later".
+
+### MC-15330 — The stalled native restore line is "Plain and calm", 2026-12-22
+
+Kind: product ruling. When the native `.rtb` restore copy makes no byte progress for a bounded interval, the notification shows one short line saying the restore is still going and waiting on the file. It does not blame the person and offers no action (no Stop; MC-14444). The maintainer chose this from the options asked: "Plain and calm". Example direction given: "Restore is waiting on the file. It continues when the file responds." Final English: "Restore is waiting on the backup file." (`keepalive_restore_stalled`, all 8 Android values folders). Builds the part MC-14445 deferred and the stalled-copy part of MC-15223.
+
+### MC-15300 — Native inflate device rows DV-DEF1/2 run in the #2566 PR; DV-DEF3 folds into #2507, 2026-12-22
+
+Kind: product ruling. The #2566 session runs device rows DV-DEF1 (a synthetic `.rtb` with deflated assets restores natively, bytes equal) and DV-DEF2 (a damaged deflated asset shows the existing damaged-restore text and gets no final name) on a leased Note 9 with synthetic data before it hands the PR to lane A. DV-DEF3 (inflate throughput, a soft bar) joins the F5 (#2507) device rows.
+
+### MC-15310 — schedule tool switches show only with an assistant, 2026-12-22
+
+Kind: product ruling
+
+The schedule card's tool switches ("May use tools", "File operations", "If a step isn't allowed") show only for a scheduled run in a Utility conversation that has an assistant. A conversation with no assistant shows none of them, and saving there writes neither the members nor an arm `auth`. Asked as QS-1a of the S3b-1a plan; the maintainer chose the recommended option.
+
+### MC-15311 — a tools-marked run can be made tool-free on a host without tools, 2026-12-22
+
+Kind: product ruling
+
+A scheduled run marked "May use tools" that reaches a host without tools (Tauri desktop, Android, e.g. through a `.rtb` restore) is skipped there at every slot. On such a host the card shows one "Use tools" switch for that run only: shown on, and editable only to off. Turning it off and saving removes `tools` (and the arm `auth`), so the run runs tool-free there. The card never offers turning tools on where no tools run. Asked as MQ-1 at Gate 1 r1 of the S3b-1a plan; the maintainer chose to include it in this PR.
+
+### MC-15360 — Port the write guard and the project hooks to Linux under pwsh; the laptop runs with hooks off until it merges, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling recorded in the body of #2733 ("Port it, and turn hooks off on the laptop meanwhile"). Until the port merges, the Kubuntu lane B laptop runs with `disableAllHooks` in its own user settings. The guard stays an honest-agent guard: parity with Windows, no tightening, and no existing denial weakened.
+
+### MC-15361 — A Linux CI job runs the guard's test suite, only on PRs that touch the guard, the hooks or CI, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option "Add it in this PR"), amended the same day (AskUserQuestion, recommended option "Only when guard/hooks/CI change"). A `write-guard` job on ubuntu-latest runs `pwsh -NoProfile -File .claude/scripts/test-write-guard.ps1`. It runs when a changed path is under `.claude/scripts/`, is `.claude/settings.json` or is under `.github/` (a change made only of Markdown stays light), and in every doubt case. The CI gate requires it to succeed when it should run and to be skipped otherwise. Offered "Not in this ticket, build later" and "Never / not wanted"; then "Every PR" for the trigger.
+
+### MC-15362 — The statusLine command is ported in this PR; the risutanium-lsp marketplace path is left as it is, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, option "Include statusLine in this PR"; the recommended option was "Not in this ticket, build later"). The `statusLine` command in `.claude/settings.json` moves to a form that works on Windows and Linux. The `extraKnownMarketplaces.risutanium-lsp` Windows path serves a disabled plugin and is not changed.
+
+### MC-15363 — macOS and other hosts stay outside the guard's target and fail closed, 2026-12-22
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option "Fail closed, not in this ticket"), corrected by the maintainer the same day: macOS is outside the guard's current target because there is no Mac in the setup, and it is low priority. On macOS and any other host that is neither Windows nor Linux, every guarded subagent Write/Edit stays denied, as before #2733. Follow-up #2738 was closed as not planned and is reopened when a macOS guard is actually needed.
+
+### MC-15364 — The guard refuses a checkout on a case-insensitive filesystem on Linux, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). On the POSIX path family, when a checkout root's `.git` also resolves as `.GIT`, the guard denies every guarded write with "Case-insensitive checkouts are not supported." It applies whenever the checkout root folds case (vfat, exFAT, ntfs3 mounted with nocase, and WSL drvfs directories without the case-sensitive flag), where case-variant paths would otherwise slip past exclusions that Windows enforces case-insensitively. Offered "Accept as known limit".
+
+### MC-15365 — WSL counts as a supported Linux host, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Claude Code under WSL reports Linux and gets the same rules. A checkout on a Windows drive under `/mnt/` is refused by MC-15364 when its root folds case; a root with the case-sensitive flag is not refused, and case-folding subfolders below it fall under MC-15369. Offered "Not in this ticket, build later".
+
+### MC-15366 — On Linux the subagent start text also names the temp folder the hook sees, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, option "Include in this PR"; the recommended option was "Not in this ticket, build later"). The SubagentStart identity context on Linux adds the validated temporary root the guard uses for scratch writes (from TMPDIR, else `/tmp`). The Windows text is unchanged.
+
+### MC-15367 — The owed laptop row adds diagnosis steps, with no code change, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). The Kubuntu laptop row for #2733 adds `readlink -f "$CLAUDE_PROJECT_DIR"`, `findmnt -no FSTYPE,OPTIONS --target <checkout>` and the temp root named in a subagent's identity text, so an all-deny cause shows at once.
+
+### MC-15368 — When Linux resolves no usable temp folder, the identity text keeps the agent's identity and says none is usable, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). The identity context still carries session, agent and role, so registration keeps working, and it says "Hook-visible temporary root on this host: none usable; scratch Write/Edit will be denied." Offered "Fail the whole identity text".
+
+### MC-15369 — A single case-folded subfolder under a case-sensitive Linux checkout is accepted as a known limit, 2026-12-22
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). MC-15364 checks the checkout root only. A subfolder made case-insensitive below a case-sensitive root (ext4 `chattr +F`, or a mixed WSL layout) is not detected. That needs a deliberate setup, and the guard is honest-agent. Offered "Close it in this PR" (case-insensitive deny-side tree rules on Linux).
+
+### MC-15420 — The #2596 line goes on the opened-backup restore confirm, 2026-12-22
+
+Kind: product ruling
+
+**Maintainer answer** (AskUserQuestion, "Opened-backup confirm"). No restore confirm is specific to large backups, so the line "If the app closes during the restore, restore the same file again; copied files are kept." is appended to `restoreOpenedBackupConfirm`, the confirm that precedes every restore of an opened backup file. It is shown whichever route the copy takes (MC-14753 was the scope cut that deferred it).
+
+### MC-15421 — New starts refuse at their admission points while the native restore copy runs, 2026-12-22
+
+Kind: scope cut. Decided only to bound #2546: the refusal covers the user-started chat send (composer send, auto-run start, and `sendChat` for plugin and slash sends through `newSendRefusalIn`), the Utility run entry (`runSend`, so send, continue and resend), the chat read-aloud press (`playMessageTTS`) and the Utility read-aloud press (`startReadAloud`). Not covered, and named so no later ticket reads this as a spec: Utility compaction (`compactUtilityNow`), the Iris sheet's own send path, and plugin-side speech calls. A reply already generating, its recursion and its automatic read-aloud never ask (MC-14525). The refusal reads the live job flag, so it ends with the job and when the reload follower gives up (MC-14527). The text is the existing `reminders.failSealed` line (MC-14524, no new key).
+
+### MC-15370 — Side chat assistant setting row is built in UI-1, 2026-12-22
+Kind: scope cut
+E2b ships the `sideChatAssistantId` root pointer, its setter and the setting's en.ts label and hint, but no settings row. The row is rendered by UI-1 (#2647), next to the side-chat screen. Deferred part: the settings row; follow-up #2647.
+
+### MC-15371 — Hybrid and Quick Chat entries never continue an open side chat, 2026-12-22
+Kind: product ruling
+When a saved side chat is open and idle, a Hybrid entry or the Quick Chat shortcut leaves it and starts or reopens its own conversation; a side chat is continued only from its own screen. An unsaved side-chat draft is likewise never inherited by those entries (Gate 1 r1 F1).
+
+### MC-15372 — Side chats feed assistant memory like any conversation, 2026-12-23
+Kind: product ruling
+A side chat feeds its assistant's memory sources and the last-selection restore exactly as any other conversation bound to that assistant does. E2b keeps this behaviour unchanged.
+
+### MC-15350 — The phone folder note fix (#2722) ships in the stage D PR, 2026-12-22
+
+Kind: scope cut
+
+- Tag: maintainer answer (AskUserQuestion). Related: #2675, #2722, #2706, MC-058.
+- Asked: whether #2722 (the "Folder on this phone" note, en.ts `folderPhoneNote`, still says assistants can only read the folder, although workspace chats create, change, move and delete files there since #2706) is folded into the stage D PR, which edits the same 8 locale files. Offered "Include in this PR (same area, small)", "Not in this ticket, build later". Answer: **include in this PR.** The note is reworded per docs/workflow/ui-copy.md, the translator updates the 7 locales, and the PR closes #2722. Deferred: nothing.
+- Outcome: superseded before merge. PR #2743 fixed and closed #2722 first ("Assistants can read and change files in this folder.", all 8 locales); the stage D rebase kept main's wording, so this PR carries no `folderPhoneNote` change and does not close #2722.
+
+### MC-15351 — Three Gate 2 advisories are fixed in the stage D PR, 2026-12-23
+
+Kind: scope cut
+
+- Tag: maintainer answer (AskUserQuestion, multi-select). Related: #2675, MC-14243, MC-14399, MC-058.
+- Asked: which non-blocking Gate 2 advisories of stage D are fixed in this PR. Answer: **all three offered**: (1) a test row pinning that the manager's "Remove all" ends the grants' live "this reply" allowances; (2) a test row pinning that a grant delete "always" re-checks the switch epoch after the save and records a single approval when it moved; (3) the Japanese grant notes reword the "remove it" verb so it cannot read as "delete". Deferred: none.
+
+### MC-15460 — Iris v2 E9 (#2644), 2026-12-23: a peer page's switch-off does not end this page's conversation grants yet
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Build later", recommended). Date: 2026-12-23. Sweep ref: E9 plan PQ-E9-1 (Agents/stages/2644/PLAN.md).
+- Deferred, not refused: on a Node session with two pages, an assistant's "Read app data" turned off (or Iris turned off) on another page reaches this page only through the store2 fast-forward, which does not go through `setAssistantReadsAppData`, so this page's conversation-long grants survive until a run here observes the off. Follow-up: #2755 (clear grants from the fast-forward).
+- Related: `MC-15054`, `MC-15059`, `MC-14060`.
+
+### MC-15470 — The Iris history import counts unreadable buckets in its notice, 2026-12-23
+Kind: product ruling
+When an import pass skips a bucket it cannot fully read (kept in `side.iris` and `.rtb`, not imported, MC-14719), the one notice of that pass also says how many buckets could not be read and were kept in backups. Answers Gate 1 r1 MQ-1 (MC-350 item 3 against MC-14719).
+
+### MC-15471 — Imported Iris history feeds the built-in's memory like side chats, 2026-12-23
+Kind: product ruling
+An imported "Iris history" conversation feeds the built-in Iris assistant's memory sources exactly as any other conversation bound to that assistant does (as MC-15372 rules for side chats). No filter is added.
+
+### MC-15472 — A damaged imported conversation does not block its bucket's re-import, 2026-12-23
+Kind: product ruling
+An imported "Iris history" conversation that later reads as a damaged placeholder names no bucket: the import brings that bucket in again as a fresh conversation, and the placeholder is kept byte-equal (MC-350). Answers plan open item O6 (Option 1).

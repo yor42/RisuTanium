@@ -3,10 +3,11 @@ import { DEFAULT_CONVERSATION_PARAMS, entryLengthBound, groupConversationPages, 
 import { utf8Length } from '../../../storage/store2/codec/normalize'
 import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import { DBState } from '../../../stores.svelte'
+import { clearConversationGrants } from '../../mcp/appdata/appDataSessionGrants'
 import { escapeBidiControls } from '../../mcp/bidiEscape'
 import {
-    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, exemptFromCount, isPlaceholder, PRESET_NAME_MAX, readAssistantBinding, readOnlyReason, SIDE_CHAT_KEY, STEP_NAME_MAX, STEP_SUMMARY_MAX,
-    TITLE_MAX, turnBytes, type Conversation, type ConversationRecord, type Placeholder, type RecordPreset, type SavedConversation, type SideChatKey, type Step, type Turn,
+    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, exemptFromCount, IMPORTED_FROM_KEY, importedKeyOf, isPlaceholder, PRESET_NAME_MAX, readAssistantBinding, readImportedFrom, readImportMarkers, readOnlyReason, SIDE_CHAT_KEY, STEP_NAME_MAX, STEP_SUMMARY_MAX,
+    TITLE_MAX, turnBytes, withRemovedImports, type Conversation, type ConversationRecord, type Placeholder, type RecordPreset, type SavedConversation, type SideChatKey, type Step, type Turn,
 } from './conversationModel'
 import { findSideChatIn } from './sideChat'
 import { checklistJson, readChecklist, type ChecklistItem } from './checklist'
@@ -237,7 +238,7 @@ export function recordPresetOf(preset: { id: string, name: string } | null): Rec
 }
 
 /** A conversation's record for a first send; the title is that of the first user text. `mode` is written once, here, and never changed; absent means 'utility'. */
-export function newConversationRecord(input: { mode?: string, workspaceId: string | null, preset: RecordPreset | null, firstText: string, at: number, assistantId?: string | null, sideChatOf?: SideChatKey }): ConversationRecord {
+export function newConversationRecord(input: { mode?: string, workspaceId: string | null, preset: RecordPreset | null, firstText: string, at: number, assistantId?: string | null, sideChatOf?: SideChatKey, importedFrom?: string }): ConversationRecord {
     const record: ConversationRecord = {
         mode: input.mode ?? 'utility',
         workspaceId: input.workspaceId,
@@ -254,6 +255,10 @@ export function newConversationRecord(input: { mode?: string, workspaceId: strin
     // carries the member, because its presence alone makes a record a side chat.
     if (input.sideChatOf !== undefined) {
         record[SIDE_CHAT_KEY] = input.sideChatOf.k === 'general' ? { k: 'general' } : { k: input.sideChatOf.k, id: input.sideChatOf.id }
+    }
+    // The import marker is written here, once, and only when given: its presence alone makes a record an Iris history import.
+    if (input.importedFrom !== undefined) {
+        record[IMPORTED_FROM_KEY] = input.importedFrom
     }
     return record
 }
@@ -666,13 +671,45 @@ export function bindConversationAssistant(id: string, assistantId: string, now: 
     return { ok: true }
 }
 
+/**
+ * Records, in the root map, the bucket of every removed conversation that is a readable Iris history import, so the import
+ * never brings it back. Called in the same synchronous stretch as the assignment that removes the conversations: a save
+ * pass reads the conversations before the config root, so a torn pass can commit "still listed and marked" but never
+ * "removed and not marked". An ordinary removal writes nothing, so it never creates the root key. A container this build
+ * cannot read is left byte-equal; the import pass stays off for it, so the missing marker brings nothing back.
+ */
+function markRemovedImports(removed: readonly Conversation[]): void {
+    const keys: string[] = []
+    for (const conversation of removed) {
+        const key = importedKeyOf(readImportedFrom(conversation.record))
+        if (key !== null) {
+            keys.push(key)
+        }
+    }
+    if (keys.length === 0) {
+        return
+    }
+    const markers = readImportMarkers(DBState.db.irisHistoryImports)
+    if (markers.kind === 'unreadable') {
+        return
+    }
+    const next = withRemovedImports(markers.kind === 'map' ? markers.map : {}, keys, Date.now())
+    if (next !== null) {
+        DBState.db.irisHistoryImports = next
+    }
+}
+
 /** Mutation 9: Delete one. The id is tombstoned first, then the list is assigned without it and a save is requested, all synchronously. */
 export function deleteConversation(id: string): boolean {
-    if (indexOfReadable(id) < 0) {
+    const index = indexOfReadable(id)
+    if (index < 0) {
         return false
     }
+    const removed = currentList()[index] as Conversation
     tombstones.add(id)
+    clearConversationGrants(id)
     assign(currentList().filter(item => item.id !== id || isPlaceholder(item)))
+    markRemovedImports([removed])
     requestSaveNow()
     return true
 }
@@ -683,6 +720,7 @@ export function deleteConversation(id: string): boolean {
  */
 export function tombstoneConversation(id: string): void {
     tombstones.add(id)
+    clearConversationGrants(id)
 }
 
 /**
@@ -701,9 +739,11 @@ export function deleteAllConversations(only?: ReadonlySet<string>): number {
     const removed = readableConversations().filter(conversation => only === undefined || only.has(conversation.id))
     for (const conversation of removed) {
         tombstones.add(conversation.id)
+        clearConversationGrants(conversation.id)
     }
     const doomed = new Set(removed.map(conversation => conversation.id))
     assign(currentList().filter(item => isPlaceholder(item) || !doomed.has(item.id)))
+    markRemovedImports(removed)
     requestSaveNow()
     return removed.length
 }
@@ -714,10 +754,13 @@ export function deleteOldest(ids: readonly string[]): number {
     if (doomed.size === 0) {
         return 0
     }
+    const removed = readableConversations().filter(conversation => doomed.has(conversation.id))
     for (const id of doomed) {
         tombstones.add(id)
+        clearConversationGrants(id)
     }
     assign(currentList().filter(item => !doomed.has(item.id) || isPlaceholder(item)))
+    markRemovedImports(removed)
     requestSaveNow()
     return doomed.size
 }

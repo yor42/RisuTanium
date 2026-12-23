@@ -96,10 +96,18 @@ function toastRefusal(result: BuiltinIrisResult): void {
     }
 }
 
-/** The Iris toggle changed. On seeds (a refusal toasts; Iris stays on); off turns only the built-in's app-data switch off. */
+/**
+ * The Iris toggle changed. On seeds (a refusal toasts; Iris stays on) and, once the built-in is there, starts the Iris history
+ * import through a dynamic import (that module reaches the browser store and the save loop, which this one must not load);
+ * off turns only the built-in's app-data switch off.
+ */
 export function irisToggled(on: boolean): void {
     if (on) {
-        toastRefusal(reconcileBuiltinIris('toggle'))
+        const result = reconcileBuiltinIris('toggle')
+        toastRefusal(result)
+        if (result.kind === 'seeded' || result.kind === 'repaired' || result.kind === 'present') {
+            void import('../../../iris/irisImport').then((module) => module.irisImportAfterSeed()).catch(console.error)
+        }
         return
     }
     const view = readAssistants(DBState.db.utilityAssistants).find((candidate) => candidate.readable && candidate.id === BUILTIN_IRIS_ID)

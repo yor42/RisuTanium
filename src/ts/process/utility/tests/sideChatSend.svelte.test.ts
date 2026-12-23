@@ -12,7 +12,9 @@ import { language } from 'src/lang'
 const h = vi.hoisted(() => ({
     request: vi.fn(),
     limit: vi.fn(),
+    notice: vi.fn(),
 }))
+const forage = vi.hoisted(() => ({ values: new Map<string, unknown>() }))
 
 vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
 vi.mock('../../../model/modelData/modelDataService.svelte', async (importOriginal) => ({
@@ -23,6 +25,15 @@ vi.mock('../../../tokenizer', () => ({ tokenizeNum: async (text: string) => new 
 vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 vi.mock('src/ts/connections/keyVaultStore.svelte', () => ({ vaultKnownPlaintexts: () => [] }))
+vi.mock('localforage', () => ({
+    default: {
+        createInstance: () => ({
+            getItem: async (key: string) => forage.values.has(key) ? structuredClone(forage.values.get(key)) : null,
+            keys: async () => [...forage.values.keys()],
+        }),
+    },
+}))
+vi.mock('../../../alertPrompts', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../alertPrompts')>()), queueNotice: h.notice }))
 
 import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
@@ -30,6 +41,9 @@ import { DBState } from '../../../stores.svelte'
 import { assembled, plain } from '../../../storage/tests/store2/conversationFixtures'
 import { asDatabase, buildSmall, encodeWith, type Obj } from '../../../storage/tests/store2/codecFixtures'
 import { createAssistant } from '../assistants/assistantStore'
+import { reconcileBuiltinIris } from '../assistants/builtinIrisReconcile'
+import { BUILTIN_IRIS_ID, BUILTIN_IRIS_PRESET_ID } from '../assistants/builtinIris'
+import { irisImportAtBoot, setIrisImportSwitchForTests } from '../../../iris/irisImport'
 import { findSideChatIn } from '../conversations/sideChat'
 import type { Conversation, SideChatKey, Turn } from '../conversations/conversationModel'
 import {
@@ -103,6 +117,8 @@ afterEach(() => {
     setUtilityPrompts(null)
     setConversationHooks(null)
     resetConversationWriter()
+    setIrisImportSwitchForTests(null)
+    forage.values.clear()
 })
 
 const turn = (id: string, content = 'q'): Turn => ({ id, role: 'user', content, at: 1000 })
@@ -469,5 +485,32 @@ describe('E2b-T32: a send on a saved side chat never rewrites the key (compatibi
         expect(stored.turns.length).toBeGreaterThan(2)
         expect(stored.record.sideChatOf).toEqual(member)
         expect(JSON.stringify(stored.record.sideChatOf)).toBe(JSON.stringify(member))
+    })
+})
+
+describe('T9: an import never touches an existing side chat', () => {
+    test('a general side chat of the built-in, made by a real first send, stays byte-equal and findable beside the import', async () => {
+        db().irisEnabled = true
+        expect(reconcileBuiltinIris('toggle').kind).toBe('seeded')
+        // The seeded preset names the Iris model, which the test db does not know; the built-in record itself is the real seed.
+        const seededPreset = (db().taskPresets as Array<{ id: string, model: string }>).find((preset) => preset.id === BUILTIN_IRIS_PRESET_ID)!
+        seededPreset.model = 'gpt4o'
+        expect(await startFreshSideChat(GENERAL, BUILTIN_IRIS_ID, confirm)).toBe('opened')
+        const sent = await sendUtility(BUILTIN_IRIS_PRESET_ID, 'hello')
+        expect(sent).toMatchObject({ status: 'sent' })
+        const sideId = utilityConversation.conversationId
+        const before = JSON.stringify(getSavedConversation(sideId))
+        expect(findSideChat(GENERAL, BUILTIN_IRIS_ID)?.id).toBe(sideId)
+
+        forage.values.set('current_dialogue', [{ speaker: 'You', text: 'earlier' }, { speaker: 'Iris', text: 'answer' }])
+        setIrisImportSwitchForTests(true)
+        const outcome = await irisImportAtBoot()
+
+        expect(outcome).toMatchObject({ kind: 'done', imported: 1 })
+        const imports = readableConversations().filter((item) => Object.hasOwn(item.record, 'importedFrom'))
+        expect(imports).toHaveLength(1)
+        expect(Object.hasOwn(imports[0].record, 'sideChatOf')).toBe(false)
+        expect(JSON.stringify(getSavedConversation(sideId))).toBe(before)
+        expect(findSideChat(GENERAL, BUILTIN_IRIS_ID)?.id).toBe(sideId)
     })
 })
