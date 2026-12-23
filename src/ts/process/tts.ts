@@ -268,7 +268,7 @@ export async function sayTTS(character:character,text:string, options?: { skipTe
                 if(signal.aborted){
                     return
                 }
-                const query = await directFetch(`${db.voicevoxUrl}/audio_query?text=${jpText}&speaker=${character.ttsSpeech}`, {
+                const query = await directFetch(`${db.voicevoxUrl}/audio_query?text=${encodeURIComponent(jpText)}&speaker=${character.ttsSpeech}`, {
                     method: 'POST',
                     headers: { "Content-Type": "application/json"},
                     signal,
