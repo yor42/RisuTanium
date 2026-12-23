@@ -10,6 +10,7 @@ package-lock.json
 node_modules
 dist/
 save/
+/runner-profile/
 dist-web/
 dist-ssr
 *.local
