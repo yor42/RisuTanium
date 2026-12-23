@@ -18,6 +18,15 @@ export interface OpenAIChatStreamIo {
     onUsage?: (usage: TokenUsage) => void
 }
 
+/**
+ * The most held unparsed `data:` text, in characters of the joined payloads. A line that would take the held text past it
+ * drops the whole held text, as a blank line does, and the stream goes on. A line that parses alone is never held, so a
+ * large single-event payload is not subject to it.
+ */
+export const MAX_HELD_DATA_CHARS = 1024 * 1024
+
+type HeldData = {lines:string[], size:number}
+
 type OpenAIStreamState = {
     readed:{[key:string]:string}
     reasoning:string
@@ -54,7 +63,7 @@ export function openAIChatStreamTransform(
 
     // The payloads of the unparsed `data:` lines since the last blank line or the last successful parse. A later line is
     // applied as soon as the lines held so far, joined by newline, parse with it, or it parses alone.
-    const held:string[] = []
+    const held:HeldData = {lines: [], size: 0}
 
     const copyState = (state:OpenAIStreamState):OpenAIStreamState => ({readed: {...state.readed}, reasoning: state.reasoning})
 
@@ -113,23 +122,25 @@ export function openAIChatStreamTransform(
     // Folds one line into `state` and `pending` (the held payloads) without emitting. Returns 'done' for a `[DONE]` line,
     // which drops the held lines; the caller emits. A line takes one optional space after `data:` and loses one trailing CR
     // (the held CR of a tail); a blank line drops the held lines.
-    const applyLine = (rawLine:string, state:OpenAIStreamState, pending:string[]):'done'|'line' => {
+    const applyLine = (rawLine:string, state:OpenAIStreamState, pending:HeldData):'done'|'line' => {
         const data = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
         if(data === ''){
-            pending.length = 0
+            pending.lines.length = 0
+            pending.size = 0
             return 'line'
         }
         if(data.startsWith("data:")){
             const rawChunk = data.slice(data.charAt(5) === " " ? 6 : 5)
             if(rawChunk === "[DONE]"){
-                pending.length = 0
+                pending.lines.length = 0
+                pending.size = 0
                 return 'done'
             }
             let parsedChunk
             let parsed = false
-            if(pending.length > 0){
+            if(pending.lines.length > 0){
                 try {
-                    parsedChunk = JSON.parse(pending.join('\n') + '\n' + rawChunk)
+                    parsedChunk = JSON.parse(pending.lines.join('\n') + '\n' + rawChunk)
                     parsed = true
                 } catch (error) {}
             }
@@ -140,10 +151,19 @@ export function openAIChatStreamTransform(
                 } catch (error) {}
             }
             if(!parsed){
-                pending.push(rawChunk)
+                const size = pending.size + (pending.lines.length > 0 ? 1 : 0) + rawChunk.length
+                if(size > MAX_HELD_DATA_CHARS){
+                    pending.lines.length = 0
+                    pending.size = 0
+                }
+                else{
+                    pending.lines.push(rawChunk)
+                    pending.size = size
+                }
                 return 'line'
             }
-            pending.length = 0
+            pending.lines.length = 0
+            pending.size = 0
             try {
                 const readed = state.readed
                 const choices = parsedChunk.choices
@@ -266,7 +286,7 @@ export function openAIChatStreamTransform(
                 let current = committed
                 if(carry.length > 0){
                     current = copyState(committed)
-                    if(applyLine(Buffer.from(carry).toString(), current, [...held]) === 'done'){
+                    if(applyLine(Buffer.from(carry).toString(), current, {lines: [...held.lines], size: held.size}) === 'done'){
                         if(emitDone(current, control) === 'done'){
                             return
                         }
