@@ -10,6 +10,7 @@ import type { JsonValue } from '../storage/blockFrame'
 import type { IrisAnyProposal } from './irisProposal'
 import { isListProposal } from './irisListKind'
 import { isScriptProposal } from './irisScriptKind'
+import type { IrisOwnedProposal } from './irisOwnedKind'
 
 type Json = JsonValue
 
@@ -55,9 +56,33 @@ export function beforeFactsOf(p: IrisAnyProposal): Json {
     }
 }
 
+/**
+ * The facts of an owned suggestion (the settings or one persona) as plain JSON: whom it is about and, per change, what the
+ * stored value was (a scalar's `had` and value, a module's on state, a persona field's text).
+ */
+export function ownedBeforeFacts(p: IrisOwnedProposal): Json {
+    const owner: Json = p.owner.k === 'persona' ? { k: 'persona', id: p.owner.id } : { k: 'settings' }
+    return {
+        k: 'owned',
+        owner,
+        fields: p.changes.map((change): Json => {
+            switch (change.kind) {
+                case 'scalar': return { path: change.path, had: change.before.had, before: change.before.had ? change.before.value : null }
+                case 'module': return { path: change.path, id: change.id, on: change.before }
+                case 'persona': return { path: change.path, had: true, before: change.before }
+            }
+        }),
+    }
+}
+
 /** The SHA-256 hex of the canonical JSON of the proposal's before facts. */
 export function fpOf(p: IrisAnyProposal): string {
     return factsFingerprint(beforeFactsOf(p))
+}
+
+/** The SHA-256 hex of the canonical JSON of an owned suggestion's before facts. */
+export function ownedFpOf(p: IrisOwnedProposal): string {
+    return factsFingerprint(ownedBeforeFacts(p))
 }
 
 function factsFingerprint(facts: Json): string {
@@ -65,3 +90,6 @@ function factsFingerprint(facts: Json): string {
     hasher.update(new TextEncoder().encode(canonicalJson(facts)))
     return hasher.digestHex()
 }
+
+/** The fingerprint of a lifecycle card (a delete or a new character): it is made against no frozen before facts, so every one carries this value. */
+export const LIFECYCLE_FP: string = factsFingerprint({})

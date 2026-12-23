@@ -196,6 +196,10 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
             'iris-propose-lorebook-edit',
             'iris-propose-regex-edit',
             'iris-propose-greeting-edit',
+            'iris-propose-character-delete',
+            'iris-propose-character-create',
+            'iris-propose-settings-edit',
+            'iris-propose-persona-edit',
         ]),
     },
 }

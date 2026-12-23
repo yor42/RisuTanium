@@ -3,8 +3,9 @@ import { fillLang } from 'src/lang/fill'
 import { DBState } from '../../../stores.svelte'
 import { IRIS_PROPOSAL_FIELDS, irisFieldLabel, type IrisProposalArg } from '../../../iris/irisProposal'
 import { noteName } from '../../../iris/irisListProposal'
+import { lifecycleSubjectState } from '../../../iris/irisLifecycleState'
 import { getSavedConversation } from './conversationStore'
-import { readIrisCardShapes, type DecidedIrisItem } from './irisCards'
+import { IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, IRIS_PERSONA_TOOL, IRIS_SETTINGS_TOOL, readIrisCardShapes, type DecidedIrisItem } from './irisCards'
 
 /** The most lines one turn's note holds, and the most the note of compacted turns adds after the summary (as the reminder note). */
 const COMPACTED_NOTE_MAX_LINES = 3
@@ -75,8 +76,96 @@ function nameOf(chaId: string): string {
     return noteName(typeof found?.name === 'string' ? found.name : '', language.iris.scriptUnnamed)
 }
 
+/** What a decided delete or new-character item says; a created character is named by the `chaId` its `parts` hold. */
+function lifecycleOutcomeText(item: DecidedIrisItem): string | null {
+    const created = typeof item.parts.created === 'string' ? item.parts.created : ''
+    const name = item.tool === IRIS_CREATE_TOOL ? nameOf(created) : item.target.k === 'character' ? nameOf(item.target.id) : noteName('', language.iris.scriptUnnamed)
+    switch (item.outcome) {
+        case 'applied': {
+            // The live library state of the subject, so an Undo or a manual trash or restore shows without a stored change.
+            const state = lifecycleSubjectState(item, DBState.db.characters ?? [])
+            if (item.tool === IRIS_CREATE_TOOL) {
+                return fillLang(state === 'trashed' ? language.iris.noteCreateTrashed : language.iris.noteCreated, { name })
+            }
+            return fillLang(state === 'listed' ? language.iris.noteDeleteRestored : language.iris.noteDeleted, { name })
+        }
+        case 'discarded': return item.tool === IRIS_CREATE_TOOL ? language.iris.noteCreateDiscarded : fillLang(language.iris.noteDeleteDiscarded, { name })
+        case 'stale':
+        case 'partial':
+        case 'failed':
+        case 'unusable':
+            return language.iris.proposalFailed
+        case 'not-open':
+            return null
+    }
+}
+
+/** The labels of a decided settings or persona item's `parts`, in the current language. */
+function ownedLabels(item: DecidedIrisItem): string[] {
+    const parts: Record<string, unknown> = item.parts
+    const labels: string[] = []
+    if (item.tool === IRIS_SETTINGS_TOOL) {
+        const wording: Record<string, string> = { temperature: language.temperature, maxResponse: language.maxResponseSize, theme: language.theme, lineHeight: language.lineHeight }
+        for (const key of Array.isArray(parts.keys) ? parts.keys as unknown[] : []) {
+            if (typeof key === 'string' && Object.hasOwn(wording, key)) {
+                labels.push(wording[key])
+            }
+        }
+        const modules = (typeof parts.on === 'number' ? parts.on : 0) + (typeof parts.off === 'number' ? parts.off : 0)
+        if (modules > 0) {
+            labels.push(fillLang(language.iris.hybridPartsModules, { count: modules }))
+        }
+        return labels
+    }
+    const wording: Record<string, string> = { name: language.name, description: language.description, note: language.note }
+    for (const arg of Array.isArray(parts.persona) ? parts.persona as unknown[] : []) {
+        if (typeof arg === 'string' && Object.hasOwn(wording, arg)) {
+            labels.push(wording[arg])
+        }
+    }
+    return labels
+}
+
+/** The name a settings or persona item is about now: the settings label, or the persona's shown name (the mirror's for the selected one) cut to one line. */
+function ownedNameOf(item: DecidedIrisItem): string {
+    if (item.target.k !== 'persona') {
+        return language.iris.ownedSettingsName
+    }
+    const db = DBState.db
+    const list: unknown = db.personas
+    const index = Array.isArray(list) ? list.findIndex((entry) => typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === (item.target as { id: string }).id) : -1
+    const shown: unknown = index < 0 ? '' : index === db.selectedPersona ? db.username : (list as { name?: unknown }[])[index]?.name
+    return noteName(typeof shown === 'string' ? shown : '', language.iris.scriptUnnamed)
+}
+
+/** What a decided settings or persona item says; the outcome lines are the ones the field cards use. */
+function ownedOutcomeText(item: DecidedIrisItem): string | null {
+    const name = ownedNameOf(item)
+    const fields = ownedLabels(item).join(', ')
+    switch (item.outcome) {
+        case 'applied': return fillLang(language.iris.noteApplied, { name, fields })
+        case 'discarded': return fillLang(language.iris.noteDiscarded, { name, fields })
+        case 'stale': return fillLang(language.iris.assistantProposalStale, { fields })
+        case 'partial': return fillLang(language.iris.proposalPartial, { fields })
+        case 'failed':
+        case 'unusable':
+            return language.iris.proposalFailed
+        case 'not-open':
+            return null
+    }
+}
+
 /** What one decided item says, in the current language; null when it says nothing (not-open). The card list shows it and the note carries it. */
 export function irisCardOutcomeText(item: DecidedIrisItem): string | null {
+    if (item.tool === IRIS_DELETE_TOOL || item.tool === IRIS_CREATE_TOOL) {
+        return lifecycleOutcomeText(item)
+    }
+    if (item.tool === IRIS_SETTINGS_TOOL || item.tool === IRIS_PERSONA_TOOL) {
+        return ownedOutcomeText(item)
+    }
+    if (item.target.k !== 'character') {
+        return null
+    }
     const name = nameOf(item.target.id)
     const fields = irisCardLabels(item).join(', ')
     switch (item.outcome) {

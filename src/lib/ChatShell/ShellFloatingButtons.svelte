@@ -7,8 +7,8 @@
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte'
     import type { IrisPersona } from '../../ts/iris/irisPersona'
 
-    interface Props { visible: boolean; count: number; onclick: () => void; iris?: (() => void) | null; irisPersona?: IrisPersona; onheight?: (px: number) => void }
-    let { visible, count, onclick, iris = null, irisPersona = 'iris', onheight }: Props = $props()
+    interface Props { visible: boolean; count: number; onclick: () => void; iris?: (() => void) | null; sideChat?: boolean; irisPersona?: IrisPersona; onheight?: (px: number) => void }
+    let { visible, count, onclick, iris = null, sideChat = false, irisPersona = 'iris', onheight }: Props = $props()
     // The column sits inside an {#if}, so its element is state: the effect below attaches when the column appears later and detaches when it goes.
     let column = $state<HTMLDivElement | null>(null)
     $effect(() => {
@@ -26,7 +26,7 @@
             onheight?.(0)
         }
     })
-    let irisLabel = $derived(irisPersona === 'plain' ? language.iris.assistantOpen : language.iris.open)
+    let irisLabel = $derived(sideChat ? language.utility.sideChatOpen : irisPersona === 'plain' ? language.iris.assistantOpen : language.iris.open)
     // The count is part of the accessible name: a new reply is never announced while the reader is scrolled back.
     let label = $derived(count > 0 ? language.chatShellJumpLatestWithNew(language.chatShellJumpLatest, language.chatShellNewCount(count)) : language.chatShellJumpLatest)
 </script>

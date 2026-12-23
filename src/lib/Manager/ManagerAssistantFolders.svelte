@@ -4,16 +4,17 @@
     import { alertConfirm } from 'src/ts/alert'
     import type { AssistantNav } from 'src/ts/manager/assistantNav.svelte'
     import {
-        assistantFolderGrants, folderGrantsSnapshot, grantFormRequest, grantNameRefusalText, grantRefusalText, initialFormName, initialFormRights,
+        assistantFolderGrants, folderGrantsSnapshot, grantFormRequest, grantNameRefusalText, grantRefusalText, initialFormAuto, initialFormName, initialFormRights,
         refreshFolderGrants, replacedRow, withRequiredRead, type FormDuration, type GrantPickResult,
     } from 'src/ts/manager/assistantFolders.svelte'
     import {
-        clearFolderGrantAlways, createFolderGrant, grantAlias, grantsAvailable, narrowFolderGrant, pickFolderGrant, revokeAllFolderGrants, revokeFolderGrant, revokeFolderGrantsOfSubject,
+        clearFolderGrantAlways, createFolderGrant, FOLDER_AUTO_CREATE_DEFAULT, FOLDER_AUTO_CREATE_MAX, FOLDER_AUTO_CREATE_MIN, grantAlias, grantsAvailable, narrowFolderGrant, pickFolderGrant, revokeAllFolderGrants, revokeFolderGrant, revokeFolderGrantsOfSubject,
         type FolderGrantView, type GrantSubject,
     } from 'src/ts/process/mcp/folder/folderGrants'
     import { endFolderGrantAllowances, readFolderDeleteSwitch } from 'src/ts/process/mcp/folder/folderDeleteSwitch'
     import { FOLDER_RIGHTS, type FolderRight } from 'src/ts/process/mcp/folder/folderRights'
     import { FOLDER_DELETE_KEY, FOLDER_TIER_KEY } from 'src/ts/process/mcp/folder/folderTier'
+    import { FOLDER_UNDO_CAPS } from 'src/ts/process/mcp/folder/folderUndoPlan'
     import { assistantLabel, findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
     import ManagerFolderUndo from './ManagerFolderUndo.svelte'
 
@@ -43,6 +44,8 @@
         name: string
         rights: FolderRight[]
         duration: FormDuration
+        autoOn: boolean
+        autoCount: number | null
         error: string
     }
 
@@ -154,6 +157,55 @@
         }
         const checkbox = document.getElementById(rightId(row.id, right)) as HTMLInputElement | null
         await focusAfterRender(checkbox !== null && !checkbox.disabled ? checkbox : document.getElementById(toggleId(row.id)))
+    }
+
+    const autoCountId = (grantId: string): string => `${uid}-auto-count-${grantId}`
+    // Per row: the number the lower field holds (null for an empty or unreadable field); a row not in it shows its current count.
+    let lowerCount = $state<Record<string, number | null>>({})
+
+    function parseCount(raw: string): number | null {
+        return raw.trim() === '' || Number.isNaN(Number(raw)) ? null : Number(raw)
+    }
+
+    /**
+     * Lowers or turns off a row's allowance of new files per reply. The rows are read again first and the narrow carries the rights
+     * the fresh row holds, never the ones the screen drew, so a re-pick elsewhere is not undone; a fresh row that is gone,
+     * already off or already at or below `next` sends nothing. It keeps the saved approvals and the "this reply" permissions: only
+     * the allowance of new files changes, and it applies at the next create. The row's state does not matter: a Remembered grant is
+     * unchecked until a run opens it, and withdrawing the allowance must work then too.
+     */
+    async function changeAuto(row: FolderGrantView, next: number): Promise<void> {
+        if (off) return
+        acting = true
+        notice = ''
+        try {
+            await settle()
+            const fresh = rows.find((candidate) => candidate.id === row.id)
+            if (fresh === undefined || fresh.auto === null || fresh.auto.create <= next) return
+            const result = await narrowFolderGrant(fresh.id, heldRights(fresh), next)
+            if (result.ok === false) notice = grantRefusalText(result.code)
+            else if (!result.kept) notice = text.narrowedNotKept
+            else live = next === 0 ? text.announceAutoOff : text.announceAutoLowered
+            await settle()
+        } finally {
+            acting = false
+        }
+        await focusAfterRender(document.getElementById(next === 0 ? toggleId(row.id) : autoCountId(row.id)) ?? heading)
+    }
+
+    async function lowerAuto(row: FolderGrantView): Promise<void> {
+        const current = row.auto?.create ?? 0
+        const wanted = lowerCount[row.id] === undefined ? current : lowerCount[row.id]
+        if (wanted === null || !Number.isInteger(wanted) || wanted < FOLDER_AUTO_CREATE_MIN || wanted > current) {
+            notice = text.autoOutOfRange(FOLDER_AUTO_CREATE_MIN, current)
+            return
+        }
+        await changeAuto(row, wanted)
+    }
+
+    /** The count the add form's statement names: the field's own value when it is a valid count, else the default. */
+    function statedCount(count: number | null): number {
+        return count !== null && Number.isInteger(count) && count >= FOLDER_AUTO_CREATE_MIN && count <= FOLDER_AUTO_CREATE_MAX ? count : FOLDER_AUTO_CREATE_DEFAULT
     }
 
     async function remove(row: FolderGrantView): Promise<void> {
@@ -268,6 +320,7 @@
             name: initialFormName(result, replaces),
             rights: initialFormRights(replaces),
             duration: replaces?.duration === 'remembered' ? 'remembered' : 'session',
+            ...initialFormAuto(replaces),
             error: '',
         }
     }
@@ -300,7 +353,7 @@
         if (form === null || !canSubmit) return
         const current = form
         const request = grantFormRequest(
-            { subject, replaces: current.replaces, name: current.name, rights: current.rights, duration: current.duration },
+            { subject, replaces: current.replaces, name: current.name, rights: current.rights, duration: current.duration, autoOn: current.autoOn, autoCount: current.autoCount },
             current.pick,
             rows,
         )
@@ -384,6 +437,9 @@
                     <span class="[overflow-wrap:anywhere]" data-testid="manager-folder-path">{row.canon}</span>
                     <span class="[overflow-wrap:anywhere]" data-testid="manager-folder-rights" data-part="manager-folder-rights">{rightsText(row)}</span>
                     <span data-testid="manager-folder-duration">{text.durationLabel[row.duration]}</span>
+                    {#if row.auto !== null}
+                        <span class="[overflow-wrap:anywhere]" data-testid="manager-folder-auto">{text.autoRow(row.auto.create)}</span>
+                    {/if}
                     {#if shownState !== ''}
                         <span class="text-draculared" data-testid="manager-folder-state">{shownState}</span>
                     {/if}
@@ -433,6 +489,29 @@
                                 <span id="{rightId(row.id, right)}-why" class="pl-7 text-sm text-textcolor2">{reason}</span>
                             {/if}
                         {/each}
+                        {#if row.auto !== null}
+                            <div class="flex flex-col gap-1 pt-2" data-testid="manager-folder-auto-controls">
+                                <label class="text-sm text-textcolor2" for={autoCountId(row.id)}>{text.autoCountLabel}</label>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <input
+                                        id={autoCountId(row.id)}
+                                        class="{fieldClass} max-w-28"
+                                        type="number"
+                                        min={FOLDER_AUTO_CREATE_MIN}
+                                        max={row.auto.create}
+                                        step="1"
+                                        value={lowerCount[row.id] === undefined ? row.auto.create : lowerCount[row.id] ?? ''}
+                                        disabled={off}
+                                        aria-describedby="{uid}-auto-hint-{row.id}"
+                                        oninput={(event) => { lowerCount[row.id] = parseCount(event.currentTarget.value) }}
+                                        data-testid="manager-folder-auto-count"
+                                    />
+                                    <button type="button" class={buttonClass} disabled={off} aria-label={text.autoLowerFor(grantAlias(row))} onclick={() => lowerAuto(row)} data-testid="manager-folder-auto-lower">{text.autoLower}</button>
+                                    <button type="button" class={dangerClass} disabled={off} aria-label={text.autoOffFor(grantAlias(row))} onclick={() => changeAuto(row, 0)} data-testid="manager-folder-auto-off">{text.autoOff}</button>
+                                </div>
+                                <p id="{uid}-auto-hint-{row.id}" class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="manager-folder-auto-hint">{text.autoRaiseHint}</p>
+                            </div>
+                        {/if}
                     </fieldset>
                 {/if}
                 <ManagerFolderUndo {subject} {row} disabled={off} onundoable={(value) => { undoable[row.id] = value }} />
@@ -458,7 +537,7 @@
 
         {#if form !== null}
             {@const open = form}
-            <form class="flex flex-col gap-3 rounded-md border border-borderc bg-darkbg p-3" onsubmit={(event) => { event.preventDefault(); void submit() }} data-testid="manager-folder-form" data-part="manager-folder-form">
+            <form class="flex flex-col gap-3 rounded-md border border-borderc bg-darkbg p-3" novalidate onsubmit={(event) => { event.preventDefault(); void submit() }} data-testid="manager-folder-form" data-part="manager-folder-form">
                 <h4 class="font-bold text-textcolor [overflow-wrap:anywhere]">{open.replaces === null ? text.formAdd(open.pick.label) : text.formReplace(open.pick.label)}</h4>
                 <p class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="manager-folder-form-path">{open.pick.canon}</p>
                 <div class="flex flex-col gap-1">
@@ -487,6 +566,47 @@
                         {/if}
                     {/each}
                 </fieldset>
+                {#if open.rights.includes('create')}
+                    <div class="flex flex-col gap-1" data-testid="manager-folder-form-auto">
+                        <label class={choiceClass}>
+                            <input
+                                type="checkbox"
+                                class="risu-focus-ring h-5 w-5 shrink-0"
+                                checked={open.autoOn}
+                                disabled={off}
+                                aria-describedby="{uid}-auto-statement"
+                                onchange={(event) => { open.autoOn = event.currentTarget.checked }}
+                                data-testid="manager-folder-form-auto-toggle"
+                            />
+                            <span>{text.autoToggle}</span>
+                        </label>
+                        <div id="{uid}-auto-statement" class="flex flex-col gap-1 pl-7 text-sm text-textcolor2" data-testid="manager-folder-form-auto-statement">
+                            <p class="[overflow-wrap:anywhere]">{text.autoStatement(statedCount(open.autoCount))}</p>
+                            <p class="[overflow-wrap:anywhere]">{text.autoLasts}</p>
+                            <p class="[overflow-wrap:anywhere]">{text.autoContinue}</p>
+                            <p class="[overflow-wrap:anywhere]">{text.autoFolders}</p>
+                            <p class="[overflow-wrap:anywhere]">{text.autoUndo(FOLDER_UNDO_CAPS.entries)}</p>
+                            <p class="[overflow-wrap:anywhere]">{text.autoRunnable}</p>
+                        </div>
+                        {#if open.autoOn}
+                            <div class="flex flex-col gap-1 pl-7">
+                                <label class="text-textcolor2" for="{uid}-auto-count">{text.autoCountLabel}</label>
+                                <input
+                                    id="{uid}-auto-count"
+                                    class={fieldClass}
+                                    type="number"
+                                    min={FOLDER_AUTO_CREATE_MIN}
+                                    max={FOLDER_AUTO_CREATE_MAX}
+                                    step="1"
+                                    value={open.autoCount ?? ''}
+                                    disabled={off}
+                                    oninput={(event) => { open.autoCount = parseCount(event.currentTarget.value) }}
+                                    data-testid="manager-folder-form-auto-count"
+                                />
+                            </div>
+                        {/if}
+                    </div>
+                {/if}
                 <fieldset class="flex flex-col gap-1">
                     <legend class="text-sm text-textcolor2">{text.durationLegend}</legend>
                     <label class={choiceClass}>

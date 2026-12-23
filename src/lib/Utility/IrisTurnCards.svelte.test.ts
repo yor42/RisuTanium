@@ -35,7 +35,8 @@ import type { Conversation } from 'src/ts/process/utility/conversations/conversa
 import type { character } from 'src/ts/storage/database.svelte'
 import { createIrisCardSink } from 'src/ts/iris/irisCardSink'
 import { evictIrisCards } from 'src/ts/iris/irisCardLive'
-import { parseProposalArgs, snapshotProposal } from 'src/ts/iris/irisProposal'
+import { irisFieldLabel, parseProposalArgs, snapshotProposal } from 'src/ts/iris/irisProposal'
+import { callOwnedTool } from 'src/ts/iris/irisOwnedTools'
 import IrisTurnCards from './IrisTurnCards.svelte'
 
 const characters = (): Record<string, unknown>[] => DBState.db.characters as unknown as Record<string, unknown>[]
@@ -66,7 +67,16 @@ function seed(...drafts: IrisCardDraft[]): void {
 
 const mounted: object[] = []
 
-async function show(): Promise<HTMLElement> {
+async function spinUntil(root: HTMLElement, ready: () => boolean, what: string): Promise<void> {
+    const deadline = Date.now() + 5000
+    while (!ready()) {
+        if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}; rendered: ${JSON.stringify(root.textContent)}`)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        flushSync()
+    }
+}
+
+async function show(ready?: (root: HTMLElement) => boolean, what = 'the card'): Promise<HTMLElement> {
     const target = document.createElement('div')
     document.body.appendChild(target)
     mounted.push(mount(IrisTurnCards, { target, props: { conversationId: 'c1', turnId: 'a1' } }))
@@ -75,8 +85,12 @@ async function show(): Promise<HTMLElement> {
         await new Promise((resolve) => setTimeout(resolve, 0))
         flushSync()
     }
+    if (ready) await spinUntil(target, () => ready(target), what)
     return target
 }
+
+const lifecycleShown = (root: HTMLElement) => root.querySelector('[data-part="utility-iris-card-lifecycle"]') !== null
+const textShown = (text: string) => (root: HTMLElement) => (root.textContent ?? '').includes(text)
 
 const part = (root: HTMLElement, name: string) => root.querySelectorAll(`[data-part="${name}"]`)
 
@@ -147,6 +161,47 @@ describe('T26 the suggestion cards of a turn', () => {
         expect(root.querySelectorAll('button')).toHaveLength(0)
     })
 
+    // Compatibility guards for the layer that now shows these cards too: they pass before and after the side-chat layer, and
+    // fail when the proposal reaches the page as markup (M18) or Show more skips the review mark (M18b).
+    test('T23: a long background proposal stays literal text after Show more and creates no iframe, script or style', async () => {
+        const hostile = '<iframe src="x"></iframe><script>window.__pwn=1</script><style>body{display:none}</style>' + 'x'.repeat(2500)
+        seed(field({ backgroundEmbedding: hostile }))
+        const root = await show()
+        const more = root.querySelector<HTMLButtonElement>('[data-part="iris-proposal-toggle"][data-side="after"]')!
+        expect(more).not.toBeNull()
+        more.click()
+        flushSync()
+        expect(root.querySelector('iframe')).toBeNull()
+        expect(root.querySelector('script')).toBeNull()
+        expect(root.querySelector('style')).toBeNull()
+        expect(root.textContent).toContain('<iframe src="x">')
+        expect((window as unknown as { __pwn?: number }).__pwn).toBeUndefined()
+    })
+
+    test('T24: the tick waits for Show more on a long background and Apply waits for the tick; a short one needs no Show more', async () => {
+        seed(field({ backgroundEmbedding: 'y'.repeat(2500) }))
+        const root = await show()
+        const box = root.querySelector<HTMLInputElement>('[data-part="iris-background-confirm"] input')!
+        const apply = root.querySelector<HTMLButtonElement>('[data-part="iris-proposal-apply"]')!
+        expect(box.disabled).toBe(true)
+        expect(apply.disabled).toBe(true)
+        root.querySelector<HTMLButtonElement>('[data-part="iris-proposal-toggle"][data-side="after"]')!.click()
+        flushSync()
+        expect(box.disabled).toBe(false)
+        expect(apply.disabled).toBe(true)
+        box.click()
+        flushSync()
+        expect(apply.disabled).toBe(false)
+    })
+
+    test('T24: a short background proposal enables the tick at once', async () => {
+        seed(field({ backgroundEmbedding: '<p>short</p>' }))
+        const root = await show()
+        const box = root.querySelector<HTMLInputElement>('[data-part="iris-background-confirm"] input')!
+        expect(box.disabled).toBe(false)
+        expect(root.querySelector<HTMLButtonElement>('[data-part="iris-proposal-apply"]')!.disabled).toBe(true)
+    })
+
     test('proposed markup is shown as escaped text and creates no element', async () => {
         seed(field({ description: '<img src=x onerror="window.__pwn=1"><b>bold</b>' }))
         const root = await show()
@@ -154,5 +209,247 @@ describe('T26 the suggestion cards of a turn', () => {
         expect(root.querySelector('b')).toBeNull()
         expect(root.textContent).toContain('bold')
         expect((window as unknown as { __pwn?: number }).__pwn).toBeUndefined()
+    })
+})
+
+describe('E5 the delete and create cards of a turn', () => {
+    const lifecycle = (tool: string, target: IrisCardDraft['target'], args: Record<string, unknown>): IrisCardDraft => {
+        const sink = createIrisCardSink({ limit: 9, storedPending: 0, toolLimits: { delete: 5, create: 5 }, turnBytesLimit: 262144, signal: new AbortController().signal, allowed: () => true })
+        expect(sink.sink.storeLifecycle!({ tool, target, args })).toBe('stored')
+        return sink.items()[0]
+    }
+    const deleteCard = (chaId: string) => lifecycle('iris-propose-character-delete', { k: 'character', id: chaId }, {})
+    const createCard = (args: Record<string, unknown>) => lifecycle('iris-propose-character-create', { k: 'new-character' }, args)
+
+    test('T17 a create card shows its fields as escaped text only, and Apply and Discard are offered', async () => {
+        seed(createCard({ name: '<img src=x onerror="window.__pwn=1">Mira', description: '<b>bold</b> <script>window.__pwn=2</script>', greeting: '<i>hi</i>', lorebook: [{ comment: 'c' }] }))
+        const root = await show(lifecycleShown, 'the create card')
+        expect(root.querySelector('img')).toBeNull()
+        expect(root.querySelector('b')).toBeNull()
+        expect(root.querySelector('i')).toBeNull()
+        expect(root.querySelector('script')).toBeNull()
+        expect(root.textContent).toContain('<img src=x onerror="window.__pwn=1">Mira')
+        expect(root.textContent).toContain('<b>bold</b>')
+        expect(root.textContent).toContain(fillLang(language.iris.hybridPartsLore, { count: 1 }))
+        expect((window as unknown as { __pwn?: number }).__pwn).toBeUndefined()
+        expect(part(root, 'utility-iris-card-apply')).toHaveLength(1)
+        expect(part(root, 'utility-iris-card-discard')).toHaveLength(1)
+        expect(part(root, 'utility-iris-card-lifecycle')).toHaveLength(1)
+    })
+
+    test('T17 Discard of a create card decides it and shows the discard note', async () => {
+        seed(createCard({ name: 'Mira' }))
+        const root = await show(lifecycleShown, 'the create card')
+        ;(part(root, 'utility-iris-card-discard')[0] as HTMLButtonElement).click()
+        await spinUntil(root, () => (root.textContent ?? '').includes(language.iris.noteCreateDiscarded), 'the discard note')
+        expect(root.textContent).toContain(language.iris.noteCreateDiscarded)
+        expect(part(root, 'utility-iris-card-apply')).toHaveLength(0)
+        expect(characters()).toHaveLength(1)
+    })
+
+    test('a delete card for the open character shows the title, the counts and the restore days; for another character it also shows the Open chip', async () => {
+        ;(characters()[0] as { chats: unknown[], additionalAssets?: unknown }).chats = [{}, {}]
+        seed(deleteCard('A'))
+        const open = await show(lifecycleShown, 'the delete card')
+        expect(open.textContent).toContain(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Alice' }))
+        expect(open.textContent).toContain(fillLang(language.iris.hybridCardDeleteCounts, { chats: 2, assets: 0 }))
+        expect(open.textContent).toContain(fillLang(language.iris.hybridCardDeleteRestore, { days: 30 }))
+        expect(part(open, 'utility-iris-card-open')).toHaveLength(0)
+        expect(part(open, 'utility-iris-card-apply')).toHaveLength(1)
+
+        for (const instance of mounted.splice(0)) await unmount(instance as never).catch(() => {})
+        document.body.innerHTML = ''
+        characters().push(fresh('B', { name: 'Bob' }))
+        selIdState.selId = 1
+        evictIrisCards('c1')
+        const away = await show(textShown(language.iris.hybridCardOpenToApply), 'the open line')
+        expect(away.textContent).toContain(language.iris.hybridCardOpenToApply)
+        const chip = part(away, 'utility-iris-card-open')
+        expect(chip).toHaveLength(1)
+        ;(chip[0] as HTMLButtonElement).click()
+        expect(h.opened).toEqual([['utility.irisCard', 0]])
+    })
+
+    test('T15 the delete facts are read again when the refresh key changes: a rename and a new chat show', async () => {
+        seed(deleteCard('A'))
+        const props = $state({ conversationId: 'c1', turnId: 'a1', refreshKey: '0' })
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        mounted.push(mount(IrisTurnCards, { target, props }))
+        await spinUntil(target, () => (target.textContent ?? '').includes(fillLang(language.iris.hybridCardDeleteCounts, { chats: 0, assets: 0 })), 'the delete facts')
+        expect(target.textContent).toContain(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Alice' }))
+        expect(target.textContent).toContain(fillLang(language.iris.hybridCardDeleteCounts, { chats: 0, assets: 0 }))
+
+        characters()[0].name = 'Renamed'
+        ;(characters()[0] as { chats: unknown[] }).chats = [{}, {}, {}]
+        props.refreshKey = '1'
+        await spinUntil(target, () => (target.textContent ?? '').includes(fillLang(language.iris.hybridCardDeleteCounts, { chats: 3, assets: 0 })), 'the refreshed delete facts')
+        expect(target.textContent).toContain(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Renamed' }))
+        expect(target.textContent).toContain(fillLang(language.iris.hybridCardDeleteCounts, { chats: 3, assets: 0 }))
+    })
+
+    test('a delete card for a store2 stub shows the not-resident line, never the facts', async () => {
+        characters()[0].coldstorage = 'unit-1'
+        seed(deleteCard('A'))
+        const root = await show(textShown(language.iris.hybridCardNotResident), 'the not-resident line')
+        expect(root.textContent).toContain(language.iris.hybridCardNotResident)
+        expect(part(root, 'utility-iris-card-lifecycle')).toHaveLength(0)
+    })
+})
+describe('E6 the settings and persona cards of a turn', () => {
+    const ownedDraft = async (tool: string, args: Record<string, unknown>): Promise<IrisCardDraft> => {
+        const held = createIrisCardSink({ limit: 9, storedPending: 0, turnBytesLimit: 262144, signal: new AbortController().signal, allowed: () => true })
+        const out = await callOwnedTool(tool, args, { sink: held.sink })
+        expect(held.items(), JSON.stringify(out)).toHaveLength(1)
+        return held.items()[0]
+    }
+    const ownedShown = (root: HTMLElement) => root.querySelector('[data-part="utility-iris-card-owned"]') !== null
+    const db = () => DBState.db as unknown as Record<string, unknown>
+
+    beforeEach(() => {
+        Object.assign(db(), {
+            temperature: 80, maxResponse: 300, theme: '', lineHeight: 1.25, enabledModules: [],
+            modules: [{ id: 'M1', name: 'Plain module' }, { id: 'M2', name: '<b>Wide</b> module', lowLevelAccess: true }],
+            personas: [{ id: 'p1', name: 'Ann', personaPrompt: 'tall', note: 'n' }], selectedPersona: 0, username: 'Ann', personaPrompt: 'tall', userNote: 'n', userIcon: '',
+        })
+    })
+
+    test('a settings card shows the title and each value before and after as text, with Apply and Discard and no Open chip', async () => {
+        seed(await ownedDraft('iris-propose-settings-edit', { temperature: 90, enableModules: ['M1'] }))
+        const root = await show(ownedShown, 'the settings card')
+        expect(root.textContent).toContain(language.iris.settingsCardTitle)
+        expect(root.textContent).toContain('90')
+        expect(root.textContent).toContain(fillLang(language.iris.settingsModuleOn, { name: 'Plain module' }))
+        expect(part(root, 'utility-iris-card-apply')).toHaveLength(1)
+        expect(part(root, 'utility-iris-card-discard')).toHaveLength(1)
+        expect(part(root, 'utility-iris-card-owned-lowlevel')).toHaveLength(0)
+    })
+
+    test('G-T4 a module name and a persona text with markup are shown as text and create no element', async () => {
+        seed(await ownedDraft('iris-propose-settings-edit', { enableModules: ['M2'] }), await ownedDraft('iris-propose-persona-edit', { persona: 'p1', description: '<script>window.__pwn=3</script><b>x</b>' }))
+        const root = await show((node) => node.querySelectorAll('[data-part="utility-iris-card-owned"]').length === 2, 'both cards')
+        expect(root.querySelector('script')).toBeNull()
+        expect(root.querySelector('b')).toBeNull()
+        expect(root.textContent).toContain('<b>Wide</b> module')
+        expect(root.textContent).toContain('<script>window.__pwn=3</script>')
+        expect((window as unknown as { __pwn?: number }).__pwn).toBeUndefined()
+    })
+
+    test('S-T9 an enable of a module with Low Level Access shows the line next to the toggle; a plain one does not', async () => {
+        seed(await ownedDraft('iris-propose-settings-edit', { enableModules: ['M2'] }))
+        const root = await show(ownedShown, 'the settings card')
+        expect(part(root, 'utility-iris-card-owned-lowlevel')).toHaveLength(1)
+        expect(root.textContent).toContain(fillLang(language.iris.settingsModuleLowLevelOn, { name: '<b>Wide</b> module' }))
+    })
+
+    test('Discard of a persona card decides it, shows the discard note and leaves the persona as it was', async () => {
+        seed(await ownedDraft('iris-propose-persona-edit', { persona: 'p1', note: 'new note' }))
+        const root = await show(ownedShown, 'the persona card')
+        expect(root.textContent).toContain(fillLang(language.iris.personaCardTitle, { name: 'Ann' }))
+        ;(part(root, 'utility-iris-card-discard')[0] as HTMLButtonElement).click()
+        await spinUntil(root, () => part(root, 'utility-iris-card-owned').length === 0, 'the decided card')
+        expect(part(root, 'utility-iris-card-apply')).toHaveLength(0)
+        expect((db().personas as Array<Record<string, unknown>>)[0].note).toBe('n')
+    })
+})
+
+describe('UI2 the lifecycle cards: escaped text, labelled fields, destructive Apply and the stub title', () => {
+    const lifecycle = (tool: string, target: IrisCardDraft['target'], args: Record<string, unknown>): IrisCardDraft => {
+        const sink = createIrisCardSink({ limit: 9, storedPending: 0, toolLimits: { delete: 5, create: 5 }, turnBytesLimit: 262144, signal: new AbortController().signal, allowed: () => true })
+        expect(sink.sink.storeLifecycle!({ tool, target, args })).toBe('stored')
+        return sink.items()[0]
+    }
+    const deleteCard = (chaId: string) => lifecycle('iris-propose-character-delete', { k: 'character', id: chaId }, {})
+    const createCard = (args: Record<string, unknown>) => lifecycle('iris-propose-character-create', { k: 'new-character' }, args)
+    const RLO = String.fromCodePoint(0x202E)
+    const ZWSP = String.fromCodePoint(0x200B)
+    const card = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-part="utility-iris-card-lifecycle"]')!
+
+    test('T7 bidi and invisible code points in a create card show as their code, never raw', async () => {
+        seed(createCard({ name: `Mi${RLO}ra`, description: `de${RLO}sc`, greeting: `hi${ZWSP}there` }))
+        const root = await show(lifecycleShown, 'the create card')
+        const text = root.textContent ?? ''
+        expect(text).toContain('Mi\\u202era')
+        expect(text).toContain('de\\u202esc')
+        expect(text).toContain('hi\\u200bthere')
+        expect(text).not.toContain(RLO)
+        expect(text).not.toContain(ZWSP)
+    })
+
+    test('T7 a delete title shows an invisible code point in the character name as its code', async () => {
+        characters()[0].name = `Al${ZWSP}ice`
+        seed(deleteCard('A'))
+        const root = await show(lifecycleShown, 'the delete card')
+        expect(root.textContent).toContain(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Al\\u200bice' }))
+        expect(root.textContent).not.toContain(ZWSP)
+    })
+
+    test('T7 a delete card keeps markup in a name as text and makes no element', async () => {
+        characters()[0].name = '<img src=x onerror="window.__pwn=3">'
+        seed(deleteCard('A'))
+        const root = await show(lifecycleShown, 'the delete card')
+        expect(root.querySelector('img')).toBeNull()
+        expect(root.textContent).toContain('<img src=x onerror="window.__pwn=3">')
+        expect((window as unknown as { __pwn?: number }).__pwn).toBeUndefined()
+    })
+
+    test('T8 the delete card is a named group whose Apply says "move to trash" and is described by the restore line', async () => {
+        seed(deleteCard('A'))
+        const root = await show(lifecycleShown, 'the delete card')
+        const group = card(root)
+        expect(group.getAttribute('role')).toBe('group')
+        const title = root.querySelector(`[id="${group.getAttribute('aria-labelledby')}"]`)
+        expect(title?.textContent).toBe(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Alice' }))
+        const apply = part(root, 'utility-iris-card-apply')[0] as HTMLButtonElement
+        expect(apply.textContent).toBe(language.iris.hybridCardDeleteApply)
+        const restore = root.querySelector(`[id="${apply.getAttribute('aria-describedby')}"]`)
+        expect(restore?.textContent).toBe(fillLang(language.iris.hybridCardDeleteRestore, { days: 30 }))
+    })
+
+    test('T8 the create card is a named group whose Apply says "create character" and whose fields carry the field labels', async () => {
+        seed(createCard({ name: 'Mira', description: 'About her', greeting: 'Hello' }))
+        const root = await show(lifecycleShown, 'the create card')
+        const group = card(root)
+        expect(group.getAttribute('role')).toBe('group')
+        const title = root.querySelector(`[id="${group.getAttribute('aria-labelledby')}"]`)
+        expect(title?.textContent).toBe(fillLang(language.iris.hybridCardCreateTitle, { name: 'Mira' }))
+        expect((part(root, 'utility-iris-card-apply')[0] as HTMLButtonElement).textContent).toBe(language.iris.hybridCardCreateApply)
+        expect(root.textContent).toContain(irisFieldLabel('desc', undefined))
+        expect(root.textContent).toContain(irisFieldLabel('firstMessageFix', undefined))
+    })
+
+    test('T8 a long description is cut with Show more, which reveals the whole escaped text and flips aria-expanded', async () => {
+        const long = 'x'.repeat(450)
+        seed(createCard({ name: 'Mira', description: long }))
+        const root = await show(lifecycleShown, 'the create card')
+        const toggle = card(root).querySelector<HTMLButtonElement>('button[aria-expanded]')!
+        expect(toggle.getAttribute('aria-expanded')).toBe('false')
+        expect(toggle.textContent).toBe(language.othersUi.showMore)
+        const body = root.querySelector(`[id="${toggle.getAttribute('aria-controls')}"]`)!
+        expect(body.textContent).toBe(`${'x'.repeat(400)}…`)
+        toggle.click()
+        flushSync()
+        expect(toggle.getAttribute('aria-expanded')).toBe('true')
+        expect(toggle.textContent).toBe(language.othersUi.showLess)
+        expect(body.textContent).toBe(long)
+    })
+
+    test('T9 a stub delete row shows the trash suggestion title above the not-resident line, with Open and Discard and no counts', async () => {
+        characters()[0].coldstorage = 'unit-1'
+        characters()[0].name = `Al${ZWSP}ice`
+        seed(deleteCard('A'))
+        const root = await show(textShown(language.iris.hybridCardNotResident), 'the not-resident line')
+        expect(root.textContent).toContain(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Al\\u200bice' }))
+        expect(root.textContent).toContain(language.iris.hybridCardNotResident)
+        expect(part(root, 'utility-iris-card-open')).toHaveLength(1)
+        expect(part(root, 'utility-iris-card-discard')).toHaveLength(1)
+        expect(root.textContent).not.toContain(fillLang(language.iris.hybridCardDeleteCounts, { chats: 0, assets: 0 }))
+    })
+
+    test('T9 a stub field-card row shows no delete title', async () => {
+        seed(field({ description: 'new desc' }))
+        characters()[0].coldstorage = 'unit-1'
+        const root = await show(textShown(language.iris.hybridCardNotResident), 'the not-resident line')
+        expect(root.textContent).not.toContain(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Alice' }))
     })
 })

@@ -150,6 +150,16 @@ describe('ToolStepList', () => {
         expect(language.utility.steps.via.run).toBe('allowed for this reply')
     })
 
+    test('(R) E-T6d step_list_labels_auto_create: a new file added without asking shows its own label', () => {
+        const root = open([
+            { name: 'folder_write', summary: 'a.md', redacted: '', outcome: 'ran', via: 'auto-create' },
+            { name: 'folder_write', summary: 'b.md', redacted: '', outcome: 'ran', via: 'dialog' },
+        ])
+
+        expect(all(root, 'tool-step-via').map(node => node.textContent)).toEqual([language.utility.steps.via['auto-create']])
+        expect(language.utility.steps.via['auto-create']).toBe('added without asking')
+    })
+
     test('(R) a hostile path and tool name render as text, never as markup', () => {
         const hostile = `<img src=x onerror="window.pwned=1"><b>bold</b>${RLO}evil.md`
         const root = open([{ name: '<script>alert(1)</script>', summary: hostile, redacted: '', outcome: 'ran' }])

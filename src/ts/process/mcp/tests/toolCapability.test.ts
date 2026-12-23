@@ -212,7 +212,7 @@ describe('legacy classifyTool equivalence', () => {
         'internal:folder': { read: ['folder_list', 'folder_read', 'folder_search'], mutating: ['folder_write', 'folder_edit', 'folder_move', 'folder_delete'] },
         'internal:iris': {
             read: ['risu-get-chat-history', 'risu-get-character-info', 'risu-list-character-lorebooks', 'risu-get-character-lorebook', 'risu-get-character-regex-scripts', 'risu-get-character-additional-assets', 'risu-get-character-lua-script', 'iris-read-skill', 'iris-read-creator-notes', 'iris-read-triggers', 'iris-read-lorebook-entries'],
-            free: ['iris-propose-character-edit', 'iris-propose-script-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit'],
+            free: ['iris-propose-character-edit', 'iris-propose-script-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit', 'iris-propose-character-delete', 'iris-propose-character-create', 'iris-propose-settings-edit', 'iris-propose-persona-edit'],
         },
         // Every name of the script client is mutating, as every unlisted internal name always was.
         'internal:script': {},
@@ -482,6 +482,10 @@ describe('baseCapability', () => {
         expect(baseCapability('internal:graphmem', 'readMemory')).toBe('read')
         expect(baseCapability('internal:aiaccess', 'runLLM')).toBe('free')
         expect(baseCapability('internal:iris', 'iris-propose-script-edit')).toBe('free')
+        expect(baseCapability('internal:iris', 'iris-propose-character-delete')).toBe('free')
+        expect(baseCapability('internal:iris', 'iris-propose-character-create')).toBe('free')
+        expect(baseCapability('internal:iris', 'iris-propose-settings-edit')).toBe('free')
+        expect(baseCapability('internal:iris', 'iris-propose-persona-edit')).toBe('free')
         expect(baseCapability('internal:iris', 'iris-read-skill')).toBe('read')
         expect(baseCapability(WS, 'write_file')).toBe('workspace-write')
         expect(baseCapability(WS, 'move_file')).toBe('workspace-write')

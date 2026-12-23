@@ -157,6 +157,16 @@ export type ToolLoopFolder = {
     readonly workspaceId: string
     /** The consented canonical root of the folder. Held in memory only; never stored, audited or shown. */
     readonly canon: string
+    /**
+     * The workspace whose deny rules and hooks judge this folder's calls, when that is not the folder's own workspaceId: an assistant's
+     * server folder is judged by the run's virtual workspace, or by none (null). Absent means workspaceId.
+     */
+    readonly policyWorkspaceId?: string | null
+}
+
+/** The workspace id whose policy view judges a folder's calls: its own unless policyWorkspaceId says otherwise; undefined for none. */
+export function folderPolicyWorkspaceIdOf(folder: ToolLoopFolder): string | undefined {
+    return folder.policyWorkspaceId === undefined ? folder.workspaceId : folder.policyWorkspaceId ?? undefined
 }
 
 /** One folder a run holds a grant for. The handle is held in memory only; never stored, audited or shown. */
@@ -170,6 +180,11 @@ export type ToolLoopGrantEntry = {
     readonly rootKey: string
     readonly sub: GrantSubject
     readonly duration: FolderGrantDuration
+    /**
+     * The count of automatic creates the run handle was armed with at `run_open`; absent or null is unarmed, which never skips a
+     * card. The page keeps a per-entry mirror of the native count (`folderAutoCreate`); this value only starts it.
+     */
+    readonly auto?: number | null
 }
 
 export type ToolLoopGrants = {
@@ -247,8 +262,8 @@ export function stepResultTag(result: RPCToolCallContent[] | undefined): StepTag
     return result === undefined ? undefined : stepTags.get(result)
 }
 
-/** How an approved call was covered: the user's dialog answer, a saved grant, this reply's allowance or a server grant. */
-export type ToolStepVia = 'dialog' | 'grant' | 'run' | 'server' | 'auto'
+/** How an approved call was covered: the user's dialog answer, a saved grant, this reply's allowance, a server grant, or a new file of an armed assistant folder. */
+export type ToolStepVia = 'dialog' | 'grant' | 'run' | 'server' | 'auto' | 'auto-create'
 
 /** The longest argument summary a step keeps, in code points. */
 export const TOOL_STEP_SUMMARY_MAX = 120

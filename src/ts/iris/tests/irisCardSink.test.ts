@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from 'vitest'
 import { createIrisCardSink } from '../irisCardSink'
-import { fpOf } from '../irisCardFacts'
+import { fpOf, LIFECYCLE_FP } from '../irisCardFacts'
 import type { IrisAnyProposal, IrisProposal } from '../irisProposal'
 
 function proposalOf(chaId = 'A', before = 'old'): IrisProposal {
@@ -100,5 +100,113 @@ describe('when the sink refuses', () => {
         expect(held.sink(proposalOf(), origin)).toBe(false)
         expect(held.sink.sizeRefused?.()).toBe(true)
         expect(held.items()).toHaveLength(1)
+    })
+})
+
+describe('E5 lifecycle suggestions (delete and new character)', () => {
+    const DEL = { tool: 'iris-propose-character-delete', target: { k: 'character', id: 'C' }, args: {} } as const
+    const CREATE = { tool: 'iris-propose-character-create', target: { k: 'new-character' }, args: { name: 'Mira' } } as const
+    const withTools = (over: Partial<Parameters<typeof createIrisCardSink>[0]> = {}) => make({ toolLimits: { delete: 1, create: 1 }, storedByTool: { delete: 0, create: 0 }, ...over })
+
+    test('T6 a delete is stored with the lifecycle fingerprint and no id; a second delete is refused by the delete limit', () => {
+        const held = withTools()
+        expect(held.sink.storeLifecycle!(DEL)).toBe('stored')
+        expect(held.items()).toEqual([{ tool: DEL.tool, target: DEL.target, args: {}, fp: LIFECYCLE_FP }])
+        expect(held.sink.storeLifecycle!(DEL)).toBe('tool-limit')
+        expect(held.items()).toHaveLength(1)
+    })
+
+    test('T6 a limit of 5 with 4 stored accepts one more delete and refuses the sixth', () => {
+        const held = withTools({ toolLimits: { delete: 5, create: 1 }, storedByTool: { delete: 4, create: 0 }, limit: 10 })
+        expect(held.sink.storeLifecycle!(DEL)).toBe('stored')
+        expect(held.sink.storeLifecycle!(DEL)).toBe('tool-limit')
+    })
+
+    test('T6b with the card limit full of field cards a delete is refused by the card limit though its own limit is free', () => {
+        const held = withTools({ limit: 3, storedPending: 3 })
+        expect(held.sink.storeLifecycle!(DEL)).toBe('limit')
+        expect(held.items()).toEqual([])
+    })
+
+    test('T6b a lifecycle card counts toward the card limit of this run', () => {
+        const held = withTools({ limit: 2, toolLimits: { delete: 3, create: 3 } })
+        expect(held.sink.storeLifecycle!(DEL)).toBe('stored')
+        expect(held.sink.storeLifecycle!(CREATE)).toBe('stored')
+        expect(held.sink.storeLifecycle!(DEL)).toBe('limit')
+    })
+
+    test('T10 a create counts the ones stored in an earlier turn and the ones of this run, per tool', () => {
+        expect(withTools({ storedByTool: { delete: 0, create: 1 } }).sink.storeLifecycle!(CREATE)).toBe('tool-limit')
+        const held = withTools()
+        expect(held.sink.storeLifecycle!(CREATE)).toBe('stored')
+        expect(held.sink.storeLifecycle!(CREATE)).toBe('tool-limit')
+        expect(held.sink.storeLifecycle!(DEL)).toBe('stored')
+    })
+
+    test('a revoked or aborted run, a wrong tool, a wrong target kind and an oversized draft are refused', () => {
+        let allowed = true
+        const held = withTools({ allowed: () => allowed })
+        expect(held.sink.storeLifecycle!({ ...DEL, tool: 'iris-propose-character-edit' })).toBe('refused')
+        expect(held.sink.storeLifecycle!({ ...DEL, target: { k: 'new-character' } })).toBe('refused')
+        expect(held.sink.storeLifecycle!({ ...CREATE, target: { k: 'character', id: 'x' } })).toBe('refused')
+        expect(held.sink.storeLifecycle!({ ...CREATE, args: { name: 'x', description: 'y'.repeat(300_000) } })).toBe('size')
+        expect(held.sink.sizeRefused!()).toBe(true)
+        allowed = false
+        expect(held.sink.storeLifecycle!(DEL)).toBe('refused')
+        expect(held.sink.sizeRefused!()).toBe(false)
+        expect(held.items()).toEqual([])
+    })
+
+    test('T14 the generic path stores nothing for a lifecycle tool, whatever the proposal', () => {
+        const held = withTools()
+        expect(held.sink(proposalOf('C'), { tool: 'iris-propose-character-delete', args: {} })).toBe(false)
+        expect(held.sink(proposalOf('C'), { tool: 'iris-propose-character-create', args: { name: 'x' } })).toBe(false)
+        expect(held.items()).toEqual([])
+    })
+
+    test('a sink built without tool limits reads 1 and 0', () => {
+        const held = make()
+        expect(held.sink.storeLifecycle!(DEL)).toBe('stored')
+        expect(held.sink.storeLifecycle!(DEL)).toBe('tool-limit')
+    })
+})
+describe('E6 owned suggestions (settings and persona)', () => {
+    const SETTINGS = { tool: 'iris-propose-settings-edit', target: { k: 'settings' }, args: { temperature: 90 }, fp: 'fp-s' } as const
+    const PERSONA = { tool: 'iris-propose-persona-edit', target: { k: 'persona', id: 'p1' }, args: { note: 'n' }, fp: 'fp-p' } as const
+
+    test('G-T5 the character path stores nothing for an owned tool, whatever the proposal', () => {
+        const held = make()
+        expect(held.sink(proposalOf(), { tool: 'iris-propose-settings-edit', args: { temperature: 90 } })).toBe(false)
+        expect(held.sink(proposalOf(), { tool: 'iris-propose-persona-edit', args: { note: 'n' } })).toBe(false)
+        expect(held.items()).toEqual([])
+    })
+
+    test('an owned draft is stored as given and counts toward the card limit of the run', () => {
+        const held = make({ limit: 2 })
+        expect(held.sink.storeOwned!(SETTINGS)).toBe('stored')
+        expect(held.sink.storeOwned!(PERSONA)).toBe('stored')
+        expect(held.sink.storeOwned!(PERSONA)).toBe('limit')
+        expect(held.items()).toEqual([SETTINGS, PERSONA])
+    })
+
+    test('a revoked or aborted run, a wrong tool, a mismatched target kind, null arguments and an empty fingerprint are refused', () => {
+        let allowed = true
+        const held = make({ allowed: () => allowed })
+        expect(held.sink.storeOwned!({ ...SETTINGS, tool: 'iris-propose-character-edit' })).toBe('refused')
+        expect(held.sink.storeOwned!({ ...SETTINGS, target: { k: 'persona', id: 'p1' } })).toBe('refused')
+        expect(held.sink.storeOwned!({ ...PERSONA, target: { k: 'settings' } })).toBe('refused')
+        expect(held.sink.storeOwned!({ ...PERSONA, target: { k: 'character', id: 'p1' } })).toBe('refused')
+        expect(held.sink.storeOwned!({ ...SETTINGS, fp: '' })).toBe('refused')
+        expect(held.items()).toEqual([])
+        allowed = false
+        expect(held.sink.storeOwned!(SETTINGS)).toBe('refused')
+        expect(held.items()).toEqual([])
+    })
+
+    test('an oversized draft is refused by size and reports it', () => {
+        const held = make()
+        expect(held.sink.storeOwned!({ ...PERSONA, args: { note: 'y'.repeat(300_000) } })).toBe('size')
+        expect(held.sink.sizeRefused!()).toBe(true)
+        expect(held.items()).toEqual([])
     })
 })

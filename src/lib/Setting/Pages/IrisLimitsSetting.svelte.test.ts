@@ -187,3 +187,78 @@ describe('the Iris limits row (T12)', () => {
         expect(h.saveNow).not.toHaveBeenCalled()
     })
 })
+
+describe('E5-T17 the pending delete and create rows', () => {
+    const deleteInput = (root: HTMLElement) => root.querySelector<HTMLInputElement>('[data-testid="iris-delete-limit-input"]')!
+    const createInput = (root: HTMLElement) => root.querySelector<HTMLInputElement>('[data-testid="iris-create-limit-input"]')!
+    const refusal = (root: HTMLElement, name: string) => root.querySelector(`[data-testid="${name}"]`)
+
+    test('both rows show 1 when nothing is saved, with their labels', () => {
+        const root = open()
+        expect(deleteInput(root).value).toBe('1')
+        expect(createInput(root).value).toBe('1')
+        expect(root.textContent).toContain(language.settingsShellInputIrisDeleteLimit)
+        expect(root.textContent).toContain(language.settingsShellInputIrisCreateLimit)
+    })
+
+    test('2 is refused without the switch with the opt-in text; 11 is refused with the range text; the input comes back', () => {
+        const root = open()
+        enter(deleteInput(root), '2')
+        expect(refusal(root, 'iris-delete-limit-refusal')?.textContent).toBe(language.iris.limits.needsOptIn(1))
+        expect(deleteInput(root).value).toBe('1')
+        enter(createInput(root), '11')
+        expect(refusal(root, 'iris-create-limit-refusal')?.textContent).toBe(language.iris.limits.outOfRange(1, 10))
+        expect(createInput(root).value).toBe('1')
+        expect((DBState.db as unknown as { irisPendingDeleteLimit?: unknown }).irisPendingDeleteLimit).toBeUndefined()
+        expect(h.saveNow).not.toHaveBeenCalled()
+    })
+
+    test('with the switch on a valid value is stored and a save is requested; the ceiling follows the switch', () => {
+        DBState.db = { irisHigherLimits: true } as never
+        const root = open()
+        expect(deleteInput(root).max).toBe('10')
+        enter(deleteInput(root), '4')
+        enter(createInput(root), '6')
+        expect((DBState.db as unknown as { irisPendingDeleteLimit?: unknown }).irisPendingDeleteLimit).toBe(4)
+        expect((DBState.db as unknown as { irisPendingCreateLimit?: unknown }).irisPendingCreateLimit).toBe(6)
+        expect(h.saveNow).toHaveBeenCalledTimes(2)
+        DBState.db.irisHigherLimits = false
+        flushSync()
+        expect(deleteInput(root).value).toBe('1')
+        expect(deleteInput(root).max).toBe('1')
+    })
+})
+
+describe('UI2-T10 a refusal is announced and tied to its input', () => {
+    const rows = [
+        { name: 'iris-tool-rounds', bad: '9999', good: '30' },
+        { name: 'iris-card-limit', bad: '9999', good: '4' },
+        { name: 'iris-delete-limit', bad: '99', good: '3' },
+        { name: 'iris-create-limit', bad: '99', good: '3' },
+    ]
+
+    test('a refused input is invalid and described by its refusal text, for all four rows; a valid value clears both', () => {
+        DBState.db = { irisHigherLimits: true } as never
+        const root = open()
+        for (const { name, bad, good } of rows) {
+            const input = root.querySelector<HTMLInputElement>(`[data-testid="${name}-input"]`)!
+            expect(input.getAttribute('aria-invalid'), name).not.toBe('true')
+            expect(input.hasAttribute('aria-describedby'), name).toBe(false)
+
+            enter(input, bad)
+
+            const span = root.querySelector<HTMLElement>(`[data-testid="${name}-refusal"]`)!
+            expect(span, name).not.toBeNull()
+            expect(span.id, name).not.toBe('')
+            expect(input.getAttribute('aria-invalid'), name).toBe('true')
+            expect(input.getAttribute('aria-describedby'), name).toBe(span.id)
+            expect(span.getAttribute('role'), name).toBe('alert')
+
+            enter(input, good)
+
+            expect(root.querySelector(`[data-testid="${name}-refusal"]`), name).toBeNull()
+            expect(input.getAttribute('aria-invalid'), name).not.toBe('true')
+            expect(input.hasAttribute('aria-describedby'), name).toBe(false)
+        }
+    })
+})

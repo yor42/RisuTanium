@@ -3,7 +3,7 @@
  * very arguments object it was given for, and every coded refusal of the native side is tagged as MC-9284 and Q2 say.
  */
 import { describe, expect, test } from 'vitest'
-import { FOLDER_CODES, type FolderCode } from '../folderBackend'
+import { NATIVE_FOLDER_CODES, type FolderCode } from '../folderBackend'
 import { newToolLoop, refusedToolContent, folderMissingToolContent, reportToolStep } from '../../../request/toolLoop'
 import {
     FOLDER_IO_WRITE_TEXT, FOLDER_NOT_ALLOWED_TEXT, FOLDER_WRITE_NAMES, folderArgsJson, folderChangedContent, folderCodeTag, folderSharedCodeContent, folderWriteCodeContent, recordFolderApproval, takeFolderAuthority, type FolderBinding,
@@ -100,7 +100,7 @@ const PRE_GRANT_TAGS: [FolderCode, unknown][] = [
 ]
 const GRANT_TOOL_CODES: FolderCode[] = ['bad-handle', 'grant-expired', 'no-right', 'once-used', 'identity-changed', 'root-revoked', 'sync-folder']
 const PICK_TIME_CODES: FolderCode[] = ['claim-gone', 'overlap', 'not-saved', 'run-limit', 'other-share', 'this-pc', 'wsl-folder', 'profile-share', 'provider-unsupported', 'store-write-failed']
-const GRANT_ERA_CODES = FOLDER_CODES.slice(FOLDER_CODES.indexOf('bad-handle'))
+const GRANT_ERA_CODES = NATIVE_FOLDER_CODES.slice(NATIVE_FOLDER_CODES.indexOf('bad-handle'))
 
 describe('the grant-era codes (D1-3a)', () => {
     test('C1 new_grant_codes_map_to_refusals_not_errors', () => {
@@ -149,6 +149,13 @@ describe('the grant-era codes (D1-3a)', () => {
         for (const [code, tag] of PRE_GRANT_TAGS) {
             expect(folderCodeTag(code), code).toEqual(tag)
         }
-        expect(new Set([...PRE_GRANT_TAGS.map(([code]) => code), ...GRANT_ERA_CODES]).size).toBe(FOLDER_CODES.length)
+        expect(new Set([...PRE_GRANT_TAGS.map(([code]) => code), ...GRANT_ERA_CODES]).size).toBe(NATIVE_FOLDER_CODES.length)
+    })
+})
+
+describe('the Node workspace code', () => {
+    test('workspace-full has its own model text and is a refusal that never counts toward the error cap', () => {
+        expect(folderWriteCodeContent('folder_write', 'workspace-full')).toEqual([{ type: 'text', text: 'The workspace is full (its size or file cap); nothing was written.' }])
+        expect(folderCodeTag('workspace-full')).toEqual({ outcome: 'refused' })
     })
 })

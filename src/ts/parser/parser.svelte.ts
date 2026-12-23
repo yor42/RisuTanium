@@ -36,6 +36,7 @@ import { noteSanitizeMemoImpureSkip, sanitizeMemoLookup, sanitizeMemoStore } fro
 import { applyHiddenImageTheme, hiddenImageColorsFromProvider, hiddenImageSrc, hiddenImageThemeKey, hideCssImageUrls, hideStyleSheetImages, isSpacerImage, type HiddenImageColors } from './hideImages'
 import { cbsCallerOf, noteCbsParse } from '../process/chatPhaseRing'
 import { dateTimeFormat } from './dateTimeFormat'
+import { CbsScanCursor } from './cbsScanCursor'
 import { ensureRenderer, loadedRenderer, rendererFailure, rendererVersion, RendererNotReadyError, type RendererModule } from './rendererChunk.svelte'
 
 /** The loaded renderer stack. Throws before any markup is built when the stack is not loaded. */
@@ -1959,7 +1960,6 @@ export function risuChatParser(da:string, arg:{
         return da
     }
 
-    let pointer = 0;
     let nested:string[] = [""]
     let stackType = new Uint8Array(512)
     let pureModeNest:Map<number,boolean> = new Map()
@@ -2004,41 +2004,42 @@ export function risuChatParser(da:string, arg:{
     }
 
     da = da.replace(/\<(user|char|bot)\>/gi, '{{$1}}')
+    const cursor = new CbsScanCursor(da)
 
     const isPureMode = () => {
         return pureModeNest.size > 0
     }
 
-    while(pointer < da.length){
-        switch(da[pointer]){
+    while(!cursor.done){
+        switch(cursor.char()){
             case '{':{
-                if(da[pointer + 1] !== '{' && da[pointer + 1] !== '#'){
-                    nested[0] += da[pointer]
+                if(cursor.peek() !== '{' && cursor.peek() !== '#'){
+                    nested[0] += cursor.char()
                     break
                 }
-                pointer++
+                cursor.advance()
                 nested.unshift('')
                 stackType[nested.length] = 1
                 break
             }
             case '#':{
                 //legacy if statement, deprecated
-                if(da[pointer + 1] !== '}' || nested.length === 1 || stackType[nested.length] !== 1){
-                    nested[0] += da[pointer]
+                if(cursor.peek() !== '}' || nested.length === 1 || stackType[nested.length] !== 1){
+                    nested[0] += cursor.char()
                     break
                 }
-                pointer++
+                cursor.advance()
                 const dat = nested.shift()
                 const mc = legacyBlockMatcher(dat, matcherObj)
                 nested[0] += mc ?? `{#${dat}#}`
                 break
             }
             case '}':{
-                if(da[pointer + 1] !== '}' || nested.length === 1 || stackType[nested.length] !== 1){
-                    nested[0] += da[pointer]
+                if(cursor.peek() !== '}' || nested.length === 1 || stackType[nested.length] !== 1){
+                    nested[0] += cursor.char()
                     break
                 }
-                pointer++
+                cursor.advance()
                 const dat = nested.shift()
                 if(dat.startsWith('#') || dat.startsWith(':')){
                     if(isPureMode()){
@@ -2098,7 +2099,7 @@ export function risuChatParser(da:string, arg:{
                             for(let i = 0; i < array.length; i++) {
                                 added += matchResult.replaceAll(`{{slot::${sub}}}`, typeof(array[i]) === 'string' ? array[i] as string : JSON.stringify(array[i]))
                             }
-                            da = da.substring(0, pointer + 1) + (blockType.mode === 'keep' ? added : added.trim()) + da.substring(pointer + 1)
+                            cursor.insertAfterCurrent(blockType.mode === 'keep' ? added : added.trim())
                             break
                         }
                         if(blockType.type === 'function'){
@@ -2161,11 +2162,11 @@ export function risuChatParser(da:string, arg:{
                 break
             }
             default:{
-                nested[0] += da[pointer]
+                nested[0] += cursor.char()
                 break
             }
         }
-        pointer++
+        cursor.advance()
     }
     if(commentMode){
         nested = commentLatest

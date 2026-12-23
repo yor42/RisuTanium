@@ -4,6 +4,7 @@ import { parseResponsesUsage } from '../../../usage/usageParse'
 import type { TokenUsage } from '../../../usage/usageTypes'
 import type { StreamResponseChunk } from '../request'
 import { FINISH_REASON_KEY, finishReasonOf } from '../finishReason'
+import { takeSseEvents } from '../../mcp/sseEvents'
 import type { ResponseFunctionCallItem, ResponseItem } from './types'
 
 /** What a Responses API stream is read with besides its bytes: the JSON extraction the request was built with. */
@@ -265,12 +266,9 @@ export function responsesStreamTransform(rule:ResponsesReadRule, io:ResponsesStr
     }
 
     const processBufferedEvents = (controller:TransformStreamDefaultController<StreamResponseChunk>, final = false) => {
-        const events = buffer.split(/\r?\n\r?\n/)
-        buffer = events.pop() ?? ''
-        if(final && buffer.trim()){
-            events.push(buffer)
-            buffer = ''
-        }
+        const taken = takeSseEvents(buffer, final)
+        const events = taken.events
+        buffer = taken.rest
 
         let emitted = false
         for(const rawEvent of events){

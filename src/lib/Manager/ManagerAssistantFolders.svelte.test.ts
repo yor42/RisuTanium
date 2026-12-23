@@ -964,6 +964,241 @@ describe('D-T6b removal_ends_this_reply_and_moves_focus (MC-14243)', () => {
     })
 })
 
+describe('E-T7: the new files per reply control (stage E2, #2677)', () => {
+    const CREATE_RIGHTS: FolderGrantView['rights'] = ['discover', 'read', 'create']
+    /** The control the test reaches for, asserted present first so a missing control fails as a missing control. */
+    const control = (root: ParentNode, testId: string): HTMLInputElement => {
+        const found = byId(root, testId)
+        expect(found, testId).not.toBeNull()
+        return found as HTMLInputElement
+    }
+    const countField = (root: ParentNode) => control(root, 'manager-folder-form-auto-count')
+    const toggle = (root: ParentNode) => control(root, 'manager-folder-form-auto-toggle')
+    const absent = (root: ParentNode, testId: string) => expect(byId(root, testId), testId).toBeNull()
+
+    async function setValue(field: HTMLInputElement, value: string): Promise<void> {
+        field.value = value
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        await settle()
+    }
+
+    test('(G) E-T7a manager_auto_control_only_with_create_session_remember: the control and its statement show only while Create is a chosen right, for Session and Remember alike', async () => {
+        const root = open()
+        await settle()
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+
+        absent(root, 'manager-folder-form-auto-toggle')
+        absent(root, 'manager-folder-form-auto-statement')
+
+        await click(input(root, 'manager-folder-form-right-create'))
+        expect(toggle(root).checked).toBe(false)
+        const statement = byId(root, 'manager-folder-form-auto-statement')!.textContent ?? ''
+        for (const line of [text.autoStatement(20), text.autoLasts, text.autoContinue, text.autoFolders, text.autoUndo(50), text.autoRunnable]) {
+            expect(statement).toContain(line)
+        }
+        absent(root, 'manager-folder-form-auto-count')
+        await click(input(root, 'manager-folder-duration-remembered'))
+        expect(toggle(root)).toBeDefined()
+        expect(Array.from(root.querySelectorAll<HTMLInputElement>('input[type="radio"]')).map((radio) => radio.value)).toEqual(['session', 'remembered'])
+
+        await click(input(root, 'manager-folder-form-right-create'))
+        absent(root, 'manager-folder-form-auto-toggle')
+        absent(root, 'manager-folder-form-auto-statement')
+    })
+
+    test('(G) E-T7b repick_sends_current_auto_and_none_without_create: a re-pick starts from the row\'s count and sends it; without Create nothing is sent', async () => {
+        h.rows = [grant('g1', { canon: 'C:\\docs', label: 'docs', rights: [...CREATE_RIGHTS], auto: { create: 7 } })]
+        const root = open()
+        await settle()
+        h.pickReply = pickOf('C:\\docs', 'docs')
+        await click(withinRow(rowOf(root), 'manager-folder-choose-again'))
+
+        expect(toggle(root).checked).toBe(true)
+        expect(countField(root).value).toBe('7')
+        await give(root)
+        expect(lastCreate().auto).toEqual({ create: 7 })
+
+        h.rows = [grant('g3', { canon: 'C:\\three', label: 'three', rights: [...CREATE_RIGHTS], auto: { create: 7 } })]
+        const second = open()
+        await settle()
+        h.create.mockClear()
+        h.pickReply = pickOf('C:\\three', 'three', 'claim-2')
+        await click(withinRow(rowOf(second), 'manager-folder-choose-again'))
+        await click(input(second, 'manager-folder-form-right-create'))
+        absent(second, 'manager-folder-form-auto-toggle')
+        await give(second)
+        expect('auto' in lastCreate()).toBe(false)
+
+        h.rows = [grant('g2', { canon: 'C:\\plain', label: 'plain', rights: ['discover', 'read'], auto: null })]
+        const third = open()
+        await settle()
+        h.create.mockClear()
+        h.pickReply = pickOf('C:\\plain', 'plain', 'claim-3')
+        await click(withinRow(rowOf(third), 'manager-folder-choose-again'))
+        absent(third, 'manager-folder-form-auto-toggle')
+        await give(third)
+        expect('auto' in lastCreate()).toBe(false)
+    })
+
+    test('(G) E-T7c add_sends_auto_only_when_on_and_in_range: off by default, 20 when turned on, and a count outside 1 to 50 or not whole is refused with nothing sent', async () => {
+        const root = open()
+        await settle()
+        await openAdd(root, pickOf('C:\\docs', 'docs'))
+        await click(input(root, 'manager-folder-form-right-create'))
+
+        await give(root)
+        expect('auto' in lastCreate()).toBe(false)
+
+        await openAdd(root, pickOf('C:\\more', 'more', 'claim-2'))
+        await click(input(root, 'manager-folder-form-right-create'))
+        await click(toggle(root))
+        expect(countField(root).value).toBe('20')
+        h.create.mockClear()
+        for (const bad of ['0', '51', '2.5', '']) {
+            await setValue(countField(root), bad)
+            await give(root)
+            expect(byId(root, 'manager-folder-form-error'), 'error shown for ' + bad).not.toBeNull()
+            expect(byId(root, 'manager-folder-form-error')!.textContent, bad).toBe(text.autoOutOfRange(1, 50))
+        }
+        expect(h.create).not.toHaveBeenCalled()
+
+        await setValue(countField(root), '5')
+        await give(root)
+        expect(lastCreate().auto).toEqual({ create: 5 })
+    })
+
+    describe('(G) E-T7d auto_lower_and_off_use_fresh_row_keep_allowances', () => {
+        const RIGHTS: FolderGrantView['rights'] = ['discover', 'read', 'create', 'modify']
+        const keys = [folderTierAllowanceKey(folderGrantScope('g1')), folderDeleteAllowanceKey(folderGrantScope('g1'))]
+        const meta = (root: ParentNode) => byId(root, 'manager-folder-auto')
+        const live = (loop: ToolLoopState) => keys.map((key) => hasAllowance(loop, key))
+
+        function armedRow(over: Partial<FolderGrantView> = {}): FolderGrantView {
+            return grant('g1', { canon: 'C:\\docs', label: 'docs', rights: [...RIGHTS], auto: { create: 10 }, ...over })
+        }
+
+        beforeEach(() => {
+            // The native stand-in keeps the rights it is sent and applies the allowance as the native narrow does: 0 removes it.
+            h.narrow.mockImplementation(async (id: string, rights: string[], auto?: number) => {
+                h.rows = (h.rows as FolderGrantView[]).map((row) => row.id !== id ? row : {
+                    ...row, rights: rights as FolderGrantView['rights'], auto: auto === undefined ? row.auto : auto === 0 ? null : { create: auto },
+                })
+                return { ok: true, grant: grant(id), kept: h.narrowKept }
+            })
+        })
+
+        test('the row shows its count, and Lower sends the fresh row\'s rights with the new count and ends no reply permission', async () => {
+            h.rows = [armedRow()]
+            const loop = newToolLoop(null)
+            for (const key of keys) grantAllowance(loop, key)
+            const root = open()
+            await settle()
+            await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+            expect(control(root, 'manager-folder-auto').textContent).toBe(text.autoRow(10))
+            expect(control(root, 'manager-folder-auto-hint').textContent).toBe(text.autoRaiseHint)
+            // The list widens the rights after the row was drawn: the narrow must carry the fresh rights.
+            h.rows = [armedRow({ rights: [...RIGHTS, 'move'] })]
+
+            await setValue(control(root, 'manager-folder-auto-count'), '4')
+            await click(control(root, 'manager-folder-auto-lower'))
+
+            expect(h.narrow).toHaveBeenCalledTimes(1)
+            expect(h.narrow).toHaveBeenCalledWith('g1', ['discover', 'read', 'create', 'modify', 'move'], 4)
+            expect(live(loop)).toEqual([true, true])
+            expect(control(root, 'manager-folder-auto').textContent).toBe(text.autoRow(4))
+            expect(byId(root, 'manager-folders-live')!.textContent).toBe(text.announceAutoLowered)
+            expect(byId(root, 'manager-folder-always-line')).toBeNull()
+        })
+
+        test('Turn off sends 0 with the fresh rights, keeps the reply permissions and removes the control', async () => {
+            h.rows = [armedRow()]
+            const loop = newToolLoop(null)
+            for (const key of keys) grantAllowance(loop, key)
+            const root = open()
+            await settle()
+            await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+
+            await click(control(root, 'manager-folder-auto-off'))
+
+            expect(h.narrow).toHaveBeenCalledWith('g1', ['discover', 'read', 'create', 'modify'], 0)
+            expect(live(loop)).toEqual([true, true])
+            expect(meta(root)).toBeNull()
+            expect(byId(root, 'manager-folder-auto-lower')).toBeNull()
+            expect(byId(root, 'manager-folders-live')!.textContent).toBe(text.announceAutoOff)
+        })
+
+        test('a fresh row that is already off, or already at or below the new count, sends nothing', async () => {
+            h.rows = [armedRow()]
+            const root = open()
+            await settle()
+            await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+
+            h.rows = [armedRow({ auto: { create: 3 } })]
+            await setValue(control(root, 'manager-folder-auto-count'), '4')
+            await click(control(root, 'manager-folder-auto-lower'))
+            expect(h.narrow).not.toHaveBeenCalled()
+
+            h.rows = [armedRow({ auto: null })]
+            await click(control(root, 'manager-folder-auto-off'))
+            expect(h.narrow).not.toHaveBeenCalled()
+        })
+
+        test('Turn off and Lower on a row that is not ok yet (a Remembered grant loaded unchecked) still narrow once with the fresh rights', async () => {
+            for (const state of ['unchecked', 'root-missing'] as const) {
+                h.narrow.mockClear()
+                h.rows = [armedRow({ state, duration: 'remembered' })]
+                const root = open()
+                await settle()
+                await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+                expect(control(root, 'manager-folder-auto').textContent, state).toBe(text.autoRow(10))
+
+                h.rows = [armedRow({ state, duration: 'remembered', rights: [...RIGHTS, 'move'] })]
+                await setValue(control(root, 'manager-folder-auto-count'), '4')
+                await click(control(root, 'manager-folder-auto-lower'))
+                expect(h.narrow, state).toHaveBeenCalledTimes(1)
+                expect(h.narrow, state).toHaveBeenLastCalledWith('g1', ['discover', 'read', 'create', 'modify', 'move'], 4)
+
+                await click(control(root, 'manager-folder-auto-off'))
+                expect(h.narrow, state).toHaveBeenCalledTimes(2)
+                expect(h.narrow, state).toHaveBeenLastCalledWith('g1', ['discover', 'read', 'create', 'modify', 'move'], 0)
+            }
+        })
+
+        test('a count that is not a whole number from 1 to the current count is refused with nothing sent', async () => {
+            h.rows = [armedRow()]
+            const root = open()
+            await settle()
+            await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+
+            for (const bad of ['0', '2.5', '', '11']) {
+                await setValue(control(root, 'manager-folder-auto-count'), bad)
+                await click(control(root, 'manager-folder-auto-lower'))
+                expect(byId(root, 'manager-folders-notice')!.textContent, bad).toBe(text.autoOutOfRange(1, 10))
+            }
+            expect(h.narrow).not.toHaveBeenCalled()
+        })
+
+        test('a lower that could not be saved says so; a row with no allowance shows no control', async () => {
+            h.rows = [armedRow()]
+            h.narrowKept = false
+            const root = open()
+            await settle()
+            await click(withinRow(rowOf(root), 'manager-folder-change-access'))
+            await setValue(control(root, 'manager-folder-auto-count'), '4')
+            await click(control(root, 'manager-folder-auto-lower'))
+            expect(byId(root, 'manager-folders-notice')!.textContent).toBe(text.narrowedNotKept)
+
+            h.rows = [armedRow({ auto: null })]
+            const plain = open()
+            await settle()
+            await click(withinRow(rowOf(plain), 'manager-folder-change-access'))
+            expect(byId(plain, 'manager-folder-auto')).toBeNull()
+            expect(byId(plain, 'manager-folder-auto-lower')).toBeNull()
+            expect(byId(plain, 'manager-folder-auto-off')).toBeNull()
+        })
+    })
+})
+
 describe('B-T6 (section): off the desktop app the section is absent', () => {
     test('section_hidden_off_desktop: no node renders and no list or pick call is made', async () => {
         h.available = false

@@ -5,6 +5,8 @@ import type { ToolLoopState } from '../request/toolLoop'
 import { irisIdNamesTarget, irisTargetOf, registerIrisCharacterLookup, resolveIrisTargetCharacter } from '../../iris/irisTarget'
 import { irisSkillIndex, readIrisSkill } from '../../iris/irisSkills'
 import { irisProposalSinkOf, irisSinkRefusalText } from '../../iris/irisProposalSink'
+import { callLifecycleTool, CREATE_TOOL, DELETE_TOOL, IRIS_PROPOSE_CREATE_TOOL, IRIS_PROPOSE_DELETE_TOOL, isIrisLifecycleTool } from '../../iris/irisLifecycleTools'
+import { callOwnedTool, IRIS_PROPOSE_PERSONA_TOOL, IRIS_PROPOSE_SETTINGS_TOOL, isIrisOwnedTool, PERSONA_TOOL, SETTINGS_TOOL } from '../../iris/irisOwnedTools'
 import { callIrisListTool, IRIS_LIST_PROPOSE_TOOLS, IRIS_READ_LORE_TOOL, irisListToolDefs, isIrisListTool } from '../../iris/irisListTools'
 import { IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_TRIGGERS_TOOL, PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL, proposeScript, readTriggers } from '../../iris/irisScriptTools'
 import { languageName, notesLanguages } from '../../studio/edit/creatorNotesLanguages'
@@ -117,9 +119,10 @@ export async function irisToolList(withCharacter: boolean): Promise<MCPTool[]> {
     return [...IRIS_READ_TOOLS.flatMap((name) => listed.filter((tool) => tool.name === name).map(boundCopy)), notes, readTriggersTool, propose, ...irisListToolDefs(), proposeScriptTool, skill]
 }
 
-/** The tools a Hybrid app-data run offers beside the app-data reads: the skill tool, the five propose tools and the two fallback reads. */
+/** The tools a Hybrid app-data run offers beside the app-data reads: the skill tool, the five propose tools, the delete and create propose tools, the settings and persona propose tools and the two fallback reads. */
 const HYBRID_TOOL_NAMES: readonly string[] = [
     IRIS_SKILL_TOOL, IRIS_PROPOSE_TOOL, ...IRIS_LIST_PROPOSE_TOOLS, IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_LORE_TOOL, IRIS_READ_TRIGGERS_TOOL,
+    IRIS_PROPOSE_DELETE_TOOL, IRIS_PROPOSE_CREATE_TOOL, IRIS_PROPOSE_SETTINGS_TOOL, IRIS_PROPOSE_PERSONA_TOOL,
 ]
 
 /** Where a Hybrid description sends the model to read what the Iris sheet's risuaccess reads give: the app-data read tool. */
@@ -155,7 +158,7 @@ export function hybridIrisTools(): MCPTool[] {
     return [skill, ...[PROPOSE_TOOL, ...irisListToolDefs(), PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL].map((tool): MCPTool => {
         const copy: MCPTool = JSON.parse(JSON.stringify(tool))
         return { ...copy, description: String(hybridWording(copy.description)), inputSchema: hybridWording(copy.inputSchema) }
-    })]
+    }), ...[DELETE_TOOL, CREATE_TOOL, SETTINGS_TOOL, PERSONA_TOOL].map((tool): MCPTool => JSON.parse(JSON.stringify(tool)))]
 }
 
 function refusal(text: string): RPCToolCallContent[] {
@@ -255,6 +258,18 @@ export class IrisClient extends MCPClientLike {
         const owner = target === null ? null : resolveIrisTargetCharacter(target, ctx)
         if (toolName === IRIS_SKILL_TOOL) {
             return await this.dispatch(toolName, args, ctx)
+        }
+        if (isIrisLifecycleTool(toolName)) {
+            // A delete may name a private character (the card says what it moves), so the private refusal of the reads does not apply.
+            const made = await callLifecycleTool(toolName, args, { loop, sink: irisProposalSinkOf(loop), runOwner: owner, deletable: owners.deletableLookup(loop) })
+            const hide = owners.appDataRedactorFor(owner)
+            return made.map((part) => (part.type === 'text' ? { ...part, text: hide(part.text) } : part))
+        }
+        if (isIrisOwnedTool(toolName)) {
+            // The settings and the personas belong to no character, so the character's private refusal does not apply.
+            const made = await callOwnedTool(toolName, args, { sink: irisProposalSinkOf(loop) })
+            const hide = owners.appDataRedactorFor(owner)
+            return made.map((part) => (part.type === 'text' ? { ...part, text: hide(part.text) } : part))
         }
         if ((toolName === IRIS_READ_LORE_TOOL || toolName === IRIS_READ_TRIGGERS_TOOL) && owner?.license === 'private') {
             return refusal('This character cannot be read from Iris.')

@@ -42,6 +42,18 @@ describe('recentHybridRows', () => {
         expect(ids(recentHybridRows(saved, none))).toEqual(['h1', 'h2'])
     })
 
+    // Regression reproducer (fails on the base, which lists the newer side chats first; passes after).
+    test('T16: side chats are never listed and never use up a row of the limit', () => {
+        const ordinary = Array.from({ length: 6 }, (_, index) => conversation(`o${index}`, 10 + index))
+        const sideChats = [
+            conversation('s1', 100, { sideChatOf: { k: 'general' } }),
+            conversation('s2', 101, { sideChatOf: { k: 'character', id: 'x' } }),
+            conversation('s3', 102, { sideChatOf: { k: 'module', id: 'unreadable' } }),
+        ]
+
+        expect(ids(recentHybridRows([...ordinary, ...sideChats], none))).toEqual(['o5', 'o4', 'o3', 'o2', 'o1'])
+    })
+
     test('lists the newest first by updatedAt, not by createdAt or list order', () => {
         const saved = [
             conversation('old', 10, { createdAt: 900 }),

@@ -1,12 +1,17 @@
 <script lang="ts">
     import { language } from 'src/lang'
+    import { fillLang } from 'src/lang/fill'
     import { getSavedConversation } from 'src/ts/process/utility/conversations/conversationStore'
-    import { readIrisCardShapes, type DecidedIrisItem, type IrisCardsRead } from 'src/ts/process/utility/conversations/irisCards'
+    import { IRIS_DELETE_TOOL, readIrisCardShapes, type DecidedIrisItem, type IrisCardsRead } from 'src/ts/process/utility/conversations/irisCards'
+    import { lifecycleSubjectState } from 'src/ts/iris/irisLifecycleState'
+    import { escapeForApproval } from 'src/ts/process/mcp/risuaccess/writeApproval'
     import type { IrisCardRead } from 'src/ts/iris/irisCardLive'
-    import type { IrisCard } from 'src/ts/iris/irisSession.svelte'
+    import type { IrisCard } from 'src/ts/iris/irisCardView'
     import { changeCharOrAlert } from 'src/ts/characterPick'
     import { DBState, selIdState } from 'src/ts/stores.svelte'
     import IrisProposalCard from 'src/lib/Others/IrisProposalCard.svelte'
+    import IrisLifecycleCard from 'src/lib/Utility/IrisLifecycleCard.svelte'
+    import IrisOwnedCard from 'src/lib/Utility/IrisOwnedCard.svelte'
 
     interface Props {
         /** The saved conversation the assistant turn belongs to. */
@@ -23,7 +28,7 @@
     type Row =
         | { n: number, kind: 'newer' }
         | { n: number, kind: 'decided', text: string }
-        | { n: number, kind: 'pending', read: IrisCardRead, chaId: string, selected: boolean }
+        | { n: number, kind: 'pending', read: IrisCardRead, chaId: string, selected: boolean, tool: string }
 
     let rows = $state.raw<Row[]>([])
     let version = $state(0)
@@ -56,6 +61,12 @@
             rows = [{ n: 0, kind: 'newer' }]
             return
         }
+        // Read synchronously so the effect tracks the library slots a decided create or delete card is about (its live text).
+        for (const shape of found.items) {
+            if (shape.kind === 'decided') {
+                void lifecycleSubjectState(shape.item, DBState.db.characters ?? [])
+            }
+        }
         Promise.all(found.items.map(async (shape): Promise<Row> => {
             if (shape.kind === 'unknown') {
                 return { n: shape.n, kind: 'newer' }
@@ -65,8 +76,11 @@
             }
             const live = await import('src/ts/iris/irisCardLive')
             const read = await live.readIrisCard(conversationId, turnId, shape.n)
-            const holder = live.holderOf(shape.item.target.id)
-            return { n: shape.n, kind: 'pending', read, chaId: shape.item.target.id, selected: holder.kind !== 'gone' && holder.selected }
+            // A lifecycle card carries its own selection (a delete) or has no character (a new one), and a settings or persona card names
+            // none, so only a field card is classified here.
+            const chaId = shape.item.target.k === 'character' ? shape.item.target.id : ''
+            const holder = shape.item.target.k === 'character' && read.kind === 'live' ? live.holderOf(chaId) : null
+            return { n: shape.n, kind: 'pending', read, chaId, selected: read.kind === 'live-delete' ? read.selected : holder !== null && holder.kind !== 'gone' && holder.selected, tool: shape.item.tool }
         })).then((next) => {
             if (current) {
                 rows = next
@@ -127,6 +141,12 @@
         }
     }
 
+    /** The name a store2 stub slot keeps, read live by chaId. */
+    function stubName(chaId: string): string {
+        const slot = (DBState.db.characters ?? []).find((candidate) => candidate?.chaId === chaId)
+        return typeof slot?.name === 'string' ? slot.name : ''
+    }
+
     function stateText(read: IrisCardRead): string {
         switch (read.kind) {
             case 'changed': return language.iris.hybridCardChanged
@@ -139,7 +159,7 @@
 
 {#if rows.length > 0}
     <div class="mt-2 flex flex-col gap-2" role="group" data-part="utility-iris-cards">
-        {#each rows as row (row.kind === 'pending' && row.read.kind === 'live' ? row.read.proposal : `${row.kind}:${row.n}`)}
+        {#each rows as row (row.kind === 'pending' && (row.read.kind === 'live' || row.read.kind === 'live-owned') ? row.read.proposal : `${row.kind}:${row.n}`)}
             {#if row.kind === 'newer'}
                 <p class="rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">{language.iris.hybridCardNewer}</p>
             {:else if row.kind === 'decided'}
@@ -165,8 +185,39 @@
                         >{language.iris.hybridCardOpen}</button>
                     </div>
                 {/if}
+            {:else if row.read.kind === 'live-delete' || row.read.kind === 'live-create'}
+                <IrisLifecycleCard
+                    read={row.read}
+                    busy={busyN === row.n}
+                    applyingAny={busyN !== null}
+                    {running}
+                    onapply={() => { void apply(row.n) }}
+                    ondiscard={() => { void discard(row.n) }}
+                />
+                {#if row.read.kind === 'live-delete' && (!row.read.selected || notOpenN[row.n])}
+                    <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
+                        <span>{language.iris.hybridCardOpenToApply}</span>
+                        <button
+                            class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc bg-darkbutton px-4 text-sm text-textcolor"
+                            data-part="utility-iris-card-open"
+                            onclick={() => { openCharacter(row.chaId) }}
+                        >{language.iris.hybridCardOpen}</button>
+                    </div>
+                {/if}
+            {:else if row.read.kind === 'live-owned'}
+                <IrisOwnedCard
+                    read={row.read}
+                    busy={busyN === row.n}
+                    applyingAny={busyN !== null}
+                    {running}
+                    onapply={() => { void apply(row.n) }}
+                    ondiscard={() => { void discard(row.n) }}
+                />
             {:else if row.read.kind !== 'absent'}
                 <div class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
+                    {#if row.tool === IRIS_DELETE_TOOL && row.read.kind === 'not-resident'}
+                        <span class="w-full font-semibold break-words text-textcolor">{fillLang(language.iris.hybridCardDeleteTitle, { name: escapeForApproval(stubName(row.chaId), { singleLine: true }) })}</span>
+                    {/if}
                     <span>{stateText(row.read)}</span>
                     {#if row.read.kind === 'not-resident'}
                         <button

@@ -409,3 +409,112 @@ describe('E9-T15 a conversation grant never opens a private character to the Iri
         clearConversationGrants('c-t15')
     })
 })
+
+describe('E5 the delete and create tools on an app-data run', () => {
+    function lifecycleRun(target: IrisTarget | null, over: Partial<Parameters<typeof createIrisCardSink>[0]> = {}) {
+        const run = appDataLoop(target)
+        const held = createIrisCardSink({
+            limit: 3, storedPending: 0, toolLimits: { delete: 1, create: 1 }, turnBytesLimit: 262144, signal: run.toolLoop.signal, allowed: () => true, ...over,
+        })
+        registerIrisProposalSink(run.toolLoop, held.sink)
+        return { toolLoop: run.toolLoop, held }
+    }
+    const call = async (toolLoop: ReturnType<typeof appDataLoop>['toolLoop'], tool: string, args: unknown) => textOf(await new IrisClient().callTool(tool, args, { toolLoop }))
+    const DELETE = 'iris-propose-character-delete'
+    const CREATE = 'iris-propose-character-create'
+
+    test('T4 an empty id and the run owner by id or name store a delete of the run owner; the target is the run owner\'s chaId', async () => {
+        for (const args of [{}, { id: '' }, { id: 'cha-a' }, { id: 'Alice' }]) {
+            const { toolLoop, held } = lifecycleRun(irisTargetFromSubject(subjectOf(0)))
+            const text = await call(toolLoop, DELETE, args)
+            expect(text, JSON.stringify(args)).toContain('Shown to the user')
+            expect(held.items()).toMatchObject([{ tool: DELETE, target: { k: 'character', id: 'cha-a' }, args: {} }])
+        }
+    })
+
+    test('T4 an id outside the run\'s scope is refused until it is granted; a twin, trashed, group and hidden run owner are refused', async () => {
+        const { toolLoop, held } = lifecycleRun(irisTargetFromSubject(subjectOf(0)))
+        expect(await call(toolLoop, DELETE, { id: 'cha-b' })).toMatch(/^Error: /)
+        expect(held.items()).toEqual([])
+        const { grantOnce } = await import('../appdata/appDataRun')
+        grantOnce(toolLoop, 'cha-b')
+        expect(await call(toolLoop, DELETE, { id: 'cha-b' })).toContain('Shown to the user')
+        expect(held.items()).toMatchObject([{ target: { k: 'character', id: 'cha-b' } }])
+        for (const [label, characters] of [
+            ['twin', [character('cha-a', 'Alice'), character('cha-a', 'Alice')]],
+            ['trashed', [{ ...character('cha-a', 'Alice'), trashTime: 1 }]],
+            ['group', [{ ...character('cha-a', 'Alice'), type: 'group' }]],
+            ['hidden', [character('§playground', 'Playground')]],
+        ] as const) {
+            install([...characters])
+            const run = lifecycleRun(irisTargetFromSubject(subjectOf(0)))
+            expect(await call(run.toolLoop, DELETE, {}), label).toMatch(/^Error: /)
+            expect(run.held.items(), label).toEqual([])
+        }
+    })
+
+    test('T20 a private run owner and a private character named by id are accepted for a delete', async () => {
+        install([{ ...character('cha-a', 'Alice'), license: 'private' }, { ...character('cha-b', 'Bob'), license: 'private' }])
+        const { toolLoop, held } = lifecycleRun(irisTargetFromSubject(subjectOf(0)))
+        expect(await call(toolLoop, DELETE, {})).toContain('Shown to the user')
+        const { grantOnce } = await import('../appdata/appDataRun')
+        grantOnce(toolLoop, 'cha-b')
+        const second = createIrisCardSink({ limit: 3, storedPending: 0, toolLimits: { delete: 2, create: 1 }, turnBytesLimit: 262144, signal: toolLoop.signal, allowed: () => true })
+        registerIrisProposalSink(toolLoop, second.sink)
+        expect(await call(toolLoop, DELETE, { id: 'cha-b' })).toContain('Shown to the user')
+        expect(held.items()).toHaveLength(1)
+        expect(second.items()).toMatchObject([{ target: { k: 'character', id: 'cha-b' } }])
+    })
+
+    test('a delete with an unknown argument is refused, and the per-tool limit refuses a second one with its own text', async () => {
+        const { toolLoop, held } = lifecycleRun(irisTargetFromSubject(subjectOf(0)))
+        expect(await call(toolLoop, DELETE, { id: '', name: 'x' })).toMatch(/^Error: .*cannot be suggested/)
+        expect(await call(toolLoop, DELETE, {})).toContain('Shown to the user')
+        expect(await call(toolLoop, DELETE, {})).toMatch(/^Error: a delete is already waiting/)
+        expect(held.items()).toHaveLength(1)
+    })
+
+    test('a create is stored as a new-character card with no id, repeats are refused by the create limit, a bad one is refused with its text', async () => {
+        const { toolLoop, held } = lifecycleRun(null)
+        expect(await call(toolLoop, CREATE, { name: 'Mira', description: 'About' })).toContain('Shown to the user')
+        expect(held.items()).toEqual([{ tool: CREATE, target: { k: 'new-character' }, args: { name: 'Mira', description: 'About' }, fp: expect.any(String) }])
+        expect(await call(toolLoop, CREATE, { name: 'Other' })).toMatch(/^Error: a new character is already waiting/)
+        const other = lifecycleRun(null)
+        expect(await call(other.toolLoop, CREATE, { name: '' })).toMatch(/^Error: "name" is required/)
+        expect(await call(other.toolLoop, CREATE, { name: 'x', triggerscript: [] })).toMatch(/^Error: "triggerscript" cannot be suggested/)
+        expect(other.held.items()).toEqual([])
+    })
+
+    test('a sink that stores no lifecycle suggestion refuses, and the sheet loop (not an app-data run) refuses both tools', async () => {
+        const { toolLoop, sink } = appDataLoop(irisTargetFromSubject(subjectOf(0)))
+        expect(await call(toolLoop, CREATE, { name: 'x' })).toMatch(/^Error: /)
+        expect(await call(toolLoop, DELETE, {})).toMatch(/^Error: /)
+        expect(sink).not.toHaveBeenCalled()
+        const sheet = registeredLoop(subjectOf(0))
+        registerIrisProposalSink(sheet.toolLoop, () => true)
+        for (const tool of [CREATE, DELETE]) {
+            expect(textOf(await new IrisClient().callTool(tool, { name: 'x' }, sheet)), tool).toMatch(/^Error: Iris cannot use/)
+        }
+    })
+
+    test('a character name that holds a configured key is redacted in the answer', async () => {
+        install([character('cha-a', `Alice ${SECRET}`)])
+        ;(DBState.db as unknown as { connections: unknown[] }).connections = [{ key: SECRET }]
+        const { toolLoop } = lifecycleRun(irisTargetFromSubject(subjectOf(0)))
+        const text = await call(toolLoop, DELETE, {})
+        expect(text).toContain('Shown to the user')
+        expect(text).not.toContain(SECRET)
+    })
+
+    test('the Hybrid tool list names both tools', async () => {
+        const { hybridIrisTools } = await import('../irisclient')
+        const names = hybridIrisTools().map((tool) => tool.name)
+        expect(names).toContain(DELETE)
+        expect(names).toContain(CREATE)
+        const create = hybridIrisTools().find((tool) => tool.name === CREATE)!
+        const { LORE_VALUE_ARGS } = await import('src/ts/iris/irisListProposal')
+        const properties = (create.inputSchema as { properties: { lorebook: { items: { properties: Record<string, unknown>, additionalProperties: boolean } } } }).properties
+        expect(Object.keys(properties.lorebook.items.properties)).toEqual([...LORE_VALUE_ARGS])
+        expect(properties.lorebook.items.additionalProperties).toBe(false)
+    })
+})

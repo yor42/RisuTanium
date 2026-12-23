@@ -6,6 +6,9 @@ import {
     IRIS_CARD_LIMIT_DEFAULT,
     IRIS_CARD_LIMIT_MAX,
     IRIS_CARD_LIMIT_MIN,
+    IRIS_PENDING_LIMIT_DEFAULT,
+    IRIS_PENDING_LIMIT_MAX,
+    IRIS_PENDING_LIMIT_MIN,
     IRIS_TOOL_ROUNDS_DEFAULT,
     IRIS_TOOL_ROUNDS_MAX,
     IRIS_TOOL_ROUNDS_MIN,
@@ -58,6 +61,28 @@ export function setIrisCardLimit(value: number): SetIrisLimitResult {
         return { ok: false, reason: refusal }
     }
     DBState.db.irisCardLimit = value
+    requestSaveNow()
+    return { ok: true }
+}
+
+/** Stores the pending-delete limit under the same refusals as `setIrisToolRounds`. */
+export function setIrisPendingDeleteLimit(value: number): SetIrisLimitResult {
+    const refusal = refusalOf(value, IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT)
+    if (refusal) {
+        return { ok: false, reason: refusal }
+    }
+    DBState.db.irisPendingDeleteLimit = value
+    requestSaveNow()
+    return { ok: true }
+}
+
+/** Stores the pending-create limit under the same refusals as `setIrisToolRounds`. */
+export function setIrisPendingCreateLimit(value: number): SetIrisLimitResult {
+    const refusal = refusalOf(value, IRIS_PENDING_LIMIT_MIN, IRIS_PENDING_LIMIT_MAX, IRIS_PENDING_LIMIT_DEFAULT)
+    if (refusal) {
+        return { ok: false, reason: refusal }
+    }
+    DBState.db.irisPendingCreateLimit = value
     requestSaveNow()
     return { ok: true }
 }

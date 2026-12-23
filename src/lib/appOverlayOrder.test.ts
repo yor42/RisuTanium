@@ -23,6 +23,16 @@ describe('App overlay order', () => {
         expect(indexOfOnce(/class="overlay-host"/)).toBeGreaterThan(indexOfOnce(/<ChatScreen\s*\/>/))
     })
 
+    // Guard for the side-chat layer: it follows the compact layer inside the first alert scope and precedes the overlay host,
+    // so the alert and task layers stay above it at the same stacking level.
+    test('the side-chat layer mounts after the Quick Chat compact layer and before the overlay host', () => {
+        const compact = indexOfOnce(/loadQuickChatCompact\(\)\s*then/)
+        const sideChat = indexOfOnce(/loadSideChatLayer\(\)\s*then/)
+        const host = indexOfOnce(/class="overlay-host"/)
+        expect(sideChat).toBeGreaterThan(compact)
+        expect(sideChat).toBeLessThan(host)
+    })
+
     test('IrisModal comes after AlertComp inside the overlay host', () => {
         const host = indexOfOnce(/class="overlay-host"/)
         const alert = indexOfOnce(/<AlertComp\s*\/>/)

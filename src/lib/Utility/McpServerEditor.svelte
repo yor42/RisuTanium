@@ -15,7 +15,7 @@
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import TextInput from '../UI/GUI/TextInput.svelte'
-    import { editChange, refusalText, type DraftSlot, type ServerDraft } from './mcpServerRows'
+    import { editChange, libraryOnNodePage, refusalText, type DraftSlot, type ServerDraft } from './mcpServerRows'
 
     interface Props {
         /** The id of the server to edit, or null for a new server. */
@@ -117,6 +117,8 @@
     }
 
     const desktop = $derived(stdioSpawnRefusal() === null)
+    // A Node page reaches servers through its own server: no program servers, no page LAN permission and no sign-in.
+    const nodePage = libraryOnNodePage()
 
     function typedValueOf(row: SlotRow): string | undefined {
         if (row.cleared) {
@@ -175,6 +177,7 @@
         const admission = admitServerUrl(storedUrl, false)
         return admission.ok === false && admission.reason === 'needs-lan'
     })
+    const lanShown = $derived(lanApplies && !nodePage)
     const canSignIn = $derived(
         stored !== null
         && stored.kind === 'http'
@@ -294,7 +297,7 @@
     }
 
     $effect(() => {
-        if (entryId !== null && lanApplies) {
+        if (entryId !== null && lanShown) {
             void refreshLan(entryId, storedUrl)
         }
     })
@@ -350,7 +353,7 @@
                 const admission = admitServerUrl(start.url, false)
                 return admission.ok === false && admission.reason === 'needs-lan'
             })()
-            if (needsLan && !(await getAllowPrivate()) && !(await hasServerLanConsent(start.id, start.url))) {
+            if (!nodePage && needsLan && !(await getAllowPrivate()) && !(await hasServerLanConsent(start.id, start.url))) {
                 const result = await grantServerLanConsent(start.id, escapeBidiControls(start.name), start.url, alertConfirm)
                 const after = storedHttpNow()
                 if (after === null || after.url !== start.url) {
@@ -412,7 +415,7 @@
 
         <div class="flex flex-col gap-1">
             <span id="server-editor-kind-label" class="font-bold">{text.kind}</span>
-            {#if entryId === null}
+            {#if entryId === null && !nodePage}
                 <select
                     class={selectClass}
                     aria-labelledby="server-editor-kind-label"
@@ -529,12 +532,12 @@
             <Button className="min-h-11" styled="outlined" onclick={onclose}>{text.cancel}</Button>
         </div>
 
-        {#if entryId !== null && stored !== null && (canSignIn || hasSignIn || lanApplies)}
+        {#if entryId !== null && stored !== null && (canSignIn || hasSignIn || lanShown)}
             <div class="flex flex-col gap-2 border-t border-darkborderc pt-3" data-testid="server-editor-account">
-                {#if dirty && (canSignIn || lanApplies)}
+                {#if dirty && (canSignIn || lanShown)}
                     <p class="min-w-0 break-words text-sm text-textcolor2" data-testid="server-editor-save-first">{text.saveFirst}</p>
                 {/if}
-                {#if lanApplies}
+                {#if lanShown}
                     <label class="flex min-h-11 flex-wrap items-center gap-2">
                         <input
                             type="checkbox"

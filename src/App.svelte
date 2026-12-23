@@ -47,6 +47,7 @@
     import { coversPage } from './ts/alertEscape';
     import { installAlertFocusReturn } from './ts/alertFocusReturn';
     import { quickChatCompact } from './ts/quickChat/compactController.svelte';
+    import { hideSideChatLayer, sideChatLayer } from './lib/SideChat/sideChatLayerState.svelte';
     import NexusBootScreen from './lib/Nexus/boot/NexusBootScreen.svelte';
     import { createLegacyBootTracker } from './lib/Nexus/boot/bootProgress';
 
@@ -135,6 +136,8 @@
     // The compact layer pulls in the Utility engine, so it loads on the first Quick Chat press. A chunk that cannot load
     // restores the window without minimizing it, so the load error shown next is visible.
     const loadQuickChatCompact = lazySurface(() => import('./lib/QuickChat/QuickChatCompact.svelte'), () => { void quickChatCompact.restore() })
+    // The side-chat layer pulls in the Utility engine, so it loads on the first side-chat entry. A chunk that cannot load hides the layer.
+    const loadSideChatLayer = lazySurface(() => import('./lib/SideChat/SideChatLayer.svelte'), hideSideChatLayer)
     const loadRealmPopUp = lazySurface(() => import('./lib/UI/Realm/RealmPopUp.svelte'), () => showRealmInfoStore.set(null))
     const loadRealmFrame = lazySurface(() => import('./lib/UI/Realm/RealmFrame.svelte'), () => ShowRealmFrameStore.set(''))
     const loadBotpreset = lazySurface(() => import('./lib/Setting/botpreset.svelte'), () => openPresetList.set(false))
@@ -232,8 +235,8 @@
 
 }}>
     <AlertInertScope>
-    <!-- The screen chain goes inert while the Quick Chat compact layer is shown, so nothing underneath takes a key or focus. -->
-    <div style="display: contents" inert={quickChatCompact.view.shown}>
+    <!-- The screen chain goes inert while the Quick Chat compact layer or the side-chat layer is shown, so nothing underneath takes a key or focus. -->
+    <div style="display: contents" inert={quickChatCompact.view.shown || sideChatLayer.shown}>
     {#if !import.meta.env.VITE_RISU_LEGAL_CONFIGURED}
         {#await loadLegal() then m}
             <m.default />
@@ -368,6 +371,11 @@
     {#if quickChatCompact.view.shown}
         {#await loadQuickChatCompact() then compactModule}
             <compactModule.default onclose={() => { void quickChatCompact.dismiss() }} onopenfull={() => { void quickChatCompact.openFull() }} />
+        {:catch}{/await}
+    {/if}
+    {#if sideChatLayer.shown}
+        {#await loadSideChatLayer() then sideChatModule}
+            <sideChatModule.default />
         {:catch}{/await}
     {/if}
     </AlertInertScope>

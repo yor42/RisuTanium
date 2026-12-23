@@ -90,6 +90,10 @@ export interface ToolApprovalView {
     grantFolder?: string
     /** Display only. Set on a Session grant's card that offers "always": the card says that "always" ends with the session. */
     grantSession?: boolean
+    /** Display only. Set on a folder_write card of an armed assistant folder grant that asks although it allows new files without asking: why. */
+    autoReason?: 'exists' | 'runnable' | 'no-undo' | 'spent'
+    /** Display only. Set with `autoReason` `spent`: the allowance per reply that is used up. */
+    autoLimit?: number
 }
 
 /**

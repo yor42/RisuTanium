@@ -1,4 +1,5 @@
 import type { ToolLoopState } from '../process/request/toolLoop'
+import type { IrisCardTarget } from '../process/utility/conversations/irisCards'
 import type { IrisAnyProposal } from './irisProposal'
 
 /**
@@ -8,9 +9,26 @@ import type { IrisAnyProposal } from './irisProposal'
  * stores a suggestion needs it, the sheet's sink ignores it.
  */
 export type IrisProposalOrigin = { tool: string, args: unknown }
+
+/** What a lifecycle suggestion (a delete or a new character) is stored from: the tool, whom it is about and the model's arguments. */
+export type IrisLifecycleDraft = { tool: string, target: IrisCardTarget, args: unknown }
+
+/** How the sink answered a lifecycle suggestion: stored, or why not (the card limit, the tool's own limit, the turn's room). */
+export type IrisLifecycleStored = 'stored' | 'refused' | 'limit' | 'tool-limit' | 'size'
+
+/** What an owned suggestion (the settings, a persona) is stored from: the tool, whom it is about, the model's arguments without the owner and the fingerprint of the facts it was made against. */
+export type IrisOwnedDraft = { tool: string, target: IrisCardTarget, args: unknown, fp: string }
+
+/** How the sink answered an owned suggestion: stored, or why not (the card limit, the turn's room). */
+export type IrisOwnedStored = Exclude<IrisLifecycleStored, 'tool-limit'>
+
 export interface IrisProposalSink {
     (proposal: IrisAnyProposal, origin?: IrisProposalOrigin): boolean
     sizeRefused?: () => boolean
+    /** Stores a lifecycle suggestion; a sink that does not store suggestions has none. */
+    storeLifecycle?: (draft: IrisLifecycleDraft) => IrisLifecycleStored
+    /** Stores an owned suggestion; a sink that does not store suggestions has none. */
+    storeOwned?: (draft: IrisOwnedDraft) => IrisOwnedStored
 }
 
 /** The model-facing refusal text for each way a sink declines a proposal. */

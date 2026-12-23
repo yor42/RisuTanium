@@ -8,7 +8,8 @@ import type { StreamResponseChunk } from './request'
 import type { TokenUsage } from '../../usage/usageTypes'
 
 /**
- * Line syntax of the Gemini stream read: `data:` takes one optional space and a trailing CR is dropped from each line.
+ * Line syntax of the Gemini stream read: `data:` takes one optional space and a trailing CR is dropped from each line. A
+ * line ends at LF, CRLF or a bare CR (see `geminiStreamJoin.test.ts`).
  * The bodies are synthetic Gemini SSE; the CRLF and space-less forms model a proxy that writes them. "guard" tests pass
  * before and after the change (the data is trimmed, so CRLF already worked).
  */

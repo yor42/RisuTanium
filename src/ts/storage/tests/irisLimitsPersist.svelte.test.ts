@@ -28,7 +28,7 @@ vi.mock(import('../../globalApi.svelte'), () => ({
 
 import { DBState } from '../../stores.svelte'
 import { readIrisToolRounds } from '../../iris/irisLimits'
-import { setIrisCardLimit, setIrisToolRounds } from '../../iris/irisLimitsSet'
+import { setIrisCardLimit, setIrisPendingDeleteLimit, setIrisToolRounds } from '../../iris/irisLimitsSet'
 import { assembleDatabase, unitMapSource } from '../store2/codec'
 import { asDatabase, buildSmall, encodeWith, type Obj } from './store2/codecFixtures'
 
@@ -124,6 +124,29 @@ describe('S-I16 the card limit and the switch', () => {
     })
 })
 
+describe('E5-T8c the two pending limits', () => {
+    test('setIrisPendingDeleteLimit marks the page dirty and requests a save', () => {
+        DBState.db = { ...profile(), irisHigherLimits: true } as unknown as Database
+        const markChanged = vi.fn()
+        cleanup = $effect.root(() => {
+            registerDbChangeEffects({ tracker: makeTracker(), markChanged })
+        })
+        flushSync()
+        markChanged.mockClear()
+
+        expect(setIrisPendingDeleteLimit(2)).toEqual({ ok: true })
+        flushSync()
+
+        expect(markChanged.mock.calls.some((call) => call[0] === true)).toBe(true)
+        expect(saves.count).toBe(1)
+        expect(($state.snapshot(DBState.db) as unknown as Obj).irisPendingDeleteLimit).toBe(2)
+    })
+
+    test.each([['irisPendingDeleteLimit', 5], ['irisPendingCreateLimit', 11], ['irisPendingCreateLimit', 'x']])('a stored %s of %j survives the encoder as stored (compatibility guard)', (key, value) => {
+        const back = reloaded(asDatabase({ ...(buildSmall(1) as unknown as Obj), archiveCharacters: false, [key]: value }))
+        expect(back[key]).toBe(value)
+    })
+})
 describe('S-I14 the config unit carries the field verbatim (compatibility guard)', () => {
     test.each([[40], [400], [40.5], [-3], ['x']])('a stored %s survives the encoder and reads back as stored', (value) => {
         const back = reloaded(asDatabase({ ...(buildSmall(1) as unknown as Obj), archiveCharacters: false, irisToolRounds: value }))

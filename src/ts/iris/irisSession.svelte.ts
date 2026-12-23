@@ -21,6 +21,7 @@ import { irisPersonaOf, type IrisPersona } from './irisPersona'
 import { registerIrisProposalSink } from './irisProposalSink'
 import { irisTargetFromSubject, registerIrisTarget, type IrisTarget } from './irisTarget'
 import type { IrisAnyProposal } from './irisProposal'
+import type { IrisCard } from './irisCardView'
 import type { IrisApplyOutcome } from './irisApply'
 import {
     buildIntroDialogue,
@@ -82,16 +83,7 @@ export const irisSession = $state<{
     capRounds: number | null
 }>({ key: null, status: 'loading', lines: [], running: false, applying: false, capped: false, capRounds: null })
 
-/**
- * A suggestion of Iris waiting for, or showing the outcome of, the user's decision. Cards live in memory only: they
- * are never stored, and every end of the conversation view drops them. `proposal` is the frozen object the tool
- * delivered, never copied or proxied, so the card shows exactly what Apply writes.
- */
-export type IrisCard = {
-    proposal: IrisAnyProposal
-    state: 'pending' | 'applying' | 'applied' | 'refused'
-    message: string
-}
+export type { IrisCard }
 
 let cards = $state.raw<readonly IrisCard[]>([])
 
