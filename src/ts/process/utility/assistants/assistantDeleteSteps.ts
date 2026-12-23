@@ -11,6 +11,12 @@ export type AssistantDeleteNote = 'grants-not-saved'
 export interface AssistantDeleteStep {
     key: string
     order: number
+    /**
+     * Awaited before the confirmation text is built, so `describe` can name what a server-side read found. Bounded by the
+     * lifecycle (`ASSISTANT_DELETE_PREPARE_MS`); a rejection, a synchronous throw or a timeout is tolerated and the delete goes on.
+     * It must not write, and what it learned is sealed by `describe`: a prepare that finishes later changes nothing.
+     */
+    prepare?: (id: string) => Promise<void>
     /** One line for the confirmation about what this step removes, or null for none. */
     describe: (view: AssistantView) => string | null
     /** Synchronous: from now on nothing may be started or written under this id. */
@@ -18,6 +24,9 @@ export interface AssistantDeleteStep {
     /** Removes this step's data of the assistant. A throw or a rejection stops the whole delete; a returned note does not. */
     remove: (id: string) => Promise<AssistantDeleteNote | void> | AssistantDeleteNote | void
 }
+
+/** The longest the lifecycle waits for every step's `prepare` together before it builds the confirmation. */
+export const ASSISTANT_DELETE_PREPARE_MS = 5000
 
 const steps: AssistantDeleteStep[] = []
 

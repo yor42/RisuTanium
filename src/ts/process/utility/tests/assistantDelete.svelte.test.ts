@@ -30,7 +30,7 @@ import { DBState } from '../../../stores.svelte'
 import { resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import { assistantAcceptsWork, findAssistant } from '../assistants/assistantModel'
 import {
-    assistantDeleteConfirmText, deleteAssistant, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteInfo, type AssistantDeleteStep,
+    ASSISTANT_DELETE_PREPARE_MS, assistantDeleteConfirmText, deleteAssistant, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteInfo, type AssistantDeleteStep,
 } from '../assistants/assistantLifecycle'
 import { createAssistant, renameAssistant, setDefaultAssistant } from '../assistants/assistantStore'
 import { assistantDeleteStepsInOrder } from '../assistants/assistantDeleteSteps'
@@ -431,5 +431,88 @@ describe('A7: re-entrancy and edits while the steps run', () => {
         answer(true)
         expect(await second).toMatchObject({ ok: false })
         expect(db().utilityAssistants!.map((record) => record.id)).toEqual([other])
+    })
+})
+
+describe('T-LC1 the prepare wait before the confirmation', () => {
+    /** A step with a `prepare`; its calls land in `log`. */
+    function preparing(key: string, order: number, prepare: NonNullable<AssistantDeleteStep['prepare']>): AssistantDeleteStep {
+        return { ...step(key, order), prepare }
+    }
+
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    test('(NR) every prepare is awaited before the confirmation is asked', async () => {
+        const id = make()
+        registerAssistantDeleteStep(preparing('a', 10, async (assistant) => { await Promise.resolve(); log.push(`prepare:a:${assistant}`) }))
+        registerAssistantDeleteStep(preparing('b', 20, async (assistant) => { log.push(`prepare:b:${assistant}`) }))
+
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+
+        expect(log).toContain(`prepare:a:${id}`)
+        expect(log).toContain(`prepare:b:${id}`)
+        expect(log.indexOf('confirm')).toBeGreaterThan(log.indexOf(`prepare:a:${id}`))
+        expect(log.indexOf('confirm')).toBeGreaterThan(log.indexOf(`prepare:b:${id}`))
+    })
+
+    test('(NR) a rejecting prepare is tolerated and the delete goes on', async () => {
+        const id = make()
+        registerAssistantDeleteStep(preparing('a', 10, () => Promise.reject(new Error('read failed'))))
+
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+        expect(findAssistant(id)).toBeUndefined()
+    })
+
+    test('(NR) a prepare that throws synchronously is tolerated and the delete goes on', async () => {
+        const id = make()
+        registerAssistantDeleteStep(preparing('a', 10, () => { throw new Error('sync boom') }))
+
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+        expect(findAssistant(id)).toBeUndefined()
+    })
+
+    test('(NR) a prepare that never settles holds the confirmation for ASSISTANT_DELETE_PREPARE_MS and no longer', async () => {
+        const id = make()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        registerAssistantDeleteStep(preparing('a', 10, () => new Promise<void>(() => { })))
+
+        const pending = deleteAssistant(id, yes)
+        await vi.advanceTimersByTimeAsync(ASSISTANT_DELETE_PREPARE_MS - 1)
+        expect(log).not.toContain('confirm')
+        await vi.advanceTimersByTimeAsync(1)
+        expect(await pending).toEqual({ ok: true })
+        expect(log).toContain('confirm')
+        expect(vi.getTimerCount()).toBe(0)
+    })
+
+    test('(NR) the confirmation describes the assistant as it is after the wait', async () => {
+        const id = make('Before')
+        registerAssistantDeleteStep(preparing('a', 10, async (assistant) => { renameAssistant(assistant, 'After') }))
+        let shown = ''
+
+        await deleteAssistant(id, async (info) => { shown = info.name; return false })
+
+        expect(shown).toBe('After')
+    })
+
+    test('(NR) an assistant that went away during the wait is absent and nothing is asked', async () => {
+        const id = make()
+        registerAssistantDeleteStep(preparing('a', 10, async () => { db().utilityAssistants = [] }))
+
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: false, reason: 'absent' })
+        expect(log).not.toContain('confirm')
+    })
+
+    test('(CG) with no prepare the confirmation is still asked in the same synchronous stretch', async () => {
+        const id = make()
+        registerAssistantDeleteStep(step('a', 10))
+        let asked = false
+
+        const pending = deleteAssistant(id, async () => { asked = true; return false })
+
+        expect(asked).toBe(true)
+        await pending
     })
 })

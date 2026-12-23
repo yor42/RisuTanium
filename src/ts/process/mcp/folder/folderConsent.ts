@@ -5,7 +5,7 @@ import { isAndroidTransport, isDesktopTransport } from '../../../storage/tauriBy
 import type { KeptSealedClear, KeptSealedOptions, ToolGrantsClear } from '../toolGrants'
 import { nodeWorkspaceCanon, nodeWorkspaceScopeKey, parseNodeWorkspaceScope } from '../../utility/nodeWorkspace/nodeWorkspaceAddress'
 import { createFolderBackend, type FolderCode, type FolderPick, type FolderResult } from './folderBackend'
-import { nodeWorkspaceAvailable, readBoundWorkspaceIds } from './folderBackendNode'
+import { nodeFolderPage, nodeWorkspaceAvailable, readBoundWorkspaceIds } from './folderBackendNode'
 import { revokeAllFolderGrants, sealFolderGrants } from './folderGrants'
 import { countedShareOf } from './folderShare'
 
@@ -711,6 +711,10 @@ export function takeFolderConsentNotice(): boolean {
  * the clear removed a binding. That is read from the byte store before any native call or write, never from the memo, which
  * another page may have outdated; a store this page could not read counts as removed, because the write replaces it. A
  * native root without a binding is not counted: a folder op needs both, so it granted nothing.
+ *
+ * On a Node-served page the empty file is followed by the server's own clear: every workspace folder switch goes off (the
+ * folders and their files stay), and a switch that was on counts as removed. A server that fails or answers without a count
+ * fails the clear like a failed write.
  */
 export async function clearFolderConsentForRestore(): Promise<ToolGrantsClear>
 export async function clearFolderConsentForRestore(options: KeptSealedOptions): Promise<KeptSealedClear>
@@ -755,6 +759,16 @@ export async function clearFolderConsentForRestore(options?: KeptSealedOptions):
             await store.write(FOLDER_CONSENT_KEY, encodeBindings(emptyMap()), 'unconditional')
             state.bindings = emptyMap()
             state.mode = 'loaded'
+            // A Node page also switches off every workspace folder on the server. It is keyed on the page alone, never on page
+            // mode, caps or availability: the start-up restore runs before store2, and a failed caps read must not skip it.
+            if (nodeFolderPage()) {
+                const { clearWorkspaceSwitchesForRestore } = await import('../../utility/nodeWorkspace/nodeWorkspace')
+                const cleared = await clearWorkspaceSwitchesForRestore()
+                if (cleared.ok === false) {
+                    return failed(cleared.detail)
+                }
+                removed = removed || cleared.off > 0
+            }
             return keepSealed ? { ok: true, release, removed } : { ok: true, release }
         } catch (error) {
             console.error('Folder: Failed to clear the folder bindings:', error)

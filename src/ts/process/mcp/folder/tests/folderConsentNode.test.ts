@@ -28,6 +28,8 @@ const SCOPE_Y = `assistant:${Y}`
 let store: MemoryByteStore
 let bound: () => Response | Promise<Response>
 let bytesAsked = 0
+// The `restore-clear` requests; kept apart so `bytesAsked` still means "`fs/bound` was asked".
+let restoreClears = 0
 
 function json(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body), { status })
@@ -41,11 +43,16 @@ beforeEach(() => {
     setPageStorageMode({ kind: 'store2' })
     Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
     bytesAsked = 0
+    restoreClears = 0
     bound = () => json({ ok: true, on: [X], epochs: { [X]: 'not-even-hex' } })
     setNodeFolderSourceForTests({
         origin: 'http://h',
         authHeader: async () => 't',
         fetch: async (url) => {
+            if (url === 'http://h/api/workspace/restore-clear') {
+                restoreClears++
+                return json({ ok: true, off: 0 })
+            }
             bytesAsked++
             expect(url).toBe('http://h/api/workspace/fs/bound')
             return await bound()
@@ -126,6 +133,7 @@ describe('the seal and the stored bindings', () => {
         expect(await getFolderConsent(SCOPE_X)).toBeNull()
         expect(await listFolderBindings()).toEqual([])
         expect(bytesAsked).toBe(0)
+        expect(restoreClears).toBe(1)
     })
 
     test('a seal that lands while the server answers still wins', async () => {

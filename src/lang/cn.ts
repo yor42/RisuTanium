@@ -5739,7 +5739,7 @@ export const languageChinese = {
     "rtbRestoreInstalling": "正在载入备份...",
     "rtbRestoreCopiedKept": "备份中的部分图片或聊天媒体可能已被添加或替换。它们会保留在此设备上，再次恢复同一备份时会跳过已存在的内容。",
     "toolGrantsClearFailed": (detail: string) => `备份未恢复。工作区工具已保存的“始终允许”批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区才会再次询问。您当前的其他数据未做任何更改。提醒和计划运行已先行关闭，在您于“设置”中重新开启之前会保持关闭。您可以重试。`,
-    "restoreFolderClearFailed": (detail: string) => `备份未恢复。工作区的文件夹关联无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区才不会关联到此设备上的文件夹。工作区工具和工作区服务器程序已保存的“始终允许”批准已被清除，已关联的文件夹可能需要重新选择。您当前的其他数据未做任何更改。提醒和计划运行已先行关闭，在您于“设置”中重新开启之前会保持关闭。您可以重试。`,
+    "restoreFolderClearFailed": (detail: string) => `备份未恢复。工作区的文件夹关联（在自托管服务器上还包括其工作区文件夹开关）无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区才无法访问此设备或服务器上的文件夹。工作区工具和工作区服务器程序已保存的“始终允许”批准已被清除，文件夹可能需要重新选择或重新开启。您当前的其他数据未做任何更改。提醒和计划运行已先行关闭，在您于“设置”中重新开启之前会保持关闭。您可以重试。`,
     "restoreGrantHistoryClearFailed": (detail: string) => `备份未恢复。助手文件夹的撤销和日志历史无法清除（${detail}），而恢复必须先清除它，这样此前通过文件夹访问所做的更改在恢复后就无法再被撤销。该历史可能已被部分移除。工作区工具和工作区服务器程序已保存的“始终允许”批准已被清除，工作区的文件夹关联和助手的文件夹访问权限也已被清除，因此可能需要重新选择文件夹。您当前的其他数据未做任何更改。提醒和计划运行已先行关闭，在您于“设置”中重新开启之前会保持关闭。您可以重试；如果该历史由更新版本的 RisuTanium 保存，请先更新应用。`,
     "restoreScriptsClearFailed": (detail: string) => `备份未恢复。此设备上的脚本批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的脚本才会在运行前再次需要批准。工作区工具和工作区服务器程序已保存的“始终允许”批准已被清除，工作区的文件夹关联、助手的文件夹访问权限及其撤销和日志历史也已被清除，因此文件夹可能需要重新选择。您当前的其他数据未做任何更改。提醒和计划运行已先行关闭，在您于“设置”中重新开启之前会保持关闭。您可以重试。`,
     "restoreSchedulesClearFailed": (detail: string) => `未恢复任何内容。此设备上的提醒和计划运行无法先行关闭（${detail}）。您当前的数据未做任何更改。您可以重试。`,
@@ -6488,6 +6488,7 @@ export const languageChinese = {
         "assistantDeleteHistory": (count: number) => `其 ${count} 个对话会保留，但变为只读。`,
         "assistantDeleteRunning": "正在进行的回复将被停止。",
         "assistantDeleteMemoryLine": (count: number | null) => count === null ? "其记忆笔记也将被删除。" : `其 ${count} 条记忆笔记也将被删除。`,
+        "assistantDeleteWorkspaceLine": (count: number | null) => count === null ? "其在此服务器上的工作区文件夹及其中所有文件也将被删除。" : count === 0 ? "其在此服务器上的空工作区文件夹也将被删除。" : count === 1 ? "其在此服务器上的工作区文件夹及其 1 个文件也将被删除。" : `其在此服务器上的工作区文件夹及其 ${count} 个文件也将被删除。`,
         "unsavedWhy": {
             "declined": "您选择了不删除最早保存的对话，因此此对话未保存。下次发送消息时会再次询问。",
             "tooManyPages": "已保存列表中没有空间容纳更多对话，因此此对话未保存。",
@@ -6766,6 +6767,20 @@ export const languageChinese = {
             "assistantDefaultLabel": "默认助手",
             "assistantReadsAppData": "读取应用数据",
             "assistantReadsAppDataHelp": "允许此助手读取当前打开的角色及其附加的模块和聊天记录、你的预设和人设、少量设置，以及你所有角色和模块的名称。读取其他角色或私密角色之前会先询问。此外它还可以对当前打开的角色、你的设置、人设、模块或预设提出修改建议，也可以建议新建角色或将角色移至回收站，每一项都由你自行应用。读取的内容会发送给其模型。",
+            "nodeWorkspaceSwitch": "此服务器上的工作区文件夹",
+            "nodeWorkspaceHelp": "为此助手提供其在此服务器上的专属文件夹，用于读取和修改文件。关闭后将结束其文件访问，文件会保留。撤销副本由此服务器上的所有助手和计划运行共用，最旧的会最先被移除，因此较早的更改可能无法撤销。",
+            "nodeWorkspaceExisting": (count: number | null) => count === null ? "该文件夹中可能已有文件。开启后，助手可以读取和修改这些文件。" : count === 1 ? "该文件夹中已有 1 个文件。开启后，助手可以读取和修改该文件。" : `该文件夹中已有 ${count} 个文件。开启后，助手可以读取和修改这些文件。`,
+            "nodeWorkspaceSwitchFailed": "无法更改工作区文件夹设置。请重试。",
+            "nodeWorkspaceServerRefused": "服务器目前无法使用其工作区文件夹。请检查服务器的工作区设置。",
+            "nodeWorkspaceReadFailed": "无法加载工作区文件夹设置。",
+            "orphanWorkspacesTitle": "没有助手的工作区文件夹",
+            "orphanWorkspacesHint": "在服务器上手动移除之前，它们会一直保留在服务器上。",
+            "orphanWorkspaceSize": (files: number | null, bytes: number | null) => {
+                if (files === null) return '大小未知'
+                const size = bytes === null ? '大小未知' : bytes < 0.1 * 1024 * 1024 ? '不到 0.1 MiB' : `约 ${(bytes / (1024 * 1024)).toFixed(1)} MiB`
+                return `${files === 1 ? '1 个文件' : `${files} 个文件`}，${size}`
+            },
+            "orphanWorkspaceUnknown": "不是工作区文件夹",
             "assistantPersonaHelp": "仅在混合模式中使用，会替代预设的人设。留空则使用预设的人设。内容按原样发送，{{user}}、{{char}} 等宏不会被替换。",
             "assistantBuiltinMark": "内置",
             "assistantPersonaHelpBuiltin": "仅在混合模式中使用。留空则使用 Iris 的内置人设。内容按原样发送，{{user}}、{{char}} 等宏不会被替换。",

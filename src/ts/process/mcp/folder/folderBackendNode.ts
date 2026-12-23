@@ -18,6 +18,7 @@ const WRITE_ARGS_HEADER = 'x-risu-folder-args'
 const UNSUPPORTED: FolderFailure = { ok: false, code: 'folder-unsupported' }
 const INVALID: FolderFailure = { ok: false, code: 'invalid' }
 const IO_FAILURE: FolderFailure = { ok: false, code: 'io' }
+const NOT_CONSENTED: FolderFailure = { ok: false, code: 'not-consented' }
 
 /** Where the Node backend sends its requests; the defaults are the page's own origin, `fetch` and auth. */
 export type NodeFolderSource = {
@@ -31,6 +32,7 @@ let testSource: NodeFolderSource | undefined
 /** Test seam: the source of every Node backend made without its own deps, and of `readBoundWorkspaceIds`. */
 export function setNodeFolderSourceForTests(source?: NodeFolderSource): void {
     testSource = source
+    heldWorkspaces.clear()
 }
 
 /** Whether this page is served by the Node server and is not a Tauri shell. */
@@ -70,6 +72,40 @@ async function post(deps: NodeFolderSource | undefined, route: string, body: Bod
     }
 }
 
+/**
+ * One request to a `/api/workspace/...` route outside `fs/*` (the switch, the list, the delete, the restore clear), with the
+ * page's auth; null when it failed in transit. `response` is the raw answer, read by the caller.
+ */
+export async function nodeWorkspaceRequest(method: 'GET' | 'PUT' | 'DELETE' | 'POST', path: string, body?: unknown, deps?: NodeFolderSource): Promise<{ status: number, response: Response } | null> {
+    const source = sourceOf(deps)
+    try {
+        const auth = await (source.authHeader ?? (async () => (await import('src/ts/storage/nodeStorage')).nodeServerAuthHeader()))()
+        const doFetch = source.fetch ?? ((url, init) => globalThis.fetch(url, init))
+        const headers: Record<string, string> = { 'risu-auth': auth }
+        if (body !== undefined) {
+            headers['content-type'] = 'application/json'
+        }
+        const response = await doFetch(`${source.origin ?? ''}/api/workspace${path}`, { method, cache: 'no-store', headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+        return { status: response.status, response }
+    } catch {
+        return null
+    }
+}
+
+// The ids whose assistant is being deleted with its folder: a folder op under such an id answers `not-consented` without a
+// request, so nothing writes into a folder the delete is about to remove. Page-local; released when the delete ends.
+const heldWorkspaces = new Set<string>()
+
+/** From now on every folder op of this assistant's workspace on this page answers `not-consented`. */
+export function holdNodeWorkspace(id: string): void {
+    heldWorkspaces.add(id)
+}
+
+/** Ends `holdNodeWorkspace`. */
+export function releaseNodeWorkspace(id: string): void {
+    heldWorkspaces.delete(id)
+}
+
 async function jsonOf(wire: Wire): Promise<unknown> {
     try {
         return await wire.response.json()
@@ -92,7 +128,11 @@ function rootOf(at: string | FolderAddress): { root: string } | FolderFailure {
     if ('handle' in address) {
         return UNSUPPORTED
     }
-    return parseNodeWorkspaceCanon(address.root) === null ? INVALID : { root: address.root }
+    const id = parseNodeWorkspaceCanon(address.root)
+    if (id === null) {
+        return INVALID
+    }
+    return heldWorkspaces.has(id) ? NOT_CONSENTED : { root: address.root }
 }
 
 export function createNodeFolderBackend(deps?: NodeFolderSource): FolderBackend {
