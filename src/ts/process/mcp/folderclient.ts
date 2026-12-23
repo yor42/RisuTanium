@@ -2,14 +2,15 @@ import { language } from "src/lang";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import type { RunSubject } from "../chatOrigin";
-import { denyListedToolContent, folderPolicyWorkspaceIdOf, refusedToolContent, tagStepResult, type StepTag, type ToolLoopState, type ToolStepUndo } from "../request/toolLoop";
+import { denyListedToolContent, folderPolicyWorkspaceIdOf, refusedToolContent, tagStepResult, type StepTag, type ToolLoopGrantEntry, type ToolLoopState, type ToolStepUndo } from "../request/toolLoop";
 import { decodeWorkspaceBytes } from "../utility/workspace/textGuard";
 import { filterDeniedPaths, getWorkspacePolicyView, type WorkspacePolicyView } from "../utility/workspace/workspacePolicy";
 import { createFolderBackend, type FolderCode, type FolderListEntry, type FolderWalkEntry } from "./folder/folderBackend";
+import { haltAutoCreate } from "./folder/folderAutoCreate";
 import { floorRefuses } from "./folder/folderFloor";
 import type { JournaledWriteResult } from "./folder/folderUndo";
 import {
-    FOLDER_COPY_FAILED_TEXT, FOLDER_GRANT_ARG, FOLDER_UNKNOWN_TEXT, FOLDER_UNVERIFIABLE_WRITE_TEXT, FOLDER_UNVERIFIED_TEXT, FOLDER_UNVERIFIED_UNDO_TEXT, FOLDER_WRITE_NAMES, folderAddressOf, folderArgString, folderArgsJson, folderChangedKey,
+    FOLDER_AUTO_CREATE_REFUSED_TEXT, FOLDER_COPY_FAILED_TEXT, FOLDER_GRANT_ARG, FOLDER_UNKNOWN_TEXT, FOLDER_UNVERIFIABLE_WRITE_TEXT, FOLDER_UNVERIFIED_TEXT, FOLDER_UNVERIFIED_UNDO_TEXT, FOLDER_WRITE_NAMES, folderAddressOf, folderArgString, folderArgsJson, folderChangedKey,
     folderCodeTag, folderPathArg, folderPlainContent, folderSharedCodeContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, folderWriteRightOf,
     noteFolderChanged, takeFolderAuthority, type FolderBinding, type FolderTarget,
 } from "./folder/folderApproval";
@@ -481,6 +482,15 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
             return refused();
         }
     }
+    // An automatic create is honoured only for a new file of a grant that is not Once, armed at `run_open`, with an Undo copy
+    // kept; anything else carrying the mark is a binding the gate would never build and is refused before any native call.
+    let autoEntry: ToolLoopGrantEntry | null = null;
+    if (binding.auto === true) {
+        if (target.kind !== 'grant' || binding.op !== 'create' || binding.undo !== 'keep' || target.entry.duration === 'once' || (target.entry.auto ?? 0) <= 0) {
+            return refused();
+        }
+        autoEntry = target.entry;
+    }
     try {
         const { folderGrantWrite, folderRootKey, journaledWrite } = await import("./folder/folderUndo");
         if (target.kind === 'root' && binding.rootKey !== await folderRootKey(target.folder.canon)) {
@@ -521,6 +531,7 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
                 undo: binding.undo,
                 signal,
                 holds: () => folderGrantSubjectHolds(entry.sub),
+                ...(autoEntry === null ? {} : { auto: true as const }),
             });
         }
         if (result.ok === true) {
@@ -540,6 +551,12 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
         }
         switch (result.kind) {
             case 'code':
+                if (autoEntry !== null && result.code === 'invalid') {
+                    // The native count or rules disagree with the page's mirror: nothing was written, the entry asks for the rest
+                    // of the reply (MC-15510), and the refusal is not an error of the call.
+                    haltAutoCreate(autoEntry);
+                    return tagStepResult(folderPlainContent(FOLDER_AUTO_CREATE_REFUSED_TEXT), { outcome: 'refused' });
+                }
                 if (result.code === 'changed') {
                     noteFolderChanged(toolLoop, folderChangedKey(target, binding.rels[0]));
                 }

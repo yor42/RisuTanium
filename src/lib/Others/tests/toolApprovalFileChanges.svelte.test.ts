@@ -82,6 +82,34 @@ describe('T18 the folder card', () => {
     })
 })
 
+describe('E-T6c card_reason_line_per_variant: the line of a new-file card that asks under an armed assistant folder', () => {
+    const line = (root: HTMLElement) => root.querySelector('[data-tool-approval-auto-reason]')
+
+    test.each([
+        ['exists', {}, language.toolApprovalAutoCreateExists],
+        ['runnable', {}, language.toolApprovalAutoCreateRunnable],
+        ['no-undo', {}, language.toolApprovalAutoCreateNoUndo],
+        ['spent', { autoLimit: 2 }, language.toolApprovalAutoCreateSpent(2)],
+    ] as const)('(NR) %s shows its one sentence as a note after the Undo line', (reason, extra, expected) => {
+        const root = open(viewOf({ grantFolder: 'Notes', autoReason: reason, ...extra }))
+
+        expect(line(root)?.textContent).toBe(expected)
+        expect(line(root)?.getAttribute('role')).toBe('note')
+        const undo = root.querySelector('[data-tool-approval-folder-undo]')
+        expect(undo?.nextElementSibling).toBe(line(root))
+    })
+
+    test('(NR) the spent line names the allowance in the singular and the plural', () => {
+        expect(language.toolApprovalAutoCreateSpent(1)).toContain('1 allowance ')
+        expect(language.toolApprovalAutoCreateSpent(3)).toContain('3 allowances ')
+    })
+
+    test('(CG) a card with no reason, or a spent reason without its limit, shows no line', () => {
+        expect(line(open(viewOf({ grantFolder: 'Notes' })))).toBeNull()
+        expect(line(open(viewOf({ grantFolder: 'Notes', autoReason: 'spent' })))).toBeNull()
+    })
+})
+
 describe('D-T9 grant_card_names_alias_and_assistant: the file-changes card of an assistant folder grant', () => {
     const offering = { offerRun: true, runClass: 'folder-write' as const, offerAlways: true, changeLimit: 12 }
 

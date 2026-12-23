@@ -9,8 +9,9 @@ import type { TokenUsage } from '../../../usage/usageTypes'
 
 /**
  * Line syntax of the chat stream read: `data:` takes one optional space after it, and one trailing CR is dropped from each
- * LF-split line. LF stays the only commit point. The bodies are synthetic SSE in the chat-completion wire format; the CRLF
- * and space-less forms model a proxy that writes them. Tests marked "guard" pass before and after the change.
+ * line. A line ends at LF, CRLF or a bare CR (see `chatStreamJoin.test.ts`). The bodies are synthetic SSE in the
+ * chat-completion wire format; the CRLF and space-less forms model a proxy that writes them. Tests marked "guard" pass
+ * before and after the change.
  */
 
 const encoder = new TextEncoder()
