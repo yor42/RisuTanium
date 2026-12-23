@@ -77,6 +77,14 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
   })) as typeof window.matchMedia
 }
 
+// Node 25+ ships its own `localStorage` global. Without `--localstorage-file` it reads as undefined (with a warning), and
+// that getter shadows the one happy-dom would install, so modules that read `localStorage` at import time throw. Give the
+// test page happy-dom's own storage whenever the host leaves the global empty; a host that provides one is left alone.
+if (typeof globalThis.localStorage === 'undefined') {
+  const { Window } = await import('happy-dom')
+  Object.defineProperty(globalThis, 'localStorage', { value: new Window().localStorage, configurable: true, writable: true })
+}
+
 vi.stubGlobal('safeStructuredClone', (v: unknown) => JSON.parse(JSON.stringify(v)))
 
 // Locale tables are lazy chunks in the app; tests call the synchronous `changeLanguage`, so every table is loaded

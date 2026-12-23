@@ -125,8 +125,9 @@ describe('R-b6: copy on every write of a shared container', () => {
     })
 
     test('a container that cannot be copied as plain data is refused before anything is assigned', () => {
-        const container: Record<string, unknown> = { order: [], only: [], ignore: [] }
-        container.self = container
+        // A bigint is the codec's plain-data refusal that costs nothing. A cyclic object is refused too, but through the reactive
+        // root every read of its back-reference is a new proxy, so the cycle is only found when the stack overflows (tens of seconds).
+        const container: Record<string, unknown> = { order: [], only: [], ignore: [], wide: 1n }
         slotBag(1).openrouterProvider = container
         const batch: WriteOp[] = [{ op: 'set', path: 'presetMainPrompt', value: { had: true, value: 'changed' } }, setList(ORDER, ['z'])]
         expect(presetAdapter.write(ids[1], batch)).toBe(false)
