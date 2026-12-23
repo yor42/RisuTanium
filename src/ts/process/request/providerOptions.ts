@@ -88,5 +88,27 @@ export function openAIPromptCacheKey(url: string, origin: { chaId: string, chatI
     } catch {
         return undefined
     }
-    return `risu-${origin.chaId}-${origin.chatId}`
+    const key = `risu-${origin.chaId}-${origin.chatId}`
+    return key.length <= promptCacheKeyMaxLength ? key : `risu-${stableHash(`${origin.chaId}
+${origin.chatId}`)}`
+}
+
+/** Upstream caps this key at 64 characters; OpenAI's docs state no limit, so a longer key is shortened rather than risk a rejected request. */
+const promptCacheKeyMaxLength = 64
+
+/** Two cyrb53 passes with different seeds: 28 hex characters, deterministic, so one chat always maps to one key. */
+function stableHash(text: string): string {
+    const pass = (seed: number): string => {
+        let h1 = 0xdeadbeef ^ seed
+        let h2 = 0x41c6ce57 ^ seed
+        for (let i = 0; i < text.length; i++) {
+            const ch = text.charCodeAt(i)
+            h1 = Math.imul(h1 ^ ch, 2654435761)
+            h2 = Math.imul(h2 ^ ch, 1597334677)
+        }
+        h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+        h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+        return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0')
+    }
+    return pass(0) + pass(1)
 }
