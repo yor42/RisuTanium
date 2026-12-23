@@ -14,6 +14,7 @@ import { classifyRegexList, classifyRegexRow, REGEX_STAGES } from '../studio/edi
 import { regexProblems } from '../studio/edit/regexCheck'
 import { regexTwinCount } from '../studio/edit/regexListOps'
 import { canonicalJson } from '../studio/history/objectListOps'
+import type { LiveReader } from '../studio/history/historyModel'
 import { splitLoreKeys } from '../process/loreKeys'
 import { loreReadName, regexReadName } from './irisReadNames'
 import { escapeForApproval, clipMiddle } from '../process/mcp/risuaccess/writeApproval'
@@ -622,8 +623,18 @@ function isDest(value: Dest | Refusal): value is Dest {
     return 'into' in value
 }
 
+/** What a list proposal records of the holder it was read from: the Iris bucket, the chaId and the name the card shows. */
+export type ListHolderBase = { key: string, chaId: string, characterName: string }
+
+function baseOf(owner: character): ListHolderBase {
+    return { key: irisBucketKey(owner), chaId: owner.chaId, characterName: owner.name }
+}
+
 function loreSnapshot(owner: character, parsed: readonly ParsedLoreChange[]): { ok: true, proposal: IrisLoreProposal } | Refusal {
-    const reader = createLiveReader({ character: owner, chat: null })
+    return loreSnapshotOn(createLiveReader({ character: owner, chat: null }), baseOf(owner), parsed)
+}
+
+function loreSnapshotOn(reader: LiveReader, base: ListHolderBase, parsed: readonly ParsedLoreChange[]): { ok: true, proposal: IrisLoreProposal } | Refusal {
     const rows = reader.objList?.('lore') ?? null
     if (rows === null || !Array.isArray(rows)) {
         return refuse('The lorebook of this character cannot be read now.')
@@ -815,7 +826,7 @@ function loreSnapshot(owner: character, parsed: readonly ParsedLoreChange[]): { 
     const links = mergeLinks(parts)
     return {
         ok: true,
-        proposal: freezeProposal({ id: newId(), key: irisBucketKey(owner), chaId: owner.chaId, characterName: owner.name, list: 'globalLore', changes: finished, addedHosts: links.hosts, addedMore: links.more }),
+        proposal: freezeProposal({ id: newId(), ...base, list: 'globalLore', changes: finished, addedHosts: links.hosts, addedMore: links.more }),
     }
 }
 
@@ -860,7 +871,10 @@ function regexFlagShown(row: Dict | null): string {
 }
 
 function regexSnapshot(owner: character, parsed: readonly ParsedRegexChange[]): { ok: true, proposal: IrisRegexProposal } | Refusal {
-    const reader = createLiveReader({ character: owner, chat: null })
+    return regexSnapshotOn(createLiveReader({ character: owner, chat: null }), baseOf(owner), parsed)
+}
+
+function regexSnapshotOn(reader: LiveReader, base: ListHolderBase, parsed: readonly ParsedRegexChange[]): { ok: true, proposal: IrisRegexProposal } | Refusal {
     const rows = reader.objList?.('regex') ?? null
     if (rows === null || classifyRegexList(rows).kind !== 'rows') {
         return refuse('The regex scripts of this character cannot be read now.')
@@ -994,7 +1008,7 @@ function regexSnapshot(owner: character, parsed: readonly ParsedRegexChange[]): 
     const links = mergeLinks(parts)
     return {
         ok: true,
-        proposal: freezeProposal({ id: newId(), key: irisBucketKey(owner), chaId: owner.chaId, characterName: owner.name, list: 'customscript', changes: finished, addedHosts: links.hosts, addedMore: links.more }),
+        proposal: freezeProposal({ id: newId(), ...base, list: 'customscript', changes: finished, addedHosts: links.hosts, addedMore: links.more }),
     }
 }
 
@@ -1071,6 +1085,16 @@ export function snapshotListProposal(owner: character, parsed: ParsedList): { ok
     if (parsed.list === 'globalLore') return loreSnapshot(owner, parsed.changes)
     if (parsed.list === 'customscript') return regexSnapshot(owner, parsed.changes)
     return greetingSnapshot(owner, parsed.changes)
+}
+
+/**
+ * Reads the parsed lorebook or regex changes against the list a live reader holds (a module's, or a preset's regex scripts) and
+ * freezes the result, recorded under `base`. A greeting list is not a list of a module or a preset.
+ */
+export function snapshotListOnReader(reader: LiveReader, base: ListHolderBase, parsed: ParsedList): { ok: true, proposal: IrisLoreProposal | IrisRegexProposal } | Refusal {
+    if (parsed.list === 'globalLore') return loreSnapshotOn(reader, base, parsed.changes)
+    if (parsed.list === 'customscript') return regexSnapshotOn(reader, base, parsed.changes)
+    return refuse('That list cannot be changed here.')
 }
 
 // ---------------------------------------------------------------- the lorebook read tool

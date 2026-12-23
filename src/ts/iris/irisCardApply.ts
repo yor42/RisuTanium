@@ -168,8 +168,9 @@ async function applyLifecycle(conversationId: string, turnId: string, pending: P
 }
 
 /**
- * Applies an owned card (the settings or one persona). The card is rebuilt first and only a `live-owned` one is applied, as that
- * same object; an `unusable` one settles `unusable`, any other read leaves it pending. The `applying` key is taken before the
+ * Applies an owned card (the settings, one persona, one module or one preset). The card is rebuilt first and only a `live-owned`
+ * one is applied, as that same object; an `unusable` one settles `unusable`, a module that is not resident answers `not-open`,
+ * any other read leaves it pending. The `applying` key is taken before the
  * first await, and `isLive` re-checks the key, the run and the stored item in the synchronous block before the first write.
  */
 async function applyOwned(conversationId: string, turnId: string, pending: PendingIrisItem, expected: string, deps?: HybridCardDeps): Promise<HybridApplyResult> {
@@ -181,6 +182,9 @@ async function applyOwned(conversationId: string, turnId: string, pending: Pendi
         if (read.kind === 'unusable') {
             return decide(conversationId, turnId, pending, 'unusable', expected, deps) ? { kind: 'decided', decision: 'unusable', outcome: null } : { kind: 'ignored' }
         }
+        if (read.kind === 'not-resident') {
+            return { kind: 'not-open' }
+        }
         if (read.kind !== 'live-owned') {
             return { kind: 'ignored' }
         }
@@ -189,6 +193,7 @@ async function applyOwned(conversationId: string, turnId: string, pending: Pendi
             isLive,
             decide: (decision) => decide(conversationId, turnId, pending, decision, expected, deps),
             load: deps?.owned?.load,
+            loadService: deps?.loadService,
         })
     } catch (error) {
         console.error('Iris: A suggestion could not be applied:', error)

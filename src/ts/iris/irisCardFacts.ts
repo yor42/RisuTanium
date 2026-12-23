@@ -57,11 +57,11 @@ export function beforeFactsOf(p: IrisAnyProposal): Json {
 }
 
 /**
- * The facts of an owned suggestion (the settings or one persona) as plain JSON: whom it is about and, per change, what the
- * stored value was (a scalar's `had` and value, a module's on state, a persona field's text).
+ * The facts of an owned suggestion (the settings, a persona, a module or a preset) as plain JSON: whom it is about and, per
+ * change, what the stored value was (a scalar's `had` and value, a module's on state, a persona field's text, a list's target rows).
  */
 export function ownedBeforeFacts(p: IrisOwnedProposal): Json {
-    const owner: Json = p.owner.k === 'persona' ? { k: 'persona', id: p.owner.id } : { k: 'settings' }
+    const owner: Json = p.owner.k === 'settings' ? { k: 'settings' } : { k: p.owner.k, id: p.owner.id }
     return {
         k: 'owned',
         owner,
@@ -70,6 +70,9 @@ export function ownedBeforeFacts(p: IrisOwnedProposal): Json {
                 case 'scalar': return { path: change.path, had: change.before.had, before: change.before.had ? change.before.value : null }
                 case 'module': return { path: change.path, id: change.id, on: change.before }
                 case 'persona': return { path: change.path, had: true, before: change.before }
+                case 'field': return { path: change.path, had: change.before.had, before: change.before.had ? change.before.value : null }
+                case 'list': return beforeFactsOf(change.proposal)
+                case 'template': return { path: 'presetPromptTemplate', before: [...change.before] }
             }
         }),
     }

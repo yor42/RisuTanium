@@ -200,6 +200,12 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
             'iris-propose-character-create',
             'iris-propose-settings-edit',
             'iris-propose-persona-edit',
+            'iris-propose-module-edit',
+            'iris-propose-module-lorebook-edit',
+            'iris-propose-module-regex-edit',
+            'iris-propose-preset-edit',
+            'iris-propose-preset-regex-edit',
+            'iris-propose-preset-template-edit',
         ]),
     },
 }

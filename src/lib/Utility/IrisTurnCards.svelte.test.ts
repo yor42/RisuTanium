@@ -33,6 +33,9 @@ import { resetConversationWriter } from 'src/ts/process/utility/conversations/co
 import { irisCardsMember, type IrisCardDraft } from 'src/ts/process/utility/conversations/irisCards'
 import type { Conversation } from 'src/ts/process/utility/conversations/conversationModel'
 import type { character } from 'src/ts/storage/database.svelte'
+import type { JsonObject } from 'src/ts/storage/blockFrame'
+import { moduleEntryFields } from 'src/ts/storage/store2/codec/modules'
+import { moduleStubOf } from 'src/ts/storage/store2/moduleStubMatch'
 import { createIrisCardSink } from 'src/ts/iris/irisCardSink'
 import { evictIrisCards } from 'src/ts/iris/irisCardLive'
 import { irisFieldLabel, parseProposalArgs, snapshotProposal } from 'src/ts/iris/irisProposal'
@@ -98,6 +101,7 @@ beforeEach(() => {
     h.opened.length = 0
     resetConversationWriter()
     DBState.db.characters = [fresh('A', { name: 'Alice' })] as unknown as typeof DBState.db.characters
+    ;(DBState.db as unknown as { modules: unknown[] }).modules = []
     selIdState.selId = 0
     evictIrisCards('c1')
 })
@@ -444,6 +448,20 @@ describe('UI2 the lifecycle cards: escaped text, labelled fields, destructive Ap
         expect(part(root, 'utility-iris-card-open')).toHaveLength(1)
         expect(part(root, 'utility-iris-card-discard')).toHaveLength(1)
         expect(root.textContent).not.toContain(fillLang(language.iris.hybridCardDeleteCounts, { chats: 0, assets: 0 }))
+    })
+
+    test('a stub module card shows the Load module chip and Discard, no not-resident line and no Open chip', async () => {
+        const resident = { id: 'M1', name: 'Mod', description: 'd', lorebook: [], regex: [] }
+        const stub = moduleStubOf({ ...moduleEntryFields(resident as unknown as JsonObject), unit: ['u1', 10, 0], al: ['a1', 0, 0, 1], il: null })
+        ;(DBState.db as unknown as { modules: unknown[] }).modules = [stub]
+        characters()[0].modules = ['M1']
+        seed({ tool: 'iris-propose-module-edit', target: { k: 'module', id: 'M1', cha: 'A' }, args: { name: 'Renamed' }, fp: 'fp' })
+        const root = await show((el) => el.querySelector('[data-part="utility-iris-card-load"]') !== null, 'the Load module chip')
+        expect(part(root, 'utility-iris-card-load')).toHaveLength(1)
+        expect(root.textContent).toContain(language.iris.moduleLoadToApply)
+        expect(root.textContent).not.toContain(language.iris.hybridCardNotResident)
+        expect(part(root, 'utility-iris-card-open')).toHaveLength(0)
+        expect(part(root, 'utility-iris-card-discard')).toHaveLength(1)
     })
 
     test('T9 a stub field-card row shows no delete title', async () => {

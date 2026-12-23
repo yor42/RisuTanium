@@ -5,7 +5,7 @@ import { IRIS_PROPOSAL_FIELDS, irisFieldLabel, type IrisProposalArg } from '../.
 import { noteName } from '../../../iris/irisListProposal'
 import { lifecycleSubjectState } from '../../../iris/irisLifecycleState'
 import { getSavedConversation } from './conversationStore'
-import { IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, IRIS_PERSONA_TOOL, IRIS_SETTINGS_TOOL, readIrisCardShapes, type DecidedIrisItem } from './irisCards'
+import { IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, IRIS_MODULE_TOOL, IRIS_MODULE_TOOLS, IRIS_OWNED_TOOLS, IRIS_PRESET_TOOLS, IRIS_SETTINGS_TOOL, readIrisCardShapes, type DecidedIrisItem } from './irisCards'
 
 /** The most lines one turn's note holds, and the most the note of compacted turns adds after the summary (as the reminder note). */
 const COMPACTED_NOTE_MAX_LINES = 3
@@ -100,8 +100,39 @@ function lifecycleOutcomeText(item: DecidedIrisItem): string | null {
     }
 }
 
-/** The labels of a decided settings or persona item's `parts`, in the current language. */
+/** The labels of a decided module or preset item's `parts`, in the current language. */
+function studioOwnedLabels(item: DecidedIrisItem): string[] {
+    const parts: Record<string, unknown> = item.parts
+    if (typeof parts.list === 'string') {
+        const count = typeof parts.count === 'number' ? parts.count : 0
+        if (parts.list === 'promptTemplate') {
+            return [`${language.promptTemplate} (${count})`]
+        }
+        return [fillLang(parts.list === 'globalLore' ? language.iris.hybridPartsLore : language.iris.hybridPartsRegex, { count })]
+    }
+    const wording: Record<string, string> = item.tool === IRIS_MODULE_TOOL
+        ? { name: language.name, description: language.description, backgroundEmbedding: language.backgroundHTML, customModuleToggle: language.customPromptTemplateToggle }
+        : {
+            name: language.name, temperature: language.temperature, maxContext: language.maxContextSize, maxResponse: language.maxResponseSize,
+            frequencyPenalty: language.frequencyPenalty, PresensePenalty: language.presensePenalty, top_p: language.studioPresetTopP,
+            top_k: language.studioPresetTopK, repetition_penalty: language.studioPresetRepetitionPenalty, min_p: language.studioPresetMinP,
+            top_a: language.studioPresetTopA, mainPrompt: language.mainPrompt, jailbreak: language.jailbreakPrompt, globalNote: language.globalNote,
+        }
+    const labels: string[] = []
+    const given: unknown = item.tool === IRIS_MODULE_TOOL ? parts.module : parts.preset
+    for (const arg of Array.isArray(given) ? given as unknown[] : []) {
+        if (typeof arg === 'string' && Object.hasOwn(wording, arg)) {
+            labels.push(wording[arg])
+        }
+    }
+    return labels
+}
+
+/** The labels of a decided settings, persona, module or preset item's `parts`, in the current language. */
 function ownedLabels(item: DecidedIrisItem): string[] {
+    if (IRIS_MODULE_TOOLS.includes(item.tool) || IRIS_PRESET_TOOLS.includes(item.tool)) {
+        return studioOwnedLabels(item)
+    }
     const parts: Record<string, unknown> = item.parts
     const labels: string[] = []
     if (item.tool === IRIS_SETTINGS_TOOL) {
@@ -128,6 +159,13 @@ function ownedLabels(item: DecidedIrisItem): string[] {
 
 /** The name a settings or persona item is about now: the settings label, or the persona's shown name (the mirror's for the selected one) cut to one line. */
 function ownedNameOf(item: DecidedIrisItem): string {
+    if (item.target.k === 'module' || item.target.k === 'preset') {
+        const id = item.target.id
+        const rows: unknown = item.target.k === 'module' ? DBState.db.modules : DBState.db.botPresets
+        const found: unknown = Array.isArray(rows) ? rows.find((row) => typeof row === 'object' && row !== null && (row as { id?: unknown }).id === id) : undefined
+        const name: unknown = typeof found === 'object' && found !== null ? (found as { name?: unknown }).name : undefined
+        return noteName(typeof name === 'string' ? name : '', language.iris.scriptUnnamed)
+    }
     if (item.target.k !== 'persona') {
         return language.iris.ownedSettingsName
     }
@@ -160,7 +198,7 @@ export function irisCardOutcomeText(item: DecidedIrisItem): string | null {
     if (item.tool === IRIS_DELETE_TOOL || item.tool === IRIS_CREATE_TOOL) {
         return lifecycleOutcomeText(item)
     }
-    if (item.tool === IRIS_SETTINGS_TOOL || item.tool === IRIS_PERSONA_TOOL) {
+    if (IRIS_OWNED_TOOLS.includes(item.tool)) {
         return ownedOutcomeText(item)
     }
     if (item.target.k !== 'character') {
