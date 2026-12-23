@@ -11,6 +11,10 @@ describe('Utility screen leaves the eager module graph', () => {
         expect(reached.length).toBeGreaterThan(200)
         expect(reached).toContain('lib/ChatScreens/DefaultChatScreen.svelte')
         expect(reached).not.toContain('lib/Utility/UtilityScreen.svelte')
+        // The side-chat layer pulls in the engine: the shell, the chat button and Home reach only its two light leaves.
+        expect(reached).not.toContain('lib/SideChat/SideChatLayer.svelte')
+        expect(reached).not.toContain('lib/SideChat/SideChatReadingChip.svelte')
+        expect(reached).toContain('lib/SideChat/sideChatEntry.ts')
         expect(packages.has('yaml')).toBe(false)
     }, 60000)
 })

@@ -29,6 +29,7 @@ import type { Conversation, Placeholder, Turn } from 'src/ts/process/utility/con
 import { newConversationRecord, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
 import { newUtilityConversation, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
 import { DBState } from 'src/ts/stores.svelte'
+import { hideSideChatLayer, sideChatLayer } from '../../SideChat/sideChatLayerState.svelte'
 import ConversationHistory, { formatWhen, HISTORY_PAGE } from '../ConversationHistory.svelte'
 
 const mounted: Array<{ instance: object, target: HTMLElement }> = []
@@ -126,6 +127,68 @@ describe('the list (T15)', () => {
         expect(all(root, 'history-badge').map((node) => node.textContent)).toEqual([language.utility.history.modeUtility, language.utility.history.modeUtility, language.utility.history.modeUtility])
         expect(byId(root, 'history-total').textContent).toBe(language.utility.history.total(3))
         expect(rowOf(root, 'title b').textContent).toContain(formatWhen(300))
+    })
+
+    // Regression reproducers for #2647 (these rows fail on the base, which has no side-chat marker, and pass after).
+    test('T17: side chats carry the marker and their subject; an ordinary row carries neither', () => {
+        DBState.db.characters = [{ chaId: 'here', name: 'Alice' }, { chaId: 'duo', name: 'Pair', type: 'group' }] as never
+        db().utilityConversations = [
+            stored('c', 400, { mode: 'hybrid', sideChatOf: { k: 'character', id: 'here' }, assistantId: 'A' }),
+            stored('r', 300, { mode: 'hybrid', sideChatOf: { k: 'character', id: 'gone' }, assistantId: 'A' }),
+            stored('g', 250, { mode: 'hybrid', sideChatOf: { k: 'group', id: 'lost' }, assistantId: 'A' }),
+            stored('n', 200, { mode: 'hybrid', sideChatOf: { k: 'general' }, assistantId: 'A' }),
+            stored('u', 150, { mode: 'hybrid', sideChatOf: { k: 'module', id: 'm' } }),
+            stored('o', 100, { mode: 'hybrid' }),
+        ]
+        const root = open()
+        const subject = (title: string) => rowOf(root, title).querySelector('[data-testid="history-side-chat-subject"]')?.textContent ?? null
+        const marker = (title: string) => rowOf(root, title).querySelector('[data-testid="history-badge"]')?.textContent
+
+        expect(marker('title c')).toBe(language.utility.sideChatMarker)
+        expect(subject('title c')).toBe('Alice')
+        expect(subject('title r')).toBe(language.utility.sideChatRemovedCharacter)
+        expect(subject('title g')).toBe(language.utility.sideChatRemovedGroup)
+        expect(subject('title n')).toBe(language.utility.sideChatGeneralTitle)
+        expect(marker('title u')).toBe(language.utility.sideChatMarker)
+        expect(subject('title u')).toBeNull()
+        expect(marker('title o')).toBe(language.utility.history.modeHybrid)
+        expect(subject('title o')).toBeNull()
+    })
+
+    test('T17: only the record a pair opens is not earlier; the other records of the pair are marked', () => {
+        db().utilityConversations = [
+            stored('first', 100, { mode: 'hybrid', sideChatOf: { k: 'general' }, assistantId: 'A' }),
+            stored('second', 200, { mode: 'hybrid', sideChatOf: { k: 'general' }, assistantId: 'A' }),
+            stored('other', 300, { mode: 'hybrid', sideChatOf: { k: 'general' }, assistantId: 'B' }),
+            stored('plain', 50, { mode: 'hybrid' }),
+        ]
+        const root = open()
+        const earlier = (title: string) => rowOf(root, title).querySelector('[data-testid="history-side-chat-earlier"]') !== null
+
+        expect(earlier('title first')).toBe(true)
+        expect(earlier('title second')).toBe(false)
+        expect(earlier('title other')).toBe(false)
+        expect(earlier('title plain')).toBe(false)
+    })
+
+    test('T18: resuming a side chat opens it in the layer and tells the screen; an ordinary row shows no layer', async () => {
+        db().utilityConversations = [
+            stored('side', 200, { mode: 'hybrid', sideChatOf: { k: 'general' }, assistantId: 'A' }),
+            stored('plain', 100, { mode: 'hybrid' }),
+        ]
+        const opened = vi.fn()
+        const root = open(opened)
+
+        byId<HTMLButtonElement>(rowOf(root, 'title side'), 'history-resume').click()
+        await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(1))
+        expect(utilityConversation.conversationId).toBe('side')
+        expect(sideChatLayer.shown).toBe(true)
+
+        hideSideChatLayer()
+        byId<HTMLButtonElement>(rowOf(root, 'title plain'), 'history-resume').click()
+        await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(2))
+        expect(utilityConversation.conversationId).toBe('plain')
+        expect(sideChatLayer.shown).toBe(false)
     })
 
     test('(G) T15: the workspace filter keeps only that workspace, "no workspace" keeps the rest', () => {

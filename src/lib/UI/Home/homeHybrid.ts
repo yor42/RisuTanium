@@ -1,4 +1,4 @@
-import { isPlaceholder, readAssistantBinding, readOnlyReason, type Conversation, type SavedConversation } from 'src/ts/process/utility/conversations/conversationModel'
+import { isPlaceholder, isSideChatRecord, readAssistantBinding, readOnlyReason, type Conversation, type SavedConversation } from 'src/ts/process/utility/conversations/conversationModel'
 import { hasPersona, type TaskPreset } from 'src/ts/process/utility/taskPreset'
 import type { UtilityWorkspace } from 'src/ts/storage/database.svelte'
 
@@ -39,13 +39,14 @@ function noteOf(conversation: Conversation, workspaceIds: ReadonlySet<string>, a
 
 /**
  * The newest conversations of `mode` by `updatedAt`, newest first. Placeholders and other modes are skipped; read-only
- * ones stay listed with their note. `assistantIds` are the readable assistants of the page: a row bound to another id
+ * ones stay listed with their note; side chats are never listed (they open from their own entries and History).
+ * `assistantIds` are the readable assistants of the page: a row bound to another id
  * is marked 'assistant'; without the set no row is. The input list is never mutated.
  */
 export function recentModeRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>, mode: 'hybrid' | 'utility', assistantIds?: ReadonlySet<string>): HybridRow[] {
     const rows: HybridRow[] = []
     for (const item of saved) {
-        if (isPlaceholder(item) || item.record.mode !== mode) {
+        if (isPlaceholder(item) || item.record.mode !== mode || isSideChatRecord(item.record)) {
             continue
         }
         rows.push({

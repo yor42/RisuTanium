@@ -36,7 +36,10 @@ import { createAssistant } from '../assistants/assistantStore'
 import { newConversationRecord, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
 import type { Conversation, SideChatKey, Turn } from '../conversations/conversationModel'
 import { bindAppDataReading, clearAppDataReading } from '../appDataReading.svelte'
-import { newUtilityConversation, openUtilityConversation, sendUtility, setUtilityPrompts, startFreshSideChat, utilityConversation, utilitySelection } from '../utilityConversation.svelte'
+import {
+    deleteSavedConversation, enterUtilityMode, newUtilityConversation, openSideChat, openUtilityConversation, sendUtility, setSideChatTargetCleared,
+    setUtilityAssistant, setUtilityMode, setUtilityPrompts, startFreshSideChat, utilityConversation, utilitySelection,
+} from '../utilityConversation.svelte'
 
 type Arg = { toolLoop?: ToolLoopState }
 type Db = Record<string, unknown> & { characters: Array<{ chaId: string, trashTime?: number }>, utilityAssistants: Array<Record<string, unknown>>, utilityConversations?: Conversation[] }
@@ -209,6 +212,235 @@ describe('E2b-T17, T36, T37: a saved record names its own target', () => {
     test('an ordinary saved record still follows the selection', async () => {
         select(1)
         await openSaved({})
+
+        expect(await readChatDuringSend()).toContain('BOB-MSG')
+    })
+})
+
+// The clear is the user's choice to stop a character side chat reading its character (#2647 A0). `sideChatTargetCleared` is
+// written directly where a row needs the flag without a tap, as the tests write `mode`; the setter rows go through the setter.
+describe('T32: a cleared character side chat sends with no target', () => {
+    const keyOf = (): SideChatKey => ({ k: 'character', id: alice.chaId })
+
+    test('(a) a fresh draft with another character selected, before and after the record exists', async () => {
+        select(1)
+        await startFreshSideChat(keyOf(), assistantId, async () => true)
+        utilityConversation.sideChatTargetCleared = true
+
+        expect(await readChatDuringSend()).toBe(REFUSAL)
+        expect(utilityConversation.sideChatTargetCleared).toBe(true)
+        expect(await readChatDuringSend()).toBe(REFUSAL)
+    })
+
+    test('(b) a saved side chat of another character, with the keyed character selected or not', async () => {
+        select(0)
+        await openSaved({ sideChatOf: { k: 'character', id: bob.chaId } })
+        utilityConversation.sideChatTargetCleared = true
+
+        expect(await readChatDuringSend()).toBe(REFUSAL)
+    })
+
+    test('(c) opening the side chat that is already open changes neither the id nor the clear', async () => {
+        select(1)
+        await openSaved({ sideChatOf: keyOf() })
+        utilityConversation.sideChatTargetCleared = true
+
+        expect(await openSideChat(keyOf(), assistantId, async () => true)).toBe('opened')
+
+        expect(utilityConversation.conversationId).toBe('rec')
+        expect(utilityConversation.sideChatTargetCleared).toBe(true)
+        expect(await readChatDuringSend()).toBe(REFUSAL)
+    })
+
+    test('(d) the setter clears, and lifting the clear reads the character again', async () => {
+        select(1)
+        await startFreshSideChat(keyOf(), assistantId, async () => true)
+
+        expect(setSideChatTargetCleared(true)).toBe(true)
+        expect(await readChatDuringSend()).toBe(REFUSAL)
+        expect(setSideChatTargetCleared(false)).toBe(true)
+        expect(await readChatDuringSend()).toContain('ALICE-MSG')
+    })
+})
+
+describe('T33: the clear never leaks into another conversation', () => {
+    const keyX = (): SideChatKey => ({ k: 'character', id: alice.chaId })
+    let otherAssistant: string
+
+    async function clearedInX(): Promise<void> {
+        select(1)
+        await startFreshSideChat(keyX(), assistantId, async () => true)
+        utilityConversation.sideChatTargetCleared = true
+    }
+
+    function pairRecord(id: string, boundTo: string): Conversation {
+        const turns: Turn[] = [{ id: `${id}-1`, role: 'user', content: 'q', at: 1 }, { id: `${id}-2`, role: 'assistant', content: 'a', at: 2, state: 'done' }]
+        const record = newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: id, at: 1, assistantId: boundTo })
+        return { id, record: { ...record, sideChatOf: keyX() }, turns }
+    }
+
+    beforeEach(() => {
+        otherAssistant = (createAssistant({ presetId: 'p1' }) as { id: string }).id
+        db().utilityAssistants.find((record) => record.id === otherAssistant)!.readsAppData = true
+    })
+
+    test('New with another character selected reads that character', async () => {
+        await clearedInX()
+        await newUtilityConversation(async () => true)
+        expect(utilityConversation.sideChatTargetCleared).toBe(false)
+        select(1)
+        setUtilityMode('hybrid')
+        setUtilityAssistant(assistantId)
+
+        expect(await readChatDuringSend()).toContain('BOB-MSG')
+    })
+
+    test('a fresh side chat of the same pair reads its character', async () => {
+        await clearedInX()
+        expect(await startFreshSideChat(keyX(), assistantId, async () => true)).toBe('opened')
+
+        expect(await readChatDuringSend()).toContain('ALICE-MSG')
+    })
+
+    test('the picker route: another assistant\'s saved side chat, and back, read the character', async () => {
+        db().utilityConversations = [pairRecord('recA', assistantId), pairRecord('recB', otherAssistant)]
+        expect(await openUtilityConversation('recA', async () => true)).toBe('opened')
+        utilityConversation.sideChatTargetCleared = true
+
+        expect(await openSideChat(keyX(), otherAssistant, async () => true)).toBe('opened')
+        expect(utilityConversation.conversationId).toBe('recB')
+        expect(utilityConversation.sideChatTargetCleared).toBe(false)
+        utilityConversation.sideChatTargetCleared = true
+        expect(await openSideChat(keyX(), assistantId, async () => true)).toBe('opened')
+        expect(utilityConversation.conversationId).toBe('recA')
+        expect(await readChatDuringSend()).toContain('ALICE-MSG')
+    })
+
+    test('an assistant with no saved side chat starts a fresh one that reads the character', async () => {
+        await clearedInX()
+
+        expect(await openSideChat(keyX(), otherAssistant, async () => true)).toBe('opened')
+
+        expect(await readChatDuringSend()).toContain('ALICE-MSG')
+    })
+
+    test('delete of the open record, then a fresh side chat, reads the character', async () => {
+        db().utilityConversations = [pairRecord('recA', assistantId)]
+        expect(await openUtilityConversation('recA', async () => true)).toBe('opened')
+        utilityConversation.sideChatTargetCleared = true
+
+        expect(await deleteSavedConversation('recA', async () => true)).toBe(true)
+        expect(utilityConversation.sideChatTargetCleared).toBe(false)
+        select(1)
+        await startFreshSideChat(keyX(), assistantId, async () => true)
+
+        expect(await readChatDuringSend()).toContain('ALICE-MSG')
+    })
+
+    test('another saved side chat of the same character reads the character', async () => {
+        db().utilityConversations = [pairRecord('recA', assistantId), pairRecord('recC', assistantId)]
+        expect(await openUtilityConversation('recA', async () => true)).toBe('opened')
+        utilityConversation.sideChatTargetCleared = true
+
+        expect(await openUtilityConversation('recC', async () => true)).toBe('opened')
+
+        expect(await readChatDuringSend()).toContain('ALICE-MSG')
+    })
+
+    test('entering Hybrid from a side chat makes an ordinary conversation that follows the selection', async () => {
+        await clearedInX()
+        expect(await enterUtilityMode('hybrid', async () => true)).toBe(true)
+        expect(utilityConversation.sideChatTargetCleared).toBe(false)
+        select(1)
+        setUtilityAssistant(assistantId)
+
+        expect(await readChatDuringSend()).toContain('BOB-MSG')
+    })
+})
+
+describe('T34: the setter', () => {
+    test('refuses and writes nothing without a character side chat, while preparing and while a run is live', async () => {
+        expect(setSideChatTargetCleared(true)).toBe(false)
+        await startFreshSideChat({ k: 'general' }, assistantId, async () => true)
+        expect(setSideChatTargetCleared(true)).toBe(false)
+        await startFreshSideChat({ k: 'group', id: 'g1' }, assistantId, async () => true)
+        expect(setSideChatTargetCleared(true)).toBe(false)
+        await openSaved({ sideChatOf: { k: 'module', id: 'm' } })
+        expect(setSideChatTargetCleared(true)).toBe(false)
+        expect(utilityConversation.sideChatTargetCleared).toBe(false)
+
+        await startFreshSideChat({ k: 'character', id: alice.chaId }, assistantId, async () => true)
+        utilityConversation.preparing = true
+        expect(setSideChatTargetCleared(true)).toBe(false)
+        utilityConversation.preparing = false
+        utilityConversation.runId = 'live-run'
+        expect(setSideChatTargetCleared(true)).toBe(false)
+        utilityConversation.runId = null
+        expect(utilityConversation.sideChatTargetCleared).toBe(false)
+    })
+
+    test('writes on an idle character side chat, both ways', async () => {
+        await startFreshSideChat({ k: 'character', id: alice.chaId }, assistantId, async () => true)
+
+        expect(setSideChatTargetCleared(true)).toBe(true)
+        expect(utilityConversation.sideChatTargetCleared).toBe(true)
+        expect(setSideChatTargetCleared(false)).toBe(true)
+        expect(utilityConversation.sideChatTargetCleared).toBe(false)
+    })
+})
+
+describe('T35: a send reads the clear once, before its first write', () => {
+    test('(a) set at the start and lifted inside the request: the run still has no target', async () => {
+        select(1)
+        await startFreshSideChat({ k: 'character', id: alice.chaId }, assistantId, async () => true)
+        utilityConversation.sideChatTargetCleared = true
+        let chat = ''
+        h.request.mockImplementation(async (arg: Arg) => {
+            utilityConversation.sideChatTargetCleared = false
+            if (arg.toolLoop) {
+                chat = textOf(await client.callTool('app_read_chat', {}, { toolLoop: arg.toolLoop }))
+            }
+            return { type: 'success', result: 'reply' }
+        })
+
+        expect((await sendUtility('p1', 'hello')).status).toBe('sent')
+
+        expect(chat).toBe(REFUSAL)
+    })
+
+    test('(b) lifted at the start and set inside the request: the run keeps its target (guard half)', async () => {
+        select(1)
+        await startFreshSideChat({ k: 'character', id: alice.chaId }, assistantId, async () => true)
+        let chat = ''
+        h.request.mockImplementation(async (arg: Arg) => {
+            utilityConversation.sideChatTargetCleared = true
+            if (arg.toolLoop) {
+                chat = textOf(await client.callTool('app_read_chat', {}, { toolLoop: arg.toolLoop }))
+            }
+            return { type: 'success', result: 'reply' }
+        })
+
+        expect((await sendUtility('p1', 'hello')).status).toBe('sent')
+
+        expect(chat).toContain('ALICE-MSG')
+    })
+})
+
+describe('T36: the clear changes only a character side chat', () => {
+    test('an ordinary record with the flag set still follows the selection (guard half)', async () => {
+        select(1)
+        await openSaved({})
+        utilityConversation.sideChatTargetCleared = true
+
+        expect(await readChatDuringSend()).toContain('BOB-MSG')
+    })
+
+    test('the Utility binding of an ordinary conversation stays the target with the flag set (guard half)', async () => {
+        select(-1)
+        setUtilityMode('hybrid')
+        setUtilityAssistant(assistantId)
+        bindAppDataReading(bob.chaId)
+        utilityConversation.sideChatTargetCleared = true
 
         expect(await readChatDuringSend()).toContain('BOB-MSG')
     })
