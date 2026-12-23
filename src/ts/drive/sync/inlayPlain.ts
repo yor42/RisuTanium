@@ -61,36 +61,51 @@ export function inlayOid(kId: Uint8Array, plain: Uint8Array): Uint8Array {
     return oidOf(kId, KIND_INLAY, plain)
 }
 
-/** The meta and body of an inlay plaintext, or null for anything that is not exactly what `encodeInlayPlain` writes. */
-export function decodeInlayPlain(plain: Uint8Array): { meta: InlayMeta, body: Uint8Array } | null {
-    if (plain.length < 4) {
-        return null
+export type InlayHead =
+    | { status: 'ok', meta: InlayMeta, bodyAt: number }
+    /** The prefix ends inside the head; `need` is the head's length once its length field is readable. */
+    | { status: 'short', need: number | null }
+    | { status: 'invalid' }
+
+/**
+ * The meta of an inlay plaintext read from a prefix that holds at least the head, and the offset the body starts at. The
+ * head must be exactly the canonical bytes `encodeInlayPlain` writes for its meta; whatever follows it is the body and is
+ * not looked at.
+ */
+export function decodeInlayHead(prefix: Uint8Array): InlayHead {
+    if (prefix.length < 4) {
+        return { status: 'short', need: null }
     }
-    const metaLen = new DataView(plain.buffer, plain.byteOffset, plain.byteLength).getUint32(0, true)
-    if (metaLen > plain.length - 4) {
-        return null
+    const metaLen = new DataView(prefix.buffer, prefix.byteOffset, prefix.byteLength).getUint32(0, true)
+    const bodyAt = 4 + metaLen
+    if (bodyAt > prefix.length) {
+        return { status: 'short', need: bodyAt }
     }
-    const head = plain.subarray(4, 4 + metaLen)
     let parsed: unknown
     try {
-        parsed = JSON.parse(DECODER.decode(head))
+        parsed = JSON.parse(DECODER.decode(prefix.subarray(4, bodyAt)))
     } catch {
-        return null
+        return { status: 'invalid' }
     }
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        return null
+        return { status: 'invalid' }
     }
     const record = parsed as Record<string, unknown>
     const { v, id, repr, mime, fields } = record
     if (v !== 1 || typeof id !== 'string' || typeof repr !== 'string' || !REPRS.has(repr) || typeof mime !== 'string'
         || fields === null || typeof fields !== 'object' || Array.isArray(fields)) {
-        return null
+        return { status: 'invalid' }
     }
     const meta: InlayMeta = { id, repr: repr as InlayRepr, mime, fields: fields as Record<string, unknown> }
-    const body = plain.subarray(4 + metaLen)
-    const again = encodeInlayPlain(meta, body)
-    if (again.length !== plain.length || again.some((byte, i) => byte !== plain[i])) {
-        return null
+    const again = encodeInlayPlain(meta, new Uint8Array(0))
+    if (again.length !== bodyAt || again.some((byte, i) => byte !== prefix[i])) {
+        return { status: 'invalid' }
     }
-    return { meta, body }
+    return { status: 'ok', meta, bodyAt }
+}
+
+/** The meta and body of an inlay plaintext, or null for anything that is not exactly what `encodeInlayPlain` writes. */
+export function decodeInlayPlain(plain: Uint8Array): { meta: InlayMeta, body: Uint8Array } | null {
+    const head = decodeInlayHead(plain)
+    return head.status === 'ok' ? { meta: head.meta, body: plain.subarray(head.bodyAt) } : null
 }

@@ -4,7 +4,7 @@
  * pre-fix base and is falsified by the scratch mutant named beside it.
  */
 import { describe, expect, test } from 'vitest'
-import { decodeInlayPlain, encodeInlayPlain, inlayOid, inlayPlainOf, KIND_INLAY, type InlayInput } from '../inlayPlain'
+import { decodeInlayHead, decodeInlayPlain, encodeInlayPlain, inlayOid, inlayPlainOf, KIND_INLAY, type InlayInput } from '../inlayPlain'
 import { oidOf } from '../objectIds'
 
 const K_ID = new Uint8Array(32).map((_, i) => 9 + i)
@@ -90,5 +90,46 @@ describe('reading a source and decoding back (guard)', () => {
         new DataView(raw.buffer).setUint32(0, spaced.length, true)
         raw.set(spaced, 4)
         expect(decodeInlayPlain(raw)).toBeNull()
+    })
+})
+
+describe('the head of an inlay plaintext, read from a prefix (S4a, T9; guard; mutant MA34)', () => {
+    const plain = encodeInlayPlain(meta, body)
+    const headLen = 4 + new DataView(plain.buffer).getUint32(0, true)
+
+    function raw(metaText: string, tail: Uint8Array = new Uint8Array(0)): Uint8Array {
+        const bytes = new TextEncoder().encode(metaText)
+        const out = new Uint8Array(4 + bytes.length + tail.length)
+        new DataView(out.buffer).setUint32(0, bytes.length, true)
+        out.set(bytes, 4)
+        out.set(tail, 4 + bytes.length)
+        return out
+    }
+
+    test('the head alone gives the meta and where the body starts, the same as the whole plaintext does', () => {
+        expect(decodeInlayHead(plain.subarray(0, headLen))).toEqual({ status: 'ok', meta, bodyAt: headLen })
+        expect(decodeInlayHead(plain)).toEqual({ status: 'ok', meta, bodyAt: headLen })
+        expect(decodeInlayPlain(plain)?.meta).toEqual(meta)
+    })
+
+    test('a prefix that ends inside the head is short and names how many bytes the head needs', () => {
+        expect(decodeInlayHead(plain.subarray(0, 3))).toEqual({ status: 'short', need: null })
+        expect(decodeInlayHead(plain.subarray(0, headLen - 1))).toEqual({ status: 'short', need: headLen })
+    })
+
+    test('a head that is not exactly what the encoder writes is invalid', () => {
+        const canonical = '{"fields":{},"id":"x","mime":"m","repr":"blob","v":1}'
+        expect(decodeInlayHead(raw(canonical)).status).toBe('ok')
+        expect(decodeInlayHead(raw(' ' + canonical)).status).toBe('invalid')
+        expect(decodeInlayHead(raw('{"id":"x","fields":{},"mime":"m","repr":"blob","v":1}')).status).toBe('invalid')
+        expect(decodeInlayHead(raw(canonical.replace('"v":1', '"v":2'))).status).toBe('invalid')
+        expect(decodeInlayHead(raw(canonical.replace('"blob"', '"other"'))).status).toBe('invalid')
+        expect(decodeInlayHead(raw('not json')).status).toBe('invalid')
+        expect(decodeInlayHead(raw('[]')).status).toBe('invalid')
+    })
+
+    test('the body is not part of the head: any bytes may follow it', () => {
+        const result = decodeInlayHead(raw('{"fields":{},"id":"x","mime":"m","repr":"blob","v":1}', Uint8Array.of(0xff, 0xfe)))
+        expect(result.status).toBe('ok')
     })
 })

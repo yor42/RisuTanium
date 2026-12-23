@@ -46,6 +46,7 @@ use super::policy::{plan, Item, PackClass, PlanErr, PACK_CAP};
 use super::session::{usable_base, Lease, SessionCode, SessionState};
 use super::sink::{put_file, Id26, ObjName, OwnDir, SinkCode, SinkError, SyncSink};
 use super::sink_desktop::{DesktopSink, RealSinkOs};
+use super::stage::cleanup_stages;
 use super::view::{build_view, good_location, now_ms, token_of, BadSet, RootState, ViewCache, ViewData, MAX_REQUEST_OIDS};
 use crate::asset_batch::{addressable_violation, guarded_asset_path};
 use crate::durable_write::FileOps;
@@ -56,7 +57,7 @@ pub(crate) type DeskSink = DesktopSink<RealSinkOs>;
 /// The kind of an asset object.
 const KIND_ASSET: u8 = 3;
 /// The most a key of an asset request may be long.
-const KEY_CAP: usize = 4096;
+pub(crate) const KEY_CAP: usize = 4096;
 
 pub(crate) const PUT_OK: u8 = 0;
 /// The plaintext does not hash to the declared oid: the source changed since it was hashed.
@@ -813,7 +814,7 @@ pub(crate) fn open_asset_file(path: &Path) -> io::Result<(Box<dyn Read>, u64)> {
 
 /// The path of an asset key, after the addressable rules and the asset guard; `None` for a
 /// key either refuses.
-fn asset_path(env: &AssetEnv<'_>, key: &str) -> Option<PathBuf> {
+pub(crate) fn asset_path(env: &AssetEnv<'_>, key: &str) -> Option<PathBuf> {
     if addressable_violation(key, env.windows).is_some() {
         return None;
     }
@@ -962,7 +963,7 @@ pub(crate) fn encode_asset_puts(results: &[AssetPut]) -> Vec<u8> {
     out
 }
 
-/// The reply of `hash_assets`:`status u8 | oid[32] | size u64le` per request.
+/// The reply of `hash_assets`: `status u8 | oid[32] | size u64le` per request.
 pub(crate) fn encode_hashes(results: &[HashResult]) -> Vec<u8> {
     let mut out = Vec::with_capacity(results.len() * (1 + ID32_LEN + 8));
     for r in results {
@@ -1275,9 +1276,15 @@ fn stop_newer<'a>(view: &ViewData, state: &'a BaseState) -> Result<Option<&'a Ba
 /// The push preconditions that Rust can decide (S6). Precondition 3 (the table and the
 /// restore signal) is the page's. This PC's own verify-failed roots are removed from the
 /// root set first, by name, whatever their state, for 2(a) and 2(b) alike. A begin that
-/// carries a `choice` is the resume of a choice the page validated: only 1 applies.
+/// carries a `choice` is the resume of a choice the page validated: only 1 applies. A pull
+/// pending refuses every begin, with or without a `choice` and whatever the roots, right
+/// after 1: a begin over it would replace the pull pending, which the pull's own steps
+/// resume or drop.
 pub(crate) fn preconditions(view: &ViewData, state: &BaseState, folder: &Id26, with_choice: bool) -> Result<(), SessionCode> {
     let file = stop_newer(view, state)?;
+    if file.and_then(|f| f.pending.as_ref()).is_some_and(|p| p.kind == "pull") {
+        return Err(SessionCode::PullPending);
+    }
     if with_choice {
         return Ok(());
     }
@@ -1566,11 +1573,15 @@ pub(crate) struct RecoverReply {
     pub(crate) packs: usize,
     pub(crate) tables_removed: usize,
     pub(crate) temps_removed: usize,
+    /// The orphan stage directories of a pull that went (N9).
+    pub(crate) stages_removed: usize,
 }
 
 /// D4.12, at the start of a run, after the view. Precondition 1 is evaluated on the view
 /// first: a `newer` stop writes and deletes nothing. Then stale tables and own temps go
-/// (only over a parsed v1 record) and a pending push is classified.
+/// (only over a parsed v1 record), the stage directories no pull pending names go (over a
+/// missing or parsed v1 record) and a pending push is classified. A pull pending is not a
+/// push: it answers `none` and is neither verified nor resumed here.
 pub(crate) fn run_recover<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<RecoverReply, SessionCode> {
     lease.checkpoint()?;
     let state = lease.session_mut().load_base(ops).clone();
@@ -1588,11 +1599,12 @@ pub(crate) fn run_recover<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<
     if let Err(code) = checked {
         return Err(stopped_by(lease, code));
     }
-    let (tables_removed, temps_removed) = {
+    let (tables_removed, temps_removed, stages_removed) = {
         let session = lease.session();
         let tables = session.store().cleanup_tables(ops, &state);
         let listing = session.sink().list().map_err(|_| SessionCode::Io)?;
-        (tables, cleanup_own_temps(session.sink(), &listing, session.tag(), &state))
+        let temps = cleanup_own_temps(session.sink(), &listing, session.tag(), &state);
+        (tables, temps, cleanup_stages(session.store().dir(), session.folder_id(), &state))
     };
     let reply = |action: &'static str, snap: Option<&Id26>, packs: usize| RecoverReply {
         action,
@@ -1600,6 +1612,7 @@ pub(crate) fn run_recover<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<
         packs,
         tables_removed,
         temps_removed,
+        stages_removed,
     };
     let BaseState::Ok(file) = &state else {
         return Ok(reply("none", None, 0));

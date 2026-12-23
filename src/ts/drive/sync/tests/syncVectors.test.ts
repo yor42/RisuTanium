@@ -22,6 +22,13 @@ import { stateDigest, stateText } from '../stateDigest'
 import { KIND_SIDE, unreadableSideOid } from '../syncSides'
 import { encodeSyncTable } from '../syncTable'
 import { buildSlotWith, classifySlot, deriveSyncKeys, mayDelete, wipeSyncKeys, type ParsedSlot, type Rng } from '../syncKeys'
+import { baseReadOf, pullBeginRefusal, type BaseRead } from '../baseRecord'
+import {
+    decodeBaseRead, decodeHeads, decodeLocates, decodeProbe, decodeStageRead, decodeStaged, encodeOids, encodeProbeKeys, encodePullBegin, encodePullReplacing,
+    encodeSnapOids, encodeStageRead, KEY_CAP, probeKeyViolation, PROBE_BODY_CAP, PROBE_MAX_KEYS, pullFreeOf, PULL_OID_BATCH, type PullBeginBody, type PullReplacing,
+} from '../syncNative'
+import parityTable from 'src/ts/storage/tests/assetKeyParity.json'
+import { FakeSyncNative, FolderModel, type FakePending, type FakeRecord } from './syncNativeFake'
 import {
     KIND_INDEX,
     KIND_ROOT,
@@ -307,6 +314,73 @@ function buildS3Section(kId: Uint8Array): Obj {
     }
 }
 
+
+// ---------------------------------------------------------------- S4a-VEC, the page half
+
+const S4A_SNAP = 't'.repeat(26)
+const labelOid = (label: string): Uint8Array => sha256(textBytes(`ts.s4a ${label}`))
+const labelOids = (label: string, count: number): Uint8Array[] => Array.from({ length: count }, (_, i) => labelOid(`${label} ${i}`))
+
+interface ParityCase {
+    readonly key: string
+    readonly fill?: string
+    readonly times?: number
+}
+
+/** The key a parity case names: `{fill}` in `key` stands for `fill` repeated `times` times. */
+const parityKey = (item: ParityCase): string => item.fill === undefined ? item.key : item.key.replace('{fill}', item.fill.repeat(item.times ?? 0))
+
+/** `assets/`, then 16 segments of 240 `a` and a last one of `last`, joined by `/`: 4,096 bytes for 233 and 4,097 for 234. */
+const longKey = (last: number): string => 'assets/' + [...Array.from({ length: 16 }, () => 'a'.repeat(240)), 'a'.repeat(last)].join('/')
+
+/** The keys whose rule-1 answer both suites compare: the parity table plus S4a's own (N13). */
+function s4aKeys(): string[] {
+    const own = [
+        'assets/a.png', 'assets/sub/dir/pic.png', 'assets/a:b.png', 'docs/x.png', 'assets/', longKey(233), longKey(234),
+        'assets/risu-write-0123456789abcdef.tmp/inner.png', 'assets/cafe\u0301.png', 'assets/caf\u00e9.png',
+    ]
+    return [...new Set([...(parityTable as ParityCase[]).map(parityKey), ...own])]
+}
+
+/** The bodies the page encodes (each command's own Rust parser takes them) and the key rule's answers (the probe's guard must not contradict them). */
+function buildS4aSection(): Obj {
+    const probeKeys = ['assets/a.png', 'assets/b/c.png', 'assets/caf\u00e9.png', 'assets/d e']
+    const begin: PullBeginBody = {
+        snapId: S4A_SNAP,
+        target: { state: 'st-t', manifestOid: 'm-t' },
+        pre: {
+            state: 'st-a', manifestOid: 'm-a', baseSeq: 4, sides: { 'side.iris': 'oid-1', 'side.search': 'unreadable' },
+            omitted: [{ kind: 'asset', ref: 'assets/a.png', oid: 'oid-2' }, { kind: 'inlay', ref: 'inlay-1.png', oid: null }, { kind: 'side', ref: 'side.iris', oid: 'oid-1' }],
+        },
+    }
+    const entries: PullReplacing[] = [
+        { ref: 'assets/a.png', kind: 'asset', preOid: null, targetOid: 'tgt-1' },
+        { ref: 'inlay-1.png', kind: 'inlay', preOid: 'pre-2', targetOid: 'tgt-2' },
+        { ref: 'side.iris', kind: 'side', preOid: 'pre-3', targetOid: 'tgt-3' },
+    ]
+    // Per key, the platforms whose rule 1 admits it: `p` for posix, `w` for windows, `pw` for both, empty for neither.
+    const keyCases: Obj = {}
+    for (const key of s4aKeys()) {
+        keyCases[key] = (probeKeyViolation(key, 'posix') === null ? 'p' : '') + (probeKeyViolation(key, 'windows') === null ? 'w' : '')
+    }
+    const decoder = new TextDecoder()
+    return {
+        bodies: {
+            locate: [hex(encodeOids(labelOids('locate', 3))), hex(encodeOids(labelOids('locate wide', 40)))],
+            leafHead: [hex(encodeOids(labelOids('head', 2)))],
+            stageObjects: [hex(encodeSnapOids(S4A_SNAP, labelOids('stage', 3)))],
+            stageRead: [hex(encodeStageRead(S4A_SNAP, labelOid('read'), 0)), hex(encodeStageRead(S4A_SNAP, labelOid('read'), 0x01020304))],
+            addReplacing: entries.map(entry => hex(encodePullReplacing(entry))),
+            pullBegin: [hex(encodePullBegin(begin))],
+            probe: [{ keys: probeKeys, body: hex(encodeProbeKeys(probeKeys)) }],
+            // The text of the JSON bodies, for the reader of the file; Rust parses the bytes above.
+            pullBeginText: decoder.decode(encodePullBegin(begin)),
+        },
+        keyCases,
+        limits: { pullOidBatch: PULL_OID_BATCH, keyCap: KEY_CAP, probeBodyCap: PROBE_BODY_CAP },
+    }
+}
+
 /** The inputs and results the Rust side reproduces. */
 async function buildTsSection(): Promise<Obj> {
     const fk = Uint8Array.from({ length: 32 }, (_, i) => 0x40 + i)
@@ -332,6 +406,7 @@ async function buildTsSection(): Promise<Obj> {
         indexId: { packId, id32: hex(indexId32(keys.id, packId)) },
         slots: await buildSlotsSection(),
         s3: buildS3Section(keys.id),
+        s4a: buildS4aSection(),
     }
     wipeSyncKeys(keys)
     return section
@@ -514,5 +589,483 @@ describe('ids and nonces', () => {
         const kId = new Uint8Array(32).fill(7)
         const id = 'tssnapshot0000000000000000'
         expect(hex(rootId32(kId, id))).not.toBe(hex(indexId32(kId, id)))
+    })
+})
+
+describe('S4a-VEC producer (ts.s4a section)', () => {
+    const section = (): Obj => asObj(asObj(readVectors().ts).s4a)
+
+    test('every body decodes back to what it encodes, with the limits the file records', () => {
+        const bodies = asObj(section().bodies)
+        for (const raw of asArr(bodies.locate)) {
+            expect(fromHex(str(raw)).length % 32).toBe(0)
+        }
+        const stage = fromHex(str(asArr(bodies.stageObjects)[0]))
+        expect(new TextDecoder().decode(stage.subarray(0, 26))).toBe(S4A_SNAP)
+        expect((stage.length - 26) % 32).toBe(0)
+        const read = fromHex(str(asArr(bodies.stageRead)[1]))
+        expect(Array.from(read.subarray(58))).toEqual([4, 3, 2, 1])
+        const begin = JSON.parse(str(bodies.pullBeginText)) as PullBeginBody
+        expect(begin.pre.baseSeq).toBe(4)
+        const probe = asObj(asArr(bodies.probe)[0])
+        expect(probe.body).toBe(hex(encodeProbeKeys(asArr(probe.keys).map(str))))
+        expect(asObj(section().limits)).toEqual({ pullOidBatch: PULL_OID_BATCH, keyCap: KEY_CAP, probeBodyCap: PROBE_BODY_CAP })
+        const rustLimits = asObj(rustS4a().limits)
+        expect(KEY_CAP).toBeLessThanOrEqual(num(rustLimits.assetRefCap))
+        expect(num(rustLimits.refCap)).toBeLessThan(num(rustLimits.assetRefCap))
+    })
+
+    test('the probe answer bytes Rust committed decode to the four answers the wrapper names (guard; MA21)', () => {
+        const answers = asObj(asObj(rustS4a().limits).probeAnswers)
+        expect(Object.keys(answers).sort()).toEqual(['absent', 'cannot-hold', 'file', 'folder'])
+        for (const [name, byte] of Object.entries(answers)) {
+            expect(decodeProbe(Uint8Array.of(num(byte)), 1)).toEqual([name])
+        }
+        expect(() => decodeProbe(Uint8Array.of(Object.keys(answers).length), 1)).toThrow()
+    })
+
+    test('the key cases carry the parity table and S4a\'s own keys for both platforms, and the cap bounds the answer at exactly 4,096 bytes (guard; MA82)', () => {
+        const cases = asObj(section().keyCases)
+        const answer = (key: string, platform: 'p' | 'w'): boolean => str(cases[key]).includes(platform)
+        expect(new TextEncoder().encode(longKey(233))).toHaveLength(KEY_CAP)
+        expect(new TextEncoder().encode(longKey(234))).toHaveLength(KEY_CAP + 1)
+        for (const platform of ['p', 'w'] as const) {
+            expect(answer(longKey(233), platform)).toBe(true)
+            expect(answer(longKey(234), platform)).toBe(false)
+            expect(answer('docs/x.png', platform)).toBe(false)
+            expect(answer('assets/a.png', platform)).toBe(true)
+        }
+        expect(Object.keys(cases).sort()).toEqual([...s4aKeys()].sort())
+        expect(Object.keys(cases).length).toBeGreaterThanOrEqual(50)
+    })
+})
+
+// ---------------------------------------------------------------- S4a-VEC, the consumer of the rust.s4a section
+
+const rustS4a = (): Obj => asObj(asObj(readVectors().rust).s4a)
+const decisionCases = (): Obj[] => asArr(asObj(rustS4a().decisions).cases).map(asObj)
+const recordHexes = (): string[] => asArr(asObj(rustS4a().decisions).records).map(str)
+const plain = (value: Json | undefined): Json => value === undefined ? null : value
+
+/** The case's record as the fake holds it: the summary Rust gave, which carries no `startedAt` and no `table`. */
+function recordOfSummary(summary: Obj): FakeRecord {
+    const pending = summary.pending === null ? null : asObj(summary.pending)
+    const loaded: FakePending | null = pending === null ? null : {
+        kind: str(pending.kind) === 'pull' ? 'pull' : 'push',
+        snapId: str(pending.snapId),
+        packs: asArr(pending.packs).map(str),
+        choice: plain(pending.choice) as FakePending['choice'],
+        tableGen: pending.tableGen === undefined ? null : num(pending.tableGen),
+        tableCheck: pending.tableCheck === undefined ? null : str(pending.tableCheck),
+        baseState: pending.baseState === undefined ? null : str(pending.baseState),
+        ...(str(pending.kind) === 'pull' ? {
+            target: asObj(pending.target) as unknown as PullBeginBody['target'],
+            pre: asObj(pending.pre) as unknown as PullBeginBody['pre'],
+            replacing: asArr(pending.replacing).map(item => asObj(item) as unknown as PullReplacing),
+            committing: pending.committing === true,
+            landed: pending.landed === true,
+            sideStarted: pending.sideStarted === true,
+        } : {}),
+    }
+    return {
+        base: summary.base === null ? null : structuredClone(asObj(summary.base)) as unknown as FakeRecord['base'],
+        pending: loaded,
+        verifyFailed: asArr(summary.verifyFailed).map(str),
+    }
+}
+
+/**
+ * A record of the decisions table as the case shows it: its status and, for a parsed record, the summary `base_read` carried
+ * without `startedAt` and `table` (the two members the fake does not model). `bytes` are the `base_read` reply itself.
+ */
+function recordAt(index: number): { readonly status: string, readonly summary: Obj | null, readonly bytes: Uint8Array } {
+    const bytes = fromHex(recordHexes()[index])
+    if (bytes[0] !== 0) {
+        return { status: bytes[0] === 1 ? 'missing' : 'damaged', summary: null, bytes }
+    }
+    const length = new DataView(bytes.buffer, bytes.byteOffset + 1, 4).getUint32(0, true)
+    const summary = JSON.parse(new TextDecoder().decode(bytes.subarray(5, 5 + length))) as Obj
+    delete summary.table
+    if (summary.pending !== null) {
+        delete asObj(summary.pending).startedAt
+    }
+    return { status: 'ok', summary, bytes }
+}
+
+/** What a case says of its state: the record, the roots as `snapId:state:plain`, the view's newer flag and the stage directories. */
+function stateOf(item: Obj): { readonly record: ReturnType<typeof recordAt>, readonly roots: string[], readonly newer: boolean, readonly stageDirs: string[] } {
+    const state = asObj(item.state)
+    return {
+        record: recordAt(num(state.record)),
+        roots: asArr(state.roots).map(str),
+        newer: state.newer === true,
+        stageDirs: asArr(state.stageDirs ?? []).map(str),
+    }
+}
+
+/** A command's entry of a case: a bare answer, or an object carrying what differs from the state (`record`, `stageDirs`) and the command's own members. */
+function wantOf(item: Obj, name: string): { readonly answer: string, readonly record: Json, readonly stageDirs: string[], readonly extra: Obj } | undefined {
+    const entry = item[name]
+    if (entry === undefined) {
+        return undefined
+    }
+    const delta = typeof entry === 'string' ? { answer: entry } : asObj(entry)
+    const state = asObj(item.state)
+    const shown = recordAt(num(delta.record ?? state.record))
+    return {
+        answer: str(delta.answer),
+        record: { status: shown.status, summary: shown.summary },
+        stageDirs: asArr(delta.stageDirs ?? state.stageDirs ?? []).map(str),
+        extra: delta,
+    }
+}
+
+/** A fake loaded with a decision case: its record, the roots of its view and the stage directories on disk. */
+function loadDecision(item: Obj): FakeSyncNative {
+    const state = stateOf(item)
+    const record = state.record
+    const fake = new FakeSyncNative(record.summary !== null ? str(record.summary.folderId) : 'f'.repeat(26))
+    for (const root of state.roots) {
+        const [snapId, rootState, plain] = root.split(':')
+        fake.plantRoot(snapId, plain === '-' ? null : fromHex(plain), rootState as 'ok' | 'damaged' | 'newer')
+    }
+    // Rust's `newer` is its envelope-level judgement (a root sealed by a later root version still opens); the fake names that a newer index.
+    fake.newerIndex = state.newer
+    if (record.status === 'damaged') {
+        fake.recordDamaged = true
+    } else if (record.summary !== null) {
+        fake.record = recordOfSummary(record.summary)
+    }
+    for (const dir of state.stageDirs) {
+        fake.stageDirs.set(dir, new Map())
+    }
+    return fake
+}
+
+async function opened(fake: FakeSyncNative): Promise<number> {
+    return (await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), fake.folderId)).token
+}
+
+/** `ok`, or the code a command failed with. */
+async function answerOf(run: () => Promise<unknown>): Promise<string> {
+    try {
+        await run()
+        return 'ok'
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
+            return error.code
+        }
+        throw error
+    }
+}
+
+/** The record the way Rust's case shows it: status and summary without `startedAt` and `table`. */
+async function recordAfter(fake: FakeSyncNative, token: number): Promise<Json> {
+    const reply = await fake.baseRead(token)
+    if (reply.status !== 'ok') {
+        return { status: reply.status, summary: null }
+    }
+    const summary = structuredClone(reply.summary) as Obj
+    delete summary.table
+    if (summary.pending !== null) {
+        delete asObj(summary.pending).startedAt
+    }
+    return { status: 'ok', summary }
+}
+
+const stageDirsOf = (fake: FakeSyncNative): string[] => [...fake.stageDirs.keys()].sort()
+const PULL_BODY: PullBeginBody = {
+    snapId: 't'.repeat(26),
+    target: { state: 'st-t', manifestOid: 'm-t' },
+    pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 4, sides: {}, omitted: [] },
+}
+const REPLACING_BODIES: PullReplacing[] = [
+    { ref: 'assets/a.png', kind: 'asset', preOid: 'pre-1', targetOid: 'tgt-1' },
+    { ref: 'assets/a.png', kind: 'asset', preOid: 'pre-1', targetOid: 'tgt-1' },
+    { ref: 'assets/a.png', kind: 'asset', preOid: 'pre-2', targetOid: 'tgt-1' },
+]
+
+describe('S4a-VEC consumer: the decision states DS1-DS13 (guard; MA83a-e, MA21)', () => {
+    test('Rust gave every state the plan names, and the fake loaded with one answers the commands it models as Rust did', () => {
+        const cases = decisionCases()
+        expect(cases.map(item => item.name)).toEqual(Array.from({ length: 13 }, (_, i) => `DS${i + 1}`))
+    })
+
+    /** The page's reader over a record's `base_read` bytes: what Rust's summary says, member by member. */
+    function expectReaderMatches(record: ReturnType<typeof recordAt>): void {
+        const read = baseReadOf(decodeBaseRead(record.bytes))
+        expect(read.kind).toBe(record.status)
+        if (read.kind === 'ok' && record.summary !== null) {
+            const summary = record.summary
+            expect(read.record.base).toEqual(summary.base)
+            expect(read.record.verifyFailed).toEqual(summary.verifyFailed)
+            const pending = summary.pending === null ? null : asObj(summary.pending)
+            if (pending === null) {
+                expect(read.record.pending).toBeNull()
+            } else {
+                expect(read.record.pending).toMatchObject({
+                    kind: pending.kind, snapId: pending.snapId, packs: pending.packs,
+                    choice: pending.choice ?? null,
+                    target: pending.target ?? null, pre: pending.pre ?? null, replacing: pending.replacing ?? [],
+                    committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? false,
+                })
+            }
+        }
+    }
+
+    test('every record of the table, the states\' and the ones commands leave, decodes through the page\'s reader to the summary Rust holds', () => {
+        const count = recordHexes().length
+        expect(count).toBeGreaterThanOrEqual(13)
+        for (let index = 0; index < count; index++) {
+            expectReaderMatches(recordAt(index))
+        }
+    })
+
+    test('every record of the table is referenced by a case, as a state or as what a command leaves, and every reference resolves', () => {
+        const count = recordHexes().length
+        const referenced = new Set<number>()
+        for (const item of decisionCases()) {
+            for (const value of Object.values(item)) {
+                if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+                    const delta = asObj(value)
+                    if (delta.record !== undefined) {
+                        referenced.add(num(delta.record))
+                    }
+                }
+            }
+        }
+        expect([...referenced].every(index => Number.isInteger(index) && index >= 0 && index < count), 'every id resolves').toBe(true)
+        expect([...referenced].sort((x, y) => x - y), 'no record is left unreferenced').toEqual(Array.from({ length: count }, (_, i) => i))
+    })
+
+    test.each(Array.from({ length: 13 }, (_, i) => [i + 1, i] as const))('DS%i: the fake loaded with the state shows Rust\'s record, stage directories and view', async (_n, index) => {
+        const item = decisionCases()[index]
+        const state = stateOf(item)
+        const fake = loadDecision(item)
+        const token = await opened(fake)
+        expect((await fake.view(token)).newer, 'the fake view is newer when Rust\'s was').toBe(state.newer)
+        expect(stageDirsOf(fake)).toEqual(state.stageDirs)
+        expect(await recordAfter(fake, token)).toEqual({ status: state.record.status, summary: state.record.summary })
+    })
+
+    test.each(Array.from({ length: 13 }, (_, i) => [i + 1, i] as const))('DS%i: pullBeginRefusal over the case classifies as Rust\'s pull_begin did', (_n, index) => {
+        const item = decisionCases()[index]
+        const want = wantOf(item, 'pullBegin')
+        if (want === undefined) {
+            return
+        }
+        const state = stateOf(item)
+        const read: BaseRead = baseReadOf(decodeBaseRead(state.record.bytes))
+        const refusal = pullBeginRefusal(read, { newer: state.newer, rootIds: new Set(state.roots.map(root => root.split(':')[0])) })
+        expect(refusal ?? 'ok').toBe(want.answer)
+    })
+
+    test.each(Array.from({ length: 13 }, (_, i) => [i + 1, i] as const))('DS%i: the fake loaded with the case answers every command over it as Rust did, with the same record and stage dirs', async (_n, index) => {
+        const item = decisionCases()[index]
+        const pullBegin = wantOf(item, 'pullBegin')
+        if (pullBegin !== undefined) {
+            const fake = loadDecision(item)
+            const token = await opened(fake)
+            let reply: { packs: number } | null = null
+            const got = await answerOf(async () => {
+                reply = await fake.pullBegin(token, PULL_BODY)
+            })
+            expect(got, 'pullBegin').toBe(pullBegin.answer)
+            if (pullBegin.answer === 'ok') {
+                expect((reply as { packs: number } | null)?.packs).toBe(pullBegin.extra.packs ?? 0)
+            }
+            expect(await recordAfter(fake, token), 'pullBegin record').toEqual(pullBegin.record)
+            expect(stageDirsOf(fake), 'pullBegin stage dirs').toEqual(pullBegin.stageDirs)
+        }
+        for (const [name, choice] of [['pushBeginWithout', undefined], ['pushBeginWith', { kind: 'keep' }]] as const) {
+            const want = wantOf(item, name)
+            if (want === undefined) {
+                continue
+            }
+            const fake = loadDecision(item)
+            const token = await opened(fake)
+            expect(await answerOf(() => fake.pushBegin(token, 'c'.repeat(26), choice)), name).toBe(want.answer)
+            expect(await recordAfter(fake, token), `${name} record`).toEqual(want.record)
+            expect(stageDirsOf(fake), `${name} stage dirs`).toEqual(want.stageDirs)
+        }
+        {
+            const fake = loadDecision(item)
+            const token = await opened(fake)
+            const want = wantOf(item, 'recover')!
+            let reply: Awaited<ReturnType<FakeSyncNative['recover']>> | null = null
+            expect(await answerOf(async () => {
+                reply = await fake.recover(token)
+            }), 'recover').toBe(want.answer)
+            if (want.answer === 'ok') {
+                const got = reply as unknown as { action: string, snapId: string | null, packs: number, stagesRemoved: number }
+                expect({ action: got.action, snapId: got.snapId, packs: got.packs, stagesRemoved: got.stagesRemoved }, 'recover reply').toEqual({
+                    action: want.extra.action ?? 'none', snapId: want.extra.snapId ?? null, packs: want.extra.packs ?? 0, stagesRemoved: want.extra.stagesRemoved ?? 0,
+                })
+            }
+            expect(await recordAfter(fake, token), 'recover record').toEqual(want.record)
+            expect(stageDirsOf(fake), 'recover stage dirs').toEqual(want.stageDirs)
+        }
+        {
+            const fake = loadDecision(item)
+            const token = await opened(fake)
+            const want = wantOf(item, 'addReplacing')!
+            const answers: string[] = []
+            for (const entry of REPLACING_BODIES) {
+                answers.push(await answerOf(() => fake.pullAddReplacing(token, entry)))
+            }
+            expect(answers.join(','), 'addReplacing').toBe(want.answer)
+            expect(await recordAfter(fake, token), 'addReplacing record').toEqual(want.record)
+            expect(stageDirsOf(fake), 'addReplacing stage dirs').toEqual(want.stageDirs)
+        }
+        {
+            const fake = loadDecision(item)
+            const token = await opened(fake)
+            const want = wantOf(item, 'pullDrop')!
+            expect(await answerOf(() => fake.pullDrop(token)), 'pullDrop').toBe(want.answer)
+            expect(await recordAfter(fake, token), 'pullDrop record').toEqual(want.record)
+            expect(stageDirsOf(fake), 'pullDrop stage dirs').toEqual(want.stageDirs)
+        }
+    })
+})
+
+describe('S4a-PACKS (TS half): a pull over a push pending whose root is absent or failed verification carries its packs on (guard; MA2, MA49)', () => {
+    test.each([[6, 'DS7: the root is absent'], [8, 'DS9: the root failed verification']] as const)('%i (%s)', async (index, _why) => {
+        const item = decisionCases()[index]
+        const fake = loadDecision(item)
+        const token = await opened(fake)
+        const pending = asObj(asObj(stateOf(item).record.summary).pending)
+        const packs = asArr(pending.packs).map(str)
+        expect(packs.length).toBeGreaterThan(0)
+        expect((await fake.pullBegin(token, PULL_BODY)).packs).toBe(packs.length)
+        const read = baseReadOf(await fake.baseRead(token))
+        expect(read.kind === 'ok' ? read.record.pending : null).toMatchObject({ kind: 'pull', packs })
+    })
+})
+
+describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)', () => {
+    const replies = (): Obj => asObj(rustS4a().replies)
+    /** One family of recorded replies. An empty or missing family fails, so no loop below passes over nothing. */
+    const family = (name: string): Obj[] => {
+        const cases = asArr(replies()[name]).map(asObj)
+        expect(cases.length, `rust.s4a.replies.${name} holds at least one case`).toBeGreaterThan(0)
+        return cases
+    }
+    const oidsOfHex = (text: string, skip = 0): Uint8Array[] => {
+        const bytes = fromHex(text)
+        const out: Uint8Array[] = []
+        for (let at = skip; at < bytes.length; at += 32) {
+            out.push(bytes.slice(at, at + 32))
+        }
+        return out
+    }
+
+    test('locate: the request is what the page encodes and the reply decodes to the located states Rust listed', async () => {
+        for (const item of family('locate')) {
+            const requested = oidsOfHex(str(item.request))
+            expect(hex(encodeOids(requested))).toBe(str(item.request))
+            const got = decodeLocates(fromHex(str(item.reply)), requested)
+            const want = asArr(item.expect).map(asObj)
+            expect(got).toHaveLength(want.length)
+            got.forEach((entry, i) => {
+                const wanted = want[i]
+                expect(entry.status).toBe(wanted.status === 'damaged' ? 'bad-only' : wanted.status)
+                expect(hex(entry.oid)).toBe(str(wanted.oid))
+                if (entry.status === 'ok') {
+                    expect(entry).toMatchObject({ kind: wanted.kind, plainLen: wanted.plainLen, len: wanted.len })
+                }
+            })
+            // The fake, at the writer's chunk size and holding each ok entry's plaintext length, answers Rust's `len`.
+            const fake = new FakeSyncNative('f'.repeat(26))
+            fake.stageChunk = num(item.chunkSize)
+            const okOids: Uint8Array[] = []
+            for (const wanted of want.filter(entry => entry.status === 'ok')) {
+                fake.plantObject(fromHex(str(wanted.oid)), num(wanted.kind), new Uint8Array(num(wanted.plainLen)))
+                okOids.push(fromHex(str(wanted.oid)))
+            }
+            expect(okOids.length).toBeGreaterThan(0)
+            const located = await fake.locate(await opened(fake), okOids)
+            expect(located.map(entry => (entry.status === 'ok' ? entry.len : -1))).toEqual(want.filter(entry => entry.status === 'ok').map(entry => num(entry.len)))
+        }
+    })
+
+    test('leafHead: the head is the first bytes of an object, shorter for a short object', () => {
+        for (const item of family('leafHead')) {
+            const requested = oidsOfHex(str(item.request))
+            expect(hex(encodeOids(requested))).toBe(str(item.request))
+            const got = decodeHeads(fromHex(str(item.reply)), requested)
+            expect(got.map(entry => entry.status)).toEqual(['ok', 'missing', 'ok'])
+            const first = got[0]
+            const third = got[2]
+            expect(first.status === 'ok' ? hex(first.plain) : null).toBe(str(item.head0))
+            expect(third.status === 'ok' ? hex(third.plain) : null).toBe(str(item.plain2))
+        }
+    })
+
+    test('stageObjects and stageRead: the requests are the page\'s bytes, the replies decode to the statuses Rust gave', () => {
+        for (const item of family('stageObjects')) {
+            const request = fromHex(str(item.request))
+            const requested = oidsOfHex(str(item.request), 26)
+            expect(hex(encodeSnapOids(new TextDecoder().decode(request.subarray(0, 26)), requested))).toBe(str(item.request))
+            const got = decodeStaged(fromHex(str(item.reply)), requested)
+            const code = { staged: 0, missing: 1, damaged: 2 } as const
+            expect(got.map(entry => ({ status: code[entry.status], oid: hex(entry.oid) }))).toEqual(asArr(item.statuses))
+        }
+        const reads = family('stageRead')
+        expect(reads.map(item => item.name)).toEqual(['ok', 'past the last chunk', 'a flipped byte in chunk 1', 'a removed stage file'])
+        for (const item of reads) {
+            const request = fromHex(str(item.request))
+            const chunk = new DataView(request.buffer, request.byteOffset + 58, 4).getUint32(0, true)
+            expect(hex(encodeStageRead(new TextDecoder().decode(request.subarray(0, 26)), request.slice(26, 58), chunk))).toBe(str(item.request))
+        }
+        const decoded = reads.map(item => decodeStageRead(fromHex(str(item.reply)), 300))
+        expect(decoded.map(entry => entry.status)).toEqual(['ok', 'damaged', 'damaged', 'missing'])
+        const first = decoded[0]
+        expect(first.status === 'ok' ? first.plain.length : 0).toBe(64)
+    })
+
+    test('probe: the request is the page\'s encoding and the reply decodes per key: folder, folder, file, absent, absent', () => {
+        for (const item of family('probe')) {
+            const keys = asArr(item.keys).map(str)
+            expect(hex(encodeProbeKeys(keys))).toBe(str(item.request))
+            expect(decodeProbe(fromHex(str(item.reply)), keys.length)).toEqual(['folder', 'folder', 'file', 'absent', 'absent'])
+        }
+    })
+
+    test('free: both values read back, an unknown one is null', () => {
+        const [known, unknown] = family('free')
+        expect(pullFreeOf(known.reply)).toEqual({ appDir: 4096, stage: Number.MAX_SAFE_INTEGER })
+        expect(pullFreeOf(unknown.reply)).toEqual({ appDir: null, stage: 0 })
+    })
+
+    test('the folder model answers every operation sequence as Rust did on a real directory (N12)', () => {
+        const cases = asArr(rustS4a().folderCases).map(asObj)
+        expect(cases.length).toBeGreaterThanOrEqual(6)
+        for (const item of cases) {
+            const model = new FolderModel()
+            const outcomes = asArr(item.ops).map(asObj).map(op => {
+                const key = str(op.key)
+                const done = {
+                    write: () => model.write(key),
+                    open: () => model.open(key),
+                    abort: () => model.abort(key),
+                    finish: () => model.finish(key, str(op.finalKey)),
+                    remove: () => model.remove(key),
+                }[str(op.op) as 'write' | 'open' | 'abort' | 'finish' | 'remove']()
+                return done ? 'ok' : 'refused'
+            })
+            expect(outcomes, str(item.name)).toEqual(item.outcomes)
+            for (const probe of asArr(item.probes).map(asObj)) {
+                const code = { absent: 0, file: 1, folder: 2 }[model.probe(str(probe.key))]
+                expect(code, `${str(item.name)}: ${str(probe.key)}`).toBe(probe.answer)
+            }
+        }
+    })
+
+    test('the limits Rust holds are the copies the page uses (guard; MA82)', () => {
+        const limits = asObj(rustS4a().limits)
+        expect(PULL_OID_BATCH).toBeLessThanOrEqual(num(limits.maxRequestOids))
+        expect(PROBE_MAX_KEYS).toBe(limits.maxRequestOids)
+        expect(KEY_CAP).toBe(limits.keyCap)
+        expect(PROBE_BODY_CAP).toBe(limits.probeBodyCap)
     })
 })

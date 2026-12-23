@@ -25,7 +25,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Runtime};
 use zeroize::{Zeroize, Zeroizing};
 
-use super::base::{BaseErr, BaseFile, BaseState, BaseStore};
+use super::base::{BaseErr, BaseFile, BaseState, BaseStore, PullRefusal};
 use super::envelope::ObjKeys;
 use super::keys::{SyncKeys, RAW_KEYS_LEN};
 use super::push::{Phase, PushMachine};
@@ -56,6 +56,8 @@ pub(crate) enum SessionCode {
     VerifyFailed,
     Io,
     Internal,
+    /// A pull is pending: a push does not begin and a second pull does not start over it.
+    PullPending,
     /// No folder is bound, or the root changed since the run read it.
     NotBound,
     /// The folder has no ok marker.
@@ -68,7 +70,7 @@ pub(crate) enum SessionCode {
 
 impl SessionCode {
     #[cfg(test)]
-    pub(crate) const ALL: [SessionCode; 18] = [
+    pub(crate) const ALL: [SessionCode; 19] = [
         SessionCode::Busy,
         SessionCode::SessionGone,
         SessionCode::Order,
@@ -83,6 +85,7 @@ impl SessionCode {
         SessionCode::VerifyFailed,
         SessionCode::Io,
         SessionCode::Internal,
+        SessionCode::PullPending,
         SessionCode::NotBound,
         SessionCode::MarkerNotOk,
         SessionCode::BadKeyBody,
@@ -105,6 +108,7 @@ impl SessionCode {
             SessionCode::VerifyFailed => "verify-failed",
             SessionCode::Io => "io",
             SessionCode::Internal => "internal",
+            SessionCode::PullPending => "pull-pending",
             SessionCode::NotBound => "not-bound",
             SessionCode::MarkerNotOk => "marker-not-ok",
             SessionCode::BadKeyBody => "bad-key-body",
@@ -124,6 +128,18 @@ impl From<BaseErr> for SessionCode {
         match err {
             BaseErr::Io => SessionCode::Io,
             BaseErr::Order => SessionCode::Order,
+            BaseErr::Conflict => SessionCode::Internal,
+        }
+    }
+}
+
+impl From<PullRefusal> for SessionCode {
+    fn from(refusal: PullRefusal) -> SessionCode {
+        match refusal {
+            PullRefusal::PullPending => SessionCode::PullPending,
+            PullRefusal::NeedsChoice => SessionCode::NeedsChoice,
+            PullRefusal::Order => SessionCode::Order,
+            PullRefusal::Invalid => SessionCode::BadRequest,
         }
     }
 }
@@ -313,6 +329,12 @@ impl Session {
     /// A `newer` answer ends every later write of this session, the close included.
     pub(crate) fn stop_writes(&mut self) {
         self.stopped = true;
+    }
+
+    /// Whether a `newer` stop ended this session's writes.
+    #[cfg(test)]
+    pub(crate) fn writes_stopped(&self) -> bool {
+        self.stopped
     }
 
     /// Writes the record when an edit left it dirty. A newer, unparsable or unreadable

@@ -1175,6 +1175,8 @@ pub fn run() {
             sync_folder::view::sync_folder_view,
             sync_folder::view::sync_folder_read_objects,
             sync_folder::view::sync_folder_need,
+            sync_folder::view::sync_folder_locate,
+            sync_folder::view::sync_folder_leaf_head,
             sync_folder::push::sync_folder_push_begin,
             sync_folder::push::sync_folder_put_objects,
             sync_folder::push::sync_folder_obj_open,
@@ -1190,6 +1192,13 @@ pub fn run() {
             sync_folder::push::sync_folder_push_advance,
             sync_folder::push::sync_folder_repair_begin,
             sync_folder::push::sync_folder_repair_end,
+            sync_folder::pull::sync_folder_pull_begin,
+            sync_folder::pull::sync_folder_pull_add_replacing,
+            sync_folder::pull::sync_folder_pull_drop,
+            sync_folder::pull::sync_folder_stage_objects,
+            sync_folder::pull::sync_folder_stage_read,
+            sync_folder::pull::sync_folder_pull_free,
+            sync_folder::pull::sync_folder_pull_probe_keys,
             // Measurement builds only, and last: the handler-list source scans read up to the first `]`.
             #[cfg(feature = "measure")]
             native_measure::measure_put_status,
