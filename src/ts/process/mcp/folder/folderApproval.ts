@@ -85,6 +85,8 @@ export type FolderBinding = {
     readonly inPlaceRoot: boolean
     /** The matches an edit replaces; null for every other tool. */
     readonly replacements: number | null
+    /** Set only by the gate's auto-create path: the write is an automatic create and the client sends `auto: true` with it. */
+    readonly auto?: true
 }
 
 const approvals = new WeakMap<object, FolderBinding>()
@@ -281,6 +283,8 @@ export const FOLDER_PREVIEW_CHANGED_TEXT = 'The file changed while it was being 
 export function folderArgsChangedText(name: string): string {
     return `Tool ${name} was not run: its arguments changed while it was being checked.`
 }
+/** What the model is told when the native side refused a new file that skipped its card: it asks the user for the rest of the reply. */
+export const FOLDER_AUTO_CREATE_REFUSED_TEXT = "This new file needs the user's approval; nothing was written. Call the tool again to ask."
 export const FOLDER_IN_USE_TEXT = 'The file is in use by another program; nothing was written.'
 export const FOLDER_READ_ONLY_TEXT = 'The file is read-only; nothing was written.'
 export const FOLDER_UNSUPPORTED_FS_TEXT = "This folder's file system cannot replace files safely; nothing was written."

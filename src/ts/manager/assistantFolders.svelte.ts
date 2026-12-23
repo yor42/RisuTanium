@@ -3,7 +3,7 @@ import type { FolderCode } from '../process/mcp/folder/folderBackend'
 import { FOLDER_RIGHTS, type FolderRight } from '../process/mcp/folder/folderRights'
 import { workspacePickRefusal } from '../process/mcp/folder/folderShare'
 import {
-    grantAlias, grantsAvailable, listFolderGrants,
+    FOLDER_AUTO_CREATE_DEFAULT, FOLDER_AUTO_CREATE_MAX, FOLDER_AUTO_CREATE_MIN, grantAlias, grantsAvailable, listFolderGrants,
     type CreateFolderGrantInput, type FolderGrantDuration, type FolderGrantView, type FolderGrantsStore, type GrantSubject,
 } from '../process/mcp/folder/folderGrants'
 
@@ -125,13 +125,20 @@ export type GrantForm = {
     name: string
     rights: readonly FolderRight[]
     duration: FormDuration
+    /** Whether new files may be added without asking; sent only with Create in the final rights. Absent is off. */
+    autoOn?: boolean
+    /** The count per reply as the number field holds it; null or absent for an empty or unreadable field. */
+    autoCount?: number | null
 }
 
 export type GrantNameRefusal = 'name-too-long' | 'name-control' | 'name-duplicate'
 
+/** What stops a form from being sent: a name the native side would refuse, or a count outside the whole numbers 1 to 50. */
+export type GrantFormRefusal = GrantNameRefusal | 'auto-range'
+
 export type GrantFormRequest =
     | { ok: true, input: CreateFolderGrantInput }
-    | { ok: false, refusal: GrantNameRefusal }
+    | { ok: false, refusal: GrantFormRefusal }
 
 /** The rights in the native order; a write right keeps Read on (D-07). */
 export function withRequiredRead(rights: readonly FolderRight[]): FolderRight[] {
@@ -165,16 +172,30 @@ export function grantFormRequest(form: GrantForm, pick: GrantPickResult, rows: r
     if (taken) {
         return { ok: false, refusal: 'name-duplicate' }
     }
+    const rights = withRequiredRead(form.rights)
     const input: CreateFolderGrantInput = {
         claim: pick.claim,
         subject: form.subject,
-        rights: withRequiredRead(form.rights),
+        rights,
         duration: form.duration,
     }
     if (sent !== undefined) {
         input.name = sent
     }
+    // The count is sent only for a form that turned it on and still holds Create; a form without Create sends none (MC-12941).
+    if (form.autoOn === true && rights.includes('create')) {
+        const count = form.autoCount
+        if (count === null || count === undefined || !Number.isInteger(count) || count < FOLDER_AUTO_CREATE_MIN || count > FOLDER_AUTO_CREATE_MAX) {
+            return { ok: false, refusal: 'auto-range' }
+        }
+        input.auto = { create: count }
+    }
     return { ok: true, input }
+}
+
+/** The new-files-per-reply setting a form starts with: the row's for a re-pick, off with the default count for an add. */
+export function initialFormAuto(replaces: FolderGrantView | null): { autoOn: boolean, autoCount: number } {
+    return replaces?.auto == null ? { autoOn: false, autoCount: FOLDER_AUTO_CREATE_DEFAULT } : { autoOn: true, autoCount: replaces.auto.create }
 }
 
 /** The name field a form starts with: the row's alias for a re-pick, the folder's label for an add. */
@@ -207,7 +228,12 @@ export function grantRefusalText(code: string): string {
     }
 }
 
-export function grantNameRefusalText(refusal: GrantNameRefusal): string {
+export function grantNameRefusalText(refusal: GrantFormRefusal): string {
     const text = language.utility.manager.folders
-    return refusal === 'name-too-long' ? text.nameTooLong : refusal === 'name-control' ? text.nameControl : text.nameDuplicate
+    switch (refusal) {
+        case 'name-too-long': return text.nameTooLong
+        case 'name-control': return text.nameControl
+        case 'auto-range': return text.autoOutOfRange(FOLDER_AUTO_CREATE_MIN, FOLDER_AUTO_CREATE_MAX)
+        default: return text.nameDuplicate
+    }
 }

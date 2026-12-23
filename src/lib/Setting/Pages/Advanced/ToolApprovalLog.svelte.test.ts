@@ -110,6 +110,14 @@ describe('ToolApprovalLog', () => {
         expect(t.decision.undone).toBe('Undone')
     })
 
+    test('(NR) E-T6b approval_log_labels_auto_create: a new file added without asking is labelled and names no source word', async () => {
+        h.entries = [entry(1, { tool: 'folder_write', dec: 'auto-create', src: null } as Partial<AuditEntry>)]
+        const root = await open()
+
+        expect(all(root, 'tool-audit-decision').map((node) => node.textContent)).toEqual([language.utility.toolAudit.decision.autoCreate])
+        expect(language.utility.toolAudit.decision.autoCreate).toBe('New file allowed without asking')
+    })
+
     test('reproducer (T15): a program started for this session shows its own label, apart from once and always', async () => {
         h.entries = [
             entry(3, { tool: null, dec: 'always', src: 'dialog' }),

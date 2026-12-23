@@ -32,7 +32,7 @@ const SERVER_MAX_POINTS = 128
 const WRITE_ATTEMPTS = 3
 const DEBOUNCE_MS = 1000
 
-export type AuditDecision = 'once' | 'session' | 'always' | 'run' | 'server' | 'deny' | 'refused' | 'stopped' | 'covered' | 'expired' | 'revoked' | 'auto' | 'restore' | 'restore-stopped' | 'undone' | 'grant' | 'narrow'
+export type AuditDecision = 'once' | 'session' | 'always' | 'run' | 'server' | 'deny' | 'refused' | 'stopped' | 'covered' | 'expired' | 'revoked' | 'auto' | 'restore' | 'restore-stopped' | 'undone' | 'grant' | 'narrow' | 'auto-create'
 export type AuditSource = 'dialog' | 'grant' | 'run' | 'server' | 'restore' | 'settings' | 'slot' | 'undo'
 export type AuditWhy = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list' | 'floor' | 'folder-missing' | 'folder-changed' | 'audit-unwritable' | 'hook'
 export type AuditMode = 'utility' | 'hybrid' | 'rp'

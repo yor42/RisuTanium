@@ -522,6 +522,8 @@ type WriteSpec = {
     op: FolderJournalOp
     undo: 'keep' | 'no-copy' | 'off'
     signal: AbortSignal
+    /** A grant's automatic create: the native call carries `auto: true`. Only a create passes it on. */
+    auto?: true
 }
 
 /**
@@ -592,7 +594,7 @@ async function writeHeld(spec: WriteSpec, rootKey: string): Promise<JournaledWri
     }
 
     const result = op.op === 'create'
-        ? await backend.write(at, op.rel, op.bytes, 'absent', tmp as string)
+        ? await backend.write(at, op.rel, op.bytes, 'absent', tmp as string, undefined, spec.auto)
         : op.op === 'replace'
             ? await backend.write(at, op.rel, op.bytes, op.preHash, tmp as string)
             : op.op === 'delete'
@@ -633,6 +635,8 @@ export type FolderGrantWriteInput = {
     signal: AbortSignal
     /** The grant's synchronous barrier (`folderGrantSubjectHolds` of its subject). */
     holds: () => boolean
+    /** An automatic create under an armed grant: the native write carries `auto: true`. Ignored for every op but a create. */
+    auto?: true
 }
 
 /**
@@ -647,6 +651,7 @@ export async function folderGrantWrite(input: FolderGrantWriteInput): Promise<Jo
     return await withFolderLock(input.rootKey, () => writeHeld({
         at: { handle }, resolveAt: { kind: 'grant', handle, holds }, owner: { kind: 'grant', sub: input.sub }, holds,
         conv: input.conv, run: input.run, op: input.op, undo: input.undo, signal: input.signal,
+        ...(input.auto === true ? { auto: true as const } : {}),
     }, input.rootKey))
 }
 

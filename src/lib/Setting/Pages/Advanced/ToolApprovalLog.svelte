@@ -55,6 +55,7 @@
             case "expired": return text.decision.expired;
             case "revoked": return text.decision.revoked;
             case "auto": return text.decision.auto;
+            case "auto-create": return text.decision.autoCreate;
             case "restore": return text.decision.restore;
             case "restore-stopped": return text.decision.restoreStopped;
             case "undone": return text.decision.undone;
