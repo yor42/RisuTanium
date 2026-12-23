@@ -30,3 +30,27 @@ Engine: `src/ts/iris/` (irisCardApply, irisCardFacts, irisCardLive, irisCardSink
 - Modules: info, lorebook, regex, background embedding; never `lowLevelAccess` or `mcp`; attached modules only (MC-14362); apply when attached to the selected character (MC-15540); background embedding added to `needsReview` (explicit tick, full escaped text). Namespace/id edits must keep the MCP single-row rule.
 - Presets: MC-14361 non-secret set through the `ownerTargets.ts` session adapter, no open rule; never keys, endpoints, model, plugin or proxy paths.
 - Locale keys per PLAN.md; translator for the 7 locales; run the full suites listed above plus `pnpm check` before reporting.
+
+# Part 2 of 2 (E6-2: module and preset cards)
+
+## Completed
+- PR from `claude/irise6-2` off origin/main 8a5782d6f (after E6-1, PR #2775), merged with origin/main twice (f4871b072, then 8a38cadfb with S4a #2783; no overlapping files). `Closes #2645`, `Refs #2375, refs #2377`. Same Gate 1 plan (`PLAN.md` revision 4).
+- Gate 2 (opus-reviewer): r1 [REJECT] (F1 five owned module/preset tool descriptions lost their shared interpolated text; F2 the prompt template card showed raw identifiers such as `type`, `role`, `depth` as labels; editorials E1-E5), r2 [APPROVE]. Reports `gate/g2b-r1.md`, `gate/g2b-r2.md`.
+- Ruling MC-15544 (product ruling, maintainer answer 2026-12-23): preset cards include the prompt template and the regex list in this PR. MC IDs 15545..15549 unused.
+
+## Architectural decisions
+- Module cards (`irisModuleProposal.ts`): info, lorebook, regex and background embedding of an attached module (MC-14362); never `lowLevelAccess`, `mcp`, id or namespace, so the E6-1 single-row toggle rule still holds. Apply requires the module to be attached to the selected character (MC-15540), re-checked in the apply block; the owner is bound through `openModuleForm.svelte.ts` only for that synchronous block. A stub module shows a Load chip. Background embedding is in `needsReview`: explicit tick, full escaped text (I10).
+- Preset cards (`irisPresetProposal.ts`): `IRIS_PRESET_FIELDS` literal (the 14 non-secret info keys, MC-14361), the prompt template tool `iris-propose-preset-template-edit` (1 to 10 changes, one Studio History step) and the preset regex list; never keys, endpoints, model, provider, plugin, proxy, sub-model, `customProxy*` or `openrouter*` paths; resolve through the preset session adapter (`ownerTargets.ts`, unchanged), owner `presetOwnerKey`; no open rule.
+- Template rows are labelled with existing language keys (Type, special type, Role, default prompt, Depth); no new en.ts keys beyond the five module/preset card keys.
+
+## Test results
+- Mutants (scratch only): first pass 19 of 20 killed, template pass 16 of 17; survivors equivalent (G01: the adapter already refuses a gated preset in the same block).
+- Remediation tests red before green: owned tool text (`irisOwnedToolText.test.ts`), no bare identifier titles (`irisOwnedPreset.svelte.test.ts`).
+- Merged tree: `pnpm check` 0 errors; vitest over src/lang, src/ts/iris, src/ts/process/mcp, src/ts/process/utility, src/lib/Utility, src/ts/studio, src/ts/themePack green except load timeouts that pass alone (presetOpenrouter R-b6 is the known flake #2761).
+
+## Unresolved / known limitations
+- Skipped optional test rows (non-safety per Gate 2): end-to-end MCP attach-by-namespace for module cards, hide-Open-chip component test, chip click to Studio load, R-T1 key comparison, forged G10/G13/G14 tests, full `.bin` exporter round trip (block codec round trip is tested).
+- No Undo for settings and persona cards (MC-15542, scope cut; UI-2 #2648 follow-up).
+
+## Next stage
+- None for #2645: this PR closes it. Iris v2 follow-ups stay under #2375 / #2377 (design section 16).
