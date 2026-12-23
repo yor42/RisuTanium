@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { DynamicGUI, settingsOpen, sideBarStore, ShowRealmFrameStore, openPresetList, openPersonaList, CustomGUISettingMenuStore, loadedStore, alertStore, LoadingStatusState, bookmarkListOpen, popupStore, easyPanelStore, popUpEditorStore, loadoutModalStore, irisStore, customSideBarConfigDialogStore } from './ts/stores.svelte';
+    import { DynamicGUI, settingsOpen, sideBarStore, ShowRealmFrameStore, openPresetList, openPersonaList, CustomGUISettingMenuStore, loadedStore, alertStore, LoadingStatusState, bookmarkListOpen, popupStore, easyPanelStore, popUpEditorStore, loadoutModalStore, customSideBarConfigDialogStore } from './ts/stores.svelte';
     import Sidebar from './lib/SideBars/Sidebar.svelte';
     import { DBState } from './ts/stores.svelte';
     import ChatScreen from './lib/ChatScreens/ChatScreen.svelte';
@@ -148,7 +148,6 @@
     const loadEasyPanel = lazySurface(() => import('./lib/Others/ProTools/EasyPanel.svelte'), () => { easyPanelStore.open = false })
     const loadPopupEditor = lazySurface(() => import('./lib/Others/PopupEditor.svelte'), () => { popUpEditorStore.open = false })
     const loadLoadoutModal = lazySurface(() => import('./lib/Others/LoadoutModal.svelte'), () => { loadoutModalStore.open = false })
-    const loadIrisModal = lazySurface(() => import('./lib/Others/IrisModal.svelte'), () => { irisStore.open = false })
     const loadCustomSidebarConfig = lazySurface(() => import('./lib/Others/CustomSidebarConfig.svelte'), () => { customSideBarConfigDialogStore.open = false })
     // The legal notice has no surface to fall back to; the report is the usable result, and a reload retries.
     const loadLegal = lazySurface(() => import('./lib/Others/Legal.svelte'), () => {})
@@ -439,11 +438,6 @@
     {/if}
     {#if loadoutModalStore.open}
         {#await loadLoadoutModal() then m}
-            <m.default />
-        {:catch}{/await}
-    {/if}
-    {#if irisStore.open}
-        {#await loadIrisModal() then m}
             <m.default />
         {:catch}{/await}
     {/if}

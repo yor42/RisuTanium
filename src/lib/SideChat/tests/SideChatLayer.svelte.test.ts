@@ -65,7 +65,8 @@ import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage
 import { alertStore, DBState, selIdState } from 'src/ts/stores.svelte'
 import { BUILTIN_IRIS_ID } from 'src/ts/process/utility/assistants/builtinIris'
 import type { Conversation, SideChatKey, Turn } from 'src/ts/process/utility/conversations/conversationModel'
-import { getSavedConversation, newConversationRecord, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
+import { getSavedConversation, newConversationRecord, readableConversations, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
+import { findSideChatIn } from 'src/ts/process/utility/conversations/sideChat'
 import { clearAppDataReading } from 'src/ts/process/utility/appDataReading.svelte'
 import { heldUtilityPrompts } from 'src/ts/process/utility/utilityPromptHost'
 import { PARKING_PROMPTS, parkedCount, resetParkedQuestions } from 'src/ts/process/utility/utilityParkedQuestions.svelte'
@@ -472,6 +473,126 @@ describe('T13: a full side chat offers a fresh start', () => {
 
         expect(byTestId(root, 'side-chat-full')).toBeNull()
         expect(utilityConversation.turns.map((turn) => turn.content)).toEqual(['hello', 'reply'])
+    })
+})
+
+describe('E8-T6: the header fresh start', () => {
+    /** The control as the user taps it; the test id sits on the button itself. */
+    const freshStart = (root: ParentNode) => byTestId(root, 'side-chat-fresh-start') as HTMLButtonElement | null
+
+    test('E8-T6 a side chat that is not full offers a fresh start of at least 44 px; it opens an empty chat for the same key and assistant and leaves the earlier record listed and unchanged', async () => {
+        await openSaved([pair('s1', X, 'a1', 'hi')], 's1')
+        const before = JSON.stringify(getSavedConversation('s1'))
+        const root = show()
+
+        expect(freshStart(root)).not.toBeNull()
+        expect(freshStart(root)!.disabled).toBe(false)
+        expect(freshStart(root)!.className).toContain('min-h-11')
+        expect(text(freshStart(root))).toBe(language.utility.sideChatStartFresh)
+        expect(freshStart(root)!.hasAttribute('data-part')).toBe(false)
+
+        freshStart(root)!.click()
+        await settle()
+
+        expect(utilityConversation.conversationId).not.toBe('s1')
+        expect(getUtilitySideChat()).toEqual({ kind: 'key', key: X })
+        expect(utilityConversation.assistantId).toBe('a1')
+        expect(utilityConversation.turns).toHaveLength(0)
+        expect(JSON.stringify(getSavedConversation('s1'))).toBe(before)
+        expect(readableConversations().map((conversation) => conversation.id)).toContain('s1')
+
+        type(root, 'next')
+        buttonWithText(root, language.utility.send)!.click()
+        await settle()
+
+        expect(readableConversations().map((conversation) => conversation.id)).toContain('s1')
+        expect(findSideChatIn(readableConversations(), X, 'a1')?.id).toBe(utilityConversation.conversationId)
+        expect(utilityConversation.conversationId).not.toBe('s1')
+    })
+
+    test('E8-T6b a full side chat shows only the full-row offer; before it is full the header control shows', async () => {
+        db().utilityHistoryLimits = { conversationBytes: 64 * KIB }
+        await openSaved([pair('full', X, 'a2', 'x'.repeat(70 * KIB))], 'full')
+        const root = show()
+        expect(freshStart(root)).not.toBeNull()
+
+        type(root, 'more')
+        buttonWithText(root, language.utility.send)!.click()
+        await settle()
+
+        expect(byTestId(root, 'side-chat-full')).not.toBeNull()
+        expect(freshStart(root)).toBeNull()
+        expect(Array.from(root.querySelectorAll('button')).filter((button) => button.textContent?.trim() === language.utility.sideChatStartFresh)).toHaveLength(1)
+    })
+
+    test('E8-T6c while a reply runs the control is enabled and asks the discard question once; while a send is preparing it is disabled', async () => {
+        await openSideChat(X, 'a1', async () => true)
+        const root = show()
+        const release = holdRequest()
+        type(root, 'hold me')
+        buttonWithText(root, language.utility.send)!.click()
+        await vi.waitFor(() => expect(utilityConversation.runId).not.toBeNull())
+        flushSync()
+        const heldId = utilityConversation.conversationId
+
+        expect(freshStart(root)!.disabled).toBe(false)
+        h.confirm.mockClear()
+        freshStart(root)!.click()
+        await settle()
+
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+        expect(utilityConversation.conversationId).not.toBe(heldId)
+        expect(getUtilitySideChat()).toEqual({ kind: 'key', key: X })
+        expect(utilityConversation.assistantId).toBe('a1')
+        expect(utilityConversation.turns).toHaveLength(0)
+        expect(utilityConversation.runId).toBeNull()
+        release()
+        await settle()
+
+        utilityConversation.preparing = true
+        flushSync()
+        expect(freshStart(root)!.disabled).toBe(true)
+        utilityConversation.preparing = false
+        flushSync()
+        expect(freshStart(root)!.disabled).toBe(false)
+    })
+
+    test('E8-T6d an assistant that can no longer start Hybrid disables the control', async () => {
+        await openSaved([pair('s1', X, 'a1', 'hi')], 's1')
+        const root = show()
+        expect(freshStart(root)!.disabled).toBe(false)
+
+        db().taskPresets = []
+        flushSync()
+
+        expect(freshStart(root)!.disabled).toBe(true)
+    })
+
+    test('E8-T6e a full offer made for one subject does not follow the layer to another: the header control starts a fresh chat for the subject now shown and leaves the first conversation untouched', async () => {
+        const Y: SideChatKey = { k: 'group', id: 'G' }
+        db().utilityHistoryLimits = { conversationBytes: 64 * KIB }
+        await openSaved([pair('full', X, 'a2', 'x'.repeat(70 * KIB))], 'full')
+        const root = show()
+        type(root, 'more')
+        buttonWithText(root, language.utility.send)!.click()
+        await settle()
+        expect(byTestId(root, 'side-chat-full')).not.toBeNull()
+        const before = JSON.stringify(getSavedConversation('full'))
+
+        expect(await openSideChat(Y, 'a1', async () => true)).toBe('opened')
+        await settle()
+        expect(byTestId(root, 'side-chat-full')).toBeNull()
+        expect(freshStart(root)).not.toBeNull()
+        const shownId = utilityConversation.conversationId
+
+        freshStart(root)!.click()
+        await settle()
+
+        expect(getUtilitySideChat()).toEqual({ kind: 'key', key: Y })
+        expect(utilityConversation.conversationId).not.toBe(shownId)
+        expect(utilityConversation.conversationId).not.toBe('full')
+        expect(utilityConversation.turns).toHaveLength(0)
+        expect(JSON.stringify(getSavedConversation('full'))).toBe(before)
     })
 })
 

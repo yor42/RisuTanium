@@ -76,6 +76,8 @@
     const readOnly = $derived(utilityConversation.readOnly)
     const canSend = $derived(!busy && readOnly === null && draft.trim() !== '')
     const canContinue = $derived(!busy && readOnly === null)
+    // While the full-chat offer shows, it is the only fresh-start control: the header one is hidden so there is never a pair.
+    const fullOffered = $derived(offerFreshFor !== null && openKey !== null && sameSideChatKey(offerFreshFor, openKey))
     // A saved side chat is "earlier" when the open one of its pair is another record; an unsaved draft is never earlier.
     const earlier = $derived.by(() => {
         if (openKey === null || assistantId === null || !saved) {
@@ -195,7 +197,7 @@
     }
 
     async function startFresh(): Promise<void> {
-        const key = offerFreshFor
+        const key = openKey
         if (key === null || assistantId === null) {
             return
         }
@@ -331,6 +333,15 @@
             </SelectInput>
             <span class="min-w-0 text-sm text-textcolor2">{language.utility.sideChatAssistantHint}</span>
             <SideChatReadingChip />
+            {#if !fullOffered}
+                <button
+                    type="button"
+                    class="min-h-11 rounded-md border border-darkborderc px-3 text-sm text-textcolor2 hover:text-textcolor risu-focus-ring disabled:opacity-50"
+                    disabled={utilityConversation.preparing || openKey === null || assistantId === null || !canStartHybrid(assistantId)}
+                    data-testid="side-chat-fresh-start"
+                    onclick={startFresh}
+                >{language.utility.sideChatStartFresh}</button>
+            {/if}
         </div>
     </div>
     {#if sideChatLayer.theme === 'novel'}
@@ -374,7 +385,7 @@
         </div>
     {/if}
     <div class="flex shrink-0 flex-col gap-2 border-t border-darkborderc p-3">
-        {#if offerFreshFor !== null && sameKey(offerFreshFor, openKey)}
+        {#if fullOffered}
             <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2" data-testid="side-chat-full">
                 <span>{language.utility.sideChatFull}</span>
                 <Button className="min-h-11" styled="outlined" onclick={startFresh}><span data-part="side-chat-fresh" data-testid="side-chat-fresh">{language.utility.sideChatStartFresh}</span></Button>

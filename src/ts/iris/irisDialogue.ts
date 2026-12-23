@@ -1,7 +1,9 @@
 import localforage from 'localforage'
 import { language } from 'src/lang'
 import { IRIS_STORE } from '../drive/rtb/sideStoreConfig'
-import type { IrisPersona } from './irisPersona'
+
+/** Whose voice an Iris line is shown in. The stored lines are the same in both. */
+export type IrisPersona = 'iris' | 'plain'
 
 /**
  * The Iris conversations: one bucket per character or group in the `iris_dialogues` store (`dialogue:<chaId>`), one
@@ -169,11 +171,6 @@ export async function readBucketForImport(key: string): Promise<IrisImportRead> 
 /** Writes one bucket after the cap. Rejects when the store does; the caller decides what to show. */
 export async function saveIrisLines(key: string, lines: readonly IrisLine[]): Promise<void> {
     await store().setItem(key, plainLines(capIrisLines(lines)))
-}
-
-/** Removes every key of the store: buckets, unreadable copies and any key a later build added. */
-export async function clearIrisStore(): Promise<void> {
-    await store().clear()
 }
 
 /**

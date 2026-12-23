@@ -59,12 +59,12 @@ describe('routes to an MCP client', () => {
         expect(callersOf(/\bcallMCPToolByUser\(/)).toEqual(['lib/Playground/PlaygroundMCP.svelte', 'ts/process/mcp/mcp.ts'])
     })
 
-    test('a client method is called only by mcp.ts, the iris client delegating to the risuaccess client, and the workspace stdio owner', () => {
+    test('a client method is called only by mcp.ts and the workspace stdio owner', () => {
         const members = sources(join(ROOT, 'ts'))
             .filter((path) => /\.callTool\(/.test(readFileSync(path, 'utf8')))
             .map(rel)
             .sort()
-        expect(members).toEqual(['ts/process/mcp/irisclient.ts', 'ts/process/mcp/mcp.ts', 'ts/process/mcp/workspaceStdio.ts'])
+        expect(members).toEqual(['ts/process/mcp/mcp.ts', 'ts/process/mcp/workspaceStdio.ts'])
     })
 
     test('the workspace stdio owner is called for a tool only from the wsmcp: branch that the gated dispatcher reaches', () => {

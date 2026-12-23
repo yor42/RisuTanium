@@ -10,7 +10,7 @@ vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: {
 
 import type { Database } from 'src/ts/storage/database.svelte'
 import { applyImportOverlay } from 'src/ts/storage/store2/legacy/importTree'
-import { irisPersonaBlock } from '../../../../iris'
+import { BUILTIN_IRIS_VOICE } from '../builtinIrisVoice'
 import { DBState } from '../../../../stores.svelte'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting, readAssistants } from '../assistantModel'
 import { createAssistant, duplicateAssistant, renameAssistant, setAssistantMemory, setAssistantPersona, setAssistantPreset } from '../assistantStore'
@@ -94,20 +94,20 @@ describe('E2-T9: the built-in Iris persona (MC-15241)', () => {
 
     test('with no own persona it sends the shipped Iris text ahead of the preset persona', () => {
         builtin()
-        expect(sendPersonaOf(findAssistant(LITERAL_ID), other)).toBe(irisPersonaBlock('iris'))
+        expect(sendPersonaOf(findAssistant(LITERAL_ID), other)).toBe(BUILTIN_IRIS_VOICE)
     })
 
     test('the voice setting does not change it', () => {
         builtin({}, { assistantPersona: 'plain' })
-        expect(sendPersonaOf(findAssistant(LITERAL_ID), other)).toBe(irisPersonaBlock('iris'))
+        expect(sendPersonaOf(findAssistant(LITERAL_ID), other)).toBe(BUILTIN_IRIS_VOICE)
     })
 
     test('a stored persona that is not a string sends the shipped Iris text on the bundled preset and on another preset', () => {
         builtin({ persona: { future: 'shape' } })
         const view = findAssistant(LITERAL_ID)!
         expect(view.persona).toBeNull()
-        expect(sendPersonaOf(view, { persona: '' })).toBe(irisPersonaBlock('iris'))
-        expect(sendPersonaOf(view, other)).toBe(irisPersonaBlock('iris'))
+        expect(sendPersonaOf(view, { persona: '' })).toBe(BUILTIN_IRIS_VOICE)
+        expect(sendPersonaOf(view, other)).toBe(BUILTIN_IRIS_VOICE)
         expect(canStartHybrid(LITERAL_ID)).toBe(true)
     })
 

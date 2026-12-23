@@ -51,7 +51,6 @@ vi.mock('src/ts/stores.svelte', () => ({
     easyPanelStore: { open: false },
     popUpEditorStore: { open: false },
     loadoutModalStore: { open: false },
-    irisStore: { open: false },
     customSideBarConfigDialogStore: { open: false },
     hypaV3ModalOpen: writable(false),
     hypaV3ProgressStore: writable({ open: false }),
@@ -82,7 +81,6 @@ vi.mock('../UI/PopupList.svelte', stub)
 vi.mock('../Others/ProTools/EasyPanel.svelte', stub)
 vi.mock('../Others/PopupEditor.svelte', stub)
 vi.mock('../Others/LoadoutModal.svelte', stub)
-vi.mock('../Others/IrisModal.svelte', stub)
 vi.mock('../Others/Legal.svelte', stub)
 vi.mock('../Others/CustomSidebarConfig.svelte', stub)
 vi.mock('../../ts/characterCards', () => ({ showRealmInfoStore: writable(null) }))

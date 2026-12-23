@@ -1,8 +1,7 @@
 // @vitest-environment node
 /**
- * Compatibility guard (passes before and after #1250): the Iris layers share the shell controls' stacking level and win the tie by
- * DOM order, so the source order of App.svelte is part of the contract. The overlay host follows the chat screen, and the Iris modal
- * follows the alert host so an approval alert over the sheet stays on top.
+ * Compatibility guard: the overlay layers share the shell controls' stacking level and win the tie by DOM order, so the source order
+ * of App.svelte is part of the contract. The overlay host follows the chat screen.
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -33,11 +32,4 @@ describe('App overlay order', () => {
         expect(sideChat).toBeLessThan(host)
     })
 
-    test('IrisModal comes after AlertComp inside the overlay host', () => {
-        const host = indexOfOnce(/class="overlay-host"/)
-        const alert = indexOfOnce(/<AlertComp\s*\/>/)
-        const iris = indexOfOnce(/loadIrisModal\(\)\s*then/)
-        expect(alert).toBeGreaterThan(host)
-        expect(iris).toBeGreaterThan(alert)
-    })
 })

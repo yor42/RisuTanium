@@ -22,8 +22,8 @@ import { irisBucketKeys, IRIS_NOTE_SPEAKER, readBucketForImport, type IrisLine }
  * This module is loaded by dynamic import only, because it reaches the browser store and the save loop.
  */
 
-/** Whether the import runs. Off until the stage that turns the import on flips it; nothing else may change it. */
-export const IRIS_IMPORT_ENABLED: boolean = false
+/** Whether the import runs. On: the pass copies each readable Iris bucket into History once. Only tests override it, through the seam below. */
+export const IRIS_IMPORT_ENABLED: boolean = true
 
 let switchOverride: boolean | null = null
 

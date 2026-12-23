@@ -11,7 +11,7 @@ vi.mock('localforage', () => ({ default: { createInstance: () => ({}) } }))
 
 import { language } from 'src/lang'
 import IrisProposalCard from './IrisProposalCard.svelte'
-import type { IrisCard } from 'src/ts/iris/irisSession.svelte'
+import type { IrisCard } from 'src/ts/iris/irisCardView'
 import type { IrisChange, IrisProposal } from 'src/ts/iris/irisProposal'
 import { edgeOf, edgeRatio, hasTouchHeight, lightAndDefault, paintOf, ratio, surfaceOf, textRatio } from './irisSchemeContrast.test-helpers'
 

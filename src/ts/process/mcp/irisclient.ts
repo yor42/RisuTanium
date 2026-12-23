@@ -18,17 +18,6 @@ import { currentTargetOf, isAppDataRun, stillAllowed } from './appdata/appDataRu
 
 export const IRIS_URL = 'internal:iris'
 
-/** The tools of the character and chat the Iris run is bound to. Nothing else of `internal:risuai` is reachable. */
-export const IRIS_READ_TOOLS: readonly string[] = [
-    'risu-get-character-info',
-    'risu-list-character-lorebooks',
-    'risu-get-character-lorebook',
-    'risu-get-character-regex-scripts',
-    'risu-get-character-additional-assets',
-    'risu-get-character-lua-script',
-    'risu-get-chat-history',
-]
-
 export const IRIS_SKILL_TOOL = 'iris-read-skill'
 export const IRIS_PROPOSE_TOOL = 'iris-propose-character-edit'
 export const IRIS_CREATOR_NOTES_TOOL = 'iris-read-creator-notes'
@@ -44,18 +33,6 @@ const SKILL_TOOL: MCPTool = {
             name: { type: 'string', description: 'The skill name, as listed in the skill index.' },
         },
         required: ['name'],
-    },
-}
-
-const CREATOR_NOTES_TOOL: MCPTool = {
-    name: IRIS_CREATOR_NOTES_TOOL,
-    description: 'Read the creator notes of the open character, one entry per language section. Read them before suggesting a change to one.',
-    inputSchema: {
-        type: 'object',
-        properties: {
-            id: { type: 'string', description: ID_DESCRIPTION },
-        },
-        additionalProperties: false,
     },
 }
 
@@ -90,38 +67,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** A copy of a risuaccess tool whose `id` is optional and described as "leave empty"; the source tool is never changed. */
-function boundCopy(tool: MCPTool): MCPTool {
-    const schema: unknown = JSON.parse(JSON.stringify(tool.inputSchema))
-    if (isRecord(schema)) {
-        if (isRecord(schema.properties) && isRecord(schema.properties.id)) {
-            schema.properties.id.description = ID_DESCRIPTION
-        }
-        if (Array.isArray(schema.required)) {
-            schema.required = schema.required.filter((key) => key !== 'id')
-        }
-    }
-    return { ...tool, inputSchema: schema }
-}
-
-/**
- * The tools an Iris run offers. With a bound character, the 7 reads, the creator-notes, trigger and lorebook-entry reads, the propose tools for fields, scripts and the three lists, and the skill tool; with a group or no
- * character, the skill tool alone (it reads built-in text, never user data).
- */
-export async function irisToolList(withCharacter: boolean): Promise<MCPTool[]> {
-    const skill: MCPTool = JSON.parse(JSON.stringify(SKILL_TOOL))
-    const notes: MCPTool = JSON.parse(JSON.stringify(CREATOR_NOTES_TOOL))
-    const propose: MCPTool = JSON.parse(JSON.stringify(PROPOSE_TOOL))
-    const readTriggersTool: MCPTool = JSON.parse(JSON.stringify(READ_TRIGGERS_TOOL))
-    const proposeScriptTool: MCPTool = JSON.parse(JSON.stringify(PROPOSE_SCRIPT_TOOL))
-    if (!withCharacter) {
-        return [skill]
-    }
-    const { RisuAccessClient } = await import('./risuaccess')
-    const listed = await new RisuAccessClient().getToolList()
-    return [...IRIS_READ_TOOLS.flatMap((name) => listed.filter((tool) => tool.name === name).map(boundCopy)), notes, readTriggersTool, propose, ...irisListToolDefs(), proposeScriptTool, skill]
-}
-
 /** The tools a Hybrid app-data run offers beside the app-data reads: the skill tool, the five propose tools, the delete and create propose tools, the settings and persona propose tools and the two fallback reads. */
 const HYBRID_TOOL_NAMES: readonly string[] = [
     IRIS_SKILL_TOOL, IRIS_PROPOSE_TOOL, ...IRIS_LIST_PROPOSE_TOOLS, IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_LORE_TOOL, IRIS_READ_TRIGGERS_TOOL,
@@ -129,7 +74,7 @@ const HYBRID_TOOL_NAMES: readonly string[] = [
     IRIS_PROPOSE_MODULE_TOOL, IRIS_PROPOSE_MODULE_LORE_TOOL, IRIS_PROPOSE_MODULE_REGEX_TOOL, IRIS_PROPOSE_PRESET_TOOL, IRIS_PROPOSE_PRESET_REGEX_TOOL, IRIS_PROPOSE_PRESET_TEMPLATE_TOOL,
 ]
 
-/** Where a Hybrid description sends the model to read what the Iris sheet's risuaccess reads give: the app-data read tool. */
+/** Where a Hybrid description sends the model to read what the risuaccess reads give: the app-data read tool. */
 const HYBRID_READ_WORDING: readonly (readonly [string, string])[] = [
     ['risu-get-character-regex-scripts', 'app_read (part regex)'],
     ['risu-get-character-info', 'app_read (part greetings)'],
@@ -175,7 +120,7 @@ const lookupsRegistered = new WeakSet<ToolLoopState>()
 /**
  * The client of the Iris assistant. A call reaches `internal:risuai` only through the run's target: the model's
  * `id` can name the target character and nothing else, so no argument chooses what is read. The client lists no tools
- * itself; the run advertises `irisToolList`, so a module that names this URL gains none.
+ * itself; the run advertises `hybridIrisTools`, so a module that names this URL gains none.
  */
 export class IrisClient extends MCPClientLike {
     constructor() {
@@ -311,23 +256,6 @@ export class IrisClient extends MCPClientLike {
         if (isIrisListTool(toolName)) {
             return await callIrisListTool(toolName, args, ctx)
         }
-        if (!IRIS_READ_TOOLS.includes(toolName)) {
-            return refusal(`Iris cannot use ${toolName}.`)
-        }
-        const target = irisTargetOf(ctx)
-        if (!target) {
-            return refusal('No character is open for this conversation, so there is nothing to read.')
-        }
-        const owner = resolveIrisTargetCharacter(target, ctx)
-        if (!owner || target.kind !== 'character') {
-            return refusal('The open chat is not a character that can be read now.')
-        }
-        const given = isRecord(args) ? args : {}
-        const id = given.id
-        if (!irisIdNamesTarget(id, owner)) {
-            return refusal(`Iris reads only the open character, ${owner.name}.`)
-        }
-        const { RisuAccessClient } = await import('./risuaccess')
-        return await new RisuAccessClient().callTool(toolName, { ...given, id: '' }, { subject: target.subject })
+        return refusal(`Iris cannot use ${toolName}.`)
     }
 }

@@ -136,23 +136,37 @@ afterEach(() => {
     resetConversationWriter()
 })
 
-describe('T8: merged switched off', () => {
-    test('the committed switch is false, and with no override both triggers answer off and read nothing', async () => {
+describe('E8-T1 and E8-T3: the committed switch is on', () => {
+    test('E8-T1 with no override the boot pass imports each readable bucket once, and a second boot imports nothing', async () => {
         setIrisImportSwitchForTests(null)
         await bucket(IRIS_GENERAL_KEY, [you('hi'), iris('hello')])
         forage.calls.length = 0
+        const storeBefore = storeSnapshot()
+
+        expect(IRIS_IMPORT_ENABLED).toBe(true)
+        expect(await irisImportAtBoot()).toEqual({ kind: 'done', imported: 1, waiting: 0, unreadable: 0 })
+        expect(imports()).toHaveLength(1)
+        expect(await irisImportAfterSeed()).toMatchObject({ kind: 'done', imported: 0 })
+        expect(imports()).toHaveLength(1)
+
+        expect(storeWrites()).toEqual([])
+        expect(storeSnapshot()).toBe(storeBefore)
+    })
+
+    test('E8-T3 with no override and Utility unavailable nothing is read, written or imported', async () => {
+        setIrisImportSwitchForTests(null)
+        await bucket(IRIS_GENERAL_KEY, [you('hi'), iris('hello')])
+        forage.calls.length = 0
+        h.available = false
         const before = JSON.stringify(DBState.db)
 
-        expect(IRIS_IMPORT_ENABLED).toBe(false)
-        expect(await irisImportAtBoot()).toEqual({ kind: 'off', imported: 0, waiting: 0, unreadable: 0 })
-        expect(await irisImportAfterSeed()).toEqual({ kind: 'off', imported: 0, waiting: 0, unreadable: 0 })
+        expect(await irisImportAtBoot()).toEqual({ kind: 'unavailable', imported: 0, waiting: 0, unreadable: 0 })
 
         expect(forage.calls).toEqual([])
         expect(JSON.stringify(DBState.db)).toBe(before)
         expect(h.notice).not.toHaveBeenCalled()
     })
 })
-
 describe('T21: the line mapping', () => {
     let next = 0
     const id = () => `id${next++}`

@@ -7,25 +7,19 @@
         IRIS_PENDING_LIMIT_DEFAULT,
         IRIS_PENDING_LIMIT_MAX,
         IRIS_PENDING_LIMIT_MIN,
-        IRIS_TOOL_ROUNDS_DEFAULT,
-        IRIS_TOOL_ROUNDS_MAX,
-        IRIS_TOOL_ROUNDS_MIN,
         irisHigherLimitsOn,
         readIrisCardLimit,
         readIrisPendingCreateLimit,
         readIrisPendingDeleteLimit,
-        readIrisToolRounds,
     } from 'src/ts/iris/irisLimits'
-    import { setIrisCardLimit, setIrisPendingCreateLimit, setIrisPendingDeleteLimit, setIrisToolRounds, type SetIrisLimitRefusal, type SetIrisLimitResult } from 'src/ts/iris/irisLimitsSet'
+    import { setIrisCardLimit, setIrisPendingCreateLimit, setIrisPendingDeleteLimit, type SetIrisLimitRefusal, type SetIrisLimitResult } from 'src/ts/iris/irisLimitsSet'
     import { DBState } from 'src/ts/stores.svelte'
 
     const text = $derived(language.iris.limits)
-    const rounds = $derived(readIrisToolRounds(DBState.db))
     const cards = $derived(readIrisCardLimit(DBState.db))
     const deletes = $derived(readIrisPendingDeleteLimit(DBState.db))
     const creates = $derived(readIrisPendingCreateLimit(DBState.db))
     const higher = $derived(irisHigherLimitsOn(DBState.db))
-    let roundsRefusal = $state<SetIrisLimitRefusal | undefined>(undefined)
     let cardsRefusal = $state<SetIrisLimitRefusal | undefined>(undefined)
     let deletesRefusal = $state<SetIrisLimitRefusal | undefined>(undefined)
     let createsRefusal = $state<SetIrisLimitRefusal | undefined>(undefined)
@@ -41,16 +35,6 @@
 
     function entered(input: HTMLInputElement): number {
         return input.value.trim() === '' ? Number.NaN : Number(input.value)
-    }
-
-    function changeRounds(input: HTMLInputElement) {
-        const result: SetIrisLimitResult = setIrisToolRounds(entered(input))
-        if ('reason' in result) {
-            roundsRefusal = result.reason
-            input.value = String(rounds)
-        } else {
-            roundsRefusal = undefined
-        }
     }
 
     function changeCards(input: HTMLInputElement) {
@@ -84,25 +68,6 @@
 </script>
 
 <section class="flex flex-col gap-3 rounded-md border border-darkborderc p-3" data-testid="iris-limits">
-    <div class="flex flex-wrap items-center gap-2">
-        <label class="min-w-48 text-textcolor2" for="iris-tool-rounds">{language.settingsShellInputIrisToolRounds}</label>
-        <input
-            id="iris-tool-rounds"
-            type="number"
-            inputmode="numeric"
-            min={IRIS_TOOL_ROUNDS_MIN}
-            max={higher ? IRIS_TOOL_ROUNDS_MAX : IRIS_TOOL_ROUNDS_DEFAULT}
-            class="min-h-11 w-24 rounded-md border border-darkborderc bg-transparent px-4 py-2 tabular-nums text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
-            value={rounds}
-            aria-invalid={roundsRefusal !== undefined}
-            aria-describedby={roundsRefusal !== undefined ? "iris-tool-rounds-refusal" : undefined}
-            data-testid="iris-tool-rounds-input"
-            onchange={(event) => changeRounds(event.currentTarget)}
-        />
-        {#if roundsRefusal !== undefined}
-            <span class="text-sm text-draculared" id="iris-tool-rounds-refusal" role="alert" data-testid="iris-tool-rounds-refusal">{refusalText(roundsRefusal, IRIS_TOOL_ROUNDS_MIN, IRIS_TOOL_ROUNDS_MAX, IRIS_TOOL_ROUNDS_DEFAULT)}</span>
-        {/if}
-    </div>
     <div class="flex flex-wrap items-center gap-2">
         <label class="min-w-48 text-textcolor2" for="iris-card-limit">{language.settingsShellInputIrisCardLimit}</label>
         <input
