@@ -77,12 +77,16 @@ interface ModelFile {
     expectedSha256Hash: string;
 }
 
+type ModelFiles = Partial<Record<"model" | "lex" | "vocab" | "srcvocab" | "trgvocab", ModelFile>> & {
+    config?: Record<string, string>;
+};
+
 interface ModelRelease {
     from: string;
     to: string;
     version: string;
     updated: number;
-    files: Record<string, ModelFile>;
+    files: ModelFiles;
 }
 
 // Mozilla Firefox Translations Models
@@ -122,7 +126,7 @@ export class FirefoxBacking extends TranslatorBacking {
             }
 
             const key = `${record.fromLang}:${record.toLang}:${record.version}:${record.filter_expression ?? ""}`;
-            const group = releases.get(key) ?? {
+            const group: ModelRelease = releases.get(key) ?? {
                 from: record.fromLang,
                 to: record.toLang,
                 version: record.version,
@@ -134,6 +138,12 @@ export class FirefoxBacking extends TranslatorBacking {
                 size,
                 expectedSha256Hash: hash,
             };
+            if (record.fileType === "model" && filename?.endsWith("intgemm8.bin")) {
+                group.files.config = {
+                    ...(group.files.config ?? {}),
+                    "gemm-precision": "int8shiftAll",
+                };
+            }
             group.updated = Math.max(group.updated, record.last_modified ?? 0);
             releases.set(key, group);
         }
