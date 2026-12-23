@@ -64,6 +64,7 @@ import { StoreNotBinaryError } from "./storage/store/errors";
 import { getStore2Boot, type Store2BootNotice, type Store2BootResult } from "./storage/store2/bootActive";
 import { getActiveStore2Save } from "./storage/store2/saveActive";
 import { scheduleAfterFirstFrame } from "./storage/store2/afterFirstFrame";
+import { sync as syncRcbs } from "./parser/rcbs/loader";
 import { startStore2Maintenance } from "./storage/store2/maintenance";
 import { nativeImportAtBoot } from "./drive/nativeImport";
 import { nativeRtbRestoreAtBoot } from "./drive/nativeRtbRestore";
@@ -579,6 +580,7 @@ export async function loadData() {
             scheduleAfterFirstFrame(() => {
                 if (MEASURE) bootMark('home-first-frame')
                 getActiveStore2Save()?.deferredPrevious?.settle('frame')
+                syncRcbs(DBState.db)
             })
             void vault?.afterLoad()
             selectedCharID.set(-1)

@@ -46,7 +46,9 @@ util
 # vite.config.ts imports these plugins, so every build needs them (util/viteConfigDockerContext.test.ts).
 !util/devServerNode.mjs
 !util/moduleTimingPlugin.mjs
+!util/thirdPartyNoticesPlugin.mjs
 *.md
+!THIRD_PARTY_NOTICES.md
 t.py
 server.sh
 server.bat

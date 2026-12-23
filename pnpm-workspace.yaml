@@ -1,6 +1,9 @@
 sideEffectsCache: false
 ignoreScripts: false
 minimumReleaseAge: 4320
+# MC-15811: @panpka/rapidcbs 0.3.2 was published 2026-12-23T08:17Z; the entry is version-qualified, so any later version waits the age again.
+minimumReleaseAgeExclude:
+  - '@panpka/rapidcbs@0.3.2'
 verifyDepsBeforeRun: false
 
 allowBuilds:
