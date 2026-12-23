@@ -8,6 +8,7 @@
     import { DBState, selIdState } from 'src/ts/stores.svelte'
     import IrisProposalCard from 'src/lib/Others/IrisProposalCard.svelte'
     import IrisLifecycleCard from 'src/lib/Utility/IrisLifecycleCard.svelte'
+    import IrisOwnedCard from 'src/lib/Utility/IrisOwnedCard.svelte'
 
     interface Props {
         /** The saved conversation the assistant turn belongs to. */
@@ -66,7 +67,8 @@
             }
             const live = await import('src/ts/iris/irisCardLive')
             const read = await live.readIrisCard(conversationId, turnId, shape.n)
-            // A lifecycle card carries its own selection (a delete) or has no character (a new one), so only a field card is classified here.
+            // A lifecycle card carries its own selection (a delete) or has no character (a new one), and a settings or persona card names
+            // none, so only a field card is classified here.
             const chaId = shape.item.target.k === 'character' ? shape.item.target.id : ''
             const holder = shape.item.target.k === 'character' && read.kind === 'live' ? live.holderOf(chaId) : null
             return { n: shape.n, kind: 'pending', read, chaId, selected: read.kind === 'live-delete' ? read.selected : holder !== null && holder.kind !== 'gone' && holder.selected }
@@ -142,7 +144,7 @@
 
 {#if rows.length > 0}
     <div class="mt-2 flex flex-col gap-2" role="group" data-part="utility-iris-cards">
-        {#each rows as row (row.kind === 'pending' && row.read.kind === 'live' ? row.read.proposal : `${row.kind}:${row.n}`)}
+        {#each rows as row (row.kind === 'pending' && (row.read.kind === 'live' || row.read.kind === 'live-owned') ? row.read.proposal : `${row.kind}:${row.n}`)}
             {#if row.kind === 'newer'}
                 <p class="rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">{language.iris.hybridCardNewer}</p>
             {:else if row.kind === 'decided'}
@@ -187,6 +189,15 @@
                         >{language.iris.hybridCardOpen}</button>
                     </div>
                 {/if}
+            {:else if row.read.kind === 'live-owned'}
+                <IrisOwnedCard
+                    read={row.read}
+                    busy={busyN === row.n}
+                    applyingAny={busyN !== null}
+                    {running}
+                    onapply={() => { void apply(row.n) }}
+                    ondiscard={() => { void discard(row.n) }}
+                />
             {:else if row.read.kind !== 'absent'}
                 <div class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
                     <span>{stateText(row.read)}</span>

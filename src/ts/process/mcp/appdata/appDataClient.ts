@@ -1,5 +1,5 @@
 /**
- * The app-data client: read tools over the characters, modules and presets of the user's app, and one that moves the run's target. The
+ * The app-data client: read tools over the characters, modules, presets and personas of the user's app, and one that moves the run's target. The
  * client lists no tools itself (`getToolList` is empty); a run offers the read tools only through the `appData` flag of
  * `advertisedFor`. A call reads only through the run's registration (`registerAppDataRun`): a loop
  * with none, or one that does not skip plugin interceptors, or a call with no loop (the Playground), or one whose run
@@ -16,7 +16,7 @@ import { irisTargetOf, registerIrisTarget, type IrisTarget } from '../../../iris
 import { DBState } from '../../../stores.svelte'
 import type { ColdCopyOutcome } from '../../coldCharacterRestore'
 import {
-    admitItem, listableItems, listableModules, listablePresets, loadAdmitted, loadAdmittedModule, loadAdmittedPreset,
+    admitItem, listableItems, listableModules, listablePersonas, listablePresets, loadAdmitted, loadAdmittedModule, loadAdmittedPersona, loadAdmittedPreset,
     type AdmittedCharacterSource, type AdmittedItem, type AdmittedModule, type AdmittedSource, type AppDataPart, type LoadOptions, type LoadResult, type Slot,
 } from './appDataAdmit'
 import { moduleScopeDetail } from './appDataModules'
@@ -25,7 +25,7 @@ import { entryCount, isTextPart, partText, searchOffsets } from './appDataText'
 import {
     CLIP_ID_NAME_BYTES, CLIP_PREVIEW_BYTES, CLIP_SNIPPET_CODE_POINTS, PAGE_BUDGET, clipBytes, clipCodePoints, takeEntriesWithinBytes, takeWithinBytes,
 } from './appDataPage'
-import { resolveCharacter, resolveModule, resolvePreset } from './appDataResolve'
+import { resolveCharacter, resolveModule, resolvePersona, resolvePreset } from './appDataResolve'
 import {
     APPDATA_URL, CHAT_NOT_LOADED, FAILED, MODULE_PRIVATE, MODULE_SCOPE, NOT_LOADED, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE,
     askerOf, auditAppData, auditRefusalOnce, finishResult, grantForConversation, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, privateGrantsOf, refusal, scopeOf, stillAllowed,
@@ -50,17 +50,19 @@ const PRESET_PARTS = ['info', 'prompt_template', 'regex'] as const
 const READ_PARTS = [...CHARACTER_PARTS, 'prompt_template'] as const
 const SEARCH_PARTS: readonly AppDataPart[] = CHARACTER_PARTS
 
-type AppDataKind = 'character' | 'module' | 'preset'
+type AppDataKind = 'character' | 'module' | 'preset' | 'persona'
 
-const PARTS_OF_KIND: Readonly<Record<AppDataKind, readonly string[]>> = { character: CHARACTER_PARTS, module: MODULE_PARTS, preset: PRESET_PARTS }
+const PERSONA_PARTS = ['info'] as const
 
-const KIND_PROPERTY = { type: 'string', enum: ['character', 'module', 'preset'], description: 'What to list or read: "character", "module" or "preset".' }
+const PARTS_OF_KIND: Readonly<Record<AppDataKind, readonly string[]>> = { character: CHARACTER_PARTS, module: MODULE_PARTS, preset: PRESET_PARTS, persona: PERSONA_PARTS }
+
+const KIND_PROPERTY = { type: 'string', enum: ['character', 'module', 'preset', 'persona'], description: 'What to list or read: "character", "module", "preset" or "persona".' }
 const OFFSET_PROPERTY = { type: 'integer', description: 'Where the page starts, as returned in "next" of the previous page.' }
 
 export const APPDATA_TOOLS: readonly MCPTool[] = [
     {
         name: APPDATA_LIST_TOOL,
-        description: 'List the characters, modules or presets of the app by name and id. Content is not shown.',
+        description: 'List the characters, modules, presets or personas of the app by name and id. Content is not shown.',
         inputSchema: { type: 'object', properties: { kind: KIND_PROPERTY, query: { type: 'string', description: 'Only names containing this text.' }, offset: OFFSET_PROPERTY }, required: ['kind'] },
     },
     {
@@ -70,12 +72,12 @@ export const APPDATA_TOOLS: readonly MCPTool[] = [
     },
     {
         name: APPDATA_READ_TOOL,
-        description: 'Read one part of a character, module or preset. A character has info, greetings, creator_notes, background, lorebook, regex and scripts; a module has info, lorebook, regex, scripts and background and is readable only when the open character holds it; a preset has info, prompt_template and regex. A list part returns previews; give "index" for one entry.',
+        description: 'Read one part of a character, module, preset or persona. A character has info, greetings, creator_notes, background, lorebook, regex and scripts; a module has info, lorebook, regex, scripts and background and is readable only when the open character holds it; a preset has info, prompt_template and regex; a persona has info (name, description and note). A list part returns previews; give "index" for one entry.',
         inputSchema: {
             type: 'object',
             properties: {
                 kind: KIND_PROPERTY,
-                id: { type: 'string', description: 'The id or name of the character, module or preset.' },
+                id: { type: 'string', description: 'The id or name of the character, module, preset or persona.' },
                 part: { type: 'string', enum: [...READ_PARTS] },
                 index: { type: 'integer', description: 'One entry of a list part.' },
                 offset: OFFSET_PROPERTY,
@@ -144,7 +146,7 @@ function pointsOf(text: string): number {
 }
 
 function kindOf(value: unknown): AppDataKind | null {
-    return value === 'character' || value === 'module' || value === 'preset' ? value : null
+    return value === 'character' || value === 'module' || value === 'preset' || value === 'persona' ? value : null
 }
 
 function loadFailure(status: Exclude<LoadResult['status'], 'ok'>): RPCToolCallContent[] {
@@ -353,6 +355,22 @@ export class AppDataClient extends MCPClientLike {
         }
     }
 
+    /** Every persona is readable: name, description and note, the selected one from the mirror. Nothing is asked per item. */
+    private personaSourceOf(given: unknown): { source: AdmittedSource } | { answer: RPCToolCallContent[] } {
+        if (typeof given !== 'string' || given === '') {
+            return { answer: refusal(REFUSAL) }
+        }
+        const resolved = resolvePersona(given, DBState.db)
+        switch (resolved.status) {
+            case 'none':
+                return { answer: refusal(REFUSAL) }
+            case 'ambiguous':
+                return { answer: this.ambiguous('personas', resolved.ids) }
+            case 'one':
+                return { source: loadAdmittedPersona(resolved.item, { db: DBState.db }).source }
+        }
+    }
+
     /** Loads `item` for `part`; a private character is loaded again after the user confirms it in this run. */
     private async sourceOf(loop: ToolLoopState, tool: string, item: AdmittedItem, part: AppDataPart, chatOf?: LoadOptions['chatOf']): Promise<{ source: AdmittedCharacterSource } | { answer: RPCToolCallContent[] }> {
         let loaded = await loadAdmitted(item, part, { ...this.loadOptions(loop), chatOf })
@@ -400,6 +418,7 @@ export class AppDataClient extends MCPClientLike {
             case 'character': return listableItems(this.slots()).map((item) => ({ id: item.chaId, name: item.name }))
             case 'module': return listableModules(this.moduleList()).map((item) => ({ id: item.id, name: item.name }))
             case 'preset': return listablePresets(this.presetList(), this.activePresetIndex()).map((item) => ({ id: item.id, name: item.name }))
+            case 'persona': return listablePersonas(DBState.db).map((item) => ({ id: item.id, name: item.name }))
         }
     }
 
@@ -515,6 +534,7 @@ export class AppDataClient extends MCPClientLike {
         switch (kind) {
             case 'module': return await this.moduleSourceOf(loop, APPDATA_READ_TOOL, given)
             case 'preset': return await this.presetSourceOf(given)
+            case 'persona': return this.personaSourceOf(given)
             case 'character': {
                 const admitted = await this.admitGiven(loop, APPDATA_READ_TOOL, given)
                 return 'answer' in admitted ? admitted : await this.sourceOf(loop, APPDATA_READ_TOOL, admitted.item, part)

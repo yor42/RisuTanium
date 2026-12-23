@@ -30,6 +30,8 @@ export const IRIS_CARD_TOOLS: readonly string[] = [
     'iris-propose-script-edit',
     'iris-propose-character-delete',
     'iris-propose-character-create',
+    'iris-propose-settings-edit',
+    'iris-propose-persona-edit',
 ]
 
 export const IRIS_DELETE_TOOL = 'iris-propose-character-delete'
@@ -37,14 +39,28 @@ export const IRIS_CREATE_TOOL = 'iris-propose-character-create'
 /** The tools whose card is about a character's life in the library, not a field of one; only the lifecycle sink path stores them. */
 export const IRIS_LIFECYCLE_TOOLS: readonly string[] = [IRIS_DELETE_TOOL, IRIS_CREATE_TOOL]
 
+export const IRIS_SETTINGS_TOOL = 'iris-propose-settings-edit'
+export const IRIS_PERSONA_TOOL = 'iris-propose-persona-edit'
+/** The tools whose card is about something other than a character (the app's settings, a persona); only the owned sink path stores them. */
+export const IRIS_OWNED_TOOLS: readonly string[] = [IRIS_SETTINGS_TOOL, IRIS_PERSONA_TOOL]
+
 /** The tool arguments of a field suggestion that name a field, in apply order. */
 const FIELD_ARGS: readonly string[] = ['name', 'description', 'greeting', 'replaceGlobalNote', 'backgroundEmbedding', 'creatorNotes']
 
-export type IrisCardTarget = { k: 'character', id: string } | { k: 'new-character' }
+/** The tool arguments of a settings suggestion that name a setting, in apply order, and of a persona suggestion that name a field. */
+const SETTINGS_ARGS: readonly string[] = ['temperature', 'maxResponse', 'theme', 'lineHeight']
+const PERSONA_ARGS: readonly string[] = ['name', 'description', 'note']
 
-/** A copy of `target` built by kind, so a new-character target never carries an `id` member (canonical JSON refuses `undefined`). */
+export type IrisCardTarget = { k: 'character', id: string } | { k: 'new-character' } | { k: 'settings' } | { k: 'persona', id: string }
+
+/** A copy of `target` built by kind, so a target never carries a member its kind does not have (canonical JSON refuses `undefined`). */
 function copyTarget(target: IrisCardTarget): IrisCardTarget {
-    return target.k === 'character' ? { k: 'character', id: target.id } : { k: 'new-character' }
+    switch (target.k) {
+        case 'character': return { k: 'character', id: target.id }
+        case 'persona': return { k: 'persona', id: target.id }
+        case 'settings': return { k: 'settings' }
+        case 'new-character': return { k: 'new-character' }
+    }
 }
 
 /** What a run stores for one suggestion. */
@@ -102,7 +118,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** The target of `tool`'s item: a create names a new character, every other tool an existing one; a mismatched kind reads as null. */
+/**
+ * The target of `tool`'s item: a create names a new character, the settings tool the settings, the persona tool one persona by
+ * id, every other tool an existing character; a mismatched kind, or an `id` that is not a non-empty string, reads as null.
+ */
 function readTarget(value: unknown, tool: string): IrisCardTarget | null {
     if (!isObject(value)) {
         return null
@@ -110,7 +129,11 @@ function readTarget(value: unknown, tool: string): IrisCardTarget | null {
     if (tool === IRIS_CREATE_TOOL) {
         return value.k === 'new-character' ? { k: 'new-character' } : null
     }
-    return value.k === 'character' && typeof value.id === 'string' && value.id !== '' ? { k: 'character', id: value.id } : null
+    if (tool === IRIS_SETTINGS_TOOL) {
+        return value.k === 'settings' ? { k: 'settings' } : null
+    }
+    const kind = tool === IRIS_PERSONA_TOOL ? 'persona' : 'character'
+    return value.k === kind && typeof value.id === 'string' && value.id !== '' ? { k: kind, id: value.id } : null
 }
 
 function readShape(value: Record<string, unknown>, n: number): IrisCardShape {
@@ -224,6 +247,14 @@ export function partsOf(tool: string, args: JsonObject): JsonObject {
     if (tool === 'iris-propose-script-edit') {
         const count = (key: string): number => (Array.isArray(args[key]) ? (args[key] as unknown[]).length : 0)
         return { lua: typeof args.lua === 'string', count: count('edit') + count('add') + count('delete') }
+    }
+    if (tool === IRIS_SETTINGS_TOOL) {
+        const keys: JsonValue[] = SETTINGS_ARGS.filter((arg) => args[arg] !== undefined)
+        const count = (key: string): number => (Array.isArray(args[key]) ? (args[key] as unknown[]).length : 0)
+        return { keys, on: count('enableModules'), off: count('disableModules') }
+    }
+    if (tool === IRIS_PERSONA_TOOL) {
+        return { persona: PERSONA_ARGS.filter((arg) => args[arg] !== undefined) }
     }
     if (tool === IRIS_DELETE_TOOL) {
         return {}
