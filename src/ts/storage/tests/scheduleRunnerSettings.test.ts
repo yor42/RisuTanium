@@ -21,6 +21,7 @@ interface RunnerSettings {
     tz?: string
     spki?: string
     platform: string
+    dropUser: { uid: number, gid: number } | null
 }
 
 interface ParseDeps {
@@ -31,6 +32,33 @@ interface ParseDeps {
     geteuid: (() => number) | null
     readFile(target: string, encoding: string): string
     realpath(target: string): string
+    procStatus?(): string
+}
+
+interface SpawnOptionsOut {
+    stdio: string[]
+    env: Record<string, string | undefined>
+    detached: boolean
+    windowsHide: boolean
+    uid?: number
+    gid?: number
+}
+
+interface ProfileFs {
+    mkdirSync(target: string, options: object): unknown
+    statSync(target: string): { mode: number, uid?: number, gid?: number }
+    chownSync?(target: string, uid: number, gid: number): void
+}
+
+interface PidDeps {
+    fsImpl?: {
+        writeFileSync(target: string, data: string, options: { flag: string, mode: number }): void
+        readFileSync(target: string, encoding: string): string
+        unlinkSync(target: string): void
+    }
+    pid?: number
+    isAlive?(target: number): boolean
+    readStat?: ((target: number) => string) | null
 }
 
 type Parsed = { ok: true, settings: RunnerSettings } | { ok: false, reason: string, message: string }
@@ -41,9 +69,15 @@ interface RunnerModule {
     profileInSave(profile: string, save: string, deps: { realpath(target: string): string, platform: string }): boolean
     chromiumArgs(settings: RunnerSettings): string[]
     spkiHash(pem: string): string
-    ensureProfileDir(profile: string, platform: string, fsImpl: { mkdirSync: typeof mkdirSync, statSync: typeof statSync }): string | null
-    acquirePidFile(pidPath: string, deps?: { pid?: number }): { ok: true, release(): void } | { ok: false, reason: string }
+    ensureProfileDir(profile: string, platform: string, fsImpl: ProfileFs, dropUser?: { uid: number, gid: number } | null): string | null
+    acquirePidFile(pidPath: string, deps?: PidDeps): { ok: true, release(): void } | { ok: false, reason: string }
     realDeps(): ParseDeps
+    spawnOptions(settings: RunnerSettings, env: Record<string, string | undefined>): SpawnOptionsOut
+    missingCaps(text: string): string[]
+    sandboxVerdict(text: string | null): boolean
+    sandboxPageComplete(text: string | null): boolean
+    startTimeFromStat(text: string): string | null
+    parsePidFile(text: string): { pid: number, start: string | null }
 }
 
 const requireCjs = createRequire(import.meta.url)
@@ -83,7 +117,7 @@ const CWD = '/srv/app'
 const SERVER_CERT_PATH = '/srv/app/server/node/ssl/certificate/server.crt'
 const SERVER_KEY_PATH = '/srv/app/server/node/ssl/certificate/server.key'
 
-function depsFor(options: { present?: string[], platform?: string, euid?: number | null, cwd?: string, realpath?: (target: string) => string, cert?: string } = {}): ParseDeps {
+function depsFor(options: { present?: string[], platform?: string, euid?: number | null, cwd?: string, realpath?: (target: string) => string, cert?: string, procStatus?: () => string } = {}): ParseDeps {
     const present = new Set(options.present ?? ['/usr/bin/chromium'])
     return {
         cwd: options.cwd ?? CWD,
@@ -93,6 +127,7 @@ function depsFor(options: { present?: string[], platform?: string, euid?: number
         geteuid: options.euid === null ? null : () => options.euid ?? 1000,
         readFile: () => options.cert ?? SERVER_CERT,
         realpath: options.realpath ?? ((target) => target),
+        procStatus: options.procStatus,
     }
 }
 
@@ -261,6 +296,17 @@ describe('T4a-5 the browser pins the server\'s own key', () => {
     })
 })
 
+// The file holds the pid, and on a host that exposes /proc the start time of this process after it.
+function expectOwnPidContent(content: string): void {
+    expect(runner.parsePidFile(content).pid).toBe(process.pid)
+    if (process.platform === 'linux') {
+        const start = runner.startTimeFromStat(readFileSync('/proc/' + process.pid + '/stat', 'latin1'))
+        expect(content).toBe(process.pid + ' ' + start)
+    } else {
+        expect(content).toBe(String(process.pid))
+    }
+}
+
 describe('T4a-6 one supervisor per profile', () => {
     test('a live holder refuses a second supervisor, and the refused one leaves the file alone', () => {
         const folder = scratch()
@@ -269,7 +315,7 @@ describe('T4a-6 one supervisor per profile', () => {
         expect(first.ok).toBe(true)
         const second = runner.acquirePidFile(pidPath, { pid: process.pid + 100_000 })
         expect(second).toMatchObject({ ok: false, reason: 'already-running' })
-        expect(readFileSync(pidPath, 'utf8')).toBe(String(process.pid))
+        expectOwnPidContent(readFileSync(pidPath, 'utf8'))
         if (first.ok) {
             first.release()
         }
@@ -284,6 +330,342 @@ describe('T4a-6 one supervisor per profile', () => {
         writeFileSync(pidPath, String(finished.pid))
         const taken = runner.acquirePidFile(pidPath, { pid: process.pid })
         expect(taken.ok).toBe(true)
-        expect(readFileSync(pidPath, 'utf8')).toBe(String(process.pid))
+        expectOwnPidContent(readFileSync(pidPath, 'utf8'))
+    })
+})
+
+describe('TD-2 the browser can be dropped to another user', () => {
+    const ids = { RISU_RUNNER_CHROMIUM_UID: '10001', RISU_RUNNER_CHROMIUM_GID: '10001' }
+
+    test('root with both ids gives dropUser, and a start without ids has none', () => {
+        const dropped = parse(ids, depsFor({ euid: 0 }))
+        expect(dropped.ok && dropped.settings.dropUser).toEqual({ uid: 10001, gid: 10001 })
+        const edge = parse({ RISU_RUNNER_CHROMIUM_UID: '2147483647', RISU_RUNNER_CHROMIUM_GID: '1' }, depsFor({ euid: 0 }))
+        expect(edge.ok && edge.settings.dropUser).toEqual({ uid: 2147483647, gid: 1 })
+        const plain = parse({}, depsFor({ euid: 1000 }))
+        expect(plain.ok && plain.settings.dropUser).toBeNull()
+    })
+
+    test('one id missing, 0, a negative, trailing text, out of range or fractional is refused, and root without ids keeps its own reason', () => {
+        const root = depsFor({ euid: 0 })
+        const bad: Array<Record<string, string>> = [
+            { RISU_RUNNER_CHROMIUM_UID: '10001' },
+            { RISU_RUNNER_CHROMIUM_GID: '10001' },
+            { RISU_RUNNER_CHROMIUM_UID: '0', RISU_RUNNER_CHROMIUM_GID: '10001' },
+            { RISU_RUNNER_CHROMIUM_UID: '10001', RISU_RUNNER_CHROMIUM_GID: '0' },
+            { RISU_RUNNER_CHROMIUM_UID: '-1', RISU_RUNNER_CHROMIUM_GID: '10001' },
+            { RISU_RUNNER_CHROMIUM_UID: '10001x', RISU_RUNNER_CHROMIUM_GID: '10001' },
+            { RISU_RUNNER_CHROMIUM_UID: '10001', RISU_RUNNER_CHROMIUM_GID: '2147483648' },
+            { RISU_RUNNER_CHROMIUM_UID: '1.5', RISU_RUNNER_CHROMIUM_GID: '10001' },
+            { RISU_RUNNER_CHROMIUM_UID: ' 10001', RISU_RUNNER_CHROMIUM_GID: '10001' },
+        ]
+        for (const env of bad) {
+            expect(refused(parse(env, root)), JSON.stringify(env)).toBe('drop-user-invalid')
+        }
+        // Not root, and not a POSIX platform, are refused as well: the ids can only be used by a root supervisor.
+        expect(refused(parse(ids, depsFor({ euid: 1000 })))).toBe('drop-user-invalid')
+        expect(refused(parse(ids, depsFor({ euid: 0, platform: 'win32', cwd: 'C:\\srv\\app' })))).toBe('drop-user-invalid')
+        expect(refused(parse({}, root))).toBe('root-without-user')
+    })
+})
+
+describe('TD-2b the dropped browser gets the user and an allowlisted environment', () => {
+    const okSettings = (() => {
+        const parsed = parse({ RISU_RUNNER_TZ: 'Europe/Berlin' })
+        if ('reason' in parsed) {
+            throw new Error(parsed.reason)
+        }
+        return { ...parsed.settings, profile: '/srv/app/runner-profile' }
+    })()
+    const env = {
+        PATH: '/usr/bin',
+        LANG: 'C.UTF-8',
+        LC_ALL: 'C.UTF-8',
+        LANGUAGE: 'en',
+        TZ: 'UTC',
+        HOME: '/root',
+        XDG_CONFIG_HOME: '/root/.config',
+        RISU_SYNTHETIC_SECRET: 'synthetic-value',
+    }
+
+    test('uid and gid are set, only the allowlist is passed and HOME and the XDG folders lie in the profile', () => {
+        const options = runner.spawnOptions({ ...okSettings, dropUser: { uid: 10001, gid: 10001 } }, env)
+        expect(options.uid).toBe(10001)
+        expect(options.gid).toBe(10001)
+        expect(Object.keys(options.env).sort()).toEqual(['HOME', 'LANG', 'LANGUAGE', 'LC_ALL', 'PATH', 'TZ', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME'])
+        expect(options.env.RISU_SYNTHETIC_SECRET).toBeUndefined()
+        expect(options.env.HOME).toBe('/srv/app/runner-profile')
+        expect(options.env.XDG_CONFIG_HOME).toBe('/srv/app/runner-profile/.config')
+        expect(options.env.XDG_CACHE_HOME).toBe('/srv/app/runner-profile/.cache')
+        expect(options.env.TZ).toBe('Europe/Berlin')
+        expect(options.env.PATH).toBe('/usr/bin')
+        expect(options.stdio).toEqual(['ignore', 'ignore', 'ignore', 'pipe', 'pipe'])
+        const inherited = runner.spawnOptions({ ...okSettings, tz: undefined, dropUser: { uid: 10001, gid: 10002 } }, env)
+        expect(inherited.env.TZ).toBe('UTC')
+        expect(inherited.gid).toBe(10002)
+    })
+
+    test('without a drop user the environment passes through and no uid or gid is set', () => {
+        const options = runner.spawnOptions({ ...okSettings, dropUser: null }, env)
+        expect(options.env.RISU_SYNTHETIC_SECRET).toBe('synthetic-value')
+        expect(options.env.HOME).toBe('/root')
+        expect('uid' in options).toBe(false)
+        expect('gid' in options).toBe(false)
+    })
+})
+
+describe('TD-2c the profile folder is handed to the dropped user', () => {
+    function profileFs(owner: { uid: number, gid: number }, failChown = false) {
+        const calls: string[] = []
+        return {
+            calls,
+            fsImpl: {
+                mkdirSync: (target: string) => { calls.push('mkdir ' + target) },
+                statSync: () => ({ mode: 0o40700, uid: owner.uid, gid: owner.gid }),
+                chownSync: (target: string, uid: number, gid: number) => {
+                    calls.push('chown ' + target + ' ' + uid + ':' + gid)
+                    if (failChown) {
+                        throw Object.assign(new Error('denied'), { code: 'EPERM' })
+                    }
+                },
+            },
+        }
+    }
+    const drop = { uid: 10001, gid: 10001 }
+
+    test('chown runs when only the uid differs, or only the gid, and not when both match', () => {
+        const uidOnly = profileFs({ uid: 0, gid: 10001 })
+        expect(runner.ensureProfileDir('/p', 'linux', uidOnly.fsImpl, drop)).toBeNull()
+        expect(uidOnly.calls).toEqual(['mkdir /p', 'chown /p 10001:10001'])
+        const gidOnly = profileFs({ uid: 10001, gid: 0 })
+        expect(runner.ensureProfileDir('/p', 'linux', gidOnly.fsImpl, drop)).toBeNull()
+        expect(gidOnly.calls).toEqual(['mkdir /p', 'chown /p 10001:10001'])
+        const equal = profileFs({ uid: 10001, gid: 10001 })
+        expect(runner.ensureProfileDir('/p', 'linux', equal.fsImpl, drop)).toBeNull()
+        expect(equal.calls).toEqual(['mkdir /p'])
+        const none = profileFs({ uid: 0, gid: 0 })
+        expect(runner.ensureProfileDir('/p', 'linux', none.fsImpl)).toBeNull()
+        expect(none.calls).toEqual(['mkdir /p'])
+    })
+
+    test('a failed chown is profile-unusable', () => {
+        const failing = profileFs({ uid: 0, gid: 0 }, true)
+        expect(runner.ensureProfileDir('/p', 'linux', failing.fsImpl, drop)).toBe('profile-unusable')
+    })
+})
+
+// Reconstructed /proc/self/status head and tail around real CapEff values, as the Docker engine's own flags give them
+// (docker run --rm <flags> <image> cat /proc/self/status): the default capability set, a hardened set that keeps CHOWN, SETUID and SETGID only, and the default
+// set with CHOWN dropped. Only the capability lines differ between the three.
+const STATUS_HEAD = [
+    'Name:\tcat',
+    'State:\tR (running)',
+    'Tgid:\t1',
+    'Pid:\t1',
+    'Uid:\t0\t0\t0\t0',
+    'Gid:\t0\t0\t0\t0',
+    'Threads:\t1',
+    'SigCgt:\t0000000000000000',
+].join('\n')
+const STATUS_TAIL = ['NoNewPrivs:\t0', 'Seccomp:\t2', 'Seccomp_filters:\t2', 'Cpus_allowed:\tffffffff'].join('\n')
+
+function statusWith(caps: string): string {
+    return [STATUS_HEAD, 'CapInh:\t0000000000000000', 'CapPrm:\t' + caps, 'CapEff:\t' + caps, 'CapBnd:\t' + caps, 'CapAmb:\t0000000000000000', STATUS_TAIL, ''].join('\n')
+}
+
+const STATUS_DEFAULT = statusWith('00000000a80425fb')
+const STATUS_HARD = statusWith('00000000000000c1')
+const STATUS_NO_CHOWN = statusWith('00000000a80425fa')
+
+describe('TD-2d the capabilities the drop needs', () => {
+    test('missingCaps names the absent bits of a real CapEff line', () => {
+        expect(runner.missingCaps(STATUS_DEFAULT)).toEqual([])
+        expect(runner.missingCaps(STATUS_HARD)).toEqual(['DAC_OVERRIDE', 'KILL'])
+        expect(runner.missingCaps(STATUS_NO_CHOWN)).toEqual(['CHOWN'])
+        expect(runner.missingCaps('')).toEqual(['CHOWN', 'DAC_OVERRIDE', 'KILL', 'SETGID', 'SETUID'])
+    })
+
+    test('a drop start with missing capabilities is caps-missing and names them; the default set and other platforms pass', () => {
+        const ids = { RISU_RUNNER_CHROMIUM_UID: '10001', RISU_RUNNER_CHROMIUM_GID: '10001' }
+        const hard = parse(ids, depsFor({ euid: 0, procStatus: () => STATUS_HARD }))
+        expect(refused(hard)).toBe('caps-missing')
+        expect('message' in hard && hard.message).toContain('DAC_OVERRIDE')
+        expect('message' in hard && hard.message).toContain('KILL')
+        expect('message' in hard && hard.message).not.toContain('CHOWN')
+        expect(refused(parse(ids, depsFor({ euid: 0, procStatus: () => STATUS_NO_CHOWN })))).toBe('caps-missing')
+        expect(refused(parse(ids, depsFor({ euid: 0, procStatus: () => STATUS_DEFAULT })))).toBe('accepted')
+        expect(refused(parse(ids, depsFor({ euid: 0, procStatus: () => { throw new Error('unreadable') } })))).toBe('caps-missing')
+        expect(refused(parse(ids, depsFor({ euid: 0, platform: 'darwin', procStatus: () => STATUS_HARD })))).toBe('accepted')
+    })
+})
+
+// The spike's chrome://sandbox text (the "sandbox" field of its amd64 profile result), under Docker's default profile plus
+// the clone, unshare and chroot rule.
+const SANDBOX_POSITIVE = 'Sandbox Status\nLayer 1 Sandbox\tNamespace\nPID namespaces\tYes\nNetwork namespaces\tYes\nSeccomp-BPF sandbox\tYes\nSeccomp-BPF sandbox supports TSYNC\tYes\nPtrace Protection with Yama LSM (Broker)\tYes\nPtrace Protection with Yama LSM (Non-broker)\tNo\n\nYou are adequately sandboxed.'
+
+describe('TD-3 the sandbox verdict', () => {
+    const without = (line: string) => SANDBOX_POSITIVE.split('\n').filter((entry) => entry !== line).join('\n')
+
+    test('true on the spike text and false on every missing or negative line', () => {
+        expect(runner.sandboxVerdict(SANDBOX_POSITIVE)).toBe(true)
+        expect(runner.sandboxVerdict(SANDBOX_POSITIVE.replace('Layer 1 Sandbox\tNamespace', 'Layer 1 Sandbox\tNone'))).toBe(false)
+        expect(runner.sandboxVerdict(SANDBOX_POSITIVE.replace('Seccomp-BPF sandbox\tYes', 'Seccomp-BPF sandbox\tNo'))).toBe(false)
+        expect(runner.sandboxVerdict(without('You are adequately sandboxed.'))).toBe(false)
+        expect(runner.sandboxVerdict(SANDBOX_POSITIVE.replace('You are adequately sandboxed.', 'you are adequately sandboxed.'))).toBe(false)
+        expect(runner.sandboxVerdict(SANDBOX_POSITIVE.replace('You are adequately sandboxed.', 'You are NOT adequately sandboxed.'))).toBe(false)
+        expect(runner.sandboxVerdict(without('Layer 1 Sandbox\tNamespace'))).toBe(false)
+        expect(runner.sandboxVerdict(without('Seccomp-BPF sandbox\tYes'))).toBe(false)
+        expect(runner.sandboxVerdict('')).toBe(false)
+        expect(runner.sandboxVerdict(null)).toBe(false)
+    })
+
+    test('the page counts as complete only with its closing verdict line, either way', () => {
+        expect(runner.sandboxPageComplete(SANDBOX_POSITIVE)).toBe(true)
+        expect(runner.sandboxPageComplete(SANDBOX_POSITIVE.replace('You are adequately sandboxed.', 'You are NOT adequately sandboxed.'))).toBe(true)
+        expect(runner.sandboxPageComplete('Sandbox Status')).toBe(false)
+        expect(runner.sandboxPageComplete(without('You are adequately sandboxed.'))).toBe(false)
+        expect(runner.sandboxPageComplete('')).toBe(false)
+        expect(runner.sandboxPageComplete(null)).toBe(false)
+    })
+})
+
+describe('TD-13 the pid file names its holder by pid and start time', () => {
+    const PID_PATH = '/p/.supervisor.pid'
+    const OWN = 15
+
+    // One real /proc/<pid>/stat line (captured with docker run --rm <image> cat /proc/self/stat); only the pid, the comm
+    // and field 22 change. The comm holds a space and a closing parenthesis, so only a parse after the last ")" finds field 22.
+    function statText(pid: number, start: number): string {
+        return pid + ' (node ) x) R 0 1 1 0 -1 4194560 1062 0 0 0 1 0 0 0 20 0 1 0 ' + start + ' 2699264 278 18446744073709551615 97257128878080 97257128897961 140730974638512 0 0 0 0 0 0 0 0 0 17 8 0 0 0 0 0 97257128913968 97257128915584 97257198665728 140730974646090 140730974646110 140730974646110 140730974646251 0\n'
+    }
+
+    function setup(initial: string | undefined) {
+        const files = new Map<string, string>()
+        if (initial !== undefined) {
+            files.set(PID_PATH, initial)
+        }
+        const writes: Array<{ data: string, flag: string, mode: number }> = []
+        const fsImpl = {
+            writeFileSync(target: string, data: string, options: { flag: string, mode: number }) {
+                writes.push({ data, flag: options.flag, mode: options.mode })
+                if (options.flag === 'wx' && files.has(target)) {
+                    throw Object.assign(new Error('exists'), { code: 'EEXIST' })
+                }
+                files.set(target, data)
+            },
+            readFileSync(target: string) {
+                const value = files.get(target)
+                if (value === undefined) {
+                    throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+                }
+                return value
+            },
+            unlinkSync(target: string) {
+                if (!files.delete(target)) {
+                    throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+                }
+            },
+        }
+        return { files, writes, fsImpl }
+    }
+
+    function stats(starts: Record<number, number | string>): (target: number) => string {
+        return (target) => {
+            const start = starts[target]
+            if (start === undefined) {
+                throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+            }
+            return typeof start === 'string' ? start : statText(target, start)
+        }
+    }
+
+    function acquire(initial: string | undefined, readStat: ((target: number) => string) | null, isAlive: (target: number) => boolean = () => true) {
+        const world = setup(initial)
+        const result = runner.acquirePidFile(PID_PATH, { fsImpl: world.fsImpl, pid: OWN, isAlive, readStat })
+        return { ...world, result }
+    }
+
+    test('(a) a stale pid that names a thread of the new supervisor is replaced', () => {
+        const run = acquire('21 4000', stats({ [OWN]: 9000, 21: 9100 }))
+        expect(run.result.ok).toBe(true)
+        expect(run.files.get(PID_PATH)).toBe('15 9000')
+    })
+
+    test('(b) the same pid and start is a live holder, and the file is left alone', () => {
+        const run = acquire('30 4000', stats({ [OWN]: 9000, 30: 4000 }))
+        expect(run.result).toMatchObject({ ok: false, reason: 'already-running' })
+        expect(run.files.get(PID_PATH)).toBe('30 4000')
+        expect(run.writes).toHaveLength(1)
+    })
+
+    test('(c) a pid reused by another process is replaced', () => {
+        const run = acquire('7 4000', stats({ [OWN]: 9000, 7: 8000 }))
+        expect(run.result.ok).toBe(true)
+        expect(run.files.get(PID_PATH)).toBe('15 9000')
+    })
+
+    test('(d) an old one-line file keeps the liveness decision', () => {
+        const run = acquire('30', stats({ [OWN]: 9000, 30: 8000 }))
+        expect(run.result).toMatchObject({ ok: false, reason: 'already-running' })
+    })
+
+    test('(e) a holder whose stat cannot be read stays a live holder', () => {
+        const run = acquire('30 4000', stats({ [OWN]: 9000 }))
+        expect(run.result).toMatchObject({ ok: false, reason: 'already-running' })
+    })
+
+    test('(f) without a stat reader the decision is liveness, and the file is one line', () => {
+        const refusedRun = acquire('30 4000', null)
+        expect(refusedRun.result).toMatchObject({ ok: false, reason: 'already-running' })
+        const free = acquire(undefined, null)
+        expect(free.result.ok).toBe(true)
+        expect(free.files.get(PID_PATH)).toBe('15')
+    })
+
+    test('(g) the own pid in the file is stale', () => {
+        const run = acquire('15 4000', stats({ [OWN]: 9000 }))
+        expect(run.result.ok).toBe(true)
+    })
+
+    test('(h) a planted 0 or a negative pid is stale even when the check says alive', () => {
+        for (const planted of ['0', '0 4000', '-1', '-1 4000']) {
+            const run = acquire(planted, stats({ [OWN]: 9000 }))
+            expect(run.result.ok, planted).toBe(true)
+        }
+    })
+
+    test('(i) the file is written exclusively with the own start, and release removes only that content', () => {
+        const run = acquire('21 4000', stats({ [OWN]: 9000, 21: 9100 }))
+        expect(run.result.ok).toBe(true)
+        const last = run.writes[run.writes.length - 1]
+        expect(last).toEqual({ data: '15 9000', flag: 'wx', mode: 0o600 })
+        if (run.result.ok) {
+            run.files.set(PID_PATH, '15 1234')
+            run.result.release()
+            expect(run.files.has(PID_PATH)).toBe(true)
+            run.files.set(PID_PATH, '15 9000')
+            run.result.release()
+            expect(run.files.has(PID_PATH)).toBe(false)
+        }
+    })
+
+    test('(j) a garbled start token is read as an old file', () => {
+        const run = acquire('30 abc', stats({ [OWN]: 9000, 30: 8000 }))
+        expect(run.result).toMatchObject({ ok: false, reason: 'already-running' })
+    })
+
+    test('(k) a holder stat that does not parse stays a live holder', () => {
+        const run = acquire('30 4000', stats({ [OWN]: 9000, 30: 'garbage' }))
+        expect(run.result).toMatchObject({ ok: false, reason: 'already-running' })
+    })
+
+    test('startTimeFromStat reads field 22 after the last parenthesis, and parsePidFile reads the pid and the start', () => {
+        expect(runner.startTimeFromStat(statText(15, 9000))).toBe('9000')
+        expect(runner.startTimeFromStat('15 (a) b) R 0')).toBeNull()
+        expect(runner.startTimeFromStat('no parenthesis')).toBeNull()
+        expect(runner.parsePidFile('15 9000')).toEqual({ pid: 15, start: '9000' })
+        expect(runner.parsePidFile('15')).toEqual({ pid: 15, start: null })
+        expect(runner.parsePidFile('15 x1')).toEqual({ pid: 15, start: null })
+        expect(Number.isNaN(runner.parsePidFile('').pid)).toBe(true)
     })
 })

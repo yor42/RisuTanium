@@ -44,7 +44,7 @@ A logged-in key other than the runner's can unpair with `DELETE /api/schedule/ru
 
 `scheduleRunner.cjs` runs headless Chrome or Chromium at `<URL>/#risu-runner`, pairs that browser as the schedule runner and starts it again when it exits or stops responding. You start it yourself; the server never starts it.
 
-1. Start it from the server's folder, as the user that runs the server, on the same host: `node server/node/scheduleRunner.cjs`. It reads the pairing code file, which only that user can read on Linux and macOS, and the server accepts pairing only from the same computer. It will not run as root (`root-without-user`), because the browser keeps its sandbox on.
+1. Start it from the server's folder, as the user that runs the server, on the same host: `node server/node/scheduleRunner.cjs`. It reads the pairing code file, which only that user can read on Linux and macOS, and the server accepts pairing only from the same computer. It will not run as root (`root-without-user`), because the browser keeps its sandbox on. The Docker runner image is the one place it starts as root: it then runs the browser as another user (see "Docker runner").
 2. Settings, all environment variables. A setting it refuses prints one line with the reason and ends with status 2.
    - `RISU_RUNNER_URL`: the server's address. Default `http://127.0.0.1:<PORT or 6001>`, or `https` when `server/node/ssl/certificate/server.crt` and `server.key` exist in the working folder, because the server then serves https only. `http` is accepted only for `127.0.0.1`, `[::1]` and `localhost` (`url-not-secure` otherwise): the browser treats other http pages as not secure. A value that is not an http or https address gives `url-invalid`.
    - `RISU_RUNNER_BROWSER`: the browser file. Default: the first Chrome or Chromium found in the usual places for this system. A missing file gives `browser-missing`.
@@ -52,15 +52,75 @@ A logged-in key other than the runner's can unpair with `DELETE /api/schedule/ru
    - `RISU_RUNNER_SAVE`: the server's `save` folder, where the pairing request and code files are. Default `save` in the working folder.
    - `RISU_RUNNER_TZ`: the time zone the browser uses, for example `Europe/Berlin`. Without it the browser uses the system's `TZ`. A name this system does not know gives `tz-invalid`.
    - `RISU_RUNNER_CERT`: the server's certificate file, used with https to trust only that server's key. Default `server/node/ssl/certificate/server.crt`. Without that file and without this variable, the browser checks the server's certificate as usual, so a self-signed certificate kept elsewhere needs this variable. A file that is not a certificate gives `cert-unreadable`.
-3. The profile folder holds the runner's key, so keep it private. On Linux and macOS a folder that other users can read is refused (`profile-mode`); on Windows put it where only your account can read it. It may not be the `save` folder or inside it, also through a link or a different spelling of the same place (`profile-in-save`). The default folder is ignored by git and Docker. A second supervisor on the same profile is refused (`already-running`).
+   - `RISU_RUNNER_CHROMIUM_UID` and `RISU_RUNNER_CHROMIUM_GID`: the user and group the browser runs as. They are for the Docker runner image, which sets both to `10001`. Both must be whole numbers from 1 to 2147483647, and they are used only when the supervisor runs as root (euid 0) on Linux or macOS. Anything else gives `drop-user-invalid`. As root with neither set, the supervisor still gives `root-without-user`.
+3. The profile folder holds the runner's key, so keep it private. On Linux and macOS a folder that other users can read is refused (`profile-mode`); on Windows put it where only your account can read it. It may not be the `save` folder or inside it, also through a link or a different spelling of the same place (`profile-in-save`). The default folder is ignored by git and Docker. A second supervisor on the same profile is refused (`already-running`). The supervisor keeps `.supervisor.pid` in the profile folder while it runs. It holds the supervisor's PID and the process start time (field 22 of `/proc/<pid>/stat`), as `<pid> <start>`. A live PID counts as a running supervisor only when its start time matches the file, so a file left by a hard stop (out of memory, power loss, a Docker daemon restart, or `docker kill`, after which the container needs a manual `docker start`) is replaced, even when another process now has that PID. Where the start time cannot be read (Windows, or no `/proc`) the file holds only the PID and a live PID still refuses. A file with a PID and no start time, such as one an older version wrote, also still refuses while that PID is alive.
 4. The supervisor drives the browser through a pipe, never a network port, and the browser keeps its sandbox. With https, the browser skips certificate errors only for the server's own key, which it recognises by a hash of that key.
 5. Pairing. On a new profile the supervisor asks the server for a pairing code, hands it to the page and, once the server accepts, remembers that in the profile (`.paired`). Before the first pairing it prints: "Pairing this browser as the schedule runner. Scheduled runs skip any connection that uses a `${NAME}` key from the server's environment: give those connections a key of their own. To unpair this runner, send `DELETE /api/schedule/runner` from a logged-in browser; a running supervisor then stops."
    - Unpairing from the app, or pairing another runner, stops this supervisor. Start it again to pair this runner again.
    - If it stops because the server knows this profile's key but has not paired it, start it with a new, empty profile folder.
 6. Restarts. The browser is started again after 1, 5, 30 and then 300 seconds when it exits, crashes, stops responding for 3 checks in a row, or its page makes no progress for 3 minutes. The 11th restart without 10 minutes of normal running in between ends the supervisor with status 1, so a crash loop does not run forever. Ten minutes of normal running start the count and the waits over.
-7. Exit status: 1 gave up after 11 failures without 10 minutes of normal running; 2 a setting was refused (`url-invalid`, `url-not-secure`, `tz-invalid`, `browser-missing`, `cert-unreadable`, `profile-mode`, `profile-in-save`, `profile-unusable`, `root-without-user`, `already-running`); 3 is reserved for the Docker image; 4 the runner was unpaired or replaced; 129, 130 and 143 are SIGHUP, SIGINT and SIGTERM, which also stop the browser. Under systemd use `Restart=on-failure`, `RestartPreventExitStatus=1 2 4` and `SuccessExitStatus=143 130 129`. Status 1 is also what Node reports when the supervisor itself crashes, so with this setting such a crash also stays stopped until you start it again; check the log first.
+7. Exit status: 1 gave up after 11 failures without 10 minutes of normal running; 2 a setting was refused (`url-invalid`, `url-not-secure`, `tz-invalid`, `browser-missing`, `cert-unreadable`, `profile-mode`, `profile-in-save`, `profile-unusable`, `root-without-user`, `already-running`, `drop-user-invalid`, `caps-missing`); 3 the browser could not confirm its sandbox (the Docker runner; see "Docker runner"); 4 the runner was unpaired or replaced; 129, 130 and 143 are SIGHUP, SIGINT and SIGTERM, which also stop the browser. Under systemd use `Restart=on-failure`, `RestartPreventExitStatus=1 2 4` and `SuccessExitStatus=143 130 129`. Status 1 is also what Node reports when the supervisor itself crashes, so with this setting such a crash also stays stopped until you start it again; check the log first.
 8. On Windows, Ctrl+C or closing the supervisor's console window stops the browser too.
 9. The supervisor and the served app come from the same checkout. After pulling, rebuild the app (`pnpm build`) as well as restarting the server; against an older build the supervisor logs "The served app is older than this supervisor: rebuild it (pnpm build)." and does not pair.
+## Docker runner
+
+The `runner` image target runs the server and the schedule runner supervisor in one container. The browser runs as its own user with its sandbox on. The default image and `docker-compose.yml` are unchanged.
+
+### Start it
+
+`docker compose -f docker-compose.runner.yml up -d --build`
+
+Use this file instead of `docker-compose.yml`, not together with it: both use the project, service and container name `risutanium`. The image is about 2.2 GB on disk. The save folder and the browser's profile are two named volumes, `risutanium-save` and `risutanium-runner-profile`. The profile holds the runner's key and its pairing (`.paired`), so a recreated container pairs again only if that volume was removed. Set `RISU_RUNNER_TZ` in your shell or an untracked `.env` to choose the browser's time zone. The image has no certificate, so the supervisor talks to the server over http on 127.0.0.1 inside the container.
+
+### What runs
+
+tini is PID 1. It starts `server/node/runnerContainer.cjs` as root, and that entry starts the server and the supervisor as two sibling processes. The supervisor runs as root only to hand the profile to the browser's user, then starts the browser as user and group `10001` (`RISU_RUNNER_CHROMIUM_UID` and `RISU_RUNNER_CHROMIUM_GID`, set by the image). TERM, INT and HUP go to both processes. A process still running 8 seconds after the signal is killed. The entry then exits with 128 plus the signal number, so `docker compose stop` gives 143.
+
+The supervisor needs five Linux capabilities: CHOWN, DAC_OVERRIDE, KILL, SETGID and SETUID. Docker's default set has all five. If one is missing, the supervisor stops with status 2 (`caps-missing`) and names it. Do not use `cap_drop` or `--cap-drop` on these.
+
+### Why there is a seccomp profile
+
+Docker's default seccomp profile blocks `clone` with namespace flags and `unshare` unless the container has CAP_SYS_ADMIN; it allows `chroot` only with CAP_SYS_CHROOT, which Docker's default capability set includes. The added rule allows all three without any extra capability. Chromium needs them to build its own sandbox. `runner-seccomp.json` is Docker's default profile with one added rule that allows exactly `clone`, `unshare` and `chroot`. The container gets no extra capability, `no-new-privileges` is on, and the browser keeps both of its sandbox layers. The image and this guide have no setting that turns the browser's sandbox off, and none is ever the fix for a failed check.
+
+The profile is a copy of a moving upstream file, pinned to the moby/profiles repository, file `seccomp/default.json`, at commit `9ee3204f0d0cfa19ca2c6a7b0fcf5a2b353954ae`. The upstream file has sha256 `3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406`. The last rule names the commit and the hash.
+
+To refresh it:
+
+1. Download `default.json` from the moby/profiles commit you chose, and verify its sha256 (`sha256sum default.json`) against the commit's file.
+2. Append the rule and write the file with one-space indentation and a final newline (LF line endings):
+   `node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync('default.json','utf8'));d.syscalls.push({names:['clone','unshare','chroot'],action:'SCMP_ACT_ALLOW',comment:'MC-15640: <new commit and new sha256>'});fs.writeFileSync('runner-seccomp.json',JSON.stringify(d,null,1)+'\n')"`
+3. Update the commit and the hash in the rule's comment, and the two constants `PINNED_COMMIT` and `PINNED_SHA256` in `src/ts/storage/tests/runnerDockerFiles.test.ts`. The test's hash is that of the base file without the added rule, read as JSON and written back with tab indentation and no final newline.
+4. Run that test and the Docker check workflow.
+
+### When the browser cannot confirm its sandbox
+
+Before the runner starts counting restarts, the supervisor opens `chrome://sandbox` and requires the namespace sandbox layer, the seccomp-BPF layer and the page's own "You are adequately sandboxed." line. If that does not hold, it logs "The browser could not confirm its sandbox, so the supervisor stopped." with `Cause:` and one of these, and stops with status 3:
+
+- `exited with code N`: the browser stopped before it answered. Code 21 means Chromium found its profile folder in use, for example by another container on the same profile volume.
+- `stopped by signal S`: the browser was killed.
+- `the check answered no`: the page reported a weaker sandbox than both layers.
+- `no answer in 60 s`: the check was tried twice, 5 seconds apart.
+- `the browser could not be started`.
+- `the browser did not answer`: the browser stayed up but its pipe gave no answer to opening the page (a 30 s limit) or reset. This is not tried again; the supervisor stops with status 3, after the 30 s limit or at once after a reset.
+
+The usual cause is a container started without `runner-seccomp.json` (for example a plain `docker run`), or a host that blocks user namespaces. Fix that and restart the container. Hosts such as Ubuntu 24.04 and later can restrict unprivileged user namespaces through AppArmor (`/proc/sys/kernel/apparmor_restrict_unprivileged_userns`). The CI run records that value, `docker info --format '{{.SecurityOptions}}'` and `/proc/1/attr/current` in its summary, whether the sandbox check passes or fails; if the check fails on your host, look at the same three values there.
+
+When the supervisor stops for good (status 1, 2, 3 or 4), the entry logs one line with the status and the reason. It does not start the supervisor again, and the server keeps running. Restart the container to start the runner again.
+
+### The save folder is private
+
+At every start, before it starts anything, the entry makes `/app/save` owner-only (mode 0700). The owner stays the same, so the browser's user cannot read `__password` or any other file there. If the folder cannot be made private (for example a mount that ignores permission changes), the entry logs "The save folder could not be made private to the server (<code or mode>); the schedule runner was not started." and runs only the server. Use a named volume, as the compose file does, and restart.
+
+The browser's user still holds the runner's key and can do what that key's API allows. A `RISU_WORKSPACE_ROOT` outside `save/` is not covered by this: its own permissions apply.
+
+### Limits
+
+- One container per profile volume. Before each browser start the supervisor removes the browser's own lock files (`SingletonLock`, `SingletonSocket`, `SingletonCookie`), because a recreated container has a new hostname and the browser would refuse its old lock. Two containers (or a bare-host supervisor with the same drop user) sharing one profile volume are not stopped by that lock any more. The worst outcome is a shared profile that has to be paired again.
+- With this profile every process in the container can create user namespaces, which Docker's default allows only with CAP_SYS_ADMIN. That is a wider kernel surface than the default image has.
+- The container has no memory limit. `/tmp` is a 256 MB tmpfs, and the browser's shared memory counts against it. These values are soft.
+- No CJK fonts are installed.
+- Raspberry Pi: use a 64-bit operating system (the image has no 32-bit build). A Pi 3 is memory-marginal and not a supported floor. A Pi 4 or 5 is untested. The sandbox check has been run on amd64 only.
+
 ## Stopping the server
 
 The server ends on SIGTERM, SIGINT and SIGHUP with exit status 143, 130 and 129, after it removes its own schedule lock. SIGHUP is sent when the terminal that started the server closes. On Windows, closing the server's console window ends the server the same way. Under systemd, set `SuccessExitStatus=143 130 129` in the unit, or a stop is reported as failed.

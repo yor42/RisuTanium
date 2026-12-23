@@ -14,8 +14,8 @@
 // - Chromium's stderr is not read: nothing from it reaches the log.
 //
 // Exit codes: 1 gave up after repeated browser failures; 2 a setting was
-// refused; 3 is reserved for the Docker image; 4 the runner was unpaired or
-// replaced; 129, 130 and 143 are SIGHUP, SIGINT and SIGTERM.
+// refused; 3 the browser could not confirm its sandbox (Docker runner); 4 the
+// runner was unpaired or replaced; 129, 130 and 143 are SIGHUP, SIGINT and SIGTERM.
 'use strict';
 
 const childProcess = require('child_process');
@@ -50,11 +50,22 @@ const PID_NAME = '.supervisor.pid';
 const PAIRED_STATES = Object.freeze(['booting', 'running', 'parked', 'reloading']);
 const CHROMIUM_STDIO = Object.freeze(['ignore', 'ignore', 'ignore', 'pipe', 'pipe']);
 const SIGNALS = Object.freeze([['SIGTERM', 15], ['SIGINT', 2], ['SIGHUP', 1]]);
+const SANDBOX_CHECK_MS = 60000;
+const SANDBOX_POLL_MS = 500;
+const SANDBOX_RETRY_MS = 5000;
+const PREVIOUS_EXIT_WAIT_MS = 5000;
+const DROP_ID_MAX = 2147483647;
+const SINGLETON_NAMES = Object.freeze(['SingletonLock', 'SingletonSocket', 'SingletonCookie']);
+// CapEff bits the root supervisor needs to hand the profile to the browser's user and to start the browser as that user.
+const REQUIRED_CAPS = Object.freeze([['CHOWN', 0], ['DAC_OVERRIDE', 1], ['KILL', 5], ['SETGID', 6], ['SETUID', 7]]);
+const DROP_ENV_KEYS = Object.freeze(['PATH', 'LANG', 'LC_ALL', 'LANGUAGE', 'TZ']);
 
 const LINE_UNPAIRED = 'The schedule runner was unpaired, or another runner was paired in its place, so the supervisor stopped. To pair this runner again, start the supervisor again.';
 const LINE_UNBOUND = 'The server knows this profile\'s key but has not paired it, so this profile cannot be paired. Start the supervisor with a new, empty profile folder (RISU_RUNNER_PROFILE).';
 const LINE_GIVE_UP = 'The runner\'s browser failed 11 times without 10 minutes of normal running, so the supervisor stopped.';
 const LINE_OLD_DIST = 'The served app is older than this supervisor: rebuild it (pnpm build).';
+const LINE_SANDBOX = 'The browser could not confirm its sandbox, so the supervisor stopped. See server/node/readme.md, Docker runner.';
+const LINE_SANDBOX_OK = 'The browser confirmed its sandbox.';
 const LINE_PRE_PAIRING = 'Pairing this browser as the schedule runner. Scheduled runs skip any connection that uses a `${NAME}` key from the server\'s environment: give those connections a key of their own. To unpair this runner, send `DELETE /api/schedule/runner` from a logged-in browser; a running supervisor then stops.';
 
 const REFUSALS = Object.freeze({
@@ -68,6 +79,8 @@ const REFUSALS = Object.freeze({
     'profile-unusable': 'The profile folder could not be created or read. Check RISU_RUNNER_PROFILE.',
     'root-without-user': 'The supervisor will not run as root, because the browser keeps its sandbox on. Start it as the user that runs the server.',
     'already-running': 'Another supervisor is already using this profile folder. Stop it first, or use another RISU_RUNNER_PROFILE.',
+    'drop-user-invalid': 'RISU_RUNNER_CHROMIUM_UID and RISU_RUNNER_CHROMIUM_GID must both be whole numbers from 1 to 2147483647, and they are used only when the supervisor runs as root on Linux or macOS.',
+    'caps-missing': 'The supervisor needs these Linux capabilities to run the browser as another user, and some are missing. Start the container with its default capabilities, or add the missing ones back.',
 });
 
 function describeError(error) {
@@ -78,12 +91,61 @@ function pathFlavor(platform) {
     return platform === 'win32' ? path.win32 : path.posix;
 }
 
-function refuse(reason) {
-    return { ok: false, reason, message: REFUSALS[reason] };
+function refuse(reason, detail) {
+    return { ok: false, reason, message: detail ? `${REFUSALS[reason]} Missing: ${detail}.` : REFUSALS[reason] };
 }
 
 function safeText(value) {
     return String(value ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, 40);
+}
+
+// --- sandbox verdict, capabilities, Singleton files ------------------------
+
+function sandboxLine(cause) {
+    return `${LINE_SANDBOX} Cause: ${cause}.`;
+}
+
+/** True only for the page text of chrome://sandbox that shows the namespace layer, the seccomp layer and the verdict line. */
+function sandboxVerdict(text) {
+    if (typeof text !== 'string') {
+        return false;
+    }
+    const lines = text.split(/\r?\n/).map((line) => line.trim());
+    return lines.includes('Layer 1 Sandbox\tNamespace')
+        && lines.includes('Seccomp-BPF sandbox\tYes')
+        && lines.includes('You are adequately sandboxed.');
+}
+
+/**
+ * True once the page text of chrome://sandbox carries its closing verdict line, whichever way it reads. The page fills
+ * its table after the heading is already readable, so text without that line is a page still loading, not an answer.
+ */
+function sandboxPageComplete(text) {
+    return typeof text === 'string' && text.split(/\r?\n/).some((line) => /^you are (?:not )?adequately sandboxed\.?$/i.test(line.trim()));
+}
+
+/** The names of the required capabilities that the CapEff line of /proc/self/status lacks; a missing line lacks all of them. */
+function missingCaps(text) {
+    const match = /^CapEff:\s*([0-9a-fA-F]+)\s*$/m.exec(typeof text === 'string' ? text : '');
+    const effective = match === null ? 0n : BigInt('0x' + match[1]);
+    return REQUIRED_CAPS.filter(([, bit]) => ((effective >> BigInt(bit)) & 1n) === 0n).map(([name]) => name);
+}
+
+/** Removes the three Singleton files of a Chromium profile, whatever their state; every error is ignored. */
+function clearProfileLocks(profile, fsImpl) {
+    for (const name of SINGLETON_NAMES) {
+        try {
+            fsImpl.unlinkSync(path.posix.join(profile, name));
+        } catch { /* absent, or not ours to remove: the browser's own check decides */ }
+    }
+}
+
+function dropId(text) {
+    if (!/^[1-9][0-9]{0,9}$/.test(text)) {
+        return null;
+    }
+    const value = Number(text);
+    return value <= DROP_ID_MAX ? value : null;
 }
 
 // --- settings -------------------------------------------------------------
@@ -149,13 +211,35 @@ const LOOPBACK_HOSTS = Object.freeze(['127.0.0.1', '[::1]', 'localhost']);
 
 /**
  * Reads the settings from the environment. `deps`: `cwd`, `platform`, `exists(path)`, `stat(path)` (null when absent),
- * `geteuid()` (null where there is none), `readFile(path)` and `realpath(path)`. Returns `{ ok: true, settings }` or
+ * `geteuid()` (null where there is none), `readFile(path)`, `realpath(path)` and `procStatus()` (the text of
+ * /proc/self/status; null where there is none). Returns `{ ok: true, settings }` or
  * `{ ok: false, reason, message }`.
  */
 function parseSettings(env, deps) {
     const { cwd, platform } = deps;
     const P = pathFlavor(platform);
-    if (platform !== 'win32' && typeof deps.geteuid === 'function' && deps.geteuid() === 0) {
+    const isRoot = platform !== 'win32' && typeof deps.geteuid === 'function' && deps.geteuid() === 0;
+    const uidText = env.RISU_RUNNER_CHROMIUM_UID || '';
+    const gidText = env.RISU_RUNNER_CHROMIUM_GID || '';
+    let dropUser = null;
+    if (uidText !== '' || gidText !== '') {
+        const uid = dropId(uidText);
+        const gid = dropId(gidText);
+        if (!isRoot || uid === null || gid === null) {
+            return refuse('drop-user-invalid');
+        }
+        dropUser = { uid, gid };
+        if (platform === 'linux' && typeof deps.procStatus === 'function') {
+            let status = '';
+            try {
+                status = deps.procStatus();
+            } catch { /* unreadable: treated as no capabilities */ }
+            const missing = missingCaps(status);
+            if (missing.length > 0) {
+                return refuse('caps-missing', missing.join(', '));
+            }
+        }
+    } else if (isRoot) {
         return refuse('root-without-user');
     }
     const serverCert = P.join(cwd, 'server', 'node', 'ssl', 'certificate', 'server.crt');
@@ -239,6 +323,7 @@ function parseSettings(env, deps) {
             tz,
             spki,
             platform,
+            dropUser,
             requestPath: P.join(save, REQUEST_NAME),
             codePath: P.join(save, CODE_NAME),
             pairedPath: P.join(profile, PAIRED_NAME),
@@ -263,14 +348,22 @@ function realDeps() {
         geteuid: typeof process.geteuid === 'function' ? () => process.geteuid() : null,
         readFile: (target, encoding) => fs.readFileSync(target, encoding),
         realpath: (target) => fs.realpathSync.native(target),
+        procStatus: process.platform === 'linux' ? () => fs.readFileSync('/proc/self/status', 'latin1') : null,
     };
 }
 
-/** Creates the profile folder private to its owner. Returns null, or a refusal reason. */
-function ensureProfileDir(profile, platform, fsImpl) {
+/**
+ * Creates the profile folder private to its owner and, with a drop user, hands it to that user when the owner differs.
+ * Returns null, or a refusal reason.
+ */
+function ensureProfileDir(profile, platform, fsImpl, dropUser = null) {
     try {
         fsImpl.mkdirSync(profile, { recursive: true, mode: 0o700 });
-        return profileRefusal(fsImpl.statSync(profile).mode, platform);
+        const stat = fsImpl.statSync(profile);
+        if (dropUser !== null && (stat.uid !== dropUser.uid || stat.gid !== dropUser.gid)) {
+            fsImpl.chownSync(profile, dropUser.uid, dropUser.gid);
+        }
+        return profileRefusal(stat.mode, platform);
     } catch {
         return 'profile-unusable';
     }
@@ -300,16 +393,33 @@ function chromiumArgs(settings) {
 
 /** Fd 0 to 2 are ignored (Chromium's own output never reaches the log); fd 3 and 4 are the debugging pipe. */
 function spawnOptions(settings, env) {
-    const childEnv = { ...env };
+    let childEnv = { ...env };
+    if (settings.dropUser) {
+        // The browser runs as another user: it gets a short allowlist and a home inside the profile, never the server's secrets.
+        childEnv = {};
+        for (const key of DROP_ENV_KEYS) {
+            if (env[key] !== undefined) {
+                childEnv[key] = env[key];
+            }
+        }
+        childEnv.HOME = settings.profile;
+        childEnv.XDG_CONFIG_HOME = path.posix.join(settings.profile, '.config');
+        childEnv.XDG_CACHE_HOME = path.posix.join(settings.profile, '.cache');
+    }
     if (settings.tz) {
         childEnv.TZ = settings.tz;
     }
-    return {
+    const options = {
         stdio: [...CHROMIUM_STDIO],
         env: childEnv,
         detached: settings.platform !== 'win32',
         windowsHide: true,
     };
+    if (settings.dropUser) {
+        options.uid = settings.dropUser.uid;
+        options.gid = settings.dropUser.gid;
+    }
+    return options;
 }
 
 const WIN_KILL_WAIT_MS = 3000;
@@ -384,16 +494,64 @@ function pidIsAlive(pid) {
     }
 }
 
-/** Creates `<profile>/.supervisor.pid` exclusively; a live holder refuses, a stale file is replaced. */
-function acquirePidFile(pidPath, { fsImpl = fs, pid = process.pid, isAlive = pidIsAlive } = {}) {
+/**
+ * Field 22 of a /proc/<pid>/stat line (the start time in clock ticks since boot), as digits, or null. The command name
+ * is parenthesised and may hold spaces and ")", so the fields are counted after the last ")": element 0 there is field 3.
+ */
+function startTimeFromStat(text) {
+    if (typeof text !== 'string') {
+        return null;
+    }
+    const close = text.lastIndexOf(')');
+    if (close < 0) {
+        return null;
+    }
+    const field = text.slice(close + 1).trim().split(/\s+/)[19];
+    return typeof field === 'string' && /^[0-9]+$/.test(field) ? field : null;
+}
+
+/** The pid file's text as `{ pid, start }`. The pid reads as it always did (parseInt), so a one-line file has no start. */
+function parsePidFile(text) {
+    const pid = Number.parseInt(text, 10);
+    const second = String(text).trim().split(/\s+/)[1];
+    return { pid, start: typeof second === 'string' && /^[0-9]+$/.test(second) ? second : null };
+}
+
+const defaultReadStat = process.platform === 'win32' ? null : (target) => fs.readFileSync('/proc/' + target + '/stat', 'latin1');
+
+/**
+ * Creates `<profile>/.supervisor.pid` exclusively; a live holder refuses, a stale file is replaced. The file holds
+ * `<pid> <start time>` where `readStat(pid)` (the text of /proc/<pid>/stat) can be read, else `<pid>`. A live pid counts
+ * as the holder unless the file records a start time and the pid's readable start time differs: that pid then belongs to
+ * another process, for example a pid that a restarted container handed out again.
+ */
+function acquirePidFile(pidPath, { fsImpl = fs, pid = process.pid, isAlive = pidIsAlive, readStat = defaultReadStat } = {}) {
+    let ownStart = null;
+    if (readStat !== null) {
+        try {
+            ownStart = startTimeFromStat(readStat(pid));
+        } catch { /* no /proc here: the file holds the pid alone */ }
+    }
+    const content = ownStart === null ? String(pid) : `${pid} ${ownStart}`;
+    function otherStartDiffers(holder) {
+        if (holder.start === null || readStat === null) {
+            return false;
+        }
+        try {
+            const current = startTimeFromStat(readStat(holder.pid));
+            return current !== null && current !== holder.start;
+        } catch {
+            return false;
+        }
+    }
     for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-            fsImpl.writeFileSync(pidPath, String(pid), { flag: 'wx', mode: 0o600 });
+            fsImpl.writeFileSync(pidPath, content, { flag: 'wx', mode: 0o600 });
             return {
                 ok: true,
                 release() {
                     try {
-                        if (fsImpl.readFileSync(pidPath, 'utf8').trim() === String(pid)) {
+                        if (fsImpl.readFileSync(pidPath, 'utf8').trim() === content) {
                             fsImpl.unlinkSync(pidPath);
                         }
                     } catch { /* already gone */ }
@@ -404,11 +562,11 @@ function acquirePidFile(pidPath, { fsImpl = fs, pid = process.pid, isAlive = pid
                 return refuse('profile-unusable');
             }
         }
-        let other = NaN;
+        let holder = { pid: NaN, start: null };
         try {
-            other = Number.parseInt(fsImpl.readFileSync(pidPath, 'utf8'), 10);
+            holder = parsePidFile(fsImpl.readFileSync(pidPath, 'utf8'));
         } catch { /* unreadable: treated as stale */ }
-        if (Number.isInteger(other) && other !== pid && isAlive(other)) {
+        if (Number.isInteger(holder.pid) && holder.pid > 0 && holder.pid !== pid && isAlive(holder.pid) && !otherStartDiffers(holder)) {
             return refuse('already-running');
         }
         try {
@@ -488,6 +646,13 @@ function createCdp(writable, readable, options = {}) {
             pending.delete(id);
             clearTimer(call.timer);
             call.reject(new Error(`${call.method} cancelled`));
+        }
+    }
+
+    // A browser that dies resets its pipes; an unhandled socket error would end the supervisor itself.
+    for (const stream of [readable, writable]) {
+        if (typeof stream?.on === 'function') {
+            stream.on('error', close);
         }
     }
 
@@ -740,6 +905,7 @@ function installSupervisorSignals({ proc, killTree, cleanup, exit }) {
 
 const SNAPSHOT_EXPRESSION = '(() => { const r = globalThis.__risuRunner; return r ? { tick: r.tick, bootId: r.bootId, state: r.state, reason: r.reason, awaitingCode: r.awaitingCode, visible: document.visibilityState } : null })()';
 const PROBE_EXPRESSION = 'fetch(\'/api/test_auth\').then(r => r.json()).then(b => b.status)';
+const SANDBOX_EXPRESSION = 'document.body ? document.body.innerText : \'\'';
 
 class Stop extends Error {
     constructor(code) {
@@ -758,6 +924,8 @@ async function runSupervisor(deps) {
     const run = { pairedThisRun: false, oldDistLogged: false, enrolFailures: 0, nextEnrolAt: 0 };
     let current = null;
     let stopped = false;
+    // The life of the browser spawned last, so the next spawn can wait for its exit.
+    let lastLife = null;
 
     function killCurrent() {
         const holder = current;
@@ -951,14 +1119,8 @@ async function runSupervisor(deps) {
         }
     }
 
-    async function runLife() {
-        let child;
-        try {
-            child = deps.spawn(settings.browser, chromiumArgs(settings), spawnOptions(settings, deps.env));
-        } catch {
-            return 'spawn-failed';
-        }
-        const life = { exited: false, crashed: false, exitedPromise: null };
+    function makeLife(child) {
+        const life = { exited: false, crashed: false, exitedPromise: null, exitCode: null, exitSignal: null };
         life.exitedPromise = new Promise((resolve) => {
             const done = () => {
                 life.exited = true;
@@ -968,9 +1130,139 @@ async function runSupervisor(deps) {
                 }
                 resolve();
             };
-            child.once('exit', done);
+            child.once('exit', (code, signal) => {
+                life.exitCode = typeof code === 'number' ? code : null;
+                life.exitSignal = typeof signal === 'string' ? signal : null;
+                done();
+            });
             child.once('error', done);
         });
+        lastLife = life;
+        return life;
+    }
+
+    // With a drop user the browser's Singleton files are cleared before every spawn: a restarted container keeps the
+    // profile volume but not the old hostname, and the browser would take the stale lock for a live one. They are cleared
+    // only once the previous browser has exited, so a browser still running never loses its lock.
+    async function clearLocks() {
+        if (!settings.dropUser) {
+            return;
+        }
+        if (lastLife !== null && !lastLife.exited) {
+            const exited = await Promise.race([lastLife.exitedPromise.then(() => true), deps.sleep(PREVIOUS_EXIT_WAIT_MS).then(() => false)]);
+            if (!exited) {
+                return;
+            }
+        }
+        clearProfileLocks(settings.profile, deps.fsImpl);
+    }
+
+    function exitCause(life) {
+        if (life.exitCode !== null) {
+            return `exited with code ${life.exitCode}`;
+        }
+        if (life.exitSignal !== null) {
+            return `stopped by signal ${life.exitSignal}`;
+        }
+        return 'exited';
+    }
+
+    /** One start of the browser on chrome://sandbox. Returns `{ ok: true }` or `{ ok: false, cause, timeout? }`. */
+    async function sandboxAttempt() {
+        await clearLocks();
+        checkStop();
+        let child;
+        try {
+            child = deps.spawn(settings.browser, chromiumArgs(settings), spawnOptions(settings, deps.env));
+        } catch {
+            return { ok: false, cause: 'the browser could not be started' };
+        }
+        const life = makeLife(child);
+        current = { pid: child.pid, child };
+        const cdp = createCdp(child.stdio[3], child.stdio[4], deps.timers);
+        life.exitedPromise.then(() => cdp.close());
+        try {
+            const created = await cdp.send('Target.createTarget', { url: 'chrome://sandbox' });
+            const attached = await cdp.send('Target.attachToTarget', { targetId: created.targetId, flatten: true });
+            const sessionId = attached.sessionId;
+            const startedAt = now();
+            for (;;) {
+                checkStop();
+                let text = '';
+                try {
+                    const answer = await cdp.send('Runtime.evaluate', { expression: SANDBOX_EXPRESSION, returnByValue: true }, { sessionId, timeoutMs: EVALUATE_TIMEOUT_MS });
+                    text = typeof answer.result?.value === 'string' ? answer.result.value : '';
+                } catch (error) {
+                    if (error instanceof Stop) {
+                        throw error;
+                    }
+                }
+                checkStop();
+                // Text without the closing verdict line is a partial render: keep polling inside the same bound.
+                if (sandboxPageComplete(text)) {
+                    if (!sandboxVerdict(text)) {
+                        return { ok: false, cause: 'the check answered no' };
+                    }
+                    log(LINE_SANDBOX_OK);
+                    killCurrent();
+                    if (!life.exited) {
+                        await Promise.race([life.exitedPromise, sleep(PREVIOUS_EXIT_WAIT_MS)]);
+                    }
+                    return { ok: true };
+                }
+                if (life.exited) {
+                    return { ok: false, cause: exitCause(life) };
+                }
+                if (now() - startedAt >= SANDBOX_CHECK_MS) {
+                    return { ok: false, cause: 'no answer in 60 s', timeout: true };
+                }
+                await Promise.race([sleep(SANDBOX_POLL_MS), life.exitedPromise]);
+            }
+        } catch (error) {
+            if (error instanceof Stop) {
+                throw error;
+            }
+            // A reset pipe is seen before the exit event: give the exit a moment so the cause names the exit.
+            if (!life.exited) {
+                await Promise.race([life.exitedPromise, sleep(SANDBOX_POLL_MS)]);
+            }
+            return { ok: false, cause: life.exited ? exitCause(life) : 'the browser did not answer' };
+        } finally {
+            cdp.close();
+            killCurrent();
+        }
+    }
+
+    // The browser must confirm its sandbox before the first life; a failure stops the supervisor with 3 and counts no
+    // restart. A check that gets no answer is tried once more.
+    async function sandboxPreflight() {
+        for (let attempt = 1; ; attempt += 1) {
+            const result = await sandboxAttempt();
+            checkStop();
+            if (result.ok) {
+                return;
+            }
+            if (result.timeout && attempt === 1) {
+                await sleep(SANDBOX_RETRY_MS);
+                checkStop();
+                continue;
+            }
+            terminate(3, sandboxLine(result.cause));
+        }
+    }
+
+    async function runLife() {
+        if (settings.dropUser) {
+            await clearLocks();
+            checkStop();
+        }
+        let child;
+        try {
+            child = deps.spawn(settings.browser, chromiumArgs(settings), spawnOptions(settings, deps.env));
+        } catch {
+            return 'spawn-failed';
+        }
+        const life = makeLife(child);
         current = { pid: child.pid, child };
         let cdp = null;
         try {
@@ -994,6 +1286,9 @@ async function runSupervisor(deps) {
     }
 
     try {
+        if (settings.dropUser && settings.platform === 'linux') {
+            await sandboxPreflight();
+        }
         for (;;) {
             const cause = await runLife();
             checkStop();
@@ -1031,7 +1326,7 @@ function main() {
         return;
     }
     const { settings } = parsed;
-    const profileProblem = ensureProfileDir(settings.profile, settings.platform, fs);
+    const profileProblem = ensureProfileDir(settings.profile, settings.platform, fs, settings.dropUser);
     if (profileProblem !== null) {
         fail(refuse(profileProblem));
         return;
@@ -1071,11 +1366,14 @@ module.exports = {
     LINE_GIVE_UP,
     LINE_OLD_DIST,
     LINE_PRE_PAIRING,
+    LINE_SANDBOX,
+    LINE_SANDBOX_OK,
     LINE_UNBOUND,
     LINE_UNPAIRED,
     REFUSALS,
     acquirePidFile,
     chromiumArgs,
+    clearProfileLocks,
     createCdp,
     createHangMonitor,
     createKillTree,
@@ -1084,13 +1382,18 @@ module.exports = {
     enrolStep,
     ensureProfileDir,
     installSupervisorSignals,
+    missingCaps,
+    parsePidFile,
     parseSettings,
     profileInSave,
     profileRefusal,
     realDeps,
     runSupervisor,
+    sandboxVerdict,
+    sandboxPageComplete,
     spawnOptions,
     spkiHash,
+    startTimeFromStat,
 };
 
 if (require.main === module) {
