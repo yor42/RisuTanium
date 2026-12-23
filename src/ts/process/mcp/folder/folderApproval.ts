@@ -284,6 +284,7 @@ export function folderArgsChangedText(name: string): string {
 export const FOLDER_IN_USE_TEXT = 'The file is in use by another program; nothing was written.'
 export const FOLDER_READ_ONLY_TEXT = 'The file is read-only; nothing was written.'
 export const FOLDER_UNSUPPORTED_FS_TEXT = "This folder's file system cannot replace files safely; nothing was written."
+export const FOLDER_WORKSPACE_FULL_TEXT = 'The workspace is full (its size or file cap); nothing was written.'
 export const FOLDER_UNVERIFIABLE_WRITE_TEXT = 'The file could not be checked safely; nothing was done.'
 export const FOLDER_IO_WRITE_TEXT = 'The file could not be written; nothing was changed.'
 export const FOLDER_NOT_ALLOWED_TEXT = 'This folder access does not allow that; nothing was done.'
@@ -383,6 +384,7 @@ export function folderCodeTag(code: FolderCode): StepTag {
         case 'profile-share':
         case 'provider-unsupported':
         case 'store-write-failed':
+        case 'workspace-full':
             return { outcome: 'refused' }
         default:
             return { outcome: 'error' }
@@ -408,6 +410,8 @@ export function folderWriteCodeContent(name: string, code: FolderCode): RPCToolC
             return plain(FOLDER_UNVERIFIABLE_WRITE_TEXT)
         case 'too-large':
             return plain(FOLDER_TOO_LARGE_TEXT)
+        case 'workspace-full':
+            return plain(FOLDER_WORKSPACE_FULL_TEXT)
         default:
             return plain(FOLDER_IO_WRITE_TEXT)
     }

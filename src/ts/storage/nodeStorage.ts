@@ -466,6 +466,72 @@ export async function nodeServerAuthHeader(): Promise<string> {
     return await sharedNodeStorage.authHeader()
 }
 
+/** What `/api/caps` told this page about the server; every flag is false and the offset 0 when the answer is unusable. */
+export type NodeCaps = {
+    readonly ok: boolean
+    readonly workspace: boolean
+    readonly libraryProxy: boolean
+    readonly privateProxy: boolean
+    /** Server time minus page time at the midpoint of the request, in ms. */
+    readonly serverClockOffset: number
+}
+
+/** Where `nodeCaps` reads; the defaults are the page's own. */
+export type NodeCapsSource = {
+    url?: string
+    fetch?: (url: string, init: RequestInit) => Promise<Response>
+    authHeader?: () => Promise<string>
+}
+
+const NO_CAPS: NodeCaps = { ok: false, workspace: false, libraryProxy: false, privateProxy: false, serverClockOffset: 0 }
+
+let capsSource: NodeCapsSource = {}
+let capsMemo: Promise<NodeCaps> | null = null
+
+/** Test seam: replaces the source of `nodeCaps` and drops its memo. */
+export function setNodeCapsSourceForTests(source?: NodeCapsSource): void {
+    capsSource = source ?? {}
+    capsMemo = null
+}
+
+async function readNodeCaps(): Promise<NodeCaps> {
+    try {
+        const doFetch = capsSource.fetch ?? ((url, init) => globalThis.fetch(url, init))
+        const auth = await (capsSource.authHeader ?? nodeServerAuthHeader)()
+        const before = Date.now()
+        const response = await doFetch(capsSource.url ?? '/api/caps', { headers: { 'risu-auth': auth }, cache: 'no-store' })
+        const after = Date.now()
+        if (!response.ok) {
+            return NO_CAPS
+        }
+        const body: unknown = await response.json()
+        if (typeof body !== 'object' || body === null) {
+            return NO_CAPS
+        }
+        const fields = body as Record<string, unknown>
+        const now = fields.now
+        const offset = typeof now === 'number' && Number.isFinite(now) ? now - (before + after) / 2 : 0
+        return {
+            ok: true,
+            workspace: fields.workspace === 1,
+            libraryProxy: fields.libraryProxy === 1,
+            privateProxy: fields.privateProxy === true,
+            serverClockOffset: offset,
+        }
+    } catch {
+        return NO_CAPS
+    }
+}
+
+/**
+ * The server's capabilities, read once per page life; the answer is memoized, a failed one included, and the promise
+ * never rejects.
+ */
+export function nodeCaps(): Promise<NodeCaps> {
+    capsMemo ??= readNodeCaps()
+    return capsMemo
+}
+
 /** What `serverExportAvailable` reads and waits through; the defaults are the page's own. */
 export interface ServerExportProbeOptions {
     fetch?: (url: string, init: RequestInit) => Promise<Response>

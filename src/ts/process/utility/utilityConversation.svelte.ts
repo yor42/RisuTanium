@@ -16,6 +16,7 @@ import type { AdvertisedTool } from './advertisedFor'
 import { builtinToolsEnabled } from './builtinToolsPref.svelte'
 import { pureToolsAllowed } from './pureToolsGate'
 import { applyTurnScope, buildTurnScope } from './turnScope'
+import { assembleRunScope, resolveRunScopeFolders, type RunFolder } from './runScope'
 import { heldUtilityPrompts } from './utilityPromptHost'
 import { PARKING_PROMPTS } from './utilityParkedQuestions.svelte'
 import { listWorkspaceServerTools, type ServerNotice } from './runServerTools'
@@ -94,40 +95,7 @@ import {
     type GrantSubject,
 } from '../mcp/folder/folderGrants'
 
-/**
- * What a workspace's real folder is on this device right now. `unavailable`: this page cannot use a folder (no consent read,
- * no native call). `not-bound`: no consent, or the native side does not honour it. `missing`: consent exists but the root is
- * gone or cannot be checked. `bound`: consent and a present root.
- */
-export type RunFolder =
-    | { kind: 'unavailable' }
-    | { kind: 'not-bound' }
-    | { kind: 'missing' }
-    | { kind: 'bound', folder: ToolLoopFolder }
-
-/**
- * The one mapping from consent plus the native root check to a folder state, shared by the run owner and the folder UI. It
- * judges consent and `folderRootCheck` (the gate's own check) only, never the workspace's label or record. Never throws.
- */
-export async function resolveRunFolder(workspaceId: string): Promise<RunFolder> {
-    try {
-        const { folderAvailable, getFolderConsent } = await import('../mcp/folder/folderConsent')
-        if (!folderAvailable()) {
-            return { kind: 'unavailable' }
-        }
-        const canon = await getFolderConsent(workspaceId)
-        if (canon === null) {
-            return { kind: 'not-bound' }
-        }
-        const { folderRootCheck } = await import('../mcp/folder/folderGate')
-        const folder: ToolLoopFolder = { workspaceId, canon }
-        const checked = await folderRootCheck(folder)
-        return checked === 'ok' ? { kind: 'bound', folder } : checked === 'no-folder' ? { kind: 'not-bound' } : { kind: 'missing' }
-    } catch (error) {
-        console.error(error)
-        return { kind: 'missing' }
-    }
-}
+export { resolveRunFolder, type RunFolder } from './runScope'
 
 // A subject has a run in progress while at least one counted send of this module is live (MC-13512). Registered once, at load.
 setFolderGrantRunProbe((subject) => folderGrantRunCount(subject) > 0)
@@ -2122,21 +2090,23 @@ async function runSendWith(
                     return { status: 'sent', saved: persisted, notice }
                 }
             }
-            // The real folder is resolved for a run of either mode that has a workspace, from device consent and the
-            // native root check, before any workspace text is read. A folder that is gone or unreadable gives one toast and
+            // The real folders are resolved for a run of either mode that has a workspace or an assistant: the workspace's
+            // folder from device consent and the native root check, the assistant's server folder from its switch and the
+            // server's root check, before any workspace text is read. A folder that is gone or unreadable gives one toast and
             // the run goes on without folder tools.
             let runFolder: ToolLoopFolder | null = null
+            let assistantFolder: ToolLoopFolder | null = null
             let resolvedKind: RunFolder['kind'] | null = null
-            if (workspaceId !== null && !toolFree) {
-                const resolved = await resolveRunFolder(workspaceId)
-                resolvedKind = resolved.kind
+            if (!toolFree && (workspaceId !== null || prepared.assistantId !== null)) {
+                const folders = await resolveRunScopeFolders({ workspaceId, assistantId: prepared.assistantId, files: true, signal: run.signal })
+                resolvedKind = folders.folderState
                 if (run.signal.aborted) {
                     turn.state = 'stopped'
                     return { status: 'sent', saved: persisted, notice }
                 }
-                if (resolved.kind === 'bound') {
-                    runFolder = resolved.folder
-                } else if (resolved.kind === 'missing' && utilityConversation.runId === run.id) {
+                runFolder = folders.folder
+                assistantFolder = folders.assistantFolder
+                if (folders.missing && utilityConversation.runId === run.id) {
                     // Loaded here so importing this module does not pull the browser-only alert graph into node-side importers.
                     const { alertToast } = await import('../../alert')
                     alertToast(language.utility.folderNotFoundNotice)
@@ -2164,14 +2134,6 @@ async function runSendWith(
             }
             // The folder and the advertised set that holds its tools are set together by `applyTurnScope`, in the same step
             // as the scope is built, so no call sees one without the other.
-            const pure = workspaceId === null && pureToolsAllowed(preset.model, builtinToolsEnabled())
-            // The checklist is offered in either kind of run under the same switch and format gate, unless the stored value is
-            // one this build cannot read (it is never written over, so the tool is not offered).
-            const checklist = pureToolsAllowed(preset.model, builtinToolsEnabled()) && checklistAtStart.unreadable !== true
-            // Sub-tasks are offered only where the pure tools are, and only while their own switch is on.
-            const delegate = pure && subTasksEnabled()
-            // Reminders are proposed only where the pure tools are and this page can notify.
-            const remind = pure && canNotify().ok
             // Only a run bound to an assistant whose app-data switch is on is an app-data run. The read tools are advertised and the
             // loop registered in this one synchronous step, so a call never meets one without the other; `allowed` re-reads the switch
             // at every call, so turning it off, or deleting the assistant, refuses the run's next call.
@@ -2187,9 +2149,11 @@ async function runSendWith(
                 : null
             // Suggestions are offered only to a saved run that reads app data: a card is read back from the stored turn.
             const propose = appDataInput !== null && persisted
-            const scope = toolFree
-                ? buildTurnScope({ mode, workspace: null })
-                : buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate, appData: appDataInput !== null, propose, grants: runGrants })
+            // The checklist is offered in either kind of run under the same switch and format gate, unless the stored value is
+            // one this build cannot read; sub-tasks and reminders only where the pure tools are.
+            const scopeInput = assembleRunScope({ mode, workspaceId, toolFree, folder: runFolder, assistantFolder, pureAllowed: pureToolsAllowed(preset.model, builtinToolsEnabled()), checklistAllowed: pureToolsAllowed(preset.model, builtinToolsEnabled()) && checklistAtStart.unreadable !== true, subTasks: subTasksEnabled(), canRemind: canNotify().ok, appData: appDataInput !== null, propose, skills, scripts: scriptTools, servers: serverTools, grants: runGrants })
+            const delegate = scopeInput.delegate === true
+            const scope = buildTurnScope(scopeInput)
             applyTurnScope(toolLoop, scope)
             // The notice is shown only when the run would otherwise have had tools: a workspace, the built-in switch, or an
             // assistant that reads app data.

@@ -57,9 +57,11 @@ export type AdvertisedFor = {
  * after the workspace and folder tools; `servers` are the tools the run's workspace servers
  * listed (already filtered and capped), appended after the scripts and keyed by their own URLs; both are offered only
  * with a workspace. `read_skill` is added only for a workspace with
- * at least one enabled library skill; the decision uses the passed list (config and records), never skill text.
+ * at least one enabled library skill; the decision uses the passed list (config and records), never skill text. `assistantFolder` is the Node assistant's server folder: it earns the same folder tools, with or without a workspace, but a workspace folder of the
+ * run comes first and the assistant folder adds tools only when there are none. Without a workspace they follow the pure tools and
+ * precede the grant, checklist, reminder, delegation and app-data tools, none of which is dropped or reordered.
  */
-export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean, checklist?: boolean, remind?: boolean, delegate?: boolean, readOnly?: boolean, appData?: boolean, propose?: boolean, grants?: ToolLoopGrants | null }): AdvertisedFor {
+export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean, checklist?: boolean, remind?: boolean, delegate?: boolean, readOnly?: boolean, appData?: boolean, propose?: boolean, grants?: ToolLoopGrants | null, assistantFolder?: ToolLoopFolder | null }): AdvertisedFor {
     // A read-only request (a sub-task) is offered the pure tools alone, and only without a workspace: no checklist, delegation,
     // workspace, folder, script or server tool, whatever else the input asks for.
     if (input.readOnly === true) {
@@ -85,19 +87,20 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
     // The grant tools of a run that holds assistant folder grants (never a read-only request, which returned above). Without a
     // workspace folder they follow the other tools; a workspace folder's own tools win and grants add none (they are never both held).
     const grantToolList: AdvertisedTool[] = input.grants != null && input.grants.entries.length > 0 ? grantTools(input.grants.entries) : []
+    const assistantFolderTools: AdvertisedTool[] = input.assistantFolder != null ? [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS].map((tool) => ({ ...tool, mcpURL: FOLDER_URL })) : []
     if (input.workspace === null) {
         // `delegate` is offered only with the pure tools: a sub-task never holds a tool its parent could not be offered.
         const delegateTools: AdvertisedTool[] = input.delegate === true && input.pure === true ? [{ ...DELEGATE_TOOL, mcpURL: DELEGATE_URL }] : []
         // `remind` is honored only here: a run with a workspace or a read-only request is never offered the reminder tool.
         const remindTools: AdvertisedTool[] = input.remind === true ? [{ ...REMIND_TOOL, mcpURL: REMIND_URL }] : []
-        const pureTools: AdvertisedTool[] = [...(input.pure === true ? PURE_TOOLS.map((tool) => ({ ...tool, mcpURL: PURE_URL })) : []), ...grantToolList, ...checklistTools, ...remindTools, ...delegateTools, ...appDataTools]
+        const pureTools: AdvertisedTool[] = [...(input.pure === true ? PURE_TOOLS.map((tool) => ({ ...tool, mcpURL: PURE_URL })) : []), ...assistantFolderTools, ...(assistantFolderTools.length === 0 ? grantToolList : []), ...checklistTools, ...remindTools, ...delegateTools, ...appDataTools]
         return { tools: pureTools, advertised: new Set(pureTools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
     }
     const offered = input.skills !== undefined && input.skills.length > 0 ? [...WORKSPACE_TOOLS, READ_SKILL_TOOL] : WORKSPACE_TOOLS
     // A folder on an Android phone (a `saf:` canon) is offered the same read and write tools as a desktop folder.
     const folderTools: AdvertisedTool[] = input.folder != null && input.folder.workspaceId === input.workspace.id
         ? [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS].map((tool) => ({ ...tool, mcpURL: FOLDER_URL }))
-        : []
+        : assistantFolderTools
     const tools: AdvertisedTool[] = [...offered.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL })), ...folderTools, ...(folderTools.length === 0 ? grantToolList : []), ...checklistTools, ...(input.scripts ?? []), ...(input.servers ?? []), ...appDataTools]
     return { tools, advertised: new Set(tools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
 }
