@@ -1083,7 +1083,7 @@ export interface Database{
     /** Shows the Iris assistant button on the chat screen. Absent means off; fork-only, never in a `.bin`. */
     irisEnabled?:boolean
     /**
-     * The voice setting of the retired Iris sheet. No code reads it: it is carried in a `.rtb` and deleted from a `.bin`, and
+     * The voice setting of the retired Iris sheet. No code reads it: it is carried in a full `.rtb`, excluded from a settings-only one, deleted from a `.bin`, and
      * any stored value is kept as stored. Fork-only, never in a `.bin`.
      */
     assistantPersona?:'iris'|'plain'

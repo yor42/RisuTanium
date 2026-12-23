@@ -42,7 +42,7 @@ vi.mock('localforage', () => ({
 
 import {
     IRIS_GENERAL_KEY, IRIS_NOTE_SPEAKER, IRIS_MAX_CHARS, IRIS_MAX_LINES, IRIS_WINDOW_CHARS, IRIS_WINDOW_MESSAGES,
-    capIrisLines,irisBucketKey, irisBucketKeys, irisHistoryPresent, irisRequestWindow, loadIrisBucket, readBucketForImport, saveIrisLines,
+    capIrisLines, irisBucketKey, irisBucketKeys, irisHistoryPresent, irisRequestWindow, loadIrisBucket, readBucketForImport, saveIrisLines,
     splitSentences, trimDialogueMeta, type IrisLine,
 } from '../irisDialogue'
 

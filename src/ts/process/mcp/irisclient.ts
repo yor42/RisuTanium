@@ -36,18 +36,6 @@ const SKILL_TOOL: MCPTool = {
     },
 }
 
-const CREATOR_NOTES_TOOL: MCPTool = {
-    name: IRIS_CREATOR_NOTES_TOOL,
-    description: 'Read the creator notes of the open character, one entry per language section. Read them before suggesting a change to one.',
-    inputSchema: {
-        type: 'object',
-        properties: {
-            id: { type: 'string', description: ID_DESCRIPTION },
-        },
-        additionalProperties: false,
-    },
-}
-
 const PROPOSE_TOOL: MCPTool = {
     name: IRIS_PROPOSE_TOOL,
     description: 'Suggest changes to the open character. Nothing changes until the user taps Apply on the suggestion card; you then see the outcome as a [Note] line. Name only the fields to change, each with its complete new text.',

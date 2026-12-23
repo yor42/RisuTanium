@@ -1,6 +1,6 @@
 # Iris
 
-Iris is the built-in assistant of RisuTanium. You talk to it in a side chat. It reads the character that is open in the chat and the current chat of that character, and it can suggest edits to the character. Iris is a fork feature (not verified: whether upstream RisuAI has no such assistant button was not checked in this task; the 2026-12-02 findings say upstream removed an earlier one).
+Iris is the built-in assistant of RisuTanium. You talk to it in a side chat. Once **Read app data** is turned on for it, it can read your characters, chats, modules, presets and personas, and it can suggest edits. Iris is a fork feature (not verified: whether upstream RisuAI has no such assistant button was not checked in this task; the 2026-12-02 findings say upstream removed an earlier one).
 
 <!-- src/ts/process/utility/assistants/builtinIris.ts (BUILTIN_IRIS_ID); src/lang/en.ts (settingsShellInputIrisHint, utility.sideChatOpen) -->
 
@@ -30,18 +30,19 @@ The setting help says what leaves the device: "Iris can read your characters, ch
 
 A side chat with the built-in Iris assistant reads through the app-data read tool (`app_read`), with parts such as regex scripts, greetings, lorebooks and creator notes, and through the skill tool. A skill is built-in guidance text that Iris loads by name. Two fallback reads, for the lorebook entries and the triggers, are offered beside them. The Iris client lists no tools itself; the run offers the Hybrid tool set, so a module that names the Iris URL gains no tool.
 
-Iris reads the character that is open in the chat. The creator-notes read refuses with "No character is open for this conversation, so there is nothing to read." when no character is bound (not verified: the other binding cases, such as a group chat, were not traced in this task).
+Iris reads and suggests only after **Read app data** is turned on for it under **Assistants**. Turning Iris on in Settings adds Iris with that switch on; when the app adds Iris by itself at startup, the switch is off. <!-- src/ts/process/utility/assistants/builtinIrisReconcile.ts (seedBuiltinIris readsAppData: source === 'toggle') --> Once it is on, Iris can read your characters, chats, modules, presets and personas, and your settings, not only the character that is open in the chat.
 
 <!-- src/ts/process/mcp/irisclient.ts (hybridIrisTools, HYBRID_TOOL_NAMES, HYBRID_READ_WORDING, readCreatorNotes, IrisClient); src/ts/process/utility/advertisedFor.ts; src/ts/process/mcp/toolCapability.ts -->
 
 ## What Iris can suggest
 
-Iris never writes by itself. It can only propose a change. A proposal appears as a card in the side chat with the title **Iris suggests changes to {name}**. The card shows **Before** and **After** for each field, and the buttons **Apply** and **Discard**. Nothing changes until you tap **Apply**.
+Iris never writes by itself. It can only propose a change, and only while **Read app data** is on for it. A proposal appears as a card in the side chat with the title **Iris suggests changes to {name}**. The card shows **Before** and **After** for each field, and the buttons **Apply** and **Discard**. Nothing changes until you tap **Apply**.
 
 Iris can propose changes to:
 
 - Character fields: name, description, first message, global note replacement, background embedding and creator notes (one language section at a time).
 - Greetings, lorebook entries, regex scripts and scripts (triggers and Lua), through the greeting, lorebook, regex and script propose tools. List changes can add, change, delete and move entries, and can create, rename, move and delete folders (not verified: the exact fields of each list kind were not read).
+- Modules (including their lorebook entries and regex scripts) and presets (including their regex scripts and prompt templates), through their own propose tools (not verified: the fields of each were not read in this task).
 - Moves to the trash and new characters, and settings and persona changes, through their own propose tools (not verified: the fields and the confirmation each one shows were not read in this task).
 
 A card that adds links shows the sites it adds: "Adds links to outside sites: {hosts}". Applying a code card asks for a confirmation first (from the comment in the tool table).
@@ -60,7 +61,7 @@ When you tap **Apply**, each field is written as a step of its own in the Studio
 
 ## Conversations and limits
 
-- Side chats are kept in History. **Start a fresh side chat** (in the side chat header, and in the row that shows when a side chat is full) opens a new side chat and leaves the earlier one in History (MC-15611). When a side chat is full the text says: "This side chat is full. Start a fresh one; this one stays in History."
+- Side chats are kept in History. **Start a fresh side chat** (in the side chat header, or, when a side chat is full, in the row that says so) opens a new side chat and leaves the earlier one in History (MC-15611). When a side chat is full the text says: "This side chat is full. Start a fresh one; this one stays in History."
 - Conversations made with the earlier Iris chat are copied once into History as Iris conversations, one per readable stored conversation. The copy never changes the stored Iris conversations. If you delete an imported conversation from History, it is not copied again. Conversations that do not fit the History limits or cannot be read are not copied, and the app says how many. This device keeps them, and full .rtb backups include them.
 - At most 3 suggestions, 1 move to the trash and 1 new character can wait for your decision at once in one side chat or assistant chat. The setting **Allow higher Iris limits** raises these ceilings, up to 10 each. Turning it off returns to the defaults and keeps the numbers you saved.
 - The number of tool rounds per reply is no longer a setting of Iris. The saved value stays in the data and is not used (MC-15613).
