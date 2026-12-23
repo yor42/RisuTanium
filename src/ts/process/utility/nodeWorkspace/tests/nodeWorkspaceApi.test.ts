@@ -151,9 +151,9 @@ describe('T-API1 readWorkspaces', () => {
 
 describe('T-API2 switching off takes back the saved approvals (security)', () => {
     async function givenRows(): Promise<ToolLoopState> {
-        expect(await addFolderTierGrant(SCOPE_X, ROOT_KEY)).toBe(true)
+        expect(await addFolderTierGrant(SCOPE_X, ROOT_KEY, FOLDER_TIER_KEY, EPOCH)).toBe(true)
         expect(await addFolderTierGrant(SCOPE_X, ROOT_KEY, FOLDER_DELETE_KEY, EPOCH)).toBe(true)
-        expect(await lookupFolderTierGrant(SCOPE_X, ROOT_KEY, FOLDER_TIER_KEY)).toBe('active')
+        expect(await lookupFolderTierGrant(SCOPE_X, ROOT_KEY, FOLDER_TIER_KEY, EPOCH)).toBe('active')
         const loop = newToolLoop(null)
         grantAllowance(loop, allowanceKey(SCOPE_X, 'folder-write', 'internal:folder'))
         expect(allowanceClasses(loop)).toEqual(['folder-write'])
@@ -167,7 +167,7 @@ describe('T-API2 switching off takes back the saved approvals (security)', () =>
         expect(await setSwitch(X, false, realSource())).toEqual({ ok: true })
         expect(allowanceClasses(loop)).toEqual([])
         expect(h.log.map((line) => line.split(' ').slice(0, 2).join(' '))).toEqual([`PUT /api/workspace/${X}/switch`, 'take-back'])
-        expect(await lookupFolderTierGrant(SCOPE_X, ROOT_KEY, FOLDER_TIER_KEY)).toBe('none')
+        expect(await lookupFolderTierGrant(SCOPE_X, ROOT_KEY, FOLDER_TIER_KEY, EPOCH)).toBe('none')
         expect(await lookupFolderTierGrant(SCOPE_X, ROOT_KEY, FOLDER_DELETE_KEY, EPOCH)).toBe('none')
         expect((await listToolGrants()).some((row) => row.workspaceId === SCOPE_X)).toBe(false)
     })
@@ -178,7 +178,7 @@ describe('T-API2 switching off takes back the saved approvals (security)', () =>
         h.log.length = 0
         expect(await setSwitch(X, false, seam(() => json({ ok: false }, 500)))).toEqual({ ok: false, reason: 'failed' })
         expect(h.log.some((line) => line === 'take-back')).toBe(false)
-        expect(await lookupFolderTierGrant(SCOPE_X, ROOT_KEY, FOLDER_TIER_KEY)).toBe('active')
+        expect(await lookupFolderTierGrant(SCOPE_X, ROOT_KEY, FOLDER_TIER_KEY, EPOCH)).toBe('active')
     })
 
     test.each(['false', 'throw'] as const)('(NR) a take-back that %ss is logged and the switch stays off', async (mode) => {

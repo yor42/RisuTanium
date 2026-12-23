@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { nodeTierOpen, nodeWorkspaceCanon, nodeWorkspaceScopeKey, parseNodeWorkspaceCanon, parseNodeWorkspaceScope } from '../nodeWorkspaceAddress'
+import { nodeWorkspaceCanon, nodeWorkspaceScopeKey, parseNodeWorkspaceCanon, parseNodeWorkspaceScope } from '../nodeWorkspaceAddress'
 import { folderRootKey } from '../../../mcp/folder/folderUndo'
 import { sha256Hex } from '../../../../assetHash'
 
@@ -34,12 +34,12 @@ describe('the Node workspace address', () => {
         expect(parseNodeWorkspaceCanon(`assistant:${ID}`)).toBeNull()
     })
 
-    test('the tier is closed exactly for an assistant scope', () => {
-        expect(nodeTierOpen(`assistant:${ID}`)).toBe(false)
-        expect(nodeTierOpen('ws1')).toBe(true)
-        expect(nodeTierOpen('assistant:not-a-uuid')).toBe(true)
-        expect(nodeTierOpen(`assistant:${ID.toUpperCase()}`)).toBe(true)
-        expect(nodeTierOpen('')).toBe(true)
+    test('only an assistant scope key is a server scope: the epoch rules of the grants and the gate key on this parse', () => {
+        expect(parseNodeWorkspaceScope(`assistant:${ID}`)).toBe(ID)
+        expect(parseNodeWorkspaceScope('ws1')).toBeNull()
+        expect(parseNodeWorkspaceScope('assistant:not-a-uuid')).toBeNull()
+        expect(parseNodeWorkspaceScope(`assistant:${ID.toUpperCase()}`)).toBeNull()
+        expect(parseNodeWorkspaceScope('')).toBeNull()
     })
 
     test('the journal root key of a Node canon is the hash of its own pair, not a folded path', async () => {

@@ -26,7 +26,24 @@ import { recordApproval } from './risuaccess/approvalBinding'
 import { allowanceKey, grantAllowance, hasAllowance, type AllowanceKey } from './toolAllowance.svelte'
 import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, NO_APPROVAL_SLOT, slotEligible, snapshotArgs } from './approvalSlot'
 import { raceAbort } from '../abortRace'
-import { nodeTierOpen } from '../utility/nodeWorkspace/nodeWorkspaceAddress'
+import { parseNodeWorkspaceScope } from '../utility/nodeWorkspace/nodeWorkspaceAddress'
+
+/**
+ * The epoch of the turn-on of an assistant folder's switch, read fresh now; null when it is off, the read failed, or the module
+ * could not be loaded. It is loaded on demand, so the gate's static graph stays free of the Node workspace client. Never rejects.
+ */
+async function readNodeEpoch(assistantId: string | null): Promise<string | null> {
+    if(assistantId === null) {
+        return null
+    }
+    try {
+        const { readNodeWorkspaceEpoch } = await import('../utility/nodeWorkspace/nodeWorkspace')
+        return await readNodeWorkspaceEpoch(assistantId)
+    } catch (error) {
+        console.error(error)
+        return null
+    }
+}
 
 /** What an authorization needs to know about the call. */
 export type ToolCallInfo = {
@@ -740,6 +757,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     let switchGen = folderDeleteSwitchGeneration()
     let tierEpoch: string | null = null
     const deleteTier = tier !== null && tier.slot === FOLDER_DELETE_KEY
+    // A scope the server owns (an assistant's folder): its file-changes row is honoured only under the epoch the server reports now.
+    const nodeScope = tier !== null && tier.grant === null && parseNodeWorkspaceScope(tier.ws) !== null
+    let nodeEpoch: string | null = null
     const switchHolds = () => !deleteTier || (folderDeleteSwitchGeneration() === switchGen && toolGrantsOffered())
     let tierOffers = tier !== null
     let tierSpent = false
@@ -834,13 +854,19 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
                 tier = null
                 tierOffers = false
             }
+        } else if(nodeScope) {
+            // Read once per call, fresh, after the limit and never in eligibility; a failed read (or a failed load) is no epoch.
+            nodeEpoch = await readNodeEpoch(parseNodeWorkspaceScope(tier.ws))
         }
     }
     if(tier !== null) {
         let row: 'active' | 'stale' | 'none' = 'none'
         if(tier.grant === null) {
-            // A scope the server owns holds no stored tier row, so a planted row is neither read nor honoured.
-            row = nodeTierOpen(tier.ws) ? await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined) : 'none'
+            // An assistant folder's row is looked up only under a live epoch: with none there is no lookup and nothing is honoured.
+            const nodeFile = nodeScope && !deleteTier
+            row = nodeFile && nodeEpoch === null
+                ? 'none'
+                : await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, (nodeFile ? nodeEpoch : tierEpoch) ?? undefined)
         } else if(grantRule !== null) {
             // A grant's saved "always" is the native row of the grant, read from the list (never from the workspace grants file).
             const saved = await grantAlwaysOf(grantRule, tier.grant, tier.slot === FOLDER_TIER_KEY ? 'changes' : 'delete', tier.binding, tierEpoch)
@@ -981,9 +1007,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         // The card shows one exact change. A widening answer is offered only for an eligible change while the reply's count has
         // room, and the ceiling is asked again here; an ineligible or spent card offers none, so "always" never seems to cover it.
         const offers = tier !== null && tierOffers && !tierSpent && switchHolds() && ceilingAllows(tier.loop, { cap, url, ws: tier.ws })
-        // A Remembered grant's "always" is offered only while the grants file can hold it; a scope the server owns offers none
-        // while its tier stays closed.
-        const offerAlways = offers && nodeTierOpen(tier.ws) && toolGrantsOffered() && alwaysOfferable
+        // A Remembered grant's "always" is offered only while the grants file can hold it; an assistant folder's file-changes
+        // "always" only with a live epoch to stamp it under (this reply is offered without one).
+        const offerAlways = offers && (!nodeScope || deleteTier || nodeEpoch !== null) && toolGrantsOffered() && alwaysOfferable
         // Every grant card names the folder by its alias, escaped; the Session line follows the "always" it speaks of. Display only.
         const grantEntry = folderTarget?.kind === 'grant' ? folderTarget.entry : null
         request.view = {
@@ -993,6 +1019,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             offerAlways,
             folder: folderPlan.card,
             ...(offers && tier !== null ? { offerRun: true, runClass: tier.slot, changeLimit: tierLimit } : {}),
+            ...(nodeScope ? { assistantFolder: true } : {}),
             ...(tierSpent ? { capReached: tierLimit } : {}),
             ...(grantEntry !== null ? { grantFolder: escapeBidiControls(grantEntry.alias) } : {}),
             ...(grantEntry !== null && offerAlways && grantEntry.duration === 'session' ? { grantSession: true } : {}),
@@ -1121,7 +1148,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         }
     } else if(decision === 'always' && tier !== null && tierHolds && folderPlan?.ok) {
         // The row is given for the folder this call previewed; a row that cannot be saved is a single approval, as for a workspace tool.
-        if(!(await addFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined))) {
+        // The row carries the epoch this call was judged under: the delete switch's for a delete, the folder switch's for an assistant folder's changes.
+        const stamp = deleteTier ? tierEpoch : nodeScope ? nodeEpoch : null
+        if(!(await addFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, stamp ?? undefined))) {
             const { queueNotice } = await import('src/ts/alertPrompts')
             queueNotice(language.alerts.workspaceToolGrantNotSaved)
             answered = 'once'
@@ -1129,6 +1158,10 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             // The switch no longer reads the epoch the row was stamped with (another window): the row never covers a delete, and
             // this answer is a single approval.
             endFolderDeleteCover()
+            answered = 'once'
+        } else if(nodeScope && !deleteTier && await readNodeEpoch(parseNodeWorkspaceScope(tier.ws)) !== nodeEpoch) {
+            // The folder's switch no longer reads the epoch the row was stamped with (turned off, or off and on, meanwhile, or the
+            // read failed): the row is dead or unproven, and this answer is a single approval.
             answered = 'once'
         }
         if(stopped()) {

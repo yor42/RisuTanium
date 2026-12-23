@@ -1,13 +1,17 @@
 // @vitest-environment happy-dom
 /**
  * The gate over an assistant's server folder (Node workspace W2a): the loop's folder is addressed by the scope key
- * `assistant:<uuid>`, and a scope the server owns has no stored tier row. Everything is the real gate, grants store, allowance
- * and folder client over the stateful write fake; only the consent read answers the scope from the rig's canon.
+ * `assistant:<uuid>`, and its saved row is honoured only under a live epoch of the folder's switch. Every row here runs with the
+ * server's epoch read failing, so no epoch is ever known; the rows with a live epoch are in toolGateNodeTier.test.ts. Everything is
+ * the real gate, grants store, allowance and folder client over the stateful write fake; only the consent read answers the scope
+ * from the rig's canon.
  *
- * (RR) = regression reproducer: it fails without the tier rule. (CG) = compatibility guard: it may pass before and after.
+ * (NR) = new-rule regression. (CG) = compatibility guard: it passes before and after. The W2-T5 rows were reproducers of the closed
+ * tier; with the Node tier open they are guards of what stays true without an epoch.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
+import { setNodeFolderSourceForTests } from '../folder/folderBackendNode'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { advertisedToolKey, folderPolicyWorkspaceIdOf, newToolLoop, type ToolLoopState, type ToolStep } from '../../request/toolLoop'
 import type { ToolApprovalRequest, ToolDecision } from '../toolApproval'
@@ -87,6 +91,8 @@ beforeEach(async () => {
     h.answer = 'once'
     h.notices.length = 0
     setPageStorageMode({ kind: 'store2' })
+    // The server's epoch read fails: an assistant folder's "always" is never offered nor honoured without an epoch.
+    setNodeFolderSourceForTests({ origin: 'http://h', authHeader: async () => 't', fetch: async () => { throw new TypeError('down') } })
     resetToolGrantsForTests()
     resetToolAuditForTests()
     resetServerChatGrantsForTests()
@@ -101,12 +107,13 @@ beforeEach(async () => {
 afterEach(async () => {
     await settleFolderJournalForTests()
     rig.dispose()
+    setNodeFolderSourceForTests()
     resetPageStorageModeForTests()
     vi.restoreAllMocks()
 })
 
 describe('W2-T5 the tier of a server-owned scope', () => {
-    test('(RR) the card of a change in an assistant scope offers this reply but no saved always', async () => {
+    test('(CG) the card of a change in an assistant scope offers this reply but no saved always without an epoch', async () => {
         rig.fake.file('a.txt', 'x\n')
         h.answer = 'deny'
 
@@ -126,7 +133,7 @@ describe('W2-T5 the tier of a server-owned scope', () => {
         expect(lastAsked().view?.offerAlways).toBe(true)
     })
 
-    test('(RR) a saved row planted under the scope is not honoured: the card is asked', async () => {
+    test('(CG) a saved row planted under the scope, copied from a desktop workspace with no epoch, is not honoured: the card is asked', async () => {
         rig.fake.file('seed.txt', 'seed\n')
         h.answer = 'always'
         await run('folder_write', { path: 'seed.txt', text: 'seed2\n' }, loopFor('ws1'))
@@ -145,7 +152,7 @@ describe('W2-T5 the tier of a server-owned scope', () => {
         expect(rig.fake.dump().files['n.txt']).toBeUndefined()
     })
 
-    test('(RR) this reply still covers the next change of an assistant-scope run', async () => {
+    test('(CG) this reply still covers the next change of an assistant-scope run without an epoch', async () => {
         rig.fake.file('a.txt', 'x\n')
         const loop = loopFor(SCOPE)
         h.answer = 'run'

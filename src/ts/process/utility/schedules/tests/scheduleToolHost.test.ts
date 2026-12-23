@@ -16,6 +16,17 @@ vi.mock('src/ts/storage/store/appStore', () => ({
     },
 }))
 
+const workspace = vi.hoisted(() => ({ available: false, fail: false }))
+
+vi.mock('src/ts/process/mcp/folder/folderBackendNode', () => ({
+    nodeWorkspaceAvailable: async (): Promise<boolean> => {
+        if (workspace.fail) {
+            throw new Error('workspace')
+        }
+        return workspace.available
+    },
+}))
+
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
 import { fileOperationsAvailable, scheduleToolHost } from '../scheduleToolHost'
 import { resetNodeScheduleForTests, setNodeCommandsOpenForTests } from '../scheduleStateNode'
@@ -23,6 +34,8 @@ import { resetNodeScheduleForTests, setNodeCommandsOpenForTests } from '../sched
 beforeEach(() => {
     store.kind = 'node'
     store.fail = false
+    workspace.available = false
+    workspace.fail = false
     setPageStorageMode({ kind: 'store2' })
     setNodeCommandsOpenForTests(true)
 })
@@ -59,7 +72,12 @@ describe('scheduleToolHost', () => {
         expect(await scheduleToolHost()).toBe(false)
     })
 
-    test('file operations are not available yet', () => {
-        expect(fileOperationsAvailable()).toBe(false)
+    test('T3b-34 (NR) file operations follow the Node workspace seam: true when it is available, false when it is not or fails', async () => {
+        workspace.available = true
+        expect(await fileOperationsAvailable()).toBe(true)
+        workspace.available = false
+        expect(await fileOperationsAvailable()).toBe(false)
+        workspace.fail = true
+        expect(await fileOperationsAvailable()).toBe(false)
     })
 })

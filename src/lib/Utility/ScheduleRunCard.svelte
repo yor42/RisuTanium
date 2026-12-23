@@ -75,6 +75,8 @@
     let files = $state(authorityStart.files)
     let onException = $state<ScheduleOnException>(authorityStart.onException)
     let filesLimits = $state('')
+    // Whether this page can offer file operations. It is assigned from the seam's answer no later than `toolHost`, so Save cannot be pressed before it is known.
+    let filesHost = $state(false)
     const EXCEPTIONS: ScheduleOnException[] = ['deny', 'skip', 'notify']
     let fullControls = $derived(toolHost === true && assistantName !== null)
     let offSwitch = $derived(toolHost !== null && !fullControls && markedAtOpen)
@@ -84,6 +86,7 @@
         const id = conversationId
         let current = true
         const hostAnswer = scheduleToolHost().catch(() => false)
+        const filesAnswer = fileOperationsAvailable().catch(() => false)
         void prepareRun(id).then((prepared) => {
             if (!current) {
                 return
@@ -104,7 +107,9 @@
             console.error('Scheduled runs: The card could not read the preset:', caught)
         }).then(async () => {
             const host = await hostAnswer
+            const filesOk = await filesAnswer
             if (current) {
+                filesHost = filesOk
                 toolHost = host
             }
         })
@@ -112,7 +117,7 @@
     })
 
     $effect(() => {
-        if (!fullControls || !fileOperationsAvailable()) {
+        if (!fullControls || !filesHost) {
             filesLimits = ''
             return
         }
@@ -138,7 +143,7 @@
     /** The authority this card sets: the full controls, or the removal of `tools` once the single switch was turned off; else none. */
     function authorityInput(): RunInput['authority'] {
         if (fullControls) {
-            return { tools, files: tools && files && fileOperationsAvailable(), onException }
+            return { tools, files: tools && files && filesHost, onException }
         }
         if (offSwitch && !tools) {
             return { tools: false, files: false, onException: 'deny' }
@@ -286,7 +291,7 @@
                 {/each}
             </div>
         </div>
-        {#if fileOperationsAvailable()}
+        {#if filesHost}
             <div class="flex flex-col gap-1" data-testid="schedule-run-files">
                 <CheckInput bind:check={files} name={language.scheduledRuns.cardFilesLabel} disabled={!tools} />
                 <span class="text-sm text-textcolor2">{language.scheduledRuns.cardFilesNote(assistantName ?? '')}</span>

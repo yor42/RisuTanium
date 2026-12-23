@@ -61,7 +61,7 @@ vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({
 // The card waits for the tool-host seam before Save; this suite is a page that offers no tools.
 vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: async () => hostState.tools,
-    fileOperationsAvailable: () => hostState.tools,
+    fileOperationsAvailable: async () => hostState.tools,
     fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }),
 }))
 // The seam keeps its real `lastRunLine`; its engine-facing dependencies load only when a tap reaches them, which this suite never does.
