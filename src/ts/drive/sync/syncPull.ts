@@ -628,7 +628,7 @@ function stagePlan(tree: TargetTree, planned: readonly Planned[], fetched: reado
 /** The smaller of the free bytes the stage and the app data volumes report; null when neither is known. */
 async function freeBytesOf(run: Run): Promise<number | null> {
     const free = await run.native.pullFree(run.token)
-    const known = [free.appData, free.stage].filter((value): value is number => value !== null)
+    const known = [free.appDir, free.stage].filter((value): value is number => value !== null)
     return known.length === 0 ? null : Math.min(...known)
 }
 

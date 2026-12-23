@@ -1033,8 +1033,8 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
 
     test('free: both values read back, an unknown one is null', () => {
         const [known, unknown] = family('free')
-        expect(pullFreeOf(known.reply)).toEqual({ appData: 4096, stage: Number.MAX_SAFE_INTEGER })
-        expect(pullFreeOf(unknown.reply)).toEqual({ appData: null, stage: 0 })
+        expect(pullFreeOf(known.reply)).toEqual({ appDir: 4096, stage: Number.MAX_SAFE_INTEGER })
+        expect(pullFreeOf(unknown.reply)).toEqual({ appDir: null, stage: 0 })
     })
 
     test('the folder model answers every operation sequence as Rust did on a real directory (N12)', () => {

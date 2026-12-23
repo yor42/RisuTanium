@@ -251,7 +251,7 @@ export type ProbeAnswer = 'absent' | 'file' | 'folder' | 'cannot-hold'
 
 /** The free bytes of the two file systems a pull writes to; `null` for one that cannot be read. */
 export interface PullFree {
-    readonly appData: number | null
+    readonly appDir: number | null
     readonly stage: number | null
 }
 
@@ -619,7 +619,7 @@ function freeOf(value: unknown): number | null {
 
 export function pullFreeOf(value: unknown): PullFree {
     const record = value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
-    return { appData: freeOf(record.appData), stage: freeOf(record.stage) }
+    return { appDir: freeOf(record.appData), stage: freeOf(record.stage) }
 }
 
 /**

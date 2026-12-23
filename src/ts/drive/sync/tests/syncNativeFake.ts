@@ -286,7 +286,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     /** The plaintext bytes of one stage chunk (Rust's chunk size is the envelope's; a row sets it small). */
     stageChunk = 65_536
     /** What `pullFree` answers; a value the host cannot read is null. */
-    freeBytes: PullFree = { appData: null, stage: null }
+    freeBytes: PullFree = { appDir: null, stage: null }
     /** This PC's app data folder, which `pullProbeKeys` answers from (N12). */
     readonly folders = new FolderModel()
     private readonly failures = new Map<string, string>()

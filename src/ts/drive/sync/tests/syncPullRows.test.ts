@@ -410,7 +410,7 @@ describe('S4a-LOWSPACE: the ask before anything is written (T13, MC-15340; guard
     test('free below the estimate asks once with the exact estimate and the free bytes, before pull_begin', async () => {
         const estimate = await estimateOf()
         const world = await worlds()
-        world.native.freeBytes = { appData: estimate - 1, stage: estimate + 5 }
+        world.native.freeBytes = { appDir: estimate - 1, stage: estimate + 5 }
         preparedOf(await world.pull())
         expect(world.asks).toEqual([[estimate, estimate - 1]])
         expect(world.ops.indexOf('native:pullFree')).toBeLessThan(world.ops.indexOf('native:pullBegin'))
@@ -420,7 +420,7 @@ describe('S4a-LOWSPACE: the ask before anything is written (T13, MC-15340; guard
         const estimate = await estimateOf()
         const world = await worlds()
         world.answer = 'cancel'
-        world.native.freeBytes = { appData: estimate - 1, stage: null }
+        world.native.freeBytes = { appDir: estimate - 1, stage: null }
         const before = beforeOf(world)
         expect(await world.pull()).toEqual({ kind: 'declined' })
         expect(world.asks).toHaveLength(1)
@@ -429,7 +429,7 @@ describe('S4a-LOWSPACE: the ask before anything is written (T13, MC-15340; guard
 
     test('free equal to the estimate, and both values unknown, do not ask', async () => {
         const estimate = await estimateOf()
-        for (const free of [{ appData: estimate, stage: estimate }, { appData: null, stage: null }]) {
+        for (const free of [{ appDir: estimate, stage: estimate }, { appDir: null, stage: null }]) {
             const world = await worlds()
             world.native.freeBytes = free
             preparedOf(await world.pull())
@@ -440,15 +440,15 @@ describe('S4a-LOWSPACE: the ask before anything is written (T13, MC-15340; guard
     test('one unknown value leaves the other to decide; the smaller of two known values decides', async () => {
         const estimate = await estimateOf()
         const short = await worlds()
-        short.native.freeBytes = { appData: null, stage: estimate - 1 }
+        short.native.freeBytes = { appDir: null, stage: estimate - 1 }
         preparedOf(await short.pull())
         expect(short.asks).toEqual([[estimate, estimate - 1]])
         const enough = await worlds()
-        enough.native.freeBytes = { appData: estimate, stage: null }
+        enough.native.freeBytes = { appDir: estimate, stage: null }
         preparedOf(await enough.pull())
         expect(enough.asks).toEqual([])
         const smaller = await worlds()
-        smaller.native.freeBytes = { appData: estimate + 100, stage: estimate - 7 }
+        smaller.native.freeBytes = { appDir: estimate + 100, stage: estimate - 7 }
         preparedOf(await smaller.pull())
         expect(smaller.asks).toEqual([[estimate, estimate - 7]])
     })
@@ -456,7 +456,7 @@ describe('S4a-LOWSPACE: the ask before anything is written (T13, MC-15340; guard
     test('free between the additive bytes alone and the estimate still asks: the stage counts', async () => {
         const estimate = await estimateOf()
         const world = await worlds()
-        world.native.freeBytes = { appData: 100, stage: 100 }
+        world.native.freeBytes = { appDir: 100, stage: 100 }
         preparedOf(await world.pull())
         expect(world.asks).toEqual([[estimate, 100]])
     })
@@ -464,7 +464,7 @@ describe('S4a-LOWSPACE: the ask before anything is written (T13, MC-15340; guard
     test('a record that refuses the pull comes before any ask', async () => {
         const world = await worlds()
         preparedOf(await world.pull())
-        world.native.freeBytes = { appData: 1, stage: 1 }
+        world.native.freeBytes = { appDir: 1, stage: 1 }
         world.asks.length = 0
         expect(stopOf(await world.pull()).code).toBe('pull-pending')
         expect(world.asks).toEqual([])
