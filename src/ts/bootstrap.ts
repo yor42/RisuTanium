@@ -15,6 +15,7 @@ import { folderJournalAtBoot } from "./process/mcp/folder/folderUndo";
 import { folderGrantsAtBoot, registerFolderGrantsDeleteStep } from "./process/mcp/folder/folderGrants";
 import { startReminders } from "./process/utility/schedules/reminderTimer";
 import { registerAssistantMemoryDeleteStep } from "./process/utility/assistants/memoryLifecycle";
+import { registerNodeWorkspaceDeleteStep } from "./process/utility/nodeWorkspace/nodeWorkspace";
 import { repairBootDatabase } from "./storage/bootRepair";
 import { takePresetIdsMinted } from "./storage/presetMeta";
 import { takeConnectionsMigrated } from "./connections/migrate";
@@ -123,6 +124,12 @@ export async function loadData() {
     if (MEASURE) bootMark('loadData-start')
     const loaded = get(loadedStore)
     if (!loaded) {
+        // The workspace step (order 50) of an assistant delete comes first, in its own guard; it does nothing off a Node page.
+        try {
+            registerNodeWorkspaceDeleteStep()
+        } catch (error) {
+            console.error(error)
+        }
         // The grants step of an assistant delete is registered here, at app init and on every platform, so no delete can run
         // before it exists. Its removal guards the native call itself.
         try {

@@ -17,6 +17,7 @@
     import AssistantMemoryControls from '../Utility/memory/AssistantMemoryControls.svelte'
     import ManagerAssistantFolders from './ManagerAssistantFolders.svelte'
     import ManagerAssistantIcon from './ManagerAssistantIcon.svelte'
+    import ManagerAssistantNodeWorkspace from './ManagerAssistantNodeWorkspace.svelte'
     import ManagerAssistantStatusImages from './ManagerAssistantStatusImages.svelte'
     import ManagerAssistantVoice from './ManagerAssistantVoice.svelte'
     import ManagerStartupResume from './ManagerStartupResume.svelte'
@@ -264,6 +265,8 @@
             </button>
             <p class="text-sm text-textcolor2" data-testid="manager-reads-app-data-help" data-part="manager-reads-app-data-help">{language.utility.manager.assistantReadsAppDataHelp}</p>
         </div>
+
+        <ManagerAssistantNodeWorkspace {id} disabled={busy} />
 
         <div data-testid="manager-assistant-memory" data-assistant-id={id}>
             <AssistantMemoryControls

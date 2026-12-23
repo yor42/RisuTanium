@@ -27,7 +27,7 @@ The root is checked on resolved real paths, so a link or a different spelling of
 
 Docker keeps the server root (MC-14699). Bind-mount ownership shows up two ways. A root the server cannot write at all is refused at start: one log line names the cause, and the server runs without the workspace. A folder under a working root that the server cannot write answers `read-only`. Do not mount or name any part of `save` as the root by another route (`-v ./save/__exports:/ws`, or a case variant on a case-insensitive Linux mount): the server cannot see that two spellings are one place.
 
-Orphan folders (a folder with no switch) are removed by hand on the host. Running a second server process on one `save` folder is unsupported.
+A `<uuid>` folder whose assistant no longer exists is listed in the assistant manager and is never deleted by the server; stop the server, then delete the folder by hand. Running a second server process on one `save` folder is unsupported.
 
 ## Schedule runner pairing
 
