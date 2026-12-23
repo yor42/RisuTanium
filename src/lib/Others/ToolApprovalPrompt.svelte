@@ -57,6 +57,15 @@
         : view.runClass === 'folder-delete' ? (grantCard ? language.toolApprovalGrantDeletesNote(view.changeLimit) : language.toolApprovalFileDeletesNote(view.changeLimit))
             : grantCard ? language.toolApprovalGrantChangesNote(view.changeLimit) : language.toolApprovalFileChangesNote(view.changeLimit))
 
+    // The line of a new-file card that asks although its folder allows new files without asking: one reason, never a second sentence.
+    const autoReasonText = $derived(
+        view.autoReason === 'exists' ? language.toolApprovalAutoCreateExists
+            : view.autoReason === 'runnable' ? language.toolApprovalAutoCreateRunnable
+                : view.autoReason === 'no-undo' ? language.toolApprovalAutoCreateNoUndo
+                    : view.autoReason === 'spent' && view.autoLimit !== undefined ? language.toolApprovalAutoCreateSpent(view.autoLimit)
+                        : '',
+    )
+
     // Run lines are untrusted names: each shows as one line even when a caller skipped the producer's normalising.
     const runLines = $derived(consentLabelLines(view.run))
     const summary = $derived(preview(view.summary, expanded))
@@ -108,6 +117,9 @@
                 {/if}
             {/if}
             <div class="text-sm text-textcolor2" data-tool-approval-folder-undo>{card.undo === 'available' ? language.toolApprovalUndoAvailable : language.toolApprovalNoUndo}</div>
+            {#if autoReasonText !== ''}
+                <div class="text-sm text-textcolor2" role="note" data-tool-approval-auto-reason>{autoReasonText}</div>
+            {/if}
             {#if card.inPlace}
                 <div class="text-sm text-textcolor2" data-tool-approval-folder-in-place>{language.toolApprovalInPlaceWrite}</div>
             {/if}

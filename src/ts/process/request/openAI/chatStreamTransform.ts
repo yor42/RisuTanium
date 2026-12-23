@@ -5,6 +5,7 @@ import type { TokenUsage } from '../../../usage/usageTypes'
 import type { StreamResponseChunk } from '../request'
 import type { OpenAIChatReadRule } from './chatBodyParse'
 import { FINISH_REASON_KEY } from '../finishReason'
+import { LINE_END, lastLineEnd } from '../streamLines'
 
 /**
  * What the OpenAI-compatible chat stream transform reports to its caller besides the emissions. It is the whole input of
@@ -26,7 +27,8 @@ type OpenAIStreamState = {
 
 /**
  * The transform of an OpenAI-compatible chat stream into the reply text so far. It reads the rule, the io object and the
- * bytes, and no request argument or database, so any byte partition of one body ends with the same last emission.
+ * bytes, and no request argument or database, so any byte partition of one body in which no `[DONE]` emission throws ends
+ * with the same last emission and usage report.
  */
 export function openAIChatStreamTransform(
     rule:OpenAIChatReadRule,
@@ -49,6 +51,10 @@ export function openAIChatStreamTransform(
         }
         return current + incoming
     }
+
+    // The payloads of the unparsed `data:` lines since the last blank line or the last successful parse. A later line is
+    // applied as soon as the lines held so far, joined by newline, parse with it, or it parses alone.
+    const held:string[] = []
 
     const copyState = (state:OpenAIStreamState):OpenAIStreamState => ({readed: {...state.readed}, reasoning: state.reasoning})
 
@@ -93,24 +99,53 @@ export function openAIChatStreamTransform(
         }
     }
 
-    // Folds one line into `state`. A `[DONE]` line emits at once: 'done' when that completed, 'threw' when
-    // the emission threw (the throw is swallowed and the state is unchanged).
-    // A line takes one optional space after `data:` and loses one trailing CR (CRLF streams); LF stays the only line end.
-    const applyLine = (rawLine:string, state:OpenAIStreamState, control:TransformStreamDefaultController<StreamResponseChunk>):'done'|'threw'|'line' => {
+    // Emits the `[DONE]` snapshot: 'done' when that completed, 'threw' when the emission threw (the throw is swallowed and
+    // the state is unchanged).
+    const emitDone = (state:OpenAIStreamState, control:TransformStreamDefaultController<StreamResponseChunk>):'done'|'threw' => {
+        try {
+            emit(state, control)
+        } catch (error) {
+            return 'threw'
+        }
+        return 'done'
+    }
+
+    // Folds one line into `state` and `pending` (the held payloads) without emitting. Returns 'done' for a `[DONE]` line,
+    // which drops the held lines; the caller emits. A line takes one optional space after `data:` and loses one trailing CR
+    // (the held CR of a tail); a blank line drops the held lines.
+    const applyLine = (rawLine:string, state:OpenAIStreamState, pending:string[]):'done'|'line' => {
         const data = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
+        if(data === ''){
+            pending.length = 0
+            return 'line'
+        }
         if(data.startsWith("data:")){
+            const rawChunk = data.slice(data.charAt(5) === " " ? 6 : 5)
+            if(rawChunk === "[DONE]"){
+                pending.length = 0
+                return 'done'
+            }
+            let parsedChunk
+            let parsed = false
+            if(pending.length > 0){
+                try {
+                    parsedChunk = JSON.parse(pending.join('\n') + '\n' + rawChunk)
+                    parsed = true
+                } catch (error) {}
+            }
+            if(!parsed){
+                try {
+                    parsedChunk = JSON.parse(rawChunk)
+                    parsed = true
+                } catch (error) {}
+            }
+            if(!parsed){
+                pending.push(rawChunk)
+                return 'line'
+            }
+            pending.length = 0
             try {
-                const rawChunk = data.slice(data.charAt(5) === " " ? 6 : 5)
-                if(rawChunk === "[DONE]"){
-                    try {
-                        emit(state, control)
-                    } catch (error) {
-                        return 'threw'
-                    }
-                    return 'done'
-                }
                 const readed = state.readed
-                const parsedChunk = JSON.parse(rawChunk)
                 const choices = parsedChunk.choices
                 const chunkUsage:unknown = parsedChunk.usage
                 if(typeof chunkUsage === 'object' && chunkUsage !== null){
@@ -206,18 +241,21 @@ export function openAIChatStreamTransform(
                 const combined = new Uint8Array(carry.length + chunk.length);
                 combined.set(carry, 0);
                 combined.set(chunk, carry.length);
-                const lastLF = combined.lastIndexOf(0x0A)
-                if(lastLF >= 0){
-                    const datas = Buffer.from(combined.subarray(0, lastLF)).toString().split('\n')
-                    carry = combined.slice(lastLF + 1)
+                const lineEnd = lastLineEnd(combined)
+                if(lineEnd){
+                    // The last line end itself is not decoded: each byte of the complete lines is decoded once.
+                    const datas = Buffer.from(combined.subarray(0, lineEnd.termStart)).toString().split(LINE_END)
+                    carry = combined.slice(lineEnd.end)
                     for(const data of datas){
-                        const outcome = applyLine(data, committed, control)
-                        if(outcome === 'done'){
-                            doneSnap = committed
-                            return
-                        }
-                        if(outcome === 'threw' && !pendingSnap){
-                            pendingSnap = copyState(committed)
+                        if(applyLine(data, committed, held) === 'done'){
+                            const outcome = emitDone(committed, control)
+                            if(outcome === 'done'){
+                                doneSnap = committed
+                                return
+                            }
+                            if(!pendingSnap){
+                                pendingSnap = copyState(committed)
+                            }
                         }
                     }
                 }
@@ -228,8 +266,10 @@ export function openAIChatStreamTransform(
                 let current = committed
                 if(carry.length > 0){
                     current = copyState(committed)
-                    if(applyLine(Buffer.from(carry).toString(), current, control) === 'done'){
-                        return
+                    if(applyLine(Buffer.from(carry).toString(), current, [...held]) === 'done'){
+                        if(emitDone(current, control) === 'done'){
+                            return
+                        }
                     }
                 }
                 emit(current, control)
@@ -238,9 +278,14 @@ export function openAIChatStreamTransform(
             }
         },
         flush() {
-            // Only complete lines are committed, so the tail copy never contributes usage. One report per stream;
-            // a stream without parsable usage reports nothing.
+            // Only complete lines are committed, so the tail copy never contributes usage. A carry that is a line plus the
+            // held-back CR is a complete line now that no byte can follow; committing it never emits. After a completed
+            // `[DONE]` nothing is committed. One report per stream; a stream without parsable usage reports nothing.
             try {
+                const lineEnd = doneSnap === null ? lastLineEnd(carry, true) : null
+                if(lineEnd){
+                    applyLine(Buffer.from(carry.subarray(0, lineEnd.termStart)).toString(), committed, held)
+                }
                 const usage = parseOpenAIChatUsage(committed.usage)
                 if(usage){
                     io.onUsage?.(usage)

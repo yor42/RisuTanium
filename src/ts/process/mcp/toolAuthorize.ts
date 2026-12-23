@@ -9,7 +9,9 @@ import { denyPathMatches, getWorkspacePolicyView, type WorkspacePolicyView } fro
 import { hookRefuses, hookToolAuditKey, hookWorkspaceIdOf, type HookToolRefusal } from '../utility/workspace/hookEngine'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
 import { addFolderTierGrant, addToolGrant, lookupFolderTierGrant, lookupToolGrant, toolGrantsOffered, type FolderTierSlot } from './toolGrants'
-import { ceilingAllows, folderGrantScope, folderTierAllowanceKey, folderTierEligible, folderTierRightOf, FOLDER_DELETE_KEY, FOLDER_TIER_KEY, grantAlwaysState, readFolderChangeLimit, reserveFolderCover } from './folder/folderTier'
+import { ceilingAllows, folderGrantScope, folderRunnable, folderTierAllowanceKey, folderTierEligible, folderTierRightOf, FOLDER_DELETE_KEY, FOLDER_TIER_KEY, grantAlwaysState, readFolderChangeLimit, reserveFolderCover } from './folder/folderTier'
+import { autoCreateRemaining, autoReasonState, noteAutoCreateLimit, takeAutoCreate } from './folder/folderAutoCreate'
+import type { FolderGrantView } from './folder/folderGrants'
 import { endFolderDeleteCover, folderDeleteAllowanceKey, folderDeleteEligible, folderDeleteSwitchGeneration, readFolderDeleteSwitch } from './folder/folderDeleteSwitch'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
@@ -24,6 +26,7 @@ import { recordApproval } from './risuaccess/approvalBinding'
 import { allowanceKey, grantAllowance, hasAllowance, type AllowanceKey } from './toolAllowance.svelte'
 import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, NO_APPROVAL_SLOT, slotEligible, snapshotArgs } from './approvalSlot'
 import { raceAbort } from '../abortRace'
+import { nodeTierOpen } from '../utility/nodeWorkspace/nodeWorkspaceAddress'
 
 /** What an authorization needs to know about the call. */
 export type ToolCallInfo = {
@@ -458,24 +461,59 @@ async function askApprover(approve: NonNullable<ToolLoopState['approve']>, ask: 
 /** The grant wrappers, loaded on demand like the gate's other folder-grant checks. */
 type FolderGrantRule = typeof import('./folder/folderGrants')
 
+/** The allowance of automatic creates of the entry's own native row; null when the row is missing, of another subject, not `ok` or has none. */
+function autoRowCount(view: FolderGrantView | undefined, entry: ToolLoopGrantEntry): number | null {
+    if(view === undefined || view.subject.kind !== entry.sub.kind || view.subject.id !== entry.sub.id || view.state !== 'ok') {
+        return null
+    }
+    return view.auto?.create ?? null
+}
+
 /**
  * The saved "always" of a grant's slot as the native list shows it now, and whether an "always" answer may be offered: a Session
  * grant lives in native memory, a Remembered one only while the grants file is held or absent. A list that fails, rejects or
  * cannot be read gives no saved approval and offers no "always". Never throws.
  */
-async function grantAlwaysOf(rule: FolderGrantRule, entry: ToolLoopGrantEntry, slot: 'changes' | 'delete', binding: FolderBinding, epoch: string | null): Promise<{ row: 'active' | 'stale' | 'none', offerable: boolean }> {
+async function grantAlwaysOf(rule: FolderGrantRule, entry: ToolLoopGrantEntry, slot: 'changes' | 'delete', binding: FolderBinding, epoch: string | null): Promise<{ row: 'active' | 'stale' | 'none', offerable: boolean, listed: boolean }> {
     try {
         const listed = await rule.listFolderGrants()
         if(listed.ok === false) {
-            return { row: 'none', offerable: false }
+            return { row: 'none', offerable: false, listed: false }
         }
         const view = listed.grants.find((candidate) => candidate.id === entry.grant)
+        // The card path's own list read also lowers the entry's auto-create mirror to what the native row shows now.
+        noteAutoCreateLimit(entry, autoRowCount(view, entry))
         const offerable = entry.duration === 'session' || listed.store === 'loaded' || listed.store === 'missing'
-        return { row: grantAlwaysState(view, entry, slot, folderTierRightOf(binding.op), epoch), offerable }
+        return { row: grantAlwaysState(view, entry, slot, folderTierRightOf(binding.op), epoch), offerable, listed: true }
     } catch (error) {
         console.error(error)
-        return { row: 'none', offerable: false }
+        return { row: 'none', offerable: false, listed: false }
     }
+}
+
+/**
+ * Why a new-file card asks although the grant allows new files without asking, for an entry that is still armed (not halted, a
+ * limit above 0). A replace of an existing file, a runnable name or content, a missing Undo copy and a spent allowance, in that
+ * order; nothing otherwise. Display only.
+ */
+function autoReasonOf(entry: ToolLoopGrantEntry, binding: FolderBinding): Pick<NonNullable<ToolApprovalRequest['view']>, 'autoReason' | 'autoLimit'> {
+    const state = autoReasonState(entry)
+    if(!state.armed) {
+        return {}
+    }
+    if(binding.op === 'replace') {
+        return { autoReason: 'exists' }
+    }
+    if(binding.op !== 'create') {
+        return {}
+    }
+    if(folderRunnable(binding)) {
+        return { autoReason: 'runnable' }
+    }
+    if(binding.undo !== 'keep') {
+        return { autoReason: 'no-undo' }
+    }
+    return autoCreateRemaining(entry) === 0 ? { autoReason: 'spent', autoLimit: state.limit } : {}
 }
 
 /** Saves a grant's "always" of one slot through its handle; a throw reads as an unreadable reply. Never throws. */
@@ -642,6 +680,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     // Set once an awaited audit write of this call failed: every later no-dialog cover is skipped and the dialog asks,
     // its entry saying why.
     let auditBroken = false
+    // Cleared when a list read of this call failed: the card then shows no auto-create reason, as its mirror may be stale.
+    let autoReadOk = true
     // A call covered without a dialog. A class that requires its audit record writes it first, awaited, and only then runs;
     // when it cannot be written (or the run was stopped meanwhile) the call is not covered. Other classes append after the decision.
     const covered = async (src: 'grant' | 'run' | 'server'): Promise<ToolDecision | null> => {
@@ -730,6 +770,57 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             return false
         }
     }
+    // A new file of an assistant folder grant whose run handle is armed skips its card while the entry's mirror of the native count
+    // has room (MC-14945: before the file-changes tier, and never spending its shared count). The native list is read for the row's
+    // current count, the slot is taken and the entry written and awaited, and a synchronous subject check is the last statement
+    // before the binding that makes the client send `auto: true`. A path that does not reach the return falls through to the tier.
+    if(tier !== null && tier.grant !== null && tier.slot === FOLDER_TIER_KEY && tier.binding.op === 'create' && grantRule !== null && autoCreateRemaining(tier.grant) > 0) {
+        const autoTier = tier
+        const autoEntry = tier.grant
+        let autoRow: FolderGrantView | undefined
+        try {
+            const listed = await grantRule.listFolderGrants()
+            autoRow = listed.ok === true ? listed.grants.find((candidate) => candidate.id === autoEntry.grant && candidate.subject.kind === autoEntry.sub.kind && candidate.subject.id === autoEntry.sub.id && candidate.state === 'ok') : undefined
+            if(listed.ok === false) {
+                autoReadOk = false
+            }
+        } catch (error) {
+            console.error(error)
+            autoReadOk = false
+        }
+        if(stopped()) {
+            return stoppedBefore(name, cap)
+        }
+        if(autoRow !== undefined) {
+            noteAutoCreateLimit(autoEntry, autoRow.auto?.create ?? null)
+            // Synchronous from here to the awaited entry: no call can take the slot between the checks and the count.
+            if(folderArgsJson(args) !== autoTier.binding.argsJson) {
+                return folderRefusal(refused(folderArgsChangedText(name)), cap)
+            }
+            if(!subjectHolds()) {
+                return folderStopDecision({ kind: 'code', code: 'grant-expired' }, name, cap)
+            }
+            if(ceilingAllows(autoTier.loop, { cap, url, ws: autoTier.ws }) && takeAutoCreate(autoEntry)) {
+                const written = await appendAuditAwaited({ dec: 'auto-create', src: null, cap, tool: name, url, args, toolLoop: info.toolLoop, target: null, ...(autoTier.audit === undefined ? {} : { folderGrant: autoTier.audit }) }, signal)
+                if(stopped()) {
+                    return stoppedBefore(name, cap)
+                }
+                if(!written) {
+                    auditBroken = true
+                } else {
+                    // Nothing awaits from these checks to the return: a subject that stopped holding during the entry's write gets no binding.
+                    if(folderArgsJson(args) !== autoTier.binding.argsJson) {
+                        return folderRefusal(refused(folderArgsChangedText(name)), cap)
+                    }
+                    if(!subjectHolds()) {
+                        return folderStopDecision({ kind: 'code', code: 'grant-expired' }, name, cap)
+                    }
+                    recordFolderApproval(args, { ...autoTier.binding, auto: true })
+                    return goVia('auto-create')
+                }
+            }
+        }
+    }
     let alwaysOfferable = true
     if(tier !== null) {
         // The limit is read before the row, so a revoke that lands between the two reads is seen by the second.
@@ -748,12 +839,16 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     if(tier !== null) {
         let row: 'active' | 'stale' | 'none' = 'none'
         if(tier.grant === null) {
-            row = await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined)
+            // A scope the server owns holds no stored tier row, so a planted row is neither read nor honoured.
+            row = nodeTierOpen(tier.ws) ? await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined) : 'none'
         } else if(grantRule !== null) {
             // A grant's saved "always" is the native row of the grant, read from the list (never from the workspace grants file).
             const saved = await grantAlwaysOf(grantRule, tier.grant, tier.slot === FOLDER_TIER_KEY ? 'changes' : 'delete', tier.binding, tierEpoch)
             row = saved.row
             alwaysOfferable = saved.offerable
+            if(!saved.listed) {
+                autoReadOk = false
+            }
         }
         if(row === 'stale' && subjectHolds()) {
             // A stored row that is not honoured for this folder is reported once per launch, per workspace or per grant.
@@ -764,7 +859,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             }
         }
         const src = row === 'active' ? 'grant' : hasAllowance(tier.loop, tier.key) ? 'run' : null
-        if(src !== null) {
+        if(src !== null && !auditBroken) {
             // Synchronous from the comparison to the reservation: no call can take the slot between the check and the count.
             if(folderArgsJson(args) !== tier.binding.argsJson) {
                 return folderRefusal(refused(folderArgsChangedText(name)), cap)
@@ -886,8 +981,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         // The card shows one exact change. A widening answer is offered only for an eligible change while the reply's count has
         // room, and the ceiling is asked again here; an ineligible or spent card offers none, so "always" never seems to cover it.
         const offers = tier !== null && tierOffers && !tierSpent && switchHolds() && ceilingAllows(tier.loop, { cap, url, ws: tier.ws })
-        // A Remembered grant's "always" is offered only while the grants file can hold it.
-        const offerAlways = offers && toolGrantsOffered() && alwaysOfferable
+        // A Remembered grant's "always" is offered only while the grants file can hold it; a scope the server owns offers none
+        // while its tier stays closed.
+        const offerAlways = offers && nodeTierOpen(tier.ws) && toolGrantsOffered() && alwaysOfferable
         // Every grant card names the folder by its alias, escaped; the Session line follows the "always" it speaks of. Display only.
         const grantEntry = folderTarget?.kind === 'grant' ? folderTarget.entry : null
         request.view = {
@@ -900,6 +996,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             ...(tierSpent ? { capReached: tierLimit } : {}),
             ...(grantEntry !== null ? { grantFolder: escapeBidiControls(grantEntry.alias) } : {}),
             ...(grantEntry !== null && offerAlways && grantEntry.duration === 'session' ? { grantSession: true } : {}),
+            ...(grantEntry !== null && name === 'folder_write' && cap === base && !auditBroken && autoReadOk && ceilingAllows(info.toolLoop, { cap, url, ws: folderGrantScope(grantEntry.grant) })
+                ? autoReasonOf(grantEntry, folderPlan.binding)
+                : {}),
         }
     } else if(wsmcp) {
         // A workspace server's dialog names no file and offers no server-wide grant: once, this reply, always for this exact

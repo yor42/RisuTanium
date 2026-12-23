@@ -1,5 +1,5 @@
 import { language } from 'src/lang'
-import { restoreCharacterFromTrash, type TrashedBatch } from 'src/ts/characters'
+import { restoreCharacterFromTrash, trashCharacterBySlot, type TrashedBatch } from 'src/ts/characters'
 import { checkCharOrder } from 'src/ts/globalApi.svelte'
 import type { folder } from 'src/ts/storage/database.svelte'
 import { DBState } from 'src/ts/stores.svelte'
@@ -68,6 +68,39 @@ export function postTrashUndo(batch: TrashedBatch): void {
         sub: returnsToEnd(kept) ? language.othersUi.libraryUndoTrashedEndNote : undefined,
         actionLabel: language.uiCommon.undo,
         action: trashUndoAction(kept),
+    })
+}
+
+/**
+ * The Undo for one character an Iris create card made. It closes over the chaId only and takes the first untrashed slot with
+ * that id when it runs, so an edited or swapped-in slot is found and a character already trashed or deleted is refused with
+ * nothing written. It moves the slot to the trash through the library's own `trashCharacterBySlot`, with no second toast. It
+ * makes no check of the selection or of running work: `trashSlotsNow` stops the work and deselects, and the tap is the
+ * confirmation (MC-15572). A twin of the chaId, a hidden slot or a group is not trashable and refuses.
+ */
+export function createdUndoAction(chaId: string): UndoAction {
+    return {
+        id: 'iris-create:' + chaId,
+        failedText: language.iris.createUndoFailed,
+        run() {
+            const slot = DBState.db.characters.find((c) => c.chaId === chaId && !c.trashTime)
+            if (slot === undefined) {
+                return { ok: false, text: language.iris.createUndoGone }
+            }
+            if (trashCharacterBySlot(slot, () => true) !== 'trashed') {
+                return { ok: false, text: language.iris.createUndoFailed }
+            }
+            return { ok: true, text: language.iris.createUndone }
+        },
+    }
+}
+
+/** Posts "Created a new character" with Undo, which moves it to the trash. Plain reads only. */
+export function postCreatedUndo(chaId: string): void {
+    postUndoToast({
+        text: language.iris.createUndoToast,
+        actionLabel: language.uiCommon.undo,
+        action: createdUndoAction(chaId),
     })
 }
 

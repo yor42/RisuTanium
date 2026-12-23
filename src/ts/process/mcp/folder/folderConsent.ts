@@ -3,7 +3,9 @@ import type { ByteStore } from 'src/ts/storage/store/contract'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { isAndroidTransport, isDesktopTransport } from '../../../storage/tauriByteTransport'
 import type { KeptSealedClear, KeptSealedOptions, ToolGrantsClear } from '../toolGrants'
+import { nodeWorkspaceCanon, nodeWorkspaceScopeKey, parseNodeWorkspaceScope } from '../../utility/nodeWorkspace/nodeWorkspaceAddress'
 import { createFolderBackend, type FolderCode, type FolderPick, type FolderResult } from './folderBackend'
+import { nodeWorkspaceAvailable, readBoundWorkspaceIds } from './folderBackendNode'
 import { revokeAllFolderGrants, sealFolderGrants } from './folderGrants'
 import { countedShareOf } from './folderShare'
 
@@ -612,11 +614,30 @@ export async function forgetAllFolders(): Promise<ForgetAllResult> {
     }, { ok: false, reason: 'native', code: 'io' })
 }
 
-/** The canon the workspace is bound to now, or null. Null while sealed or when the stored bytes cannot be read. Never throws. */
+/**
+ * The assistant ids whose workspace switch is on, read fresh from the server, or null when this page has no Node workspace or
+ * the server cannot say. Nothing here is written to the consent file: the switch on the server is the whole consent.
+ */
+async function nodeSwitchedOn(): Promise<string[] | null> {
+    if (!(await nodeWorkspaceAvailable())) {
+        return null
+    }
+    return await readBoundWorkspaceIds()
+}
+
+/**
+ * The canon the workspace is bound to now, or null. Null while sealed or when the stored bytes cannot be read. A Node assistant
+ * scope (`assistant:<uuid>`) is answered from the server's switch and never from a stored binding. Never throws.
+ */
 export async function getFolderConsent(workspaceId: string): Promise<string | null> {
     try {
         if (sealed) {
             return null
+        }
+        const assistantId = parseNodeWorkspaceScope(workspaceId)
+        if (assistantId !== null) {
+            const on = await nodeSwitchedOn()
+            return sealed || on === null || !on.includes(assistantId) ? null : nodeWorkspaceCanon(assistantId)
         }
         const state = await loadState()
         const bindings = await readFresh(state)
@@ -631,8 +652,9 @@ export async function getFolderConsent(workspaceId: string): Promise<string | nu
 }
 
 /**
- * Every honoured binding as `{workspaceId, canon}`: the set `getFolderConsent` answers from. Empty while sealed or when the
- * stored bytes cannot be read. Never throws.
+ * Every honoured binding as `{workspaceId, canon}`: the set `getFolderConsent` answers from, the stored ones first and then, on
+ * a Node page, one per assistant whose switch is on. Empty while sealed; the stored part is empty when the stored bytes cannot
+ * be read. Never throws.
  */
 export async function listFolderBindings(): Promise<{ workspaceId: string, canon: string }[]> {
     try {
@@ -641,10 +663,20 @@ export async function listFolderBindings(): Promise<{ workspaceId: string, canon
         }
         const state = await loadState()
         const bindings = await readFresh(state)
-        if (sealed || bindings === null) {
+        if (sealed) {
             return []
         }
-        return Object.entries(bindings).map(([workspaceId, binding]) => ({ workspaceId, canon: binding.canon }))
+        const stored = bindings === null ? [] : Object.entries(bindings).map(([workspaceId, binding]) => ({ workspaceId, canon: binding.canon }))
+        const on = await nodeSwitchedOn()
+        if (sealed) {
+            return []
+        }
+        const node = (on ?? []).flatMap((id) => {
+            const canon = nodeWorkspaceCanon(id)
+            const workspaceId = nodeWorkspaceScopeKey(id)
+            return canon === null || workspaceId === null ? [] : [{ workspaceId, canon }]
+        })
+        return [...stored, ...node]
     } catch (error) {
         console.error(error)
         return []

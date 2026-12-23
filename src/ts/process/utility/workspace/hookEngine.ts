@@ -13,9 +13,9 @@ import type { RPCToolCallContent } from '../../mcp/mcplib'
 /** The most code points of after-tool context added to one result. */
 export const HOOK_CONTEXT_MAX = 2000
 
-/** The workspace whose rules judge a call: a folder tool follows the folder's workspace, every other tool the run's workspace. */
+/** The workspace whose rules judge a call: a folder tool follows the folder's policy workspace (its own workspace unless `policyWorkspaceId` says otherwise, none when it is null), every other tool the run's workspace. */
 export function hookWorkspaceIdOf(url: string, toolLoop: ToolLoopState | undefined): string | undefined {
-    return url === 'internal:folder' ? toolLoop?.folder?.workspaceId : toolLoop?.workspace?.id
+    return url === 'internal:folder' ? (toolLoop?.folder === undefined ? undefined : toolLoop.folder.policyWorkspaceId === undefined ? toolLoop.folder.workspaceId : toolLoop.folder.policyWorkspaceId ?? undefined) : toolLoop?.workspace?.id
 }
 
 /** Why a call is refused by a hook: a matching deny rule, rules this build cannot read, or a failure while judging. */

@@ -1,0 +1,389 @@
+// @vitest-environment jsdom
+
+/**
+ * The side chat's novel view (#2647 stage B): the toggle, the status image, the paged text box, the card strip and the
+ * rule that the view asks no model for anything. R = regression reproducer (the new component has no base: each row is
+ * proven by a scratch mutant that removes its rule), C = compatibility guard.
+ *
+ * REAL: the layer, the novel view, the cards, the conversation engine and writer, the assistant store, the entries and the
+ * layer state. MOCKED: the model request, the desktop-transport probe, the confirm and notice dialogs, the emotion
+ * decision (a spy that must stay untouched) and `DBState` (a `$state` object, as the page holds it).
+ */
+import { readFileSync } from 'node:fs'
+import { flushSync, mount, unmount } from 'svelte'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Database } from 'src/ts/storage/database.svelte'
+
+const h = vi.hoisted(() => ({
+    request: vi.fn(),
+    emotion: vi.fn(),
+    classifier: vi.fn(),
+}))
+
+vi.mock('localforage', () => ({ default: { createInstance: () => ({}) } }))
+vi.mock('src/ts/stores.svelte', async () => {
+    const { writable } = await import('svelte/store')
+    const state = $state({ db: {} as unknown as Database })
+    const selection = $state({ selId: -1 })
+    return {
+        DBState: state,
+        selIdState: selection,
+        alertStore: writable({ type: 'none', msg: '' }),
+        selectedCharID: writable(-1),
+        settingsOpen: writable(false),
+        SettingsMenuIndex: writable(-1),
+        MobileGUI: writable(false),
+        clearCharEmotionCache: () => {},
+    }
+})
+vi.mock(import('src/ts/globalApi.svelte'), async (importOriginal) => ({
+    ...(await importOriginal()),
+    downloadFile: vi.fn(),
+    getSaveMarkCount: () => 0,
+    requestSaveNow: () => {},
+    getFileSrc: async (key: string) => `data:image/png;base64,${key.slice(7, 11)}`,
+}) as unknown as typeof import('src/ts/globalApi.svelte'))
+vi.mock('../../Utility/assistantImageStill', () => ({ drawStillFrame: async () => true }))
+vi.mock('src/ts/characterPick', () => ({ changeCharOrAlert: async () => true }))
+vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
+    isDesktopTransport: () => true,
+}))
+vi.mock('src/ts/process/request/request', () => ({ requestChatDataMain: h.request }))
+vi.mock('src/ts/alert', async (importOriginal) => ({ ...(await importOriginal<typeof import('src/ts/alert')>()), alertConfirm: async () => true, alertNormal: vi.fn() }))
+vi.mock('src/ts/process/emotionDecision', async (importOriginal) => ({ ...(await importOriginal<typeof import('src/ts/process/emotionDecision')>()), runEmotionDecision: h.emotion }))
+vi.mock('src/ts/process/emotionClassifier', async (importOriginal) => ({ ...(await importOriginal<typeof import('src/ts/process/emotionClassifier')>()), parseEmotionAnswer: h.classifier }))
+vi.mock('src/ts/model/modellist', async () => {
+    const types = await import('src/ts/model/types')
+    return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }), isResolvedModelId: () => true }
+})
+
+import { language } from 'src/lang'
+import { resetBackHandlersForTests } from 'src/ts/backHandlers'
+import { SIDE_CHAT_PARTS } from 'src/ts/themePack/areaParts'
+import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
+import { alertStore, DBState, selIdState } from 'src/ts/stores.svelte'
+import type { Conversation, SideChatKey, Turn } from 'src/ts/process/utility/conversations/conversationModel'
+import { newConversationRecord, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
+import { clearAppDataReading } from 'src/ts/process/utility/appDataReading.svelte'
+import { resetParkedQuestions } from 'src/ts/process/utility/utilityParkedQuestions.svelte'
+import { resetLocalDraftsForTest } from 'src/ts/localDrafts'
+import {
+    newUtilityConversation, openSideChat, openUtilityConversation, setUtilityPrompts, stopUtility, utilityConversation, utilitySelection,
+} from 'src/ts/process/utility/utilityConversation.svelte'
+import { assembled, conversation as codecConversation, dbWith, turn as codecTurn } from 'src/ts/storage/tests/store2/conversationFixtures'
+import { roundTrip } from 'src/ts/storage/tests/store2/codecFixtures'
+import { irisCardsMember, type IrisCardDraft } from 'src/ts/process/utility/conversations/irisCards'
+import { createIrisCardSink } from 'src/ts/iris/irisCardSink'
+import { evictIrisCards } from 'src/ts/iris/irisCardLive'
+import { parseProposalArgs, snapshotProposal } from 'src/ts/iris/irisProposal'
+import type { character } from 'src/ts/storage/database.svelte'
+import { hideSideChatLayer, showSideChatLayer, sideChatLayer } from '../sideChatLayerState.svelte'
+import SideChatLayer from '../SideChatLayer.svelte'
+
+type Db = Record<string, unknown> & { characters: Array<Record<string, unknown>>, utilityAssistants: Array<Record<string, unknown>>, utilityConversations?: Conversation[] }
+const db = () => DBState.db as unknown as Db
+const THINKING = `assets/${'a'.repeat(64)}.jpg`
+const DONE = `assets/${'b'.repeat(64)}.jpg`
+const PRESET = { id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o', persona: 'Voice.' }
+const X: SideChatKey = { k: 'character', id: 'A' }
+
+const mounted: Array<{ instance: object, target: HTMLElement }> = []
+
+function show(): HTMLElement {
+    showSideChatLayer()
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    const instance = mount(SideChatLayer, { target, props: {} })
+    mounted.push({ instance, target })
+    flushSync()
+    return target
+}
+
+async function settle(): Promise<void> {
+    for (let spin = 0; spin < 20; spin++) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        flushSync()
+    }
+}
+
+const byTestId = (root: ParentNode, id: string) => root.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+const buttonWithText = (root: ParentNode, label: string) => Array.from(root.querySelectorAll('button')).find((button) => button.textContent?.trim() === label)
+const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+const spriteSrc = (root: ParentNode) => byTestId(root, 'side-chat-novel-sprite')?.querySelector('img')?.getAttribute('src') ?? null
+const line = (root: ParentNode) => text(byTestId(root, 'side-chat-novel-line'))
+
+function toNovel(root: ParentNode): void {
+    byTestId(root, 'side-chat-view-novel')!.click()
+    flushSync()
+}
+
+function type(root: ParentNode, value: string): void {
+    const field = byTestId(root, 'side-chat-input') as HTMLTextAreaElement
+    field.value = value
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+}
+
+function pair(id: string, content: string): Conversation {
+    const turns: Turn[] = [{ id: `${id}-1`, role: 'user', content: 'q', at: 1 }, { id: `${id}-2`, role: 'assistant', content, at: 2, state: 'done' }]
+    const record = newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: id, at: 1, assistantId: 'a1', sideChatOf: X })
+    return { id, record, turns }
+}
+
+async function openSaved(list: Conversation[], id: string): Promise<void> {
+    db().utilityConversations = list
+    expect(await openUtilityConversation(id, async () => true)).toBe('opened')
+}
+
+/** A request that stays open until released, so a send is held with its run live. */
+function holdRequest(): () => void {
+    let release: () => void = () => {}
+    h.request.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ type: 'success', result: 'late' }) }))
+    return () => release()
+}
+
+function fresh(chaId: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        type: 'character', chaId, name: `Name ${chaId}`, desc: 'd0', firstMessage: 'f0', systemPrompt: 's0', creatorNotes: '', backgroundHTML: '', alternateGreetings: [], chats: [], chatPage: 0,
+        customscript: [], globalLore: [], triggerscript: [], ...extra,
+    }
+}
+
+beforeEach(async () => {
+    h.request.mockReset()
+    h.request.mockResolvedValue({ type: 'success', result: 'reply' })
+    h.emotion.mockReset()
+    h.classifier.mockReset()
+    resetPageStorageModeForTests()
+    resetConversationWriter()
+    resetBackHandlersForTests()
+    resetParkedQuestions()
+    resetLocalDraftsForTest()
+    alertStore.set({ type: 'none', msg: '' } as never)
+    DBState.db = {
+        hideAllImages: false,
+        taskPresets: [PRESET],
+        utilityWorkspaces: [],
+        utilityConversations: [],
+        utilityAssistants: [
+            { v: 1, id: 'a1', presetId: 'p1', name: 'Scribe', readsAppData: true, states: { thinking: THINKING, done: DONE } },
+        ],
+        sideChatAssistantId: 'a1',
+        characters: [fresh('A', { name: 'Alice' })],
+        customAPIFormat: 0,
+        useInstructPrompt: false,
+        visibleModes: ['rp', 'hybrid', 'utility'],
+        hideUnusedModes: false,
+    } as never
+    selIdState.selId = 0
+    setPageStorageMode({ kind: 'store2' })
+    utilityConversation.mode = 'utility'
+    await newUtilityConversation(async () => true)
+    utilitySelection.presetId = 'p1'
+    hideSideChatLayer()
+    sideChatLayer.theme = 'chat'
+    evictIrisCards('c1')
+})
+
+afterEach(async () => {
+    for (const { instance, target } of mounted.splice(0)) {
+        await unmount(instance as never).catch(() => {})
+        target.remove()
+    }
+    stopUtility()
+    utilityConversation.runId = null
+    utilityConversation.preparing = false
+    utilityConversation.mode = 'utility'
+    setUtilityPrompts(null)
+    hideSideChatLayer()
+    sideChatLayer.theme = 'chat'
+    clearAppDataReading()
+    resetParkedQuestions()
+    resetBackHandlersForTests()
+    resetPageStorageModeForTests()
+    evictIrisCards('c1')
+    document.body.replaceChildren()
+})
+
+describe('T28: the toggle and the status image', () => {
+    test('the layer opens in the chat view; the toggle shows the novel view and back; the state is the in-memory view only', async () => {
+        await openSideChat(X, 'a1', async () => true)
+        const root = show()
+
+        expect(byTestId(root, 'side-chat-novel')).toBeNull()
+        expect(byTestId(root, 'side-chat-turns')).not.toBeNull()
+        expect(byTestId(root, 'side-chat-view-chat')!.getAttribute('aria-pressed')).toBe('true')
+        expect(byTestId(root, 'side-chat-view-novel')!.getAttribute('aria-pressed')).toBe('false')
+        expect(text(byTestId(root, 'side-chat-view-novel'))).toBe(language.iris.novelView)
+        expect(text(byTestId(root, 'side-chat-view-chat'))).toBe(language.iris.chatView)
+
+        toNovel(root)
+
+        expect(sideChatLayer.theme).toBe('novel')
+        expect(byTestId(root, 'side-chat-novel')).not.toBeNull()
+        expect(byTestId(root, 'side-chat-turns')).toBeNull()
+        expect(byTestId(root, 'side-chat-view-novel')!.getAttribute('aria-pressed')).toBe('true')
+
+        byTestId(root, 'side-chat-view-chat')!.click()
+        flushSync()
+
+        expect(sideChatLayer.theme).toBe('chat')
+        expect(byTestId(root, 'side-chat-novel')).toBeNull()
+        expect(byTestId(root, 'side-chat-turns')).not.toBeNull()
+    })
+
+    test('the sprite is the thinking image during a held send and the done image after it', async () => {
+        await openSideChat(X, 'a1', async () => true)
+        const root = show()
+        toNovel(root)
+        const release = holdRequest()
+        type(root, 'hold me')
+        buttonWithText(root, language.utility.send)!.click()
+        await vi.waitFor(() => expect(utilityConversation.runId).not.toBeNull())
+        await settle()
+
+        expect(spriteSrc(root)).toBe('data:image/png;base64,aaaa')
+        expect(text(byTestId(root, 'side-chat-novel-text'))).toContain(language.utility.waiting)
+
+        release()
+        await settle()
+
+        expect(utilityConversation.runId).toBeNull()
+        expect(spriteSrc(root)).toBe('data:image/png;base64,bbbb')
+    })
+
+    test('the waiting line shows only while a send runs: none with no run and no assistant turn, one during a held send', async () => {
+        await openSideChat(X, 'a1', async () => true)
+        const root = show()
+        toNovel(root)
+        await settle()
+
+        expect(utilityConversation.runId).toBeNull()
+        expect(text(byTestId(root, 'side-chat-novel-text'))).not.toContain(language.utility.waiting)
+
+        const release = holdRequest()
+        type(root, 'hold me')
+        buttonWithText(root, language.utility.send)!.click()
+        await vi.waitFor(() => expect(utilityConversation.runId).not.toBeNull())
+        await settle()
+        expect(text(byTestId(root, 'side-chat-novel-text'))).toContain(language.utility.waiting)
+
+        release()
+        await settle()
+    })
+
+    test('C: every part of the novel view is a registered side-chat part', async () => {
+        await openSaved([pair('rec', 'One. Two.')], 'rec')
+        const root = show()
+        toNovel(root)
+        await settle()
+
+        const parts = Array.from(root.querySelectorAll('[data-part]')).map((node) => node.getAttribute('data-part')!).filter((part) => part.startsWith('side-chat'))
+        expect(parts).toEqual(expect.arrayContaining(['side-chat-novel', 'side-chat-novel-sprite', 'side-chat-novel-text']))
+        for (const part of parts) {
+            expect(SIDE_CHAT_PARTS.has(part), part).toBe(true)
+        }
+    })
+})
+
+describe('T29: the novel view asks no model for anything', () => {
+    test('one provider request per send, and the emotion modules are never called', async () => {
+        await openSideChat(X, 'a1', async () => true)
+        const root = show()
+        toNovel(root)
+        type(root, 'hello')
+        buttonWithText(root, language.utility.send)!.click()
+        await settle()
+
+        expect(utilityConversation.turns.map((turn) => turn.content)).toEqual(['hello', 'reply'])
+        expect(h.request).toHaveBeenCalledTimes(1)
+        expect(h.emotion).not.toHaveBeenCalled()
+        expect(h.classifier).not.toHaveBeenCalled()
+    })
+
+    test('C: the view source imports neither emotion module', () => {
+        const source = readFileSync('src/lib/SideChat/SideChatNovel.svelte', 'utf8')
+        expect(source).not.toMatch(/emotionDecision|emotionClassifier/)
+    })
+})
+
+describe('T30: the text box and the card strip', () => {
+    test('a reply with markup is literal text and creates no element', async () => {
+        const hostile = '<img src=x onerror="window.__pwn=1"><script>x()</script>'
+        await openSaved([pair('rec', hostile)], 'rec')
+        const root = show()
+        toNovel(root)
+        await settle()
+
+        const box = byTestId(root, 'side-chat-novel-text')!
+        expect(box.querySelector('img')).toBeNull()
+        expect(box.querySelector('script')).toBeNull()
+        expect(text(box)).toContain('<img src=x')
+        expect((window as unknown as { __pwn?: number }).__pwn).toBeUndefined()
+    })
+
+    test('the reply is paged by sentence; a tap shows the next line, and the last line has no next hint', async () => {
+        await openSaved([pair('rec', 'One. Two. Three.')], 'rec')
+        const root = show()
+        toNovel(root)
+        await settle()
+        const box = byTestId(root, 'side-chat-novel-text') as HTMLButtonElement
+
+        expect(line(root)).toBe('One.')
+        expect(text(byTestId(root, 'side-chat-novel-next'))).toBe(language.utility.sideChatNextLine)
+        expect(box.disabled).toBe(false)
+
+        box.click()
+        flushSync()
+        expect(line(root)).toBe('Two.')
+
+        box.click()
+        flushSync()
+        expect(line(root)).toBe('Three.')
+        expect(byTestId(root, 'side-chat-novel-next')).toBeNull()
+        expect(box.disabled).toBe(true)
+    })
+
+    test('a new reply starts again at its first sentence', async () => {
+        await openSideChat(X, 'a1', async () => true)
+        h.request.mockResolvedValueOnce({ type: 'success', result: 'First. Second.' })
+        const root = show()
+        toNovel(root)
+        type(root, 'one')
+        buttonWithText(root, language.utility.send)!.click()
+        await settle()
+        byTestId(root, 'side-chat-novel-text')!.click()
+        flushSync()
+        expect(line(root)).toBe('Second.')
+
+        h.request.mockResolvedValueOnce({ type: 'success', result: 'Third. Fourth.' })
+        type(root, 'two')
+        buttonWithText(root, language.utility.send)!.click()
+        await settle()
+
+        expect(line(root)).toBe('Third.')
+    })
+
+    test('the latest saved turn\'s cards sit in the strip and stay reachable', async () => {
+        const owner = db().characters[0] as unknown as character
+        const parsed = parseProposalArgs({ description: 'new desc' }, { chaId: owner.chaId, name: owner.name })
+        if ('error' in parsed) throw new Error(parsed.error)
+        const snapshot = snapshotProposal(owner, parsed.parsed)
+        if ('error' in snapshot) throw new Error(snapshot.error)
+        const sink = createIrisCardSink({ limit: 9, storedPending: 0, turnBytesLimit: 262144, signal: new AbortController().signal, allowed: () => true })
+        expect(sink.sink(snapshot.proposal, { tool: 'iris-propose-character-edit', args: { description: 'new desc' } })).toBe(true)
+        const draft: IrisCardDraft = sink.items()[0]
+        const turns = [codecTurn('u1', 'user', 'suggest'), codecTurn('a1', 'assistant', 'proposed', { irisCards: irisCardsMember([draft]) })]
+        const read = assembled(roundTrip(dbWith([codecConversation('c1', turns, { mode: 'hybrid', sideChatOf: X, assistantId: 'a1' })])).first)
+        db().utilityConversations = read as unknown as Conversation[]
+        expect(await openUtilityConversation('c1', async () => true)).toBe('opened')
+        const root = show()
+        toNovel(root)
+        await settle()
+
+        const strip = byTestId(root, 'side-chat-novel-cards')!
+        expect(strip).not.toBeNull()
+        expect(strip.querySelector('[data-part="iris-proposal"]')).not.toBeNull()
+    })
+})

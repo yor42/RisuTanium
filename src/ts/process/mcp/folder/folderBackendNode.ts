@@ -1,0 +1,204 @@
+import { getPageStorageMode } from '../../../storage/pageStorageMode'
+import { transportKind } from '../../../storage/tauriByteTransport'
+import { nodeWorkspaceCanon, parseNodeWorkspaceCanon } from '../../utility/nodeWorkspace/nodeWorkspaceAddress'
+import type { FolderAddress, FolderBackend, FolderFailure, FolderResult, FolderUnknown, FolderWriteResult } from './folderBackend'
+import {
+    addressArgs, asFields, failure, folderWriteArgs, isCode, parseCheckRoot, parseFlushed, parseHash, parseList, parseReadMany, parseRemoveTemp, parseWalk,
+    UNKNOWN, type FolderCode,
+} from './folderWireParse'
+
+/**
+ * The folder backend of a Node-served page: the assistant workspace on the server, over the `fs/*` routes. A root is the
+ * canon `node-workspace:<uuid>` and nothing else; a handle, a pick, a retain or a forget has no meaning here and answers
+ * `folder-unsupported` without a request, and any other root answers `invalid` without one. The server names every refusal
+ * by code; an answer that names none is `io` for a read and leaves a write's outcome `unknown`.
+ */
+
+const WRITE_ARGS_HEADER = 'x-risu-folder-args'
+const UNSUPPORTED: FolderFailure = { ok: false, code: 'folder-unsupported' }
+const INVALID: FolderFailure = { ok: false, code: 'invalid' }
+const IO_FAILURE: FolderFailure = { ok: false, code: 'io' }
+
+/** Where the Node backend sends its requests; the defaults are the page's own origin, `fetch` and auth. */
+export type NodeFolderSource = {
+    origin?: string
+    fetch?: (url: string, init: RequestInit) => Promise<Response>
+    authHeader?: () => Promise<string>
+}
+
+let testSource: NodeFolderSource | undefined
+
+/** Test seam: the source of every Node backend made without its own deps, and of `readBoundWorkspaceIds`. */
+export function setNodeFolderSourceForTests(source?: NodeFolderSource): void {
+    testSource = source
+}
+
+/** Whether this page is served by the Node server and is not a Tauri shell. */
+export function nodeFolderPage(): boolean {
+    return !!(globalThis as typeof globalThis & { __NODE__?: boolean }).__NODE__ && transportKind() === 'other'
+}
+
+/** Whether the assistant workspace can be used on this page: a Node page on store2 whose server offers it. Never rejects. */
+export async function nodeWorkspaceAvailable(): Promise<boolean> {
+    try {
+        if (!nodeFolderPage() || getPageStorageMode().kind !== 'store2') {
+            return false
+        }
+        const { nodeCaps } = await import('src/ts/storage/nodeStorage')
+        return (await nodeCaps()).workspace
+    } catch {
+        return false
+    }
+}
+
+type Wire = { status: number, response: Response }
+
+function sourceOf(deps: NodeFolderSource | undefined): NodeFolderSource {
+    return deps ?? testSource ?? {}
+}
+
+/** One POST to `fs/<route>`; null when the request failed in transit. */
+async function post(deps: NodeFolderSource | undefined, route: string, body: BodyInit, headers: Record<string, string>): Promise<Wire | null> {
+    const source = sourceOf(deps)
+    try {
+        const auth = await (source.authHeader ?? (async () => (await import('src/ts/storage/nodeStorage')).nodeServerAuthHeader()))()
+        const doFetch = source.fetch ?? ((url, init) => globalThis.fetch(url, init))
+        const response = await doFetch(`${source.origin ?? ''}/api/workspace/fs/${route}`, { method: 'POST', cache: 'no-store', headers: { ...headers, 'risu-auth': auth }, body })
+        return { status: response.status, response }
+    } catch {
+        return null
+    }
+}
+
+async function jsonOf(wire: Wire): Promise<unknown> {
+    try {
+        return await wire.response.json()
+    } catch {
+        return undefined
+    }
+}
+
+async function codeOf(wire: Wire): Promise<FolderCode | null> {
+    const code = asFields(await jsonOf(wire))?.code
+    return isCode(code) ? code : null
+}
+
+/** The root a call names as the canon the server takes, or the failure that answers it without a request. */
+function rootOf(at: string | FolderAddress): { root: string } | FolderFailure {
+    const address = addressArgs(at)
+    if (address === null) {
+        return INVALID
+    }
+    if ('handle' in address) {
+        return UNSUPPORTED
+    }
+    return parseNodeWorkspaceCanon(address.root) === null ? INVALID : { root: address.root }
+}
+
+export function createNodeFolderBackend(deps?: NodeFolderSource): FolderBackend {
+    /** A read-side call: 200 parses, a refusal is its code (an unknown code is `io`), a missing route is unsupported. */
+    async function read<T>(at: string | FolderAddress, route: string, args: Record<string, unknown>, parse: (wire: Wire) => Promise<FolderResult<T>>): Promise<FolderResult<T>> {
+        const root = rootOf(at)
+        if ('ok' in root) {
+            return root
+        }
+        const wire = await post(deps, route, JSON.stringify({ ...root, ...args }), { 'content-type': 'application/json' })
+        if (wire === null) {
+            return IO_FAILURE
+        }
+        if (wire.status === 200) {
+            return await parse(wire)
+        }
+        if (wire.status === 400 || wire.status === 409) {
+            return failure(await codeOf(wire))
+        }
+        return wire.status === 404 ? UNSUPPORTED : IO_FAILURE
+    }
+
+    /** A write-side call: a known refusal is definite, anything unclassifiable leaves the outcome unknown. */
+    async function sendWrite<T>(route: string, body: BodyInit, headers: Record<string, string>, parse: (raw: unknown) => ({ ok: true } & T) | FolderUnknown): Promise<FolderWriteResult<T>> {
+        const wire = await post(deps, route, body, headers)
+        if (wire === null) {
+            return UNKNOWN
+        }
+        if (wire.status === 200) {
+            return parse(await jsonOf(wire))
+        }
+        if (wire.status === 400 || wire.status === 409) {
+            const code = await codeOf(wire)
+            return code === null ? UNKNOWN : { ok: false, code }
+        }
+        if (wire.status === 404) {
+            return UNSUPPORTED
+        }
+        if (wire.status === 413) {
+            return { ok: false, code: 'too-large' }
+        }
+        if (wire.status === 401 || wire.status === 403 || wire.status === 429) {
+            return IO_FAILURE
+        }
+        return UNKNOWN
+    }
+
+    /** The write-side calls check their address first, then send JSON. */
+    function writeJson<T>(at: string | FolderAddress, route: string, args: Record<string, unknown>, parse: (raw: unknown) => ({ ok: true } & T) | FolderUnknown): Promise<FolderWriteResult<T>> {
+        const root = rootOf(at)
+        if ('ok' in root) {
+            return Promise.resolve(root)
+        }
+        return sendWrite(route, JSON.stringify({ ...root, ...args }), { 'content-type': 'application/json' }, parse)
+    }
+
+    return {
+        pick: async () => UNSUPPORTED,
+        retain: async () => UNSUPPORTED,
+        forget: async () => UNSUPPORTED,
+        forgetAll: async () => UNSUPPORTED,
+        checkRoot: (at) => read(at, 'check', {}, async (wire) => parseCheckRoot(await jsonOf(wire))),
+        list: (at, dir, cap) => read(at, 'list', { dir, cap }, async (wire) => parseList(await jsonOf(wire))),
+        walk: (at, prefix, caps) => read(at, 'walk', { prefix, caps }, async (wire) => parseWalk(await jsonOf(wire))),
+        readMany: (at, rels, options) => read(at, 'read-many', { rels, options }, async (wire) => {
+            try {
+                return parseReadMany(await wire.response.arrayBuffer(), rels)
+            } catch {
+                return IO_FAILURE
+            }
+        }),
+        hash: (at, rel) => read(at, 'hash', { rel }, async (wire) => parseHash(await jsonOf(wire))),
+        write: (at, rel, bytes, expectPreHash, tmp, mode) => {
+            const root = rootOf(at)
+            if ('ok' in root) {
+                return Promise.resolve(root)
+            }
+            const args = folderWriteArgs(root, rel, bytes.byteLength, expectPreHash, tmp, mode)
+            return sendWrite('write', bytes as BodyInit, { 'content-type': 'application/octet-stream', [WRITE_ARGS_HEADER]: encodeURIComponent(JSON.stringify(args)) }, parseFlushed)
+        },
+        move: (at, from, to, expectPreHash, token) => writeJson(at, 'move', { from, to, expectPreHash, token }, parseFlushed),
+        delete: (at, rel, expectPreHash, token) => writeJson(at, 'delete', { rel, expectPreHash, token }, parseFlushed),
+        removeTemp: (at, dir, tmp, token) => writeJson(at, 'remove-temp', { dir, tmp, token }, parseRemoveTemp),
+        writesOutstanding: async () => false,
+    }
+}
+
+/**
+ * The ids of the assistants whose workspace switch is on, from `fs/bound`, or null when the server cannot say: a failed or
+ * refused request, a missing route or an `on` that is not a list of lowercase uuids. The `epochs` member is not read.
+ */
+export async function readBoundWorkspaceIds(): Promise<string[] | null> {
+    const wire = await post(undefined, 'bound', '{}', { 'content-type': 'application/json' })
+    if (wire === null || wire.status !== 200) {
+        return null
+    }
+    const on = asFields(await jsonOf(wire))?.on
+    if (!Array.isArray(on)) {
+        return null
+    }
+    const ids: string[] = []
+    for (const id of on) {
+        if (typeof id !== 'string' || nodeWorkspaceCanon(id) === null) {
+            return null
+        }
+        ids.push(id)
+    }
+    return ids
+}

@@ -232,7 +232,7 @@ vi.mock('src/ts/characterMetaLog', () => ({ logChange: vi.fn(), logChanges: vi.f
 
 import { DBState, selectedCharID, selIdState } from 'src/ts/stores.svelte'
 import { liveCharacterCheck, requiresFullEncoderReload } from 'src/ts/globalApi.svelte'
-import { createBlankChar, trashCharacterBySlot } from 'src/ts/characters'
+import { createBlankChar, restoreCharacterFromTrash, trashCharacterBySlot } from 'src/ts/characters'
 import { logChange, logChanges } from 'src/ts/characterMetaLog'
 import { postUndoToast } from 'src/ts/toast/toastHost.svelte'
 import type { Database, folder } from 'src/ts/storage/database.svelte'
@@ -247,6 +247,7 @@ import type { Conversation } from 'src/ts/process/utility/conversations/conversa
 import { createIrisCardSink } from 'src/ts/iris/irisCardSink'
 import { LIFECYCLE_FP } from 'src/ts/iris/irisCardFacts'
 import { language } from 'src/lang'
+import { fillLang } from 'src/lang/fill'
 import { applyHybridCard, type HybridCardDeps, type LifecycleOps } from 'src/ts/iris/irisCardApply'
 import { readIrisCard } from 'src/ts/iris/irisCardLive'
 import { irisLoreEntryOf } from 'src/ts/iris/irisListPlan'
@@ -582,6 +583,7 @@ describe('E5-T16 the library is untouched when the world moves during the load',
             trashCharacterBySlot: characters.trashCharacterBySlot,
             createCharacterFrom: characters.createCharacterFrom,
             postTrashUndo: () => {},
+            postCreatedUndo: () => {},
             irisLoreEntryOf: plan.irisLoreEntryOf,
             parseCreateArgs: parse.parseCreateArgs,
             parseDeleteArgs: parse.parseDeleteArgs,
@@ -629,7 +631,123 @@ describe('E5-T16 the library is untouched when the world moves during the load',
     })
 })
 
-function get<T>(store: { subscribe: (run: (value: T) => void) => () => void }): T {
+type PostedUndo = { text: string, actionLabel: string, action: { id: string, failedText: string, run: () => { ok: boolean, text: string } } }
+const posted = (at = 0): PostedUndo => vi.mocked(postUndoToast).mock.calls[at][0] as unknown as PostedUndo
+
+describe('UI2-T1 a create card applied posts the Undo that moves the new character to the trash', () => {
+    test('exactly one toast, whose Undo trashes with the library writes, posts no second toast and can be restored', async () => {
+        install(['a'], [mk('a')], 0)
+        seed([createOf({ name: 'Mira' })])
+
+        expect(await tap()).toEqual({ kind: 'decided', decision: 'applied', outcome: null })
+
+        expect(postUndoToast).toHaveBeenCalledTimes(1)
+        const made = DBState.db.characters[1]
+        expect(posted().text).toBe(language.iris.createUndoToast)
+        expect(posted().actionLabel).toBe(language.uiCommon.undo)
+        expect(posted().action.id).toBe('iris-create:' + made.chaId)
+        vi.mocked(logChanges).mockClear()
+        tracker.character.length = 0
+
+        expect(posted().action.run()).toEqual({ ok: true, text: language.iris.createUndone })
+
+        expect(DBState.db.characters).toContain(made)
+        expect(made.trashTime).toBeTypeOf('number')
+        expect(JSON.stringify((DBState.db as unknown as { trashOrigins?: unknown }).trashOrigins ?? [])).toContain(made.chaId)
+        expect(tracker.character).toContain(made.chaId)
+        expect(logChanges).toHaveBeenCalledWith([made.chaId], 'trash')
+        expect(DBState.db.characterOrder).not.toContain(made.chaId)
+        expect(postUndoToast).toHaveBeenCalledTimes(1)
+
+        restoreCharacterFromTrash(made)
+        expect(made.trashTime).toBeUndefined()
+        expect(DBState.db.characterOrder).toContain(made.chaId)
+    })
+})
+
+describe('UI2-T2 the create Undo is posted only for a created character', () => {
+    test('a read-only record posts no toast (guard: the base posts none either)', async () => {
+        install(['a'], [mk('a')])
+        seed([createOf({ name: 'Mira' })], 'future')
+        expect(await tap()).toEqual({ kind: 'ignored' })
+        expect(DBState.db.characters).toHaveLength(1)
+        expect(postUndoToast).not.toHaveBeenCalled()
+    })
+
+    test('a double tap gives one character and one toast', async () => {
+        install(['a'], [mk('a')])
+        seed([createOf({ name: 'Mira' })])
+        const results = await Promise.all([tap(), tap()])
+        expect(results.map((r) => r.kind).sort()).toEqual(['decided', 'ignored'])
+        expect(DBState.db.characters).toHaveLength(2)
+        expect(postUndoToast).toHaveBeenCalledTimes(1)
+    })
+
+    test('a toast post that throws leaves the card decided applied with the character created', async () => {
+        install(['a'], [mk('a')])
+        seed([createOf({ name: 'Mira' })])
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const load = async (): Promise<LifecycleOps> => ({
+            ...(await realOpsForUndo()),
+            postCreatedUndo: () => { throw new Error('toast host down') },
+        })
+
+        expect(await tap(1, { lifecycle: { load } })).toEqual({ kind: 'decided', decision: 'applied', outcome: null })
+
+        expect(DBState.db.characters).toHaveLength(2)
+        expect(itemState()).toMatchObject({ kind: 'decided', item: { outcome: 'applied' } })
+        errors.mockRestore()
+    })
+})
+
+async function realOpsForUndo(): Promise<LifecycleOps> {
+    const characters = await import('src/ts/characters')
+    const plan = await import('src/ts/iris/irisListPlan')
+    const parse = await import('src/ts/iris/irisLifecycleProposal')
+    return {
+        trashCharacterBySlot: characters.trashCharacterBySlot,
+        createCharacterFrom: characters.createCharacterFrom,
+        postTrashUndo: () => {},
+        postCreatedUndo: () => {},
+        irisLoreEntryOf: plan.irisLoreEntryOf,
+        parseCreateArgs: parse.parseCreateArgs,
+        parseDeleteArgs: parse.parseDeleteArgs,
+    }
+}
+
+describe('UI2-T5 the outcome text and the next [Note] follow the live state of the subject', () => {
+    test('an applied create whose character is then trashed reads "then moved it to the trash"', async () => {
+        install(['a'], [mk('a')])
+        seed([createOf({ name: 'Mira' })])
+        expect((await tap()).kind).toBe('decided')
+        const made = DBState.db.characters[1]
+        const item = (itemState() as unknown as { item: never }).item
+        expect(irisCardOutcomeText(item)).toBe('Created Mira')
+
+        expect(trashCharacterBySlot(made, () => true)).toBe('trashed')
+
+        const note = irisCardNotes({ conversationId: 'c1', priorIds: ['u1', 'a1'], through: null }).byTurn.get('a1')
+        expect(note).not.toBe('[Note] Created Mira')
+        expect(note).toBe('[Note] ' + fillLang(language.iris.noteCreateTrashed, { name: 'Mira' }))
+        expect(irisCardOutcomeText(item)).toBe(fillLang(language.iris.noteCreateTrashed, { name: 'Mira' }))
+    })
+
+    test('an applied delete whose character is then restored reads "then restored it"', async () => {
+        install(['C'], [mk('C')], 0)
+        seed([deleteOf('C')])
+        expect((await tap()).kind).toBe('decided')
+        const item = (itemState() as unknown as { item: never }).item
+        expect(irisCardOutcomeText(item)).toBe('Moved Name C to the trash')
+
+        restoreCharacterFromTrash(listed('C'))
+
+        const note = irisCardNotes({ conversationId: 'c1', priorIds: ['u1', 'a1'], through: null }).byTurn.get('a1')
+        expect(note).not.toBe('[Note] Moved Name C to the trash')
+        expect(note).toBe('[Note] ' + fillLang(language.iris.noteDeleteRestored, { name: 'Name C' }))
+    })
+})
+
+function get<T>(store:{ subscribe: (run: (value: T) => void) => () => void }): T {
     let value!: T
     store.subscribe((v) => { value = v })()
     return value
