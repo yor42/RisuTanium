@@ -54,6 +54,8 @@ const HYBRID_NAMES = [
     'iris-propose-script-edit', 'iris-read-lorebook-entries', 'iris-read-triggers',
     'iris-propose-character-delete', 'iris-propose-character-create',
     'iris-propose-settings-edit', 'iris-propose-persona-edit',
+    'iris-propose-module-edit', 'iris-propose-module-lorebook-edit', 'iris-propose-module-regex-edit',
+    'iris-propose-preset-edit', 'iris-propose-preset-regex-edit', 'iris-propose-preset-template-edit',
 ]
 
 function stringsOf(value: unknown): string[] {
@@ -79,7 +81,7 @@ describe('T1 and T27 the propose set', () => {
         expect(readOnly.tools.some((tool) => tool.name === 'iris-propose-character-delete' || tool.name === 'iris-propose-character-create')).toBe(false)
     })
 
-    test('propose with appData adds the twelve Iris tools and the open tool, after the five reads, and nothing from risuaccess', () => {
+    test('propose with appData adds the seventeen Iris tools and the open tool, after the five reads, and nothing from risuaccess', () => {
         const base = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true })
         const proposed = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true, propose: true })
         const added = proposed.tools.slice(base.tools.length)

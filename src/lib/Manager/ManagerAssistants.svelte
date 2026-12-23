@@ -8,6 +8,7 @@
     import ManagerAssistantDetail from './ManagerAssistantDetail.svelte'
     import ManagerAssistantFromCharacter from './ManagerAssistantFromCharacter.svelte'
     import ManagerAssistantList from './ManagerAssistantList.svelte'
+    import ManagerAssistantOrphanWorkspaces from './ManagerAssistantOrphanWorkspaces.svelte'
     import ManagerAssistantSource from './ManagerAssistantSource.svelte'
     import ManagerAssistantStart from './ManagerAssistantStart.svelte'
 
@@ -77,5 +78,6 @@
             profileFocus={nav.profileFocus}
             onprofilefocusdone={() => { nav.profileFocus = false }}
         />
+        <ManagerAssistantOrphanWorkspaces />
     {/if}
 </div>

@@ -28,7 +28,7 @@
     type Row =
         | { n: number, kind: 'newer' }
         | { n: number, kind: 'decided', text: string }
-        | { n: number, kind: 'pending', read: IrisCardRead, chaId: string, selected: boolean, tool: string }
+        | { n: number, kind: 'pending', read: IrisCardRead, chaId: string, selected: boolean, tool: string, canOpen: boolean, moduleId: string }
 
     let rows = $state.raw<Row[]>([])
     let version = $state(0)
@@ -78,9 +78,13 @@
             const read = await live.readIrisCard(conversationId, turnId, shape.n)
             // A lifecycle card carries its own selection (a delete) or has no character (a new one), and a settings or persona card names
             // none, so only a field card is classified here.
-            const chaId = shape.item.target.k === 'character' ? shape.item.target.id : ''
-            const holder = shape.item.target.k === 'character' && read.kind === 'live' ? live.holderOf(chaId) : null
-            return { n: shape.n, kind: 'pending', read, chaId, selected: read.kind === 'live-delete' ? read.selected : holder !== null && holder.kind !== 'gone' && holder.selected, tool: shape.item.tool }
+            // A module card opens the character it was proposed through, unless that character is gone or private.
+            const target = shape.item.target
+            const chaId = target.k === 'character' ? target.id : target.k === 'module' ? target.cha : ''
+            const holder = target.k === 'character' && read.kind === 'live' ? live.holderOf(chaId) : null
+            const moduleHolder = target.k === 'module' ? live.holderOf(chaId) : null
+            const canOpen = moduleHolder !== null && moduleHolder.kind !== 'gone' && !(moduleHolder.kind === 'resident' && moduleHolder.owner.license === 'private')
+            return { n: shape.n, kind: 'pending', read, chaId, selected: read.kind === 'live-delete' ? read.selected : holder !== null && holder.kind !== 'gone' && holder.selected, tool: shape.item.tool, canOpen, moduleId: target.k === 'module' ? target.id : '' }
         })).then((next) => {
             if (current) {
                 rows = next
@@ -145,6 +149,16 @@
     function stubName(chaId: string): string {
         const slot = (DBState.db.characters ?? []).find((candidate) => candidate?.chaId === chaId)
         return typeof slot?.name === 'string' ? slot.name : ''
+    }
+
+    async function loadModule(id: string): Promise<void> {
+        try {
+            const { requestStudioModuleLoad } = await import('src/ts/studio/assets/moduleStubLoad.svelte')
+            await requestStudioModuleLoad(id)
+        } catch (error) {
+            console.error('Iris: The module could not be loaded:', error)
+        }
+        version++
     }
 
     function stateText(read: IrisCardRead): string {
@@ -213,13 +227,33 @@
                     onapply={() => { void apply(row.n) }}
                     ondiscard={() => { void discard(row.n) }}
                 />
+                {#if !row.read.openable || notOpenN[row.n]}
+                    <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
+                        <span>{row.read.privateOpen ? language.iris.modulePrivateToApply : language.iris.moduleOpenToApply}</span>
+                        {#if row.canOpen}
+                            <button
+                                class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc bg-darkbutton px-4 text-sm text-textcolor"
+                                data-part="utility-iris-card-open"
+                                onclick={() => { openCharacter(row.chaId) }}
+                            >{language.iris.hybridCardOpen}</button>
+                        {/if}
+                    </div>
+                {/if}
             {:else if row.read.kind !== 'absent'}
                 <div class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">
                     {#if row.tool === IRIS_DELETE_TOOL && row.read.kind === 'not-resident'}
                         <span class="w-full font-semibold break-words text-textcolor">{fillLang(language.iris.hybridCardDeleteTitle, { name: escapeForApproval(stubName(row.chaId), { singleLine: true }) })}</span>
                     {/if}
-                    <span>{stateText(row.read)}</span>
-                    {#if row.read.kind === 'not-resident'}
+                    {#if !(row.read.kind === 'not-resident' && row.moduleId !== '')}
+                        <span>{stateText(row.read)}</span>
+                    {/if}
+                    {#if row.read.kind === 'not-resident' && row.moduleId !== ''}
+                        <button
+                            class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc bg-darkbutton px-4 text-sm text-textcolor"
+                            data-part="utility-iris-card-load"
+                            onclick={() => { void loadModule(row.moduleId) }}
+                        >{language.iris.moduleLoadToApply}</button>
+                    {:else if row.read.kind === 'not-resident'}
                         <button
                             class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc bg-darkbutton px-4 text-sm text-textcolor"
                             data-part="utility-iris-card-open"

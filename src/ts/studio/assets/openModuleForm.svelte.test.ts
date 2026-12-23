@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from 'vitest'
 import { buildOwnerModel } from '../ownerModel'
 import { makeInput, residentModule, stubModule } from '../studioFixtures.test-helpers'
-import { clearOpenModuleId, moduleRowOf, openStudioModuleId, publishOpenModuleId, resetOpenModuleIdForTests } from './openModuleForm.svelte'
+import { clearOpenModuleId, moduleRowOf, moduleWriteTargetId, openStudioModuleId, publishOpenModuleId, resetOpenModuleIdForTests, withdrawnOpenModuleId, withModuleWriteGrant } from './openModuleForm.svelte'
 
 afterEach(() => {
     resetOpenModuleIdForTests()
@@ -82,5 +82,42 @@ describe('the stored id and slot of a module owner', () => {
                 expect(modules[row.index].name).toBe(owner.name)
             }
         }
+    })
+})
+
+describe('the module write grant of an Iris card (M-T8)', () => {
+    test('the write target is the granted id inside the grant, the published id outside, and null with neither', () => {
+        expect(moduleWriteTargetId()).toBeNull()
+        publishOpenModuleId('X')
+        expect(moduleWriteTargetId()).toBe('X')
+        let inside: string | null = null
+        expect(withModuleWriteGrant('Y', () => { inside = moduleWriteTargetId() })).toBe(true)
+        expect(inside).toBe('Y')
+        expect(moduleWriteTargetId()).toBe('X')
+        expect(openStudioModuleId()).toBe('X')
+        expect(withdrawnOpenModuleId()).toBeNull()
+    })
+
+    test('a nested grant is refused and the outer one stands', () => {
+        let nested: boolean | null = null
+        let seen: string | null = null
+        withModuleWriteGrant('Y', () => {
+            nested = withModuleWriteGrant('Z', () => { seen = 'ran' })
+            expect(moduleWriteTargetId()).toBe('Y')
+        })
+        expect(nested).toBe(false)
+        expect(seen).toBeNull()
+    })
+
+    test('the grant is cleared when the callback throws', () => {
+        expect(() => withModuleWriteGrant('Y', () => { throw new Error('boom') })).toThrow('boom')
+        expect(moduleWriteTargetId()).toBeNull()
+        expect(withModuleWriteGrant('Z', () => {})).toBe(true)
+    })
+
+    test('publishing X while a grant on Y is held leaves the published id at X', () => {
+        withModuleWriteGrant('Y', () => { publishOpenModuleId('X') })
+        expect(openStudioModuleId()).toBe('X')
+        expect(moduleWriteTargetId()).toBe('X')
     })
 })

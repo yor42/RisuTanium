@@ -15,6 +15,11 @@ import { targetChaIdsOf } from './appDataRun'
 export interface ModuleScopeDetail {
     readonly scope: ReadonlySet<string>
     readonly privatePending: boolean
+    /**
+     * For each module of the scope, the chaId of a target that holds it: the last non-private target in target order, and a
+     * private target (confirmed in this run) only when no non-private target holds the module.
+     */
+    readonly holders: ReadonlyMap<string, string>
 }
 
 export async function moduleScopeDetail(
@@ -24,6 +29,7 @@ export async function moduleScopeDetail(
     options: LoadOptions,
 ): Promise<ModuleScopeDetail> {
     const refs = new Set<string>()
+    const held: { chaId: string, refs: ReadonlySet<string>, isPrivate: boolean }[] = []
     let privatePending = false
     for (const chaId of targetChaIdsOf(loop)) {
         const holder = slots.find((slot) => slot?.chaId === chaId)
@@ -33,20 +39,33 @@ export async function moduleScopeDetail(
         }
         const loaded = await loadAdmitted(item, 'info', options)
         if (loaded.status === 'ok') {
-            for (const ref of attachedModuleRefs(loaded.source)) {
+            const own = new Set(attachedModuleRefs(loaded.source))
+            for (const ref of own) {
                 refs.add(ref)
             }
+            held.push({ chaId, refs: own, isPrivate: loaded.source.character.license === 'private' })
         } else if (loaded.status === 'private') {
             privatePending = true
         }
     }
     const scope = new Set<string>()
+    const holders = new Map<string, string>()
+    const privateHolders = new Map<string, string>()
     for (const listed of listableModules(modules)) {
-        if (matchesModuleRef({ id: listed.id, namespace: listed.module.namespace }, refs)) {
-            scope.add(listed.id)
+        if (!matchesModuleRef({ id: listed.id, namespace: listed.module.namespace }, refs)) {
+            continue
+        }
+        scope.add(listed.id)
+        for (const target of held) {
+            if (matchesModuleRef({ id: listed.id, namespace: listed.module.namespace }, target.refs)) {
+                (target.isPrivate ? privateHolders : holders).set(listed.id, target.chaId)
+            }
+        }
+        if (!holders.has(listed.id) && privateHolders.has(listed.id)) {
+            holders.set(listed.id, privateHolders.get(listed.id) as string)
         }
     }
-    return { scope, privatePending }
+    return { scope, privatePending, holders }
 }
 
 export async function moduleScopeOf(

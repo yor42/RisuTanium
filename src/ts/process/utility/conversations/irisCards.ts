@@ -32,6 +32,12 @@ export const IRIS_CARD_TOOLS: readonly string[] = [
     'iris-propose-character-create',
     'iris-propose-settings-edit',
     'iris-propose-persona-edit',
+    'iris-propose-module-edit',
+    'iris-propose-module-lorebook-edit',
+    'iris-propose-module-regex-edit',
+    'iris-propose-preset-edit',
+    'iris-propose-preset-regex-edit',
+    'iris-propose-preset-template-edit',
 ]
 
 export const IRIS_DELETE_TOOL = 'iris-propose-character-delete'
@@ -41,8 +47,17 @@ export const IRIS_LIFECYCLE_TOOLS: readonly string[] = [IRIS_DELETE_TOOL, IRIS_C
 
 export const IRIS_SETTINGS_TOOL = 'iris-propose-settings-edit'
 export const IRIS_PERSONA_TOOL = 'iris-propose-persona-edit'
-/** The tools whose card is about something other than a character (the app's settings, a persona); only the owned sink path stores them. */
-export const IRIS_OWNED_TOOLS: readonly string[] = [IRIS_SETTINGS_TOOL, IRIS_PERSONA_TOOL]
+export const IRIS_MODULE_TOOL = 'iris-propose-module-edit'
+export const IRIS_MODULE_LORE_TOOL = 'iris-propose-module-lorebook-edit'
+export const IRIS_MODULE_REGEX_TOOL = 'iris-propose-module-regex-edit'
+export const IRIS_PRESET_TOOL = 'iris-propose-preset-edit'
+export const IRIS_PRESET_REGEX_TOOL = 'iris-propose-preset-regex-edit'
+/** The tools whose card is about one module, and the tools whose card is about one preset. */
+export const IRIS_MODULE_TOOLS: readonly string[] = [IRIS_MODULE_TOOL, IRIS_MODULE_LORE_TOOL, IRIS_MODULE_REGEX_TOOL]
+export const IRIS_PRESET_TEMPLATE_TOOL = 'iris-propose-preset-template-edit'
+export const IRIS_PRESET_TOOLS: readonly string[] = [IRIS_PRESET_TOOL, IRIS_PRESET_REGEX_TOOL, IRIS_PRESET_TEMPLATE_TOOL]
+/** The tools whose card is about something other than a character (the app's settings, a persona, a module, a preset); only the owned sink path stores them. */
+export const IRIS_OWNED_TOOLS: readonly string[] = [IRIS_SETTINGS_TOOL, IRIS_PERSONA_TOOL, ...IRIS_MODULE_TOOLS, ...IRIS_PRESET_TOOLS]
 
 /** The tool arguments of a field suggestion that name a field, in apply order. */
 const FIELD_ARGS: readonly string[] = ['name', 'description', 'greeting', 'replaceGlobalNote', 'backgroundEmbedding', 'creatorNotes']
@@ -50,14 +65,28 @@ const FIELD_ARGS: readonly string[] = ['name', 'description', 'greeting', 'repla
 /** The tool arguments of a settings suggestion that name a setting, in apply order, and of a persona suggestion that name a field. */
 const SETTINGS_ARGS: readonly string[] = ['temperature', 'maxResponse', 'theme', 'lineHeight']
 const PERSONA_ARGS: readonly string[] = ['name', 'description', 'note']
+/** The tool arguments of a module suggestion and of a preset suggestion that name a field, in apply order. */
+const MODULE_ARGS: readonly string[] = ['name', 'description', 'backgroundEmbedding', 'customModuleToggle']
+const PRESET_ARGS: readonly string[] = [
+    'name', 'temperature', 'maxContext', 'maxResponse', 'frequencyPenalty', 'PresensePenalty', 'top_p', 'top_k', 'repetition_penalty',
+    'min_p', 'top_a', 'mainPrompt', 'jailbreak', 'globalNote',
+]
 
-export type IrisCardTarget = { k: 'character', id: string } | { k: 'new-character' } | { k: 'settings' } | { k: 'persona', id: string }
+/**
+ * Whom a card is about. A module card names the module by its id and `cha`, the chaId of a character that held the module when
+ * the suggestion was made (the one the Open chip opens); a preset card names the preset by its id.
+ */
+export type IrisCardTarget =
+    | { k: 'character', id: string } | { k: 'new-character' } | { k: 'settings' } | { k: 'persona', id: string }
+    | { k: 'module', id: string, cha: string } | { k: 'preset', id: string }
 
 /** A copy of `target` built by kind, so a target never carries a member its kind does not have (canonical JSON refuses `undefined`). */
 function copyTarget(target: IrisCardTarget): IrisCardTarget {
     switch (target.k) {
         case 'character': return { k: 'character', id: target.id }
         case 'persona': return { k: 'persona', id: target.id }
+        case 'module': return { k: 'module', id: target.id, cha: target.cha }
+        case 'preset': return { k: 'preset', id: target.id }
         case 'settings': return { k: 'settings' }
         case 'new-character': return { k: 'new-character' }
     }
@@ -120,7 +149,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * The target of `tool`'s item: a create names a new character, the settings tool the settings, the persona tool one persona by
- * id, every other tool an existing character; a mismatched kind, or an `id` that is not a non-empty string, reads as null.
+ * id, a module tool one module by id and `cha`, a preset tool one preset by id, every other tool an existing character; a
+ * mismatched kind, or an `id` or `cha` that is not a non-empty string, reads as null.
  */
 function readTarget(value: unknown, tool: string): IrisCardTarget | null {
     if (!isObject(value)) {
@@ -132,7 +162,10 @@ function readTarget(value: unknown, tool: string): IrisCardTarget | null {
     if (tool === IRIS_SETTINGS_TOOL) {
         return value.k === 'settings' ? { k: 'settings' } : null
     }
-    const kind = tool === IRIS_PERSONA_TOOL ? 'persona' : 'character'
+    if (IRIS_MODULE_TOOLS.includes(tool)) {
+        return value.k === 'module' && typeof value.id === 'string' && value.id !== '' && typeof value.cha === 'string' && value.cha !== '' ? { k: 'module', id: value.id, cha: value.cha } : null
+    }
+    const kind = tool === IRIS_PERSONA_TOOL ? 'persona' : IRIS_PRESET_TOOLS.includes(tool) ? 'preset' : 'character'
     return value.k === kind && typeof value.id === 'string' && value.id !== '' ? { k: kind, id: value.id } : null
 }
 
@@ -255,6 +288,18 @@ export function partsOf(tool: string, args: JsonObject): JsonObject {
     }
     if (tool === IRIS_PERSONA_TOOL) {
         return { persona: PERSONA_ARGS.filter((arg) => args[arg] !== undefined) }
+    }
+    if (tool === IRIS_MODULE_TOOL) {
+        return { module: MODULE_ARGS.filter((arg) => args[arg] !== undefined) }
+    }
+    if (tool === IRIS_PRESET_TOOL) {
+        return { preset: PRESET_ARGS.filter((arg) => args[arg] !== undefined) }
+    }
+    if (tool === IRIS_PRESET_TEMPLATE_TOOL) {
+        return { list: 'promptTemplate', count: Array.isArray(args.changes) ? args.changes.length : 0 }
+    }
+    if (tool === IRIS_MODULE_LORE_TOOL || tool === IRIS_MODULE_REGEX_TOOL || tool === IRIS_PRESET_REGEX_TOOL) {
+        return { list: tool === IRIS_MODULE_LORE_TOOL ? 'globalLore' : 'customscript', count: Array.isArray(args.changes) ? args.changes.length : 0 }
     }
     if (tool === IRIS_DELETE_TOOL) {
         return {}

@@ -29,3 +29,11 @@ Kind: product ruling
 - Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Show a fact line", recommended). Date: 2026-12-23. Sweep ref: none.
 - Decided: a settings card that turns on a global module whose Low Level Access is already on shows the live line "Low Level Access is on for this module". It needs no extra tick and is not refused. Iris still never writes `lowLevelAccess` itself.
 - Related: `MC-14713`.
+
+### MC-15544 — Iris v2 E6 (#2645), 2026-12-23: preset cards include the prompt template and the regex list in E6-2
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Include in this PR", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: Iris preset cards cover the MC-14361 non-secret info fields plus the preset's prompt template and its regex list, as the E6 plan states, and they ship in E6-2 itself. The first E6-2 implementation had left the template and regex list out; "Not in this ticket, build later" and "Never" were not chosen.
+- Related: `MC-14361`, `MC-14713`.
