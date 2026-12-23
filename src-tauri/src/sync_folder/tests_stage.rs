@@ -34,15 +34,17 @@ fn folder() -> Id26 {
 }
 
 /// `FileOps` that logs the steps the stage writer takes, with the temp and the final named
-/// by role, and can refuse the next rename.
-struct RecOps {
+/// by role, and can refuse the next rename or every directory flush. A directory creation or
+/// flush carries its path.
+pub(super) struct RecOps {
     events: Mutex<Vec<String>>,
     refuse_rename: Mutex<bool>,
+    pub(super) refuse_sync_dir: Mutex<bool>,
 }
 
 impl RecOps {
-    fn new() -> RecOps {
-        RecOps { events: Mutex::new(Vec::new()), refuse_rename: Mutex::new(false) }
+    pub(super) fn new() -> RecOps {
+        RecOps { events: Mutex::new(Vec::new()), refuse_rename: Mutex::new(false), refuse_sync_dir: Mutex::new(false) }
     }
 
     fn role(path: &Path) -> &'static str {
@@ -57,12 +59,17 @@ impl RecOps {
         self.events.lock().unwrap().push(event);
     }
 
-    fn events(&self) -> Vec<String> {
+    pub(super) fn events(&self) -> Vec<String> {
         self.events.lock().unwrap().clone()
     }
 
     fn at(&self, event: &str) -> usize {
         self.events().iter().position(|e| e == event).unwrap_or_else(|| panic!("{event} missing in {:?}", self.events()))
+    }
+
+    /// The position of the first event that starts with `prefix`.
+    fn at_prefix(&self, prefix: &str) -> usize {
+        self.events().iter().position(|e| e.starts_with(prefix)).unwrap_or_else(|| panic!("{prefix} missing in {:?}", self.events()))
     }
 }
 
@@ -91,8 +98,15 @@ impl FileOps for RecOps {
         RealOps.rename(from, to)
     }
     fn sync_dir(&self, dir: &Path) -> io::Result<()> {
-        self.log("sync_dir".to_owned());
+        self.log(format!("sync_dir:{}", dir.display()));
+        if *self.refuse_sync_dir.lock().unwrap() {
+            return Err(io::Error::new(io::ErrorKind::Other, "refused"));
+        }
         RealOps.sync_dir(dir)
+    }
+    fn create_dir_all(&self, dir: &Path) -> io::Result<()> {
+        self.log(format!("create_dir_all:{}", dir.display()));
+        RealOps.create_dir_all(dir)
     }
     fn remove(&self, path: &Path) -> io::Result<()> {
         self.log(format!("remove:{}", RecOps::role(path)));
@@ -314,7 +328,7 @@ fn s4a_stageorder_the_temp_is_synced_before_it_is_published_and_published_before
     let s = Stage::new(300);
     let ops = RecOps::new();
     s.stage(&ops).unwrap();
-    let (sync, publish, flush) = (ops.at("sync_file:temp"), ops.at("rename:temp->final"), ops.at("sync_dir"));
+    let (sync, publish, flush) = (ops.at("sync_file:temp"), ops.at("rename:temp->final"), ops.at_prefix("sync_dir:"));
     assert!(sync < publish && publish < flush, "{:?}", ops.events());
     assert!(ops.events().iter().rposition(|e| e.starts_with("append:")).unwrap() < sync, "every chunk is appended before the sync");
     assert!(s.file().exists(), "the final file is in place when the call answers");

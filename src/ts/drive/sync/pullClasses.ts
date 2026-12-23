@@ -61,9 +61,15 @@ export interface KeySetInput {
     readonly cannotHold: ReadonlySet<string>
 }
 
-/** The name a file system that folds case and Unicode normalization gives a whole key. The locale never takes part. */
+/**
+ * The name a file system that folds case and Unicode normalization gives a whole key (MC-15632). The locale never takes part.
+ * The name is the composed lower case of the decomposed key, with the final sigma folded to the lower sigma: it joins every
+ * pair the earlier fold (NFC, then lower case) joined, and also a case pair before a combining mark where only one case has a
+ * precomposed form, and a final sigma beside a lower one. Every pair that NFC-then-lower-case joins (MC-15345) is still joined
+ * (checked on millions of sampled keys, not proven). The name only compares keys: it is never stored and never builds a path.
+ */
 export function foldKey(key: string): string {
-    return key.normalize('NFC').toLowerCase()
+    return key.normalize('NFD').toLowerCase().normalize('NFC').replaceAll('\u03C2', '\u03C3')
 }
 
 /** The refusal reason of an inlay's meta key, or null when the store can create it. */

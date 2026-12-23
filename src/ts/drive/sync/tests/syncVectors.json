@@ -886,7 +886,7 @@
           ]
         },
         {
-          "name": "a written file is a file and its descendants are absent",
+          "name": "a written file is a file and its descendants cannot be held",
           "ops": [
             {
               "key": "assets/f.png",
@@ -902,7 +902,7 @@
               "key": "assets/f.png"
             },
             {
-              "answer": 0,
+              "answer": 3,
               "key": "assets/f.png/x.png"
             }
           ]
@@ -995,8 +995,8 @@
               "assets/n.png",
               "assets/f.png/x.png"
             ],
-            "name": "folder, folder, file, absent, absent",
-            "reply": "0202010000",
+            "name": "folder, folder, file, absent, cannot-hold",
+            "reply": "0202010003",
             "request": "080000006173736574732f70080000006173736574732f740c0000006173736574732f662e706e670c0000006173736574732f6e2e706e67120000006173736574732f662e706e672f782e706e67"
           }
         ],

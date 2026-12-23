@@ -121,7 +121,7 @@ export interface StagedObject {
  * N12: this PC's app data folder as the page's store and the native probe see it. A written key or an opened writer creates
  * every folder above it; `finish` refuses a final key outside the writer's folder and onto a folder; `abort` keeps the
  * folders; `remove` never removes a folder and nothing prunes one; a writer's temp hides from the listing; a key under a
- * file is absent. Each answer is replayed against Rust's own on a real temp directory (S4a-VEC, `rust.s4a.folderCases`).
+ * file cannot be held. Each answer is replayed against Rust's own on a real temp directory (S4a-VEC, `rust.s4a.folderCases`).
  */
 export class FolderModel {
     private readonly fileKeys = new Set<string>()
@@ -132,6 +132,16 @@ export class FolderModel {
     private folderOf(key: string): string {
         const at = key.lastIndexOf('/')
         return at < 0 ? '' : key.slice(0, at)
+    }
+
+    /** Whether a proper prefix of the key, cut at a `/`, is a file: nothing can be held under a file. */
+    private underAFile(key: string): boolean {
+        for (let at = key.indexOf('/'); at >= 0; at = key.indexOf('/', at + 1)) {
+            if (this.fileKeys.has(key.slice(0, at))) {
+                return true
+            }
+        }
+        return false
     }
 
     private makeFolders(key: string): boolean {
@@ -196,7 +206,7 @@ export class FolderModel {
     }
 
     probe(key: string): ProbeAnswer {
-        if (this.unholdable.has(key)) {
+        if (this.unholdable.has(key) || this.underAFile(key)) {
             return 'cannot-hold'
         }
         return this.folderKeys.has(key) ? 'folder' : this.fileKeys.has(key) ? 'file' : 'absent'

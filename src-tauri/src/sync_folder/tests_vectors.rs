@@ -836,7 +836,7 @@ fn probe_replies() -> Value {
     let keys = ["assets/p", "assets/t", "assets/f.png", "assets/n.png", "assets/f.png/x.png"];
     let body = probe_body(&keys);
     let reply = probe_asset_keys(&env_of(base), &body).expect("a probe");
-    json!([{ "name": "folder, folder, file, absent, absent", "keys": keys, "request": hex(&body), "reply": hex(&reply) }])
+    json!([{ "name": "folder, folder, file, absent, cannot-hold", "keys": keys, "request": hex(&body), "reply": hex(&reply) }])
 }
 
 fn free_replies() -> Value {
@@ -886,7 +886,7 @@ fn folder_cases() -> Value {
             probes: vec!["assets/d", "assets/d/inner.png"],
         },
         Case {
-            name: "a written file is a file and its descendants are absent",
+            name: "a written file is a file and its descendants cannot be held",
             ops: vec![json!({"op": "write", "key": "assets/f.png"})],
             probes: vec!["assets/f.png", "assets/f.png/x.png"],
         },

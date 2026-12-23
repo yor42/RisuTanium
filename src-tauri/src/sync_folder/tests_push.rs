@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 
-use super::base::{table_check_of, table_file_name, BaseFile, BaseState, PullPre, PullTarget};
+use super::base::{base_file_name, table_check_of, table_file_name, BaseFile, BaseState, PullPre, PullTarget};
 use super::envelope::{Entry, ObjKeys, KIND_ROOT, WRITE_CHUNK};
 use super::ids::{oid_of, root_id32, Id32};
 use super::pack::{open_index, read_object, PackWriter};
@@ -31,6 +31,7 @@ use super::sink_desktop::DesktopSink;
 use super::test_mem_sink::MemSink;
 use super::test_util::Scratch;
 use super::tests_envelope::{folder_id, keys, plain_of, seal_self, Keys};
+use super::tests_pull::make_link;
 use super::tests_session::{id, Rig};
 use super::view::{build_view, run_view, BadSet, RootState, ViewCache};
 use crate::durable_write::RealOps;
@@ -2169,6 +2170,86 @@ fn s4a_recoverpull_a_stage_goes_even_over_a_run_that_began_no_pull_and_a_newer_v
     assert_eq!(run_recover(&mut lease, &RealOps), Err(SessionCode::BaseDamaged));
     assert!(orphan2.exists());
     assert_eq!(fs::read(rig.base_path()).unwrap(), b"not json");
+}
+
+/// A stage directory `local/sync-stage/<folder>/<snap>` holding one file.
+fn plant_stage_of(rig: &Rig, folder: char, snap_char: char) -> PathBuf {
+    let dir = rig.local.join("sync-stage").join(id(folder).as_str()).join(snap(snap_char).as_str());
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("x.rss"), b"staged").unwrap();
+    dir
+}
+
+fn write_record_of(rig: &Rig, folder: char, bytes: &[u8]) {
+    fs::write(rig.local.join(base_file_name(&id(folder))), bytes).unwrap();
+}
+
+#[test]
+fn s4af_recover_reclaims_stages_of_folders_this_pc_no_longer_binds() {
+    let rig = Rig::new();
+    let stage_root = rig.local.join("sync-stage");
+    // g: no record. Two stages go, then the empty folder directory.
+    let (g1, g2) = (plant_stage_of(&rig, 'g', 'a'), plant_stage_of(&rig, 'g', 'b'));
+    // h: a pull pending names p. Only p stays.
+    let (hp, hq) = (plant_stage_of(&rig, 'h', 'p'), plant_stage_of(&rig, 'h', 'q'));
+    let mut pulling = BaseFile::fresh(&id('h'));
+    pulling.begin_pull(&snap('p'), pull_target(), pull_pre(), &|_| true, 2).unwrap();
+    super::base::BaseStore::new(&rig.local, &id('h')).write(&RealOps, &pulling).unwrap();
+    // i: a damaged record keeps everything.
+    let i1 = plant_stage_of(&rig, 'i', 'a');
+    write_record_of(&rig, 'i', b"not json");
+    // j: a newer record keeps the stage; k: a newer record keeps an empty folder directory.
+    let j1 = plant_stage_of(&rig, 'j', 'a');
+    write_record_of(&rig, 'j', br#"{"v":2}"#);
+    let k_dir = stage_root.join(id('k').as_str());
+    fs::create_dir_all(&k_dir).unwrap();
+    write_record_of(&rig, 'k', br#"{"v":2}"#);
+    // Entries that are no stage folder.
+    fs::write(stage_root.join("notes.txt"), b"x").unwrap();
+    let not_an_id = stage_root.join("not-an-id");
+    fs::create_dir_all(not_an_id.join("child")).unwrap();
+    // The bound folder follows N9.
+    let orphan = plant_stage_of(&rig, 'f', 'o');
+    let token = rig.open().unwrap().token;
+    let mut lease = rig.sessions.lease(token).unwrap();
+    run_view(&mut lease, &RealOps, 7).unwrap();
+    let reply = run_recover(&mut lease, &RealOps).unwrap();
+    assert_eq!(reply.stages_removed, 2 + 1 + 1, "g's two, h's q and the bound folder's orphan");
+    assert!(!g1.exists() && !g2.exists() && !stage_root.join(id('g').as_str()).exists(), "an empty folder directory over no record goes");
+    assert!(hp.exists() && !hq.exists(), "the stage a pull pending names stays");
+    assert!(stage_root.join(id('h').as_str()).exists());
+    assert!(i1.exists(), "a damaged record keeps the stage");
+    assert!(j1.exists(), "a newer record keeps the stage");
+    assert!(k_dir.exists(), "an empty folder directory under a newer record stays");
+    assert!(stage_root.join("notes.txt").exists() && not_an_id.join("child").exists(), "stray entries stay");
+    assert!(!orphan.exists());
+    // A link named like a stage folder is not followed and not removed.
+    let outside = Scratch::new();
+    let kept = outside.path().join("child");
+    fs::create_dir_all(&kept).unwrap();
+    let link = stage_root.join(id('m').as_str());
+    if make_link(outside.path(), &link, true) {
+        assert_eq!(run_recover(&mut lease, &RealOps).unwrap().stages_removed, 0);
+        assert!(kept.exists(), "the target of a link is untouched");
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link stays");
+    }
+}
+
+#[test]
+fn s4af_recover_a_newer_view_deletes_no_other_folders_stage() {
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    let other = plant_stage_of(&rig, 'g', 'a');
+    let token = reopen(&rig);
+    let mut lease = rig.sessions.lease(token).unwrap();
+    plant_root(&rig, &lease, 'n', br#"{"rts":2}"#);
+    run_view(&mut lease, &RealOps, 7).unwrap();
+    assert_eq!(run_recover(&mut lease, &RealOps), Err(SessionCode::Newer));
+    assert!(other.exists(), "a newer view deletes nothing of another folder");
+    fs::remove_file(file_of(&rig, &ObjName::Root(snap('n')))).unwrap();
+    run_view(&mut lease, &RealOps, 8).unwrap();
+    assert_eq!(run_recover(&mut lease, &RealOps).unwrap().stages_removed, 1);
+    assert!(!other.exists());
 }
 
 #[test]

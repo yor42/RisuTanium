@@ -900,7 +900,7 @@ describe('S4a-KEYSET: two keys that one name folds to, and a file against a fold
         ['a three-key group', ['assets/Pic.png', 'assets/pic.png', 'assets/PIC.png'], [], ['target:assets/PIC.png:fold', 'target:assets/Pic.png:fold', 'target:assets/pic.png:fold']],
         ['a file and a folder of the target', ['assets/a', 'assets/a/b.png'], [], ['target:assets/a:folder', 'target:assets/a/b.png:folder']],
         ['a file and a folder of the target under another case', ['assets/A', 'assets/a/b.png'], [], ['target:assets/A:folder', 'target:assets/a/b.png:folder']],
-        ['a target key under a local file', ['assets/a/b.png'], ['assets/a'], ['local:assets/a:folder', 'target:assets/a/b.png:folder']],
+        ['a target key under a local file', ['assets/a/b.png'], ['assets/a'], ['local:assets/a:folder', 'target:assets/a/b.png:store+folder']],
         ['a target file over a local folder', ['assets/a'], ['assets/a/b.png'], ['local:assets/a/b.png:folder', 'target:assets/a:folder']],
         ['a colon pair that is also a case pair', ['assets/a:b.png', 'assets/A:b.png'], [], ['target:assets/A:b.png:store+fold', 'target:assets/a:b.png:store+fold']],
     ])('%s', async (_name, target, local, expected) => {
@@ -997,6 +997,16 @@ describe('S4a-KEYFOLDER: a folder this PC holds at a target key stops the pull b
         const before = beforeOf(world)
         expect(stopOf(await world.pull()).code).toBe('internal')
         expectNothingWritten(world, before, 'ordinary')
+    })
+
+    test('S4af-UNDERFILE: a target key under a local file is stopped for both reasons before pull_begin, with nothing written', async () => {
+        const world = await worlds({ target: target('assets/a/b.png'), local: [['assets/a', bytes]] })
+        const before = beforeOf(world)
+        const stop = stopOf(await world.pull())
+        expect(stop).toMatchObject({ code: 'damaged', detail: 'key', count: 2 })
+        expect(shape(stop)).toEqual(['local:assets/a:folder', 'target:assets/a/b.png:store+folder'])
+        expect(world.native.log).not.toContain('pullBegin')
+        expectNothingWritten(world, before, 'discard')
     })
 
     test('a path the host cannot hold is a stop with reason store and the discard close', async () => {
@@ -1751,6 +1761,19 @@ describe('S4a-BIGPARENT: a parent-kind object the reader calls too large at a pa
         callTooLarge(world, parents[0])
         const shard = world.native.objects.get(parents[0])
         expect(shard?.kind).toBe(2)
+        world.deps = { ...world.deps, readObjectCap: 1 }
+        const before = beforeOf(world)
+        const stop = stopOf(await world.pull())
+        expect(stop.code).toBe('damaged')
+        expect(stop).toMatchObject({ detail: 'invalid' })
+        expectNothingWritten(world, before, 'ordinary')
+    })
+
+    test('X7: a kind-2 object whose frame is a leaf type at a parent position is damaged/invalid by its kind alone (guard; mutant MA110)', async () => {
+        const { parents } = await baseline()
+        const world = await worlds()
+        callTooLarge(world, parents[0])
+        world.native.objects.set(parents[0], { kind: 2, plain: oracleFrame(UNIT_TYPE.characterCore, '{}') })
         world.deps = { ...world.deps, readObjectCap: 1 }
         const before = beforeOf(world)
         const stop = stopOf(await world.pull())
