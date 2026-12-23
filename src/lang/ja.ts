@@ -1630,6 +1630,7 @@ export const languageJapanese = {
         comfyWorkflow:
             "ComfyUIのAPIワークフローを入力してください。ComfyUIで「Workflow > Export (API)」ボタンを押すとAPIワークフローを取得できます。また、ワークフローのテキストに {{risu_prompt}} を含める必要があります。{{risu_prompt}} はRisuから提供されるプロンプトに置き換えられます。",
         automaticCachePoint: "チャット終了後にキャッシュポイントが存在しない場合、自動的にキャッシュポイントを作成します。",
+        rapidCbsEngine: "プロンプトとチャットメッセージのCBSの処理に、代替のサードパーティ製エンジンであるRapidCBSを使用します。一部のカードは表示が異なる場合があります。\n\nRapidCBSはGPL-3.0-or-laterでライセンスされています。[サードパーティ通知](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md)を参照してください。",
         promptInfoInsideChatDesc:
             "有効にすると、チャットのメタデータにプロンプトプリセット情報を保存します。保存されるデータには、プリセット名と有効なトグルが含まれ、「チャットにプロンプトテキストを追加」も有効な場合はプロンプトのテキストも含まれます。これにより、処理時間とストレージ使用量がわずかに増加する場合があります。",
         autoAdjustSchema: "この設定はプリセットとともに保存されますが、このアプリでは効果がありません。",
@@ -4581,6 +4582,7 @@ export const languageJapanese = {
     showFolderNameInIcon: "アイコンにフォルダ名を表示",
     claudeCachingRetrival: "Claudeのキャッシュ取得",
     automaticCachePoint: "自動キャッシュポイント",
+    rapidCbsEngine: "RapidCBSエンジン（実験的機能）",
     loadingChatData: "チャットデータを読み込み中",
     outputImageModal: "画像出力",
     playMessageOnTranslateEnd: "翻訳完了時に音声を再生",
