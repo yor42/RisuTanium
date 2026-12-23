@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
+import { tauriAddressableViolation, tauriCreatableViolation, utf8ByteLength, type FilePlatform } from '../../storage/store/keyRules'
+import { isId26 } from './objectIds'
 
 /**
  * The page's side of the sync folder's slot commands (#410, `slots.rs`). The folder rules live
@@ -181,7 +183,86 @@ export interface RecoverReply {
     readonly packs: number
     readonly tablesRemoved: number
     readonly tempsRemoved: number
+    /** The stage directories no pending pull names that the run removed (N9). */
+    readonly stagesRemoved: number
 }
+
+// ---------------------------------------------------------------- the pull's commands (#410 S4a)
+
+/** What a ref of a pull names: a store asset key, an inlay id or a side id. */
+export type PullRefKind = 'asset' | 'inlay' | 'side'
+
+/** The root a pull fetches. */
+export interface PullTarget {
+    readonly state: string
+    readonly manifestOid: string
+}
+
+/** What the target left out, and this PC's value for it when the pull decided (`null` when this PC holds none). */
+export interface PullOmitted {
+    readonly kind: PullRefKind
+    readonly ref: string
+    readonly oid: string | null
+}
+
+/** This PC as the pull decided: its state and manifest, the store sequence the decision read, its side oids (`unreadable` for a side it could not read) and the omitted refs. */
+export interface PullPre {
+    readonly state: string
+    readonly manifestOid: string
+    readonly baseSeq: number
+    readonly sides: Readonly<Record<string, string>>
+    readonly omitted: readonly PullOmitted[]
+}
+
+/** An item this PC holds that the pull will replace after its commit. */
+export interface PullReplacing {
+    readonly ref: string
+    readonly kind: PullRefKind
+    readonly preOid: string | null
+    readonly targetOid: string
+}
+
+export interface PullBeginBody {
+    readonly snapId: string
+    readonly target: PullTarget
+    readonly pre: PullPre
+}
+
+/** `locate` per oid: where an index entry says it is, or that it is not there or only in locations already known bad. */
+export type LocateReply =
+    | { readonly status: 'ok', readonly oid: Uint8Array, readonly kind: number, readonly plainLen: number, readonly len: number }
+    | { readonly status: 'missing' | 'bad-only', readonly oid: Uint8Array }
+
+export interface StageReply {
+    readonly status: 'staged' | 'missing' | 'damaged'
+    readonly oid: Uint8Array
+}
+
+/** One authenticated chunk of a staged object, or why there is none. */
+export type StageReadReply =
+    | { readonly status: 'ok', readonly plain: Uint8Array }
+    | { readonly status: 'missing' | 'damaged' }
+
+/**
+ * What an asset key holds in this PC's app data: nothing, any entry that is not a folder, a folder, or `cannot-hold`: the host
+ * cannot name the key's path (over its name or path limit), so no entry exists there and none can be created.
+ */
+export type ProbeAnswer = 'absent' | 'file' | 'folder' | 'cannot-hold'
+
+/** The free bytes of the two file systems a pull writes to; `null` for one that cannot be read. */
+export interface PullFree {
+    readonly appDir: number | null
+    readonly stage: number | null
+}
+
+/** Oids per request of `locate`, `leaf_head` and `stage_objects` and of the pull's own `read_objects` calls; at most Rust's `MAX_REQUEST_OIDS` (N15). */
+export const PULL_OID_BATCH = 512
+/** The longest key any sync_folder command takes, in UTF-8 bytes (Rust's `KEY_CAP`). */
+export const KEY_CAP = 4096
+/** The largest body `pull_probe_keys` takes (Rust's `PROBE_BODY_CAP`). */
+export const PROBE_BODY_CAP = 4 * 1024 * 1024
+/** The most keys one `pull_probe_keys` request holds (Rust's `MAX_REQUEST_OIDS`). */
+export const PROBE_MAX_KEYS = 65_536
 
 /** The commands of an open key session, token-bound; the page issues them one at a time. */
 export interface SyncSessionNative {
@@ -209,6 +290,19 @@ export interface SyncSessionNative {
     repairBegin(token: number): Promise<void>
     /** `table` is the table without the rotted tails, or empty. */
     repairEnd(token: number, table: Uint8Array): Promise<void>
+    // ---- the pull (#410 S4a); every list is split at `PULL_OID_BATCH` and joined in request order
+    locate(token: number, oids: readonly Uint8Array[]): Promise<LocateReply[]>
+    /** An `ok` answer carries the first bytes of the plaintext (`plain`), only after the whole oid matched. */
+    leafHead(token: number, oids: readonly Uint8Array[]): Promise<ObjRead[]>
+    stageObjects(token: number, snapId: string, oids: readonly Uint8Array[]): Promise<StageReply[]>
+    /** `plainLen` is the object's size: an ok chunk that is empty or longer is `internal`. */
+    stageRead(token: number, snapId: string, oid: Uint8Array, chunk: number, plainLen: number): Promise<StageReadReply>
+    /** The pending pull is durable when it answers; `packs` counts the packs a push pending handed on. */
+    pullBegin(token: number, body: PullBeginBody): Promise<{ readonly packs: number }>
+    pullAddReplacing(token: number, entry: PullReplacing): Promise<void>
+    pullDrop(token: number): Promise<void>
+    pullFree(token: number): Promise<PullFree>
+    pullProbeKeys(token: number, keys: readonly string[]): Promise<ProbeAnswer[]>
 }
 
 // ---------------------------------------------------------------- wire codecs
@@ -360,6 +454,223 @@ export function decodeBaseRead(bytes: Uint8Array): BaseReadReply {
     return { status, summary, table: bytes.slice(5 + len) }
 }
 
+// ---------------------------------------------------------------- the pull's wire codecs
+
+/** A reply that is not the shape Rust writes, or is out of place: the page never trusts it. */
+function internal(): never {
+    throw new SyncNativeError('internal')
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+    return a.length === b.length && a.every((byte, at) => byte === b[at])
+}
+
+const UTF8 = new TextEncoder()
+
+function snapBytes(snapId: string): Uint8Array {
+    if (!isId26(snapId)) {
+        throw new RangeError('a snapId is 26 id characters')
+    }
+    return UTF8.encode(snapId)
+}
+
+/** `snapId[26] | oid[32]...`: the request of `stage_objects`. */
+export function encodeSnapOids(snapId: string, oids: readonly Uint8Array[]): Uint8Array {
+    return join([snapBytes(snapId), encodeOids(oids)])
+}
+
+/** `snapId[26] | oid[32] | chunk u32le`: the request of `stage_read`. */
+export function encodeStageRead(snapId: string, oid: Uint8Array, chunk: number): Uint8Array {
+    if (!Number.isSafeInteger(chunk) || chunk < 0 || chunk > 0xffffffff) {
+        throw new RangeError('a chunk index is a u32')
+    }
+    const index = new Uint8Array(4)
+    view(index).setUint32(0, chunk, true)
+    return join([snapBytes(snapId), oidChecked(oid), index])
+}
+
+/** The JSON body of `pull_begin`: exactly the members Rust takes, nothing else. */
+export function encodePullBegin(body: PullBeginBody): Uint8Array {
+    const { snapId, target, pre } = body
+    return UTF8.encode(JSON.stringify({
+        snapId,
+        target: { state: target.state, manifestOid: target.manifestOid },
+        pre: {
+            state: pre.state,
+            manifestOid: pre.manifestOid,
+            baseSeq: pre.baseSeq,
+            sides: pre.sides,
+            omitted: pre.omitted.map(item => ({ kind: item.kind, ref: item.ref, oid: item.oid })),
+        },
+    }))
+}
+
+/** The JSON body of `pull_add_replacing`. */
+export function encodePullReplacing(entry: PullReplacing): Uint8Array {
+    return UTF8.encode(JSON.stringify({ ref: entry.ref, kind: entry.kind, preOid: entry.preOid, targetOid: entry.targetOid }))
+}
+
+/** `keyLen u32le | key` per key, in order. */
+export function encodeProbeKeys(keys: readonly string[]): Uint8Array {
+    return join(keys.map(key => {
+        const bytes = UTF8.encode(key)
+        const len = new Uint8Array(4)
+        view(len).setUint32(0, bytes.length, true)
+        return join([len, bytes])
+    }))
+}
+
+/** Checks a reply to a request of `requested` oids: whole entries of `width` bytes, each a status byte and then the oid asked for at that position. */
+function entriesOf(bytes: Uint8Array, requested: readonly Uint8Array[], width: number): void {
+    if (bytes.length !== requested.length * width) {
+        internal()
+    }
+    requested.forEach((oid, i) => {
+        if (!sameBytes(bytes.subarray(i * width + 1, i * width + 1 + ID32), oid)) {
+            internal()
+        }
+    })
+}
+
+const LOCATE_WIDTH = 1 + ID32 + 1 + 8 + 8
+const LOCATE_STATUS: readonly (LocateReply['status'])[] = ['ok', 'missing', 'bad-only']
+
+/** `status u8 | oid[32] | kind u8 | plainLen u64le | len u64le` per oid, in request order. */
+export function decodeLocates(bytes: Uint8Array, requested: readonly Uint8Array[]): LocateReply[] {
+    entriesOf(bytes, requested, LOCATE_WIDTH)
+    const data = view(bytes)
+    return requested.map((oid, i): LocateReply => {
+        const at = i * LOCATE_WIDTH
+        const status = LOCATE_STATUS[bytes[at]]
+        if (status === undefined) {
+            return internal()
+        }
+        if (status !== 'ok') {
+            return { status, oid }
+        }
+        try {
+            return { status, oid, kind: bytes[at + 1 + ID32], plainLen: readU64(data, at + 2 + ID32), len: readU64(data, at + 10 + ID32) }
+        } catch {
+            return internal()
+        }
+    })
+}
+
+const STAGE_WIDTH = 1 + ID32
+const STAGE_STATUS: readonly (StageReply['status'])[] = ['staged', 'missing', 'damaged']
+
+/** `status u8 | oid[32]` per oid, in request order. */
+export function decodeStaged(bytes: Uint8Array, requested: readonly Uint8Array[]): StageReply[] {
+    entriesOf(bytes, requested, STAGE_WIDTH)
+    return requested.map((oid, i): StageReply => {
+        const status = STAGE_STATUS[bytes[i * STAGE_WIDTH]]
+        return status === undefined ? internal() : { status, oid }
+    })
+}
+
+/** The `read_objects` frames of `leaf_head`: only `ok`, `missing` and `damaged` are answers, one per requested oid, in order. */
+export function decodeHeads(bytes: Uint8Array, requested: readonly Uint8Array[]): ObjRead[] {
+    let frames: ObjRead[]
+    try {
+        frames = decodeReads(bytes)
+    } catch {
+        return internal()
+    }
+    if (frames.length !== requested.length) {
+        internal()
+    }
+    return frames.map((frame, i) => {
+        if (!sameBytes(frame.oid, requested[i]) || (frame.status !== 'ok' && frame.status !== 'missing' && frame.status !== 'damaged')) {
+            return internal()
+        }
+        return frame
+    })
+}
+
+/** `status u8` and, for ok, the chunk's plaintext: never empty and never longer than the object. */
+export function decodeStageRead(bytes: Uint8Array, plainLen: number): StageReadReply {
+    if (bytes.length === 0) {
+        return internal()
+    }
+    if (bytes[0] === 0) {
+        const plain = bytes.slice(1)
+        return plain.length === 0 || plain.length > plainLen ? internal() : { status: 'ok', plain }
+    }
+    if (bytes.length !== 1 || (bytes[0] !== 1 && bytes[0] !== 2)) {
+        return internal()
+    }
+    return { status: bytes[0] === 1 ? 'missing' : 'damaged' }
+}
+
+const PROBE_ANSWERS: readonly ProbeAnswer[] = ['absent', 'file', 'folder', 'cannot-hold']
+
+/** One byte per key in request order: 0 absent, 1 file, 2 folder, 3 cannot-hold. */
+export function decodeProbe(bytes: Uint8Array, count: number): ProbeAnswer[] {
+    if (bytes.length !== count) {
+        internal()
+    }
+    return Array.from(bytes, byte => PROBE_ANSWERS[byte] ?? internal())
+}
+
+/** A free-space member that is a safe non-negative integer; anything else is unknown. */
+function freeOf(value: unknown): number | null {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+
+export function pullFreeOf(value: unknown): PullFree {
+    const record = value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
+    return { appDir: freeOf(record.appData), stage: freeOf(record.stage) }
+}
+
+/**
+ * Step 1.6a rule 1 (MC-15342): whether this PC's store can create an asset key the target holds, and its sync commands carry
+ * it. The answer is the reason a key is refused, or null. A key passes when it starts with `assets/`, is at most `KEY_CAP` UTF-8
+ * bytes and passes the store's create rule for the platform; every such key is admitted by the native probe's own guard.
+ */
+export function probeKeyViolation(key: string, platform: FilePlatform): string | null {
+    if (!key.startsWith('assets/')) {
+        return 'a key is under assets/'
+    }
+    if (utf8ByteLength(key) > KEY_CAP) {
+        return `a key is at most ${KEY_CAP} UTF-8 bytes`
+    }
+    return tauriAddressableViolation(key, platform) ?? tauriCreatableViolation(key)
+}
+
+/** Sends `oids` in requests of at most `PULL_OID_BATCH` and joins the answers in request order; each decoder checks its own batch by position and oid. */
+async function inOidBatches<T>(oids: readonly Uint8Array[], send: (batch: readonly Uint8Array[]) => Promise<readonly T[]>): Promise<T[]> {
+    const out: T[] = []
+    for (let at = 0; at < oids.length; at += PULL_OID_BATCH) {
+        const batch = oids.slice(at, at + PULL_OID_BATCH)
+        out.push(...await send(batch))
+    }
+    return out
+}
+
+/** Splits `keys` into requests within `PROBE_MAX_KEYS` keys and `PROBE_BODY_CAP` bytes, keeping order. A key over `KEY_CAP` is what Rust refuses `bad-request`. */
+function probeBatches(keys: readonly string[]): string[][] {
+    const batches: string[][] = []
+    let current: string[] = []
+    let size = 0
+    for (const key of keys) {
+        const entry = 4 + UTF8.encode(key).length
+        if (entry - 4 > KEY_CAP) {
+            internal()
+        }
+        if (current.length >= PROBE_MAX_KEYS || size + entry > PROBE_BODY_CAP) {
+            batches.push(current)
+            current = []
+            size = 0
+        }
+        current.push(key)
+        size += entry
+    }
+    if (current.length > 0) {
+        batches.push(current)
+    }
+    return batches
+}
+
 // ---------------------------------------------------------------- the tauri commands
 
 const TOKEN_HEADER = 'x-risu-token'
@@ -422,6 +733,32 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     pushAdvance: token => command(() => invoke<void>('sync_folder_push_advance', { token })),
     repairBegin: token => command(() => invoke<void>('sync_folder_repair_begin', { token })),
     repairEnd: (token, table) => rawVoid('sync_folder_repair_end', token, table),
+    locate: (token, oids) => inOidBatches(oids, async batch => decodeLocates(await raw('sync_folder_locate', token, encodeOids(batch)), batch)),
+    leafHead: (token, oids) => inOidBatches(oids, async batch => decodeHeads(await raw('sync_folder_leaf_head', token, encodeOids(batch)), batch)),
+    stageObjects: (token, snapId, oids) => inOidBatches(oids, async batch => decodeStaged(await raw('sync_folder_stage_objects', token, encodeSnapOids(snapId, batch)), batch)),
+    stageRead: async (token, snapId, oid, chunk, plainLen) => decodeStageRead(await raw('sync_folder_stage_read', token, encodeStageRead(snapId, oid, chunk)), plainLen),
+    pullBegin: async (token, body) => {
+        const reply = await command(() => invoke<unknown>('sync_folder_pull_begin', encodePullBegin(body), { headers: { [TOKEN_HEADER]: String(token) } }))
+        const packs = reply !== null && typeof reply === 'object' ? (reply as { packs?: unknown }).packs : undefined
+        return typeof packs === 'number' && Number.isSafeInteger(packs) && packs >= 0 ? { packs } : internal()
+    },
+    pullAddReplacing: (token, entry) => rawVoid('sync_folder_pull_add_replacing', token, encodePullReplacing(entry)),
+    pullDrop: token => command(() => invoke<void>('sync_folder_pull_drop', { token })),
+    pullFree: async token => pullFreeOf(await command(() => invoke<unknown>('sync_folder_pull_free', { token }))),
+    pullProbeKeys: async (token, keys) => {
+        const out: ProbeAnswer[] = []
+        for (const batch of probeBatches(keys)) {
+            let reply: Uint8Array
+            try {
+                reply = await raw('sync_folder_pull_probe_keys', token, encodeProbeKeys(batch))
+            } catch (error) {
+                // No key rule 1 admits draws a bad request (N13), so one is the page's own fault.
+                throw error instanceof SyncNativeError && error.code === 'bad-request' ? new SyncNativeError('internal') : error
+            }
+            out.push(...decodeProbe(reply, batch.length))
+        }
+        return out
+    },
 }
 
 export function toBase64(bytes: Uint8Array): string {

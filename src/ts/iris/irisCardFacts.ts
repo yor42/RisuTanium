@@ -10,6 +10,7 @@ import type { JsonValue } from '../storage/blockFrame'
 import type { IrisAnyProposal } from './irisProposal'
 import { isListProposal } from './irisListKind'
 import { isScriptProposal } from './irisScriptKind'
+import type { IrisOwnedProposal } from './irisOwnedKind'
 
 type Json = JsonValue
 
@@ -55,9 +56,36 @@ export function beforeFactsOf(p: IrisAnyProposal): Json {
     }
 }
 
+/**
+ * The facts of an owned suggestion (the settings, a persona, a module or a preset) as plain JSON: whom it is about and, per
+ * change, what the stored value was (a scalar's `had` and value, a module's on state, a persona field's text, a list's target rows).
+ */
+export function ownedBeforeFacts(p: IrisOwnedProposal): Json {
+    const owner: Json = p.owner.k === 'settings' ? { k: 'settings' } : { k: p.owner.k, id: p.owner.id }
+    return {
+        k: 'owned',
+        owner,
+        fields: p.changes.map((change): Json => {
+            switch (change.kind) {
+                case 'scalar': return { path: change.path, had: change.before.had, before: change.before.had ? change.before.value : null }
+                case 'module': return { path: change.path, id: change.id, on: change.before }
+                case 'persona': return { path: change.path, had: true, before: change.before }
+                case 'field': return { path: change.path, had: change.before.had, before: change.before.had ? change.before.value : null }
+                case 'list': return beforeFactsOf(change.proposal)
+                case 'template': return { path: 'presetPromptTemplate', before: [...change.before] }
+            }
+        }),
+    }
+}
+
 /** The SHA-256 hex of the canonical JSON of the proposal's before facts. */
 export function fpOf(p: IrisAnyProposal): string {
     return factsFingerprint(beforeFactsOf(p))
+}
+
+/** The SHA-256 hex of the canonical JSON of an owned suggestion's before facts. */
+export function ownedFpOf(p: IrisOwnedProposal): string {
+    return factsFingerprint(ownedBeforeFacts(p))
 }
 
 function factsFingerprint(facts: Json): string {

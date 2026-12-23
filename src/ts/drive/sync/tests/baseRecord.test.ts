@@ -5,8 +5,8 @@
  * checked against the layout `base_read` writes. Synthetic data only.
  */
 import { describe, expect, test } from 'vitest'
-import { readBase, tableUsable } from '../baseRecord'
-import { decodeBaseRead, SyncNativeError } from '../syncNative'
+import { baseReadOf, pullBeginRefusal, readBase, tableUsable, type BaseRead, type PendingSummary } from '../baseRecord'
+import { decodeBaseRead, SyncNativeError, type PullBeginBody } from '../syncNative'
 import { FakeSyncNative } from './syncNativeFake'
 
 const FOLDER = 'f'.repeat(26)
@@ -101,5 +101,104 @@ describe('S3b base_read wire layout', () => {
         expect(decodeBaseRead(Uint8Array.of(2, 0, 0, 0, 0)).status).toBe('damaged')
         expect(() => decodeBaseRead(Uint8Array.of(0, 9, 0, 0, 0, 1))).toThrow()
         expect(() => decodeBaseRead(Uint8Array.of(7, 0, 0, 0, 0))).toThrow()
+    })
+})
+
+const pullBody = (target = 't'): PullBeginBody => ({
+    snapId: snap(target),
+    target: { state: 'st-t', manifestOid: 'm-t' },
+    pre: {
+        state: 'st-a', manifestOid: 'm-a', baseSeq: 4, sides: { 'side.iris': 'oid-1', 'side.search': 'unreadable' },
+        omitted: [{ kind: 'asset', ref: 'assets/a.png', oid: 'oid-2' }, { kind: 'inlay', ref: 'i1.png', oid: null }],
+    },
+})
+
+describe('S4a-RECORD (page half): the pull members of the pending record (N14; guard, killed by MA31 on the Rust side)', () => {
+    test('a pull pending read back through readBase carries every member exactly as pull_begin and pull_add_replacing wrote it', async () => {
+        const { native, token } = await opened()
+        await native.pullBegin(token, pullBody())
+        await native.pullAddReplacing(token, { ref: 'assets/x.png', kind: 'asset', preOid: null, targetOid: 'oid-3' })
+        const read = await readBase(native, token)
+        expect(read).toMatchObject({ kind: 'ok', record: { pending: {
+            kind: 'pull', snapId: snap('t'), packs: [], choice: null, tableGen: null,
+            target: { state: 'st-t', manifestOid: 'm-t' }, pre: pullBody().pre,
+            replacing: [{ ref: 'assets/x.png', kind: 'asset', preOid: null, targetOid: 'oid-3' }],
+            committing: false, landed: false, sideStarted: false,
+        } } })
+    })
+
+    test('a push pending holds no pull member', async () => {
+        const { native, token } = await opened()
+        await native.pushBegin(token, snap('b'))
+        const read = await readBase(native, token)
+        expect(read).toMatchObject({ kind: 'ok', record: { pending: { kind: 'push', target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: false } } })
+    })
+
+    test('a pull member that is not the shape Rust writes makes the record damaged, never half-trusted', () => {
+        const good = { kind: 'pull', snapId: snap('t'), packs: [], target: { state: 's', manifestOid: 'm' }, pre: pullBody().pre, replacing: [], committing: false, landed: false, sideStarted: false }
+        const damaged = (change: Record<string, unknown>): BaseRead => baseReadOf({
+            status: 'ok', table: new Uint8Array(0),
+            summary: { v: 1, folderId: FOLDER, base: null, pending: { ...good, ...change }, verifyFailed: [], table: 'none' },
+        })
+        expect(damaged({})).toMatchObject({ kind: 'ok' })
+        for (const change of [
+            { target: { state: 's' } },
+            { target: 'x' },
+            { pre: { ...pullBody().pre, baseSeq: -1 } },
+            { pre: { ...pullBody().pre, sides: { a: 1 } } },
+            { pre: { ...pullBody().pre, omitted: [{ kind: 'unit', ref: 'r', oid: null }] } },
+            { pre: { ...pullBody().pre, omitted: [{ kind: 'asset', ref: 'r', oid: 5 }] } },
+            { replacing: {} },
+            { replacing: [{ ref: 'r', kind: 'asset', preOid: null }] },
+            { replacing: [{ ref: 'r', kind: 'nope', preOid: null, targetOid: 't' }] },
+            { committing: 'no' },
+            { landed: 1 },
+            { sideStarted: null },
+        ]) {
+            expect(damaged(change), JSON.stringify(change)).toEqual({ kind: 'damaged' })
+        }
+    })
+})
+
+describe('T1 pullBeginRefusal: one classifier for N1, driven by the same cases as Rust (guard; MA83a-e)', () => {
+    const rootIds = new Set([snap('s'), snap('t')])
+    const pending = (change: Partial<PendingSummary>): PendingSummary => ({
+        kind: 'push', snapId: snap('s'), packs: [], startedAt: 1, choice: null, tableGen: null, tableCheck: null, baseState: null,
+        target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: false, ...change,
+    })
+    const record = (value: PendingSummary | null, verifyFailed: string[] = []): BaseRead => ({
+        kind: 'ok', table: 'none', tableBytes: new Uint8Array(0), record: { folderId: FOLDER, base: null, pending: value, verifyFailed },
+    })
+    const quiet = { newer: false, rootIds }
+
+    test('(a) a newer view stops newer, over a missing record and over an ok one', () => {
+        expect(pullBeginRefusal({ kind: 'missing' }, { newer: true, rootIds })).toBe('newer')
+        expect(pullBeginRefusal(record(null), { newer: true, rootIds })).toBe('newer')
+    })
+
+    test('(b) a damaged record stops base-damaged, before a newer view is looked at', () => {
+        expect(pullBeginRefusal({ kind: 'damaged' }, quiet)).toBe('base-damaged')
+        expect(pullBeginRefusal({ kind: 'damaged' }, { newer: true, rootIds })).toBe('base-damaged')
+    })
+
+    test('(c) a pull pending stops pull-pending, whatever else the record holds', () => {
+        expect(pullBeginRefusal(record(pending({ kind: 'pull' })), quiet)).toBe('pull-pending')
+        expect(pullBeginRefusal(record(pending({ kind: 'pull', choice: { kind: 'keep' } })), quiet)).toBe('pull-pending')
+    })
+
+    test('(d) a push pending with a choice stops needs-choice, whether or not its root is in the view', () => {
+        expect(pullBeginRefusal(record(pending({ choice: { kind: 'keep' } })), quiet)).toBe('needs-choice')
+        expect(pullBeginRefusal(record(pending({ snapId: snap('z'), choice: { kind: 'keep' } })), quiet)).toBe('needs-choice')
+    })
+
+    test('(e) a push pending whose root is in the view and has not failed verification stops order; an absent or verify-failed root goes on', () => {
+        expect(pullBeginRefusal(record(pending({})), quiet)).toBe('order')
+        expect(pullBeginRefusal(record(pending({ snapId: snap('z') })), quiet)).toBeNull()
+        expect(pullBeginRefusal(record(pending({}), [snap('s')]), quiet)).toBeNull()
+    })
+
+    test('no record and no pending go on', () => {
+        expect(pullBeginRefusal({ kind: 'missing' }, quiet)).toBeNull()
+        expect(pullBeginRefusal(record(null), quiet)).toBeNull()
     })
 })

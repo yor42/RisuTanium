@@ -108,6 +108,19 @@ const rows: Row[] = [
         rule: rule(),
         expected: 'Hello',
     },
+    {
+        name: 'a JSON split over two data lines (LF)',
+        body: 'data: {"choices":[{"index":0,\ndata: "delta":{"content":"X"}}]}\n\n' + content('Y') + DONE,
+        rule: rule(),
+        expected: 'XY',
+    },
+    {
+        name: 'a JSON split over two data lines (CRLF)',
+        body: ('data: {"choices":[{"index":0,\ndata: "delta":{"content":"X"}}]}\n\n' + content('Y') + DONE).replace(/\n/g, '\r\n'),
+        rule: rule(),
+        expected: 'XY',
+    },
+    { name: 'bare CR line ends', body: (content('A') + content('B') + usageEvent + DONE).replace(/\n/g, '\r'), rule: rule(), expected: 'AB' },
 ]
 
 /** Feeds `parts` to the transform as separate reads while draining its readable, and returns the last emission. */

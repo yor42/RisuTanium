@@ -16,6 +16,11 @@ export interface RunnerHooks {
     bootId: string
     state: RunnerState
     reason: string
+    /**
+     * True only while the auth check is waiting for an enrol: set when the key source is set, cleared when a boot starts. A
+     * supervisor enrols only a page that shows true, because a page that is merely loading cannot answer an enrol.
+     */
+    awaitingCode: boolean
     /** The types of the prompts waiting with no safe answer. */
     prompts: string[]
     /** The last 20 notices and native alerts the page acknowledged unread. */
@@ -58,6 +63,8 @@ let keySource: (() => Promise<JsonWebKey>) | null = null
 let keySourceWaiters: Array<() => void> = []
 let enrolWaiters: Array<() => void> = []
 let enrolled = false
+/** Mirrors `RunnerHooks.awaitingCode` for a key source set before the hooks exist. */
+let awaitingCode = false
 let bootStartedAt = 0
 let watchdogTimer: ReturnType<typeof setTimeout> | undefined
 /** Set when the watchdog ended this page life's boot: nothing later may change the state. */
@@ -149,6 +156,12 @@ function bootBound(): number {
 }
 
 function startBoot(): void {
+    // The only place `awaitingCode` is cleared, before the early returns: every path that starts a boot (a known key, a 200
+    // enrol, `setRunnerState('booting')`) reads false afterwards, whether or not the boot itself is allowed to start.
+    awaitingCode = false
+    if (hooks !== null) {
+        hooks.awaitingCode = false
+    }
     if (hooks === null || watchdogBlocked || hooks.state === 'booting' || hooks.state === 'running') {
         return
     }
@@ -189,6 +202,10 @@ export function noteRunnerBootComplete(): boolean {
 /** The supervisor's key: the public key the enrol request registers. Set by the storage that owns the page's key pair. */
 export function setRunnerKeySource(source: () => Promise<JsonWebKey>): void {
     keySource = source
+    awaitingCode = true
+    if (hooks !== null) {
+        hooks.awaitingCode = true
+    }
     const waiters = keySourceWaiters
     keySourceWaiters = []
     for (const resolve of waiters) {
@@ -307,6 +324,7 @@ export function installRunnerHooks(options: RunnerHookDeps): RunnerHooks {
         bootId: globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
         state: 'enrolling',
         reason: '',
+        awaitingCode,
         prompts: [],
         notices,
     }

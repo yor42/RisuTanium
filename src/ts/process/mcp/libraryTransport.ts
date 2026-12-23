@@ -3,10 +3,10 @@
  * client makes passes through here: the client never holds a slot value, the transport attaches slot headers
  * itself, pins every URL to one origin, and owns the abort controllers of its requests. `close()` is terminal.
  *
- * The private-network and redirect rules are enforced by the native side only; this module refuses to send
- * outside the app because nothing else would enforce them there.
+ * The private-network and redirect rules are enforced by the native side only, or on a Node-served page by the page's
+ * own server; this module refuses to send anywhere else because nothing else would enforce them there.
  */
-import { libraryNativeFetch, NativeDestinationError } from "../../network/untrustedFetch"
+import { libraryNativeFetch, NativeDestinationError, nodeLibraryAvailable } from "../../network/untrustedFetch"
 import { getAllowPrivate } from "../../network/privateNetworkConsent"
 import { hasServerLanConsent } from "../../network/mcpServerNetworkConsent"
 import { basicCredentials } from "./library/mcpOAuthFlow"
@@ -135,8 +135,11 @@ export function createLibraryTransport(spec: TransportSpec, seams: TransportSeam
         if (closed) {
             return refuse('closed', 'MCP server connection is closed')
         }
-        if (!(seams.isTauri ?? platformIsTauri)) {
+        if (!(seams.isTauri ?? platformIsTauri) && !(await nodeLibraryAvailable())) {
             return refuse('network', 'Workspace servers work only in the app')
+        }
+        if (closed) {
+            return refuse('closed', 'MCP server connection is closed')
         }
 
         let parsed: URL

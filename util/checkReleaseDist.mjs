@@ -6,7 +6,7 @@
 // appear in every map even when the measurement branch is folded out of the shipped code. The fault-switch markers are
 // also scanned in .map files: no source file except the flag module holds them, so a map that carries one means the
 // flag module was bundled. `--fault-only` scans the fault-switch markers alone, which is the check for an unminified
-// debug build whose measurement text survives in comments.
+// debug build whose measurement text survives in comments. The override markers are scanned in every mode and every file kind.
 // Exit codes: 0 clean, 1 marker found, 2 missing directory, nothing to scan or an unknown option.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
@@ -14,6 +14,10 @@ import { extname, join } from 'node:path'
 const MEASURE_MARKERS = ['__risuPutBackMeasure', 'risu-measure-putback', 'risu-measure-tripwire', 'risu-measure-import', '__risuSweepDryRun', '__risuGcNow', '__risuCommitMeter', 'risu-measure-commit', '__risuImportPhases', '__risuChatPhases', '__risuImportBench', 'risu-measure-copy', 'writeSyncMs=', 'writeList=', 'stubEncodeMs=', 'rangeWallMs=', 'writeVia=', ' encodeMs=', ' closeMs=', 'stubAhead=', 'stubHeldMax=', 'appendSynced=', 'gcMarkMs=', 'risu-measure-export-readahead', 'risu-measure-export-holdnet', ' netHeld=', ' netTicks=', ' netTickMs=', ' residentsAtStart=', 'rangeMaxInFlight=', '__risuSavePassMeter', 'risu-measure-savepass', 'risu-measure-yield-mode', '__risuYieldGapMeter', 'yieldWaitMaxMs', 'commitBuildMs', 'peekMarks', 'splitCarriedMs', 'splitModuleReadMs', 'splitFinishShardsMs', 'splitUnitCost', 'netFound', 'ticksCommitted', 'unattributed', 'dueAfterRead', 'unsavableAbsent', 'verdictClean', 'slotMissing', 'decisionMs', 'slotPassMs', 'slotTimings', 'lockWaitMs', 'judgeMs', 'checksMs', 'unheldMs', 'stubsMs', 'unsavableMs', 'residentsMs', 'scanMs', 'pruneMs', 'findMs', 'verdictMs', 'primitiveMs', 'movedMs', 'verdictShadow', 'shadowTripwireMs', 'shadowTripwire', 'shadowTally', 'shadowSlots', 'shadowHits', 'shadowMisses', 'shadowRefused', 'shadowClears', 'shadowTripwireRuns', 'shadowDisagreements', 'dueAfterYield', 'dbChanged', 'spanAMs', 'yieldMs', 'spanBMs', '__risuNetSignals', 'signalSlots', 'signalAcks', 'signalGlobals', 'winMsgForeign', 'tagOverwritten', 'partGlobal', 'partFirst', 'watchRefused', 'residentsDelta', 'dirtyRun', '__risuSaveRequestProbe', 'stubColdRootsMs=', 'stubLoopMs=', 'legacyCollectMs=', 'moduleSnapshotMs=', 'moduleSnapshotCount=', 'risu-measure-export-module-reads', 'risu-measure-export-pack', 'stubPackWaitMs=', 'stubPackDrainMs=', 'stubPackFallbacks=', 'stubPackHeldMax=', 'risu-measure-store2-batch', 'store2BatchCalls=', 'store2BatchFallbackKeys=', 'store2BatchMs=', 'store2BatchOffCalls=', 'risu-measure-native-workers', 'risu-measure-native-identity', 'risu-measure-native-check', 'native stage w', 'native stage totals', 'risu-measure-native-layout', 'risu-measure-native-sync', 'risu-measure-native-temp', 'native measure knobs', 'native measure knob invalid', 'noFileSync', 'tempSubdir', 'risu-measure-native-export', 'risu-measure-native-rtb', '__risuScriptMeasure', '__risuStageBench', '__risuLuaMem', 'measure_restore_log_write', 'restore-timing.jsonl', 'restore-profile.json']
 // The key and the text come from src/ts/process/moduleFaultFlag.ts; a test pins that they match.
 const FAULT_MARKERS = ['risu-fault-module-load', 'module fault switch', 'moduleFaultFlag.ts']
+// The Node schedule override: its key and its module name. Only the override module holds them; a reader's dynamic import
+// names the module without an extension, so a bundle that holds either marker has the override compiled in. Scanned in
+// executable files and in maps, in both modes.
+const OVERRIDE_MARKERS = ['risu-dev-node-schedules', 'nodeDevOverride.ts']
 const EXECUTABLE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.html', '.css'])
 const MAP_EXTENSION = '.map'
 
@@ -67,7 +71,7 @@ let hits = 0
 for (const file of files) {
     const text = readFileSync(file, 'utf8')
     const isMap = extname(file).toLowerCase() === MAP_EXTENSION
-    const markers = isMap || faultOnly ? FAULT_MARKERS : [...MEASURE_MARKERS, ...FAULT_MARKERS]
+    const markers = isMap || faultOnly ? [...FAULT_MARKERS, ...OVERRIDE_MARKERS] : [...MEASURE_MARKERS, ...FAULT_MARKERS, ...OVERRIDE_MARKERS]
     for (const marker of markers) {
         if (text.includes(marker)) {
             console.log(`${file}: ${marker}`)

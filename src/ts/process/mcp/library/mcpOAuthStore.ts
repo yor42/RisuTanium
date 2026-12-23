@@ -10,7 +10,7 @@ import {
     oauthWriteRefusal, writeOAuthSlotValue, writeServerRecord,
     type ModelRefusalReason, type ModelResult, type OAuthBinding, type OAuthSlotUse, type OAuthValues,
 } from './mcpServerModel.svelte'
-import { readServerList, vaultCarriers, type McpServerRecord } from './mcpServerRecord'
+import { oauthBoundShape, readServerList, vaultCarriers, type McpServerRecord } from './mcpServerRecord'
 
 /**
  * The one owner of a library server's OAuth state at run time. The access token lives here, in memory, per entry; the
@@ -92,18 +92,11 @@ function liveShape(entryId: string): LiveShape | null {
 
 /**
  * The live binding when the record may use OAuth right now, else null. Synchronous: the record is readable, not shared,
- * `http`, holds no user header or bearer slot (such a server has its own key), and its `oauth.url` equals both its
- * `http.url` and `boundUrl`, the address the caller built its transport for.
+ * has the `oauthBoundShape`, and its `oauth.url` equals `boundUrl`, the address the caller built its transport for.
  */
 export function liveCheck(entryId: string, boundUrl: string): OAuthBinding | null {
     const shape = liveShape(entryId)
-    if (shape === null || shape.record.http === undefined) {
-        return null
-    }
-    if ((shape.record.secrets ?? []).some(slot => slot.use === 'header' || slot.use === 'bearer')) {
-        return null
-    }
-    if (shape.binding.url !== shape.record.http.url || shape.binding.url !== boundUrl) {
+    if (shape === null || !oauthBoundShape(shape.record) || shape.binding.url !== boundUrl) {
         return null
     }
     return shape.binding

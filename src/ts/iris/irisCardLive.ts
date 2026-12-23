@@ -11,9 +11,10 @@ import { canonicalJson } from '../storage/store2/format/canonicalJson'
 import { DBState, selIdState } from '../stores.svelte'
 import { listable, type Slot } from '../process/mcp/appdata/appDataAdmit'
 import { getSavedConversation } from '../process/utility/conversations/conversationStore'
-import { IRIS_CARDS_KEY, IRIS_CREATE_TOOL, IRIS_LIFECYCLE_TOOLS, readIrisCardShapes, type PendingIrisItem } from '../process/utility/conversations/irisCards'
+import { IRIS_CARDS_KEY, IRIS_CREATE_TOOL, IRIS_LIFECYCLE_TOOLS, IRIS_MODULE_TOOLS, IRIS_OWNED_TOOLS, IRIS_PRESET_TOOLS, IRIS_SETTINGS_TOOL, readIrisCardShapes, type PendingIrisItem } from '../process/utility/conversations/irisCards'
 import { isHiddenSystemCharacter } from '../hiddenCharacters'
-import { fpOf, LIFECYCLE_FP } from './irisCardFacts'
+import { fpOf, LIFECYCLE_FP, ownedFpOf } from './irisCardFacts'
+import type { IrisOwnedFact, IrisOwnedProposal } from './irisOwnedKind'
 import type { IrisAnyProposal } from './irisProposal'
 import type { IrisListName } from './irisListKind'
 import type { ParsedCreate } from './irisLifecycleProposal'
@@ -27,6 +28,8 @@ export type IrisCardRead =
     | { kind: 'live', proposal: IrisAnyProposal, item: PendingIrisItem }
     | { kind: 'live-create', fields: ParsedCreate, item: PendingIrisItem }
     | { kind: 'live-delete', facts: DeleteFacts, selected: boolean, item: PendingIrisItem }
+    /** `openable` is false for a module card whose module no selected character attaches; `privateOpen` marks the case that the selected one is private. */
+    | { kind: 'live-owned', proposal: IrisOwnedProposal, item: PendingIrisItem, facts: readonly IrisOwnedFact[], openable: boolean, privateOpen?: true }
 
 /** What a delete card shows about the character it would move to the trash, read at each read. */
 export type DeleteFacts = { name: string, chats: number, assets: number }
@@ -45,6 +48,8 @@ const LISTS: Record<string, IrisListName> = {
 
 /** One live proposal per content key; only `live` results are cached. */
 const cache = new Map<string, IrisAnyProposal>()
+/** One live owned proposal per content key, under the same rule. */
+const ownedCache = new Map<string, IrisOwnedProposal>()
 const keyOfItem = new WeakMap<object, string>()
 
 function plain(value: unknown): unknown {
@@ -80,25 +85,29 @@ function cacheKey(conversationId: string, turnId: string, n: number, item: objec
 /** Drops the cached proposals of one item (it was decided), or of every item of a turn, or of a whole conversation. */
 export function evictIrisCards(conversationId: string, turnId?: string, n?: number): void {
     const prefix = turnId === undefined ? `${conversationId}|` : n === undefined ? `${conversationId}|${turnId}|` : `${conversationId}|${turnId}|${n}|`
-    for (const key of [...cache.keys()]) {
-        if (key.startsWith(prefix)) {
-            cache.delete(key)
+    for (const held of [cache, ownedCache]) {
+        for (const key of [...held.keys()]) {
+            if (key.startsWith(prefix)) {
+                held.delete(key)
+            }
         }
     }
 }
 
 /** Drops the entries of conversations that are no longer saved, so a deleted conversation leaves nothing cached. */
 function pruneDeleted(): void {
-    for (const key of [...cache.keys()]) {
-        if (getSavedConversation(key.slice(0, key.indexOf('|'))) === undefined) {
-            cache.delete(key)
+    for (const held of [cache, ownedCache]) {
+        for (const key of [...held.keys()]) {
+            if (getSavedConversation(key.slice(0, key.indexOf('|'))) === undefined) {
+                held.delete(key)
+            }
         }
     }
 }
 
 /** Whether a proposal is in the cache; for tests. */
 export function irisCardCacheSize(): number {
-    return cache.size
+    return cache.size + ownedCache.size
 }
 
 /** Classifies the character a card names: gone (none, trashed, a twin or a group), a store2 stub, or resident; and whether it is the selected one. */
@@ -201,6 +210,92 @@ async function readLifecycleCard(conversationId: string, turnId: string, n: numb
     return read
 }
 
+type OwnedBuilt = { ok: true, proposal: IrisOwnedProposal, facts: readonly IrisOwnedFact[] } | { ok: false, reason: 'unusable' | 'changed' | 'stub' }
+
+/**
+ * Runs the owned tool's parse (a refusal is `unusable`) and snapshot (a refusal is `changed`, except a persona, module or preset
+ * no single entry holds, which is `unusable`, and a module that is a store2 stub, which is `stub`) of the stored arguments
+ * against the live settings, persona, module or preset.
+ */
+async function rebuildOwned(item: PendingIrisItem): Promise<OwnedBuilt> {
+    const args = plain(item.args) as JsonObject
+    if (IRIS_MODULE_TOOLS.includes(item.tool)) {
+        const module = await import('./irisModuleProposal')
+        const built = module.rebuildModuleCard(item, args)
+        return built.ok === true ? { ok: true, proposal: built.proposal, facts: [] } : { ok: false, reason: built.reason }
+    }
+    if (IRIS_PRESET_TOOLS.includes(item.tool)) {
+        const preset = await import('./irisPresetProposal')
+        const built = preset.rebuildPresetCard(item, args)
+        return built.ok === true ? { ok: true, proposal: built.proposal, facts: [] } : { ok: false, reason: built.reason }
+    }
+    if (item.tool === IRIS_SETTINGS_TOOL) {
+        if (item.target.k !== 'settings') {
+            return { ok: false, reason: 'unusable' }
+        }
+        const settings = await import('./irisSettingsProposal')
+        const parsed = settings.parseSettingsArgs(args)
+        if (!parsed.ok) {
+            return { ok: false, reason: 'unusable' }
+        }
+        const snapshot = settings.snapshotSettings(parsed.parsed)
+        return snapshot.ok ? { ok: true, proposal: snapshot.proposal, facts: settings.settingsFacts(snapshot.proposal) } : { ok: false, reason: 'changed' }
+    }
+    if (item.target.k !== 'persona') {
+        return { ok: false, reason: 'unusable' }
+    }
+    const persona = await import('./irisPersonaProposal')
+    const parsed = persona.parsePersonaArgs(args)
+    if (!parsed.ok) {
+        return { ok: false, reason: 'unusable' }
+    }
+    const snapshot = persona.snapshotPersona(item.target.id, parsed.parsed)
+    if (snapshot.ok === true) {
+        return { ok: true, proposal: snapshot.proposal, facts: [] }
+    }
+    return { ok: false, reason: snapshot.gone ? 'unusable' : 'changed' }
+}
+
+/**
+ * The state of a pending owned item (the settings or one persona), dispatched before the target is classified as a character.
+ * The proposal is cached by content so a card keeps the object its row is keyed by; a hit is served only when a fresh rebuild
+ * still gives the stored fingerprint. The facts are read again at each read.
+ */
+async function readOwnedCard(conversationId: string, turnId: string, n: number, item: PendingIrisItem, raw: object): Promise<IrisCardRead> {
+    const key = cacheKey(conversationId, turnId, n, raw)
+    const fresh = await rebuildOwned(item)
+    if (fresh.ok === false) {
+        ownedCache.delete(key)
+        return fresh.reason === 'stub' ? { kind: 'not-resident' } : { kind: fresh.reason }
+    }
+    if (ownedFpOf(fresh.proposal) !== item.fp) {
+        ownedCache.delete(key)
+        return { kind: 'changed' }
+    }
+    // The stored item may have been decided or replaced during the awaits above: a stale read is not served.
+    const current = storedItem(conversationId, turnId, n)
+    if (current === undefined || cacheKey(conversationId, turnId, n, current) !== key) {
+        return { kind: 'absent' }
+    }
+    const open = await openStateOf(item)
+    const held = ownedCache.get(key)
+    if (held !== undefined) {
+        return { kind: 'live-owned', proposal: held, item, facts: fresh.facts, openable: open === 'open', ...(open === 'private' ? { privateOpen: true as const } : {}) }
+    }
+    ownedCache.set(key, fresh.proposal)
+    return { kind: 'live-owned', proposal: fresh.proposal, item, facts: fresh.facts, openable: open === 'open', ...(open === 'private' ? { privateOpen: true as const } : {}) }
+}
+
+/** Whether a module card's module is open for a write now (`open` for every other kind of card, which has no such rule). */
+async function openStateOf(item: PendingIrisItem): Promise<'open' | 'private' | 'closed'> {
+    if (item.target.k !== 'module') {
+        return 'open'
+    }
+    const { moduleHolderOf, moduleOpenState } = await import('./irisModuleProposal')
+    const holder = moduleHolderOf(item.target.id)
+    return holder.kind === 'resident' ? moduleOpenState(holder.module) : 'closed'
+}
+
 /**
  * The state of the pending item `n` of a stored turn. A card that is not a pending item reads `unknown` (an item this build
  * cannot read) or `absent` (anything else). Only `live` carries a proposal, and that same object is what Apply applies.
@@ -223,6 +318,9 @@ export async function readIrisCard(conversationId: string, turnId: string, n: nu
     const item = shape.item
     if (IRIS_LIFECYCLE_TOOLS.includes(item.tool)) {
         return await readLifecycleCard(conversationId, turnId, n, item, raw)
+    }
+    if (IRIS_OWNED_TOOLS.includes(item.tool)) {
+        return await readOwnedCard(conversationId, turnId, n, item, raw)
     }
     if (item.target.k !== 'character') {
         return { kind: 'unknown' }

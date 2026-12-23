@@ -10,13 +10,14 @@ import type { JsonObject } from '../storage/blockFrame'
 import type { character, loreBook } from '../storage/database.svelte'
 import type { TrashBySlotResult, TrashedBatch, TrashReport } from '../characters'
 import { getSavedConversation, writeIrisCardOutcome } from '../process/utility/conversations/conversationStore'
-import { decidedItem, IRIS_CREATE_TOOL, IRIS_LIFECYCLE_TOOLS, readIrisCardShapes, type IrisDecision, type PendingIrisItem } from '../process/utility/conversations/irisCards'
+import { decidedItem, IRIS_CREATE_TOOL, IRIS_LIFECYCLE_TOOLS, IRIS_OWNED_TOOLS, readIrisCardShapes, type IrisDecision, type PendingIrisItem } from '../process/utility/conversations/irisCards'
 import { utilityRunLive } from '../process/utility/utilityRuns.svelte'
 import type { IrisApplyDeps, IrisApplyOutcome } from './irisApply'
 import { LIFECYCLE_FP } from './irisCardFacts'
 import { deletableHolderOf, evictIrisCards, holderOf, readIrisCard, storedItemJson } from './irisCardLive'
 import type { IrisLoreValues } from './irisListKind'
 import type { parseCreateArgs, parseDeleteArgs } from './irisLifecycleProposal'
+import type { OwnedOps } from './irisOwnedApply'
 
 export type HybridApplyResult =
     | { kind: 'ignored' }
@@ -28,12 +29,18 @@ export interface LifecycleOps {
     trashCharacterBySlot: (slot: character, commit: () => boolean, report?: TrashReport) => TrashBySlotResult
     createCharacterFrom: (fields: { name: string, desc: string, firstMessage: string, lore: loreBook[] }, commit: (chaId: string) => boolean) => string | null
     postTrashUndo: (batch: TrashedBatch) => void
+    postCreatedUndo: (chaId: string) => void
     irisLoreEntryOf: (values: IrisLoreValues, id: string) => loreBook
     parseCreateArgs: typeof parseCreateArgs
     parseDeleteArgs: typeof parseDeleteArgs
 }
 
-export type HybridCardDeps = Partial<IrisApplyDeps> & { requestSave?: () => void, now?: () => number, lifecycle?: { load?: () => Promise<LifecycleOps> } }
+export type HybridCardDeps = Partial<IrisApplyDeps> & {
+    requestSave?: () => void
+    now?: () => number
+    lifecycle?: { load?: () => Promise<LifecycleOps> }
+    owned?: { load?: () => Promise<OwnedOps> }
+}
 
 /** The cards whose Apply is in flight, by `conversationId|turnId|n`; a second tap on one does nothing. */
 const applying = new Set<string>()
@@ -93,6 +100,7 @@ async function loadLifecycleOps(): Promise<LifecycleOps> {
         trashCharacterBySlot: characters.trashCharacterBySlot,
         createCharacterFrom: characters.createCharacterFrom,
         postTrashUndo: undo.postTrashUndo,
+        postCreatedUndo: undo.postCreatedUndo,
         irisLoreEntryOf: plan.irisLoreEntryOf,
         parseCreateArgs: parse.parseCreateArgs,
         parseDeleteArgs: parse.parseDeleteArgs,
@@ -125,7 +133,16 @@ async function applyLifecycle(conversationId: string, turnId: string, pending: P
             const { name, desc, firstMessage, lore } = parsed.parsed
             const rows = lore.map((values) => ops.irisLoreEntryOf(values, uuidv4()))
             const created = ops.createCharacterFrom({ name, desc, firstMessage, lore: rows }, (chaId) => decide(conversationId, turnId, pending, 'applied', expected, deps, { created: chaId }))
-            return created === null ? { kind: 'ignored' } : { kind: 'decided', decision: 'applied', outcome: null }
+            if (created === null) {
+                return { kind: 'ignored' }
+            }
+            // After the outcome write and the library push: a failing toast leaves the card decided with no Undo.
+            try {
+                ops.postCreatedUndo(created)
+            } catch (error) {
+                console.error('Iris: The Undo of a new character could not be posted:', error)
+            }
+            return { kind: 'decided', decision: 'applied', outcome: null }
         }
         if (pending.target.k !== 'character' || !ops.parseDeleteArgs(args).ok) {
             return decide(conversationId, turnId, pending, 'unusable', expected, deps) ? { kind: 'decided', decision: 'unusable', outcome: null } : { kind: 'ignored' }
@@ -151,6 +168,42 @@ async function applyLifecycle(conversationId: string, turnId: string, pending: P
 }
 
 /**
+ * Applies an owned card (the settings, one persona, one module or one preset). The card is rebuilt first and only a `live-owned`
+ * one is applied, as that same object; an `unusable` one settles `unusable`, a module that is not resident answers `not-open`,
+ * any other read leaves it pending. The `applying` key is taken before the
+ * first await, and `isLive` re-checks the key, the run and the stored item in the synchronous block before the first write.
+ */
+async function applyOwned(conversationId: string, turnId: string, pending: PendingIrisItem, expected: string, deps?: HybridCardDeps): Promise<HybridApplyResult> {
+    const key = keyOf(conversationId, turnId, pending.n)
+    applying.add(key)
+    const isLive = (): boolean => applying.has(key) && !utilityRunLive(conversationId) && storedItemJson(conversationId, turnId, pending.n) === expected
+    try {
+        const read = await readIrisCard(conversationId, turnId, pending.n)
+        if (read.kind === 'unusable') {
+            return decide(conversationId, turnId, pending, 'unusable', expected, deps) ? { kind: 'decided', decision: 'unusable', outcome: null } : { kind: 'ignored' }
+        }
+        if (read.kind === 'not-resident') {
+            return { kind: 'not-open' }
+        }
+        if (read.kind !== 'live-owned') {
+            return { kind: 'ignored' }
+        }
+        const { applyOwnedCard } = await import('./irisOwnedApply')
+        return await applyOwnedCard(read.proposal, {
+            isLive,
+            decide: (decision) => decide(conversationId, turnId, pending, decision, expected, deps),
+            load: deps?.owned?.load,
+            loadService: deps?.loadService,
+        })
+    } catch (error) {
+        console.error('Iris: A suggestion could not be applied:', error)
+        return { kind: 'ignored' }
+    } finally {
+        applying.delete(key)
+    }
+}
+
+/**
  * Applies card `n` of a stored turn after the person's tap. Refused as a no-op while this card's Apply is in flight, while a
  * run of the conversation is live, or when the item is not pending. The target is classified first: a gone, trashed, twin or
  * group target settles `unusable`; a holder that is not the selected character answers `not-open` and the card stays pending.
@@ -169,6 +222,9 @@ export async function applyHybridCard(conversationId: string, turnId: string, n:
     }
     if (IRIS_LIFECYCLE_TOOLS.includes(pending.tool)) {
         return await applyLifecycle(conversationId, turnId, pending, expected, deps)
+    }
+    if (IRIS_OWNED_TOOLS.includes(pending.tool)) {
+        return await applyOwned(conversationId, turnId, pending, expected, deps)
     }
     if (pending.target.k !== 'character') {
         return { kind: 'ignored' }

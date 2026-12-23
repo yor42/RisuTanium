@@ -110,12 +110,12 @@ extern "system" {
 }
 
 #[cfg(unix)]
-fn free_bytes_of(path: &Path) -> Option<u64> {
+pub(crate) fn free_bytes_of(path: &Path) -> Option<u64> {
     crate::free_space::available_bytes(path).ok()
 }
 
 #[cfg(windows)]
-fn free_bytes_of(path: &Path) -> Option<u64> {
+pub(crate) fn free_bytes_of(path: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut available: u64 = 0;

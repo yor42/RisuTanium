@@ -1,8 +1,8 @@
 // @vitest-environment node
 /**
- * The real server as a child process receiving SIGTERM and SIGINT: it releases
- * only a lock that carries its own nonce, and always exits with 128 + signal
- * number (143, 130). POSIX only: on Windows `kill` is TerminateProcess, so no
+ * The real server as a child process receiving SIGTERM, SIGINT and SIGHUP: it
+ * releases only a lock that carries its own nonce, and always exits with 128 +
+ * signal number (143, 130, 129). POSIX only: on Windows `kill` is TerminateProcess, so no
  * handler runs and the rows could not observe the code. Each row is a new rule
  * proven by a mutant (no release on a signal, a foreign lock released, a handler
  * that does not exit); the base has no handler.
@@ -52,6 +52,15 @@ describe.skipIf(process.platform === 'win32')('T1-10. signals release the lease 
         const lock = join(fixture.saveDir, '__schedule.lock')
         await fixture.halt('SIGINT')
         expect(fixture.exitStatus()).toEqual({ code: 130, signal: null })
+        expect(existsSync(lock)).toBe(false)
+    })
+
+    test('a holder: SIGHUP exits 129 and the lock is gone', async () => {
+        fixture = await startNodeServer()
+        await becomeHolder(fixture)
+        const lock = join(fixture.saveDir, '__schedule.lock')
+        await fixture.halt('SIGHUP')
+        expect(fixture.exitStatus()).toEqual({ code: 129, signal: null })
         expect(existsSync(lock)).toBe(false)
     })
 

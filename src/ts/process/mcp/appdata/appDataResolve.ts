@@ -5,8 +5,8 @@
  * over their own listable sets.
  */
 import {
-    admitItem, admitModule, listableItems, listableModules, listablePresets,
-    type AdmittedItem, type AdmittedModule, type AppDataScope, type ListedItem, type ListedModule, type ListedPreset, type Slot,
+    admitItem, admitModule, listableItems, listableModules, listablePersonas, listablePresets,
+    type AdmittedItem, type AdmittedModule, type AppDataScope, type ListedItem, type ListedModule, type ListedPersona, type ListedPreset, type PersonaDb, type Slot,
 } from './appDataAdmit'
 
 export type Resolution =
@@ -94,6 +94,25 @@ export type PresetResolution =
 /** Resolution of a model-given id or name over the listable presets; every preset is readable, so there is no scope. */
 export function resolvePreset(given: string, presets: readonly unknown[], activeIndex: number): PresetResolution {
     const listed = listablePresets(presets, activeIndex)
+    const byId = listed.filter((item) => item.id === given)
+    const matches = byId.length > 0 ? byId : listed.filter((item) => item.name === given)
+    if (matches.length === 0) {
+        return { status: 'none' }
+    }
+    return matches.length === 1 ? { status: 'one', item: matches[0] } : { status: 'ambiguous', ids: matches.map((item) => item.id) }
+}
+
+export type PersonaResolution =
+    | { status: 'one', item: ListedPersona }
+    | { status: 'ambiguous', ids: string[] }
+    | { status: 'none' }
+
+/**
+ * Resolution of a model-given id or name over the listable personas; every persona is readable, so there is no scope. An id wins
+ * over a name, and the name is the shown one (the mirror's for the selected persona). The read tools and the propose tool resolve here.
+ */
+export function resolvePersona(given: string, db: PersonaDb): PersonaResolution {
+    const listed = listablePersonas(db)
     const byId = listed.filter((item) => item.id === given)
     const matches = byId.length > 0 ? byId : listed.filter((item) => item.name === given)
     if (matches.length === 0) {

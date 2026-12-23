@@ -50,22 +50,31 @@ export function encodeFrame(type: UnitType, payload: Uint8Array): Uint8Array {
     return out
 }
 
-export function decodeFrame(bytes: Uint8Array): FrameResult {
-    if (bytes.length < FRAME_HEADER_BYTES) {
+export type FrameHeaderResult =
+    | { status: 'ok', type: UnitType, length: number }
+    | { status: 'damaged', reason: string }
+    | { status: 'too-new', reason: string }
+
+/**
+ * The classification of the first 16 bytes of a frame alone, as `decodeFrame` applies it before it looks at the length:
+ * a head that holds the whole header is enough to tell damaged from too-new. Longer input is read only up to the header.
+ */
+export function frameHeaderStatus(head: Uint8Array): FrameHeaderResult {
+    if (head.length < FRAME_HEADER_BYTES) {
         return { status: 'damaged', reason: 'The frame is cut off inside its header.' }
     }
     for (let i = 0; i < MAGIC.length; i++) {
-        if (bytes[i] !== MAGIC[i]) {
+        if (head[i] !== MAGIC[i]) {
             return { status: 'damaged', reason: 'The frame does not start with RSAL.' }
         }
     }
-    if (crc32(bytes.subarray(0, 12)) !== readU32le(bytes, 12)) {
+    if (crc32(head.subarray(0, 12)) !== readU32le(head, 12)) {
         return { status: 'damaged', reason: 'The frame header checksum does not match.' }
     }
-    const fmt = bytes[4]
-    const type = bytes[5]
-    const codec = bytes[6]
-    const reserved = bytes[7]
+    const fmt = head[4]
+    const type = head[5]
+    const codec = head[6]
+    const reserved = head[7]
     if (fmt === 0) {
         return { status: 'damaged', reason: 'Frame format 0 never existed.' }
     }
@@ -81,7 +90,15 @@ export function decodeFrame(bytes: Uint8Array): FrameResult {
     if (!isKnownUnitType(type)) {
         return { status: 'too-new', reason: `Unit type ${type} is unknown to this build.` }
     }
-    const length = readU32le(bytes, 8)
+    return { status: 'ok', type, length: readU32le(head, 8) }
+}
+
+export function decodeFrame(bytes: Uint8Array): FrameResult {
+    const header = frameHeaderStatus(bytes)
+    if (header.status !== 'ok') {
+        return header
+    }
+    const { type, length } = header
     if (bytes.length !== FRAME_OVERHEAD + length) {
         return { status: 'damaged', reason: 'The frame length does not match the buffer.' }
     }

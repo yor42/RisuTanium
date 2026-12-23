@@ -29,6 +29,7 @@ const ADMITTED_SOURCE = Symbol('appdata.admittedSource')
 const LISTED_MODULE = Symbol('appdata.listedModule')
 const ADMITTED_MODULE = Symbol('appdata.admittedModule')
 const LISTED_PRESET = Symbol('appdata.listedPreset')
+const LISTED_PERSONA = Symbol('appdata.listedPersona')
 
 /** A listable character: shown by name and id, readable only once admitted. */
 export interface ListedItem {
@@ -71,6 +72,16 @@ export interface ListedPreset {
     readonly active: boolean
 }
 
+/** A listable persona; every one is readable. `name` is the name the app shows for it. */
+export interface ListedPersona {
+    readonly [LISTED_PERSONA]: true
+    readonly kind: 'persona'
+    readonly id: string
+    /** The raw shown name, for selecting; output must go through a redactor. */
+    readonly name: string
+    readonly persona: PersonaFacts
+}
+
 /** A loaded, non-private character (and, for the chat part, its resolved chat) with the redactor of its known values. */
 export interface AdmittedCharacterSource {
     readonly [ADMITTED_SOURCE]: true
@@ -96,7 +107,23 @@ export interface AdmittedPresetSource {
     readonly redact: Redactor
 }
 
-export type AdmittedSource = AdmittedCharacterSource | AdmittedModuleSource | AdmittedPresetSource
+/** What the model may read of one persona: its name, id, description and note, never the icon, the portrait flag or a module set. */
+export interface PersonaFacts {
+    readonly id: string
+    readonly name: string
+    readonly description: string
+    readonly note: string
+}
+
+/** A persona as the app shows it now, with the redactor of the database's known values. */
+export interface AdmittedPersonaSource {
+    readonly [ADMITTED_SOURCE]: true
+    readonly kind: 'persona'
+    readonly persona: PersonaFacts
+    readonly redact: Redactor
+}
+
+export type AdmittedSource = AdmittedCharacterSource | AdmittedModuleSource | AdmittedPresetSource | AdmittedPersonaSource
 
 function holders(slots: readonly Slot[], chaId: string): number {
     let count = 0
@@ -201,8 +228,12 @@ export async function loadAdmitted(item: AdmittedItem, part: AppDataPart, option
 
 /** The string refs of the loaded character's own `modules` list: the one non-output read of a character field, used only for module scope. */
 export function attachedModuleRefs(source: AdmittedCharacterSource): string[] {
-    const refs: unknown = source.character.modules
-    return Array.isArray(refs) ? refs.filter((ref): ref is string => typeof ref === 'string') : []
+    return moduleRefsOf(source.character.modules)
+}
+
+/** The string entries of a `modules` list; a value that is not an array, and entries that are not strings, give nothing and never throw. */
+export function moduleRefsOf(value: unknown): string[] {
+    return Array.isArray(value) ? value.filter((ref): ref is string => typeof ref === 'string') : []
 }
 
 // ---- modules ----
@@ -306,4 +337,71 @@ export async function loadAdmittedPreset(item: ListedPreset, options: PresetLoad
         }
     }
     return { status: 'ok', source: { [ADMITTED_SOURCE]: true, kind: 'preset', preset, redact: buildRedactor(options.db, null) } }
+}
+
+// ---- personas ----
+
+/** The fields of the database the persona kind reads: the entry list, the selected index and the mirror of the selected entry. */
+export interface PersonaDb {
+    readonly personas: unknown
+    readonly selectedPersona: unknown
+    readonly username: unknown
+    readonly personaPrompt: unknown
+    readonly userNote: unknown
+}
+
+function personaEntryOf(value: unknown): Record<string, unknown> | null {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return null
+    }
+    const id: unknown = (value as { id?: unknown }).id
+    return typeof id === 'string' && id !== '' ? value as Record<string, unknown> : null
+}
+
+function textOf(value: unknown): string {
+    return typeof value === 'string' ? value : ''
+}
+
+/**
+ * The name, description and note of the persona at `index`. The selected entry's values live in the mirror until the legacy page
+ * copies them, so for the selected index they are read from the mirror; every other entry reads its own, with an absent note as ''.
+ */
+export function personaFactsAt(db: PersonaDb, index: number): PersonaFacts | null {
+    const list: unknown = db.personas
+    const entry = Array.isArray(list) ? personaEntryOf(list[index]) : null
+    if (entry === null) {
+        return null
+    }
+    const mirrored = index === db.selectedPersona
+    return {
+        id: entry.id as string,
+        name: textOf(mirrored ? db.username : entry.name),
+        description: textOf(mirrored ? db.personaPrompt : entry.personaPrompt),
+        note: textOf(mirrored ? db.userNote : entry.note),
+    }
+}
+
+/** Every persona that is an object with a non-empty string id no other entry holds, in list order, by id and shown name. */
+export function listablePersonas(db: PersonaDb): ListedPersona[] {
+    const list: unknown = db.personas
+    const items: ListedPersona[] = []
+    if (!Array.isArray(list)) {
+        return items
+    }
+    list.forEach((candidate, at) => {
+        const entry = personaEntryOf(candidate)
+        if (entry === null || list.filter((other) => personaEntryOf(other)?.id === entry.id).length !== 1) {
+            return
+        }
+        const persona = personaFactsAt(db, at)
+        if (persona !== null) {
+            items.push({ [LISTED_PERSONA]: true, kind: 'persona', id: persona.id, name: persona.name, persona })
+        }
+    })
+    return items
+}
+
+/** Phase 2 for personas: nothing is loaded and nothing asked; the text the model gets is redacted. */
+export function loadAdmittedPersona(item: ListedPersona, options: { db: object }): { status: 'ok', source: AdmittedPersonaSource } {
+    return { status: 'ok', source: { [ADMITTED_SOURCE]: true, kind: 'persona', persona: item.persona, redact: buildRedactor(options.db, null) } }
 }

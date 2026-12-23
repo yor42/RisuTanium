@@ -19,6 +19,35 @@ export function openStudioModuleId(): string | null {
     return published
 }
 
+// The id a synchronous Iris write block names for the duration of that block, and null at every other time. It is a plain
+// variable, not reactive state: it is set and cleared inside one call, so nothing observes it and no effect depends on it.
+let granted: string | null = null
+
+/**
+ * The module id a write is checked against: the id of an Iris write block while one runs, otherwise the id the Studio detail
+ * publishes. The history service reads this, never `openStudioModuleId`, so a card can write the module it names without
+ * Studio showing it.
+ */
+export function moduleWriteTargetId(): string | null {
+    return granted ?? published
+}
+
+/**
+ * Runs the synchronous `fn` with `id` as the module write target and clears the grant afterwards, also when `fn` throws. A
+ * grant inside a grant is refused (the call returns false and `fn` does not run), so one block can never widen another. The
+ * published id, the withdrawn id and the publish token are never touched.
+ */
+export function withModuleWriteGrant(id: string, fn: () => void): boolean {
+    if (granted !== null) return false
+    granted = id
+    try {
+        fn()
+    } finally {
+        granted = null
+    }
+    return true
+}
+
 /**
  * Sets the published id and returns the token of this publish. The detail publishes the selected module's id, or null
  * while a later copy of a shared id is selected (only the first holder is published); its teardown clears with the
@@ -66,6 +95,7 @@ export function resetOpenModuleIdForTests(): void {
     published = null
     withdrawnNow = null
     withdrawn = null
+    granted = null
     counter = 0
     current = 0
 }

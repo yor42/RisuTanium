@@ -516,7 +516,7 @@ fn every_session_code_is_a_bare_wire_code() {
     texts.sort_unstable();
     texts.dedup();
     assert_eq!(texts.len(), SessionCode::ALL.len());
-    for text in ["busy", "session-gone", "order", "folder-changed", "newer", "not-fast-forward", "needs-choice", "store-damaged", "unstable", "moved", "base-damaged", "verify-failed", "io", "internal"] {
+    for text in ["busy", "session-gone", "order", "folder-changed", "newer", "not-fast-forward", "needs-choice", "store-damaged", "unstable", "moved", "base-damaged", "verify-failed", "io", "internal", "pull-pending"] {
         assert!(texts.contains(&text), "{text}");
     }
 }

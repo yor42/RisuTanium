@@ -153,11 +153,12 @@ export interface GeminiStreamReplayInput {
 }
 
 /**
- * Reads the bytes through the live Gemini transform one complete line at a time (each write ends at its LF byte, which
- * never occurs inside a multibyte character), then the unterminated rest. The live transform emits one snapshot per read,
- * so the last emission under the per-line partition is everything committed before a `[DONE]` or a malformed line halts
- * it; a coarser feed would stop at the first halt before emitting. The thought signatures the read meets are collected,
- * never written: only the apply writes them, and only those whose token is in the text it writes. The usage goes to `meter`.
+ * Reads the bytes through the live Gemini transform one complete line at a time (each write ends at its LF byte or at a bare
+ * CR byte, neither of which occurs inside a multibyte character), then the unterminated rest. The live transform emits one
+ * snapshot per read, so the last emission under the per-line partition is everything committed before a `[DONE]` or a
+ * malformed line halts it; a coarser feed would stop at the first halt before emitting. The thought signatures the read
+ * meets are collected, never written: only the apply writes them, and only those whose token is in the text it writes.
+ * The usage goes to `meter`.
  * A tool call in the stream is not followed: only the text is recovered.
  */
 export async function replayGeminiStream(
@@ -173,9 +174,12 @@ export async function replayGeminiStream(
     const source = new ReadableStream<Uint8Array>({
         start(controller) {
             let from = 0
-            for (let at = bytes.indexOf(0x0A, from); at !== -1; at = bytes.indexOf(0x0A, from)) {
-                controller.enqueue(bytes.subarray(from, at + 1))
-                from = at + 1
+            for (let at = 0; at < bytes.length; at++) {
+                // A line ends at an LF or at a CR that no LF follows; a CRLF is one line end and stays one write.
+                if (bytes[at] === 0x0A || (bytes[at] === 0x0D && bytes[at + 1] !== 0x0A)) {
+                    controller.enqueue(bytes.subarray(from, at + 1))
+                    from = at + 1
+                }
             }
             if (from < bytes.length) {
                 controller.enqueue(bytes.subarray(from))

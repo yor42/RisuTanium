@@ -17,13 +17,14 @@ import { assetBucketOf, parseBucketBody, inlayBucketOf, type BucketItem } from '
 import { localState } from '../localState'
 import { id32FromText, id32ToText, oidOf as hashOid } from '../objectIds'
 import { parseOmittedList, type OmittedItem, type RootBody } from '../snapshotRoot'
-import { PUT_MISMATCH, PUT_OK, PUT_RETURNED, type AssetPutResult, type PutResult } from '../syncNative'
+import { PUT_MISMATCH, PUT_OK, PUT_RETURNED, SyncNativeError, type AssetPutResult, type PullBeginBody, type PutResult } from '../syncNative'
+import { stopOf } from '../syncPush'
 import { encodeInlayPlain, inlayOid } from '../inlayPlain'
 import { KIND_SIDE, SYNCED_SIDE_IDS } from '../syncSides'
 import { GOOGLE_SEARCH_STORE, IRIS_STORE } from '../../rtb/sideStoreConfig'
 import {
-    addInlay, bytesOfText, hashName, held, owned, LITERAL_BYTES, LITERAL_KEY, NAMED_BYTES, NAMED_KEY, plainWorld, profileWith, publishedOf, pushWorld,
-    rootOf, type PushWorld,
+    addInlay, bytesOfText, hashName, held, owned, LITERAL_BYTES, LITERAL_KEY, NAMED_BYTES, NAMED_KEY, plainWorld, profileWith, PUSH_FOLDER, publishedOf, pushWorld,
+    rootOf, type FakeRecord, type PushWorld,
 } from './syncNativeFake'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
@@ -496,6 +497,44 @@ describe('an abandoned pack in the asset put: every answer belongs to its own re
         }
     })
 
+    test('an abandonment answered inside a later asset put hands a sealed inlay back, which is sealed again (S4a-E2; mutant S3 M15)', async () => {
+        const push = await fiveAssets()
+        await addInlay(push, 'inlay-one.png', 'inlay body')
+        const putFrames = push.native.putObjects.bind(push.native)
+        let abandoned = false
+        let inlayPuts = 0
+        push.native.putObjects = async (token, frames) => {
+            inlayPuts += frames.some(frame => frame.kind === 4) ? 1 : 0
+            if (abandoned || !frames.some(frame => frame.kind === 4)) {
+                return await putFrames(token, frames)
+            }
+            abandoned = true
+            await putFrames(token, frames)
+            return push.native.abandon()
+        }
+        // The abandonment returns the sealed assets, so the drain sends them again; its asset put is answered as if its open pack,
+        // which already holds the inlay, were abandoned too: the inlay comes back as a held answer no request owns.
+        const putAssets = push.native.putAssets.bind(push.native)
+        let handedBack = false
+        push.native.putAssets = async (token, reqs) => {
+            const answers = await putAssets(token, reqs)
+            if (!abandoned || handedBack) {
+                return answers
+            }
+            handedBack = true
+            const inlay = push.native.putLog.find(entry => entry.kind === 4)
+            return [...answers, held({ status: PUT_RETURNED, oid: id32FromText(inlay?.oid ?? '') as Uint8Array })]
+        }
+        const result = publishedOf(await push.run())
+        expect(handedBack).toBe(true)
+        // First put (abandoned), the put again inside the same round, and the put again after the held answer.
+        expect(inlayPuts).toBe(3)
+        await expectOwnOids(push, rootOf(push, result.snapId))
+        for (const oid of result.closure) {
+            expect(push.native.objects.has(id32ToText(oid))).toBe(true)
+        }
+    })
+
     const ZZ_KEY = 'assets/custom-zz'
     const ZZ_BYTES = bytesOfText('asset bytes zz')
 
@@ -623,12 +662,12 @@ describe('S3-REF: every ref (asset key, side id, inlay id) names the bytes of it
         expectClosureStored(push, result.closure)
     })
 
-    test('two literal keys with equal bytes: the key that is not read changes: the root carries its hashed value, and the next run pushes the change', async () => {
+    test('two literal keys with equal bytes: the key that is not read changes: the root carries its hashed value, and the next run pushes the change (guard of the accepted limitation)', async () => {
         const push = await dupWorld(DUP_B)
         const result = publishedOf(await push.run())
         const entries = entriesOf(push, rootOf(push, result.snapId), 'assets')
         const oidOf = (key: string): string => id32ToText(entries.find(item => item.key === key)?.oid as Uint8Array)
-        // Accepted: a ref that shares the planned oid of the ref that was read is not read again; its value is the consistent one it was hashed to.
+        // The accepted limitation: a ref that shares the planned oid of the ref that was read is not read again; its value is the consistent one it was hashed to.
         expect(oidOf(DUP_B)).toBe(id32ToText(await oidOfAsset(push, DUP_SAME)))
         expect(oidOf(DUP_A)).toBe(id32ToText(await oidOfAsset(push, DUP_SAME)))
         expectClosureStored(push, result.closure)
@@ -860,5 +899,79 @@ describe('bucket placement', () => {
         }
         expect(entriesOf(push, root, 'inlays').map(item => inlayBucketOf(item.key))).toHaveLength(1)
         expect(readUnit).toBeDefined()
+    })
+})
+
+describe('S4a-PUSHSTOP: a pending pull stops the push before precondition 2 (guard; MA39a, MA39b)', () => {
+    /** The pull pending `pullBegin` writes for the root `snapId`, over the folder that holds it. */
+    async function beginPull(world: PushWorld, snapId: string): Promise<void> {
+        const root = rootOf(world, snapId)
+        const body: PullBeginBody = {
+            snapId,
+            target: { state: root.state, manifestOid: root.manifest.oid },
+            pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] },
+        }
+        const { token } = await world.native.sessionOpen(world.kId, world.kId, PUSH_FOLDER)
+        await world.native.pullBegin(token, body)
+        await world.native.sessionClose(token)
+        world.native.restart()
+        world.native.log.length = 0
+    }
+
+    /** Device A's record after B's push of T on A's base R: A pushes R, a second push makes T, A's own record is put back. */
+    async function aheadByB(): Promise<{ push: PushWorld, record: FakeRecord, r: string, t: string }> {
+        const { push } = await plainWorld()
+        const first = publishedOf(await push.run())
+        const kept = structuredClone(push.native.record) as FakeRecord
+        push.native.assets.set(LITERAL_KEY, bytesOfText('the other PC changed this'))
+        push.native.restart()
+        const second = publishedOf(await push.run())
+        push.native.record = kept
+        push.native.restart()
+        await beginPull(push, second.snapId)
+        return { push, record: structuredClone(kept) as FakeRecord, r: first.snapId, t: second.snapId }
+    }
+
+    test('A holds base R, the folder holds B\'s T on R and A\'s record a pull pending of T: the push stops pull-pending, not not-fast-forward, and builds nothing', async () => {
+        const { push, r, t } = await aheadByB()
+        const before = structuredClone(push.native.record)
+        expect(before?.base?.snapId).toBe(r)
+        expect(before?.pending).toMatchObject({ kind: 'pull', snapId: t })
+        const listed = vi.spyOn(push.deps.assets, 'listSized')
+        const result = await push.run()
+        expect(result).toEqual({ kind: 'stopped', stop: { code: 'pull-pending' } })
+        expect(listed).not.toHaveBeenCalled()
+        expect(push.native.log.filter(name => name === 'recover')).toHaveLength(1)
+        for (const name of ['hashAssets', 'pushBegin', 'putObjects', 'putAssets', 'pushPrepare', 'pushPublishRoot', 'pushVerify', 'pushAdvance']) {
+            expect(push.native.log, name).not.toContain(name)
+        }
+        expect(push.native.record).toEqual(before)
+        expect(push.native.closes.at(-1)).toEqual({ discard: false })
+    })
+
+    test('a join (no base, the folder holds T only) with a pull pending stops the same way', async () => {
+        const { push } = await plainWorld()
+        const first = publishedOf(await push.run())
+        push.native.record = null
+        push.native.restart()
+        await beginPull(push, first.snapId)
+        const before = structuredClone(push.native.record)
+        expect(before?.base).toBeNull()
+        const result = await push.run()
+        expect(result).toEqual({ kind: 'stopped', stop: { code: 'pull-pending' } })
+        expect(push.native.log).not.toContain('pushBegin')
+        expect(push.native.record).toEqual(before)
+    })
+
+    test('without the pull pending the same folder stops not-fast-forward, so the gate is what the row sees', async () => {
+        const { push, record } = await aheadByB()
+        push.native.record = { ...record, pending: null }
+        const result = await push.run()
+        expect(result).toMatchObject({ kind: 'stopped', stop: { code: 'not-fast-forward' } })
+    })
+
+    test('wire arm: a native pull-pending (the code push_begin answers) is a pull-pending stop, not internal', () => {
+        expect(stopOf(new SyncNativeError('pull-pending'))).toEqual({ code: 'pull-pending', message: 'pull-pending' })
+        expect(stopOf(new SyncNativeError('some-new-code'))?.code).toBe('internal')
     })
 })

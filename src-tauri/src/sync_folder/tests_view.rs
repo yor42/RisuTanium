@@ -12,7 +12,7 @@ use base64::Engine;
 use serde_json::json;
 
 use super::base::{BaseFile, BaseState};
-use super::envelope::{ObjKeys, KIND_ROOT};
+use super::envelope::{Entry, IdSpec, ObjKeys, SealSpec, Sealer, KIND_ROOT, SALT_LEN};
 use super::ids::{oid_of, root_id32, Id32};
 use super::pack::{PackWriter, Done};
 use super::session::SessionCode;
@@ -22,8 +22,9 @@ use super::test_mem_sink::MemSink;
 use super::tests_envelope::{folder_id, keys, plain_of, seal_self};
 use super::tests_session::{id, is_zero, raw_keys, Rig};
 use super::view::{
-    build_view, encode_reads, index_seen_key, need, read_objects, root_seen_key, run_need, run_read_objects, run_view, BadSet,
-    NeedItem, ObjRead, RootState, RunView, SeenMap, ViewCache, ViewData, READ_OBJECT_CAP, STATUS_DAMAGED,
+    build_view, encode_locates, encode_reads, index_seen_key, leaf_head, locate, need, plan_ranges, read_objects, root_seen_key,
+    run_leaf_head, run_locate, run_need, run_read_objects, run_view, BadSet, Located, NeedItem, ObjRead, RangePlan, RootState, RunView,
+    Location, SeenMap, Span, ViewCache, ViewData, FRAME_HEADER_BYTES, MAX_REQUEST_OIDS, RANGE_GAP, RANGE_MAX, READ_OBJECT_CAP, STATUS_DAMAGED,
     STATUS_DEFERRED, STATUS_MISSING, STATUS_OK, STATUS_TOO_LARGE,
 };
 use crate::durable_write::RealOps;
@@ -598,4 +599,395 @@ fn a_reload_before_a_view_ends_the_call_and_wipes_the_keys() {
     assert!(is_zero(&lease.session().keys().probe()));
     drop(lease);
     assert!(!rig.state.running());
+}
+
+// ---------------------------------------------------------------- S4-RANGE, S4-LOCATIONS
+
+fn span_of(view: &ViewData, oid: &Id32) -> (u64, u64) {
+    let entry = &view.locations[oid][0].entry;
+    (entry.offset, entry.len)
+}
+
+fn ok_plain(read: &ObjRead) -> &[u8] {
+    match read {
+        ObjRead::Ok { plain, .. } => plain,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn s4_range_adjacent_objects_of_one_pack_are_read_in_one_range() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let objects: Vec<(u8, Vec<u8>)> = (0..5).map(|i| object(1, 10 + i, 60)).collect();
+    let (_, oids) = write_pack(&sink, &k, &pid('a'), &objects);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    let before = sink.read_ranges(&pack_file_name('a')).len();
+    let reads = read_objects(&sink, &k, &view, &mut BadSet::default(), &oids, &|| false).unwrap();
+    assert_eq!(reads.len(), 5);
+    for (read, (_, plain)) in reads.iter().zip(&objects) {
+        assert_eq!(ok_plain(read), plain.as_slice());
+    }
+    let ranges = sink.read_ranges(&pack_file_name('a'));
+    let (first, last) = (span_of(&view, &oids[0]), span_of(&view, &oids[4]));
+    assert_eq!(&ranges[before..], &[(first.0, last.0 + last.1 - first.0)], "one range from the first object to the last");
+}
+
+#[test]
+fn s4_range_a_gap_of_at_most_one_mib_merges_and_a_larger_one_does_not() {
+    for (middle, merged) in [(900 * 1024usize, true), (1100 * 1024usize, false)] {
+        let ks = keys();
+        let k = ks.obj();
+        let sink = MemSink::new();
+        let mut writer = PackWriter::new(&sink).unwrap();
+        let mut oids = Vec::new();
+        for (kind, plain) in [object(1, 1, 50), object(1, 2, middle), object(1, 3, 50)] {
+            let oid = oid_of(k.id, kind, &plain);
+            writer.add_object(&k, kind, oid, &plain, 1 << 16).unwrap();
+            oids.push(oid);
+        }
+        writer.finish(&k, &pid('a')).unwrap();
+        let view = view_of(&sink, &k, &mut ViewCache::default());
+        let before = sink.read_ranges(&pack_file_name('a')).len();
+        let wanted = [oids[0], oids[2]];
+        let reads = read_objects(&sink, &k, &view, &mut BadSet::default(), &wanted, &|| false).unwrap();
+        assert!(reads.iter().all(|r| matches!(r, ObjRead::Ok { .. })));
+        let ranges = sink.read_ranges(&pack_file_name('a'));
+        let (first, last) = (span_of(&view, &oids[0]), span_of(&view, &oids[2]));
+        if merged {
+            assert_eq!(&ranges[before..], &[(first.0, last.0 + last.1 - first.0)], "the gap is read through");
+        } else {
+            assert_eq!(&ranges[before..], &[first, last], "a gap over one MiB splits the range");
+        }
+    }
+}
+
+#[test]
+fn s4_range_packs_the_request_does_not_need_are_not_read() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let (_, a) = write_pack(&sink, &k, &pid('a'), &[object(1, 1, 60)]);
+    write_pack(&sink, &k, &pid('b'), &[object(1, 2, 60)]);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    let before = sink.read_ranges(&pack_file_name('b')).len();
+    read_objects(&sink, &k, &view, &mut BadSet::default(), &a, &|| false).unwrap();
+    assert_eq!(sink.read_ranges(&pack_file_name('b')).len(), before);
+}
+
+#[test]
+fn s4_range_the_deferred_set_is_the_request_order_set_and_a_later_object_still_fits() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let (_, oids) = write_pack(&sink, &k, &pid('a'), &[object(1, 1, 60), object(1, 2, 60), object(1, 3, 10), object(1, 4, 60)]);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    let reads = super::view::read_objects_within(&sink, &k, &view, &mut BadSet::default(), &oids, 100, &|| false).unwrap();
+    let shape: Vec<&str> = reads
+        .iter()
+        .map(|r| match r {
+            ObjRead::Ok { .. } => "ok",
+            ObjRead::Deferred(_) => "deferred",
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(shape, ["ok", "deferred", "ok", "deferred"], "S3's rule: an object that does not fit is deferred, a later one that fits is read");
+    // An object that brings the reply exactly to the cap still fits.
+    let (_, exact) = write_pack(&sink, &k, &pid('b'), &[object(1, 5, 60), object(1, 6, 40)]);
+    let reads = super::view::read_objects_within(&sink, &k, &view_of(&sink, &k, &mut ViewCache::default()), &mut BadSet::default(), &exact, 100, &|| false).unwrap();
+    assert!(reads.iter().all(|r| matches!(r, ObjRead::Ok { .. })), "{reads:?}");
+}
+
+#[test]
+fn s4_range_a_range_that_fails_falls_back_per_oid_and_marks_only_the_failing_object() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let objects: Vec<(u8, Vec<u8>)> = (0..3).map(|i| object(1, 20 + i, 60)).collect();
+    let (_, oids) = write_pack(&sink, &k, &pid('a'), &objects);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    let whole = sink.get(&pack_file_name('a')).unwrap();
+    // The pack ends inside the last object: the range read past the end fails as a whole.
+    let last = span_of(&view, &oids[2]);
+    sink.put_raw(pack_file_name('a'), &whole[..(last.0 + last.1 / 2) as usize]);
+    let mut bad = BadSet::default();
+    let reads = read_objects(&sink, &k, &view, &mut bad, &oids, &|| false).unwrap();
+    assert_eq!(ok_plain(&reads[0]), objects[0].1.as_slice());
+    assert_eq!(ok_plain(&reads[1]), objects[1].1.as_slice());
+    assert_eq!(reads[2], ObjRead::Damaged(oids[2]));
+    assert!(bad.contains(&pid('a'), &oids[2]) && !bad.contains(&pid('a'), &oids[0]) && !bad.contains(&pid('a'), &oids[1]));
+}
+
+#[test]
+fn s4_locations_a_flipped_first_location_succeeds_from_the_second_alone_and_inside_a_range() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let objects: Vec<(u8, Vec<u8>)> = (0..3).map(|i| object(1, 30 + i, 60)).collect();
+    let (_, oids) = write_pack(&sink, &k, &pid('a'), &objects);
+    write_pack(&sink, &k, &pid('b'), &objects);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    assert_eq!(view.locations[&oids[1]].len(), 2);
+    // Alone: the first location's bytes are flipped, the second answers.
+    let middle = span_of(&view, &oids[1]);
+    flip(&sink, &pack_file_name('a'), (middle.0 + 20) as usize);
+    let mut bad = BadSet::default();
+    let reads = read_objects(&sink, &k, &view, &mut bad, &oids[1..2], &|| false).unwrap();
+    assert_eq!(ok_plain(&reads[0]), objects[1].1.as_slice());
+    assert!(bad.contains(&pid('a'), &oids[1]));
+    // Inside a range: the neighbours of the flipped object are read from the same range.
+    let mut bad = BadSet::default();
+    let before_a = sink.read_ranges(&pack_file_name('a')).len();
+    let reads = read_objects(&sink, &k, &view, &mut bad, &oids, &|| false).unwrap();
+    for (read, (_, plain)) in reads.iter().zip(&objects) {
+        assert_eq!(ok_plain(read), plain.as_slice());
+    }
+    assert!(bad.contains(&pid('a'), &oids[1]) && !bad.contains(&pid('a'), &oids[0]) && !bad.contains(&pid('a'), &oids[2]));
+    assert_eq!(sink.read_ranges(&pack_file_name('a')).len() - before_a, 1 + 1, "one range, then the flipped object alone");
+    // First location in `bad`: the range is read from the other pack and the bad one is not touched.
+    let before_a = sink.read_ranges(&pack_file_name('a')).len();
+    let mut bad = BadSet::default();
+    bad.add(&pid('a'), oids[0]);
+    bad.add(&pid('a'), oids[1]);
+    bad.add(&pid('a'), oids[2]);
+    let reads = read_objects(&sink, &k, &view, &mut bad, &oids, &|| false).unwrap();
+    assert!(reads.iter().all(|r| matches!(r, ObjRead::Ok { .. })));
+    assert_eq!(sink.read_ranges(&pack_file_name('a')).len(), before_a, "a location in bad is not read while another answers");
+}
+
+fn span(pack: char, offset: u64, len: u64) -> Span {
+    Span { pack: pid(pack), offset, len }
+}
+
+#[test]
+fn s4_range_the_planner_merges_by_pack_and_offset_within_the_gap_and_the_cap() {
+    // Unsorted input; one pack; a gap of exactly RANGE_GAP merges, one byte more does not.
+    let spans = [span('a', 200, 100), span('a', 0, 100), span('a', 300 + RANGE_GAP, 50), span('a', 350 + 2 * RANGE_GAP + 1, 10)];
+    let plan = plan_ranges(&spans);
+    assert_eq!(
+        plan,
+        vec![
+            RangePlan { pack: pid('a'), start: 0, end: 350 + RANGE_GAP, members: vec![1, 0, 2] },
+            RangePlan { pack: pid('a'), start: 350 + 2 * RANGE_GAP + 1, end: 360 + 2 * RANGE_GAP + 1, members: vec![3] },
+        ]
+    );
+    // Two packs never share a range.
+    let plan = plan_ranges(&[span('b', 0, 10), span('a', 0, 10), span('b', 10, 10)]);
+    assert_eq!(plan.iter().map(|r| (r.pack.clone(), r.members.clone())).collect::<Vec<_>>(), vec![(pid('a'), vec![1]), (pid('b'), vec![0, 2])]);
+    // A range stops growing at RANGE_MAX; an object above it is read alone, whatever its neighbours.
+    let half = RANGE_MAX / 2;
+    let plan = plan_ranges(&[span('a', 0, half), span('a', half, half), span('a', RANGE_MAX, 1)]);
+    assert_eq!(plan.iter().map(|r| (r.start, r.end)).collect::<Vec<_>>(), vec![(0, RANGE_MAX), (RANGE_MAX, RANGE_MAX + 1)]);
+    let plan = plan_ranges(&[span('a', 0, 10), span('a', 10, RANGE_MAX + 1), span('a', 10 + RANGE_MAX + 1, 10)]);
+    assert_eq!(plan.iter().map(|r| r.members.clone()).collect::<Vec<_>>(), vec![vec![0], vec![1], vec![2]]);
+    // The same span twice (one oid asked for twice) shares its range.
+    let plan = plan_ranges(&[span('a', 5, 10), span('a', 5, 10)]);
+    assert_eq!(plan.len(), 1);
+    assert!(plan_ranges(&[]).is_empty());
+}
+
+// ---------------------------------------------------------------- S4a-LOCATE
+
+#[test]
+fn s4a_locate_answers_kind_and_lengths_from_the_index_and_opens_nothing() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let (_, oids) = write_pack(&sink, &k, &pid('a'), &[object(3, 1, 150), object(6, 2, 10)]);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    let before = sink.read_ranges(&pack_file_name('a')).len();
+    let unknown = Id32([9; 32]);
+    let answers = locate(&view, &BadSet::default(), &[oids[1], unknown, oids[0]]);
+    let entry = |oid: &Id32| view.locations[oid][0].entry;
+    assert_eq!(
+        answers,
+        vec![
+            Located::Good { oid: oids[1], kind: 6, plain_len: 10, len: entry(&oids[1]).len },
+            Located::Missing(unknown),
+            Located::Good { oid: oids[0], kind: 3, plain_len: 150, len: entry(&oids[0]).len },
+        ]
+    );
+    assert_eq!(sink.read_ranges(&pack_file_name('a')).len(), before, "locate reads no pack bytes");
+    let frames = encode_locates(&answers);
+    assert_eq!(frames.len(), 3 * (1 + 32 + 1 + 8 + 8));
+    assert_eq!(frames[0], STATUS_OK);
+    assert_eq!(&frames[1..33], oids[1].as_bytes());
+    assert_eq!(frames[33], 6);
+    assert_eq!(u64::from_le_bytes(frames[34..42].try_into().unwrap()), 10);
+    assert_eq!(u64::from_le_bytes(frames[42..50].try_into().unwrap()), entry(&oids[1]).len);
+    assert_eq!(frames[50], STATUS_MISSING);
+    assert!(frames[51..83].iter().all(|b| *b == 9) && frames[83..100].iter().all(|b| *b == 0));
+}
+
+#[test]
+fn s4a_locate_a_bad_only_oid_is_answered_bad_only_although_its_bytes_would_authenticate() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let shared = object(1, 7, 90);
+    let (_, oids) = write_pack(&sink, &k, &pid('a'), &[shared.clone(), object(1, 8, 20)]);
+    write_pack(&sink, &k, &pid('b'), &[shared]);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    let mut bad = BadSet::default();
+    bad.add(&pid('a'), oids[1]);
+    bad.add(&pid('a'), oids[0]);
+    let answers = locate(&view, &bad, &oids);
+    assert!(matches!(answers[0], Located::Good { .. }), "one location outside bad is enough");
+    assert_eq!(answers[1], Located::BadOnly(oids[1]));
+    let frames = encode_locates(&answers[1..]);
+    assert_eq!(frames[0], STATUS_DAMAGED);
+    assert_eq!(&frames[1..33], oids[1].as_bytes());
+    // A read of the bad-only oid still opens (its bytes are intact): locate must not have asked it.
+    let reads = read_objects(&sink, &k, &view, &mut BadSet::default(), &oids[1..], &|| false).unwrap();
+    assert!(matches!(reads[0], ObjRead::Ok { .. }));
+}
+
+#[test]
+fn s4a_locate_a_request_over_the_oid_cap_is_bad_request_and_needs_a_view() {
+    let rig = Rig::new();
+    let oids = plant_pack(&rig, &pid('a'), &[object(2, 1, 40)]);
+    let reply = rig.open().unwrap();
+    let mut lease = rig.sessions.lease(reply.token).unwrap();
+    assert_eq!(run_locate(&mut lease, oids[0].as_bytes()), Err(SessionCode::Order), "no view yet");
+    run_view(&mut lease, &RealOps, 5).unwrap();
+    let ok = run_locate(&mut lease, oids[0].as_bytes()).unwrap();
+    assert_eq!(ok[0], STATUS_OK);
+    let at_cap = vec![7u8; MAX_REQUEST_OIDS * 32];
+    assert_eq!(run_locate(&mut lease, &at_cap).unwrap().len(), MAX_REQUEST_OIDS * 50);
+    let over = vec![7u8; (MAX_REQUEST_OIDS + 1) * 32];
+    assert_eq!(run_locate(&mut lease, &over), Err(SessionCode::BadRequest));
+    assert_eq!(run_locate(&mut lease, &[0u8; 31]), Err(SessionCode::BadRequest));
+}
+
+// ---------------------------------------------------------------- S4a-HEAD
+
+fn heads(sink: &MemSink, k: &ObjKeys, view: &ViewData, bad: &mut BadSet, oids: &[Id32]) -> Vec<ObjRead> {
+    leaf_head(sink, k, view, bad, oids, &|| false).unwrap()
+}
+
+#[test]
+fn s4a_head_answers_the_first_sixteen_bytes_only_after_the_whole_oid_matched() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let big = object(2, 5, 400);
+    let (_, oids) = write_pack(&sink, &k, &pid('a'), &[big.clone(), object(2, 6, 9)]);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    let mut bad = BadSet::default();
+    let reads = heads(&sink, &k, &view, &mut bad, &oids);
+    assert_eq!(reads[0], ObjRead::Ok { oid: oids[0], kind: 2, plain: big.1[..FRAME_HEADER_BYTES].to_vec() });
+    assert_eq!(ok_plain(&reads[1]).len(), 9, "an object shorter than the head is answered whole");
+    assert!(bad.is_empty());
+    // A flipped byte in the last chunk: the head would still decode, the oid did not match.
+    let span = span_of(&view, &oids[0]);
+    flip(&sink, &pack_file_name('a'), (span.0 + span.1 - 5) as usize);
+    let reads = heads(&sink, &k, &view, &mut bad, &oids[..1]);
+    assert_eq!(reads, vec![ObjRead::Damaged(oids[0])]);
+    assert!(bad.contains(&pid('a'), &oids[0]));
+}
+
+#[test]
+fn s4a_head_an_oid_mismatch_tries_the_next_location_and_adds_the_failing_one_to_bad() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let big = object(2, 5, 400);
+    let (_, oids) = write_pack(&sink, &k, &pid('a'), &[big.clone()]);
+    write_pack(&sink, &k, &pid('b'), &[big.clone()]);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    let span = span_of(&view, &oids[0]);
+    flip(&sink, &pack_file_name('a'), (span.0 + span.1 - 5) as usize);
+    let mut bad = BadSet::default();
+    let reads = heads(&sink, &k, &view, &mut bad, &oids);
+    assert_eq!(ok_plain(&reads[0]), &big.1[..FRAME_HEADER_BYTES]);
+    assert!(bad.contains(&pid('a'), &oids[0]) && !bad.contains(&pid('b'), &oids[0]));
+    // The location in `bad` is tried last on the next request.
+    let before = sink.read_ranges(&pack_file_name('a')).len();
+    heads(&sink, &k, &view, &mut bad, &oids);
+    assert_eq!(sink.read_ranges(&pack_file_name('a')).len(), before);
+}
+
+#[test]
+fn s4a_head_a_removed_pack_is_missing_and_marks_nothing_and_every_failing_location_is_damaged() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let (_, oids) = write_pack(&sink, &k, &pid('a'), &[object(2, 1, 300)]);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    let whole = sink.get(&pack_file_name('a')).unwrap();
+    let unknown = Id32([4; 32]);
+    sink.delete_if_size(&pack_file_name('a'), whole.len() as u64).unwrap();
+    let mut bad = BadSet::default();
+    assert_eq!(heads(&sink, &k, &view, &mut bad, &[oids[0], unknown]), vec![ObjRead::Missing(oids[0]), ObjRead::Missing(unknown)]);
+    assert!(bad.is_empty());
+    sink.put_raw(pack_file_name('a'), &whole[..whole.len() / 2]);
+    assert_eq!(heads(&sink, &k, &view, &mut bad, &oids), vec![ObjRead::Damaged(oids[0])]);
+    assert!(bad.contains(&pid('a'), &oids[0]));
+}
+
+#[test]
+fn s4a_head_reads_one_chunk_at_a_time_and_stops_at_the_boundary_after_a_revoke() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let (_, oids) = write_pack(&sink, &k, &pid('a'), &[object(2, 1, 640)]);
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+    let before = sink.read_ranges(&pack_file_name('a')).len();
+    heads(&sink, &k, &view, &mut BadSet::default(), &oids);
+    let reads: Vec<(u64, u64)> = sink.read_ranges(&pack_file_name('a'))[before..].to_vec();
+    assert_eq!(reads.len(), 1 + 10, "the salt, then one read per 64-byte chunk");
+    assert!(reads[1..].iter().all(|(_, len)| *len == 64 + 16));
+    let polls = Cell::new(0);
+    let revoked = || {
+        polls.set(polls.get() + 1);
+        polls.get() > 3
+    };
+    assert_eq!(leaf_head(&sink, &k, &view, &mut BadSet::default(), &oids, &revoked).err(), Some(SessionCode::SessionGone));
+}
+
+#[test]
+fn s4a_head_a_session_call_keeps_the_failing_location_in_the_record_and_refuses_over_the_cap() {
+    let rig = Rig::new();
+    let oids = plant_pack(&rig, &pid('a'), &[object(2, 1, 300)]);
+    flip_file(&pack_path(&rig, &pid('a'), "rtp"), 200);
+    let reply = rig.open().unwrap();
+    {
+        let mut lease = rig.sessions.lease(reply.token).unwrap();
+        assert_eq!(run_leaf_head(&mut lease, &RealOps, oids[0].as_bytes()), Err(SessionCode::Order), "no view yet");
+        run_view(&mut lease, &RealOps, 5).unwrap();
+        let frames = run_leaf_head(&mut lease, &RealOps, oids[0].as_bytes()).unwrap();
+        assert_eq!(frames[0], STATUS_DAMAGED);
+        let over = vec![7u8; (MAX_REQUEST_OIDS + 1) * 32];
+        assert_eq!(run_leaf_head(&mut lease, &RealOps, &over), Err(SessionCode::BadRequest));
+    }
+    rig.sessions.close(&RealOps, reply.token).unwrap();
+    match rig.base_store().read(&RealOps) {
+        BaseState::Ok(file) => assert!(file.bad.contains_key(pid('a').as_str()), "{:?}", file.bad),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn s4a_head_checks_the_oid_after_every_chunk_authenticated() {
+    // Every chunk opens under the entry's header, but the plaintext does not hash to the oid
+    // the entry names: the envelope was sealed under a foreign oid.
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let plain = plain_of(300, 5);
+    let foreign = oid_of(k.id, 2, b"another object");
+    let spec = SealSpec { kind: 2, plain_len: 300, chunk_size: 64, id: IdSpec::Oid(foreign) };
+    let mut sealer = Sealer::with_salt(&k, &spec, [9; SALT_LEN]).unwrap();
+    sealer.skip_oid_check();
+    let mut out = Vec::new();
+    sealer.write(&plain, &mut out).unwrap();
+    sealer.finish(&mut out).unwrap();
+    sink.put_raw(pack_file_name('a'), &out);
+    let entry = Entry { oid: foreign, offset: 0, len: out.len() as u64, plain_len: 300, chunk_size: 64, kind: 2 };
+    let mut view = ViewData::default();
+    view.locations.insert(foreign, vec![Location { pack: pid('a'), entry, rtp_size: out.len() as u64, pack_len: out.len() as u64 }]);
+    let mut bad = BadSet::default();
+    assert_eq!(heads(&sink, &k, &view, &mut bad, &[foreign]), vec![ObjRead::Damaged(foreign)]);
+    assert!(bad.contains(&pid('a'), &foreign));
 }

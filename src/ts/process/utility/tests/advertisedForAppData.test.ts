@@ -53,6 +53,9 @@ const HYBRID_NAMES = [
     'iris-read-skill', 'iris-propose-character-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit',
     'iris-propose-script-edit', 'iris-read-lorebook-entries', 'iris-read-triggers',
     'iris-propose-character-delete', 'iris-propose-character-create',
+    'iris-propose-settings-edit', 'iris-propose-persona-edit',
+    'iris-propose-module-edit', 'iris-propose-module-lorebook-edit', 'iris-propose-module-regex-edit',
+    'iris-propose-preset-edit', 'iris-propose-preset-regex-edit', 'iris-propose-preset-template-edit',
 ]
 
 function stringsOf(value: unknown): string[] {
@@ -78,7 +81,7 @@ describe('T1 and T27 the propose set', () => {
         expect(readOnly.tools.some((tool) => tool.name === 'iris-propose-character-delete' || tool.name === 'iris-propose-character-create')).toBe(false)
     })
 
-    test('propose with appData adds the ten Iris tools and the open tool, after the five reads, and nothing from risuaccess', () => {
+    test('propose with appData adds the seventeen Iris tools and the open tool, after the five reads, and nothing from risuaccess', () => {
         const base = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true })
         const proposed = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true, propose: true })
         const added = proposed.tools.slice(base.tools.length)
@@ -98,6 +101,29 @@ describe('T1 and T27 the propose set', () => {
             const inWorkspace = advertisedFor({ mode, workspace: { id: 'w1' }, appData: true, propose: true })
             expect(inWorkspace.tools.filter((tool) => tool.mcpURL === 'internal:iris')).toHaveLength(HYBRID_NAMES.length)
         }
+    })
+
+    test('E6-T-ENUM no advertised Hybrid tool schema holds an empty-string enum value, which Gemini function declarations refuse', () => {
+        const { tools } = advertisedFor({ mode: 'hybrid', workspace: null, pure: true, appData: true, propose: true })
+        const emptyEnums: string[] = []
+        const walk = (node: unknown, path: string): void => {
+            if (Array.isArray(node)) {
+                node.forEach((item, index) => walk(item, `${path}[${index}]`))
+            } else if (typeof node === 'object' && node !== null) {
+                for (const [key, value] of Object.entries(node)) {
+                    if (key === 'enum' && Array.isArray(value) && value.some((option) => option === '')) {
+                        emptyEnums.push(path)
+                    }
+                    walk(value, `${path}.${key}`)
+                }
+            }
+        }
+        const hybrid = tools.filter((tool) => tool.mcpURL === 'internal:iris')
+        expect(hybrid.length).toBeGreaterThan(0)
+        for (const tool of hybrid) {
+            walk(tool.inputSchema, tool.name)
+        }
+        expect(emptyEnums).toEqual([])
     })
 
     test('T25 every tool name in any string of a Hybrid tool (schema descriptions included) is advertised', () => {

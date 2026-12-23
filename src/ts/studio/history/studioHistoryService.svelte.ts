@@ -9,7 +9,7 @@ import type { SaveAck } from '../edit/saveAck.svelte'
 import { sessionAdapterOf } from '../edit/sessionAdapters'
 import type { ModuleSlotReplaced } from '../edit/studioSetters'
 import { resetStudioToastsForTests, retireAssetToasts } from '../edit/studioToasts'
-import { openStudioModuleId } from '../assets/openModuleForm.svelte'
+import { moduleWriteTargetId } from '../assets/openModuleForm.svelte'
 import { studioOpen } from '../studioOpen'
 import { studioScreen } from '../studioScreen.svelte'
 import type { HistoryClock } from './historyModel'
@@ -134,8 +134,9 @@ async function build(): Promise<Loaded> {
             scheduleIdle: history.browserIdleScheduler(),
             onModuleSlotReplaced: productionModuleSlotPort,
             // A module write is accepted only while the Studio detail has that module selected and publishes its id (loaded,
-            // not restricted, the first holder of its id); otherwise every module write is refused as not selected.
-            openModuleId: openStudioModuleId,
+            // not restricted, the first holder of its id), or inside an Iris write grant for that id; otherwise every module
+            // write is refused as not selected.
+            openModuleId: moduleWriteTargetId,
             // Loaded when a replay first needs it: the asset file reader reaches the storage layer.
             openAssetFileReader: async () => (await import('../assets/assetFileState')).openAssetFileReader(),
             // Any landed step ends the Undo toasts of that owner that are no longer on top, whichever instance posted them.

@@ -104,3 +104,74 @@ describe('stream replay line syntax', () => {
         expect(g.reports.length).toBe(1)
     })
 })
+
+describe('stream replay bare CR and multi-line data', () => {
+    const CHAT = [chatText('A'), chatText('B'), chatUsage, '[DONE]']
+    const GEM = [gemText('A'), gemText('B'), gemUsage]
+    // Breaks the JSON after its first comma, or after its first bracket: a token boundary, where a newline is whitespace.
+    const twoLines = (json: string) => {
+        const at = (json.includes(',') ? json.indexOf(',') : json.indexOf('[')) + 1
+        return [json.slice(0, at), json.slice(at)]
+    }
+
+    test('T12/T13 a record whose only line end is CR replays like the LF form, complete or cut', async () => {
+        const chatBody = toLines(CHAT, '\r', ' ')
+        const gemBody = toLines(GEM, '\r', ' ')
+        for (const complete of [true, false]) {
+            const c = await chat(chatBody, complete)
+            expect(c.modelText).toBe('AB')
+            expect(c.reports.length).toBe(1)
+            const g = await gemini(gemBody, complete)
+            expect(g.modelText).toBe('AB')
+            expect(g.reports.length).toBe(1)
+        }
+    })
+
+    test('T1/T7 a JSON split over two data lines replays joined, with LF and CRLF', async () => {
+        for (const sep of ['\n', '\r\n']) {
+            const [a, b] = twoLines(chatText('X'))
+            const c = await chat(`data: ${a}${sep}data: ${b}${sep}${sep}data: ${chatText('Y')}${sep}${sep}`)
+            expect(c.modelText).toBe('XY')
+            const [ga, gb] = twoLines(gemText('B'))
+            const g = await gemini(`data: ${gemText('A')}${sep}${sep}data: ${ga}${sep}data: ${gb}${sep}${sep}data: ${gemText('C')}${sep}${sep}`)
+            expect(g.modelText).toBe('ABC')
+        }
+    })
+
+    test('T1b/T7b a prefix ending in the unterminated second line shows the joined text', async () => {
+        const [a, b] = twoLines(chatText('X'))
+        expect((await chat(`data: ${a}\ndata: ${b}`, false)).modelText).toBe('X')
+        const [ga, gb] = twoLines(gemText('B'))
+        expect((await gemini(`data: ${gemText('A')}\n\ndata: ${ga}\ndata: ${gb}`, false)).modelText).toBe('AB')
+    })
+
+    test('T5/T6 a multi-line usage event that ends the record with an LF reports usage once', async () => {
+        const [a, b] = twoLines(chatUsage)
+        const c = await chat(`data: ${chatText('Hi')}\n\ndata: ${a}\ndata: ${b}\n`, false)
+        expect(c.reports.length).toBe(1)
+        const [ga, gb] = twoLines(gemUsage)
+        const g = await gemini(`data: ${gemText('Hi')}\n\ndata: ${ga}\ndata: ${gb}\n`, false)
+        expect(g.reports.length).toBe(1)
+    })
+
+    test('T16 a bare CR ends a Gemini write: a malformed line halts there, not at the end of the record', async () => {
+        const body = `data: ${gemText('A')}\rdata: {bad}\r\rdata: ${gemText('C')}\r\r`
+        expect((await gemini(body)).modelText).toBe('A')
+    })
+
+    test('T9/T10 a held Gemini line that fails to join, or meets a blank line, halts', async () => {
+        const three = `data: ${gemText('A')}\n\ndata: {"candidates":[\ndata: {"content":{"parts":[{"text":"B"}]}}\ndata: ]}\n\n`
+        expect((await gemini(three)).modelText).toBe('A')
+        const blank = `data: ${gemText('A')}\n\ndata: {not json}\n\ndata: ${gemText('B')}\n\n`
+        expect((await gemini(blank)).modelText).toBe('A')
+    })
+
+    test('N1 a held whitespace-only Gemini payload joins with the next valid line', async () => {
+        expect((await gemini(`data: ${gemText('A')}\n\ndata: \ndata: ${gemText('B')}\n\n`)).modelText).toBe('AB')
+    })
+
+    test('T26 a prefix cut between the CR and LF that end a usage line reports that usage', async () => {
+        expect((await chat(`data: ${chatText('Hi')}\r\n\r\ndata: ${chatUsage}\r`, false)).reports.length).toBe(1)
+        expect((await gemini(`data: ${gemText('Hi')}\r\n\r\ndata: ${gemUsage}\r`, false)).reports.length).toBe(1)
+    })
+})

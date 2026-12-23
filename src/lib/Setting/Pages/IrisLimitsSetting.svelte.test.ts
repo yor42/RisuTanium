@@ -228,3 +228,37 @@ describe('E5-T17 the pending delete and create rows', () => {
         expect(deleteInput(root).max).toBe('1')
     })
 })
+
+describe('UI2-T10 a refusal is announced and tied to its input', () => {
+    const rows = [
+        { name: 'iris-tool-rounds', bad: '9999', good: '30' },
+        { name: 'iris-card-limit', bad: '9999', good: '4' },
+        { name: 'iris-delete-limit', bad: '99', good: '3' },
+        { name: 'iris-create-limit', bad: '99', good: '3' },
+    ]
+
+    test('a refused input is invalid and described by its refusal text, for all four rows; a valid value clears both', () => {
+        DBState.db = { irisHigherLimits: true } as never
+        const root = open()
+        for (const { name, bad, good } of rows) {
+            const input = root.querySelector<HTMLInputElement>(`[data-testid="${name}-input"]`)!
+            expect(input.getAttribute('aria-invalid'), name).not.toBe('true')
+            expect(input.hasAttribute('aria-describedby'), name).toBe(false)
+
+            enter(input, bad)
+
+            const span = root.querySelector<HTMLElement>(`[data-testid="${name}-refusal"]`)!
+            expect(span, name).not.toBeNull()
+            expect(span.id, name).not.toBe('')
+            expect(input.getAttribute('aria-invalid'), name).toBe('true')
+            expect(input.getAttribute('aria-describedby'), name).toBe(span.id)
+            expect(span.getAttribute('role'), name).toBe('alert')
+
+            enter(input, good)
+
+            expect(root.querySelector(`[data-testid="${name}-refusal"]`), name).toBeNull()
+            expect(input.getAttribute('aria-invalid'), name).not.toBe('true')
+            expect(input.hasAttribute('aria-describedby'), name).toBe(false)
+        }
+    })
+})

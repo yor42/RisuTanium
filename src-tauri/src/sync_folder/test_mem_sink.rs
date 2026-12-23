@@ -31,6 +31,8 @@ struct State {
     grow_on_delete: Option<ObjName>,
     /// Every `read_range` call: the name and the length asked for.
     reads: Vec<(ObjName, u64)>,
+    /// Every `read_range` call as (name, offset, length), for the range planner's rows.
+    ranges: Vec<(ObjName, u64, u64)>,
     log: Vec<String>,
 }
 
@@ -111,6 +113,11 @@ impl MemSink {
     /// Places `bytes` as `name` the moment a `create_exclusive` of `name` starts, once.
     pub(super) fn plant_before_create(&self, name: ObjName, bytes: &[u8]) {
         self.state.lock().unwrap().race = Some((name, bytes.to_vec()));
+    }
+
+    /// The (offset, length) of every `read_range` of `name`, in order.
+    pub(super) fn read_ranges(&self, name: &ObjName) -> Vec<(u64, u64)> {
+        self.state.lock().unwrap().ranges.iter().filter(|(n, _, _)| n == name).map(|(_, off, len)| (*off, *len)).collect()
     }
 
     /// The lengths every `read_range` of `name` asked for, in order.
@@ -237,6 +244,7 @@ impl SyncSink for MemSink {
     fn read_range(&self, name: &ObjName, off: u64, len: u64) -> Result<Vec<u8>, SinkError> {
         let mut st = self.state.lock().unwrap();
         st.reads.push((name.clone(), len));
+        st.ranges.push((name.clone(), off, len));
         let file = st.files.get(name).ok_or(code(SinkCode::NotFound))?;
         if len > READ_RANGE_CAP {
             return Err(code(SinkCode::TooLarge));
