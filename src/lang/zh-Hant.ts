@@ -7120,6 +7120,8 @@ export const languageChineseTraditional = {
             "secretUnavailable": (server: string) => `目前無法讀取 ${server} 的金鑰值。請重試。`,
             "desktopOnly": (server: string) => `${server} 僅在桌面應用程式中執行。`,
             "appOnly": "工作區伺服器僅能在應用程式中使用，無法在瀏覽器中使用。其工具在本次回覆中無法使用。",
+            "needsServerLan": (server: string) => `${server} 位於區域網路。僅當伺服器營運者設定 RISU_PROXY_ALLOW_PRIVATE=1 時，伺服器才能存取它。`,
+            "signInAppOnly": (server: string) => `${server} 需要登入，而登入僅能在應用程式中使用。其工具在本次回覆中無法使用。`,
             "serverChanged": (server: string) => `${server} 在本次回覆開始時發生了變更。其工具在本次回覆中無法使用。`,
             "timedOut": (server: string) => `${server} 在 20 秒內未回應。`,
             "declinedOnPage": (server: string) => `${server} 已被您拒絕，因此未啟動。如需再次詢問，請在工作區的伺服器中選擇「再次詢問」。`,

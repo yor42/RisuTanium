@@ -7075,6 +7075,8 @@ export const languageVietnamese = {
             secretUnavailable: (server: string) => `Hiện không thể đọc giá trị bí mật của ${server}. Hãy thử lại.`,
             desktopOnly: (server: string) => `${server} chỉ chạy trong ứng dụng máy tính.`,
             appOnly: "Máy chủ không gian làm việc chỉ hoạt động trong ứng dụng, không hoạt động trong trình duyệt. Các công cụ của chúng không khả dụng trong câu trả lời này.",
+            needsServerLan: (server: string) => `${server} nằm trong mạng cục bộ. Máy chủ chỉ truy cập được khi người vận hành đặt RISU_PROXY_ALLOW_PRIVATE=1.`,
+            signInAppOnly: (server: string) => `${server} cần đăng nhập, và đăng nhập chỉ hoạt động trong ứng dụng. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
             serverChanged: (server: string) => `${server} đã thay đổi trong lúc câu trả lời này đang bắt đầu. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
             timedOut: (server: string) => `${server} không phản hồi trong vòng 20 giây.`,
             declinedOnPage: (server: string) => `${server} không được khởi chạy vì bạn đã từ chối. Để được hỏi lại, hãy chọn "Hỏi lại" trong phần máy chủ của không gian làm việc.`,

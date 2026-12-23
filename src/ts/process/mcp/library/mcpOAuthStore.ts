@@ -91,19 +91,27 @@ function liveShape(entryId: string): LiveShape | null {
 }
 
 /**
+ * Whether the record is bound to OAuth: `http` with an `oauth` binding, no user header or bearer slot (such a server has its
+ * own key), and an `oauth.url` equal to its `http.url`. The run-time check, the Node listing and the row badge all judge it
+ * here, so they cannot drift apart.
+ */
+export function oauthBoundShape(record: McpServerRecord): boolean {
+    if (record.kind !== 'http' || record.http === undefined || record.oauth === undefined) {
+        return false
+    }
+    if ((record.secrets ?? []).some(slot => slot.use === 'header' || slot.use === 'bearer')) {
+        return false
+    }
+    return record.oauth.url === record.http.url
+}
+
+/**
  * The live binding when the record may use OAuth right now, else null. Synchronous: the record is readable, not shared,
- * `http`, holds no user header or bearer slot (such a server has its own key), and its `oauth.url` equals both its
- * `http.url` and `boundUrl`, the address the caller built its transport for.
+ * has the `oauthBoundShape`, and its `oauth.url` equals `boundUrl`, the address the caller built its transport for.
  */
 export function liveCheck(entryId: string, boundUrl: string): OAuthBinding | null {
     const shape = liveShape(entryId)
-    if (shape === null || shape.record.http === undefined) {
-        return null
-    }
-    if ((shape.record.secrets ?? []).some(slot => slot.use === 'header' || slot.use === 'bearer')) {
-        return null
-    }
-    if (shape.binding.url !== shape.record.http.url || shape.binding.url !== boundUrl) {
+    if (shape === null || !oauthBoundShape(shape.record) || shape.binding.url !== boundUrl) {
         return null
     }
     return shape.binding

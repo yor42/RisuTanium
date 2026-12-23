@@ -7091,6 +7091,8 @@ export const languageSpanish = {
             secretUnavailable: (server: string) => `Ahora mismo no se puede leer un valor secreto de ${server}. Inténtalo de nuevo.`,
             desktopOnly: (server: string) => `${server} solo se ejecuta en la aplicación de escritorio.`,
             appOnly: "Los servidores de espacio de trabajo solo funcionan en la aplicación, no en un navegador. Sus herramientas no están disponibles en esta respuesta.",
+            needsServerLan: (server: string) => `${server} está en una red local. El servidor solo puede acceder a él si su operador establece RISU_PROXY_ALLOW_PRIVATE=1.`,
+            signInAppOnly: (server: string) => `${server} requiere iniciar sesión, algo que solo funciona en la aplicación. Sus herramientas no están disponibles en esta respuesta.`,
             serverChanged: (server: string) => `${server} cambió mientras esta respuesta se iniciaba. Sus herramientas no están disponibles en esta respuesta.`,
             timedOut: (server: string) => `${server} no respondió en 20 segundos.`,
             declinedOnPage: (server: string) => `${server} no se inició porque lo rechazaste. Para que se te pregunte de nuevo, elige "Preguntar de nuevo" en los servidores del espacio de trabajo.`,

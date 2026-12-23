@@ -1,4 +1,14 @@
-import { describe, expect, test } from 'vitest'
+import { writable } from 'svelte/store'
+import { describe, expect, test, vi } from 'vitest'
+import type { Database } from 'src/ts/storage/database.svelte'
+
+// The row helper reaches the OAuth store for its one shape predicate; that store's graph needs the reactive state module,
+// which is replaced here as in the page suites (the helper itself reads no state).
+vi.mock(import('src/ts/stores.svelte'), () => ({
+    DBState: { db: {} as unknown as Database },
+    selectedCharID: writable(-1),
+    selIdState: { selId: -1 },
+}) as unknown as typeof import('src/ts/stores.svelte'))
 import { language } from 'src/lang'
 import type { ModelRefusalReason } from 'src/ts/process/mcp/library/mcpServerModel.svelte'
 import type { McpServerRecord, Slot } from 'src/ts/process/mcp/library/mcpServerRecord'
@@ -151,5 +161,43 @@ describe('U5 refusal text', () => {
         expect(refusalText('reference-only')).toContain('${NAME}')
         expect(refusalText('oauth')).toBe(language.utility.servers.editor.failed)
         expect(refusalText('too-many')).toBe(language.utility.servers.refusal['too-many'])
+    })
+})
+
+describe('M2-T8r oauthUsable (NM)', () => {
+    const ctx = (over: Partial<Parameters<typeof rowRunState>[1]> = {}) => ({ desktop: true, lanAllowed: true, hasKey: () => true, ...over })
+    const BOUND_URL = 'https://as.invalid/mcp'
+    /** The shape a finished sign-in leaves: an oauth binding on the record's own address, the refresh slot, and no user key. */
+    function bound(): McpServerRecord {
+        const record = cloned(WRITER_SHAPED)
+        record.http = { url: BOUND_URL }
+        record.oauth = { url: BOUND_URL, clientId: 'c', tokenUrl: 'https://as.invalid/token', at: 1 }
+        record.secrets = [{ id: `mcp:${WRITER_SHAPED_ID}:oauth-refresh`, name: 'x', key: '', slot: 'oauth-refresh', use: 'oauth-refresh' }]
+        return record
+    }
+
+    test('an OAuth-bound server needs sign-in whatever its refresh slot holds, once OAuth is unusable', () => {
+        expect(rowRunState(bound(), ctx())).toBe('signedIn')
+        expect(rowRunState(bound(), ctx({ oauthUsable: false }))).toBe('needsSignIn')
+        expect(rowRunState(bound(), ctx({ oauthUsable: true }))).toBe('signedIn')
+    })
+
+    test('a server that carries its own key is not OAuth-bound: it keeps its ordinary state', () => {
+        const own = bound()
+        own.secrets = [...(own.secrets ?? []), { id: `mcp:${WRITER_SHAPED_ID}:team`, name: 'x', key: '', slot: 'team', use: 'header', header: 'X-Team' }]
+        expect(rowRunState(own, ctx({ oauthUsable: false }))).toBe('signedIn')
+        const without = cloned(own)
+        delete without.oauth
+        expect(rowRunState(without, ctx({ oauthUsable: false }))).toBe('ok')
+    })
+
+    test('a binding on another address is not the bound shape', () => {
+        const moved = bound()
+        moved.http = { url: 'https://elsewhere.invalid/mcp' }
+        expect(rowRunState(moved, ctx({ oauthUsable: false }))).toBe('signedIn')
+    })
+
+    test('guard: the default context is unchanged for a record with no binding', () => {
+        expect(rowRunState(WRITER_SHAPED, ctx({ oauthUsable: false }))).toBe('ok')
     })
 })

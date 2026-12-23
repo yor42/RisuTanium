@@ -7109,6 +7109,8 @@ export const languageGerman = {
             "secretUnavailable": (server: string) => `Ein geheimer Wert für ${server} kann gerade nicht gelesen werden. Versuchen Sie es erneut.`,
             "desktopOnly": (server: string) => `${server} läuft nur in der Desktop-App.`,
             "appOnly": "Arbeitsbereich-Server funktionieren nur in der App, nicht im Browser. Ihre Tools sind in dieser Antwort nicht verfügbar.",
+            "needsServerLan": (server: string) => `${server} befindet sich in einem lokalen Netzwerk. Der Server erreicht es nur, wenn sein Betreiber RISU_PROXY_ALLOW_PRIVATE=1 setzt.`,
+            "signInAppOnly": (server: string) => `${server} erfordert eine Anmeldung, die nur in der App funktioniert. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
             "serverChanged": (server: string) => `${server} hat sich geändert, während diese Antwort gestartet wurde. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
             "timedOut": (server: string) => `${server} hat nicht innerhalb von 20 Sekunden geantwortet.`,
             "declinedOnPage": (server: string) => `${server} wurde nicht gestartet, weil Sie es abgelehnt haben. Um erneut gefragt zu werden, wählen Sie bei den Servern des Arbeitsbereichs "Erneut fragen".`,

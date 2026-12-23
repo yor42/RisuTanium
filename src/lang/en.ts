@@ -7247,6 +7247,8 @@ export const languageEnglish = {
             secretUnavailable: (server: string) => `A secret for ${server} can't be read right now. Try again.`,
             desktopOnly: (server: string) => `${server} runs only in the desktop app.`,
             appOnly: "Workspace servers work only in the app, not in a browser. Their tools are unavailable in this reply.",
+            needsServerLan: (server: string) => `${server} is on a local network. The server reaches it only when its operator sets RISU_PROXY_ALLOW_PRIVATE=1.`,
+            signInAppOnly: (server: string) => `${server} needs a sign-in, which works only in the app. Its tools are unavailable in this reply.`,
             serverChanged: (server: string) => `${server} changed while this reply was starting. Its tools are unavailable in this reply.`,
             timedOut: (server: string) => `${server} did not respond within 20 seconds.`,
             declinedOnPage: (server: string) => `${server} was not started because you declined it. To be asked again, choose "Ask again" in the workspace's servers.`,

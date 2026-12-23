@@ -1,6 +1,8 @@
 import { language } from 'src/lang'
 import type { ChangeByReason, ModelRefusalReason, SlotInput, UserEdit } from 'src/ts/process/mcp/library/mcpServerModel.svelte'
 import { admitServerUrl, type McpServerRecord, type Slot } from 'src/ts/process/mcp/library/mcpServerRecord'
+import { isNodeServer, isTauri } from 'src/ts/platform'
+import { oauthBoundShape } from 'src/ts/process/mcp/library/mcpOAuthStore'
 
 /**
  * The pure seam of the server pages: what an editor draft changes against the stored record, the run-time state a row
@@ -107,6 +109,16 @@ export interface RunStateContext {
     lanAllowed: boolean
     /** Whether the live slot holds a key; a key that is only temporarily unavailable still counts as held. */
     hasKey: (slot: Slot) => boolean
+    /**
+     * Whether OAuth can run on this page; default true. On a Node-served page it cannot, so an OAuth-bound server reads
+     * `needsSignIn` whatever its refresh slot holds.
+     */
+    oauthUsable?: boolean
+}
+
+/** Whether this page reaches MCP servers through its own Node server: programs and sign-in do not exist here. */
+export function libraryOnNodePage(): boolean {
+    return isNodeServer && !isTauri
 }
 
 /**
@@ -129,6 +141,9 @@ export function rowRunState(record: McpServerRecord, context: RunStateContext): 
         }
     }
     if (record.oauth !== undefined) {
+        if (context.oauthUsable === false && oauthBoundShape(record)) {
+            return 'needsSignIn'
+        }
         const refresh = slots.find(slot => slot.use === 'oauth-refresh')
         return refresh === undefined || !context.hasKey(refresh) ? 'needsSignIn' : 'signedIn'
     }

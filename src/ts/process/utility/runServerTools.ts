@@ -2,6 +2,7 @@ import { language } from 'src/lang'
 import { connectionKey } from '../../connections/keyAccess'
 import { VaultKeyUnavailableError } from '../../connections/keyVaultStore.svelte'
 import { getAllowPrivate } from '../../network/privateNetworkConsent'
+import { nodeLibraryCaps } from '../../network/untrustedFetch'
 import { hasServerLanConsent } from '../../network/mcpServerNetworkConsent'
 import { isTauri as platformIsTauri } from '../../platform'
 import { isAndroidTransport } from '../../storage/tauriByteTransport'
@@ -11,7 +12,7 @@ import {
     admitServerUrl, readServerList, vaultCarriers,
     type McpServerRecord,
 } from '../mcp/library/mcpServerRecord'
-import { bearerFor } from '../mcp/library/mcpOAuthStore'
+import { bearerFor, oauthBoundShape } from '../mcp/library/mcpOAuthStore'
 import { createLibraryTransport, type BearerSource, type TransportFailure, type TransportSeams, type TransportSlot } from '../mcp/libraryTransport'
 import { MCPClient } from '../mcp/mcplib'
 import {
@@ -70,6 +71,13 @@ type PreparedRef = OfferedRef & {
 }
 
 type Prepared = { ok: true, ref: PreparedRef } | { ok: false, notice: ServerNotice | null }
+
+/**
+ * How HTTP servers are reached: `native` on the desktop and Android apps, `node` through the page's own server when it offers
+ * the library route. On `node` the server alone judges private destinations (`privateProxy`), and an OAuth-bound server is
+ * skipped because no bearer or sign-in exists there.
+ */
+type ListingRoute = 'native' | 'node'
 
 const WORKSPACE_TOOL_NAMES = [...WORKSPACE_TOOLS, READ_SKILL_TOOL].map((tool) => tool.name)
 
@@ -240,16 +248,21 @@ function stampChanged(ref: OfferedRef, workspaceId: string): boolean {
     return now.epoch !== ref.stamp.epoch || now.wsEpoch !== ref.stamp.wsEpoch
 }
 
-function failureNotice(ref: OfferedRef, failure: TransportFailure | null): ServerNotice {
+function failureNotice(ref: OfferedRef, failure: TransportFailure | null, route: ListingRoute): ServerNotice {
     const servers = language.utility.servers
     if (failure === 'redirect-refused') {
         return notice(`redirectRefused:${ref.id}`, servers.redirectRefused(ref.name))
     }
     if (failure === 'blocked-private') {
-        return notice(`needsLan:${ref.id}`, servers.needsLan(ref.name))
+        return route === 'node'
+            ? notice(`needsServerLan:${ref.id}`, servers.needsServerLan(ref.name))
+            : notice(`needsLan:${ref.id}`, servers.needsLan(ref.name))
     }
     if (failure === 'auth-required') {
-        return notice(`needsSignIn:${ref.id}`, servers.needsSignIn(ref.name))
+        // The server's sign-in page answers app-only on a Node page, so that is the one reason to give.
+        return route === 'node'
+            ? notice(`signInAppOnly:${ref.id}`, servers.signInAppOnly(ref.name))
+            : notice(`needsSignIn:${ref.id}`, servers.needsSignIn(ref.name))
     }
     if (failure === 'secret-unavailable') {
         return notice(`secretUnavailable:${ref.id}`, servers.secretUnavailable(ref.name))
@@ -343,11 +356,21 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
     // Every server that is listed, in reference order across both kinds; `prep` indexes `prepared`, -1 marks a stdio server.
     const order: Array<{ ref: OfferedRef, prep: number }> = []
     let appOnly = false
+    const caps = tauri ? null : await nodeLibraryCaps()
+    if (stopped()) {
+        return
+    }
+    const route: ListingRoute | null = tauri ? 'native' : caps !== null ? 'node' : null
+    const privateProxy = caps?.privateProxy === true
     for (const ref of offered) {
         if (stopped()) {
             return
         }
         if (ref.kind === 'stdio') {
+            if (route === 'node') {
+                // Programs never run on a Node page; the library hides them, so the listing says nothing.
+                continue
+            }
             if (!desktop) {
                 notices.push(notice(`desktopOnly:${ref.id}`, servers.desktopOnly(ref.name)))
             }
@@ -356,11 +379,11 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
             }
             continue
         }
-        if (!tauri) {
+        if (route === null) {
             appOnly = true
             continue
         }
-        const result = await prepareHttpRef(ref, workspaceId, toolLoop, readKey)
+        const result = await prepareHttpRef(ref, workspaceId, toolLoop, readKey, route, privateProxy)
         if (stopped()) {
             return
         }
@@ -395,7 +418,9 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
                         origin: target.origin,
                         slots: target.slots,
                         bearer: target.bearer ?? undefined,
-                        allowPrivate: async () => (await getAllowPrivate()) || await hasServerLanConsent(target.id, target.url),
+                        allowPrivate: route === 'node'
+                            ? async () => privateProxy
+                            : async () => (await getAllowPrivate()) || await hasServerLanConsent(target.id, target.url),
                     }, { fetch: seams.fetch, isTauri: tauri })
                     return { transport, client: new MCPClient(target.url, { send: transport.send, oauth: 'off' }) }
                 },
@@ -513,7 +538,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
             continue
         }
         if (outcome.ok === false) {
-            notices.push(failureNotice(ref, outcome.failure))
+            notices.push(failureNotice(ref, outcome.failure, route ?? 'native'))
             continue
         }
         // A server whose client was closed after it settled (an edit or a disable during the later servers' waits) offers nothing.
@@ -538,6 +563,8 @@ async function prepareHttpRef(
     workspaceId: string,
     toolLoop: ToolLoopState,
     readKey: (carrier: Parameters<typeof connectionKey>[0]) => Promise<string>,
+    route: ListingRoute,
+    privateProxy: boolean,
 ): Promise<Prepared> {
     const servers = language.utility.servers
     const skip = (notice_: ServerNotice | null): Prepared => ({ ok: false, notice: notice_ })
@@ -556,7 +583,13 @@ async function prepareHttpRef(
         return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
     }
 
-    const lan = (await getAllowPrivate()) || await hasServerLanConsent(ref.id, rawUrl)
+    // An OAuth-bound server needs a bearer and a sign-in, neither of which exists on a Node page: nothing is read or sent.
+    if (route === 'node' && oauthBoundShape(record)) {
+        return skip(notice(`signInAppOnly:${ref.id}`, servers.signInAppOnly(ref.name)))
+    }
+
+    // On a Node page the page's own toggle and consent do not apply; the server's `privateProxy` decides.
+    const lan = route === 'node' ? privateProxy : (await getAllowPrivate()) || await hasServerLanConsent(ref.id, rawUrl)
     if (gone()) {
         return skip(null)
     }
@@ -566,7 +599,9 @@ async function prepareHttpRef(
     const admission = admitServerUrl(rawUrl, lan)
     if (admission.ok === false) {
         if (admission.reason === 'needs-lan') {
-            return skip(notice(`needsLan:${ref.id}`, servers.needsLan(ref.name)))
+            return skip(route === 'node'
+                ? notice(`needsServerLan:${ref.id}`, servers.needsServerLan(ref.name))
+                : notice(`needsLan:${ref.id}`, servers.needsLan(ref.name)))
         }
         if (admission.reason === 'public-http') {
             return skip(notice(`publicHttp:${ref.id}`, servers.publicHttp(ref.name)))
@@ -617,6 +652,6 @@ async function prepareHttpRef(
     }
     // The bearer source is built only after the definition recheck, from the live stored address it must still equal at
     // every `current` and `renew`.
-    const bearer = bearerFor(ref.id, rawUrl)
+    const bearer = route === 'node' ? null : bearerFor(ref.id, rawUrl)
     return { ok: true, ref: { ...ref, url: admission.url, origin, slots, bearer } }
 }

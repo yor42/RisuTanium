@@ -12,7 +12,7 @@
     import Button from '../UI/GUI/Button.svelte'
     import TextInput from '../UI/GUI/TextInput.svelte'
     import McpServerEditor from './McpServerEditor.svelte'
-    import { refusalText, rowRunState } from './mcpServerRows'
+    import { libraryOnNodePage, refusalText, rowRunState } from './mcpServerRows'
 
     interface Props {
         onclose: () => void
@@ -30,6 +30,13 @@
 
     const list = $derived(readServerList(DBState.db.utilityMcpServers))
     const desktop = $derived(stdioSpawnRefusal() === null)
+    // Programs never run on a Node page: its readable program records and program starters are not shown (render only, nothing is written).
+    const nodePage = libraryOnNodePage()
+    const starters = MCP_STARTERS.filter((starter) => !(nodePage && starter.kind === 'stdio'))
+
+    function hiddenOnNode(entry: ServerListEntry): boolean {
+        return nodePage && entry.read.ok && entry.read.record.kind === 'stdio'
+    }
 
     function rawIdOf(raw: unknown): string | null {
         if (typeof raw !== 'object' || raw === null) {
@@ -44,6 +51,7 @@
         const state = rowRunState(record, {
             desktop: true,
             lanAllowed: true,
+            oauthUsable: !nodePage,
             hasKey: (slot) => {
                 if (slot.use !== 'oauth-refresh') {
                     return true
@@ -141,7 +149,7 @@
                 <p class="text-textcolor2" data-testid="server-empty">{text.none}</p>
             {:else}
                 <ul class="flex flex-col gap-2" data-testid="server-entries">
-                    {#each list.entries as entry (entry.index)}
+                    {#each list.entries.filter((item) => !hiddenOnNode(item)) as entry (entry.index)}
                         <li class="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 {entry.read.ok && !entry.shared ? 'border-darkborderc' : 'border-draculared'}" data-testid="server-entry">
                             <div class="flex min-w-0 flex-1 basis-40 flex-col">
                                 {#if entry.read.ok}
@@ -177,7 +185,7 @@
 
             <h4 class="font-bold">{text.starters}</h4>
             <ul class="flex flex-col gap-2" data-testid="server-starters">
-                {#each MCP_STARTERS as starter (starter.id)}
+                {#each starters as starter (starter.id)}
                     <li class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc px-3 py-2" data-testid="server-starter">
                         <div class="flex min-w-0 flex-1 basis-40 flex-col">
                             <span class="min-w-0 break-words font-bold">{starter.name}</span>

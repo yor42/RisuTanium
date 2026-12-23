@@ -7230,6 +7230,8 @@ export const languageJapanese = {
             secretUnavailable: (server: string) => `${server} のシークレット値を現在読み取れません。もう一度お試しください。`,
             desktopOnly: (server: string) => `${server} はデスクトップアプリでのみ実行されます。`,
             appOnly: "ワークスペースのサーバーは、ブラウザではなくアプリでのみ動作します。この返信ではそのツールを使用できません。",
+            needsServerLan: (server: string) => `${server} はローカルネットワーク上にあります。サーバーから接続できるのは、運営者が RISU_PROXY_ALLOW_PRIVATE=1 を設定した場合のみです。`,
+            signInAppOnly: (server: string) => `${server} にはサインインが必要ですが、サインインはアプリでのみ使用できます。この返信ではそのツールを使用できません。`,
             serverChanged: (server: string) => `この返信の開始中に ${server} が変更されました。この返信ではそのツールを使用できません。`,
             timedOut: (server: string) => `${server} が 20 秒以内に応答しませんでした。`,
             declinedOnPage: (server: string) => `${server} は拒否されたため開始されませんでした。再度確認を受けるには、ワークスペースのサーバーで「再度確認」を選択してください。`,

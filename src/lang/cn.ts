@@ -7076,6 +7076,8 @@ export const languageChinese = {
             "secretUnavailable": (server: string) => `目前无法读取 ${server} 的密钥值。请重试。`,
             "desktopOnly": (server: string) => `${server} 仅在桌面应用中运行。`,
             "appOnly": "工作区服务器仅在应用中可用，在浏览器中无法使用。其工具在本次回复中不可用。",
+            "needsServerLan": (server: string) => `${server} 位于本地网络。仅当服务器运营者设置 RISU_PROXY_ALLOW_PRIVATE=1 时，服务器才能访问它。`,
+            "signInAppOnly": (server: string) => `${server} 需要登录，而登录仅在应用中可用。其工具在本次回复中不可用。`,
             "serverChanged": (server: string) => `${server} 在本次回复开始时发生了变化。其工具在本次回复中不可用。`,
             "timedOut": (server: string) => `${server} 在 20 秒内未响应。`,
             "declinedOnPage": (server: string) => `${server} 已被您拒绝，因此未启动。如需再次询问，请在工作区的服务器中选择"再次询问"。`,
