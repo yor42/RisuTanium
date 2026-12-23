@@ -18,6 +18,8 @@ export type LibrarySendInit = {
     headers?: Record<string, string>
     body?: string
     signal?: AbortSignal
+    /** False keeps the request and its response out of the request log; OAuth calls carry codes and tokens. */
+    logFetch?: boolean
 }
 
 export type LibrarySend = (url: string, init: LibrarySendInit) => Promise<Response>

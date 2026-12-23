@@ -64,6 +64,10 @@ export function attachFetchLogResponse(
         entry.response = '[Binary Response]'
         return res
     }
+    // A status outside 200-599 makes `new Response` throw, and a locked body cannot be read: both go back as they came.
+    if (res.status < 200 || res.status > 599 || res.body.locked) {
+        return res
+    }
 
     const reader = res.body.getReader()
     const decoder = new TextDecoder()
