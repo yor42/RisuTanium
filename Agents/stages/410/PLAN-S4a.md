@@ -1984,3 +1984,12 @@ Designer read, 2026-12-23, worktree RisuTanium-sync4a at ab25a6f20, no tracked c
 - Unreachable guards: T5 `unstable`, S4a-BUILDSTOP's second arm and MA87's second half, and the `oneClassEach` call-site net.
 - Added ids and shapes: S4a-REQ `order` (MA46 equivalent); `PullDeps extends PushDeps`; `decisionBaseOf`; injected deps.
 - S4a-CRASH has no K10 crash-point row: the K10 state (an entry durable in `replacing` after `pull_add_replacing`) is asserted by S4a-MOVEASSET and S4-SPLIT, and a crash after the append leaves the same record.
+
+## S4af amendments (2026-12-23; batch #2778, #2779, #2780, #2781; plan `PLAN-S4af.md`)
+
+- Layout: the decision cases keep roots inline; MC-15348's target is met at 704 lines. There is no roots table, and `rust.s4a.decisions` needs none.
+- S4-RANGE: the exact 1 MiB gap edge is pinned by the shared planner rows `s4_range_*` (gap edge `<` killed); the staging row is near the edge by design.
+- S4a-BIGPARENT: the MA110 attribution moved to the X7 arm (S4af T7); MA110b and MA112 cover the rest.
+- Key-set residues: 2 and 7 are closed (MC-15630, MC-15631); 3 is closed for an unlisted (dangling) link, a live link is listed and replaced as before; 6 is closed for the pairs the NTFS scans found (single code points, final sigma, base letter plus combining mark, MC-15632); other volumes and macOS stay UNCERTAIN. Residues 1, 4 and 5 stay named limitations.
+- The probe (N11) walks the key's ancestors; a file, a dangling link or a Windows device path on the way answers `cannot-hold`; a link at the key answers `cannot-hold`.
+- `stage_objects` makes the snapshot's stage directory and flushes its three ancestors before the first object; `run_recover` also reclaims the stages of folders this PC no longer binds, each by its own kept record.

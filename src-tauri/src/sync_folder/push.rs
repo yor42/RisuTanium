@@ -46,7 +46,7 @@ use super::policy::{plan, Item, PackClass, PlanErr, PACK_CAP};
 use super::session::{usable_base, Lease, SessionCode, SessionState};
 use super::sink::{put_file, Id26, ObjName, OwnDir, SinkCode, SinkError, SyncSink};
 use super::sink_desktop::{DesktopSink, RealSinkOs};
-use super::stage::cleanup_stages;
+use super::stage::{cleanup_other_stages, cleanup_stages};
 use super::view::{build_view, good_location, now_ms, token_of, BadSet, RootState, ViewCache, ViewData, MAX_REQUEST_OIDS};
 use crate::asset_batch::{addressable_violation, guarded_asset_path};
 use crate::durable_write::FileOps;
@@ -1580,7 +1580,8 @@ pub(crate) struct RecoverReply {
 /// D4.12, at the start of a run, after the view. Precondition 1 is evaluated on the view
 /// first: a `newer` stop writes and deletes nothing. Then stale tables and own temps go
 /// (only over a parsed v1 record), the stage directories no pull pending names go (over a
-/// missing or parsed v1 record) and a pending push is classified. A pull pending is not a
+/// missing or parsed v1 record), the other folders' stages go by their own records and a
+/// pending push is classified. A pull pending is not a
 /// push: it answers `none` and is neither verified nor resumed here.
 pub(crate) fn run_recover<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<RecoverReply, SessionCode> {
     lease.checkpoint()?;
@@ -1604,7 +1605,9 @@ pub(crate) fn run_recover<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<
         let tables = session.store().cleanup_tables(ops, &state);
         let listing = session.sink().list().map_err(|_| SessionCode::Io)?;
         let temps = cleanup_own_temps(session.sink(), &listing, session.tag(), &state);
-        (tables, temps, cleanup_stages(session.store().dir(), session.folder_id(), &state))
+        let stages = cleanup_stages(session.store().dir(), session.folder_id(), &state)
+            + cleanup_other_stages(ops, session.store().dir(), session.folder_id());
+        (tables, temps, stages)
     };
     let reply = |action: &'static str, snap: Option<&Id26>, packs: usize| RecoverReply {
         action,

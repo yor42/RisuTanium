@@ -13,7 +13,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 import { id32ToText } from '../objectIds'
 import { FakeSyncNative } from './syncNativeFake'
 import {
-    encodeProbeKeys, encodePullBegin, encodePullReplacing, encodeSnapOids, encodeStageRead, KEY_CAP, PROBE_BODY_CAP, PROBE_MAX_KEYS, probeKeyViolation,
+    decodeLocates, decodeStageRead, encodeProbeKeys, encodePullBegin, encodePullReplacing, encodeSnapOids, encodeStageRead, KEY_CAP, PROBE_BODY_CAP, PROBE_MAX_KEYS, probeKeyViolation,
     PULL_OID_BATCH, SyncNativeError, tauriSyncSessionNative, type PullBeginBody,
 } from '../syncNative'
 
@@ -266,6 +266,36 @@ describe('S4a-REPLY (wrapper half): stage_read checks its chunk against the obje
         answer = () => new Uint8Array(0)
         expect(await rejected(() => tauriSyncSessionNative.stageRead(TOKEN, SNAP, oid(1), 0, 10))).toBe('internal')
     })
+
+    test('T3: a missing or damaged status carries nothing after it, and no other status is an answer (guard; mutant MA21-g)', () => {
+        const codeOf = (bytes: Uint8Array): string => {
+            try {
+                decodeStageRead(bytes, 10)
+            } catch (error) {
+                return error instanceof SyncNativeError ? error.code : `not a SyncNativeError: ${String(error)}`
+            }
+            return 'resolved'
+        }
+        expect(codeOf(Uint8Array.of(1, 0xff))).toBe('internal')
+        expect(codeOf(Uint8Array.of(2, 0))).toBe('internal')
+        expect(codeOf(Uint8Array.of(1))).toBe('resolved')
+        expect(codeOf(Uint8Array.of(2))).toBe('resolved')
+    })
+
+    test('T4: a located length of 2^53 is internal for the plain length and for the stored length; 2^53-1 reads (guard; mutant MA21-i)', () => {
+        const entry = (plainLen: number, len: number): Uint8Array => join([Uint8Array.of(0), oid(1), Uint8Array.of(3), u64(plainLen), u64(len)])
+        const codeOf = (bytes: Uint8Array): string => {
+            try {
+                decodeLocates(bytes, [oid(1)])
+            } catch (error) {
+                return error instanceof SyncNativeError ? error.code : `not a SyncNativeError: ${String(error)}`
+            }
+            return 'resolved'
+        }
+        expect(codeOf(entry(2 ** 53, 1))).toBe('internal')
+        expect(codeOf(entry(1, 2 ** 53))).toBe('internal')
+        expect(decodeLocates(entry(2 ** 53 - 1, 2 ** 53 - 1), [oid(1)])[0]).toMatchObject({ status: 'ok', plainLen: 2 ** 53 - 1, len: 2 ** 53 - 1 })
+    })
 })
 
 describe('S4a-REPLY (wrapper half): pull_begin, pull_add_replacing, pull_drop and pull_free', () => {
@@ -397,6 +427,19 @@ describe('probeKeyViolation: step 1.6a rule 1 (guard; MA82)', () => {
         expect(probeKeyViolation(joinKey(233), 'posix')).toBeNull()
         expect(probeKeyViolation(joinKey(234), 'posix')).not.toBeNull()
     })
+
+    test('T5: the bound counts UTF-8 bytes, not characters: a multibyte key of 4,096 bytes is admitted and one of 4,097 is refused (guard; mutant MA82-c)', () => {
+        const multi = (last: string): string => 'assets/' + [...Array.from({ length: 16 }, () => 'é'.repeat(120)), last].join('/')
+        const fits = multi('é'.repeat(116) + 'a')
+        const over = multi('é'.repeat(117))
+        expect(new TextEncoder().encode(fits)).toHaveLength(KEY_CAP)
+        expect(new TextEncoder().encode(over)).toHaveLength(KEY_CAP + 1)
+        expect(over.length).toBeLessThan(KEY_CAP)
+        for (const platform of ['posix', 'windows'] as const) {
+            expect(probeKeyViolation(fits, platform)).toBeNull()
+            expect(probeKeyViolation(over, platform)).not.toBeNull()
+        }
+    })
 })
 
 describe('the fake mirrors of N7, N8 and N12 (guard; the native halves are Rust\'s and S4a-VEC binds them)', () => {
@@ -468,12 +511,12 @@ describe('the fake mirrors of N7, N8 and N12 (guard; the native halves are Rust\
         expect(await rejected(() => fake.pullProbeKeys(token, ['assets/a']))).toBe('session-gone')
     })
 
-    test('pullProbeKeys answers from the folder model: folder, file, cannot-hold for a key the host cannot name, else absent', async () => {
+    test('pullProbeKeys answers from the folder model: folder, file, cannot-hold for a key the host cannot name or under a file, else absent', async () => {
         const { fake, token } = await opened()
         fake.folders.write('assets/p/q.png')
         fake.folders.remove('assets/p/q.png')
         fake.folders.write('assets/f.png')
         fake.folders.cannotHold('assets/long.png')
-        expect(await fake.pullProbeKeys(token, ['assets/p', 'assets/f.png', 'assets/n.png', 'assets/f.png/x.png', 'assets/long.png'])).toEqual(['folder', 'file', 'absent', 'absent', 'cannot-hold'])
+        expect(await fake.pullProbeKeys(token, ['assets/p', 'assets/f.png', 'assets/n.png', 'assets/f.png/x.png', 'assets/long.png'])).toEqual(['folder', 'file', 'absent', 'cannot-hold', 'cannot-hold'])
     })
 })

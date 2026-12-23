@@ -15,6 +15,7 @@
 //! Every error is a static code from `SessionCode`; no reply carries a path or a file system
 //! message. The run lock and the session lease are the caller's, as for every sync command.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,7 +31,7 @@ use super::push::{asset_path, AssetEnv, KEY_CAP};
 use super::session::{usable_base, Lease, SessionCode, SessionState};
 use super::sink::{Id26, ObjName, SinkCode, SyncSink};
 use super::sink_desktop::free_bytes_of;
-use super::stage::{cleanup_stages, remove_stage, snap_stage_dir, stage_envelope, stage_object, stage_read_chunk, StageErr, StageReadErr};
+use super::stage::{cleanup_stages, ensure_stage_dir, remove_stage, snap_stage_dir, stage_envelope, stage_object, stage_read_chunk, StageErr, StageReadErr};
 use super::view::{
     now_ms, plan_ranges, read_at, read_order, token_of, tried_order, BadSet, Span, ViewData, MAX_REQUEST_OIDS, RANGE_MAX, STATUS_DAMAGED,
     STATUS_MISSING, STATUS_OK,
@@ -299,16 +300,18 @@ pub(crate) fn stage_all<S: SyncSink, O: FileOps>(
 /// `stage_objects`: the body is the snapId (26 ASCII bytes) and the oids back to back; the
 /// reply is `status u8 | oid[32]` per oid in request order, the status 0 (staged), 1 (missing)
 /// or 2 (damaged). More than `MAX_REQUEST_OIDS` oids refuse the whole request before anything
-/// is staged. The failing locations found before an answer or a stop are kept.
+/// is staged. Once the key and order checks pass, the snapshot's stage directory is made and the
+/// directories above it are flushed, before the first object is staged. The failing locations
+/// found before an answer or a stop are kept.
 pub(crate) fn run_stage_objects<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
     lease.checkpoint()?;
     let (snap, raw) = snap_of(body)?;
     let oids = oids_of(raw)?;
     let flag = lease.revoked_flag();
     let revoked = move || flag.load(Ordering::SeqCst);
-    let dir = {
+    let (dir, local, folder) = {
         let session = lease.session();
-        snap_stage_dir(session.store().dir(), session.folder_id(), &snap)
+        (snap_stage_dir(session.store().dir(), session.folder_id(), &snap), session.store().dir().to_path_buf(), session.folder_id().clone())
     };
     let (result, changed) = {
         let parts = lease.session_mut().parts();
@@ -319,6 +322,8 @@ pub(crate) fn run_stage_objects<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body
         let Some((view, bad)) = parts.run_view.split() else {
             return Err(SessionCode::Order);
         };
+        // The key and order checks passed: only now may the stage's directories be made.
+        ensure_stage_dir(ops, &local, &folder, &snap).map_err(|_| SessionCode::Io)?;
         let before = bad.clone();
         let result = stage_all(parts.sink, ops, &obj, view, bad, &dir, &oids, &revoked);
         (result, *bad != before)
@@ -416,13 +421,115 @@ fn parse_probe_keys(body: &[u8]) -> Result<Vec<&str>, SessionCode> {
     Ok(keys)
 }
 
-fn probe_of(path: &PathBuf) -> Result<u8, SessionCode> {
+/// What one failed `symlink_metadata` means for the probe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// The path cannot be stored: no entry can exist at it and none can be created.
+    Cannot,
+    /// Nothing is at the path (or a folder above it is missing); the answer comes from what is above.
+    Continue,
+    /// A failure the probe does not interpret: `io` for the request.
+    Io,
+}
+
+/// The meaning of a failed `symlink_metadata` of the key or of one of its ancestors.
+pub(crate) fn leaf_answer_of(kind: io::ErrorKind) -> Step {
+    match kind {
+        io::ErrorKind::InvalidFilename => Step::Cannot,
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Step::Continue,
+        _ => Step::Io,
+    }
+}
+
+/// The meaning of a failed `metadata` of a link that `symlink_metadata` found: a link that leads
+/// nowhere cannot be walked through; any other failure is not interpreted.
+pub(crate) fn link_answer_of(kind: io::ErrorKind) -> Step {
+    match kind {
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Step::Cannot,
+        _ => Step::Io,
+    }
+}
+
+/// Whether a path in the host's absolute form is a Win32 device path (`\\.\name`), which no
+/// folder entry can be created under.
+pub(crate) fn is_device_form(path: &std::ffi::OsStr) -> bool {
+    path.to_string_lossy().starts_with(r"\\.\")
+}
+
+/// Whether this Windows host turns `path` into a device path (`nul` and its spellings). Elsewhere
+/// no path does.
+fn names_a_device(path: &Path) -> Result<bool, SessionCode> {
+    if !cfg!(windows) {
+        return Ok(false);
+    }
+    let absolute = std::path::absolute(path).map_err(|_| SessionCode::Io)?;
+    Ok(is_device_form(absolute.as_os_str()))
+}
+
+/// The answer a missing key gets from the folder above it, or `None` when that folder is missing
+/// too and the walk goes on. A folder, or a link that leads to one, is `absent`; a file, a link
+/// that leads nowhere or to a file, and a device are `cannot-hold`.
+fn ancestor_step(path: &Path) -> Result<Option<u8>, SessionCode> {
+    if names_a_device(path)? {
+        return Ok(Some(PROBE_CANNOT));
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => Ok(Some(PROBE_ABSENT)),
+        Ok(meta) if meta.file_type().is_symlink() => match fs::metadata(path) {
+            Ok(target) if target.is_dir() => Ok(Some(PROBE_ABSENT)),
+            Ok(_) => Ok(Some(PROBE_CANNOT)),
+            Err(e) => match link_answer_of(e.kind()) {
+                Step::Cannot => Ok(Some(PROBE_CANNOT)),
+                _ => Err(SessionCode::Io),
+            },
+        },
+        Ok(_) => Ok(Some(PROBE_CANNOT)),
+        Err(e) => match leaf_answer_of(e.kind()) {
+            Step::Cannot => Ok(Some(PROBE_CANNOT)),
+            Step::Continue => Ok(None),
+            Step::Io => Err(SessionCode::Io),
+        },
+    }
+}
+
+/// The answer for a key that is not there: the nearest ancestor below `base` that is there
+/// decides, and `base` itself is a folder. The verdicts are memoised per request by ancestor.
+fn walk_answer(base: &Path, path: &Path, memo: &mut HashMap<PathBuf, u8>) -> Result<u8, SessionCode> {
+    let mut seen: Vec<PathBuf> = Vec::new();
+    let mut answer = PROBE_ABSENT;
+    for ancestor in path.ancestors().skip(1) {
+        if ancestor == base || !ancestor.starts_with(base) {
+            break;
+        }
+        if let Some(known) = memo.get(ancestor) {
+            answer = *known;
+            break;
+        }
+        seen.push(ancestor.to_path_buf());
+        if let Some(found) = ancestor_step(ancestor)? {
+            answer = found;
+            break;
+        }
+    }
+    for ancestor in seen {
+        memo.insert(ancestor, answer);
+    }
+    Ok(answer)
+}
+
+fn probe_of(base: &Path, path: &Path, memo: &mut HashMap<PathBuf, u8>) -> Result<u8, SessionCode> {
+    if names_a_device(path)? {
+        return Ok(PROBE_CANNOT);
+    }
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => Ok(PROBE_FOLDER),
+        Ok(meta) if meta.file_type().is_symlink() => Ok(PROBE_CANNOT),
         Ok(_) => Ok(PROBE_FILE),
-        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => Ok(PROBE_ABSENT),
-        Err(e) if e.kind() == io::ErrorKind::InvalidFilename => Ok(PROBE_CANNOT),
-        Err(_) => Err(SessionCode::Io),
+        Err(e) => match leaf_answer_of(e.kind()) {
+            Step::Cannot => Ok(PROBE_CANNOT),
+            Step::Continue => walk_answer(base, path, memo),
+            Step::Io => Err(SessionCode::Io),
+        },
     }
 }
 
@@ -430,13 +537,17 @@ fn probe_of(path: &PathBuf) -> Result<u8, SessionCode> {
 /// key's UTF-8 bytes. A key the asset guard refuses, one over `KEY_CAP`, one that is not UTF-8,
 /// a body over `PROBE_BODY_CAP` and more than `MAX_REQUEST_OIDS` keys refuse the whole request
 /// with `bad-request` before any file is looked at. A key is looked up with `symlink_metadata`:
-/// a link is never followed, so a link to a folder is a file here. A key whose ancestor is not
-/// a folder is absent; a key whose path the host refuses as too long is `cannot-hold`, for that key
-/// alone; any other failure is `io` for the request.
+/// a link is never followed. A link at the key is `cannot-hold` (a listed key is never probed, so
+/// only a link this PC's store does not list reaches it). A missing key is answered by its
+/// nearest ancestor that is there: a folder, or a link to one, leaves it `absent`; a file, a link
+/// to nothing or to a file, or (on Windows) a path the host maps to a device is `cannot-hold`;
+/// a missing `assets` folder is simply missing. A key whose path the host refuses as too long is
+/// `cannot-hold` too, for that key alone; any other failure is `io` for the request.
 pub(crate) fn probe_asset_keys(env: &AssetEnv<'_>, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
     let keys = parse_probe_keys(body)?;
     let paths: Vec<PathBuf> = keys.iter().map(|key| asset_path(env, key).ok_or(SessionCode::BadRequest)).collect::<Result<_, _>>()?;
-    paths.iter().map(probe_of).collect()
+    let mut memo: HashMap<PathBuf, u8> = HashMap::new();
+    paths.iter().map(|path| probe_of(env.base, path, &mut memo)).collect()
 }
 
 pub(crate) fn run_probe_keys(lease: &mut Lease<'_>, env: &AssetEnv<'_>, body: &[u8]) -> Result<Vec<u8>, SessionCode> {

@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use zeroize::Zeroizing;
 
-use super::base::BaseState;
+use super::base::{BaseState, BaseStore};
 use super::envelope::{
     check_chunk_size, chunk_count, chunk_nonce, obj_len, pack_chunk_span, Entry, Header, ObjKeys, MAX_OBJECT_KIND, SALT_LEN, TAG_LEN,
 };
@@ -316,6 +316,46 @@ pub(crate) fn cleanup_stages(local: &Path, folder: &Id26, state: &BaseState) -> 
         }
     }
     removed
+}
+
+/// N9 for the folders this PC no longer binds: each stage folder directory under
+/// `<local>/sync-stage` other than `bound` goes by its own folder's record, through
+/// `cleanup_stages`, so a kept pull pending keeps its snapshot. The folder directory itself is
+/// removed only when it is empty and its record is missing or a parsed v1 one. Entries that are
+/// not directories (links included), names that are not an `Id26`, and everything under a record
+/// that is damaged, newer or unreadable stay. Answers how many stage directories went.
+pub(crate) fn cleanup_other_stages<O: FileOps>(ops: &O, local: &Path, bound: &Id26) -> usize {
+    let Ok(entries) = fs::read_dir(local.join(STAGE_ROOT)) else {
+        return 0;
+    };
+    let folders: Vec<Id26> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| entry.file_name().to_str().and_then(Id26::parse))
+        .filter(|folder| folder != bound)
+        .collect();
+    let mut removed = 0;
+    for folder in folders {
+        let state = BaseStore::new(local, &folder).read(ops);
+        removed += cleanup_stages(local, &folder, &state);
+        if matches!(state, BaseState::Missing | BaseState::Ok(_)) {
+            // Non-recursive: it succeeds only over an empty directory.
+            let _ = fs::remove_dir(folder_stage_dir(local, &folder));
+        }
+    }
+    removed
+}
+
+/// Makes the stage directory of one snapshot and flushes the directories above it, so that a
+/// stage file's publish is reachable after a crash: the folder directory, `sync-stage` and `local`
+/// are flushed in that order, after the creation. A failed flush leaves it less durable and is
+/// ignored, as `publish` ignores one; a failed creation is `Io`.
+pub(crate) fn ensure_stage_dir<O: FileOps>(ops: &O, local: &Path, folder: &Id26, snap: &Id26) -> Result<(), StageErr> {
+    ops.create_dir_all(&snap_stage_dir(local, folder, snap)).map_err(|_| StageErr::Io)?;
+    for dir in [folder_stage_dir(local, folder), local.join(STAGE_ROOT), local.to_path_buf()] {
+        let _ = ops.sync_dir(&dir);
+    }
+    Ok(())
 }
 
 /// Deletes the stage directory of one snapshot. Answers whether it was there and went.

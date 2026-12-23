@@ -244,8 +244,9 @@ export type StageReadReply =
     | { readonly status: 'missing' | 'damaged' }
 
 /**
- * What an asset key holds in this PC's app data: nothing, any entry that is not a folder, a folder, or `cannot-hold`: the host
- * cannot name the key's path (over its name or path limit), so no entry exists there and none can be created.
+ * What an asset key holds in this PC's app data: nothing, a file, a folder, or `cannot-hold`: no entry can exist at the key's
+ * path and none can be created there. That is a path the host cannot name (over its name or path limit, or on Windows a device
+ * path), a key under a file, under a link that leads nowhere or to a file, or a link at the key.
  */
 export type ProbeAnswer = 'absent' | 'file' | 'folder' | 'cannot-hold'
 

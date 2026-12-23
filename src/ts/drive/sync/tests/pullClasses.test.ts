@@ -13,6 +13,7 @@ import {
     preSidesOf, probeSetOf, probeTargetKeys, type InlayPresence, type KeyEntry, type KeySetInput, type LocalSide,
 } from '../pullClasses'
 import { walkTarget, type TargetItem, type TargetTree } from '../pullTree'
+import { probeKeyViolation } from '../syncNative'
 import { SYNCED_SIDE_IDS } from '../syncSides'
 import type { LocalRun } from '../syncPush'
 import { inlayMetaKey } from 'src/ts/process/files/inlayKeys'
@@ -121,6 +122,49 @@ describe('the key set: one folded name and file against folder (S4a-KEYSET; guar
 
     test('the fold is the locale-independent lower case', () => {
         expect(foldKey('assets/I.png')).toBe('assets/i.png')
+    })
+
+    test('R2: a final sigma folds with the lower sigma, as a whole key, a pair and a folder over a local file (reproducer; mutant M11)', () => {
+        expect(foldKey('assets/a\u03A3')).toBe(foldKey('assets/a\u03C3'))
+        expect(fold('assets/a\u03A3', 'assets/a\u03C3')).toEqual([
+            { origin: 'target', kind: 'asset', ref: 'assets/a\u03A3', reasons: ['fold'] },
+            { origin: 'target', kind: 'asset', ref: 'assets/a\u03C3', reasons: ['fold'] },
+        ])
+        expect(refsOf(keySetViolations(keys({ assetKeys: ['assets/a\u03A3/b.png'], local: ['assets/a\u03C3'] })))).toEqual([
+            'local:asset:assets/a\u03C3', 'target:asset:assets/a\u03A3/b.png',
+        ])
+    })
+
+    test.each([
+        ['J and j before one combining mark', 'assets/J\u030C.png', 'assets/j\u030C.png'],
+        ['W and w before one combining mark', 'assets/W\u030A.png', 'assets/w\u030A.png'],
+    ])('R2c: %s are one name (reproducer; mutant M12)', (_name, upper, lower) => {
+        expect(fold(upper, lower)).toEqual([
+            { origin: 'target', kind: 'asset', ref: upper, reasons: ['fold'] },
+            { origin: 'target', kind: 'asset', ref: lower, reasons: ['fold'] },
+        ])
+    })
+
+    test.each([
+        ['a case pair', 'assets/Pic.png', 'assets/pic.png'],
+        ['NFC and NFD of one name', 'assets/caf\u00E9.png', 'assets/cafe\u0301.png'],
+        ['a capital sigma and a final sigma', 'assets/a\u03A3', 'assets/a\u03C2'],
+        ['a capital sigma and a lower sigma inside a name', 'assets/a\u03A3.png', 'assets/a\u03C3.png'],
+        ['a precomposed and a decomposed letter', 'assets/\u01F0.png', 'assets/j\u030C.png'],
+    ])('R2b: %s still stops as one name (compatibility guard; passes before and after the sigma and mark folds)', (_name, a, b) => {
+        const entries = fold(a, b)
+        expect(entries.map(entry => entry.ref).sort()).toEqual([a, b].sort())
+        expect(entries.every(entry => entry.reasons.join() === 'fold')).toBe(true)
+    })
+
+    test('R2d: the fold output is the composed lower case with the lower sigma (guard on the ruled form)', () => {
+        expect(foldKey('assets/E\u0301.png')).toBe('assets/\u00E9.png')
+        expect(foldKey('assets/a\u03A3')).toBe('assets/a\u03C3')
+    })
+
+    test('R3: the create rule keeps admitting a Windows device stem, which the probe stops by name instead (compatibility guard; mutant M14)', () => {
+        expect(probeKeyViolation('assets/con.png', 'windows')).toBeNull()
+        expect(probeKeyViolation('assets/nul', 'windows')).toBeNull()
     })
 
     test.each([

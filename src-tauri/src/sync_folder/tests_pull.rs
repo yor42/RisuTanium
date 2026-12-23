@@ -19,8 +19,8 @@ use super::push::{
     run_recover, run_verify, AssetEnv, KEY_CAP,
 };
 use super::pull::{
-    free_pair, stage_all, probe_asset_keys, run_probe_keys, run_pull_add_replacing, run_pull_begin, run_pull_drop, run_stage_objects, run_stage_read,
-    PullBeginReply, PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT, PROBE_FILE, PROBE_FOLDER,
+    free_pair, is_device_form, leaf_answer_of, link_answer_of, stage_all, probe_asset_keys, run_probe_keys, run_pull_add_replacing, run_pull_begin, run_pull_drop, run_stage_objects, run_stage_read,
+    PullBeginReply, Step, PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT, PROBE_FILE, PROBE_FOLDER,
 };
 use super::session::{Lease, SessionCode};
 use super::sink::{Id26, ObjName, SyncSink, Tag8};
@@ -31,6 +31,7 @@ use super::tests_session::{id, raw_keys, Rig};
 use super::view::{build_view, run_view, BadSet, ViewCache, MAX_REQUEST_OIDS, RANGE_GAP, RANGE_MAX, STATUS_DAMAGED, STATUS_MISSING, STATUS_OK};
 use super::test_mem_sink::MemSink;
 use super::tests_envelope::{folder_id, keys};
+use super::tests_stage::RecOps;
 use crate::durable_write::{FileOps, RealOps};
 use std::io;
 
@@ -747,6 +748,66 @@ fn s4a_stage_read_answers_missing_and_damaged_without_touching_bad() {
     assert_eq!(run_stage_read(&mut lease, &read_body('t', &oids[0], 0)[..60]), Err(SessionCode::BadRequest));
 }
 
+/// The stage's directory chain is made, then flushed from the folder directory up, before the
+/// first object's temp is created; a refused flush stops nothing.
+#[test]
+fn s4af_stage_objects_makes_the_snap_directory_then_flushes_its_three_ancestors_before_the_first_temp() {
+    let rig = Rig::new();
+    let oids = plant_pack(&rig, &Id26::parse(&"a".repeat(26)).unwrap(), &[(3, plain_of(300, 1))]);
+    let mut lease = viewed(&rig);
+    let ops = RecOps::new();
+    run_stage_objects(&mut lease, &ops, &stage_body('t', &oids)).unwrap();
+    let stage_root = rig.local.join("sync-stage");
+    let folder_dir = stage_root.join(id('f').as_str());
+    let snap_dir = folder_dir.join(snap('t').as_str());
+    let events = ops.events();
+    let at = |event: String| events.iter().position(|e| *e == event).unwrap_or_else(|| panic!("{event} missing in {events:?}"));
+    let made = at(format!("create_dir_all:{}", snap_dir.display()));
+    let flushes = [folder_dir, stage_root, rig.local.clone()].map(|dir| at(format!("sync_dir:{}", dir.display())));
+    let first_temp = at("create:temp".to_owned());
+    assert!(
+        made < flushes[0] && flushes[0] < flushes[1] && flushes[1] < flushes[2] && flushes[2] < first_temp,
+        "create, then flush folder dir, sync-stage, local, then the first temp: {events:?}"
+    );
+}
+
+#[test]
+fn s4af_stage_objects_a_refused_ancestor_flush_does_not_stop_the_staging() {
+    let rig = Rig::new();
+    let oids = plant_pack(&rig, &Id26::parse(&"a".repeat(26)).unwrap(), &[(3, plain_of(300, 1))]);
+    let mut lease = viewed(&rig);
+    let ops = RecOps::new();
+    *ops.refuse_sync_dir.lock().unwrap() = true;
+    let reply = run_stage_objects(&mut lease, &ops, &stage_body('t', &oids)).expect("a failed flush never fails the request");
+    assert_eq!(statuses(&reply)[0].0, STATUS_OK);
+    assert!(ops.events().iter().any(|e| e.starts_with("sync_dir:")), "the flushes were tried");
+}
+
+/// `stage_all` stops between two ranges once the session is revoked, and reads no more.
+#[test]
+fn s4af_stage_all_a_revoked_session_stops_before_the_next_range_is_read() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    let far = (4u8, plain_of((RANGE_GAP as usize) + 4_000, 8), 65_536u32);
+    let oids = mem_pack(&sink, 'a', &[(3, plain_of(300, 1), 64), far, (3, plain_of(300, 2), 64)]);
+    let view = mem_view(&sink);
+    let pack = ObjName::Pack(id('a'));
+    let before = sink.read_ranges(&pack).len();
+    // The checks are one before each range and one per chunk of a staged object: the first
+    // object has five chunks, so the seventh check is the one before the second range.
+    let checks = std::cell::Cell::new(0usize);
+    let revoked = || {
+        checks.set(checks.get() + 1);
+        checks.get() >= 7
+    };
+    let scratch = Scratch::new();
+    let mut bad = BadSet::default();
+    let wanted = [oids[0], oids[2]];
+    assert_eq!(stage_all(&sink, &RealOps, &k, &view, &mut bad, scratch.path(), &wanted, &revoked), Err(SessionCode::SessionGone));
+    assert_eq!(sink.read_ranges(&pack)[before..].len(), 1, "the second range is never read");
+}
+
 // ---------------------------------------------------------------- S4a-FREE
 
 #[test]
@@ -801,23 +862,149 @@ fn s4a_probe_answers_folder_file_and_absent_per_key_in_request_order() {
     crate::app_fs::remove_key(base, "assets/p/q.png").unwrap();
     // A folder holding only the temp of a writer that never finished.
     write_key(base, "assets/t/incoming-x", "fedcba9876543210", false);
-    // A file; its descendants are absent (the ancestor is a file).
+    // A file; its descendants cannot be held (the ancestor is a file).
     write_key(base, "assets/f.png", "00000000000000aa", true);
     let keys = ["assets/p", "assets/t", "assets/f.png", "assets/n.png", "assets/f.png/x.png", "assets/p/zz.png"];
     let reply = probe_asset_keys(&env_of(base), &probe_body(&keys)).unwrap();
-    assert_eq!(reply, vec![PROBE_FOLDER, PROBE_FOLDER, PROBE_FILE, PROBE_ABSENT, PROBE_ABSENT, PROBE_ABSENT]);
+    assert_eq!(reply, vec![PROBE_FOLDER, PROBE_FOLDER, PROBE_FILE, PROBE_ABSENT, PROBE_CANNOT, PROBE_ABSENT]);
     assert_eq!(probe_asset_keys(&env_of(base), &[]).unwrap(), Vec::<u8>::new());
     assert_eq!(probe_asset_keys(&env_of(base), &probe_body(&["assets/n.png", "assets/p"])).unwrap(), vec![PROBE_ABSENT, PROBE_FOLDER], "request order");
 }
 
-#[cfg(unix)]
+/// A link at `link` to `target`; `false` (after a diagnostic line) where the host cannot make one.
+pub(super) fn make_link(target: &Path, link: &Path, dir: bool) -> bool {
+    #[cfg(unix)]
+    let made = {
+        let _ = dir;
+        std::os::unix::fs::symlink(target, link)
+    };
+    #[cfg(windows)]
+    let made = if dir { std::os::windows::fs::symlink_dir(target, link) } else { std::os::windows::fs::symlink_file(target, link) };
+    match made {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("diagnostic: this host cannot make a link here, the row is not run: {e}");
+            false
+        }
+    }
+}
+
 #[test]
-fn s4a_probe_never_follows_a_link_so_a_link_to_a_folder_is_a_file() {
+fn s4af_probe_a_key_under_a_file_cannot_be_held() {
+    let scratch = Scratch::new();
+    let base = scratch.path();
+    write_key(base, "assets/f.png", "00000000000000aa", true);
+    write_key(base, "assets/d/x.png", "00000000000000ab", true);
+    let keys = [
+        "assets/f.png/x.png",
+        "assets/f.png/y/z.png",
+        "assets/f.png/y/z/w.png",
+        "assets/n/m.png",
+        "assets/d/x.png",
+        "assets/d/y.png",
+        "assets/d/e/y.png",
+        "assets/f.png",
+    ];
+    let reply = probe_asset_keys(&env_of(base), &probe_body(&keys)).unwrap();
+    assert_eq!(
+        reply,
+        vec![PROBE_CANNOT, PROBE_CANNOT, PROBE_CANNOT, PROBE_ABSENT, PROBE_FILE, PROBE_ABSENT, PROBE_ABSENT, PROBE_FILE],
+        "under a file at any depth cannot be held; missing or plain folders above a key are absent"
+    );
+    // A base with no `assets` folder at all: nothing is above the key but missing folders.
+    let fresh = Scratch::new();
+    assert_eq!(probe_asset_keys(&env_of(fresh.path()), &probe_body(&["assets/a.png", "assets/n/m.png"])).unwrap(), vec![PROBE_ABSENT, PROBE_ABSENT]);
+    // `assets` itself a file: the walk reaches it.
+    let blocked = Scratch::new();
+    fs::write(blocked.path().join("assets"), b"x").unwrap();
+    assert_eq!(
+        probe_asset_keys(&env_of(blocked.path()), &probe_body(&["assets/x.png", "assets/x/y.png"])).unwrap(),
+        vec![PROBE_CANNOT, PROBE_CANNOT]
+    );
+}
+
+#[test]
+fn s4af_probe_a_link_at_the_key_cannot_be_held() {
     let scratch = Scratch::new();
     let base = scratch.path();
     fs::create_dir_all(base.join("assets/real")).unwrap();
-    std::os::unix::fs::symlink(base.join("assets/real"), base.join("assets/link")).unwrap();
-    assert_eq!(probe_asset_keys(&env_of(base), &probe_body(&["assets/link", "assets/real"])).unwrap(), vec![PROBE_FILE, PROBE_FOLDER]);
+    write_key(base, "assets/real.png", "00000000000000aa", true);
+    for (name, target, dir) in [("lf", base.join("assets/real"), true), ("lg", base.join("assets/real.png"), false), ("ln", base.join("nothing"), true)] {
+        if !make_link(&target, &base.join("assets").join(name), dir) {
+            return;
+        }
+    }
+    let reply = probe_asset_keys(&env_of(base), &probe_body(&["assets/lf", "assets/lg", "assets/ln", "assets/real"])).unwrap();
+    assert_eq!(reply, vec![PROBE_CANNOT, PROBE_CANNOT, PROBE_CANNOT, PROBE_FOLDER], "a link is never followed and never stored over");
+}
+
+#[test]
+fn s4af_probe_a_dangling_link_above_a_key_cannot_hold_it_and_a_link_to_a_folder_does_not_stop_it() {
+    let scratch = Scratch::new();
+    let base = scratch.path();
+    fs::create_dir_all(base.join("assets/real")).unwrap();
+    fs::write(base.join("assets/real/f.png"), b"x").unwrap();
+    fs::write(base.join("assets/plain.png"), b"x").unwrap();
+    if !make_link(&base.join("nothing"), &base.join("assets/dl"), true) {
+        return;
+    }
+    assert!(make_link(&base.join("assets/real"), &base.join("assets/ld"), true));
+    assert!(make_link(&base.join("assets/plain.png"), &base.join("assets/lp"), false));
+    let keys = ["assets/dl/x.png", "assets/dl/a/b.png", "assets/ld/x.png", "assets/ld/f.png", "assets/ld/a/b.png", "assets/lp/x.png"];
+    let reply = probe_asset_keys(&env_of(base), &probe_body(&keys)).unwrap();
+    assert_eq!(
+        reply,
+        vec![PROBE_CANNOT, PROBE_CANNOT, PROBE_ABSENT, PROBE_FILE, PROBE_ABSENT, PROBE_CANNOT],
+        "a dangling link or a link to a file above the key stops it; a link to a real folder is walked through"
+    );
+}
+
+/// A key this Windows host maps to a device, or places under one, is named by the answer
+/// instead of failing the whole request.
+#[cfg(windows)]
+#[test]
+fn s4af_probe_a_key_this_host_maps_to_a_device_cannot_be_held_and_the_others_still_answer() {
+    let scratch = Scratch::new();
+    let base = scratch.path();
+    let keys = ["assets/nul", "assets/NUL", "assets/nul/x.png", "assets/x.png"];
+    let reply = probe_asset_keys(&env_of(base), &probe_body(&keys)).unwrap();
+    assert_eq!(reply, vec![PROBE_CANNOT, PROBE_CANNOT, PROBE_CANNOT, PROBE_ABSENT]);
+}
+
+/// The classification the key and every ancestor of it go through: only a name the host refuses
+/// is `cannot-hold`, only a missing path walks on, and every other failure is `io`.
+#[test]
+fn s4af_probe_a_failed_metadata_is_classified_by_its_kind() {
+    use io::ErrorKind as K;
+    assert_eq!(leaf_answer_of(K::InvalidFilename), Step::Cannot);
+    assert_eq!(leaf_answer_of(K::NotFound), Step::Continue);
+    assert_eq!(leaf_answer_of(K::NotADirectory), Step::Continue);
+    for kind in [K::PermissionDenied, K::Other, K::TimedOut, K::InvalidInput] {
+        assert_eq!(leaf_answer_of(kind), Step::Io, "{kind:?}");
+    }
+    // A link that leads nowhere cannot be walked through; any other failure of following it is `io`.
+    assert_eq!(link_answer_of(K::NotFound), Step::Cannot);
+    assert_eq!(link_answer_of(K::NotADirectory), Step::Cannot);
+    for kind in [K::PermissionDenied, K::InvalidFilename, K::Other, K::TimedOut] {
+        assert_eq!(link_answer_of(kind), Step::Io, "{kind:?}");
+    }
+}
+
+#[test]
+fn s4af_probe_a_device_form_is_a_path_that_starts_with_backslash_backslash_dot_backslash() {
+    use std::ffi::OsStr;
+    for (path, device) in [
+        (r"\\.\nul", true),
+        (r"\\.\C:", true),
+        (r"\\?\C:\assets\nul", false),
+        (r"C:\data\assets\nul", false),
+        (r"\\server\share\nul", false),
+        (r"\\.", false),
+        ("assets/nul", false),
+        ("", false),
+    ] {
+        assert_eq!(is_device_form(OsStr::new(path)), device, "{path}");
+    }
 }
 
 #[test]
@@ -859,6 +1046,21 @@ fn s4a_probe_refuses_the_whole_request_for_an_unsafe_key_a_bad_body_or_a_size_ov
     assert_eq!(probe_asset_keys(&env_of(base), &small(MAX_REQUEST_OIDS + 1)), Err(SessionCode::BadRequest), "more than 65,536 keys");
     assert_eq!(dir_snapshot(base), before, "nothing was created or removed");
     assert!(asset_path(&env_of(base), "assets/a.png").is_some(), "the guard the probe uses admits an ordinary key");
+}
+
+/// The cap is a count of UTF-8 bytes, not of characters: a key of multibyte characters is
+/// admitted at exactly `KEY_CAP` bytes and refused one byte over.
+#[test]
+fn s4af_probe_the_key_cap_counts_utf8_bytes_of_multibyte_keys() {
+    let scratch = Scratch::new();
+    let base = scratch.path();
+    let key_of = |tail: &str| format!("assets/{}/{}{}", vec!["\u{e9}".repeat(120); 16].join("/"), "\u{e9}".repeat(116), tail);
+    let at_cap = key_of("b");
+    let over = key_of("bb");
+    assert_eq!((at_cap.len(), over.len()), (KEY_CAP, KEY_CAP + 1));
+    assert!(at_cap.chars().count() < KEY_CAP / 2 + 100, "the characters are far fewer than the bytes");
+    assert_ne!(probe_asset_keys(&env_of(base), &probe_body(&[&at_cap])), Err(SessionCode::BadRequest), "KEY_CAP bytes are admitted");
+    assert_eq!(probe_asset_keys(&env_of(base), &probe_body(&[&over])), Err(SessionCode::BadRequest), "one byte over is refused");
 }
 
 /// A key the sync commands carry but this PC's path limit cannot name is answered `cannot-hold` for

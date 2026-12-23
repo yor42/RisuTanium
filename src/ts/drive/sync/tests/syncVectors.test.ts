@@ -942,14 +942,24 @@ describe('S4a-PACKS (TS half): a pull over a push pending whose root is absent o
     })
 })
 
+/** One family of recorded replies. An empty or missing family fails, so no loop over it passes over nothing. */
+function replyFamily(replies: Obj, name: string): Obj[] {
+    const cases = asArr(replies[name]).map(asObj)
+    expect(cases.length, `rust.s4a.replies.${name} holds at least one case`).toBeGreaterThan(0)
+    return cases
+}
+
+describe('S4a-VEC consumer: a reply family must hold a case (guard)', () => {
+    test('an empty family and a missing family fail, a family with a case is returned', () => {
+        expect(() => replyFamily({ probe: [] }, 'probe')).toThrow(/holds at least one case/)
+        expect(() => replyFamily({}, 'probe')).toThrow()
+        expect(replyFamily({ probe: [{ name: 'x' }] }, 'probe')).toEqual([{ name: 'x' }])
+    })
+})
+
 describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)', () => {
     const replies = (): Obj => asObj(rustS4a().replies)
-    /** One family of recorded replies. An empty or missing family fails, so no loop below passes over nothing. */
-    const family = (name: string): Obj[] => {
-        const cases = asArr(replies()[name]).map(asObj)
-        expect(cases.length, `rust.s4a.replies.${name} holds at least one case`).toBeGreaterThan(0)
-        return cases
-    }
+    const family = (name: string): Obj[] => replyFamily(replies(), name)
     const oidsOfHex = (text: string, skip = 0): Uint8Array[] => {
         const bytes = fromHex(text)
         const out: Uint8Array[] = []
@@ -1023,11 +1033,11 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
         expect(first.status === 'ok' ? first.plain.length : 0).toBe(64)
     })
 
-    test('probe: the request is the page\'s encoding and the reply decodes per key: folder, folder, file, absent, absent', () => {
+    test('probe: the request is the page\'s encoding and the reply decodes per key: folder, folder, file, absent, cannot-hold', () => {
         for (const item of family('probe')) {
             const keys = asArr(item.keys).map(str)
             expect(hex(encodeProbeKeys(keys))).toBe(str(item.request))
-            expect(decodeProbe(fromHex(str(item.reply)), keys.length)).toEqual(['folder', 'folder', 'file', 'absent', 'absent'])
+            expect(decodeProbe(fromHex(str(item.reply)), keys.length)).toEqual(['folder', 'folder', 'file', 'absent', 'cannot-hold'])
         }
     })
 
@@ -1055,7 +1065,7 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
             })
             expect(outcomes, str(item.name)).toEqual(item.outcomes)
             for (const probe of asArr(item.probes).map(asObj)) {
-                const code = { absent: 0, file: 1, folder: 2 }[model.probe(str(probe.key))]
+                const code = { absent: 0, file: 1, folder: 2, 'cannot-hold': 3 }[model.probe(str(probe.key))]
                 expect(code, `${str(item.name)}: ${str(probe.key)}`).toBe(probe.answer)
             }
         }
