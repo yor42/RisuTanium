@@ -71,12 +71,12 @@ const LIST_COMMON = 'Nothing changes until the user taps Apply on the suggestion
 
 export const MODULE_TOOL: MCPTool = {
     name: IRIS_PROPOSE_MODULE_TOOL,
-    description: `Suggest changes to the name, description, background embedding or custom toggle of a module the open character uses. Read it with app_read (kind module) first. Name only the fields to change, each with its complete new text. The module is applied only while a character that uses it is open. `,
+    description: `Suggest changes to the name, description, background embedding or custom toggle of a module the open character uses. Read it with app_read (kind module) first. Name only the fields to change, each with its complete new text. The module is applied only while a character that uses it is open. ${SUGGEST_COMMON}`,
     inputSchema: {
         type: 'object',
         properties: {
             module: { type: 'string', description: MODULE_ID_DESCRIPTION },
-            name: { type: 'string', description: `The new name, on one line of at most  characters.` },
+            name: { type: 'string', description: `The new name, on one line of at most ${IRIS_PERSONA_NAME_MAX} characters.` },
             description: { type: 'string', description: 'The new description.' },
             backgroundEmbedding: { type: 'string', description: 'The new background embedding (HTML), complete. The user reads it in full and confirms it before it applies.' },
             customModuleToggle: { type: 'string', description: 'The new custom toggle definition, complete.' },
@@ -96,24 +96,24 @@ function listTool(name: string, source: string, description: string, owner: 'mod
 
 export const MODULE_LORE_TOOL: MCPTool = listTool(
     IRIS_PROPOSE_MODULE_LORE_TOOL, 'iris-propose-lorebook-edit',
-    `Suggest adding, changing, deleting or moving entries and folders of the lorebook of a module the open character uses. Read the entries with app_read (kind module, part lorebook) first; each index is the one that read returned. A folder is deleted only when it is empty after the earlier changes of the suggestion. The module is applied only while a character that uses it is open. `,
+    `Suggest adding, changing, deleting or moving entries and folders of the lorebook of a module the open character uses. Read the entries with app_read (kind module, part lorebook) first; each index is the one that read returned. A folder is deleted only when it is empty after the earlier changes of the suggestion. The module is applied only while a character that uses it is open. ${LIST_COMMON}`,
     'module', MODULE_ID_DESCRIPTION,
 )
 
 export const MODULE_REGEX_TOOL: MCPTool = listTool(
     IRIS_PROPOSE_MODULE_REGEX_TOOL, 'iris-propose-regex-edit',
-    `Suggest adding, changing, deleting or moving regex scripts of a module the open character uses. Read them with app_read (kind module, part regex) first. The module is applied only while a character that uses it is open.  The find text, replacement and flags of an added or changed script are shown on the card in full, so together they may total at most 100000 characters per suggestion.`,
+    `Suggest adding, changing, deleting or moving regex scripts of a module the open character uses. Read them with app_read (kind module, part regex) first. The module is applied only while a character that uses it is open. ${LIST_COMMON} The find text, replacement and flags of an added or changed script are shown on the card in full, so together they may total at most 100000 characters per suggestion.`,
     'module', MODULE_ID_DESCRIPTION,
 )
 
 export const PRESET_TOOL: MCPTool = {
     name: IRIS_PROPOSE_PRESET_TOOL,
-    description: `Suggest changes to the name, sampling numbers or the main prompt, jailbreak or global note of a preset. Read it with app_read (kind preset) first. Name only the fields to change. Numbers are shown as app_read shows them. `,
+    description: `Suggest changes to the name, sampling numbers or the main prompt, jailbreak or global note of a preset. Read it with app_read (kind preset) first. Name only the fields to change. Numbers are shown as app_read shows them. ${SUGGEST_COMMON}`,
     inputSchema: {
         type: 'object',
         properties: {
             preset: { type: 'string', description: PRESET_ID_DESCRIPTION },
-            name: { type: 'string', description: `The new name, on one line of at most  characters.` },
+            name: { type: 'string', description: `The new name, on one line of at most ${IRIS_PERSONA_NAME_MAX} characters.` },
             temperature: { type: 'number', description: 'The temperature times 100, 0 to 200.' },
             maxContext: { type: 'number', description: 'The maximum context size in tokens, at least 0.' },
             maxResponse: { type: 'number', description: 'The maximum response length in tokens, 0 to 2048.' },
@@ -135,7 +135,7 @@ export const PRESET_TOOL: MCPTool = {
 
 export const PRESET_REGEX_TOOL: MCPTool = listTool(
     IRIS_PROPOSE_PRESET_REGEX_TOOL, 'iris-propose-regex-edit',
-    `Suggest adding, changing, deleting or moving regex scripts of a preset. Read them with app_read (kind preset, part regex) first.  The find text, replacement and flags of an added or changed script are shown on the card in full, so together they may total at most 100000 characters per suggestion.`,
+    `Suggest adding, changing, deleting or moving regex scripts of a preset. Read them with app_read (kind preset, part regex) first. ${LIST_COMMON} The find text, replacement and flags of an added or changed script are shown on the card in full, so together they may total at most 100000 characters per suggestion.`,
     'preset', PRESET_ID_DESCRIPTION,
 )
 

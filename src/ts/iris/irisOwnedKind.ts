@@ -44,8 +44,7 @@ export const MODULE_TOGGLE_REFUSED = 'that module cannot be turned on or off by 
 
 /**
  * The only fields a module card writes, by tool argument, as the Studio field paths they are written through. lowLevelAccess,
- * 
-amespace, hideIcon and mcp are not among them: a module card never changes which rows answer to a reference or what
+ * namespace, hideIcon and mcp are not among them: a module card never changes which rows answer to a reference or what
  * runs on a module.
  */
 export const IRIS_MODULE_FIELDS = {

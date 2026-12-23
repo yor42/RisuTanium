@@ -173,7 +173,7 @@ export function snapshotModuleList(tool: string, id: string, cha: string, args: 
     return { ok: true, proposal: deepFreeze({ id: `iris-owned-module-${proposalSeq}`, tool, owner: { k: 'module', id, cha }, ownerName: owner.name, changes: [{ kind: 'list', proposal: snapshot.proposal }] }) }
 }
 
-/** Whether `module` is one of the two list tools' modules. */
+/** Whether `tool` is one of the two module list tools (lorebook or regex). */
 function isListTool(tool: string): boolean {
     return tool === IRIS_MODULE_LORE_TOOL || tool === IRIS_MODULE_REGEX_TOOL
 }

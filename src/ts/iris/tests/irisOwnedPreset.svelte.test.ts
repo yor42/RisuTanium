@@ -30,6 +30,7 @@ vi.mock(import('src/ts/stores.svelte'), async () => {
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
+import { language } from 'src/lang'
 import { DBState } from 'src/ts/stores.svelte'
 import { encodeRisuSaveLegacy, decodeRisuSave } from 'src/ts/storage/risuSave'
 import { assembled, conversation as codecConversation, dbWith, turn as codecTurn } from 'src/ts/storage/tests/store2/conversationFixtures'
@@ -422,6 +423,27 @@ describe('R-P the preset prompt template', () => {
             expect(decisions, label).toEqual([])
         }
         expect(templateOf(1)).toEqual(base())
+    })
+
+    test('no row of the card is titled with a bare argument identifier', async () => {
+        seed(await draftOf({
+            preset: ids[1],
+            changes: [
+                { op: 'add', type: 'plain', type2: 'main', role: 'user', text: 'x' },
+                { op: 'add', type: 'authornote', defaultText: 'd', role2: 'user', innerFormat: 'f' },
+                { op: 'add', type: 'cache', depth: 2, role: 'all' },
+                { op: 'change', index: 0, type: 'plain', type2: 'globalNote', role: 'bot' },
+            ],
+        }, TEMPLATE))
+        const read = await readIrisCard('c1', 'a1', 1)
+        if (read.kind !== 'live-owned') throw new Error('read')
+        const change = read.proposal.changes[0]
+        if (change.kind !== 'template') throw new Error('kind')
+        const titles = change.rows.flatMap((row) => row.settings.map((setting) => setting.title))
+        for (const identifier of ['type', 'type2', 'role', 'role2', 'defaultText', 'depth', 'text', 'name', 'innerFormat']) {
+            expect(titles, identifier).not.toContain(identifier)
+        }
+        expect(titles).toEqual(expect.arrayContaining([language.type, language.specialType, language.role, language.defaultPrompt, language.depth]))
     })
 
     test('the card text is stored escaped data: an item text with markup reaches the proposal as the model gave it and the rows name the position', async () => {

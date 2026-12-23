@@ -244,7 +244,9 @@
                     {#if row.tool === IRIS_DELETE_TOOL && row.read.kind === 'not-resident'}
                         <span class="w-full font-semibold break-words text-textcolor">{fillLang(language.iris.hybridCardDeleteTitle, { name: escapeForApproval(stubName(row.chaId), { singleLine: true }) })}</span>
                     {/if}
-                    <span>{stateText(row.read)}</span>
+                    {#if !(row.read.kind === 'not-resident' && row.moduleId !== '')}
+                        <span>{stateText(row.read)}</span>
+                    {/if}
                     {#if row.read.kind === 'not-resident' && row.moduleId !== ''}
                         <button
                             class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc bg-darkbutton px-4 text-sm text-textcolor"

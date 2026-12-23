@@ -312,6 +312,12 @@ function templateTitle(key: string): string {
         case 'innerFormat': return language.innerFormat
         case 'rangeStart': return language.rangeStart
         case 'rangeEnd': return language.rangeEnd
+        case 'type': return language.type
+        case 'type2': return language.specialType
+        case 'role':
+        case 'role2': return language.role
+        case 'defaultText': return language.defaultPrompt
+        case 'depth': return language.depth
         default: return key
     }
 }
