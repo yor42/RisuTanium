@@ -11,6 +11,8 @@
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
     import { FOLDER_CHANGE_LIMIT_MAX, FOLDER_CHANGE_LIMIT_MIN, FOLDER_DELETE_KEY, FOLDER_TIER_KEY, FOLDER_TIER_URL, readFolderChangeLimit, writeFolderChangeLimit } from "src/ts/process/mcp/folder/folderTier";
     import { readFolderDeleteSwitch, setFolderDeleteSwitch } from "src/ts/process/mcp/folder/folderDeleteSwitch";
+    import { parseNodeWorkspaceScope } from "src/ts/process/utility/nodeWorkspace/nodeWorkspaceAddress";
+    import { findAssistant } from "src/ts/process/utility/assistants/assistantModel";
 
     const text = $derived(language.utility.toolGrants);
 
@@ -18,6 +20,8 @@
     let failed = $state(false);
     // The root key of each workspace's folder now, so a saved file-changes row given for another folder reads "No longer applies".
     let folderRoots = $state<Record<string, string | null>>({});
+    // The epoch of the turn-on of each assistant folder that is on now; null when the server could not be asked. A saved file-changes row of an assistant folder is in effect only under its folder's epoch.
+    let nodeEpochs = $state<Record<string, string> | null>(null);
     let changeLimit = $state<number>(20);
     let deleteSwitch = $state(false);
     // The epoch the stored switch reads now; a saved delete row given under another epoch covers nothing.
@@ -37,9 +41,20 @@
         return isDeleteTierRow(row) ? text.classFolderDeletes : text.classFolderChanges;
     }
 
+    function assistantIdOf(workspaceId: string): string | null {
+        return parseNodeWorkspaceScope(workspaceId);
+    }
+
+    // `status` only says an assistant file-changes row is well-formed; it is in effect only under the epoch the server reports now (a failed read counts as another epoch).
+    function assistantRowDead(row: ToolGrantRow): boolean {
+        const id = assistantIdOf(row.workspaceId);
+        return id !== null && row.tool === FOLDER_TIER_KEY && (row.epoch === undefined || nodeEpochs === null || row.epoch !== nodeEpochs[id]);
+    }
+
     function tierNoLongerApplies(row: ToolGrantRow): boolean {
         return isTierRow(row) && (row.root === undefined || row.root !== folderRoots[row.workspaceId])
-            || (isDeleteTierRow(row) && deleteEpoch !== null && row.epoch !== deleteEpoch);
+            || (isDeleteTierRow(row) && deleteEpoch !== null && row.epoch !== deleteEpoch)
+            || (isTierRow(row) && assistantRowDead(row));
     }
 
     const groups = $derived.by(() => {
@@ -49,11 +64,18 @@
             list.push(row);
             byWorkspace.set(row.workspaceId, list);
         }
-        return [...byWorkspace].map(([workspaceId, tools]) => ({
-            workspaceId,
-            name: DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === workspaceId)?.name ?? null,
-            tools,
-        }));
+        return [...byWorkspace].map(([workspaceId, tools]) => {
+            const assistantId = assistantIdOf(workspaceId);
+            const assistantName = assistantId === null ? null : findAssistant(assistantId)?.name ?? null;
+            return {
+                workspaceId,
+                assistant: assistantId !== null,
+                name: assistantId !== null
+                    ? (assistantName !== null && assistantName !== "" ? text.assistantFolderName(assistantName) : null)
+                    : DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === workspaceId)?.name ?? null,
+                tools,
+            };
+        });
     });
 
     async function refresh() {
@@ -70,6 +92,15 @@
                 roots[workspaceId] = canon === null ? null : await folderRootKey(canon);
             }
         }
+        let epochs: Record<string, string> | null = null;
+        if (tierWorkspaces.some((workspaceId) => assistantIdOf(workspaceId) !== null)) {
+            try {
+                epochs = await (await import("src/ts/process/utility/nodeWorkspace/nodeWorkspace")).readNodeWorkspaceEpochs();
+            } catch {
+                epochs = null;
+            }
+        }
+        nodeEpochs = epochs;
         folderRoots = roots;
         rows = listed;
     }
@@ -207,7 +238,7 @@
         {#each groups as group (group.workspaceId)}
             <div class="flex flex-col gap-2 rounded-md border border-darkborderc bg-darkbg p-3" data-testid="tool-grants-workspace">
                 <div class="min-w-0 break-words font-bold" data-testid="tool-grants-workspace-name">
-                    {group.name ?? text.deletedWorkspace}
+                    {group.name ?? (group.assistant ? text.unknownAssistant : text.deletedWorkspace)}
                     {#if group.name === null}
                         <span class="break-all text-sm font-normal text-textcolor2" data-testid="tool-grants-workspace-id">{group.workspaceId}</span>
                     {/if}
@@ -219,7 +250,7 @@
                             <div class="flex min-w-0 flex-1 flex-col">
                                 {#if isTierRow(row)}
                                     <span class="break-words" data-testid="tool-grants-tool">{tierClassText(row)}</span>
-                                    <span class="text-sm text-textcolor2" data-testid="tool-grants-folder-scope">{text.folderScope}</span>
+                                    <span class="text-sm text-textcolor2" data-testid="tool-grants-folder-scope">{assistantIdOf(row.workspaceId) !== null ? text.assistantFolderScope : text.folderScope}</span>
                                     {#if tierNoLongerApplies(row)}
                                         <span class="text-sm text-draculared" data-testid="tool-grants-no-longer">{text.noLongerApplies}</span>
                                     {:else if isDeleteTierRow(row) && !deleteSwitch}
@@ -255,7 +286,7 @@
                             </div>
                             <Button className="min-h-11 min-w-11" styled="danger" onclick={() => revoke(row)}>
                                 <span aria-hidden="true">{text.revoke}</span>
-                                <span class="sr-only">{text.revokeLabel(isTierRow(row) ? tierClassText(row) : row.tool, group.name ?? text.deletedWorkspace)}</span>
+                                <span class="sr-only">{text.revokeLabel(isTierRow(row) ? tierClassText(row) : row.tool, group.name ?? (group.assistant ? text.unknownAssistant : text.deletedWorkspace))}</span>
                             </Button>
                         </li>
                     {/each}

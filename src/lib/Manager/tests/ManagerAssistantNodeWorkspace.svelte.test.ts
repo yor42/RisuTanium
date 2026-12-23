@@ -160,7 +160,8 @@ describe('T-UI1 the switch row', () => {
         toggle(root)!.click()
         await vi.waitFor(() => expect(toggle(root)!.getAttribute('aria-checked')).toBe('true'))
 
-        expect(requests).toEqual([`PUT /api/workspace/${ID}/switch`, 'GET /api/workspace'])
+        // The reload of a folder that is on also reads the epoch for the file-changes switch (the stub answers 404, which reads off).
+        expect(requests).toEqual([`PUT /api/workspace/${ID}/switch`, 'GET /api/workspace', 'POST /api/workspace/fs/bound'])
         expect(byId(root, 'manager-node-workspace-notice')).toBeNull()
     })
 

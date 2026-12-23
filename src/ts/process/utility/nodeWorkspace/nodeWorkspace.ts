@@ -210,6 +210,118 @@ export async function clearWorkspaceSwitchesForRestore(deps?: NodeFolderSource):
 }
 
 // ---------------------------------------------------------------------------
+// The epoch of a folder's switch and the saved file-changes approval it ends
+// ---------------------------------------------------------------------------
+
+/** An epoch as the server mints it: 32 lower-case hex digits. */
+const EPOCH = /^[0-9a-f]{32}$/
+
+/**
+ * The epoch of the turn-on of every assistant folder that is on now, from one `fs/bound` request: assistant id to epoch.
+ * Only ids the server lists as on, with a well-formed epoch, are kept. Null when the request failed, was not answered with 200,
+ * or the answer is not shaped as `{ on: [...], epochs: {...} }`. No cache; never rejects.
+ */
+export async function readNodeWorkspaceEpochs(deps?: NodeFolderSource): Promise<Record<string, string> | null> {
+    try {
+        const wire = await nodeWorkspaceRequest('POST', '/fs/bound', {}, deps)
+        if (wire === null || wire.status !== 200) {
+            return null
+        }
+        const body = await bodyOf(wire.response)
+        const on = body?.on
+        const epochs = fieldsOf(body?.epochs)
+        if (body === null || !Array.isArray(on) || epochs === null) {
+            return null
+        }
+        const kept: Array<[string, string]> = []
+        for (const [id, epoch] of Object.entries(epochs)) {
+            if (on.includes(id) && nodeWorkspaceCanon(id) !== null && typeof epoch === 'string' && EPOCH.test(epoch)) {
+                kept.push([id, epoch])
+            }
+        }
+        return Object.fromEntries(kept)
+    } catch {
+        return null
+    }
+}
+
+/**
+ * The epoch of the turn-on of one assistant's folder switch, read fresh now; null when the id is not an assistant id (no
+ * request), the switch is off, the answer lacks the id, or the read failed. A null epoch is never honoured. Never rejects.
+ */
+export async function readNodeWorkspaceEpoch(assistantId: string, deps?: NodeFolderSource): Promise<string | null> {
+    try {
+        if (nodeWorkspaceScopeKey(assistantId) === null) {
+            return null
+        }
+        const epochs = await readNodeWorkspaceEpochs(deps)
+        return epochs !== null && Object.hasOwn(epochs, assistantId) ? epochs[assistantId] : null
+    } catch {
+        return null
+    }
+}
+
+/**
+ * Whether the saved "always make file changes" approval of an assistant's folder holds now: the folder's switch is on and a
+ * row is stored for this folder under the epoch the server reports now. Never rejects.
+ */
+export async function readFileChangesGrant(id: string, deps?: NodeFolderSource): Promise<boolean> {
+    try {
+        const scope = nodeWorkspaceScopeKey(id)
+        const canon = nodeWorkspaceCanon(id)
+        if (scope === null || canon === null) {
+            return false
+        }
+        const epoch = await readNodeWorkspaceEpoch(id, deps)
+        if (epoch === null) {
+            return false
+        }
+        const { folderRootKey } = await import('../../mcp/folder/folderUndo')
+        const { lookupFolderTierGrant } = await import('../../mcp/toolGrants')
+        return (await lookupFolderTierGrant(scope, await folderRootKey(canon), 'folder-write', epoch)) === 'active'
+    } catch {
+        return false
+    }
+}
+
+/**
+ * Turns the saved file-changes approval of an assistant's folder on or off. On is refused for an assistant that is being
+ * deleted and without a fresh epoch (nothing is written); the row is stamped with the epoch read just before, and the epoch is
+ * read once more after the save: the same epoch gives `on: true`, another one `on: false` (the row is dead), and a failed
+ * read `on: null` (the row may still cover later calls, so the caller keeps its last known state). Off takes back both folder
+ * rows (file changes and deletes) and the allowances held for a reply. Never rejects.
+ */
+export async function setFileChangesGrant(id: string, on: boolean, deps?: NodeFolderSource): Promise<{ ok: true, on: boolean | null } | { ok: false }> {
+    try {
+        const scope = nodeWorkspaceScopeKey(id)
+        const canon = nodeWorkspaceCanon(id)
+        if (scope === null || canon === null) {
+            return { ok: false }
+        }
+        const { addFolderTierGrant, removeFolderTierGrant } = await import('../../mcp/toolGrants')
+        if (!on) {
+            return (await removeFolderTierGrant(scope)) ? { ok: true, on: false } : { ok: false }
+        }
+        const { assistantAcceptsWork } = await import('../assistants/assistantModel')
+        if (!assistantAcceptsWork(id)) {
+            return { ok: false }
+        }
+        const epoch = await readNodeWorkspaceEpoch(id, deps)
+        if (epoch === null) {
+            return { ok: false }
+        }
+        const { folderRootKey } = await import('../../mcp/folder/folderUndo')
+        if (!(await addFolderTierGrant(scope, await folderRootKey(canon), 'folder-write', epoch))) {
+            return { ok: false }
+        }
+        const after = await readNodeWorkspaceEpoch(id, deps)
+        return { ok: true, on: after === null ? null : after === epoch }
+    } catch {
+        return { ok: false }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Assistant delete step
 // ---------------------------------------------------------------------------
 

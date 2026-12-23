@@ -47,15 +47,17 @@
                     : view.runClass === 'folder-delete' ? (grantCard ? language.toolApprovalAllowRunGrantDeletes : language.toolApprovalAllowRunDeletes)
                         : language.toolApprovalAllowRunWrites,
     )
+    // A file-changes card of an assistant's own workspace folder words its always button for the assistant, not the folder.
+    const assistantCard = $derived(view.assistantFolder === true && !grantCard && view.runClass === 'folder-write')
     // The always button of a folder card covers file changes or deletes in that folder, not one tool.
     const alwaysLabel = $derived(
-        view.runClass === 'folder-write' ? (grantCard ? language.toolApprovalAllowAlwaysGrantChanges : language.toolApprovalAllowAlwaysFileChanges)
+        view.runClass === 'folder-write' ? (grantCard ? language.toolApprovalAllowAlwaysGrantChanges : assistantCard ? language.toolApprovalAllowAlwaysAssistantChanges : language.toolApprovalAllowAlwaysFileChanges)
             : view.runClass === 'folder-delete' ? (grantCard ? language.toolApprovalAllowAlwaysGrantDeletes : language.toolApprovalAllowAlwaysFileDeletes)
                 : language.toolApprovalAllowAlways,
     )
     const changesNote = $derived(view.changeLimit === undefined ? ''
         : view.runClass === 'folder-delete' ? (grantCard ? language.toolApprovalGrantDeletesNote(view.changeLimit) : language.toolApprovalFileDeletesNote(view.changeLimit))
-            : grantCard ? language.toolApprovalGrantChangesNote(view.changeLimit) : language.toolApprovalFileChangesNote(view.changeLimit))
+            : grantCard ? language.toolApprovalGrantChangesNote(view.changeLimit) : assistantCard ? language.toolApprovalAssistantChangesNote(view.changeLimit) : language.toolApprovalFileChangesNote(view.changeLimit))
 
     // The line of a new-file card that asks although its folder allows new files without asking: one reason, never a second sentence.
     const autoReasonText = $derived(

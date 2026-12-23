@@ -156,3 +156,36 @@ describe('D-T9 grant_card_names_alias_and_assistant: the file-changes card of an
         expect(root.querySelector('[data-tool-approval-file-changes-note]')?.textContent).toBe(language.toolApprovalFileChangesNote(12))
     })
 })
+
+describe('T3b-33 the file-changes card of an assistant workspace folder', () => {
+    const offering = { offerRun: true, runClass: 'folder-write' as const, offerAlways: true, changeLimit: 12 }
+
+    test('(NR) an assistantFolder card words always for the assistant and states the assistant note, and answers as before', () => {
+        const answers: string[] = []
+        const root = open(viewOf({ ...offering, assistantFolder: true }), answers)
+
+        const run = root.querySelector<HTMLElement>('[data-tool-approval-allow-run]')
+        const always = root.querySelector<HTMLElement>('[data-tool-approval-always]')
+        expect(always?.textContent).toBe(language.toolApprovalAllowAlwaysAssistantChanges)
+        expect(always?.textContent).toBe('Always for this assistant')
+        expect(run?.textContent).toBe(language.toolApprovalAllowRunFileChanges)
+        expect(root.querySelector('[data-tool-approval-file-changes-note]')?.textContent).toBe(language.toolApprovalAssistantChangesNote(12))
+        run?.click()
+        always?.click()
+        expect(answers).toEqual(['run', 'always'])
+    })
+
+    test('(CG) the desktop folder card, a grant card and the delete card keep their wording although the flag is set or absent', () => {
+        const desktop = open(viewOf(offering))
+        expect(desktop.querySelector('[data-tool-approval-always]')?.textContent).toBe(language.toolApprovalAllowAlwaysFileChanges)
+        expect(desktop.querySelector('[data-tool-approval-file-changes-note]')?.textContent).toBe(language.toolApprovalFileChangesNote(12))
+
+        const grant = open(viewOf({ ...offering, grantFolder: 'Notes', assistantFolder: true }))
+        expect(grant.querySelector('[data-tool-approval-always]')?.textContent).toBe(language.toolApprovalAllowAlwaysGrantChanges)
+        expect(grant.querySelector('[data-tool-approval-file-changes-note]')?.textContent).toBe(language.toolApprovalGrantChangesNote(12))
+
+        const deletes = open(viewOf({ offerRun: true, runClass: 'folder-delete', offerAlways: true, changeLimit: 12, assistantFolder: true }))
+        expect(deletes.querySelector('[data-tool-approval-always]')?.textContent).toBe(language.toolApprovalAllowAlwaysFileDeletes)
+        expect(deletes.querySelector('[data-tool-approval-file-changes-note]')?.textContent).toBe(language.toolApprovalFileDeletesNote(12))
+    })
+})
