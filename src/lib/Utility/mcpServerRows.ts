@@ -1,6 +1,7 @@
 import { language } from 'src/lang'
 import type { ChangeByReason, ModelRefusalReason, SlotInput, UserEdit } from 'src/ts/process/mcp/library/mcpServerModel.svelte'
-import { admitServerUrl, type McpServerRecord, type Slot } from 'src/ts/process/mcp/library/mcpServerRecord'
+import { admitServerUrl, oauthBoundShape, type McpServerRecord, type Slot } from 'src/ts/process/mcp/library/mcpServerRecord'
+import { isNodeServer, isTauri } from 'src/ts/platform'
 
 /**
  * The pure seam of the server pages: what an editor draft changes against the stored record, the run-time state a row
@@ -98,7 +99,7 @@ export function editChange(stored: McpServerRecord, draft: ServerDraft): EditCha
     return { reason: 'user-edit', change: edit }
 }
 
-export type RowRunState = 'desktopOnly' | 'needsSecret' | 'needsLan' | 'needsSignIn' | 'signedIn' | 'ok'
+export type RowRunState = 'desktopOnly' | 'needsSecret' | 'needsLan' | 'needsServerLan' | 'needsSignIn' | 'signedIn' | 'ok'
 
 export interface RunStateContext {
     /** Whether this host runs programs (the desktop app). */
@@ -107,11 +108,24 @@ export interface RunStateContext {
     lanAllowed: boolean
     /** Whether the live slot holds a key; a key that is only temporarily unavailable still counts as held. */
     hasKey: (slot: Slot) => boolean
+    /**
+     * Whether OAuth can run on this page; default true. On a Node-served page it cannot, so an OAuth-bound server reads
+     * `needsSignIn` whatever its refresh slot holds.
+     */
+    oauthUsable?: boolean
+    /** Whether this page reaches servers through its own Node server: a private address then waits for the server's operator, not for a permission on this page. Default false. */
+    onNodePage?: boolean
+}
+
+/** Whether this page reaches MCP servers through its own Node server: programs and sign-in do not exist here. */
+export function libraryOnNodePage(): boolean {
+    return isNodeServer && !isTauri
 }
 
 /**
  * The state a server row shows. A program server off the desktop is `desktopOnly`; a slot with no key is `needsSecret`; a
- * private-address http URL without consent is `needsLan`. A record with an `oauth` binding is `needsSignIn` while its refresh
+ * private-address http URL without consent is `needsLan`, or `needsServerLan` on a Node page whose server does not allow
+ * private addresses. A record with an `oauth` binding is `needsSignIn` while its refresh
  * slot holds no key and `signedIn` otherwise; a record without one shows neither.
  */
 export function rowRunState(record: McpServerRecord, context: RunStateContext): RowRunState {
@@ -125,10 +139,13 @@ export function rowRunState(record: McpServerRecord, context: RunStateContext): 
     if (record.kind === 'http' && record.http !== undefined && !context.lanAllowed) {
         const admission = admitServerUrl(record.http.url, false)
         if (admission.ok === false && admission.reason === 'needs-lan') {
-            return 'needsLan'
+            return context.onNodePage === true ? 'needsServerLan' : 'needsLan'
         }
     }
     if (record.oauth !== undefined) {
+        if (context.oauthUsable === false && oauthBoundShape(record)) {
+            return 'needsSignIn'
+        }
         const refresh = slots.find(slot => slot.use === 'oauth-refresh')
         return refresh === undefined || !context.hasKey(refresh) ? 'needsSignIn' : 'signedIn'
     }

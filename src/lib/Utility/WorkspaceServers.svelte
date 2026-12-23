@@ -19,7 +19,7 @@
     } from 'src/ts/process/utility/workspace/workspaceConfig'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
-    import { rowRunState } from './mcpServerRows'
+    import { libraryOnNodePage, rowRunState } from './mcpServerRows'
 
     interface Props {
         workspaceId: string
@@ -35,6 +35,9 @@
     let declineTick = $state(0)
     // Whether the page's LAN permission or the server's own consent covers a stored URL, keyed by id and URL. Unknown reads as allowed.
     let lanKnown = $state<Record<string, boolean>>({})
+    // On a Node page the server's own `privateProxy` decides, not the page's permission or consent; null is unknown and reads as allowed.
+    const nodePage = libraryOnNodePage()
+    let serverLan = $state<boolean | null>(null)
 
     const stored = $derived(DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === workspaceId))
     const config = $derived(readWorkspaceConfig(stored?.config))
@@ -70,6 +73,21 @@
     }
 
     $effect(() => {
+        if (!nodePage) {
+            return
+        }
+        let live = true
+        void import('src/ts/storage/nodeStorage')
+            .then(({ nodeCaps }) => nodeCaps())
+            .then((caps) => { if (live) { serverLan = caps.privateProxy } })
+            .catch(() => { if (live) { serverLan = false } })
+        return () => { live = false }
+    })
+
+    $effect(() => {
+        if (nodePage) {
+            return
+        }
         for (const row of resolved) {
             const record = recordOf(row)
             if (needsLanCheck(record)) {
@@ -89,10 +107,12 @@
         }
         const state = rowRunState(record, {
             desktop,
-            lanAllowed: !needsLanCheck(record) || (lanKnown[lanKey(record.id, record.http.url)] ?? true),
+            lanAllowed: !needsLanCheck(record) || (nodePage ? (serverLan ?? true) : (lanKnown[lanKey(record.id, record.http.url)] ?? true)),
             hasKey,
+            oauthUsable: !nodePage,
+            onNodePage: nodePage,
         })
-        return state === 'desktopOnly' || state === 'needsSecret' || state === 'needsLan' || state === 'needsSignIn' ? text.run[state] : ''
+        return state === 'desktopOnly' || state === 'needsSecret' || state === 'needsLan' || state === 'needsServerLan' || state === 'needsSignIn' ? text.run[state] : ''
     }
 
     function changedNoteOf(record: McpServerRecord | null): string {
@@ -117,7 +137,8 @@
 
     const rows = $derived.by((): ServerRow[] => {
         void declineTick
-        return resolved.map((row): ServerRow => {
+        // Programs never run on a Node page: a row whose live record is a program is not shown (render only; the config is untouched).
+        return resolved.filter((row) => !(nodePage && recordOf(row)?.kind === 'stdio')).map((row): ServerRow => {
             const record = recordOf(row)
             const ref = row.ref
             return {
