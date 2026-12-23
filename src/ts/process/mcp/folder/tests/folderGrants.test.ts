@@ -13,7 +13,7 @@ import { assistantDeleteStepsInOrder, resetAssistantDeleteSteps } from '../../..
 import { clearAssistantDeleting, markAssistantDeleting } from '../../../utility/assistants/assistantModel'
 import { bindFolder, clearFolderConsentForRestore, getFolderConsent, resetFolderConsentForTests, unbindFolder } from '../folderConsent'
 import {
-    closeFolderRun, createFolderGrant, ensureFolderPageReset, folderGrantSubjectRunning, folderGrantsAtBoot, listFolderGrants, narrowFolderGrant, openFolderRun, openUndoRun,
+    closeFolderRun, createFolderGrant, ensureFolderPageReset, folderGrantSubjectRunning, folderGrantsAtBoot, grantRunEntries, listFolderGrants, narrowFolderGrant, openFolderRun, openUndoRun,
     pickFolderGrant, reconcileFolderGrantsAtBoot, registerFolderGrantsDeleteStep, resetFolderGrantsForTests, revokeAllFolderGrants,
     revokeFolderGrant, revokeFolderGrantsOfSubject, sealFolderGrants, setFolderGrantRunProbe,
 } from '../folderGrants'
@@ -184,6 +184,21 @@ describe('the page reset fails closed (F1 to F7)', () => {
             replies.folder_run_open = { run: 'r9', handles: [{ grant: 'g1', handle: 'h1', rights: ['create'], auto: malformed }], refused: [] }
             expect(await openFolderRun(A1, ['g1']), JSON.stringify(malformed)).toEqual({ ok: false, code: 'io' })
         }
+    })
+
+    test('E-T8 entries_from_run_open_reply_carry_auto_count: the run entries keep the armed count of their handle and an unarmed handle gives null', async () => {
+        const view = (id: string) => ({ ...grantView(id, 'assistant', 'a1'), rights: ['read', 'create'], duration: 'session' })
+        replies.folder_grants_list = { grants: [view('g1'), view('g2'), view('g3')], store: 'loaded' }
+        replies.folder_run_open = { run: 'r9', handles: [{ grant: 'g1', handle: 'h1', rights: ['read', 'create'], auto: 3 }, { grant: 'g2', handle: 'h2', rights: ['read', 'create'], auto: null }, { grant: 'g3', handle: 'h3', rights: ['read', 'create'] }], refused: [] }
+
+        const listed = await listFolderGrants()
+        const opened = await openFolderRun(A1, ['g1', 'g2', 'g3'])
+        if (!listed.ok || !opened.ok) {
+            throw new Error('the replies were not read')
+        }
+        const entries = await grantRunEntries(A1, opened.handles, listed.grants)
+
+        expect(entries.map((entry) => [entry.grant, entry.auto])).toEqual([['g1', 3], ['g2', null], ['g3', null]])
     })
 })
 

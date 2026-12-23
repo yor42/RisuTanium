@@ -370,6 +370,11 @@ export function folderGrantRunCount(subject: GrantSubject): number {
     return runCounts.get(runKey(subject)) ?? 0
 }
 
+/** The range of a grant's allowance of automatic creates per reply and its default; the maximum equals the native `AUTO_CREATE_MAX`. */
+export const FOLDER_AUTO_CREATE_MIN = 1
+export const FOLDER_AUTO_CREATE_MAX = 50
+export const FOLDER_AUTO_CREATE_DEFAULT = 20
+
 /** The most grants one run opens; it equals the native per-open cap, over which the native side refuses the whole open. */
 export const OPEN_GRANTS_MAX = 32
 
@@ -398,6 +403,7 @@ export async function grantRunEntries(subject: GrantSubject, handles: readonly F
             rootKey: await folderRootKey(view.canon),
             sub: subject,
             duration: view.duration,
+            auto: handle.auto,
         })
     }
     return entries

@@ -248,7 +248,7 @@
                     {#if step.summary !== ''}
                         <bdi class="min-w-0 break-all text-textcolor2" data-testid="tool-step-target">{step.summary}</bdi>
                     {/if}
-                    {#if step.via === 'grant' || step.via === 'run' || step.via === 'server'}
+                    {#if step.via === 'grant' || step.via === 'run' || step.via === 'server' || step.via === 'auto-create'}
                         <span class="text-xs text-textcolor2" data-testid="tool-step-via">{language.utility.steps.via[step.via]}</span>
                     {/if}
                     {#if undo !== null}
