@@ -944,6 +944,12 @@ describe('S4a-PACKS (TS half): a pull over a push pending whose root is absent o
 
 describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)', () => {
     const replies = (): Obj => asObj(rustS4a().replies)
+    /** One family of recorded replies. An empty or missing family fails, so no loop below passes over nothing. */
+    const family = (name: string): Obj[] => {
+        const cases = asArr(replies()[name]).map(asObj)
+        expect(cases.length, `rust.s4a.replies.${name} holds at least one case`).toBeGreaterThan(0)
+        return cases
+    }
     const oidsOfHex = (text: string, skip = 0): Uint8Array[] => {
         const bytes = fromHex(text)
         const out: Uint8Array[] = []
@@ -954,8 +960,7 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
     }
 
     test('locate: the request is what the page encodes and the reply decodes to the located states Rust listed', async () => {
-        for (const raw of asArr(replies().locate)) {
-            const item = asObj(raw)
+        for (const item of family('locate')) {
             const requested = oidsOfHex(str(item.request))
             expect(hex(encodeOids(requested))).toBe(str(item.request))
             const got = decodeLocates(fromHex(str(item.reply)), requested)
@@ -984,8 +989,7 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
     })
 
     test('leafHead: the head is the first bytes of an object, shorter for a short object', () => {
-        for (const raw of asArr(replies().leafHead)) {
-            const item = asObj(raw)
+        for (const item of family('leafHead')) {
             const requested = oidsOfHex(str(item.request))
             expect(hex(encodeOids(requested))).toBe(str(item.request))
             const got = decodeHeads(fromHex(str(item.reply)), requested)
@@ -998,8 +1002,7 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
     })
 
     test('stageObjects and stageRead: the requests are the page\'s bytes, the replies decode to the statuses Rust gave', () => {
-        for (const raw of asArr(replies().stageObjects)) {
-            const item = asObj(raw)
+        for (const item of family('stageObjects')) {
             const request = fromHex(str(item.request))
             const requested = oidsOfHex(str(item.request), 26)
             expect(hex(encodeSnapOids(new TextDecoder().decode(request.subarray(0, 26)), requested))).toBe(str(item.request))
@@ -1007,7 +1010,7 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
             const code = { staged: 0, missing: 1, damaged: 2 } as const
             expect(got.map(entry => ({ status: code[entry.status], oid: hex(entry.oid) }))).toEqual(asArr(item.statuses))
         }
-        const reads = asArr(replies().stageRead).map(asObj)
+        const reads = family('stageRead')
         expect(reads.map(item => item.name)).toEqual(['ok', 'past the last chunk', 'a flipped byte in chunk 1', 'a removed stage file'])
         for (const item of reads) {
             const request = fromHex(str(item.request))
@@ -1021,8 +1024,7 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
     })
 
     test('probe: the request is the page\'s encoding and the reply decodes per key: folder, folder, file, absent, absent', () => {
-        for (const raw of asArr(replies().probe)) {
-            const item = asObj(raw)
+        for (const item of family('probe')) {
             const keys = asArr(item.keys).map(str)
             expect(hex(encodeProbeKeys(keys))).toBe(str(item.request))
             expect(decodeProbe(fromHex(str(item.reply)), keys.length)).toEqual(['folder', 'folder', 'file', 'absent', 'absent'])
@@ -1030,7 +1032,7 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
     })
 
     test('free: both values read back, an unknown one is null', () => {
-        const [known, unknown] = asArr(replies().free).map(asObj)
+        const [known, unknown] = family('free')
         expect(pullFreeOf(known.reply)).toEqual({ appData: 4096, stage: Number.MAX_SAFE_INTEGER })
         expect(pullFreeOf(unknown.reply)).toEqual({ appData: null, stage: 0 })
     })

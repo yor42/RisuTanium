@@ -497,6 +497,44 @@ describe('an abandoned pack in the asset put: every answer belongs to its own re
         }
     })
 
+    test('an abandonment answered inside a later asset put hands a sealed inlay back, which is sealed again (S4a-E2; mutant S3 M15)', async () => {
+        const push = await fiveAssets()
+        await addInlay(push, 'inlay-one.png', 'inlay body')
+        const putFrames = push.native.putObjects.bind(push.native)
+        let abandoned = false
+        let inlayPuts = 0
+        push.native.putObjects = async (token, frames) => {
+            inlayPuts += frames.some(frame => frame.kind === 4) ? 1 : 0
+            if (abandoned || !frames.some(frame => frame.kind === 4)) {
+                return await putFrames(token, frames)
+            }
+            abandoned = true
+            await putFrames(token, frames)
+            return push.native.abandon()
+        }
+        // The abandonment returns the sealed assets, so the drain sends them again; its asset put is answered as if its open pack,
+        // which already holds the inlay, were abandoned too: the inlay comes back as a held answer no request owns.
+        const putAssets = push.native.putAssets.bind(push.native)
+        let handedBack = false
+        push.native.putAssets = async (token, reqs) => {
+            const answers = await putAssets(token, reqs)
+            if (!abandoned || handedBack) {
+                return answers
+            }
+            handedBack = true
+            const inlay = push.native.putLog.find(entry => entry.kind === 4)
+            return [...answers, held({ status: PUT_RETURNED, oid: id32FromText(inlay?.oid ?? '') as Uint8Array })]
+        }
+        const result = publishedOf(await push.run())
+        expect(handedBack).toBe(true)
+        // First put (abandoned), the put again inside the same round, and the put again after the held answer.
+        expect(inlayPuts).toBe(3)
+        await expectOwnOids(push, rootOf(push, result.snapId))
+        for (const oid of result.closure) {
+            expect(push.native.objects.has(id32ToText(oid))).toBe(true)
+        }
+    })
+
     const ZZ_KEY = 'assets/custom-zz'
     const ZZ_BYTES = bytesOfText('asset bytes zz')
 
@@ -624,12 +662,12 @@ describe('S3-REF: every ref (asset key, side id, inlay id) names the bytes of it
         expectClosureStored(push, result.closure)
     })
 
-    test('two literal keys with equal bytes: the key that is not read changes: the root carries its hashed value, and the next run pushes the change', async () => {
+    test('two literal keys with equal bytes: the key that is not read changes: the root carries its hashed value, and the next run pushes the change (guard of the accepted limitation)', async () => {
         const push = await dupWorld(DUP_B)
         const result = publishedOf(await push.run())
         const entries = entriesOf(push, rootOf(push, result.snapId), 'assets')
         const oidOf = (key: string): string => id32ToText(entries.find(item => item.key === key)?.oid as Uint8Array)
-        // Accepted: a ref that shares the planned oid of the ref that was read is not read again; its value is the consistent one it was hashed to.
+        // The accepted limitation: a ref that shares the planned oid of the ref that was read is not read again; its value is the consistent one it was hashed to.
         expect(oidOf(DUP_B)).toBe(id32ToText(await oidOfAsset(push, DUP_SAME)))
         expect(oidOf(DUP_A)).toBe(id32ToText(await oidOfAsset(push, DUP_SAME)))
         expectClosureStored(push, result.closure)

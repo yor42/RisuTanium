@@ -861,11 +861,11 @@ fn s4a_probe_refuses_the_whole_request_for_an_unsafe_key_a_bad_body_or_a_size_ov
     assert!(asset_path(&env_of(base), "assets/a.png").is_some(), "the guard the probe uses admits an ordinary key");
 }
 
-/// A key the sync commands carry but this PC's path limit cannot name is answered `cannot` for
+/// A key the sync commands carry but this PC's path limit cannot name is answered `cannot-hold` for
 /// that key alone; the keys around it are still answered.
 #[cfg(target_os = "linux")]
 #[test]
-fn s4a_probe_a_key_whose_path_this_host_cannot_name_is_answered_cannot_and_the_others_still_answer() {
+fn s4a_probe_a_key_whose_path_this_host_cannot_name_is_answered_cannot_hold_and_the_others_still_answer() {
     let scratch = Scratch::new();
     let base = scratch.path();
     write_key(base, "assets/f.png", "00000000000000aa", true);

@@ -168,6 +168,45 @@ fn writing() -> bool {
     std::env::var("SYNC_VECTORS_WRITE").as_deref() == Ok("1")
 }
 
+/// A `ts.s4a` section with every family but the ones the caller changes.
+fn ts_section_with(bodies: Value, key_cases: Value) -> Value {
+    json!({
+        "bodies": bodies,
+        "keyCases": key_cases,
+        "limits": { "pullOidBatch": 512, "keyCap": KEY_CAP, "probeBodyCap": PROBE_BODY_CAP },
+    })
+}
+
+fn full_bodies() -> Map<String, Value> {
+    ["locate", "leafHead", "stageObjects", "stageRead", "addReplacing", "pullBegin", "probe"]
+        .into_iter()
+        .map(|family| (family.to_owned(), json!(["00"])))
+        .collect()
+}
+
+/// A consumer that loops over an empty or missing family passes over nothing, so it fails instead.
+#[test]
+#[should_panic(expected = "ts.s4a.bodies.locate holds at least one case")]
+fn s4a_vec_the_consumer_fails_on_an_empty_body_family() {
+    let mut bodies = full_bodies();
+    bodies.insert("locate".into(), json!([]));
+    consume_ts_s4a(&ts_section_with(Value::Object(bodies), json!({ "assets/a.png": "pw" })));
+}
+
+#[test]
+#[should_panic(expected = "ts.s4a.bodies.probe holds at least one case")]
+fn s4a_vec_the_consumer_fails_on_a_missing_body_family() {
+    let mut bodies = full_bodies();
+    bodies.remove("probe");
+    consume_ts_s4a(&ts_section_with(Value::Object(bodies), json!({ "assets/a.png": "pw" })));
+}
+
+#[test]
+#[should_panic(expected = "ts.s4a.keyCases holds at least one key")]
+fn s4a_vec_the_consumer_fails_on_empty_key_cases() {
+    consume_ts_s4a(&ts_section_with(Value::Object(full_bodies()), json!({})));
+}
+
 #[test]
 fn s2_vec_rust_producer_regenerates_the_committed_section() {
     let built = rust_section();
@@ -961,8 +1000,8 @@ fn s4a_vec_rust_section_is_stable_between_two_worlds() {
 }
 
 /// The `ts.s4a` section: bodies the page encodes, which each command's own parser must take, and
-/// the key rule's answers, which the probe's guard must not contradict. `None` until the TS
-/// producer has written it.
+/// the key rule's answers, which the probe's guard must not contradict. `None` only when the
+/// committed file has no section: the consumer test then fails.
 fn ts_s4a() -> Option<Value> {
     read_file()?.get("ts")?.get("s4a").cloned()
 }
@@ -974,6 +1013,12 @@ fn unhex_all(values: &Value) -> Vec<Vec<u8>> {
 /// Runs every body of `ts.s4a.bodies` and every key case through Rust's own parsers.
 fn consume_ts_s4a(ts: &Value) {
     let bodies = &ts["bodies"];
+    // An empty or missing family fails: each loop below would otherwise pass over nothing.
+    for family in ["locate", "leafHead", "stageObjects", "stageRead", "addReplacing", "pullBegin", "probe"] {
+        assert!(bodies[family].as_array().is_some_and(|items| !items.is_empty()), "ts.s4a.bodies.{family} holds at least one case");
+    }
+    assert!(ts["keyCases"].as_object().is_some_and(|cases| !cases.is_empty()), "ts.s4a.keyCases holds at least one key");
+    assert!(ts["limits"].is_object(), "ts.s4a.limits is present");
     let rig = ds(3);
     let mut lease = viewed(&rig);
     for body in unhex_all(&bodies["locate"]) {
@@ -996,12 +1041,12 @@ fn consume_ts_s4a(ts: &Value) {
         assert_ne!(run_pull_begin(&mut lease, &RealOps, &body, 6), Err(SessionCode::BadRequest), "a pull_begin body");
     }
     let scratch = Scratch::new();
-    for case in bodies["probe"].as_array().unwrap_or(&Vec::new()) {
+    for case in bodies["probe"].as_array().unwrap() {
         let body = unhex(case["body"].as_str().unwrap());
         let keys = case["keys"].as_array().unwrap().len();
         assert_eq!(probe_asset_keys(&env_of(scratch.path()), &body).unwrap().len(), keys, "a probe body the page encodes");
     }
-    for (key, platforms) in ts["keyCases"].as_object().unwrap_or(&Map::new()) {
+    for (key, platforms) in ts["keyCases"].as_object().unwrap() {
         let platforms = platforms.as_str().unwrap();
         for (letter, windows) in [('p', false), ('w', true)] {
             if platforms.contains(letter) {
@@ -1011,19 +1056,15 @@ fn consume_ts_s4a(ts: &Value) {
         }
     }
     let limits = &ts["limits"];
-    if !limits.is_null() {
-        assert!(limits["pullOidBatch"].as_u64().unwrap() <= MAX_REQUEST_OIDS as u64);
-        assert_eq!(limits["keyCap"].as_u64().unwrap(), KEY_CAP as u64);
-        assert_eq!(limits["probeBodyCap"].as_u64().unwrap(), PROBE_BODY_CAP as u64);
-    }
+    assert!(limits["pullOidBatch"].as_u64().unwrap() <= MAX_REQUEST_OIDS as u64);
+    assert_eq!(limits["keyCap"].as_u64().unwrap(), KEY_CAP as u64);
+    assert_eq!(limits["probeBodyCap"].as_u64().unwrap(), PROBE_BODY_CAP as u64);
 }
 
 #[test]
 fn s4a_vec_rust_consumes_the_ts_section_when_the_page_has_produced_it() {
-    match ts_s4a() {
-        Some(ts) => consume_ts_s4a(&ts),
-        None => eprintln!("S4a-VEC: no ts.s4a section yet; run the TS producer with SYNC_VECTORS_WRITE=1 (consumer exercised by the next test)"),
-    }
+    let ts = ts_s4a().expect("a ts.s4a section: run the TS producer with SYNC_VECTORS_WRITE=1");
+    consume_ts_s4a(&ts);
 }
 
 #[test]

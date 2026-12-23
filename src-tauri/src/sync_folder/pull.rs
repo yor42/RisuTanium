@@ -431,7 +431,7 @@ fn probe_of(path: &PathBuf) -> Result<u8, SessionCode> {
 /// a body over `PROBE_BODY_CAP` and more than `MAX_REQUEST_OIDS` keys refuse the whole request
 /// with `bad-request` before any file is looked at. A key is looked up with `symlink_metadata`:
 /// a link is never followed, so a link to a folder is a file here. A key whose ancestor is not
-/// a folder is absent; a key whose path the host refuses as too long is `cannot`, for that key
+/// a folder is absent; a key whose path the host refuses as too long is `cannot-hold`, for that key
 /// alone; any other failure is `io` for the request.
 pub(crate) fn probe_asset_keys(env: &AssetEnv<'_>, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
     let keys = parse_probe_keys(body)?;

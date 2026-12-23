@@ -419,7 +419,7 @@ export async function pushInSession(session: SyncSession, deps: PushDeps): Promi
     const untrusted = new Set<string>()
     for (;;) {
         try {
-            const build = await buildAll(run, table, untrusted)
+            const build = await buildLocal(run, table, untrusted)
             const common: PushCommon = { session, deps, view, record, base, build }
             if (base !== null && pending === null && build.state === base.state) {
                 return { kind: 'unchanged', ...common }
@@ -491,8 +491,55 @@ function trimmed(table: SyncTable | null, untrusted: ReadonlySet<string>): SyncT
     return new Map([...table].filter(([tail]) => !untrusted.has(tail)))
 }
 
-async function buildAll(run: Run, table: SyncTable | null, untrusted: ReadonlySet<string>): Promise<PushBuild> {
-    const { deps, kId, native, token } = run
+/** What a build reads from: the stores of the deps, the native session and the folder's key id. */
+export type LocalRun = Pick<Run, 'deps' | 'native' | 'token' | 'kId'>
+
+/** The store item whose oid this PC holds now: an asset at its listed size, or an inlay by id. */
+export type LocalRef =
+    | { readonly kind: 'asset', readonly key: string, readonly size: number }
+    | { readonly kind: 'inlay', readonly id: string }
+
+export type LocalOid =
+    | { readonly status: 'ok', readonly oid: Uint8Array, readonly size: number, readonly literal: boolean }
+    | { readonly status: 'unreadable' | 'too-large' }
+
+/** The literal assets of `batch` hashed by Rust, one answer per asset in order. */
+async function hashLiteral(run: Pick<Run, 'native' | 'token'>, batch: readonly SizedAssetKey[]): Promise<LocalOid[]> {
+    const reqs: AssetReq[] = batch.map(item => ({ literal: true, oid: ZERO_OID, key: item.key }))
+    const results = await run.native.hashAssets(run.token, reqs)
+    if (results.length !== batch.length) {
+        throw new PushError('internal', 'A hash pass answered another number of assets than it was asked.')
+    }
+    return results.map((result): LocalOid => {
+        if (result.status === PUT_OK) {
+            return { status: 'ok', oid: result.oid, size: result.size, literal: true }
+        }
+        return { status: result.status === PUT_TOO_LARGE ? 'too-large' : 'unreadable' }
+    })
+}
+
+/**
+ * The oid this PC gives one item now, by the rule the build uses: a hash-named asset has its oid from its name and is never
+ * read, a literal asset is hashed by Rust, an inlay is read and sealed as its plaintext. An item that cannot be read or is too
+ * large to hash is not an oid.
+ */
+export async function localOidOf(run: LocalRun, ref: LocalRef): Promise<LocalOid> {
+    if (ref.kind === 'inlay') {
+        const plain = await readInlayPlain(run, ref.id)
+        return plain === null
+            ? { status: 'unreadable' }
+            : { status: 'ok', oid: inlayOid(run.kId, plain), size: plain.length, literal: true }
+    }
+    const named = assetOidFromName(run.kId, ref.key)
+    if (named !== null) {
+        return { status: 'ok', oid: named, size: ref.size, literal: false }
+    }
+    return (await hashLiteral(run, [{ key: ref.key, size: ref.size }]))[0]
+}
+
+/** The build of this PC's state: the portable tree, the assets, inlays and sides at the oids this PC gives them now. */
+export async function buildLocal(run: LocalRun, table: SyncTable | null, untrusted: ReadonlySet<string>): Promise<PushBuild> {
+    const { deps, kId } = run
     const portable = await buildPortable({ backend: deps.backend, kId, table: trimmed(table, untrusted) })
     const omitted: OmittedItem[] = portable.omitted.map(item => ({ kind: 'unit', ref: item.ref, reason: item.reason }))
     const held = new Map<string, HeldObject>()
@@ -521,17 +568,13 @@ async function buildAll(run: Run, table: SyncTable | null, untrusted: ReadonlySe
     }
     for (let at = 0; at < literal.length; at += HASH_BATCH) {
         const batch = literal.slice(at, at + HASH_BATCH)
-        const reqs: AssetReq[] = batch.map(item => ({ literal: true, oid: ZERO_OID, key: item.key }))
-        const results = await native.hashAssets(token, reqs)
-        if (results.length !== batch.length) {
-            throw new PushError('internal', 'A hash pass answered another number of assets than it was asked.')
-        }
+        const results = await hashLiteral(run, batch)
         results.forEach((result, index) => {
             const key = batch[index].key
-            if (result.status === PUT_OK) {
+            if (result.status === 'ok') {
                 assets.push({ key, oid: result.oid, size: result.size, literal: true })
             } else {
-                omitted.push({ kind: 'asset', ref: key, reason: result.status === PUT_TOO_LARGE ? 'too-large' : 'unreadable' })
+                omitted.push({ kind: 'asset', ref: key, reason: result.status })
             }
         })
     }
@@ -544,14 +587,13 @@ async function buildAll(run: Run, table: SyncTable | null, untrusted: ReadonlySe
     const inlayRule = portable.referenced.inlays
     const inlays: BuiltItem[] = []
     for (const id of (await deps.inlays.ids()).filter(id => inlayRule.mode === 'all' || inlayRule.includes(id))) {
-        const plain = await readInlayPlain(run, id)
-        if (plain === null) {
+        const local = await localOidOf(run, { kind: 'inlay', id })
+        if (local.status !== 'ok') {
             omitted.push({ kind: 'inlay', ref: id, reason: 'unreadable' })
             continue
         }
-        const oid = inlayOid(kId, plain)
-        inlays.push({ key: id, oid, size: plain.length, literal: true })
-        refs.push({ oid, kind: KIND_INLAY, len: plain.length, source: { kind: 'inlay', id } })
+        inlays.push({ key: id, oid: local.oid, size: local.size, literal: true })
+        refs.push({ oid: local.oid, kind: KIND_INLAY, len: local.size, source: { kind: 'inlay', id } })
     }
 
     // Sides.

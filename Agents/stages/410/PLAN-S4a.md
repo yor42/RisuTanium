@@ -1975,3 +1975,12 @@ Designer read, 2026-12-23, worktree RisuTanium-sync4a at ab25a6f20, no tracked c
     rows, streaming staging, coalesced reads, test depth at least production. S3 landed at 1.46-1.9 times its plan; the
     per-commit 1.5x check is the guard, and S4a-1 has the smaller headroom. The plan-level growth past 9,000 is an Open item
     for the orchestrator.
+
+## S4a-2 implementation amendments recorded at Gate 2 (rounds 1 and 2)
+
+- Step 1.3 and 1.7: a parent position the reader answers `tooLarge` allows kind 1 only (a header-checked leaf); a kind 2 there is `damaged`/`invalid`, ordinary close (T6). Rows S4a-BIGPARENT; mutants MA110, MA110b.
+- Step 1.7 and 1.8, T7 and T8: every fetched leaf whose frame type (`decodeFrame` at or below the read cap, `frameHeaderStatus` above it) is the manifest or a `PARENT_UNIT_TYPES` type is `damaged`/`invalid` before `pull_begin`, ordinary close, because store2 descends into exactly those types and the walk would never locate, judge or stage the subtree. A kind-1 object of a leaf type at a parent position stays a leaf. Row S4a-LEAFTYPE; mutant MA112.
+- The run frame maps a native or portable error from `withSyncSession` to a `stopped` value (the push's shape); row S4a-RUNSTOP; mutant MA111. Row S4a-LEAFNET (more than 512 leaves, batched requests); mutant MA102a.
+- Unreachable guards: T5 `unstable`, S4a-BUILDSTOP's second arm and MA87's second half, and the `oneClassEach` call-site net.
+- Added ids and shapes: S4a-REQ `order` (MA46 equivalent); `PullDeps extends PushDeps`; `decisionBaseOf`; injected deps.
+- S4a-CRASH has no K10 crash-point row: the K10 state (an entry durable in `replacing` after `pull_add_replacing`) is asserted by S4a-MOVEASSET and S4-SPLIT, and a crash after the append leaves the same record.

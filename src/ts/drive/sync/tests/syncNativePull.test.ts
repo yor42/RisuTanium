@@ -311,7 +311,7 @@ describe('S4a-REPLY (wrapper half): pull_begin, pull_add_replacing, pull_drop an
 })
 
 describe('S4a-REPLY (wrapper half): pullProbeKeys splits at 65,536 keys and at the body cap (N11; guard; MA21)', () => {
-    /** One byte per key: 0 absent, 1 file, 2 folder, 3 cannot, by the last character of the key. */
+    /** One byte per key: 0 absent, 1 file, 2 folder, 3 cannot-hold, by the last character of the key. */
     const probeAnswer = (call: Call): Uint8Array => {
         const bytes = call.body as Uint8Array
         const out: number[] = []
@@ -323,7 +323,7 @@ describe('S4a-REPLY (wrapper half): pullProbeKeys splits at 65,536 keys and at t
         return Uint8Array.from(out)
     }
 
-    test('answers come back per key in request order: absent, file, folder, cannot', async () => {
+    test('answers come back per key in request order: absent, file, folder, cannot-hold', async () => {
         answer = probeAnswer
         expect(await tauriSyncSessionNative.pullProbeKeys(TOKEN, ['assets/n', 'assets/f', 'assets/p', 'assets/c'])).toEqual(['absent', 'file', 'folder', 'cannot-hold'])
         expect(calls[0]).toMatchObject({ name: 'sync_folder_pull_probe_keys', headers: { 'x-risu-token': String(TOKEN) } })
@@ -468,7 +468,7 @@ describe('the fake mirrors of N7, N8 and N12 (guard; the native halves are Rust\
         expect(await rejected(() => fake.pullProbeKeys(token, ['assets/a']))).toBe('session-gone')
     })
 
-    test('pullProbeKeys answers from the folder model: folder, file, cannot for a key the host cannot name, else absent', async () => {
+    test('pullProbeKeys answers from the folder model: folder, file, cannot-hold for a key the host cannot name, else absent', async () => {
         const { fake, token } = await opened()
         fake.folders.write('assets/p/q.png')
         fake.folders.remove('assets/p/q.png')
