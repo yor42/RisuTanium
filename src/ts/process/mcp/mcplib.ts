@@ -729,7 +729,8 @@ export class MCPClient{
                         refresh_token: refreshTokenData.refreshToken,
                         client_id: refreshTokenData.clientId,
                         client_secret: refreshTokenData.clientSecret
-                    })).toString()
+                    })).toString(),
+                    logFetch: false,
                 })
                 if(tokenResponse.status === 200){
                     const tokenData = await tokenResponse.json().catch(() => null)
@@ -786,7 +787,8 @@ export class MCPClient{
                 response_types: ["code"],
                 grant_types: ["authorization_code"],
                 token_endpoint_auth_method: "client_secret_basic"
-            })
+            }),
+            logFetch: false,
         })
 
         if(registerResponse.status !== 201){
@@ -822,7 +824,8 @@ export class MCPClient{
             }),
             headers: {
                 "Accept": "application/json"
-            }
+            },
+            logFetch: false,
         })
 
         const authHelperResponseJson = await authHelperResponse.json()
@@ -850,7 +853,8 @@ export class MCPClient{
                 client_id: clientData.client_id,
                 client_secret: clientData.client_secret,
                 code_verifier: code_verifier
-            })).toString()
+            })).toString(),
+            logFetch: false,
         })
 
         if(tokenResponse.status !== 200){

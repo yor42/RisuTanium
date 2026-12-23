@@ -186,4 +186,22 @@ describe('attachFetchLogResponse', () => {
         expect(pulls).toBe(1)
         await reader.cancel()
     })
+
+    test('a status outside 200-599 is returned as it came instead of throwing', async () => {
+        const entry = newEntry()
+        const source = new Response('x', { status: 200 })
+        Object.defineProperty(source, 'status', { value: 0 })
+        const result = attachFetchLogResponse(entry, source, maskSecret)
+        expect(result).toBe(source)
+        expect(await drain(result)).toBe('x')
+    })
+
+    test('a locked body is returned as it came instead of throwing', async () => {
+        const entry = newEntry()
+        const source = new Response('x', { status: 200 })
+        const reader = source.body!.getReader()
+        const result = attachFetchLogResponse(entry, source, maskSecret)
+        expect(result).toBe(source)
+        reader.releaseLock()
+    })
 })
