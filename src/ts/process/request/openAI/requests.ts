@@ -68,6 +68,8 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
         // Split text by tool_call tags and process each segment
         const segments = text.split(/(<tool_call>.*?<\/tool_call>)/gms)
         const processedMessages = []
+        // The breakpoint belongs on the last message this one splits into, not on every segment.
+        const { cachePoint: originalCachePoint, ...baseOriginalMessage } = originalMessage
         
         let currentContent = ''
         
@@ -82,7 +84,7 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
                     if(call) {
                         // Create assistant message with accumulated content and this tool call
                         processedMessages.push({
-                            ...originalMessage,
+                            ...baseOriginalMessage,
                             role: 'assistant',
                             content: currentContent,
                             tool_calls: [{
@@ -106,8 +108,7 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
                         processedMessages.push({
                             role: 'tool',
                             content: textContents.join('\n'),
-                            tool_call_id: call.call.id,
-                            cachePoint: true
+                            tool_call_id: call.call.id
                         })
 
                         // Reset content for next segment
@@ -123,10 +124,14 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
         // If there's remaining content without tool calls, add it as a regular message
         if(currentContent.trim()) {
             processedMessages.push({
-                ...originalMessage,
+                ...baseOriginalMessage,
                 role: 'assistant',
                 content: currentContent
             })
+        }
+
+        if(originalCachePoint && processedMessages.length > 0){
+            processedMessages[processedMessages.length - 1].cachePoint = true
         }
         
         return processedMessages

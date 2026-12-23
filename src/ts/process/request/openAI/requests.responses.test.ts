@@ -3,7 +3,7 @@ import { absorbLegacyForTest } from '../../../connections/tests/legacyFixture'
 
 import { LLMFlags, LLMFormat, LLMProvider, LLMTokenizer } from 'src/ts/model/types'
 import { fetchNative } from 'src/ts/globalApi.svelte'
-import { callTool } from '../../mcp/mcp'
+import { callTool, decodeToolCall } from '../../mcp/mcp'
 import { __testResponsesAPI, requestOpenAI, requestOpenAIResponseAPI } from './requests'
 
 const mocks = vi.hoisted(() => ({
@@ -1000,5 +1000,56 @@ describe('Kimi K3 preserved thinking', () => {
                 tool_call_id: 'call_1',
             }),
         ]))
+    })
+    describe('GPT-5.6 cache breakpoints around tool calls', () => {
+        const toolCase = (name: string) => ({ call: { id: name, name, arg: '{}' }, response: [{ type: 'text', text: `${name} result` }] })
+        const run = async (formated: Record<string, unknown>[]) => {
+            vi.mocked(decodeToolCall).mockImplementation(async (text: string) => toolCase(text) as any)
+            const result = await requestOpenAI(baseArg({
+                aiModel: 'gpt-5.6',
+                customURL: 'https://api.openai.com/v1/chat/completions',
+                formated,
+                modelInfo: {
+                    flags: [],
+                    format: LLMFormat.OpenAICompatible,
+                    id: 'gpt-5.6',
+                    internalID: 'gpt-5.6',
+                    name: 'GPT-5.6',
+                    parameters: [],
+                    provider: LLMProvider.AsIs,
+                    tokenizer: LLMTokenizer.Unknown,
+                },
+                previewBody: true,
+            }))
+            expect(result.type).toBe('success')
+            return JSON.parse(result.result as string).body.messages as { role: string, content: unknown }[]
+        }
+        const breakpoints = (messages: { content: unknown }[]) => messages.flatMap((m, i) =>
+            Array.isArray(m.content) && m.content.some((b: Record<string, unknown>) => b.prompt_cache_breakpoint) ? [i] : [])
+
+        it('puts one breakpoint on the last message split from a cached assistant message', async () => {
+            const messages = await run([
+                { role: 'user', content: 'Hi' },
+                { role: 'assistant', content: 'A<tool_call>t1</tool_call>B<tool_call>t2</tool_call>C', cachePoint: true },
+            ])
+            expect(messages.map(m => m.role)).toEqual(['user', 'assistant', 'tool', 'assistant', 'tool', 'assistant'])
+            expect(breakpoints(messages)).toEqual([5])
+            expect(JSON.stringify(messages)).not.toContain('cachePoint')
+        })
+
+        it('puts the breakpoint on the final tool message when no text follows the last call', async () => {
+            const messages = await run([
+                { role: 'assistant', content: 'A<tool_call>t1</tool_call>', cachePoint: true },
+            ])
+            expect(messages.map(m => m.role)).toEqual(['assistant', 'tool'])
+            expect(breakpoints(messages)).toEqual([1])
+        })
+
+        it('adds no breakpoint when the original message had none', async () => {
+            const messages = await run([
+                { role: 'assistant', content: 'A<tool_call>t1</tool_call>B' },
+            ])
+            expect(breakpoints(messages)).toEqual([])
+        })
     })
 })

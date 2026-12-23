@@ -164,6 +164,17 @@ describe('OpenAI prompt_cache_key', () => {
         expect(first.prompt_cache_key).toBe('risu-cha-1-chat-1')
         expect(second.prompt_cache_key).toBe(first.prompt_cache_key)
     })
+    test('a key past 64 characters is hashed to a stable short key that differs per chat', async () => {
+        const long = { chaId: 'c'.repeat(36), chatId: 'a'.repeat(36) }
+        const a = (await oai('gpt4o', { subject: { origin: long } })).body.prompt_cache_key
+        const again = (await oai('gpt4o', { subject: { origin: { ...long } } })).body.prompt_cache_key
+        const other = (await oai('gpt4o', { subject: { origin: { ...long, chatId: 'b'.repeat(36) } } })).body.prompt_cache_key
+        expect(a.length).toBeLessThanOrEqual(64)
+        expect(a).toMatch(/^risu-[0-9a-f]+$/)
+        expect(again).toBe(a)
+        expect(other).not.toBe(a)
+        expect(other.length).toBeLessThanOrEqual(64)
+    })
     test('no chat, no key; a compatible host gets none', async () => {
         expect(await oai('gpt4o', { subject: undefined }).then((p) => p.body)).not.toHaveProperty('prompt_cache_key')
         const { body } = await oai('gpt4o', { customURL: 'https://proxy.example.invalid/v1/chat/completions' })
