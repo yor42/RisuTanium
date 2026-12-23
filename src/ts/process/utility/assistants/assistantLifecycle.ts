@@ -11,17 +11,19 @@ import { removeAssistantRecord } from './assistantStore'
 import { isBuiltinIris } from './builtinIris'
 import { notifyAssistantDeleting, removeBindingAfterDelete } from '../speech/voiceStore'
 import {
-    assistantDeleteStepsInOrder, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteNote, type AssistantDeleteStep,
+    ASSISTANT_DELETE_PREPARE_MS, assistantDeleteStepsInOrder, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteNote, type AssistantDeleteStep,
 } from './assistantDeleteSteps'
 
-export { registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteNote, type AssistantDeleteStep }
+export { ASSISTANT_DELETE_PREPARE_MS, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteNote, type AssistantDeleteStep }
 
 /**
  * The deletion of a Hybrid assistant, as an ordered contract other features join.
  *
  * A feature that keeps data scoped to an assistant (the permission grants, the memory) registers a step at app init; a step
- * registered later from a lazily loaded module would miss deletes that ran before it. Order bands are reserved: grants take
- * 100 and memory 200. A step must call `assistantAcceptsWork` synchronously before any late write it makes under the id.
+ * registered later from a lazily loaded module would miss deletes that ran before it. Order bands are reserved: the workspace
+ * takes 50, grants 100 and memory 200. A step must call `assistantAcceptsWork` synchronously before any late write it makes
+ * under the id. A step's `invalidate` must not throw: one that does ends the delete as `failed` before any `remove`, and a
+ * step that held something in its own `invalidate` (the workspace's hold) then keeps it until reload.
  *
  * `deleteAssistant` asks first, then in one synchronous stretch marks the id as deleting and runs every step's `invalidate`;
  * it then awaits each `remove` in order. Only when all succeeded is the record removed, again with no wait between reading
@@ -73,6 +75,24 @@ function infoOf(view: AssistantView, id: string): AssistantDeleteInfo {
     }
 }
 
+/**
+ * Runs every step's `prepare` at once and waits for all of them, but no longer than `ASSISTANT_DELETE_PREPARE_MS`. An async
+ * wrapper turns a synchronous throw into a rejection, and a rejection or a timeout is tolerated: the step then describes
+ * what it knows.
+ */
+async function runPrepares(id: string): Promise<void> {
+    const settled = Promise.allSettled(assistantDeleteStepsInOrder().map(async (step) => step.prepare?.(id)))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ASSISTANT_DELETE_PREPARE_MS)
+    })
+    try {
+        await Promise.race([settled, timeout])
+    } finally {
+        clearTimeout(timer)
+    }
+}
+
 /** The confirmation text of a deletion, composed from its info. */
 export function assistantDeleteConfirmText(info: AssistantDeleteInfo): string {
     const parts = [language.utility.assistantDeleteConfirm(info.name)]
@@ -104,9 +124,20 @@ export async function deleteAssistant(id: string, confirm: (info: AssistantDelet
     if (isAssistantDeleting(id)) {
         return { ok: false, reason: 'busy' }
     }
-    // The only wait before the stretch below. A second delete of the same id started meanwhile is refused at the check above
+    // The steps that read before the confirmation get one bounded wait, and only when some step has a `prepare`. The view is
+    // read again afterwards, so the confirmation describes what exists after the wait.
+    let shown = first
+    if (assistantDeleteStepsInOrder().some((step) => step.prepare !== undefined)) {
+        await runPrepares(id)
+        const fresh = findAssistant(id)
+        if (fresh === undefined) {
+            return { ok: false, reason: 'absent' }
+        }
+        shown = fresh
+    }
+    // The other wait before the stretch below. A second delete of the same id started meanwhile is refused at the check above
     // only once this one has marked the id, so the mark is taken right after the answer.
-    if (!(await confirm(infoOf(first, id)))) {
+    if (!(await confirm(infoOf(shown, id)))) {
         return { ok: false, reason: 'declined' }
     }
     if (findAssistant(id) === undefined) {

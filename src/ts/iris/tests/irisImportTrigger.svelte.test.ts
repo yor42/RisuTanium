@@ -89,13 +89,12 @@ describe('T11: the toggle starts the pass', () => {
         expect(readableConversations().every((conversation) => conversation.record.assistantId === BUILTIN_IRIS_ID)).toBe(true)
     })
 
-    test('switch off (as merged): the toggle seeds and the trigger reads nothing', async () => {
+    test('E8-T2 with the committed switch (no override) the toggle imports both buckets with no reboot', async () => {
         irisToggled(true)
-        await new Promise((resolve) => setTimeout(resolve, 50))
 
+        await vi.waitFor(() => expect(importedKeys()).toEqual(['current_dialogue', 'dialogue:abc']))
         expect((DBState.db.utilityAssistants as unknown as unknown[]).length).toBe(1)
-        expect(forage.calls).toEqual([])
-        expect(readableConversations()).toHaveLength(0)
+        expect(forage.calls.filter((call) => call.startsWith('setItem:'))).toEqual([])
     })
 
     test('a toggle with the built-in already present runs the pass again and imports nothing new', async () => {

@@ -15,6 +15,7 @@ import { folderJournalAtBoot } from "./process/mcp/folder/folderUndo";
 import { folderGrantsAtBoot, registerFolderGrantsDeleteStep } from "./process/mcp/folder/folderGrants";
 import { startReminders } from "./process/utility/schedules/reminderTimer";
 import { registerAssistantMemoryDeleteStep } from "./process/utility/assistants/memoryLifecycle";
+import { registerNodeWorkspaceDeleteStep } from "./process/utility/nodeWorkspace/nodeWorkspace";
 import { repairBootDatabase } from "./storage/bootRepair";
 import { takePresetIdsMinted } from "./storage/presetMeta";
 import { takeConnectionsMigrated } from "./connections/migrate";
@@ -123,6 +124,12 @@ export async function loadData() {
     if (MEASURE) bootMark('loadData-start')
     const loaded = get(loadedStore)
     if (!loaded) {
+        // The workspace step (order 50) of an assistant delete comes first, in its own guard; it does nothing off a Node page.
+        try {
+            registerNodeWorkspaceDeleteStep()
+        } catch (error) {
+            console.error(error)
+        }
         // The grants step of an assistant delete is registered here, at app init and on every platform, so no delete can run
         // before it exists. Its removal guards the native call itself.
         try {
@@ -664,7 +671,7 @@ export async function loadData() {
                 // The copy-import of the Iris history buckets into History. It must follow saveDb(): saveDb() registers the
                 // change effects synchronously, so the import's write is marked as a change; a write before them would join
                 // the effects' first-run baseline and never be saved. Loaded on demand and never awaited. The module holds
-                // the switch, which is off until the stage that turns the import on.
+                // the switch, which is on; the pass itself checks the gates (Utility available, no restore) before it reads.
                 try {
                     if (!isRunnerPage()) {
                         void import('./iris/irisImport').then((boot) => boot.irisImportAtBoot()).catch(console.error)

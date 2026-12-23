@@ -24,7 +24,7 @@ vi.mock('src/ts/process/mcp/risuaccess/writeApproval', async (importActual) => {
 import IrisListChangeRows from './IrisListChangeRows.svelte'
 import IrisProposalCard from './IrisProposalCard.svelte'
 import { language } from 'src/lang'
-import type { IrisCard } from 'src/ts/iris/irisSession.svelte'
+import type { IrisCard } from 'src/ts/iris/irisCardView'
 import type { IrisListCardRow, IrisListCardSetting, IrisListOp, IrisListPosition, IrisListProposal, IrisLoreChange, IrisRegexChange } from 'src/ts/iris/irisListKind'
 
 const COLLAPSE_OVER = 400

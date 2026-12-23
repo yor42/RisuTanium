@@ -20,9 +20,17 @@ export async function scheduleToolHost(): Promise<boolean> {
     }
 }
 
-/** Whether a scheduled run may be allowed file operations. Off until the grant writes exist. */
-export function fileOperationsAvailable(): boolean {
-    return false
+/**
+ * Whether a scheduled run may be allowed file operations: this page has a server workspace (a Node page in store2 mode whose
+ * server offers it). The Node backend stays a lazy import, as for `scheduleToolHost`. Any failure answers `false`.
+ */
+export async function fileOperationsAvailable(): Promise<boolean> {
+    try {
+        const { nodeWorkspaceAvailable } = await import('../../mcp/folder/folderBackendNode')
+        return await nodeWorkspaceAvailable()
+    } catch {
+        return false
+    }
 }
 
 /** The limits the card states for file operations: changes per run (the setting's value) and the megabyte size limit of a file. */

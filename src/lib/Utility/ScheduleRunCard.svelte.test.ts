@@ -81,7 +81,7 @@ beforeEach(() => {
     mocks.editRun.mockResolvedValue({ ok: true, armed: true })
     mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: null })
     mocks.scheduleToolHost.mockResolvedValue(false)
-    mocks.fileOperationsAvailable.mockReturnValue(false)
+    mocks.fileOperationsAvailable.mockResolvedValue(false)
     mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
 })
 
@@ -443,9 +443,33 @@ describe('T3b-14 the tool switches', () => {
         expect(mocks.createRun.mock.calls[0][0].authority.files).toBe(false)
     })
 
+    test('T3b-34 (NR) a seam that rejects counts as unavailable: no File operations switch and files false', async () => {
+        toolHost()
+        mocks.fileOperationsAvailable.mockRejectedValue(new Error('seam'))
+        const { root } = await open()
+        await toggle(switchOf(root, 'schedule-run-tools')!)
+        expect(root.querySelector('[data-testid="schedule-run-files"]')).toBeNull()
+        fill(root, { text: 'x', time: '08:05' })
+        await save(root)
+        expect(mocks.createRun.mock.calls[0][0].authority.files).toBe(false)
+    })
+
+    test('T3b-34 (NR) Save waits for the file-operations answer, so an edit that holds files cannot be saved without it', async () => {
+        toolHost()
+        let answer: (value: boolean) => void = () => { }
+        mocks.fileOperationsAvailable.mockReturnValue(new Promise<boolean>((resolve) => { answer = resolve }))
+        const { root } = await open({ editing: { view, fields: toolsFields, auth: { tools: true, files: true } } })
+        expect(saveButton(root).disabled).toBe(true)
+        answer(true)
+        await settle()
+        expect(saveButton(root).disabled).toBe(false)
+        await save(root)
+        expect(mocks.editRun.mock.calls[0][1].authority).toEqual({ tools: true, files: true, onException: 'skip' })
+    })
+
     test('File operations, when available, is disabled while tools is off, states the limits when on, and tools off sends files false', async () => {
         toolHost()
-        mocks.fileOperationsAvailable.mockReturnValue(true)
+        mocks.fileOperationsAvailable.mockResolvedValue(true)
         mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
         const { root } = await open()
         expect(switchOf(root, 'schedule-run-files')!.disabled).toBe(true)
@@ -470,7 +494,7 @@ describe('T3b-14 the tool switches', () => {
 
     test('an edit starts from the item and the arm: tools on, the stored exception, files from the arm', async () => {
         toolHost()
-        mocks.fileOperationsAvailable.mockReturnValue(true)
+        mocks.fileOperationsAvailable.mockResolvedValue(true)
         const { root } = await open({ editing: { view, fields: toolsFields, auth: { tools: true, files: true } } })
         expect(switchOf(root, 'schedule-run-tools')!.checked).toBe(true)
         expect(switchOf(root, 'schedule-run-files')!.checked).toBe(true)

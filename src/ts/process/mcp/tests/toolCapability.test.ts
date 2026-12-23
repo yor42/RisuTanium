@@ -41,13 +41,13 @@ async function realClients(): Promise<Record<string, ToolSource>> {
     const { DiceClient } = await import('../dice')
     const { PureClient } = await import('../pureclient')
     const { READ_SKILL_TOOL, WORKSPACE_TOOLS } = await import('../workspaceclient')
-    const { irisToolList } = await import('../irisclient')
+    const { hybridIrisTools } = await import('../irisclient')
     const { FOLDER_READ_TOOLS } = await import('../folderclient')
     const { APPDATA_TOOLS } = await import('../appdata/appDataClient')
     return {
         // The app-data client lists no tools itself; a run that advertises it offers this constant.
         'internal:appdata': { getToolList: async () => [...APPDATA_TOOLS] },
-        'internal:iris': { getToolList: async () => irisToolList(true) },
+        'internal:iris': { getToolList: async () => hybridIrisTools() },
         'internal:folder': { getToolList: async () => [...FOLDER_READ_TOOLS] },
         'internal:workspace': { getToolList: async () => [...WORKSPACE_TOOLS, READ_SKILL_TOOL] },
         'internal:risuai': new RisuAccessClient(),

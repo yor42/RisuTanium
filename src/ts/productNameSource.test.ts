@@ -21,7 +21,7 @@ const GUARDED_FILES: GuardedFile[] = [
     { file: 'src/etc/docs/regex.cbs', allow: [] },
     { file: 'src/etc/docs/cbs_intro.cbs', allow: [] },
     { file: 'src/etc/docs/cbs_docs.cbs', allow: [] },
-    { file: 'src/ts/iris.ts', allow: [] },
+    { file: 'src/ts/process/utility/assistants/builtinIrisVoice.ts', allow: [] },
     { file: 'src/ts/globalApi.svelte.ts', allow: [] },
     { file: 'src/lib/Setting/Pages/Advanced/SettingsExportButtons.svelte', allow: [] },
     {

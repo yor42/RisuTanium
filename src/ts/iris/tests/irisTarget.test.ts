@@ -80,7 +80,6 @@ function registeredLoop(subject: RunSubject, toolLoop: ToolLoopState = newToolLo
 const textOf = (result: { type: string, text?: string }[]) => result.map((part) => part.text ?? '').join('\n')
 
 const READS: readonly { tool: string, args: (id: string) => Record<string, unknown> }[] = [
-    { tool: 'risu-get-character-info', args: (id) => ({ id, fields: ['name'] }) },
     { tool: 'iris-read-creator-notes', args: (id) => ({ id }) },
     { tool: 'iris-read-lorebook-entries', args: (id) => ({ id, indexes: [0] }) },
     { tool: 'iris-read-triggers', args: (id) => ({ id }) },
@@ -166,9 +165,6 @@ describe('the loop registration is authoritative', () => {
             const text = textOf(await client.callTool(tool, args(''), { subject: subjectOf(1), toolLoop }))
             expect(characterOfRead(text), tool).toBe('Alice')
         }
-        const readCall = accessSpy.mock.calls.at(-1)
-        expect(readCall?.[2]).toMatchObject({ subject: expect.objectContaining({ origin: expect.objectContaining({ chaId: 'cha-a' }) }) })
-        expect(accessSpy).toHaveBeenCalledTimes(1)
 
         for (const { tool, args } of PROPOSES) {
             const { toolLoop, delivered } = loopWithSink()

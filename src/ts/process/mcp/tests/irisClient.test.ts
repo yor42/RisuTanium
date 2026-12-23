@@ -1,10 +1,7 @@
 /**
- * The Iris client binds every read to the run's own subject: the model's `id` can name the open character and nothing
- * else, a call without a subject reads nothing, and a name outside the 8 is refused before RisuAccess is reached.
- * Drives the real `IrisClient` over the real `RisuAccessClient` handlers and the real run subject; only the stores,
- * storage and alert modules are doubles.
- *
- * Titles: B1..B9 are acceptance tests of the new binding (the module is absent on the pre-Iris base).
+ * The Iris client never reaches RisuAccess: a name outside its own tools, including every `risu-get-*` read, is refused
+ * before RisuAccess is called. Drives the real `IrisClient` over the real run subject, with a spy on the RisuAccess
+ * client; only the stores, storage and alert modules are doubles.
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -51,7 +48,7 @@ import { suppressInterceptorsFor } from 'src/ts/process/request/interceptorSuppr
 import { grantForConversation, registerAppDataRun, type AppDataRunInput } from '../appdata/appDataRun'
 import { clearConversationGrants } from '../appdata/appDataSessionGrants'
 import { RisuAccessClient } from '../risuaccess'
-import { IRIS_READ_TOOLS, IrisClient, irisToolList } from '../irisclient'
+import { IrisClient } from '../irisclient'
 
 type Message = { role: 'user' | 'char', data: string }
 
@@ -80,7 +77,6 @@ function registeredLoop(subject: RunSubject) {
 }
 
 const textOf = (result: { type: string, text?: string }[]) => result.map((part) => part.text ?? '').join('\n')
-const info = (extra: Record<string, unknown> = {}) => ({ id: '', fields: ['name', 'greeting'], ...extra })
 
 let accessSpy: ReturnType<typeof vi.spyOn>
 
@@ -95,52 +91,6 @@ afterEach(() => {
 })
 
 describe('the Iris client binding', () => {
-    test('a read with no id reads the bound character, not the selected one', async () => {
-        const result = await new IrisClient().callTool('risu-get-character-info', info(), registeredLoop(subjectOf(0)))
-        expect(JSON.parse(textOf(result))).toEqual({ name: 'Alice', greeting: 'greeting of cha-a' })
-    })
-
-    test('B1 another character\'s chaId is refused, naming the open character', async () => {
-        const result = textOf(await new IrisClient().callTool('risu-get-character-info', info({ id: 'cha-b' }), registeredLoop(subjectOf(0))))
-        expect(result).toMatch(/^Error: /)
-        expect(result).toContain('Alice')
-        expect(result).not.toContain('greeting of cha-b')
-        expect(accessSpy).not.toHaveBeenCalled()
-    })
-
-    test('B2 another character\'s name is refused', async () => {
-        const result = textOf(await new IrisClient().callTool('risu-get-character-info', info({ id: 'Bob' }), registeredLoop(subjectOf(0))))
-        expect(result).toMatch(/^Error: /)
-        expect(accessSpy).not.toHaveBeenCalled()
-    })
-
-    test('B3 a name shared by two characters reads the bound one', async () => {
-        install([character('cha-a', 'Twin'), character('cha-b', 'Twin')])
-        const result = textOf(await new IrisClient().callTool('risu-get-character-info', info({ id: 'Twin' }), registeredLoop(subjectOf(1))))
-        expect(JSON.parse(result).greeting).toBe('greeting of cha-b')
-        expect(accessSpy.mock.calls[0][1]).toMatchObject({ id: '' })
-    })
-
-    test('the bound chaId and name are accepted and the id is never forwarded', async () => {
-        const client = new IrisClient()
-        for (const id of ['cha-a', 'Alice', '', undefined, null]) {
-            const result = textOf(await client.callTool('risu-get-character-info', info({ id }), registeredLoop(subjectOf(0))))
-            expect(JSON.parse(result).name).toBe('Alice')
-        }
-        for (const call of accessSpy.mock.calls) {
-            expect(call[1]).toMatchObject({ id: '' })
-        }
-    })
-
-    test('B4 with no subject nothing is read, whatever the selection holds', async () => {
-        const result = textOf(await new IrisClient().callTool('risu-get-character-info', info(), {}))
-        expect(result).toMatch(/^Error: /)
-        expect(result).not.toContain('Bob')
-        expect(accessSpy).not.toHaveBeenCalled()
-        const noCtx = textOf(await new IrisClient().callTool('risu-get-chat-history', { id: '' }))
-        expect(noCtx).toMatch(/^Error: /)
-    })
-
     test('B5 a setter, a module tool and the character list are refused before RisuAccess is reached', async () => {
         const client = new IrisClient()
         const names = ['risu-set-character-info', 'risu-delete-character-lorebook', 'risu-list-characters', 'risu-list-modules', 'risu-get-module-info', 'risu-set-module-lorebook', 'unknown-tool']
@@ -152,58 +102,13 @@ describe('the Iris client binding', () => {
         expect(DBState.db.characters[0].name).toBe('Alice')
     })
 
-    test('B6 a group, a deleted owner and a cold-storage owner are refused', async () => {
-        const group = { chaId: 'grp', name: 'Group', type: 'group', chatPage: 0, chats: [chat('grp-chat', [])] }
-        install([character('cha-a', 'Alice'), group])
-        expect(textOf(await new IrisClient().callTool('risu-get-character-info', info(), registeredLoop(subjectOf(1))))).toMatch(/^Error: /)
-
-        install([character('cha-a', 'Alice')])
-        const subject = subjectOf(0)
-        DBState.db.characters.splice(0, 1)
-        expect(textOf(await new IrisClient().callTool('risu-get-character-info', info(), registeredLoop(subject)))).toMatch(/^Error: /)
-
-        install([character('cha-a', 'Alice')])
-        const cold = subjectOf(0)
-        ;(DBState.db.characters[0] as unknown as { coldstorage: boolean }).coldstorage = true
-        expect(textOf(await new IrisClient().callTool('risu-get-character-info', info(), registeredLoop(cold)))).toMatch(/^Error: /)
-        expect(accessSpy).not.toHaveBeenCalled()
-    })
-
-    test('B7 the chat read is the chat captured at send, not the chat page the character is on now', async () => {
-        install([character('cha-a', 'Alice', [chat('chat-0', [{ role: 'char', data: 'first chat' }]), chat('chat-1', [{ role: 'char', data: 'second chat' }])])])
-        DBState.db.characters[0].chatPage = 1
-        const subject = subjectOf(0)
-        DBState.db.characters[0].chatPage = 0
-        const result = textOf(await new IrisClient().callTool('risu-get-chat-history', { id: '' }, registeredLoop(subject)))
-        expect(result).toContain('second chat')
-        expect(result).not.toContain('first chat')
-    })
-
-    test('B8 a selection change between calls keeps reading the bound character', async () => {
-        const subject = subjectOf(0)
+    test('E8-T12 a risu-get read is refused on a registered loop and RisuAccess is never called', async () => {
         const client = new IrisClient()
-        selIdState.selId = 0
-        const first = textOf(await client.callTool('risu-get-character-info', info(), registeredLoop(subject)))
-        selIdState.selId = 1
-        const second = textOf(await client.callTool('risu-get-character-info', info(), registeredLoop(subject)))
-        expect(JSON.parse(first).name).toBe('Alice')
-        expect(JSON.parse(second).name).toBe('Alice')
-    })
-
-    test('B9 the tool list is the 7 reads, the skill, creator notes, triggers and lorebook reads, and the character, script and list proposals, with no required id and no setter', async () => {
-        // Regression reproducer for the new names; the no-setter assertions pass before and after.
-        const listed = await irisToolList(true)
-        expect(listed.map((tool) => tool.name).sort()).toEqual([...IRIS_READ_TOOLS, 'iris-read-skill', 'iris-read-creator-notes', 'iris-propose-character-edit', 'iris-read-triggers', 'iris-propose-script-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit', 'iris-read-lorebook-entries'].sort())
-        expect(listed.some((tool) => tool.name.startsWith('risu-set-') || tool.name.startsWith('risu-delete-'))).toBe(false)
-        for (const tool of listed.filter((entry) => entry.name !== 'iris-read-skill')) {
-            expect(tool.inputSchema.required ?? []).not.toContain('id')
-            expect(tool.inputSchema.properties.id.description).toMatch(/Leave empty/)
+        for (const name of ['risu-get-character-info', 'risu-list-character-lorebooks', 'risu-get-character-lorebook', 'risu-get-character-regex-scripts', 'risu-get-character-additional-assets', 'risu-get-character-lua-script', 'risu-get-chat-history']) {
+            const result = textOf(await client.callTool(name, { id: '', fields: ['name'] }, registeredLoop(subjectOf(0))))
+            expect(result, name).toMatch(/^Error: Iris cannot use/)
         }
-        const source = (await new RisuAccessClient().getToolList()).find((tool) => tool.name === 'risu-get-chat-history')!
-        expect(source.inputSchema.required).toContain('id')
-        const only = await irisToolList(false)
-        expect(only.map((tool) => tool.name)).toEqual(['iris-read-skill'])
-        expect(await new IrisClient().getToolList()).toEqual([])
+        expect(accessSpy).not.toHaveBeenCalled()
     })
 
     test('T6 the creator-notes read returns the bound character\'s sections only, and refuses another id or no subject', async () => {

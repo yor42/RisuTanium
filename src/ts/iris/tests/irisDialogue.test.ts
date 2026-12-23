@@ -42,7 +42,7 @@ vi.mock('localforage', () => ({
 
 import {
     IRIS_GENERAL_KEY, IRIS_NOTE_SPEAKER, IRIS_MAX_CHARS, IRIS_MAX_LINES, IRIS_WINDOW_CHARS, IRIS_WINDOW_MESSAGES,
-    capIrisLines, clearIrisStore, irisBucketKey, irisBucketKeys, irisHistoryPresent, irisRequestWindow, loadIrisBucket, readBucketForImport, saveIrisLines,
+    capIrisLines, irisBucketKey, irisBucketKeys, irisHistoryPresent, irisRequestWindow, loadIrisBucket, readBucketForImport, saveIrisLines,
     splitSentences, trimDialogueMeta, type IrisLine,
 } from '../irisDialogue'
 
@@ -278,10 +278,7 @@ describe('the .bin probe', () => {
         expect(forage.calls).toEqual(['keys', 'getItem:dialogue:a'])
     })
 
-    test('T-DEL2 after the store is cleared the probe is false', async () => {
-        forage.values.set('dialogue:a', [{ speaker: 'You', text: 'hi' }])
-        forage.values.set('unreadable:dialogue:a', 1)
-        await clearIrisStore()
+    test('T-DEL2 an empty store probes false', async () => {
         expect(forage.values.size).toBe(0)
         expect(await irisHistoryPresent()).toBe(false)
     })

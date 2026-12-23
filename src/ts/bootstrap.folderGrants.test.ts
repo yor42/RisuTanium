@@ -16,6 +16,7 @@ const world = vi.hoisted(() => ({
     hook: 'ok' as 'ok' | 'throw-sync' | 'reject' | 'never',
     steps: [] as string[],
     memoryThrows: false,
+    workspaceThrows: false,
     remindThrows: false,
     /** Clears the one delete-step registry the boot and the mocked modules share; null until the first boot imports it. */
     resetRegistry: null as (() => void) | null,
@@ -229,6 +230,19 @@ vi.mock(import('src/ts/process/utility/assistants/assistantDeleteSteps'), async 
     return original
 })
 
+vi.mock(import('src/ts/process/utility/nodeWorkspace/nodeWorkspace'), async (importOriginal) => {
+    const original = await importOriginal()
+    return {
+        ...original,
+        registerNodeWorkspaceDeleteStep: (...args: Parameters<typeof original.registerNodeWorkspaceDeleteStep>) => {
+            if (world.workspaceThrows) {
+                throw new Error('workspace registration threw')
+            }
+            return original.registerNodeWorkspaceDeleteStep(...args)
+        },
+    }
+})
+
 vi.mock(import('src/ts/process/utility/assistants/memoryLifecycle'), async (importOriginal) => {
     const original = await importOriginal()
     return {
@@ -373,6 +387,7 @@ beforeEach(() => {
     world.remindThrows = false
     world.steps = []
     world.memoryThrows = false
+    world.workspaceThrows = false
     world.resetRegistry?.()
     moduleUpdateSpy.mockClear()
     world.hook = 'ok'
@@ -446,14 +461,14 @@ describe('loadData(): the folder grants wiring', () => {
     test.each([
         ['a writable page', false],
         ['a read-only page', true],
-    ])('T-A5 (a) %s: the registry read after the boot holds the grants step then the memory step', async (_label, readOnly) => {
+    ])('T-A5 (a) %s: the registry read after the boot holds the workspace, grants and memory steps in order', async (_label, readOnly) => {
         world.readOnly = readOnly
 
         await bootOnce()
 
         // Imported after the boot, in the module epoch the boot itself used.
         const { assistantDeleteStepsInOrder } = await import('src/ts/process/utility/assistants/assistantDeleteSteps')
-        expect(assistantDeleteStepsInOrder().map((step) => `${step.key}:${step.order}`)).toEqual(['grants:100', 'memory:200'])
+        expect(assistantDeleteStepsInOrder().map((step) => `${step.key}:${step.order}`)).toEqual(['workspace:50', 'grants:100', 'memory:200'])
     })
 
     test('T-A5 (b) a throwing memory registration does not break the boot and leaves the grants step registered', async () => {
@@ -463,16 +478,28 @@ describe('loadData(): the folder grants wiring', () => {
         await expect(bootOnce()).resolves.toBeUndefined()
 
         const { assistantDeleteStepsInOrder } = await import('src/ts/process/utility/assistants/assistantDeleteSteps')
-        expect(assistantDeleteStepsInOrder().map((step) => `${step.key}:${step.order}`)).toEqual(['grants:100'])
+        expect(assistantDeleteStepsInOrder().map((step) => `${step.key}:${step.order}`)).toEqual(['workspace:50', 'grants:100'])
         expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: 'memory registration threw' }))
         expect(moduleUpdateSpy).toHaveBeenCalled()
         errors.mockRestore()
     })
 
-    test('B1 (f) the registered step is the grants step at order 100', async () => {
+    test('B1 (f) the registry the grants registration sees holds the workspace step at 50 and the grants step at 100', async () => {
         await bootOnce()
 
-        expect(world.steps).toEqual(['grants:100'])
+        expect(world.steps).toEqual(['workspace:50', 'grants:100'])
+    })
+
+    test('T-BOOT a throwing workspace registration does not break the boot and leaves the grants and memory steps registered', async () => {
+        world.workspaceThrows = true
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => { })
+
+        await expect(bootOnce()).resolves.toBeUndefined()
+
+        const { assistantDeleteStepsInOrder } = await import('src/ts/process/utility/assistants/assistantDeleteSteps')
+        expect(assistantDeleteStepsInOrder().map((step) => `${step.key}:${step.order}`)).toEqual(['grants:100', 'memory:200'])
+        expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: 'workspace registration threw' }))
+        errors.mockRestore()
     })
 })
 

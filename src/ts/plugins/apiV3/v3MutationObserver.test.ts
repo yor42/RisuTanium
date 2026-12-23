@@ -73,7 +73,6 @@ vi.mock('src/ts/stores.svelte', async () => {
         popUpEditorStore: { open: false, value: '', mode: 'default', language: 'markdown' },
         loadoutModalStore: { open: false },
         onboardingModalStore: { open: false },
-        irisStore: { open: false },
         customSideBarConfigDialogStore: { open: false },
         hotReloading: [],
     }

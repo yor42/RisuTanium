@@ -34,7 +34,7 @@ async function realClients(): Promise<Record<string, ToolSource>> {
     const { GraphMemClient } = await import('../graphmem')
     const { DiceClient } = await import('../dice')
     const { WORKSPACE_TOOLS } = await import('../workspaceclient')
-    const { irisToolList } = await import('../irisclient')
+    const { hybridIrisTools } = await import('../irisclient')
     const { FOLDER_READ_TOOLS } = await import('../folderclient')
     const { APPDATA_TOOLS } = await import('../appdata/appDataClient')
     return {
@@ -42,8 +42,8 @@ async function realClients(): Promise<Record<string, ToolSource>> {
         'internal:appdata': { getToolList: async () => [...APPDATA_TOOLS] },
         // The folder client lists no tools itself; a run advertises these constants.
         'internal:folder': { getToolList: async () => [...FOLDER_READ_TOOLS] },
-        // The Iris client lists no tools itself; the run advertises `irisToolList`.
-        'internal:iris': { getToolList: async () => irisToolList(true) },
+        // The Iris client lists no tools itself; the run advertises `hybridIrisTools`.
+        'internal:iris': { getToolList: async () => hybridIrisTools() },
         // The workspace client lists no tools itself; the run advertises this constant.
         'internal:workspace': { getToolList: async () => [...WORKSPACE_TOOLS] },
         'internal:risuai': new RisuAccessClient(),

@@ -33,7 +33,7 @@ const OVERLAY_NAMES: Readonly<Record<string, NameClass>> = {
     'modal-field': 'reach', 'modal-action': 'reach', 'modal-close': 'reach', 'modal-body': 'reach', 'modal-text': 'safe', 'modal-footer': 'reach', 'modal-row': 'reach',
     'modal-list': 'reach', 'modal-bookmark-list': 'reach', 'modal-easy-panel': 'reach', 'modal-loadout': 'reach', 'modal-custom-sidebar-config': 'reach',
     'modal-realm-popup': 'reach', 'modal-realm-frame': 'reach', 'modal-realm-blocked-creators': 'reach',
-    'modal-botpreset': 'reach', 'modal-iris': 'reach', 'modal-prompt-diff': 'reach',
+    'modal-botpreset': 'reach', 'modal-prompt-diff': 'reach',
     'modal-model-list': 'reach', 'modal-openrouter-provider-list': 'reach', 'modal-hypa-v3': 'reach',
     'modal-hypa-v3-category-manager': 'reach', 'modal-hypa-v3-tag-manager': 'reach', 'modal-chro-memory': 'reach',
     'memory-progress': 'reach', 'memory-progress-card': 'reach', 'memory-progress-text': 'safe', 'memory-progress-bar': 'safe', 'memory-progress-bar-fill': 'safe',
@@ -76,7 +76,6 @@ describe('W1-T5a a popups sheet may restyle the safe and reach overlay names', (
         '[data-part="modal-realm-blocked-creators"] [data-part="modal-row"]{border-radius:12px}',
         '[data-part="modal-botpreset"] [data-part="modal-title"]{letter-spacing:2px}',
         '[data-part="modal-prompt-diff"] [data-part="modal-close"]{background:#ffcc00}',
-        '[data-part="modal-iris"] [data-part="modal-field"]{border-radius:8px}',
         '[data-part="modal-model-list"] [data-part="modal-close"]{background:#ffcc00}',
         '[data-part="modal-openrouter-provider-list"] [data-part="modal-title"]{letter-spacing:2px}',
         '[data-part="modal-hypa-v3"] [data-part="modal-row"]{border-radius:20px}',
@@ -100,7 +99,7 @@ describe('W1-T5b a popups sheet can neither hide a reach overlay name nor style 
     })
 
     it.each(['modal-list', 'modal-loadout', 'modal-easy-panel', 'modal-bookmark-list', 'modal-custom-sidebar-config',
-        'modal-realm-popup', 'modal-realm-frame', 'modal-realm-blocked-creators', 'modal-botpreset', 'modal-iris', 'modal-prompt-diff', 'modal-model-list', 'modal-openrouter-provider-list', 'modal-hypa-v3',
+        'modal-realm-popup', 'modal-realm-frame', 'modal-realm-blocked-creators', 'modal-botpreset', 'modal-prompt-diff', 'modal-model-list', 'modal-openrouter-provider-list', 'modal-hypa-v3',
         'modal-hypa-v3-category-manager', 'modal-hypa-v3-tag-manager', 'modal-chro-memory'])(
         'hiding the reach name %s is refused with the declaration-allowlist reason', (name) => {
             const { ok, why } = verdict(`[data-part="${name}"]{display:none}`)

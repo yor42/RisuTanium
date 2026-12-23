@@ -20,7 +20,7 @@ vi.mock('src/ts/stores.svelte', async () => {
 })
 
 import IrisProposalCard from './IrisProposalCard.svelte'
-import type { IrisCard } from 'src/ts/iris/irisSession.svelte'
+import type { IrisCard } from 'src/ts/iris/irisCardView'
 import type { character } from 'src/ts/storage/database.svelte'
 import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'

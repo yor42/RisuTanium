@@ -35,11 +35,3 @@ export function nodeWorkspaceCanon(assistantId: string): string | null {
 export function parseNodeWorkspaceCanon(canon: unknown): string | null {
     return idAfter(CANON_PREFIX, canon)
 }
-
-/**
- * Whether the tier row ("always" answers) is open for a workspace scope. False exactly for an assistant scope: its row
- * stays closed until the Node tier lands, so a row written by a later build is never honoured.
- */
-export function nodeTierOpen(ws: string): boolean {
-    return parseNodeWorkspaceScope(ws) === null
-}
