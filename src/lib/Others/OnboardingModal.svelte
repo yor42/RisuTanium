@@ -31,6 +31,7 @@
     } from "src/ts/onboardingChat";
     import { closeOnboardingModal, onboardingModalTarget } from "src/ts/onboardingModal.svelte";
     import { createCoalescedRender } from "src/ts/onboardingRender";
+    import { redrawGuiSoft } from "src/ts/process/softRedraw";
     import { parseOnboardingHTML } from "src/ts/parser/parser.svelte";
     import { backCloseHandler, registerBackHandler } from "src/ts/backHandlers";
     import { keyEventBlocked } from "src/ts/keyEventBlocked";
@@ -98,6 +99,23 @@
     );
 
     const renderer = createCoalescedRender({ run: renderHTML });
+    // Redraws the chat behind an open HTML layer as its choices write variables. Every exit that restores or keeps
+    // written variables calls bump(), so a refresh dropped by dispose never leaves the chat showing old values.
+    const chatRefresh = createCoalescedRender({ run: refreshChatBehind, minIntervalMs: 250 });
+
+    function refreshChatBehind() {
+        if (closed || !onboardingChatReady(openChat)) {
+            return;
+        }
+        redrawGuiSoft();
+    }
+
+    // Only a live session writes variables: preview and a chat that is not loaded have none.
+    function requestChatRefresh() {
+        if (!isPreview && session) {
+            chatRefresh.request();
+        }
+    }
 
     function bump() {
         ReloadGUIPointer.update((value) => value + 1);
@@ -105,6 +123,7 @@
 
     function leave() {
         renderer.dispose();
+        chatRefresh.dispose();
         if (onclose) {
             onclose();
             return;
@@ -218,6 +237,7 @@
     // Teardown uses the bound chat's session only; it is a no-op once the session was restored or settled.
     $effect(() => () => {
         renderer.dispose();
+        chatRefresh.dispose();
         if (session && restoreHtmlVars(session)) {
             bump();
         }
@@ -366,6 +386,7 @@
         if (updatedVar) {
             syncHTMLState(false);
             renderer.request();
+            requestChatRefresh();
         }
     }
 
@@ -405,6 +426,7 @@
         }
         syncHTMLState(false);
         renderer.request();
+        requestChatRefresh();
     }
 
     function selectSingle(question: OnboardingQuestion, value: string) {

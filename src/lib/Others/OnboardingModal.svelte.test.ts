@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The onboarding layer: variables written live in HTML mode and put back on every non-Done exit, one refresh per
- * close, the app-owned exit chip of the full custom layer, Back and Escape, a selected-chat change, and the cold-pointer
+ * The onboarding layer: variables written live in HTML mode and put back on every non-Done exit, a coalesced refresh of
+ * the chat behind on a click or change, one further refresh per close, the app-owned exit chip of the full custom layer,
+ * Back and Escape, a selected-chat change, and the cold-pointer
  * gate. Real component, real backHandlers, real onboarding helpers; the HTML pipeline (`parseOnboardingHTML`) is a
  * stub that returns the author's HTML, so these rows do not prove the sanitizer.
  *
@@ -63,6 +64,7 @@ import { DBState, ReloadGUIPointer, selectedCharID } from 'src/ts/stores.svelte'
 import { dispatchBack, registerBackHandler, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { coldStorageHeader } from 'src/ts/process/coldstorageData'
 import { closeOnboardingModal, onboardingModalStore, openOnboardingModal } from 'src/ts/onboardingModal.svelte'
+import { SoftRedrawCount } from 'src/ts/process/softRedraw'
 import OnboardingModal from './OnboardingModal.svelte'
 
 interface CharShape {
@@ -103,6 +105,13 @@ function setCharacters(...list: CharShape[]) {
 const htmlOnboarding = (html: string, extra: Record<string, unknown> = {}) => ({ mode: 'html', html, ...extra })
 const live = (index = 0, chatIndex = 0) => chars()[index].chats[chatIndex]
 const bumps = () => get(ReloadGUIPointer)
+const softRedraws = () => get(SoftRedrawCount)
+
+// Runs out the refresh interval, so a pending trailing refresh of the chat behind lands.
+async function pastRefreshInterval() {
+    await vi.advanceTimersByTimeAsync(300)
+    await settle()
+}
 
 let host: HTMLElement
 let mounted: ReturnType<typeof mount> | null = null
@@ -133,6 +142,7 @@ const click = async (selector: string) => {
 const buttonByText = (text: string) => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === text)
 
 beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     host = document.createElement('div')
     document.body.append(host)
     spies.parse.mockReset()
@@ -141,6 +151,7 @@ beforeEach(() => {
     resetBackHandlersForTests()
     selectedCharID.set(0)
     ReloadGUIPointer.set(0)
+    SoftRedrawCount.set(0)
     closedCount = 0
     closeOnboardingModal()
 })
@@ -152,6 +163,7 @@ afterEach(() => {
     }
     host.remove()
     resetBackHandlersForTests()
+    vi.useRealTimers()
 })
 
 describe('form mode', () => {
@@ -195,19 +207,22 @@ describe('form mode', () => {
 })
 
 describe('html mode variables', () => {
-    it('R M-b: clicks write live with no refresh; Skip restores and sets done with one refresh', async () => {
+    it('R M-b: clicks write live; Skip restores and sets done with exactly one further refresh', async () => {
         setCharacters(characterOf('a', htmlOnboarding(mageButton + rogueButton + toggleButton), [chatOf({ $class: 'warrior' })]))
         await openFor('a', live())
         await click('#mage')
         await click('#rogue')
         await click('#tag')
+        await pastRefreshInterval()
         expect(live().scriptstate).toEqual({ $class: 'rogue', $tags: '["magic"]' })
-        expect(bumps()).toBe(0)
+        expect(bumps()).toBe(2)
         buttonByText(language.charOnboardingSkip)!.click()
         await settle()
         expect(live().scriptstate).toEqual({ $class: 'warrior' })
         expect(live().onboardingDone).toBe(true)
-        expect(bumps()).toBe(1)
+        expect(bumps()).toBe(3)
+        await pastRefreshInterval()
+        expect(bumps()).toBe(3)
     })
 
     it('R M-b: the X and a card close action restore and leave it pending', async () => {
@@ -215,10 +230,11 @@ describe('html mode variables', () => {
         await openFor('a', live())
         await click('#mage')
         expect(live().scriptstate!.$class).toBe('mage')
+        expect(bumps()).toBe(1)
         await click('[data-part="onboarding-close"]')
         expect(live().scriptstate!.$class).toBe('warrior')
         expect(live().onboardingDone).toBeUndefined()
-        expect(bumps()).toBe(1)
+        expect(bumps()).toBe(2)
 
         unmount(mounted!)
         mounted = null
@@ -234,24 +250,27 @@ describe('html mode variables', () => {
         setCharacters(characterOf('a', htmlOnboarding(`${mageButton}<button id="d" risu-onboarding-action="done">d</button>`), [chatOf({})]))
         await openFor('a', live())
         await click('#mage')
+        expect(bumps()).toBe(1)
         await click('#d')
         expect(live().scriptstate).toEqual({ $class: 'mage' })
         expect(live().onboardingDone).toBe(true)
-        expect(bumps()).toBe(1)
+        expect(bumps()).toBe(2)
         unmount(mounted!)
         mounted = null
         expect(live().scriptstate).toEqual({ $class: 'mage' })
-        expect(bumps()).toBe(1)
+        expect(bumps()).toBe(2)
     })
 
     it('R: unmounting an open layer restores (teardown), once', async () => {
         setCharacters(characterOf('a', htmlOnboarding(mageButton), [chatOf({ $class: 'warrior' })]))
         await openFor('a', live())
         await click('#mage')
+        expect(bumps()).toBe(1)
         unmount(mounted!)
         mounted = null
         expect(live().scriptstate!.$class).toBe('warrior')
         expect(live().onboardingDone).toBeUndefined()
+        expect(bumps()).toBe(2)
     })
 
     it('G M-g: preview writes no variable and no done mark, and mounts without a target', async () => {
@@ -266,6 +285,111 @@ describe('html mode variables', () => {
         expect(live().onboardingDone).toBeUndefined()
         expect(bumps()).toBe(0)
         expect(closedCount).toBe(1)
+    })
+})
+
+describe('the chat behind an open HTML layer', () => {
+    const textInput = '<input id="name" type="text" risu-change-var-name="name">'
+    const freeInput = '<input id="free" type="text">'
+
+    const typeInto = async (selector: string, value: string, type: 'input' | 'change') => {
+        const el = q(selector) as HTMLInputElement
+        el.value = value
+        el.dispatchEvent(new Event(type, { bubbles: true }))
+        await settle()
+    }
+
+    it.each([
+        ['popup', false],
+        ['full custom', true],
+    ])('R: a click in the %s layer refreshes it softly', async (_name, fullCustomHTML) => {
+        setCharacters(characterOf('a', htmlOnboarding(mageButton, { fullCustomHTML }), [chatOf({})]))
+        await openFor('a', live())
+        expect(bumps()).toBe(0)
+        await click('#mage')
+        expect(bumps()).toBe(1)
+        expect(softRedraws()).toBe(1)
+    })
+
+    it('R: a change refreshes it; input alone does not', async () => {
+        setCharacters(characterOf('a', htmlOnboarding(textInput), [chatOf({})]))
+        await openFor('a', live())
+        await typeInto('#name', 'Ann', 'input')
+        await pastRefreshInterval()
+        expect(live().scriptstate).toEqual({ $name: 'Ann' })
+        expect(bumps()).toBe(0)
+        expect(softRedraws()).toBe(0)
+        await typeInto('#name', 'Anna', 'change')
+        expect(bumps()).toBe(1)
+        expect(softRedraws()).toBe(1)
+    })
+
+    it('R: rapid clicks are coalesced and the trailing refresh lands', async () => {
+        setCharacters(characterOf('a', htmlOnboarding(mageButton + rogueButton), [chatOf({})]))
+        await openFor('a', live())
+        await click('#mage')
+        await click('#rogue')
+        await click('#mage')
+        await click('#rogue')
+        expect(bumps()).toBe(1)
+        await pastRefreshInterval()
+        expect(bumps()).toBe(2)
+        expect(softRedraws()).toBe(2)
+        await pastRefreshInterval()
+        expect(bumps()).toBe(2)
+    })
+
+    it('R: Skip with a refresh still pending restores and refreshes once more, and nothing follows', async () => {
+        setCharacters(characterOf('a', htmlOnboarding(mageButton + rogueButton), [chatOf({ $class: 'warrior' })]))
+        await openFor('a', live())
+        await click('#mage')
+        await click('#rogue')
+        expect(bumps()).toBe(1)
+        buttonByText(language.charOnboardingSkip)!.click()
+        await settle()
+        expect(live().scriptstate).toEqual({ $class: 'warrior' })
+        expect(bumps()).toBe(2)
+        await pastRefreshInterval()
+        expect(bumps()).toBe(2)
+        expect(softRedraws()).toBe(1)
+    })
+
+    it('R: a chat that becomes a cold pointer drops the pending refresh', async () => {
+        setCharacters(characterOf('a', htmlOnboarding(mageButton + rogueButton), [chatOf({})]))
+        await openFor('a', live())
+        await click('#mage')
+        await click('#rogue')
+        live().message = coldChatOf().message
+        await settle()
+        await pastRefreshInterval()
+        expect(bumps()).toBe(1)
+        expect(softRedraws()).toBe(1)
+    })
+
+    it('G: preview never refreshes the chat', async () => {
+        const previewChar = characterOf('p', htmlOnboarding(mageButton + textInput), [chatOf({})])
+        setCharacters(previewChar)
+        mounted = mount(OnboardingModal, { target: host, props: { preview: true, previewChar: previewChar as never, onclose: () => { closedCount++ } } })
+        await settle()
+        await click('#mage')
+        await typeInto('#name', 'Ann', 'change')
+        await pastRefreshInterval()
+        expect(bumps()).toBe(0)
+        expect(softRedraws()).toBe(0)
+    })
+
+    it('R: the layer keeps its DOM and typed text across the refresh', async () => {
+        setCharacters(characterOf('a', htmlOnboarding(freeInput + mageButton), [chatOf({})]))
+        await openFor('a', live())
+        const input = q('#free') as HTMLInputElement
+        const dialog = q('[role="dialog"]')
+        input.value = 'typed'
+        await click('#mage')
+        await pastRefreshInterval()
+        expect(softRedraws()).toBe(1)
+        expect(q('#free')).toBe(input)
+        expect(input.value).toBe('typed')
+        expect(q('[role="dialog"]')).toBe(dialog)
     })
 })
 
