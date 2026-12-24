@@ -174,7 +174,7 @@ describe('T-ADV2 the family is offered only by the send of a run', () => {
                     }
                 } else if (/\.(ts|svelte)$/.test(name) && !/\.test\./.test(name)) {
                     const text = readFileSync(path, 'utf8')
-                    if (/\bappData\s*:\s*(?!false\b)/.test(text)) {
+                    if (/\bappData\s*:(?!\s*false\b)/.test(text)) {
                         found.push(relative(root, path).split(sep).join('/'))
                     }
                     if (/\bregisterAppDataRun\(/.test(text) && !path.endsWith(`${sep}appDataRun.ts`)) {
