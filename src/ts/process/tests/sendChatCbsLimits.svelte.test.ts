@@ -1,4 +1,4 @@
-// @vitest-environment node
+// @vitest-environment happy-dom
 /**
  * Engine errors during a send: a message, reply or continued reply for which the engine returns its error sentence
  * keeps its tags in storage and in the prompt, its chat variable writes are undone, and accepted messages are stored and
@@ -65,8 +65,7 @@ vi.mock('src/lib/UI/PopupList.svelte', () => ({
     default: class {},
 }))
 
-// Inert passthrough: real DOMPurify needs `document`, real wasmoon needs it
-// absent, and sanitization is not what this suite tests.
+// Inert passthrough: sanitization is not what this suite tests.
 vi.mock('dompurify', () => ({
     default: { addHook: vi.fn(), sanitize: (html: string) => html },
 }))
@@ -374,14 +373,17 @@ const SELF = '{{getvar::v}}'
 
 let legacyEngine = false
 
-function world(messages: Message[], state: Record<string, string | number> = {}, scripts: Partial<customscript>[] = [], extra: Record<string, unknown> = {}): Chat {
+function world(messages: Message[], state: Record<string, string | number | boolean> = {}, scripts: Partial<customscript>[] = [], extra: Record<string, unknown> = {}): Chat {
     installDb([makeChar('c', 'Alice', [makeChat('chat', messages, { scriptstate: state })], {
         customscript: scripts.map((s) => ({ comment: '', type: 'editprocess', ...s })),
         defaultVariables: '',
         ...extra,
     })], { useLegacyCBS: legacyEngine, rapidCbsEngine: false })
     selectedCharID.set(0)
-    return DBState.db.characters[0].chats[0]
+    const chat = DBState.db.characters[0].chats[0]
+    // The undo acts on Svelte state: in an environment where `$state` returns the plain object these rows prove nothing.
+    expect(chat.scriptstate !== state).toBe(true)
+    return chat
 }
 
 /** One send whose model reply is `reply`: what it returned, or the error it failed with. */
@@ -533,5 +535,102 @@ describe.each(ENGINES)('an engine error during a send (%s)', { timeout: 60_000 }
         expect(chat.message[1].data).toBe(REC)
         expect(prompt()).toContain('{{#func f}}{{/func}}')
         expect(prompt()).not.toContain('ERROR')
+    })
+})
+
+/** The chat's variables held in an object that counts the descriptor reads and key listings made through Svelte's proxy. */
+function countingState(chat: Chat, state: Record<string, string>): { reads: number, listings: number } {
+    const counter = { reads: 0, listings: 0 }
+    chat.scriptstate = new Proxy(state, {
+        getOwnPropertyDescriptor(target, key) {
+            counter.reads++
+            return Reflect.getOwnPropertyDescriptor(target, key)
+        },
+        ownKeys(target) {
+            counter.listings++
+            return Reflect.ownKeys(target)
+        },
+    })
+    return counter
+}
+
+describe.each(ENGINES)('the undo of chat variable writes (%s)', { timeout: 60_000 }, (_engine, legacy) => {
+    beforeEach(() => {
+        legacyEngine = legacy
+    })
+
+    test('guard: a refused message that wrote one key several times leaves each value as the message before it left it', async () => {
+        const failing = '{{addvar::n::1}}{{addvar::n::1}}{{setvar::n::9}}{{setvar::new::1}}{{setvar::new::2}}{{setvar::num::6}}'
+            + '{{setvar::empty::x}}{{setvar::zero::x}}{{setvar::no::x}}' + REC
+        const chat = world([msg('user', 'a{{addvar::n::1}}'), msg('char', failing), msg('user', 'b{{addvar::n::1}}')], { $n: '0', $num: 5, $empty: '', $zero: 0, $no: false })
+
+        expect(await send('ok')).toBe('true')
+        expect(chat.scriptstate).toStrictEqual({ $n: '2', $num: 5, $empty: '', $zero: 0, $no: false })
+    })
+
+    test('guard: a key a refused message created can be created by a later message', async () => {
+        const chat = world([msg('user', '{{setvar::k::lost}}' + REC), msg('char', 'x{{setdefaultvar::k::kept}}'), msg('user', 'n')])
+
+        expect(await send('ok')).toBe('true')
+        expect(chat.scriptstate).toStrictEqual({ $k: 'kept' })
+        expect(texts(chat)[1]).toBe('x')
+    })
+
+    test('guard: a refused message that creates the first variable of a chat without scriptstate', async () => {
+        const chat = world([msg('user', '{{setvar::k::1}}' + REC)])
+        delete chat.scriptstate
+
+        expect(await send('ok')).toBe('true')
+        // RapidCBS buffers writes, so a failed render writes nothing and creates no record.
+        expect(chat.scriptstate).toStrictEqual(legacy ? {} : undefined)
+    })
+
+    test('guard: a send that writes no variable in a chat without scriptstate', async () => {
+        const chat = world([msg('user', 'plain {{user}}')])
+        delete chat.scriptstate
+
+        expect(await send('ok')).toBe('true')
+        expect(chat.scriptstate).toStrictEqual(undefined)
+    })
+
+    test.runIf(legacy)('regression reproducer: an undo keeps the variable record the chat already holds', async () => {
+        const chat = world([msg('user', 'a{{setvar::a::1}}'), msg('char', '{{setvar::b::1}}' + REC), msg('user', 'c{{setvar::c::1}}')], { $s: 'v' })
+        const held = chat.scriptstate
+
+        expect(await send('ok')).toBe('true')
+        expect(chat.scriptstate === held).toBe(true)
+        expect(held).toStrictEqual({ $s: 'v', $a: '1', $c: '1' })
+    })
+
+    test.runIf(legacy)('guard: the chat marks requested through the send subject, with a refused message that wrote', async () => {
+        const chat = world([msg('user', 'hi'), msg('char', '{{addvar::n::1}}{{setvar::made::1}}' + REC), msg('user', 'n')], { $n: '0' })
+
+        expect(await send('ok')).toBe('true')
+        expect(chat.scriptstate).toStrictEqual({ $n: '0' })
+        expect(h.marks.filter((m) => m === 'chat').length).toBe(5)
+    })
+
+    test.runIf(legacy)('guard: a write made by a parse nested in a refused message is undone', async () => {
+        const chat = world([msg('user', 'hi'), msg('char', '{{personality}}' + REC)], { $n: '0' }, [], { personality: '{{setvar::nest::1}}' })
+
+        expect(await send('ok')).toBe('true')
+        expect(chat.scriptstate).toStrictEqual({ $n: '0' })
+    })
+
+    test('regression reproducer: the variable reads of a send do not grow with writing messages times stored variables', async () => {
+        const stored = 2000
+        const readsFor = async (messages: number): Promise<{ reads: number, listings: number }> => {
+            const chat = world(Array.from({ length: messages }, (_, i) => msg(i % 2 ? 'char' : 'user', `m{{setvar::w${i % 3}::${i}}}`)))
+            const counter = countingState(chat, Object.fromEntries(Array.from({ length: stored }, (_, i) => [`$s${i}`, 'v'])))
+            expect(await send('ok')).toBe('true')
+            expect(chat.scriptstate?.[`$w${(messages - 1) % 3}`]).toBe(String(messages - 1))
+            return { ...counter }
+        }
+
+        const few = await readsFor(5)
+        const many = await readsFor(45)
+
+        expect(many.reads - few.reads).toBeLessThan(stored)
+        expect(many.listings).toBe(few.listings)
     })
 })

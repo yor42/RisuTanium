@@ -20,6 +20,7 @@ import {
     journalListOf,
     lineOpsOf,
     listingEffectOf,
+    mergePropFieldOps,
     mergeObjEffects,
     objSpanRunsAgree,
     parseObjItem,
@@ -138,6 +139,11 @@ function createsObjList(kind: OwnerKind, list: ObjListName): boolean {
 
 export function holdsObjProp(kind: OwnerKind, prop: PropName): boolean {
     return Object.hasOwn(PROP_HOLDER_KINDS, prop) && PROP_HOLDER_KINDS[prop].includes(kind)
+}
+
+// Whether the owner kind has a visit journal under this list name: it holds the list, or a property that journals there.
+export function journalsObjList(kind: OwnerKind, list: ObjListName): boolean {
+    return holdsObjList(kind, list) || Object.entries(OBJ_PROPS).some(([prop, row]) => row.journal === list && holdsObjProp(kind, prop as PropName))
 }
 
 // Whether an owner of this kind may hold the deleted item: it holds the item's list.
@@ -526,6 +532,7 @@ export function isOpAllowedFor(kind: OwnerKind, op: Op): boolean {
         case 'objListSet':
             return holdsObjList(kind, op.list)
         case 'propSet':
+        case 'propField':
             return holdsObjProp(kind, op.prop)
     }
 }
@@ -1320,6 +1327,7 @@ export function invertOp(op: Op): Op {
         case 'objRemove':
         case 'objSet':
         case 'propSet':
+        case 'propField':
         case 'objListSet':
             return invertObjOp(op)
     }
@@ -1670,6 +1678,7 @@ function applyForward(op: Op, working: Working): ApplyOutcome {
         case 'objRemove':
         case 'objSet':
         case 'propSet':
+        case 'propField':
         case 'objListSet':
             // Obj-family ops are planned whole by `planObjStep` and never enter the per-op loops.
             return { kind: 'failed' }
@@ -1728,6 +1737,7 @@ function holdsResultOf(op: Op, working: Working): boolean {
         case 'objRemove':
         case 'objSet':
         case 'propSet':
+        case 'propField':
         case 'objListSet':
             // Obj-family ops never enter the per-op loops (see `applyForward`).
             return false
@@ -3550,6 +3560,11 @@ function mergeCoalesced(top: Step, next: Op[]): Op[] | null {
     }
     if (a.op === 'propSet' && b.op === 'propSet' && a.prop === b.prop) {
         return [{ op: 'propSet', prop: a.prop, before: a.before, after: b.after }]
+    }
+    // A change that does not start where the open step ended is its own step.
+    if (a.op === 'propField' && b.op === 'propField') {
+        const merged = mergePropFieldOps(a, b)
+        return merged === null ? null : [merged]
     }
     return null
 }

@@ -1,14 +1,28 @@
-// The object-list op family of the Studio history: the shapes `objInsert`, `objRemove`, `objSet` and `propSet`, the
-// obj deleted item and the obj and prop labels, as stored; their strict parsers; and the pure helpers every
-// route shares (canonical JSON, anchors, identities, tag runs, inversion). It is part of the stored format: every
+// The object-list op family of the Studio history: the shapes `objInsert`, `objRemove`, `objSet`, `propSet` and
+// `propField`, the obj deleted item and the obj and prop labels, as stored; their strict parsers; and the pure helpers
+// every route shares (canonical JSON, anchors, identities, tag runs, inversion). It is part of the stored format: every
 // shape here is refused whole by a reader that does not know it, and every function is total, so a list holding
 // non-objects, cycles or bigints never throws. An insert or remove names its element as any plain JSON value, an
-// object being the common case; a non-object element has no identity and is never tagged. Every list-dependent rule reads the tables of `objectLists.ts`.
+// object being the common case; a non-object element has no identity and is never tagged. Every list-dependent rule
+// reads the tables of `objectLists.ts`.
 
 import type { JsonObject, JsonValue } from '../../storage/blockFrame'
 import { isJsonObject, sameJsonValue, toPlainJson } from '../../storage/store2/codec/normalize'
 import type { LiveReader } from './historyModel'
 import { fingerprintElement } from './listFingerprint'
+import {
+    applyTextChange,
+    changesNothing,
+    invertPropFieldChange,
+    mergeFieldChanges,
+    parsePropFieldChange,
+    propFieldChangeBetween,
+    propFieldValueEquals,
+    readPropField,
+    type PropFieldChange,
+    type PropFieldKind,
+    type PropFieldValue,
+} from './propFieldChange'
 import {
     OBJ_LIST_ANCHOR_EXCLUDED,
     OBJ_LIST_FIELDS,
@@ -23,6 +37,7 @@ import {
     type ObjListFieldsRow,
     type ObjListName,
     type ObjListRulesRow,
+    type ObjPropRow,
     type PropName,
     type TriggerSpan,
 } from './objectLists'
@@ -98,11 +113,14 @@ export type ObjSetOp = {
     anchorAfter: number
 }
 export type PropSetOp = { op: 'propSet'; prop: PropName; before: PropValue; after: PropValue }
+// Changes one top-level key of an object property that exists, leaving every other key alone. The property's row names
+// the keys it takes.
+export type PropFieldOp = { op: 'propField'; prop: PropName; key: string; change: PropFieldChange }
 // Replaces a stored list property that is not an array with an empty list, or back: exactly one side is the empty array
 // and the other is a plain JSON value that is neither an array nor `null`. Any object list takes it, on every owner kind
 // that holds the list. It carries no tag, span or `created`, so it never lists a deleted item.
 export type ObjListSetOp = { op: 'objListSet'; list: ObjListName; before: JsonValue; after: JsonValue }
-export type ObjFamilyOp = ObjInsertOp | ObjRemoveOp | ObjSetOp | PropSetOp | ObjListSetOp
+export type ObjFamilyOp = ObjInsertOp | ObjRemoveOp | ObjSetOp | PropSetOp | PropFieldOp | ObjListSetOp
 
 // The writes a plan hands to a host writer. Never stored or posted.
 export type ObjWrite =
@@ -110,6 +128,7 @@ export type ObjWrite =
     | { op: 'objRemove'; list: ObjListName; index: number; created?: true }
     | { op: 'objSet'; list: ObjListName; index: number; field: string; value: ObjFieldValue }
     | { op: 'propSet'; prop: PropName; value: PropValue }
+    | { op: 'propField'; prop: PropName; key: string; value: PropFieldValue }
     | { op: 'objListSet'; list: ObjListName; value: JsonValue }
 
 export interface ObjItemEntry {
@@ -177,10 +196,11 @@ function isObjAction(value: unknown): value is ObjAction {
     return typeof value === 'string' && OBJ_ACTIONS.includes(value)
 }
 export type ObjLabel = { kind: 'obj'; list: ObjListName; action: ObjAction; name: string | null; count?: number; field?: string }
-export type PropLabel = { kind: 'prop'; prop: PropName }
+// `field` names the property key a `propField` step changed; a property step without one has no own `field` key.
+export type PropLabel = { kind: 'prop'; prop: PropName; field?: string }
 
 export function isObjFamilyOp(op: { op: string }): op is ObjFamilyOp {
-    return op.op === 'objInsert' || op.op === 'objRemove' || op.op === 'objSet' || op.op === 'propSet' || op.op === 'objListSet'
+    return op.op === 'objInsert' || op.op === 'objRemove' || op.op === 'objSet' || op.op === 'propSet' || op.op === 'propField' || op.op === 'objListSet'
 }
 
 // Whether the value is the empty array, the one canonical side of an `objListSet`.
@@ -199,6 +219,12 @@ export function isObjListName(value: unknown): value is ObjListName {
 
 export function isPropName(value: unknown): value is PropName {
     return typeof value === 'string' && Object.hasOwn(OBJ_PROPS, value)
+}
+
+// How `key` of the property is stored by a `propField`, or null when the property takes no such key.
+export function propFieldKindOf(prop: PropName, key: string): PropFieldKind | null {
+    const row: ObjPropRow = OBJ_PROPS[prop]
+    return row.fields !== undefined && Object.hasOwn(row.fields, key) ? row.fields[key] : null
 }
 
 export function rulesOf(list: ObjListName): ObjListRulesRow {
@@ -448,6 +474,8 @@ export function invertObjOp(op: ObjFamilyOp): ObjFamilyOp {
             }
         case 'propSet':
             return { op: 'propSet', prop: op.prop, before: op.after, after: op.before }
+        case 'propField':
+            return { op: 'propField', prop: op.prop, key: op.key, change: invertPropFieldChange(op.change) }
         case 'objListSet':
             return { op: 'objListSet', list: op.list, before: op.after, after: op.before }
     }
@@ -455,7 +483,7 @@ export function invertObjOp(op: ObjFamilyOp): ObjFamilyOp {
 
 // The list whose visit journal an op belongs to.
 export function journalListOf(op: ObjFamilyOp): ObjListName {
-    if (op.op === 'propSet') {
+    if (op.op === 'propSet' || op.op === 'propField') {
         const journal: string = OBJ_PROPS[op.prop].journal
         // `checkTables` guarantees the journal names a list.
         return journal as ObjListName
@@ -465,7 +493,7 @@ export function journalListOf(op: ObjFamilyOp): ObjListName {
 
 // The last index of the run that starts at the tagged `objInsert` or `objRemove` at `i`: consecutive ops of the same
 // kind with the same `deletedId`. The scan stops at the first op that differs in kind or tag (an untagged op, an op of
-// the other kind, an `objSet` or a `propSet`); it never looks for a matching op further on.
+// the other kind, an `objSet`, a `propSet` or a `propField`); it never looks for a matching op further on.
 export function tagRunEnd(ops: readonly ObjFamilyOp[], i: number): number {
     const first = ops[i]
     if ((first.op !== 'objInsert' && first.op !== 'objRemove') || first.deletedId === undefined) {
@@ -692,6 +720,14 @@ export function parseObjOp(value: unknown): ObjFamilyOp | null {
             const after = parsePropValue(value.after)
             return before === null || after === null ? null : { op: 'propSet', prop: value.prop, before, after }
         }
+        case 'propField': {
+            if (!hasOnlyKeys(value, ['op', 'prop', 'key', 'change']) || !isPropName(value.prop) || typeof value.key !== 'string') {
+                return null
+            }
+            const kind = propFieldKindOf(value.prop, value.key)
+            const change = kind === null ? null : parsePropFieldChange(value.change, kind)
+            return change === null ? null : { op: 'propField', prop: value.prop, key: value.key, change }
+        }
         case 'objListSet': {
             if (
                 !hasOnlyKeys(value, ['op', 'list', 'before', 'after']) ||
@@ -758,7 +794,15 @@ export function parseObjItem(value: unknown): ObjDeletedItem | null {
 // The strict shape of one stored obj or prop label, or null.
 export function parseObjLabel(value: Record<string, unknown>): ObjLabel | PropLabel | null {
     if (value.kind === 'prop') {
-        return hasOnlyKeys(value, ['kind', 'prop']) && isPropName(value.prop) ? { kind: 'prop', prop: value.prop } : null
+        if (!hasOnlyKeys(value, ['kind', 'prop', 'field']) || !isPropName(value.prop)) {
+            return null
+        }
+        if (value.field === undefined) {
+            return { kind: 'prop', prop: value.prop }
+        }
+        return typeof value.field === 'string' && propFieldKindOf(value.prop, value.field) !== null
+            ? { kind: 'prop', prop: value.prop, field: value.field }
+            : null
     }
     if (value.kind !== 'obj' || !hasOnlyKeys(value, ['kind', 'list', 'action', 'name', 'count', 'field'])) {
         return null
@@ -803,6 +847,8 @@ export type ObjDraft =
     | { op: 'objRemove'; list: ObjListName; index: number; deletedId?: string; nonEntry?: true; span?: TriggerSpan }
     | { op: 'objSet'; list: ObjListName; index: number; field: string; after: ObjFieldValue }
     | { op: 'propSet'; prop: PropName; after: PropValue }
+    // Completion reads the live value and decides how the change is stored.
+    | { op: 'propField'; prop: PropName; key: string; after: PropFieldValue }
     // Replaces a list property that is stored as something other than a list with an empty list. Completion reads the
     // stored value and records it as `before`.
     | { op: 'objListSet'; list: ObjListName; after: [] }
@@ -845,6 +891,32 @@ function plainFieldValue(value: ObjFieldValue): ObjFieldValue | null {
     }
 }
 
+function plainPropFieldValue(value: PropFieldValue): PropFieldValue | null {
+    if (!value.had) {
+        return { had: false }
+    }
+    try {
+        const plain = toPlainJson(value.value)
+        return plain === undefined ? null : { had: true, value: plain }
+    } catch {
+        return null
+    }
+}
+
+// The property object with one key set or removed; every other key stays.
+function withPropField(holder: ObjEntry, key: string, value: PropFieldValue): ObjEntry {
+    const next: ObjEntry = {}
+    for (const own of Object.keys(holder)) {
+        if (own !== key) {
+            defineOwn(next, own, holder[own])
+        }
+    }
+    if (value.had) {
+        defineOwn(next, key, value.value)
+    }
+    return next
+}
+
 function plainPropValue(value: PropValue): PropValue | null {
     if (!value.had) {
         return { had: false }
@@ -861,7 +933,7 @@ export type ObjCompletion = { ok: true; ops: ObjFamilyOp[] } | { ok: false; reas
 // is skipped; every other draft on the list is still named.
 export function unreadableTableListOf(drafts: readonly ObjDraft[], live: LiveReader): ObjListName | null {
     for (const draft of drafts) {
-        if (draft.op === 'propSet' || draft.op === 'objListSet' || !isObjListName(draft.list)) {
+        if (draft.op === 'propSet' || draft.op === 'propField' || draft.op === 'objListSet' || !isObjListName(draft.list)) {
             continue
         }
         if (rulesOf(draft.list).restore !== null && (live.objList?.(draft.list) ?? null) === null) {
@@ -940,6 +1012,21 @@ export function completeObjOps(drafts: readonly ObjDraft[], live: LiveReader): O
             }
             props.set(draft.prop, after)
             ops.push({ op: 'propSet', prop: draft.prop, before, after })
+            continue
+        }
+        if (draft.op === 'propField') {
+            const kind = isPropName(draft.prop) ? propFieldKindOf(draft.prop, draft.key) : null
+            const holder = kind === null ? null : propOf(draft.prop)
+            const after = plainPropFieldValue(draft.after)
+            if (kind === null || holder === null || !holder.had || after === null) {
+                return { ok: false, reason: 'precondition' }
+            }
+            const before = readPropField(holder.value, draft.key)
+            if (propFieldValueEquals(before, after)) {
+                continue
+            }
+            props.set(draft.prop, { had: true, value: withPropField(holder.value, draft.key, after) })
+            ops.push({ op: 'propField', prop: draft.prop, key: draft.key, change: propFieldChangeBetween(kind, before, after) })
             continue
         }
         if (!isObjListName(draft.list)) {
@@ -1104,6 +1191,9 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
     const runItems = new Map<string, ObjItemDraft>()
     const writes: ObjWrite[] = []
     const facts: RowFacts = new WeakMap()
+    // The hash of a property's working text, by key, as the last text op of the plan left it, so a run of ops on one
+    // text hashes it once. A value op on the key and a `propSet` of the property drop it: the text is then unknown.
+    const textHashes = new Map<PropName, Map<string, number>>()
     const listOf = (name: ObjListName): unknown[] | null => {
         if (!lists.has(name)) {
             const rows = live.objList?.(name) ?? null
@@ -1167,7 +1257,7 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
             writes.push({ op: 'objListSet', list: op.list, value: op.after })
             return null
         }
-        if (op.op !== 'propSet') {
+        if (op.op !== 'propSet' && op.op !== 'propField') {
             const refused = unreadable(op.list, at)
             if (refused !== null) {
                 return refused
@@ -1248,7 +1338,35 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
                     return { kind: 'changed', list: null, at }
                 }
                 props.set(op.prop, op.after)
+                textHashes.delete(op.prop)
                 writes.push({ op: 'propSet', prop: op.prop, value: op.after })
+                return null
+            }
+            case 'propField': {
+                const holder = propOf(op.prop)
+                if (holder === null || !holder.had) {
+                    return { kind: 'changed', list: null, at }
+                }
+                const current = readPropField(holder.value, op.key)
+                const change = op.change
+                let next: PropFieldValue
+                if (change.kind === 'value') {
+                    if (!propFieldValueEquals(current, change.before)) {
+                        return { kind: 'changed', list: null, at }
+                    }
+                    next = change.after
+                    textHashes.get(op.prop)?.delete(op.key)
+                } else {
+                    const known = textHashes.get(op.prop) ?? new Map<string, number>()
+                    const text = current.had && typeof current.value === 'string' ? applyTextChange(change, current.value, known.get(op.key)) : null
+                    if (text === null) {
+                        return { kind: 'changed', list: null, at }
+                    }
+                    next = { had: true, value: text }
+                    textHashes.set(op.prop, known.set(op.key, change.after))
+                }
+                props.set(op.prop, { had: true, value: withPropField(holder.value, op.key, next) })
+                writes.push({ op: 'propField', prop: op.prop, key: op.key, value: next })
                 return null
             }
         }
@@ -1278,7 +1396,7 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
             }
             for (let k = i; k <= end; k++) {
                 const member = ops[k]
-                if (member.op === 'propSet' || member.op === 'objSet' || member.op === 'objListSet' || member.list !== op.list || !isJsonObject(member.entry)) {
+                if (member.op === 'propSet' || member.op === 'propField' || member.op === 'objSet' || member.op === 'objListSet' || member.list !== op.list || !isJsonObject(member.entry)) {
                     return { ok: false, failure: { kind: 'changed', list: op.list, at: k } }
                 }
                 const failure = applyOne(member, k)
@@ -1387,10 +1505,20 @@ export function lineOpsOf(entries: readonly ObjJournalEntry[]): ObjFamilyOp[] {
     return out
 }
 
+// The one op doing what two consecutive changes of one property key do, or null when `mergeFieldChanges` refuses them.
+export function mergePropFieldOps(a: PropFieldOp, b: PropFieldOp): PropFieldOp | null {
+    if (a.prop !== b.prop || a.key !== b.key) {
+        return null
+    }
+    const change = mergeFieldChanges(a.change, b.change)
+    return change === null ? null : { op: 'propField', prop: a.prop, key: a.key, change }
+}
+
 // Appends one plan's ops of one list to the journal. Two consecutive single-op entries on one row field (or one
-// property) merge into one entry with the first `before` and the last `after`; a merge that nets out removes the
-// entry. It changes the journal array only and always builds a new op object: the record's steps share the plan's op
-// objects, so an op is never mutated in place. No clock and no step cap are read.
+// property, or one property key) merge into one entry with the first `before` and the last `after`, only where the
+// first one's result is the second one's start; a merge that nets out removes the entry. It changes the journal array
+// only and always builds a new op object: the record's steps share the plan's op objects, so an op is never mutated in
+// place. No clock and no step cap are read.
 export function journalAppend(journal: ObjJournalEntry[], ops: readonly ObjFamilyOp[]): void {
     if (ops.length === 0) {
         return
@@ -1413,9 +1541,16 @@ export function journalAppend(journal: ObjJournalEntry[], ops: readonly ObjFamil
             }
         } else if (a.op === 'propSet' && b.op === 'propSet' && a.prop === b.prop && propValueEquals(a.after, b.before)) {
             merged = { op: 'propSet', prop: a.prop, before: a.before, after: b.after }
+        } else if (a.op === 'propField' && b.op === 'propField') {
+            merged = mergePropFieldOps(a, b)
         }
         if (merged !== null) {
-            const nets = merged.op === 'objSet' ? objValueEquals(merged.before, merged.after) : merged.op === 'propSet' && propValueEquals(merged.before, merged.after)
+            const nets =
+                merged.op === 'objSet'
+                    ? objValueEquals(merged.before, merged.after)
+                    : merged.op === 'propField'
+                      ? changesNothing(merged.change)
+                      : merged.op === 'propSet' && propValueEquals(merged.before, merged.after)
             if (nets) {
                 journal.pop()
             } else {

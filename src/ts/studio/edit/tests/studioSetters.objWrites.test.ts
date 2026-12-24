@@ -160,6 +160,43 @@ describe('character writes', () => {
     })
 })
 
+describe('T15: a property field write', () => {
+    const onboarding = (): Entry => ({ title: 'a', questions: [{ id: 'q1', future: 1 }], future: { kept: true } })
+    const title: WriteOp = { op: 'propField', prop: 'onboarding', key: 'title', value: { had: true, value: 'b' } }
+
+    test('sets one key in place: unknown keys and a key set after the plan survive, and the object is the same one', () => {
+        const live = liveCharacter({ onboarding: onboarding() })
+        const held = live.onboarding as unknown as Entry
+        // Set between planning and writing.
+        held.later = 'live only'
+        applyCharacterWrites(live, [title], null)
+        expect(live.onboarding).toBe(held)
+        expect(held).toEqual({ ...onboarding(), title: 'b', later: 'live only' })
+    })
+
+    test('an absent side deletes the key, an object value lands as a copy, and a reactive proxy holds the write', () => {
+        const live = proxy(liveCharacter({ onboarding: onboarding() }))
+        const questions = [{ id: 'q2' }]
+        applyCharacterWrites(live, [
+            { op: 'propField', prop: 'onboarding', key: 'title', value: { had: false } },
+            { op: 'propField', prop: 'onboarding', key: 'questions', value: { had: true, value: questions } },
+        ], null)
+        questions[0].id = 'changed later'
+        expect(JSON.parse(JSON.stringify(live.onboarding))).toEqual({ questions: [{ id: 'q2' }], future: { kept: true } })
+    })
+
+    test('an absent or non-object property takes nothing, and a chat never does', () => {
+        for (const stored of [undefined, null, 'text']) {
+            const live = liveCharacter({ onboarding: stored })
+            applyCharacterWrites(live, [title], null)
+            expect(live.onboarding).toBe(stored)
+        }
+        const chat = chatOf({ onboarding: onboarding() })
+        applyChatWrites(chat, [title])
+        expect((chat as unknown as Entry).onboarding).toEqual(onboarding())
+    })
+})
+
 describe('chat writes', () => {
     test('the chat\'s own list is written in place and the character\'s list is untouched', () => {
         const character = liveCharacter({ globalLore: [lore('g')] })
