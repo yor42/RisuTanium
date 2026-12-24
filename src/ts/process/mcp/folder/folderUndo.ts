@@ -8,7 +8,7 @@ import { parseNodeWorkspaceCanon } from '../../utility/nodeWorkspace/nodeWorkspa
 import { createFolderBackend, mintWriteTemp, mintWriteToken, type FolderAddress, type FolderBackend, type FolderCode } from './folderBackend'
 import {
     blobKeyOf, classifyFolderUndo, decodeIndex, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_CAPS,
-    FOLDER_UNDO_INDEX_KEY, liveEffects, newEntryId, ownsEntry, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, stepScope,
+    FOLDER_UNDO_INDEX_KEY, liveEffects, newEntryId, ownsEntry, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, selectWorkspaceCaps, stepScope,
     type UndoEffect, type ClassifiedStep, type FolderUndoEntry, type FolderUndoIndex, type FolderUndoOwner, type FolderUndoPlan, type Observed,
     type PlannedAction, type UndoScope,
 } from './folderUndoPlan'
@@ -176,8 +176,8 @@ type IndexRead = { kind: 'ok', index: FolderUndoIndex, missing: boolean, version
 
 /**
  * Whether several pages share this journal: true only on the store that enforces `ifVersion` atomically, which is the Node
- * server's. Its index writes are conditional, its foreign entries get a grace and its times are the server's; the Tauri
- * stores keep their unconditional writes and the local clock.
+ * server's. Its index writes are conditional, its foreign entries get a grace, its times are the server's and its caps apply
+ * to each workspace; the Tauri stores keep their unconditional writes, the local clock and one set of caps for the journal.
  */
 function sharedJournal(store: ByteStore): boolean {
     return store.capabilities.conditionalWrites
@@ -291,6 +291,11 @@ function protectedNow(): Set<string> {
 
 // ---- links ----
 
+/** The ids over the caps: per workspace on a shared journal, over the whole journal otherwise. */
+function capsOf(store: ByteStore, index: FolderUndoIndex, guard: ReadonlySet<string>): string[] {
+    return sharedJournal(store) ? selectWorkspaceCaps(index, guard) : selectCaps(index, guard)
+}
+
 /** One link: the blob (when given) durably, then the index with the entry. A failure leaves no index naming an unwritten blob. */
 function appendLink(entry: FolderUndoEntry, blob: Uint8Array | null): Promise<boolean> {
     return journalStep(async () => {
@@ -380,7 +385,7 @@ function capsLink(): Promise<void> {
                 if (read.kind !== 'ok') {
                     return
                 }
-                const evict = new Set(selectCaps(read.index, protectedNow()))
+                const evict = new Set(capsOf(store, read.index, protectedNow()))
                 if (evict.size === 0) {
                     return
                 }
@@ -1542,7 +1547,7 @@ export async function folderJournalAtBoot(deps?: { desktop?: () => boolean, node
                 const guard = protectedNow()
                 const trimmed = new Set(selectTrim(read.index, now, guard))
                 const kept: FolderUndoIndex = { v: 1, entries: read.index.entries.filter((entry) => !trimmed.has(entry.id)) }
-                for (const id of selectCaps(kept, guard)) {
+                for (const id of capsOf(store, kept, guard)) {
                     trimmed.add(id)
                 }
                 if (trimmed.size > 0) {

@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'vitest'
 import {
     classifyFolderUndo, compareUtf8, decodeIndex, effectsOf, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_CAPS, idTime, liveEffects,
-    newEntryId, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, stepScope,
+    newEntryId, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, selectWorkspaceCaps, stepScope,
     ownsEntry, type FolderUndoEntry, type FolderUndoOwner, type Observed, type PlanStep,
 } from '../folderUndoPlan'
 
@@ -417,5 +417,91 @@ describe('caps, trim and sweep', () => {
         const keys = [`consent/folder-undo/p-${oldId}`, `consent/folder-undo/p-${freshId}`, `consent/folder-undo/p-${usedId}`, 'consent/folder-undo/p-zz zz']
         const index = { v: 1 as const, entries: [entry({ id: usedId, op: 'replace', rel: 'a.md', preKey: keys[2] })] }
         expect(selectSweep(keys, index, now)).toEqual([keys[0]])
+    })
+})
+
+describe('caps per workspace', () => {
+    /** `count` done creates of workspace `ws`, ids `<prefix><n>`. */
+    function group(prefix: string, ws: string, count: number, over: Partial<Omit<FolderUndoEntry, 'ws' | 'owner'>> = {}): FolderUndoEntry[] {
+        return Array.from({ length: count }, (_x, n) => entry({ id: `${prefix}${n}`, op: 'create', rel: `${prefix}${n}.md`, ws, ...over }))
+    }
+
+    test('each workspace over the cap loses its own oldest entries, returned in index order', () => {
+        const x = group('x', 'wsX', 52)
+        const y = group('y', 'wsY', 51)
+        const entries = x.flatMap((item, n) => n < y.length ? [item, y[n]] : [item])
+        expect(selectWorkspaceCaps({ v: 1, entries }, new Set())).toEqual(['x0', 'y0', 'x1'])
+    })
+
+    test('the protected, undo, pending and mark rules hold inside each workspace', () => {
+        const undo = entry({ id: 'u', op: 'replace', rel: 'x50.md', ws: 'wsX', undoOf: ['x50'], run: 'u-1' })
+        const x = group('x', 'wsX', 51)
+        const pending = group('p', 'wsX', 2, { state: 'pending' })
+        const y = group('y', 'wsY', 51)
+        const dead = entry({ id: 'm1', op: 'mark', rel: 'y0.md', ws: 'wsY', undoOf: ['y0'] })
+        const kept = entry({ id: 'm2', op: 'mark', rel: 'y50.md', ws: 'wsY', undoOf: ['y50'] })
+        // wsX counts 52 done (the undo entry and 51 steps): the undo entry at the head and the protected x0 stay.
+        const entries = [pending[0], undo, ...x, pending[1], ...y, dead, kept]
+        expect(selectWorkspaceCaps({ v: 1, entries }, new Set(['x0']))).toEqual(['x1', 'x2', 'y0', 'm1'])
+    })
+
+    test('the grant entries of all subjects are one group, apart from every workspace', () => {
+        const grants = Array.from({ length: 51 }, (_x, n) => entry({
+            id: `g${n}`, op: 'create', rel: `g${n}.md`, owner: { kind: 'grant', sub: { kind: 'assistant', id: n % 2 === 0 ? 'a1' : 'a2' } },
+        }))
+        const x = group('x', 'wsX', 50)
+        expect(selectWorkspaceCaps({ v: 2, entries: [...grants, ...x] }, new Set())).toEqual(['g0'])
+    })
+
+    test('the group is the workspace, not the root key', () => {
+        const entries = Array.from({ length: 51 }, (_x, n) => entry({ id: `r${n}`, op: 'create', rel: `r${n}.md`, rootKey: n % 2 === 0 ? 'k1' : 'k2' }))
+        expect(selectWorkspaceCaps({ v: 1, entries }, new Set())).toEqual(['r0'])
+    })
+
+    test('an index the whole-journal caps leave alone is left alone per workspace, when undo entries and marks share the ws of their steps', () => {
+        let seed = 2626
+        const random = (below: number): number => {
+            seed = (seed * 48271) % 2147483647
+            return seed % below
+        }
+        let trimmedByShared = 0
+        let trimmedByWorkspace = 0
+        let stillOver = 0
+        for (let round = 0; round < 200; round++) {
+            const workspaces = 1 + random(4)
+            const entries: FolderUndoEntry[] = []
+            const protectedIds = new Set<string>()
+            const total = 20 + random(160)
+            // Every other round protects most entries, so the shared caps can stay exceeded with nothing left to evict.
+            const guarded = round % 2 === 0 ? 1 : 12
+            for (let n = 0; n < total; n++) {
+                const ws = `ws${random(workspaces)}`
+                const id = `p${round}-${n}`
+                // An undo never reverses a mark, so no `undoOf` names one.
+                const earlier = entries.filter((item) => item.ws === ws && item.op !== 'mark')
+                const kind = random(10)
+                const size = random(8) === 0 ? random(8) * 1024 * 1024 : random(1000)
+                const state = random(12) === 0 ? 'pending' as const : 'done' as const
+                const reversed = earlier.length > 0 && kind < 3 ? earlier[random(earlier.length)].id : null
+                entries.push(reversed === null
+                    ? entry({ id, op: 'create', rel: `${id}.md`, ws, state, size })
+                    : kind === 0
+                        ? entry({ id, op: 'mark', rel: `${id}.md`, ws, undoOf: [reversed] })
+                        : entry({ id, op: 'replace', rel: `${id}.md`, ws, state, size, undoOf: [reversed] }))
+                if (random(15) < guarded) {
+                    protectedIds.add(id)
+                }
+            }
+            const shared = new Set(selectCaps({ v: 1, entries }, protectedIds))
+            const left = entries.filter((item) => !shared.has(item.id))
+            trimmedByShared += shared.size > 0 ? 1 : 0
+            stillOver += left.filter((item) => item.op !== 'mark' && item.state === 'done').length > FOLDER_UNDO_CAPS.entries ? 1 : 0
+            trimmedByWorkspace += selectWorkspaceCaps({ v: 1, entries }, protectedIds).length > 0 ? 1 : 0
+            expect(selectWorkspaceCaps({ v: 1, entries: left }, protectedIds)).toEqual([])
+        }
+        // The generator reaches both selectors' eviction paths and indexes that stay over the caps.
+        expect(trimmedByShared).toBeGreaterThan(50)
+        expect(trimmedByWorkspace).toBeGreaterThan(20)
+        expect(stillOver).toBeGreaterThan(20)
     })
 })
