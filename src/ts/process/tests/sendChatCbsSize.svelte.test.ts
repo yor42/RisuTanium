@@ -287,7 +287,7 @@ interface RequestBody {
 let sendChat: typeof import('../index.svelte').sendChat
 let resetScriptCache: typeof import('../scripts').resetScriptCache
 let refreshModules: typeof import('../modules').refreshModules
-let clearFailureCache: typeof import('../../parser/rcbs/negativeCache').clearCache
+let clearFailureCache: typeof import('../../parser/rapidcbsNegativeCache').clearCache
 let DBState: { db: Database }
 let selectedCharID: Selection
 
@@ -298,12 +298,12 @@ beforeAll(async () => {
     sendChat = (await import('../index.svelte')).sendChat
     resetScriptCache = (await import('../scripts')).resetScriptCache
     refreshModules = (await import('../modules')).refreshModules
-    clearFailureCache = (await import('../../parser/rcbs/negativeCache')).clearCache
+    clearFailureCache = (await import('../../parser/rapidcbsNegativeCache')).clearCache
     const stores = await import('../../stores.svelte')
     DBState = stores.DBState as unknown as { db: Database }
     selectedCharID = stores.selectedCharID as unknown as Selection
     const { initRapidCBS } = await import('../../parser/rapidcbs')
-    const { wasmBytes } = await import('../../parser/rcbs/tests/realEngine.test-helpers')
+    const { wasmBytes } = await import('../../parser/tests/cbs/rapidcbsWorld.test-helpers')
     await initRapidCBS(wasmBytes() as unknown as Parameters<typeof initRapidCBS>[0])
 }, 60_000)
 
@@ -379,7 +379,7 @@ function world(messages: Message[], state: Record<string, string | number> = {},
         customscript: scripts.map((s) => ({ comment: '', type: 'editprocess', ...s })),
         defaultVariables: '',
         ...extra,
-    })], { useLegacyCBS: legacyEngine, rapidCbsEngine: false })
+    })], { useLegacyCBS: legacyEngine })
     selectedCharID.set(0)
     const chat = DBState.db.characters[0].chats[0]
     // The undo acts on Svelte state: in an environment where `$state` returns the plain object these rows prove nothing.

@@ -22,7 +22,6 @@ interface ParseArg {
     cbsConditions?: CbsConditions
     subject?: RunSubject
     promptView?: PromptView
-    engineGroup?: 'display'
     runVar?: boolean
     callStack?: number
 }
@@ -334,7 +333,6 @@ describe('CBS passes of a regex-script call', () => {
             expect(call.copy.subject).toBe(subject)
             expect(call.copy.promptView).toBe(promptView)
             expect(call.copy.cbsConditions).toBe(cbsConditions)
-            expect(call.copy.engineGroup).toBe(promptView ? undefined : 'display')
             expect(call.copy.runVar).toBeFalsy()
         }
     })

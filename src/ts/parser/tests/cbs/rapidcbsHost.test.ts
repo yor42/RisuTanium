@@ -14,7 +14,7 @@ import { initRapidCBS, renderRapidCBS, resetRapidCBSForTesting, type RapidCBSArg
 import { promptViewAt, promptViewOf, splitSentMessages } from '../../../cbs'
 import { createRunSubject, originOf, type RunSubject } from '../../../process/chatOrigin'
 import type { Message } from '../../../storage/database.svelte'
-import { resetWorld, wasmBytes, world, type WorldChar, type WorldChat } from '../../rcbs/tests/realEngine.test-helpers'
+import { resetWorld, wasmBytes, world, type WorldChar, type WorldChat } from './rapidcbsWorld.test-helpers'
 
 const nested = vi.hoisted(() => ({ run: null as (() => void) | null }))
 
@@ -23,9 +23,9 @@ vi.mock('@panpka/rapidcbs', async (importOriginal) => {
     return { ...actual, rcbsChatParser: vi.fn(actual.rcbsChatParser) }
 })
 vi.mock('@panpka/rapidcbs/rcbs.wasm?url', () => ({ default: 'rcbs.wasm' }))
-vi.mock(import('../../../storage/database.svelte'), async () => (await import('../../rcbs/tests/realEngine.test-helpers')).worldModules.database() as unknown as typeof import('../../../storage/database.svelte'))
-vi.mock(import('../../../globalApi.svelte'), async () => (await import('../../rcbs/tests/realEngine.test-helpers')).worldModules.globalApi())
-vi.mock(import('../../../stores.svelte'), async () => (await import('../../rcbs/tests/realEngine.test-helpers')).worldModules.stores() as unknown as typeof import('../../../stores.svelte'))
+vi.mock(import('../../../storage/database.svelte'), async () => (await import('./rapidcbsWorld.test-helpers')).worldModules.database() as unknown as typeof import('../../../storage/database.svelte'))
+vi.mock(import('../../../globalApi.svelte'), async () => (await import('./rapidcbsWorld.test-helpers')).worldModules.globalApi())
+vi.mock(import('../../../stores.svelte'), async () => (await import('./rapidcbsWorld.test-helpers')).worldModules.stores() as unknown as typeof import('../../../stores.svelte'))
 // A one-shot hook inside a host callback: the real host reads the user name while the wasm renders.
 vi.mock(import('../../../util'), async (importOriginal) => {
     const actual = await importOriginal()

@@ -8,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
-import pin from '../src/ts/parser/rcbs/pin.json'
+import pin from './rcbsPin.json'
 // @ts-expect-error The plugin is plain JavaScript without declarations.
 import { thirdPartyNoticesPlugin } from './thirdPartyNoticesPlugin.mjs'
 

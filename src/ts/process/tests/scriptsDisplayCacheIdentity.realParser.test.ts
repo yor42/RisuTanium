@@ -9,15 +9,15 @@
  * Tests titled `regression reproducer:` fail on the pre-fix base; tests titled `guard:` pass before and after.
  */
 import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
-import { resetWorld, wasmBytes, world, type WorldChar } from '../../parser/rcbs/tests/realEngine.test-helpers'
+import { resetWorld, wasmBytes, world, type WorldChar } from '../../parser/tests/cbs/rapidcbsWorld.test-helpers'
 import type { character, customscript } from '../../storage/database.svelte'
 import type { ScriptMode } from '../scripts'
 import type { RunSubject } from '../chatOrigin'
 
-vi.mock('@panpka/rapidcbs/rcbs.wasm?url', async () => (await import('../../parser/rcbs/tests/realEngine.test-helpers')).worldModules.wasmUrl())
-vi.mock(import('../../storage/database.svelte'), async () => (await import('../../parser/rcbs/tests/realEngine.test-helpers')).worldModules.database() as unknown as typeof import('../../storage/database.svelte'))
-vi.mock(import('../../globalApi.svelte'), async () => (await import('../../parser/rcbs/tests/realEngine.test-helpers')).worldModules.globalApi() as unknown as typeof import('../../globalApi.svelte'))
-vi.mock(import('../../stores.svelte'), async () => (await import('../../parser/rcbs/tests/realEngine.test-helpers')).worldModules.stores() as unknown as typeof import('../../stores.svelte'))
+vi.mock('@panpka/rapidcbs/rcbs.wasm?url', async () => (await import('../../parser/tests/cbs/rapidcbsWorld.test-helpers')).worldModules.wasmUrl())
+vi.mock(import('../../storage/database.svelte'), async () => (await import('../../parser/tests/cbs/rapidcbsWorld.test-helpers')).worldModules.database() as unknown as typeof import('../../storage/database.svelte'))
+vi.mock(import('../../globalApi.svelte'), async () => (await import('../../parser/tests/cbs/rapidcbsWorld.test-helpers')).worldModules.globalApi() as unknown as typeof import('../../globalApi.svelte'))
+vi.mock(import('../../stores.svelte'), async () => (await import('../../parser/tests/cbs/rapidcbsWorld.test-helpers')).worldModules.stores() as unknown as typeof import('../../stores.svelte'))
 vi.mock(import('../scriptings'), () => ({ runLuaEditTrigger: (_char: unknown, _mode: string, data: string) => Promise.resolve(data) }) as unknown as typeof import('../scriptings'))
 vi.mock(import('../triggers'), () => ({ runTrigger: () => Promise.resolve(undefined) }) as unknown as typeof import('../triggers'))
 
@@ -78,8 +78,7 @@ afterEach(() => {
 
 describe.each([['RapidCBS', false], ['legacy', true]] as const)('the shared script cache with the real parser (%s)', (_engine, legacy) => {
     beforeEach(() => {
-        const db = world.db as unknown as { rapidCbsEngine: boolean, useLegacyCBS: boolean }
-        db.rapidCbsEngine = false
+        const db = world.db as unknown as { useLegacyCBS: boolean }
         db.useLegacyCBS = legacy
     })
 
