@@ -1,4 +1,4 @@
-STATUS: PLAN READY
+STATUS: Gate 1 passed in round 2 ([EDITORIAL]). The orchestrator carried its items E1 to E6 into this file; they are listed at the end.
 
 # #2901 plan r3: the restart loop after a chat that runs the page out of memory
 
@@ -57,6 +57,7 @@ One stage, one PR.
 - When the run resolves, `commitRun` runs first, as today. The wait is released only if the result is a string.
 - The effect returns the release as its cleanup. A newer run, a removed row and a destroyed body therefore drop the old wait by themselves.
 - The raw-streaming branch returns before this, so it holds no wait.
+- The wait is taken on EVERY pass of the effect, also for a run it has already seen. `checkImg()` reads `bodyRoot`, which is bound just after the first pass, so the effect runs a second time for the same run: the cleanup drops the first wait and the second pass takes a new one. Taking it "once per run" would leave every fresh body without a wait.
 
 `rowBodySettle.ts` keeps the set of open waits and answers whether it is empty. The wait must be taken after `checkImg()`: if that call throws, the effect has no cleanup, and a wait taken before it would stay for ever.
 
@@ -214,8 +215,8 @@ A pick made while the character grid is open has no list in the document until t
 | Same chat opened again in one page session, cached messages showing (changed) | false until the new parse ends | nothing | Home |
 | Shell chunk or message list loading | false (no list) | nothing | Home |
 | Shell chunk fails | the classic screen shows, then as usual | after open | as usual |
-| Archived character being read, by launch or by a tap on Home | no selection yet | nothing | Home |
-| Archived Y tapped while the launch still reads archived X, and X's read ends first (new) | no selection yet | X, until Y is selected | X opens (known limitation, Risks) |
+| Archived character being read, by launch, or by a tap on Home with nothing remembered | no selection yet | nothing | Home |
+| Archived Y tapped on Home while X is still remembered, because the launch opened nothing (new) | no selection yet | X, until Y is selected | X opens, as on the base (Risks) |
 | Archived character tapped from inside another open chat | no selection yet | the chat still open | that chat (MC-16263) |
 | Another chat of the same character opened | not asked | the character | one reopen, then Home (MC-16263) |
 | Archived chat being read or unreadable | false (placeholder) | nothing | Home |
@@ -282,7 +283,7 @@ Test hygiene: the check is a real timer and the waits are module state. A suite 
 6. Key and value stay `{"chaId":"..."}`. An older build reads the same value and reads no key as Home. This build reads an older build's value.
 7. The database, saving, dirty tracking, `.bin` and `.rtb` are untouched. The key is excluded from side stores (`sideStores.test.ts`), and upstream has no such key. The leave callback marks nothing and never dirties the page.
 8. No reactive dependency is added. The question is asked in a timer or an event. The wait in `ChatBody` is plain state.
-9. (new) A body holds at most one wait, for its latest run. It ends with that run's string result, with the next run, or with the body.
+9. (new) A body holds at most one wait, for its latest run. It ends with that run's string result, with the next pass of the effect, or with the body.
 
 ## Acceptance scenarios
 
@@ -337,6 +338,7 @@ R = regression reproducer against `af4068244`. G = compatibility guard, may pass
 | T24 | the leave registry after the move | G | existing `saveOnHide.test.ts`, `characterMetaMemo*.test.ts` and `ownerHistory.leave*.test.ts` unchanged | existing |
 | T25 (new) | A16 on the shell, cases below | R | after the switch the key holds X; expected null while held | T15 file |
 | T26 (new) | A16 on the classic screen, cases below | R | as T25 | T14 file |
+| T28 (new) | `checkImg()` throws in one pass: no wait stays behind, and a chat opened later is still remembered | G | not applicable to the base, which has no waits | T14 file |
 | T27 (new) | `ChatBody` behaves as before | G | existing `ChatBody.*`, `Chat.*`, `Chats.*`, `ShellMessageList.firstMessageRedraw`, `ShellMessageList.chatSwitch` and `ShellMessageList.parseCount` tests unchanged | existing |
 
 **T25 and T26, the closure tests for F1.** Real components and the production recorder on each screen. The launch is passed as claimed, so only the switch is under test. A is open and remembered. X has no message, only its greeting. The switch sets the selection and the screen's props in one step, with no Home between.
@@ -346,9 +348,10 @@ R = regression reproducer against `af4068244`. G = compatibility guard, may pass
 | (a) | X's modules: the loader is held | null after two checks and a `pointerdown`; X after the load and the parse |
 | (b) | X's `ParseMarkdown` | same |
 | (c) | X's `translateHTML`, with auto-translate on and A already translated; spinner on and off | same |
-| (d) | A never finished: its parses stay unanswered. X's parse is answered | X remembered; A's unanswered runs do not hold it back |
+| (d) | A is open but NOT remembered, because it never finished: its parses stay unanswered. X's parse is answered | X remembered; A's unanswered runs do not hold it back |
 | (e) | A and X each hold a message with the same `chatId` and text. Shell: X's row parse is held | Shell: null, then X. Classic: the kept row starts no run, and X is remembered once its greeting shows |
 
+- (f), classic only: X is selected while the chat is covered, then uncovered with X's parse held. Nothing is remembered until that parse ends. T22 covers a fresh list only.
 - Cases (a) to (c) first assert that the greeting's body element is the same before and after the switch. Without that the test would not cover the defect.
 - The classic harness passes the first-message `Chat` new props and does not key it, as `DefaultChatScreen` does.
 - `createSimpleCharacter` in both harnesses returns the real `chaId`. A constant double would hide the character change from the translation decision.
@@ -388,6 +391,7 @@ The rows run as one guarded script (MC-3768) with an explicit serial. It stops a
 | PC1 (G) | desktop build, synthetic profile: the launch reopens a chat, no input, close the window with a close message, start | the chat reopens | Home |
 
 - DV11 details: the freeze starts at the first CDP evaluation that gets no answer in 1 s, and it must stay unanswered for 5 s. The row is invalid, not passed, if a renderer loss is logged before the force-stop, or if the key was not present when the first start began.
+- DV11 also records the time of the last answered evaluation and whether Home was drawn, so a boot stall before the removal is not read as a failed removal.
 - If DV11 fails, the removal does not survive this case and the mechanism needs a new plan. Do not record it as a limitation.
 - Order: DV2 to DV6, DV11, then DV1 last, then DV8, DV9 and DV10 on the state it leaves. DV10 comes last because it removes the card.
 - Run DV1, DV2, DV4 and DV11 on both the classic screen and the shell.
@@ -416,14 +420,15 @@ The rows run as one guarded script (MC-3768) with an explicit serial. It stops a
 | M18 | the archived-placeholder condition is dropped | T23 |
 | M19 | dropped with the generation test | |
 | M20 | `click`, `pointerup`, `keyup` or `scroll` also counts as use | T21 |
-| M21 (new) | a body takes a wait only for its first run, so a body that has shown once never waits again (r2's rule) | T25 and T26, (a), (b) and (c) |
+| M21 (new) | two forms, both must fail: (i) a body takes a wait only for its first run; (ii) a pass for a run already seen takes no wait | (i) T25 and T26, (a), (b) and (c); (ii) T14, T15, T25 and T26 |
 | M22 (new) | the wait is released by any result, `undefined` included | T16, T25 (a), T26 (a) |
 | M23 (new) | the effect does not release the wait in its cleanup | T25 (d), T26 (d) |
+| M24 (new) | the wait is taken before `checkImg()` | T28 |
 
 ## Risks and trade-offs
 
 - W3 narrows by ruling: a reopened chat nobody used that ends on screen is not reopened (MC-16260), and neither is a slow chat left before it opened (MC-16261).
-- **Known limitation (F4).** The launch is still reading archived X, the user taps archived Y on Home, and X's read ends first. X is then written back until Y is selected. An app that ends in that gap opens X at the next start instead of Home. It needs two archived reads at once and cannot loop. Skipping the put-back for a later pick would not close it: any launch that opened nothing leaves X remembered on Home, and an archived tap changes no selection until its read ends.
+- **F4, maintainer question Q1.** The launch opened nothing (its guard refused, or its read of archived X was superseded or ended first), so X is still remembered on Home. The user taps archived Y. An app that ends while Y is being read opens X at the next start instead of Home. One archived read is enough. The base does the same, and it cannot loop. Skipping the put-back would not close it, because an archived tap changes no selection until its read ends.
 - **Known limitation (r2's generation test).** A user who taps the same archived character the launch is still reading must use the chat once before it is remembered. Leaving the app counts, so only a death or force-stop on an untouched screen lands on Home.
 - A user who only reads a reopened chat, and whose app is killed within about 2.3 s after leaving, starts on Home. The write must reach disk first.
 - A chat killed within about 3 s after it opened is not reopened: up to 0.5 s for the check plus the write window.
@@ -482,9 +487,20 @@ No open product question blocks the work.
 
 For the Orchestrator:
 
-- **F4 and MC-16261.** The accepted limitation departs from the letter of MC-16261 in one narrow case (tap on Home, next start opens another chat). Gate 1 classed it as a known limitation and the brief allows that. MC-16263 covers the same case only when the tap comes from inside another chat. If you want it recorded, propose adding it there as a third case, Kind: product ruling.
+- **F4 and MC-16261.** See Risks. The maintainer decides; the answer is recorded in `Agents/mc/oomloop.md`.
 - **An existing classic-screen behaviour I noticed, not caused here.** A row kept by its hash across characters keeps the name and character object it was mounted with. It needs the same message id, text and index in both open chats. From source only, not reproduced; suggest a separate check.
 - The runner page (Node server, `#risu-runner`) also runs the restore and would spend the id of its own browser profile on each start. It matters only if someone shares that profile with normal use. No change is proposed.
 - Startup resume, checked by the orchestrator from source: the Hybrid screen shows each turn as plain text (`UtilityScreen.svelte`, `utility-turn-text`), with no CBS parse and no markup. The cause of this ticket cannot occur there. Not run on a device.
 - The changed contract is persisted read/write, so Gate 1 and Gate 2 go to `opus-reviewer`. The plan is easy to reverse, so no `senior-advisor` challenge is proposed.
 - Artifacts: this file only. No probe was run: free RAM was 4.7 GB, then 3.8 GB, against the 5 GB limit.
+
+## Gate 1 round 2 items carried by the orchestrator
+
+| Id | Item |
+|---|---|
+| E1 (G1) | F4 needs one archived read, not two. Risks, the settle table and Open items corrected. |
+| E2 (G2) | The wait is taken on every pass of the effect. Text, invariant 9 and M21 corrected. |
+| E3 | T28 and M24: the position after `checkImg()`. |
+| E4 | DV11 records what is needed to tell a boot stall from a failed removal. |
+| E5 | T25/T26 (d): A is not remembered. |
+| E6 | T26 (f): selected while covered, then uncovered. |
