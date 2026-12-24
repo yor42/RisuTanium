@@ -2,7 +2,7 @@
 // own sentence. The component tests (restore sheet, History panel) pin where the text is shown.
 import { describe, expect, test } from 'vitest'
 import { language } from '../../../../lang'
-import { OBJ_LIST_MESSAGES } from '../../history/objectLists'
+import { OBJ_LIST_MESSAGES, OBJ_PROPS } from '../../history/objectLists'
 import type { ObjDeletedItem, ObjLabel } from '../../history/objectListOps'
 import { LORE_SCAN_DECORATORS } from '../../../process/loreScanDecorators'
 import {
@@ -15,6 +15,7 @@ import {
     objListLine,
     objListMixed,
     objRefusalText,
+    onboardingStepText,
     regexImportBadText,
     regexStepText,
 } from '../objListCopy'
@@ -77,6 +78,32 @@ describe('loreStepText', () => {
         expect(loreStepText(label('add', null))).toBe(`Added "${language.sidebarUi.unnamedLore}"`)
         expect(loreStepText(label('folderCreate', null))).toBe(`Added folder "${language.sidebarUi.unnamedFolder}"`)
         expect(loreStepText({ kind: 'prop', prop: 'loreSettings' })).toBe(language.studioLoreStepSettings)
+    })
+})
+
+describe('onboardingStepText', () => {
+    const step = (field?: string) => onboardingStepText(field === undefined ? { kind: 'prop', prop: 'onboarding' } : { kind: 'prop', prop: 'onboarding', field })
+
+    test('the step without a field created onboarding; enabled has its own text', () => {
+        expect(step()).toBe(language.studioOnboardingStepCreate)
+        expect(step('enabled')).toBe(language.studioOnboardingStepToggle)
+    })
+
+    test('every other key names its own field', () => {
+        const names: [string, string][] = [
+            ['title', language.charOnboardingTitle],
+            ['description', language.description],
+            ['html', 'HTML'],
+            ['mode', language.studioOnboardingFieldMode],
+            ['fullCustomHTML', language.charOnboardingFullCustomHTML],
+            ['floatingButton', language.charOnboardingFloatingButton],
+            ['floatingButtonHTML', language.charOnboardingFloatingButtonHTML],
+            ['questions', language.studioOnboardingFieldQuestions],
+        ]
+        for (const [field, name] of names) {
+            expect(step(field), field).toBe(language.studioOnboardingStepEdit(name))
+        }
+        expect(Object.keys(OBJ_PROPS.onboarding.fields).sort()).toEqual([...names.map(([field]) => field), 'enabled'].sort())
     })
 })
 

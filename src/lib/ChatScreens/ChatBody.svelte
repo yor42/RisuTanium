@@ -535,6 +535,22 @@
         untrack(() => checkImg())
     })
 
+    // Replacing the markup removes the old nodes one by one before the new ones go in. When the browser removes a focused one (a
+    // tapped card button), it can lay out the page with that change half done, and the scroller loses the reader's position. So focus
+    // inside the body is released first, while the old markup is whole; it could not survive the replacement anyway. The effect
+    // depends on the markup string alone: `display` is a new object after every parse, and an equal string must keep the focus.
+    let shownMarkup = $derived(shouldRenderRawStreaming || display.kind === 'indicator' ? null : sanitized)
+    $effect.pre(() => {
+        shownMarkup
+        untrack(() => {
+            // An SVG or MathML card control can hold the focus too.
+            const active: (Element & Partial<HTMLOrSVGElement>) | null = document.activeElement
+            if(bodyRoot && active && active !== bodyRoot && bodyRoot.contains(active)){
+                active.blur?.()
+            }
+        })
+    })
+
     // Hands deferred images to the loader. `sanitized` and `bodyRoot` are tracked: on the first mount the wrapper is
     // still null, and the effect runs again, with the markup in the document, once it is bound.
     $effect(() => {
