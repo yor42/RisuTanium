@@ -5000,29 +5000,17 @@ export const languageSpanish = {
         "clockChanged": "El reloj se retrasó. Esta ejecución espera hasta que la hora lo alcance.",
         "clockChangedSummary": (count: number) => `El reloj se retrasó. ${count} ejecuciones programadas esperan hasta que la hora lo alcance.`,
         "offAppNote": "Las ejecuciones programadas solo funcionan en la app.",
-
         nodeNoRunner: "Este servidor no tiene un ejecutor de ejecuciones programadas. Configura uno en el servidor y vuelve a cargar esta página.",
-
         nodeUnpairedReload: "Este servidor ya no tiene un ejecutor de ejecuciones programadas. Vuelve a cargar la página.",
-
         nodeRunnerOffline: "El ejecutor de ejecuciones programadas del servidor no ha informado recientemente. Las ejecuciones esperan a que vuelva, pero una ejecución con más de 15 minutos de retraso se pierde. Revisa el ejecutor en el servidor.",
-
         nodeNotHolder: "Otro proceso del servidor se encarga de las ejecuciones programadas de esta carpeta de guardado. Los cambios aquí no se pueden guardar hasta que se detenga.",
-
         nodeTimeZone: (zone: string) => `Las horas usan la zona horaria del servidor (${zone}).`,
-
         nodeZoneUnknown: (zone: string) => `Aún no se conoce la zona horaria del servidor. Las horas aquí usan la zona horaria de este dispositivo (${zone}).`,
-
         nodeZoneUnsupported: (zone: string, local: string) => `Este dispositivo no puede usar la zona horaria del servidor (${zone}). Las horas aquí usan la zona horaria de este dispositivo (${local}).`,
-
         nodeKeyRefNote: "Una ejecución programada se omite cuando su conexión usa una clave ${NAME} del entorno del servidor. Asigna a esa conexión una clave propia.",
-
         switchConfirmNode: "¿Activar las ejecuciones programadas? El servidor enviará mensajes con tus claves de API a las horas establecidas, incluso con esta página cerrada.",
-
         nodeUnpair: "Desvincular ejecutor",
-
         nodeUnpairConfirm: "¿Desvincular el ejecutor de ejecuciones programadas del servidor? Las ejecuciones programadas se detienen y el programa ejecutor del servidor se cierra. Tras volver a cargar, las páginas de este servidor ocultan Utilidad e Híbrido hasta que se vuelva a vincular un ejecutor en el servidor. Se conservan las programaciones y las conversaciones, y las respuestas que el ejecutor ya escribió se siguen añadiendo a sus conversaciones.",
-
         nodeUnpairFailed: "No se pudo desvincular el ejecutor de ejecuciones programadas. Inténtalo de nuevo.",
         "replyBeingWritten": "Redactando respuesta programada",
         "stateUnreadableBanner": "No se pueden leer los ajustes de ejecuciones programadas de este dispositivo. No se ejecutará nada hasta que se puedan leer.",

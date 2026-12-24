@@ -43,7 +43,7 @@ A logged-in key other than the runner's can unpair with `DELETE /api/schedule/ru
 What a paired runner changes on this server's pages:
 
 - Utility, Hybrid and schedule arming appear on pages loaded while a runner is paired. A page reads that once, when it loads: a pairing or unpairing shows at the next page load. A page that stays open after an unpairing refuses to create, edit, resume or switch on a scheduled run, and says to reload; deleting, pausing, switching off, Stop, the limits and Run now keep working.
-- Scheduled runs skip every connection that uses a `${NAME}` key from the server's environment, because the runner has no access to it. Give those connections a key of their own. Unpairing ends this narrowing. Settings > Scheduled runs on a page of this server says so.
+- A scheduled run is skipped when its connection uses a `${NAME}` key from the server's environment, because the runner has no access to it. Give that connection a key of its own. Unpairing ends this narrowing. Settings > Scheduled runs on a page of this server says so.
 - Outbox records the server cannot read (`unreadable`) keep their place among the 256 until an upgrade can read them. To free the place by hand, stop the server, then move or delete the named files under `save/__schedule-outbox/`.
 - The time zone Settings shows follows the runner's browser: `RISU_RUNNER_TZ`, else the system's `TZ`. Until the runner's first check-in after a server start, the server does not know it, and pages use their own device's zone and say so.
 - On pages of this server, the schedule card's checks (a time already past, too soon) and the next-run lines use the zone the runner reports.

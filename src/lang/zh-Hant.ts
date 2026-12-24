@@ -5040,29 +5040,17 @@ export const languageChineseTraditional = {
         "clockChanged": "時鐘被調回。此執行將等待，直到時間追上。",
         "clockChangedSummary": (count: number) => `時鐘被調回。${count} 個排程執行將等待，直到時間追上。`,
         "offAppNote": "排程執行僅在應用程式中可用。",
-
         "nodeNoRunner": "此伺服器沒有排程執行器。請在伺服器上設定後，重新載入此頁面。",
-
         "nodeUnpairedReload": "此伺服器已不再有排程執行器。請重新載入頁面。",
-
         "nodeRunnerOffline": "伺服器的排程執行器近期未回報。執行會等待其恢復，但遲到超過 15 分鐘的執行將被錯過。請檢查伺服器上的執行器。",
-
         "nodeNotHolder": "另一個伺服器程序正在處理此儲存資料夾的排程執行。在其停止之前，此處的變更無法儲存。",
-
         "nodeTimeZone": (zone: string) => `時間使用伺服器的時區（${zone}）。`,
-
         "nodeZoneUnknown": (zone: string) => `伺服器的時區尚未確定。此處的時間使用本裝置的時區（${zone}）。`,
-
         "nodeZoneUnsupported": (zone: string, local: string) => `本裝置無法使用伺服器的時區（${zone}）。此處的時間使用本裝置的時區（${local}）。`,
-
         "nodeKeyRefNote": "當排程執行的連線使用伺服器環境中的 ${NAME} 金鑰時，該執行會被略過。請為該連線設定專用金鑰。",
-
         "switchConfirmNode": "要開啟排程執行嗎？伺服器會在設定的時間使用你的 API 金鑰傳送訊息，即使此頁面已關閉也會執行。",
-
         "nodeUnpair": "取消配對執行器",
-
         "nodeUnpairConfirm": "要取消配對伺服器的排程執行器嗎？排程執行將停止，伺服器上的執行器程式也會結束。重新載入後，此伺服器的頁面會隱藏「工具」和「混合」，直到在伺服器上重新配對執行器。排程和對話會保留，執行器已寫入的回覆仍會加入對應的對話中。",
-
         "nodeUnpairFailed": "無法取消配對排程執行器。請重試。",
         "replyBeingWritten": "正在撰寫排程回覆",
         "stateUnreadableBanner": "無法讀取此裝置上的排程執行設定。在可以讀取之前，不會執行任何內容。",

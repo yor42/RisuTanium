@@ -235,7 +235,7 @@ async function bootNodeViewer(): Promise<void> {
         void readNodeRunnerNote()
     }
     const reports = stateFileDrain()
-    const viewer =await import('./scheduleNoticeViewer')
+    const viewer = await import('./scheduleNoticeViewer')
     setReportDrain(async (ids) => {
         await reports(ids)
         await viewer.drainNotices()
