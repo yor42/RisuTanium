@@ -17,16 +17,16 @@ use super::ids::{oid_of, root_id32, Id32};
 use super::pack::PackWriter;
 use super::push::{
     asset_path, open_asset_file, run_advance, run_begin, run_flush_pack, run_prepare, run_publish_root, run_put_objects,
-    run_recover, run_verify, AssetEnv, KEY_CAP,
+    run_push_begin, run_recover, run_verify, AssetEnv, KEY_CAP,
 };
 use super::pull::{
-    flush_plan, free_pair, is_device_form, leaf_answer_of, link_answer_of, stage_all, probe_asset_keys, run_probe_keys, run_pull_add_replacing, run_pull_advance, run_pull_begin, run_pull_committing, run_pull_drop, run_pull_flush, run_pull_item_failed, run_pull_landed, run_pull_side_started, run_pull_uncommit, run_stage_objects, run_stage_read,
+    flush_plan, free_pair, is_device_form, leaf_answer_of, link_answer_of, stage_all, probe_asset_keys, run_probe_keys, run_pull_add_replacing, run_pull_advance, run_pull_begin, run_pull_committing, run_pull_drop, run_pull_flush, run_pull_item_failed, run_pull_landed, run_pull_side_started, run_pull_uncommit, run_stage_objects, run_stage_read, run_choice_drop, run_held_side,
     FlushKey, PullBeginReply, Step, SyncStep, TreeWorld, FLUSH_ABSENT, FLUSH_FAILED, FLUSH_FLUSHED, PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT, PROBE_FILE, PROBE_FOLDER,
 };
 use super::session::{Lease, SessionCode};
 use super::sink::{Id26, ObjName, SyncSink, Tag8};
 use super::sink_desktop::DesktopSink;
-use super::test_util::Scratch;
+use super::test_util::{FaultOps, Scratch};
 use super::tests_envelope::{plain_of, seal_self};
 use super::tests_session::{id, raw_keys, Rig};
 use super::view::{build_view, run_view, BadSet, ViewCache, MAX_REQUEST_OIDS, RANGE_GAP, RANGE_MAX, STATUS_DAMAGED, STATUS_MISSING, STATUS_OK};
@@ -98,7 +98,7 @@ fn frame(kind: u8, oid: Id32, plain: &[u8]) -> Vec<u8> {
     out
 }
 
-fn put_one(lease: &mut Lease<'_>, kind: u8, plain: &[u8]) -> Id32 {
+pub(super) fn put_one(lease: &mut Lease<'_>, kind: u8, plain: &[u8]) -> Id32 {
     let oid = oid_of(lease.session().keys().id().expect("live keys"), kind, plain);
     run_put_objects(lease, &RealOps, &frame(kind, oid, plain)).expect("put");
     oid
@@ -111,7 +111,7 @@ fn begin_push(lease: &mut Lease<'_>, c: char) {
 
 /// A whole push up to and including its root: a leaf pack, a tree pack, the commit point and
 /// the root. The closure comes back.
-fn push_to_root(lease: &mut Lease<'_>, c: char, seed: u8, state: &str, parent: Option<&str>, lineage: &[&str]) -> Vec<Id32> {
+pub(super) fn push_to_root(lease: &mut Lease<'_>, c: char, seed: u8, state: &str, parent: Option<&str>, lineage: &[&str]) -> Vec<Id32> {
     begin_push(lease, c);
     let leaf = put_one(lease, 1, &plain_of(300, seed));
     let tree = put_one(lease, 2, &plain_of(200, seed.wrapping_add(1)));
@@ -125,7 +125,7 @@ pub(super) fn closure_bytes(oids: &[Id32]) -> Vec<u8> {
 }
 
 /// The first push of a folder, adopted in the run that made it.
-fn adopt_first(rig: &Rig, c: char, seed: u8, state: &str) -> Vec<Id32> {
+pub(super) fn adopt_first(rig: &Rig, c: char, seed: u8, state: &str) -> Vec<Id32> {
     let token = rig.open().unwrap().token;
     let mut lease = rig.sessions.lease(token).unwrap();
     let closure = push_to_root(&mut lease, c, seed, state, None, &[]);
@@ -1384,7 +1384,7 @@ fn ds_commit(n: u8) -> Rig {
         14 => {}
         15 => run_pull_uncommit(&mut lease, &RealOps).expect("N17"),
         16 | 17 | 18 | 20 | 21 => {
-            run_pull_landed(&mut lease, &RealOps).expect("N18");
+            run_pull_landed(&mut lease, &RealOps, b"{}").expect("N18");
             run_pull_side_started(&mut lease, &RealOps, &side_body("side.iris")).expect("N19");
             if n == 17 {
                 run_pull_add_replacing(&mut lease, &RealOps, &replacing_body("assets/a.png", Some("pre-1"), "tgt-1")).expect("N4");
@@ -1427,7 +1427,7 @@ fn ds_flushowed(n: u8) -> Rig {
     }
     if n == 24 {
         run_pull_committing(&mut lease, &RealOps, &committing_body("st-after", &['a', 'b'], Some("om-1"))).expect("N16");
-        run_pull_landed(&mut lease, &RealOps).expect("N18");
+        run_pull_landed(&mut lease, &RealOps, b"{}").expect("N18");
         run_pull_advance(&mut lease, &RealOps, &table_bytes()).expect("N21");
     }
     drop(lease);
@@ -1544,7 +1544,7 @@ fn s4b_every_commit_command_stops_on_a_newer_view_or_a_damaged_record_before_wri
         let answers = vec![
             run_pull_committing(&mut lease, &RealOps, &committing_body("st-x", &['a'], None)),
             run_pull_uncommit(&mut lease, &RealOps),
-            run_pull_landed(&mut lease, &RealOps),
+            run_pull_landed(&mut lease, &RealOps, b"{}"),
             run_pull_side_started(&mut lease, &RealOps, &side_body("side.iris")),
             run_pull_item_failed(&mut lease, &RealOps, &failed_body("asset", "assets/a.png")),
             run_pull_advance(&mut lease, &RealOps, &table_bytes()),
@@ -1579,7 +1579,7 @@ fn s4b_landed_marks_a_committing_pull_and_an_already_landed_one_writes_nothing()
     let rig = ds(14);
     let before = record_json(&rig);
     let mut lease = viewed(&rig);
-    assert_eq!(run_pull_landed(&mut lease, &RealOps), Ok(()));
+    assert_eq!(run_pull_landed(&mut lease, &RealOps, b"{}"), Ok(()));
     drop(lease);
     let mut want = before;
     want["pending"]["landed"] = json!(true);
@@ -1587,14 +1587,14 @@ fn s4b_landed_marks_a_committing_pull_and_an_already_landed_one_writes_nothing()
     let bytes = untouched(&rig);
     // A write cannot land through NoRename: an answer of ok proves none was tried.
     let mut lease = viewed(&rig);
-    assert_eq!(run_pull_landed(&mut lease, &NoRename), Ok(()));
+    assert_eq!(run_pull_landed(&mut lease, &NoRename, b"{}"), Ok(()));
     drop(lease);
     assert_eq!(untouched(&rig), bytes);
     for (n, label) in [(3u8, "no pending"), (4, "not committing"), (7, "a push pending"), (15, "uncommitted")] {
         let rig = ds(n);
         let before = untouched(&rig);
         let mut lease = viewed(&rig);
-        assert_eq!(run_pull_landed(&mut lease, &RealOps), Err(SessionCode::Order), "{label}");
+        assert_eq!(run_pull_landed(&mut lease, &RealOps, b"{}"), Err(SessionCode::Order), "{label}");
         drop(lease);
         assert_eq!(untouched(&rig), before, "{label}");
     }
@@ -2276,7 +2276,7 @@ fn s4bd_flushowed_pull_drop_writes_it_and_a_fresh_pull_and_every_commit_command_
         ("N16", Box::new(|l| run_pull_committing(l, &RealOps, &committing_body("st-after", &['a', 'b'], Some("om-1"))))),
         ("N17", Box::new(|l| run_pull_uncommit(l, &RealOps))),
         ("N16 again", Box::new(|l| run_pull_committing(l, &RealOps, &committing_body("st-after", &['a', 'b'], Some("om-1"))))),
-        ("N18", Box::new(|l| run_pull_landed(l, &RealOps))),
+        ("N18", Box::new(|l| run_pull_landed(l, &RealOps, b"{}"))),
         ("N19", Box::new(|l| run_pull_side_started(l, &RealOps, &side_body("side.iris")))),
         ("N20", Box::new(|l| run_pull_item_failed(l, &RealOps, &failed_body("asset", "assets/a.png")))),
     ];
@@ -2320,4 +2320,726 @@ fn s4bd_flushowed_a_push_after_a_drop_keeps_it_and_a_push_record_that_never_owed
     begin_push(&mut lease, 'c');
     drop(lease);
     assert!(!String::from_utf8(fs::read(plain.base_path()).unwrap()).unwrap().contains("flushOwed"), "byte for byte as before");
+}
+
+// ---------------------------------------------------------------- S5N: the S5 record commands
+
+/// The body of a `push_begin` of snap `c`, with the members of `extra`.
+pub(super) fn push_body(c: char, extra: Value) -> Vec<u8> {
+    let mut body = json!({ "snapId": snap(c).as_str() });
+    body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    serde_json::to_vec(&body).unwrap()
+}
+
+/// The body of a `pull_begin` of snap `c`, with the members of `extra`.
+pub(super) fn pull_body(c: char, extra: Value) -> Vec<u8> {
+    let mut body: Value = serde_json::from_slice(&begin_body(c)).unwrap();
+    body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    serde_json::to_vec(&body).unwrap()
+}
+
+pub(super) fn over_pull(c: char, phase: &str) -> Value {
+    json!({ "kind": "pull", "snapId": snap(c).as_str(), "phase": phase })
+}
+
+pub(super) fn over_push(c: char) -> Value {
+    json!({ "kind": "push", "snapId": snap(c).as_str() })
+}
+
+fn landed_body(mark: Option<&str>) -> Vec<u8> {
+    match mark {
+        Some(mark) => serde_json::to_vec(&json!({ "mark": mark })).unwrap(),
+        None => b"{}".to_vec(),
+    }
+}
+
+pub(super) fn held_body(id: &str, entry: Value) -> Vec<u8> {
+    serde_json::to_vec(&json!({ "id": id, "entry": entry })).unwrap()
+}
+
+/// Brings the pull pending to `phase`, `pending` leaving it as it is.
+fn to_phase(rig: &Rig, phase: &str) {
+    if phase == "pending" {
+        return;
+    }
+    let mut lease = viewed(rig);
+    run_pull_committing(&mut lease, &RealOps, &committing_body("st-after", &['a'], None)).expect("N16");
+    if phase == "landed" {
+        run_pull_landed(&mut lease, &RealOps, b"{}").expect("N18");
+    }
+}
+
+/// A base `a`, a push `s` that flushed a pack and published no root, and another PC's root `t`. The answer is the
+/// packs the push pending names.
+pub(super) fn pushed_part(rig: &Rig, extra: Value) -> Vec<String> {
+    adopt_first(rig, 'a', 1, "st-a");
+    let mut lease = viewed(rig);
+    run_push_begin(&mut lease, &RealOps, &push_body('s', extra), 5).expect("a push");
+    put_one(&mut lease, 1, &plain_of(300, 40));
+    run_flush_pack(&mut lease, &RealOps).expect("a pack flushed");
+    plant_root(rig, &lease, 't', &rjson(&snap('t'), Some(snap('a').as_str()), &[snap('a').as_str()], "m-t"));
+    let packs = record(rig).pending.unwrap().packs;
+    assert_eq!(packs.len(), 1, "the fixture flushed one pack");
+    packs
+}
+
+/// `pushed_part`, then a pull pending `t` in `phase` that inherited the pack, with its stage.
+pub(super) fn pulled_over_part(rig: &Rig, phase: &str) -> Vec<String> {
+    let packs = pushed_part(rig, json!({}));
+    {
+        let mut lease = viewed(rig);
+        run_pull_begin(&mut lease, &RealOps, &begin_body('t'), 6).expect("a pull pending");
+    }
+    mk_stage(rig, 't');
+    to_phase(rig, phase);
+    assert_eq!(record(rig).pending.unwrap().packs, packs);
+    packs
+}
+
+fn push_over(rig: &Rig, c: char, extra: Value) -> Result<usize, SessionCode> {
+    let mut lease = viewed(rig);
+    run_push_begin(&mut lease, &RealOps, &push_body(c, extra), 9).map(|reply| reply.carried)
+}
+
+fn pull_with(rig: &Rig, c: char, extra: Value) -> Result<usize, SessionCode> {
+    let mut lease = viewed(rig);
+    run_pull_begin(&mut lease, &RealOps, &pull_body(c, extra), 9).map(|reply| reply.packs)
+}
+
+const PHASES: [&str; 3] = ["pending", "committing", "landed"];
+
+#[test]
+fn s5n_overpush_replaces_the_named_pull_in_every_phase_with_a_push_that_keeps_its_packs() {
+    for phase in PHASES {
+        let rig = Rig::new();
+        let packs = pulled_over_part(&rig, phase);
+        let choice = json!({ "kind": "keep" });
+        assert_eq!(
+            push_over(&rig, 'n', json!({ "over": over_pull('t', phase), "choice": choice.clone(), "mark": "m-1" })),
+            Ok(1),
+            "{phase}"
+        );
+        let file = record(&rig);
+        let pending = file.pending.clone().expect("a push pending");
+        assert_eq!((pending.kind.as_str(), pending.snap_id.as_deref()), ("push", Some(snap('n').as_str())), "{phase}");
+        assert_eq!(pending.packs, packs, "{phase}: the pull's packs");
+        assert_eq!(pending.choice, Some(choice), "{phase}");
+        assert_eq!(pending.mark.as_deref(), Some("m-1"), "{phase}");
+        assert_eq!(file.flush_owed, Some(true), "{phase}");
+        assert!(stage_dirs(&rig).is_empty(), "{phase}: the replaced pull's stage went");
+    }
+}
+
+#[test]
+fn s5n_overpush_refusals_write_nothing_and_delete_nothing() {
+    for phase in PHASES {
+        let rig = Rig::new();
+        pulled_over_part(&rig, phase);
+        let other = if phase == "pending" { "landed" } else { "pending" };
+        let choice = json!({ "kind": "keep" });
+        let before = untouched(&rig);
+        for (label, extra, code) in [
+            ("over without choice", json!({ "over": over_pull('t', phase) }), SessionCode::BadRequest),
+            ("another snapId", json!({ "over": over_pull('o', phase), "choice": choice }), SessionCode::Order),
+            ("another phase", json!({ "over": over_pull('t', other), "choice": choice }), SessionCode::Order),
+            ("over damaged over a sound record", json!({ "over": "damaged", "choice": choice }), SessionCode::Order),
+            ("a push over", json!({ "over": over_push('t'), "choice": choice }), SessionCode::BadRequest),
+            ("no over", json!({ "choice": choice }), SessionCode::PullPending),
+        ] {
+            assert_eq!(push_over(&rig, 'n', extra), Err(code), "{phase}: {label}");
+            assert_eq!(untouched(&rig), before, "{phase}: {label}");
+        }
+    }
+    let adopted = Rig::new();
+    adopt_first(&adopted, 'a', 1, "st-a");
+    for (label, rig) in [("no pending", adopted), ("a push pending", ds(7)), ("no record", ds(1))] {
+        let before = untouched(&rig);
+        let extra = json!({ "over": over_pull('t', "pending"), "choice": { "kind": "keep" } });
+        assert_eq!(push_over(&rig, 'n', extra), Err(SessionCode::Order), "{label}");
+        assert_eq!(untouched(&rig), before, "{label}");
+    }
+    let newer = ds(11);
+    let before = untouched(&newer);
+    let extra = json!({ "over": over_pull('t', "pending"), "choice": { "kind": "keep" } });
+    assert_eq!(push_over(&newer, 'n', extra), Err(SessionCode::Newer));
+    assert_eq!(untouched(&newer), before);
+}
+
+#[test]
+fn s5n_overpush_a_stage_left_by_a_crash_after_the_write_goes_at_the_next_cleanup() {
+    let rig = Rig::new();
+    pulled_over_part(&rig, "pending");
+    push_over(&rig, 'n', json!({ "over": over_pull('t', "pending"), "choice": { "kind": "keep" } })).expect("over the pull");
+    // The state a process that died between the record write and the delete leaves.
+    mk_stage(&rig, 't');
+    let mut lease = viewed(&rig);
+    assert_eq!(run_recover(&mut lease, &RealOps).expect("recover").stages_removed, 1);
+    assert!(stage_dirs(&rig).is_empty());
+}
+
+#[test]
+fn s5n_overpull_keeps_the_stage_for_the_same_id_and_removes_it_for_another_after_the_write() {
+    for phase in PHASES {
+        for (next, stages) in [('t', vec![snap('t').as_str().to_owned()]), ('u', Vec::new())] {
+            let rig = Rig::new();
+            let packs = pulled_over_part(&rig, phase);
+            let extra = json!({ "over": over_pull('t', phase), "choice": { "kind": "take" } });
+            assert_eq!(pull_with(&rig, next, extra), Ok(1), "{phase}/{next}");
+            let file = record(&rig);
+            let pending = file.pending.clone().expect("a pull pending");
+            assert_eq!((pending.kind.as_str(), pending.snap_id.as_deref()), ("pull", Some(snap(next).as_str())));
+            assert_eq!(pending.packs, packs);
+            assert_eq!(pending.choice, Some(json!({ "kind": "take" })));
+            assert_eq!((pending.committing, pending.landed), (Some(false), Some(false)), "{phase}: a fresh pull");
+            assert_eq!(file.flush_owed, Some(true));
+            assert_eq!(stage_dirs(&rig), stages, "{phase}/{next}");
+        }
+    }
+}
+
+#[test]
+fn s5n_overpull_a_failed_write_keeps_the_record_and_the_stage() {
+    let rig = Rig::new();
+    pulled_over_part(&rig, "landed");
+    let before = bytes_and_stages(&rig);
+    let mut lease = viewed(&rig);
+    let body = pull_body('u', json!({ "over": over_pull('t', "landed") }));
+    assert_eq!(run_pull_begin(&mut lease, &FailTarget(".json"), &body, 9).map(|r| r.packs), Err(SessionCode::Io));
+    assert_eq!(bytes_and_stages(&rig), before);
+}
+
+#[test]
+fn s5n_overpush_a_failed_write_keeps_the_record_and_the_stage() {
+    let rig = Rig::new();
+    pulled_over_part(&rig, "landed");
+    let before = bytes_and_stages(&rig);
+    let mut lease = viewed(&rig);
+    let body = push_body('n', json!({ "over": over_pull('t', "landed"), "choice": { "kind": "keep" } }));
+    assert_eq!(run_push_begin(&mut lease, &FailTarget(".json"), &body, 9).map(|r| r.carried), Err(SessionCode::Io));
+    assert_eq!(bytes_and_stages(&rig), before);
+}
+
+#[test]
+fn s5n_overpull_a_push_over_is_taken_only_when_its_root_is_absent_or_failed_verification() {
+    for (label, rig, expected) in [("root absent", ds(7), Ok(())), ("verify-failed", ds(9), Ok(())), ("root present", ds(8), Err(SessionCode::Order))] {
+        let before = untouched(&rig);
+        let packs = record(&rig).pending.unwrap().packs;
+        let got = pull_with(&rig, 't', json!({ "over": over_push('s'), "choice": { "kind": "take" } }));
+        assert_eq!(got.map(|_| ()), expected, "{label}");
+        if expected.is_ok() {
+            let file = record(&rig);
+            let pending = file.pending.unwrap();
+            assert_eq!((pending.kind.as_str(), pending.packs), ("pull", packs), "{label}");
+            assert_eq!(file.flush_owed, None, "{label}: no pull was replaced");
+        } else {
+            assert_eq!(untouched(&rig), before, "{label}");
+        }
+    }
+    for (label, over) in [("another push", over_push('o')), ("a pull over a push pending", over_pull('s', "pending")), ("damaged", json!("damaged"))] {
+        let rig = ds(7);
+        let before = untouched(&rig);
+        assert_eq!(pull_with(&rig, 't', json!({ "over": over })), Err(SessionCode::Order), "{label}");
+        assert_eq!(untouched(&rig), before, "{label}");
+    }
+    let rig = ds(4);
+    let before = untouched(&rig);
+    assert_eq!(pull_with(&rig, 't', json!({ "over": over_push('t') })), Err(SessionCode::Order), "a push over a pull pending");
+    assert_eq!(pull_with(&rig, 't', json!({ "over": "other" })), Err(SessionCode::BadRequest));
+    assert_eq!(untouched(&rig), before);
+}
+
+#[test]
+fn s5n_choicedrop_removes_only_the_choice_of_a_push_pending() {
+    let rig = Rig::new();
+    let packs = pushed_part(&rig, json!({ "choice": { "kind": "keep" } }));
+    let mut expected = record(&rig);
+    let mut lease = viewed(&rig);
+    assert_eq!(run_choice_drop(&mut lease, &RealOps), Ok(()));
+    expected.pending.as_mut().unwrap().choice = None;
+    assert_eq!(record(&rig), expected);
+    assert_eq!(record(&rig).pending.unwrap().packs, packs);
+    let before = untouched(&rig);
+    assert_eq!(run_choice_drop(&mut lease, &RealOps), Err(SessionCode::Order), "no choice left");
+    assert_eq!(untouched(&rig), before);
+    drop(lease);
+    for (label, rig) in [("a pull pending", ds(4)), ("no record", ds(1)), ("a push without a choice", ds(7))] {
+        let before = untouched(&rig);
+        let mut lease = viewed(&rig);
+        assert_eq!(run_choice_drop(&mut lease, &RealOps), Err(SessionCode::Order), "{label}");
+        drop(lease);
+        assert_eq!(untouched(&rig), before, "{label}");
+    }
+}
+
+#[test]
+fn s5n_mark_a_landing_sets_it_a_repeat_keeps_it_and_a_landing_without_one_removes_it() {
+    let rig = ds(14);
+    let mut lease = viewed(&rig);
+    let before = untouched(&rig);
+    for body in [&b"{\"mark\":\"\"}"[..], b"{\"mark\":\"m\",\"x\":1}", b""] {
+        assert_eq!(run_pull_landed(&mut lease, &RealOps, body), Err(SessionCode::BadRequest));
+    }
+    assert_eq!(untouched(&rig), before);
+    run_pull_landed(&mut lease, &RealOps, &landed_body(Some("m-1"))).expect("landed");
+    assert_eq!(record(&rig).mark.as_deref(), Some("m-1"));
+    let landed = untouched(&rig);
+    assert_eq!(run_pull_landed(&mut lease, &RealOps, &landed_body(Some("m-2"))), Ok(()), "already landed");
+    assert_eq!(untouched(&rig), landed, "the first mark stays");
+    run_pull_advance(&mut lease, &RealOps, &table_bytes()).expect("advanced");
+    assert_eq!(record(&rig).mark.as_deref(), Some("m-1"), "the advance leaves it");
+    run_pull_begin(&mut lease, &RealOps, &begin_body('u'), 8).expect("another pull");
+    run_pull_committing(&mut lease, &RealOps, &committing_body("st-2", &['a'], None)).expect("committing");
+    assert_eq!(record(&rig).mark.as_deref(), Some("m-1"));
+    run_pull_landed(&mut lease, &RealOps, &landed_body(None)).expect("landed");
+    assert_eq!(record(&rig).mark, None, "a landing without a mark removes it");
+}
+
+#[test]
+fn s5n_mark_a_begin_stores_its_own_pending_mark_and_a_pull_pending_may_carry_none() {
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    for (c, extra, expected) in [('s', json!({ "mark": "p-1" }), Some("p-1")), ('u', json!({}), None), ('v', json!({ "mark": "p-3" }), Some("p-3"))] {
+        push_over(&rig, c, extra).expect("a push");
+        let file = record(&rig);
+        assert_eq!(file.pending.unwrap().mark.as_deref(), expected, "{c}");
+        assert_eq!(file.mark, None);
+    }
+    let before = untouched(&rig);
+    assert_eq!(push_over(&rig, 'o', json!({ "mark": "" })), Err(SessionCode::BadRequest));
+    assert_eq!(untouched(&rig), before);
+    let rig = ds(4);
+    let mut file = record_json(&rig);
+    file["pending"]["mark"] = json!("p-1");
+    fs::write(rig.base_path(), serde_json::to_vec(&file).unwrap()).unwrap();
+    assert_eq!(rig.base_store().read(&RealOps), BaseState::Damaged);
+}
+
+/// Pushes and adopts snap `m` over base `a`, begun with `mark`, which the record then holds.
+pub(super) fn advance_marked(rig: &Rig, mark: &str) {
+    let mut lease = viewed(rig);
+    run_push_begin(&mut lease, &RealOps, &push_body('m', json!({ "mark": mark })), 5).expect("a push");
+    let leaf = put_one(&mut lease, 1, &plain_of(300, 60));
+    let tree = put_one(&mut lease, 2, &plain_of(200, 61));
+    run_prepare(&mut lease, &RealOps, Some("st-m"), b"table-m").expect("prepare");
+    run_publish_root(&mut lease, &RealOps, &rjson(&snap('m'), Some(snap('a').as_str()), &[snap('a').as_str()], &tree.to_text())).expect("publish");
+    run_verify(&mut lease, &RealOps, &closure_bytes(&[leaf, tree])).expect("verified");
+    run_advance(&mut lease, &RealOps).expect("adopted");
+    drop(lease);
+    assert_eq!(record(rig).mark.as_deref(), Some(mark));
+}
+
+/// A base `a` and a push `s` with `mark` and, when `record_mark` is given, a record mark an earlier advance stored.
+fn marked_push(record_mark: Option<&str>, extra: Value) -> Rig {
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    if let Some(mark) = record_mark {
+        advance_marked(&rig, mark);
+    }
+    push_over(&rig, 's', extra).expect("a push");
+    rig
+}
+
+#[test]
+fn s5n_mark_a_replaced_or_dropped_choice_hands_its_mark_to_a_record_that_has_none() {
+    let with_choice = json!({ "choice": { "kind": "keep" }, "mark": "p-1" });
+    let without_choice = json!({ "mark": "p-1" });
+    for (record_mark, expected) in [(None, Some("p-1")), (Some("m-0"), Some("m-0"))] {
+        let rig = marked_push(record_mark, with_choice.clone());
+        pull_with(&rig, 't', json!({ "over": over_push('s') })).expect("over the push");
+        assert_eq!(record(&rig).mark.as_deref(), expected, "over {record_mark:?}");
+
+        let rig = marked_push(record_mark, with_choice.clone());
+        let mut lease = viewed(&rig);
+        run_choice_drop(&mut lease, &RealOps).expect("dropped");
+        assert_eq!(record(&rig).mark.as_deref(), expected, "drop {record_mark:?}");
+    }
+    let rig = marked_push(None, without_choice);
+    pull_with(&rig, 't', json!({ "over": over_push('s') })).expect("over the push");
+    assert_eq!(record(&rig).mark, None, "a push without a choice hands nothing on");
+}
+
+const HELD_IRIS: &str = "side.iris";
+
+/// A base, a push with a flushed pack, then the pull `t` begun with `choice` and two held sides, staged, committed
+/// with `supersedes`, landed, with `side.iris` named as replaced. The answer is the inherited packs.
+pub(super) fn landed_with(rig: &Rig, choice: Option<Value>) -> Vec<String> {
+    let packs = pushed_part(rig, json!({}));
+    let mut extra = json!({ "held": { "side.iris": { "target": "h-1", "at": "o-1" }, "side.other": { "target": "h-2", "at": null } } });
+    if let Some(choice) = choice {
+        extra["choice"] = choice;
+    }
+    pull_with(rig, 't', extra).expect("a pull");
+    mk_stage(rig, 't');
+    let mut lease = viewed(rig);
+    run_pull_committing(&mut lease, &RealOps, &committing_body("st-after", &['a'], None)).expect("N16");
+    run_pull_landed(&mut lease, &RealOps, &landed_body(Some("m-1"))).expect("N18");
+    run_pull_add_replacing(&mut lease, &RealOps, &serde_json::to_vec(&json!({ "ref": HELD_IRIS, "kind": "side", "preOid": "o-1", "targetOid": "h-1" })).unwrap()).expect("N4");
+    packs
+}
+
+fn advance(rig: &Rig, ops: &impl FileOps) -> Result<(), SessionCode> {
+    let mut lease = viewed(rig);
+    run_pull_advance(&mut lease, ops, &table_bytes())
+}
+
+fn held_ids(rig: &Rig) -> Vec<String> {
+    record(rig).held_sides.keys().cloned().collect()
+}
+
+#[test]
+fn s5n_advances_a_choice_with_a_snapid_leaves_its_push_pending_without_the_packs() {
+    let rig = Rig::new();
+    landed_with(&rig, Some(json!({ "kind": "keep", "snapId": snap('s').as_str() })));
+    let started = record(&rig).pending.unwrap().started_at;
+    assert_eq!(advance(&rig, &RealOps), Ok(()));
+    let file = record(&rig);
+    assert_eq!(file.base.as_ref().unwrap().snap_id, snap('t').as_str());
+    let pending = file.pending.clone().expect("the push of the choice");
+    assert_eq!((pending.kind.as_str(), pending.snap_id.as_deref()), ("push", Some(snap('s').as_str())));
+    assert!(pending.packs.is_empty(), "the inherited packs end here");
+    assert_eq!(pending.choice, Some(json!({ "kind": "keep", "snapId": snap('s').as_str() })));
+    assert_eq!(pending.started_at, started);
+    assert_eq!((pending.table_gen, pending.table_check, pending.base_state, pending.mark), (None, None, None, None));
+    assert_eq!(file.flush_owed, None);
+    assert_eq!(file.mark.as_deref(), Some("m-1"));
+    assert_eq!(held_ids(&rig), ["side.other"], "only the replaced side is whole again");
+    assert!(stage_dirs(&rig).is_empty());
+}
+
+#[test]
+fn s5n_advances_no_choice_or_no_snapid_clears_pending() {
+    for choice in [None, Some(json!({ "kind": "take" })), Some(json!({ "kind": "take", "snapId": null }))] {
+        let rig = Rig::new();
+        landed_with(&rig, choice.clone());
+        assert_eq!(advance(&rig, &RealOps), Ok(()), "{choice:?}");
+        let file = record(&rig);
+        assert_eq!(file.pending, None, "{choice:?}");
+        assert_eq!(held_ids(&rig), ["side.other"], "{choice:?}");
+    }
+}
+
+#[test]
+fn s5n_advances_a_choice_of_any_other_shape_is_internal_and_writes_no_table() {
+    for choice in [json!("keep"), json!({ "snapId": 5 }), json!({ "snapId": "short" }), json!({ "snapId": snap('t').as_str() })] {
+        let rig = Rig::new();
+        landed_with(&rig, Some(choice.clone()));
+        let before = untouched(&rig);
+        assert_eq!(advance(&rig, &RealOps), Err(SessionCode::Internal), "{choice}");
+        assert_eq!(untouched(&rig), before, "{choice}");
+    }
+    let rig = Rig::new();
+    landed_with(&rig, Some(json!({ "snapId": snap('o').as_str() })));
+    let mut file = record(&rig);
+    file.verify_failed = vec![snap('o').as_str().to_owned()];
+    rig.base_store().write(&RealOps, &file).unwrap();
+    let before = untouched(&rig);
+    assert_eq!(advance(&rig, &RealOps), Err(SessionCode::Internal), "a verify-failed snapId");
+    assert_eq!(untouched(&rig), before);
+}
+
+#[test]
+fn s5n_advances_a_record_write_that_fails_after_the_table_keeps_the_old_base_and_pending() {
+    let rig = Rig::new();
+    landed_with(&rig, Some(json!({ "snapId": snap('s').as_str() })));
+    let before = (fs::read(rig.base_path()).unwrap(), stage_dirs(&rig));
+    assert_eq!(advance(&rig, &FailTarget(".json")), Err(SessionCode::Io));
+    assert_eq!((fs::read(rig.base_path()).unwrap(), stage_dirs(&rig)), before);
+}
+
+#[test]
+fn s5n_advances_the_pending_push_still_verifies_when_an_inherited_index_is_damaged() {
+    let rig = Rig::new();
+    let packs = landed_with(&rig, Some(json!({ "snapId": snap('s').as_str() })));
+    advance(&rig, &RealOps).expect("advanced");
+    flip_file(&file_of(&rig, &ObjName::PackIndex(Id26::parse(&packs[0]).unwrap())), 100);
+    let mut lease = viewed(&rig);
+    assert_eq!(run_recover(&mut lease, &RealOps).expect("recover").action, "absent");
+    run_begin(&mut lease, &RealOps, snap('s').as_str(), Some(json!({ "kind": "keep" })), 5).expect("the push goes on");
+    let leaf = put_one(&mut lease, 1, &plain_of(300, 70));
+    let tree = put_one(&mut lease, 2, &plain_of(200, 71));
+    run_prepare(&mut lease, &RealOps, Some("st-s"), b"table-s").expect("prepare");
+    run_publish_root(&mut lease, &RealOps, &rjson(&snap('s'), Some(snap('t').as_str()), &[snap('t').as_str()], &tree.to_text())).expect("publish");
+    assert_eq!(run_verify(&mut lease, &RealOps, &closure_bytes(&[leaf, tree])), Ok(()));
+}
+
+fn held_set(rig: &Rig, ops: &impl FileOps, id: &str, entry: Value) -> Result<(), SessionCode> {
+    let mut lease = viewed(rig);
+    run_held_side(&mut lease, ops, &held_body(id, entry))
+}
+
+#[test]
+fn s5n_held_sets_and_removes_one_entry_with_and_without_a_base() {
+    let without_base = Rig::new();
+    begin_push(&mut viewed(&without_base), 'c');
+    let with_base = Rig::new();
+    adopt_first(&with_base, 'a', 1, "st-a");
+    for (label, rig) in [("no base", without_base), ("a base", with_base)] {
+        for at in [json!("o-1"), json!("unreadable"), json!(null)] {
+            held_set(&rig, &RealOps, "side.a", json!({ "target": "h-1", "at": at })).expect("set");
+            assert_eq!(record_json(&rig)["heldSides"], json!({ "side.a": { "target": "h-1", "at": at } }), "{label}");
+        }
+        held_set(&rig, &RealOps, "side.b", json!({ "target": "h-2", "at": null })).expect("set");
+        held_set(&rig, &RealOps, "side.a", json!(null)).expect("removed");
+        assert_eq!(held_ids(&rig), ["side.b"], "{label}");
+        let before = untouched(&rig);
+        assert_eq!(held_set(&rig, &NoRename, "side.a", json!(null)), Ok(()), "{label}: an absent entry writes nothing");
+        assert_eq!(untouched(&rig), before, "{label}");
+        held_set(&rig, &RealOps, "side.b", json!(null)).expect("removed");
+        assert!(record_json(&rig).get("heldSides").is_none(), "{label}: an empty map is absent");
+    }
+}
+
+#[test]
+fn s5n_held_refusals_write_nothing() {
+    let entry = json!({ "target": "h-1", "at": null });
+    for (label, rig, code) in [
+        ("no record", ds(1), SessionCode::Order),
+        ("a pull pending", ds(4), SessionCode::Order),
+        ("a newer root", ds(11), SessionCode::Newer),
+        ("a damaged record", ds(12), SessionCode::BaseDamaged),
+    ] {
+        let before = untouched(&rig);
+        assert_eq!(held_set(&rig, &RealOps, "side.a", entry.clone()), Err(code), "{label}");
+        assert_eq!(untouched(&rig), before, "{label}");
+    }
+    let rig = ds(7);
+    let before = untouched(&rig);
+    let mut lease = viewed(&rig);
+    let long = "s".repeat(REF_CAP + 1);
+    let bad: [Vec<u8>; 7] = [
+        serde_json::to_vec(&json!({ "id": "side.a" })).unwrap(),
+        held_body("", entry.clone()),
+        held_body(&long, entry.clone()),
+        held_body("side.a", json!({ "target": "", "at": null })),
+        held_body("side.a", json!({ "target": "h-1", "at": 4 })),
+        held_body("side.a", json!({ "target": "h-1", "at": null, "x": 1 })),
+        serde_json::to_vec(&json!({ "id": "side.a", "entry": entry, "x": 1 })).unwrap(),
+    ];
+    for body in bad {
+        assert_eq!(run_held_side(&mut lease, &RealOps, &body), Err(SessionCode::BadRequest), "{}", String::from_utf8_lossy(&body));
+    }
+    drop(lease);
+    assert_eq!(untouched(&rig), before);
+}
+
+#[test]
+fn s5n_held_takes_sixty_four_entries_and_no_more() {
+    let held = |count: usize| -> Value {
+        Value::Object((0..count).map(|i| (format!("side.{i:02}"), json!({ "target": "h", "at": null }))).collect())
+    };
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    let before = untouched(&rig);
+    assert_eq!(push_over(&rig, 's', json!({ "held": held(65) })), Err(SessionCode::BadRequest));
+    assert_eq!(pull_with(&rig, 't', json!({ "held": held(65) })), Err(SessionCode::BadRequest));
+    assert_eq!(untouched(&rig), before);
+    push_over(&rig, 's', json!({ "held": held(64) })).expect("64 entries");
+    assert_eq!(record(&rig).held_sides.len(), 64);
+    let before = untouched(&rig);
+    assert_eq!(held_set(&rig, &RealOps, "side.zz", json!({ "target": "h", "at": null })), Err(SessionCode::Io));
+    assert_eq!(untouched(&rig), before);
+    assert_eq!(held_set(&rig, &RealOps, "side.00", json!({ "target": "h-9", "at": null })), Ok(()), "a set entry can change");
+    push_over(&rig, 's', json!({})).expect("a begin without held");
+    assert_eq!(record(&rig).held_sides.len(), 64, "kept");
+    push_over(&rig, 's', json!({ "held": held(1) })).expect("a begin with held");
+    assert_eq!(held_ids(&rig), ["side.00"], "replaced");
+}
+
+#[test]
+fn s5n_held_entries_allow_a_flush_with_no_pull_pending() {
+    let app = Scratch::new();
+    put_file(app.path(), "assets/a.png");
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    held_set(&rig, &RealOps, "side.a", json!({ "target": "h", "at": null })).expect("set");
+    let ops = FlushOps::new(app.path());
+    assert_eq!(flush_over(&rig, &ops, app.path(), &["assets/a.png"]), Ok(vec![FLUSH_FLUSHED]));
+    held_set(&rig, &RealOps, "side.a", json!(null)).expect("removed");
+    let ops = FlushOps::new(app.path());
+    assert_eq!(flush_over(&rig, &ops, app.path(), &["assets/a.png"]), Err(SessionCode::Order));
+    assert!(ops.log().is_empty());
+}
+
+fn aside_path(rig: &Rig, n: u32) -> PathBuf {
+    rig.base_store().dir().join(format!("sync-base-{}-damaged-{n}.json", id('f').as_str()))
+}
+
+/// Cuts the last byte of the record: a file that was read and does not parse.
+pub(super) fn damage(rig: &Rig) -> Vec<u8> {
+    let mut bytes = fs::read(rig.base_path()).unwrap();
+    bytes.pop();
+    fs::write(rig.base_path(), &bytes).unwrap();
+    assert_eq!(rig.base_store().read(&RealOps), BaseState::Damaged);
+    bytes
+}
+
+fn over_damaged() -> Value {
+    json!({ "over": "damaged", "choice": { "kind": "keep" } })
+}
+
+#[test]
+fn s5n_damaged_the_record_is_set_aside_whole_and_replaced_by_a_fresh_one() {
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    let first = damage(&rig);
+    let before = untouched(&rig);
+    assert_eq!(push_over(&rig, 's', json!({})), Err(SessionCode::BaseDamaged), "without over");
+    assert_eq!(untouched(&rig), before);
+    assert_eq!(push_over(&rig, 's', over_damaged()), Ok(0));
+    assert_eq!(fs::read(aside_path(&rig, 1)).unwrap(), first);
+    let file = record(&rig);
+    assert_eq!((file.base, file.mark, file.pending.as_ref().map(|p| p.kind.clone())), (None, None, Some("push".to_owned())));
+    let second = damage(&rig);
+    mk_stage(&rig, 'q');
+    assert_eq!(pull_with(&rig, 't', json!({ "over": "damaged" })), Ok(0));
+    assert_eq!(fs::read(aside_path(&rig, 2)).unwrap(), second);
+    assert_eq!(fs::read(aside_path(&rig, 1)).unwrap(), first, "the first copy stays");
+    assert_eq!(stage_dirs(&rig), [snap('q').as_str().to_owned()], "a damaged record names no stage to delete");
+    let file = record(&rig);
+    assert_eq!((file.base, file.pending.unwrap().kind), (None, "pull".to_owned()));
+    let mut lease = viewed(&rig);
+    run_recover(&mut lease, &RealOps).expect("recover");
+    assert!(aside_path(&rig, 1).exists() && aside_path(&rig, 2).exists(), "the cleanup keeps the copies");
+}
+
+#[test]
+fn s5n_damaged_a_record_over_the_read_cap_is_kept_to_its_last_byte() {
+    let rig = Rig::new();
+    let mut big = vec![b'{'; BASE_READ_CAP + 1024 * 1024 + 7];
+    *big.last_mut().unwrap() = b'z';
+    fs::write(rig.base_path(), &big).unwrap();
+    assert_eq!(push_over(&rig, 's', over_damaged()), Ok(0));
+    assert!(fs::read(aside_path(&rig, 1)).unwrap() == big, "every byte");
+}
+
+#[test]
+fn s5n_damaged_a_newer_an_unreadable_a_sound_or_a_missing_record_is_never_replaced() {
+    let newer = Rig::new();
+    adopt_first(&newer, 'a', 1, "st-a");
+    let mut file = record_json(&newer);
+    file["v"] = json!(2);
+    fs::write(newer.base_path(), serde_json::to_vec(&file).unwrap()).unwrap();
+    let sound = Rig::new();
+    adopt_first(&sound, 'a', 1, "st-a");
+    for (label, rig, code) in [("newer", newer, SessionCode::Newer), ("sound", sound, SessionCode::Order), ("missing", ds(1), SessionCode::Order)] {
+        let before = untouched(&rig);
+        assert_eq!(push_over(&rig, 's', over_damaged()), Err(code), "{label}");
+        assert_eq!(pull_with(&rig, 't', json!({ "over": "damaged" })), Err(code), "{label}");
+        assert_eq!(untouched(&rig), before, "{label}");
+    }
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    damage(&rig);
+    let before = untouched(&rig);
+    rig.sessions.revoke_on_reload();
+    let token = rig.open().unwrap().token;
+    let mut lease = rig.sessions.lease(token).unwrap();
+    let faults = FaultOps::new();
+    faults.fail_reads(io::ErrorKind::PermissionDenied);
+    assert_eq!(*lease.session_mut().load_base(&faults), BaseState::ReadFailed);
+    run_view(&mut lease, &RealOps, 7).expect("a view");
+    assert_eq!(run_push_begin(&mut lease, &RealOps, &push_body('s', over_damaged()), 9).map(|r| r.carried), Err(SessionCode::Io));
+    let body = pull_body('t', json!({ "over": "damaged" }));
+    assert_eq!(run_pull_begin(&mut lease, &RealOps, &body, 9).map(|r| r.packs), Err(SessionCode::Io));
+    drop(lease);
+    assert_eq!(untouched(&rig), before);
+}
+
+/// `RealOps` that fails one step of the write of a set-aside copy.
+struct FailAside(&'static str);
+
+impl FailAside {
+    fn refuses(&self, step: &str, path: &Path) -> io::Result<()> {
+        let aside = path.file_name().is_some_and(|name| name.to_string_lossy().contains("-damaged-"));
+        if step == self.0 && aside {
+            return Err(io::Error::new(io::ErrorKind::Other, "refused"));
+        }
+        Ok(())
+    }
+}
+
+impl FileOps for FailAside {
+    fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+        RealOps.create_synced(temp, bytes)
+    }
+    fn create_empty(&self, temp: &Path) -> io::Result<()> {
+        self.refuses("create", temp)?;
+        RealOps.create_empty(temp)
+    }
+    fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+        self.refuses("append", temp)?;
+        RealOps.append(temp, offset, bytes)
+    }
+    fn sync_file(&self, path: &Path) -> io::Result<()> {
+        self.refuses("sync", path)?;
+        RealOps.sync_file(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        RealOps.rename(from, to)
+    }
+    fn rename_open(&self, file: &std::fs::File, from: &Path, to: &Path) -> io::Result<()> {
+        RealOps.rename_open(file, from, to)
+    }
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        RealOps.sync_dir(dir)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        RealOps.remove(path)
+    }
+    fn sleep_ms(&self, _ms: u64) {}
+    fn temp_name(&self) -> String {
+        RealOps.temp_name()
+    }
+}
+
+#[test]
+fn s5n_damaged_a_copy_that_fails_changes_nothing() {
+    for step in ["create", "append", "sync"] {
+        let rig = Rig::new();
+        adopt_first(&rig, 'a', 1, "st-a");
+        damage(&rig);
+        let before = untouched(&rig);
+        let mut lease = viewed(&rig);
+        let body = push_body('s', over_damaged());
+        assert_eq!(run_push_begin(&mut lease, &FailAside(step), &body, 9).map(|r| r.carried), Err(SessionCode::Io), "{step}");
+        drop(lease);
+        assert_eq!(untouched(&rig), before, "{step}");
+    }
+}
+
+#[test]
+fn s5n_supersedes_a_pull_stores_what_its_commit_named_and_an_empty_list_is_absent() {
+    let committing = |supersedes: Option<Vec<String>>| {
+        let mut body: Value = serde_json::from_slice(&committing_body("st-after", &['a'], None)).unwrap();
+        if let Some(list) = supersedes {
+            body["supersedes"] = json!(list);
+        }
+        serde_json::to_vec(&body).unwrap()
+    };
+    let named = vec![id('o').as_str().to_owned(), id('p').as_str().to_owned()];
+    let rig = ds(4);
+    let mut lease = viewed(&rig);
+    let before = untouched(&rig);
+    for bad in [vec![id('o').as_str().to_owned(); 257], vec!["no".to_owned()]] {
+        assert_eq!(run_pull_committing(&mut lease, &RealOps, &committing(Some(bad))), Err(SessionCode::BadRequest));
+    }
+    assert_eq!(untouched(&rig), before);
+    run_pull_committing(&mut lease, &RealOps, &committing(None)).expect("N16");
+    assert!(record_json(&rig)["pending"].get("supersedes").is_none(), "none named, no member");
+    let plain = fs::read(rig.base_path()).unwrap();
+    run_pull_uncommit(&mut lease, &RealOps).expect("N17");
+    run_pull_committing(&mut lease, &RealOps, &committing(Some(Vec::new()))).expect("N16");
+    assert_eq!(fs::read(rig.base_path()).unwrap(), plain, "an empty list is written as no member");
+    run_pull_uncommit(&mut lease, &RealOps).expect("N17");
+    run_pull_committing(&mut lease, &RealOps, &committing(Some(named.clone()))).expect("N16");
+    assert_eq!(record(&rig).pending.unwrap().supersedes, Some(named.clone()));
+    run_pull_uncommit(&mut lease, &RealOps).expect("N17");
+    assert_eq!(record(&rig).pending.unwrap().supersedes, None, "uncommit clears it");
+    run_pull_committing(&mut lease, &RealOps, &committing(Some(named.clone()))).expect("N16");
+    run_pull_landed(&mut lease, &RealOps, b"{}").expect("N18");
+    run_pull_advance(&mut lease, &RealOps, &table_bytes()).expect("N21");
+    assert_eq!(record(&rig).base.unwrap().supersedes, named);
+
+    let rig = ds(18);
+    assert!(record_json(&rig)["base"].get("supersedes").is_none(), "none named, no member");
 }

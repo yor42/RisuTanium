@@ -213,6 +213,7 @@ fn a_base_naming_a_verify_failed_id_is_damaged() {
         lineage: Vec::new(),
         table_gen: 1,
         table_check: "c".into(),
+        supersedes: Vec::new(),
     });
     assert_eq!(decode_base(&serde_json::to_vec(&file).unwrap(), &folder()), BaseState::Damaged);
 }
@@ -929,24 +930,24 @@ fn s4b_committing_uncommit_landed_sidestarted_and_failed_move_one_pull_pending_t
         let p = f.pending.as_ref().unwrap();
         (p.committing, p.landed)
     };
-    assert_eq!(file.land_pull(), Err(BaseErr::Order), "not committing");
+    assert_eq!(file.land_pull(None), Err(BaseErr::Order), "not committing");
     assert_eq!(file.uncommit_pull(), Err(BaseErr::Order));
     assert_eq!(file.start_side("side.iris"), Err(BaseErr::Order), "not landed");
     assert_eq!(file.fail_item(RefKind::Asset, "assets/x.png"), Err(BaseErr::Order), "not landed");
-    assert_eq!(file.commit_pull("st-after", &ids("a"), Some("om")), Ok(()));
+    assert_eq!(file.commit_pull("st-after", &ids("a"), Some("om"), &[]), Ok(()));
     assert_eq!(phase(&file), (Some(true), Some(false)));
     let pending = file.pending.as_ref().unwrap();
     assert_eq!((pending.base_state.as_deref(), pending.lineage.clone(), pending.omitted_list.as_deref()), (Some("st-after"), Some(ids("a")), Some("om")));
-    assert_eq!(file.commit_pull("st-2", &[], None), Err(BaseErr::Order), "already committing");
+    assert_eq!(file.commit_pull("st-2", &[], None, &[]), Err(BaseErr::Order), "already committing");
     assert_eq!(file.uncommit_pull(), Ok(()));
     assert_eq!(phase(&file), (Some(false), Some(false)));
     let pending = file.pending.as_ref().unwrap();
     assert_eq!((&pending.base_state, &pending.lineage, &pending.omitted_list), (&None, &None, &None), "the members are cleared");
-    assert_eq!(file.commit_pull("st-after", &ids("a"), None), Ok(()));
-    assert_eq!(file.land_pull(), Ok(true));
-    assert_eq!(file.land_pull(), Ok(false), "already landed writes nothing");
+    assert_eq!(file.commit_pull("st-after", &ids("a"), None, &[]), Ok(()));
+    assert_eq!(file.land_pull(None), Ok(true));
+    assert_eq!(file.land_pull(None), Ok(false), "already landed writes nothing");
     assert_eq!(phase(&file), (Some(true), Some(true)));
-    assert_eq!(file.commit_pull("st-3", &[], None), Err(BaseErr::Order), "landed");
+    assert_eq!(file.commit_pull("st-3", &[], None, &[]), Err(BaseErr::Order), "landed");
     assert_eq!(file.uncommit_pull(), Err(BaseErr::Order), "landed");
     assert_eq!(file.start_side("side.iris"), Ok(()));
     assert_eq!(file.pending.as_ref().unwrap().side_started_id(), Some("side.iris"));
@@ -957,7 +958,7 @@ fn s4b_committing_uncommit_landed_sidestarted_and_failed_move_one_pull_pending_t
     assert_eq!(file.fail_item(RefKind::Asset, "assets/none.png"), Err(BaseErr::Conflict));
     let mut push = BaseFile::fresh(&folder());
     push.begin_push(&id('a'), None, 1);
-    for result in [push.commit_pull("s", &[], None), push.uncommit_pull(), push.land_pull().map(|_| ()), push.start_side("side.iris"), push.fail_item(RefKind::Asset, "x")] {
+    for result in [push.commit_pull("s", &[], None, &[]), push.uncommit_pull(), push.land_pull(None).map(|_| ()), push.start_side("side.iris"), push.fail_item(RefKind::Asset, "x")] {
         assert_eq!(result, Err(BaseErr::Order), "a push pending has no pull phases");
     }
 }
@@ -966,8 +967,8 @@ fn s4b_committing_uncommit_landed_sidestarted_and_failed_move_one_pull_pending_t
 fn s4b_failed_saturates_instead_of_wrapping() {
     let mut file = pulling();
     file.add_replacing(entry("assets/x.png", None, "b")).unwrap();
-    file.commit_pull("st-after", &[], None).unwrap();
-    file.land_pull().unwrap();
+    file.commit_pull("st-after", &[], None, &[]).unwrap();
+    file.land_pull(None).unwrap();
     file.pending.as_mut().unwrap().replacing.as_mut().unwrap()[0].failed = u32::MAX;
     assert_eq!(file.fail_item(RefKind::Asset, "assets/x.png"), Ok(()));
     assert_eq!(file.pending.as_ref().unwrap().replacing.as_ref().unwrap()[0].failed, u32::MAX);
@@ -997,9 +998,10 @@ fn landed_over_a_base(rig: &Rig) -> BaseFile {
         lineage: Vec::new(),
         table_gen: 1,
         table_check: check,
+        supersedes: Vec::new(),
     });
-    file.commit_pull("st-after", &ids("ab"), Some("om")).unwrap();
-    file.land_pull().unwrap();
+    file.commit_pull("st-after", &ids("ab"), Some("om"), &[]).unwrap();
+    file.land_pull(None).unwrap();
     rig.store.write(&RealOps, &file).unwrap();
     file
 }
@@ -1095,12 +1097,12 @@ fn s4bd_flushowed_drop_pull_sets_it_and_no_other_pull_method_changes_it_but_adva
     file.flush_owed = Some(true);
     file.add_replacing(entry("assets/x.png", None, "b")).unwrap();
     assert_eq!(file.flush_owed, Some(true), "add_replacing keeps it");
-    file.commit_pull("st-after", &ids("a"), None).unwrap();
+    file.commit_pull("st-after", &ids("a"), None, &[]).unwrap();
     assert_eq!(file.flush_owed, Some(true), "N16 keeps it");
     file.uncommit_pull().unwrap();
     assert_eq!(file.flush_owed, Some(true), "N17 keeps it");
-    file.commit_pull("st-after", &ids("a"), None).unwrap();
-    file.land_pull().unwrap();
+    file.commit_pull("st-after", &ids("a"), None, &[]).unwrap();
+    file.land_pull(None).unwrap();
     assert_eq!(file.flush_owed, Some(true), "N18 keeps it");
     file.start_side("side.iris").unwrap();
     assert_eq!(file.flush_owed, Some(true), "N19 keeps it");

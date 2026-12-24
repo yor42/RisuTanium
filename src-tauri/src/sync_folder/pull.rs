@@ -3,7 +3,10 @@
 //!
 //! - `pull_begin` makes the pending pull one immediate durable record write. The record
 //!   refusals come first and write and delete nothing; only then do the stage directories no
-//!   pull pending names go, and the record is written once.
+//!   pull pending names go, and the record is written once. With `over` it replaces, in that
+//!   write, the pull or push pending it names, or a damaged record (#410 S5).
+//! - `choice_drop` and `held_side` (#410 S5) are each at most one durable record write after the
+//!   same stale-record stop.
 //! - `pull_add_replacing` and `pull_drop` stop on a newer record or view before they touch
 //!   anything. `pull_drop` writes the cleared record before it deletes the stage.
 //! - `pull_committing`, `pull_uncommit`, `pull_landed`, `pull_side_started`, `pull_item_failed` and
@@ -28,12 +31,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::AppHandle;
 
-use super::base::{ids_valid, is_token, side_id_valid, BaseErr, BaseFile, BaseState, PullPre, PullTarget, RefKind, Replacing, LINEAGE_CAP, TABLE_READ_CAP};
+use super::base::{
+    held_valid, ids_valid, is_token, side_id_valid, BaseErr, BaseFile, BaseState, HeldSide, HeldSides, Over, PullPre, PullTarget, RefKind, Replacing,
+    LINEAGE_CAP, SUPERSEDES_CAP, TABLE_READ_CAP,
+};
 use super::envelope::{Entry, ObjKeys};
 use super::ids::{Id32, ID32_LEN};
-use super::push::{asset_path, AssetEnv, KEY_CAP};
+use super::push::{asset_path, over_preconditions, stopped_by, AssetEnv, KEY_CAP};
 use super::session::{usable_base, Lease, SessionCode, SessionState};
 use super::sink::{Id26, ObjName, SinkCode, SyncSink};
 use super::sink_desktop::free_bytes_of;
@@ -100,11 +107,18 @@ fn root_in_view(view: &ViewData, snap: &Id26) -> bool {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct BeginBody {
-    snap_id: String,
-    target: PullTarget,
-    pre: PullPre,
+pub(super) struct BeginBody {
+    pub(super) snap_id: String,
+    pub(super) target: PullTarget,
+    pub(super) pre: PullPre,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) choice: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) over: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) held: Option<HeldSides>,
 }
 
 /// What `pull_begin` tells the page.
@@ -115,32 +129,82 @@ pub(crate) struct PullBeginReply {
     pub(crate) packs: usize,
 }
 
-/// `pull_begin`: the pending pull is durable when it answers. In order: a record or view that
-/// stops (`newer`, `base-damaged`, `io`), a pull pending, a push pending with a `choice`, a
-/// push pending whose root is in the view and has not failed verification; each refusal writes
-/// and deletes nothing. Then the stage directories no pull pending names go, and one record
-/// write carries a push pending's packs on when its root is absent or failed verification.
+/// The body of `pull_begin` with its snapId and `over` read: a body that does not parse, a `snapId` that is no id, an
+/// `over` that is none of a pull, a push or `"damaged"`, or `held` outside its bounds is `bad-request`.
+pub(super) fn parse_pull_begin(body: &[u8]) -> Result<(BeginBody, Id26, Option<Over>), SessionCode> {
+    let body: BeginBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    let snap = Id26::parse(&body.snap_id).ok_or(SessionCode::BadRequest)?;
+    let over = match &body.over {
+        None => None,
+        Some(value) => Some(Over::parse(value).ok_or(SessionCode::BadRequest)?),
+    };
+    if !body.held.as_ref().map_or(true, held_valid) {
+        return Err(SessionCode::BadRequest);
+    }
+    Ok((body, snap, over))
+}
+
+/// `pull_begin`: the pending pull is durable when it answers. A body that does not parse, an `over` that is none of
+/// a pull, a push or `"damaged"`, or `held` outside its bounds is `bad-request`. Without `over`, in order: a record or
+/// view that stops (`newer`, `base-damaged`, `io`), a pull pending, a push pending with a `choice`, a push pending
+/// whose root is in the view and has not failed verification. With `over`: see `over_preconditions`; a push `over`
+/// whose root is in the view and has not failed verification is `order`. Each refusal writes and deletes nothing.
+/// Then the stage directories no pull pending names go, and one record write carries the prior packs on and records
+/// `choice` and `held`. The stage of a pull `over` is deleted after the write, and only under another snapId.
 /// The body's `snapId` is not looked up in the view: the page sends only a target it found.
 pub(crate) fn run_pull_begin<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8], now: u64) -> Result<PullBeginReply, SessionCode> {
     lease.checkpoint()?;
-    let body: BeginBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
-    let snap = Id26::parse(&body.snap_id).ok_or(SessionCode::BadRequest)?;
-    let file = stop_stale(lease, ops)?;
-    let mut next = file.clone().unwrap_or_else(|| BaseFile::fresh(lease.session().folder_id()));
+    let (body, snap, over) = parse_pull_begin(body)?;
+    let found = match &over {
+        None => stop_stale(lease, ops)?.map_or(BaseState::Missing, BaseState::Ok),
+        Some(over) => {
+            let state = lease.session_mut().load_base(ops).clone();
+            let checked = match lease.session().run_view().data() {
+                None => Err(SessionCode::Order),
+                Some(view) => over_preconditions(view, &state, over),
+            };
+            if let Err(code) = checked {
+                return Err(stopped_by(lease, code));
+            }
+            state
+        }
+    };
+    let mut next = match &found {
+        BaseState::Ok(file) => file.clone(),
+        _ => BaseFile::fresh(lease.session().folder_id()),
+    };
+    let damaged = over == Some(Over::Damaged);
     let packs = {
         let Some(view) = lease.session().run_view().data() else {
             return Err(SessionCode::Order);
         };
-        next.begin_pull(&snap, body.target, body.pre, &|root| root_in_view(view, root), now).map_err(SessionCode::from)?
+        let matched = over.as_ref().filter(|_| !damaged);
+        next.begin_pull_over(&snap, body.target, body.pre, body.choice, matched, &|root| root_in_view(view, root), now)
+            .map_err(SessionCode::from)?
     };
+    if let Some(held) = body.held {
+        next.held_sides = held;
+    }
     // The refusals passed: only now may anything be deleted. The record the command found is
     // the one the stage cleanup reads.
     {
         let session = lease.session();
-        let state = file.map_or(BaseState::Missing, BaseState::Ok);
-        cleanup_stages(session.store().dir(), session.folder_id(), &state);
+        cleanup_stages(session.store().dir(), session.folder_id(), &found);
     }
-    write_record(lease, ops, next)?;
+    if damaged {
+        let parts = lease.session_mut().push_parts();
+        parts.store.replace_damaged(ops, &next).map_err(SessionCode::from)?;
+        *parts.base = Some(BaseState::Ok(next));
+        *parts.dirty = false;
+    } else {
+        write_record(lease, ops, next)?;
+    }
+    if let Some(Over::Pull { snap: replaced, .. }) = over {
+        if replaced != snap {
+            let session = lease.session();
+            remove_stage(session.store().dir(), session.folder_id(), &replaced);
+        }
+    }
     Ok(PullBeginReply { packs })
 }
 
@@ -180,7 +244,8 @@ pub(crate) fn run_pull_drop<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Resul
 
 // ---------------------------------------------------------------- the commit commands (S4b)
 
-/// Edits the pull pending of the stored record and writes it durably when `edit` answers that it changed something.
+/// Edits the stored record and writes it durably when `edit` answers that it changed something: the edit of the pull
+/// pending, of a push pending's `choice` or of a held side.
 /// A record or view that stops comes first and writes nothing; no record at all is `order`.
 fn edit_pull<O: FileOps>(lease: &mut Lease<'_>, ops: &O, edit: impl FnOnce(&mut BaseFile) -> Result<bool, BaseErr>) -> Result<(), SessionCode> {
     let Some(file) = stop_stale(lease, ops)? else {
@@ -194,25 +259,44 @@ fn edit_pull<O: FileOps>(lease: &mut Lease<'_>, ops: &O, edit: impl FnOnce(&mut 
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct CommittingBody {
-    base_state: String,
-    lineage: Vec<String>,
-    omitted_list: Option<String>,
+pub(super) struct CommittingBody {
+    pub(super) base_state: String,
+    pub(super) lineage: Vec<String>,
+    pub(super) omitted_list: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) supersedes: Option<Vec<String>>,
 }
 
-/// `pull_committing` (N16): one durable write sets `committing` and the three members the base advance adopts, the
-/// state digest, the lineage and the staged omitted-units list (`null`: none). Body not JSON, a `baseState` that is
-/// no token, a lineage over `LINEAGE_CAP` or with a bad id, an `omittedList` that is neither null nor a token, or any
+/// The body of `pull_committing` inside its bounds: a body not JSON, a `baseState` that is no token, a lineage over
+/// `LINEAGE_CAP` or with a bad id, a `supersedes` over `SUPERSEDES_CAP` or with a bad id, an `omittedList` that is
+/// neither null nor a token, or any unknown member is `bad-request`.
+pub(super) fn parse_committing(body: &[u8]) -> Result<CommittingBody, SessionCode> {
+    let body: CommittingBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    if !is_token(&body.base_state)
+        || !ids_valid(&body.lineage, LINEAGE_CAP)
+        || !ids_valid(body.supersedes.as_deref().unwrap_or_default(), SUPERSEDES_CAP)
+        || !body.omitted_list.as_deref().map_or(true, is_token)
+    {
+        return Err(SessionCode::BadRequest);
+    }
+    Ok(body)
+}
+
+/// `pull_committing` (N16): one durable write sets `committing` and the members the base advance adopts, the
+/// state digest, the lineage, the staged omitted-units list (`null`: none) and the ids the root superseded (absent:
+/// none). Body not JSON, a `baseState` that is no token, a lineage over `LINEAGE_CAP` or with a bad id, a
+/// `supersedes` over `SUPERSEDES_CAP` or with a bad id, an `omittedList` that is neither null nor a token, or any
 /// unknown member: `bad-request`, nothing written. A record or view that stops comes next; then no pull pending, a
 /// committing one and a landed one are `order`.
 pub(crate) fn run_pull_committing<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<(), SessionCode> {
     lease.checkpoint()?;
-    let body: CommittingBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
-    if !is_token(&body.base_state) || !ids_valid(&body.lineage, LINEAGE_CAP) || !body.omitted_list.as_deref().map_or(true, is_token) {
-        return Err(SessionCode::BadRequest);
-    }
-    edit_pull(lease, ops, |file| file.commit_pull(&body.base_state, &body.lineage, body.omitted_list.as_deref()).map(|()| true))
+    let body = parse_committing(body)?;
+    let supersedes = body.supersedes.unwrap_or_default();
+    edit_pull(lease, ops, |file| {
+        file.commit_pull(&body.base_state, &body.lineage, body.omitted_list.as_deref(), &supersedes).map(|()| true)
+    })
 }
 
 /// `pull_uncommit` (N17): a commit that did not happen is undone in one durable write, the members cleared.
@@ -222,11 +306,62 @@ pub(crate) fn run_pull_uncommit<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> R
     edit_pull(lease, ops, |file| file.uncommit_pull().map(|()| true))
 }
 
-/// `pull_landed` (N18): the commit is durable. An already landed pull answers ok and writes nothing; a pull that is
-/// not committing, or no pull pending, is `order`.
-pub(crate) fn run_pull_landed<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<(), SessionCode> {
+/// The body of `pull_landed`.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+#[serde(deny_unknown_fields)]
+pub(super) struct LandedBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) mark: Option<String>,
+}
+
+/// `pull_landed` (N18): the commit is durable, and the same write sets the record's `mark` to the body's, or removes
+/// it when the body names none. An already landed pull answers ok and writes nothing; a pull that is not committing,
+/// or no pull pending, is `order`. A body that does not parse or a `mark` that is no token is `bad-request`.
+pub(crate) fn run_pull_landed<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<(), SessionCode> {
     lease.checkpoint()?;
-    edit_pull(lease, ops, BaseFile::land_pull)
+    let body: LandedBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    if !body.mark.as_deref().map_or(true, is_token) {
+        return Err(SessionCode::BadRequest);
+    }
+    edit_pull(lease, ops, |file| file.land_pull(body.mark.as_deref()))
+}
+
+/// `choice_drop` (N27): the push pending loses its `choice` in one durable write, and its `mark` becomes the record's
+/// when the record has none. No push pending with a `choice` is `order`.
+pub(crate) fn run_choice_drop<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    edit_pull(lease, ops, |file| file.drop_choice().map(|()| true))
+}
+
+/// The body of `held_side`. `entry` is required; `null` removes the entry.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+#[serde(deny_unknown_fields)]
+pub(super) struct HeldBody {
+    pub(super) id: String,
+    pub(super) entry: Value,
+}
+
+/// The id and entry of a `held_side` body: anything but a side id and either `null` or an entry inside its bounds is
+/// `bad-request`.
+pub(super) fn parse_held_body(body: &[u8]) -> Result<(String, Option<HeldSide>), SessionCode> {
+    let body: HeldBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    let entry: Option<HeldSide> = serde_json::from_value(body.entry).map_err(|_| SessionCode::BadRequest)?;
+    let probe: HeldSides = entry.iter().map(|entry| (body.id.clone(), entry.clone())).collect();
+    if !side_id_valid(&body.id) || !held_valid(&probe) {
+        return Err(SessionCode::BadRequest);
+    }
+    Ok((body.id, entry))
+}
+
+/// `held_side` (N30): sets or removes one held entry in one durable write; removing an absent one writes nothing. A
+/// record or view that stops comes first; no record, or a pull pending, is `order`. An entry that does not fit the
+/// record is `io`.
+pub(crate) fn run_held_side<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    let (id, entry) = parse_held_body(body)?;
+    edit_pull(lease, ops, |file| file.set_held(&id, entry))
 }
 
 #[derive(Debug, Deserialize)]
@@ -264,9 +399,11 @@ pub(crate) fn run_pull_item_failed<O: FileOps>(lease: &mut Lease<'_>, ops: &O, b
 
 /// `pull_advance` (N21): the body is the table bytes. A landed pull becomes the base: the table file (the next
 /// generation) is durable first, then one record write names it with the state, manifest and lineage the pending
-/// holds and clears the pending, then the stage goes and the old generation with it. An empty table or one over
-/// `TABLE_READ_CAP` is `bad-request`. A pull that is not landed (or a verify-failed snapId) is `order`; a landed pull
-/// with no `baseState` or `lineage` is `internal`; both write nothing, not even a table file.
+/// holds and with the pending `supersedes`, then the stage goes and the old generation with it. The pending is cleared,
+/// or, when `choice` names a `snapId`, replaced by the push pending of that snapId with the `choice` and no pack. Each
+/// held side a `replacing` entry names is released. An empty table or one over `TABLE_READ_CAP` is `bad-request`. A pull
+/// that is not landed (or a verify-failed snapId) is `order`; a landed pull with no `baseState` or `lineage`, or with a
+/// `choice` of another shape, is `internal`; both write nothing, not even a table file.
 pub(crate) fn run_pull_advance<O: FileOps>(lease: &mut Lease<'_>, ops: &O, table: &[u8]) -> Result<(), SessionCode> {
     lease.checkpoint()?;
     if table.is_empty() || table.len() > TABLE_READ_CAP {
@@ -877,13 +1014,14 @@ fn pull_flush<O: FileOps>(ops: &O, base: &Path, entries: &[(FlushKey, Option<Pat
 /// byte per key in request order. A key is a file under `assets/`, `inlays/m-`, `inlays/b-` or `derived/chromemory-vectors/`,
 /// or exactly `derived/chromemory-vectors/` for the whole tree. A body over `PROBE_BODY_CAP`, more than `MAX_REQUEST_OIDS`
 /// keys, a key over `KEY_CAP` or not UTF-8, any other key and a key the addressable or asset rules refuse are `bad-request`
-/// before anything is flushed; a record or view that stops comes next, then no pull pending (any phase) is `order`. Writes no
-/// record.
+/// before anything is flushed; a record or view that stops comes next, then no pull pending (any phase) and no held side
+/// is `order`. Writes no record.
 pub(crate) fn run_pull_flush<O: FileOps>(lease: &mut Lease<'_>, ops: &O, env: &AssetEnv<'_>, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
     lease.checkpoint()?;
     let entries = flush_entries(env, body)?;
-    let pulling = stop_stale(lease, ops)?.is_some_and(|file| file.pending.is_some_and(|pending| pending.kind == "pull"));
-    if !pulling {
+    let allowed = stop_stale(lease, ops)?
+        .is_some_and(|file| !file.held_sides.is_empty() || file.pending.is_some_and(|pending| pending.kind == "pull"));
+    if !allowed {
         return Err(SessionCode::Order);
     }
     Ok(pull_flush(ops, env.base, &entries))
@@ -989,16 +1127,52 @@ pub(crate) async fn sync_folder_pull_uncommit(app: AppHandle, token: u64) -> Res
     .map_err(failed)
 }
 
-/// Marks the commit durable.
+/// Marks the commit durable and records the body's `mark`.
 #[tauri::command]
-pub(crate) async fn sync_folder_pull_landed(app: AppHandle, token: u64) -> Result<(), String> {
+pub(crate) async fn sync_folder_pull_landed(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_landed(&mut lease, &crate::durable_write::RealOps, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Removes the `choice` of the push pending.
+#[tauri::command]
+pub(crate) async fn sync_folder_choice_drop(app: AppHandle, token: u64) -> Result<(), String> {
     use tauri::Manager;
 
     gate()?;
     tauri::async_runtime::spawn_blocking(move || {
         let sessions = app.state::<SessionState>();
         let mut lease = sessions.lease(token)?;
-        run_pull_landed(&mut lease, &crate::durable_write::RealOps)
+        run_choice_drop(&mut lease, &crate::durable_write::RealOps)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Sets or removes one held side.
+#[tauri::command]
+pub(crate) async fn sync_folder_held_side(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_held_side(&mut lease, &crate::durable_write::RealOps, &body)
     })
     .await
     .map_err(|_| failed(SessionCode::Io))?

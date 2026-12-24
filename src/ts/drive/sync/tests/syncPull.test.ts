@@ -64,6 +64,7 @@ async function target(tamper: Tamper = {}): Promise<Target> {
         native.plantObject(bucket.oid, KIND_BUCKET, bucket.body)
     }
     await native.sessionOpen(K_ID, K_ID, FOLDER)
+    await native.view(native.sessionToken())
     const root: RootBody = {
         rts: 1,
         snapId: 'a'.repeat(26),

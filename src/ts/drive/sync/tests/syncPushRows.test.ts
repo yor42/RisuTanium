@@ -252,6 +252,7 @@ describe('S3-CARRY: the parent root entry stands in for an item that will not ho
     test('a parent oid whose only location is bad is not carried: the asset is left out changed', async () => {
         const { push, literalOid } = await twoRoots()
         push.native.damaged.add(literalOid)
+        await push.native.readHeads(literalOid)
         const next = drifting(LITERAL_BYTES)
         push.native.assetRead = key => key === LITERAL_KEY ? next() : undefined
         const second = publishedOf(await push.run())
@@ -912,6 +913,7 @@ describe('S4a-PUSHSTOP: a pending pull stops the push before precondition 2 (gua
             pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] },
         }
         const { token } = await world.native.sessionOpen(world.kId, world.kId, PUSH_FOLDER)
+        await world.native.view(token)
         await world.native.pullBegin(token, body)
         await world.native.sessionClose(token)
         world.native.restart()
@@ -973,12 +975,14 @@ describe('S4a-PUSHSTOP: a pending pull stops the push before precondition 2 (gua
     test('S4b-PUSHGATE: the states the commit adds (committing, landed with a side begun) stop the push the same way and leave the record and the stage alone', async () => {
         const { push, t } = await aheadByB()
         const { token } = await push.native.sessionOpen(push.kId, push.kId, PUSH_FOLDER)
+        await push.native.view(token)
         await push.native.pullCommitting(token, { baseState: 'state-after', lineage: [t], omittedList: null })
         await push.native.sessionClose(token)
         push.native.restart()
         for (const phase of ['committing', 'landed', 'side begun'] as const) {
             if (phase !== 'committing') {
                 const session = await push.native.sessionOpen(push.kId, push.kId, PUSH_FOLDER)
+                await push.native.view(session.token)
                 if (phase === 'landed') {
                     await push.native.pullLanded(session.token)
                 } else {
