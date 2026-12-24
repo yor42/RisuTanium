@@ -530,14 +530,15 @@ fn s3_vec_rust_checks_the_portable_parent_the_table_and_the_root() {
 
 use super::push::{asset_path, run_base_read, run_begin, run_recover, AssetEnv, KEY_CAP};
 use super::pull::{
-    free_pair, probe_asset_keys, run_pull_add_replacing, run_pull_advance, run_pull_begin, run_pull_committing, run_pull_drop,
-    run_pull_item_failed, run_pull_landed, run_pull_side_started, run_pull_uncommit, run_stage_objects, run_stage_read, FreeReply,
-    PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT, PROBE_FILE, PROBE_FOLDER,
+    flush_plan, free_pair, probe_asset_keys, run_pull_add_replacing, run_pull_advance, run_pull_begin, run_pull_committing, run_pull_drop,
+    run_pull_flush, run_pull_item_failed, run_pull_landed, run_pull_side_started, run_pull_uncommit, run_stage_objects, run_stage_read,
+    FlushKey, FreeReply, SyncStep, TreeWorld, FLUSH_ABSENT, FLUSH_FAILED, FLUSH_FLUSHED, PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT,
+    PROBE_FILE, PROBE_FOLDER,
 };
 use super::session::{Lease, SessionCode};
 use super::test_util::Scratch;
 use super::tests_pull::{
-    begin_body, committing_body, ds, env_of, failed_body, plant_pack, probe_body, read_body, replacing_body, side_body, stage_body,
+    begin_body, committing_body, ds, env_of, failed_body, over_cap_body, plant_pack, probe_body, read_body, replacing_body, side_body, stage_body,
     stage_dirs, statuses, table_bytes, viewed, write_key,
 };
 use super::tests_session::{id, Rig};
@@ -1144,6 +1145,15 @@ fn s4b_world(n: u8) -> Rig {
     }
 }
 
+/// The plan's name of decision state `n`: 23 and 24 are DS22b and DS23.
+fn ds_name(n: u8) -> String {
+    match n {
+        23 => "DS22b".to_owned(),
+        24 => "DS23".to_owned(),
+        other => format!("DS{other}"),
+    }
+}
+
 /// The answers of N16-N21 and of the S4a commands over one decision state, each on a world of its own.
 fn commit_case(n: u8, table: &mut RecordTable) -> Value {
     let world = s4b_world(n);
@@ -1151,7 +1161,7 @@ fn commit_case(n: u8, table: &mut RecordTable) -> Value {
     let (roots, newer) = roots_case(&world);
     let state = (hex.clone(), stage_dirs(&world));
     let mut case = Map::new();
-    case.insert("name".into(), json!(format!("DS{n}")));
+    case.insert("name".into(), json!(ds_name(n)));
     let mut shown = json!({ "record": table.id(hex), "roots": roots, "newer": newer });
     if !state.1.is_empty() {
         shown["stageDirs"] = json!(state.1);
@@ -1186,12 +1196,121 @@ fn commit_case(n: u8, table: &mut RecordTable) -> Value {
     Value::Object(case)
 }
 
-const S4B_STATES: [u8; 8] = [14, 15, 16, 17, 18, 19, 20, 21];
+/// 22 to 24 are the plan's DS22, DS22b and DS23 (the states of a dropped pull).
+const S4B_STATES: [u8; 11] = [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24];
 
 fn s4b_decisions_json() -> Value {
     let mut table = RecordTable::default();
     let cases: Vec<Value> = S4B_STATES.iter().map(|n| commit_case(*n, &mut table)).collect();
     json!({ "records": table.records, "cases": cases })
+}
+
+/// A request key of the flush: the tree is named by its folder with a trailing `/`.
+fn flush_key_of(key: &str) -> FlushKey {
+    if key == "derived/chromemory-vectors/" {
+        FlushKey::Tree
+    } else {
+        FlushKey::File(key.to_owned())
+    }
+}
+
+fn step_text(step: &SyncStep) -> String {
+    match step {
+        SyncStep::File(key) => format!("f:{key}"),
+        SyncStep::Dir(key) => format!("d:{key}"),
+    }
+}
+
+/// `flush_plan` over request keys and a tree: the plan of each entry, and the distinct syncs of the call in the order
+/// they are made (a directory once; a file as often as its entry names it).
+fn flush_plan_cases() -> Value {
+    let key = |name: &str| format!("derived/chromemory-vectors/{name}");
+    let full = TreeWorld {
+        dirs: ["derived", "derived/chromemory-vectors", "a", "b", "b/c", "d"].iter().map(|d| if d.starts_with("derived") { (*d).to_owned() } else { key(d) }).collect(),
+        files: ["top.bin", "b/c/f2.bin", "a/f1.bin"].iter().map(|f| key(f)).collect(),
+    };
+    let derived = TreeWorld { dirs: vec!["derived".into()], files: Vec::new() };
+    let empty = TreeWorld::default();
+    let tree = "derived/chromemory-vectors/";
+    let cases: Vec<(&str, Vec<String>, &TreeWorld)> = vec![
+        ("a nested key", vec!["assets/p/q/a.png".into()], &derived),
+        ("two keys of one folder and an inlay", vec!["assets/p/a.png".into(), "assets/p/b.png".into(), "inlays/m-1".into()], &derived),
+        ("a tree with nested, created and empty folders", vec![tree.into()], &full),
+        ("an absent tree under derived", vec![tree.into()], &derived),
+        ("an absent tree and no derived", vec![tree.into()], &empty),
+        ("a file of the tree, then the tree", vec![key("a/f1.bin"), tree.into()], &full),
+    ];
+    let out: Vec<Value> = cases
+        .into_iter()
+        .map(|(name, entries, world)| {
+            let keys: Vec<FlushKey> = entries.iter().map(|entry| flush_key_of(entry)).collect();
+            let plan: Vec<Vec<String>> = flush_plan(&keys, world).iter().map(|steps| steps.iter().map(step_text).collect()).collect();
+            let mut syncs: Vec<String> = Vec::new();
+            for step in plan.iter().flatten() {
+                if step.starts_with("f:") || !syncs.contains(step) {
+                    syncs.push(step.clone());
+                }
+            }
+            json!({ "name": name, "entries": entries, "world": { "dirs": world.dirs, "files": world.files }, "plan": plan, "syncs": syncs })
+        })
+        .collect();
+    Value::Array(out)
+}
+
+/// `pull_flush` over a real app data directory: the request, the reply bytes per status and every refusal with its code.
+fn flush_replies() -> Value {
+    let app = Scratch::new();
+    let base = app.path();
+    write_key(base, "assets/f.png", "00000000000000aa", true);
+    std::fs::create_dir_all(base.join("assets/dir")).unwrap();
+    write_key(base, "inlays/m-abc", "00000000000000ab", true);
+    write_key(base, "inlays/b-abc", "00000000000000ac", true);
+    write_key(base, "derived/chromemory-vectors/a/f1.bin", "00000000000000ad", true);
+    let bare = Scratch::new();
+    let rig = ds(4);
+    let mut lease = viewed(&rig);
+    let mut run = |name: &str, root: &std::path::Path, keys: &[&str]| {
+        let body = probe_body(keys);
+        let reply = run_pull_flush(&mut lease, &RealOps, &env_of(root), &body).expect("a flush reply");
+        json!({ "name": name, "keys": keys, "request": hex(&body), "reply": hex(&reply) })
+    };
+    let tree = "derived/chromemory-vectors/";
+    let cases = vec![
+        run("flushed, absent, failed", base, &["assets/f.png", "assets/n.png", "assets/dir"]),
+        run("every prefix and the tree", base, &["assets/f.png", "inlays/m-abc", "inlays/b-abc", "derived/chromemory-vectors/a/f1.bin", tree]),
+        run("an absent tree", bare.path(), &[tree]),
+        run("an empty request", base, &[]),
+    ];
+    let mut bad = |name: &str, body: &[u8]| json!({ "name": name, "request": hex(body), "code": answer_text(&run_pull_flush(&mut lease, &RealOps, &env_of(base), body)) });
+    let one = |key: &str| probe_body(&[key]);
+    let long_key = format!("assets/{}", "a".repeat(KEY_CAP));
+    let mut refused = vec![
+        bad("a key that is not UTF-8", &[2, 0, 0, 0, 0xff, 0xfe]),
+        bad("a key cut short", &[9, 0, 0, 0, b'a']),
+        bad("a key over the key cap", &one(&long_key)),
+        bad("a key outside the prefixes", &one("docs/x.png")),
+        bad("the tree folder without its slash", &one("derived/chromemory-vectors")),
+        bad("another tree", &one("derived/other/")),
+        bad("a key the addressable rules refuse", &one("assets/../x")),
+        bad("an inlay key the addressable rules refuse", &one("inlays/m-1/../x")),
+    ];
+    let huge = over_cap_body();
+    let many = probe_body(&vec!["assets/a.png"; MAX_REQUEST_OIDS + 1]);
+    let mut large = |name: &str, body: &[u8], generate: Value| {
+        json!({ "name": name, "generate": generate, "code": answer_text(&run_pull_flush(&mut lease, &RealOps, &env_of(base), body)) })
+    };
+    refused.push(large("a body over the body cap", &huge, json!({ "key": format!("assets/{}", "a".repeat(100)), "count": 40_000, "bytesOver": huge.len() - PROBE_BODY_CAP })));
+    refused.push(large("more entries than the request cap", &many, json!({ "key": "assets/a.png", "count": MAX_REQUEST_OIDS + 1 })));
+    drop(lease);
+    let none = ds(3);
+    let mut lease = viewed(&none);
+    let body = probe_body(&["assets/f.png"]);
+    refused.push(json!({ "name": "no pull pending", "request": hex(&body), "code": answer_text(&run_pull_flush(&mut lease, &RealOps, &env_of(base), &body)) }));
+    json!({
+        "statuses": { "flushed": FLUSH_FLUSHED, "absent": FLUSH_ABSENT, "failed": FLUSH_FAILED },
+        "cases": cases,
+        "refused": refused,
+    })
 }
 
 /// What `base_read` answers over a record the new reader meets: S4a's own form, each lenient arm, the new members and
@@ -1220,6 +1339,9 @@ fn base_read_replies() -> Value {
             }),
         ),
         ("lineageBad", Box::new(move |v| drop(pending(v).insert("lineage".into(), json!(["x"]))))),
+        ("flushOwedTrue", Box::new(|v| v["flushOwed"] = json!(true))),
+        ("flushOwedFalse", Box::new(|v| v["flushOwed"] = json!(false))),
+        ("flushOwedBad", Box::new(|v| v["flushOwed"] = json!("yes"))),
     ];
     let replies: Vec<Value> = cases
         .iter()
@@ -1241,7 +1363,8 @@ fn s4b_section() -> &'static Value {
         sorted(&json!({
             "decisions": s4b_decisions_json(),
             "frozen": { "records": frozen_records() },
-            "replies": { "baseRead": base_read_replies() },
+            "flushPlan": flush_plan_cases(),
+            "replies": { "baseRead": base_read_replies(), "flush": flush_replies() },
         }))
     })
 }
@@ -1251,7 +1374,7 @@ fn s4b_vec_rust_producer_regenerates_the_committed_section_and_carries_every_cas
     let built = s4b_section();
     let cases = built["decisions"]["cases"].as_array().unwrap();
     let names: Vec<&str> = cases.iter().map(|case| case["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["DS14", "DS15", "DS16", "DS17", "DS18", "DS19", "DS20", "DS21"]);
+    assert_eq!(names, ["DS14", "DS15", "DS16", "DS17", "DS18", "DS19", "DS20", "DS21", "DS22", "DS22b", "DS23"]);
     let answer = |ds: usize, command: &str| entry_answer(&cases[ds - 14][command]);
     assert_eq!(answer(14, "committing"), Some("order".into()));
     assert_eq!(answer(14, "uncommit"), Some("ok".into()));
@@ -1275,6 +1398,11 @@ fn s4b_vec_rust_producer_regenerates_the_committed_section_and_carries_every_cas
         assert_eq!(answer(20, command), Some("base-damaged".into()), "DS20 {command}");
         assert_eq!(answer(21, command), Some("base-damaged".into()), "DS21 {command}");
     }
+    assert_eq!(answer(22, "pullDrop"), Some("order".into()), "DS22: no pull pending after the drop");
+    assert_eq!(answer(22, "pullBegin"), Some("ok".into()));
+    assert_eq!(answer(23, "pullDrop"), Some("ok".into()), "DS22b: a pull pending again");
+    assert_eq!(answer(23, "committing"), Some("ok".into()));
+    assert_eq!(answer(24, "advance"), Some("order".into()), "DS23: the pending is gone");
     if writing() {
         // `rust_section` carries the `s4b` member, so the S2 producer test writes it.
         return;
@@ -1336,4 +1464,53 @@ fn s4b_lenient_base_read_replies_decode_each_arm_as_the_plan_states() {
     let committed = summary("committed").unwrap();
     assert_eq!(committed["pending"]["omittedList"], json!("om-1"));
     assert_eq!(committed["pending"]["lineage"], json!([id('a').as_str(), id('b').as_str()]));
+    assert_eq!(summary("flushOwedTrue").unwrap()["flushOwed"], json!(true), "an owed flush is shown to the page");
+    assert_eq!(summary("flushOwedFalse").unwrap()["flushOwed"], json!(false), "a false member is read as false, not dropped");
+    assert!(summary("s4aFalse").unwrap().get("flushOwed").is_none(), "a record without the member reads as before");
+    assert!(summary("committed").unwrap().get("flushOwed").is_none());
+    assert!(summary("flushOwedBad").is_none(), "a member that is no boolean is base-damaged and the record is kept");
+}
+
+fn flush_section() -> Value {
+    s4b_section()["replies"]["flush"].clone()
+}
+
+#[test]
+fn s4bd_vec_flush_replies_carry_every_status_and_every_refusal_the_plan_names() {
+    let section = flush_section();
+    assert_eq!(section["statuses"], json!({ "flushed": 0, "absent": 1, "failed": 2 }));
+    let reply_of = |name: &str| -> Vec<u8> {
+        let case = section["cases"].as_array().unwrap().iter().find(|case| case["name"] == name).unwrap_or_else(|| panic!("{name}"));
+        unhex(case["reply"].as_str().unwrap())
+    };
+    assert_eq!(reply_of("flushed, absent, failed"), [FLUSH_FLUSHED, FLUSH_ABSENT, FLUSH_FAILED]);
+    assert_eq!(reply_of("every prefix and the tree"), [FLUSH_FLUSHED; 5]);
+    assert_eq!(reply_of("an absent tree"), [FLUSH_FLUSHED]);
+    assert_eq!(reply_of("an empty request"), Vec::<u8>::new());
+    let refused = section["refused"].as_array().unwrap();
+    assert_eq!(refused.len(), 11);
+    for case in refused {
+        let want = if case["name"] == "no pull pending" { "order" } else { "bad-request" };
+        assert_eq!(case["code"], want, "{}", case["name"]);
+    }
+}
+
+#[test]
+fn s4bd_vec_flush_plan_cases_decode_to_the_ordered_syncs_the_plan_names() {
+    let plans = s4b_section()["flushPlan"].clone();
+    let plans = plans.as_array().unwrap();
+    assert_eq!(plans.len(), 6);
+    let by = |name: &str| plans.iter().find(|case| case["name"] == name).unwrap_or_else(|| panic!("{name}")).clone();
+    assert_eq!(by("a nested key")["plan"], json!([["f:assets/p/q/a.png", "d:assets/p/q", "d:assets/p", "d:assets", "d:"]]));
+    assert_eq!(
+        by("two keys of one folder and an inlay")["syncs"],
+        json!(["f:assets/p/a.png", "d:assets/p", "d:assets", "d:", "f:assets/p/b.png", "f:inlays/m-1", "d:inlays"])
+    );
+    let tree = by("a tree with nested, created and empty folders");
+    let steps = tree["plan"][0].as_array().unwrap();
+    assert_eq!(steps.first().unwrap(), "f:derived/chromemory-vectors/a/f1.bin");
+    assert_eq!(&steps[3..], &[json!("d:derived/chromemory-vectors/b/c"), json!("d:derived/chromemory-vectors/a"), json!("d:derived/chromemory-vectors/b"), json!("d:derived/chromemory-vectors/d"), json!("d:derived/chromemory-vectors"), json!("d:derived"), json!("d:")]);
+    assert_eq!(by("an absent tree under derived")["plan"], json!([["d:derived", "d:"]]));
+    assert_eq!(by("an absent tree and no derived")["plan"], json!([["d:"]]));
+    assert_eq!(by("a file of the tree, then the tree")["syncs"][0], "f:derived/chromemory-vectors/a/f1.bin");
 }

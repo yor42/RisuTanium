@@ -20,6 +20,10 @@
 //! form S4a wrote and `begin_pull` still writes), absent or `null` read the same, a string is
 //! the side's id, and `true` makes the record unparsable. `failed` is absent at zero.
 //!
+//! The top-level `flushOwed` is `true` from a dropped pull until the next pull advances: the
+//! dropped run's files may not be flushed, so the next run flushes the ones it finds equal too.
+//! It is absent otherwise, so a record that never owed anything is written as before.
+//!
 //! Decode order: missing, read failure, unparsable (over the cap, invalid JSON, a top-level
 //! value that is not an object, a `v` that is not a positive integer), a newer `v`, then the
 //! strict v1 shape, whose violations (a shape violation, another folder's id) are unparsable
@@ -379,6 +383,10 @@ pub(crate) struct BaseFile {
     pub(crate) seen: Map<String, Value>,
     pub(crate) gc: Map<String, Value>,
     pub(crate) run_seq: u64,
+    /// Set by `drop_pull`, cleared by `advance_pull`: files an earlier pull run wrote may not be flushed yet, so the
+    /// next pull flushes the ones it finds already equal as well. Absent when nothing is owed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) flush_owed: Option<bool>,
 }
 
 pub(crate) fn ids_valid(ids: &[String], cap: usize) -> bool {
@@ -398,6 +406,7 @@ impl BaseFile {
             seen: Map::new(),
             gc: Map::new(),
             run_seq: 0,
+            flush_owed: None,
         }
     }
 
@@ -646,17 +655,20 @@ impl BaseFile {
         let old_gen = self.base.as_ref().map(|base| base.table_gen).filter(|old| *old != gen);
         self.base = Some(BaseInfo { snap_id: snap.as_str().to_owned(), state, manifest_oid, lineage, table_gen: gen, table_check: check.to_owned() });
         self.pending = None;
+        // The run that advances flushed what it wrote and what it found equal while `flush_owed` was set.
+        self.flush_owed = None;
         Ok(old_gen)
     }
 
-    /// Clears a pull pending that has not started to commit. Answers the snapId it named.
-    /// No pull pending, or one that is committing: `order`, nothing changed.
+    /// Clears a pull pending that has not started to commit and records that its writes may be unflushed
+    /// (`flush_owed`). Answers the snapId it named. No pull pending, or one that is committing: `order`, nothing changed.
     pub(crate) fn drop_pull(&mut self) -> Result<Option<Id26>, BaseErr> {
         let snap = match &self.pending {
             Some(pending) if pending.kind == "pull" && pending.committing != Some(true) => self.pull_snap(),
             _ => return Err(BaseErr::Order),
         };
         self.pending = None;
+        self.flush_owed = Some(true);
         Ok(snap)
     }
 

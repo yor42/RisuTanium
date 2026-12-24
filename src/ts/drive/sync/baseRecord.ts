@@ -55,6 +55,8 @@ export interface BaseSummary {
     readonly base: BaseInfoSummary | null
     readonly pending: PendingSummary | null
     readonly verifyFailed: readonly string[]
+    /** A dropped pull run left writes unflushed: the next pull's W1 flushes the `equal` items too (N22); absent in the record is false. */
+    readonly flushOwed: boolean
 }
 
 export type BaseRead =
@@ -260,13 +262,14 @@ export function baseReadOf(reply: BaseReadReply): BaseRead {
     const base = parseBase(summary.base)
     const pending = parsePending(summary.pending)
     const verifyFailed = strings(summary.verifyFailed)
-    if (base === undefined || pending === undefined || verifyFailed === null) {
+    const flushOwed = flag(summary.flushOwed)
+    if (base === undefined || pending === undefined || verifyFailed === null || flushOwed === undefined) {
         return { kind: 'damaged' }
     }
     const table = summary.table as BaseTableState
     return {
         kind: 'ok',
-        record: { folderId: summary.folderId, base, pending, verifyFailed },
+        record: { folderId: summary.folderId, base, pending, verifyFailed, flushOwed },
         table,
         tableBytes: table === 'ok' ? reply.table : new Uint8Array(0),
     }

@@ -37,7 +37,7 @@ const COMMANDS: Record<keyof SyncSessionNative, true> = {
     pushPrepare: true, pushPublishRoot: true, pushVerify: true, pushAdvance: true, repairBegin: true, repairEnd: true,
     locate: true, leafHead: true, stageObjects: true, stageRead: true, pullBegin: true, pullAddReplacing: true,
     pullDrop: true, pullFree: true, pullProbeKeys: true, pullCommitting: true, pullUncommit: true, pullLanded: true,
-    pullSideStarted: true, pullItemFailed: true, pullAdvance: true,
+    pullSideStarted: true, pullItemFailed: true, pullAdvance: true, pullFlush: true,
 }
 
 /** The same commands, each started only after the previous call settled (success or failure). */

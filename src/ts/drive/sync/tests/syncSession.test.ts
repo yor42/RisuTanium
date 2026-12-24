@@ -192,6 +192,19 @@ describe('S3-SESSION (page half)', () => {
         expect(native.log).toEqual(['pullCommitting', 'pullUncommit', 'pullCommitting', 'pullLanded', 'pullSideStarted', 'pullItemFailed', 'pullAdvance'])
     })
 
+    test('S4b-D: pullFlush has a session wrapper, runs in call order with the commit commands and reaches the native', async () => {
+        const native = await world()
+        await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
+        await native.pullBegin(1, { snapId: 't'.repeat(26), target: { state: 'st-t', manifestOid: 'm-t' }, pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] } })
+        native.log.length = 0
+        const serial = serialNative(native)
+        expect(typeof serial.pullFlush).toBe('function')
+        const [flushed] = await Promise.all([serial.pullFlush(1, ['assets/none.png']), serial.pullCommitting(1, { baseState: 'st-new', lineage: [], omittedList: null })])
+        expect(flushed).toEqual(['absent'])
+        expect(native.overlapped).toBe(false)
+        expect(native.log).toEqual(['pullFlush', 'pullCommitting'])
+    })
+
     test('a call after a failed one still runs', async () => {
         const native = await world()
         await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)

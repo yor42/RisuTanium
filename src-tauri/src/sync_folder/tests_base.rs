@@ -1080,3 +1080,75 @@ fn s4b_advance_refuses_what_it_cannot_adopt_and_writes_no_table() {
     refused("a push pending", push, BaseErr::Order);
     refused("no pending", BaseFile::fresh(&folder()), BaseErr::Order);
 }
+
+// ---------------------------------------------------------------- S4b-FLUSHOWED-R (the record half)
+
+#[test]
+fn s4bd_flushowed_drop_pull_sets_it_and_no_other_pull_method_changes_it_but_advance_which_clears_it() {
+    let mut file = pulling();
+    assert_eq!(file.flush_owed, None, "a pull pending owes nothing until it is dropped");
+    file.drop_pull().unwrap();
+    assert_eq!(file.flush_owed, Some(true), "drop_pull sets it in the same record change that clears the pending");
+    assert!(file.pending.is_none());
+    // A later pull and every phase before the advance keep it.
+    let mut file = pulling();
+    file.flush_owed = Some(true);
+    file.add_replacing(entry("assets/x.png", None, "b")).unwrap();
+    assert_eq!(file.flush_owed, Some(true), "add_replacing keeps it");
+    file.commit_pull("st-after", &ids("a"), None).unwrap();
+    assert_eq!(file.flush_owed, Some(true), "N16 keeps it");
+    file.uncommit_pull().unwrap();
+    assert_eq!(file.flush_owed, Some(true), "N17 keeps it");
+    file.commit_pull("st-after", &ids("a"), None).unwrap();
+    file.land_pull().unwrap();
+    assert_eq!(file.flush_owed, Some(true), "N18 keeps it");
+    file.start_side("side.iris").unwrap();
+    assert_eq!(file.flush_owed, Some(true), "N19 keeps it");
+    file.fail_item(RefKind::Asset, "assets/x.png").unwrap();
+    assert_eq!(file.flush_owed, Some(true), "N20 keeps it");
+    assert_eq!(file.advance_pull(2, "check"), Ok(None));
+    assert_eq!(file.flush_owed, None, "N21 clears it in the same change that clears the pending");
+    assert!(file.pending.is_none());
+}
+
+#[test]
+fn s4bd_flushowed_a_new_pull_and_the_push_methods_keep_it_and_a_push_record_has_no_member() {
+    let mut file = BaseFile::fresh(&folder());
+    file.flush_owed = Some(true);
+    file.begin_pull(&id('t'), target(), pre(), &in_view(&[]), 9).unwrap();
+    assert_eq!(file.flush_owed, Some(true), "begin_pull keeps it");
+    file.drop_pull().unwrap();
+    file.begin_push(&id('a'), None, 1);
+    file.add_pack(&id('p')).unwrap();
+    file.prepare(1, "check", Some("st")).unwrap();
+    assert_eq!(file.flush_owed, Some(true), "push writes keep it");
+    // A push record that never owed anything is the bytes S4a wrote.
+    let mut plain = BaseFile::fresh(&folder());
+    plain.begin_push(&id('a'), None, 1);
+    let text = String::from_utf8(serde_json::to_vec(&plain).unwrap()).unwrap();
+    assert!(!text.contains("flushOwed"), "{text}");
+    assert!(text.ends_with(r#""runSeq":0}"#), "{text}");
+    let owing = String::from_utf8(serde_json::to_vec(&file).unwrap()).unwrap();
+    assert!(owing.ends_with(r#""runSeq":0,"flushOwed":true}"#), "{owing}");
+}
+
+#[test]
+fn s4bd_flushowed_round_trips_and_a_false_is_read_as_the_member_it_is() {
+    let mut file = pulling();
+    file.drop_pull().unwrap();
+    match round_trip(&file) {
+        BaseState::Ok(back) => assert_eq!(back.flush_owed, Some(true)),
+        other => panic!("{other:?}"),
+    }
+    for (text, want) in [("true", Some(true)), ("false", Some(false))] {
+        let mut value = serde_json::to_value(BaseFile::fresh(&folder())).unwrap();
+        value["flushOwed"] = serde_json::from_str(text).unwrap();
+        match decode_base(&serde_json::to_vec(&value).unwrap(), &folder()) {
+            BaseState::Ok(back) => assert_eq!(back.flush_owed, want, "{text}"),
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+    let mut value = serde_json::to_value(BaseFile::fresh(&folder())).unwrap();
+    value["flushOwed"] = json!("yes");
+    assert!(matches!(decode_base(&serde_json::to_vec(&value).unwrap(), &folder()), BaseState::Damaged), "a member that is no boolean is damaged");
+}

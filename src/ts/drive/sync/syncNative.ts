@@ -263,6 +263,13 @@ export type StageReadReply =
  */
 export type ProbeAnswer = 'absent' | 'file' | 'folder' | 'cannot-hold'
 
+/**
+ * What `pull_flush` (N24) answers per entry: `flushed` (the file's data, or every file and folder of the tree, and every folder
+ * from its parent up to the app data root are synced), `absent` (nothing is at the key; nothing was synced) or `failed`. Only
+ * `flushed` lets a commit write follow; `absent` and `failed` are both a flush that did not happen.
+ */
+export type FlushAnswer = 'flushed' | 'absent' | 'failed'
+
 /** The free bytes of the two file systems a pull writes to; `null` for one that cannot be read. */
 export interface PullFree {
     readonly appDir: number | null
@@ -330,6 +337,11 @@ export interface SyncSessionNative {
     pullItemFailed(token: number, item: PullItem): Promise<void>
     /** N21: the landed pull becomes the base; `table` is the new base's table bytes. */
     pullAdvance(token: number, table: Uint8Array): Promise<void>
+    /**
+     * N24: one answer per key in request order, split at the request caps. A key is a file under `assets/`, `inlays/m-`,
+     * `inlays/b-` or `derived/chromemory-vectors/`, or exactly the tree `derived/chromemory-vectors/`. Writes no record.
+     */
+    pullFlush(token: number, keys: readonly string[]): Promise<FlushAnswer[]>
 }
 
 // ---------------------------------------------------------------- wire codecs
@@ -654,6 +666,16 @@ export function decodeProbe(bytes: Uint8Array, count: number): ProbeAnswer[] {
     return Array.from(bytes, byte => PROBE_ANSWERS[byte] ?? internal())
 }
 
+const FLUSH_ANSWERS: readonly FlushAnswer[] = ['flushed', 'absent', 'failed']
+
+/** One byte per key in request order: 0 flushed, 1 absent, 2 failed. A reply of another length or with another byte is `internal`, never a flush. */
+export function decodeFlush(bytes: Uint8Array, count: number): FlushAnswer[] {
+    if (bytes.length !== count) {
+        internal()
+    }
+    return Array.from(bytes, byte => FLUSH_ANSWERS[byte] ?? internal())
+}
+
 /** A free-space member that is a safe non-negative integer; anything else is unknown. */
 function freeOf(value: unknown): number | null {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
@@ -690,7 +712,7 @@ async function inOidBatches<T>(oids: readonly Uint8Array[], send: (batch: readon
 }
 
 /** Splits `keys` into requests within `PROBE_MAX_KEYS` keys and `PROBE_BODY_CAP` bytes, keeping order. A key over `KEY_CAP` is what Rust refuses `bad-request`. */
-function probeBatches(keys: readonly string[]): string[][] {
+export function probeBatches(keys: readonly string[]): string[][] {
     const batches: string[][] = []
     let current: string[] = []
     let size = 0
@@ -792,6 +814,20 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     pullSideStarted: (token, id) => rawVoid('sync_folder_pull_side_started', token, encodePullSide(id)),
     pullItemFailed: (token, item) => rawVoid('sync_folder_pull_item_failed', token, encodePullItem(item)),
     pullAdvance: (token, table) => rawVoid('sync_folder_pull_advance', token, table),
+    pullFlush: async (token, keys) => {
+        const out: FlushAnswer[] = []
+        for (const batch of probeBatches(keys)) {
+            let reply: Uint8Array
+            try {
+                reply = await raw('sync_folder_pull_flush', token, encodeProbeKeys(batch))
+            } catch (error) {
+                // No key the pull builds draws a bad request (N24), so one is the page's own fault.
+                throw error instanceof SyncNativeError && error.code === 'bad-request' ? new SyncNativeError('internal') : error
+            }
+            out.push(...decodeFlush(reply, batch.length))
+        }
+        return out
+    },
     pullFree: async token => pullFreeOf(await command(() => invoke<unknown>('sync_folder_pull_free', { token }))),
     pullProbeKeys: async (token, keys) => {
         const out: ProbeAnswer[] = []

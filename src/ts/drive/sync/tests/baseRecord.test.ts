@@ -169,7 +169,7 @@ describe('T1 pullBeginRefusal: one classifier for N1, driven by the same cases a
         target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: null, lineage: null, omittedList: null, ...change,
     })
     const record = (value: PendingSummary | null, verifyFailed: string[] = []): BaseRead => ({
-        kind: 'ok', table: 'none', tableBytes: new Uint8Array(0), record: { folderId: FOLDER, base: null, pending: value, verifyFailed },
+        kind: 'ok', table: 'none', tableBytes: new Uint8Array(0), record: { folderId: FOLDER, base: null, pending: value, verifyFailed, flushOwed: false },
     })
     const quiet = { newer: false, rootIds }
 
@@ -255,6 +255,46 @@ describe('S4b-LENIENT (page half): the members a committing pull adds to the pen
             expect(read(change), JSON.stringify(change).slice(0, 40)).toEqual({ kind: 'damaged' })
         }
         expect(pendingOf(read({ lineage: Array.from({ length: 256 }, () => snap('a')) }))?.lineage).toHaveLength(256)
+    })
+
+    const owed = (value: unknown, drop = false): BaseRead => {
+        const summary: Record<string, unknown> = { v: 1, folderId: FOLDER, base: null, pending: null, verifyFailed: [], table: 'none', flushOwed: value }
+        if (drop) {
+            delete summary.flushOwed
+        }
+        return baseReadOf({ status: 'ok', table: new Uint8Array(0), summary })
+    }
+    const flushOwedOf = (value: BaseRead): boolean | null => (value.kind === 'ok' ? value.record.flushOwed : null)
+
+    test('flushOwed absent is false, true is true and false (written by no build) is false (S4b-LENIENT flushOwed arms)', () => {
+        expect(flushOwedOf(owed(undefined, true))).toBe(false)
+        expect(flushOwedOf(owed(true))).toBe(true)
+        expect(flushOwedOf(owed(false))).toBe(false)
+    })
+
+    test('a flushOwed that is not a boolean makes the record damaged and kept, never read as owed or as not owed', () => {
+        for (const bad of ['yes', 1, 0, null, {}, []]) {
+            expect(owed(bad), JSON.stringify(bad)).toEqual({ kind: 'damaged' })
+        }
+    })
+
+    test('the page reads flushOwed from the fake as Rust shows it: set by pullDrop, cleared by pullAdvance, kept by a fresh pull and the commit commands', async () => {
+        const { native, token } = await opened()
+        const owedNow = async (): Promise<boolean | null> => flushOwedOf(await readBase(native, token))
+        native.ensureRecord()
+        expect(await owedNow()).toBe(false)
+        await native.pullBegin(token, pullBody())
+        expect(await owedNow()).toBe(false)
+        await native.pullDrop(token)
+        expect(await owedNow()).toBe(true)
+        await native.pullBegin(token, pullBody())
+        await native.pullAddReplacing(token, { ref: 'assets/a.png', kind: 'asset', preOid: null, targetOid: 'tgt' })
+        expect(await owedNow()).toBe(true)
+        await native.pullCommitting(token, { baseState: 'st-new', lineage: [], omittedList: null })
+        await native.pullLanded(token)
+        expect(await owedNow()).toBe(true)
+        await native.pullAdvance(token, Uint8Array.of(1))
+        expect(await owedNow()).toBe(false)
     })
 
     test('a push pending reads with no pull member, in the S3b form it was always written in (push records byte-identical)', () => {

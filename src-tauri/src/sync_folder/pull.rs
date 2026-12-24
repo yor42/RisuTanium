@@ -10,6 +10,8 @@
 //!   `pull_advance` move the pending pull through its commit (#410 S4b): each is at most one durable
 //!   record write after the same stale-record stop (`pull_landed` on a pull already landed writes
 //!   nothing), and `pull_advance` makes the table file durable first.
+//! - `pull_flush` (#410 S4b) flushes the files and the vector tree a pull wrote, and every directory above them up to
+//!   the app data directory, and answers per key whether they are durable. It writes no record.
 //! - `stage_objects` copies verified envelopes into the stage of one snapshot and
 //!   `stage_read` answers one authenticated chunk of a staged copy.
 //! - `pull_free` answers the free bytes of the two file systems a pull writes to.
@@ -669,6 +671,205 @@ pub(crate) fn run_probe_keys(lease: &mut Lease<'_>, env: &AssetEnv<'_>, body: &[
     probe_asset_keys(env, body)
 }
 
+// ---------------------------------------------------------------- the flush of a pull's writes (S4b)
+
+/// `pull_flush` answers per entry: its data and every directory above it are flushed, nothing is at the key, or a
+/// flush did not succeed.
+pub(crate) const FLUSH_FLUSHED: u8 = 0;
+pub(crate) const FLUSH_ABSENT: u8 = 1;
+pub(crate) const FLUSH_FAILED: u8 = 2;
+
+/// The folder of the ChroMemory vectors, the one tree an entry may name (with a trailing `/`).
+const VECTOR_TREE: &str = "derived/chromemory-vectors";
+/// What a file key starts with: assets, inlay metas, inlay bodies, vector files.
+const FLUSH_PREFIXES: [&str; 4] = ["assets/", "inlays/m-", "inlays/b-", "derived/chromemory-vectors/"];
+
+/// One request entry: a file by its key, or the whole vector tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FlushKey {
+    File(String),
+    Tree,
+}
+
+/// One flush of a plan; a directory key is relative to the app data directory, which is `""`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SyncStep {
+    File(String),
+    Dir(String),
+}
+
+/// What a vector tree holds, as keys: its directories (the tree itself and `derived` when they exist) and its files.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TreeWorld {
+    pub(crate) dirs: Vec<String>,
+    pub(crate) files: Vec<String>,
+}
+
+/// `key`'s directories from its parent up to and including the app data directory.
+fn ancestor_steps(key: &str) -> Vec<SyncStep> {
+    let mut steps = Vec::new();
+    let mut at = key;
+    while let Some(cut) = at.rfind('/') {
+        at = &at[..cut];
+        steps.push(SyncStep::Dir(at.to_owned()));
+    }
+    steps.push(SyncStep::Dir(String::new()));
+    steps
+}
+
+/// The flushes that make the vector tree durable: every file, every folder deepest first, the tree itself, `derived` and
+/// the app data directory. A tree that is not there is durable once the nearest folder above it that is there is.
+fn tree_steps(world: &TreeWorld) -> Vec<SyncStep> {
+    let there = |key: &str| world.dirs.iter().any(|dir| dir == key);
+    let mut steps = Vec::new();
+    if !there(VECTOR_TREE) {
+        if there("derived") {
+            steps.push(SyncStep::Dir("derived".to_owned()));
+        }
+        steps.push(SyncStep::Dir(String::new()));
+        return steps;
+    }
+    let mut files: Vec<&String> = world.files.iter().collect();
+    files.sort();
+    steps.extend(files.into_iter().map(|key| SyncStep::File(key.clone())));
+    let mut inner: Vec<&String> = world.dirs.iter().filter(|dir| dir.strip_prefix(VECTOR_TREE).is_some_and(|rest| rest.starts_with('/'))).collect();
+    inner.sort_by(|a, b| b.matches('/').count().cmp(&a.matches('/').count()).then_with(|| a.cmp(b)));
+    steps.extend(inner.into_iter().map(|key| SyncStep::Dir(key.clone())));
+    steps.push(SyncStep::Dir(VECTOR_TREE.to_owned()));
+    steps.extend(ancestor_steps(VECTOR_TREE));
+    steps
+}
+
+/// The flushes of each entry, in the order they are made: a file, then its directories up to the app data directory; a
+/// tree as `tree_steps` says. A directory a call syncs for one entry is not synced again for the next.
+pub(crate) fn flush_plan(entries: &[FlushKey], world: &TreeWorld) -> Vec<Vec<SyncStep>> {
+    entries
+        .iter()
+        .map(|entry| match entry {
+            FlushKey::File(key) => std::iter::once(SyncStep::File(key.clone())).chain(ancestor_steps(key)).collect(),
+            FlushKey::Tree => tree_steps(world),
+        })
+        .collect()
+}
+
+fn key_path(base: &Path, key: &str) -> PathBuf {
+    key.split('/').filter(|segment| !segment.is_empty()).fold(base.to_path_buf(), |path, segment| path.join(segment))
+}
+
+/// What a request entry names, after the key rules: the vector tree, or a file key and the path it resolves to.
+fn flush_entry(env: &AssetEnv<'_>, key: &str) -> Result<(FlushKey, Option<PathBuf>), SessionCode> {
+    if key.strip_suffix('/') == Some(VECTOR_TREE) {
+        return Ok((FlushKey::Tree, None));
+    }
+    if key.contains('\\') || !FLUSH_PREFIXES.iter().any(|prefix| key.starts_with(prefix)) {
+        return Err(SessionCode::BadRequest);
+    }
+    let path = if key.starts_with("assets/") { asset_path(env, key) } else { crate::chunked_io::resolve_addressable(env.base, key).ok() };
+    Ok((FlushKey::File(key.to_owned()), Some(path.ok_or(SessionCode::BadRequest)?)))
+}
+
+fn flush_entries(env: &AssetEnv<'_>, body: &[u8]) -> Result<Vec<(FlushKey, Option<PathBuf>)>, SessionCode> {
+    parse_probe_keys(body)?.into_iter().map(|key| flush_entry(env, key)).collect()
+}
+
+fn is_absent(kind: io::ErrorKind) -> bool {
+    matches!(kind, io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+}
+
+/// The vector tree as it is on disk. Links are listed nowhere: they are neither followed nor synced. A tree that is not a
+/// folder, or any entry that cannot be read, is an error.
+fn list_tree(base: &Path) -> io::Result<TreeWorld> {
+    fn walk(dir: &Path, key: &str, world: &mut TreeWorld) -> io::Result<()> {
+        world.dirs.push(key.to_owned());
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name().into_string().map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+            let child = format!("{key}/{name}");
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                walk(&entry.path(), &child, world)?;
+            } else if kind.is_file() {
+                world.files.push(child);
+            }
+        }
+        Ok(())
+    }
+    let mut world = TreeWorld::default();
+    match fs::symlink_metadata(base.join("derived")) {
+        Ok(_) => world.dirs.push("derived".to_owned()),
+        Err(e) if is_absent(e.kind()) => return Ok(world),
+        Err(e) => return Err(e),
+    }
+    let root = key_path(base, VECTOR_TREE);
+    match fs::symlink_metadata(&root) {
+        Ok(meta) if meta.is_dir() => walk(&root, VECTOR_TREE, &mut world)?,
+        Ok(_) => return Err(io::Error::from(io::ErrorKind::InvalidInput)),
+        Err(e) if is_absent(e.kind()) => {}
+        Err(e) => return Err(e),
+    }
+    Ok(world)
+}
+
+/// Makes the steps of one entry; `false` at the first that fails. A directory is synced once per call and a failed one
+/// stays failed for every entry under it.
+fn run_steps<O: FileOps>(ops: &O, base: &Path, steps: &[SyncStep], done: &mut HashMap<String, bool>) -> bool {
+    steps.iter().all(|step| match step {
+        SyncStep::File(key) => ops.sync_file(&key_path(base, key)).is_ok(),
+        SyncStep::Dir(key) => *done.entry(key.clone()).or_insert_with(|| ops.sync_dir(&key_path(base, key)).is_ok()),
+    })
+}
+
+/// N24: one status per entry in request order. A file key is `absent` when nothing is at it (nothing is synced), `failed`
+/// when what is there is not a regular file; the tree is `failed` when it cannot be listed. The rest are flushed as
+/// `flush_plan` orders; an entry whose flush fails is `failed`, never `flushed`.
+fn pull_flush<O: FileOps>(ops: &O, base: &Path, entries: &[(FlushKey, Option<PathBuf>)]) -> Vec<u8> {
+    let mut replies = vec![FLUSH_FAILED; entries.len()];
+    let mut planned: Vec<FlushKey> = Vec::new();
+    let mut at: Vec<usize> = Vec::new();
+    let mut world: Option<Option<TreeWorld>> = None;
+    for (i, (key, path)) in entries.iter().enumerate() {
+        let syncable = match path {
+            Some(path) => match fs::symlink_metadata(path) {
+                Ok(meta) => meta.is_file(),
+                Err(e) if is_absent(e.kind()) => {
+                    replies[i] = FLUSH_ABSENT;
+                    false
+                }
+                Err(_) => false,
+            },
+            None => world.get_or_insert_with(|| list_tree(base).ok()).is_some(),
+        };
+        if syncable {
+            planned.push(key.clone());
+            at.push(i);
+        }
+    }
+    let world = world.flatten().unwrap_or_default();
+    let mut done: HashMap<String, bool> = HashMap::new();
+    for (steps, i) in flush_plan(&planned, &world).iter().zip(at) {
+        if run_steps(ops, base, steps, &mut done) {
+            replies[i] = FLUSH_FLUSHED;
+        }
+    }
+    replies
+}
+
+/// `pull_flush` (N24): the body is the probe's (per key a `u32le` byte length and the UTF-8 key); the reply is one status
+/// byte per key in request order. A key is a file under `assets/`, `inlays/m-`, `inlays/b-` or `derived/chromemory-vectors/`,
+/// or exactly `derived/chromemory-vectors/` for the whole tree. A body over `PROBE_BODY_CAP`, more than `MAX_REQUEST_OIDS`
+/// keys, a key over `KEY_CAP` or not UTF-8, any other key and a key the addressable or asset rules refuse are `bad-request`
+/// before anything is flushed; a record or view that stops comes next, then no pull pending (any phase) is `order`. Writes no
+/// record.
+pub(crate) fn run_pull_flush<O: FileOps>(lease: &mut Lease<'_>, ops: &O, env: &AssetEnv<'_>, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
+    lease.checkpoint()?;
+    let entries = flush_entries(env, body)?;
+    let pulling = stop_stale(lease, ops)?.is_some_and(|file| file.pending.is_some_and(|pending| pending.kind == "pull"));
+    if !pulling {
+        return Err(SessionCode::Order);
+    }
+    Ok(pull_flush(ops, env.base, &entries))
+}
+
 // ---------------------------------------------------------------- commands
 
 fn gate() -> Result<(), String> {
@@ -893,6 +1094,27 @@ pub(crate) async fn sync_folder_pull_free(app: AppHandle, token: u64) -> Result<
     })
     .await
     .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Flushes the files, folders and vector tree a pull wrote, and answers per key whether they are durable.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_flush(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let base = app.path().app_data_dir().map_err(|_| SessionCode::Io)?;
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        let env = AssetEnv { base: &base, open: &super::push::open_asset_file, windows: cfg!(windows) };
+        run_pull_flush(&mut lease, &crate::durable_write::RealOps, &env, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map(tauri::ipc::Response::new)
     .map_err(failed)
 }
 

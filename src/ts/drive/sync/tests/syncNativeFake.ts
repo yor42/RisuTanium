@@ -1,6 +1,6 @@
-import { toBase64, SyncNativeError, HELD_OWNER, PUT_CHANGED, PUT_INTERNAL, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_UNREADABLE } from '../syncNative'
+import { toBase64, KEY_CAP, SyncNativeError, HELD_OWNER, PUT_CHANGED, PUT_INTERNAL, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_UNREADABLE } from '../syncNative'
 import type {
-    AssetPutResult, AssetReq, BaseReadReply, HashResult, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer,
+    AssetPutResult, AssetReq, BaseReadReply, FlushAnswer, HashResult, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer,
     PruneReply, PullBeginBody, PullCommitting, PullFree, PullItem, PullPre, PullReplacing, PullTarget, PutResult, RecoverReply, SlotsListReply, StageReadReply, StageReply, SyncNative,
     SyncSessionNative, ViewReply,
 } from '../syncNative'
@@ -8,6 +8,7 @@ import { pullBeginRefusal, type BaseRead, type PendingSummary } from '../baseRec
 import { classifySlot } from '../syncKeys'
 import { id32FromText, id32ToText, isId26, oidOf } from '../objectIds'
 import { sha256 } from '@noble/hashes/sha2.js'
+import { VECTORS_KEY_PREFIX } from '../../rtb/sideStoreConfig'
 import type { RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
 import { classifyRoot, type RootBody } from '../snapshotRoot'
 import type { Kdf } from '../../rtb/sealed/kdf'
@@ -89,6 +90,8 @@ export interface FakeRecord {
     base: FakeBase | null
     pending: FakePending | null
     verifyFailed: string[]
+    /** A dropped pull run left writes unflushed (N5 sets it, N21 clears it); absent for a record that never owed. */
+    flushOwed?: boolean
 }
 
 export interface FakeRoot {
@@ -145,6 +148,9 @@ export class FolderModel {
     private readonly folderKeys = new Set<string>()
     private readonly unholdable = new Set<string>()
     private readonly writers = new Map<string, string>()
+    /** Power-loss model: files whose data a sync made durable, and entries (files and folders) whose directory entry a sync of their folder made durable. */
+    private readonly durableData = new Set<string>()
+    private readonly durableEntries = new Set<string>()
 
     private folderOf(key: string): string {
         const at = key.lastIndexOf('/')
@@ -179,11 +185,20 @@ export class FolderModel {
         return true
     }
 
+    /** A new or rewritten file: its data and, if it is a new name, its entry are not durable yet. */
+    private changed(key: string, entry: boolean): void {
+        this.durableData.delete(key)
+        if (entry) {
+            this.durableEntries.delete(key)
+        }
+    }
+
     /** A whole key written; false when the write fails. */
     write(key: string): boolean {
         if (!this.makeFolders(key) || this.folderKeys.has(key)) {
             return false
         }
+        this.changed(key, !this.fileKeys.has(key))
         this.fileKeys.add(key)
         return true
     }
@@ -208,12 +223,14 @@ export class FolderModel {
         if (folder === undefined || this.folderOf(finalKey) !== folder || this.folderKeys.has(finalKey)) {
             return false
         }
+        this.changed(finalKey, !this.fileKeys.has(finalKey))
         this.fileKeys.add(finalKey)
         return true
     }
 
     remove(key: string): boolean {
         this.fileKeys.delete(key)
+        this.changed(key, true)
         return true
     }
 
@@ -233,6 +250,95 @@ export class FolderModel {
     listed(): string[] {
         return [...this.fileKeys].sort()
     }
+
+    hasFile(key: string): boolean {
+        return this.fileKeys.has(key)
+    }
+
+    hasFolder(key: string): boolean {
+        return this.folderKeys.has(key)
+    }
+
+    /** A folder with nothing in it, made with every folder above it (a created or emptied folder of the vector tree). */
+    makeDir(key: string): void {
+        this.makeFolders(`${key}/x`)
+    }
+
+    /** The vector tree as the flush plan sees it: `derived` and the tree's folders, and the tree's files. */
+    treeWorld(): TreeWorld {
+        const inTree = (key: string): boolean => key.startsWith(VECTORS_KEY_PREFIX)
+        return {
+            dirs: [...this.folderKeys].filter(key => key === 'derived' || key === TREE_KEY || inTree(key)).sort(),
+            files: [...this.fileKeys].filter(inTree).sort(),
+        }
+    }
+
+    syncFile(key: string): void {
+        this.durableData.add(key)
+    }
+
+    /** Every entry now in the folder `key` (`''` is the app data root) is durable. */
+    syncDir(key: string): void {
+        for (const entry of [...this.fileKeys, ...this.folderKeys]) {
+            if (this.folderOf(entry) === key && entry !== '') {
+                this.durableEntries.add(entry)
+            }
+        }
+    }
+
+    /** The files a power cut would take: data not synced, or an entry of its own or of a folder above it not made durable. */
+    lost(): string[] {
+        return [...this.fileKeys].filter(key => {
+            if (!this.durableData.has(key)) {
+                return true
+            }
+            const parts = key.split('/')
+            return parts.some((_, i) => !this.durableEntries.has(parts.slice(0, i + 1).join('/')))
+        }).sort()
+    }
+}
+
+/** The one tree an N24 entry may name, without its trailing slash. */
+const TREE_KEY = VECTORS_KEY_PREFIX.slice(0, -1)
+
+/** What the flush plan reads of this PC's vector tree: the folders (`derived` and the tree's own) and the tree's files, as keys. */
+export interface TreeWorld {
+    readonly dirs: readonly string[]
+    readonly files: readonly string[]
+}
+
+/** `key`'s folders from its parent up to and including the app data root (`''`). */
+function ancestorDirs(key: string): string[] {
+    const out: string[] = []
+    for (let at = key.lastIndexOf('/'); at >= 0; at = key.lastIndexOf('/', at - 1)) {
+        out.push(key.slice(0, at))
+        if (at === 0) {
+            break
+        }
+    }
+    out.push('')
+    return out
+}
+
+/**
+ * Rust's `flush_plan` (pull.rs), one list of steps per entry, `f:<key>` for a file sync and `d:<key>` for a folder sync: a file
+ * key, then its folders up to the root; the tree entry (a key that is the vector prefix) its files sorted, its inner folders
+ * deepest first, the tree, `derived` and the root; an absent tree `derived` (when there) and the root. Bound to
+ * `rust.s4b.flushPlan`, so the fake's power-loss model cannot drift from Rust's.
+ */
+export function flushPlanOf(entries: readonly string[], world: TreeWorld): string[][] {
+    const there = (key: string): boolean => world.dirs.includes(key)
+    return entries.map(entry => {
+        if (entry !== VECTORS_KEY_PREFIX) {
+            return [`f:${entry}`, ...ancestorDirs(entry).map(dir => `d:${dir}`)]
+        }
+        if (!there(TREE_KEY)) {
+            return there('derived') ? ['d:derived', 'd:'] : ['d:']
+        }
+        const depth = (key: string): number => key.split('/').length
+        const inner = world.dirs.filter(dir => dir.startsWith(VECTORS_KEY_PREFIX)).sort((a, b) => depth(b) - depth(a) || (a < b ? -1 : a > b ? 1 : 0))
+        return [...[...world.files].sort().map(key => `f:${key}`), ...inner.map(dir => `d:${dir}`), `d:${TREE_KEY}`, 'd:derived', 'd:']
+    })
 }
 
 /** The codes `failAt` may inject, per command: the codes that command's seam line lists, and the session codes every command can answer. */
@@ -252,6 +358,7 @@ const FAILABLE: Readonly<Record<string, readonly string[]>> = {
     pullAdvance: ['io', 'internal'],
     pullFree: ['io'],
     pullProbeKeys: ['io', 'bad-request'],
+    pullFlush: ['io', 'bad-request'],
     readObjects: ['io'],
 }
 
@@ -322,6 +429,10 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     freeBytes: PullFree = { appDir: null, stage: null }
     /** This PC's app data folder, which `pullProbeKeys` answers from (N12). */
     readonly folders = new FolderModel()
+    /** Every sync `pullFlush` made, in order (`f:<key>` / `d:<key>`): a folder once per call. */
+    readonly flushLog: string[] = []
+    /** Steps (`f:<key>` / `d:<key>`) whose sync fails: the entry is `failed` and so is every later one under that folder. */
+    readonly failSyncs = new Set<string>()
     private readonly failures = new Map<string, string>()
     overlapped = false
     private inFlight = 0
@@ -573,7 +684,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             if (this.record === null) {
                 return { status: 'missing', summary: null, table: new Uint8Array(0) }
             }
-            const { base, pending, verifyFailed } = this.record
+            const { base, pending, verifyFailed, flushOwed } = this.record
             let table: 'none' | 'ok' | 'missing' | 'damaged' = 'none'
             let bytes = new Uint8Array(0)
             if (base !== null) {
@@ -610,6 +721,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                         } : {}),
                     },
                     verifyFailed,
+                    ...(flushOwed === undefined ? {} : { flushOwed }),
                     table,
                 },
                 table: bytes,
@@ -687,7 +799,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         if (this.record === null) {
             return { kind: 'missing' }
         }
-        const { base, pending, verifyFailed } = this.record
+        const { base, pending, verifyFailed, flushOwed } = this.record
         const summary: PendingSummary | null = pending === null ? null : {
             kind: pending.kind, snapId: pending.snapId, packs: pending.packs, startedAt: 1, choice: pending.choice,
             tableGen: pending.tableGen, tableCheck: pending.tableCheck, baseState: pending.baseState,
@@ -695,7 +807,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? null,
             lineage: pending.lineage ?? null, omittedList: pending.omittedList ?? null,
         }
-        return { kind: 'ok', record: { folderId: this.folderId, base, pending: summary, verifyFailed }, table: 'none', tableBytes: new Uint8Array(0) }
+        return { kind: 'ok', record: { folderId: this.folderId, base, pending: summary, verifyFailed, flushOwed: flushOwed === true }, table: 'none', tableBytes: new Uint8Array(0) }
     }
 
     pullBegin(token: number, body: PullBeginBody): Promise<{ packs: number }> {
@@ -737,7 +849,9 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             if (pending.committing === true) {
                 this.order()
             }
-            this.ensureRecord().pending = null
+            const record = this.ensureRecord()
+            record.pending = null
+            record.flushOwed = true
             this.stageDirs.delete(pending.snapId)
         }, token)
     }
@@ -849,6 +963,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 tableGen: gen, tableCheck: checkOf(table),
             }
             record.pending = null
+            delete record.flushOwed
             this.stageDirs.delete(pending.snapId)
             if (oldGen !== undefined && oldGen !== gen) {
                 this.tables.delete(oldGen)
@@ -937,6 +1052,54 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     pullProbeKeys(token: number, keys: readonly string[]): Promise<ProbeAnswer[]> {
         return this.call('pullProbeKeys', () => keys.map(key => this.folders.probe(key)), token)
+    }
+
+    /**
+     * N24: one status per key in request order. A key outside the four prefixes (or the exact vector tree), with a backslash, a
+     * `.`/`..`/empty segment or over `KEY_CAP` bytes is `bad-request` for the whole request; then the record stops and no pull
+     * pending is `order`. A file is synced, then each folder above it once per call; a failed folder fails every later entry
+     * under it. A missing key is `absent` and syncs nothing; a folder at the key is `failed`.
+     */
+    pullFlush(token: number, keys: readonly string[]): Promise<FlushAnswer[]> {
+        return this.call('pullFlush', () => {
+            const treeKey = VECTORS_KEY_PREFIX
+            for (const key of keys) {
+                const segments = key.split('/')
+                const prefixed = ['assets/', 'inlays/m-', 'inlays/b-', VECTORS_KEY_PREFIX].some(prefix => key.startsWith(prefix))
+                if (new TextEncoder().encode(key).length > KEY_CAP || (key !== treeKey && (!prefixed || key.includes('\\') || segments.some(part => part === '' || part === '.' || part === '..')))) {
+                    throw new SyncNativeError('bad-request')
+                }
+            }
+            this.pullEdit()
+            const done = new Map<string, boolean>()
+            const run = (step: string): boolean => {
+                const dir = step.startsWith('d:')
+                const known = dir ? done.get(step) : undefined
+                if (known !== undefined) {
+                    return known
+                }
+                this.flushLog.push(step)
+                const ok = !this.failSyncs.has(step)
+                if (ok) {
+                    if (dir) {
+                        this.folders.syncDir(step.slice(2))
+                    } else {
+                        this.folders.syncFile(step.slice(2))
+                    }
+                }
+                if (dir) {
+                    done.set(step, ok)
+                }
+                return ok
+            }
+            const plan = flushPlanOf(keys, this.folders.treeWorld())
+            return keys.map((key, i): FlushAnswer => {
+                if (key !== treeKey && !this.folders.hasFile(key)) {
+                    return this.folders.hasFolder(key) ? 'failed' : 'absent'
+                }
+                return plan[i].every(run) ? 'flushed' : 'failed'
+            })
+        }, token)
     }
 
     // ---- push

@@ -7,6 +7,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
@@ -19,8 +20,8 @@ use super::push::{
     run_recover, run_verify, AssetEnv, KEY_CAP,
 };
 use super::pull::{
-    free_pair, is_device_form, leaf_answer_of, link_answer_of, stage_all, probe_asset_keys, run_probe_keys, run_pull_add_replacing, run_pull_advance, run_pull_begin, run_pull_committing, run_pull_drop, run_pull_item_failed, run_pull_landed, run_pull_side_started, run_pull_uncommit, run_stage_objects, run_stage_read,
-    PullBeginReply, Step, PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT, PROBE_FILE, PROBE_FOLDER,
+    flush_plan, free_pair, is_device_form, leaf_answer_of, link_answer_of, stage_all, probe_asset_keys, run_probe_keys, run_pull_add_replacing, run_pull_advance, run_pull_begin, run_pull_committing, run_pull_drop, run_pull_flush, run_pull_item_failed, run_pull_landed, run_pull_side_started, run_pull_uncommit, run_stage_objects, run_stage_read,
+    FlushKey, PullBeginReply, Step, SyncStep, TreeWorld, FLUSH_ABSENT, FLUSH_FAILED, FLUSH_FLUSHED, PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT, PROBE_FILE, PROBE_FOLDER,
 };
 use super::session::{Lease, SessionCode};
 use super::sink::{Id26, ObjName, SyncSink, Tag8};
@@ -193,6 +194,9 @@ fn b_pushed_t_on_a(rig: &Rig) -> Vec<Id32> {
 pub(super) fn ds(n: u8) -> Rig {
     if (14..=21).contains(&n) {
         return ds_commit(n);
+    }
+    if (22..=24).contains(&n) {
+        return ds_flushowed(n);
     }
     let rig = Rig::new();
     match n {
@@ -1378,6 +1382,25 @@ fn ds_commit(n: u8) -> Rig {
     rig
 }
 
+/// The states of a dropped pull, numbered 22 to 24 in code and named DS22, DS22b and DS23 in the plan. DS22 is DS4 and
+/// `pull_drop`; DS22b is DS22, a fresh `pull_begin` and one `pull_add_replacing`; DS23 is DS22b, N16, N18 and N21.
+fn ds_flushowed(n: u8) -> Rig {
+    let rig = ds(4);
+    let mut lease = viewed(&rig);
+    run_pull_drop(&mut lease, &RealOps).expect("DS22");
+    if n >= 23 {
+        run_pull_begin(&mut lease, &RealOps, &begin_body('t'), 6).expect("a fresh pull");
+        run_pull_add_replacing(&mut lease, &RealOps, &replacing_body("assets/a.png", Some("pre-1"), "tgt-1")).expect("N4");
+    }
+    if n == 24 {
+        run_pull_committing(&mut lease, &RealOps, &committing_body("st-after", &['a', 'b'], Some("om-1"))).expect("N16");
+        run_pull_landed(&mut lease, &RealOps).expect("N18");
+        run_pull_advance(&mut lease, &RealOps, &table_bytes()).expect("N21");
+    }
+    drop(lease);
+    rig
+}
+
 fn record_json(rig: &Rig) -> Value {
     serde_json::from_slice(&fs::read(rig.base_path()).unwrap()).unwrap()
 }
@@ -1829,4 +1852,435 @@ fn s4b_lenient_a_record_cut_short_and_a_hand_made_side_started_true_stay_base_da
         drop(lease);
         assert_eq!(untouched(&rig), before, "DS{n}: kept");
     }
+}
+
+// ---------------------------------------------------------------- S4b-FLUSH-* (N24, the Rust half)
+
+/// `FileOps` for N24: every flush is logged as `f:<key>` or `d:<key>` (the app data root is `d:`), really done, and the
+/// ones named in `fail` are refused instead.
+struct FlushOps {
+    base: PathBuf,
+    log: Mutex<Vec<String>>,
+    fail: Vec<String>,
+}
+
+impl FlushOps {
+    fn new(base: &Path) -> FlushOps {
+        FlushOps::failing(base, &[])
+    }
+
+    fn failing(base: &Path, fail: &[&str]) -> FlushOps {
+        FlushOps { base: base.to_path_buf(), log: Mutex::new(Vec::new()), fail: fail.iter().map(|event| (*event).to_owned()).collect() }
+    }
+
+    fn log(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+
+    fn step(&self, tag: char, path: &Path) -> io::Result<()> {
+        let rel: Vec<String> = path.strip_prefix(&self.base).expect("under the app data").components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        let event = format!("{tag}:{}", rel.join("/"));
+        self.log.lock().unwrap().push(event.clone());
+        if self.fail.contains(&event) {
+            return Err(io::Error::new(io::ErrorKind::Other, "refused"));
+        }
+        if tag == 'f' {
+            RealOps.sync_file(path)
+        } else {
+            RealOps.sync_dir(path)
+        }
+    }
+}
+
+impl FileOps for FlushOps {
+    fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+        RealOps.create_synced(temp, bytes)
+    }
+    fn create_empty(&self, temp: &Path) -> io::Result<()> {
+        RealOps.create_empty(temp)
+    }
+    fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+        RealOps.append(temp, offset, bytes)
+    }
+    fn sync_file(&self, path: &Path) -> io::Result<()> {
+        self.step('f', path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        RealOps.rename(from, to)
+    }
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        self.step('d', dir)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        RealOps.remove(path)
+    }
+    fn sleep_ms(&self, _ms: u64) {}
+    fn temp_name(&self) -> String {
+        RealOps.temp_name()
+    }
+}
+
+const VECTOR_TREE: &str = "derived/chromemory-vectors/";
+
+fn put_file(base: &Path, key: &str) {
+    let path = key.split('/').fold(base.to_path_buf(), |path, part| path.join(part));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, b"x").unwrap();
+}
+
+fn put_dir(base: &Path, key: &str) {
+    fs::create_dir_all(key.split('/').fold(base.to_path_buf(), |path, part| path.join(part))).unwrap();
+}
+
+fn flush_over(rig: &Rig, ops: &impl FileOps, base: &Path, keys: &[&str]) -> Result<Vec<u8>, SessionCode> {
+    let mut lease = viewed(rig);
+    run_pull_flush(&mut lease, ops, &env_of(base), &probe_body(keys))
+}
+
+fn flush_raw(rig: &Rig, ops: &impl FileOps, base: &Path, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
+    let mut lease = viewed(rig);
+    run_pull_flush(&mut lease, ops, &env_of(base), body)
+}
+
+#[test]
+fn s4bd_flush_without_a_pull_pending_in_any_phase_is_order_and_a_push_pending_too() {
+    let app = Scratch::new();
+    put_file(app.path(), "assets/a.png");
+    let key = ["assets/a.png"];
+    let adopted = Rig::new();
+    adopt_first(&adopted, 'a', 1, "st-a");
+    for (label, rig) in [("no record", ds(1)), ("a base and no pending", adopted)] {
+        let ops = FlushOps::new(app.path());
+        assert_eq!(flush_over(&rig, &ops, app.path(), &key), Err(SessionCode::Order), "{label}");
+        assert!(ops.log().is_empty(), "{label}: nothing flushed");
+    }
+    let rig = Rig::new();
+    let mut lease = viewed(&rig);
+    begin_push(&mut lease, 'c');
+    let ops = FlushOps::new(app.path());
+    assert_eq!(run_pull_flush(&mut lease, &ops, &env_of(app.path()), &probe_body(&key)), Err(SessionCode::Order), "a push pending");
+    assert!(ops.log().is_empty());
+    drop(lease);
+    for n in [4u8, 14, 16] {
+        let rig = ds(n);
+        let ops = FlushOps::new(app.path());
+        assert_eq!(flush_over(&rig, &ops, app.path(), &key), Ok(vec![FLUSH_FLUSHED]), "DS{n}: a pull pending in any phase");
+    }
+}
+
+#[test]
+fn s4bd_flush_a_newer_or_unparsable_record_stops_with_nothing_flushed() {
+    let app = Scratch::new();
+    put_file(app.path(), "assets/a.png");
+    for (n, code) in [(11u8, SessionCode::Newer), (12, SessionCode::BaseDamaged)] {
+        let rig = ds(n);
+        let ops = FlushOps::new(app.path());
+        assert_eq!(flush_over(&rig, &ops, app.path(), &["assets/a.png"]), Err(code), "DS{n}");
+        assert!(ops.log().is_empty());
+    }
+}
+
+/// Keys each under `KEY_CAP` and fewer than `MAX_REQUEST_OIDS`, so only the byte cap of the body refuses it.
+pub(super) fn over_cap_body() -> Vec<u8> {
+    let key = format!("assets/{}", "a".repeat(100));
+    let body = probe_body(&vec![key.as_str(); 40_000]);
+    assert!(body.len() > PROBE_BODY_CAP && 40_000 < MAX_REQUEST_OIDS);
+    body
+}
+
+#[test]
+fn s4bd_flush_a_body_over_the_cap_too_many_entries_a_long_or_non_utf8_key_is_bad_request_and_touches_nothing() {
+    let app = Scratch::new();
+    put_file(app.path(), "assets/a.png");
+    let rig = ds(4);
+    let valid = probe_body(&["assets/a.png"]);
+    let long_key = format!("assets/{}", "a".repeat(KEY_CAP));
+    let many = vec!["assets/a.png"; MAX_REQUEST_OIDS + 1];
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("over the body cap", over_cap_body()),
+        ("more entries than MAX_REQUEST_OIDS", [valid.clone(), probe_body(&many)].concat()),
+        ("a key over KEY_CAP", [valid.clone(), probe_body(&[long_key.as_str()])].concat()),
+        ("a key that is not UTF-8", [valid.clone(), vec![2, 0, 0, 0, 0xff, 0xfe]].concat()),
+        ("a key cut short", [valid.clone(), vec![9, 0, 0, 0, b'a']].concat()),
+        ("a length header cut short", [valid.clone(), vec![9, 0]].concat()),
+    ];
+    for (label, body) in cases {
+        let ops = FlushOps::new(app.path());
+        assert_eq!(flush_raw(&rig, &ops, app.path(), &body), Err(SessionCode::BadRequest), "{label}");
+        assert!(ops.log().is_empty(), "{label}: the valid entry before it was not flushed either");
+    }
+    let ops = FlushOps::new(app.path());
+    assert_eq!(flush_raw(&rig, &ops, app.path(), &[]), Ok(Vec::new()), "an empty request is an empty reply");
+}
+
+#[test]
+fn s4bd_flush_a_key_outside_the_four_prefixes_another_tree_or_a_non_addressable_key_is_bad_request() {
+    let app = Scratch::new();
+    put_file(app.path(), "assets/a.png");
+    let rig = ds(4);
+    let refused = [
+        "docs/x.png",
+        "inlays/x-1",
+        "inlays/m",
+        "derived/chromemory-vectors",
+        "derived/chromemory-vectorsX/f",
+        "derived/other/x",
+        "derived/other/",
+        "assets/",
+        "assets/../x",
+        "assets//x",
+        "assets/x/./y",
+        "assets/ . /x",
+        "inlays/m-1/../x",
+        "inlays/b-1//x",
+    ];
+    for key in refused {
+        let ops = FlushOps::new(app.path());
+        assert_eq!(flush_over(&rig, &ops, app.path(), &["assets/a.png", key]), Err(SessionCode::BadRequest), "{key:?}");
+        assert!(ops.log().is_empty(), "{key:?}: the valid entry before it was not flushed either");
+    }
+    let ops = FlushOps::new(app.path());
+    let reply = flush_over(&rig, &ops, app.path(), &["assets/n.png", "inlays/m-abc", "inlays/b-abc", "derived/chromemory-vectors/x.bin", VECTOR_TREE]).unwrap();
+    assert_eq!(reply, vec![FLUSH_ABSENT, FLUSH_ABSENT, FLUSH_ABSENT, FLUSH_ABSENT, FLUSH_FLUSHED], "each prefix is taken; an absent tree is durable once its parent is");
+}
+
+#[test]
+fn s4bd_flush_a_file_key_is_absent_failed_or_flushed_by_its_final_component() {
+    let app = Scratch::new();
+    let base = app.path();
+    put_file(base, "assets/f.png");
+    put_dir(base, "assets/dir");
+    let rig = ds(4);
+    let ops = FlushOps::new(base);
+    let reply = flush_over(&rig, &ops, base, &["assets/f.png", "assets/n.png", "assets/dir"]).unwrap();
+    assert_eq!(reply, vec![FLUSH_FLUSHED, FLUSH_ABSENT, FLUSH_FAILED], "a folder is not a file");
+    assert_eq!(ops.log(), ["f:assets/f.png", "d:assets", "d:"], "an absent or non-file key syncs nothing");
+    let ops = FlushOps::failing(base, &["f:assets/f.png"]);
+    assert_eq!(flush_over(&rig, &ops, base, &["assets/f.png"]).unwrap(), vec![FLUSH_FAILED], "a file that cannot be flushed");
+    assert_eq!(ops.log(), ["f:assets/f.png"], "no directory is vouched for after it");
+    if make_link(&base.join("assets/f.png"), &base.join("assets/l.png"), false) {
+        let ops = FlushOps::new(base);
+        assert_eq!(flush_over(&rig, &ops, base, &["assets/l.png"]).unwrap(), vec![FLUSH_FAILED], "a link at the key");
+        assert!(ops.log().is_empty());
+    }
+}
+
+#[test]
+fn s4bd_flush_a_file_key_syncs_its_parent_and_every_directory_above_it_once_per_call_in_order() {
+    let app = Scratch::new();
+    let base = app.path();
+    put_file(base, "assets/p/q/a.png");
+    put_file(base, "assets/p/b.png");
+    put_file(base, "inlays/m-1");
+    let rig = ds(4);
+    let ops = FlushOps::new(base);
+    assert_eq!(flush_over(&rig, &ops, base, &["assets/p/q/a.png"]).unwrap(), vec![FLUSH_FLUSHED]);
+    assert_eq!(ops.log(), ["f:assets/p/q/a.png", "d:assets/p/q", "d:assets/p", "d:assets", "d:"], "the parent, then each level up to and including the root");
+    let ops = FlushOps::new(base);
+    assert_eq!(flush_over(&rig, &ops, base, &["assets/p/q/a.png", "assets/p/b.png", "inlays/m-1"]).unwrap(), vec![FLUSH_FLUSHED; 3]);
+    assert_eq!(
+        ops.log(),
+        ["f:assets/p/q/a.png", "d:assets/p/q", "d:assets/p", "d:assets", "d:", "f:assets/p/b.png", "f:inlays/m-1", "d:inlays"],
+        "a directory already synced in the call is not synced again"
+    );
+}
+
+#[test]
+fn s4bd_flush_an_error_at_the_parent_or_any_level_above_fails_the_key_and_every_key_under_that_directory() {
+    let app = Scratch::new();
+    let base = app.path();
+    put_file(base, "assets/p/a.png");
+    put_file(base, "assets/p/b.png");
+    put_file(base, "assets/c.png");
+    let rig = ds(4);
+    let ops = FlushOps::failing(base, &["d:assets/p"]);
+    let reply = flush_over(&rig, &ops, base, &["assets/p/a.png", "assets/p/b.png", "assets/c.png"]).unwrap();
+    assert_eq!(reply, vec![FLUSH_FAILED, FLUSH_FAILED, FLUSH_FLUSHED], "the parent failed; a key elsewhere is unaffected");
+    assert_eq!(ops.log(), ["f:assets/p/a.png", "d:assets/p", "f:assets/p/b.png", "f:assets/c.png", "d:assets", "d:"], "the failed directory is not tried again");
+    let ops = FlushOps::failing(base, &["d:assets"]);
+    let reply = flush_over(&rig, &ops, base, &["assets/p/a.png", "assets/c.png"]).unwrap();
+    assert_eq!(reply, vec![FLUSH_FAILED, FLUSH_FAILED], "an error above the parent fails the key, and the next key under it");
+    assert_eq!(ops.log(), ["f:assets/p/a.png", "d:assets/p", "d:assets", "f:assets/c.png"]);
+    let ops = FlushOps::failing(base, &["d:"]);
+    assert_eq!(flush_over(&rig, &ops, base, &["assets/c.png"]).unwrap(), vec![FLUSH_FAILED], "the root itself");
+}
+
+/// A vector tree of three files, nested and empty folders, and where the host allows it a link inside.
+fn make_vector_tree(base: &Path) -> bool {
+    put_file(base, "derived/chromemory-vectors/a/f1.bin");
+    put_file(base, "derived/chromemory-vectors/b/c/f2.bin");
+    put_file(base, "derived/chromemory-vectors/top.bin");
+    put_dir(base, "derived/chromemory-vectors/d");
+    put_file(base, "outside/o.bin");
+    make_link(&base.join("outside"), &base.join("derived/chromemory-vectors/lnk"), true)
+}
+
+const TREE_LOG: [&str; 10] = [
+    "f:derived/chromemory-vectors/a/f1.bin",
+    "f:derived/chromemory-vectors/b/c/f2.bin",
+    "f:derived/chromemory-vectors/top.bin",
+    "d:derived/chromemory-vectors/b/c",
+    "d:derived/chromemory-vectors/a",
+    "d:derived/chromemory-vectors/b",
+    "d:derived/chromemory-vectors/d",
+    "d:derived/chromemory-vectors",
+    "d:derived",
+    "d:",
+];
+
+#[test]
+fn s4bd_flush_a_tree_syncs_every_file_every_folder_bottom_up_then_the_root_and_never_follows_a_link() {
+    let app = Scratch::new();
+    let base = app.path();
+    let linked = make_vector_tree(base);
+    let rig = ds(4);
+    let ops = FlushOps::new(base);
+    assert_eq!(flush_over(&rig, &ops, base, &[VECTOR_TREE]).unwrap(), vec![FLUSH_FLUSHED]);
+    assert_eq!(ops.log(), TREE_LOG, "{}", if linked { "a link inside is neither followed nor synced" } else { "no link on this host" });
+}
+
+#[test]
+fn s4bd_flush_a_tree_with_an_inner_error_or_a_root_that_is_no_folder_fails() {
+    let app = Scratch::new();
+    let base = app.path();
+    make_vector_tree(base);
+    let rig = ds(4);
+    for event in ["f:derived/chromemory-vectors/b/c/f2.bin", "d:derived/chromemory-vectors/a", "d:derived/chromemory-vectors/b/c", "d:derived/chromemory-vectors", "d:derived", "d:"] {
+        let ops = FlushOps::failing(base, &[event]);
+        assert_eq!(flush_over(&rig, &ops, base, &[VECTOR_TREE, "assets/n.png"]).unwrap(), vec![FLUSH_FAILED, FLUSH_ABSENT], "{event}");
+    }
+    let flat = Scratch::new();
+    put_file(flat.path(), "derived/chromemory-vectors");
+    let ops = FlushOps::new(flat.path());
+    assert_eq!(flush_over(&rig, &ops, flat.path(), &[VECTOR_TREE]).unwrap(), vec![FLUSH_FAILED], "a file where the tree is");
+}
+
+#[test]
+fn s4bd_flush_an_absent_tree_syncs_its_nearest_existing_ancestor_and_every_directory_above() {
+    let rig = ds(4);
+    let with_derived = Scratch::new();
+    put_dir(with_derived.path(), "derived");
+    let ops = FlushOps::new(with_derived.path());
+    assert_eq!(flush_over(&rig, &ops, with_derived.path(), &[VECTOR_TREE]).unwrap(), vec![FLUSH_FLUSHED]);
+    assert_eq!(ops.log(), ["d:derived", "d:"], "a removed tree is durable once its parent is");
+    let bare = Scratch::new();
+    let ops = FlushOps::new(bare.path());
+    assert_eq!(flush_over(&rig, &ops, bare.path(), &[VECTOR_TREE]).unwrap(), vec![FLUSH_FLUSHED]);
+    assert_eq!(ops.log(), ["d:"]);
+    let ops = FlushOps::failing(with_derived.path(), &["d:derived"]);
+    assert_eq!(flush_over(&rig, &ops, with_derived.path(), &[VECTOR_TREE]).unwrap(), vec![FLUSH_FAILED], "the ancestor that could not be synced");
+}
+
+#[test]
+fn s4bd_flush_answers_in_request_order_and_writes_no_record() {
+    let app = Scratch::new();
+    let base = app.path();
+    put_file(base, "assets/f.png");
+    put_dir(base, "assets/dir");
+    let rig = ds(4);
+    let before = untouched(&rig);
+    let ops = FlushOps::new(base);
+    let reply = flush_over(&rig, &ops, base, &["assets/n.png", "assets/f.png", "assets/dir", VECTOR_TREE, "assets/n.png"]).unwrap();
+    assert_eq!(reply, vec![FLUSH_ABSENT, FLUSH_FLUSHED, FLUSH_FAILED, FLUSH_FLUSHED, FLUSH_ABSENT]);
+    assert_eq!(untouched(&rig), before, "no record write, no stage change");
+    assert_eq!([FLUSH_FLUSHED, FLUSH_ABSENT, FLUSH_FAILED], [0, 1, 2], "the byte values the page decodes");
+}
+
+#[test]
+fn s4bd_flush_plan_orders_a_file_then_its_directories_up_to_the_root_for_each_entry() {
+    let world = TreeWorld::default();
+    let entries = [FlushKey::File("assets/p/q/a.png".into()), FlushKey::File("inlays/m-1".into())];
+    let file = |key: &str| SyncStep::File(key.to_owned());
+    let dir = |key: &str| SyncStep::Dir(key.to_owned());
+    assert_eq!(
+        flush_plan(&entries, &world),
+        vec![vec![file("assets/p/q/a.png"), dir("assets/p/q"), dir("assets/p"), dir("assets"), dir("")], vec![file("inlays/m-1"), dir("inlays"), dir("")]]
+    );
+}
+
+#[test]
+fn s4bd_flush_plan_orders_a_tree_files_then_folders_deepest_first_then_the_root_and_its_ancestors() {
+    let key = |name: &str| format!("derived/chromemory-vectors/{name}");
+    let world = TreeWorld {
+        dirs: vec!["derived".into(), "derived/chromemory-vectors".into(), key("d"), key("a"), key("b/c"), key("b")],
+        files: vec![key("top.bin"), key("b/c/f2.bin"), key("a/f1.bin")],
+    };
+    let plan = flush_plan(&[FlushKey::Tree], &world);
+    let events: Vec<String> = plan[0].iter().map(|step| match step { SyncStep::File(key) => format!("f:{key}"), SyncStep::Dir(key) => format!("d:{key}") }).collect();
+    assert_eq!(events, TREE_LOG, "files by name, folders by depth then name, the tree root, derived, the app data root");
+    let bare = flush_plan(&[FlushKey::Tree], &TreeWorld { dirs: vec!["derived".into()], files: Vec::new() });
+    assert_eq!(bare, vec![vec![SyncStep::Dir("derived".into()), SyncStep::Dir(String::new())]], "an absent tree: the nearest existing ancestor and above");
+    assert_eq!(flush_plan(&[FlushKey::Tree], &TreeWorld::default()), vec![vec![SyncStep::Dir(String::new())]]);
+}
+
+// ---------------------------------------------------------------- S4b-FLUSHOWED-R (the command half)
+
+fn owed(rig: &Rig) -> Option<bool> {
+    record(rig).flush_owed
+}
+
+#[test]
+fn s4bd_flushowed_pull_drop_writes_it_and_a_fresh_pull_and_every_commit_command_keep_it_until_the_advance() {
+    let rig = ds(4);
+    assert_eq!(owed(&rig), None);
+    let mut lease = viewed(&rig);
+    run_pull_drop(&mut lease, &RealOps).expect("DS22");
+    drop(lease);
+    assert_eq!(owed(&rig), Some(true), "DS22: set in the drop's one record write");
+    let mut lease = viewed(&rig);
+    run_pull_begin(&mut lease, &RealOps, &begin_body('t'), 6).expect("a fresh pull");
+    drop(lease);
+    assert_eq!(owed(&rig), Some(true), "pull_begin keeps it");
+    let mut lease = viewed(&rig);
+    run_pull_add_replacing(&mut lease, &RealOps, &replacing_body("assets/a.png", Some("pre-1"), "tgt-1")).expect("N4");
+    drop(lease);
+    assert_eq!(owed(&rig), Some(true), "DS22b: pull_add_replacing keeps it");
+    let steps: Vec<(&str, Box<dyn Fn(&mut Lease<'_>) -> Result<(), SessionCode>>)> = vec![
+        ("N16", Box::new(|l| run_pull_committing(l, &RealOps, &committing_body("st-after", &['a', 'b'], Some("om-1"))))),
+        ("N17", Box::new(|l| run_pull_uncommit(l, &RealOps))),
+        ("N16 again", Box::new(|l| run_pull_committing(l, &RealOps, &committing_body("st-after", &['a', 'b'], Some("om-1"))))),
+        ("N18", Box::new(|l| run_pull_landed(l, &RealOps))),
+        ("N19", Box::new(|l| run_pull_side_started(l, &RealOps, &side_body("side.iris")))),
+        ("N20", Box::new(|l| run_pull_item_failed(l, &RealOps, &failed_body("asset", "assets/a.png")))),
+    ];
+    for (name, step) in steps {
+        let mut lease = viewed(&rig);
+        step(&mut lease).unwrap_or_else(|code| panic!("{name}: {code:?}"));
+        drop(lease);
+        assert_eq!(owed(&rig), Some(true), "{name} keeps it");
+    }
+    let mut lease = viewed(&rig);
+    run_pull_advance(&mut lease, &RealOps, &table_bytes()).expect("N21");
+    drop(lease);
+    assert_eq!(owed(&rig), None, "DS23: the advance clears it in its one record write");
+    assert!(record(&rig).pending.is_none() && record(&rig).base.is_some());
+}
+
+#[test]
+fn s4bd_flushowed_the_decision_states_of_a_dropped_pull_hold_it_until_the_advance() {
+    assert_eq!(owed(&ds(22)), Some(true), "DS22");
+    assert_eq!(owed(&ds(23)), Some(true), "DS22b: a fresh pull and a replacing entry keep it");
+    assert!(record(&ds(23)).pending.is_some());
+    assert_eq!(owed(&ds(24)), None, "DS23");
+    assert_eq!(owed(&ds(4)), None);
+}
+
+#[test]
+fn s4bd_flushowed_a_push_after_a_drop_keeps_it_and_a_push_record_that_never_owed_has_no_member() {
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    let mut file = record(&rig);
+    file.flush_owed = Some(true);
+    rig.base_store().write(&RealOps, &file).unwrap();
+    let mut lease = viewed(&rig);
+    begin_push(&mut lease, 'c');
+    drop(lease);
+    assert_eq!(owed(&rig), Some(true), "a push begin keeps it");
+    assert_eq!(record(&rig).pending.unwrap().kind, "push");
+    let plain = Rig::new();
+    adopt_first(&plain, 'a', 1, "st-a");
+    let mut lease = viewed(&plain);
+    begin_push(&mut lease, 'c');
+    drop(lease);
+    assert!(!String::from_utf8(fs::read(plain.base_path()).unwrap()).unwrap().contains("flushOwed"), "byte for byte as before");
 }
