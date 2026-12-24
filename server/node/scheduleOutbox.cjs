@@ -35,7 +35,7 @@ const MAX_RECORD_BYTES = OUTBOX_LIMITS.headMax + OUTBOX_LIMITS.bodyBytes;
 const REQUEST_LIMIT = 6 * 1024 * 1024;
 // Header `needs` tokens this build understands; a record naming any other is
 // kept unread (an additive path for later record kinds).
-const KNOWN_NEEDS = ['tool-outcomes'];
+const KNOWN_NEEDS = ['tool-outcomes', 'external-transfer'];
 const DIR_SYNC_UNSUPPORTED = ['EISDIR', 'EPERM', 'EINVAL'];
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 

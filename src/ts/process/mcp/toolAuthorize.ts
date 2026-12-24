@@ -1,7 +1,7 @@
 import { language } from 'src/lang'
 import type { RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
-import { advertisedToolKey, approverOf, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, rootOf, unattendedOf, type LoopAsk, type ToolLoopGrantEntry, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
+import { advertisedToolKey, approverOf, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, rootOf, unattendedOf, type LoopAsk, type ToolLoopGrantEntry, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia, type UnattendedRun } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
 import { baseCapability, capabilityFlags, classifyCapability, isSideEffectFree, SCRIPT_URL, type CapabilityClass } from './toolCapability'
@@ -574,6 +574,49 @@ async function setGrantAlways(rule: FolderGrantRule, entry: ToolLoopGrantEntry, 
     }
 }
 
+/** The model is told a picked server is gone for the run; its own report row covers it, so this is no exception of the run. */
+function serviceUnavailable(name: string, cap: string | null): ToolDecision {
+    return { content: refused(`Tool ${name} was not run: its server is not available for the rest of this run.`), outcome: 'refused', audit: { dec: 'refused', src: null, why: null, cap } }
+}
+
+/**
+ * A call of a picked server in a run nobody watches. No workspace policy, saved approval or dialog takes part. The server is
+ * ready and the run not stopped, the `covered` entry is written (or nothing is sent), then the authority and the server are
+ * judged once more. A call let through and then not sent leaves a `revoked` entry in place of any other. Nothing may await
+ * between the last check and the dispatch.
+ */
+async function decideServiceCall(name: string, args: unknown, info: ToolCallInfo, run: UnattendedRun, url: string, cap: CapabilityClass): Promise<ToolDecision> {
+    const toolLoop = info.toolLoop
+    if(toolLoop?.advertised === undefined) {
+        return refusal(refusedToolContent(name), 'unadvertised', cap)
+    }
+    if(toolLoop.workspace !== undefined) {
+        return unattendedRefusal(name, cap, 'class')
+    }
+    const signal = toolLoop.signal
+    const stopped = () => signal?.aborted === true
+    const services = run.services
+    if(stopped()) {
+        return stoppedBefore(name, cap)
+    }
+    if(services === undefined || !services.ready(url)) {
+        return serviceUnavailable(name, cap)
+    }
+    const entry = { src: 'settings' as const, cap, tool: name, url, args, toolLoop, target: null }
+    if(!(await appendAuditAwaited({ dec: 'covered', ...entry }, signal))) {
+        return stopped() ? stoppedBefore(name, cap) : unattendedRefusal(name, cap, 'log-unwritable')
+    }
+    const gated = await gateUnattendedCall(run, url, cap)
+    const ready = gated === null && services.ready(url)
+    if(ready && !stopped()) {
+        return GO
+    }
+    // Without the run's signal: a stop is one of the reasons the entry is written.
+    await appendAuditAwaited({ dec: 'revoked', ...entry })
+    const decision = stopped() ? stoppedBefore(name, cap) : gated !== null ? unattendedRefusal(name, cap, gated) : serviceUnavailable(name, cap)
+    return { ...decision, audit: undefined }
+}
+
 async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, folderTarget: FolderTarget | null): Promise<ToolDecision> {
     const url = info.mcpURL
     if(!url) {
@@ -607,6 +650,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     // A sub-task whose last round is charged answers without tools: each call is refused, never run and never an error.
     if(info.toolLoop?.windDown === true) {
         return { content: refused(SUB_TASK_WIND_DOWN_TEXT), outcome: 'refused', reason: 'limit' }
+    }
+    if(unattendedRun !== undefined && isWorkspaceServerUrl(url)) {
+        return await decideServiceCall(name, args, info, unattendedRun, url, cap)
     }
     if(url === 'internal:workspace' && !info.toolLoop?.workspace) {
         return refusal(refusedToolContent(name), 'no-workspace', cap)

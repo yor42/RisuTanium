@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
     boundCanon: '',
     posted: [] as Array<{ kind: 'plain', init: Record<string, unknown> }>,
     held: [] as Array<Record<string, unknown>>,
+    realLog: false,
+    tasks: 0,
     saved: new Map<string, { id: string, record: Record<string, unknown>, turns: unknown[] }>(),
 }))
 
@@ -29,6 +31,7 @@ vi.mock('src/ts/stores.svelte', () => ({ DBState: { get db() { return h.db } }, 
 vi.mock('src/ts/platform', async (importOriginal) => ({ ...(await importOriginal<typeof import('src/ts/platform')>()), get isNodeServer() { return h.node } }))
 vi.mock('src/ts/toast/toastHost.svelte', () => ({
     postToast: (init: Record<string, unknown>) => { h.posted.push({ kind: 'plain', init }); return 1 },
+    toastHost: { postTask: () => { h.tasks += 1; return 9 }, updateTask: () => { }, endTask: () => { } },
 }))
 vi.mock('../heldRunChanges.svelte', () => ({
     holdRun: (held: Record<string, unknown>) => { h.held.push(held) },
@@ -42,14 +45,20 @@ vi.mock('../../../mcp/folder/folderConsent', async (importOriginal) => ({
     // A Node workspace is bound by the server's switches; this fixture binds the assistant's workspace to its canon.
     getFolderConsent: async (ws: string) => ws === h.boundWs ? h.boundCanon : null,
 }))
-vi.mock('../../../mcp/toolAudit', () => ({ appendAudit: () => { }, listAudit: async () => [] }))
+vi.mock('../../../mcp/toolAudit', async (importOriginal) => {
+    const real = await importOriginal<typeof import('../../../mcp/toolAudit')>()
+    return { ...real, appendAudit: () => { }, listAudit: async () => h.realLog ? await real.listAudit() : [] }
+})
 
 import { language } from 'src/lang'
 import { FOLDER_UNDO_BLOB_PREFIX } from '../../../mcp/folder/folderUndoPlan'
 import { folderRootKey } from '../../../mcp/folder/folderUndo'
 import type { ScheduleOutcomeReport } from '../scheduleLedger'
 import { schedRunId } from '../schedTools'
-import { reportRunChanges } from '../scheduleToolReport'
+import { reportRunChanges, reportRunServers } from '../scheduleToolReport'
+import { appendAuditAwaited, bindAuditRunId, resetToolAuditForTests, type AuditDecision } from '../../../mcp/toolAudit'
+import { newToolLoop } from '../../../request/toolLoop'
+import { heldServices, resetHeldServicesForTests } from '../heldRunServices.svelte'
 
 const ASSISTANT = '11111111-1111-4111-8111-111111111111'
 const WS = `assistant:${ASSISTANT}`
@@ -80,6 +89,10 @@ beforeEach(async () => {
     h.node = true
     h.posted = []
     h.held = []
+    h.realLog = false
+    h.tasks = 0
+    resetToolAuditForTests()
+    resetHeldServicesForTests()
     h.db = { utilitySchedules: [scheduleItem()] }
     h.saved = new Map([['c1', { id: 'c1', record: { assistantId: ASSISTANT }, turns: [] }]])
 })
@@ -192,5 +205,52 @@ describe('T3b-37 a failed run that changed files is reported with Undo, whatever
         expect(await reportRunChanges(failed('timeout'))).toBeNull()
         expect(h.held).toHaveLength(1)
         expect(h.held[0].name).toBe('')
+    })
+})
+
+describe('T34 a run that could send no record lists what the approval log let through', () => {
+    const HASH = 'a'.repeat(64)
+    const urlOfServer = (id: string): string => `wsmcp:http/${id}/${HASH}`
+
+    async function log(dec: AuditDecision, server: string, tool: string, run = RUN): Promise<void> {
+        const loop = newToolLoop(new AbortController().signal)
+        bindAuditRunId(loop, run)
+        expect(await appendAuditAwaited({ dec, src: 'settings', cap: 'network', tool, url: urlOfServer(server), toolLoop: loop })).toBe(true)
+    }
+
+    beforeEach(() => {
+        h.realLog = true
+        h.db = { utilitySchedules: [scheduleItem()], utilityMcpServers: [{ id: 's1', name: 'Search' }] }
+    })
+
+    test.each(['interrupted', 'not-delivered'])('an %s run lists servers and tools by library name, a removed server as null', async (reason) => {
+        await log('covered', 's1', 'find')
+        await log('covered', 's1', 'find')
+        await log('covered', 'gone', 'push')
+        await reportRunServers(failed(reason))
+        expect(h.tasks).toBe(1)
+        expect(heldServices.runs).toEqual([{ run: RUN, name: 'water the plants', log: [{ name: 'Search', tools: ['find'] }, { name: null, tools: ['push'] }] }])
+    })
+
+    test('a revoked entry takes back the covered entry of the same tool and server before it', async () => {
+        await log('covered', 's1', 'find')
+        await log('covered', 's1', 'write')
+        await log('revoked', 's1', 'write')
+        await log('covered', 'gone', 'write')
+        await reportRunServers(failed('interrupted'))
+        expect(heldServices.runs).toEqual([{ run: RUN, name: 'water the plants', log: [{ name: 'Search', tools: ['find'] }, { name: null, tools: ['write'] }] }])
+    })
+
+    test('another run\'s entries, a cancelled call, another reason and an empty log show nothing', async () => {
+        await reportRunServers(failed('interrupted'))
+        await log('covered', 's1', 'find', schedRunId('r1', SLOT, SLOT_AT + 1))
+        await reportRunServers(failed('interrupted'))
+        await log('covered', 's1', 'find')
+        await log('revoked', 's1', 'find')
+        await reportRunServers(failed('interrupted'))
+        await log('covered', 's1', 'other')
+        await reportRunServers(failed('timeout'))
+        expect(heldServices.runs).toEqual([])
+        expect(h.tasks).toBe(0)
     })
 })

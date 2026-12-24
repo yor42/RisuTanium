@@ -27,7 +27,7 @@ import type { RunNowRefusal, RunNowResult, RunNowTarget } from './scheduleRunNow
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
 import { runOnExceptionOf, runToolsOf, type ScheduleOnException } from './scheduleRunRule'
 import {
-    ARM_AUTH_OFF, armAuthOf, markScheduleStop, patchScheduleState, writeScheduleArm, type ScheduleArmAuth, type ScheduleArmWrite,
+    ARM_AUTH_OFF, armAuthOf, markScheduleStop, patchScheduleState, writeScheduleArm, type ScheduleArmAuth, type ScheduleArmWrite, type ScheduleServicePick,
 } from './scheduleState'
 import {
     createSchedule, deleteSchedule, setSchedulePaused, updateSchedule, type ScheduleRefusal, type ScheduleWrite,
@@ -76,7 +76,7 @@ export type RunRepeatInput =
  * What the person allowed a run to do with tools. `undefined` on an input means this page sets no authority: a create writes no
  * member, an edit keeps the item's members as they are. `files` counts only with `tools` on.
  */
-export type RunAuthorityInput = { tools: boolean, files: boolean, onException: ScheduleOnException }
+export type RunAuthorityInput = { tools: boolean, files: boolean, onException: ScheduleOnException, services?: readonly ScheduleServicePick[] }
 export type RunInput = { text: string, h: number, m: number, repeat: RunRepeatInput, authority?: RunAuthorityInput }
 export type CreateRunInput = RunInput & { conversationId: string }
 
@@ -412,9 +412,12 @@ export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
     }
 }
 
-/** The arm authority a save writes: `tools` and `files` only with tools on, otherwise none. */
+/** The arm authority a save writes: `tools`, `files` and the picked servers only with tools on, otherwise none. */
 function authorityAuth(authority: RunAuthorityInput | undefined): ScheduleArmAuth | undefined {
-    return authority?.tools === true ? { tools: true, files: authority.files } : undefined
+    if (authority?.tools !== true) {
+        return undefined
+    }
+    return { tools: true, files: authority.files, ...(authority.services === undefined ? {} : { services: [...authority.services] }) }
 }
 
 /** A new raw `run` entry with the rule's members only (MC-13207): never a grant, handle, approval or alias. */

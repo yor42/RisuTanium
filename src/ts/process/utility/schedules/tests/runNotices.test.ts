@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { PlainToastInit } from 'src/ts/toast/toastHost.svelte'
 
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} } }))
-const changes = vi.hoisted(() => ({ next: null as (() => void) | null, calls: [] as Array<{ id: string, reason?: string }>, fail: false }))
+const changes = vi.hoisted(() => ({ next: null as (() => void) | null, calls: [] as Array<{ id: string, reason?: string }>, fail: false, servers: [] as Array<{ id: string, reason?: string }> }))
 
 import { language } from 'src/lang'
 import { resetToastHostForTests, toastHost } from 'src/ts/toast/toastHost.svelte'
@@ -50,6 +50,9 @@ function rig(names: Record<string, string> = {}) {
             }
             return changes.next
         },
+        serversOf: async (report) => {
+            changes.servers.push(report)
+        },
     }
     return {
         deps, posts, timers, state, visibleCallbacks,
@@ -79,6 +82,7 @@ beforeEach(() => {
     changes.next = null
     changes.calls = []
     changes.fail = false
+    changes.servers = []
 })
 
 afterEach(() => {
@@ -578,5 +582,20 @@ describe('T3b-37 the changes of a failed run are held like any other notice', ()
         emitScheduleRunEvent(outcome('b', 'failed', 'cap-tokens'))
         t.fire(400)
         expect(t.posts.map((post) => post.text)).toEqual([text.outcomeFailedRounds, text.outcomeFailedDayLimit])
+    })
+})
+
+describe('the servers of a run that could send no record', () => {
+    test('are asked for after an interrupted or undelivered run only', async () => {
+        const t = rig()
+        installRunNotices(t.deps)
+        emitScheduleRunEvent(outcome('a', 'failed', 'interrupted'))
+        emitScheduleRunEvent(outcome('b', 'failed', 'not-delivered'))
+        emitScheduleRunEvent(outcome('c', 'failed', 'timeout'))
+        emitScheduleRunEvent(outcome('d', 'failed', 'provider error'))
+        emitScheduleRunEvent(outcome('e', 'skipped', 'interrupted'))
+        await vi.waitFor(() => expect(changes.servers).toHaveLength(2))
+        await Promise.resolve()
+        expect(changes.servers.map((entry) => entry.id)).toEqual(['a', 'b'])
     })
 })

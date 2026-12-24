@@ -8,10 +8,12 @@
     import { wallFieldsAt } from 'src/ts/process/utility/schedules/scheduleDue'
     import { SCHEDULE_TEXT_MAX_CODE_POINTS, type ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import type { ScheduleOnException } from 'src/ts/process/utility/schedules/scheduleRunRule'
-    import type { ScheduleArmAuth } from 'src/ts/process/utility/schedules/scheduleState'
-    import { fileOperationLimits, fileOperationsAvailable, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
+    import type { ScheduleArmAuth, ScheduleServicePick } from 'src/ts/process/utility/schedules/scheduleState'
+    import { fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
+    import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import CheckInput from '../UI/GUI/CheckInput.svelte'
+    import ScheduleRunServices, { keptPicks } from './ScheduleRunServices.svelte'
     import WeekStrip from './WeekStrip.svelte'
 
     interface Props {
@@ -108,6 +110,15 @@
     let filesLimits = $state('')
     // Whether this page can offer file operations. It is assigned from the seam's answer no later than `toolHost`, so Save cannot be pressed before it is known.
     let filesHost = $state(false)
+    // The picks start as the arm stores them, each with the definition hash it was ticked with.
+    function startPicks(): ScheduleServicePick[] {
+        return (editing?.auth?.services ?? []).map(({ id, hash }) => ({ id, hash }))
+    }
+    let picks = $state(startPicks())
+    let external = $state(startPicks().length > 0)
+    // Whether this page can list servers, and whether its server reaches private addresses; both are set before `toolHost`.
+    let servicesHost = $state(false)
+    let privateAllowed = $state(false)
     const EXCEPTIONS: ScheduleOnException[] = ['deny', 'skip', 'notify']
     let fullControls = $derived(toolHost === true && assistantName !== null)
     let offSwitch = $derived(toolHost !== null && !fullControls && markedAtOpen)
@@ -118,6 +129,8 @@
         let current = true
         const hostAnswer = scheduleToolHost().catch(() => false)
         const filesAnswer = fileOperationsAvailable().catch(() => false)
+        const servicesAnswer = libraryServersAvailable().catch(() => false)
+        const privateAnswer = libraryPrivateAllowed().catch(() => false)
         void prepareRun(id).then((prepared) => {
             if (!current) {
                 return
@@ -139,8 +152,12 @@
         }).then(async () => {
             const host = await hostAnswer
             const filesOk = await filesAnswer
+            const servicesOk = await servicesAnswer
+            const privateOk = await privateAnswer
             if (current) {
                 filesHost = filesOk
+                servicesHost = servicesOk
+                privateAllowed = privateOk
                 toolHost = host
             }
         })
@@ -171,10 +188,23 @@
         }
     }
 
+    /**
+     * The picks a save writes. Where this page cannot list the servers, the stored picks go back unchanged. A hash is never
+     * computed here: a server edited since its tick stays refused by the run.
+     */
+    function servicesInput(): ScheduleServicePick[] {
+        if (!tools || (servicesHost && !external)) {
+            return []
+        }
+        const kept = servicesHost ? keptPicks(DBState.db.utilityMcpServers, picks) : picks
+        return kept.map(({ id, hash }) => ({ id, hash }))
+    }
+
     /** The authority this card sets: the full controls, or the removal of `tools` once the single switch was turned off; else none. */
     function authorityInput(): RunInput['authority'] {
         if (fullControls) {
-            return { tools, files: tools && files && filesHost, onException }
+            const services = servicesInput()
+            return { tools, files: tools && files && filesHost, onException, ...(services.length === 0 ? {} : { services }) }
         }
         if (offSwitch && !tools) {
             return { tools: false, files: false, onException: 'deny' }
@@ -333,6 +363,16 @@
                 <span class="text-sm text-textcolor2">{language.scheduledRuns.cardFilesNote(assistantName ?? '')}</span>
                 {#if tools && files && filesLimits !== ''}
                     <span class="text-sm text-textcolor2" data-testid="schedule-run-files-limits">{filesLimits}</span>
+                {/if}
+            </div>
+        {/if}
+        {#if servicesHost}
+            <div class="flex flex-col gap-1" data-testid="schedule-run-services">
+                <CheckInput bind:check={external} name={language.scheduledRuns.cardExternalLabel} disabled={!tools} className="min-h-11" />
+                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardExternalNote}</span>
+                {#if tools && external}
+                    <p id="{uid}-external-warning" class="text-sm text-draculared" data-testid="schedule-run-services-warning">{language.scheduledRuns.cardExternalWarning}</p>
+                    <ScheduleRunServices bind:picks {privateAllowed} describedBy="{uid}-external-warning" />
                 {/if}
             </div>
         {/if}

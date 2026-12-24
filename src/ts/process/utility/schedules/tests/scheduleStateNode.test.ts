@@ -42,12 +42,13 @@ import { convertStrandedClaims, isInFlight, resetScheduleClaimsForTests, setStra
 import { createStateFileClaimPort } from '../scheduleClaimPort'
 import type { ScheduleOutcomeReport, ScheduleOwner } from '../scheduleLedger'
 import {
-    clearScheduleArmsForRestore, createNodeNoticeNotifier, markScheduleStop, patchScheduleState, resetScheduleStateForTests, updateScheduleState,
+    clearScheduleArmsForRestore, createNodeNoticeNotifier, armAuthOf, markScheduleStop, patchScheduleState, resetScheduleStateForTests, updateScheduleState,
     writeScheduleArm,
 } from '../scheduleState'
 import {
     nodeCommandsOpen, resetNodeScheduleForTests, setNodeCommandsOpenForTests, setNodeScheduleTransportForTests,
 } from '../scheduleStateNode'
+import { SERVER_LIMITS } from '../../../mcp/library/mcpServerRecord'
 import { disarmSchedulesForRestore } from '../scheduleRestoreClear'
 
 type Doc = Record<string, unknown>
@@ -168,6 +169,40 @@ afterEach(() => {
     cleanupTempDirs()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+})
+
+describe('T7 and T8 the picked servers of a stored arm', () => {
+    const pick = (i: number) => ({ id: `srv-${i}`, hash: 'a'.repeat(64) })
+    /** The arm as the server's file stores it: JSON, read by the one reader of an arm's authority. */
+    const authOfStored = (auth: unknown) => {
+        seed({ v: 1, arms: { r1: { hv: 1, hash: 'H', at: 1, auth } } })
+        return armAuthOf((file()?.doc.arms as Record<string, unknown>).r1)
+    }
+
+    test('a well-formed list of up to 64 picks is read', () => {
+        expect(SERVER_LIMITS.records).toBe(64)
+        const services = Array.from({ length: 64 }, (_unused, i) => pick(i))
+
+        expect(authOfStored({ tools: true, files: true, services })).toEqual({ tools: true, files: true, services })
+    })
+
+    test.each([
+        ['not a list', 'srv-1'],
+        ['an empty list', []],
+        ['a list with one bad entry', [pick(1), { id: 'srv-2', hash: 'short' }]],
+        ['an entry that is not an object', [pick(1), 'srv-2']],
+        ['a bad id', [pick(1), { id: 'srv:2', hash: 'a'.repeat(64) }]],
+        ['an upper-case hash', [{ id: 'srv-1', hash: 'A'.repeat(64) }]],
+        ['a duplicate id', [pick(1), pick(1)]],
+        ['65 entries', Array.from({ length: 65 }, (_unused, i) => pick(i))],
+    ])('%s reads as no services, and tools and files survive', (_label, services) => {
+        expect(authOfStored({ tools: true, files: true, services })).toEqual({ tools: true, files: true })
+    })
+
+    test('(CG) an arm without the member reads as before, and a list on an arm with tools off is not read', () => {
+        expect(authOfStored({ tools: true, files: false })).toEqual({ tools: true, files: false })
+        expect(authOfStored({ tools: false, files: false, services: [pick(1)] })).toEqual({ tools: false, files: false })
+    })
 })
 
 describe('a step on the Node server file', () => {

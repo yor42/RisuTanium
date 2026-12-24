@@ -74,6 +74,13 @@ type PreparedRef = OfferedRef & {
 
 type Prepared = { ok: true, ref: PreparedRef } | { ok: false, notice: ServerNotice | null }
 
+/** Why an HTTP server cannot be connected to; `stopped` is the caller's own stop and says nothing about the server. */
+export type HttpAccessCode = 'changed' | 'invalid' | 'needs-lan' | 'public-http' | 'needs-secret' | 'secret-unavailable' | 'stopped'
+
+export type HttpAccess =
+    | { ok: true, url: string, rawUrl: string, origin: string, slots: TransportSlot[] }
+    | { ok: false, code: HttpAccessCode }
+
 /**
  * How HTTP servers are reached: `native` on the desktop and Android apps, `node` through the page's own server when it offers
  * the library route. On `node` the server alone judges private destinations (`privateProxy`); an OAuth-bound server gets
@@ -560,54 +567,42 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
 }
 
 /**
- * Everything one HTTP server needs before its client may be built: the live record, the address, the consent and the slot
- * values. Every await is followed by the run check and the stamp check, so a change made meanwhile skips the server with a
- * notice; the guard that decides is `createRunServerClient`'s own stamp compare.
+ * The address and key checks of one HTTP server: the live record, the consent, the address and the slot values, then the
+ * definition again. Every await is followed by the `stopped` and `stale` checks. It gives no sign-in source and no notice.
  */
-async function prepareHttpRef(
-    ref: OfferedRef,
-    workspaceId: string,
-    toolLoop: ToolLoopState,
-    readKey: (carrier: Parameters<typeof connectionKey>[0]) => Promise<string>,
-    route: ListingRoute,
-    privateProxy: boolean,
-): Promise<Prepared> {
-    const servers = language.utility.servers
-    const skip = (notice_: ServerNotice | null): Prepared => ({ ok: false, notice: notice_ })
-    const changed = () => skip(changedNotice(ref))
-    const gone = () => toolLoop.signal?.aborted === true
-
-    if (ref.wsUrl === null) {
-        return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
-    }
-    const record = liveRecord(ref.id)
-    if (stampChanged(ref, workspaceId) || record === null || record.kind !== 'http') {
-        return changed()
+export async function prepareHttpAccess(input: {
+    id: string
+    /** The definition hash the caller admits. */
+    hash: string
+    stopped: () => boolean
+    /** Whether something already says the server changed, besides its definition hash. */
+    stale: () => boolean
+    privateAllowed: (rawUrl: string) => Promise<boolean>
+    readKey: (carrier: Parameters<typeof connectionKey>[0]) => Promise<string>
+}): Promise<HttpAccess> {
+    const no = (code: HttpAccessCode): HttpAccess => ({ ok: false, code })
+    const record = liveRecord(input.id)
+    if (input.stale() || record === null || record.kind !== 'http') {
+        return no('changed')
     }
     const rawUrl = record.http?.url
     if (typeof rawUrl !== 'string') {
-        return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
+        return no('invalid')
     }
 
-    // On a Node page the page's own toggle and consent do not apply; the server's `privateProxy` decides.
-    const lan = route === 'node' ? privateProxy : (await getAllowPrivate()) || await hasServerLanConsent(ref.id, rawUrl)
-    if (gone()) {
-        return skip(null)
+    const lan = await input.privateAllowed(rawUrl)
+    if (input.stopped()) {
+        return no('stopped')
     }
-    if (stampChanged(ref, workspaceId)) {
-        return changed()
+    if (input.stale()) {
+        return no('changed')
     }
     const admission = admitServerUrl(rawUrl, lan)
     if (admission.ok === false) {
         if (admission.reason === 'needs-lan') {
-            return skip(route === 'node'
-                ? notice(`needsServerLan:${ref.id}`, servers.needsServerLan(ref.name))
-                : notice(`needsLan:${ref.id}`, servers.needsLan(ref.name)))
+            return no('needs-lan')
         }
-        if (admission.reason === 'public-http') {
-            return skip(notice(`publicHttp:${ref.id}`, servers.publicHttp(ref.name)))
-        }
-        return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
+        return no(admission.reason === 'public-http' ? 'public-http' : 'invalid')
     }
 
     const slots: TransportSlot[] = []
@@ -619,40 +614,83 @@ async function prepareHttpRef(
         let value = ''
         if (carrier !== undefined) {
             try {
-                value = await readKey(carrier)
+                value = await input.readKey(carrier)
             } catch (error) {
-                if (gone()) {
-                    return skip(null)
+                if (input.stopped()) {
+                    return no('stopped')
                 }
-                return skip(error instanceof VaultKeyUnavailableError
-                    ? notice(`secretUnavailable:${ref.id}`, servers.secretUnavailable(ref.name))
-                    : notice(`needsSecret:${ref.id}`, servers.needsSecret(ref.name)))
+                return no(error instanceof VaultKeyUnavailableError ? 'secret-unavailable' : 'needs-secret')
             }
         }
-        if (gone()) {
-            return skip(null)
+        if (input.stopped()) {
+            return no('stopped')
         }
-        if (stampChanged(ref, workspaceId)) {
-            return changed()
+        if (input.stale()) {
+            return no('changed')
         }
         if (value.trim() === '') {
-            return skip(notice(`needsSecret:${ref.id}`, servers.needsSecret(ref.name)))
+            return no('needs-secret')
         }
         slots.push({ use: slot.use, header: slot.header, value })
     }
 
-    const again = liveRecord(ref.id)
-    if (again === null || defHash(again) !== ref.hash) {
-        return changed()
+    const again = liveRecord(input.id)
+    if (again === null || defHash(again) !== input.hash) {
+        return no('changed')
     }
     let origin: string
     try {
         origin = new URL(admission.url).origin
     } catch {
-        return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
+        return no('invalid')
+    }
+    return { ok: true, url: admission.url, rawUrl, origin, slots }
+}
+
+/**
+ * Everything one HTTP server of a workspace needs before its client may be built (`prepareHttpAccess`), with the server's
+ * notice for each refusal and the sign-in source. A change made meanwhile skips the server with a notice; the guard that
+ * decides is `createRunServerClient`'s own stamp compare.
+ */
+async function prepareHttpRef(
+    ref: OfferedRef,
+    workspaceId: string,
+    toolLoop: ToolLoopState,
+    readKey: (carrier: Parameters<typeof connectionKey>[0]) => Promise<string>,
+    route: ListingRoute,
+    privateProxy: boolean,
+): Promise<Prepared> {
+    const servers = language.utility.servers
+    const skip = (notice_: ServerNotice | null): Prepared => ({ ok: false, notice: notice_ })
+    const invalid = () => skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
+
+    if (ref.wsUrl === null) {
+        return invalid()
+    }
+    const access = await prepareHttpAccess({
+        id: ref.id,
+        hash: ref.hash,
+        stopped: () => toolLoop.signal?.aborted === true,
+        stale: () => stampChanged(ref, workspaceId),
+        // On a Node page the page's own toggle and consent do not apply; the server's `privateProxy` decides.
+        privateAllowed: async (rawUrl) => route === 'node' ? privateProxy : (await getAllowPrivate()) || await hasServerLanConsent(ref.id, rawUrl),
+        readKey,
+    })
+    if (access.ok === false) {
+        switch (access.code) {
+            case 'stopped': return skip(null)
+            case 'changed': return skip(changedNotice(ref))
+            case 'invalid': return invalid()
+            case 'needs-lan': return skip(route === 'node'
+                ? notice(`needsServerLan:${ref.id}`, servers.needsServerLan(ref.name))
+                : notice(`needsLan:${ref.id}`, servers.needsLan(ref.name)))
+            case 'public-http': return skip(notice(`publicHttp:${ref.id}`, servers.publicHttp(ref.name)))
+            case 'secret-unavailable': return skip(notice(`secretUnavailable:${ref.id}`, servers.secretUnavailable(ref.name)))
+            case 'needs-secret': return skip(notice(`needsSecret:${ref.id}`, servers.needsSecret(ref.name)))
+        }
     }
     // The bearer source is built only after the definition recheck, from the live stored address it must still equal at
     // every `current` and `renew`.
-    const bearer = bearerFor(ref.id, rawUrl)
-    return { ok: true, ref: { ...ref, url: admission.url, origin, slots, bearer, ownKey: slots.length > 0 } }
+    const bearer = bearerFor(ref.id, access.rawUrl)
+    return { ok: true, ref: { ...ref, url: access.url, origin: access.origin, slots: access.slots, bearer, ownKey: access.slots.length > 0 } }
 }

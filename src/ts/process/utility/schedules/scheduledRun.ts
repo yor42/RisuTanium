@@ -31,7 +31,8 @@ import { abortUtilityRun, onUtilityRunEnded, startUtilityRun, utilityRunLive, ty
 import { randomUuid } from '../../../util/randomUuid'
 import { scheduleArmHashInput } from './scheduleArmHash'
 import type { ScheduleClaimPort, ScheduleSnapshotRead } from './scheduleClaimPort'
-import { exceptionReportHeader, fitHeader, toolsMember, type ToolsReport } from './schedTools'
+import { exceptionReportHeader, fitHeader, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
+import { fitExternalHeader, type ExternalMember } from './schedExternal'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
 import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
@@ -41,7 +42,8 @@ import { notePageRun } from './pageRunMirror.svelte'
 import { emitScheduleRunEvent, reportOutcomes, type ScheduleRunEvent } from './scheduleRunEvents'
 import { runOnExceptionOf, runToolsOf, type ScheduleOnException } from './scheduleRunRule'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
-import { scheduleStateSealed, type ScheduleArmAuth } from './scheduleState'
+import { createRunServices, type RunServices } from './runServices'
+import { ARM_AUTH_OFF, scheduleStateSealed, type ScheduleArmAuth } from './scheduleState'
 import { scheduledRequestRest } from './scheduledRequestRest'
 import { schedRecordKey } from './scheduleRecordKey'
 import { carriesSecretReference, parsePreviewRequest } from './schedulePrepare'
@@ -65,8 +67,9 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * exhausted before the first round so a tool request ends the reply, the reply streams, plugin providers are refused, and a
  * Hybrid run suppresses plugin body interceptors like an attended one. The Node runner's tool run takes its loop from `loopFor`
  * (`unattendedRun.ts`): the reply is requested whole, a call that was dispatched is never retried, and the record carries what the
- * run did (`tools`). A run that ends without a reply and refused a call under a `deny` or `notify` policy reports it in an
- * `exception-report` record, best effort.
+ * run did (`tools`) and what went to the picked servers (`external`). A run that ends without a reply reports, in an
+ * `exception-report` record, best effort, the calls it refused under a `deny` or `notify` policy and, whatever the policy, its
+ * picked servers.
  */
 
 export { SCHEDULE_GRACE_MS }
@@ -118,8 +121,10 @@ export type LoopRun = {
     copy: PresetCopy
     /** Sends one request on the run's preset (a sub-task's). */
     request: (rest: PresetRequestRest, signal: AbortSignal | null) => Promise<requestDataResponse>
-    /** The tool authority the item's arm holds now, read fresh; null when it cannot be read. */
+    /** The tool authority the item's arm holds now, read fresh; null when it cannot be read. Every read is handed to `services`. */
     readAuth: () => Promise<ScheduleArmAuth | null>
+    /** The servers picked for the run; present for an item marked `tools`. */
+    services?: RunServices
     /** Counts a settled sub-task request's usage with the run's own. */
     usage: (entry: UsageSinkEntry) => void
     /** Ends the run keeping what it did; the run settles `failed: cap-tokens`. */
@@ -232,6 +237,8 @@ type RunContext = {
     reachedDelivery: boolean
     /** What the run's tool loop reports, once the loop exists. */
     report: (() => ToolsReport) | null
+    /** The run's server connections; kept here so a loop that cannot be built never loses them. */
+    services: RunServices | null
 }
 
 type Attempt =
@@ -490,7 +497,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         const ctx: RunContext = {
             cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen, armHash, tokensLeft: null, attempt: 1,
-            reachedDelivery: false, report: null,
+            reachedDelivery: false, report: null, services: null,
         }
         const claim = await port.claim({
             id: item.id, slot: due.slot, slotAt: due.slotAt, armHash,
@@ -633,11 +640,13 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         try {
             const verdict = await produce(item, due, ticket, caps, ctx, run, copy, keepAlive, clearMinutes)
+            ctx.services?.close()
             if (verdict.state === 'failed') {
                 await reportWithoutReply(item, due, ctx, copy)
             }
             await settle(verdict)
         } finally {
+            ctx.services?.close()
             run.end()
             pageRun.release?.()
             clearMinutes()
@@ -688,18 +697,31 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         // tool-free loop, exhausted before the first round so a tool request ends the reply at once and sets `capped`.
         let runLoop: RunLoop | null = null
         if (item.tools && seams.loopFor !== undefined) {
+            const services = createRunServices(run.signal)
+            ctx.services = services
+            const readAuth = async (): Promise<ScheduleArmAuth | null> => {
+                const read = await port.snapshot([{ id: item.id, armHash: ctx.armHash }])
+                if (!read.ok) {
+                    return null
+                }
+                if (!read.switchOn) {
+                    // Readable, and off: the servers of the run are turned off while the caller still gets no authority.
+                    services.sync(ARM_AUTH_OFF)
+                    return null
+                }
+                const auth = read.views.get(item.id)?.arm?.auth ?? ARM_AUTH_OFF
+                services.sync(auth)
+                return auth
+            }
+            // The first read defines the run's servers, so they are reported even when the loop cannot be built.
+            await readAuth().catch(() => null)
             try {
                 runLoop = await seams.loopFor({
                     id: item.id, slot: due.slot, slotAt: due.slotAt, mode: item.mode, conversationId: item.conversationId, assistantId: item.assistantId,
                     tokensLeft: ctx.tokensLeft, policy: item.policy, signal: run.signal, copy,
                     request: (rest, signal) => seams.request(copy, rest, signal),
-                    readAuth: async () => {
-                        const read = await port.snapshot([{ id: item.id, armHash: ctx.armHash }])
-                        if (!read.ok || !read.switchOn) {
-                            return null
-                        }
-                        return read.views.get(item.id)?.arm?.auth ?? { tools: false, files: false }
-                    },
+                    readAuth,
+                    services,
                     usage: (entry) => { childEntries.push(entry) },
                     end: (cause) => {
                         ctx.cause ??= cause
@@ -872,6 +894,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             run.end()
             keepAlive.settled()
             clearMinutes()
+            ctx.services?.close()
             ctx.reachedDelivery = true
             return await deliverNode(node, item, due, ctx, caps, copy, last.text, n, tokens, sumReported([...reportedEntries, ...childEntries]), startedAt)
         }
@@ -918,12 +941,20 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const key = schedRecordKey(item.id, due.slot, due.slotAt, attempt)
         const at = seams.now()
         const report = ctx.report?.() ?? null
+        const external = ctx.services?.report() ?? null
         const dispatchedOrRefused = report !== null && (report.ran > 0 || report.rows.length > 0 || report.overflow > 0)
-        // A run that dispatched or refused a call says so in the record; any other run's record is the tool-free one, byte for byte.
-        const headerLine = fitHeader((tools) => JSON.stringify({
-            v: 1, kind: 'reply', key, restoreGen: ctx.restoreGen, at, ...(tools === null ? {} : { needs: ['tool-outcomes'] }),
-            bodyBytes: body.length, blob: tools === null ? blob : { ...blob, tools },
-        }), dispatchedOrRefused ? toolsMember(report) : null)
+        const tools = dispatchedOrRefused ? toolsMember(report) : null
+        const replyLine = (member: ToolsMember | null, servers?: ExternalMember): string => {
+            const needs = recordNeeds(member, servers !== undefined)
+            return JSON.stringify({
+                v: 1, kind: 'reply', key, restoreGen: ctx.restoreGen, at, ...(needs === undefined ? {} : { needs }), bodyBytes: body.length,
+                blob: { ...blob, ...(member === null ? {} : { tools: member }), ...(servers === undefined ? {} : { external: servers }) },
+            })
+        }
+        // A run that dispatched or refused a call, or had picked servers, says so in the record; any other run's record is the
+        // tool-free one, byte for byte. The reply is sent whatever the servers' report weighs.
+        const headerLine = (external === null ? null : fitExternalHeader(replyLine, tools, external))
+            ?? fitHeader((member) => replyLine(member), tools)
         const body64 = utf8ToBase64(body)
         const windowEnd = Math.min(seams.now() + DELIVERY_WINDOW_MS, startedAt + caps.minutes * 60_000)
         ctx.windowEnd = windowEnd
@@ -962,15 +993,18 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     }
 
     /**
-     * A tool run that ends without a reply while it holds its claim and refused calls under a `deny` or `notify` policy tells the
-     * attended page so in an `exception-report` record (no body), keyed like the reply of its final attempt. Best effort: three
-     * tries (now, 2 s and 6 s later) on a locked or failing server, none after a restore, and a record or refusal of any other
-     * kind ends the tries. Its loss loses only the denial toast: the run's own `failed` outcome carries its file changes.
+     * A tool run that ends without a reply while it holds its claim tells the attended page, in an `exception-report` record (no
+     * body) keyed like the reply of its final attempt, the calls it refused under a `deny` or `notify` policy and, under every
+     * policy, its picked servers. Best effort: three tries (now, 2 s and 6 s later) on a locked or failing server, none after a
+     * restore, and a record or refusal of any other kind ends the tries. Its loss loses the toast and the server summary; the
+     * run's own `failed` outcome carries its file changes and the approval log the calls that were let through.
      */
     async function reportWithoutReply(item: Item, due: { slot: string, slotAt: number }, ctx: RunContext, copy: PresetCopy): Promise<void> {
         const node = seams.nodeRunner
         const report = ctx.report?.() ?? null
-        if (node === undefined || ctx.reachedDelivery || report === null || report.policy === 'skip' || report.rows.length === 0) {
+        const external = ctx.services?.report() ?? null
+        const refused = report !== null && report.policy !== 'skip' && report.rows.length > 0
+        if (node === undefined || ctx.reachedDelivery || (!refused && external === null)) {
             return
         }
         try {
@@ -978,11 +1012,15 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (!stamp.known) {
                 return
             }
-            const member = toolsMember(report, ctx.cause === 'day-tokens' ? 'day-tokens' : undefined)
+            const member = toolsMember(
+                report ?? { ran: 0, policy: item.policy, rows: [], overflow: 0, undo: null }, ctx.cause === 'day-tokens' ? 'day-tokens' : undefined,
+            )
             const blob = schedBlob(item, due, stamp.stamp, copy, null)
             const key = schedRecordKey(item.id, due.slot, due.slotAt, ctx.attempt)
             const at = seams.now()
-            const line = fitHeader((tools) => exceptionReportHeader(blob, key, ctx.restoreGen, at, tools ?? member), member, false)
+            const line = external === null
+                ? fitHeader((tools) => exceptionReportHeader(blob, key, ctx.restoreGen, at, tools ?? member), member, false)
+                : fitExternalHeader((tools, servers) => exceptionReportHeader(blob, key, ctx.restoreGen, at, tools ?? member, servers), member, external)
             if (line === null) {
                 return
             }

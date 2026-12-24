@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * T3b-34 the server side of tool outcomes in the schedule outbox (`server/node/scheduleOutbox.cjs`) over the real lease and
- * state file: the `tool-outcomes` token is known, and a record of kind `exception-report` is accepted only with that token,
+ * state file: the `tool-outcomes` and `external-transfer` tokens are known, and a record of kind `exception-report` is accepted only with that token,
  * no body bytes and an empty body64; anything else of that kind, and any other token, stays refused at append and listed
  * `unreadable` when found on disk. Records come from a real `append` or the real `encodeRecord`; the header shape is the one
  * the runner's header builders write (kind, key, restoreGen, at, bodyBytes, needs, blob).
@@ -73,7 +73,7 @@ function seedRecord(rig: OutboxRig, key: string, headerLine: string, body = ''):
 
 describe('T3b-34 the tool-outcomes token and the exception-report kind at append', () => {
     test('the token is known to this build', () => {
-        expect(outboxModule.KNOWN_NEEDS).toEqual(['tool-outcomes'])
+        expect(outboxModule.KNOWN_NEEDS).toEqual(['tool-outcomes', 'external-transfer'])
     })
 
     test('a reply naming tool-outcomes is stored and delivered with its body', () => {
@@ -144,3 +144,16 @@ describe('T3b-34 records found on disk', () => {
         rmSync(join(dir, `${keyOf(1)}.rec`))
     })
 })
+
+describe('T3 a record that reports picked servers names external-transfer', () => {
+    test('a reply and an exception-report naming both tokens are stored and listed with their headers', () => {
+        const rig = readyRig()
+        const needs = ['tool-outcomes', 'external-transfer']
+        expect(rig.outbox.append(requestOf(headerOf(keyOf(1), 'reply', { needs }), 'reply'))).toMatchObject({ status: 200 })
+        expect(rig.outbox.append(requestOf(reportHeader(keyOf(2), { needs })))).toMatchObject({ status: 200 })
+        const listed = items(rig.outbox.list())
+        expect(listed.map((item) => item.class)).toEqual(['deliver', 'deliver'])
+        expect(listed.map((item) => item.header?.needs)).toEqual([needs, needs])
+    })
+})
+

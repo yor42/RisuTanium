@@ -27,8 +27,19 @@ vi.mock('src/ts/process/mcp/folder/folderBackendNode', () => ({
     },
 }))
 
+const library = vi.hoisted(() => ({ caps: null as { privateProxy: boolean } | null, fail: false }))
+
+vi.mock('../../../../network/untrustedFetch', () => ({
+    nodeLibraryCaps: async (): Promise<{ privateProxy: boolean } | null> => {
+        if (library.fail) {
+            throw new Error('caps')
+        }
+        return library.caps
+    },
+}))
+
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
-import { fileOperationsAvailable, scheduleToolHost } from '../scheduleToolHost'
+import { fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, scheduleToolHost } from '../scheduleToolHost'
 import { resetNodeRunnerGateForTests, setNodeRunnerGateForTests } from '../nodeRunnerGate'
 import { resetNodeScheduleForTests, setNodeCommandsOpenForTests } from '../scheduleStateNode'
 
@@ -37,6 +48,8 @@ beforeEach(() => {
     store.fail = false
     workspace.available = false
     workspace.fail = false
+    library.caps = null
+    library.fail = false
     setPageStorageMode({ kind: 'store2' })
     setNodeCommandsOpenForTests(true)
 })
@@ -83,5 +96,19 @@ describe('scheduleToolHost', () => {
         expect(await fileOperationsAvailable()).toBe(false)
         workspace.fail = true
         expect(await fileOperationsAvailable()).toBe(false)
+    })
+
+    test('the library route check is true when the capability read answers, false when it does not or fails', async () => {
+        library.caps = { privateProxy: false }
+        expect(await libraryServersAvailable()).toBe(true)
+        expect(await libraryPrivateAllowed()).toBe(false)
+        library.caps = { privateProxy: true }
+        expect(await libraryPrivateAllowed()).toBe(true)
+        library.caps = null
+        expect(await libraryServersAvailable()).toBe(false)
+        expect(await libraryPrivateAllowed()).toBe(false)
+        library.fail = true
+        expect(await libraryServersAvailable()).toBe(false)
+        expect(await libraryPrivateAllowed()).toBe(false)
     })
 })

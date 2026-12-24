@@ -1,0 +1,596 @@
+/**
+ * The HTTP MCP servers picked for one scheduled run: their clients, their state and their counters. Every listing, call,
+ * revoke and report of them goes through this object, which lives from before the run's tool loop is built until the run ends.
+ * The static imports hold no platform module (the runner page loads this); transport, client and key code load on connect.
+ *
+ * Authority is the pick in the run's arm: each arm read is handed to `sync`, which closes the connection of every server no
+ * longer picked. A server is `waiting`, `open` or `out`; the first reason it goes out with stands, and it never comes back.
+ * No log entry, report row or console line made here carries a key, header, address, argument or the server's own text.
+ */
+import { DBState } from '../../../stores.svelte'
+import type { connectionKey as ConnectionKey } from '../../../connections/keyAccess'
+import { linkedAbort, raceAbort, type RaceOutcome } from '../../abortRace'
+import { defHash } from '../../mcp/library/mcpServerHash'
+import { oauthBoundShape, readServerList, type McpServerRecord } from '../../mcp/library/mcpServerRecord'
+import type { LibraryTransport, TransportFailure, TransportSeams, TransportSlot } from '../../mcp/libraryTransport'
+import type { MCPClient, RPCRequestResult, RPCToolCallContent } from '../../mcp/mcplib'
+import { admitTools, SERVER_TOOL_LIMITS } from '../../mcp/serverToolText'
+import { buildWorkspaceServerUrl } from '../../mcp/workspaceServerUrl'
+import type { UnattendedServiceResult, UnattendedServices } from '../../request/toolLoop'
+import type { AdvertisedTool } from '../advertisedFor'
+import type { HttpAccessCode } from '../runServerTools'
+import type { ExternalMember, ExternalServerRow, ExternalToolRow, ExternalWhy } from './schedExternal'
+import { clipToolName, TOOL_ROWS_MAX } from './schedTools'
+import type { ScheduleArmAuth, ScheduleServicePick } from './scheduleState'
+
+/** The longest one call may take, a reconnect included. */
+export const SERVICE_CALL_BUDGET_MS = 120_000
+
+type ReadAuth = () => Promise<ScheduleArmAuth | null>
+
+export type RunServicesSeams = {
+    fetch?: TransportSeams['fetch']
+    connectionKey?: typeof ConnectionKey
+    listingBudgetMs?: number
+    callBudgetMs?: number
+}
+
+export type RunServices = UnattendedServices & {
+    /** Takes one arm read. Null (unreadable) changes nothing. The first readable one defines the servers of the run. */
+    sync: (read: ScheduleArmAuth | null) => void
+    /** Connects and lists the picked servers and answers the tools to offer. Never rejects. */
+    open: (readAuth: ReadAuth) => Promise<AdvertisedTool[]>
+    /** What the run's record says of the servers; null when none was picked and the arm was read. */
+    report: () => ExternalMember | null
+    /** Closes every connection. Idempotent. */
+    close: () => void
+}
+
+/** The HTTP outcome of the latest request that names a method; an answer to the server's ping is not noted. */
+type Note = { status: number | null, threw: boolean }
+
+type Count = { calls: number, failed: number }
+
+type Row = Count & {
+    readonly id: string
+    readonly hash: string
+    readonly name: string
+    readonly url: string | null
+    state: 'waiting' | 'open' | 'out'
+    why: ExternalWhy | null
+    client: MCPClient | null
+    transport: LibraryTransport | null
+    ownKey: boolean
+    latest: Note | null
+    bytes: number
+    left: number
+    listed: unknown[]
+    readonly tools: Map<string, Count>
+}
+
+/** What a listing of one server came back with. */
+type Listing = { failed: boolean, tools: unknown[] }
+
+type Sent = { sent: false } | { sent: true, response: RPCRequestResult }
+
+const ACCESS_WHY: Readonly<Record<Exclude<HttpAccessCode, 'stopped'>, ExternalWhy>> = {
+    changed: 'changed', invalid: 'bad-address', 'needs-lan': 'private-address', 'public-http': 'bad-address',
+    'needs-secret': 'key-missing', 'secret-unavailable': 'key-missing',
+}
+
+/** The live record of `id` when exactly one readable entry holds it. */
+function liveRecord(id: string): McpServerRecord | null {
+    const list = readServerList(DBState.db.utilityMcpServers)
+    if (list.ok === false) {
+        return null
+    }
+    const holders = list.entries.filter((entry) => typeof entry.raw === 'object' && entry.raw !== null && (entry.raw as { id?: unknown }).id === id)
+    if (holders.length !== 1 || holders[0].shared || holders[0].read.ok === false) {
+        return null
+    }
+    return holders[0].read.record
+}
+
+/** Why the live record of a pick cannot be connected to, or null. */
+function recordReason(row: Row): ExternalWhy | null {
+    const record = liveRecord(row.id)
+    if (record === null) {
+        return 'removed'
+    }
+    if (record.kind !== 'http') {
+        return 'program'
+    }
+    if (defHash(record) !== row.hash) {
+        return 'changed'
+    }
+    return oauthBoundShape(record) ? 'sign-in' : null
+}
+
+/** The picks as rows, in library order; a pick the library no longer holds goes last. */
+function rowsOf(picks: readonly ScheduleServicePick[]): Row[] {
+    const library: unknown[] = Array.isArray(DBState.db.utilityMcpServers) ? DBState.db.utilityMcpServers as unknown[] : []
+    const found = picks.map((pick) => {
+        const at = library.findIndex((entry) => typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === pick.id)
+        const name = at < 0 ? undefined : (library[at] as { name?: unknown }).name
+        return { pick, at: at < 0 ? library.length : at, name: typeof name === 'string' ? clipToolName(name) : '' }
+    })
+    found.sort((a, b) => a.at - b.at)
+    return found.map(({ pick, name }): Row => ({
+        id: pick.id, hash: pick.hash, name, url: buildWorkspaceServerUrl({ kind: 'http', id: pick.id, hash: pick.hash }),
+        state: 'waiting', why: null, client: null, transport: null, ownKey: false, latest: null,
+        calls: 0, failed: 0, bytes: 0, left: 0, listed: [], tools: new Map(),
+    }))
+}
+
+function picked(read: ScheduleArmAuth, row: Row): boolean {
+    return read.tools && read.services?.some((pick) => pick.id === row.id && pick.hash === row.hash) === true
+}
+
+/** A refusal of the request's credentials, from the status alone. A 403 with no key of its own is an ordinary error. */
+function credentialReason(row: Row, note: Note | null): ExternalWhy | null {
+    if (note?.status === 401) {
+        return row.ownKey ? 'key-rejected' : 'sign-in'
+    }
+    return note?.status === 403 && row.ownKey ? 'key-rejected' : null
+}
+
+/** The reason of a request that was not sent or threw. */
+function transportReason(failure: TransportFailure | null): ExternalWhy {
+    switch (failure) {
+        case 'blocked-private': return 'private-address'
+        case 'redirect-refused':
+        case 'origin-refused': return 'bad-address'
+        default: return 'unreachable'
+    }
+}
+
+function namesMethod(body: string | undefined): boolean {
+    try {
+        const message: unknown = JSON.parse(body ?? '')
+        return typeof message === 'object' && message !== null && 'method' in message
+    } catch {
+        return false
+    }
+}
+
+/** Hands every request on unchanged, counting the bytes of each body and noting the status or throw of the latest request. */
+function notedFetch(row: Row, inner: NonNullable<TransportSeams['fetch']>): NonNullable<TransportSeams['fetch']> {
+    const encoder = new TextEncoder()
+    return async (url, arg, policy) => {
+        let note: Note | null = null
+        if (arg.method === 'POST') {
+            row.bytes += encoder.encode(arg.body ?? '').length
+        }
+        if (arg.method !== 'POST' || namesMethod(arg.body)) {
+            note = { status: null, threw: false }
+            row.latest = note
+        }
+        try {
+            const response = await inner(url, arg, policy)
+            if (note !== null) {
+                note.status = response.status
+            }
+            return response
+        } catch (error) {
+            if (note !== null) {
+                note.threw = true
+            }
+            throw error
+        }
+    }
+}
+
+/** Every page of `tools/list`, or a failure when the server answered the listing with an error. */
+async function listTools(client: MCPClient): Promise<Listing> {
+    await client.checkHandshake()
+    const tools: unknown[] = []
+    if (!client.serverInfo.capabilities?.tools) {
+        return { failed: false, tools }
+    }
+    let cursor: unknown
+    for (;;) {
+        const response = await client.request('tools/list', cursor ? { cursor } : {})
+        if (response.rpc.error) {
+            return { failed: true, tools: [] }
+        }
+        const page = response.rpc.result
+        if (!Array.isArray(page?.tools)) {
+            break
+        }
+        tools.push(...page.tools)
+        if (!page.nextCursor) {
+            break
+        }
+        cursor = page.nextCursor
+    }
+    return { failed: false, tools }
+}
+
+function answer(text: string, outcome: 'refused' | 'error' | 'stopped', notSent?: true): UnattendedServiceResult {
+    const content: RPCToolCallContent[] = [{ type: 'text', text }]
+    return notSent === true ? { content, outcome, notSent } : { content, outcome }
+}
+
+export function createRunServices(signal: AbortSignal, seams: RunServicesSeams = {}): RunServices {
+    /** Null until an arm has been read. */
+    let rows: Row[] | null = null
+    let closed = false
+    let readArm: ReadAuth | null = null
+
+    const stopped = (): boolean => closed || signal.aborted
+
+    function drop(row: Row): void {
+        row.transport?.close()
+        row.transport = null
+        row.client = null
+    }
+
+    function out(row: Row, why: ExternalWhy): void {
+        if (row.state === 'out') {
+            return
+        }
+        row.state = 'out'
+        row.why = why
+        drop(row)
+    }
+
+    const waiting = (): Row[] => (rows ?? []).filter((row) => row.state === 'waiting')
+
+    function close(): void {
+        closed = true
+        signal.removeEventListener('abort', close)
+        for (const row of rows ?? []) {
+            drop(row)
+        }
+    }
+
+    function sync(read: ScheduleArmAuth | null): void {
+        if (read === null) {
+            return
+        }
+        if (rows === null) {
+            rows = rowsOf(read.tools ? read.services ?? [] : [])
+            return
+        }
+        for (const row of rows) {
+            if (!picked(read, row)) {
+                out(row, 'turned-off')
+            }
+        }
+    }
+
+    /** A fresh arm read, taken in; null when it cannot be read. */
+    async function freshArm(readAuth: ReadAuth): Promise<ScheduleArmAuth | null> {
+        let read: ScheduleArmAuth | null
+        try {
+            read = await readAuth()
+        } catch {
+            return null
+        }
+        sync(read)
+        return read
+    }
+
+    function ready(url: string): boolean {
+        const row = rows?.find((candidate) => candidate.url === url && candidate.state === 'open')
+        if (row === undefined || closed || row.transport === null || row.transport.closed) {
+            return false
+        }
+        const why = recordReason(row)
+        if (why !== null) {
+            out(row, why)
+            return false
+        }
+        return true
+    }
+
+    async function connectAll(readAuth: ReadAuth): Promise<AdvertisedTool[]> {
+        const [
+            { prepareHttpAccess, SERVER_LISTING_BUDGET_MS }, { createLibraryTransport }, { MCPClient }, { libraryNativeFetch, nodeLibraryCaps },
+            { assertNoSecretRef }, { connectionKey }, { builtInToolNames },
+        ] = await Promise.all([
+            import('../runServerTools'),
+            import('../../mcp/libraryTransport'),
+            import('../../mcp/mcplib'),
+            import('../../../network/untrustedFetch'),
+            import('../../../secretRef'),
+            import('../../../connections/keyAccess'),
+            import('../advertisedFor'),
+        ])
+        const caps = await nodeLibraryCaps()
+        if (stopped()) {
+            return []
+        }
+        // On the runner's page the server alone judges private addresses.
+        const privateProxy = caps?.privateProxy === true
+
+        const prepared: Array<{ row: Row, url: string, origin: string, slots: TransportSlot[] }> = []
+        for (const row of waiting()) {
+            if (stopped()) {
+                return []
+            }
+            const why = recordReason(row) ?? (row.url === null ? 'bad-address' : caps === null ? 'unreachable' : null)
+            if (why !== null) {
+                out(row, why)
+                continue
+            }
+            const access = await prepareHttpAccess({
+                id: row.id,
+                hash: row.hash,
+                stopped,
+                stale: () => row.state !== 'waiting',
+                privateAllowed: async () => privateProxy,
+                readKey: seams.connectionKey ?? connectionKey,
+            })
+            if (stopped()) {
+                return []
+            }
+            if (access.ok === false) {
+                if (access.code !== 'stopped') {
+                    out(row, ACCESS_WHY[access.code])
+                }
+                continue
+            }
+            const headers = access.slots.map((slot): [string, string] => slot.use === 'bearer'
+                ? ['Authorization', `Bearer ${slot.value}`]
+                : [slot.header ?? '', slot.value])
+            try {
+                assertNoSecretRef(headers, access.url)
+            } catch {
+                out(row, 'key-missing')
+                continue
+            }
+            prepared.push({ row, url: access.url, origin: access.origin, slots: access.slots })
+        }
+
+        const first = await freshArm(readAuth)
+        if (stopped()) {
+            return []
+        }
+        if (first === null) {
+            for (const row of waiting()) {
+                out(row, 'permission-unread')
+            }
+            return []
+        }
+
+        // Nothing awaits between the read above and the first connection.
+        const budget = new AbortController()
+        const timer = setTimeout(() => budget.abort(), seams.listingBudgetMs ?? SERVER_LISTING_BUDGET_MS)
+        try {
+            await Promise.all(prepared.filter((entry) => entry.row.state === 'waiting').map(async (entry) => {
+                const { row } = entry
+                row.ownKey = entry.slots.length > 0
+                const transport = createLibraryTransport(
+                    { origin: entry.origin, slots: entry.slots, allowPrivate: async () => privateProxy },
+                    { fetch: notedFetch(row, seams.fetch ?? libraryNativeFetch) },
+                )
+                // The transport holds its own copy of the values; none stays here.
+                entry.slots = []
+                const client = new MCPClient(entry.url, { send: transport.send, oauth: 'off' })
+                row.transport = transport
+                row.client = client
+                row.latest = null
+                const link = linkedAbort(signal, budget.signal, transport.closedSignal)
+                let raced: RaceOutcome<Listing> | null = null
+                try {
+                    raced = await raceAbort(link.signal, () => listTools(client), { label: 'Listing a picked server' })
+                } catch {
+                    raced = null
+                } finally {
+                    link.dispose()
+                }
+                if (row.state !== 'waiting' || stopped()) {
+                    return
+                }
+                if (raced !== null && !raced.settled) {
+                    out(row, budget.signal.aborted ? 'timed-out' : 'unreachable')
+                    return
+                }
+                const listing = raced?.settled === true ? raced.value : null
+                const note = row.latest as Note | null
+                const refused = credentialReason(row, note)
+                if (refused !== null) {
+                    out(row, refused)
+                } else if (note === null || note.threw) {
+                    out(row, transportReason(transport.lastFailure()))
+                } else if (listing === null || listing.failed || (note.status ?? 0) > 299) {
+                    out(row, 'server-error')
+                } else {
+                    row.listed = listing.tools
+                }
+            }))
+        } finally {
+            clearTimeout(timer)
+        }
+        if (stopped()) {
+            return []
+        }
+
+        const second = await freshArm(readAuth)
+        if (stopped()) {
+            return []
+        }
+        for (const row of waiting()) {
+            const why = second === null ? 'permission-unread' : recordReason(row)
+            if (why !== null) {
+                out(row, why)
+            }
+        }
+
+        // Library order, so the caps and the name collisions never depend on which server answered first.
+        const taken = new Set<string>(builtInToolNames())
+        const offered: AdvertisedTool[] = []
+        for (const row of waiting()) {
+            const admitted = admitTools(row.listed, taken, SERVER_TOOL_LIMITS.perRun - offered.length)
+            row.listed = []
+            row.left = admitted.skipped + admitted.overServerCap + admitted.overRunCap
+            if (admitted.tools.length === 0 || row.url === null) {
+                out(row, 'no-tools')
+                continue
+            }
+            row.state = 'open'
+            for (const tool of admitted.tools) {
+                offered.push({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, mcpURL: row.url } as AdvertisedTool)
+            }
+        }
+        return offered
+    }
+
+    async function open(readAuth: ReadAuth): Promise<AdvertisedTool[]> {
+        readArm = readAuth
+        if (stopped() || waiting().length === 0) {
+            return []
+        }
+        try {
+            return await connectAll(readAuth)
+        } catch {
+            console.warn('Schedules: The servers of a scheduled run could not be prepared')
+            for (const row of waiting()) {
+                drop(row)
+            }
+            return []
+        }
+    }
+
+    async function call(url: string, name: string, args: unknown): Promise<UnattendedServiceResult> {
+        const unavailable = `Tool ${name} was not run: its server is not available for the rest of this run.`
+        const stoppedText = `Stopped before ${name} ran.`
+        const noAnswer = `Error calling ${name}: the server did not answer.`
+        if (stopped()) {
+            return answer(stoppedText, 'stopped')
+        }
+        const row = rows?.find((candidate) => candidate.url === url && candidate.state === 'open')
+        if (row === undefined || row.client === null || row.transport === null) {
+            return answer(unavailable, 'refused')
+        }
+        const { client, transport } = row
+        const toolName = clipToolName(name)
+        const tool = row.tools.get(toolName) ?? { calls: 0, failed: 0 }
+        row.tools.set(toolName, tool)
+        // Counted as failed until a success says otherwise.
+        row.calls += 1
+        row.failed += 1
+        tool.calls += 1
+        tool.failed += 1
+        row.latest = null
+
+        const limit = new AbortController()
+        const timer = setTimeout(() => limit.abort(), seams.callBudgetMs ?? SERVICE_CALL_BUDGET_MS)
+        const link = linkedAbort(signal, limit.signal, transport.closedSignal)
+        let raced: RaceOutcome<Sent> | null = null
+        let dispatched = false
+        try {
+            raced = await raceAbort(link.signal, async (abandoned): Promise<Sent> => {
+                // A dropped session needs a new handshake; the authority is judged again after that wait, before the send.
+                if (!client.initialized) {
+                    await client.checkHandshake()
+                    const read = readArm === null ? null : await freshArm(readArm)
+                    if (abandoned.aborted || read === null || !picked(read, row) || !ready(url)) {
+                        return { sent: false }
+                    }
+                }
+                dispatched = true
+                return { sent: true, response: await client.request('tools/call', { name, arguments: args }) }
+            }, { label: 'A picked server tool call' })
+        } catch {
+            raced = null
+        } finally {
+            clearTimeout(timer)
+            link.dispose()
+        }
+
+        // Set only when the call itself never reached the client; the log entry that let it through is then taken back.
+        const notSent: true | undefined = dispatched ? undefined : true
+        if (stopped()) {
+            return answer(stoppedText, 'stopped', notSent)
+        }
+        const settled = raced?.settled === true ? raced.value : null
+        if (settled !== null && !settled.sent) {
+            return answer(unavailable, 'refused', true)
+        }
+        const note = row.latest as Note | null
+        const refused = credentialReason(row, note)
+        if (refused !== null) {
+            out(row, refused)
+            return answer(noAnswer, 'refused', notSent)
+        }
+        if (raced !== null && !raced.settled && limit.signal.aborted) {
+            out(row, 'timed-out')
+            return answer(noAnswer, 'refused', notSent)
+        }
+        // Closed while the call was away: the reason it closed for stands.
+        if ((row.state as Row['state']) === 'out') {
+            if (notSent === true) {
+                return answer(unavailable, 'refused', true)
+            }
+            return answer(`Error calling ${name}: the server connection was closed.`, 'error')
+        }
+        if (note === null || note.threw) {
+            out(row, transportReason(transport.lastFailure()))
+            return answer(noAnswer, 'refused', notSent)
+        }
+        if (settled === null || !settled.sent) {
+            // The new handshake failed, so nothing of the call was sent.
+            out(row, 'server-error')
+            return answer(noAnswer, 'refused', notSent)
+        }
+        const { rpc } = settled.response
+        if (rpc.error) {
+            return answer(`Error calling ${name}: ${JSON.stringify(rpc.error)}`, 'error')
+        }
+        if ((note.status ?? 0) > 299 || !rpc.result) {
+            return answer(noAnswer, 'error')
+        }
+        const result = rpc.result as { content?: unknown, isError?: unknown }
+        if (result.isError !== true) {
+            row.failed -= 1
+            tool.failed -= 1
+        }
+        return { content: Array.isArray(result.content) ? result.content as RPCToolCallContent[] : [] }
+    }
+
+    function rowReport(row: Row): ExternalServerRow {
+        const why = row.state === 'out' ? row.why : row.state === 'waiting' ? 'not-tried' : row.calls === 0 ? 'not-needed' : null
+        const tools: ExternalToolRow[] = [...row.tools].map(([name, count]) => ({ name, calls: count.calls, failed: count.failed }))
+        return {
+            name: row.name,
+            calls: row.calls,
+            failed: row.failed,
+            bytes: row.bytes,
+            ...(tools.length === 0 ? {} : { tools: tools.slice(0, TOOL_ROWS_MAX) }),
+            ...(tools.length > TOOL_ROWS_MAX ? { moreTools: tools.length - TOOL_ROWS_MAX } : {}),
+            ...(row.left === 0 ? {} : { left: row.left }),
+            ...(why === null ? {} : { why }),
+        }
+    }
+
+    function report(): ExternalMember | null {
+        if (rows === null) {
+            return { v: 1, servers: [], unread: true }
+        }
+        return rows.length === 0 ? null : { v: 1, servers: rows.map(rowReport) }
+    }
+
+    if (signal.aborted) {
+        closed = true
+    } else {
+        signal.addEventListener('abort', close, { once: true })
+    }
+
+    return {
+        sync,
+        open,
+        ready,
+        call: async (url, name, args) => {
+            try {
+                return await call(url, name, args)
+            } catch {
+                console.warn('Schedules: A picked server call failed')
+                return answer(`Error calling ${name}: the server did not answer.`, 'error')
+            }
+        },
+        report,
+        close,
+    }
+}

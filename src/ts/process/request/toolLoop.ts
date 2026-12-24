@@ -134,13 +134,29 @@ export type ToolLoopState = {
 }
 
 /** What an unattended run's tool authority is, read fresh for each call; `ok: false` is a failed read. */
-export type UnattendedSnapshot = { readonly ok: true, readonly tools: boolean, readonly files: boolean } | { readonly ok: false }
+export type UnattendedSnapshot = { readonly ok: true, readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[] } | { readonly ok: false }
+
+/** What one call of a picked server came back with. `outcome` overrides how the loop counts it; without it the text decides. */
+export type UnattendedServiceResult = {
+    readonly content: RPCToolCallContent[]
+    readonly outcome?: 'refused' | 'error' | 'stopped'
+    /** The call was let through and then not sent. */
+    readonly notSent?: true
+}
+
+/** The picked servers of an unattended run, held by the run itself. */
+export type UnattendedServices = {
+    /** Synchronous: whether the server of `url` is connected and its library record is still the one picked. */
+    readonly ready: (url: string) => boolean
+    /** Sends one call. Never rejects. */
+    readonly call: (url: string, name: string, args: unknown) => Promise<UnattendedServiceResult>
+}
 
 /** What an unattended run does with a refused call: refuse it as denied (`deny`, `notify`) or as skipped (`skip`). */
 export type UnattendedPolicy = 'deny' | 'notify' | 'skip'
 
 /** The closed set of reasons an unattended refusal can carry; the record's `exceptions` rows use exactly these. */
-export type UnattendedReason = 'tools-off' | 'files-off' | 'class' | 'no-row' | 'change-limit' | 'no-undo-copy' | 'runnable-name' | 'log-unwritable' | 'workspace-full' | 'workspace-off' | 'folder-missing' | 'refused'
+export type UnattendedReason = 'tools-off' | 'files-off' | 'class' | 'no-row' | 'change-limit' | 'no-undo-copy' | 'runnable-name' | 'log-unwritable' | 'workspace-full' | 'workspace-off' | 'folder-missing' | 'refused' | 'services-off'
 
 /** One refused call as the run reports it: the tool, its class (null when unclassified), what the record calls the outcome and why. */
 export type UnattendedException = {
@@ -154,6 +170,8 @@ export type UnattendedRun = {
     /** Read once per call, fresh; a rejection reads as `{ ok: false }`. */
     readonly snapshot: () => Promise<UnattendedSnapshot>
     readonly policy: UnattendedPolicy
+    /** The picked servers; absent, the run calls none. */
+    readonly services?: UnattendedServices
     /** Called exactly once per refused call in the domain; a throw never changes the call. */
     readonly onException: (row: UnattendedException) => void
 }

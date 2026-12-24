@@ -106,6 +106,7 @@ import { returnFocus } from './lib/Nexus/pattern/patternFocus'
 import { heldRuns, holdRun, resetHeldRunsForTests } from './ts/process/utility/schedules/heldRunChanges.svelte'
 import { resetRunNoticesForTests } from './ts/process/utility/schedules/runNotices'
 import { emitScheduleRunEvent, resetScheduleRunEventsForTests } from './ts/process/utility/schedules/scheduleRunEvents'
+import { heldServices, resetHeldServicesForTests } from './ts/process/utility/schedules/heldRunServices.svelte'
 
 let mountedApp: Record<string, unknown> | null = null
 let target: HTMLElement | null = null
@@ -227,4 +228,22 @@ describe('App mounts the held-runs dialog', () => {
             }
         }
     }, 90000)
+})
+
+describe('App mounts the held-servers dialog', () => {
+    test('the dialog is imported only dynamically, and the store flag mounts it and unmounts it', async () => {
+        const source = readFileSync(resolve(process.cwd(), 'src/App.svelte'), 'utf8')
+        expect(source).not.toMatch(/^\s*import\s[^\n]*ScheduledServicesDialog/m)
+        expect(source).toMatch(/import\(\s*'\.\/lib\/Utility\/ScheduledServicesDialog\.svelte'\s*\)/)
+        resetHeldServicesForTests()
+        await showApp()
+        const shown = () => document.querySelector('[data-testid="scheduled-services-dialog"]') !== null
+        expect(shown()).toBe(false)
+        heldServices.open = true
+        flushSync()
+        await vi.waitFor(() => expect(shown()).toBe(true), { timeout: 30000 })
+        heldServices.open = false
+        flushSync()
+        await vi.waitFor(() => expect(shown()).toBe(false), { timeout: 5000 })
+    }, 60000)
 })

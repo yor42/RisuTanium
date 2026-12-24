@@ -8,7 +8,7 @@ import { ScheduleRecordGuardError, introducedForbidden } from './scheduleRecordG
 /**
  * The device-local schedule state file (`consent/schedule-state.json`), never in the database, a `.bin` or a `.rtb`.
  *
- * File v1: `{v:1, arms:{id:{hv:1, hash, at, auth?}}}` (`auth` = `{tools:true, files}`, the device-local tool authority of a run) plus members later features add (a ledger, a day, caps, reminder data). This
+ * File v1: `{v:1, arms:{id:{hv:1, hash, at, auth?}}}` (`auth` = `{tools:true, files, services?}`, the device-local tool authority of a run; `services` = `[{id, hash}]`, the picked servers) plus members later features add (a ledger, a day, caps, reminder data). This
  * module reads and writes `arms` itself; every other member is an opaque value that only a caller's step may change: the
  * scheduled-run claim port through `updateScheduleState` (the ledger entry and the day counters it owns) and the reminders
  * through `patchScheduleState` (one patch at a time); every other write keeps them. An arm is the person's confirmation of one
@@ -28,8 +28,10 @@ export const SCHEDULE_STATE_KEY = 'consent/schedule-state.json'
 const FORMAT_VERSION = 1
 const ARM_HASH_VERSION = 1
 
+/** One HTTP server a run may use: the library record's id and the definition hash the person ticked. */
+export type ScheduleServicePick = { id: string, hash: string }
 /** What the person allowed a tool-using run on this device; never part of the hash and never in the schedule record. */
-export type ScheduleArmAuth = { tools: boolean, files: boolean }
+export type ScheduleArmAuth = { tools: boolean, files: boolean, services?: ScheduleServicePick[] }
 export const ARM_AUTH_OFF: ScheduleArmAuth = { tools: false, files: false }
 export type ScheduleArm = { hv: 1, hash: string, at: number, auth?: ScheduleArmAuth }
 export type ScheduleArmsRead = { mode: 'absent' | 'loaded' | 'unreadable', arms: ReadonlyMap<string, ScheduleArm> }
@@ -107,9 +109,39 @@ function isArm(value: unknown): value is ScheduleArm {
         && typeof value.at === 'number' && Number.isFinite(value.at)
 }
 
+const PICK_HASH_PATTERN = /^[0-9a-f]{64}$/
+/** The library's record limit and server-id rule, repeated here: this module takes no run-time import of the library. */
+const PICKS_MAX = 64
+const isPickId = (value: unknown): value is string => typeof value === 'string' && value.length >= 1 && value.length <= 128 && !value.includes(':')
+
+/**
+ * The picked servers of a stored `auth`: null for an empty list and for any list that is not exactly the writer's shape (more
+ * than the library holds, an entry without a server id or a definition hash, an id held twice). A list is never used in part.
+ */
+function servicePicksOf(value: unknown): ScheduleServicePick[] | null {
+    if (!Array.isArray(value) || value.length === 0 || value.length > PICKS_MAX) {
+        return null
+    }
+    const picks: ScheduleServicePick[] = []
+    const seen = new Set<string>()
+    for (const item of value as unknown[]) {
+        if (!isRecord(item)) {
+            return null
+        }
+        const { id, hash } = item
+        if (!isPickId(id) || typeof hash !== 'string' || !PICK_HASH_PATTERN.test(hash) || seen.has(id)) {
+            return null
+        }
+        seen.add(id)
+        picks.push({ id, hash })
+    }
+    return picks
+}
+
 /**
  * The tool authority an arm carries: on only when `auth` is a plain object with `tools === true` and `files` absent or a boolean.
- * `files` alone, a non-boolean `files` and every other shape read off.
+ * `files` alone, a non-boolean `files` and every other shape read off. `services` is carried only while the tools are on and
+ * the stored list is well formed; anything else reads as no picked server and leaves `tools` and `files` as they are.
  */
 export function armAuthOf(arm: unknown): ScheduleArmAuth {
     if (!isRecord(arm) || !isRecord(arm.auth)) {
@@ -119,7 +151,8 @@ export function armAuthOf(arm: unknown): ScheduleArmAuth {
     if (tools !== true || (files !== undefined && typeof files !== 'boolean')) {
         return ARM_AUTH_OFF
     }
-    return { tools: true, files: files === true }
+    const services = servicePicksOf(arm.auth.services)
+    return services === null ? { tools: true, files: files === true } : { tools: true, files: files === true, services }
 }
 
 /** The arms of a loaded file; an entry that is not a well-formed arm reads unarmed and is left as stored. */
