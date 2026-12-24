@@ -1,5 +1,7 @@
-import { keyOfTail } from '../../storage/store2/format'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { keyOfTail, type CommitKey } from '../../storage/store2/format'
 import type { Store2Backend } from '../../storage/store2/backend/types'
+import { classifyCommitRead, replacedStamp } from '../../storage/store2/commitKey'
 import { withBusy } from '../../process/memory/busyActions'
 import type { SizedAssetKey } from '../../storage/tauriAssetBatch'
 import type { ExportableInlay } from '../inlayBackupExport'
@@ -19,10 +21,12 @@ import {
     buildMax, buildOmitted, classifyRoot, encodeRoot, KIND_OMITTED_LIST, LINEAGE_CAP, SUPERSEDES_CAP,
     type OmittedItem, type RootBody, type RootDevice,
 } from './snapshotRoot'
+import type { SyncChoice } from './syncAsk'
+import { rootSupersedes } from './syncCases'
 import { randomId26, systemRng, type NotOpened, type Rng, type SlotOptions } from './syncKeys'
 import {
     HELD_OWNER, PUT_CHANGED, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_TOO_LARGE, PUT_UNREADABLE, SyncNativeError,
-    type AssetReq, type ObjFrame, type SyncNative, type SyncSessionNative,
+    type AssetReq, type HeldSides, type ObjFrame, type PushOver, type SyncNative, type SyncSessionNative,
 } from './syncNative'
 import { withSyncSession, type SyncSession } from './syncSession'
 import { buildSide, KIND_SIDE, SYNCED_SIDE_IDS } from './syncSides'
@@ -112,6 +116,48 @@ export interface PushInput {
     readonly slotOptions?: SlotOptions
     /** Runs inside the session with the outcome of the publish or the no-change check; the default is `finishPush`. */
     readonly finish?: (outcome: PushedInSession, session: SyncSession) => Promise<PushResult>
+}
+
+// ---------------------------------------------------------------- the store mark
+
+/**
+ * The commit key as a sync reads it: `mark` names the last tree-replacing write of the store (`none` without one), `stampSeq`
+ * the commit `seq` that write took, null when the key holds no usable number, and `seq` the key's own. Every restore and the
+ * pull's commit set the stamp; an ordinary save keeps it.
+ */
+export interface StoreMark {
+    readonly mark: string
+    readonly stampSeq: number | null
+    readonly seq: number
+}
+
+const MARK_LENGTH = 32
+
+export function markOfKey(key: CommitKey): StoreMark {
+    const stamp = replacedStamp(key)
+    if (stamp === null) {
+        return { mark: 'none', stampSeq: null, seq: key.seq }
+    }
+    const digest = sha256(new TextEncoder().encode(stamp))
+    const mark = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('').slice(0, MARK_LENGTH)
+    const parsed: unknown = JSON.parse(stamp)
+    const stampSeq = typeof parsed === 'object' && parsed !== null && 'seq' in parsed && typeof parsed.seq === 'number' && Number.isFinite(parsed.seq)
+        ? parsed.seq
+        : null
+    return { mark, stampSeq, seq: key.seq }
+}
+
+export async function storeMarkOf(backend: Store2Backend): Promise<StoreMark> {
+    const classified = classifyCommitRead(await backend.readCommit())
+    switch (classified.status) {
+        case 'parsed':
+            return markOfKey(classified.value)
+        case 'too-new':
+            throw new PushError('newer', 'The commit key was written by a newer version.')
+        case 'absent':
+        case 'damaged':
+            throw new PushError('store-damaged', 'The commit key cannot be used.')
+    }
 }
 
 // ---------------------------------------------------------------- what a build holds
@@ -328,7 +374,7 @@ function stopped(code: PushStopCode, detail?: PushStop['case']): PushResult {
     return { kind: 'stopped', stop: detail === undefined ? { code } : { code, case: detail } }
 }
 
-interface Run {
+export interface Run {
     readonly session: SyncSession
     readonly deps: PushDeps
     readonly native: SyncSessionNative
@@ -336,7 +382,7 @@ interface Run {
     readonly kId: Uint8Array
 }
 
-function runOf(session: SyncSession, deps: PushDeps): Run {
+export function runOf(session: SyncSession, deps: PushDeps): Run {
     return { session, deps, native: session.native, token: session.token, kId: session.kId }
 }
 
@@ -438,7 +484,7 @@ export async function pushInSession(session: SyncSession, deps: PushDeps): Promi
             if (restoreSignal({ table: base === null ? null : table, eligible: build.eligible, hits: build.hits })) {
                 return stopped('needs-choice', 'restore')
             }
-            return await publishBuild(run, common, verifyFailed)
+            return await publishBuild(run, common, verifyFailed, { kind: 'plain' })
         } catch (error) {
             if (!(error instanceof RebuildSignal)) {
                 throw error
@@ -1046,7 +1092,53 @@ function unique(entries: readonly HeldObject[]): HeldObject[] {
     return [...new Map(entries.map(entry => [text(entry.oid), entry])).values()]
 }
 
-async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly string[]): Promise<PushResult> {
+/**
+ * What a publish puts into the folder and the record. `plain` is an ordinary push; without a `mark` none is recorded or
+ * compared. `choice` is a publish that was answered: `over` is the pending the first begin replaces, `held` the half-written
+ * stores it records, `parent` the root it descends from and `supersedes` the ids its losers leave.
+ */
+export type PublishPlan =
+    | { readonly kind: 'plain', readonly mark?: string }
+    | {
+        readonly kind: 'choice'
+        readonly choice: SyncChoice
+        readonly mark: string
+        readonly over?: PushOver
+        readonly held?: HeldSides
+        readonly parent: string | null
+        readonly supersedes: readonly string[]
+    }
+
+/**
+ * Publishes this PC's state by `plan`, from the build of `common` and, after a leaf that did not seal, from a rebuild. A plan
+ * with a `mark` stops `moved` before a begin when the store was replaced since that mark. It never answers `unchanged`.
+ */
+export async function publishAs(run: Run, common: PushCommon, plan: PublishPlan, table: SyncTable | null): Promise<PushResult> {
+    const untrusted = new Set<string>()
+    let build = common.build
+    let attempt = plan
+    for (;;) {
+        try {
+            return await publishBuild(run, { ...common, build }, common.record?.verifyFailed ?? [], attempt)
+        } catch (error) {
+            if (!(error instanceof RebuildSignal)) {
+                throw error
+            }
+            if (untrusted.size > 0) {
+                return stopped('unstable')
+            }
+            untrusted.add(error.tail)
+            // The begin of the failed attempt consumed `over` and recorded `held`, and the next one replaces that push itself,
+            // under a new snap id.
+            if (attempt.kind === 'choice') {
+                attempt = { ...attempt, choice: { ...attempt.choice, snapId: null }, over: undefined, held: undefined }
+            }
+            build = await buildLocal(run, table, untrusted)
+        }
+    }
+}
+
+async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly string[], plan: PublishPlan): Promise<PushResult> {
     const { deps, native, token, kId } = run
     const { build, view, base, session } = common
     const startedAt = deps.now()
@@ -1065,9 +1157,20 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
         }
     }
 
-    // D4.7 pending, then the packs in class order.
-    const snapId = deps.newSnapId()
-    await native.pushBegin(token, snapId)
+    // The data built may be published only while the store is still the one the question or the row was judged on.
+    if (plan.mark !== undefined && (await storeMarkOf(deps.backend)).mark !== plan.mark) {
+        return stopped('moved')
+    }
+
+    // D4.7 pending, then the packs in class order. A choice that already names its new root keeps that id.
+    const snapId = plan.kind === 'choice' && plan.choice.snapId !== null ? plan.choice.snapId : deps.newSnapId()
+    if (plan.kind === 'choice') {
+        await native.pushBegin(token, snapId, { ...plan.choice, snapId }, plan.over, plan.held, plan.mark)
+    } else if (plan.mark !== undefined) {
+        await native.pushBegin(token, snapId, undefined, undefined, undefined, plan.mark)
+    } else {
+        await native.pushBegin(token, snapId)
+    }
     const sealer = new Sealer(run)
     const todo = (kind: number): HeldObject[] => firstPhase.filter(object => object.kind === kind && needed.has(text(object.oid)))
     await sealer.memory(todo(KIND_LEAF))
@@ -1208,7 +1311,9 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
     const baseState = baseStateOf(kId, carried, permanentOmissions)
     const rootState = localState(kId, carried)
 
-    const supersedes = [...new Set([...verifyFailed, ...(parentRoot?.supersedes ?? [])])].slice(0, SUPERSEDES_CAP)
+    const supersedes = plan.kind === 'choice'
+        ? rootSupersedes(verifyFailed, plan.supersedes, parentRoot?.supersedes ?? base?.supersedes ?? [])
+        : [...new Set([...verifyFailed, ...(parentRoot?.supersedes ?? [])])].slice(0, SUPERSEDES_CAP)
     const lineage = base === null ? [] : [base.snapId, ...base.lineage].slice(0, LINEAGE_CAP)
     const closure: Uint8Array[] = []
     const seen = new Set<string>()
@@ -1246,7 +1351,7 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
         rts: 1,
         snapId,
         folderId: session.folderId,
-        parent: base?.snapId ?? null,
+        parent: plan.kind === 'choice' ? plan.parent : base?.snapId ?? null,
         lineage,
         supersedes,
         device: deps.device,

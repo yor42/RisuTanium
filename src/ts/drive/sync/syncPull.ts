@@ -3,7 +3,7 @@ import { inlayMetaKey } from '../../process/files/inlayKeys'
 import { legacyInlayStore, withInlayLock, writeAppInlay } from '../../process/files/inlayStore'
 import { withBusy, type BusyHandle } from '../../process/memory/busyActions'
 import type { ByteStore } from '../../storage/store/contract'
-import type { FilePlatform } from '../../storage/store/keyRules'
+import { utf8ByteLength, type FilePlatform } from '../../storage/store/keyRules'
 import type { Store2Read } from '../../storage/store2/backend/types'
 import { classifyCommitRead } from '../../storage/store2/commitKey'
 import { checkReqTokens } from '../rtb/refsFingerprint'
@@ -18,12 +18,13 @@ import {
     probeSetOf, probeTargetKeys, type ClassifiedRef, type KeyEntry, type LocalSide, type RefClass,
 } from './pullClasses'
 import { pageHoldsLandedPull, pullCommitRun, type PullCommitDeps } from './pullCommit'
+import type { SyncChoice } from './syncAsk'
 import { leafFrameStop, walkTarget, type PullTreeStop, type TargetTree } from './pullTree'
 import type { OmittedItem, RootBody } from './snapshotRoot'
 import type { NotOpened, SlotOptions } from './syncKeys'
 import {
-    PULL_OID_BATCH, SyncNativeError, type LocateReply, type ObjRead, type PullPre, type PullRefKind, type StageReadReply, type SyncNative,
-    type SyncSessionNative,
+    PULL_OID_BATCH, SyncNativeError, type BeginOver, type HeldSides, type LocateReply, type ObjRead, type PullPre, type PullRefKind,
+    type PullReplacing, type StageReadReply, type SyncNative, type SyncSessionNative,
 } from './syncNative'
 import { buildLocal, localOidOf, type LocalRun, type PushDeps } from './syncPush'
 import { withSyncSession, type SyncSession } from './syncSession'
@@ -78,6 +79,8 @@ export type PullStopCode =
     | 'replace-failed'
     /** This page holds a landed pull: it must reload before another pull or push. */
     | 'restart'
+    /** The pull would not fit in the record: nothing was written. `count` is the items it would replace. */
+    | 'record-full'
     /** A file or folder the pull wrote could not be made durable: no record write followed. */
     | 'flush-failed'
 
@@ -142,6 +145,31 @@ export interface PullPrepareDeps extends PushDeps {
     onLowSpace(estimateBytes: number, freeBytes: number): Promise<'continue' | 'cancel'>
     /** The largest object read whole; defaults to Rust's cap. */
     readonly readObjectCap?: number
+    /** The bytes a pull's record members must stay under; defaults to `PULL_RECORD_LIMIT`. */
+    readonly recordLimit?: number
+}
+
+/** What a pull was decided for. */
+export interface PullPrepareOptions {
+    /** The decision a person made, held by the pending pull. */
+    readonly choice?: SyncChoice
+    /** The pending, or the damaged record, `pull_begin` replaces. */
+    readonly over?: BeginOver
+    /** The half-written stores the record keeps. */
+    readonly held?: HeldSides
+    /** This PC's state the decision rested on: a build with another one stops `saved` before any write. */
+    readonly expect?: { readonly state: string, readonly held: Readonly<Record<string, string>> }
+}
+
+/** 512 KiB under Rust's record cap of 8 MiB, left for the rest of the record. */
+export const PULL_RECORD_LIMIT = 7_864_320
+/** `,"failed":` and a u32, which a recovery may add to a replacing entry after the landing. */
+const FAILED_RESERVE = 20
+
+/** The record bytes a pull's `pre` and replacing entries can come to. */
+export function pullRecordBytes(pre: PullPre, replacing: readonly PullReplacing[]): number {
+    const bytes = (value: PullPre | PullReplacing): number => utf8ByteLength(JSON.stringify(value))
+    return replacing.reduce((total, entry) => total + bytes(entry) + FAILED_RESERVE, bytes(pre))
 }
 
 /** Everything a whole pull needs: the prepare side and the commit side, which is wired through `pullCommitDepsOf` and the page's hold. */
@@ -206,7 +234,8 @@ export interface PullPrepared {
 }
 
 export type PullPrepareResult =
-    | { readonly kind: 'stopped', readonly stop: PullStop }
+    /** `began`: the record holds the pull this call made; without it the record is as it was before the call. */
+    | { readonly kind: 'stopped', readonly stop: PullStop, readonly began?: true }
     /** The person declined at the low-space question: nothing was written. */
     | { readonly kind: 'declined' }
     | { readonly kind: 'prepared', readonly prepared: PullPrepared }
@@ -440,19 +469,24 @@ function plannedOf(item: ClassifiedRef): Planned {
  * Steps 1 to 3 over an open session. Every stop is a value; a crash or a programming error propagates. Step 1 writes nothing;
  * `pull_begin` is the first write, and from there a stop keeps the pending pull and the stage.
  */
-export async function pullPrepare(session: SyncSession, deps: PullPrepareDeps, snapId: string): Promise<PullPrepareResult> {
+export async function pullPrepare(
+    session: SyncSession, deps: PullPrepareDeps, snapId: string, options: PullPrepareOptions = {},
+): Promise<PullPrepareResult> {
+    const progress = { began: false }
     try {
-        return await prepare(session, deps, snapId)
+        return await prepare(session, deps, snapId, options, progress)
     } catch (error) {
         const stop = stopFromError(error)
         if (stop === null) {
             throw error
         }
-        return { kind: 'stopped', stop }
+        return progress.began ? { kind: 'stopped', stop, began: true } : { kind: 'stopped', stop }
     }
 }
 
-async function prepare(session: SyncSession, deps: PullPrepareDeps, snapId: string): Promise<PullPrepareResult> {
+async function prepare(
+    session: SyncSession, deps: PullPrepareDeps, snapId: string, options: PullPrepareOptions, progress: { began: boolean },
+): Promise<PullPrepareResult> {
     const native = session.native
     const token = session.token
 
@@ -461,7 +495,7 @@ async function prepare(session: SyncSession, deps: PullPrepareDeps, snapId: stri
     const view = await readView({
         native, token, folderId: session.folderId, verifyFailed: read.kind === 'ok' ? read.record.verifyFailed : [],
     })
-    const refusal = pullBeginRefusal(read, { newer: view.newer, rootIds: new Set(view.roots.map(root => root.snapId)) })
+    const refusal = pullBeginRefusal(read, { newer: view.newer, rootIds: new Set(view.roots.map(root => root.snapId)) }, options.over)
     if (refusal !== null) {
         throw abort(refusal, 'The record or the folder refuses a pull.')
     }
@@ -501,6 +535,9 @@ async function prepare(session: SyncSession, deps: PullPrepareDeps, snapId: stri
         table = decoded.status === 'ok' ? decoded.table : null
     }
     const build = await buildLocal(run, table, new Set())
+    if (options.expect !== undefined && build.state !== options.expect.state) {
+        throw abort('saved', 'This PC changed since the pull was decided.')
+    }
     const listing = await ioOf(() => deps.assets.listSized(), 'The asset listing failed.')
 
     // 1.6 The key-set check, the hash binding and the classes.
@@ -544,6 +581,16 @@ async function prepare(session: SyncSession, deps: PullPrepareDeps, snapId: stri
     // 1.8 The frame of every fetched leaf, before any write.
     await checkLeaves(run, fetched, located)
 
+    // A pending pull the record cannot hold is refused before the question and the first write.
+    const pre: PullPre = {
+        state: build.state, manifestOid: id32ToText(build.portable.manifestOid), baseSeq: base.seq, sides: preSides, omitted: omittedPre.omitted,
+    }
+    const replacing = planned.filter(item => item.cls === 'replacing')
+        .map(({ ref, kind, preOid, targetOid }): PullReplacing => ({ ref, kind, preOid, targetOid }))
+    if (pullRecordBytes(pre, replacing) >= (deps.recordLimit ?? PULL_RECORD_LIMIT)) {
+        throw abort('record-full', 'The pull is too large for the record.', { ...deviceOf(root), count: replacing.length })
+    }
+
     // 1.9 The low-space ask, last.
     const stageOids = stagePlan(tree, planned, fetched, located, run.readCap)
     const additiveBytes = planned.filter(item => item.cls === 'additive').reduce((sum, item) => sum + sizeOf(item), 0)
@@ -555,10 +602,13 @@ async function prepare(session: SyncSession, deps: PullPrepareDeps, snapId: stri
     }
 
     // 2 The pending pull: the first write.
-    const pre: PullPre = {
-        state: build.state, manifestOid: id32ToText(build.portable.manifestOid), baseSeq: base.seq, sides: preSides, omitted: omittedPre.omitted,
-    }
-    const begun = await native.pullBegin(token, { snapId, target: { state: root.state, manifestOid: root.manifest.oid }, pre })
+    const begun = await native.pullBegin(token, {
+        snapId, target: { state: root.state, manifestOid: root.manifest.oid }, pre,
+        ...(options.choice === undefined ? {} : { choice: options.choice }),
+        ...(options.over === undefined ? {} : { over: options.over }),
+        ...(options.held === undefined ? {} : { held: options.held }),
+    })
+    progress.began = true
 
     // 3 The additive phase.
     const phase = new AdditivePhase(run, planned, legacyIds, located)

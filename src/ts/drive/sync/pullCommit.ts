@@ -22,7 +22,7 @@ import { leafFrameStop } from './pullTree'
 import { pullWriteSet } from './pullWriteSet'
 import type { OmittedItem } from './snapshotRoot'
 import { SyncNativeError, type PullReplacing, type SyncSessionNative } from './syncNative'
-import { localOidOf, type LocalRun } from './syncPush'
+import { localOidOf, markOfKey, type LocalRun } from './syncPush'
 import type { SyncSession } from './syncSession'
 import { buildSide, isSyncedSide, SYNCED_SIDE_IDS, unreadableSideOid } from './syncSides'
 import { decodeSyncTable, encodeSyncTable, type SyncTable } from './syncTable'
@@ -618,7 +618,8 @@ export async function pullCommitRun(input: CommitRunInput): Promise<PullResult> 
         // b6: the commit key is known flushed.
         markLandedPage()
         try {
-            await native.pullLanded(token)
+            // The mark of this commit's own key, so that the pull's commit is not taken for a restore later.
+            await native.pullLanded(token, outcome?.status === 'committed' ? markOfKey(outcome.value).mark : undefined)
         } catch (error) {
             if (error instanceof SyncNativeError) {
                 return stopped('unconfirmed', 'The commit landed and its record could not be written.')

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { classifyCommitRead } from 'src/ts/storage/store2/commitKey'
 import type { Committer, CommitResult } from 'src/ts/storage/store2/commit'
-import { keyOfTail, UNIT_TYPE } from 'src/ts/storage/store2/format'
+import { keyOfTail, UNIT_TYPE, type CommitKey } from 'src/ts/storage/store2/format'
 import { rowId } from 'src/ts/storage/store2/rtb/rows'
 import { damagedFrame, type RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
 import { clearLandedPageForTests, pageHoldsLandedPull, pullCommitDepsOf } from '../pullCommit'
@@ -920,7 +920,8 @@ describe('S4b-NATIVEMAP (T23): a native failure maps to its stop code at each st
 // ---------------------------------------------------------------- T22: the rest of the commit map
 
 describe('S4b-COMMITMAP: what the commit reports decides landed or not', () => {
-    const committed = (flushed: boolean | undefined): CommitResult => ({ status: 'committed', flushed } as unknown as CommitResult)
+    // A committed outcome always carries the commit key it wrote; the landed mark is taken from it.
+    const committed = (flushed: boolean | undefined, value: CommitKey): CommitResult => ({ status: 'committed', flushed, value } as unknown as CommitResult)
 
     test.each([
         [false, true, true],
@@ -931,8 +932,12 @@ describe('S4b-COMMITMAP: what the commit reports decides landed or not', () => {
     ])('committed with flushed %s and a re-flush answering %s: N18 written is %s', async (flushed, durable, landed) => {
         const world = await pullWorld()
         const asked: (boolean | undefined)[] = []
+        const key = classifyCommitRead(await world.a.backend.readCommit())
+        if (key.status !== 'parsed') {
+            throw new Error('The world has no commit key.')
+        }
         const stop = await world.pull({
-            committer: answering(world.deps.committer as Committer, committed(flushed)),
+            committer: answering(world.deps.committer as Committer, committed(flushed, key.value)),
             commitDurable: async answer => {
                 asked.push(answer)
                 return durable

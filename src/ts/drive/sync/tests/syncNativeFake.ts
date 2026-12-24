@@ -10,8 +10,11 @@ import { id32FromText, id32ToText, isId26, oidOf } from '../objectIds'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { VECTORS_KEY_PREFIX } from '../../rtb/sideStoreConfig'
 import type { RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
-import { classifyRoot, type RootBody } from '../snapshotRoot'
+import { classifyRoot, encodeRoot, type RootBody } from '../snapshotRoot'
+import { tipsOf } from '../tips'
 import type { Kdf } from '../../rtb/sealed/kdf'
+import type { SyncAnswer, SyncAsk } from '../syncAsk'
+import type { SyncDid, SyncResult, SyncStop } from '../syncRun'
 import type { SideBackends } from '../../rtb/sideStores'
 import type { ForageStoreConfig } from '../../rtb/sideStoreConfig'
 import type { MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
@@ -538,6 +541,14 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     private viewIndexNewer = false
     /** Objects a pack published since the last view brought in: the reads do not locate them before the next view. */
     private readonly unviewed = new Set<string>()
+    /** Oids a pack published again since the last view: their old locations stop deciding at the next one. */
+    private readonly healed = new Set<string>()
+    /** Those of `healed` that did not open: until that view the reads know only the old locations. */
+    private readonly staleDamage = new Set<string>()
+    /** The record a view or a read made and no write has put on disk: a discarding close takes it. */
+    private unsavedRecord: FakeRecord | null = null
+    /** Set by a record writer that found nothing to write, so the view state stays unsaved. */
+    private wroteNothing = false
     /** What stood in the place of each damaged record a begin replaced, `null` when the fake held no parsed record. */
     readonly asideRecords: (FakeRecord | null)[] = []
     // ---- the device
@@ -661,6 +672,11 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         this.resetMachine(null)
         this.crashes.clear()
         this.inFlight = 0
+        // A crash loses a record that was never written.
+        if (this.unsavedRecord !== null && this.record === this.unsavedRecord) {
+            this.record = null
+        }
+        this.unsavedRecord = null
     }
 
     // ---- plumbing
@@ -682,15 +698,25 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             if (injected !== undefined) {
                 throw new SyncNativeError(injected)
             }
-            const result = await run()
-            if (RECORD_WRITERS.has(name)) {
-                this.savedSeen = copySeen(this.baseSeen)
+            this.wroteNothing = false
+            const running = run()
+            // Read before any other call can run: every record writer is synchronous.
+            const wrote = RECORD_WRITERS.has(name) && !this.wroteNothing
+            const result = await running
+            if (wrote) {
+                this.saveRecord()
             }
             this.hit(`after:${name}`)
             return result
         } finally {
             this.inFlight--
         }
+    }
+
+    /** The record copy of the session, view state included, is now the one on disk. */
+    private saveRecord(): void {
+        this.savedSeen = copySeen(this.baseSeen)
+        this.unsavedRecord = null
     }
 
     private hit(point: string): void {
@@ -799,7 +825,10 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             }
             this.running = false
             if (discard !== true) {
-                this.savedSeen = copySeen(this.baseSeen)
+                this.saveRecord()
+            } else if (this.unsavedRecord !== null && this.record === this.unsavedRecord) {
+                this.record = null
+                this.unsavedRecord = null
             }
         })
     }
@@ -836,15 +865,20 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         this.viewRoots = [...this.roots.values()].map(root => ({ ...root }))
         this.viewIndexNewer = this.newerIndex
         this.unviewed.clear()
+        for (const text of this.healed) {
+            this.bad.delete(text)
+        }
+        this.healed.clear()
+        this.staleDamage.clear()
     }
 
     /** The view state goes into the record copy, and makes one when there is none; a newer view or record is left alone. */
-    private persistView(): void {
+    private persistView(readFoundDamage = false): void {
         if (this.viewNewer() || this.recordDamaged || this.recordNewer) {
             return
         }
-        if (this.seen.size > 0) {
-            this.ensureRecord()
+        if (this.record === null && (this.seen.size > 0 || readFoundDamage)) {
+            this.unsavedRecord = this.ensureRecord()
         }
         this.baseSeen = copySeen(this.seen)
     }
@@ -862,11 +896,18 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     /** Whether no location of a located object opens; a read that finds it so keeps it in `bad`. */
     private failsToOpen(text: string): boolean {
-        if (!this.damaged.has(text)) {
+        if (!this.damaged.has(text) && !this.staleDamage.has(text)) {
             return false
         }
         this.bad.add(text)
         return true
+    }
+
+    /** A read that found a damaged location records it, as a view records damaged files. */
+    private noteBad(before: number): void {
+        if (this.bad.size > before) {
+            this.persistView(true)
+        }
     }
 
     view(token: number): Promise<ViewReply> {
@@ -897,7 +938,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         return this.call('readObjects', () => {
             this.requireView()
             this.oidCounts.push({ command: 'readObjects', oids: oids.length })
-            return oids.map((oid): ObjRead => {
+            const before = this.bad.size
+            const reads = oids.map((oid): ObjRead => {
                 const text = id32ToText(oid)
                 this.readRequests.push(text)
                 const held = this.located(text)
@@ -909,6 +951,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 }
                 return { status: 'ok', oid, kind: held.kind, plain: held.plain }
             })
+            this.noteBad(before)
+            return reads
         }, token)
     }
 
@@ -1167,6 +1211,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 pending.replacing = [...list, { ...entry }]
             } else if (held.preOid !== entry.preOid || held.targetOid !== entry.targetOid) {
                 throw new SyncNativeError('internal')
+            } else {
+                this.wroteNothing = true
             }
         }, token)
     }
@@ -1244,6 +1290,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             }
             const pending = this.pullEdit()
             if (pending.landed === true) {
+                this.wroteNothing = true
                 return
             }
             if (pending.committing !== true) {
@@ -1289,6 +1336,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             const held = new Map(Object.entries(record.heldSides ?? {}))
             if (entry === null) {
                 if (!held.delete(id)) {
+                    this.wroteNothing = true
                     return
                 }
             } else {
@@ -1417,7 +1465,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         return this.call('leafHead', () => {
             this.requireView()
             this.oidCounts.push({ command: 'leafHead', oids: oids.length })
-            return oids.map((oid): ObjRead => {
+            const before = this.bad.size
+            const reads = oids.map((oid): ObjRead => {
                 const text = id32ToText(oid)
                 const held = this.located(text)
                 if (held === undefined) {
@@ -1428,6 +1477,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 }
                 return { status: 'ok', oid, kind: held.kind, plain: held.plain.slice(0, 16) }
             })
+            this.noteBad(before)
+            return reads
         }, token)
     }
 
@@ -1438,7 +1489,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             // The directory is made before the first object is looked at.
             const dir = this.stageDirs.get(snapId) ?? new Map<string, StagedObject>()
             this.stageDirs.set(snapId, dir)
-            return oids.map((oid): StageReply => {
+            const before = this.bad.size
+            const replies = oids.map((oid): StageReply => {
                 const text = id32ToText(oid)
                 const held = this.located(text)
                 if (held === undefined) {
@@ -1450,6 +1502,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 dir.set(text, { kind: held.kind, plain: held.plain })
                 return { status: 'staged', oid }
             })
+            this.noteBad(before)
+            return replies
         }, token)
     }
 
@@ -1781,9 +1835,14 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             if (named) {
                 this.pendingOids.add(this.heldOids[i])
             }
-            // A fresh location of the oid: the bad one no longer decides.
-            this.damaged.delete(this.heldOids[i])
-            this.bad.delete(this.heldOids[i])
+            // A fresh location of an oid that did not open: the folder holds a good copy now, and from the next view on
+            // the reads find it.
+            if (this.damaged.delete(this.heldOids[i])) {
+                this.staleDamage.add(this.heldOids[i])
+                this.healed.add(this.heldOids[i])
+            } else if (this.bad.has(this.heldOids[i])) {
+                this.healed.add(this.heldOids[i])
+            }
         }
         const published = this.heldPacks.length > 0
         this.dropPack()
@@ -1797,7 +1856,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             this.order()
         }
         pending.packs.push(`pack${pending.packs.length}`.padEnd(26, 'a'))
-        this.savedSeen = copySeen(this.baseSeen)
+        this.saveRecord()
     }
 
     pushPrepare(token: number, table: Uint8Array, baseState: string | null): Promise<{ tableGen: number }> {
@@ -1861,24 +1920,28 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             }
             this.takeView()
             const pushing = record.pending?.kind === 'push'
+            // Rust opens every envelope of the pending packs, in the closure or not, and only those; a location already
+            // known bad is left to the closure check.
+            let unopened = false
+            for (const text of pushing ? this.pendingOids : []) {
+                if (this.objects.has(text) && !this.bad.has(text) && this.failsToOpen(text)) {
+                    unopened = true
+                }
+            }
             let missing = false
             for (const text of closure.map(id32ToText)) {
-                // Rust opens only the envelopes of the pending packs.
-                if (pushing && this.pendingOids.has(text)) {
-                    this.failsToOpen(text)
-                }
                 missing ||= !this.objects.has(text) || this.bad.has(text)
             }
             const root = this.viewRoots.find(held => held.snapId === snapId)
             const links = root?.state === 'ok' && root.plain !== null ? rootLinksOf(root.plain) : null
             const own = links !== null && links !== 'newer' && links.snapId === snapId && links.folderId === this.folderId ? links : null
             this.verifiedClosures.push({ snapId, closure: closure.map(id32ToText) })
-            if (missing || own === null || this.failVerify.has(snapId)) {
+            if (unopened || missing || own === null || this.failVerify.has(snapId)) {
                 this.persistView()
                 if (!record.verifyFailed.includes(snapId)) {
                     record.verifyFailed.push(snapId)
                 }
-                this.savedSeen = copySeen(this.baseSeen)
+                this.saveRecord()
                 this.resetMachine(snapId)
                 this.phase = 'failed'
                 throw new SyncNativeError('verify-failed')
@@ -1947,6 +2010,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 this.tables.delete(record.base.tableGen)
                 record.base.tableGen = gen
                 record.base.tableCheck = checkOf(table)
+            } else {
+                this.wroteNothing = true
             }
             this.phase = 'idle'
         }, token)
@@ -2293,8 +2358,11 @@ export async function pullWorld(spec: PullWorldSpec = {}): Promise<PullWorld> {
     const root = rootOf(b, pushed.snapId)
     const profile = await profileWith(['assets/local-only.png'], 11)
     const a = await pushWorld(await profile.open(), {}, native)
-    const bRecord = { held: structuredClone(native.record) }
+    // What a device keeps outside the folder (record, tables, pull stages) is one device's: B's is put aside, and A has none.
+    const bRecord = { held: structuredClone(native.record), tables: new Map(native.tables), stages: new Map(native.stageDirs) }
     native.record = null
+    native.tables.clear()
+    native.stageDirs.clear()
     native.assets.clear()
     for (const [key, bytes] of spec.local ?? []) {
         native.assets.set(key, bytes)
@@ -2452,14 +2520,26 @@ export async function pullWorld(spec: PullWorldSpec = {}): Promise<PullWorld> {
         }),
         pushOnB: async change => {
             const aRecord = native.record
+            const aTables = new Map(native.tables)
+            const aStages = new Map(native.stageDirs)
+            const put = <T>(into: Map<T, unknown>, from: Map<T, unknown>): void => {
+                into.clear()
+                from.forEach((value, key) => into.set(key, value))
+            }
             native.record = structuredClone(bRecord.held)
+            put(native.tables, bRecord.tables)
+            put(native.stageDirs, bRecord.stages)
             try {
                 await change(b)
                 const published = publishedOf(await b.run())
                 bRecord.held = structuredClone(native.record)
+                bRecord.tables = new Map(native.tables)
+                bRecord.stages = new Map(native.stageDirs)
                 return published.snapId
             } finally {
                 native.record = aRecord
+                put(native.tables, aTables)
+                put(native.stageDirs, aStages)
             }
         },
         recover: async (overrides = {}, targetValid = () => true) => {
@@ -2484,15 +2564,16 @@ export async function pullWorld(spec: PullWorldSpec = {}): Promise<PullWorld> {
 
 /** A commit of a peer: the same manifest content under a new `seq`, so a decision's `seq` is stale. */
 export async function peerCommit(world: PullWorld): Promise<void> {
-    await commitManifest(world, body => body)
+    await commitManifest(world, body => body, 'restore')
 }
 
-/** A unit edit: a commit whose manifest lacks the first task preset, so this PC's portable manifest is neither of any pull's two. */
+/** A unit edit: an ordinary save whose manifest lacks the first task preset, so this PC's portable manifest is neither of any pull's two. */
 export async function unitEdit(world: PullWorld): Promise<void> {
-    await commitManifest(world, body => ({ ...body, fixed: { ...body.fixed, taskPresets: (body.fixed.taskPresets ?? []).slice(1) } }))
+    await commitManifest(world, body => ({ ...body, fixed: { ...body.fixed, taskPresets: (body.fixed.taskPresets ?? []).slice(1) } }), 'save')
 }
 
-async function commitManifest(world: PullWorld, change: (body: Manifest) => Manifest): Promise<void> {
+/** `restore`: a tree-replacing commit, which stamps the commit key as every restore does. `save`: an ordinary one, which keeps the stamp. */
+async function commitManifest(world: PullWorld, change: (body: Manifest) => Manifest, how: 'save' | 'restore'): Promise<void> {
     const { classifyCommitRead } = await import('src/ts/storage/store2/commitKey')
     const { readUnit, UNIT_TYPE } = await import('src/ts/storage/store2/format')
     const committer = world.deps.committer as Committer
@@ -2509,7 +2590,7 @@ async function commitManifest(world: PullWorld, change: (body: Manifest) => Mani
     }
     const body = parsed.value.body as Manifest
     const result = await committer.commit(read, {
-        newUnits: 1, label: 'import', force: true, carry: { from: key, units: 0 },
+        newUnits: 1, ...(how === 'restore' ? { label: 'import', force: true } : {}), carry: { from: key, units: 0 },
         build: context => ({ units: [], manifest: { key: context.mint.manifest(), body: { ...change(body), seq: context.seq, createdAt: context.now } } }),
     })
     if (result.status !== 'committed') {
@@ -2517,3 +2598,203 @@ async function commitManifest(world: PullWorld, change: (body: Manifest) => Mani
     }
 }
 
+
+// ---------------------------------------------------------------- the run harness
+
+let editSeed = 1000
+
+/**
+ * Writes `note` into the first task preset of a store2 profile as a new unit, so the profile's state and manifest change and
+ * the folder holds no leaf for it yet. `restore` commits it as a tree-replacing write does.
+ */
+export async function editPreset(backend: MemoryBackend, note: string, how: 'save' | 'restore' = 'save'): Promise<void> {
+    const { classifyCommitRead } = await import('src/ts/storage/store2/commitKey')
+    const { decodeFrame, encodeUnit, keyOfTail, readUnit, refOfFrame, UNIT_TYPE } = await import('src/ts/storage/store2/format')
+    const { committerOf, createClock } = await import('src/ts/storage/tests/store2/commitFixtures')
+    // A seed of its own per edit, so that no edit mints a unit key another one took.
+    const committer = committerOf(backend, createClock(), ++editSeed)
+    const read = await committer.readCommit()
+    const classified = classifyCommitRead(read)
+    if (classified.status !== 'parsed' || classified.value.current === null) {
+        throw new Error('The commit key names no current manifest.')
+    }
+    const from = classified.value.current.key
+    const manifest = readUnit((await backend.readUnits([from])).get(from) as Uint8Array, UNIT_TYPE.manifest)
+    if (manifest.status !== 'ok') {
+        throw new Error('The current manifest does not parse.')
+    }
+    const body = manifest.value.body as Manifest
+    const [first, ...rest] = body.fixed.taskPresets ?? []
+    const unitKey = keyOfTail(first[0])
+    const stored = (await backend.readUnits([unitKey])).get(unitKey)
+    const frame = stored === undefined ? null : decodeFrame(stored)
+    if (frame === null || frame.status !== 'ok') {
+        throw new Error('The first task preset does not parse.')
+    }
+    const preset = JSON.parse(new TextDecoder().decode(frame.payload)) as Record<string, unknown>
+    const result = await committer.commit(read, {
+        newUnits: 2, ...(how === 'restore' ? { label: 'import', force: true } : {}), carry: { from, units: 0 },
+        build: context => {
+            const key = context.mint.unit()
+            const bytes = encodeUnit(frame.type, { ...preset, note } as never)
+            return {
+                units: [{ key, bytes }],
+                manifest: {
+                    key: context.mint.manifest(),
+                    body: { ...body, fixed: { ...body.fixed, taskPresets: [refOfFrame(key, bytes), ...rest] }, seq: context.seq, createdAt: context.now },
+                },
+            }
+        },
+    })
+    if (result.status !== 'committed') {
+        throw new Error(`The edit ended ${result.status}.`)
+    }
+}
+
+export interface RunWorld extends PullWorld {
+    /** One Sync of this PC; `overrides` replace deps for this run. It asserts that no two native calls overlapped. */
+    sync(answer?: SyncAnswer, overrides?: Partial<PullDeps>): Promise<SyncResult>
+    /** B edits its store and pushes: a new root on top of its last one. Returns its snap id. */
+    advanceB(note: string): Promise<string>
+}
+
+/** The pull world with a `syncRun` of this PC. Its snap ids are its own, apart from those B pushes under. */
+export async function runWorld(spec: PullWorldSpec = {}): Promise<RunWorld> {
+    const { clearLandedPageForTests } = await import('../pullCommit')
+    // A new page: a pull an earlier world of the same test landed does not count here.
+    clearLandedPageForTests()
+    const world = await pullWorld(spec)
+    const { syncRun } = await import('../syncRun')
+    let snaps = 100
+    const deps: PullDeps = { ...world.deps, newSnapId: () => snapIdOf(++snaps) }
+    return Object.assign(world, {
+        deps,
+        sync: async (answer?: SyncAnswer, overrides: Partial<PullDeps> = {}) => {
+            const result = await syncRun({
+                slots: world.native, session: world.native, password: PUSH_PASSWORD, deps: { ...deps, ...overrides },
+                slotOptions: { kdf: cheapKdf }, ...(answer === undefined ? {} : { answer }),
+            })
+            if (world.native.overlapped) {
+                throw new Error('Two native calls overlapped.')
+            }
+            return result
+        },
+        advanceB: async (note: string) => await world.pushOnB(async b => { await editPreset(b.backend, note) }),
+    })
+}
+
+/** A run world whose PC has pulled B's root, so it has a base and nothing to push; the page is a new one. */
+export async function syncedWorld(spec: PullWorldSpec = {}): Promise<RunWorld> {
+    const world = await runWorld(spec)
+    const pulled = await world.pull()
+    if (pulled.kind !== 'pulled') {
+        throw new Error(`The first pull ended ${pulled.kind}.`)
+    }
+    const { clearLandedPageForTests } = await import('../pullCommit')
+    clearLandedPageForTests()
+    return world
+}
+
+// ---------------------------------------------------------------- reading a run
+
+export function askOfResult(result: SyncResult): SyncAsk {
+    if (result.kind !== 'ask') {
+        throw new Error(`Expected a question, got ${JSON.stringify(result)}`)
+    }
+    return result.ask
+}
+
+export function didOf(result: SyncResult): SyncDid {
+    if (result.kind !== 'done') {
+        throw new Error(`Expected a completed run, got ${JSON.stringify(result)}`)
+    }
+    return result.did
+}
+
+export function stopOfResult(result: SyncResult): SyncStop {
+    if (result.kind !== 'stopped') {
+        throw new Error(`Expected a stop, got ${JSON.stringify(result)}`)
+    }
+    return result.stop
+}
+
+export const mineAnswer = (ask: SyncAsk): SyncAnswer => ({ act: 'mine', fingerprint: ask.fingerprint })
+
+export const useAnswer = (ask: SyncAsk, snapId: string): SyncAnswer => ({ act: 'use', snapId, fingerprint: ask.fingerprint })
+
+/** The record as its bytes, the tables and the whole folder with its contents, to compare after a run that must write nothing. */
+export function folderSnapshot(world: PullWorld): unknown {
+    const { native } = world
+    const bytes = (value: Uint8Array | null): string | null => (value === null ? null : hex(value))
+    return {
+        record: JSON.stringify(native.record),
+        tables: [...native.tables].map(([gen, table]) => [gen, bytes(table)]),
+        roots: [...native.roots.values()].map(root => [root.snapId, root.state, bytes(root.plain)]),
+        objects: [...native.objects].map(([oid, held]) => [oid, held.kind, bytes(held.plain)]),
+        stages: [...native.stageDirs].map(([snapId, dir]) => [snapId, [...dir.keys()]]),
+    }
+}
+
+/** The tips of the folder over every ok root in it. */
+export function tipsInFolder(world: PullWorld): string[] {
+    const roots = [...world.native.roots.values()].flatMap(root => {
+        const got = root.plain === null || root.state !== 'ok' ? null : classifyRoot(root.plain, { snapId: root.snapId, folderId: world.native.folderId })
+        return got?.status === 'ok'
+            ? [{ snapId: root.snapId, status: 'ok' as const, lineage: got.root.lineage, supersedes: got.root.supersedes }]
+            : []
+    })
+    return tipsOf(roots).map(root => root.snapId)
+}
+
+/** A root encoded from `like` under `snapId` with these links, planted as a second writer would leave it. */
+export function forgeRoot(
+    world: PullWorld, like: RootBody, snapId: string, links: { lineage?: string[], supersedes?: string[] } = {},
+    change: (root: RootBody) => void = () => {},
+): string {
+    const root = structuredClone(like)
+    root.snapId = snapId
+    root.lineage = links.lineage ?? []
+    root.parent = root.lineage[0] ?? null
+    root.supersedes = links.supersedes ?? []
+    change(root)
+    world.native.plantRoot(snapId, encodeRoot(root))
+    return snapId
+}
+
+/** A Sync that is killed at `point`, and the next page. */
+export async function killedSync(world: RunWorld, point: string, answer?: SyncAnswer): Promise<void> {
+    const { clearLandedPageForTests } = await import('../pullCommit')
+    world.native.crashAt(point)
+    let crashed: unknown = null
+    try {
+        await world.sync(answer)
+    } catch (error) {
+        crashed = error
+    }
+    world.native.restart()
+    clearLandedPageForTests()
+    if (!(crashed instanceof CrashError)) {
+        throw new Error(`The run did not reach ${point}: ${String(crashed)}`)
+    }
+}
+
+/** The body of the current manifest of this PC's store. */
+export async function manifestBodyOf(world: PullWorld): Promise<Manifest> {
+    const { classifyCommitRead } = await import('src/ts/storage/store2/commitKey')
+    const { readUnit, UNIT_TYPE } = await import('src/ts/storage/store2/format')
+    const classified = classifyCommitRead(await (world.deps.committer as Committer).readCommit())
+    if (classified.status !== 'parsed' || classified.value.current === null) {
+        throw new Error('The commit key names no current manifest.')
+    }
+    const key = classified.value.current.key
+    const parsed = readUnit((await world.a.backend.readUnits([key])).get(key) as Uint8Array, UNIT_TYPE.manifest)
+    if (parsed.status !== 'ok') {
+        throw new Error('The current manifest does not parse.')
+    }
+    return parsed.value.body as Manifest
+}
+
+/** A restore of an earlier content of this PC's store: a tree-replacing commit that names that content's units again. */
+export async function restoreManifest(world: PullWorld, earlier: Manifest): Promise<void> {
+    await commitManifest(world, () => earlier, 'restore')
+}

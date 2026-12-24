@@ -255,13 +255,16 @@ interface Before {
 
 const beforeOf = (world: World): Before => ({ assets: assetsOf(world), record: structuredClone(world.native.record) })
 
-/** What a stop of step 1 leaves: no write, no stage, no pending pull, the record as it was, and the close the table names. */
-function expectNothingWritten(world: World, before: Before, close: 'discard' | 'ordinary'): void {
+/** The record a read that found damage leaves on a PC that had none: an empty one, which a plain close writes. */
+const EMPTY_RECORD = { base: null, pending: null, verifyFailed: [] }
+
+/** What a stop of step 1 leaves: no write, no stage, no pending pull, the record as `record` says (by default as it was), and the close the table names. */
+function expectNothingWritten(world: World, before: Before, close: 'discard' | 'ordinary', record: unknown = before.record): void {
     expect(world.native.log).not.toContain('pullBegin')
     expect(world.native.log).not.toContain('stageObjects')
     expect(world.ops.filter(op => /^store:(write|open|finish)/.test(op))).toEqual([])
     expect(assetsOf(world)).toEqual(before.assets)
-    expect(world.native.record).toEqual(before.record)
+    expect(world.native.record).toEqual(record)
     expect(world.native.stageDirs.size).toBe(0)
     expect(world.native.closes.at(-1)).toEqual({ discard: close === 'discard' })
 }
@@ -564,29 +567,29 @@ async function bucketItems(world: World, key: string): Promise<BucketItem> {
 }
 
 describe('S4-DAMAGED: an object no location opens stops the pull as damaged/unreadable naming the device (T3, T6, T7, T8; guard; mutants MA93, MA99b)', () => {
-    async function expectDamaged(world: World): Promise<PullStop> {
+    async function expectDamaged(world: World, record?: unknown): Promise<PullStop> {
         const before = beforeOf(world)
         const stop = stopOf(await world.pull())
         expect(stop).toMatchObject({ code: 'damaged', detail: 'unreadable', device: world.root.device.label, createdAt: world.root.createdAt })
-        expectNothingWritten(world, before, 'ordinary')
+        expectNothingWritten(world, before, 'ordinary', record ?? before.record)
         return stop
     }
 
     test('a bucket and a leaf at or below the cap', async () => {
         const world = await worlds()
         world.native.damaged.add(world.root.assets[assetBucketOf(NAMED_KEY)])
-        await expectDamaged(world)
+        await expectDamaged(world, EMPTY_RECORD)
         const { leaves } = await baseline()
         const leaf = await worlds()
         leaf.native.damaged.add(leaves[0])
-        expect((await expectDamaged(leaf)).count).toBe(1)
+        expect((await expectDamaged(leaf, EMPTY_RECORD)).count).toBe(1)
     })
 
     test('a leaf above the cap that the head read cannot open', async () => {
         const { leaves } = await baseline()
         const world = await worlds()
         world.native.damaged.add(leaves[0])
-        await expectDamaged(Object.assign(world, { deps: { ...world.deps, readObjectCap: 1 } }))
+        await expectDamaged(Object.assign(world, { deps: { ...world.deps, readObjectCap: 1 } }), EMPTY_RECORD)
         expect(world.native.log).toContain('leafHead')
     })
 

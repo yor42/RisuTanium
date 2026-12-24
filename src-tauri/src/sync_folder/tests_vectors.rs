@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Map, Value};
 
-use super::base::{decode_base, BaseState, ASSET_REF_CAP, REF_CAP};
+use super::base::{decode_base, is_token, BaseState, ASSET_REF_CAP, REF_CAP};
 use super::envelope::{Entry, IdSpec, SealSpec, Sealer, KIND_ROOT};
 use super::ids::{index_id32, oid_of, root_id32};
 use super::keys::{derive_key, KeyLabel};
@@ -2192,7 +2192,11 @@ fn consume_ts_s5(ts: &Value) {
                     assert!(parse_pull_begin(&bytes).is_ok(), "a pull_begin body in its bounds");
                     read::<BeginBody>(&bytes)
                 }
-                "pullLanded" => read::<LandedBody>(&bytes),
+                "pullLanded" => {
+                    let body: LandedBody = serde_json::from_slice(&bytes).expect("a body Rust parses");
+                    assert!(body.mark.as_deref().map_or(true, is_token), "a pull_landed mark in its bounds");
+                    read::<LandedBody>(&bytes)
+                }
                 "heldSide" => {
                     assert!(parse_held_body(&bytes).is_ok(), "a held_side body in its bounds");
                     read::<HeldBody>(&bytes)
@@ -2261,6 +2265,12 @@ fn s5n_bodies_the_consumer_refuses_a_pull_begin_over_of_an_unknown_phase() {
 #[should_panic(expected = "a pull_committing body in its bounds")]
 fn s5n_bodies_the_consumer_refuses_a_pull_committing_id_outside_the_alphabet() {
     consume_ts_s5(&s5_documented_with("pullCommitting", |body| body["supersedes"] = json!(["x".repeat(26)])));
+}
+
+#[test]
+#[should_panic(expected = "a pull_landed mark in its bounds")]
+fn s5n_bodies_the_consumer_refuses_a_pull_landed_mark_that_is_no_token() {
+    consume_ts_s5(&s5_documented_with("pullLanded", |body| body["mark"] = json!("a b")));
 }
 
 #[test]
