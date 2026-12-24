@@ -193,6 +193,17 @@ function reportToolsOf(key: string, blob: IntakeBlob): Promise<void> | void {
     return import('./scheduleToolReport').then((module) => module.reportRecord(key, blob))
 }
 
+/** The report of a run that gave no reply: its servers, held in a notice, then its denial report. */
+function reportWithoutReplyOf(key: string, blob: IntakeBlob): Promise<void> | void {
+    if (blob.tools === undefined && blob.external === undefined) {
+        return
+    }
+    return import('./scheduleToolReport').then(async (module) => {
+        await module.holdRecordServers(blob)
+        await module.reportRecord(key, blob)
+    })
+}
+
 /** The attended Node page's intake entry: one pass (or the re-run of a pass already running) over the Node seams. */
 export function startNodeScheduleIntake(trigger: IntakeTrigger): Promise<IntakeCount | null> {
     nodeIntake ??= createScheduleIntake(nodeIntakeSeams())
@@ -215,9 +226,12 @@ export function nodeIntakeSeams(): IntakeSeams {
         proveDead: withCurrentTree,
         goneOf: goneOfOnPage,
         afterImport: reportToolsOf,
-        onRecordReport: reportToolsOf,
+        onRecordReport: reportWithoutReplyOf,
         discardDead: () => {
             alertToast(language.scheduledRuns.replyDiscardedGone)
+        },
+        summaryUnreadable: () => {
+            alertToast(language.scheduledRuns.servicesUnreadable)
         },
     }
 }

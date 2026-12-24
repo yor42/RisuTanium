@@ -10,7 +10,8 @@ import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type To
  * The loop is an unattended one: nothing it does asks the person, and each refusal takes the item's policy once and is counted
  * here (`report`). The tool set is the shared run-scope assembly without a workspace (pure and delegation tools for the models
  * the attended run offers them to, never the Custom API endpoint or a typed custom model, and with the files authority the bound assistant folder's read and write tools, never `folder_delete`). The authority is read fresh for
- * every call through the claim port, so a revoked arm refuses the next call. The day's remaining tokens end the run between
+ * every call through the claim port, so a revoked arm refuses the next call. The tools of the servers picked for the run come
+ * from the run's `services`, opened before the scope is assembled. The day's remaining tokens end the run between
  * rounds through `budget`, and `dispatchGate` counts every call handed to its client so a run that dispatched one is never retried.
  */
 
@@ -33,10 +34,11 @@ export async function unattendedLoopFor(run: LoopRun): Promise<RunLoop | null> {
     ])
     const folders = await resolveRunScopeFolders({ workspaceId: null, assistantId: run.assistantId, files: auth.files, signal: run.signal })
     const assistantFolder = folders.assistantFolder
+    const serviceTools = run.services === undefined ? [] : await run.services.open(run.readAuth)
     const scope = buildTurnScope({
         ...assembleRunScope({
             mode: run.mode, workspaceId: null, toolFree: false, folder: null, assistantFolder, pureAllowed: pureToolsAllowed(run.copy.model, true), checklistAllowed: false,
-            subTasks: true, canRemind: false, appData: false, propose: false,
+            subTasks: true, canRemind: false, appData: false, propose: false, services: serviceTools,
         }),
         folderDelete: false,
     })
@@ -56,9 +58,10 @@ export async function unattendedLoopFor(run: LoopRun): Promise<RunLoop | null> {
 
     loop.unattended = {
         policy: run.policy,
+        services: run.services,
         snapshot: async () => {
             const read = await run.readAuth()
-            return read === null ? { ok: false } : { ok: true, tools: read.tools, files: read.files }
+            return read === null ? { ok: false } : { ok: true, tools: read.tools, files: read.files, services: read.services }
         },
         onException: (row: UnattendedException) => {
             const tool = clipToolName(row.tool)

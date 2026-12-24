@@ -1,6 +1,7 @@
 import type { RPCToolCallContent } from './mcplib'
 import type { FolderCode } from './folder/folderBackend'
 import { classifyCapability, type CapabilityClass } from './toolCapability'
+import { parseWorkspaceServerUrl } from './workspaceServerUrl'
 import type { ToolRefusalReason, ToolStepOutcome, UnattendedException, UnattendedPolicy, UnattendedReason, UnattendedRun, UnattendedSnapshot } from '../request/toolLoop'
 
 /**
@@ -9,7 +10,7 @@ import type { ToolRefusalReason, ToolStepOutcome, UnattendedException, Unattende
  */
 
 /** The closed set of reasons an unattended refusal carries. The record's exception rows and the page's report accept exactly these. */
-export const UNATTENDED_REASONS: readonly UnattendedReason[] = ['tools-off', 'files-off', 'class', 'no-row', 'change-limit', 'no-undo-copy', 'runnable-name', 'log-unwritable', 'workspace-full', 'workspace-off', 'folder-missing', 'refused']
+export const UNATTENDED_REASONS: readonly UnattendedReason[] = ['tools-off', 'files-off', 'class', 'no-row', 'change-limit', 'no-undo-copy', 'runnable-name', 'log-unwritable', 'workspace-full', 'workspace-off', 'folder-missing', 'refused', 'services-off']
 
 const PURE_URL = 'internal:pure'
 const DELEGATE_URL = 'internal:delegate'
@@ -17,13 +18,18 @@ const FOLDER_URL = 'internal:folder'
 
 /**
  * The gate of one call on the tool authority read for it: null lets the call go on to the rest of the decision, otherwise the
- * reason it is refused. With tools off every call is refused `tools-off`. Only the pure and delegation tools, and the folder
- * reads and writes of an assistant folder (needing the folder switch), go on; every other pair, including a delete, an
- * instruction write, a network or stdio server, code, data, memory, the checklist, reminders and an unknown tool, is `class`.
+ * reason it is refused. With tools off every call is refused `tools-off`. The pure and delegation tools, the folder reads and
+ * writes of an assistant folder (needing the folder switch), and a tool of a picked HTTP server (the address names a pick's id
+ * and definition hash; any other HTTP server is `services-off`) go on; every other pair, including a delete, an instruction
+ * write, a stdio server or other network address, code, data, memory, the checklist, reminders and an unknown tool, is `class`.
  */
-export function unattendedGate(url: string, cap: CapabilityClass, snap: { readonly tools: boolean, readonly files: boolean }): UnattendedReason | null {
+export function unattendedGate(url: string, cap: CapabilityClass, snap: { readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[] }): UnattendedReason | null {
     if (!snap.tools) {
         return 'tools-off'
+    }
+    const server = parseWorkspaceServerUrl(url)
+    if (server !== null && server.kind === 'http') {
+        return snap.services?.some((pick) => pick.id === server.id && pick.hash === server.hash) === true ? null : 'services-off'
     }
     if ((url === PURE_URL || url === DELEGATE_URL) && cap === 'free') {
         return null

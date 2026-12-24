@@ -299,3 +299,61 @@ describe('a call to a workspace server tool', () => {
         expect(runClients.getRunServerClient(toolLoop, WS_URL)).toBeNull()
     })
 })
+
+describe('T38 (CG) an attended call keeps its own text and outcome', () => {
+    const reply = (onCall: (call: Call, id: string | undefined) => Response | Promise<Response>): Reply => (call) => {
+        const { id, method } = parse(call)
+        if (id !== undefined && method === 'tools/call') {
+            return onCall(call, id)
+        }
+        return streamable([])(call)
+    }
+
+    async function run(server: Reply) {
+        await store(server)
+        const steps: string[] = []
+        toolLoop.onStep = (step) => { steps.push(step.outcome) }
+        const answer = await mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop })
+        return { text: textOf(answer), steps }
+    }
+
+    test('an isError result is its content, counted as ran', async () => {
+        const got = await run(reply((_call, id) => json({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: 'broke' }] } })))
+
+        expect(got).toEqual({ text: 'broke', steps: ['ran'] })
+    })
+
+    test('a throw is the client\'s own error text and an error step', async () => {
+        const got = await run(reply(() => { throw new TypeError('down') }))
+
+        expect(got).toEqual({ text: 'Error calling echo: {"code":500,"message":"Internal Error"}', steps: ['error'] })
+    })
+
+    test('a 401 JSON body without an error member is an empty result counted as ran', async () => {
+        const got = await run(reply(() => new Response(JSON.stringify({ message: 'denied' }), { status: 401, headers: { 'Content-Type': 'application/json' } })))
+
+        expect(got).toEqual({ text: '', steps: ['ran'] })
+    })
+
+    test('a call slower than the unattended limit is still waited for', async () => {
+        let release: () => void = () => { }
+        const held = new Promise<void>((resolve) => { release = resolve })
+        await store(reply(async (_call, id) => {
+            await held
+            return json({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'late' }] } })
+        }))
+        vi.useFakeTimers()
+        try {
+            let answer: string | null = null
+            const pending = mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop }).then((value) => { answer = textOf(value) })
+            await vi.advanceTimersByTimeAsync(600_000)
+            expect(answer).toBeNull()
+            release()
+            await vi.advanceTimersByTimeAsync(1)
+            await pending
+            expect(answer).toBe('late')
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+})

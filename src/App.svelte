@@ -42,6 +42,7 @@
     import { startVisibleChatWatcher } from './ts/process/mcp/serverChatGrants.svelte';
     import { installRunNotices } from './ts/process/utility/schedules/runNotices';
     import { closeHeldRuns, heldRuns } from './ts/process/utility/schedules/heldRunChanges.svelte';
+    import { closeHeldServices, heldServices } from './ts/process/utility/schedules/heldRunServices.svelte';
     import { closeOnboardingModal, onboardingModalStore } from './ts/onboardingModal.svelte';
     import ToastHost from './lib/Nexus/pattern/ToastHost.svelte';
     import './styles/overlay-roles.css';
@@ -169,6 +170,21 @@
         heldWasOpen = false
         const target = heldOpener
         heldOpener = null
+        void tick().then(() => returnFocus(target))
+    })
+    const loadHeldServicesDialog = lazySurface(() => import('./lib/Utility/ScheduledServicesDialog.svelte'), closeHeldServices)
+    let servicesOpener: HTMLElement | null = null
+    let servicesWasOpen = false
+    $effect(() => {
+        if (heldServices.open) {
+            servicesOpener = untrack(() => heldServices.trigger)
+            servicesWasOpen = true
+            return
+        }
+        if (!servicesWasOpen) return
+        servicesWasOpen = false
+        const target = servicesOpener
+        servicesOpener = null
         void tick().then(() => returnFocus(target))
     })
     // The legal notice has no surface to fall back to; the report is the usable result, and a reload retries.
@@ -475,6 +491,11 @@
     {/if}
     {#if heldRuns.open}
         {#await loadHeldRunsDialog() then m}
+            <m.default />
+        {:catch}{/await}
+    {/if}
+    {#if heldServices.open}
+        {#await loadHeldServicesDialog() then m}
             <m.default />
         {:catch}{/await}
     {/if}

@@ -64,10 +64,11 @@ export function isArmed(arm: unknown, hash: string | null): arm is ScheduleArm {
     return candidate.hv === HASH_VERSION && candidate.hash === hash && typeof candidate.at === 'number' && Number.isFinite(candidate.at)
 }
 
-/** `auth` rides beside the hash and never enters it; it is written only with `tools` on, and `files` only then too. */
+/** `auth` rides beside the hash and never enters it; it is written only with `tools` on, and `files` and `services` only then too. */
 export function makeArm(hash: string, at: number, auth?: ScheduleArmAuth): ScheduleArm {
     if (auth?.tools === true) {
-        return { hv: 1, hash, at, auth: { tools: true, files: auth.files === true } }
+        const picks = auth.services?.map(({ id, hash: pick }) => ({ id, hash: pick })) ?? []
+        return { hv: 1, hash, at, auth: { tools: true, files: auth.files === true, ...(picks.length === 0 ? {} : { services: picks }) } }
     }
     return { hv: 1, hash, at }
 }

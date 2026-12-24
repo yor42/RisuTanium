@@ -163,6 +163,19 @@ describe('disarmSchedulesForRestore with a Node arm store', () => {
         expect(scheduleStateSealed()).toBe(false)
     })
 
+    test('(CG) no pick of an arm survives the clear', async () => {
+        writeStateDoc(server.dir, 1, { v: 1, arms: { s: { hv: 1, hash: 'h', at: 1, auth: { tools: true, files: false, services: [{ id: 'srv-1', hash: 'a'.repeat(64) }] } } } })
+
+        const result = await disarmSchedulesForRestore()
+
+        expect(result.ok).toBe(true)
+        expect(serverFile().doc.arms).toEqual({})
+        expect(readStateText(server.dir)).not.toContain('srv-1')
+        if (result.ok) {
+            result.release()
+        }
+    })
+
     test('the seal is already set when the Node clear runs', async () => {
         memory.setItem(REMIND_NODE_KEY, JSON.stringify(NODE_STORE))
         const seen: boolean[] = []

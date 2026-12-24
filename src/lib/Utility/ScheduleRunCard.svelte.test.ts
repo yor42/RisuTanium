@@ -5,19 +5,24 @@
  * refusal, Save calling create or edit then toasting and closing, the "Runs with" line from `prepareRun` in every mode, and the
  * busy guard on Save.
  *
- * MOCKED: `alert` (a recording toast) and the three commands (scripted results). The card, the week strip, the copy lookups and
- * the shared button are real.
+ * MOCKED: `alert` (a recording toast), the three commands (scripted results), the host seams, and what the server library's writers
+ * need of the page (the database holder, the platform flags, the vault). The card, its server list, the week strip, the copy
+ * lookups, the shared button and the library's record writers are real.
  *
  * Labels: (G) guard over a new component.
  */
 import { flushSync, mount, tick, unmount } from 'svelte'
+import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Database } from '../../ts/storage/database.svelte'
 import type { RunFailureReason, RunFields } from '../../ts/process/utility/schedules/runCommands'
 import type { ScheduleView } from '../../ts/process/utility/schedules/scheduleList'
+import type { ScheduleArmAuth } from '../../ts/process/utility/schedules/scheduleState'
 
 const mocks = vi.hoisted(() => ({
     alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(),
     scheduleToolHost: vi.fn(), fileOperationsAvailable: vi.fn(), fileOperationLimits: vi.fn(),
+    libraryServersAvailable: vi.fn(), libraryPrivateAllowed: vi.fn(),
     readNote: vi.fn(), lastNote: vi.fn(), lastZone: vi.fn(),
 }))
 // The runner's zone is a scripted answer, and the page's own zone is pinned, so no row reads the host's zone.
@@ -27,13 +32,32 @@ vi.mock('../../ts/process/utility/schedules/nodeRunnerNote', () => ({
 vi.mock('../../ts/process/utility/schedules/remindRuntime', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../ts/process/utility/schedules/remindRuntime')>()), localZone: () => 'UTC',
 }))
-vi.mock('../../ts/alert', () => ({ alertToast: mocks.alertToast }))
+vi.mock('../../ts/alert', () => ({
+    alertToast: mocks.alertToast, alertInput: vi.fn(async () => ''), alertError: vi.fn(), alertConfirm: vi.fn(async () => false),
+    waitUnreadNotice: vi.fn(async () => {}),
+}))
+vi.mock(import('../../ts/stores.svelte'), () => {
+    const state = $state({ db: {} as unknown as Database })
+    return { DBState: state, selectedCharID: writable(-1), selIdState: { selId: -1 } } as typeof import('../../ts/stores.svelte')
+})
+vi.mock('../../ts/storage/pageStorageMode', () => ({ getPageStorageMode: () => ({ kind: 'store2' }) }))
+vi.mock('../../ts/globalApi.svelte', () => ({
+    fetchNative: vi.fn(), globalFetch: vi.fn(), openURL: vi.fn(), addFetchLog: vi.fn(), fetchLogRedactor: () => (_field: string, value: string) => value,
+}))
+vi.mock('../../ts/platform', () => ({ isTauri: false, isNodeServer: true }))
+vi.mock('../../ts/storage/tauriByteTransport', () => ({ isAndroidTransport: () => false }))
 vi.mock('../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: mocks.scheduleToolHost, fileOperationsAvailable: mocks.fileOperationsAvailable, fileOperationLimits: mocks.fileOperationLimits,
+    libraryServersAvailable: mocks.libraryServersAvailable, libraryPrivateAllowed: mocks.libraryPrivateAllowed,
 }))
 vi.mock('../../ts/process/utility/schedules/runCommands', () => ({ createRun: mocks.createRun, editRun: mocks.editRun, prepareRun: mocks.prepareRun }))
 
 import { language } from '../../lang'
+import { resetVaultStoreForTest } from '../../ts/connections/keyVaultStore.svelte'
+import { defHash } from '../../ts/process/mcp/library/mcpServerHash'
+import { addServerRecord, writeServerRecord } from '../../ts/process/mcp/library/mcpServerModel.svelte'
+import { addHttp, originOf, pickOf, recordOf } from '../../ts/process/utility/schedules/tests/runServicesRig'
+import { DBState } from '../../ts/stores.svelte'
 import ScheduleRunCard from './ScheduleRunCard.svelte'
 
 const text = language.scheduledRuns
@@ -48,7 +72,7 @@ async function settle(): Promise<void> {
     }
 }
 
-async function open(props: { conversationId?: string, editing?: { view: ScheduleView, fields: RunFields, auth?: { tools: boolean, files: boolean } } } = {}): Promise<{ root: HTMLElement, onclose: ReturnType<typeof vi.fn>, onsaved: ReturnType<typeof vi.fn> }> {
+async function open(props: { conversationId?: string, editing?: { view: ScheduleView, fields: RunFields, auth?: ScheduleArmAuth } } = {}): Promise<{ root: HTMLElement, onclose: ReturnType<typeof vi.fn>, onsaved: ReturnType<typeof vi.fn> }> {
     const onclose = vi.fn()
     const onsaved = vi.fn()
     const target = document.createElement('div')
@@ -91,6 +115,10 @@ beforeEach(() => {
     mocks.scheduleToolHost.mockResolvedValue(false)
     mocks.fileOperationsAvailable.mockResolvedValue(false)
     mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
+    mocks.libraryServersAvailable.mockResolvedValue(false)
+    mocks.libraryPrivateAllowed.mockResolvedValue(false)
+    resetVaultStoreForTest()
+    DBState.db = {} as unknown as Database
     mocks.readNote.mockResolvedValue({ kind: 'not-node' })
     mocks.lastNote.mockReturnValue(null)
     mocks.lastZone.mockReturnValue(null)
@@ -718,5 +746,341 @@ describe('T4-26 the runner zone', () => {
         const { root } = await open({ editing: { view, fields: editFields } })
         await pickRepeat(root, 'once')
         expect(dateOf(root)).toBe('2026-06-02')
+    })
+})
+
+describe('T35 the External services switch', () => {
+    const view = { status: 'readable', raw: {}, index: 4, envelope: {} } as unknown as ScheduleView
+    const fields: RunFields = { id: 'r9', conversationId: 'conv-1', presetId: 'p1', text: 'Old text', h: 7, m: 0, repeat: { kind: 'daily' }, tools: true, onException: 'deny' }
+    const editingWith = (...services: Array<{ id: string, hash: string }>) => ({ view, fields, auth: { tools: true, files: false, services } })
+
+    const byId = (root: HTMLElement, testid: string): HTMLElement | null => root.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
+    const box = (root: HTMLElement, testid: string): HTMLInputElement => root.querySelector<HTMLInputElement>(`[data-testid="${testid}"] input[type="checkbox"]`)!
+    const rows = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('[data-testid="schedule-run-server"]')]
+    const names = (root: HTMLElement): string[] => rows(root).map((row) => row.querySelector('[data-testid="schedule-run-server-name"]')!.textContent!)
+    const serverBox = (root: HTMLElement, name: string): HTMLInputElement => root.querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label="${name}"]`)!
+    const described = (input: Element): string => input.getAttribute('aria-describedby')!.split(' ')
+        .map((id) => document.getElementById(id)!.textContent!.trim()).join(' | ')
+
+    async function toggle(input: HTMLInputElement): Promise<void> {
+        input.click()
+        await settle()
+    }
+
+    async function openFull(editing?: ReturnType<typeof editingWith>): Promise<HTMLElement> {
+        mocks.scheduleToolHost.mockResolvedValue(true)
+        mocks.libraryServersAvailable.mockResolvedValue(true)
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada' })
+        const { root } = await open(editing === undefined ? {} : { editing })
+        return root
+    }
+
+    /** A new run with tools and External services on. */
+    async function openOn(): Promise<HTMLElement> {
+        const root = await openFull()
+        await toggle(box(root, 'schedule-run-tools'))
+        await toggle(box(root, 'schedule-run-services'))
+        fill(root, { text: 'x', time: '08:05' })
+        return root
+    }
+
+    async function savedAuthority(root: HTMLElement): Promise<unknown> {
+        await save(root)
+        const edited = mocks.editRun.mock.calls.at(-1)
+        return edited === undefined ? mocks.createRun.mock.calls.at(-1)![0].authority : edited[1].authority
+    }
+    const savedServices = async (root: HTMLElement): Promise<unknown> => (await savedAuthority(root) as { services?: unknown }).services
+
+    const changeAddress = (id: string): void => {
+        expect(writeServerRecord(id, { url: `${originOf(id)}/moved` }, 'user-edit').ok).toBe(true)
+    }
+    const remove = (id: string): void => {
+        DBState.db.utilityMcpServers = (DBState.db.utilityMcpServers ?? []).filter((entry) => (entry as { id?: string }).id !== id)
+    }
+    const addProgram = (name: string): void => {
+        expect(addServerRecord({ kind: 'stdio', name, command: 'run-me', args: [], env: [] }, { newId: () => 'prog', newRev: () => 'b'.repeat(32), now: () => 1 }).ok).toBe(true)
+    }
+    const signIn = (id: string): void => {
+        const binding = { url: recordOf(id).http!.url, clientId: 'client-1', tokenUrl: 'https://auth.example.invalid/token', at: 5 }
+        expect(writeServerRecord(id, { oauth: binding, values: { refresh: 'REFRESH-1', clientSecret: 'SECRET-1' } }, 'oauth-write').ok).toBe(true)
+    }
+
+    test('it follows File operations, is off by default, disabled while tools is off, and names no server until turned on', async () => {
+        addHttp('one', 'First')
+        mocks.fileOperationsAvailable.mockResolvedValue(true)
+        const root = await openFull()
+
+        expect(byId(root, 'schedule-run-files')!.nextElementSibling).toBe(byId(root, 'schedule-run-services'))
+        expect(byId(root, 'schedule-run-services')!.textContent).toContain(text.cardExternalLabel)
+        expect(box(root, 'schedule-run-services').checked).toBe(false)
+        expect(box(root, 'schedule-run-services').disabled).toBe(true)
+
+        await toggle(box(root, 'schedule-run-tools'))
+        expect(box(root, 'schedule-run-services').disabled).toBe(false)
+        expect(rows(root)).toEqual([])
+        expect(byId(root, 'schedule-run-services-warning')).toBeNull()
+    })
+
+    test('a page whose server has no library route shows no switch', async () => {
+        addHttp('one', 'First')
+        const root = await openFull()
+        for (const component of mounted.splice(0)) unmount(component)
+        document.body.replaceChildren()
+        mocks.libraryServersAvailable.mockResolvedValue(false)
+        const without = (await open()).root
+        expect(byId(root, 'schedule-run-services')).toBeNull()
+        expect(byId(without, 'schedule-run-tools')).not.toBeNull()
+        expect(byId(without, 'schedule-run-services')).toBeNull()
+    })
+
+    test('turned on: the HTTP servers in library order, name and host only, none ticked, with the hint and the warning', async () => {
+        addHttp('one', 'First', { url: 'https://user.example.invalid:8443/secret-path?token=QUERYSECRET', slots: [{ slot: 'auth', use: 'bearer' }, { slot: 'extra', use: 'header', header: 'X-Hidden-Header' }], secretValues: { auth: 'KEYSECRET', extra: 'HEADERSECRET' } })
+        addProgram('Local program')
+        addHttp('two', 'Second')
+        const root = await openOn()
+
+        expect(names(root)).toEqual(['First', 'Second'])
+        expect(rows(root).map((row) => row.querySelector('[data-testid="schedule-run-server-host"]')!.textContent)).toEqual(['user.example.invalid:8443', 'two.example.invalid'])
+        for (const hidden of ['secret-path', 'QUERYSECRET', 'KEYSECRET', 'HEADERSECRET', 'X-Hidden-Header', 'Local program', 'run-me']) {
+            expect(root.innerHTML).not.toContain(hidden)
+        }
+        expect(rows(root).map((row) => row.querySelector<HTMLInputElement>('input')!.checked)).toEqual([false, false])
+        expect(byId(root, 'schedule-run-services-none')!.textContent).toBe(text.cardExternalNoneTicked)
+        expect(byId(root, 'schedule-run-server-key')).toBeNull()
+        expect(byId(root, 'schedule-run-server-private')).toBeNull()
+
+        const warning = byId(root, 'schedule-run-services-warning')!
+        expect(warning.textContent).toBe(text.cardExternalWarning)
+        expect(root.querySelector(`[role="group"][aria-label="${text.cardExternalServers}"]`)!.getAttribute('aria-describedby')).toBe(warning.id)
+
+        expect(serverBox(root, 'Second').closest('label')!.classList.contains('min-h-11')).toBe(true)
+        expect(described(serverBox(root, 'Second'))).toBe('two.example.invalid')
+        expect(await savedAuthority(root)).toEqual({ tools: true, files: false, onException: 'deny' })
+    })
+
+    test('ticked servers are saved with the hash of their row; unticking and switching off save none', async () => {
+        addHttp('one', 'First')
+        addHttp('two', 'Second')
+        const root = await openOn()
+
+        await toggle(serverBox(root, 'Second'))
+        expect(byId(root, 'schedule-run-services-none')).toBeNull()
+        expect(await savedServices(root)).toEqual([pickOf('two')])
+
+        await toggle(serverBox(root, 'First'))
+        await toggle(serverBox(root, 'Second'))
+        expect(await savedServices(root)).toEqual([pickOf('one')])
+
+        await toggle(box(root, 'schedule-run-services'))
+        expect(byId(root, 'schedule-run-services-warning')).toBeNull()
+        expect(await savedServices(root)).toBeUndefined()
+    })
+
+    test('no HTTP server in the library is said in one line that says where to add one', async () => {
+        addProgram('Local program')
+        const root = await openOn()
+
+        expect(byId(root, 'schedule-run-services-empty')!.textContent).toBe(text.cardExternalNoServers)
+        expect(rows(root)).toEqual([])
+        expect(byId(root, 'schedule-run-services-none')).toBeNull()
+    })
+
+    test('a sign-in server is listed with the reason and cannot be ticked', async () => {
+        addHttp('one', 'First')
+        signIn('one')
+        const root = await openOn()
+        const input = serverBox(root, 'First')
+
+        expect(input.disabled).toBe(true)
+        expect(input.checked).toBe(false)
+        expect(described(input)).toBe(`one.example.invalid | ${text.cardExternalSignIn}`)
+        await toggle(input)
+        expect(await savedServices(root)).toBeUndefined()
+    })
+
+    test('a sign-in server ticked earlier is kept while untouched and can be taken off, also after its definition changed', async () => {
+        addHttp('one', 'First')
+        const old = pickOf('one')
+        changeAddress('one')
+        signIn('one')
+        const root = await openFull(editingWith(old))
+        const input = serverBox(root, 'First')
+
+        expect(input.checked).toBe(true)
+        expect(input.disabled).toBe(false)
+        expect(byId(root, 'schedule-run-server-changed')).toBeNull()
+        expect(await savedServices(root)).toEqual([old])
+
+        await toggle(input)
+        expect(input.checked).toBe(false)
+        expect(input.disabled).toBe(true)
+        expect(await savedServices(root)).toBeUndefined()
+    })
+
+    test('a server without its key can be ticked and carries a warning', async () => {
+        addHttp('one', 'First', { slots: [{ slot: 'auth', use: 'bearer' }] })
+        const root = await openOn()
+
+        expect(described(serverBox(root, 'First'))).toBe(`one.example.invalid | ${text.cardExternalKeyMissing}`)
+        await toggle(serverBox(root, 'First'))
+        expect(await savedServices(root)).toEqual([pickOf('one')])
+    })
+
+    test.each([[false, true], [true, false]])('a private address with private addresses allowed %s carries a warning %s and can be ticked', async (allowed, warned) => {
+        addHttp('one', 'First', { url: 'http://192.168.1.5:3000/mcp' })
+        mocks.libraryPrivateAllowed.mockResolvedValue(allowed)
+        const root = await openOn()
+
+        expect(byId(root, 'schedule-run-server-private')?.textContent).toBe(warned ? text.cardExternalPrivate : undefined)
+        await toggle(serverBox(root, 'First'))
+        expect(await savedServices(root)).toEqual([pickOf('one')])
+    })
+
+    test('a failing private-address answer reads as not allowed', async () => {
+        addHttp('one', 'First', { url: 'http://192.168.1.5:3000/mcp' })
+        mocks.libraryPrivateAllowed.mockRejectedValue(new Error('caps'))
+        const root = await openOn()
+
+        expect(byId(root, 'schedule-run-server-private')).not.toBeNull()
+    })
+
+    test('a server edited since the tick is unticked with the changed line; its stored hash is kept until it is ticked again', async () => {
+        addHttp('one', 'First')
+        const old = pickOf('one')
+        changeAddress('one')
+        const root = await openFull(editingWith(old))
+        const input = serverBox(root, 'First')
+
+        expect(input.checked).toBe(false)
+        expect(described(input)).toBe(`one.example.invalid | ${text.cardExternalChanged}`)
+        expect(byId(root, 'schedule-run-services-none')).toBeNull()
+        expect(await savedServices(root)).toEqual([old])
+
+        await toggle(input)
+        expect(byId(root, 'schedule-run-server-changed')).toBeNull()
+        expect(await savedServices(root)).toEqual([pickOf('one')])
+        expect(pickOf('one')).not.toEqual(old)
+    })
+
+    test('a server renamed since the tick stays ticked', async () => {
+        addHttp('one', 'First')
+        const old = pickOf('one')
+        expect(writeServerRecord('one', { name: 'Renamed' }, 'rename').ok).toBe(true)
+        const root = await openFull(editingWith(old))
+
+        expect(serverBox(root, 'Renamed').checked).toBe(true)
+        expect(byId(root, 'schedule-run-server-changed')).toBeNull()
+    })
+
+    test('the saved hash is the one of the row that was ticked, also when the server changes before Save', async () => {
+        addHttp('one', 'First')
+        const root = await openOn()
+        await toggle(serverBox(root, 'First'))
+        const seen = defHash(recordOf('one'))
+
+        changeAddress('one')
+        await settle()
+
+        expect(serverBox(root, 'First').checked).toBe(false)
+        expect(byId(root, 'schedule-run-server-changed')).not.toBeNull()
+        expect(await savedServices(root)).toEqual([{ id: 'one', hash: seen }])
+        expect(seen).not.toBe(defHash(recordOf('one')))
+    })
+
+    test('deleted ticked servers are one count line and are gone from the save', async () => {
+        addHttp('one', 'First')
+        addHttp('two', 'Second')
+        addHttp('three', 'Third')
+        const picks = [pickOf('one'), pickOf('two'), pickOf('three')]
+        remove('one')
+        remove('three')
+        const root = await openFull(editingWith(...picks))
+
+        expect(byId(root, 'schedule-run-services-deleted')!.textContent).toBe(text.cardExternalDeleted(2))
+        expect(names(root)).toEqual(['Second'])
+        expect(await savedServices(root)).toEqual([picks[1]])
+    })
+
+    test('a ticked server this version cannot read is counted and stays saved', async () => {
+        addHttp('one', 'First')
+        const pick = pickOf('one')
+        DBState.db.utilityMcpServers = [{ ...recordOf('one'), v: 2 }] as unknown as Database['utilityMcpServers']
+        const root = await openFull(editingWith(pick))
+
+        expect(byId(root, 'schedule-run-services-hidden')!.textContent).toBe(text.cardExternalHidden(1))
+        expect(byId(root, 'schedule-run-services-deleted')).toBeNull()
+        expect(byId(root, 'schedule-run-services-none')).toBeNull()
+        expect(await savedServices(root)).toEqual([pick])
+    })
+
+    test('an unreadable server list is said and keeps the stored picks', async () => {
+        DBState.db.utilityMcpServers = { later: true } as unknown as Database['utilityMcpServers']
+        const pick = { id: 'one', hash: 'c'.repeat(64) }
+        const root = await openFull(editingWith(pick))
+
+        expect(byId(root, 'schedule-run-services-unreadable')!.textContent).toBe(text.cardExternalListUnreadable)
+        expect(byId(root, 'schedule-run-services-deleted')).toBeNull()
+        expect(await savedServices(root)).toEqual([pick])
+    })
+
+    test.each([
+        ['answers false', () => { mocks.libraryServersAvailable.mockResolvedValue(false) }],
+        ['fails', () => { mocks.libraryServersAvailable.mockRejectedValue(new Error('caps')) }],
+    ])('when the route check %s, an edit hands the stored picks back unchanged', async (_name, arrange) => {
+        addHttp('one', 'First')
+        const picks = [pickOf('one'), { id: 'gone', hash: 'd'.repeat(64) }]
+        mocks.scheduleToolHost.mockResolvedValue(true)
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada' })
+        arrange()
+        const { root } = await open({ editing: editingWith(...picks) })
+
+        expect(byId(root, 'schedule-run-services')).toBeNull()
+        expect(await savedServices(root)).toEqual(picks)
+    })
+
+    test('Save waits for the route check', async () => {
+        let answer: (value: boolean) => void = () => { }
+        mocks.scheduleToolHost.mockResolvedValue(true)
+        mocks.libraryServersAvailable.mockReturnValue(new Promise<boolean>((resolve) => { answer = resolve }))
+        const { root } = await open()
+        expect(saveButton(root).disabled).toBe(true)
+        answer(true)
+        await settle()
+        expect(saveButton(root).disabled).toBe(false)
+    })
+
+    test('existing picks survive an edit that does not touch them', async () => {
+        addHttp('one', 'First')
+        addHttp('two', 'Second')
+        const picks = [pickOf('two')]
+        const root = await openFull(editingWith(...picks))
+
+        expect(box(root, 'schedule-run-services').checked).toBe(true)
+        expect(serverBox(root, 'Second').checked).toBe(true)
+        expect(serverBox(root, 'First').checked).toBe(false)
+        fill(root, { text: 'New text' })
+        expect(await savedServices(root)).toEqual(picks)
+    })
+
+    test('turning tools off disables the switch, hides the list and saves no picks', async () => {
+        addHttp('one', 'First')
+        const root = await openFull(editingWith(pickOf('one')))
+
+        await toggle(box(root, 'schedule-run-tools'))
+
+        expect(box(root, 'schedule-run-services').disabled).toBe(true)
+        expect(rows(root)).toEqual([])
+        expect(byId(root, 'schedule-run-services-warning')).toBeNull()
+        expect(await savedAuthority(root)).toEqual({ tools: false, files: false, onException: 'deny' })
+    })
+
+    test('a server name holding markup or bidi controls is shown as text', async () => {
+        addHttp('one', '<img src=x onerror=alert(1)>')
+        // Built at run time, so no bidi control stands in the source or its build output.
+        addHttp('two', `abc${String.fromCharCode(0x202e)}def`)
+        const root = await openOn()
+
+        expect(names(root)).toEqual(['<img src=x onerror=alert(1)>', 'abc\\u202edef'])
+        expect(byId(root, 'schedule-run-services')!.querySelector('img')).toBeNull()
     })
 })

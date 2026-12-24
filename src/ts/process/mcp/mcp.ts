@@ -14,10 +14,10 @@ import localforage from "localforage";
 import { MCP_TOOL_CALLS_STORE } from "src/ts/drive/rtb/sideStoreConfig";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
-import { budgetGate, dispatchGateOf, reportToolStep, stepResultTag, toolCallStartOf, unattendedOf, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
+import { budgetGate, dispatchGateOf, reportToolStep, stepResultTag, toolCallStartOf, unattendedOf, type ToolLoopState, type ToolStepOutcome, type ToolStepVia, type UnattendedRun } from "../request/toolLoop";
 import { withAfterToolContext } from "../utility/workspace/hookEngine";
 import { authorizeToolCall, type SlotApproval } from "./toolAuthorize";
-import { noteExecutionRefusal } from "./unattended";
+import { exceptionCap, noteExecutionRefusal } from "./unattended";
 import { snapshotArgs } from "./approvalSlot";
 import { markUserCall } from "./risuaccess/approvalBinding";
 import { linkedAbort, raceAbort } from "../abortRace";
@@ -567,6 +567,10 @@ async function callWorkspaceServer(mcpURL:string, methodName:string, args:any, t
     if(parsed.kind !== 'http') {
         return notFound;
     }
+    const unattended = unattendedOf(toolLoop);
+    if(unattended !== undefined) {
+        return await callPickedServer(unattended, mcpURL, methodName, args, toolLoop, notFound);
+    }
     const held = getRunServerClient(toolLoop, mcpURL);
     if(held === null) {
         return notFound;
@@ -592,6 +596,35 @@ async function callWorkspaceServer(mcpURL:string, methodName:string, args:any, t
     } finally {
         link.dispose();
     }
+}
+
+/**
+ * A call of a server picked for a run nobody watches: the run holds the client, so no other client is looked up or made.
+ * Nothing awaits before the port's call, which sends. A call the port did not send leaves a `revoked` entry.
+ */
+async function callPickedServer(run:UnattendedRun, mcpURL:string, methodName:string, args:unknown, toolLoop:ToolLoopState, notFound:RPCToolCallContent[]):Promise<RPCToolCallContent[]> {
+    if(run.services === undefined) {
+        return notFound;
+    }
+    if(toolLoop.signal?.aborted === true) {
+        return [{ type: 'text', text: stoppedBeforeText(methodName) }];
+    }
+    const answer = await run.services.call(mcpURL, methodName, args);
+    if(answer.notSent === true) {
+        try {
+            const { appendAuditAwaited } = await import('./toolAudit');
+            await appendAuditAwaited({ dec: 'revoked', src: 'settings', cap: exceptionCap(mcpURL, methodName, args), tool: methodName, url: mcpURL, args, toolLoop, target: null });
+        } catch(error) {
+            console.error(error);
+        }
+    }
+    let content:RPCToolCallContent[];
+    try {
+        content = capResult(answer.content);
+    } catch {
+        return [{ type: 'text', text: `Error calling ${methodName}: the server did not answer.` }];
+    }
+    return answer.outcome === undefined ? content : tagged(content, answer.outcome);
 }
 
 /**

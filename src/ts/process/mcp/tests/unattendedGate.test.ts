@@ -6,6 +6,9 @@
 import { describe, expect, test } from 'vitest'
 import { gateUnattendedCall, tierMissReason, unattendedGate, UNATTENDED_REASONS } from '../unattended'
 import { CAPABILITY_CLASSES, classifyCapability, type CapabilityClass } from '../toolCapability'
+import { buildWorkspaceServerUrl } from '../workspaceServerUrl'
+import { defHash } from '../library/mcpServerHash'
+import type { McpServerRecord } from '../library/mcpServerRecord'
 import type { UnattendedRun, UnattendedSnapshot } from '../../request/toolLoop'
 
 const ON = { tools: true, files: true } as const
@@ -109,5 +112,34 @@ describe('tierMissReason names the first miss of the tier', () => {
         expect(tierMissReason({ undoKept: false, runnable: true, spent: true, auditBroken: true })).toBe('no-undo-copy')
         expect(tierMissReason({ ...base, runnable: true, spent: true })).toBe('runnable-name')
         expect(tierMissReason({ ...base, spent: true, auditBroken: true })).toBe('change-limit')
+    })
+})
+
+describe('T1 / T6 the server picks of a scheduled run at the gate', () => {
+    const record = { v: 1, id: 'srv-1', kind: 'http', name: 'Docs', http: { url: 'https://mcp.example.invalid/mcp' }, rev: 'a'.repeat(32) } as unknown as McpServerRecord
+    const hash = defHash(record)
+    const picks = [{ id: record.id, hash }]
+    const urlOf = (kind: 'http' | 'stdio', id: string, of: string): string => buildWorkspaceServerUrl({ kind, id, hash: of }) as string
+    const capOf = (url: string): CapabilityClass => classifyCapability(url, 'echo', {})
+
+    test('T1 (RR) a server call with an equal pick continues', () => {
+        const url = urlOf('http', record.id, hash)
+        expect(unattendedGate(url, capOf(url), { ...ON, services: picks })).toBeNull()
+    })
+
+    test('T6 tools off, no pick, another id or hash, a stdio address and every other network address are refused with their exact reason', () => {
+        const url = urlOf('http', record.id, hash)
+        expect(unattendedGate(url, capOf(url), { ...TOOLS_OFF, services: picks })).toBe('tools-off')
+        expect(unattendedGate(url, capOf(url), ON)).toBe('services-off')
+        expect(unattendedGate(url, capOf(url), { ...ON, services: [] })).toBe('services-off')
+        const otherId = urlOf('http', 'srv-2', hash)
+        expect(unattendedGate(otherId, capOf(otherId), { ...ON, services: picks })).toBe('services-off')
+        const otherHash = urlOf('http', record.id, 'b'.repeat(64))
+        expect(unattendedGate(otherHash, capOf(otherHash), { ...ON, services: picks })).toBe('services-off')
+        const stdio = urlOf('stdio', record.id, hash)
+        expect(unattendedGate(stdio, capOf(stdio), { ...ON, services: picks })).toBe('class')
+        for (const other of ['https://mcp.example.invalid/mcp', 'http://x.test/mcp', 'stdio:x', 'wsmcp:http/srv-1/short']) {
+            expect(unattendedGate(other, 'network-mcp', { ...ON, services: picks }), other).toBe('class')
+        }
     })
 })

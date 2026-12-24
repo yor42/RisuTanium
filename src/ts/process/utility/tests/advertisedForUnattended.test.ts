@@ -46,3 +46,31 @@ describe('T3b-32 folderDelete: false', () => {
         expect(advertisedFor({ ...input, folderDelete: false }).tools.map((tool) => tool.name)).not.toContain('folder_delete')
     })
 })
+
+describe('T22 the tools of picked servers', () => {
+    const tool = (name: string, mcpURL: string) => ({ name, description: name, inputSchema: { type: 'object', properties: {} }, mcpURL })
+    const http = `wsmcp:http/srv-1/${'a'.repeat(64)}`
+    const services = [tool('web_tool', http), tool('program_tool', `wsmcp:stdio/srv-2/${'b'.repeat(64)}`), tool('module_tool', 'plugin:x'), tool('net_tool', 'https://example.invalid/mcp')]
+
+    test('without a workspace only the HTTP ones are offered, last', () => {
+        const scope = buildTurnScope({ ...assembleRunScope({ ...base, services }), folderDelete: false })
+
+        expect(scope.tools.at(-1)?.name).toBe('web_tool')
+        expect(scope.advertised.has(advertisedToolKey('web_tool', http))).toBe(true)
+        for (const name of ['program_tool', 'module_tool', 'net_tool']) {
+            expect(scope.tools.map((entry) => entry.name)).not.toContain(name)
+        }
+    })
+
+    test('with a workspace none is offered', () => {
+        const names = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: own, services }).tools.map((entry) => entry.name)
+
+        expect(names).not.toContain('web_tool')
+    })
+
+    test('a read-only request is offered none', () => {
+        const names = advertisedFor({ mode: 'utility', workspace: null, pure: true, readOnly: true, services }).tools.map((entry) => entry.name)
+
+        expect(names).not.toContain('web_tool')
+    })
+})

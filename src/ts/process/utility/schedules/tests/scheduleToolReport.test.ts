@@ -10,7 +10,7 @@ import type { ByteStore } from 'src/ts/storage/store/contract'
 import { change, cleanupTempDirs, createOutboxRig, type OutboxRig } from 'src/ts/storage/tests/scheduleTestHarness'
 import { rig } from './scheduledRunRig'
 
-const posted = vi.hoisted(() => ({ toasts: [] as Array<Record<string, unknown>>, fail: false }))
+const posted = vi.hoisted(() => ({ toasts: [] as Array<Record<string, unknown>>, tasks: [] as Array<Record<string, unknown>>, fail: false }))
 const notifier = vi.hoisted(() => ({ can: { ok: true } as { ok: boolean, denied?: true }, made: [] as Array<{ title: string, body?: string }>, throws: false, marked: 0 }))
 
 vi.mock('src/ts/toast/toastHost.svelte', () => ({
@@ -22,6 +22,11 @@ vi.mock('src/ts/toast/toastHost.svelte', () => ({
         return 1
     },
     postUndoToast: (init: Record<string, unknown>) => { posted.toasts.push(init); return 1 },
+    toastHost: {
+        postTask: (init: Record<string, unknown>) => { posted.tasks.push(init); return 7 },
+        updateTask: (_id: number, content: Record<string, unknown>) => { posted.tasks.push(content) },
+        endTask: () => { },
+    },
 }))
 vi.mock('../pageCanNotify', () => ({ canNotify: () => notifier.can, markNotificationThrew: () => { notifier.marked += 1 } }))
 vi.mock('src/ts/storage/store/appStore', () => {
@@ -58,7 +63,10 @@ import { advertisedFor } from '../../advertisedFor'
 import { newToolLoop } from '../../../request/toolLoop'
 import { toolReasonText } from '../runCopy'
 import { createScheduledRunner, type NodeRunnerSeams, type ScheduledRunSeams } from '../scheduledRun'
-import { toolsMember, type ToolsMember, type ToolsReport } from '../schedTools'
+import { exceptionReportHeader, schedRunId, toolsMember, type ToolsMember, type ToolsReport } from '../schedTools'
+import type { ExternalMember } from '../schedExternal'
+import { HELD_SERVICES_MAX, heldServices, holdServices, resetHeldServicesForTests } from '../heldRunServices.svelte'
+import { nodeIntakeSeams } from '../nodeIntakeHost'
 import type { IntakeBlob } from '../scheduleIntake'
 import { readToolsMember, reportRecord } from '../scheduleToolReport'
 import { setup, streamOf, type Harness } from './scheduledRunHarness'
@@ -72,7 +80,9 @@ beforeEach(() => {
     outbox = createOutboxRig({})
     expect(outbox.state.put(change(0, { a: 1 })).status).toBe(200)
     posted.toasts = []
+    posted.tasks = []
     posted.fail = false
+    resetHeldServicesForTests()
     notifier.can = { ok: true }
     notifier.made = []
     notifier.throws = false
@@ -233,5 +243,76 @@ describe('the reader against the real producer', () => {
         expect(posted.toasts).toHaveLength(1)
         expect(String(posted.toasts[0].sub)).toContain(toolReasonText('class'))
         expect(String(posted.toasts[0].sub)).toContain(toolReasonText('no-row'))
+    })
+})
+
+describe('T33 the report of a run without a reply holds its servers', () => {
+    const external: ExternalMember = { v: 1, servers: [{ name: 'Search', calls: 1, failed: 0, bytes: 100 }] }
+    const run = schedRunId('r1', '2026-12-22T08:00', 1)
+
+    /** The blob of the record the runner posts, parsed as the intake parses it. */
+    function reportBlob(policy: 'deny' | 'skip', servers: ExternalMember = external): IntakeBlob {
+        const tools = toolsMember({ ran: 1, policy, rows: [{ tool: 'delete_all', cap: 'free', outcome: 'denied', reason: 'class', n: 1 }], overflow: 0, undo: null })
+        const line = exceptionReportHeader({ ...blobOf(undefined) }, 'key', 0, 1, tools, servers)
+        const header = JSON.parse(line) as { blob: IntakeBlob }
+        return header.blob
+    }
+
+    const show = async (blob: IntakeBlob): Promise<void> => { await nodeIntakeSeams().onRecordReport!('key', blob) }
+
+    test('a skip report holds one notice with the summary and shows no refused calls, and the same run once', async () => {
+        await show(reportBlob('skip'))
+        await show(reportBlob('skip'))
+        expect(heldServices.runs).toEqual([{ run, name: 'water the plants', summary: external }])
+        expect(posted.tasks).toHaveLength(1)
+        expect(posted.tasks[0]).toMatchObject({ title: language.scheduledRuns.servicesNotice(1), phase: 'stays', openLabel: language.scheduledRuns.servicesReview })
+        expect(posted.toasts).toEqual([])
+    })
+
+    test('a deny report holds the summary and still shows the refusal toast', async () => {
+        await show(reportBlob('deny'))
+        expect(heldServices.runs).toHaveLength(1)
+        expect(posted.toasts).toHaveLength(1)
+    })
+
+    test('a member the page cannot read says so and holds nothing', async () => {
+        await show({ ...reportBlob('skip'), external: { v: 9 } })
+        expect(heldServices.runs).toEqual([])
+        expect(posted.toasts).toEqual([{ kind: 'warning', text: language.scheduledRuns.servicesUnreadable }])
+    })
+
+    test('a record with no servers holds nothing', async () => {
+        await show(blobOf(undefined))
+        expect(heldServices.runs).toEqual([])
+        expect(posted.tasks).toEqual([])
+    })
+
+    test('a full summary replaces what the log said of a run, and a log entry never replaces a summary', () => {
+        holdServices({ run, name: 'a', log: [{ name: 'Search', tools: ['find'] }] })
+        holdServices({ run, name: 'a', summary: external })
+        holdServices({ run, name: 'a', log: [{ name: 'Search', tools: ['find'] }] })
+        expect(heldServices.runs).toEqual([{ run, name: 'a', summary: external }])
+    })
+
+    test('at most twenty are held and each further run is counted once', () => {
+        for (let i = 0; i < HELD_SERVICES_MAX + 2; i++) {
+            holdServices({ run: `run-${i}`, name: '', summary: external })
+        }
+        holdServices({ run: `run-${HELD_SERVICES_MAX}`, name: '', summary: external })
+        expect(heldServices.runs).toHaveLength(HELD_SERVICES_MAX)
+        expect(heldServices.unlisted).toBe(2)
+        expect(posted.tasks.at(-1)).toMatchObject({ title: language.scheduledRuns.servicesNotice(HELD_SERVICES_MAX + 2) })
+    })
+
+    test('closing the notice empties the list, so the next notice counts only what came after', () => {
+        holdServices({ run: 'first', name: '', summary: external })
+        const notice = posted.tasks[0] as { onEnd: (why: 'dismissed' | 'hidden') => void }
+
+        notice.onEnd('dismissed')
+        holdServices({ run: 'second', name: '', summary: external })
+
+        expect(heldServices.runs.map((held) => held.run)).toEqual(['second'])
+        expect(posted.tasks).toHaveLength(2)
+        expect(posted.tasks[1]).toMatchObject({ title: language.scheduledRuns.servicesNotice(1) })
     })
 })
