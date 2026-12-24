@@ -7,7 +7,7 @@ import { postToast } from '../../toast/toastHost.svelte'
 export const chatFileExts = [
     'jpg', 'jpeg', 'png', 'webp', 'gif', 'avif',
     'wav', 'mp3', 'ogg', 'flac',
-    'mp4', 'webm',
+    'mp4', 'webm', 'mkv',
     'po', 'txt'
 ]
 
