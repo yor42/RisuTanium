@@ -156,8 +156,8 @@ const defaultDeps: RunNowDeps = {
 }
 
 /** The last line of a row: the engine's line, except that a slot the person ran by hand reads as done by you. */
-export function lastRunLine(entry: ScheduleRunEntry): string {
-    return isDoneByYou(entry) ? language.scheduledRuns.lastDoneByYou(formatRunWhen(entry.at)) : lastLine(entry)
+export function lastRunLine(entry: ScheduleRunEntry, zone?: string): string {
+    return isDoneByYou(entry) ? language.scheduledRuns.lastDoneByYou(formatRunWhen(entry.at, zone)) : lastLine(entry, zone)
 }
 
 /**

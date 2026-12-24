@@ -472,6 +472,8 @@ export type NodeCaps = {
     readonly workspace: boolean
     readonly libraryProxy: boolean
     readonly privateProxy: boolean
+    /** Whether the server has a paired schedule runner (the Node schedule gate); only the JSON value `true` counts. */
+    readonly scheduleRunner: boolean
     /** Server time minus page time at the midpoint of the request, in ms. */
     readonly serverClockOffset: number
 }
@@ -483,7 +485,7 @@ export type NodeCapsSource = {
     authHeader?: () => Promise<string>
 }
 
-const NO_CAPS: NodeCaps = { ok: false, workspace: false, libraryProxy: false, privateProxy: false, serverClockOffset: 0 }
+const NO_CAPS: NodeCaps = { ok: false, workspace: false, libraryProxy: false, privateProxy: false, scheduleRunner: false, serverClockOffset: 0 }
 
 let capsSource: NodeCapsSource = {}
 let capsMemo: Promise<NodeCaps> | null = null
@@ -516,6 +518,7 @@ async function readNodeCaps(): Promise<NodeCaps> {
             workspace: fields.workspace === 1,
             libraryProxy: fields.libraryProxy === 1,
             privateProxy: fields.privateProxy === true,
+            scheduleRunner: fields.scheduleRunner === true,
             serverClockOffset: offset,
         }
     } catch {

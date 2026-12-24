@@ -40,6 +40,15 @@ One browser key can be bound as the schedule runner. These files in `save/` belo
 
 A logged-in key other than the runner's can unpair with `DELETE /api/schedule/runner`, which removes the binding and its key. To unpair by hand, stop the server, delete `save/__schedule-runner.json` and also remove every occurrence of the bound key's hash from `save/__known_public_key_hashes.json`. A key whose hash stays in that file keeps its viewer rights (the storage routes, the outbox and `DELETE /api/schedule/runner`): neither a later pairing nor a route unpair removes it once the binding no longer names it. A route unpair removes the key only while the binding still names it. A running supervisor then stops (status 4); see item 5 under "Schedule runner supervisor".
 
+What a paired runner changes on this server's pages:
+
+- Utility, Hybrid and schedule arming appear on pages loaded while a runner is paired. A page reads that once, when it loads: a pairing or unpairing shows at the next page load. A page that stays open after an unpairing refuses to create, edit, resume or switch on a scheduled run, and says to reload; deleting, pausing, switching off, Stop, the limits and Run now keep working.
+- A scheduled run is skipped when its connection uses a `${NAME}` key from the server's environment, because the runner has no access to it. Give that connection a key of its own. Unpairing ends this narrowing. Settings > Scheduled runs on a page of this server says so.
+- Outbox records the server cannot read (`unreadable`) keep their place among the 256 until an upgrade can read them. To free the place by hand, stop the server, then move or delete the named files under `save/__schedule-outbox/`.
+- The time zone Settings shows follows the runner's browser: `RISU_RUNNER_TZ`, else the system's `TZ`. Until the runner's first check-in after a server start, the server does not know it, and pages use their own device's zone and say so.
+- On pages of this server, the schedule card's checks (a time already past, too soon) and the next-run lines use the zone the runner reports.
+- Settings > Scheduled runs on a page of this server offers Unpair runner. After a confirm it sends the same `DELETE /api/schedule/runner` described above, with that page's own key.
+
 ## Schedule runner supervisor
 
 `scheduleRunner.cjs` runs headless Chrome or Chromium at `<URL>/#risu-runner`, pairs that browser as the schedule runner and starts it again when it exits or stops responding. You start it yourself; the server never starts it.

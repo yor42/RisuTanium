@@ -1,6 +1,6 @@
 import { retryOnRateLimit } from 'src/ts/storage/store/nodeHttpStore'
 import { copyRecord, isRecord, ledgerOf, ownMember, readRunEntry, setMember, type ScheduleOutcomeReport } from './scheduleLedger'
-import { loadNodeDevGate, nodeDevGateOn } from './nodeDevGate'
+import { nodeRunnerGateOpen } from './nodeRunnerGate'
 import { addClockNotice, mergeReportNotices } from './scheduleNotices'
 import type { ScheduleRunEvent } from './scheduleRunEvents'
 
@@ -77,11 +77,11 @@ export function resetNodeScheduleForTests(): void {
 
 /**
  * Whether the commands (arm, switch, caps, Stop) may write on a Node page. They stay closed until a runner exists to honour
- * them: an arm written here that nothing fires would only mislead the person. Only a build made with the development override
- * variable can open them, and only while the page's override key is on.
+ * them: an arm written here that nothing fires would only mislead the person. They open when the server this page loaded from
+ * had a paired schedule runner (the settled Node runner gate).
  */
 export function nodeCommandsOpen(): boolean {
-    return commandsOpenOverride ?? nodeDevGateOn()
+    return commandsOpenOverride ?? nodeRunnerGateOpen()
 }
 
 async function transport(): Promise<NodeScheduleTransport> {
@@ -306,7 +306,6 @@ function refused(reason: NodeRefusal, detail: string): { kind: 'refused', reason
  */
 export async function openNodeBackend(purpose: 'run' | 'clear' | 'command'): Promise<'open' | 'unsupported' | 'failed'> {
     if (purpose === 'command') {
-        await loadNodeDevGate()
         if (!nodeCommandsOpen()) {
             return 'unsupported'
         }

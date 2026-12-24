@@ -18,6 +18,14 @@ import type { ScheduleView } from '../../ts/process/utility/schedules/scheduleLi
 const mocks = vi.hoisted(() => ({
     alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(),
     scheduleToolHost: vi.fn(), fileOperationsAvailable: vi.fn(), fileOperationLimits: vi.fn(),
+    readNote: vi.fn(), lastNote: vi.fn(), lastZone: vi.fn(),
+}))
+// The runner's zone is a scripted answer, and the page's own zone is pinned, so no row reads the host's zone.
+vi.mock('../../ts/process/utility/schedules/nodeRunnerNote', () => ({
+    readNodeRunnerNote: mocks.readNote, lastNodeRunnerNote: mocks.lastNote, lastNodeRunnerZone: mocks.lastZone,
+}))
+vi.mock('../../ts/process/utility/schedules/remindRuntime', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../ts/process/utility/schedules/remindRuntime')>()), localZone: () => 'UTC',
 }))
 vi.mock('../../ts/alert', () => ({ alertToast: mocks.alertToast }))
 vi.mock('../../ts/process/utility/schedules/scheduleToolHost', () => ({
@@ -83,6 +91,9 @@ beforeEach(() => {
     mocks.scheduleToolHost.mockResolvedValue(false)
     mocks.fileOperationsAvailable.mockResolvedValue(false)
     mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
+    mocks.readNote.mockResolvedValue({ kind: 'not-node' })
+    mocks.lastNote.mockReturnValue(null)
+    mocks.lastZone.mockReturnValue(null)
 })
 
 afterEach(() => {
@@ -570,5 +581,142 @@ describe('T3b-14 the tool switches', () => {
         const { root } = await open({ editing: { view, fields: toolsFields } })
         expect(root.querySelector('[data-testid="schedule-run-tools"]')).not.toBeNull()
         expect(root.querySelector('[data-testid="schedule-run-tools-off"]')).toBeNull()
+    })
+})
+
+/**
+ * T4-26 T4-28: on a Node page the card reads times in the zone the server's runner reports. The clock is fixed at
+ * 2026-06-01T12:00Z and the page's own zone is UTC, so the defaults one hour ahead are 13:00Z read in each zone. A card that read
+ * the host's clock would give one answer for every zone, so at least one of each pair below fails on every host.
+ */
+describe('T4-26 the runner zone', () => {
+    type PairedNote = { kind: 'paired', offline: boolean, zone: string | null, zoneRejected: string | null }
+    const known = (zone: string): PairedNote => ({ kind: 'paired', offline: false, zone, zoneRejected: null })
+    const timeOf = (root: HTMLElement): string => root.querySelector<HTMLInputElement>('[data-testid="schedule-run-time"]')!.value
+    const dateOf = (root: HTMLElement): string => root.querySelector<HTMLInputElement>('[data-testid="schedule-run-date"]')!.value
+    const zoneLine = (root: HTMLElement): string | undefined => root.querySelector('[data-testid="schedule-run-zone"]')?.textContent ?? undefined
+    const editFields: RunFields = { id: 'r9', conversationId: 'conv-1', presetId: 'p1', text: 'Old text', h: 9, m: 30, repeat: { kind: 'daily' } }
+    const view = { status: 'readable', raw: {}, index: 0, envelope: { id: 'r9' } } as unknown as ScheduleView
+
+    function answerWith(note: PairedNote | { kind: 'unknown' }): void {
+        mocks.readNote.mockResolvedValue(note)
+        mocks.lastNote.mockReturnValue(note.kind === 'paired' ? note : null)
+        mocks.lastZone.mockReturnValue(note.kind === 'paired' ? note.zone : null)
+    }
+
+    beforeEach(() => {
+        vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 5, 1, 12, 0))
+    })
+
+    afterEach(() => {
+        vi.restoreAllMocks()
+    })
+
+    test('the default time is the wall clock one hour ahead in the runner zone', async () => {
+        answerWith(known('Asia/Kathmandu'))
+        expect(timeOf((await open()).root)).toBe('18:45')
+        for (const component of mounted.splice(0)) unmount(component)
+        document.body.replaceChildren()
+        answerWith(known('America/St_Johns'))
+        expect(timeOf((await open()).root)).toBe('10:30')
+    })
+
+    test('with no runner zone the default is the page zone', async () => {
+        expect(timeOf((await open()).root)).toBe('13:00')
+    })
+
+    test('the line names the zone, or says it is unknown, or says the page cannot use it; none off Node pages', async () => {
+        answerWith(known('Asia/Kathmandu'))
+        expect(zoneLine((await open()).root)).toBe(text.nodeTimeZone('Asia/Kathmandu'))
+        for (const component of mounted.splice(0)) unmount(component)
+        document.body.replaceChildren()
+
+        mocks.readNote.mockResolvedValue({ kind: 'paired', offline: false, zone: null, zoneRejected: null })
+        mocks.lastNote.mockReturnValue({ kind: 'paired', offline: false, zone: null, zoneRejected: null })
+        mocks.lastZone.mockReturnValue(null)
+        expect(zoneLine((await open()).root)).toBe(text.nodeZoneUnknown('UTC'))
+        for (const component of mounted.splice(0)) unmount(component)
+        document.body.replaceChildren()
+
+        mocks.readNote.mockResolvedValue({ kind: 'paired', offline: false, zone: null, zoneRejected: 'Not/AZone' })
+        mocks.lastNote.mockReturnValue({ kind: 'paired', offline: false, zone: null, zoneRejected: 'Not/AZone' })
+        expect(zoneLine((await open()).root)).toBe(text.nodeZoneUnsupported('Not/AZone', 'UTC'))
+        for (const component of mounted.splice(0)) unmount(component)
+        document.body.replaceChildren()
+
+        mocks.readNote.mockResolvedValue({ kind: 'unknown' })
+        mocks.lastNote.mockReturnValue(null)
+        expect(zoneLine((await open()).root)).toBe(text.nodeZoneUnknown('UTC'))
+        for (const component of mounted.splice(0)) unmount(component)
+        document.body.replaceChildren()
+
+        mocks.readNote.mockResolvedValue({ kind: 'not-node' })
+        expect(zoneLine((await open()).root)).toBeUndefined()
+    })
+
+    test('T4-28 an unknown zone leaves the page zone in the defaults and the line names it', async () => {
+        mocks.readNote.mockResolvedValue({ kind: 'paired', offline: false, zone: null, zoneRejected: null })
+        mocks.lastNote.mockReturnValue({ kind: 'paired', offline: false, zone: null, zoneRejected: null })
+        const { root } = await open()
+        expect(timeOf(root)).toBe('13:00')
+        expect(zoneLine(root)).toBe(text.nodeZoneUnknown('UTC'))
+    })
+
+    test('a late answer moves an untouched time and once date, and never a typed time', async () => {
+        let answer: (note: PairedNote) => void = () => { }
+        mocks.readNote.mockReturnValue(new Promise<PairedNote>((resolve) => { answer = resolve }))
+        const { root } = await open()
+        expect(timeOf(root)).toBe('13:00')
+        await pickRepeat(root, 'once')
+        expect(dateOf(root)).toBe('2026-06-01')
+        const note = known('Pacific/Kiritimati')
+        mocks.lastNote.mockReturnValue(note)
+        mocks.lastZone.mockReturnValue(note.zone)
+        answer(note)
+        await settle()
+        expect(timeOf(root)).toBe('03:00')
+        expect(dateOf(root)).toBe('2026-06-02')
+    })
+
+    test('a time the person typed is not rewritten by a late answer; neither is a typed date', async () => {
+        let answer: (note: PairedNote) => void = () => { }
+        mocks.readNote.mockReturnValue(new Promise<PairedNote>((resolve) => { answer = resolve }))
+        const { root } = await open()
+        await pickRepeat(root, 'once')
+        fill(root, { time: '07:15', date: '2027-01-05' })
+        const note = known('Pacific/Kiritimati')
+        mocks.lastNote.mockReturnValue(note)
+        mocks.lastZone.mockReturnValue(note.zone)
+        answer(note)
+        await settle()
+        expect(timeOf(root)).toBe('07:15')
+        expect(dateOf(root)).toBe('2027-01-05')
+    })
+
+    test('an edited run keeps its stored time whatever the runner zone, and a stored once date', async () => {
+        answerWith(known('Pacific/Kiritimati'))
+        const { root } = await open({ editing: { view, fields: editFields } })
+        expect(timeOf(root)).toBe('09:30')
+        for (const component of mounted.splice(0)) unmount(component)
+        document.body.replaceChildren()
+        const onceFields: RunFields = { ...editFields, repeat: { kind: 'once', date: '2027-02-03' } }
+        const second = await open({ editing: { view, fields: onceFields } })
+        expect(timeOf(second.root)).toBe('09:30')
+        expect(dateOf(second.root)).toBe('2027-02-03')
+    })
+
+    test('editing a daily run and switching to once gives the date in the runner zone', async () => {
+        answerWith(known('Pacific/Kiritimati'))
+        const { root } = await open({ editing: { view, fields: editFields } })
+        await pickRepeat(root, 'once')
+        expect(dateOf(root)).toBe('2026-06-02')
+    })
+
+    test('the fallback once date of an edited run is in the runner zone from the first paint, before any answer returns', async () => {
+        mocks.readNote.mockReturnValue(new Promise(() => { }))
+        mocks.lastZone.mockReturnValue('Pacific/Kiritimati')
+        const { root } = await open({ editing: { view, fields: editFields } })
+        await pickRepeat(root, 'once')
+        expect(dateOf(root)).toBe('2026-06-02')
     })
 })

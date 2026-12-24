@@ -4,7 +4,7 @@
  * "the earliest missed slot runs instead of the latest" turn these red.
  */
 import { describe, expect, test } from 'vitest'
-import { CLOCK_SKEW_MS, dueSlot, readWallTrigger, type WallRepeat, type WallTrigger } from '../scheduleDue'
+import { CLOCK_SKEW_MS, dueSlot, readWallTrigger, wallFieldsAt, type WallRepeat, type WallTrigger } from '../scheduleDue'
 
 const utc = (y: number, mo: number, d: number, h = 0, mi = 0) => Date.UTC(y, mo - 1, d, h, mi)
 const trigger = (h: number, m: number, repeat: WallRepeat): WallTrigger => ({ kind: 'wall', time: { h, m }, repeat })
@@ -131,5 +131,31 @@ describe('readWallTrigger', () => {
         expect(readWallTrigger({ kind: 'wall', time: { h: 'x', m: 5 }, repeat: { kind: 'daily' } })).toBeNull()
         expect(readWallTrigger({ kind: 'wall', time: { h: 7, m: 5 }, repeat: { kind: 'monthly' } })).toBeNull()
         expect(readWallTrigger(null)).toBeNull()
+    })
+})
+
+/** T4-27: the wall clock of an instant in a zone, as the card's defaults read it. */
+describe('wallFieldsAt', () => {
+    test('both instants of the repeated fall-back hour in America/New_York read 01:30', () => {
+        expect(wallFieldsAt(utc(2026, 11, 1, 5, 30), 'America/New_York')).toEqual({ date: '2026-11-01', h: 1, m: 30 })
+        expect(wallFieldsAt(utc(2026, 11, 1, 6, 30), 'America/New_York')).toEqual({ date: '2026-11-01', h: 1, m: 30 })
+    })
+
+    test('a half-hour zone keeps its minutes', () => {
+        expect(wallFieldsAt(utc(2026, 6, 1, 13, 0), 'Asia/Kathmandu')).toEqual({ date: '2026-06-01', h: 18, m: 45 })
+        expect(wallFieldsAt(utc(2026, 6, 1, 13, 0), 'America/St_Johns')).toEqual({ date: '2026-06-01', h: 10, m: 30 })
+    })
+
+    test('a zone ahead of UTC can be on the next calendar day', () => {
+        expect(wallFieldsAt(utc(2026, 6, 1, 13, 0), 'Pacific/Kiritimati')).toEqual({ date: '2026-06-02', h: 3, m: 0 })
+        expect(wallFieldsAt(utc(2026, 6, 1, 13, 0), 'UTC')).toEqual({ date: '2026-06-01', h: 13, m: 0 })
+    })
+
+    test('midnight reads hour 0, never 24', () => {
+        expect(wallFieldsAt(utc(2026, 6, 1, 0, 0), 'UTC')).toEqual({ date: '2026-06-01', h: 0, m: 0 })
+    })
+
+    test('a zone Intl does not know throws, as the due reads do', () => {
+        expect(() => wallFieldsAt(utc(2026, 6, 1, 0, 0), 'Not/AZone')).toThrow()
     })
 })

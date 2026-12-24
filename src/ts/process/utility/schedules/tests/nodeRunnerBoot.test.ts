@@ -13,7 +13,7 @@ import { createMemoryByteStore } from '../../../files/tests/memoryByteStore'
 import { cleanupTempDirs, createStateRig, writeStateDoc, stateModule, type StateRig } from '../../../../storage/tests/scheduleTestHarness'
 
 const env = vi.hoisted(() => ({ store: null as unknown }))
-const runner = vi.hoisted(() => ({ created: [] as unknown[], start: vi.fn(async () => { }), stop: vi.fn() }))
+const runner = vi.hoisted(() => ({ created: [] as unknown[], start: vi.fn(async () => { }), stop: vi.fn(), trigger: vi.fn(async () => { }) }))
 const loop = vi.hoisted(() => ({ parked: false, replaced: false, stopped: false }))
 const viewerSpies = vi.hoisted(() => ({
     registerIntake: vi.fn(),
@@ -46,7 +46,7 @@ vi.mock('../scheduleRunEvents', async (importOriginal) => ({ ...(await importOri
 vi.mock('../nodeOutboxDrain', async (importOriginal) => ({ ...(await importOriginal<typeof import('../nodeOutboxDrain')>()), drainDroppedOutbox: viewerSpies.drainDroppedOutbox }))
 vi.mock('../scheduleNoticeViewer', async (importOriginal) => ({ ...(await importOriginal<typeof import('../scheduleNoticeViewer')>()), startNoticeViewer: viewerSpies.startNoticeViewer }))
 vi.mock('../scheduledRun', () => ({
-    createPageScheduledRunner: (port: unknown) => { runner.created.push(port); return { start: runner.start, stop: runner.stop, trigger: async () => { } } },
+    createPageScheduledRunner: (port: unknown) => { runner.created.push(port); return { start: runner.start, stop: runner.stop, trigger: runner.trigger } },
 }))
 vi.mock('../runnerPage', () => ({
     isRunnerPage: () => page.isRunner,
@@ -72,7 +72,7 @@ import { activeClaimPort, resetScheduledRunBootForTests, runnerStatus, scheduled
 import { resetScheduleStateForTests } from '../scheduleState'
 import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
 import {
-    outboxConsume, outboxList, outboxBody, outboxAppend, runnerGet, runnerHeartbeat, setNodeRunnerTransportForTests,
+    outboxConsume, outboxList, outboxBody, outboxAppend, runnerGet, runnerHeartbeat, runnerUnpair, setNodeRunnerTransportForTests,
 } from '../nodeRunnerTransport'
 import { startRunnerPoll, startSaveObserver, type HeldTicket } from '../nodeRunnerPoll'
 import type { NodeDocRead } from '../scheduleStateNode'
@@ -86,6 +86,8 @@ const net = {
     isMe: true,
     heartbeatStatus: 204,
     outboxCaps: false,
+    /** While set, a state read waits for it (the boot's own start read is held this way). */
+    hold: null as Promise<void> | null,
 }
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
@@ -106,6 +108,9 @@ async function routeFetch(url: string, init: RequestInit): Promise<Response> {
         const parsed = stateModule.parsePutBody(JSON.parse(String(init.body)))
         const result = 'ok' in parsed ? net.server.state.put(parsed.value) : parsed
         return json(result.status, result.body)
+    }
+    if (net.hold !== null) {
+        await net.hold
     }
     const query = stateModule.parseReadQuery(Object.fromEntries(target.searchParams))
     const result = 'ok' in query ? net.server.state.read(query.value) : query
@@ -131,6 +136,7 @@ beforeEach(() => {
     net.isMe = true
     net.heartbeatStatus = 204
     net.outboxCaps = false
+    net.hold = null
     for (const spy of Object.values(viewerSpies)) {
         spy.mockClear()
     }
@@ -138,6 +144,9 @@ beforeEach(() => {
     runner.created.length = 0
     runner.start.mockClear()
     runner.stop.mockClear()
+    runner.trigger.mockClear()
+    runner.start.mockReset()
+    runner.start.mockImplementation(async () => { })
     page.isRunner = true
     page.state = 'booting'
     page.reason = ''
@@ -254,6 +263,112 @@ describe('bootNodeRunner', () => {
         expect(claim?.ok).toBe(true)
         expect(page.probe?.()).toBe(true)
         abortScheduledRuns('cancelled')
+    })
+})
+
+describe('B2: a runner booted with the switch off starts on a heartbeat once the switch turns on', () => {
+    // Only the intervals are faked: the heartbeat and the save observer tick by the clock, the rig's file reads stay real.
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
+
+    const heartbeats = (): number => net.urls.filter((line) => line === 'POST /api/schedule/runner/heartbeat').length
+    const stateReads = (): number => net.urls.filter((line) => line.startsWith('GET /api/schedule/state')).length
+    async function beat(): Promise<void> {
+        vi.advanceTimersByTime(30_000)
+        await flush()
+    }
+    const switchOff = (): void => writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: false } })
+    const switchOn = (): void => writeStateDoc(net.server.dir, 2, { v: 1, runs: { on: true } })
+
+    test('T4-7 the runner starts once after the switch turns on, and a second heartbeat starts nothing more', async () => {
+        switchOff()
+        await scheduledRunsAtBoot()
+        await flush()
+        expect(runner.created).toHaveLength(0)
+        switchOn()
+        await beat()
+        expect(runner.created).toHaveLength(1)
+        expect(runner.start).toHaveBeenCalledTimes(1)
+        const reads = stateReads()
+        const triggers = runner.trigger.mock.calls.length
+        await beat()
+        expect(runner.created).toHaveLength(1)
+        expect(runner.start).toHaveBeenCalledTimes(1)
+        expect(stateReads()).toBe(reads)
+        expect(runner.trigger.mock.calls.length).toBe(triggers)
+    })
+
+    test('T4-7b a boot whose start rejected blocks the page once; later heartbeats start no second runner (compat guard)', async () => {
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        runner.start.mockRejectedValueOnce(new Error('start failed'))
+        await scheduledRunsAtBoot()
+        await flush()
+        expect(page.state).toBe('blocked')
+        expect(page.reason).toBe('runner-start')
+        await beat()
+        expect(runner.created).toHaveLength(1)
+        expect(page.requestRunnerReload.mock.calls.filter(([cause]) => cause === 'retry')).toHaveLength(1)
+    })
+
+    test('T4-7c a start that rejects on a heartbeat blocks the page with runner-start and ends the heartbeat', async () => {
+        switchOff()
+        await scheduledRunsAtBoot()
+        await flush()
+        switchOn()
+        runner.start.mockRejectedValueOnce(new Error('start failed'))
+        await beat()
+        expect(runner.created).toHaveLength(1)
+        expect(page.state).toBe('blocked')
+        expect(page.reason).toBe('runner-start')
+        expect(page.requestRunnerReload).toHaveBeenCalledWith('retry')
+        const sent = heartbeats()
+        await beat()
+        expect(heartbeats()).toBe(sent)
+        expect(runner.created).toHaveLength(1)
+    })
+
+    test('T4-7d a heartbeat that answers while the boot start read is held starts nothing; the boot alone handles its rejection', async () => {
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        let release: () => void = () => { }
+        page.noteRunnerBootComplete.mockImplementation(() => {
+            page.state = 'running'
+            net.hold = new Promise<void>((resolve) => { release = resolve })
+            return true
+        })
+        runner.start.mockRejectedValue(new Error('start failed'))
+        const booting = scheduledRunsAtBoot()
+        await flush()
+        await beat()
+        expect(heartbeats()).toBeGreaterThanOrEqual(2)
+        expect(runner.created).toHaveLength(0)
+        net.hold = null
+        release()
+        await booting
+        await flush()
+        expect(runner.created).toHaveLength(1)
+        expect(page.requestRunnerReload.mock.calls.filter(([cause]) => cause === 'retry')).toHaveLength(1)
+    })
+
+    test('T4-7e a page the save observer blocked starts no runner on a heartbeat', async () => {
+        switchOff()
+        await scheduledRunsAtBoot()
+        await flush()
+        loop.stopped = true
+        switchOn()
+        await beat()
+        expect(page.state).toBe('blocked')
+        expect(page.reason).toBe('saving-stopped')
+        expect(runner.created).toHaveLength(0)
+    })
+
+    test('a replaced heartbeat starts no runner, whatever the switch says', async () => {
+        switchOff()
+        await scheduledRunsAtBoot()
+        await flush()
+        switchOn()
+        net.heartbeatStatus = 403
+        await beat()
+        expect(page.state).toBe('unpaired')
+        expect(runner.created).toHaveLength(0)
     })
 })
 
@@ -415,12 +530,39 @@ describe('the runner transport', () => {
 
     test('runnerGet reads isMe and outboxFull, and a 500 or a malformed body is null', async () => {
         answers.push(json(200, { paired: true, isMe: true, heartbeatAgeMs: 4, zone: 'UTC', outboxFull: true }))
-        expect(await runnerGet()).toEqual({ isMe: true, outboxFull: true, zone: 'UTC', heartbeatAgeMs: 4 })
+        expect(await runnerGet()).toEqual({ paired: true, holder: true, isMe: true, outboxFull: true, zone: 'UTC', heartbeatAgeMs: 4 })
+        // Only an explicit false reads as not holding; an answer without the field never does.
+        answers.push(json(200, { paired: true, holder: false, isMe: false, heartbeatAgeMs: null, zone: null }))
+        expect(await runnerGet()).toMatchObject({ paired: true, holder: false })
+        answers.push(json(200, { paired: false, isMe: false }))
+        expect(await runnerGet()).toMatchObject({ paired: false, holder: true })
         answers.push(json(500, { code: 'schedule-runner-io' }))
         expect(await runnerGet()).toBeNull()
         answers.push(json(200, { nope: 1 }))
         expect(await runnerGet()).toBeNull()
         expect((seen[0].init.headers as Record<string, string>)['risu-auth']).toBe('auth')
+    })
+
+    test('T4-29 runnerUnpair sends DELETE with the page key; removed or absent is removed, 423 not-holder, everything else failed', async () => {
+        answers.push(json(200, { result: 'removed' }))
+        expect(await runnerUnpair()).toBe('removed')
+        expect(seen[0].url).toBe('/api/schedule/runner')
+        expect(seen[0].init.method).toBe('DELETE')
+        expect((seen[0].init.headers as Record<string, string>)['risu-auth']).toBe('auth')
+        answers.push(json(200, { result: 'absent' }))
+        expect(await runnerUnpair()).toBe('removed')
+        answers.push(json(423, { code: 'schedule-lock' }))
+        expect(await runnerUnpair()).toBe('not-holder')
+        answers.push(json(403, { code: 'forbidden' }))
+        expect(await runnerUnpair()).toBe('failed')
+        answers.push(json(500, { code: 'schedule-runner-write-failed' }))
+        expect(await runnerUnpair()).toBe('failed')
+        answers.push(json(200, { nope: 1 }))
+        expect(await runnerUnpair()).toBe('failed')
+        answers.push(new Response('not json', { status: 200 }))
+        expect(await runnerUnpair()).toBe('failed')
+        setNodeRunnerTransportForTests({ fetch: async () => { throw new Error('down') }, authHeader: async () => 'auth' })
+        expect(await runnerUnpair()).toBe('failed')
     })
 
     test('a 429 is retried; the heartbeat reads 204 ok, 403 replaced, anything else failed', async () => {

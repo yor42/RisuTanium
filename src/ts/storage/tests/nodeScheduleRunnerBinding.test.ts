@@ -41,7 +41,7 @@ interface BindingApi {
     isRunnerKey(hash: unknown): boolean
     heartbeatRefusal(hash: string): Answer | null
     beat(hash: string, zone: unknown): Answer
-    status(hash: string): { paired: boolean, isMe: boolean, heartbeatAgeMs: number | null, zone: string | null }
+    status(hash: string): { paired: boolean, holder: boolean, isMe: boolean, heartbeatAgeMs: number | null, zone: string | null }
     unpair(): Answer
     heldSnapshot(): { hash: string, expiresAt: number } | null
 }
@@ -407,14 +407,25 @@ describe('T3-1c enrol converges after a fault or a crash', () => {
 describe('T3-2 status and role', () => {
     test('isMe only for the paired key; no binding is paired:false', () => {
         const rig = rigOf()
-        expect(rig.binding.status(hashOf('a'))).toEqual({ paired: false, isMe: false, heartbeatAgeMs: null, zone: null })
+        expect(rig.binding.status(hashOf('a'))).toEqual({ paired: false, isMe: false, heartbeatAgeMs: null, zone: null, holder: false })
         const runner = pair(rig, 'runner')
-        expect(rig.binding.status(runner)).toEqual({ paired: true, isMe: true, heartbeatAgeMs: null, zone: null })
+        expect(rig.binding.status(runner)).toEqual({ paired: true, isMe: true, heartbeatAgeMs: null, zone: null, holder: true })
         expect(rig.binding.status(hashOf('viewer'))).toMatchObject({ paired: true, isMe: false })
         expect(rig.binding.isRunnerKey(runner)).toBe(true)
         expect(rig.binding.isRunnerKey(hashOf('viewer'))).toBe(false)
         expect(rig.binding.isRunnerKey(undefined)).toBe(false)
         expect(rig.binding.scheduleRunnerPaired()).toBe(true)
+    })
+
+    test('T4-12 holder is true on the process that holds the lock and false on a contender and when unpaired', () => {
+        const holder = rigOf()
+        expect(holder.binding.status(hashOf('viewer')).holder).toBe(false)
+        pair(holder, 'runner')
+        expect(holder.lease.state()).toBe('holder')
+        expect(holder.binding.status(hashOf('viewer'))).toMatchObject({ paired: true, holder: true })
+        const contender = rigOf({ dir: holder.dir, seed: 2, holder: false })
+        expect(contender.lease.state()).not.toBe('holder')
+        expect(contender.binding.status(hashOf('viewer'))).toMatchObject({ paired: true, holder: false })
     })
 
     test('isLoopbackSocket takes loopback socket forms only', () => {
@@ -434,7 +445,7 @@ describe('T3-7 heartbeat decision', () => {
         const runner = pair(rig, 'runner')
         expect(rig.binding.beat(runner, 'Europe/Berlin')).toEqual({ status: 204, body: null })
         rig.clock.advance(1500)
-        expect(rig.binding.status(hashOf('viewer'))).toEqual({ paired: true, isMe: false, heartbeatAgeMs: 1500, zone: 'Europe/Berlin' })
+        expect(rig.binding.status(hashOf('viewer'))).toEqual({ paired: true, isMe: false, heartbeatAgeMs: 1500, zone: 'Europe/Berlin', holder: true })
     })
 
     test('an unbound known key and a never-known key get the same 403 bytes', () => {
@@ -502,7 +513,7 @@ describe('T3-13 unpair', () => {
         expect(existsSync(rig.bindingFile)).toBe(false)
         expect(rig.binding.scheduleRunnerPaired()).toBe(false)
         expect(rig.binding.beat(runner, 'UTC').status).toBe(403)
-        expect(rig.binding.status(hashOf('viewer'))).toEqual({ paired: false, isMe: false, heartbeatAgeMs: null, zone: null })
+        expect(rig.binding.status(hashOf('viewer'))).toEqual({ paired: false, isMe: false, heartbeatAgeMs: null, zone: null, holder: false })
     })
 
     test('an absent binding answers absent and writes nothing', () => {
@@ -559,7 +570,7 @@ describe('T3-B2 unreadable and unreadable-by-I/O bindings', () => {
             writeFileSync(rig.bindingFile, text)
             const before = bytesOf(rig.bindingFile)
             expect(rig.binding.scheduleRunnerPaired()).toBe(false)
-            expect(rig.binding.status(hashOf('a'))).toEqual({ paired: false, isMe: false, heartbeatAgeMs: null, zone: null })
+            expect(rig.binding.status(hashOf('a'))).toEqual({ paired: false, isMe: false, heartbeatAgeMs: null, zone: null, holder: false })
             expect(rig.binding.isRunnerKey('a'.repeat(64))).toBe(false)
             expect(rig.binding.beat('a'.repeat(64), 'UTC').status).toBe(403)
             mintCode(rig)

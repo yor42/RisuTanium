@@ -1,14 +1,20 @@
 import { getPageStorageMode } from '../../storage/pageStorageMode'
 import { isAndroidTransport, isDesktopTransport } from '../../storage/tauriByteTransport'
-import { nodeDevGateOn } from './schedules/nodeDevGate'
+import type { PageStorageMode } from '../../storage/pageStorageMode'
+import { nodeRunnerGateOpen } from './schedules/nodeRunnerGate'
 
 /**
- * Whether this page may use Utility: the desktop or Android app, or a Node server page with the development override on, on a
- * page whose profile is a writable store2 tree. Hosted web and read-only pages are refused, because a task preset is saved only
- * by store2.
+ * Whether Utility is allowed on a page in this storage mode: a writable store2 tree on the desktop or Android app, or on a Node
+ * server page whose server has a paired schedule runner (the settled gate). Hosted web and read-only pages are refused, because
+ * a task preset is saved only by store2. `utilityVisible` and `utilityAvailable` both delegate here.
  */
+export function utilityAllowedIn(mode: PageStorageMode): boolean {
+    return mode.kind === 'store2' && (isDesktopTransport() || isAndroidTransport() || (onNodeServer() && nodeRunnerGateOpen()))
+}
+
+/** Whether this page may use Utility now. */
 export function utilityAvailable(): boolean {
-    return (isDesktopTransport() || isAndroidTransport() || (onNodeServer() && nodeDevGateOn())) && getPageStorageMode().kind === 'store2'
+    return utilityAllowedIn(getPageStorageMode())
 }
 
 /**

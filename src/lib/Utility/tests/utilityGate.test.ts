@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { PageStorageMode } from '../../../ts/storage/pageStorageMode'
 
 const h = vi.hoisted(() => ({ desktop: false, android: false }))
@@ -8,6 +8,7 @@ vi.mock('../../../ts/storage/tauriByteTransport', () => ({
     isAndroidTransport: () => h.android,
 }))
 
+import { resetNodeRunnerGateForTests, setNodeRunnerGateForTests } from '../../../ts/process/utility/schedules/nodeRunnerGate'
 import { utilityScreenMounts, utilityVisible } from '../utilityGate'
 
 const store2 = { kind: 'store2' } as unknown as PageStorageMode
@@ -29,9 +30,34 @@ describe('utilityVisible', () => {
         expect(utilityVisible(store2)).toBe(true)
     })
 
-    test('plain web or the Node server on a store2 page', () => {
+    test('plain web on a store2 page', () => {
         platform(false, false)
         expect(utilityVisible(store2)).toBe(false)
+    })
+
+    describe('T4-4c a Node server page', () => {
+        const nodeGlobal = globalThis as typeof globalThis & { __NODE__?: boolean }
+        beforeEach(() => {
+            platform(false, false)
+            nodeGlobal.__NODE__ = true
+        })
+        afterEach(() => {
+            delete nodeGlobal.__NODE__
+            resetNodeRunnerGateForTests()
+        })
+
+        test('is visible on a store2 page only while the runner gate is open', () => {
+            expect(utilityVisible(store2)).toBe(false)
+            setNodeRunnerGateForTests(true)
+            expect(utilityVisible(store2)).toBe(true)
+            expect(utilityVisible(other)).toBe(false)
+        })
+
+        test('is hidden with the gate open when the build is not a Node server build', () => {
+            setNodeRunnerGateForTests(true)
+            delete nodeGlobal.__NODE__
+            expect(utilityVisible(store2)).toBe(false)
+        })
     })
 
     test.each([[true, false], [false, true]])('a page that is not store2 (desktop %s, android %s)', (desktop, android) => {

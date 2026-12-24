@@ -106,6 +106,7 @@
     import { runsSupported, stopRun } from 'src/ts/process/utility/schedules/runCommands'
     import { failureText as runFailureText } from 'src/ts/process/utility/schedules/runCopy'
     import { followNativeRuns, nativeRunWatch } from 'src/ts/process/utility/schedules/scheduleNativeRunWatch.svelte'
+    import { followNodeHeldRuns, nodeHeldRuns } from 'src/ts/process/utility/schedules/nodeHeldRuns.svelte'
     import { pageRunIdsFor } from 'src/ts/process/utility/schedules/pageRunMirror.svelte'
     import { appDataReadingEntry, clearAppDataReading, readingChaId } from 'src/ts/process/utility/appDataReading.svelte'
     import AppDataReadingChip from './AppDataReadingChip.svelte'
@@ -227,10 +228,18 @@
         followNativeRuns(saved ? conversationId : null)
         return () => followNativeRuns(null)
     })
-    // The scheduled runs writing into this conversation: the host's native ones and the page's own. The page's own are left out
+    // The same for the runs a Node server's runner holds; it reads nothing unless the page is a Node page with the gate open.
+    $effect(() => {
+        followNodeHeldRuns(saved ? conversationId : null)
+        return () => followNodeHeldRuns(null)
+    })
+    // The scheduled runs writing into this conversation: the host's native ones, the server runner's and the page's own. The page's own are left out
     // while the user's send runs, whose Stop is the button below.
     const writingIds = $derived.by(() => {
         const ids = new Set<string>(nativeRunWatch.shownIds)
+        for (const id of nodeHeldRuns.shownIds) {
+            ids.add(id)
+        }
         if (utilityConversation.runId === null && conversationId !== null) {
             for (const id of pageRunIdsFor(conversationId)) {
                 ids.add(id)
