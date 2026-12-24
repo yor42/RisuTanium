@@ -207,7 +207,7 @@ export type CBSRegisterArg = {
  * both come back `undefined` rather than falling back to it. With no
  * subject, this is the selected character and its current chat.
  */
-function resolveTargetContext(matcherArg: matcherArg, getDatabase: () => Database, getSelectedCharID: () => number): { char?: character | groupChat, chat?: Chat } {
+export function resolveTargetContext(matcherArg: Pick<matcherArg, 'subject'>, getDatabase: () => Database, getSelectedCharID: () => number): { char?: character | groupChat, chat?: Chat } {
     if(matcherArg.subject){
         const ctx = matcherArg.subject.resolve()
         return { char: ctx?.owner, chat: ctx?.chat }
@@ -215,6 +215,14 @@ function resolveTargetContext(matcherArg: matcherArg, getDatabase: () => Databas
     const db = getDatabase()
     const selchar = db.characters[getSelectedCharID()]
     return { char: selchar, chat: selchar?.chats?.[selchar.chatPage] }
+}
+
+/**
+ * The chat whose persona a call reads. `undefined` (no subject) reads the selection; `null` (a subject that did not
+ * resolve) reads as no persona bound, never the selection's.
+ */
+export function personaChatOf(arg: Pick<matcherArg, 'subject'>): Chat | null | undefined {
+    return arg.subject ? (arg.subject.resolve()?.chat ?? null) : undefined
 }
 
 /**
@@ -258,10 +266,6 @@ export function registerCBS(arg:CBSRegisterArg) {
     } = arg;
 
     const targetCtx = (matcherArg: matcherArg) => resolveTargetContext(matcherArg, getDatabase, getSelectedCharID)
-    // `undefined` (no subject) reads the selection; `null` (a subject that
-    // did not resolve) reads as no persona bound, never the selection's.
-    const personaChatArg = (matcherArg: matcherArg): Chat | null | undefined =>
-        matcherArg.subject ? (matcherArg.subject.resolve()?.chat ?? null) : undefined
 
     // Basic character/user variables
     registerFunction({
@@ -294,7 +298,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             if(matcherArg.consistantChar){
                 return 'username'
             }
-            return getUserName(personaChatArg(matcherArg))
+            return getUserName(personaChatOf(matcherArg))
         },
         alias: [],
         description: 'Returns the current user\'s name as set in user settings. In consistent character mode, returns "username".\n\nUsage:: {{user}}',
@@ -417,7 +421,7 @@ export function registerCBS(arg:CBSRegisterArg) {
     registerFunction({
         name: 'persona',
         callback: (str, matcherArg, args, vars) => {
-            return risuChatParser(getPersonaPrompt(personaChatArg(matcherArg)), matcherArg)
+            return risuChatParser(getPersonaPrompt(personaChatOf(matcherArg)), matcherArg)
         },
         alias: ['userpersona'],
         description: 'Returns the user persona prompt text. The text is processed through the chat parser for variable substitution. This contains the user\'s character description/personality.\n\nUsage:: {{persona}}',

@@ -73,6 +73,7 @@ describe('buildDisplayParseOptions', () => {
             rmVar: true,
             visualize: true,
             cbsConditions: { firstmsg: false, chatRole: 'char' },
+            engineGroup: 'display',
         })
         expect('subject' in options).toBe(false)
     })

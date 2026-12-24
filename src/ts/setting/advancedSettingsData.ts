@@ -3,6 +3,7 @@ import type { SettingItem } from './types';
 import { isNodeServer, isTauri } from '../platform';
 import { clearArchiveMemo, clearStubEnrichStrikes } from '../storage/bootArchiveMemo';
 import { isAndroidTransport } from '../storage/tauriByteTransport';
+import { sync as syncRcbs } from '../parser/rcbs/loader';
 
 export const advancedSettingsItems: SettingItem[] = [
     { type: 'header', id: 'adv.header', labelKey: 'advancedSettings', options: { level: 'h2' }, classes: '!mb-0' },
@@ -107,7 +108,7 @@ export const advancedSettingsItems: SettingItem[] = [
     { id: 'adv.sayNothing', type: 'check', labelKey: 'sayNothing', bindKey: 'useSayNothing', helpKey: 'sayNothing', classes: 'mt-4' },
     { id: 'adv.showUnrec', type: 'check', labelKey: 'showUnrecommended', bindKey: 'showUnrecommended', helpKey: 'showUnrecommended', classes: 'mt-4' },
     { id: 'adv.imgComp', type: 'check', labelKey: 'imageCompression', bindKey: 'imageCompression', helpKey: 'imageCompression', classes: 'mt-4' },
-    { id: 'adv.useExp', type: 'check', labelKey: 'useExperimental', bindKey: 'useExperimental', helpKey: 'useExperimental', classes: 'mt-4' },
+    { id: 'adv.useExp', type: 'check', labelKey: 'useExperimental', bindKey: 'useExperimental', setValue: (db, val: boolean) => { db.useExperimental = val; syncRcbs(db) }, helpKey: 'useExperimental', classes: 'mt-4' },
     { id: 'adv.forceProxy', type: 'check', labelKey: 'forceProxyAsOpenAI', bindKey: 'forceProxyAsOpenAI', helpKey: 'forceProxyAsOpenAI', classes: 'mt-4', condition: () => false },
     { id: 'adv.legacyMedia', type: 'check', labelKey: 'legacyMediaFindings', bindKey: 'legacyMediaFindings', helpKey: 'legacyMediaFindings', classes: 'mt-4' },
     { id: 'adv.autoFill', type: 'check', labelKey: 'autoFillRequestURL', bindKey: 'autofillRequestUrl', helpKey: 'autoFillRequestURL', classes: 'mt-4' },
@@ -164,6 +165,7 @@ export const advancedSettingsItems: SettingItem[] = [
     },
     {
         id: 'adv.exp.rapidCbs', type: 'check', labelKey: 'rapidCbsEngine', bindKey: 'rapidCbsEngine',
+        setValue: (db, val: boolean) => { db.rapidCbsEngine = val; syncRcbs(db) },
         condition: (ctx) => ctx.db.useExperimental === true, helpKey: 'rapidCbsEngine', showExperimental: true, classes: 'mt-4'
     },
     // Unrecommended Section

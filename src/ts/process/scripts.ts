@@ -193,11 +193,12 @@ function assetNamesSignature(charNames: string[], moduleNames: string[]): string
 
 function generateScriptCacheKey(scripts: customscript[], data: string, mode: ScriptMode, chatID = -1, cbsConditions: CbsConditions = {}, subject?: RunSubject, promptView?: PromptView, assetSignature = '') {
     let hash = data + '|||' + mode + '|||' + assetSignature + '|||';
+    const engineGroup = mode === 'editdisplay' && promptView === undefined ? 'display' as const : undefined
     for (const script of scripts) {
         if(script.type !== mode){
             continue
         }
-        hash += `${typeof script.flag === 'string' && script.flag.includes('<cbs>') ? risuChatParser(script.in, { chatID: chatID, cbsConditions, subject, promptView }) : script.in}|||${script.out}${chatID}|||${script.flag ?? ''}|||${script.ableFlag ? 1 : 0}`;
+        hash += `${typeof script.flag === 'string' && script.flag.includes('<cbs>') ? risuChatParser(script.in, { chatID: chatID, cbsConditions, subject, promptView, engineGroup }) : script.in}|||${script.out}${chatID}|||${script.flag ?? ''}|||${script.ableFlag ? 1 : 0}`;
     }
     return hash;
 }
@@ -483,7 +484,9 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
         }
     }
 
-    data = risuChatParser(data, { chatID: chatID, cbsConditions, subject, promptView })
+    // Only a display pass without a prompt view is eligible for the engine; the marker is computed once per pass.
+    const engineGroup = mode === 'editdisplay' && promptView === undefined ? 'display' as const : undefined
+    data = risuChatParser(data, { chatID: chatID, cbsConditions, subject, promptView, engineGroup })
     const passInput = data
     const moduleRegexScripts = moduleScripts ? (moduleScripts.list ??= getModuleRegexScripts(subject)) : getModuleRegexScripts(subject)
     const scripts = (db.presetRegex ?? []).concat(char.customscript).concat(moduleRegexScripts)
@@ -560,7 +563,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
 
             let input = script.in
             if(pscript.actions.includes('cbs')){
-                input = risuChatParser(input, { chatID: chatID, cbsConditions, subject, promptView })
+                input = risuChatParser(input, { chatID: chatID, cbsConditions, subject, promptView, engineGroup })
             }
 
             const reg = new RegExp(input, flag)
@@ -662,7 +665,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                         const replaced = data.replace(reg, outScript)
                         // A script that changed nothing leaves the text as parsed already.
                         if(replaced !== data){
-                            data = risuChatParser(replaced, { chatID: chatID, cbsConditions, subject, promptView })
+                            data = risuChatParser(replaced, { chatID: chatID, cbsConditions, subject, promptView, engineGroup })
                         }
                     }
                 }
@@ -739,7 +742,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                 const replaced = data.replace(reg, outScript)
                 // A script that changed nothing leaves the text as parsed already.
                 if(replaced !== data){
-                    data = risuChatParser(replaced, { chatID: chatID, cbsConditions, subject, promptView })
+                    data = risuChatParser(replaced, { chatID: chatID, cbsConditions, subject, promptView, engineGroup })
                 }
             }
         }

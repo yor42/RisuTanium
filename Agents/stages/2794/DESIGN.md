@@ -240,6 +240,7 @@ A hit throws `HostRefusal('host-text')` with the stage `template` or `ingress`. 
 - **A comment assembled while rendering.** Built through `#each` re-rendering, name construction, char-code macros, escapes or glued braces, and consumed by another macro: `{{length::{{// c}}}}` gives 8 on the engine and 0 on the fork (adv1).
 - **A chat-variable value written from such a comment**, for example its length [MR MC-15782]. A written value that itself contains `{{//` still falls back through the backstop.
 - **An assembled date with a non-finite or over-range timestamp, consumed by another macro** (g1v5 p3 `consumed-escape`: 6 on the engine, 3 on the fork), and a chat-variable value written from it [MR MC-15783]. The value is covered by MC-15783's accepted risk, "the card's own chat variables". A written value that itself contains a registered tag still falls back through the backstop.
+- **An assembled no-argument `getglobalvar`** [MR MC-15821]. Built at render time, it renders `null` on the engine and keeps the tag on the fork; the written-out forms are routed by the `denied-name` row.
 
 Accepted risk, from those rulings: output and the card's own chat variables only; no effect on save format, commit order or fallback. The reopen and review triggers are those of MC-15780.
 
@@ -633,7 +634,7 @@ A memory regression, a no-gain result or low use is reported to the maintainer; 
 The maintainer (or lane A) posts this to panpka/rapidcbs. No session posts it, and nothing in this design depends on it. Copy the text in the block below as written.
 
 ```text
-Request: a way for the host to see tags the engine keeps as written, and evaluations the engine declines to perform (for example a date with an out-of-range timestamp). A host that falls back by throwing from a callback can catch date and time evaluations through `utcOffset`, but no callback fires for `{{// ...}}`, for an unknown tag or for a declined evaluation. Either of these would let a host handle them without scanning text: an optional `onKeptTag?(body, args): string | undefined` callback (a string replaces the tag, `undefined` keeps it, a throw aborts the render), or a render option `comments: 'keep' | 'strip'`. Thanks for considering it.
+Request: a way for the host to see tags the engine keeps as written, and evaluations the engine declines to perform (for example a date with an out-of-range timestamp). A host that falls back by throwing from a callback can catch date and time evaluations through `utcOffset`, but no callback fires for `{{// ...}}`, for an unknown tag or for a declined evaluation. Either of these would let a host handle them without scanning text: an optional `onKeptTag?(body, args): string | undefined` callback (a string replaces the tag, `undefined` keeps it, a throw aborts the render), or a render option `comments: 'keep' | 'strip'`. A related case: `{{getglobalvar}}` with no argument renders `null`, while the JS reference implementation keeps the tag as written; when the tag is assembled at render time (for example inside `#each`), no callback fires for it either. Thanks for considering it.
 ```
 
 ## Next gate scope [DC; valid under MC-15780, MC-15782, MC-15783]
