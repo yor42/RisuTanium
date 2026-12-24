@@ -132,6 +132,7 @@ function install(): { chat: ChatFixture, other: ChatFixture } {
 function subjectOf(chat: ChatFixture): { subject: RunSubject, scopes: Array<'chat' | undefined> } {
     const scopes: Array<'chat' | undefined> = []
     const subject = {
+        origin: { chaId: 'char-a', chatId: chat.id },
         resolve: () => ({ chat, owner: dbBox.db.characters[0], member: dbBox.db.characters[0] }),
         mark: (scope?: 'chat') => { scopes.push(scope) },
     } as unknown as RunSubject

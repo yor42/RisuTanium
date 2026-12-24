@@ -70,7 +70,7 @@ const exportedChat = { id: 'b1', message: [] } as unknown as Chat
 const currentOwner = { type: 'character', chaId: 'a', customscript: [] as customscript[] } as unknown as character
 
 function subjectResolving(ctx: Pick<OriginContext, 'chat'> | null): RunSubject {
-    return { resolve: () => ctx as OriginContext | null, mark: () => {} } as unknown as RunSubject
+    return { origin: { chaId: 'b', chatId: 'b1' }, resolve: () => ctx as OriginContext | null, mark: () => {} } as unknown as RunSubject
 }
 
 const run = (subject?: RunSubject) =>
