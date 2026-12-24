@@ -35,3 +35,21 @@ Kind: product ruling
 - Decided: an exception to MC-16261, with no follow-up issue. (1) Switching to another chat of the same character keeps the character remembered, so if that chat ends the page, the app reopens it once more and then shows Home. (2) Tapping an archived character from inside another chat keeps the open chat remembered until the archive has loaded, so an app that ends meanwhile reopens the chat the user came from.
 - Rejected: Home in both cases, now or in a later ticket.
 - Related: `MC-16260`, `MC-16261`.
+
+### MC-16264 — An archived character tapped on Home leaves the last character remembered while it loads (#2901)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, acceptable", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: an exception to MC-16261, with no follow-up issue. When the launch reopened nothing, the last character is still remembered on Home. If the user then taps an archived character and the app ends while it loads, the next start opens the last character, not Home.
+- Rejected: clearing the memory at the tap, with a put-back when the archive cannot be loaded.
+- Related: `MC-16261`, `MC-16263`.
+
+### MC-16265 — Tapping the archived character the launch is already loading counts as the launch's open (#2901)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, acceptable", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: MC-16260 applies to that chat although the user tapped it. If the app dies with it on screen before any use, the next start shows Home. A touch, a key press, a scroll or leaving the app makes it remembered as usual.
+- Rejected: tracking which of the two opened the chat.
+- Related: `MC-16260`.

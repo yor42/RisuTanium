@@ -428,8 +428,8 @@ The rows run as one guarded script (MC-3768) with an explicit serial. It stops a
 ## Risks and trade-offs
 
 - W3 narrows by ruling: a reopened chat nobody used that ends on screen is not reopened (MC-16260), and neither is a slow chat left before it opened (MC-16261).
-- **F4, maintainer question Q1.** The launch opened nothing (its guard refused, or its read of archived X was superseded or ended first), so X is still remembered on Home. The user taps archived Y. An app that ends while Y is being read opens X at the next start instead of Home. One archived read is enough. The base does the same, and it cannot loop. Skipping the put-back would not close it, because an archived tap changes no selection until its read ends.
-- **Known limitation (r2's generation test).** A user who taps the same archived character the launch is still reading must use the chat once before it is remembered. Leaving the app counts, so only a death or force-stop on an untouched screen lands on Home.
+- **F4, accepted by the maintainer (MC-16264).** The launch opened nothing (its guard refused, or its read of archived X was superseded or ended first), so X is still remembered on Home. The user taps archived Y. An app that ends while Y is being read opens X at the next start instead of Home. One archived read is enough. The base does the same, and it cannot loop. Skipping the put-back would not close it, because an archived tap changes no selection until its read ends.
+- **Accepted (MC-16265).** A user who taps the same archived character the launch is still reading must use the chat once before it is remembered. Leaving the app counts, so only a death or force-stop on an untouched screen lands on Home.
 - A user who only reads a reopened chat, and whose app is killed within about 2.3 s after leaving, starts on Home. The write must reach disk first.
 - A chat killed within about 3 s after it opened is not reopened: up to 0.5 s for the check plus the write window.
 - Reopening a chat in the same page session now waits for its new parse, although cached messages already show. That is stricter than r2 by the length of that parse.
@@ -487,7 +487,7 @@ No open product question blocks the work.
 
 For the Orchestrator:
 
-- **F4 and MC-16261.** See Risks. The maintainer decides; the answer is recorded in `Agents/mc/oomloop.md`.
+- **F4 and MC-16261.** See Risks. Accepted: MC-16264.
 - **An existing classic-screen behaviour I noticed, not caused here.** A row kept by its hash across characters keeps the name and character object it was mounted with. It needs the same message id, text and index in both open chats. From source only, not reproduced; suggest a separate check.
 - The runner page (Node server, `#risu-runner`) also runs the restore and would spend the id of its own browser profile on each start. It matters only if someone shares that profile with normal use. No change is proposed.
 - Startup resume, checked by the orchestrator from source: the Hybrid screen shows each turn as plain text (`UtilityScreen.svelte`, `utility-turn-text`), with no CBS parse and no markup. The cause of this ticket cannot occur there. Not run on a device.
