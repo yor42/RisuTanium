@@ -1,7 +1,7 @@
 /**
  * Hybrid assistants: stored as data in `DBState.db.utilityAssistants`, never as code.
  *
- * Format v1. The field is an array of open-JSON records `{v: 1, id, presetId, name?, memory?, readsAppData?, persona?, icon?, states?}` and the default is the
+ * Format v1. The field is an array of open-JSON records `{v: 1, id, presetId, name?, memory?, readsAppData?, readsEpoch?, persona?, icon?, states?}` and the default is the
  * separate string `DBState.db.defaultUtilityAssistantId`:
  * - `id`: a UUID v4 made once at creation and never reissued. Every lookup is by this exact id; a name, a preset or a
  *   position never stands in for it.
@@ -10,6 +10,11 @@
  * - `name`: optional, read only when it is a string.
  * - `memory`: reserved for the assistant memory; read as false unless it is a boolean.
  * - `readsAppData`: whether the assistant's runs may read the user's app data; off unless it is the boolean `true`.
+ * - `readsEpoch`: optional random token (a UUID) stored on every write of the `readsAppData` switch, off and on, and on a built-in Iris
+ *   seed made with reading on. A conversation grant or a run counts only under the token it was made under, so turning the switch
+ *   off and on again ends them even when no peer saw the off. Absent reads as the initial epoch `''` and is never rewritten; a
+ *   value that is not a string reads as null: the assistant reads no app data until the switch is written again. An older build
+ *   ignores the key and keeps it.
  * - `persona`: optional text a Hybrid chat of this assistant sends in place of its preset's persona. Absent reads as an
  *   empty string; a value that is not a string reads as null (unreadable), is never sent and is never rewritten.
  * - `icon`: optional asset key (`assets/<hash>.<ext>`) of the assistant's picture. Absent or `''` reads as `''`; any other
@@ -40,6 +45,7 @@ export interface UtilityAssistantRecord {
     name?: string
     memory?: boolean
     readsAppData?: boolean
+    readsEpoch?: string
     persona?: string
     icon?: string
     states?: Record<string, string>

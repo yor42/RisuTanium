@@ -2161,13 +2161,18 @@ async function runSendWith(
             // Only a run bound to an assistant whose app-data switch is on is an app-data run. The read tools are advertised and the
             // loop registered in this one synchronous step, so a call never meets one without the other; `allowed` re-reads the switch
             // at every call, so turning it off, or deleting the assistant, refuses the run's next call.
+            // `readsEpochAtStart` is the assistant record's reads epoch read in this same step (not the screen-binding latch
+            // `readingEpochAtStart`): the run and its conversation grants count only while the record still carries it, so an off
+            // then on that no call saw also ends them. A stored epoch that is not a string starts no app-data run.
             const assistantId = prepared.assistantId
-            const appDataInput: AppDataRunInput | null = !toolFree && assistantId !== null && readsAppDataFor(assistantId)
+            const readsEpochAtStart = assistantId === null ? null : findAssistant(assistantId)?.readsEpoch ?? null
+            const readsEpochHeld = (id: string): boolean => readsAppDataFor(id) && findAssistant(id)?.readsEpoch === readsEpochAtStart
+            const appDataInput: AppDataRunInput | null = !toolFree && assistantId !== null && readsEpochAtStart !== null && readsAppDataFor(assistantId)
                 ? {
                     target: appDataTargetAtStart,
-                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsAppDataFor(assistantId), onStop: () => { abortUtilityRun(run.id) }, offerConversation: true }),
-                    allowed: () => readsAppDataFor(assistantId),
-                    grantKey: { conversationId, assistantId },
+                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsEpochHeld(assistantId), onStop: () => { abortUtilityRun(run.id) }, offerConversation: true }),
+                    allowed: () => readsEpochHeld(assistantId),
+                    grantKey: { conversationId, assistantId, readsEpoch: readsEpochAtStart },
                     ...(readingEpochAtStart === null ? {} : { targetHeld: () => readingEpoch() === readingEpochAtStart }),
                 }
                 : null

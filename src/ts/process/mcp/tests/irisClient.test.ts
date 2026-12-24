@@ -303,7 +303,7 @@ describe('E9-T15 a conversation grant never opens a private character to the Iri
     test('a granted private target\'s lorebook read is refused, and a granted public one reads (passes before and after the grant)', async () => {
         const lore = [{ key: 'k', comment: 'entry', content: 'lore text', mode: 'normal', insertorder: 100, alwaysActive: false, selective: false, secondkey: '' }]
         install([character('cha-a', 'Alice'), { ...character('cha-b', 'Bob'), globalLore: lore, license: 'private' }, { ...character('cha-c', 'Cara'), globalLore: lore }])
-        const grantKey = { conversationId: 'c-t15', assistantId: 'as-1' }
+        const grantKey = { conversationId: 'c-t15', assistantId: 'as-1', readsEpoch: '' }
         const { toolLoop } = appDataLoop({ kind: 'character-id', chaId: 'cha-a' }, { grantKey })
         expect(grantForConversation(toolLoop, 'cha-b')).toBe(true)
         expect(grantForConversation(toolLoop, 'cha-c')).toBe(true)

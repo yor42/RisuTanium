@@ -1002,17 +1002,18 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     const takeField = (name: string, value: Value): void => {
         const step = fieldStep(db, name, value)
         if (name === 'utilityAssistants') {
-            // A peer's change to the assistant list may turn reading off or remove an assistant: conversation-long grants
-            // survive only for assistants the list now holds as readable and reading. Any failure ends every grant.
+            // A peer's change to the assistant list may turn reading off, switch it off and on again, or remove an assistant:
+            // conversation-long grants survive only for assistants the list now holds as readable, reading and under the epoch the
+            // grant was made under. Any failure ends every grant.
             step.after = () => {
                 try {
-                    const reading = new Set<string>()
+                    const reading = new Map<string, string>()
                     for (const view of readAssistants(Reflect.get(db, 'utilityAssistants'))) {
-                        if (view.readable && view.readsAppData && view.id !== null) {
-                            reading.add(view.id)
+                        if (view.readable && view.readsAppData && view.id !== null && view.readsEpoch !== null) {
+                            reading.set(view.id, view.readsEpoch)
                         }
                     }
-                    retainConversationGrants(id => reading.has(id))
+                    retainConversationGrants((id, readsEpoch) => reading.get(id) === readsEpoch)
                 } catch {
                     retainConversationGrants(() => false)
                 }

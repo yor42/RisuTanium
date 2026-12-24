@@ -36,6 +36,8 @@ export interface AssistantView {
     memory: boolean
     /** Whether the assistant may read the user's app data in its runs: true only for a stored `true`, so a missing or non-boolean value is off. */
     readsAppData: boolean
+    /** The token of the last write of the app-data switch: `''` when the key is absent (the initial epoch), null when the stored value is not a string. A conversation grant or a run counts only under the epoch it was made under. */
+    readsEpoch: string | null
     /** The assistant's own persona text as stored, `''` when the key is absent, null when the stored value is not a string. */
     persona: string | null
     /** The assistant's icon key, `''` when the key is absent or `''`, null when the stored value is not an asset key. */
@@ -83,7 +85,7 @@ export function readAssistants(stored: unknown): AssistantView[] {
     const seen = new Set<string>()
     return stored.map((raw: unknown, index): AssistantView => {
         const record = isObject(raw) ? raw : null
-        const unreadable: AssistantView = { raw, index, readable: false, id: null, presetId: null, name: null, memory: false, readsAppData: false, persona: null, icon: null, states: null }
+        const unreadable: AssistantView = { raw, index, readable: false, id: null, presetId: null, name: null, memory: false, readsAppData: false, readsEpoch: null, persona: null, icon: null, states: null }
         if (record === null || record.v !== 1 || !nonEmptyString(record.id) || !nonEmptyString(record.presetId) || seen.has(record.id)) {
             return unreadable
         }
@@ -97,6 +99,7 @@ export function readAssistants(stored: unknown): AssistantView[] {
             name: typeof record.name === 'string' ? record.name : null,
             memory: record.memory === true,
             readsAppData: record.readsAppData === true,
+            readsEpoch: record.readsEpoch === undefined ? '' : typeof record.readsEpoch === 'string' ? record.readsEpoch : null,
             persona: record.persona === undefined ? '' : typeof record.persona === 'string' ? record.persona : null,
             icon: readIcon(record.icon),
             states: readStates(record.states),

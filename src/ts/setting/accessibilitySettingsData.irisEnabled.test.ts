@@ -70,7 +70,7 @@ describe('E2-T16: turning Iris off through the real row', () => {
         expect(DBState.db.irisEnabled).toBe(false)
         expect(assistants()).toHaveLength(2)
         expect(assistants().find((entry) => entry.id === second.id)!.readsAppData).toBe(true)
-        expect(assistants()[0]).toEqual({ v: 1, id: ID, presetId: PRESET, name: 'Iris', readsAppData: false })
+        expect(assistants()[0]).toEqual({ v: 1, id: ID, presetId: PRESET, name: 'Iris', readsAppData: false, readsEpoch: expect.any(String) })
         expect(JSON.stringify(conversations)).toBe(conversationsBefore)
 
         setSettingValue(row, true, ctx)
@@ -85,10 +85,10 @@ describe('E9-T7: turning Iris off ends the built-in\'s conversation-long grants'
     test('the row reaches the assistant setter, so the built-in\'s grants are gone and another assistant\'s stay', async () => {
         setSettingValue(row, true, ctx)
         await vi.waitFor(() => expect(assistants()).toHaveLength(1))
-        recordConversationGrant('c-1', ID, 'x')
-        recordConversationGrant('c-2', 'another-assistant', 'x')
+        recordConversationGrant('c-1', ID, 'x', '')
+        recordConversationGrant('c-2', 'another-assistant', 'x', '')
         setSettingValue(row, false, ctx)
-        await vi.waitFor(() => expect([...conversationGrantsOf('c-1', ID)]).toEqual([]))
-        expect([...conversationGrantsOf('c-2', 'another-assistant')]).toEqual(['x'])
+        await vi.waitFor(() => expect([...conversationGrantsOf('c-1', ID, '')]).toEqual([]))
+        expect([...conversationGrantsOf('c-2', 'another-assistant', '')]).toEqual(['x'])
     })
 })

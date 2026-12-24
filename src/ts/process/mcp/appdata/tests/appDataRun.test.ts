@@ -150,9 +150,9 @@ describe('finishResult', () => {
 })
 
 describe('conversation grants in the scope of a run', () => {
-    const start = (target: { kind: 'character-id', chaId: string } | null, grantKey: { conversationId: string, assistantId: string }, allowed?: () => boolean) => {
+    const start = (target: { kind: 'character-id', chaId: string } | null, grantKey: { conversationId: string, assistantId: string }, allowed?: () => boolean, readsEpoch = '') => {
         const loop = newToolLoop(null)
-        registerAppDataRun(loop, { target, grantKey, ...(allowed === undefined ? {} : { allowed }) })
+        registerAppDataRun(loop, { target, grantKey: { ...grantKey, readsEpoch }, ...(allowed === undefined ? {} : { allowed }) })
         return loop
     }
 
@@ -177,6 +177,20 @@ describe('conversation grants in the scope of a run', () => {
         clearAssistantConversationGrants('as-B')
     })
 
+    test('a grant is read and made under the epoch the run started with, not an earlier or later one', () => {
+        const a = makeCharacter({ name: 'Alice' })
+        const bob = makeCharacter({ name: 'Bob' })
+        install([a, bob])
+        const target = Object.freeze({ kind: 'character-id' as const, chaId: a.chaId })
+        const key = { conversationId: 'c-epoch', assistantId: 'as-A' }
+        const first = start(target, key, undefined, 'e1')
+        expect(grantForConversation(first, bob.chaId)).toBe(true)
+        expect(scopeOf(first).has(bob.chaId)).toBe(true)
+        expect(scopeOf(start(target, key, undefined, 'e2')).has(bob.chaId)).toBe(false)
+        expect(scopeOf(start(target, key, undefined, '')).has(bob.chaId)).toBe(false)
+        clearAssistantConversationGrants('as-A')
+    })
+
     test('E9-T13 a conversation-granted character widens the scope but is never a target (compatibility guard)', () => {
         const a = makeCharacter({ name: 'Alice' })
         const bob = makeCharacter({ name: 'Bob' })
@@ -197,10 +211,10 @@ describe('conversation grants in the scope of a run', () => {
         expect(grantForConversation(plain, 'x')).toBe(false)
         const controller = new AbortController()
         const loop = newToolLoop(controller.signal)
-        registerAppDataRun(loop, { target: null, grantKey: { conversationId: 'c-abort', assistantId: 'as-A' } })
+        registerAppDataRun(loop, { target: null, grantKey: { conversationId: 'c-abort', assistantId: 'as-A', readsEpoch: '' } })
         controller.abort()
         expect(grantForConversation(loop, 'x')).toBe(false)
-        expect([...conversationGrantsOf('c-abort', 'as-A')]).toEqual([])
+        expect([...conversationGrantsOf('c-abort', 'as-A', '')]).toEqual([])
     })
 
     test('E9-T2 (module level) the revocation latch ends every conversation grant of the assistant, and the run stays refused', () => {
@@ -214,8 +228,8 @@ describe('conversation grants in the scope of a run', () => {
         expect(grantForConversation(sibling, 'carol')).toBe(true)
         on = false
         expect(stillAllowed(loop)).toBe(false)
-        expect([...conversationGrantsOf('c-t2', 'as-A')]).toEqual([])
-        expect([...conversationGrantsOf('c-t2-sibling', 'as-A')]).toEqual([])
+        expect([...conversationGrantsOf('c-t2', 'as-A', '')]).toEqual([])
+        expect([...conversationGrantsOf('c-t2-sibling', 'as-A', '')]).toEqual([])
         on = true
         expect(grantForConversation(loop, 'bob')).toBe(false)
         expect(scopeOf(loop).has('bob')).toBe(false)

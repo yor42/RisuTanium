@@ -725,11 +725,11 @@ describe('T3: the Hybrid assistant binding on a record', () => {
 })
 
 describe('E9-T8 a conversation ends its conversation-long grants wherever it goes', () => {
-    const grantsOf = (id: string) => [...conversationGrantsOf(id, 'as-1')]
+    const grantsOf = (id: string) => [...conversationGrantsOf(id, 'as-1', '')]
     const seedGrants = () => {
         seed(conversation('g1', [turn('u1', 'user', 'hi')]), conversation('g2', [turn('u2', 'user', 'hi')]))
-        recordConversationGrant('g1', 'as-1', 'bob')
-        recordConversationGrant('g2', 'as-1', 'bob')
+        recordConversationGrant('g1', 'as-1', 'bob', '')
+        recordConversationGrant('g2', 'as-1', 'bob', '')
     }
 
     test('E9-T8a deleteConversation', () => {

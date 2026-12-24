@@ -58,6 +58,12 @@ export interface AppDataQuestion {
  */
 export type AppDataAsker = (question: AppDataQuestion) => Promise<boolean | 'conversation'>
 
+export interface GrantKey {
+    readonly conversationId: string
+    readonly assistantId: string
+    readonly readsEpoch: string
+}
+
 export interface AppDataRunInput {
     /** The run's initial target, or null when it has none; no other source names one. */
     readonly target: IrisTarget | null
@@ -69,8 +75,8 @@ export interface AppDataRunInput {
      * drops the initial target for the rest of the run, for good; it never adds one.
      */
     readonly targetHeld?: () => boolean
-    /** Set only by the run owner: the conversation and assistant this run belongs to, so a conversation-long grant is read and made under them. */
-    readonly grantKey?: { readonly conversationId: string, readonly assistantId: string }
+    /** Set only by the run owner: the conversation, assistant and reads epoch (read when the run started) this run belongs to, so a conversation-long grant is read and made under them. */
+    readonly grantKey?: GrantKey
 }
 
 interface RunRecord {
@@ -81,7 +87,7 @@ interface RunRecord {
     readonly asker: AppDataAsker | undefined
     readonly allowed: (() => boolean) | undefined
     readonly targetHeld: (() => boolean) | undefined
-    readonly grantKey: { readonly conversationId: string, readonly assistantId: string } | undefined
+    readonly grantKey: GrantKey | undefined
     revoked: boolean
     targetDropped: boolean
 }
@@ -199,7 +205,7 @@ export function scopeOf(loop: ToolLoopState): ReadonlySet<string> {
         scope.add(chaId)
     }
     if (record.grantKey !== undefined && !record.revoked) {
-        for (const chaId of conversationGrantsOf(record.grantKey.conversationId, record.grantKey.assistantId)) {
+        for (const chaId of conversationGrantsOf(record.grantKey.conversationId, record.grantKey.assistantId, record.grantKey.readsEpoch)) {
             scope.add(chaId)
         }
     }
@@ -242,7 +248,7 @@ export function grantForConversation(loop: ToolLoopState, chaId: string): boolea
     if (record === undefined || record.grantKey === undefined || record.revoked || loop.signal?.aborted === true || !stillAllowed(loop)) {
         return false
     }
-    recordConversationGrant(record.grantKey.conversationId, record.grantKey.assistantId, chaId)
+    recordConversationGrant(record.grantKey.conversationId, record.grantKey.assistantId, chaId, record.grantKey.readsEpoch)
     return true
 }
 
