@@ -164,7 +164,9 @@ const formOnboarding = {
     title: 'Setup',
     description: 'Choose',
     html: '',
+    fullCustomHTML: false,
     floatingButton: true,
+    floatingButtonHTML: '',
     questions: [
         {
             id: 'q-single',
@@ -205,7 +207,9 @@ const htmlOnboarding = {
     title: 'Intro',
     description: '',
     html: '<p>Welcome</p>',
-    floatingButton: false,
+    fullCustomHTML: true,
+    floatingButton: true,
+    floatingButtonHTML: '<span>Setup</span>',
     questions: [],
 } satisfies CharacterOnboarding
 
@@ -239,7 +243,9 @@ describe('characterCards.ts -- character onboarding in card extensions', () => {
             title: '',
             description: '',
             html: '',
+            fullCustomHTML: false,
             floatingButton: false,
+            floatingButtonHTML: '',
             questions: [{
                 id: 'q',
                 title: '',

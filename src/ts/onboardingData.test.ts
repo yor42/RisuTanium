@@ -31,8 +31,24 @@ describe('normalizeOnboarding', () => {
             title: '',
             description: '',
             html: '',
+            fullCustomHTML: false,
             floatingButton: false,
+            floatingButtonHTML: '',
             questions: [],
+        })
+    })
+
+    test('regression reproducer: the full custom layout flag and the floating button HTML are kept', () => {
+        expect(normalizeOnboarding({ mode: 'html', fullCustomHTML: true, floatingButtonHTML: '<b>Go</b>' }, idSource())).toMatchObject({
+            fullCustomHTML: true,
+            floatingButtonHTML: '<b>Go</b>',
+        })
+    })
+
+    test('guard: only the literal true sets the full custom layout, and a non-string floating button HTML is empty', () => {
+        expect(normalizeOnboarding({ fullCustomHTML: 'true', floatingButtonHTML: 3 }, idSource())).toMatchObject({
+            fullCustomHTML: false,
+            floatingButtonHTML: '',
         })
     })
 

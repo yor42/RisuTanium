@@ -15,7 +15,9 @@ export function normalizeOnboarding(raw: unknown, newId: () => string = v4): Cha
         title: str(data.title),
         description: str(data.description),
         html: str(data.html),
+        fullCustomHTML: data.fullCustomHTML === true,
         floatingButton: data.floatingButton === true,
+        floatingButtonHTML: str(data.floatingButtonHTML),
         questions: questions.filter((q) => q && typeof q === 'object').map((q) => ({
             id: str(q.id) || newId(),
             title: str(q.title),
