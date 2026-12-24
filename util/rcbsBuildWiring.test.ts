@@ -68,6 +68,8 @@ describe('build wiring', () => {
         }
         expect(ignored('THIRD_PARTY_NOTICES.md')).toBe(false)
         expect(ignored('util/thirdPartyNoticesPlugin.mjs')).toBe(false)
+        // The committed source archive is no build input.
+        expect(ignored('third_party/rapidcbs/rapidcbs-0.3.2-source.zip')).toBe(true)
         // The matcher is not vacuous: an unrelated root markdown file and util file are still cut.
         expect(ignored('README.md')).toBe(true)
         expect(ignored('util/checkRcbsDist.mjs')).toBe(true)
@@ -82,16 +84,17 @@ describe('build wiring', () => {
 })
 
 describe('thirdPartyNoticesPlugin', () => {
-    test('N1 emits the root notices file as an asset in the dist root', () => {
+    test('N1 emits the root notices file and the licence text as assets in the dist root', () => {
         const plugin = thirdPartyNoticesPlugin() as Plugin
         const emitted: Obj[] = []
         plugin.configResolved({ root })
         plugin.generateBundle.call({ emitFile: (file) => emitted.push(file) })
 
         expect(plugin.apply).toBe('build')
-        expect(emitted).toHaveLength(1)
-        expect(emitted[0].type).toBe('asset')
-        expect(emitted[0].fileName).toBe('THIRD_PARTY_NOTICES.md')
+        expect(emitted.map((file) => file.fileName)).toEqual(['THIRD_PARTY_NOTICES.md', 'RAPIDCBS-LICENSE.txt'])
+        expect(emitted.map((file) => file.type)).toEqual(['asset', 'asset'])
+        const installed = readFileSync(path.join(root, 'node_modules', '@panpka', 'rapidcbs', 'LICENSE.txt'))
+        expect((emitted[1].source as Buffer).equals(installed)).toBe(true)
         const source = emitted[0].source as Buffer
         expect(source.equals(readFileSync(path.join(root, 'THIRD_PARTY_NOTICES.md')))).toBe(true)
         const text = source.toString('utf8')
@@ -104,5 +107,28 @@ describe('thirdPartyNoticesPlugin', () => {
         const plugin = thirdPartyNoticesPlugin(path.join(root, 'no-such-notices-file.md')) as Plugin
 
         expect(() => plugin.generateBundle.call({ emitFile: () => {} })).toThrow()
+    })
+
+    test('N2 a missing licence file fails the bundle step', () => {
+        const plugin = thirdPartyNoticesPlugin(undefined, path.join(root, 'no-such-license-file.txt')) as Plugin
+        plugin.configResolved({ root })
+
+        expect(() => plugin.generateBundle.call({ emitFile: () => {} })).toThrow()
+    })
+
+    test('N3 the notice names the licence file and where the exact source is', () => {
+        const text = read('THIRD_PARTY_NOTICES.md')
+        for (const needle of [
+            'RAPIDCBS-LICENSE.txt',
+            `rapidcbs-${pin.version}-source.zip`,
+            '`third_party/rapidcbs`',
+            '(https://github.com/yor42/RisuTanium)',
+            '(https://github.com/yor42/RisuTanium/releases)',
+        ]) {
+            expect(text).toContain(needle)
+        }
+        const source = asObj(JSON.parse(read('third_party', 'rapidcbs', 'source.json')))
+        expect(source.commit).toMatch(/^[0-9a-f]{40}$/)
+        expect(text).toContain(String(source.commit))
     })
 })

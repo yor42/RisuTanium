@@ -28,7 +28,7 @@ export default defineConfig(({command, mode}) => {
       }),
       tailwindcss(),
       wasm(),
-      // Emits THIRD_PARTY_NOTICES.md to the dist root; the build fails when the source file is missing.
+      // Emits THIRD_PARTY_NOTICES.md and RAPIDCBS-LICENSE.txt to the dist root; the build fails when a source file is missing.
       thirdPartyNoticesPlugin(),
       // Set only by `pnpm dev:server` (util/devServer.mjs); plain `pnpm dev`, which Tauri runs, is unchanged.
       process.env.RISU_DEV_NODE_TARGET ? nodeDevPlugin(process.env.RISU_DEV_NODE_TARGET) : null,

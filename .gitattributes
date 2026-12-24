@@ -22,6 +22,8 @@ src/ts/themePack/goldens/*.risutheme binary
 src/ts/themePack/fixtures/packs/*.risutheme binary
 # The downloadable theme packs are shipped bytes: binary files are never converted.
 theme-packs/*.risutheme binary
+# The committed RapidCBS source archive is pinned by size and SHA-256: binary files are never converted.
+third_party/rapidcbs/*.zip binary
 # The bundled built-in theme packs are shipped bytes pinned by size and SHA-256: binary files are never converted.
 src/ts/themePack/bundled/*.risutheme binary
 # The bundled packs' font sources and licence text are embedded in a pinned archive: a Windows checkout must rebuild identical bytes.

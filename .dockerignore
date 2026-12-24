@@ -42,6 +42,7 @@ build
 Agents
 docs
 src-tauri
+third_party
 util
 # vite.config.ts imports these plugins, so every build needs them (util/viteConfigDockerContext.test.ts).
 !util/devServerNode.mjs
