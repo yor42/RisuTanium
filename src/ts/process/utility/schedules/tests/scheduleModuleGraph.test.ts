@@ -69,13 +69,18 @@ describe('the restore step module graph', () => {
     })
 
     test('the Node backend value-imports the ledger rules, the notice rules and the rate-limit helper only', () => {
-        expect(valueImports('scheduleStateNode.ts')).toEqual(['./nodeDevGate', './scheduleLedger', './scheduleNotices', 'src/ts/storage/store/nodeHttpStore'])
+        expect(valueImports('scheduleStateNode.ts')).toEqual(['./nodeRunnerGate', './scheduleLedger', './scheduleNotices', 'src/ts/storage/store/nodeHttpStore'])
         expect(dynamicImports('scheduleStateNode.ts')).toEqual(['src/ts/storage/store/appStore'])
     })
 
-    test('the development override gate has no value imports and loads only the override module on demand', () => {
-        expect(valueImports('nodeDevGate.ts')).toEqual([])
-        expect(dynamicImports('nodeDevGate.ts')).toEqual(['./nodeDevOverride'])
+    test('the gate holder imports nothing', () => {
+        expect(valueImports('nodeRunnerGate.ts')).toEqual([])
+        expect(dynamicImports('nodeRunnerGate.ts')).toEqual([])
+    })
+
+    test('the runner note statically imports only the gate and reaches the transport and the store on demand', () => {
+        expect(valueImports('nodeRunnerNote.ts')).toEqual(['./nodeRunnerGate'])
+        expect(dynamicImports('nodeRunnerNote.ts')).toEqual(['./nodeRunnerTransport', 'src/ts/storage/store/appStore'])
     })
 
     test('the restore step reaches neither the runner, its events nor the Utility conversation', () => {

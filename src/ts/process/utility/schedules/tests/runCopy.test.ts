@@ -11,7 +11,7 @@ import type { RunFailureReason } from '../runCommands'
 import type { PrepareRefusal } from '../scheduledRequestRest'
 import {
     capLabel, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, groupTitle, lastLine, nextLine,
-    noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
+    nodeRunnerLines, nodeZoneLine, noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
     runnerStatusText, toolReasonText, weekdayLabel,
 } from '../runCopy'
 
@@ -19,7 +19,7 @@ const REASONS: Record<RunFailureReason, true> = {
     'empty-text': true, 'text-too-long': true, 'invalid-time': true, 'invalid-days': true, 'past': true, 'too-soon': true,
     'conversation-gone': true, 'no-preset': true, 'assistant': true, 'preset-refused': true, 'no-model': true, 'max-schedules': true,
     'state-unreadable': true, 'sealed': true, 'unsupported': true, 'arm-failed': true, 'list-refused': true, 'absent': true,
-    'not-editable': true, 'edit-failed': true, 'caps-invalid': true, 'caps-unreadable': true, 'store-refused': true, 'native-refused': true,
+    'not-editable': true, 'edit-failed': true, 'caps-invalid': true, 'caps-unreadable': true, 'store-refused': true, 'native-refused': true, 'unpaired': true,
 }
 const ALL = Object.keys(REASONS) as RunFailureReason[]
 
@@ -190,5 +190,49 @@ describe('T3b the copy of tool runs', () => {
         expect(new Set(all).size).toBe(all.length)
         expect(toolReasonText('from-the-future')).toBe(language.scheduledRuns.toolBlockedReason.refused)
         expect(toolReasonText('constructor')).toBe(language.scheduledRuns.toolBlockedReason.refused)
+    })
+})
+
+describe('T4-10 the Node runner lines', () => {
+    const text = language.scheduledRuns
+    const paired = (extra: { offline?: boolean, zone?: string | null, zoneRejected?: string | null } = {}) => ({
+        kind: 'paired' as const, offline: false, zone: 'Asia/Seoul', zoneRejected: null, ...extra,
+    })
+
+    test('an unpaired refusal reads as the reload line', () => {
+        expect(failureText({ reason: 'unpaired' })).toBe(text.nodeUnpairedReload)
+    })
+
+    test('unpaired and not-holder each give their one line; the quiet kinds give none', () => {
+        expect(nodeRunnerLines({ kind: 'unpaired' }, 'UTC')).toEqual([{ key: 'unpaired', text: text.nodeUnpairedReload, tone: 'warn' }])
+        expect(nodeRunnerLines({ kind: 'not-holder' }, 'UTC')).toEqual([{ key: 'not-holder', text: text.nodeNotHolder, tone: 'warn' }])
+        for (const kind of ['no-runner', 'unknown', 'not-node'] as const) {
+            expect(nodeRunnerLines({ kind }, 'UTC')).toEqual([])
+        }
+    })
+
+    test('a paired runner gives the offline line when offline, then the zone line and the key-reference line', () => {
+        expect(nodeRunnerLines(paired(), 'UTC').map((line) => line.key)).toEqual(['zone', 'key-ref'])
+        expect(nodeRunnerLines(paired({ offline: true }), 'UTC').map((line) => line.key)).toEqual(['offline', 'zone', 'key-ref'])
+        const lines = nodeRunnerLines(paired({ offline: true }), 'UTC')
+        expect(lines[0]).toEqual({ key: 'offline', text: text.nodeRunnerOffline, tone: 'warn' })
+        expect(lines[2]).toEqual({ key: 'key-ref', text: text.nodeKeyRefNote, tone: 'info' })
+    })
+
+    test('the zone line names the server zone, the device zone when the server zone is unknown, or both when this device cannot use it', () => {
+        expect(nodeZoneLine(paired(), 'UTC')).toBe(text.nodeTimeZone('Asia/Seoul'))
+        expect(nodeZoneLine(paired({ zone: null }), 'UTC')).toBe(text.nodeZoneUnknown('UTC'))
+        expect(nodeZoneLine(paired({ zone: null, zoneRejected: 'Not/AZone' }), 'UTC')).toBe(text.nodeZoneUnsupported('Not/AZone', 'UTC'))
+        const three = new Set([nodeZoneLine(paired(), 'UTC'), nodeZoneLine(paired({ zone: null }), 'UTC'), nodeZoneLine(paired({ zone: null, zoneRejected: 'Not/AZone' }), 'UTC')])
+        expect(three.size).toBe(3)
+    })
+
+    test('the key functions interpolate their zones', () => {
+        expect(text.nodeTimeZone('Europe/Berlin')).toContain('Europe/Berlin')
+        expect(text.nodeZoneUnknown('Asia/Seoul')).toContain('Asia/Seoul')
+        const unsupported = text.nodeZoneUnsupported('Not/AZone', 'Asia/Seoul')
+        expect(unsupported).toContain('Not/AZone')
+        expect(unsupported).toContain('Asia/Seoul')
+        expect(text.nodeKeyRefNote).toContain('${NAME}')
     })
 })

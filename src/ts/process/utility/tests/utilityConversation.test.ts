@@ -34,6 +34,7 @@ vi.mock('../../../model/modellist', async () => {
 import { language } from '../../../../lang'
 import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
+import { resetNodeRunnerGateForTests, setNodeRunnerGateForTests } from '../schedules/nodeRunnerGate'
 import { DBState } from '../../../stores.svelte'
 import { setBuiltinToolsEnabled } from '../builtinToolsPref.svelte'
 import { addServerConversationGrant, hasServerConversationGrant, noteActiveConversation } from '../../mcp/serverChatGrants.svelte'
@@ -390,6 +391,23 @@ describe('the page gate', () => {
         expect(utilityAvailable()).toBe(false)
         setPageStorageMode({ kind: 'read-only', reason: 'too-new', source: 'manifest' } as never)
         expect(utilityAvailable()).toBe(false)
+    })
+
+    test('T4-14 a Node server page may use Utility only with the runner gate open', () => {
+        const nodeGlobal = globalThis as typeof globalThis & { __NODE__?: boolean }
+        h.desktop = false
+        h.android = false
+        nodeGlobal.__NODE__ = true
+        try {
+            expect(utilityAvailable()).toBe(false)
+            setNodeRunnerGateForTests(true)
+            expect(utilityAvailable()).toBe(true)
+            setPageStorageMode({ kind: 'unset' })
+            expect(utilityAvailable()).toBe(false)
+        } finally {
+            delete nodeGlobal.__NODE__
+            resetNodeRunnerGateForTests()
+        }
     })
 
     test('a send outside the gate makes no request', async () => {

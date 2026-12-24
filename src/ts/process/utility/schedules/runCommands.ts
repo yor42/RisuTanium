@@ -11,7 +11,8 @@ import { getSavedConversation } from '../conversations/conversationStore'
 import { resolvePresetCopy, type SendResult, type UtilityMode } from '../utilityConversation.svelte'
 import { checkLeadTime, remindInstant } from './remindDue'
 import { isCalendarDate, isWallTime } from './remindRule'
-import { loadNodeDevGate, nodeDevGateOn } from './nodeDevGate'
+import { nodeRunnerGateOpen } from './nodeRunnerGate'
+import { readNodeRunnerNote } from './nodeRunnerNote'
 import { localZone, requestRescan } from './remindRuntime'
 import { isArmed, makeArm, scheduleArmHash } from './scheduleArmHash'
 import { abortScheduledRuns } from './scheduleClaimRegistry'
@@ -84,6 +85,7 @@ export type RunFailureReason =
     | 'conversation-gone' | 'no-preset' | 'assistant' | 'preset-refused' | 'no-model' | 'max-schedules'
     | 'state-unreadable' | 'sealed' | 'unsupported' | 'arm-failed'
     | 'list-refused' | 'absent' | 'not-editable' | 'edit-failed' | 'caps-invalid' | 'caps-unreadable' | 'store-refused' | 'native-refused'
+    | 'unpaired'
 export type RunFailure = {
     ok: false
     reason: RunFailureReason
@@ -142,8 +144,8 @@ export function readRunFields(raw: JsonObject): RunFields | null {
 }
 
 /**
- * Whether this page has an arm store of its own (Tauri's byte store), or is a Node store2 page with the development override on.
- * The commands answer `unsupported` on a Node page while the Node command gate is closed, and this is the same predicate,
+ * Whether this page has an arm store of its own (Tauri's byte store), or is a Node store2 page of a server with a paired runner.
+ * The commands answer `unsupported` on a Node page while the Node runner gate is closed, and this is the same predicate,
  * never a platform guess.
  */
 export async function runsSupported(): Promise<boolean> {
@@ -153,11 +155,30 @@ export async function runsSupported(): Promise<boolean> {
         if (kind === 'tauri') {
             return true
         }
-        await loadNodeDevGate()
-        return nodeDevGateOn() && getPageStorageMode().kind === 'store2'
+        return nodeRunnerGateOpen() && getPageStorageMode().kind === 'store2'
     } catch {
         return false
     }
+}
+
+/** Whether the page's byte store is Tauri's (desktop or Android); an unreadable kind reads as not Tauri. */
+async function isTauriStore(): Promise<boolean> {
+    try {
+        const module = await import('src/ts/storage/store/appStore')
+        return (await module.getAppStoreKind()) === 'tauri'
+    } catch {
+        return false
+    }
+}
+
+/**
+ * The Node page's pre-check for a command that arms or enables something: true only when the server answers that no runner is
+ * paired any more (the page was loaded while one was). A failed read proceeds to the write, whose own failure handling applies.
+ * The read also refreshes the cached runner zone, so a command calls this before it validates times. Pages with no Node store
+ * read nothing.
+ */
+async function nodeUnpairedNow(): Promise<boolean> {
+    return (await readNodeRunnerNote()).kind === 'unpaired'
 }
 
 // ---- The target: preset, arm hash ----
@@ -498,6 +519,9 @@ export async function createRun(input: CreateRunInput, partial?: Partial<RunDeps
 }
 
 async function createRunInner(input: CreateRunInput, partial?: Partial<RunDeps>): Promise<CreateRunResult> {
+    if (await nodeUnpairedNow()) {
+        return fail('unpaired')
+    }
     const deps = depsOf(partial)
     const text = input.text.trim()
     const invalid = checkFields(text, input.h, input.m, input.repeat, deps.zone(), deps.now())
@@ -581,6 +605,9 @@ export async function editRun(view: ScheduleView, input: RunInput, partial?: Par
 }
 
 async function editRunInner(view: ScheduleView, input: RunInput, partial?: Partial<RunDeps>): Promise<EditRunResult> {
+    if (await nodeUnpairedNow()) {
+        return fail('unpaired')
+    }
     const deps = depsOf(partial)
     const text = input.text.trim()
     const invalid = checkFields(text, input.h, input.m, input.repeat, deps.zone(), deps.now())
@@ -652,6 +679,9 @@ async function editRunInner(view: ScheduleView, input: RunInput, partial?: Parti
 export async function setRunPaused(view: ScheduleView, paused: boolean): Promise<RunDone> {
     const command = beginCommand()
     try {
+        if (!paused && await nodeUnpairedNow()) {
+            return fail('unpaired')
+        }
         if (paused && view.status !== 'unreadable') {
             const revoked = await revoke({ nulls: [view.envelope.id] }, 'command')
             if (revoked.ok === false) {
@@ -854,6 +884,9 @@ async function resetRunCapsInner(): Promise<RunDone> {
 export async function setScheduleSwitch(on: boolean): Promise<RunDone> {
     const command = beginCommand()
     try {
+        if (on && await nodeUnpairedNow()) {
+            return fail('unpaired')
+        }
         if (!on) {
             const revoked = await revoke({ switchOn: false }, 'command')
             if (revoked.ok === false) {
@@ -901,8 +934,8 @@ export async function stopRun(id: string): Promise<RunDone> {
         }
         abortScheduledRuns('cancelled', [id])
         // On a Node page the run belongs to the server's runner, which honours the mark; the write is refused as `unsupported`
-        // while the Node command gate is closed, which leaves Stop as it was.
-        if (!await runsSupported()) {
+        // while the Node command gate is closed, which leaves Stop as it was. Tauri's runs are local, so the abort above is all.
+        if (!await isTauriStore()) {
             const marked = await markScheduleStop(id)
             if (marked.ok === false && marked.reason !== 'unsupported') {
                 return stateFailure(marked.reason)

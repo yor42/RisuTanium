@@ -114,6 +114,7 @@ import { defaultCall } from "./quickChat/shortcutNative";
 import { registerModelDynamic } from "./model/modellist";
 import { isRendererUnavailable } from "./parser/rendererChunk.svelte";
 import { isRunnerPage } from "./process/utility/schedules/runnerPage";
+import { loadNodeRunnerGate } from "./process/utility/schedules/nodeRunnerGate";
 
 const appWindow = isTauriDesktop ? getCurrentWebviewWindow() : null
 
@@ -307,6 +308,11 @@ export async function loadData() {
             else {
                 await forageStorage.Init()
                 await getAppStore()
+                // The Node schedule gate settles before the store2 boot can set the page mode, so every reader that also
+                // requires store2 sees the settled answer. The runner page never opens the attended gate.
+                if (!isRunnerPage()) {
+                    await loadNodeRunnerGate(async () => (await import('./storage/nodeStorage')).nodeCaps())
+                }
                 const store2Boot = await runStore2Boot()
                 if (store2Boot.kind === 'stopped') {
                     await sleepForever()

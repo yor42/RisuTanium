@@ -384,10 +384,11 @@ function createRunnerBinding({ fs, saveDir, lease, state, knownKeys, monoNow, wa
     function status(keyHash) {
         const binding = readBinding();
         if (binding.state !== 'ok') {
-            return { paired: false, isMe: false, heartbeatAgeMs: null, zone: null };
+            return { paired: false, isMe: false, heartbeatAgeMs: null, zone: null, holder: false };
         }
         return {
             paired: true,
+            holder: lease.isHolder(),
             isMe: typeof keyHash === 'string' && keyHash === binding.keyHash,
             heartbeatAgeMs: lastBeat === null ? null : Math.max(0, monoNow() - lastBeat.at),
             zone: lastBeat === null ? null : lastBeat.zone,

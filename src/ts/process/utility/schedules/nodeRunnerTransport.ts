@@ -22,7 +22,7 @@ export interface NodeRunnerTransport {
 }
 
 /** What `GET /api/schedule/runner` says about the page's own key. */
-export type RunnerStatus = { isMe: boolean, outboxFull: boolean, zone: string | null, heartbeatAgeMs: number | null }
+export type RunnerStatus = { paired: boolean, holder: boolean, isMe: boolean, outboxFull: boolean, zone: string | null, heartbeatAgeMs: number | null }
 export type HeartbeatResult = 'ok' | 'replaced' | 'failed'
 
 let transportOverride: Partial<NodeRunnerTransport> | null = null
@@ -117,6 +117,9 @@ export async function runnerGet(): Promise<RunnerStatus | null> {
         return null
     }
     return {
+        paired: body.paired === true,
+        // Only an explicit `false` reads as not holding, so an answer without the field never shows the not-holder state.
+        holder: body.holder !== false,
         isMe: body.isMe,
         outboxFull: body.outboxFull === true,
         zone: typeof body.zone === 'string' ? body.zone : null,

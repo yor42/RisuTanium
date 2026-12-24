@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
     isAndroid: vi.fn(() => false),
     runNow: vi.fn(),
     runNowAction: vi.fn(),
+    readNote: vi.fn(),
 }))
 
 vi.mock('../../../ts/alert', () => ({ alertConfirm: mocks.alertConfirm, alertToast: mocks.alertToast }))
@@ -58,6 +59,8 @@ vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({
     setScheduleSwitch: mocks.setScheduleSwitch,
     runNow: mocks.runNow,
 }))
+// The runner status read is a stub: its answer is what the section shows on a Node page, and no store or transport loads.
+vi.mock('../../../ts/process/utility/schedules/nodeRunnerNote', () => ({ readNodeRunnerNote: mocks.readNote }))
 // The card waits for the tool-host seam before Save; this suite is a page that offers no tools.
 vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: async () => hostState.tools,
@@ -163,6 +166,7 @@ beforeEach(() => {
     DBState.db = { utilitySchedules: [] } as unknown as Database
     hostState.tools = false
     mocks.isAndroid.mockReturnValue(false)
+    mocks.readNote.mockResolvedValue({ kind: 'not-node' })
     mocks.setScheduleSwitch.mockResolvedValue({ ok: true })
     mocks.alertConfirm.mockResolvedValue(true)
     mocks.setRunPaused.mockReturnValue({ ok: true })
@@ -748,5 +752,51 @@ describe('Run now', () => {
         const at = Date.UTC(2027, 0, 4, 9, 31)
         const root = await render(listing([row('a1', 'active', { last: { slot: 's1', slotAt: 1000, state: 'done', at, owner: null } })]))
         expect(byId(root, 'scheduled-run-last')?.textContent).toBe(text.lastDone(formatRunWhen(at)))
+    })
+})
+describe('T4-11 the Node runner lines', () => {
+    const lineIds = (root: ParentNode): string[] => [...root.querySelectorAll('[data-testid^="scheduled-runs-node-"]')].map((node) => node.getAttribute('data-testid') ?? '')
+
+    test('a closed gate shows the no-runner line in place of the app-only note', async () => {
+        mocks.readNote.mockResolvedValue({ kind: 'no-runner' })
+        const root = await render(listing([], { ok: false, reason: 'unsupported' }))
+        expect(byId(root, 'scheduled-runs-no-runner')?.textContent).toBe(text.nodeNoRunner)
+        expect(byId(root, 'scheduled-runs-off-app')).toBeNull()
+    })
+
+    test('a paired runner shows the offline, zone and key-reference lines under the switch', async () => {
+        mocks.readNote.mockResolvedValue({ kind: 'paired', offline: true, zone: 'Asia/Seoul', zoneRejected: null })
+        const root = await render(listing([]))
+        expect(lineIds(root)).toEqual(['scheduled-runs-node-offline', 'scheduled-runs-node-zone', 'scheduled-runs-node-key-ref'])
+        expect(byId(root, 'scheduled-runs-node-zone')?.textContent).toBe(text.nodeTimeZone('Asia/Seoul'))
+        expect(byId(root, 'scheduled-runs-node-offline')?.textContent).toBe(text.nodeRunnerOffline)
+        expect(byId(root, 'scheduled-runs-node-key-ref')?.textContent).toBe(text.nodeKeyRefNote)
+    })
+
+    test('an online runner with no zone yet shows the unknown-zone line and no offline line', async () => {
+        mocks.readNote.mockResolvedValue({ kind: 'paired', offline: false, zone: null, zoneRejected: null })
+        const root = await render(listing([]))
+        expect(lineIds(root)).toEqual(['scheduled-runs-node-zone', 'scheduled-runs-node-key-ref'])
+        expect(byId(root, 'scheduled-runs-node-zone')?.textContent).toMatch(/isn't known yet/)
+    })
+
+    test.each([['unpaired', text.nodeUnpairedReload], ['not-holder', text.nodeNotHolder]] as const)('a %s note shows only its own line', async (kind, line) => {
+        mocks.readNote.mockResolvedValue({ kind })
+        const root = await render(listing([]))
+        expect(lineIds(root)).toEqual([`scheduled-runs-node-${kind}`])
+        expect(byId(root, `scheduled-runs-node-${kind}`)?.textContent).toBe(line)
+    })
+
+    test('a Tauri page (not-node) shows no Node line', async () => {
+        const root = await render(listing([]))
+        expect(lineIds(root)).toEqual([])
+    })
+
+    test('turning the switch on on a Node page asks the Node confirm', async () => {
+        mocks.readNote.mockResolvedValue({ kind: 'paired', offline: false, zone: 'UTC', zoneRejected: null })
+        const root = await render(listing([]))
+        root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click()
+        await settle()
+        expect(mocks.alertConfirm).toHaveBeenLastCalledWith(text.switchConfirmNode)
     })
 })

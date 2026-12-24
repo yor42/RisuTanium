@@ -1,4 +1,5 @@
 import { language } from 'src/lang'
+import type { NodeRunnerNote } from './nodeRunnerNote'
 import type { RunFailure, RunFailureReason, RunGroup } from './runCommands'
 import type { ScheduleRunEntry, ScheduleCaps } from './scheduleLedger'
 import type { WallRepeat } from './scheduleDue'
@@ -39,6 +40,7 @@ const FAILURE_TEXT: Readonly<Record<RunFailureReason, (failure: FailureInput) =>
     'caps-unreadable': () => language.scheduledRuns.failCapsUnreadable,
     'store-refused': () => language.scheduledRuns.failStoreRefused,
     'native-refused': () => language.scheduledRuns.failNativeRefused,
+    'unpaired': () => language.scheduledRuns.nodeUnpairedReload,
 }
 
 /**
@@ -239,6 +241,46 @@ export function runnerStatusText(status: ScheduleRunnerStatus): string | null {
 export function toolReasonText(reason: string): string {
     const words: Readonly<Record<string, string>> = language.scheduledRuns.toolBlockedReason
     return Object.hasOwn(words, reason) ? words[reason] : language.scheduledRuns.toolBlockedReason.refused
+}
+
+/** One reason line of Settings on a Node page. `key` names the line (the section's test id suffix); `warn` is a problem, `info` a fact. */
+export type NodeRunnerLine = { key: 'unpaired' | 'not-holder' | 'offline' | 'zone' | 'key-ref', text: string, tone: 'warn' | 'info' }
+
+/**
+ * The line that says which zone the page's times use on a Node page: the server's zone when this page can use it, else the
+ * device zone with a line that says why. `localZone` is the device zone the page falls back to.
+ */
+export function nodeZoneLine(note: Extract<NodeRunnerNote, { kind: 'paired' }>, localZone: string): string {
+    if (note.zoneRejected !== null) {
+        return language.scheduledRuns.nodeZoneUnsupported(note.zoneRejected, localZone)
+    }
+    if (note.zone !== null) {
+        return language.scheduledRuns.nodeTimeZone(note.zone)
+    }
+    return language.scheduledRuns.nodeZoneUnknown(localZone)
+}
+
+/**
+ * The reason lines under the switch for a note. `no-runner` is not a line here: the section shows `nodeNoRunner` in place of its
+ * app-only note. `unknown` and `not-node` say nothing.
+ */
+export function nodeRunnerLines(note: NodeRunnerNote, localZone: string): NodeRunnerLine[] {
+    switch (note.kind) {
+        case 'unpaired': return [{ key: 'unpaired', text: language.scheduledRuns.nodeUnpairedReload, tone: 'warn' }]
+        case 'not-holder': return [{ key: 'not-holder', text: language.scheduledRuns.nodeNotHolder, tone: 'warn' }]
+        case 'paired': {
+            const lines: NodeRunnerLine[] = []
+            if (note.offline) {
+                lines.push({ key: 'offline', text: language.scheduledRuns.nodeRunnerOffline, tone: 'warn' })
+            }
+            lines.push({ key: 'zone', text: nodeZoneLine(note, localZone), tone: 'info' })
+            lines.push({ key: 'key-ref', text: language.scheduledRuns.nodeKeyRefNote, tone: 'info' })
+            return lines
+        }
+        case 'no-runner':
+        case 'unknown':
+        case 'not-node': return []
+    }
 }
 
 const NOTICE_NAME_MAX = 60

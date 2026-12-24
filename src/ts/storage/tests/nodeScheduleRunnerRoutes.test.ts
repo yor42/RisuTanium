@@ -210,14 +210,14 @@ describe('status and role (T3-2)', () => {
         const runner = await createKeyPair()
         const before = await viewerFetch(fixture, 'GET', '/api/schedule/runner')
         expect(before.headers.get('cache-control')).toBe('no-store')
-        expect(await before.json()).toEqual({ paired: false, isMe: false, heartbeatAgeMs: null, zone: null, outboxFull: false })
+        expect(await before.json()).toEqual({ paired: false, isMe: false, heartbeatAgeMs: null, zone: null, holder: false, outboxFull: false })
         await loginAndPair(fixture.baseUrl, fixture.saveDir, runner)
         expect((await heartbeat(fixture, runner)).status).toBe(204)
         const asRunner = await (await authedFetch(fixture.baseUrl, runner, 'GET', '/api/schedule/runner')).json() as Record<string, unknown>
-        expect(asRunner).toMatchObject({ paired: true, isMe: true, zone: 'Asia/Seoul', outboxFull: false })
+        expect(asRunner).toMatchObject({ paired: true, isMe: true, holder: true, zone: 'Asia/Seoul', outboxFull: false })
         expect(typeof asRunner.heartbeatAgeMs).toBe('number')
         const asViewer = await (await viewerFetch(fixture, 'GET', '/api/schedule/runner')).json()
-        expect(asViewer).toMatchObject({ paired: true, isMe: false })
+        expect(asViewer).toMatchObject({ paired: true, isMe: false, holder: true })
     }, 60_000)
 })
 

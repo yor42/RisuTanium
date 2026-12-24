@@ -23,7 +23,6 @@ import { installCardAnimationVisibilityHold } from "./ts/gui/cardAnimationHold";
 import { installTauriLinkRouter } from "./ts/tauriLinkRouter";
 import { installPreloadErrorAlert } from "./ts/preloadErrorAlert";
 import { installRunnerDialogs, installRunnerHooks, isRunnerPage } from "./ts/process/utility/schedules/runnerPage";
-import { loadNodeDevGate } from "./ts/process/utility/schedules/nodeDevGate";
 import { setHeadlessPrompts } from "./ts/alertPrompts";
 
 // The runner page has no one to answer a native dialog: they are replaced before anything can raise one.
@@ -57,7 +56,6 @@ registerStore2Boot((env) => dispatchStore2Boot(env, isRunnerPage() ? runnerDispa
 if (MEASURE) bootMark('app-mounted')
 // The runner hooks and the headless prompts are in place before loadData starts its first request.
 if (isRunnerPage()) installRunnerHooks({ headlessPrompts: setHeadlessPrompts })
-void loadNodeDevGate()
 loadData()
 initHotkey()
 startKeepAliveService()

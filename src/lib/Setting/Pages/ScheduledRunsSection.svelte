@@ -6,8 +6,9 @@
         deleteRun, listRuns, setRunPaused, setScheduleSwitch,
         type RunDone, type RunFields, type RunGroup, type RunListEntry, type RunListing,
     } from 'src/ts/process/utility/schedules/runCommands'
-    import { failureText, formatRunTime, groupTitle, nextLine, repeatSummary, runnerStatusText } from 'src/ts/process/utility/schedules/runCopy'
-    import { onRescanRequest } from 'src/ts/process/utility/schedules/remindRuntime'
+    import { failureText, formatRunTime, groupTitle, nextLine, nodeRunnerLines, repeatSummary, runnerStatusText } from 'src/ts/process/utility/schedules/runCopy'
+    import { readNodeRunnerNote, type NodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
+    import { localZone, onRescanRequest } from 'src/ts/process/utility/schedules/remindRuntime'
     import { lastRunLine, runNowAction } from 'src/ts/process/utility/schedules/runNowAction'
     import type { WallRepeat } from 'src/ts/process/utility/schedules/scheduleDue'
     import type { ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
@@ -40,16 +41,21 @@
     let switchShown = $state(false)
     let confirming = false
     let runner = $state(currentRunnerStatus())
+    // What the server's runner status said at the last refresh; set together with the listing, so it is never ahead of it.
+    let note = $state<NodeRunnerNote | null>(null)
 
     // A refresh that finishes after a newer one started is dropped, so a slow read never shows an older list.
     let refreshes = 0
     async function refresh(): Promise<void> {
         const mine = ++refreshes
         try {
+            // The note is read first: on a Node page it refreshes the runner zone the list's next lines are derived in.
+            const nextNote = await readNodeRunnerNote()
             const next = await listRuns()
             if (mine !== refreshes) {
                 return
             }
+            note = nextNote
             listing = next
             if (!busy && !confirming) {
                 switchShown = next.state.ok === true && next.state.switchOn
@@ -81,6 +87,9 @@
     const entries = $derived(listing?.entries ?? [])
     // Off the app no arm store exists: the list is read-only and nothing offers a change.
     const offApp = $derived(read !== null && read.ok === false && read.reason === 'unsupported')
+    // A Node page: its note answered with anything but "not a Node store".
+    const onNode = $derived(note !== null && note.kind !== 'not-node')
+    const nodeLines = $derived(note === null ? [] : nodeRunnerLines(note, localZone()))
     const stateOk = $derived(read !== null && read.ok === true)
     const readFailure = $derived(read !== null && read.ok === false && read.reason === 'failed' ? failureText({ reason: 'store-refused' }) : '')
     const groups = $derived(GROUP_ORDER.map((group) => ({
@@ -179,7 +188,9 @@
             confirming = true
             let ok: boolean
             try {
-                ok = await alertConfirm(isAndroidTransport() ? language.scheduledRuns.switchConfirmAndroid : language.scheduledRuns.switchConfirmDesktop)
+                ok = await alertConfirm(onNode
+                    ? language.scheduledRuns.switchConfirmNode
+                    : isAndroidTransport() ? language.scheduledRuns.switchConfirmAndroid : language.scheduledRuns.switchConfirmDesktop)
             } finally {
                 confirming = false
             }
@@ -210,7 +221,11 @@
         <h3 id="scheduled-runs-title" class="mb-2 text-lg font-semibold">{language.scheduledRuns.sectionTitle}</h3>
 
         {#if offApp}
-            <p class="mb-4 text-textcolor2" data-testid="scheduled-runs-off-app">{language.scheduledRuns.offAppNote}</p>
+            {#if note !== null && note.kind === 'no-runner'}
+                <p class="mb-4 text-textcolor2" data-testid="scheduled-runs-no-runner">{language.scheduledRuns.nodeNoRunner}</p>
+            {:else}
+                <p class="mb-4 text-textcolor2" data-testid="scheduled-runs-off-app">{language.scheduledRuns.offAppNote}</p>
+            {/if}
         {:else}
             {#if read.ok === true}
                 <div class="mb-1">
@@ -220,6 +235,9 @@
                     <p class="mb-4 text-sm {runner === 'gave-up' ? 'text-draculared' : 'text-textcolor2'}" role="status" data-testid="scheduled-runs-runner-status">{runnerStatusText(runner)}</p>
                 {/if}
             {/if}
+            {#each nodeLines as line (line.key)}
+                <p class="mb-3 text-sm {line.tone === 'warn' ? 'text-draculared' : 'text-textcolor2'}" role="status" data-testid="scheduled-runs-node-{line.key}">{line.text}</p>
+            {/each}
         {/if}
 
         {#if read.ok === false && read.reason === 'unreadable'}
