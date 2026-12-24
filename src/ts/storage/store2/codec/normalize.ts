@@ -44,6 +44,11 @@ export function toPlainJsonVisiting(value: unknown, visit: (source: object) => v
     return plainValue(value, [], false, visit)
 }
 
+// A reactive root returns a new proxy for a back-reference on every read, so the identity check in plainValue never sees that
+// cycle; this bound refuses it after 1000 frames instead of a stack overflow. Node's own limit is about 3,200 plain object
+// levels (cold), so the bound sits well under it and refuses only nesting that no stored shape reaches.
+const MAX_PLAIN_DEPTH = 1000
+
 function plainValue(value: unknown, ancestors: object[], skipToJson: boolean, visit: ((source: object) => void) | undefined): JsonValue | undefined {
     if (value === null) {
         return null
@@ -76,6 +81,9 @@ function plainValue(value: unknown, ancestors: object[], skipToJson: boolean, vi
     }
     if (ancestors.includes(source)) {
         throw new CodecInputError('A cyclic value cannot be stored as JSON.')
+    }
+    if (ancestors.length >= MAX_PLAIN_DEPTH) {
+        throw new CodecInputError('A value nested more than 1000 levels deep, or cyclic, cannot be stored as JSON.')
     }
     ancestors.push(source)
     let out: JsonValue
