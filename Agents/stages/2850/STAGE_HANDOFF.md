@@ -15,7 +15,7 @@ Node 26 needs `NODE_OPTIONS=--no-experimental-webstorage`, and running vitest wi
 
 ## Results
 - Gate 1: round 1 [REJECT] (a journal merge could delete a classic question; editor controls not listed), round 2 [EDITORIAL].
-- Gate 2: round 1 [REJECT] (held option text could land in another question), round 2 [REJECT] (the same for text fields when two questions share an id), round 3 [EDITORIAL] (commit message wording). After round 3 only a comment, the commit message and this file changed.
+- Gate 2: round 1 [REJECT] (held option text could land in another question), round 2 [REJECT] (the same for text fields when two questions share an id), round 3 [EDITORIAL] (commit message wording). After round 3 came a comment, commit message wording, this file, and the fix for the first CI run: the Studio editor's part is named `studio-onboarding-editor`, and `areaParts.test.ts` lists `StudioOnboardingText.svelte` as a component that forwards a part name.
 - Folder run before the last fix: 339 files, 7,958 tests passed. After it: the onboarding and affected Studio tests passed. PR CI is the full run on the final snapshot.
 - Undo reproducers fail with the previous Studio form. The v0.1.3 parser refuses the new records whole and still accepts older ones. Every mutant is caught except one proven equivalent.
 

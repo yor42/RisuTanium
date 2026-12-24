@@ -209,7 +209,7 @@
         </label>
 
         {#if enabled && onboarding}
-            <div data-part="onboarding-editor" class="flex flex-col gap-2 p-3 rounded-md border border-darkborderc risu-panel risu-onboarding">
+            <div data-part="studio-onboarding-editor" class="flex flex-col gap-2 p-3 rounded-md border border-darkborderc risu-panel risu-onboarding">
                 <div class="flex items-center gap-2 flex-wrap">
                     <div data-part="studio-onboarding-mode" role="group" aria-label={language.studioOnboardingFieldMode}>
                         <SegmentedControl
