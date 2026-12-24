@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { LuaEngine } from 'wasmoon'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest'
 import { language } from '../../lang'
 import { LUA_CALL_BUDGET_MS } from './luaTimeCap'
 
@@ -65,7 +65,7 @@ const rig = vi.hoisted(() => ({
   // Factories built since the test began.
   factories: 0,
   // Fake-clock cost of one `risuChatParser` call; Lua's `cbs` reaches it.
-  costMs: 0.1,
+  costMs: 0.2,
   // Holds the next `createEngine` after it built its engine; `createGateReached` counts the held calls.
   createGate: null as Promise<void> | null,
   createGateReached: 0,
@@ -152,6 +152,9 @@ let scriptings: typeof import('./scriptings')
 let alertToast: typeof import('../alert').alertToast
 let hasher: typeof import('../parser/parser.svelte').hasher
 let risuChatParser: typeof import('../parser/parser.svelte').risuChatParser
+let toastMod: typeof import('../toast/toastHost.svelte')
+// The stop notices, as the real toast host received them.
+let postUndo: MockInstance<typeof import('../toast/toastHost.svelte').toastHost.postUndo>
 let jsonLua = ''
 let unhandled: unknown[] = []
 const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
@@ -168,7 +171,7 @@ beforeEach(async () => {
   rig.clock.ms = 0
   rig.factories = 0
   rig.runtimeReads = 0
-  rig.costMs = 0.1
+  rig.costMs = 0.2
   rig.createGate = null
   rig.createGateReached = 0
   rig.onCross = null
@@ -180,11 +183,13 @@ beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   process.on('unhandledRejection', onUnhandled)
   scriptings = await import('./scriptings')
+  toastMod = await import('../toast/toastHost.svelte')
+  postUndo = vi.spyOn(toastMod.toastHost, 'postUndo')
   alertToast = (await import('../alert')).alertToast
   hasher = (await import('../parser/parser.svelte')).hasher
   vi.mocked(alertToast).mockReset()
   vi.mocked(hasher).mockReset()
-  // Lua's `cbs` reaches the chat parser: each call costs 0.1 ms of the fake clock, and `jump` moves
+  // Lua's `cbs` reaches the chat parser: each call costs 0.2 ms of the fake clock, and `jump` moves
   // the clock by 600 s after the current task.
   risuChatParser = (await import('../parser/parser.svelte')).risuChatParser
   vi.mocked(risuChatParser).mockReset()
@@ -204,11 +209,12 @@ beforeEach(async () => {
 
 afterEach(() => {
   process.off('unhandledRejection', onUnhandled)
+  toastMod.resetToastHostForTests()
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
-// 60000 calls of 0.1 ms is 6000 ms of counted time: past the budget, in a bounded loop.
+// 60000 calls of 0.2 ms is 12000 ms of counted time: past the budget, in a bounded loop.
 const RW = "for i = 1, 60000 do cbs('t') end"
 const ALICE = { type: 'character', name: 'Alice' }
 const BOB = { type: 'character', name: 'Bob' }
@@ -265,8 +271,12 @@ const ONE_TRIP_CALLS = 75000
 const trigger = (code: string) => ({ effect: [{ type: 'triggerlua', code }] })
 const charWith = (...codes: string[]) => ({ type: 'character', name: 'Alice', triggerscript: codes.map(trigger) })
 
+// A chunk that waits at a gate, then loops past the budget when the gate settles with 'loop'.
+const gated = (tail: string, tag: string) =>
+  `local h = coroutine.yield(__rigGate()) or __rigGateValue() if h == 'loop' then ${RW} end ${tail} -- ${tag}`
+
 function toastTexts(): string[] {
-  return vi.mocked(alertToast).mock.calls.map((call) => String(call[0]))
+  return postUndo.mock.calls.map((call) => call[0].text)
 }
 
 function expectOneStopNotice(name: string) {
@@ -343,7 +353,7 @@ describe('a trip ends the call, not the send', () => {
 })
 
 describe('what counts as time', () => {
-  test('T-6 await time is not counted (compatibility guard, passes before and after)', async () => {
+  test('T-6 await time is not counted', async () => {
     const code = `onInput = async(function(id)
       for i = 1, 30000 do cbs('t') end
       cbs('jump')
@@ -356,7 +366,7 @@ describe('what counts as time', () => {
     expect(toastTexts()).toEqual([])
   })
 
-  test('T-7 stretches under the budget are untouched (compatibility guard, passes before and after)', async () => {
+  test('T-7 stretches under the budget are untouched', async () => {
     const code = `for i = 1, 40000 do cbs('t') end
       function onInput(id) for i = 1, 40000 do cbs('t') end return 'value' end -- T-7`
     const result = await run('input', code)
@@ -365,7 +375,7 @@ describe('what counts as time', () => {
     expect(rig.engines[0].global.isClosed()).toBe(false)
   })
 
-  test('T-8 the budget sits between 4.8 s and 5.2 s', async () => {
+  test('T-8 the budget sits between 9.6 s and 10.4 s', async () => {
     const at = (calls: number, tag: string) => `function onInput(id) for i = 1, ${calls} do cbs('t') end return 'finished' end -- ${tag}`
     const under = await run('input', at(48000, 'T-8 under'))
     expect(under.res).toBe('finished')
@@ -551,7 +561,7 @@ describe('a sibling runaway while the chunk awaits an ungated async API', () => 
   })
 })
 
-describe('a tripped code stays off until its text changes', () => {
+describe('a tripped code stays off until its wait ends', () => {
   test('T-B1 after a chunk trip no mode builds an engine, runs Lua or posts a notice', async () => {
     const code = `${RW} function onInput(id) return 'ok' end
       listenEdit('editDisplay', function(id, v) return 'EDITED' end) -- T-B1`
@@ -602,7 +612,7 @@ describe('a tripped code stays off until its text changes', () => {
     expectOneStopNotice('Alice')
   })
 
-  test('T-B4 a changed text runs again and trips with its own notice (compatibility guard, passes before and after)', async () => {
+  test('T-B4 a changed text runs again and trips with its own notice', async () => {
     const code = `${RW} function onInput(id) return 'ok' end -- T-B4`
     await run('input', code)
     await run('input', `${code} `)
@@ -650,16 +660,16 @@ describe('a tripped code stays off until its text changes', () => {
     expect(rig.factories).toBe(1)
   })
 
-  test('T-B6 a cached engine of a tripped code is closed by the next call of its mode, which is skipped', async () => {
+  test('T-B6 a call of a stopped code is skipped and leaves an untripped cached engine of its mode open', async () => {
     const code = `${RW} function onOutput(id) return 'ok' end function onInput(id) return 'in' end -- T-B6`
     rig.costMs = 0
     expect((await run('output', code)).res).toBe('ok')
     expect(rig.engines[0].global.isClosed()).toBe(false)
-    rig.costMs = 0.1
+    rig.costMs = 0.2
     expect((await run('input', code)).res).toBeUndefined()
     await pause(0)
     expect((await run('output', code)).res).toBeUndefined()
-    expect(rig.engines[0].global.isClosed()).toBe(true)
+    expect(rig.engines[0].global.isClosed()).toBe(false)
     expectOneStopNotice('Alice')
   })
 
@@ -769,9 +779,6 @@ describe('concurrent first trips of one code cost one trip', () => {
     expectOneStopNotice('Alice')
   })
 
-  const gated = (tail: string, tag: string) =>
-    `local h = coroutine.yield(__rigGate()) or __rigGateValue() if h == 'loop' then ${RW} end ${tail} -- ${tag}`
-
   test('T-C3 a call of another mode suspended in its chunk stops when the first trip lands', async () => {
     const deferreds: Deferred[] = []
     vi.mocked(hasher).mockImplementation(() => { const d = deferred(); deferreds.push(d); return d.promise as never })
@@ -847,5 +854,291 @@ describe('a failed chunk is not committed', () => {
     expect((await run('input', code)).res).toBe('ok')
     expect((await run('input', code)).res).toBe('ok')
     expect(rig.engines.length).toBe(1)
+  })
+})
+
+const MIN = 60000
+const waitLine = (minutes: number) => `It stays off for ${minutes} minutes.`
+const RUN_AGAIN_DONE = 'The trigger script will run the next time it\'s needed.'
+
+function waitLines(): (string | undefined)[] {
+  return postUndo.mock.calls.map((call) => call[0].sub)
+}
+
+function liveNotices() {
+  return toastMod.toastHost.visible.filter((toast) => toast.actionLabel !== undefined)
+}
+
+// Presses "Run again" on the n-th notice posted in this test.
+async function runAgain(n = 0) {
+  await toastMod.toastHost.activate(postUndo.mock.results[n]?.value)
+}
+
+// Its `onInput` loops past the budget; its `onOutput` counts its calls in a Lua global.
+const TWO = `n = 0 function onOutput(id) n = n + 1 return n end function onInput(id) ${RW} return 'in' end`
+
+async function stopWithIdleRelease(code: string) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true })
+  rig.costMs = 20
+  await run('input', code)
+  await new Promise<void>((res) => setImmediate(res))
+  const stoppedAt = rig.clock.ms
+  vi.advanceTimersByTime(5 * MIN + 1)
+  expect(rig.engines[0].global.isClosed()).toBe(true)
+  return stoppedAt
+}
+
+describe('a stopped script comes back', () => {
+  // Each form counts its runs in a Lua global before it loops, so a fresh engine returns 1.
+  const FORMS: Record<string, { mode: string, code: string }> = {
+    chunk: { mode: 'input', code: `n = (n or 0) + 1 ${RW} function onInput(id) return n end -- P1 chunk` },
+    handler: { mode: 'input', code: `n = 0 function onInput(id) n = n + 1 ${RW} return n end -- P1 handler` },
+    'edit listener': { mode: 'editOutput', code: `n = 0 listenEdit('editOutput', function(id, v) n = n + 1 ${RW} return n end) -- P1 edit` },
+    stray: { mode: 'input', code: `n = 0 function onInput(id) n = n + 1 sleep(id, 50):next(function() ${RW} end):catch(function() end) return n end -- P1 stray` },
+  }
+
+  test.each(Object.keys(FORMS))('P1 a %s stop keeps the script off for 5 minutes and then runs it on a new engine', async (form) => {
+    const { mode, code } = FORMS[form]
+    const options = { data: mode.startsWith('edit') ? 'd' : undefined }
+    rig.costMs = 20
+    await run(mode, code, options)
+    await pause(300)
+    const stoppedAt = rig.clock.ms
+    rig.clock.ms = stoppedAt + 5 * MIN - 1
+    expect((await run(mode, code, options)).res).toBe(options.data)
+    expect(rig.engines.length).toBe(1)
+    rig.clock.ms = stoppedAt + 5 * MIN
+    rig.costMs = 0
+    expect((await run(mode, code, options)).res).toBe(1)
+    expect(rig.engines.length).toBe(2)
+    expect(rig.engines[0].global.isClosed()).toBe(true)
+    await pause(100)
+  })
+
+  test('P1b an engine that tripped outside a run is replaced even if no call came while the script was off', async () => {
+    const { mode, code } = FORMS.stray
+    rig.costMs = 20
+    await run(mode, code)
+    await pause(300)
+    expect(rig.engines[0].global.isClosed()).toBe(false)
+    rig.clock.ms += 5 * MIN
+    rig.costMs = 0
+    expect((await run(mode, code)).res).toBe(1)
+    expect(rig.engines.length).toBe(2)
+    expect(rig.engines[0].global.isClosed()).toBe(true)
+    await pause(100)
+  })
+
+  test('P2 an engine that did not trip is kept through the wait with its globals', async () => {
+    rig.costMs = 20
+    expect((await run('output', TWO)).res).toBe(1)
+    await run('input', TWO)
+    expect((await run('output', TWO)).res).toBeUndefined()
+    expect(rig.engines[0].global.isClosed()).toBe(false)
+    rig.clock.ms += 5 * MIN
+    expect((await run('output', TWO)).res).toBe(2)
+    expect(rig.engines.length).toBe(2)
+  })
+
+  test('P3 Run again allows the next call at once', async () => {
+    rig.costMs = 20
+    await run('input', TWO)
+    await pause(0)
+    await runAgain()
+    expect(toastMod.toastHost.visible.map((toast) => [toast.kind, toast.text])).toEqual([['success', RUN_AGAIN_DONE]])
+    rig.costMs = 0
+    expect((await run('input', TWO)).res).toBe('in')
+  })
+
+  test.each(['the wait', 'Run again'])('P4 after %s and a successful call the next stop waits 10 minutes', async (way) => {
+    rig.costMs = 20
+    await run('input', TWO)
+    await pause(0)
+    if (way === 'the wait') {
+      rig.clock.ms += 5 * MIN
+    } else {
+      await runAgain()
+    }
+    expect((await run('output', TWO)).res).toBe(1)
+    await run('input', TWO)
+    await pause(0)
+    expect(waitLines()).toEqual([waitLine(5), waitLine(10)])
+    expect(liveNotices().length).toBe(1)
+  })
+
+  test('P5 a call that found the script off at entry is skipped even if the wait ends before its turn (compatibility guard)', async () => {
+    const stoppedAt = await stopWithIdleRelease(TWO)
+    rig.clock.ms = stoppedAt + 5 * MIN - 1
+    const call = run('input', TWO)
+    rig.clock.ms = stoppedAt + 5 * MIN + 1
+    expect((await call).res).toBeUndefined()
+    expect(rig.factories).toBe(1)
+  })
+
+  const BOTH = "function onInput(id) return 'ok' end function onOutput(id) return 'ok' end"
+
+  test('P6 a chunk stopped mid-way is never committed, and the allowed script runs on a new engine', async () => {
+    const code = gated(BOTH, 'P6')
+    const suspended = run('output', code)
+    await until(() => rig.gates.length === 1)
+    const first = run('input', code)
+    await until(() => rig.gates.length === 2)
+    rig.onCross = () => rig.gates[0].resolve('loop')
+    rig.gates[1].resolve('loop')
+    expect((await first).res).toBeUndefined()
+    expect((await suspended).res).toBeUndefined()
+    await pause(0)
+    await runAgain()
+    let settled = false
+    const again = run('output', code).finally(() => { settled = true })
+    await until(() => settled || rig.gates.length === 3)
+    expect(settled).toBe(false)
+    rig.gates[2].resolve('fine')
+    expect((await again).res).toBe('ok')
+    expect(rig.engines.length).toBe(3)
+    expect(rig.closedCalls).toEqual({ resumes: 0, removes: 0 })
+    expect(unhandled).toEqual([])
+  })
+
+  test('P7 a call suspended in its chunk runs normally when Run again is pressed before it resumes', async () => {
+    const code = gated(BOTH, 'P7')
+    const suspended = run('output', code)
+    await until(() => rig.gates.length === 1)
+    const first = run('input', code)
+    await until(() => rig.gates.length === 2)
+    rig.gates[1].resolve('loop')
+    await first
+    await pause(0)
+    await runAgain()
+    rig.gates[0].resolve('fine')
+    expect((await suspended).res).toBe('ok')
+    expect(rig.closedCalls).toEqual({ resumes: 0, removes: 0 })
+  })
+
+  test('P8 a call held in createEngine runs normally when Run again is pressed before it resumes', async () => {
+    const code = `${RW} ${BOTH} -- P8`
+    let open: () => void = () => undefined
+    rig.createGate = new Promise<void>((res) => { open = res })
+    const held = run('output', code)
+    await until(() => rig.createGateReached === 1)
+    await run('input', code)
+    await pause(0)
+    await runAgain()
+    rig.costMs = 0
+    open()
+    expect((await held).res).toBe('ok')
+  })
+
+  test.each(['chunk', 'handler'])('P9 a still-stuck %s used by many modes and rows at once costs one trip and one notice', async (form) => {
+    const code = form === 'chunk'
+      ? `${RW} listenEdit('editDisplay', function(id, v) return v .. 'E' end) -- P9 chunk`
+      : `local function f() ${RW} end function onInput(id) f() end function onOutput(id) f() end function onStart(id) f() end
+        listenEdit('editDisplay', function(id, v) f() return v .. 'E' end) -- P9 handler`
+    await run('input', code)
+    await pause(0)
+    rig.clock.ms += 5 * MIN
+    const calls = parserCalls()
+    await Promise.all([
+      run('input', code),
+      run('output', code),
+      run('start', code),
+      ...[1, 2, 3, 4].map((row) => run('editDisplay', code, { data: `d${row}` })),
+    ])
+    await pause(0)
+    expect(parserCalls() - calls).toBeGreaterThan(0)
+    expect(parserCalls() - calls).toBeLessThan(ONE_TRIP_CALLS)
+    expect(waitLines()).toEqual([waitLine(5), waitLine(10)])
+  })
+
+  test('P10 a second engine that trips while the script is off posts no notice and does not lengthen the next wait', async () => {
+    const code = `function onOutput(id) sleep(id, 200):next(function() ${RW} end):catch(function() end) return 'ok' end
+      function onInput(id) ${RW} end -- P10`
+    await run('output', code)
+    await run('input', code)
+    const calls = parserCalls()
+    await pause(600)
+    expect(parserCalls()).toBeGreaterThan(calls)
+    rig.clock.ms += 5 * MIN
+    rig.costMs = 20
+    const beforeNextStop = parserCalls()
+    await run('input', code)
+    await pause(0)
+    expect(parserCalls()).toBeGreaterThan(beforeNextStop)
+    expect(waitLines()).toEqual([waitLine(5), waitLine(10)])
+    expect(unhandled).toEqual([])
+  })
+
+  test('P11 a handler that loops after the script was allowed again is a new stop with a 10 minute wait', async () => {
+    const code = `onOutput = async(function(id) local h = __rigGate():await() ${RW} return h end) function onInput(id) ${RW} end -- P11`
+    const suspended = run('output', code)
+    await until(() => rig.gates.length === 1)
+    rig.costMs = 20
+    await run('input', code)
+    await pause(0)
+    await runAgain()
+    rig.gates[0].resolve('x')
+    expect((await suspended).res).toBeUndefined()
+    await pause(0)
+    expect(waitLines()).toEqual([waitLine(5), waitLine(10)])
+  })
+
+  test('P12 a script stopped before an idle release runs on a new factory after its wait', async () => {
+    await stopWithIdleRelease(TWO)
+    rig.clock.ms += 5 * MIN
+    rig.costMs = 0
+    expect((await run('input', TWO)).res).toBe('in')
+    expect(rig.factories).toBe(2)
+  })
+})
+
+describe('the stop notice and its button', () => {
+  test('N1 the notice says who, how long and how to run again, and stays 20 seconds', async () => {
+    rig.costMs = 20
+    await run('input', TWO)
+    await pause(0)
+    expect(postUndo.mock.calls.map((call) => call[0])).toEqual([expect.objectContaining({
+      text: language.luaTriggerStopped('Alice'),
+      sub: waitLine(5),
+      actionLabel: 'Run again',
+      durationMs: 20000,
+    })])
+    expect(alertToast).not.toHaveBeenCalled()
+  })
+
+  test('N2 a new stop replaces the still visible notice of that script', async () => {
+    rig.costMs = 20
+    await run('input', TWO)
+    await pause(0)
+    rig.clock.ms += 5 * MIN
+    await run('input', TWO)
+    await pause(0)
+    expect(liveNotices().map((toast) => toast.sub)).toEqual([waitLine(10)])
+  })
+
+  test('N3 a button pressed after the wait ended says the same and leaves the stop count', async () => {
+    rig.costMs = 20
+    await run('input', TWO)
+    await pause(0)
+    rig.clock.ms += 5 * MIN
+    await runAgain()
+    expect(toastMod.toastHost.visible.map((toast) => toast.text)).toEqual([RUN_AGAIN_DONE])
+    rig.costMs = 0
+    expect((await run('input', TWO)).res).toBe('in')
+    rig.costMs = 20
+    await run('input', TWO)
+    await pause(0)
+    expect(waitLines()).toEqual([waitLine(5), waitLine(10)])
+  })
+
+  test('N4 two stopped scripts have two notices and each button allows only its own', async () => {
+    rig.costMs = 20
+    await run('input', `${TWO} -- N4 a`)
+    await run('input', `${TWO} -- N4 b`)
+    await pause(0)
+    expect(liveNotices().length).toBe(2)
+    await runAgain(0)
+    rig.costMs = 0
+    expect((await run('input', `${TWO} -- N4 a`)).res).toBe('in')
+    expect((await run('input', `${TWO} -- N4 b`)).res).toBeUndefined()
   })
 })

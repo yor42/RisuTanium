@@ -35,6 +35,8 @@ import { MEASURE } from "./memory/measureFlag";
 import { noteLuaCall } from "./chatPhaseRing";
 import { noteEditDisplayCall, noteEditDisplayPass, type EditDisplaySink } from "./editDisplayMeasure";
 import { installLuaTimeCap, runLuaChunk, settleLuaCall, type LuaTimeCap } from "./luaTimeCap";
+import { createLuaStops } from "./luaStops";
+import { dismissUndo, postUndoToast } from "../toast/toastHost.svelte";
 import { language } from "../../lang";
 import { captureAddedAccessors, restoreAccessors, type AccessorRecord } from "./luaWasmGlobals";
 let luaFactory:LuaFactory | undefined
@@ -207,11 +209,12 @@ export const LUA_IDLE_RELEASE_MS = 5 * 60 * 1000
 // Lua calls between the first statement of the Lua path of `runScripted` and its outermost `finally`. A release
 // proceeds only at 0.
 let luaCallsInFlight = 0
-// The exact text of every Lua script whose time cap tripped (chunk, handler, edit listener or a stray continuation),
-// written synchronously at the trip by the cap's `onTripSync`. No later call of a recorded script runs it: its calls return
-// what a script without the handler returns. It lives for the module, keyed by the exact text only (no mode, character
-// or chat), and nothing clears it, not an idle release, an eviction or a close; an edited text is a new script.
-const trippedCodes = new Set<string>()
+// Every Lua script the time cap stopped (chunk, handler, edit listener or a stray continuation), recorded
+// synchronously at the trip by the cap's `onTripSync`. While a script is off, no call of it runs: its calls return what
+// a script without the handler returns. Keyed by the exact text only (no mode, character or chat), so an edited text is
+// a new script, and an idle release, an eviction or a close leaves the record.
+const luaStops = createLuaStops()
+const LUA_STOP_NOTICE_MS = 20000
 let luaIdleTimer: ReturnType<typeof setTimeout> | undefined
 // Set when a tick held because the selected chat uses Lua; the next tick that finds no Lua chat then re-arms once
 // (a grace tick) instead of releasing, so a short visit to another chat does not drop the globals. A release clears it.
@@ -256,8 +259,10 @@ export async function runScripted(code:string, arg:{
         luaCallsInFlight++
     }
     try {
-    // A recorded script needs no factory, so a skipped call never builds one.
-    if(type === 'lua' && !trippedCodes.has(code)){
+    // A script that is off needs no factory, so a call skipped here never builds one. It stays skipped even if the
+    // wait ends before its turn under the mode mutex.
+    const stoppedAtEntry = type === 'lua' && luaStops.isStopped(code)
+    if(type === 'lua' && !stoppedAtEntry){
         await ensureLuaFactory()
     }
     const modeRecord = getOrCreateModeRecord(mode);
@@ -267,10 +272,11 @@ export async function runScripted(code:string, arg:{
         if(arg.signal?.aborted){
             return { stopSending: false, chat, res: undefined }
         }
-        // A script whose cap tripped, in any mode, is skipped before any state is looked up, so the skip inserts
-        // no state and evicts no other engine. This mode's own state of it is closed here, under the mode's mutex.
-        if(type === 'lua' && trippedCodes.has(code)){
-            forgetLuaState(modeRecord, code)
+        // A script that is off, in any mode, is skipped before any state is resolved, so the skip inserts no state
+        // and evicts no other engine. This mode's own state of it is closed here, under the mode's mutex, only if its
+        // own cap tripped: an untripped engine keeps its globals.
+        if(type === 'lua' && (stoppedAtEntry || luaStops.isStopped(code))){
+            forgetTrippedLuaState(modeRecord, code)
             return backedOffResult(mode, data, chat, arg.origin, arg.measureSink)
         }
         const ScriptingEngineState = resolveEngineState(modeRecord, type, code, arg.liveScripts)
@@ -309,24 +315,23 @@ export async function runScripted(code:string, arg:{
                     throw new Error('The Lua factory is not ready')
                 }
                 ScriptingEngineState.engine = await factory.createEngine({injectObjects: true, enableProxy: false})
-                // A trip of another engine of this script during the build records it: this engine never runs.
-                if(trippedCodes.has(code)){
+                // A script stopped by another engine's trip during the build never runs on this engine.
+                if(luaStops.isStopped(code)){
                     forgetLuaState(modeRecord, code)
                     return backedOffResult(mode, data, chat, arg.origin, arg.measureSink)
                 }
                 const luaEngine = ScriptingEngineState.engine
                 // The notice names the character whose run built this engine, fixed now rather than read at trip time.
                 const builderName = char.type === 'simple' ? '' : char.name
-                // Only the trip that records the script posts the notice: one notice per script for the app run.
-                let recordedByThisTrip = false
+                // Only the trip that records a stop posts a notice: a trip while the script is off records nothing.
+                let waitMinutes: number | null = null
                 ScriptingEngineState.cap = installLuaTimeCap(luaEngine, {
                     onTripSync: () => {
-                        recordedByThisTrip = !trippedCodes.has(code)
-                        trippedCodes.add(code)
+                        waitMinutes = luaStops.recordStop(code)
                     },
                     onTrip: () => {
-                        if(recordedByThisTrip){
-                            alertToast(language.luaTriggerStopped(builderName))
+                        if(waitMinutes !== null){
+                            postLuaStopNotice(code, builderName, waitMinutes)
                         }
                     },
                 })
@@ -1416,15 +1421,15 @@ export async function runScripted(code:string, arg:{
                 const chunkEngine = ScriptingEngineState.engine
                 const chunkCap = ScriptingEngineState.cap
                 if(chunkEngine){
-                    // Set when another engine's trip recorded this script while the chunk was suspended: the chunk
-                    // stops at its next resume, which is a skip and not an error.
+                    // Set when this script is off at a resume of its suspended chunk: the chunk stops there, which is a
+                    // skip and not an error, and is never committed.
                     let backedOffMidChunk = false
                     try {
                         await settleLuaCall(chunkCap, () => runLuaChunk(chunkEngine, luaCodeWrapper(code), () => {
                             if(chunkCap?.tripped){
                                 return true
                             }
-                            if(trippedCodes.has(code)){
+                            if(luaStops.isStopped(code)){
                                 backedOffMidChunk = true
                                 return true
                             }
@@ -1463,9 +1468,9 @@ export async function runScripted(code:string, arg:{
         if(arg.signal?.aborted){
             return { stopSending: false, chat, res: undefined }
         }
-        // A trip of another engine of this script while this chunk finished records it: no handler is called.
+        // A script stopped while this chunk finished calls no handler, and neither does an engine whose own cap tripped.
         // Nothing awaits between this check and the handler call.
-        if(ScriptingEngineState.type === 'lua' && trippedCodes.has(code)){
+        if(ScriptingEngineState.type === 'lua' && (luaStops.isStopped(code) || ScriptingEngineState.cap?.tripped)){
             forgetLuaState(modeRecord, code)
             return backedOffResult(mode, data, chat, arg.origin, arg.measureSink)
         }
@@ -1820,7 +1825,7 @@ if(MEASURE){
 }
 
 /**
- * Closes and removes this mode's state of a recorded script, if it has one. Called only under the mode's mutex.
+ * Closes and removes this mode's state of a script, if it has one. Called only under the mode's mutex.
  * It looks the state up without refreshing its recency and touches no other state.
  */
 function forgetLuaState(record: ScriptingModeRecord, code: string) {
@@ -1832,12 +1837,43 @@ function forgetLuaState(record: ScriptingModeRecord, code: string) {
     }
 }
 
+/** `forgetLuaState`, only for a state whose own cap tripped; the same lookup, so no recency change. */
+function forgetTrippedLuaState(record: ScriptingModeRecord, code: string) {
+    const state = record.engines.get('lua')?.get(code)
+    if (state?.type === 'lua' && state.cap?.tripped) {
+        forgetLuaState(record, code)
+    }
+}
+
+/**
+ * The notice of one recorded stop. The action id carries the exact text, so a new stop of a script replaces its older
+ * notice, whose button could otherwise end the new wait, and no other script's notice.
+ */
+function postLuaStopNotice(code: string, builderName: string, waitMinutes: number) {
+    const actionId = `lua-stop:${code}`
+    dismissUndo(actionId)
+    postUndoToast({
+        text: language.luaTriggerStopped(builderName),
+        sub: language.luaTriggerStoppedWait(waitMinutes),
+        actionLabel: language.luaTriggerRunAgain,
+        durationMs: LUA_STOP_NOTICE_MS,
+        action: {
+            id: actionId,
+            failedText: language.luaTriggerRunAgainFailed,
+            run: () => {
+                luaStops.allow(code)
+                return { ok: true, text: language.luaTriggerRunAgainDone }
+            },
+        },
+    })
+}
+
 function isEditMode(mode: string): boolean {
     return mode === 'editRequest' || mode === 'editDisplay' || mode === 'editInput' || mode === 'editOutput'
 }
 
 /**
- * What a call of a recorded script returns: the same as a script without the handler. An edit mode returns the
+ * What a skipped call of a stopped script returns: the same as a script without the handler. An edit mode returns the
  * defaulted input unchanged, every other mode returns no result, and nothing sets the stop flag.
  */
 function backedOffResult(mode: string, data: string|OpenAIChat[], chat: Chat, origin: Origin|undefined, measureSink: EditDisplaySink|undefined) {

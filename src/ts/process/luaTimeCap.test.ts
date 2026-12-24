@@ -44,7 +44,7 @@ function async(callback)
 end
 `
 
-// 60000 calls of 0.1 ms is 6000 ms of counted time: past the budget, in a bounded loop.
+// 60000 calls of 0.2 ms is 12000 ms of counted time: past the budget, in a bounded loop.
 const RW = 'function() for i = 1, 60000 do cbs("t") end end'
 
 let factory: LuaFactory
@@ -81,9 +81,9 @@ async function build(): Promise<Built> {
   const onTrip = vi.fn()
   const marks: string[] = []
   const cap = installLuaTimeCap(engine, { onTrip })
-  // Each call costs 0.1 ms of the fake clock; `jump` moves the clock by 600 s after the current task.
+  // Each call costs 0.2 ms of the fake clock; `jump` moves the clock by 600 s after the current task.
   engine.global.set('cbs', (what?: string) => {
-    clockMs += 0.1
+    clockMs += 0.2
     if (what === 'jump') {
       setTimeout(() => { clockMs += 600000 }, 0)
     }
@@ -193,7 +193,7 @@ describe('trip detection', () => {
     await expect(settleLuaCall(cap, () => func('id'))).rejects.toThrow(LUA_STOP_MESSAGE)
     // The first pcall ends within one hook interval past the budget; the nine later ones add almost nothing.
     // Without the count-1 re-arm each of them would run a further hook interval before it raised.
-    expect(clockMs).toBeLessThan(LUA_CALL_BUDGET_MS + 60)
+    expect(clockMs).toBeLessThan(LUA_CALL_BUDGET_MS + 120)
     discard({ engine, cap, onTrip: vi.fn(), marks: [] })
   })
 
@@ -291,7 +291,7 @@ describe('lifecycle', () => {
     const onTrip = vi.fn()
     const onTripSync = vi.fn(() => { order.push('sync'); microtaskRanAtTrip = microtaskRan })
     const cap = installLuaTimeCap(engine, { onTrip, onTripSync })
-    engine.global.set('cbs', () => { clockMs += 0.1 })
+    engine.global.set('cbs', () => { clockMs += 0.2 })
     cap.tripSignal.catch(() => order.push('signal'))
     cap.armRun(() => { order.push('slot') })
     await engine.doString(`function onInput(id) local f = ${RW} f() end`)
@@ -316,7 +316,7 @@ describe('lifecycle', () => {
     const engine = await factory.createEngine({ injectObjects: true, enableProxy: false })
     const onTripSync = vi.fn()
     const cap = installLuaTimeCap(engine, { onTrip: vi.fn(), onTripSync })
-    engine.global.set('cbs', () => { clockMs += 0.1 })
+    engine.global.set('cbs', () => { clockMs += 0.2 })
     await engine.doString(`function onInput(id) local f = ${RW} f() end`)
     const func = engine.global.get('onInput')
     await expect(settleLuaCall(cap, () => func('id'))).rejects.toThrow(LUA_STOP_MESSAGE)
@@ -325,7 +325,7 @@ describe('lifecycle', () => {
   })
 
   test('the budget is the plan value', () => {
-    expect(LUA_CALL_BUDGET_MS).toBe(5000)
+    expect(LUA_CALL_BUDGET_MS).toBe(10000)
   })
 })
 

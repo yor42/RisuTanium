@@ -9,7 +9,7 @@ export const LUA_YIELD = 1
  * The longest one synchronous stretch of trigger Lua may run on the main thread. A stretch ends at
  * every task boundary, so time spent waiting on an await never counts.
  */
-export const LUA_CALL_BUDGET_MS = 5000
+export const LUA_CALL_BUDGET_MS = 10000
 
 /** The text of the error a stopped script raises inside Lua and the run rejects with. */
 export const LUA_STOP_MESSAGE = 'trigger script stopped: ran too long'
