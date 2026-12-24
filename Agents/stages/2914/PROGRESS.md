@@ -46,11 +46,26 @@ Session `rel014rows`, branch `claude/rel014rows`, MC block 16280 to 16289. Raw e
 - Phone 2, memory and cache: ChroMemory with embeddings used in Synthetic 46 / Chat 1 (`p2d`); the page's `hypaVector` store was created by the app (Playground > Embedding) and then filled over CDP to 22802 entries, about 846 MB used (`p2e`). On 0.1.3 the count is unchanged after a restart and home shows about 4 s after the start. Copy `p2e\state2`, consistent; against `p2c\state1b` the first differences read are the memory settings and Synthetic 46, which that run changed.
 - Phone 1, main profile: C1 to C13 done (`p1c\result.md`); that runner reached its turn limit with the restore-point list open (11 times plus Cancel, on one screen, `c8-list3.png`), nothing picked.
 
-## Running
+- Phone 1, main profile: MADE (`p1d\result.md`; copy `p1d\state1`, consistent, 0 missing units; `state2` after the exports shows 0 differences). 1981 asset files: all 1979 fixture images with the same content hashes as on phone 2, plus the skill and the theme pack; one inlay image; consent files; ChroMemory vectors; 3 Iris histories; 15 `risuStudio` and 4 `risuPresetKeep` records. Language is Korean. The app is force-stopped.
+- Phone 1 disclosures: one stray tap added an empty first message to Synthetic 49, deleted at once; one tap (exit 99) and one pull (exit 97) were refused by the guard, sent nothing and were redone once.
 
-- `rel014rows-p1d`: the rest of the main profile (rename, lorebook entry, Korean, state copy, the four exports) on phone 1 (`p1d\steps.md`, `p1d\result.md`).
+## Exports of row 2 (`p1d\exports\`, sha256 equal on phone and PC)
+
+| File | Bytes | sha256 | Check on the PC |
+|---|---|---|---|
+| `local-20261225 (1).bin` | 293440643 | `9c075d33f74f1651f294bbdc70bb37593a1880db3bb387b2640c91782d646acd` | against the fixture: 1979 of 1979 assets equal, 52 characters and 97 chats all found, 3 and 4 changed (the edited ones), 8 of 8 modules equal |
+| `local-20261225.rtb` (full) | 289880221 | `72fa0d04658dca55b45baf93869303cc8442a10c44499a8cc5a6e04a05c2d3b5` | archive CRCs good, 1981 assets, 2 inlay files |
+| `local-20261225.rtb (1)` (password `pw2914`) | 289884821 | `f8baa6c63e627e6b5acfed35e9a1212b5f26e62ddd9acbfcb9abaab2632ababa` | sealed header `RTBX`; content not opened on the PC |
+| `settings-20261225.rtb` | 6414 | `558d73cac49dbcc164394ac84e7168a4082b1ef991a62144cbcde2bb39d0137c` | archive CRCs good, settings only |
+
+The `.bin` warning named what it leaves out before it started (text in `p1d\result.md`). The password file was saved with the suffix after the extension (`.rtb (1)`): the name comes from the phone's save screen because the plain name was taken. Row 15 will show whether the app accepts it.
+
+## State at the end of stage 1
+
+No run is open. Both phones hold published 0.1.3 with data, app force-stopped, Wi-Fi off, leases held.
 
 ## Next
 
-1. Judge phone 1's profile, check the exports on the PC.
-2. Stop, message nobody, wait for lane A.
+1. Wait for lane A's message that the private v0.1.4 draft exists and passed its own checks. Message nobody before that.
+2. Keep the heartbeat running (restart `lease\renew.mjs` when it ends).
+3. When the message comes: start the mock servers from the session, make the cut-off reply of row 12 on phone 2, take a fresh state copy on both phones, then install.
