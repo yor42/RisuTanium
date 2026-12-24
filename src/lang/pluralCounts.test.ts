@@ -42,7 +42,7 @@ const cases: Case[] = [
     { name: 'hypaV3Modal.importFromLorebookDone', call: (l, n) => l.hypaV3Modal.importFromLorebookDone(n), one: 'Added 1 summary.', five: 'Added 5 summaries.' },
     { name: 'scheduledRuns.runsChangedNotice', call: (l, n) => l.scheduledRuns.runsChangedNotice(n), one: 'A scheduled run changed files', five: '5 scheduled runs changed files', oneWord: true },
     { name: 'scheduledRuns.runsNotListed', call: (l, n) => l.scheduledRuns.runsNotListed(n), one: '1 more run changed files.', five: '5 more runs changed files.' },
-    { name: 'scheduledRuns.runsChangedAnnounce', call: (l, n) => l.scheduledRuns.runsChangedAnnounce(n), one: 'A scheduled run changed files. Closing this ends Undo for that run.', five: '5 scheduled runs changed files. Closing this ends Undo for those runs.', oneWord: true },
+    { name: 'scheduledRuns.runsChangedAnnounce', call: (l, n) => l.scheduledRuns.runsChangedAnnounce(n), one: "A scheduled run changed files. You can also undo this later in the assistant's settings, under Recent folder changes.", five: "5 scheduled runs changed files. You can also undo these later in each assistant's settings, under Recent folder changes.", oneWord: true },
     { name: 'utility.memory.summaryNotes', call: (l, n) => l.utility.memory.summaryNotes(n), one: '1 note', five: '5 notes', zeroWord: true },
     { name: 'utility.memory.notesUnreadable', call: (l, n) => l.utility.memory.notesUnreadable(n), one: '1 note was saved by a newer version of the app and isn\'t shown.', five: '5 notes were saved by a newer version of the app and aren\'t shown.' },
     { name: 'utility.memory.clearCount', call: (l, n) => l.utility.memory.clearCount(n), one: '1 note will be deleted permanently.', five: '5 notes will be deleted permanently.' },
@@ -89,6 +89,20 @@ describe('every locale renders the count', () => {
             }
         })
     }
+})
+
+// The notice names the settings section by its heading, so a renamed heading must not strand it.
+describe('the scheduled-run notice names the Recent folder changes heading', () => {
+    const all: Array<[string, Lang]> = [['en', languageEnglish], ...locales]
+    test.each(all)('%s', (_code, lang) => {
+        const heading = lang.utility.workspaces.folderRecentChanges
+        for (const n of [1, 5]) {
+            const ends = lang.scheduledRuns.runsChangedEnds(n)
+            expect(ends).toContain(heading)
+            expect(lang.scheduledRuns.runsNotListed(n)).toContain(heading)
+            expect(lang.scheduledRuns.runsChangedAnnounce(n)).toContain(ends)
+        }
+    })
 })
 
 describe('German and Spanish singular forms', () => {

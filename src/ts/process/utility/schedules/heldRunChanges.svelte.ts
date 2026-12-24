@@ -4,9 +4,10 @@ import { toastHost, type TaskToastContent, type ToastId } from 'src/ts/toast/toa
 /**
  * The failed scheduled runs that changed files and can still be undone, held for one notice that stays (MC-15723). The notice is
  * a single task toast: it never queues, evicts or is evicted by a plain toast, whatever number of runs it lists. Its Review
- * action opens the dialog that lists each run with its own Undo; closing the notice ends Undo for every run it lists. A run is
- * listed at the moment it is reported, so a hidden page holds nothing. This module imports the language table and the toast host
- * only: no platform, undo engine or component, so the Node-run report module can load it without reaching them.
+ * action opens the dialog that lists each run with its own Undo. Closing the notice empties this list only: each run stays
+ * undoable in its assistant's Recent folder changes until the journal evicts it. A run is listed at the moment it is reported,
+ * so a hidden page holds nothing. This module imports the language table and the toast host only: no platform, undo engine or
+ * component, so the Node-run report module can load it without reaching them.
  */
 
 /** The most runs the notice lists; each listed run costs one journal read when the dialog opens. */
@@ -47,7 +48,7 @@ function clearAll(): void {
     taskId = null
 }
 
-/** Posts the one entry, or updates it in place; every count change is announced with the consequence of closing. */
+/** Posts the one entry, or updates it in place; every count change is announced with where else to undo. */
 function sync(): void {
     const content = contentFor(heldRuns.runs.length + heldRuns.unlisted)
     const announce = { text: language.scheduledRuns.runsChangedAnnounce(heldRuns.runs.length + heldRuns.unlisted) }

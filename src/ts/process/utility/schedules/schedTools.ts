@@ -46,6 +46,8 @@ export type ToolsMember = {
     end?: 'day-tokens'
 }
 
+const SCHED_RUN_PREFIX = 'sched-'
+
 /**
  * The journal and audit run id of a scheduled run: a pure function of the occurrence (never of the attempt, since a run that
  * dispatched a call is never retried), 42 characters, never the 6-hex id of an attended run. The page derives the same id from the
@@ -53,7 +55,12 @@ export type ToolsMember = {
  */
 export function schedRunId(id: string, slot: string, slotAt: number): string {
     // Attempts count from 1, so attempt 0 never equals a record key.
-    return `sched-${schedRecordKey(id, slot, slotAt, 0)}`
+    return `${SCHED_RUN_PREFIX}${schedRecordKey(id, slot, slotAt, 0)}`
+}
+
+/** Whether a journal run id names a scheduled run; an attended run's id and an Undo's never do. */
+export function isSchedRunId(run: string): boolean {
+    return run.startsWith(SCHED_RUN_PREFIX)
 }
 
 /** A model-chosen tool name as a report shows it: bidi controls escaped, C0 controls dropped, at most `TOOL_NAME_MAX` code points. */
