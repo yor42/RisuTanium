@@ -14,7 +14,7 @@ The current-state paragraphs and governance follow-ups replaced on 2026-12-24 ar
 
 All statements below were observed on 2026-12-24 from the worktree `claude/recfold4` after `git fetch origin main` and `git fetch upstream`. Each names its command; a fresh read supersedes it.
 
-- **Main:** `origin/main` is at `d1ca486d7`, the merge of #2867 (`git log --oneline -1 origin/main`). The `CI` push run for that commit was still pending when read (`gh run list --workflow ci.yml --branch main`), so its result is UNKNOWN. The one open pull request is #2799, a Dependabot bump of `postcss-selector-parser` (`gh pr list --state open`). 64 issues are open (`gh issue list --state open --limit 200`).
+- **Main:** `origin/main` is at `d1ca486d7`, the merge of #2867 (`git log --oneline -1 origin/main`). The `CI` push run for that commit was still pending when read (`gh run list --workflow ci.yml --branch main`), so its result is UNKNOWN. Two pull requests are open: #2871 (`claude/nodeundo`, #2823) and #2799, a Dependabot bump of `postcss-selector-parser` (`gh pr list --state open`). 64 issues are open (`gh issue list --state open --limit 200`).
 
 - **Public releases:** v0.1.1 (published 2026-12-16T12:19:48Z), v0.1.2 (2026-12-16T23:53:15Z) and v0.1.3 (2026-12-17T13:59:18Z, marked Latest) (`gh release list`). v0.1.3 is not a draft or prerelease and targets `e69ebe03e` (`gh release view v0.1.3`). No later release exists. `package.json` and `src-tauri/tauri.conf.json` still read `0.1.3` (`grep`), and `v0.1.3..origin/main` is 1,221 commits (`git rev-list --count`). The fork has a real user base and card-facing parity ranks high (MC-15970, MC-15971). Installed Android data carries forward (MC-350).
 
@@ -22,13 +22,13 @@ All statements below were observed on 2026-12-24 from the worktree `claude/recfo
 
 - **Open work towards v0.1.4** (`gh issue list --state open` for the issues; `git rev-list --count origin/main..upstream/main` for upstream):
   - Upstream is 7 commits ahead, at `c5c6aa550`. Triage #2863 (#2870, [TRIAGE](stages/2863/TRIAGE.md)) filed two ports: #2868 (bounded multi-pass CBS, which gates v0.1.4; MC-16020, MC-16021) and #2869 (live refresh behind an HTML onboarding; MC-16022). The `git merge -s ours` PR follows both and moves the version suffix to `up2026.12.241`; the suffix on main is still `up2026.10.295` (`version.json`, `appSubVer`).
-  - #2845 (Lua time cap, parity S1), #2862 (GPL text and source mirror; deferred by MC-16010) and #2857 (delete the dormant RapidCBS tree) are open.
+  - #2845 (Lua time cap, parity S1), #2862 (GPL text and source mirror; deferred by MC-16010) and #2857 (delete the dormant RapidCBS tree) are open. The lane A event log (untracked, not a primary source; read 2026-12-24) records later maintainer answers of that day: #2845 goes into v0.1.4; #2862 goes ahead (licence text in every build, the 0.3.2 source attached to each release); #2857 is to delete the tree, held until the #2868 port and #2862 merge. No MC entry for these was found on main.
   - Device and PC rows are open in #2816 (RapidCBS) and #2855 (sync pull commit).
-  - The v0.1.4 release itself has not been proposed or published.
+  - The v0.1.4 release itself has not been published, and the handoff says its approval is the maintainer's. No proposal for it is recorded on main.
 
 - **Other open work** (same read): sync folder #2585 to #2588 and follow-ups #2798, #2806; Node assistant and scheduled runs (for example #2823, #2679, #2611 to #2613, #2715, #2824); Iris v2 (#2377 tracker, #2385, #2461, #2650, #2786, #2832); Hybrid (#2150 campaign, #2192, #2194, #2373); onboarding follow-ups #2850, #2864; follow-up #2865.
 
-- **Sessions in flight:** `git worktree list` shows worktrees `cbspass`, `gpl2862`, `luacap`, `nodeundo`, `onblive`, `onbundo`, `rcbsrows` and `sync5`, none with an open PR. The lane A event log (untracked, read 2026-12-24) maps them to #2868, #2862, #2845, #2823, #2869, #2850, #2816 and #2585. Whether each session is live is UNKNOWN.
+- **Sessions in flight:** `git worktree list` shows worktrees `cbspass`, `gpl2862`, `luacap`, `nodeundo`, `onblive`, `onbundo`, `rcbsrows` and `sync5`; of these only `nodeundo` had an open PR (#2871). The lane A event log (untracked, read 2026-12-24) maps them to #2868, #2862, #2845, #2823, #2869, #2850, #2816 and #2585. Whether each session is live is UNKNOWN.
 
 - **CI:** unit tests run in six shards split by recorded duration, with `util/checkShards.mjs` checking coverage (`.github/workflows/ci.yml`; #2867, #2838).
 
@@ -48,4 +48,4 @@ All statements below were observed on 2026-12-24 from the worktree `claude/recfo
 
 ## Open governance follow-ups
 
-- Whether the MC-2747 bulk close of old administrative closeouts (MC-2780) has run is UNKNOWN.
+- None carried. The MC-2747 bulk close of old administrative closeouts (MC-2780) ran on 2026-11-20 (#405, commit `a14fb9008`).
