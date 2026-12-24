@@ -222,3 +222,58 @@ describe('what a redraw of the first message leaves alone', () => {
         expect(owner().chats[0].fmIndex).toBe(0)
     })
 })
+
+// jsdom has no layout, so these hold the order the scroll position depends on: a browser can lay out the page while it removes a
+// focused node, so focus has to leave the body before the first old node does.
+describe('focus on the tapped card button when its message redraws', () => {
+    const card = cards[0][1]
+    const controlOf = (idx: number) => rowOf(idx)!.querySelector<HTMLElement | SVGElement>('[risu-trigger]')!
+    /** Focuses the button as a tap does, clicks it and returns, per focus loss, whether the old body was still whole and alone. */
+    async function lossesOf(idx: number): Promise<boolean[]> {
+        const control = controlOf(idx)
+        const body = control.closest<HTMLElement>('.chattext')!
+        const nodes = [...body.childNodes]
+        const losses: boolean[] = []
+        control.addEventListener('blur', () => losses.push(body.isConnected && target.querySelectorAll('[risu-trigger]').length === 1 && nodes.every((node) => node.parentNode === body)))
+        control.focus()
+        expect(document.activeElement).toBe(control)
+        control.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+        await shows(idx, TWO)
+        return losses
+    }
+    test('R new screen, first message: focus leaves while the old markup is whole', async () => {
+        await open('new', card)
+        expect(await lossesOf(-1)).toEqual([true])
+    })
+    test('R new screen, ordinary message: focus leaves while the old markup is whole', async () => {
+        await open('new', { ...card, firstMessage: 'hi' }, ['[UI]'])
+        await shows(0, ONE)
+        expect(await lossesOf(0)).toEqual([true])
+    })
+    test('R an SVG card control: focus leaves while the old markup is whole', async () => {
+        await open('new', { ...viaRegex('<svg><g tabindex="0" risu-trigger="go"><rect width="40" height="40"></rect></g></svg>'), triggerscript: [manual] })
+        expect(controlOf(-1)).not.toBeInstanceOf(HTMLElement)
+        expect(await lossesOf(-1)).toEqual([true])
+    })
+    test('R classic screen: focus leaves before the new body is mounted beside the old one', async () => {
+        await open('classic', card)
+        expect(await lossesOf(-1)).toEqual([true])
+    })
+    test('G a redraw that changes no markup keeps the focus on the button', async () => {
+        await open('new', card)
+        const control = controlOf(-1)
+        control.focus()
+        redrawGuiSoft()
+        await settle()
+        expect(document.activeElement).toBe(control)
+    })
+    test('G focus outside the message body stays where it is', async () => {
+        await open('new', card)
+        const field = document.createElement('textarea')
+        target.appendChild(field)
+        field.focus()
+        press(-1)
+        await shows(-1, TWO)
+        expect(document.activeElement).toBe(field)
+    })
+})
