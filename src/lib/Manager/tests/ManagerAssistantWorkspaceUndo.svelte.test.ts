@@ -9,6 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { FolderUndoItem } from 'src/ts/process/mcp/folder/folderUndo'
+import { schedRunId } from 'src/ts/process/utility/schedules/schedTools'
 
 const engine = vi.hoisted(() => ({
     listFolderUndo: vi.fn(),
@@ -231,6 +232,93 @@ describe('U-T3 the list reads the journal only after the run-store modules are l
         allById(root, 'manager-node-undo-button')[0].click()
         await settle()
         expect(engine.precheckFolderUndo).not.toHaveBeenCalled()
+    })
+})
+
+describe('scheduled runs in the list', () => {
+    const RUN = schedRunId('schedule-1', '09:00', 1_700_000_000_000)
+
+    test('(NR) a scheduled group has one label and Undo this run, which asks the pre-check for the run', async () => {
+        listing([item('g1', RUN), item('g2', RUN)])
+        const loaded = await load()
+        const root = await mountUndo(loaded)
+
+        const labels = allById(root, 'manager-node-undo-scheduled')
+        expect(labels).toHaveLength(1)
+        expect(labels[0].textContent).toBe(loaded.language.utility.manager.nodeUndoScheduledRun)
+        expect(labels[0].getAttribute('data-part')).toBe('manager-node-undo-status')
+        expect(labels[0].closest('[data-testid="manager-node-undo-row"]')).toBeNull()
+
+        const reply = allById(root, 'manager-node-undo-reply')
+        expect(reply).toHaveLength(1)
+        expect(reply[0].textContent?.trim()).toBe(loaded.language.utility.manager.nodeUndoThisRun)
+        reply[0].click()
+        await settle()
+        expect(engine.precheckFolderUndo).toHaveBeenLastCalledWith(WS, CANON, { kind: 'reply', run: RUN })
+    })
+
+    test('(NR) a one-item scheduled run is labelled and offers its step Undo only', async () => {
+        listing([item('s1', RUN)])
+        const loaded = await load()
+        const root = await mountUndo(loaded)
+
+        expect(allById(root, 'manager-node-undo-scheduled')).toHaveLength(1)
+        expect(allById(root, 'manager-node-undo-reply')).toHaveLength(0)
+        expect(allById(root, 'manager-node-undo-button')).toHaveLength(1)
+    })
+
+    test('(NR) a scheduled group with nothing left to undo is still labelled once and has no group button', async () => {
+        listing([item('g1', RUN, { undoable: 'no-live-effect' }), item('g2', RUN, { undoable: 'no-live-effect' })])
+        const loaded = await load()
+        const root = await mountUndo(loaded)
+
+        const labels = allById(root, 'manager-node-undo-scheduled')
+        expect(labels).toHaveLength(1)
+        expect(labels[0].textContent).toBe(loaded.language.utility.manager.nodeUndoScheduledRun)
+        expect(allById(root, 'manager-node-undo-row')).toHaveLength(2)
+        expect(allById(root, 'manager-node-undo-reply')).toHaveLength(0)
+    })
+
+    test('(NR) an attended group keeps Undo this reply, and neither it nor an Undo row is labelled', async () => {
+        listing([item('g1', '0a1b2c'), item('g2', '0a1b2c'), item('s1', '3d4e5f'), item('u1', RUN, { isUndo: true })])
+        const loaded = await load()
+        const root = await mountUndo(loaded)
+
+        expect(allById(root, 'manager-node-undo-reply').map((button) => button.textContent?.trim())).toEqual([
+            loaded.language.utility.workspaces.folderUndoThisReply,
+        ])
+        expect(allById(root, 'manager-node-undo-scheduled')).toHaveLength(0)
+    })
+
+    test('(NR) a held run makes an open list read the journal again, past the notice\'s bound too', async () => {
+        listing([item('s1', null)])
+        const loaded = await load()
+        const { holdRun, HELD_RUNS_MAX, resetHeldRunsForTests } = await import('src/ts/process/utility/schedules/heldRunChanges.svelte')
+        const root = await mountUndo(loaded)
+        expect(engine.listFolderUndo).toHaveBeenCalledTimes(1)
+        const held = (run: string) => ({ run, assistantId: ID, text: 'changed files', name: '' })
+        const relist = async () => {
+            loaded.svelte.flushSync()
+            await settle()
+            loaded.svelte.flushSync()
+        }
+
+        listing([item('n1', RUN), item('s1', null)])
+        holdRun(held(RUN))
+        await relist()
+        expect(engine.listFolderUndo).toHaveBeenCalledTimes(2)
+        expect(allById(root, 'manager-node-undo-row')).toHaveLength(2)
+        expect(allById(root, 'manager-node-undo-scheduled')).toHaveLength(1)
+
+        for (let index = 1; index < HELD_RUNS_MAX; index++) {
+            holdRun(held(`${RUN}-${index}`))
+        }
+        await relist()
+        const before = engine.listFolderUndo.mock.calls.length
+        holdRun(held(`${RUN}-past`))
+        await relist()
+        expect(engine.listFolderUndo).toHaveBeenCalledTimes(before + 1)
+        resetHeldRunsForTests()
     })
 })
 

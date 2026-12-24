@@ -4,9 +4,10 @@
     import PatternDialog from '../Nexus/pattern/PatternDialog.svelte'
     import ScheduledRunUndoRow from './ScheduledRunUndoRow.svelte'
 
-    // The held-runs dialog (MC-15723): each failed scheduled run that changed files, with its own Undo. Closing it keeps Undo for
-    // the runs still listed; only closing the notice ends it. Close is always available: closing unmounts the rows, which release
-    // their pre-check tickets, and an execution already under way finishes on its own.
+    // The held-runs dialog (MC-15723): each failed scheduled run that changed files, with its own Undo. Closing it keeps the runs
+    // still listed in the notice; closing the notice leaves them undoable in each assistant's Recent folder changes until the
+    // journal evicts them. Close is always available: closing unmounts the rows, which release their pre-check tickets, and an
+    // execution already under way finishes on its own.
     const uid = $props.id()
     const text = $derived(language.scheduledRuns)
     const buttonClass = 'min-h-[44px] rounded-md border border-darkborderc px-3 text-sm text-textcolor hover:bg-darkbutton'

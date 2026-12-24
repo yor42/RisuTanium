@@ -24,13 +24,13 @@ afterEach(() => {
 })
 
 describe('T4 holding runs', () => {
-    test('the first run posts one notice that stays, with the count, the consequence line and Review', () => {
+    test('the first run posts one notice that stays, with the count, the line on where else to undo and Review', () => {
         holdRun(held(0))
         expect(toastHost.tasks).toHaveLength(1)
         expect(toastHost.tasks[0]).toMatchObject({
             title: text.runsChangedNotice(1), line: text.runsChangedEnds(1), phase: 'stays', openLabel: text.runsChangedReview, mark: 'stopped',
         })
-        // The announcement is one sentence pair carrying the count and the consequence of closing.
+        // The announcement is one sentence pair carrying the count and where else to undo.
         expect(toastHost.polite.text).toBe(text.runsChangedAnnounce(1))
     })
 
@@ -79,7 +79,7 @@ describe('T4 holding runs', () => {
     })
 })
 
-describe('T5 closing the notice ends Undo for every run it lists', () => {
+describe('T5 closing the notice empties its own list', () => {
     test('dismissing clears the list and the count; a later run posts a new notice with count 1 under a new id', () => {
         holdRun(held(0))
         holdRun(held(1))
