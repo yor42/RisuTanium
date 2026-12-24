@@ -1,6 +1,6 @@
 # RapidCBS default engine: Note 9 and PC rows (#2816)
 
-Findings only; no application code changed. Release findings first: the button jump (D4, #2897), a first send after an import that blocks for about 16 s and is new after `34f043794` (#2900), and the legacy-parser out-of-memory restart loop, which the older build also has (#2901). All are under the later sections. Two re-runs are still to come, on a build with the #2897 and #2900 fixes.
+Findings only; no application code changed. Release findings first: the button jump (D4, #2897), a first send after an import that blocks for about 16 s and is new after `34f043794` (#2900), and the legacy-parser out-of-memory restart loop, which the older build also has (#2901). All are under the later sections. **The re-run on `af406824`, which holds the fixes for #2897 and #2900, passed** (see "Release re-run").
 
 ## Inputs
 
@@ -176,14 +176,30 @@ Row 7's send and reopen could not be run on the legacy parser.
 
 **The slow first send is new after `34f043794`**, and it is not specific to the engine on the newer build. The row 4 open is also slower, from one older-build sample. #2900 names a likely cause (the chat variables are copied for every message that writes one, from #2868; timed on a PC), not confirmed on the phone.
 
+## Release re-run (`af406824`)
+
+Build: debug, aarch64, from `af406824409a6fcaceb6a227cdc9597ad071248a`, the v0.1.4 candidate, with boot marks. APK SHA-256 `5F90F6757B890C4423DD1F28716A78C3C9C4984A38E3DC1D4B87C86E35724E0A`. It holds the fixes for #2897 and #2900, and also #2896 and #2850. Note 9 `29f3cde9193f7ece`, Wi-Fi off, synthetic data, mock model server. All five rows passed.
+
+| Row | Result |
+|---|---|
+| J1, J2: button in the middle of a long first and ordinary message, new chat screen | Pass: the page changes; scroll position and button position unchanged (0.0 px). |
+| J3, J4: the same on the classic screen | Pass, 0.0 px. |
+| J5: the Lua button, new chat screen | Pass, 0.0 px. |
+| First send after an import (row 8 fixture, default engine), 2 imports | 3627 ms with a 587 ms frame, 3886 ms with 559 ms. Back in the range of `34f043794` (3.2 to 3.9 s), against about 19 s on `2dcd07c06`. The frame is slightly over the 0.5 s aimed for. |
+| Two characters with the same message and script (#2896), both orders, with a restart between | Pass: each shows its own page and name. |
+| Studio onboarding (#2850): change the title, the HTML and a question, remove a question, undo and redo each, restart | Pass: the values after the restart are the last ones shown. The oldest history step (a mode switch) was not undone. |
+| Import, send, export, clear data, import the export | Pass: the chat holds the history, the sent message and the reply. The app cannot read its export from Download directly, so it was copied to the app's folder through the PC first. |
+
+**Finding: typing lag in a Studio question title** (30 questions): key to next frame 112 ms on average, 265 ms at most, largest frame gap 273 ms. The text was injected in bursts, so this is not a human typing rate, and no other field or older build was measured.
+
 ## Rows dropped or not run
 
 | Row | Disposition |
 |---|---|
 | No wasm request with the setting off (opt-in engine) | Dropped: the default engine loads the wasm whatever the setting says. |
 | Failure breaker trips after repeated engine errors | Not run: no card text was found that raises a non-budget engine error. Covered by unit tests only (`rapidcbsGuard.test.ts`). |
-| `pnpm dev` chunk load (does the dev server load the wasm and reach ready) | Not run. Left over. |
-| Timing of a mid-render host refusal (optional row) | Not run. |
+| `pnpm dev` chunk load (does the dev server load the wasm and reach ready) | Not run, and no follow-up filed. |
+| Timing of a mid-render host refusal (optional row) | Not run (it was optional). |
 | Memory with the failure breaker | Budget errors never count toward the breaker (`rapidcbsGuard.test.ts`), so the 60-error run did not exercise it. |
 | macOS and Linux WebViews | Not run: no such machine. |
 | #2868 before build (`88f0dfff4`), rows 1 to 8 | Not built: a driver service on the PC held about 9.5 GB, so the memory floor for a build was not met. Rows 4, 5 (Hangul) and 8 were compared on `34f043794` instead, and rows 6 and 7 with the legacy parser only; rows 1 to 3 were not. |
@@ -191,7 +207,7 @@ Row 7's send and reopen could not be run on the legacy parser.
 
 ## Tooling on this PC
 
-- `build-apk.ps1`, `sign-install.ps1`, `sign-release.ps1` and `tests/Test-Runner.ps1` hardcode a JDK path under another PC's user profile. The guard, lease and reset tools have no fixed paths. Proposed fix: fall back to `JAVA_HOME`. The build here went through `Run-Check.ps1` with `JAVA_HOME` set.
+- `build-apk.ps1`, `sign-install.ps1`, `sign-release.ps1` and `tests/Test-Runner.ps1` hardcode a JDK path under another PC's user profile. The guard, lease and reset tools have no fixed paths. Proposed fix: fall back to `JAVA_HOME`; filed as #2909. The build here went through `Run-Check.ps1` with `JAVA_HOME` set.
 - `pnpm tauri android build` fails here because Windows Developer Mode is off and the CLI cannot create a symlink. Workaround without changing system settings: copy `libalib.so` into `jniLibs` and run Gradle with the Rust tasks excluded.
 - Installed: nothing.
 
@@ -214,7 +230,9 @@ Row 7's send and reopen could not be run on the legacy parser.
 - One runner made a second file-chooser call with another button after the first failed, instead of stopping; one listing was outside the allowed forms (the app's parent folder); in one slow-plugin attempt, navigation taps opened a chat popup (no setting changed).
 - All on one Note 9: the 138 s control is a single observation, and the loop was seen on two builds, on both the row 6 and row 7 cards.
 - In the older-build comparison, the "Use legacy CBS parser" value was not read back (inferred from the fixture names, so every legacy figure of that run rests on them) and the preview switch was not read. The newer-build default-engine figures in the comparison table come from the earlier run on the same phone and fixture, not from a rerun. Row 5 was imported over existing data, one import check ran before its notice appeared, and the newer APK was left installed.
+- In the re-run, buttons outside the screen in Studio were scrolled into view through the debugging port before tapping; the chat rows were scrolled by touch only. One navigation tap landed on the Presets screen and nothing was tapped there. The synthetic export `local-20261225.bin` is left in the phone's Download folder.
+- In the re-run, the preview chat screen setting was set for each button row and left off (the default) for the others.
 
-## Kept for a D4 re-run
+## Kept fixtures
 
-The D4 fixture (`rel5-engine.bin`) and the probe scripts stay in this session's scratch folder on the PC.
+The fixtures and probe scripts stay in this session's scratch folder on the PC.
