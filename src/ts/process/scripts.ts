@@ -207,6 +207,19 @@ function generateScriptCacheKey(scripts: customscript[], data: string, mode: Scr
     return hash;
 }
 
+/**
+ * The character and chat a call outside the prompt pass parses for, as part of its key in the shared cache. An OUT is
+ * parsed after the key is built and reads chat variables and `{{char}}` from the subject's chat, or from the selected
+ * chat without a subject, so equal text and scripts alone do not give equal results.
+ */
+function sharedCacheContext(subject: RunSubject | undefined): string {
+    if(subject){
+        return `${subject.origin.chaId}\u0000${subject.origin.chatId}\u0000`
+    }
+    const owner = getDatabase().characters?.[get(selectedCharID)]
+    return `${owner?.chaId ?? ''}\u0000${owner?.chats?.[owner.chatPage]?.id ?? owner?.chatPage ?? ''}\u0000`
+}
+
 const flagActionRegex = /<(.+?)>/g
 
 /**
@@ -565,7 +578,8 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
     const moduleAssetNames = dynamicAssetBlockCanRun ? getModuleAssets(subject).map((v) => v[0]) : []
     const assetSignature = dynamicAssetBlockCanRun ? assetNamesSignature(charAssetNames, moduleAssetNames) : ''
     const keyText = useCache ? generateScriptCacheKey(scripts, data, mode, chatID, cbsConditions, subject, promptView, assetSignature) : ''
-    const hash = useCache && promptPass ? promptPassDigest(keyText) : keyText
+    // The prompt pass caches only results its key text determines, so its key needs no context.
+    const hash = !useCache ? '' : promptPass ? promptPassDigest(keyText) : sharedCacheContext(subject) + keyText
     let hit: string | undefined
     if(useCache){
         if(promptPass){

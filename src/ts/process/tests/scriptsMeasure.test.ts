@@ -162,7 +162,8 @@ describe('processScriptFull chat phase entries', () => {
     test('a message located by a scan is counted in that call only', async () => {
         const mine = { role: 'user', data: 'a' } as Message
         const chat = { message: [{ role: 'user', data: 'other' } as Message, mine] } as Chat
-        const subject: Pick<RunSubject, 'resolve' | 'mark'> = {
+        const subject: Pick<RunSubject, 'origin' | 'resolve' | 'mark'> = {
+            origin: { chaId: 'c', chatId: 'chat' },
             resolve: () => ({ chat } as Pick<OriginContext, 'chat'> as OriginContext),
             mark: () => {},
         }
