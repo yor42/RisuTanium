@@ -19,6 +19,7 @@ export const MANAGER_REACH: string[] = ['manager-assistant-actions', 'manager-as
     'manager-assistant-item', 'manager-assistant-items', 'manager-assistant-list', 'manager-assistant-list-head', 'manager-assistant-row', 'manager-assistants',
     'manager-back', 'manager-body', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
     'manager-folder-actions', 'manager-folder-alias', 'manager-folder-form', 'manager-folder-row', 'manager-folder-saved', 'manager-folder-undo', 'manager-folders', 'manager-folders-heading', 'manager-folders-notice', 'manager-folders-remove-all',
+    'manager-node-files', 'manager-node-files-list', 'manager-node-files-path', 'manager-node-files-retry', 'manager-node-files-row', 'manager-node-undo', 'manager-node-undo-row', 'manager-node-undo-run',
     'manager-pin', 'manager-pin-proxy',
     'manager-preset-actions', 'manager-preset-editor', 'manager-preset-item', 'manager-preset-items', 'manager-preset-list', 'manager-preset-new', 'manager-preset-row',
     'manager-sampler', 'manager-sampler-head', 'manager-samplers',
