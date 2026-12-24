@@ -37,6 +37,7 @@ import { applyHiddenImageTheme, hiddenImageColorsFromProvider, hiddenImageSrc, h
 import { cbsCallerOf, noteCbsParse } from '../process/chatPhaseRing'
 import { dateTimeFormat } from './dateTimeFormat'
 import { CbsScanCursor } from './cbsScanCursor'
+import { isCbsIdentityText } from './cbsIdentity'
 import { ensureRenderer, loadedRenderer, rendererFailure, rendererVersion, RendererNotReadyError, type RendererModule } from './rendererChunk.svelte'
 
 /** The loaded renderer stack. Throws before any markup is built when the stack is not loaded. */
@@ -1872,14 +1873,6 @@ function blockEndMatcher(p1:string,type:{type:blockMatch,type2?:string,mode?:str
             return ''
         }
     }
-}
-
-// The role tags the parser rewrites to macros; the early return in `risuChatParser` must test the same set, without `g` so `test` keeps no state.
-const ROLE_TAG_PATTERN = /<(?:user|char|bot)>/i
-
-// Text without a macro, a `{#` or a role tag passes the scan unchanged.
-function isCbsIdentityText(da:string):boolean{
-    return typeof da === 'string' && !da.includes('{{') && !da.includes('{#') && !ROLE_TAG_PATTERN.test(da)
 }
 
 // Nonzero while a measured outermost parse runs; nested parses are inside its time and are not counted again.

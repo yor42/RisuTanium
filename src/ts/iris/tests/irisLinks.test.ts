@@ -8,7 +8,7 @@ import { describe, expect, test, vi } from 'vitest'
 vi.mock('localforage', () => ({ default: { createInstance: () => ({}) } }))
 
 import { IRIS_MAX_CHARS } from '../irisDialogue'
-import { LINK_SCAN_CHARS, linksAdded, mergeLinks } from '../irisLinks'
+import { LINK_SCAN_CHARS, cssUnescape, decodeCharacterReferences, linksAdded, mergeLinks } from '../irisLinks'
 
 const hostsOf = (after: string, before = ''): string[] => linksAdded(before, after).hosts
 
@@ -159,6 +159,121 @@ describe('mergeLinks', () => {
         ])
         expect(merged.hosts).toEqual([...names('a'), ...names('b')])
         expect(merged.more).toBe(13)
+    })
+})
+
+describe('hosts hidden behind character references, CSS escapes and lenient slashes (MC-15892, MC-15893)', () => {
+    test('L1 the references Tab and NewLine do not hide a host', () => {
+        expect(hostsOf('<img src="ht&Tab;tps:/&Tab;/h.invalid/a.png">')).toEqual(['h.invalid'])
+        expect(hostsOf('<img src="/&NewLine;/h.invalid/a.png">')).toEqual(['h.invalid'])
+    })
+
+    test('L2 a commat reference decodes to the userinfo separator and names the real host', () => {
+        expect(hostsOf('https://good.invalid&commat;evil.invalid/a.png')).toEqual(['evil.invalid'])
+    })
+
+    test('L3 more than two slashes, and stripped characters between and after them, still name the host', () => {
+        expect(hostsOf('<img src="///h.invalid/a.png">')).toEqual(['h.invalid'])
+        expect(hostsOf('<img src="//\th.invalid/a.png">')).toEqual(['h.invalid'])
+        expect(hostsOf('<img src="/\t/\th.invalid/a.png">')).toEqual(['h.invalid'])
+        expect(hostsOf('<img src="//\r\nh.invalid/a.png">')).toEqual(['h.invalid'])
+    })
+
+    test('L4 CSS escapes inside url() do not hide a host', () => {
+        expect(hostsOf('url(\\68ttps:\\2f\\2fh.invalid/a.png)')).toEqual(['h.invalid'])
+    })
+
+    test('L5 an escape that is not a hex digit run keeps the authority as written first', () => {
+        expect(hostsOf('https://\\abc.invalid')[0]).toBe('abc.invalid')
+    })
+
+    test('L6 an escaped host in the old text counts as already linked', () => {
+        const before = 'x{background:url(\\68ttps:\\2f\\2fx.invalid/a.png)}'
+        expect(hostsOf(`${before} //other.invalid`, before)).toEqual(['other.invalid'])
+    })
+
+    test('L8 a host ends at the first excluded character, so a following line is not read into it', () => {
+        expect(hostsOf('see https://x.invalid\nmore text')).toEqual(['x.invalid'])
+    })
+
+    test('L9 decodeCharacterReferences and cssUnescape unit cases', () => {
+        expect(decodeCharacterReferences('&Tab;&NewLine;&commat;&#65;&#x41;&sol;&colon;&bsol;&period;')).toBe('\t\n@AA/:\\.')
+        expect(decodeCharacterReferences('&#x110000;&bogus;')).toBe('&#x110000;&bogus;')
+        expect(cssUnescape('\\68ttps')).toBe('https')
+        expect(cssUnescape('\\41 b')).toBe('Ab')
+        expect(cssUnescape('\\41\r\nb')).toBe('Ab')
+        expect(cssUnescape('a\\g')).toBe('ag')
+        expect(cssUnescape('a\\')).toBe('a\uFFFD')
+        expect(cssUnescape('\\0')).toBe('\uFFFD')
+        expect(cssUnescape('\\110000')).toBe('\uFFFD')
+        expect(cssUnescape('\\d800')).toBe('\uFFFD')
+        expect(cssUnescape('plain')).toBe('plain')
+    })
+
+    test('L10 a backslash then form feed is a CSS line continuation, so the scheme still joins', () => {
+        expect(hostsOf("url('h\\\fttps:h.invalid/a.png')")).toEqual(['h.invalid'])
+        expect(cssUnescape('a\\\nb')).toBe('ab')
+        expect(cssUnescape('a\\\r\nb')).toBe('ab')
+    })
+
+    test('L11 a host escaped in the old text suppresses the same host written plainly in the new text', () => {
+        expect(hostsOf('<img src="//x.invalid/a.png">', '-- lua: local u = "\\2f\\2fx.invalid"')).toEqual([])
+    })
+})
+
+describe('S1 the lenient protocol-relative run never hides a host the plain pattern names', () => {
+    test('a scheme after slashes and a stripped character still names its host', () => {
+        expect(hostsOf('<img alt=//\nsrc=https:/a.invalid/x.png>')).toContain('a.invalid')
+        expect(hostsOf('<img alt=//\tsrc=https:/a.invalid/x.png>')).toContain('a.invalid')
+        expect(hostsOf('<img alt=//\nsrc=https:\\a.invalid/x.png>')).toContain('a.invalid')
+        expect(hostsOf('<img alt=//\nsrc=https:a.invalid/x.png>')).toContain('a.invalid')
+        expect(hostsOf('a{}//\nhttps:/a.invalid')).toContain('a.invalid')
+    })
+
+    // The names the plain pattern (one slash pair, stripped characters only after the first slash) yields on the views the
+    // scan reads must all be named by the shipped scan, whatever the lenient run takes.
+    const PLAIN = /(?:h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p(?:[\t\n\r]*s)?[\t\n\r]*:[\\/\t\n\r]*|[\\/][\t\n\r]*[\\/])([^\s"'`<>(){}|^\\\/?#]*)/gi
+    const hostOf = (authority: string): string => {
+        try {
+            const host = new URL(`https://${authority}`).hostname
+            return host === '' ? authority.toLowerCase() : host
+        } catch {
+            return authority.toLowerCase()
+        }
+    }
+
+    test('property: over seeded random strings every plain-pattern host is named', () => {
+        const pieces = ['//', '/', '\\', '\n', '\t', '\r', ' ', 'https:', 'http:', 'ht', 'tps:', 'a.invalid', 'b.invalid', 'src=', '<img ', '>', '"', '(', '{}', 'x', '&#47;', '\\2f ']
+        let seed = 20261224
+        const next = (): number => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+            return seed
+        }
+        let compared = 0
+        for (let round = 0; round < 3000; round++) {
+            let text = ''
+            for (let n = 2 + (next() % 10); n > 0; n--) {
+                text += pieces[next() % pieces.length]
+            }
+            const read = decodeCharacterReferences(text)
+            const expected = new Set<string>()
+            for (const view of [read, cssUnescape(read)]) {
+                for (const match of view.matchAll(PLAIN)) {
+                    if (match[1] !== '') {
+                        expected.add(hostOf(match[1]))
+                    }
+                }
+            }
+            const named = linksAdded('', text)
+            if (named.more > 0 || named.hosts.length >= 20) {
+                continue
+            }
+            for (const host of expected) {
+                expect(named.hosts, JSON.stringify(text)).toContain(host)
+            }
+            compared++
+        }
+        expect(compared).toBeGreaterThan(2500)
     })
 })
 

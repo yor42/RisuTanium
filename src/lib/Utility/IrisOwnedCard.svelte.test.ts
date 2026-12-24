@@ -154,3 +154,67 @@ describe('the preset prompt template card', () => {
         expect(text()).toContain('y'.repeat(1200))
     })
 })
+
+describe('#2651 the module card background markup list', () => {
+    const background = (after: string): OwnedRead => ({
+        kind: 'live-owned', item: {} as OwnedRead['item'], facts: [], openable: true,
+        proposal: {
+            id: 'mk-' + after.length, tool: 'iris-propose-module-edit', owner: { k: 'module', id: 'M', cha: 'A' }, ownerName: 'Mod',
+            changes: [{ kind: 'field', arg: 'backgroundEmbedding', path: 'backgroundEmbedding', before: { had: false }, after }],
+        },
+    })
+    const part = (root: HTMLElement, name: string): HTMLElement | null => root.querySelector(`[data-part="${name}"]`)
+    const items = (root: HTMLElement): string[] => Array.from(root.querySelectorAll('[data-part="iris-background-markup-item"]')).map((node) => node.getAttribute('data-class') ?? '')
+    const HEX = (text: string): string => Buffer.from(text).toString('hex')
+
+    test('T17 an encoded import lists style, encoded style and CBS, with the joined line and the note, before the tick', () => {
+        const target = show(background('<risu-style>' + HEX('@import url(https://host.invalid/x.css); .a{color:red}') + '</risu-style>')).target
+        expect(items(target)).toEqual(['style', 'encodedStyle', 'cbs'])
+        expect(part(target, 'iris-background-markup-joined')?.textContent).toBe(language.iris.markupModuleJoined)
+        expect(part(target, 'iris-background-markup-note')?.textContent).toBe(language.iris.markupShownNote)
+        const list = part(target, 'iris-background-markup') as HTMLElement
+        const confirm = part(target, 'iris-background-confirm') as HTMLElement
+        expect(list.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    test('T17 a plain module background shows the none line and the joined line', () => {
+        const target = show(background('<div>Hello</div>')).target
+        expect(items(target)).toEqual([])
+        expect(part(target, 'iris-background-markup-none')?.textContent).toBe(language.iris.markupNone)
+        expect(part(target, 'iris-background-markup-joined')).not.toBeNull()
+    })
+
+    test('M19 the list shows language strings only: no part of the proposed text appears inside it', () => {
+        const target = show(background('<div class="zqxmarker7" style="color:red">zqxmarker7 {{user}}</div>')).target
+        expect(items(target)).toEqual(['style', 'cbs'])
+        const list = part(target, 'iris-background-markup') as HTMLElement
+        expect(list.textContent).not.toContain('zqxmarker7')
+        expect(list.textContent).not.toContain('color:red')
+    })
+
+    test('T17 a card with no background change shows no list', () => {
+        const target = show(readOf(false)).target
+        expect(part(target, 'iris-background-markup')).toBeNull()
+    })
+
+    test('T14 the card passes the raw proposed text, so a character the escaped display would show as a code still counts', () => {
+        const target = show(background('<a href="java\u000Cscript:x()">y</a>')).target
+        expect(items(target)).toEqual(['script'])
+    })
+
+    test('T16 guard: the tick and Apply behave the same whatever the list holds', () => {
+        const states = (text: string): boolean[] => {
+            const read = background(text)
+            const target = show(read).target
+            const apply = part(target, 'utility-iris-card-apply') as HTMLButtonElement
+            const box = part(target, 'iris-background-confirm')?.querySelector('input') as HTMLInputElement
+            const seen = [apply.disabled, box.disabled, part(target, 'iris-background-hint') !== null]
+            box.click()
+            flushSync()
+            seen.push(apply.disabled, box.checked, reviewReady(read.proposal))
+            return seen
+        }
+        expect(states('<script>x</script><iframe></iframe><form></form><style></style><img src="https://h.invalid/a.png"><risu-style>00</risu-style>')).toEqual(states('<div>plain</div>'))
+        expect(states('<div>plain</div>')).toEqual([true, false, false, false, true, true])
+    })
+})
