@@ -146,6 +146,8 @@ matrix=$(sed -n 's/^        shard: \[\(.*\)\]$/\1/p' "$workflow" | head -n 1 | t
 expected=$(seq -s, 1 "${denominator:-0}")
 [ -n "$denominator" ] && [ "$matrix" = "$expected" ] && pass "structure: shard matrix $matrix covers 1/$denominator..$denominator/$denominator" || fail "structure: shard matrix '$matrix' does not cover the /$denominator split"
 
+has "$(job check)" "^        run: node util/checkShards.mjs$" && pass 'structure: the check job proves the shards cover every test file' || fail 'structure: the check job does not run the shard check'
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures failure(s)"
   exit 1
