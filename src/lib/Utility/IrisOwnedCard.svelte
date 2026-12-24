@@ -9,6 +9,7 @@
     import type { IrisOwnedChange } from 'src/ts/iris/irisOwnedKind'
     import { createReview, markFullOpened, MODULE_BACKGROUND_PATH, needsReview, reviewReady, reviewTicked, reviewUnlocked, setTicked } from 'src/ts/iris/irisReview.svelte'
     import IrisListChangeRows from 'src/lib/Others/IrisListChangeRows.svelte'
+    import IrisMarkupList from 'src/lib/Others/IrisMarkupList.svelte'
 
     type OwnedRead = Extract<IrisCardRead, { kind: 'live-owned' }>
 
@@ -141,6 +142,12 @@
     })
 
     const reviewed = $derived(needsReview(read.proposal))
+    // Every proposed background embedding text, one per line, as the list reads it.
+    const backgroundText = $derived(
+        read.proposal.changes
+            .flatMap((change) => (change.kind === 'field' && change.path === MODULE_BACKGROUND_PATH ? [String(change.after)] : []))
+            .join('\n'),
+    )
     const hintId = $derived(`iris-background-hint-${read.proposal.id}`)
 
     function onTick(event: Event & { currentTarget: HTMLInputElement }): void {
@@ -214,6 +221,7 @@
         {/if}
     {/each}
     {#if reviewed}
+        <IrisMarkupList text={backgroundText} kind="module" />
         <label class="flex min-h-11 items-center gap-2 text-sm text-textcolor" data-part="iris-background-confirm">
             <input
                 type="checkbox"
