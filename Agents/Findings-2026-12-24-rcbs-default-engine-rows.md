@@ -1,6 +1,6 @@
 # RapidCBS default engine: Note 9 and PC rows (#2816)
 
-Findings only; no application code changed. DRAFT: rows marked PENDING have no result yet.
+Findings only; no application code changed. Release findings first: the button jump (D4, #2897) and the legacy-parser out-of-memory restart loop, both under the later sections.
 
 ## Inputs
 
@@ -111,9 +111,58 @@ Opening it blocks the screen for one frame: 12646, 12187 and 12246 ms (the first
 
 The chat is synthetic and built to be pathological: every message exhausts the budget.
 
-## PENDING
+## #2868 regex-script CBS rows (after build only)
 
-- #2868 before-and-after timing rows 1 to 8 (`Agents/stages/2868/STAGE_HANDOFF.md`).
+Build: the `2dcd07c06` APK above. Phone 1 (`29f3cde9193f7ece`), Wi-Fi off, mock model server, synthetic data. The rows are the eight in `Agents/stages/2868/STAGE_HANDOFF.md`. The before build (`88f0dfff4`) was **not run**, so none of these figures says whether #2868 made anything faster or slower.
+
+### Release problem: legacy parser, very large expansions
+
+With `useLegacyCBS` on, opening the row 6 or row 7 cards runs the renderer out of memory. These inputs are extreme by design: row 6 expands a 1,000,000-character variable 120 times, and row 7 stores 1,300,000 characters that refer to their own variable.
+
+- No message text appeared. The renderer hit `V8 javascript OOM` 53 to 79 s after the tap (heap about 1395 MB), and the app process was then killed and restarted by Android. The out-of-memory line was retained for most, not all, of the deaths.
+- After such a kill the home screen froze and the app died again every 45 to 85 s with no input (seen after a row 6 and a row 7 kill). A force-stop ended the loop only until the next launch. Clearing the app data and importing again recovered.
+- A fresh legacy import with no heavy open stayed responsive on home for 138 s.
+- The default engine, same content: no kill. The cards show `ERROR: Allocation limit reached` in about 0.5 to 1.3 s.
+- Not known: whether the before build does the same, and why the loop continues from the home screen.
+
+Row 7's send and reopen could not be run on the legacy parser.
+
+### Default engine timings (ms, tap to text in the DOM; "frame" is the largest frame gap)
+
+| Row | Samples | Frame |
+|---|---|---|
+| 1. Status card, 20 matching scripts | 305, 318, 335 | 173, 175, 178 |
+| 2. Send with 500 messages of HTML and asset tags | 2144, 1572, 1479 | 420, 325, 323 |
+| 3. Reply through 30 changing scripts | 2198, 486, 466 | 70, 73, 65 |
+| 4. `{{lastmessage}}` ten times in the last message | 1630, 1675, 1904 | 1196, 1114, 1221 |
+| 5. One 8 Mi-character pass, Latin | 2950, 2929 | 2249, 2254 |
+| 5. The same, Hangul | 7328, 6470 | 5955, 5064 |
+| 6. 120 tags of 1M characters, plain | 568, 517 | 352, 360 |
+| 6. The same inside `{{#if 1}}` | 520, 511 | 341, 337 |
+| 7. Self-referencing chat, open | 1265, 1255 | 1075, 1026 |
+| 7. First send, second send | 3285 and 3248; 3500 and 3103 | 442 to 634 |
+| 7. Reopen | 549, 543 | 549, 541 |
+| 8. First send after import, 1,000 writing messages and 5,000 variables | 19293, 19448 | 16174, 15867 |
+
+- Over 1 s of blocked screen: rows 4, 5, 7 (open) and, worst, row 8 (about 16 s; the handoff's PC figure was 1.1 s).
+- Row 4 showed literal `{{lastmessage}}` text near the end of the message.
+- Row 5 had the message in the DOM before its text was painted.
+- Row 6 plain has two further samples that are not quoted: the driver did not stop on the error text.
+
+### Legacy parser timings, rows 5 to 7 (ms)
+
+| Row | Samples | Frame |
+|---|---|---|
+| 5. Latin | 5217, 5138 | 4603, 4417 |
+| 5. Hangul | 8624, 8812 | 7143, 7376 |
+| 6 and 7 | no text; renderer killed (above) | blocked |
+
+### Memory, row 5 (renderer `totalPss` KB, snapshots and not peaks)
+
+| Card | Default engine | Legacy parser |
+|---|---|---|
+| Latin | 1348359, 1183946 | 1261888, 1348454 |
+| Hangul | 1422686, 1424030 | 1684685, 1681456 |
 
 ## Rows dropped or not run
 
@@ -123,6 +172,8 @@ The chat is synthetic and built to be pathological: every message exhausts the b
 | Failure breaker trips after repeated engine errors | Not run: no card text was found that raises a non-budget engine error. Covered by unit tests only (`rapidcbsGuard.test.ts`). |
 | `pnpm dev` chunk load | Dropped: moot for the default engine. |
 | macOS and Linux WebViews | Not run: no such machine. |
+| #2868 before build (`88f0dfff4`), rows 1 to 8 | Not run: a driver service on the PC held about 9.5 GB, so the memory floor for a build was not met. Lane A ruled it droppable. |
+| Row 7 send and reopen on the legacy parser | Not possible: the chat never opened. |
 
 ## Tooling on this PC
 
@@ -139,3 +190,11 @@ The chat is synthetic and built to be pathological: every message exhausts the b
 - Device runners made a few read-only calls outside the forms their briefs listed (`dumpsys battery`, DOM reads).
 - The first phone memory run used triggers that raised no error; its numbers are superseded and are not quoted here.
 - On the PC the first restore dialog is a native window, driven with window messages on the app's own dialog.
+- The D4 and timing runners' briefs missed some allowed forms (a port forward before the file chooser; logcat). The logcat forms were run on a mid-run instruction. A first logcat capture printed to the runner's transcript instead of a file, and the saved logs contain lines from other system processes.
+- In the timing run, `pm clear` ran six times between legacy re-runs, each followed by a new import. The phone was cleared and released afterwards.
+- One runner sent a tap at the screen origin that no row needed.
+- On phone 2 the previous app was uninstalled for the same signature reason (MC-3874).
+
+## Kept for a D4 re-run
+
+The D4 fixture (`rel5-engine.bin`) and the probe scripts stay in this session's scratch folder on the PC.
