@@ -10,7 +10,7 @@ import { UNATTENDED_REASONS } from '../../../mcp/unattended'
 import type { RunFailureReason } from '../runCommands'
 import type { PrepareRefusal } from '../scheduledRequestRest'
 import {
-    capLabel, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, groupTitle, lastLine, nextLine,
+    capLabel, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, formatRunWhen, groupTitle, lastLine, nextLine,
     nodeRunnerLines, nodeZoneLine, noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
     runnerStatusText, toolReasonText, weekdayLabel,
 } from '../runCopy'
@@ -152,6 +152,19 @@ describe('formatters', () => {
         expect(nextLine(at)).toContain(new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))
         const states = (['done', 'failed', 'skipped', 'missed', 'claimed'] as const).map((state) => lastLine({ state, at }))
         expect(new Set(states).size).toBe(5)
+    })
+
+    test('T4-25 an instant formats in the given zone; no zone keeps the device format; next and last lines pass the zone', () => {
+        const at = Date.UTC(2026, 5, 1, 12, 0)
+        const options = { dateStyle: 'medium', timeStyle: 'short' } as const
+        for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+            expect(formatRunWhen(at, zone)).toBe(new Date(at).toLocaleString(undefined, { ...options, timeZone: zone }))
+            expect(nextLine(at, zone)).toBe(language.scheduledRuns.nextAt(formatRunWhen(at, zone)))
+            expect(lastLine({ state: 'done', at }, zone)).toBe(language.scheduledRuns.lastDone(formatRunWhen(at, zone)))
+        }
+        expect(formatRunWhen(at, 'Pacific/Kiritimati')).not.toBe(formatRunWhen(at, 'Pacific/Pago_Pago'))
+        expect(formatRunWhen(at)).toBe(new Date(at).toLocaleString(undefined, options))
+        expect(nextLine(at)).toBe(language.scheduledRuns.nextAt(formatRunWhen(at)))
     })
 
     test('group titles and limit labels are distinct', () => {

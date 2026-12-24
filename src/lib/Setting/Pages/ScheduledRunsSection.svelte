@@ -3,11 +3,13 @@
     import { language } from 'src/lang'
     import { alertConfirm } from 'src/ts/alert'
     import {
-        deleteRun, listRuns, setRunPaused, setScheduleSwitch,
+        deleteRun, listRuns, setRunPaused, setScheduleSwitch, stopRun,
         type RunDone, type RunFields, type RunGroup, type RunListEntry, type RunListing,
     } from 'src/ts/process/utility/schedules/runCommands'
     import { failureText, formatRunTime, groupTitle, nextLine, nodeRunnerLines, repeatSummary, runnerStatusText } from 'src/ts/process/utility/schedules/runCopy'
-    import { readNodeRunnerNote, type NodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
+    import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote, type NodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
+    import { runnerUnpair } from 'src/ts/process/utility/schedules/nodeRunnerTransport'
+    import { onNodeStateRevision } from 'src/ts/process/utility/schedules/nodeStateRevision'
     import { localZone, onRescanRequest } from 'src/ts/process/utility/schedules/remindRuntime'
     import { lastRunLine, runNowAction } from 'src/ts/process/utility/schedules/runNowAction'
     import type { WallRepeat } from 'src/ts/process/utility/schedules/scheduleDue'
@@ -43,6 +45,10 @@
     let runner = $state(currentRunnerStatus())
     // What the server's runner status said at the last refresh; set together with the listing, so it is never ahead of it.
     let note = $state<NodeRunnerNote | null>(null)
+    // The runner's zone the list's times were derived in, set with the listing; null off Node pages and while it is not known.
+    let nodeZone = $state<string | null>(null)
+    // The runs a Stop was sent for, by id, with the claimed slot it named; an id leaves once a refresh shows another entry.
+    let stopping = $state<Record<string, string>>({})
 
     // A refresh that finishes after a newer one started is dropped, so a slow read never shows an older list.
     let refreshes = 0
@@ -50,18 +56,39 @@
         const mine = ++refreshes
         try {
             // The note is read first: on a Node page it refreshes the runner zone the list's next lines are derived in.
-            const nextNote = await readNodeRunnerNote()
+            const answered = await readNodeRunnerNote()
             const next = await listRuns()
             if (mine !== refreshes) {
                 return
             }
-            note = nextNote
+            // A failed read never replaces what an earlier read answered.
+            note = answered.kind === 'unknown' ? lastNodeRunnerNote() ?? answered : answered
+            nodeZone = answered.kind === 'not-node' ? null : lastNodeRunnerZone()
             listing = next
+            pruneStopping(next)
             if (!busy && !confirming) {
                 switchShown = next.state.ok === true && next.state.switchOn
             }
         } catch (error) {
             console.error('Scheduled runs: The list could not be read:', error)
+        }
+    }
+
+    function claimMark(entry: RunListEntry): string | null {
+        return entry.last !== null && entry.last.state === 'claimed' ? `${entry.last.slot}|${entry.last.slotAt}` : null
+    }
+
+    /** Frees every Stop whose claim is gone: the run now shows another entry or no longer exists. */
+    function pruneStopping(next: RunListing): void {
+        const kept: Record<string, string> = {}
+        for (const entry of next.entries) {
+            const id = entry.fields === null ? null : entry.fields.id
+            if (id !== null && Object.hasOwn(stopping, id) && claimMark(entry) === stopping[id]) {
+                kept[id] = stopping[id]
+            }
+        }
+        if (Object.keys(kept).length !== Object.keys(stopping).length) {
+            stopping = kept
         }
     }
 
@@ -74,12 +101,19 @@
         const stop = onRescanRequest(() => { void refresh() })
         const tick = setInterval(() => { void refresh() }, TICK_MS)
         const stopStatus = onRunnerStatus((next) => { runner = next })
+        // The viewer's own poll saw the server's state change: a run another process claimed or settled shows without a timer here.
+        const stopRevision = onNodeStateRevision(() => {
+            if (onNode) {
+                void refresh()
+            }
+        })
         // A change between the first read and the subscription is not lost.
         runner = currentRunnerStatus()
         return () => {
             clearInterval(tick)
             stop()
             stopStatus()
+            stopRevision()
         }
     })
 
@@ -90,6 +124,10 @@
     // A Node page: its note answered with anything but "not a Node store".
     const onNode = $derived(note !== null && note.kind !== 'not-node')
     const nodeLines = $derived(note === null ? [] : nodeRunnerLines(note, localZone()))
+    // Run now, Stop and Unpair wait for an answered note; a stale or unreadable one still offers them (only arming refuses), and a
+    // process that does not hold the schedule lock offers none (the server refuses every write there).
+    const nodeActionsOpen = $derived(note !== null && (note.kind === 'paired' || note.kind === 'unpaired' || note.kind === 'unknown'))
+    const nodeUnpairOpen = $derived(note !== null && note.kind === 'paired')
     const stateOk = $derived(read !== null && read.ok === true)
     const readFailure = $derived(read !== null && read.ok === false && read.reason === 'failed' ? failureText({ reason: 'store-refused' }) : '')
     const groups = $derived(GROUP_ORDER.map((group) => ({
@@ -127,7 +165,54 @@
     }
 
     function canRunNow(entry: RunListEntry): boolean {
-        return runner !== 'no-host' && $pageStorageModeStore.kind !== 'read-only' && runNowEligibility(entry).ok
+        return (runner !== 'no-host' || nodeActionsOpen) && $pageStorageModeStore.kind !== 'read-only' && runNowEligibility(entry).ok
+    }
+
+    function canStop(entry: RunListEntry): boolean {
+        return nodeActionsOpen && $pageStorageModeStore.kind !== 'read-only' && entry.fields !== null && claimMark(entry) !== null
+    }
+
+    async function onStop(entry: RunListEntry): Promise<void> {
+        const mark = claimMark(entry)
+        if (entry.fields === null || mark === null) {
+            return
+        }
+        const id = entry.fields.id
+        await run(async () => {
+            if (Object.hasOwn(stopping, id)) {
+                return { ok: true }
+            }
+            stopping = { ...stopping, [id]: mark }
+            const result = await stopRun(id)
+            if (result.ok === false) {
+                const { [id]: _freed, ...rest } = stopping
+                stopping = rest
+            }
+            return result
+        })
+    }
+
+    async function onUnpair(): Promise<void> {
+        if (busy || !(await alertConfirm(language.scheduledRuns.nodeUnpairConfirm))) {
+            return
+        }
+        busy = true
+        actionError = ''
+        actionNote = ''
+        try {
+            const result = await runnerUnpair()
+            if (result === 'not-holder') {
+                actionError = language.scheduledRuns.nodeNotHolder
+            } else if (result === 'failed') {
+                actionError = language.scheduledRuns.nodeUnpairFailed
+            }
+        } catch (error) {
+            console.error('Scheduled runs: Unpair failed:', error)
+            actionError = language.scheduledRuns.nodeUnpairFailed
+        } finally {
+            busy = false
+            await refresh()
+        }
     }
 
     async function onRunNow(entry: RunListEntry): Promise<void> {
@@ -238,6 +323,11 @@
             {#each nodeLines as line (line.key)}
                 <p class="mb-3 text-sm {line.tone === 'warn' ? 'text-draculared' : 'text-textcolor2'}" role="status" data-testid="scheduled-runs-node-{line.key}">{line.text}</p>
             {/each}
+            {#if nodeUnpairOpen}
+                <div class="mb-4">
+                    <span class="contents" data-testid="scheduled-runs-node-unpair"><Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { void onUnpair() }}>{language.scheduledRuns.nodeUnpair}</Button></span>
+                </div>
+            {/if}
         {/if}
 
         {#if read.ok === false && read.reason === 'unreadable'}
@@ -294,10 +384,10 @@
                                 </div>
                                 {#if entry.group !== 'newer'}
                                     {#if entry.nextAt !== null}
-                                        <p class="text-sm text-textcolor2" data-testid="scheduled-run-next">{nextLine(entry.nextAt)}</p>
+                                        <p class="text-sm text-textcolor2" data-testid="scheduled-run-next">{nextLine(entry.nextAt, nodeZone ?? undefined)}</p>
                                     {/if}
                                     {#if entry.last !== null}
-                                        <p class="text-sm text-textcolor2" data-testid="scheduled-run-last">{lastRunLine(entry.last)}</p>
+                                        <p class="text-sm text-textcolor2" data-testid="scheduled-run-last">{lastRunLine(entry.last, nodeZone ?? undefined)}</p>
                                     {/if}
                                 {/if}
                             {/if}
@@ -310,6 +400,9 @@
                                 <div class="mt-2 flex flex-wrap gap-2">
                                     {#if canRunNow(entry)}
                                         <span class="contents" data-testid="scheduled-run-now"><Button className="min-h-11" styled="outlined" disabled={busy || runNowId !== null} onclick={() => { void onRunNow(entry) }}>{language.scheduledRuns.runNow}</Button></span>
+                                    {/if}
+                                    {#if canStop(entry)}
+                                        <span class="contents" data-testid="scheduled-run-stop"><Button className="min-h-11" styled="outlined" disabled={busy || (entry.fields !== null && Object.hasOwn(stopping, entry.fields.id))} onclick={() => { void onStop(entry) }}>{language.utility.stop}</Button></span>
                                     {/if}
                                     {#if canEdit(entry)}
                                         <Button className="min-h-11" styled="outlined" disabled={busy || runNowId === entry.fields?.id} onclick={() => { openCard(entry) }}>{language.scheduledRuns.edit}</Button>

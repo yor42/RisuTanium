@@ -78,6 +78,11 @@ describe('the restore step module graph', () => {
         expect(dynamicImports('nodeRunnerGate.ts')).toEqual([])
     })
 
+    test('the revision signal imports nothing', () => {
+        expect(valueImports('nodeStateRevision.ts')).toEqual([])
+        expect(dynamicImports('nodeStateRevision.ts')).toEqual([])
+    })
+
     test('the runner note statically imports only the gate and reaches the transport and the store on demand', () => {
         expect(valueImports('nodeRunnerNote.ts')).toEqual(['./nodeRunnerGate'])
         expect(dynamicImports('nodeRunnerNote.ts')).toEqual(['./nodeRunnerTransport', 'src/ts/storage/store/appStore'])

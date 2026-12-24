@@ -12,7 +12,7 @@ import { resolvePresetCopy, type SendResult, type UtilityMode } from '../utility
 import { checkLeadTime, remindInstant } from './remindDue'
 import { isCalendarDate, isWallTime } from './remindRule'
 import { nodeRunnerGateOpen } from './nodeRunnerGate'
-import { readNodeRunnerNote } from './nodeRunnerNote'
+import { lastNodeRunnerZone, readNodeRunnerNote } from './nodeRunnerNote'
 import { localZone, requestRescan } from './remindRuntime'
 import { isArmed, makeArm, scheduleArmHash } from './scheduleArmHash'
 import { abortScheduledRuns } from './scheduleClaimRegistry'
@@ -32,7 +32,7 @@ import {
 import {
     createSchedule, deleteSchedule, setSchedulePaused, updateSchedule, type ScheduleRefusal, type ScheduleWrite,
 } from './scheduleStore'
-import { activeClaimPort, startScheduledRunsIfOn } from './scheduledRunBoot'
+import { activeClaimPort, runNowPort, startScheduledRunsIfOn } from './scheduledRunBoot'
 
 /**
  * The scheduled-run commands: everything the person does to a `run` item and to the device's run limits. Each is one typed
@@ -54,13 +54,13 @@ import { activeClaimPort, startScheduledRunsIfOn } from './scheduledRunBoot'
 
 export interface RunDeps {
     now: () => number
-    /** The IANA zone of this page's clock. */
+    /** The IANA zone the page reads times in: the server runner's zone on a Node page once a status read answered, else this device's. */
     zone: () => string
     newId: () => string
 }
 
 export function defaultRunDeps(): RunDeps {
-    return { now: () => Date.now(), zone: localZone, newId: () => randomUuid() }
+    return { now: () => Date.now(), zone: () => lastNodeRunnerZone() ?? localZone(), newId: () => randomUuid() }
 }
 
 function depsOf(partial: Partial<RunDeps> | undefined): RunDeps {
@@ -981,7 +981,7 @@ export async function runNow(target: RunNowTarget, send: () => Promise<SendResul
     if (fields === null || fields.conversationId !== target.conversationId) {
         return { ok: false, sent: false, reason: 'absent' }
     }
-    const active = activeClaimPort()
+    const active = runNowPort()
     if (active === null) {
         return { ok: false, sent: false, reason: 'not-ready' }
     }
@@ -991,7 +991,7 @@ export async function runNow(target: RunNowTarget, send: () => Promise<SendResul
     }
     runNowPending.add(key)
     try {
-        const snapshot = await active.port.snapshot([{ id: target.id, armHash: null }])
+        const snapshot = await active.snapshot([{ id: target.id, armHash: null }])
         if (snapshot.ok === false) {
             return { ok: false, sent: false, reason: snapshotRefusal(snapshot.reason) }
         }
@@ -1022,7 +1022,7 @@ export async function runNow(target: RunNowTarget, send: () => Promise<SendResul
         if (sent === null || sent.status !== 'sent' || sent.saved === false) {
             return { ok: false, sent: false, reason: 'not-sent', send: sent }
         }
-        const recorded = await active.port.resolveByYou({ id: target.id, slot: target.slot, slotAt: target.slotAt, state: target.state, reason: target.reason })
+        const recorded = await active.resolveByYou({ id: target.id, slot: target.slot, slotAt: target.slotAt, state: target.state, reason: target.reason })
         return recorded.ok === false ? { ok: false, sent: true, reason: 'not-recorded', code: recorded.reason } : { ok: true, already: recorded.already }
     } finally {
         runNowPending.delete(key)

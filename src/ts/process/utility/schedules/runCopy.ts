@@ -94,9 +94,9 @@ export function formatRunDate(date: string): string {
     return new Date(year, month - 1, day).toLocaleDateString(undefined, { dateStyle: 'medium' })
 }
 
-/** An instant as date and time in the person's locale, for the next and last lines. */
-export function formatRunWhen(at: number): string {
-    return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+/** An instant as date and time in the person's locale, for the next and last lines; in `zone` (an IANA zone) when given, else the device's. */
+export function formatRunWhen(at: number, zone?: string): string {
+    return new Date(at).toLocaleString(undefined, zone === undefined ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short', timeZone: zone })
 }
 
 /** A weekday (0 is Sunday) in the person's locale: `narrow` for the week strip, `long` for names, `short` for summaries. */
@@ -119,13 +119,13 @@ export function repeatSummary(repeat: WallRepeat): string {
 }
 
 /** The next line of a row. */
-export function nextLine(at: number): string {
-    return language.scheduledRuns.nextAt(formatRunWhen(at))
+export function nextLine(at: number, zone?: string): string {
+    return language.scheduledRuns.nextAt(formatRunWhen(at, zone))
 }
 
 /** The last line of a row: the state and the time of the ledger entry, nothing more. */
-export function lastLine(entry: Pick<ScheduleRunEntry, 'state' | 'at'>): string {
-    const when = formatRunWhen(entry.at)
+export function lastLine(entry: Pick<ScheduleRunEntry, 'state' | 'at'>, zone?: string): string {
+    const when = formatRunWhen(entry.at, zone)
     switch (entry.state) {
         case 'done': return language.scheduledRuns.lastDone(when)
         case 'failed': return language.scheduledRuns.lastFailed(when)

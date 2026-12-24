@@ -2,7 +2,9 @@ import {
     nativeSyncState, onNativeSyncState, registerPageInstance, schedIncarnation, setSchedProbeEventSink, type NativeSyncAnswer,
 } from 'src/ts/android/schedHost'
 import { createNativeClaimPort } from './nativeClaimPort'
-import { createStateFileClaimPort, type ScheduleClaimPort } from './scheduleClaimPort'
+import { createStateFileClaimPort, resolveByYouInStateFile, snapshotInStateFile, type ScheduleClaimPort } from './scheduleClaimPort'
+import { nodeRunnerGateOpen } from './nodeRunnerGate'
+import { readNodeRunnerNote } from './nodeRunnerNote'
 import {
     abortScheduledRuns, isInFlight, pageScheduleOwner, setStrandedClaimConverter, setStrandedClaimListener, ticketKey, type ScheduleClaimTicket,
 } from './scheduleClaimRegistry'
@@ -93,6 +95,19 @@ export function registerNativeSync(start: ((trigger: 'boot') => Promise<void>) |
 /** The claim port the page runs on this page life, or null before the boot chose one (or while the host's answer is unknown). */
 export function activeClaimPort(): { kind: 'native' | 'state-file', port: ScheduleClaimPort } | null {
     return port === null || portKind === null ? null : { kind: portKind, port }
+}
+
+/**
+ * The two port operations Run now needs: the host's own port when one is active, else, on a Node viewer page with the gate open,
+ * the state file's snapshot and by-you record through the Node backend. Null on every other page (Tauri and Android keep the
+ * active port exactly; the runner page never opens the attended gate).
+ */
+export function runNowPort(): Pick<ScheduleClaimPort, 'snapshot' | 'resolveByYou'> | null {
+    const active = activeClaimPort()
+    if (active !== null) {
+        return active.port
+    }
+    return nodeRunnerGateOpen() ? { snapshot: snapshotInStateFile, resolveByYou: (args) => resolveByYouInStateFile(args, Date.now) } : null
 }
 
 async function resolveAbandoned(claimPort: ScheduleClaimPort): Promise<void> {
@@ -215,8 +230,12 @@ async function bootNodeViewer(): Promise<void> {
         markIntakeAbsent()
         return
     }
+    // Primes the server's zone for the page's validation and lines; one status read per page load, its failure is the note's `unknown`.
+    if (nodeRunnerGateOpen()) {
+        void readNodeRunnerNote()
+    }
     const reports = stateFileDrain()
-    const viewer = await import('./scheduleNoticeViewer')
+    const viewer =await import('./scheduleNoticeViewer')
     setReportDrain(async (ids) => {
         await reports(ids)
         await viewer.drainNotices()

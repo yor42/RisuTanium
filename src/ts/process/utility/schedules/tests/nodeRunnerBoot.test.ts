@@ -72,7 +72,7 @@ import { activeClaimPort, resetScheduledRunBootForTests, runnerStatus, scheduled
 import { resetScheduleStateForTests } from '../scheduleState'
 import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
 import {
-    outboxConsume, outboxList, outboxBody, outboxAppend, runnerGet, runnerHeartbeat, setNodeRunnerTransportForTests,
+    outboxConsume, outboxList, outboxBody, outboxAppend, runnerGet, runnerHeartbeat, runnerUnpair, setNodeRunnerTransportForTests,
 } from '../nodeRunnerTransport'
 import { startRunnerPoll, startSaveObserver, type HeldTicket } from '../nodeRunnerPoll'
 import type { NodeDocRead } from '../scheduleStateNode'
@@ -541,6 +541,28 @@ describe('the runner transport', () => {
         answers.push(json(200, { nope: 1 }))
         expect(await runnerGet()).toBeNull()
         expect((seen[0].init.headers as Record<string, string>)['risu-auth']).toBe('auth')
+    })
+
+    test('T4-29 runnerUnpair sends DELETE with the page key; removed or absent is removed, 423 not-holder, everything else failed', async () => {
+        answers.push(json(200, { result: 'removed' }))
+        expect(await runnerUnpair()).toBe('removed')
+        expect(seen[0].url).toBe('/api/schedule/runner')
+        expect(seen[0].init.method).toBe('DELETE')
+        expect((seen[0].init.headers as Record<string, string>)['risu-auth']).toBe('auth')
+        answers.push(json(200, { result: 'absent' }))
+        expect(await runnerUnpair()).toBe('removed')
+        answers.push(json(423, { code: 'schedule-lock' }))
+        expect(await runnerUnpair()).toBe('not-holder')
+        answers.push(json(403, { code: 'forbidden' }))
+        expect(await runnerUnpair()).toBe('failed')
+        answers.push(json(500, { code: 'schedule-runner-write-failed' }))
+        expect(await runnerUnpair()).toBe('failed')
+        answers.push(json(200, { nope: 1 }))
+        expect(await runnerUnpair()).toBe('failed')
+        answers.push(new Response('not json', { status: 200 }))
+        expect(await runnerUnpair()).toBe('failed')
+        setNodeRunnerTransportForTests({ fetch: async () => { throw new Error('down') }, authHeader: async () => 'auth' })
+        expect(await runnerUnpair()).toBe('failed')
     })
 
     test('a 429 is retried; the heartbeat reads 204 ok, 403 replaced, anything else failed', async () => {

@@ -9,7 +9,7 @@
  * The mutants "the pre-check is skipped in createRun", "a failed read refuses" and "the pre-check is added to delete or
  * pause" turn these red.
  */
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { RunnerStatus } from '../nodeRunnerTransport'
 import { cleanupTempDirs, createStateRig, stateModule, type StateRig } from '../../../../storage/tests/scheduleTestHarness'
 import { createMemoryByteStore } from '../../../files/tests/memoryByteStore'
@@ -26,6 +26,8 @@ vi.mock('src/ts/storage/store/appStore', () => {
     }
 })
 vi.mock('../nodeRunnerTransport', () => ({ runnerGet: status.get }))
+// The page's own zone is pinned, so no row depends on the host's zone.
+vi.mock('../remindRuntime', async (importOriginal) => ({ ...(await importOriginal<typeof import('../remindRuntime')>()), localZone: () => 'UTC' }))
 vi.mock('../../../request/request', () => ({ requestChatDataMain: rig.request, requestChatData: rig.outer }))
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 vi.mock('../../../../globalApi.svelte', async (importOriginal) => ({
@@ -46,8 +48,9 @@ vi.mock('../../../../studio/edit/saveAck.svelte', () => ({ ACK_BOUND_MS: 30_000,
 
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
 import { resetNodeRunnerGateForTests, setNodeRunnerGateForTests } from '../nodeRunnerGate'
-import { resetNodeRunnerNoteForTests } from '../nodeRunnerNote'
-import { createRun, deleteRun, editRun, saveRunCaps, setRunPaused, setScheduleSwitch, stopRun, type RunDeps } from '../runCommands'
+import { readNodeRunnerNote, resetNodeRunnerNoteForTests } from '../nodeRunnerNote'
+import { localZone } from '../remindRuntime'
+import { createRun, deleteRun, editRun, listRuns, saveRunCaps, setRunPaused, setScheduleSwitch, stopRun, type RunDeps } from '../runCommands'
 import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
 import { resetScheduleStateForTests } from '../scheduleState'
 import { NOW, buildWorld, listOf, viewOf } from './runCommandsFixture'
@@ -170,5 +173,55 @@ describe('T4-9 the pre-check on a Node page', () => {
         const created = await createRun(INPUT, deps())
         expect(created).toMatchObject({ ok: true, armed: false })
         expect(status.get).not.toHaveBeenCalled()
+    })
+})
+
+/**
+ * The zone a Node page reads times in is the runner's, from the status read the command makes first. Default zone deps, the
+ * page's own zone pinned to UTC, and a fixed clock of 2026-06-01T12:00Z: no row reads the host's zone. The mutants "the default
+ * zone ignores the note cache" and "the pre-check runs after the field check" turn these red.
+ */
+describe('T4-23 and T4-24 the server zone on a Node page', () => {
+    const CLOCK = Date.UTC(2026, 5, 1, 12, 0)
+    const clock = (): Partial<RunDeps> => ({ now: () => CLOCK, newId: () => `run${++ids}` })
+
+    beforeAll(() => {
+        expect(localZone()).toBe('UTC')
+        for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Asia/Seoul']) {
+            expect(zone).not.toBe(localZone())
+        }
+    })
+
+    test('T4-23 a once run already past in the server zone is refused, and one still ahead there is saved, though the page clock says the opposite', async () => {
+        status.get.mockResolvedValue(paired({ zone: 'Pacific/Kiritimati' }))
+        // 20:00 on 2026-06-01 in Kiritimati (UTC+14) is 06:00Z, before the clock; read in UTC it would be eight hours ahead.
+        expect(await createRun({ ...INPUT, h: 20, m: 0, repeat: { kind: 'once', date: '2026-06-01' } }, clock())).toMatchObject({ ok: false, reason: 'past' })
+        expect(listOf()).toHaveLength(0)
+
+        resetNodeRunnerNoteForTests()
+        status.get.mockResolvedValue(paired({ zone: 'Pacific/Pago_Pago' }))
+        // 05:00 on 2026-06-01 in Pago Pago (UTC-11) is 16:00Z, ahead of the clock; read in UTC it would be seven hours past.
+        expect(await createRun({ ...INPUT, h: 5, m: 0, repeat: { kind: 'once', date: '2026-06-01' } }, clock())).toMatchObject({ ok: true })
+        expect(listOf()).toHaveLength(1)
+    })
+
+    test('with no answered zone the page zone validates, as before', async () => {
+        status.get.mockResolvedValue(null)
+        expect(await createRun({ ...INPUT, h: 5, m: 0, repeat: { kind: 'once', date: '2026-06-01' } }, clock())).toMatchObject({ ok: false, reason: 'past' })
+        expect(await createRun({ ...INPUT, h: 20, m: 0, repeat: { kind: 'once', date: '2026-06-01' } }, clock())).toMatchObject({ ok: true })
+    })
+
+    test('T4-24 the next run is the instant of the wall time in the server zone', async () => {
+        status.get.mockResolvedValue(paired({ zone: 'Asia/Seoul' }))
+        expect(await createRun({ ...INPUT, h: 9, m: 0 }, clock())).toMatchObject({ ok: true })
+        await readNodeRunnerNote()
+        const listing = await listRuns(clock())
+        expect(listing.entries).toHaveLength(1)
+        expect(listing.entries[0].nextAt).toBe(Date.UTC(2026, 5, 2, 0, 0))
+    })
+
+    test('a zone this page cannot use leaves the page zone in force', async () => {
+        status.get.mockResolvedValue(paired({ zone: 'Not/AZone' }))
+        expect(await createRun({ ...INPUT, h: 5, m: 0, repeat: { kind: 'once', date: '2026-06-01' } }, clock())).toMatchObject({ ok: false, reason: 'past' })
     })
 })

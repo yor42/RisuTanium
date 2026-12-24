@@ -240,4 +240,11 @@ describe('lastRunLine', () => {
         expect(lastRunLine(entryOf('missed'))).toBe(text.lastMissed(when))
         expect(lastRunLine(entryOf('claimed'))).toBe(text.lastRunning(when))
     })
+
+    test('T4-25 the zone reaches both the done-by-you line and the engine line', () => {
+        const zoned = formatRunWhen(AT, 'Pacific/Kiritimati')
+        expect(zoned).not.toBe(formatRunWhen(AT, 'Pacific/Pago_Pago'))
+        expect(lastRunLine(entryOf('done', BY_YOU_REASON), 'Pacific/Kiritimati')).toBe(text.lastDoneByYou(zoned))
+        expect(lastRunLine(entryOf('missed'), 'Pacific/Kiritimati')).toBe(text.lastMissed(zoned))
+    })
 })

@@ -127,6 +127,29 @@ export async function runnerGet(): Promise<RunnerStatus | null> {
     }
 }
 
+export type UnpairResult = 'removed' | 'not-holder' | 'failed'
+
+/**
+ * Unpairs the runner with this page's own key (never the runner's: the server refuses that key). A 200 with `removed` or
+ * `absent` is `removed`, a 423 is a process that does not hold the schedule lock, and every other answer or a transport failure
+ * is `failed`, so a refusal is never read as success.
+ */
+export async function runnerUnpair(): Promise<UnpairResult> {
+    let answer: RunnerAnswer
+    try {
+        answer = await call('DELETE', RUNNER_PATH)
+    } catch {
+        return 'failed'
+    }
+    if (answer.status === 423) {
+        return 'not-holder'
+    }
+    if (answer.status === 200 && isRecord(answer.body) && (answer.body.result === 'removed' || answer.body.result === 'absent')) {
+        return 'removed'
+    }
+    return 'failed'
+}
+
 /** One heartbeat. `replaced` is the server's 403 for a key that is no longer the bound runner; everything else that is not a 204 is `failed`. */
 export async function runnerHeartbeat(zone: string): Promise<HeartbeatResult> {
     let answer: RunnerAnswer
