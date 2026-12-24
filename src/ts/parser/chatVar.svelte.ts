@@ -89,6 +89,9 @@ export function setChatVar(key:string, value:string, subject?: RunSubject): bool
         if(chat.scriptstate[stateKey] === value){
             return false
         }
+        // Read back from the chat: the value of the `??=` above is the raw object on a first write, and writes
+        // through it are not seen by the state proxy.
+        subject.beforeChatVarWrite?.(chat.scriptstate, stateKey)
         chat.scriptstate[stateKey] = value
         subject.mark('chat')
         return true
