@@ -62,3 +62,12 @@ Kind: scope cut
 
 - Ruling: S4b-1 (native pull commands N16-N21 and their TS mirrors) goes to Gate 2 at 2,538 added lines (about 530 production; the rest tests, the fake and 308 lines of generated vectors), about 2.6% past MC-15736's trigger. The S4b-D and S4b-2 triggers (2,400 / 7,800) are unchanged.
 - Rejected: trimming test rows before Gate 2; pausing S4b to rethink scope.
+
+### MC-15738 — #2584: the PC sandbox rows D2, D3 and D11 are owed, not run in this PR, 2026-12-24
+
+Kind: scope cut
+
+- Ruling: the S4b PR opens with PC rows D2, D3 and D11 listed as owed; they run later through the lease and a device-runner on synthetic profiles, in a later session or with S7's binding page.
+- Deferred part and follow-up: #2855.
+- Rejected: running them before the PR opens; running them after the PR opens in this session.
+- Not a spec: per MC-14060 this binds only #2584.
