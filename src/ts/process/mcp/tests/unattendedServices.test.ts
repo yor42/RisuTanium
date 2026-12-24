@@ -37,7 +37,7 @@ vi.mock('../../../platform', () => ({ isTauri: false, isNodeServer: true }))
 // The real capability read imports the platform and the node storage modules on every request.
 vi.mock(import('../../../network/untrustedFetch'), async (importOriginal) => ({
     ...await importOriginal(),
-    nodeLibraryCaps: async () => ({ ok: true, workspace: true, libraryProxy: true, privateProxy: false, scheduleRunner: false, serverClockOffset: 0 }),
+    nodeLibraryCaps: async () => ({ ok: true, workspace: true, libraryProxy: true, privateProxy: false, scheduleRunner: false, serverClockOffset: 0, workspaceUndo: 'default' }),
     nodeLibraryAvailable: async () => true,
 }))
 vi.mock('../../../storage/store/appStore', () => ({ getAppStore: async () => h.store }))

@@ -24,7 +24,7 @@ const h = vi.hoisted(() => ({ privateProxy: false, libraryProxy: true, vaultRead
 // side race those imports past their mocks under this test runner, so the two reads are answered here.
 vi.mock(import('../../../../network/untrustedFetch'), async (importOriginal) => ({
     ...await importOriginal(),
-    nodeLibraryCaps: async () => (h.libraryProxy ? { ok: true, workspace: true, libraryProxy: true, privateProxy: h.privateProxy, scheduleRunner: false, serverClockOffset: 0 } : null),
+    nodeLibraryCaps: async () => (h.libraryProxy ? { ok: true, workspace: true, libraryProxy: true, privateProxy: h.privateProxy, scheduleRunner: false, serverClockOffset: 0, workspaceUndo: 'default' } : null),
     nodeLibraryAvailable: async () => h.libraryProxy,
 }))
 vi.mock('../../../../storage/pageStorageMode', () => ({ getPageStorageMode: () => ({ kind: 'store2' }) }))
