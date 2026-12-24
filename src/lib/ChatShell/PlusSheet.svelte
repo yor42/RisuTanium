@@ -29,6 +29,8 @@
     import { currentFavourites, syncFavourites } from '../../ts/chatShell/toggleFavouritesStore.svelte'
     import { chroMemoryOn, legacyEngineFields } from '../../ts/process/memory/memoryEngine'
     import ShellSheet from './ShellSheet.svelte'
+    import { getActiveOnboarding, onboardingChatReady } from '../../ts/onboarding'
+    import { openOnboardingModal } from '../../ts/onboardingModal.svelte'
 
     interface Props {
         open: boolean
@@ -46,6 +48,15 @@
     let character = $derived(DBState.db.characters[selIdState.selId])
     let chat = $derived(character?.chats?.[character.chatPage])
     let lv = $derived(legacyEngineFields(DBState.db))
+    // The entry waits for the chat's real variables: a cold-storage pointer holds none yet.
+    let onboardingEntry = $derived.by(() => {
+        const active = getActiveOnboarding(character)
+        return active && onboardingChatReady(chat) ? active : null
+    })
+    function openOnboarding(): void {
+        if (character?.type !== 'character' || !chat || !onboardingChatReady(chat)) return
+        openOnboardingModal(character.chaId, chat)
+    }
     const source: ComposerActionsSource = shellGenerationSource(() => onclose())
 
     // The open character the Hybrid entry is made from, read when the item is tapped; a group, or nothing open, binds nothing.
@@ -321,6 +332,9 @@
         <button data-part="chat-sheet-item" data-kind="button" role="menuitem" onclick={() => activate(() => { void screenshot() })}>{language.screenshot}</button>
         {#if DBState.db.showMenuChatList}
             <button data-part="chat-sheet-item" data-kind="button" role="menuitem" onclick={() => activate(() => { if (chat) chat.modules ??= []; onmodules() })}>{language.modules}</button>
+        {/if}
+        {#if onboardingEntry}
+            <button data-part="chat-sheet-item" data-kind="button" role="menuitem" onclick={() => activate(openOnboarding)}>{language.charOnboarding}</button>
         {/if}
         {#if DBState.db.sideMenuRerollButton}
             <button data-part="chat-sheet-item" data-kind="button" role="menuitem" onclick={() => activate(() => { void reroll(source) })}>{language.reroll}</button>

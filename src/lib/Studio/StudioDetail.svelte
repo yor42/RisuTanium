@@ -25,6 +25,7 @@
     import StudioGroupForm from './StudioGroupForm.svelte'
     import StudioCharacterHtmlForm from './StudioCharacterHtmlForm.svelte'
     import StudioScriptsForm from './StudioScriptsForm.svelte'
+    import StudioOnboardingForm from './StudioOnboardingForm.svelte'
     import StudioDisplayForm from './StudioDisplayForm.svelte'
     import StudioAdvancedForm from './StudioAdvancedForm.svelte'
     import StudioExampleForm from './StudioExampleForm.svelte'
@@ -425,6 +426,9 @@
                 {:else if charScriptsFormLive}
                     {#key ownerKey}
                         <StudioScriptsForm ownerType="character" selectionKey={owner.key} chaId={characterId} moduleId={null} slotIndex={null} />
+                    {/key}
+                    {#key ownerKey}
+                        <StudioOnboardingForm chaId={characterId} />
                     {/key}
                 {:else if owner}
                     <StudioChatNoteForm chaId={studioScreen.chaId} chatId={owner.id} />

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { flushSync, mount, tick, unmount } from 'svelte'
 import { get, writable } from 'svelte/store'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('../../ts/stores.svelte', () => {
     const DBState = $state({ db: {
@@ -25,7 +25,7 @@ vi.mock('../../lang', () => ({ language: {
     chatShellMoreActions: 'More actions', tools: 'Tools', continueResponse: 'Continue', ttsStop: 'Stop speech',
     chatShellStickers: 'Stickers', chatList: 'Chat list', easyPanel: 'Easy panel',
     hypaMemoryV2Modal: 'Hypa V2', hypaMemoryV3Modal: 'Hypa V3', chroMemoryModal: 'ChroMemory Modal', screenshot: 'Screenshot',
-    modules: 'Modules', reroll: 'Reroll', chatShellUtility: 'Utility', settingsShellModesNameHybrid: 'Hybrid', chatShellTogglesTitle: 'Toggles',
+    modules: 'Modules', charOnboarding: 'Onboarding', reroll: 'Reroll', chatShellUtility: 'Utility', settingsShellModesNameHybrid: 'Hybrid', chatShellTogglesTitle: 'Toggles',
     alerts: { screenshotTaking: 'Taking screenshot', screenshotMerging: 'Merging' },
     screenshotSaved: 'Saved', errors: { screenshotFailed: 'Screenshot failed' },
 } }))
@@ -322,6 +322,78 @@ describe('PlusSheet', () => {
         const app = mount(PlusSheet, { target, props })
         flushSync()
         expect(row(target, 'ChroMemory Modal')).toBeUndefined()
+        await unmount(app)
+        target.remove()
+    })
+})
+
+// The onboarding entry: shown for a loaded chat of a character with an active onboarding, absent while the chat is a
+// cold-storage pointer, and a tap opens the layer for the shown chat. Real onboarding helpers and layer store.
+describe('PlusSheet onboarding entry', () => {
+    const active = { enabled: true, mode: 'html', questions: [], html: '<b>x</b>' }
+
+    async function mountSheet() {
+        const { default: PlusSheet } = await import('./PlusSheet.svelte')
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const props = $state({ open: true, opener: null, background: [], onclose: () => { props.open = false }, onstickers: vi.fn(), onchatlist: vi.fn(), onmodules: vi.fn() })
+        const app = mount(PlusSheet, { target, props })
+        flushSync()
+        return { target, props, app }
+    }
+
+    async function setup(options: { onboarding?: Record<string, unknown>, first?: string, type?: string }) {
+        const { DBState } = await import('../../ts/stores.svelte')
+        const character = DBState.db.characters[0] as unknown as Record<string, unknown>
+        character.onboarding = options.onboarding
+        character.type = options.type ?? 'character'
+        Object.assign(DBState.db.characters[0].chats[0], { message: options.first ? [{ role: 'char', data: options.first }] : [{ role: 'user', data: '' }, { role: 'char', data: '' }] })
+    }
+
+    afterEach(async () => {
+        const { DBState } = await import('../../ts/stores.svelte')
+        const character = DBState.db.characters[0] as unknown as Record<string, unknown>
+        character.onboarding = undefined
+        character.type = 'character'
+        const { closeOnboardingModal } = await import('../../ts/onboardingModal.svelte')
+        closeOnboardingModal()
+    })
+
+    test('SH3 R: an active onboarding on a loaded chat shows the entry, and a tap opens the layer for that chat and closes the menu', async () => {
+        const { DBState } = await import('../../ts/stores.svelte')
+        const { onboardingModalStore, onboardingModalTarget } = await import('../../ts/onboardingModal.svelte')
+        await setup({ onboarding: active })
+        const { target, props, app } = await mountSheet()
+        expect(row(target, 'Onboarding')).toBeDefined()
+        row(target, 'Onboarding')!.click()
+        flushSync()
+        expect(onboardingModalStore.open).toBe(true)
+        expect(onboardingModalTarget()?.chaId).toBe('c')
+        expect(onboardingModalTarget()?.chat).toBe(DBState.db.characters[0].chats[0])
+        expect(props.open).toBe(false)
+        await unmount(app)
+        target.remove()
+    })
+
+    test('SH3 G: no entry without an onboarding, with a blank one, or for a group (passes before and after)', async () => {
+        for (const options of [{}, { onboarding: { ...active, html: '  ' } }, { onboarding: active, type: 'group' }]) {
+            await setup(options)
+            const { target, app } = await mountSheet()
+            expect(row(target, 'Onboarding')).toBeUndefined()
+            await unmount(app)
+            target.remove()
+        }
+    })
+
+    test('SH3 R: no entry while the chat is a cold-storage pointer, and the entry appears once the pointer is replaced', async () => {
+        const { DBState } = await import('../../ts/stores.svelte')
+        const { coldStorageHeader } = await import('../../ts/process/coldstorageData')
+        await setup({ onboarding: active, first: coldStorageHeader + 'key-1' })
+        const { target, app } = await mountSheet()
+        expect(row(target, 'Onboarding')).toBeUndefined()
+        Object.assign(DBState.db.characters[0].chats[0], { message: [{ role: 'char', data: 'loaded' }] })
+        flushSync()
+        expect(row(target, 'Onboarding')).toBeDefined()
         await unmount(app)
         target.remove()
     })

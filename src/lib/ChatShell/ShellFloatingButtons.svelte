@@ -5,9 +5,12 @@
     import { language } from '../../lang'
     import { badgeText } from '../../ts/chatShell/jumpTarget'
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte'
+    import OnboardingFloatingButton from '../Others/OnboardingFloatingButton.svelte'
+    import type { character, CharacterOnboarding } from '../../ts/storage/database.svelte'
 
-    interface Props { visible: boolean; count: number; onclick: () => void; iris?: (() => void) | null; onheight?: (px: number) => void }
-    let { visible, count, onclick, iris = null, onheight }: Props = $props()
+    // `onboarding` is set only for a loaded chat of a character with an active onboarding that has the floating button on.
+    interface Props { visible: boolean; count: number; onclick: () => void; iris?: (() => void) | null; onheight?: (px: number) => void; onboarding?: { char: character; config: CharacterOnboarding } | null; onopenonboarding?: () => void }
+    let { visible, count, onclick, iris = null, onheight, onboarding = null, onopenonboarding }: Props = $props()
     // The column sits inside an {#if}, so its element is state: the effect below attaches when the column appears later and detaches when it goes.
     let column = $state<HTMLDivElement | null>(null)
     $effect(() => {
@@ -42,8 +45,13 @@
 {#if visible}
     <button data-part="chat-new-message" aria-label={label} {onclick}><ArrowDownIcon aria-hidden="true" />{#if count > 0}<span class="badge">{badgeText(count)}</span>{/if}</button>
 {/if}
-{#if iris || additionalFloatingActionButtons.length > 0}
+{#if iris || onboarding || additionalFloatingActionButtons.length > 0}
     <div bind:this={column} data-part="chat-floating-actions">
+        {#if onboarding}
+            <div data-part="chat-onboarding-float">
+                <OnboardingFloatingButton char={onboarding.char} onboarding={onboarding.config} onclick={() => onopenonboarding?.()} buttonClass="chat-onboarding-float-button" />
+            </div>
+        {/if}
         {#if iris}
             <button data-part="chat-iris-handle" aria-label={irisLabel} title={irisLabel} onclick={() => iris()}><SparklesIcon aria-hidden="true" size={20} /></button>
         {/if}
@@ -58,6 +66,9 @@
     [data-part="chat-plugin-panel"] { border: 1px solid var(--nexus-edge); background: var(--nexus-surface-flat); color: var(--nexus-text); padding: var(--space-10); border-radius: var(--radius-5); }
     [data-part="chat-floating-actions"] { position: absolute; top: calc(var(--header-height) + var(--space-7)); right: calc(var(--space-12) + env(safe-area-inset-right)); display: flex; flex-direction: column; gap: var(--space-7); z-index: calc(var(--pattern-z-layer) - 1); }
     :global([data-part="chat-shell"][data-find-open]) [data-part="chat-floating-actions"] { top: calc(var(--header-height) + var(--size-17) + var(--space-7)); }
+    [data-part="chat-onboarding-float"] { display: flex; justify-content: flex-end; }
+    [data-part="chat-onboarding-float"] :global(button) { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-5); min-width: var(--size-touch); }
+    [data-part="chat-onboarding-float"] :global([role="button"]) { max-width: var(--size-rel-18); cursor: pointer; }
     [data-part="chat-floating-actions"] button, [data-part="chat-new-message"] { background: var(--nexus-surface-raised); color: var(--nexus-text); min-height: var(--size-touch); border-radius: var(--radius-pill); padding: var(--space-7) var(--space-10); }
     [data-part="chat-floating-actions"] [data-part="chat-iris-handle"] { width: var(--size-touch); height: var(--size-touch); padding: 0; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-circle); border: 1px solid var(--nexus-edge-strong); box-shadow: var(--shadow-float); }
     @media (hover: hover) { [data-part="chat-floating-actions"] [data-part="chat-iris-handle"]:hover { border-color: var(--nexus-text); } }

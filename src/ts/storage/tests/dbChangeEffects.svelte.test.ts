@@ -1845,6 +1845,31 @@ describe('registerDbChangeEffects — selected-character partition equivalence s
         expect(markChanged).not.toHaveBeenCalled()
     })
 
+    // An onboarding edit follows the same split as any character field: the selected character's edit is watched here,
+    // a non-selected character's in-place edit is not, so a writer of a non-selected character must mark it explicitly.
+    test('an onboarding edit fronts and marks the selected character; on a non-selected character nothing is marked here', () => {
+        const { tracker, markChanged } = setupArmed()
+        const onboarding = () => ({ enabled: true, mode: 'html', html: '<p>a</p>', questions: [] })
+
+        selectedChar().onboarding = onboarding()
+        flushSync()
+        expectFronted(tracker, markChanged)
+
+        tracker.character = [SENTINEL]
+        markChanged.mockClear()
+        selectedChar().onboarding.html = '<p>edited</p>'
+        flushSync()
+        expectFronted(tracker, markChanged)
+
+        tracker.character = [SENTINEL]
+        markChanged.mockClear()
+        otherChar(0).onboarding = onboarding()
+        otherChar(0).onboarding.html = '<p>edited elsewhere</p>'
+        flushSync()
+        expect(tracker.character).toEqual([SENTINEL])
+        expect(markChanged).not.toHaveBeenCalled()
+    })
+
     // A generic top-level key read by 6a (the generic top-level loop), NOT
     // the character-specific half. This class only needs markChanged(true);
     // it need not move the front -- 6a never touches tracker.character at
@@ -2671,6 +2696,17 @@ describe('registerDbChangeEffects — long selected chat: per-chat read-class sp
             flushSync()
             expect(countsOf(log), name).toEqual({ chatFields: 1 })
         }
+    })
+
+    // Guard (passes before and after): deleting a variable is a key-set change of the chat's own fields, so one chatFields
+    // run sees it and nothing rebuilds the messages.
+    test('deleting a scriptstate variable on a 1,000-message chat re-runs one chatFields and nothing else', () => {
+        const { log } = setupLong(1000)
+
+        delete liveChat().scriptstate.$a
+        flushSync()
+
+        expect(countsOf(log)).toEqual({ chatFields: 1 })
     })
 
     test('an alternative pushed onto a 1,000-message chat re-runs the alternatives and their records, not the chat or its messages', () => {

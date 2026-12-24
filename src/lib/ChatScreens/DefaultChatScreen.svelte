@@ -6,7 +6,7 @@
     import SlashSuggest from './SlashSuggest.svelte';
     import NotificationsOffNotice from './NotificationsOffNotice.svelte';
     import ReplyRunningNotice from './ReplyRunningNotice.svelte';
-    import { CameraIcon, DatabaseIcon, DicesIcon, GlobeIcon, ImagePlusIcon, LanguagesIcon, Laugh, MenuIcon, MicOffIcon, PackageIcon, Plus, RefreshCcwIcon, ReplyIcon, Send, StepForwardIcon, XIcon, BrainIcon, ArrowDown, SparkleIcon } from "@lucide/svelte";
+    import { CameraIcon, DatabaseIcon, DicesIcon, GlobeIcon, ImagePlusIcon, LanguagesIcon, Laugh, MenuIcon, MicOffIcon, PackageIcon, CompassIcon, ChevronRightIcon, Plus, RefreshCcwIcon, ReplyIcon, Send, StepForwardIcon, XIcon, BrainIcon, ArrowDown, SparkleIcon } from "@lucide/svelte";
     import { selectedCharID, PlaygroundStore, createSimpleCharacter, hypaV3ModalOpen, ScrollToMessageStore, additionalChatMenu, additionalFloatingActionButtons, easyPanelStore, chatPanelStore } from "../../ts/stores.svelte";
     import { onDestroy, untrack, type Snippet } from 'svelte';
     import { afterFlush } from '../../ts/afterFlush';
@@ -47,6 +47,9 @@
     import Chats from './Chats.svelte';
     import Button from '../UI/GUI/Button.svelte';
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte';
+    import OnboardingFloatingButton from '../Others/OnboardingFloatingButton.svelte';
+    import { getActiveOnboarding, isOnboardingPending, onboardingChatReady } from 'src/ts/onboarding';
+    import { openOnboardingModal } from 'src/ts/onboardingModal.svelte';
     import { getAdditionalChatLoadPages, getInitialChatLoadPages, pagesOnReturn } from 'src/ts/chatLoadPages';
     import { legacyMountCap, legacyTrimPages } from './legacyWindow';
     import { COMPOSER_DRAFT_KIND, hasMessageEditorDrafts, onDraftsChanged, registerDraft, unregisterDraft } from 'src/ts/localDrafts';
@@ -141,6 +144,20 @@
         toggleStickers = false
     })
     let currentCharacter = $derived(DBState.db.characters[$selectedCharID])
+    // Onboarding entries need the chat's real variables, so none shows while the chat is still a cold-storage pointer.
+    const onboardingChat = $derived(currentCharacter?.chats?.[currentCharacter.chatPage])
+    const activeOnboarding = $derived(getActiveOnboarding(currentCharacter))
+    const onboardingEntry = $derived(activeOnboarding && onboardingChatReady(onboardingChat) ? activeOnboarding : null)
+    const showOnboardingBanner = $derived(isOnboardingPending(currentCharacter, onboardingChat) && onboardingChatReady(onboardingChat))
+    const showOnboardingFloat = $derived(onboardingEntry?.floatingButton === true && currentCharacter?.type === 'character')
+
+    function openOnboarding() {
+        if (currentCharacter?.type !== 'character' || !onboardingChat) {
+            return
+        }
+        openOnboardingModal(currentCharacter.chaId, onboardingChat)
+        openMenu = false
+    }
     let currentChatObj = $derived(currentCharacter?.chats?.[currentCharacter.chatPage])
     let lv = $derived(legacyEngineFields(DBState.db))
     let currentChat = $derived(currentChatObj?.message ?? [])
@@ -981,6 +998,23 @@
                 </div>
             {/if}
 
+            {#if showOnboardingBanner}
+                <div data-part="chat-onboarding-banner" class="mx-4 my-2 flex justify-center">
+                    <button
+                        class="w-full max-w-xl min-h-11 flex items-center gap-3 px-4 py-3 rounded-md border border-darkborderc bg-darkbg text-left text-textcolor hover:bg-selected transition-colors"
+                        data-classic-tap
+                        onclick={openOnboarding}
+                    >
+                        <CompassIcon size={20} class="shrink-0 text-textcolor2" aria-hidden="true" />
+                        <span class="flex flex-col min-w-0 flex-1">
+                            <span class="text-sm font-semibold">{language.charOnboardingAvailable}</span>
+                            <span class="text-xs text-textcolor2">{language.charOnboardingAvailableDesc}</span>
+                        </span>
+                        <ChevronRightIcon size={18} class="shrink-0 text-textcolor2" aria-hidden="true" />
+                    </button>
+                </div>
+            {/if}
+
             {#if DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message?.[0]?.data?.startsWith(coldStorageHeader)  }
                 {#await preLoadChat($selectedCharID, DBState.db.characters[$selectedCharID].chatPage)}
                     <div class="w-full flex justify-center text-textcolor2 italic mb-12">
@@ -1274,6 +1308,13 @@
                         <span class="ml-2">{language.modules}</span>
                     </div>
 
+                    {#if onboardingEntry}
+                        <div class="flex items-center cursor-pointer hover:text-textcolor2 transition-colors" onclick={openOnboarding}>
+                            <CompassIcon aria-hidden="true" />
+                            <span class="ml-2">{language.charOnboarding}</span>
+                        </div>
+                    {/if}
+
                     {#if DBState.db.sideMenuRerollButton}
                         <div class="flex items-center cursor-pointer hover:text-textcolor2 transition-colors" onclick={reroll}>
                             <RefreshCcwIcon aria-hidden="true" />
@@ -1290,8 +1331,18 @@
     {/if}
 </div>
 
-{#if additionalFloatingActionButtons.length > 0}
-    <div class="fixed top-4 right-4 flex flex-col gap-3 z-50">
+{#if additionalFloatingActionButtons.length > 0 || showOnboardingFloat}
+    <div class="fixed top-4 right-4 flex flex-col items-end gap-3 z-50">
+        {#if showOnboardingFloat && onboardingEntry && currentCharacter?.type === 'character'}
+            <div data-part="chat-onboarding-float">
+                <OnboardingFloatingButton
+                    char={currentCharacter}
+                    onboarding={onboardingEntry}
+                    onclick={openOnboarding}
+                    buttonClass="min-h-11 bg-selected text-textcolor ring-1 ring-borderc px-4 py-2 rounded-full shadow-lg flex items-center gap-2 hover:ring-2 hover:ring-textcolor2 transition-colors"
+                />
+            </div>
+        {/if}
         {#each additionalFloatingActionButtons as button}
             <button aria-label={button.name} class="bg-selected text-textcolor ring-1 ring-borderc px-4 py-2 rounded-full shadow-lg flex items-center gap-2 hover:ring-2 hover:ring-textcolor2 transition-colors" onclick={() => {
                 button.callback()

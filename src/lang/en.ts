@@ -1714,7 +1714,21 @@ export const languageEnglish = {
         hypaV3SummaryChunkSeparator:
             "Separator used to split summaries into chunks for similarity search.",
         coldstorage: "When this is on, the app stores each character's full data separately at startup and loads it only when you open that character. Modules that no setting uses are also left unloaded until a character or chat needs them. This keeps memory use low when you have many characters or modules. Turning it off archives nothing new and loads every module at startup; characters that are already archived still open normally.",
-        dynamicModelRegistry: "At startup, fetches the model lists of Google, Anthropic and OpenAI with your API keys and adds models missing from the built-in list (for OpenAI, GPT models). It also downloads public model limits and prices, at most once a day, from openrouter.ai and from the LiteLLM dataset on raw.githubusercontent.com (LiteLLM, MIT license); no key is sent to either of those two. Added models that only the provider or only the dataset lists are shown in gray under \"Show Unrecommended Settings\" and ask for confirmation when chosen. Turning this off stops the automatic downloads and the added models; saved data is still used, and the Refresh model data button still updates the limits and prices."
+        dynamicModelRegistry: "At startup, fetches the model lists of Google, Anthropic and OpenAI with your API keys and adds models missing from the built-in list (for OpenAI, GPT models). It also downloads public model limits and prices, at most once a day, from openrouter.ai and from the LiteLLM dataset on raw.githubusercontent.com (LiteLLM, MIT license); no key is sent to either of those two. Added models that only the provider or only the dataset lists are shown in gray under \"Show Unrecommended Settings\" and ask for confirmation when chosen. Turning this off stops the automatic downloads and the added models; saved data is still used, and the Refresh model data button still updates the limits and prices.",
+        charOnboarding:
+            "Onboarding lets users pick options before a chat starts, like a short form. Each answer is saved to a chat variable, usable with `{{getvar::name}}` or triggers.\n\n" +
+            "Until the user finishes or skips it, the chat shows a banner that opens the onboarding. It can be reopened from the chat menu.\n\n" +
+            "**Form** mode builds choices and text questions. Multiple-choice answers are saved as a JSON array.\n\n" +
+            "**HTML** mode lets you write your own layout. It is sanitized like chat messages, and `<style>` is supported. Add `risu-change-var-name=\"varname\"` and `risu-change-var-value=\"value\"` to any element to set the variable when it is clicked; the clicked element gets the `selected` class. On `<input>`, `<select>` and `<textarea>`, the variable follows the input's value.",
+        charOnboardingHTML:
+            "Sanitized like chat messages with `<style>` and live CBS support.\n\n" +
+            "- `risu-change-var-name` / `risu-change-var-value`: set chat variable on click (`.selected` class applied)\n" +
+            "- `risu-change-var-mode=\"toggle\"`: toggle value in a JSON array\n" +
+            "- `risu-onboarding-action=\"done|skip|close\"`: trigger modal actions\n" +
+            "- `<input>`, `<select>`, `<textarea>` with `risu-change-var-name`: bind input value\n\n" +
+            "Skip or closing without Done puts back the variables the onboarding changed. A value with a colon, like mode:dark, is removed, so use another separator.",
+        charOnboardingFullCustomHTML: "Removes the default popup frame so your HTML fills the screen. The app keeps a small onboarding chip in a corner for Skip and Close.",
+        charOnboardingFloatingButtonHTML: "Replaces the default floating button when not blank. Supports CBS and `<style>`."
     },
     setup: {
         theme: "Select your theme",
@@ -4592,6 +4606,39 @@ export const languageEnglish = {
     automaticCachePoint: "Automatic Cache Point",
     rapidCbsEngine: "RapidCBS engine (experimental)",
     loadingChatData: "Loading Chat Data",
+    charOnboarding: "Onboarding",
+    charOnboardingEnable: "Enable onboarding",
+    charOnboardingFloatingButton: "Show floating button",
+    charOnboardingFloatingButtonHTML: "Floating button HTML",
+    charOnboardingFullCustomHTML: "Custom layout",
+    charOnboardingAvailable: "This character has onboarding",
+    charOnboardingAvailableDesc: "Choose a few options to set up this chat.",
+    charOnboardingSkip: "Skip",
+    charOnboardingDone: "Done",
+    charOnboardingClose: "Close onboarding",
+    charOnboardingCardLayer: "Card onboarding",
+    charOnboardingModeForm: "Form",
+    charOnboardingModeHTML: "HTML",
+    charOnboardingTitle: "Title",
+    charOnboardingQuestion: "Question",
+    charOnboardingAddQuestion: "Add question",
+    charOnboardingAddOption: "Add option",
+    charOnboardingMoveUp: "Move question up",
+    charOnboardingMoveDown: "Move question down",
+    charOnboardingRemoveQuestion: "Remove question",
+    charOnboardingRemoveOption: "Remove option",
+    charOnboardingVarName: "Variable name",
+    charOnboardingVarNameMissing: "Set a variable name, or this question isn't shown.",
+    charOnboardingTypeSingle: "Single choice",
+    charOnboardingTypeMultiple: "Multiple choice",
+    charOnboardingTypeText: "Text",
+    charOnboardingOptionLabel: "Label",
+    charOnboardingOptionValue: "Value (defaults to label)",
+    charOnboardingPlaceholder: "Placeholder",
+    charOnboardingRequired: "Required",
+    charOnboardingRequiredMissing: "This question is required.",
+    charOnboardingRenderFailed: "This onboarding couldn't be shown.",
+    studioOnboardingNoUndo: "Onboarding edits here aren't in Studio's undo history.",
     outputImageModal: "Image output",
     playMessageOnTranslateEnd: "Play Audio on Translate Completion",
     auxModelUnderModelSettings: "Show Separate Aux Models in Model Settings",

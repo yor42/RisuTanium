@@ -65,6 +65,8 @@
     import { nativeReplyRunsIn } from '../../ts/nativeReply/runningReplies.svelte'
     import { inputOf, layoutOf } from '../../ts/gui/rootAttributes'
     import { declareSurface } from '../../ts/themePack/surfaceGate.svelte'
+    import { getActiveOnboarding, onboardingChatReady } from '../../ts/onboarding'
+    import { openOnboardingModal } from '../../ts/onboardingModal.svelte'
 
     interface Props {
         openChatList?: boolean
@@ -132,6 +134,16 @@
     let headerName = $derived(switchPending ? switchState?.target?.name ?? '' : character?.name ?? '')
     let shownChat = $derived(character?.chats?.[character.chatPage])
     let shownChatName = $derived(shownChat?.name ?? '')
+    // The floating onboarding button follows the active onboarding, done or not, and waits for the chat's real variables.
+    let onboardingFloat = $derived.by(() => {
+        if (character?.type !== 'character') return null
+        const config = getActiveOnboarding(character)
+        return config?.floatingButton && onboardingChatReady(shownChat) ? { char: character, config } : null
+    })
+    function openOnboarding(): void {
+        if (character?.type !== 'character' || !shownChat || !onboardingChatReady(shownChat)) return
+        openOnboardingModal(character.chaId, shownChat)
+    }
     let headerChatName = $derived(switchPending ? '' : shownChatName)
     // The title and the announcement follow the chat shown; the base title returns when the shell goes away.
     const baseTitle = typeof document !== 'undefined' ? document.title : ''
@@ -1163,7 +1175,7 @@
         {#if Scrubber}{#key chatKeyNow()}<Scrubber count={shownChat?.message.length ?? 0} fraction={scrubFraction} visible={scrubVisible} trackInteractive={scrubInteractive} formatter={scrubFormatter} label={scrubLabel} timeAt={(index) => shownChat?.message[index]?.time} onrelease={(index) => void jumpAndOffer(index, { focus: false })} onpage={scrubPage} onhover={setScrubHover} ondrag={scrubDrag} onwheel={scrubWheel} />{/key}{/if}
         {#if ReturnChip && chipState.origin}<ReturnChip onreturn={() => void returnFromChip()} onhold={(kind, on) => chip.hold(kind, on)} />{/if}
         {#if hintState.count !== null}<LongChatHint line={hintLine(hintState.count)} />{/if}
-        {#if ShellFloatingButtons}<ShellFloatingButtons visible={latestButtonVisible({ atBottom, far: farFromLatest, unread, count: newCount })} count={newCount} onclick={jumpFromButton} iris={DBState.db.irisEnabled === true && utilityVisible($pageStorageModeStore) ? () => { void openChatSideChat() } : null} onheight={(px) => floatingHeight = px} />{/if}
+        {#if ShellFloatingButtons}<ShellFloatingButtons visible={latestButtonVisible({ atBottom, far: farFromLatest, unread, count: newCount })} count={newCount} onclick={jumpFromButton} iris={DBState.db.irisEnabled === true && utilityVisible($pageStorageModeStore) ? () => { void openChatSideChat() } : null} onheight={(px) => floatingHeight = px} onboarding={onboardingFloat} onopenonboarding={openOnboarding} />{/if}
     </div>
     <div bind:this={composer} data-part="chat-composer-host" inert={switchPending ? true : undefined}>
         {#if SendFailureCard && sendFailure}<SendFailureCard failure={sendFailure} onfix={fixSendFailure} onretry={retryShownSendFailure} />{/if}
