@@ -338,6 +338,16 @@ for (const arm of ['whole', 'stream'] as const) describe(`the Hybrid assistants 
         expect(JSON.stringify(stored)).not.toContain('file-1')
     })
 
+    test('G5 guard (passes before and after): the page\'s reads epochs are kept by value, a non-string one included', async () => {
+        const page = await openPage()
+        const held = [{ ...pageEntry(), readsEpoch: 'page-epoch' }, { ...NEWER_BUILD_RECORD, readsEpoch: 5 }]
+        await pageHolds(page, { utilityAssistants: held })
+
+        await loadBin(page, await binWith(page, { utilityAssistants: [fileEntry()] }))
+
+        expect((await storedDatabase(page)).utilityAssistants).toEqual(held)
+    })
+
     test('E2b-T4 reproducer: the page\'s side-chat assistant id is kept by value, a non-string included; the file\'s own is dropped', async () => {
         const page = await openPage()
         await pageHolds(page, { utilityAssistants: [pageEntry()], sideChatAssistantId: 'page-1' })
@@ -420,7 +430,7 @@ for (const arm of ['whole', 'stream'] as const) describe(`the Hybrid assistants 
 
         const stored = await storedDatabase(page)
         expect(stored.irisEnabled).not.toBe(true)
-        expect(stored.utilityAssistants).toEqual([{ ...BUILTIN, readsAppData: false }, second])
+        expect(stored.utilityAssistants).toEqual([{ ...BUILTIN, readsAppData: false, readsEpoch: expect.any(String) }, second])
         expect(stored.taskPresets).toEqual([BUILTIN_PRESET])
         expect(stored.defaultUtilityAssistantId).toBe(BUILTIN.id)
         const conversations = stored.utilityConversations as Array<{ record: Entry }>

@@ -121,4 +121,28 @@ describe('E2-T7: a pre-built-in `.rtb` with Iris on re-seeds at the reload boot'
         expect(spies.bootWrite).toHaveBeenCalledTimes(1)
         expect(spies.notice).toHaveBeenCalledTimes(1)
     })
+
+    test('G4 a full `.rtb` carries the reads epoch and an unknown key of an assistant record inside the record, unchanged (compatibility guard)', async () => {
+        const records = [
+            { v: 1, id: '0f3c9a52-7d1e-4b8a-9c21-5e6f4a7b8c90', presetId: '6a2d4e81-3b5c-4f97-a0d8-1c2e3f4a5b6d', name: 'Iris', readsAppData: true, readsEpoch: '5b0c7d1e-2f3a-4b5c-8d9e-0a1b2c3d4e5f', futureKey: { n: [1] } },
+            { v: 1, id: 'second', presetId: 'p-2', readsAppData: false, readsEpoch: '' },
+        ]
+        const database = JSON.parse(JSON.stringify(buildSmall(2))) as Obj
+        database.irisEnabled = true
+        database.utilityAssistants = records
+        const own = await rtbWorld({ layout: 1, database })
+        const backend = await own.open()
+        const vectors = createMemoryByteStore()
+        const built = baseRtbDeps({ backend, env: own.env, files: {}, iris: {} })
+        built.deps.sideBackends = { ...built.deps.sideBackends, vectors: built.deps.sideBackends.vectors ?? (async () => vectors) }
+        const result = await runRtbExportGuarded(built.deps, { fileName: 'test.rtb' })
+        expect(result.status === 'ended' && result.outcome.status).toBe('saved')
+        const files = await readRtbFile(built.writer.bytes())
+        const manifest = rtbManifestOf(files)
+        const store2 = manifest.sections.find((row) => row.id === 'store2')
+        const request = planRestore({ frames: framesOfRtbFile(files), root: store2?.meta?.root as Ref, omitted: omittedTailsOf(manifest.omitted), target: { legacyKeep: null, req: [] } })
+        const restored = await commitRestore(request)
+        const back = assembleStore(restored.units, restored.manifestKey) as Obj
+        expect(back.utilityAssistants).toEqual(records)
+    })
 })

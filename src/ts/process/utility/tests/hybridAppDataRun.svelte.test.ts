@@ -412,6 +412,17 @@ describe('T-RUN2 anything but an opted-in assistant offers and registers nothing
         expect(seen.names.filter((name) => name.startsWith('app_'))).toEqual([])
         expect(forged).toBe(UNAVAILABLE)
     })
+
+    test('a stored reads epoch that is not a string starts no app-data run (MC-15871)', async () => {
+        const id = makeAssistant(true)
+        Reflect.set(db().utilityAssistants.find((record) => record.id === id)!, 'readsEpoch', 5)
+        let forged = ''
+        const seen = await send(id, async (loop) => {
+            forged = await call(loop, 'app_read', { kind: 'character', id: alice.chaId, part: 'info' })
+        })
+        expect(seen.run).toBe(false)
+        expect(forged).toBe(UNAVAILABLE)
+    })
 })
 
 describe('T-RUN4 and T-RUN5 the target is the open character when the send started', () => {
@@ -507,6 +518,19 @@ describe('T-REV1 the switch or the assistant going away refuses the next call of
         expect(answers[0]).toContain('ALICE-DESC')
         expect(answers[1]).toBe(UNAVAILABLE)
         expect(answers[2]).toBe(UNAVAILABLE)
+    })
+
+    test('R6 off then on with no call between them refuses the next call of the running reply', async () => {
+        const id = makeAssistant(true)
+        const answers: string[] = []
+        await send(id, async (loop) => {
+            answers.push(await call(loop, 'app_read', { kind: 'character', id: alice.chaId, part: 'info' }))
+            expect(setAssistantReadsAppData(id, false).ok).toBe(true)
+            expect(setAssistantReadsAppData(id, true).ok).toBe(true)
+            answers.push(await call(loop, 'app_read', { kind: 'character', id: alice.chaId, part: 'info' }))
+        })
+        expect(answers[0]).toContain('ALICE-DESC')
+        expect(answers[1]).toBe(UNAVAILABLE)
     })
 
     test('a deleted assistant refuses the next call', async () => {
@@ -743,7 +767,7 @@ describe('E9 conversation-long grants through the real engine, store and client'
         h.confirm.mockImplementation(widerForCharacter)
         const id = makeAssistant(true)
         const other = await startKept(id, async (loop) => { await readBob(loop) })
-        expect([...conversationGrantsOf(other, id)]).toEqual([bob.chaId])
+        expect([...conversationGrantsOf(other, id, '')]).toEqual([bob.chaId])
         const flag = (on: boolean) => { db().utilityAssistants.find((record) => record.id === id)!.readsAppData = on }
         const answers: string[] = []
         const conversation = await startKept(id, async (loop) => {
@@ -754,8 +778,8 @@ describe('E9 conversation-long grants through the real engine, store and client'
         })
         expect(answers[0]).toContain('BOB-DESC')
         expect(answers[1]).toBe(UNAVAILABLE)
-        expect([...conversationGrantsOf(conversation, id)]).toEqual([])
-        expect([...conversationGrantsOf(other, id)]).toEqual([])
+        expect([...conversationGrantsOf(conversation, id, '')]).toEqual([])
+        expect([...conversationGrantsOf(other, id, '')]).toEqual([])
         expect(h.confirm).toHaveBeenCalledTimes(2)
         let next = ''
         await sendMore(async (loop) => { next = await readBob(loop) })
@@ -767,7 +791,7 @@ describe('E9 conversation-long grants through the real engine, store and client'
         h.confirm.mockImplementation(widerForCharacter)
         const id = makeAssistant(true)
         const conversation = await startKept(id, async (loop) => { await readBob(loop) })
-        expect([...conversationGrantsOf(conversation, id)]).toEqual([bob.chaId])
+        expect([...conversationGrantsOf(conversation, id, '')]).toEqual([bob.chaId])
         expect(setAssistantReadsAppData(id, false).ok).toBe(true)
         expect(setAssistantReadsAppData(id, true).ok).toBe(true)
         await sendMore(async (loop) => { await readBob(loop) })
@@ -813,12 +837,111 @@ describe('E9 conversation-long grants through the real engine, store and client'
             expect(setAssistantReadsAppData(id, true).ok).toBe(true)
         })
         expect(late).toBe(SCOPE)
-        expect([...conversationGrantsOf(conversation, id)]).toEqual([])
+        expect([...conversationGrantsOf(conversation, id, '')]).toEqual([])
         h.confirm.mockReset()
         h.confirm.mockResolvedValue(false)
         let next = ''
         await sendMore(async (loop) => { next = await readBob(loop) })
         expect(next).toBe(SCOPE)
         expect(h.confirm).toHaveBeenCalledTimes(1)
+    })
+
+    /** The list the peer's off then on produces, made by the real setter before any grant exists; the page's own list is restored. */
+    function peerOffThenOn(id: string): Array<Record<string, unknown>> {
+        const snapshot = structuredClone(db().utilityAssistants)
+        expect(setAssistantReadsAppData(id, false).ok).toBe(true)
+        expect(setAssistantReadsAppData(id, true).ok).toBe(true)
+        const produced = db().utilityAssistants
+        db().utilityAssistants = snapshot
+        return produced
+    }
+
+    test('R4 a pass that lands the produced list mid-run refuses the next call and ends the conversation grant', async () => {
+        h.confirm.mockImplementation(widerForCharacter)
+        const id = makeAssistant(true)
+        const produced = peerOffThenOn(id)
+        const answers: string[] = []
+        const conversation = await startKept(id, async (loop) => {
+            answers.push(await readBob(loop))
+            db().utilityAssistants = produced
+            answers.push(await readBob(loop))
+        })
+        expect(answers[0]).toContain('BOB-DESC')
+        expect(answers[1]).toBe(UNAVAILABLE)
+        expect([...conversationGrantsOf(conversation, id, '')]).toEqual([])
+    })
+
+    test('R5 a pass that lands after the run started but before its first call refuses that call', async () => {
+        h.confirm.mockImplementation(widerForCharacter)
+        const id = makeAssistant(true)
+        const produced = peerOffThenOn(id)
+        const conversation = await startKept(id, async (loop) => { await readBob(loop) })
+        expect([...conversationGrantsOf(conversation, id, '')]).toEqual([bob.chaId])
+        let first = ''
+        await sendMore(async (loop) => {
+            db().utilityAssistants = produced
+            first = await readBob(loop)
+        })
+        expect(first).toBe(UNAVAILABLE)
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+    })
+
+    test('R7 an answer "for this conversation" that arrives after the produced list landed records no grant', async () => {
+        const id = makeAssistant(true)
+        const produced = peerOffThenOn(id)
+        let release: (answer: 'wider') => void = () => {}
+        h.confirm.mockImplementation(() => new Promise<'wider'>((resolve) => { release = resolve }))
+        const conversation = await startKept(id, async (loop) => {
+            const pending = readBob(loop)
+            await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+            db().utilityAssistants = produced
+            release('wider')
+            await pending
+        })
+        expect([...conversationGrantsOf(conversation, id, '')]).toEqual([])
+        h.confirm.mockReset()
+        h.confirm.mockResolvedValue(false)
+        let next = ''
+        await sendMore(async (loop) => { next = await readBob(loop) })
+        expect(next).toBe(SCOPE)
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+    })
+
+    test('R7b a question queued behind another prompt is never shown once the produced list landed', async () => {
+        const carol = makeCharacter({ name: 'Carol', desc: 'CAROL-DESC' })
+        db().characters.push(carol)
+        const id = makeAssistant(true)
+        const produced = peerOffThenOn(id)
+        const shown: string[] = []
+        let release: (answer: 'wider') => void = () => {}
+        // The dialog queue: a question reaches its turn only after the earlier one settled, and is dropped when `stillWanted` says no.
+        let tail: Promise<unknown> = Promise.resolve()
+        h.confirm.mockImplementation((text: string, options: { stillWanted?: () => boolean }) => {
+            const turn = tail.then(async (): Promise<boolean | 'wider'> => {
+                if (options.stillWanted !== undefined && !options.stillWanted()) {
+                    return false
+                }
+                shown.push(text)
+                return await new Promise<'wider'>((resolve) => { release = resolve })
+            })
+            tail = turn.catch(() => undefined)
+            return turn
+        })
+        let shownAtTurn = -1
+        const conversation = await startKept(id, async (loop) => {
+            const first = readBob(loop)
+            await vi.waitFor(() => expect(shown).toHaveLength(1))
+            const second = call(loop, 'app_read', { kind: 'character', id: carol.chaId, part: 'info' })
+            await new Promise<void>((resolve) => setTimeout(resolve, 20))
+            db().utilityAssistants = produced
+            release('wider')
+            await first
+            await new Promise<void>((resolve) => setTimeout(resolve, 20))
+            shownAtTurn = shown.length
+            release('wider')
+            await second
+        })
+        expect(shownAtTurn).toBe(1)
+        expect([...conversationGrantsOf(conversation, id, '')]).toEqual([])
     })
 })

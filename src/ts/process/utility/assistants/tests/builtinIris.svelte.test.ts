@@ -97,7 +97,7 @@ describe('E2-T2: an unreadable entry with the id blocks every seed path', () => 
 describe('E2-T1/E2-T3: what a seed writes', () => {
     test('a toggle seed writes the record with reads on, the preset with the Iris model, and no default', () => {
         expect(reconcileBuiltinIris('toggle').kind).toBe('seeded')
-        expect(builtinRows()).toEqual([{ v: 1, id: ID, presetId: PRESET, name: 'Iris', readsAppData: true }])
+        expect(builtinRows()).toEqual([{ v: 1, id: ID, presetId: PRESET, name: 'Iris', readsAppData: true, readsEpoch: expect.any(String) }])
         expect(presets()).toEqual([{ id: PRESET, name: 'Iris', instructions: '', model: 'sub-model' }])
         expect(DBState.db.defaultUtilityAssistantId).toBeUndefined()
     })
@@ -330,5 +330,26 @@ describe('T29: the toggle starts the Iris history import', () => {
         expect(() => irisToggled(true)).not.toThrow()
         await vi.waitFor(() => expect(logged).toHaveBeenCalled())
         logged.mockRestore()
+    })
+})
+
+describe('the reads epoch of the built-in', () => {
+    test('R12 a toggle seed stores a token and a boot seed stores no key', () => {
+        reconcileBuiltinIris('toggle')
+        expect(builtinRows()[0].readsEpoch).toMatch(/^[0-9a-f-]{36}$/)
+        page()
+        reconcileBuiltinIris('boot')
+        expect(Object.hasOwn(builtinRows()[0], 'readsEpoch')).toBe(false)
+    })
+
+    test('R10 the toggle off stores a fresh token', () => {
+        irisToggled(true)
+        const before = builtinRows()[0].readsEpoch
+        expect(before).toMatch(/^[0-9a-f-]{36}$/)
+        DBState.db.irisEnabled = false
+        irisToggled(false)
+        const after = builtinRows()[0].readsEpoch
+        expect(after).toMatch(/^[0-9a-f-]{36}$/)
+        expect(after).not.toBe(before)
     })
 })

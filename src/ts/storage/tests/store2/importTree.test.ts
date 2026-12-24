@@ -1135,7 +1135,19 @@ describe('E2-T22b (MC-15242): the overlay turns the built-in reads off when the 
 
     test('(b) reproducer: irisEnabled that is not true turns only the built-in reads off, every other key stays', async () => {
         const config = await configFor(treeWith({ irisEnabled: 'yes' }), { utilityAssistants: [builtin, second] })
-        expect(config.utilityAssistants).toEqual([{ ...builtin, readsAppData: false }, second])
+        expect(config.utilityAssistants).toEqual([{ ...builtin, readsAppData: false, readsEpoch: expect.any(String) }, second])
+    })
+
+    test('R11 the flip stores a fresh token, never the old one, and a no-flip pass keeps the page epochs by value', async () => {
+        const held = { ...builtin, readsEpoch: 'old-epoch' }
+        const flipped = await configFor(treeWith(), { utilityAssistants: [held, second] })
+        const flippedBuiltin = (flipped.utilityAssistants as Obj[])[0]
+        expect(flippedBuiltin.readsAppData).toBe(false)
+        expect(typeof flippedBuiltin.readsEpoch).toBe('string')
+        expect(flippedBuiltin.readsEpoch).not.toBe('old-epoch')
+        const keptSecond = { ...second, readsEpoch: 'second-epoch' }
+        const kept = await configFor(treeWith({ irisEnabled: true }), { utilityAssistants: [held, keptSecond] })
+        expect(kept.utilityAssistants).toEqual([held, keptSecond])
     })
 
     test('(b2) reproducer: an absent irisEnabled does the same', async () => {
@@ -1153,7 +1165,7 @@ describe('E2-T22b (MC-15242): the overlay turns the built-in reads off when the 
     test('(d) reproducer: with a second entry of the same id only the first (readable) one changes', async () => {
         const repeat = { ...builtin, name: 'Repeat' }
         const config = await configFor(treeWith(), { utilityAssistants: [builtin, repeat] })
-        expect(config.utilityAssistants).toEqual([{ ...builtin, readsAppData: false }, repeat])
+        expect(config.utilityAssistants).toEqual([{ ...builtin, readsAppData: false, readsEpoch: expect.any(String) }, repeat])
     })
 
     test('(e) guard: a container that is not an array is kept verbatim', async () => {

@@ -11,6 +11,7 @@ import {
 } from './assistantModel'
 import { clearAssistantConversationGrants } from '../../mcp/appdata/appDataSessionGrants'
 import { BUILTIN_IRIS_ID, BUILTIN_IRIS_NAME, BUILTIN_IRIS_PERSONA, BUILTIN_IRIS_PRESET_ID, isBuiltinIris } from './builtinIris'
+import { mintReadsEpoch, withReadsSwitch } from './readsEpoch'
 
 /**
  * The writer of the Hybrid assistants: every change to `DBState.db.utilityAssistants` and
@@ -337,7 +338,7 @@ export function setAssistantMemory(id: string, on: boolean): AssistantWrite {
     return { ok: true, id }
 }
 
-/** Turns the assistant's app-data reading on or off; the flag only. The identity and every other key stay. */
+/** Turns the assistant's app-data reading on or off, storing a fresh `readsEpoch` either way. The identity and every other key stay. */
 export function setAssistantReadsAppData(id: string, on: boolean): AssistantWrite {
     // Turning the switch off ends the assistant's conversation-long grants whether or not the write lands: no refusal leaves a readable assistant that could run.
     if (!on) {
@@ -351,7 +352,7 @@ export function setAssistantReadsAppData(id: string, on: boolean): AssistantWrit
     if ('refusal' in found) {
         return { ok: false, reason: found.refusal }
     }
-    assign(replaceAt(list, found.at, { ...found.record, readsAppData: on }))
+    assign(replaceAt(list, found.at, withReadsSwitch(found.record, on)))
     return { ok: true, id }
 }
 
@@ -506,8 +507,10 @@ function buildRecord(draft: AssistantDraft, id: string): UtilityAssistantRecord 
 
 /**
  * Writes the built-in Iris record (`BUILTIN_IRIS_ID`, named 'Iris', on the bundled preset) in one assign, with `readsAppData`
- * set explicitly. It never sets the default and never writes `memory`. Refused as `'present'` when any stored entry, readable
- * or not, already carries the id: an unreadable entry is kept as stored and the id is never written twice.
+ * set explicitly, and a fresh `readsEpoch` only when reading is on (a seed with reading off carries no epoch, so two pages
+ * that seed at once still merge). It never sets the default and never writes `memory`. Refused as `'present'` when any
+ * stored entry, readable or not, already carries the id: an unreadable entry is kept as stored and the id is never written
+ * twice.
  */
 export function seedBuiltinIris(options: { readsAppData: boolean }): { ok: true, id: string } | { ok: false, reason: 'container' | 'limit' | 'preset-gone' | 'present' } {
     const gate = createGate(BUILTIN_IRIS_PRESET_ID)
@@ -519,6 +522,9 @@ export function seedBuiltinIris(options: { readsAppData: boolean }): { ok: true,
     }
     const record = buildRecord({ presetId: BUILTIN_IRIS_PRESET_ID, name: BUILTIN_IRIS_NAME }, BUILTIN_IRIS_ID)
     record.readsAppData = options.readsAppData
+    if (options.readsAppData) {
+        record.readsEpoch = mintReadsEpoch()
+    }
     assign([...gate.list, record])
     return { ok: true, id: BUILTIN_IRIS_ID }
 }

@@ -162,3 +162,18 @@ describe('assistantsLeftOut', () => {
         expect(assistantsLeftOut([], presetName)).toEqual({ names: [], unreadable: 0 })
     })
 })
+
+describe('G3 (new field): the reads epoch of a view', () => {
+    test('absent reads as empty, a string as itself, any other value as null, and the record stays readable', () => {
+        const views = readAssistants([
+            { ...BASE, id: 'e-0' },
+            { ...BASE, id: 'e-1', readsEpoch: 'tok' },
+            { ...BASE, id: 'e-2', readsEpoch: 5 },
+            { ...BASE, id: 'e-3', readsEpoch: {} },
+            { ...BASE, id: 'e-4', readsEpoch: '' },
+        ])
+        expect(views.map((view) => view.readsEpoch)).toEqual(['', 'tok', null, null, ''])
+        expect(views.every((view) => view.readable)).toBe(true)
+        expect(readAssistants([5, { v: 2, id: 'x', presetId: 'p' }]).map((view) => view.readsEpoch)).toEqual([null, null])
+    })
+})

@@ -15,7 +15,7 @@ import { BUILTIN_IRIS_ID, BUILTIN_IRIS_PRESET_ID } from '../builtinIris'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS, sideChatAssistant } from '../assistantModel'
 import {
     clearDefaultAssistant, clearSideChatAssistant, createAssistant, duplicateAssistant, removeAssistantRecord, renameAssistant, seedBuiltinIris,
-    setAssistantPreset, setAssistantReadsAppData, setDefaultAssistant, setSideChatAssistant,
+    setAssistantMemory, setAssistantPersona, setAssistantPreset, setAssistantReadsAppData, setDefaultAssistant, setSideChatAssistant,
 } from '../assistantStore'
 import { conversationGrantsOf, recordConversationGrant } from '../../../mcp/appdata/appDataSessionGrants'
 
@@ -275,31 +275,99 @@ describe('E9 conversation grants follow the assistant record', () => {
 
     test('E9-T4b: removing the record empties that assistant\'s entries and leaves another assistant\'s entry', () => {
         seed()
-        recordConversationGrant('c-1', 'a-1', 'bob')
-        recordConversationGrant('c-2', 'a-2', 'bob')
+        recordConversationGrant('c-1', 'a-1', 'bob', '')
+        recordConversationGrant('c-2', 'a-2', 'bob', '')
         removeAssistantRecord('a-1')
-        expect([...conversationGrantsOf('c-1', 'a-1')]).toEqual([])
-        expect([...conversationGrantsOf('c-2', 'a-2')]).toEqual(['bob'])
+        expect([...conversationGrantsOf('c-1', 'a-1', '')]).toEqual([])
+        expect([...conversationGrantsOf('c-2', 'a-2', '')]).toEqual(['bob'])
         removeAssistantRecord('a-2')
     })
 
     test('E9-T14: turning another assistant off leaves these entries, and turning the switch on clears nothing (compatibility guard)', () => {
         seed()
-        recordConversationGrant('c-1', 'a-1', 'bob')
+        recordConversationGrant('c-1', 'a-1', 'bob', '')
         expect(setAssistantReadsAppData('a-2', false).ok).toBe(true)
-        expect([...conversationGrantsOf('c-1', 'a-1')]).toEqual(['bob'])
+        expect([...conversationGrantsOf('c-1', 'a-1', '')]).toEqual(['bob'])
         expect(setAssistantReadsAppData('a-1', true).ok).toBe(true)
-        expect([...conversationGrantsOf('c-1', 'a-1')]).toEqual(['bob'])
+        expect([...conversationGrantsOf('c-1', 'a-1', '')]).toEqual(['bob'])
         expect(setAssistantReadsAppData('a-1', false).ok).toBe(true)
-        expect([...conversationGrantsOf('c-1', 'a-1')]).toEqual([])
+        expect([...conversationGrantsOf('c-1', 'a-1', '')]).toEqual([])
     })
 
     test('E9-T14: a refused off-write still ends the grants of that id', () => {
         seed()
-        recordConversationGrant('c-1', 'a-1', 'bob')
+        recordConversationGrant('c-1', 'a-1', 'bob', '')
         expect(setAssistantReadsAppData('a-1', false).ok).toBe(true)
-        recordConversationGrant('c-3', 'gone', 'bob')
+        recordConversationGrant('c-3', 'gone', 'bob', '')
         expect(setAssistantReadsAppData('gone', false)).toEqual({ ok: false, reason: 'absent' })
-        expect([...conversationGrantsOf('c-3', 'gone')]).toEqual([])
+        expect([...conversationGrantsOf('c-3', 'gone', '')]).toEqual([])
+    })
+})
+
+describe('the reads epoch', () => {
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    const seed = () => page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', readsAppData: true, futureKey: { n: 1 } }] })
+
+    test('R9 every write of the switch stores a distinct fresh token and keeps the unknown keys', () => {
+        seed()
+        expect(setAssistantReadsAppData('a-1', false).ok).toBe(true)
+        const off = listOf()[0].readsEpoch
+        expect(off).toMatch(UUID)
+        expect(setAssistantReadsAppData('a-1', true).ok).toBe(true)
+        const on = listOf()[0].readsEpoch
+        expect(on).toMatch(UUID)
+        expect(on).not.toBe(off)
+        expect(listOf()[0]).toMatchObject({ readsAppData: true, futureKey: { n: 1 } })
+    })
+
+    test('R9 two copies of one list turned off separately get different tokens (not a counter)', () => {
+        seed()
+        const snapshot = structuredClone(listOf())
+        setAssistantReadsAppData('a-1', false)
+        const first = listOf()[0].readsEpoch
+        DBState.db.utilityAssistants = structuredClone(snapshot) as unknown as typeof DBState.db.utilityAssistants
+        setAssistantReadsAppData('a-1', false)
+        expect(listOf()[0].readsEpoch).not.toBe(first)
+    })
+
+    test('R12 the toggle seed (reading on) stores a token and the boot seed (reading off) stores no key', () => {
+        page({ taskPresets: [{ id: BUILTIN_IRIS_PRESET_ID, name: 'Iris' }, ...PRESETS] })
+        expect(seedBuiltinIris({ readsAppData: true }).ok).toBe(true)
+        expect(listOf()[0].readsEpoch).toMatch(UUID)
+        page({ taskPresets: [{ id: BUILTIN_IRIS_PRESET_ID, name: 'Iris' }, ...PRESETS] })
+        expect(seedBuiltinIris({ readsAppData: false }).ok).toBe(true)
+        expect(Object.hasOwn(listOf()[0], 'readsEpoch')).toBe(false)
+    })
+
+    test('G2 every other editor keeps the token byte-equal (compatibility guard)', () => {
+        const token = '0f3c9a52-7d1e-4b8a-9c21-5e6f4a7b8c90'
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', readsAppData: true, readsEpoch: token }] })
+        expect(renameAssistant('a-1', 'New').ok).toBe(true)
+        expect(setAssistantPreset('a-1', 'p-2').ok).toBe(true)
+        expect(setAssistantPersona('a-1', 'A persona').ok).toBe(true)
+        expect(setAssistantMemory('a-1', true).ok).toBe(true)
+        expect(setDefaultAssistant('a-1').ok).toBe(true)
+        expect(listOf()[0].readsEpoch).toBe(token)
+    })
+
+    test('G6 a duplicate carries no token (compatibility guard)', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', readsAppData: true, readsEpoch: 'e-1' }] })
+        const made = duplicateAssistant('a-1')
+        expect(made.ok).toBe(true)
+        expect(Object.hasOwn(listOf()[1], 'readsEpoch')).toBe(false)
+    })
+
+    test('G7 a refused off writes nothing, changes no token and clears the local grants (compatibility guard)', () => {
+        const container = { v: 9 }
+        page({ utilityAssistants: container })
+        recordConversationGrant('c-9', 'a-1', 'bob', '')
+        expect(setAssistantReadsAppData('a-1', false)).toEqual({ ok: false, reason: 'container' })
+        expect(DBState.db.utilityAssistants).toBe(container)
+        expect([...conversationGrantsOf('c-9', 'a-1', '')]).toEqual([])
+        const list = [{ v: 1, id: 'a-1', presetId: 'p-1', readsAppData: true }]
+        page({ utilityAssistants: list })
+        expect(setAssistantReadsAppData('gone', false)).toEqual({ ok: false, reason: 'absent' })
+        expect(DBState.db.utilityAssistants).toBe(list)
+        expect(Object.hasOwn(list[0], 'readsEpoch')).toBe(false)
     })
 })

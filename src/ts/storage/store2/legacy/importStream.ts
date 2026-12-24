@@ -42,7 +42,7 @@ import { LegacyReadError, resolveLegacyCharacter, resolveLegacyRoot, type Incomp
  *    travels in `StreamPrepared`). P2 never reads the base, so it consults the same index object; P1b records the
  *    plugin unit ids it mints in `StreamPrepared.minted` and P2 replays them, so both passes make equal reuse decisions. Routing counts the units the file holds before reuse (`count + reused`), the commit's `newUnits` the
  *    units it writes (`count`). Every other per-pass random value (entity ids, repaired chat ids, the placeholder chat's
- *    id and time, the manifest's `createdAt`) reaches only units the content index does not hold or units whose own
+ *    id and time, the manifest's `createdAt`, the fresh `readsEpoch` the built-in Iris flip stores in the root config unit) reaches only units the content index does not hold or units whose own
  *    bytes carry it.
  *  - P2 never decodes the whole entry and never falls back. `context.put` is awaited outside every `catch`, so a failed
  *    upload reaches the committer as its own stop and is never reported as a changed file.
