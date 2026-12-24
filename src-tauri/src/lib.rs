@@ -1195,10 +1195,17 @@ pub fn run() {
             sync_folder::pull::sync_folder_pull_begin,
             sync_folder::pull::sync_folder_pull_add_replacing,
             sync_folder::pull::sync_folder_pull_drop,
+            sync_folder::pull::sync_folder_pull_committing,
+            sync_folder::pull::sync_folder_pull_uncommit,
+            sync_folder::pull::sync_folder_pull_landed,
+            sync_folder::pull::sync_folder_pull_side_started,
+            sync_folder::pull::sync_folder_pull_item_failed,
+            sync_folder::pull::sync_folder_pull_advance,
             sync_folder::pull::sync_folder_stage_objects,
             sync_folder::pull::sync_folder_stage_read,
             sync_folder::pull::sync_folder_pull_free,
             sync_folder::pull::sync_folder_pull_probe_keys,
+            sync_folder::pull::sync_folder_pull_flush,
             // Measurement builds only, and last: the handler-list source scans read up to the first `]`.
             #[cfg(feature = "measure")]
             native_measure::measure_put_status,

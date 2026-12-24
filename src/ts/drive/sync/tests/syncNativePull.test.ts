@@ -10,10 +10,11 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 const invoke = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
+import { sha256 } from '@noble/hashes/sha2.js'
 import { id32ToText } from '../objectIds'
 import { FakeSyncNative } from './syncNativeFake'
 import {
-    decodeLocates, decodeStageRead, encodeProbeKeys, encodePullBegin, encodePullReplacing, encodeSnapOids, encodeStageRead, KEY_CAP, PROBE_BODY_CAP, PROBE_MAX_KEYS, probeKeyViolation,
+    decodeFlush, decodeLocates, decodeStageRead, encodeProbeKeys, encodePullBegin, encodePullCommitting, encodePullReplacing, encodeSnapOids, encodeStageRead, KEY_CAP, PROBE_BODY_CAP, PROBE_MAX_KEYS, probeKeyViolation,
     PULL_OID_BATCH, SyncNativeError, tauriSyncSessionNative, type PullBeginBody,
 } from '../syncNative'
 
@@ -267,6 +268,19 @@ describe('S4a-REPLY (wrapper half): stage_read checks its chunk against the obje
         expect(await rejected(() => tauriSyncSessionNative.stageRead(TOKEN, SNAP, oid(1), 0, 10))).toBe('internal')
     })
 
+    test('stageLen asks stage_read for the length chunk and decodes the length, missing and damaged', async () => {
+        answer = () => Uint8Array.of(0, 44, 1, 0, 0, 0, 0, 0, 0)
+        expect(await tauriSyncSessionNative.stageLen(TOKEN, SNAP, oid(1))).toEqual({ status: 'ok', plainLen: 300 })
+        expect(calls[0].name).toBe('sync_folder_stage_read')
+        expect(calls[0].body).toEqual(encodeStageRead(SNAP, oid(1), 0xffffffff))
+        answer = () => Uint8Array.of(1)
+        expect(await tauriSyncSessionNative.stageLen(TOKEN, SNAP, oid(1))).toEqual({ status: 'missing' })
+        answer = () => Uint8Array.of(2)
+        expect(await tauriSyncSessionNative.stageLen(TOKEN, SNAP, oid(1))).toEqual({ status: 'damaged' })
+        answer = () => Uint8Array.of(0, 1)
+        expect(await rejected(() => tauriSyncSessionNative.stageLen(TOKEN, SNAP, oid(1)))).toBe('internal')
+    })
+
     test('T3: a missing or damaged status carries nothing after it, and no other status is an answer (guard; mutant MA21-g)', () => {
         const codeOf = (bytes: Uint8Array): string => {
             try {
@@ -518,5 +532,465 @@ describe('the fake mirrors of N7, N8 and N12 (guard; the native halves are Rust\
         fake.folders.write('assets/f.png')
         fake.folders.cannotHold('assets/long.png')
         expect(await fake.pullProbeKeys(token, ['assets/p', 'assets/f.png', 'assets/n.png', 'assets/f.png/x.png', 'assets/long.png'])).toEqual(['folder', 'file', 'absent', 'cannot-hold', 'cannot-hold'])
+    })
+})
+
+describe('S4b-1 (wrapper half): the commit commands send what Rust takes and pass its codes on (guard; no native behaviour proven)', () => {
+    const committing = { baseState: 'st-new', lineage: ['c'.repeat(26)], omittedList: 'om-2' }
+    const json = (call: Call): unknown => JSON.parse(new TextDecoder().decode(call.body as Uint8Array))
+    const token = { 'x-risu-token': String(TOKEN) }
+
+    test('pull_committing sends exactly baseState, lineage and omittedList as a JSON body with the token', async () => {
+        answer = () => undefined
+        await tauriSyncSessionNative.pullCommitting(TOKEN, committing)
+        await tauriSyncSessionNative.pullCommitting(TOKEN, { ...committing, omittedList: null })
+        expect(calls[0]).toMatchObject({ name: 'sync_folder_pull_committing', headers: token })
+        expect(json(calls[0])).toEqual(committing)
+        expect(json(calls[1])).toEqual({ ...committing, omittedList: null })
+        expect(encodePullCommitting({ ...committing, extra: 1 } as typeof committing)).toEqual(encodePullCommitting(committing))
+    })
+
+    test('pull_uncommit and pull_landed carry the token alone, like pull_drop', async () => {
+        answer = () => undefined
+        await tauriSyncSessionNative.pullUncommit(TOKEN)
+        await tauriSyncSessionNative.pullLanded(TOKEN)
+        expect(calls.map(call => ({ name: call.name, body: call.body }))).toEqual([
+            { name: 'sync_folder_pull_uncommit', body: { token: TOKEN } },
+            { name: 'sync_folder_pull_landed', body: { token: TOKEN } },
+        ])
+    })
+
+    test('pull_side_started sends the side id, pull_item_failed the kind and ref, pull_advance the table bytes untouched', async () => {
+        answer = () => undefined
+        const table = Uint8Array.of(9, 8, 7)
+        await tauriSyncSessionNative.pullSideStarted(TOKEN, 'side.iris')
+        await tauriSyncSessionNative.pullItemFailed(TOKEN, { kind: 'inlay', ref: 'i1.png' })
+        await tauriSyncSessionNative.pullAdvance(TOKEN, table)
+        expect(calls.map(call => call.name)).toEqual(['sync_folder_pull_side_started', 'sync_folder_pull_item_failed', 'sync_folder_pull_advance'])
+        for (const call of calls) {
+            expect(call.headers).toEqual(token)
+        }
+        expect(json(calls[0])).toEqual({ id: 'side.iris' })
+        expect(json(calls[1])).toEqual({ kind: 'inlay', ref: 'i1.png' })
+        expect(calls[2].body).toEqual(table)
+    })
+
+    test('every wire code Rust lists for these commands passes through as a SyncNativeError of that code', async () => {
+        const runs: readonly (readonly [string, () => Promise<unknown>])[] = [
+            ['pullCommitting', () => tauriSyncSessionNative.pullCommitting(TOKEN, committing)],
+            ['pullUncommit', () => tauriSyncSessionNative.pullUncommit(TOKEN)],
+            ['pullLanded', () => tauriSyncSessionNative.pullLanded(TOKEN)],
+            ['pullSideStarted', () => tauriSyncSessionNative.pullSideStarted(TOKEN, 'side.iris')],
+            ['pullItemFailed', () => tauriSyncSessionNative.pullItemFailed(TOKEN, { kind: 'asset', ref: 'a' })],
+            ['pullAdvance', () => tauriSyncSessionNative.pullAdvance(TOKEN, Uint8Array.of(1))],
+        ]
+        for (const [name, run] of runs) {
+            for (const code of ['order', 'internal', 'bad-request', 'io', 'newer', 'base-damaged', 'session-gone', 'busy']) {
+                answer = () => {
+                    throw code
+                }
+                expect(await rejected(run), `${name} ${code}`).toBe(code)
+            }
+        }
+    })
+})
+
+describe('S4b-1: the fake mirrors of N16-N21 follow Rust\'s rules (guard; each branch is a mutant of the fake, and the shared vectors bind them)', () => {
+    const PULL: PullBeginBody = { snapId: SNAP, target: { state: 'st-t', manifestOid: 'm-t' }, pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] } }
+    const COMMIT = { baseState: 'st-new', lineage: ['c'.repeat(26)], omittedList: 'om-2' }
+    const ENTRY = { ref: 'assets/a.png', kind: 'asset', preOid: null, targetOid: 'tgt' } as const
+    const hexOf = (bytes: Uint8Array): string => Array.from(sha256(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
+
+    async function pulling(): Promise<{ fake: FakeSyncNative, token: number }> {
+        const fake = new FakeSyncNative('f'.repeat(26))
+        const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        fake.setBase('a'.repeat(26), 'st-a', Uint8Array.of(1), 1)
+        await fake.pullBegin(token, PULL)
+        await fake.pullAddReplacing(token, ENTRY)
+        return { fake, token }
+    }
+    async function landed(): Promise<{ fake: FakeSyncNative, token: number }> {
+        const world = await pulling()
+        await world.fake.pullCommitting(world.token, COMMIT)
+        await world.fake.pullLanded(world.token)
+        return world
+    }
+    const snapshot = (fake: FakeSyncNative): string => JSON.stringify(fake.record)
+
+    test('N16: once, on a pull pending that neither commits nor landed; the three members are written, a null omittedList writes none', async () => {
+        const { fake, token } = await pulling()
+        await fake.pullCommitting(token, { ...COMMIT, omittedList: null })
+        expect(fake.record?.pending).toMatchObject({ committing: true, baseState: 'st-new', lineage: COMMIT.lineage })
+        expect(fake.record?.pending?.omittedList).toBeUndefined()
+        expect(await rejected(() => fake.pullCommitting(token, COMMIT))).toBe('order')
+        await fake.pullUncommit(token)
+        await fake.pullCommitting(token, COMMIT)
+        expect(fake.record?.pending?.omittedList).toBe('om-2')
+        const empty = new FakeSyncNative('f'.repeat(26))
+        const open = await empty.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        expect(await rejected(() => empty.pullCommitting(open.token, COMMIT))).toBe('order')
+        await empty.pushBegin(open.token, 'p'.repeat(26))
+        expect(await rejected(() => empty.pullCommitting(open.token, COMMIT))).toBe('order')
+        const hand = await pulling()
+        hand.fake.record!.pending!.landed = true
+        expect(await rejected(() => hand.fake.pullCommitting(hand.token, COMMIT))).toBe('order')
+    })
+
+    test('N16: a body Rust refuses is bad-request and writes nothing, before the record is looked at', async () => {
+        const { fake, token } = await pulling()
+        const before = snapshot(fake)
+        for (const bad of [
+            { ...COMMIT, baseState: '' }, { ...COMMIT, baseState: 'a b' }, { ...COMMIT, baseState: 'a'.repeat(129) },
+            { ...COMMIT, lineage: ['x'] }, { ...COMMIT, lineage: Array.from({ length: 257 }, () => 'c'.repeat(26)) },
+            { ...COMMIT, omittedList: '' }, { ...COMMIT, omittedList: 'a b' },
+        ]) {
+            expect(await rejected(() => fake.pullCommitting(token, bad)), JSON.stringify(bad).slice(0, 50)).toBe('bad-request')
+        }
+        expect(snapshot(fake)).toBe(before)
+        fake.recordDamaged = true
+        expect(await rejected(() => fake.pullCommitting(token, { ...COMMIT, baseState: '' }))).toBe('bad-request')
+        expect(await rejected(() => fake.pullCommitting(token, COMMIT))).toBe('base-damaged')
+    })
+
+    test('N17: undoes a commit that is not landed and clears all three members; anything else is order', async () => {
+        const { fake, token } = await pulling()
+        expect(await rejected(() => fake.pullUncommit(token))).toBe('order')
+        await fake.pullCommitting(token, COMMIT)
+        await fake.pullUncommit(token)
+        const pending = fake.record?.pending
+        expect(pending).toMatchObject({ committing: false, baseState: null })
+        expect(pending?.lineage).toBeUndefined()
+        expect(pending?.omittedList).toBeUndefined()
+        const done = await landed()
+        expect(await rejected(() => done.fake.pullUncommit(done.token))).toBe('order')
+    })
+
+    test('N18: lands a committing pull, an already landed one answers ok and changes nothing, a pull not committing is order', async () => {
+        const { fake, token } = await pulling()
+        expect(await rejected(() => fake.pullLanded(token))).toBe('order')
+        await fake.pullCommitting(token, COMMIT)
+        await fake.pullLanded(token)
+        expect(fake.record?.pending?.landed).toBe(true)
+        const before = snapshot(fake)
+        await fake.pullLanded(token)
+        expect(snapshot(fake)).toBe(before)
+    })
+
+    test('N19: names the side once landed; not landed is order, an empty or over-long id is bad-request', async () => {
+        const { fake, token } = await pulling()
+        expect(await rejected(() => fake.pullSideStarted(token, 'side.iris'))).toBe('order')
+        const done = await landed()
+        for (const bad of ['', 'x'.repeat(1025)]) {
+            expect(await rejected(() => done.fake.pullSideStarted(done.token, bad)), bad.length.toString()).toBe('bad-request')
+        }
+        await done.fake.pullSideStarted(done.token, 'side.iris')
+        expect(done.fake.record?.pending?.sideStarted).toBe('side.iris')
+        await done.fake.pullSideStarted(done.token, 'side.search')
+        expect(done.fake.record?.pending?.sideStarted).toBe('side.search')
+    })
+
+    test('N20: counts one failure on the entry of (kind, ref), saturating; no entry is internal and makes none; not landed is order', async () => {
+        const { fake, token } = await pulling()
+        expect(await rejected(() => fake.pullItemFailed(token, { kind: 'asset', ref: ENTRY.ref }))).toBe('order')
+        const done = await landed()
+        const before = snapshot(done.fake)
+        expect(await rejected(() => done.fake.pullItemFailed(done.token, { kind: 'asset', ref: 'assets/none.png' }))).toBe('internal')
+        expect(await rejected(() => done.fake.pullItemFailed(done.token, { kind: 'inlay', ref: ENTRY.ref }))).toBe('internal')
+        expect(snapshot(done.fake)).toBe(before)
+        await done.fake.pullItemFailed(done.token, { kind: 'asset', ref: ENTRY.ref })
+        await done.fake.pullItemFailed(done.token, { kind: 'asset', ref: ENTRY.ref })
+        expect(done.fake.record?.pending?.replacing).toEqual([{ ...ENTRY, failed: 2 }])
+        await done.fake.pullAddReplacing(done.token, { ...ENTRY, kind: 'inlay' })
+        await done.fake.pullItemFailed(done.token, { kind: 'inlay', ref: ENTRY.ref })
+        expect(done.fake.record?.pending?.replacing?.map(item => [item.kind, item.failed])).toEqual([['asset', 2], ['inlay', 1]])
+        const entry = done.fake.record!.pending!.replacing![0]
+        entry.failed = 4294967295
+        await done.fake.pullItemFailed(done.token, { kind: 'asset', ref: ENTRY.ref })
+        expect(entry.failed).toBe(4294967295)
+    })
+
+    test('N20: a retried add of a counted entry is not a conflict and leaves the count', async () => {
+        const done = await landed()
+        await done.fake.pullItemFailed(done.token, { kind: 'asset', ref: ENTRY.ref })
+        await done.fake.pullAddReplacing(done.token, ENTRY)
+        expect(done.fake.record?.pending?.replacing?.[0].failed).toBe(1)
+        expect(await rejected(() => done.fake.pullAddReplacing(done.token, { ...ENTRY, targetOid: 'other' }))).toBe('internal')
+    })
+
+    test('N21: the landed pull becomes the base with the pending\'s state and lineage and the target\'s manifest, a new table generation named by its SHA-256, the old one and the stage gone', async () => {
+        const { fake, token } = await landed()
+        const table = new TextEncoder().encode('table-v2')
+        await fake.pullAdvance(token, table)
+        expect(fake.record?.base).toEqual({
+            snapId: SNAP, state: 'st-new', manifestOid: 'm-t', lineage: COMMIT.lineage, tableGen: 2, tableCheck: hexOf(table),
+        })
+        expect(fake.record?.pending).toBeNull()
+        expect([...fake.tables.keys()]).toEqual([2])
+        expect(fake.tables.get(2)).toEqual(table)
+        expect(fake.stageDirs.size).toBe(0)
+        const read = await fake.baseRead(token)
+        expect(read).toMatchObject({ status: 'ok', summary: { table: 'ok' }, table })
+    })
+
+    test('N21: not landed, a verify-failed snapId, an empty table and a landed pull with no baseState or lineage write nothing', async () => {
+        const { fake, token } = await pulling()
+        fake.stageDirs.set(SNAP, new Map())
+        expect(await rejected(() => fake.pullAdvance(token, Uint8Array.of(1)))).toBe('order')
+        await fake.pullCommitting(token, COMMIT)
+        expect(await rejected(() => fake.pullAdvance(token, Uint8Array.of(1)))).toBe('order')
+        await fake.pullLanded(token)
+        expect(await rejected(() => fake.pullAdvance(token, new Uint8Array(0)))).toBe('bad-request')
+        fake.record!.verifyFailed.push(SNAP)
+        expect(await rejected(() => fake.pullAdvance(token, Uint8Array.of(1)))).toBe('order')
+        fake.record!.verifyFailed.length = 0
+        const pending = fake.record!.pending!
+        pending.baseState = null
+        expect(await rejected(() => fake.pullAdvance(token, Uint8Array.of(1)))).toBe('internal')
+        pending.baseState = 'st-new'
+        delete pending.lineage
+        expect(await rejected(() => fake.pullAdvance(token, Uint8Array.of(1)))).toBe('internal')
+        expect([...fake.tables.keys()]).toEqual([1])
+        expect(fake.stageDirs.has(SNAP)).toBe(true)
+        expect(fake.record?.base?.tableGen).toBe(1)
+    })
+
+    test('every new command stops on a newer or unreadable record and a newer view before anything is written, and needs the session token', async () => {
+        const { fake, token } = await landed()
+        const runs: readonly (() => Promise<unknown>)[] = [
+            () => fake.pullCommitting(token, COMMIT), () => fake.pullUncommit(token), () => fake.pullLanded(token),
+            () => fake.pullSideStarted(token, 'side.iris'), () => fake.pullItemFailed(token, { kind: 'asset', ref: ENTRY.ref }), () => fake.pullAdvance(token, Uint8Array.of(1)),
+        ]
+        const before = snapshot(fake)
+        fake.newerIndex = true
+        for (const run of runs) {
+            expect(await rejected(run)).toBe('newer')
+        }
+        fake.newerIndex = false
+        fake.recordDamaged = true
+        for (const run of runs) {
+            expect(await rejected(run)).toBe('base-damaged')
+        }
+        fake.recordDamaged = false
+        fake.recordNewer = true
+        for (const run of runs) {
+            expect(await rejected(run)).toBe('newer')
+        }
+        fake.recordNewer = false
+        expect(snapshot(fake)).toBe(before)
+        expect(await rejected(() => fake.pullLanded(token + 1))).toBe('session-gone')
+        expect(await rejected(() => fake.pullAdvance(token + 1, Uint8Array.of(1)))).toBe('session-gone')
+    })
+
+    test('failAt accepts io for each new command and refuses a code its line does not list', async () => {
+        const { fake, token } = await pulling()
+        for (const name of ['pullCommitting', 'pullUncommit', 'pullLanded', 'pullSideStarted', 'pullItemFailed', 'pullAdvance']) {
+            expect(() => fake.failAt(name, 'needs-choice'), name).toThrow()
+        }
+        fake.failAt('pullCommitting', 'io')
+        expect(await rejected(() => fake.pullCommitting(token, COMMIT))).toBe('io')
+    })
+})
+
+describe('S4b-FLUSHBATCH (wrapper half): pullFlush splits under both request caps and takes only a whole, well-formed reply (N24; MB59d-f)', () => {
+    /** One byte per key, by its last character: `a` absent (1), `x` failed (2), anything else flushed (0). */
+    const flushAnswer = (call: Call): Uint8Array => {
+        const bytes = call.body as Uint8Array
+        const out: number[] = []
+        for (let at = 0; at < bytes.length;) {
+            const len = new DataView(bytes.buffer, bytes.byteOffset + at, 4).getUint32(0, true)
+            const last = bytes[at + 4 + len - 1]
+            out.push(last === 0x61 ? 1 : last === 0x78 ? 2 : 0)
+            at += 4 + len
+        }
+        return Uint8Array.from(out)
+    }
+    const entriesIn = (call: Call): number => flushAnswer(call).length
+
+    test('each reply byte is one status: 0 flushed, 1 absent, 2 failed, in request order, to the command and the token', async () => {
+        answer = flushAnswer
+        expect(await tauriSyncSessionNative.pullFlush(TOKEN, ['assets/f', 'assets/a', 'assets/x', 'derived/chromemory-vectors/'])).toEqual(['flushed', 'absent', 'failed', 'flushed'])
+        expect(calls).toHaveLength(1)
+        expect(calls[0]).toMatchObject({ name: 'sync_folder_pull_flush', headers: { 'x-risu-token': String(TOKEN) } })
+        expect(Array.from(calls[0].body as Uint8Array)).toEqual(Array.from(encodeProbeKeys(['assets/f', 'assets/a', 'assets/x', 'derived/chromemory-vectors/'])))
+        expect(await tauriSyncSessionNative.pullFlush(TOKEN, [])).toEqual([])
+    })
+
+    test('decodeFlush maps byte 0, 1 and 2 to flushed, absent and failed and nothing else, whatever the length', () => {
+        expect(decodeFlush(Uint8Array.of(0, 1, 2), 3)).toEqual(['flushed', 'absent', 'failed'])
+        for (const bad of [3, 4, 255]) {
+            expect(() => decodeFlush(Uint8Array.of(0, bad), 2), String(bad)).toThrow(SyncNativeError)
+        }
+    })
+
+    test('70,000 short keys go out as 65,536 and 4,464, every entry answered once', async () => {
+        answer = flushAnswer
+        const keys = Array.from({ length: 70_000 }, (_, i) => `assets/${i}`)
+        const got = await tauriSyncSessionNative.pullFlush(TOKEN, keys)
+        expect(got).toHaveLength(70_000)
+        expect(calls.map(entriesIn)).toEqual([PROBE_MAX_KEYS, 4464])
+    })
+
+    test('a body of about 5 MiB goes out in bodies of at most the body cap, no key dropped or sent twice', async () => {
+        answer = flushAnswer
+        const keys = Array.from({ length: 1320 }, (_, i) => `assets/${String(i).padStart(4, '0')}${'x'.repeat(3990)}`.replace(/x$/, i % 3 === 0 ? 'a' : 'f'))
+        const got = await tauriSyncSessionNative.pullFlush(TOKEN, keys)
+        expect(calls.reduce((total, call) => total + (call.body as Uint8Array).length, 0)).toBeGreaterThan(5 * 1024 * 1024)
+        expect(calls.length).toBeGreaterThanOrEqual(2)
+        for (const call of calls) {
+            expect((call.body as Uint8Array).length).toBeLessThanOrEqual(PROBE_BODY_CAP)
+        }
+        expect(got).toEqual(keys.map((_, i) => (i % 3 === 0 ? 'absent' : 'flushed')))
+    })
+
+    test('a batch reply one byte short or one byte long is internal and no entry is reported flushed (the length arm)', async () => {
+        for (const change of [-1, 1]) {
+            answer = call => {
+                const full = flushAnswer(call)
+                return change < 0 ? full.subarray(0, full.length - 1) : join([full, Uint8Array.of(0)])
+            }
+            expect(await rejected(() => tauriSyncSessionNative.pullFlush(TOKEN, ['assets/a', 'assets/b'])), `change ${change}`).toBe('internal')
+        }
+        // The second batch of a split request is short: nothing of the first batch is returned as an answer.
+        let at = 0
+        answer = call => {
+            const full = flushAnswer(call)
+            return at++ === 1 ? full.subarray(0, full.length - 1) : full
+        }
+        const keys = Array.from({ length: PROBE_MAX_KEYS + 2 }, (_, i) => `assets/${i}`)
+        expect(await rejected(() => tauriSyncSessionNative.pullFlush(TOKEN, keys))).toBe('internal')
+    })
+
+    test('a status byte above 2 is internal; a native bad-request is internal; io, order and session-gone pass through', async () => {
+        answer = () => Uint8Array.of(0, 3)
+        expect(await rejected(() => tauriSyncSessionNative.pullFlush(TOKEN, ['assets/a', 'assets/b']))).toBe('internal')
+        for (const [thrown, code] of [['bad-request', 'internal'], ['io', 'io'], ['order', 'order'], ['session-gone', 'session-gone']] as const) {
+            answer = () => {
+                throw thrown
+            }
+            expect(await rejected(() => tauriSyncSessionNative.pullFlush(TOKEN, ['assets/a'])), thrown).toBe(code)
+        }
+    })
+
+    test('a key over the key cap is refused before anything is sent, as a bad request is', async () => {
+        answer = flushAnswer
+        expect(await rejected(() => tauriSyncSessionNative.pullFlush(TOKEN, ['assets/f', 'assets/' + 'a'.repeat(KEY_CAP)]))).toBe('internal')
+        expect(calls).toHaveLength(0)
+    })
+})
+
+describe('S4b-D (fake half): the flush the fake models and the record member it keeps (N24, N5, N21)', () => {
+    const PULL: PullBeginBody = {
+        snapId: 't'.repeat(26), target: { state: 'st-t', manifestOid: 'm-t' }, pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] },
+    }
+    async function pulling(): Promise<{ fake: FakeSyncNative, token: number }> {
+        const fake = new FakeSyncNative('f'.repeat(26))
+        const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        await fake.pullBegin(token, PULL)
+        return { fake, token }
+    }
+
+    test('without a pull pending pullFlush is order, and a push pending is order too', async () => {
+        const fake = new FakeSyncNative('f'.repeat(26))
+        const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        expect(await rejected(() => fake.pullFlush(token, ['assets/a']))).toBe('order')
+        await fake.pushBegin(token, 'p'.repeat(26))
+        expect(await rejected(() => fake.pullFlush(token, ['assets/a']))).toBe('order')
+    })
+
+    test('a key outside the four prefixes, another tree and a backslash are bad-request and nothing is synced', async () => {
+        const { fake, token } = await pulling()
+        fake.folders.write('assets/a.png')
+        for (const bad of ['docs/x.png', 'derived/other/', 'derived/chromemory-vectors', 'assets/a\\b.png', 'assets/../x', `assets/${'a'.repeat(KEY_CAP)}`]) {
+            expect(await rejected(() => fake.pullFlush(token, ['assets/a.png', bad])), bad).toBe('bad-request')
+        }
+        expect(fake.flushLog).toEqual([])
+    })
+
+    test('a file is flushed with every directory above it, a missing key is absent and syncs nothing, a folder at the key is failed', async () => {
+        const { fake, token } = await pulling()
+        fake.folders.write('assets/p/q/a.png')
+        fake.folders.write('assets/p/dir/x.png')
+        expect(await fake.pullFlush(token, ['assets/p/q/a.png', 'assets/none.png', 'assets/p/dir'])).toEqual(['flushed', 'absent', 'failed'])
+        expect(fake.flushLog).toEqual(['f:assets/p/q/a.png', 'd:assets/p/q', 'd:assets/p', 'd:assets', 'd:'])
+    })
+
+    test('a failing step fails its entry and every later entry under the same directory, and the first step is the last tried', async () => {
+        const { fake, token } = await pulling()
+        fake.folders.write('assets/p/a.png')
+        fake.folders.write('assets/p/b.png')
+        fake.folders.write('inlays/m-1')
+        fake.failSyncs.add('d:assets/p')
+        expect(await fake.pullFlush(token, ['assets/p/a.png', 'inlays/m-1', 'assets/p/b.png'])).toEqual(['failed', 'flushed', 'failed'])
+        expect(fake.flushLog).toEqual(['f:assets/p/a.png', 'd:assets/p', 'f:inlays/m-1', 'd:inlays', 'd:', 'f:assets/p/b.png'])
+    })
+
+    test('a file whose own sync fails is failed and syncs no folder; a failing folder sync names the entry failed', async () => {
+        const { fake, token } = await pulling()
+        fake.folders.write('assets/a.png')
+        fake.folders.write('inlays/m-1')
+        fake.failSyncs.add('f:assets/a.png')
+        expect(await fake.pullFlush(token, ['assets/a.png', 'inlays/m-1'])).toEqual(['failed', 'flushed'])
+        expect(fake.flushLog).toEqual(['f:assets/a.png', 'f:inlays/m-1', 'd:inlays', 'd:'])
+    })
+
+    test('the vector tree: files, inner folders deepest first, the tree, derived and the root; an absent tree syncs derived then the root', async () => {
+        const { fake, token } = await pulling()
+        fake.folders.write('derived/chromemory-vectors/a/f1.bin')
+        fake.folders.write('derived/chromemory-vectors/top.bin')
+        expect(await fake.pullFlush(token, ['derived/chromemory-vectors/'])).toEqual(['flushed'])
+        expect(fake.flushLog).toEqual([
+            'f:derived/chromemory-vectors/a/f1.bin', 'f:derived/chromemory-vectors/top.bin', 'd:derived/chromemory-vectors/a', 'd:derived/chromemory-vectors', 'd:derived', 'd:',
+        ])
+        const bare = await pulling()
+        bare.fake.folders.write('derived/other.bin')
+        expect(await bare.fake.pullFlush(bare.token, ['derived/chromemory-vectors/'])).toEqual(['flushed'])
+        expect(bare.fake.flushLog).toEqual(['d:derived', 'd:'])
+    })
+
+    test('the power-loss model keeps only what was flushed with every directory above it, and a rewrite or a re-created key takes the flush back', async () => {
+        const { fake, token } = await pulling()
+        fake.folders.write('assets/a.png')
+        fake.folders.write('assets/b.png')
+        expect(fake.folders.lost().sort()).toEqual(['assets/a.png', 'assets/b.png'])
+        await fake.pullFlush(token, ['assets/a.png'])
+        expect(fake.folders.lost()).toEqual(['assets/b.png'])
+        fake.folders.write('assets/c.png')
+        expect(fake.folders.lost()).toEqual(['assets/b.png', 'assets/c.png'])
+        await fake.pullFlush(token, ['assets/c.png'])
+        expect(fake.folders.lost()).toEqual(['assets/b.png'])
+        fake.folders.write('assets/a.png')
+        expect(fake.folders.lost()).toEqual(['assets/a.png', 'assets/b.png'])
+        fake.folders.remove('assets/c.png')
+        fake.folders.write('assets/c.png')
+        expect(fake.folders.lost()).toEqual(['assets/a.png', 'assets/b.png', 'assets/c.png'])
+    })
+
+    test('failAt lists io and bad-request for pullFlush and refuses another code', async () => {
+        const { fake, token } = await pulling()
+        expect(() => fake.failAt('pullFlush', 'needs-choice')).toThrow()
+        fake.failAt('pullFlush', 'io')
+        expect(await rejected(() => fake.pullFlush(token, ['assets/a']))).toBe('io')
+    })
+
+    test('pullDrop sets flushOwed in the record and pullAdvance clears it; the member is absent for a record that never owed', async () => {
+        const { fake, token } = await pulling()
+        expect(fake.record?.flushOwed).toBeUndefined()
+        await fake.pullDrop(token)
+        expect(fake.record?.flushOwed).toBe(true)
+        await fake.pullBegin(token, PULL)
+        expect(fake.record?.flushOwed).toBe(true)
+        await fake.pullAddReplacing(token, { ref: 'assets/a.png', kind: 'asset', preOid: null, targetOid: 'tgt' })
+        const body = { baseState: 'st-new', lineage: [], omittedList: null }
+        await fake.pullCommitting(token, body)
+        await fake.pullUncommit(token)
+        expect(fake.record?.flushOwed, 'after N17').toBe(true)
+        await fake.pullCommitting(token, body)
+        await fake.pullLanded(token)
+        await fake.pullSideStarted(token, 'side.iris')
+        expect(fake.record?.flushOwed, 'after N19').toBe(true)
+        await fake.pullItemFailed(token, { kind: 'asset', ref: 'assets/a.png' })
+        expect(fake.record?.flushOwed, 'after N20').toBe(true)
+        await fake.pullAdvance(token, Uint8Array.of(1))
+        expect(fake.record?.flushOwed).toBeUndefined()
     })
 })

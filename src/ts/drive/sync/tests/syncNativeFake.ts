@@ -1,13 +1,14 @@
-import { toBase64, SyncNativeError, HELD_OWNER, PUT_CHANGED, PUT_INTERNAL, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_UNREADABLE } from '../syncNative'
+import { toBase64, KEY_CAP, SyncNativeError, HELD_OWNER, PUT_CHANGED, PUT_INTERNAL, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_UNREADABLE } from '../syncNative'
 import type {
-    AssetPutResult, AssetReq, BaseReadReply, HashResult, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer,
-    PruneReply, PullBeginBody, PullFree, PullPre, PullReplacing, PullTarget, PutResult, RecoverReply, SlotsListReply, StageReadReply, StageReply, SyncNative,
+    AssetPutResult, AssetReq, BaseReadReply, FlushAnswer, HashResult, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer,
+    PruneReply, PullBeginBody, PullCommitting, PullFree, PullItem, PullPre, PullReplacing, PullTarget, PutResult, RecoverReply, SlotsListReply, StageLenReply, StageReadReply, StageReply, SyncNative,
     SyncSessionNative, ViewReply,
 } from '../syncNative'
 import { pullBeginRefusal, type BaseRead, type PendingSummary } from '../baseRecord'
 import { classifySlot } from '../syncKeys'
-import { id32FromText, id32ToText, oidOf } from '../objectIds'
+import { id32FromText, id32ToText, isId26, oidOf } from '../objectIds'
 import { sha256 } from '@noble/hashes/sha2.js'
+import { VECTORS_KEY_PREFIX } from '../../rtb/sideStoreConfig'
 import type { RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
 import { classifyRoot, type RootBody } from '../snapshotRoot'
 import type { Kdf } from '../../rtb/sealed/kdf'
@@ -18,6 +19,10 @@ import type { MemoryBackend } from 'src/ts/storage/store2/backend'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { buildSlotWith, deriveKey } from '../syncKeys'
 import type { PushDeps, PushInput, PushResult } from '../syncPush'
+import type { PullDeps, PullResult, PullStore } from '../syncPull'
+import type { RecoverResult } from '../pullRecovery'
+import type { Committer } from 'src/ts/storage/store2/commit'
+import type { Manifest } from 'src/ts/storage/store2/format'
 
 /**
  * A recording fake of the whole native surface of the sync folder (#410 S3b): the slot commands and the key session, over an
@@ -59,6 +64,11 @@ export interface FakeBase {
     tableCheck: string
 }
 
+/** A replacing entry with the failed writes N20 counted; the count is absent at zero in the record Rust writes. */
+export interface FakeReplacing extends PullReplacing {
+    failed?: number
+}
+
 export interface FakePending {
     kind: 'push' | 'pull'
     snapId: string
@@ -70,16 +80,22 @@ export interface FakePending {
     /** The members of a pull pending (N14); a push pending holds none of them. */
     target?: PullTarget
     pre?: PullPre
-    replacing?: PullReplacing[]
+    replacing?: FakeReplacing[]
     committing?: boolean
     landed?: boolean
-    sideStarted?: boolean
+    /** The side whose write began (N19); null or absent while none did. */
+    sideStarted?: string | null
+    /** What N16 recorded for the base advance; absent otherwise. */
+    lineage?: string[]
+    omittedList?: string
 }
 
 export interface FakeRecord {
     base: FakeBase | null
     pending: FakePending | null
     verifyFailed: string[]
+    /** A dropped pull run left writes unflushed (N5 sets it, N21 clears it); absent for a record that never owed. */
+    flushOwed?: boolean
 }
 
 export interface FakeRoot {
@@ -103,14 +119,22 @@ function idBytes(text: string): Uint8Array {
     return out
 }
 
+/** A table's check as Rust names it: the SHA-256 of its bytes as lower-case hex. */
 function checkOf(bytes: Uint8Array): string {
-    let h = 5381
-    for (const byte of bytes) {
-        h = ((h * 33) ^ byte) >>> 0
-    }
-    return `chk${h.toString(16)}`
+    return Array.from(sha256(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/** A replacing entry as Rust's summary shows it: `failed` only when it is above zero. */
+function summaryEntry(entry: FakeReplacing): FakeReplacing {
+    const { failed, ...rest } = entry
+    return failed !== undefined && failed > 0 ? { ...rest, failed } : rest
+}
+
+const LINEAGE_CAP = 256
+const REF_CAP = 1024
+const TOKEN_TEXT = /^[A-Za-z0-9_-]{1,128}$/
+/** Rust's `TABLE_READ_CAP`: the largest table `pull_advance` takes. */
+const TABLE_READ_CAP = 256 * 1024 * 1024
 /** What `stage_objects` holds for an oid: the object's kind and plaintext (Rust holds the folder envelope; the page never sees it). */
 export interface StagedObject {
     readonly kind: number
@@ -128,6 +152,9 @@ export class FolderModel {
     private readonly folderKeys = new Set<string>()
     private readonly unholdable = new Set<string>()
     private readonly writers = new Map<string, string>()
+    /** Power-loss model: files whose data a sync made durable, and entries (files and folders) whose directory entry a sync of their folder made durable. */
+    private readonly durableData = new Set<string>()
+    private readonly durableEntries = new Set<string>()
 
     private folderOf(key: string): string {
         const at = key.lastIndexOf('/')
@@ -157,9 +184,60 @@ export class FolderModel {
             made.push(path)
         }
         for (const folder of made) {
+            if (!this.folderKeys.has(folder)) {
+                this.events.push(`mkdir:${folder}`)
+                this.ghosts.delete(folder)
+            }
             this.folderKeys.add(folder)
         }
         return true
+    }
+
+    /** A new or rewritten file: its data and, if it is a new name, its entry are not durable yet. */
+    private changed(key: string, entry: boolean): void {
+        this.durableData.delete(key)
+        if (entry) {
+            this.durableEntries.delete(key)
+        }
+    }
+
+    /** Removed entries (files and folders) whose folder was not synced since: a power cut brings them back. */
+    private readonly ghosts = new Set<string>()
+    /** Every file and folder event in order (`write:`, `finish:`, `remove:`, `mkdir:`, `rmdir:`), for the write-set rows. */
+    readonly events: string[] = []
+
+    /** The state now is durable: the start of a power-loss scenario. */
+    settle(): void {
+        for (const key of this.fileKeys) {
+            this.durableData.add(key)
+        }
+        for (const key of [...this.fileKeys, ...this.folderKeys]) {
+            this.durableEntries.add(key)
+        }
+        this.ghosts.clear()
+    }
+
+    /** The files and folders a power cut brings back because their removal was never made durable. */
+    revived(): string[] {
+        return [...this.ghosts].sort()
+    }
+
+    /** A folder is gone once nothing is under it (a vector chat folder after its last record went). */
+    pruneEmpty(prefix: string): void {
+        for (const folder of [...this.folderKeys]) {
+            const held = [...this.fileKeys, ...this.folderKeys].some(key => key.startsWith(`${folder}/`))
+            if (folder.startsWith(prefix) && folder !== prefix.slice(0, -1) && !held) {
+                this.folderKeys.delete(folder)
+                this.durableEntries.delete(folder)
+                for (const ghost of [...this.ghosts]) {
+                    if (ghost.startsWith(`${folder}/`)) {
+                        this.ghosts.delete(ghost)
+                    }
+                }
+                this.ghosts.add(folder)
+                this.events.push(`rmdir:${folder}`)
+            }
+        }
     }
 
     /** A whole key written; false when the write fails. */
@@ -167,7 +245,10 @@ export class FolderModel {
         if (!this.makeFolders(key) || this.folderKeys.has(key)) {
             return false
         }
+        this.changed(key, !this.fileKeys.has(key))
         this.fileKeys.add(key)
+        this.ghosts.delete(key)
+        this.events.push(`write:${key}`)
         return true
     }
 
@@ -191,12 +272,19 @@ export class FolderModel {
         if (folder === undefined || this.folderOf(finalKey) !== folder || this.folderKeys.has(finalKey)) {
             return false
         }
+        this.changed(finalKey, !this.fileKeys.has(finalKey))
         this.fileKeys.add(finalKey)
+        this.ghosts.delete(finalKey)
+        this.events.push(`finish:${finalKey}`)
         return true
     }
 
     remove(key: string): boolean {
-        this.fileKeys.delete(key)
+        if (this.fileKeys.delete(key)) {
+            this.ghosts.add(key)
+            this.events.push(`remove:${key}`)
+        }
+        this.changed(key, true)
         return true
     }
 
@@ -216,6 +304,100 @@ export class FolderModel {
     listed(): string[] {
         return [...this.fileKeys].sort()
     }
+
+    hasFile(key: string): boolean {
+        return this.fileKeys.has(key)
+    }
+
+    hasFolder(key: string): boolean {
+        return this.folderKeys.has(key)
+    }
+
+    /** A folder with nothing in it, made with every folder above it (a created or emptied folder of the vector tree). */
+    makeDir(key: string): void {
+        this.makeFolders(`${key}/x`)
+    }
+
+    /** The vector tree as the flush plan sees it: `derived` and the tree's folders, and the tree's files. */
+    treeWorld(): TreeWorld {
+        const inTree = (key: string): boolean => key.startsWith(VECTORS_KEY_PREFIX)
+        return {
+            dirs: [...this.folderKeys].filter(key => key === 'derived' || key === TREE_KEY || inTree(key)).sort(),
+            files: [...this.fileKeys].filter(inTree).sort(),
+        }
+    }
+
+    syncFile(key: string): void {
+        this.durableData.add(key)
+    }
+
+    /** Every entry now in the folder `key` (`''` is the app data root) is durable. */
+    syncDir(key: string): void {
+        for (const entry of [...this.fileKeys, ...this.folderKeys]) {
+            if (this.folderOf(entry) === key && entry !== '') {
+                this.durableEntries.add(entry)
+            }
+        }
+        for (const ghost of [...this.ghosts]) {
+            if (this.folderOf(ghost) === key) {
+                this.ghosts.delete(ghost)
+            }
+        }
+    }
+
+    /** The files a power cut would take: data not synced, or an entry of its own or of a folder above it not made durable. */
+    lost(): string[] {
+        return [...this.fileKeys].filter(key => {
+            if (!this.durableData.has(key)) {
+                return true
+            }
+            const parts = key.split('/')
+            return parts.some((_, i) => !this.durableEntries.has(parts.slice(0, i + 1).join('/')))
+        }).sort()
+    }
+}
+
+/** The one tree an N24 entry may name, without its trailing slash. */
+const TREE_KEY = VECTORS_KEY_PREFIX.slice(0, -1)
+
+/** What the flush plan reads of this PC's vector tree: the folders (`derived` and the tree's own) and the tree's files, as keys. */
+export interface TreeWorld {
+    readonly dirs: readonly string[]
+    readonly files: readonly string[]
+}
+
+/** `key`'s folders from its parent up to and including the app data root (`''`). */
+function ancestorDirs(key: string): string[] {
+    const out: string[] = []
+    for (let at = key.lastIndexOf('/'); at >= 0; at = key.lastIndexOf('/', at - 1)) {
+        out.push(key.slice(0, at))
+        if (at === 0) {
+            break
+        }
+    }
+    out.push('')
+    return out
+}
+
+/**
+ * Rust's `flush_plan` (pull.rs), one list of steps per entry, `f:<key>` for a file sync and `d:<key>` for a folder sync: a file
+ * key, then its folders up to the root; the tree entry (a key that is the vector prefix) its files sorted, its inner folders
+ * deepest first, the tree, `derived` and the root; an absent tree `derived` (when there) and the root. Bound to
+ * `rust.s4b.flushPlan`, so the fake's power-loss model cannot drift from Rust's.
+ */
+export function flushPlanOf(entries: readonly string[], world: TreeWorld): string[][] {
+    const there = (key: string): boolean => world.dirs.includes(key)
+    return entries.map(entry => {
+        if (entry !== VECTORS_KEY_PREFIX) {
+            return [`f:${entry}`, ...ancestorDirs(entry).map(dir => `d:${dir}`)]
+        }
+        if (!there(TREE_KEY)) {
+            return there('derived') ? ['d:derived', 'd:'] : ['d:']
+        }
+        const depth = (key: string): number => key.split('/').length
+        const inner = world.dirs.filter(dir => dir.startsWith(VECTORS_KEY_PREFIX)).sort((a, b) => depth(b) - depth(a) || (a < b ? -1 : a > b ? 1 : 0))
+        return [...[...world.files].sort().map(key => `f:${key}`), ...inner.map(dir => `d:${dir}`), `d:${TREE_KEY}`, 'd:derived', 'd:']
+    })
 }
 
 /** The codes `failAt` may inject, per command: the codes that command's seam line lists, and the session codes every command can answer. */
@@ -224,11 +406,19 @@ const FAILABLE: Readonly<Record<string, readonly string[]>> = {
     leafHead: ['io'],
     stageObjects: ['io'],
     stageRead: ['io'],
+    stageLen: ['io'],
     pullBegin: ['io'],
     pullAddReplacing: ['io', 'internal'],
     pullDrop: ['io'],
+    pullCommitting: ['io'],
+    pullUncommit: ['io'],
+    pullLanded: ['io'],
+    pullSideStarted: ['io'],
+    pullItemFailed: ['io', 'internal'],
+    pullAdvance: ['io', 'internal'],
     pullFree: ['io'],
     pullProbeKeys: ['io', 'bad-request'],
+    pullFlush: ['io', 'bad-request'],
     readObjects: ['io'],
 }
 
@@ -299,6 +489,10 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     freeBytes: PullFree = { appDir: null, stage: null }
     /** This PC's app data folder, which `pullProbeKeys` answers from (N12). */
     readonly folders = new FolderModel()
+    /** Every sync `pullFlush` made, in order (`f:<key>` / `d:<key>`): a folder once per call. */
+    readonly flushLog: string[] = []
+    /** Steps (`f:<key>` / `d:<key>`) whose sync fails: the entry is `failed` and so is every later one under that folder. */
+    readonly failSyncs = new Set<string>()
     private readonly failures = new Map<string, string>()
     overlapped = false
     private inFlight = 0
@@ -325,6 +519,11 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             throw new Error(`The seam does not list ${code} for ${command}`)
         }
         this.failures.set(command, code)
+    }
+
+    /** The named command answers normally again. */
+    healAt(command: string): void {
+        this.failures.delete(command)
     }
 
     // ---- planting
@@ -550,7 +749,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             if (this.record === null) {
                 return { status: 'missing', summary: null, table: new Uint8Array(0) }
             }
-            const { base, pending, verifyFailed } = this.record
+            const { base, pending, verifyFailed, flushOwed } = this.record
             let table: 'none' | 'ok' | 'missing' | 'damaged' = 'none'
             let bytes = new Uint8Array(0)
             if (base !== null) {
@@ -580,11 +779,14 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                         ...(pending.tableCheck === null ? {} : { tableCheck: pending.tableCheck }),
                         ...(pending.baseState === null ? {} : { baseState: pending.baseState }),
                         ...(pending.kind === 'pull' ? {
-                            target: pending.target, pre: pending.pre, replacing: pending.replacing ?? [],
+                            target: pending.target, pre: pending.pre, replacing: (pending.replacing ?? []).map(summaryEntry),
                             committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? false,
+                            ...(pending.lineage === undefined ? {} : { lineage: pending.lineage }),
+                            ...(pending.omittedList === undefined ? {} : { omittedList: pending.omittedList }),
                         } : {}),
                     },
                     verifyFailed,
+                    ...(flushOwed === undefined ? {} : { flushOwed }),
                     table,
                 },
                 table: bytes,
@@ -662,14 +864,15 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         if (this.record === null) {
             return { kind: 'missing' }
         }
-        const { base, pending, verifyFailed } = this.record
+        const { base, pending, verifyFailed, flushOwed } = this.record
         const summary: PendingSummary | null = pending === null ? null : {
             kind: pending.kind, snapId: pending.snapId, packs: pending.packs, startedAt: 1, choice: pending.choice,
             tableGen: pending.tableGen, tableCheck: pending.tableCheck, baseState: pending.baseState,
-            target: pending.target ?? null, pre: pending.pre ?? null, replacing: pending.replacing ?? [],
-            committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? false,
+            target: pending.target ?? null, pre: pending.pre ?? null, replacing: (pending.replacing ?? []).map(entry => ({ ...entry, failed: entry.failed ?? 0 })),
+            committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? null,
+            lineage: pending.lineage ?? null, omittedList: pending.omittedList ?? null,
         }
-        return { kind: 'ok', record: { folderId: this.folderId, base, pending: summary, verifyFailed }, table: 'none', tableBytes: new Uint8Array(0) }
+        return { kind: 'ok', record: { folderId: this.folderId, base, pending: summary, verifyFailed, flushOwed: flushOwed === true }, table: 'none', tableBytes: new Uint8Array(0) }
     }
 
     pullBegin(token: number, body: PullBeginBody): Promise<{ packs: number }> {
@@ -684,7 +887,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             const carried = record.pending?.packs ?? []
             record.pending = {
                 kind: 'pull', snapId: body.snapId, packs: [...carried], choice: null, tableGen: null, tableCheck: null, baseState: null,
-                target: structuredClone(body.target), pre: structuredClone(body.pre), replacing: [], committing: false, landed: false, sideStarted: false,
+                target: structuredClone(body.target), pre: structuredClone(body.pre), replacing: [], committing: false, landed: false, sideStarted: null,
             }
             return { packs: carried.length }
         }, token)
@@ -711,11 +914,127 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             if (pending.committing === true) {
                 this.order()
             }
-            this.ensureRecord().pending = null
+            const record = this.ensureRecord()
+            record.pending = null
+            record.flushOwed = true
             this.stageDirs.delete(pending.snapId)
         }, token)
     }
 
+    /** The pull pending the N16-N21 edits act on: a record that stops comes first, then no pull pending is `order`. */
+    private pullEdit(): FakePending & { kind: 'pull' } {
+        this.stopStale()
+        return this.pullPendingOf()
+    }
+
+    /** N16: `committing` and the three members the advance adopts; a body Rust would refuse is `bad-request` before the record is looked at. */
+    pullCommitting(token: number, body: PullCommitting): Promise<void> {
+        return this.call('pullCommitting', () => {
+            if (!TOKEN_TEXT.test(body.baseState) || body.lineage.length > LINEAGE_CAP || !body.lineage.every(isId26)
+                || (body.omittedList !== null && !TOKEN_TEXT.test(body.omittedList))) {
+                throw new SyncNativeError('bad-request')
+            }
+            const pending = this.pullEdit()
+            if (pending.committing === true || pending.landed === true) {
+                this.order()
+            }
+            pending.committing = true
+            pending.baseState = body.baseState
+            pending.lineage = [...body.lineage]
+            if (body.omittedList === null) {
+                delete pending.omittedList
+            } else {
+                pending.omittedList = body.omittedList
+            }
+        }, token)
+    }
+
+    /** N17: a commit that did not happen is undone and the members N16 wrote are cleared. */
+    pullUncommit(token: number): Promise<void> {
+        return this.call('pullUncommit', () => {
+            const pending = this.pullEdit()
+            if (pending.committing !== true || pending.landed === true) {
+                this.order()
+            }
+            pending.committing = false
+            pending.baseState = null
+            delete pending.lineage
+            delete pending.omittedList
+        }, token)
+    }
+
+    /** N18: the commit is durable; a pull already landed changes nothing. */
+    pullLanded(token: number): Promise<void> {
+        return this.call('pullLanded', () => {
+            const pending = this.pullEdit()
+            if (pending.landed === true) {
+                return
+            }
+            if (pending.committing !== true) {
+                this.order()
+            }
+            pending.landed = true
+        }, token)
+    }
+
+    /** N19: the side whose write begins; an empty id or one over 1,024 bytes is `bad-request`, a pull not landed is `order`. */
+    pullSideStarted(token: number, id: string): Promise<void> {
+        return this.call('pullSideStarted', () => {
+            if (id.length === 0 || new TextEncoder().encode(id).length > REF_CAP) {
+                throw new SyncNativeError('bad-request')
+            }
+            const pending = this.pullEdit()
+            if (pending.landed !== true) {
+                this.order()
+            }
+            pending.sideStarted = id
+        }, token)
+    }
+
+    /** N20: one more failure on the entry of (kind, ref), saturating at u32; no entry is `internal` and none is made. */
+    pullItemFailed(token: number, item: PullItem): Promise<void> {
+        return this.call('pullItemFailed', () => {
+            const pending = this.pullEdit()
+            if (pending.landed !== true) {
+                this.order()
+            }
+            const entry = pending.replacing?.find(held => held.kind === item.kind && held.ref === item.ref)
+            if (entry === undefined) {
+                throw new SyncNativeError('internal')
+            }
+            entry.failed = Math.min((entry.failed ?? 0) + 1, 0xffffffff)
+        }, token)
+    }
+
+    /** N21: the landed pull becomes the base in one step, the table first; the old table and the stage go with it. */
+    pullAdvance(token: number, table: Uint8Array): Promise<void> {
+        return this.call('pullAdvance', () => {
+            if (table.length === 0 || table.length > TABLE_READ_CAP) {
+                throw new SyncNativeError('bad-request')
+            }
+            const pending = this.pullEdit()
+            const record = this.ensureRecord()
+            if (pending.landed !== true || record.verifyFailed.includes(pending.snapId)) {
+                this.order()
+            }
+            if (pending.baseState === null || pending.lineage === undefined || pending.target === undefined) {
+                throw new SyncNativeError('internal')
+            }
+            const gen = Math.max(0, ...this.tables.keys(), record.base?.tableGen ?? 0, pending.tableGen ?? 0) + 1
+            this.tables.set(gen, table.slice())
+            const oldGen = record.base?.tableGen
+            record.base = {
+                snapId: pending.snapId, state: pending.baseState, manifestOid: pending.target.manifestOid, lineage: [...pending.lineage],
+                tableGen: gen, tableCheck: checkOf(table),
+            }
+            record.pending = null
+            delete record.flushOwed
+            this.stageDirs.delete(pending.snapId)
+            if (oldGen !== undefined && oldGen !== gen) {
+                this.tables.delete(oldGen)
+            }
+        }, token)
+    }
     /** Rust's envelope length: the 16-byte salt, the plaintext and one 16-byte tag per chunk of `stageChunk` (at least one chunk). */
     private envelopeLen(plainLen: number): number {
         return 16 + plainLen + 16 * Math.max(1, Math.ceil(plainLen / this.stageChunk))
@@ -792,12 +1111,67 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         }, token)
     }
 
+    stageLen(token: number, snapId: string, oid: Uint8Array): Promise<StageLenReply> {
+        return this.call('stageLen', () => {
+            const held = this.stageDirs.get(snapId)?.get(id32ToText(oid))
+            return held === undefined ? { status: 'missing' } : { status: 'ok', plainLen: held.plain.length }
+        }, token)
+    }
+
     pullFree(token: number): Promise<PullFree> {
         return this.call('pullFree', () => ({ ...this.freeBytes }), token)
     }
 
     pullProbeKeys(token: number, keys: readonly string[]): Promise<ProbeAnswer[]> {
         return this.call('pullProbeKeys', () => keys.map(key => this.folders.probe(key)), token)
+    }
+
+    /**
+     * N24: one status per key in request order. A key outside the four prefixes (or the exact vector tree), with a backslash, a
+     * `.`/`..`/empty segment or over `KEY_CAP` bytes is `bad-request` for the whole request; then the record stops and no pull
+     * pending is `order`. A file is synced, then each folder above it once per call; a failed folder fails every later entry
+     * under it. A missing key is `absent` and syncs nothing; a folder at the key is `failed`.
+     */
+    pullFlush(token: number, keys: readonly string[]): Promise<FlushAnswer[]> {
+        return this.call('pullFlush', () => {
+            const treeKey = VECTORS_KEY_PREFIX
+            for (const key of keys) {
+                const segments = key.split('/')
+                const prefixed = ['assets/', 'inlays/m-', 'inlays/b-', VECTORS_KEY_PREFIX].some(prefix => key.startsWith(prefix))
+                if (new TextEncoder().encode(key).length > KEY_CAP || (key !== treeKey && (!prefixed || key.includes('\\') || segments.some(part => part === '' || part === '.' || part === '..')))) {
+                    throw new SyncNativeError('bad-request')
+                }
+            }
+            this.pullEdit()
+            const done = new Map<string, boolean>()
+            const run = (step: string): boolean => {
+                const dir = step.startsWith('d:')
+                const known = dir ? done.get(step) : undefined
+                if (known !== undefined) {
+                    return known
+                }
+                this.flushLog.push(step)
+                const ok = !this.failSyncs.has(step)
+                if (ok) {
+                    if (dir) {
+                        this.folders.syncDir(step.slice(2))
+                    } else {
+                        this.folders.syncFile(step.slice(2))
+                    }
+                }
+                if (dir) {
+                    done.set(step, ok)
+                }
+                return ok
+            }
+            const plan = flushPlanOf(keys, this.folders.treeWorld())
+            return keys.map((key, i): FlushAnswer => {
+                if (key !== treeKey && !this.folders.hasFile(key)) {
+                    return this.folders.hasFolder(key) ? 'failed' : 'absent'
+                }
+                return plan[i].every(run) ? 'flushed' : 'failed'
+            })
+        }, token)
     }
 
     // ---- push
@@ -1133,6 +1507,17 @@ const cheapKdf: Kdf = async (password, salt) => sha256(Uint8Array.from([...passw
 class FakeForage {
     readonly data = new Map<string, unknown>()
     failKeys = false
+    /** `clear` rejects: the store itself fails at the restore's clear. */
+    failClear = false
+    async clear(): Promise<void> {
+        if (this.failClear) {
+            throw new Error('the store cannot be cleared')
+        }
+        this.data.clear()
+    }
+    async setItem(key: string, value: unknown): Promise<void> {
+        this.data.set(key, value)
+    }
     async ready(): Promise<void> {}
     async keys(): Promise<string[]> {
         if (this.failKeys) {
@@ -1155,6 +1540,12 @@ class FakeStorage {
     }
     getItem(key: string): string | null {
         return this.data.get(key) ?? null
+    }
+    setItem(key: string, value: string): void {
+        this.data.set(key, value)
+    }
+    removeItem(key: string): void {
+        this.data.delete(key)
     }
 }
 
@@ -1328,5 +1719,329 @@ export function rootOf(world: PushWorld, snapId: string): RootBody {
 export async function addInlay(world: PushWorld, id: string, text: string): Promise<void> {
     const { writeAppInlay } = await import('src/ts/process/files/inlayStore')
     await writeAppInlay(world.inlayStore, id, { data: new Blob([bytesOfText(text) as unknown as Uint8Array<ArrayBuffer>], { type: 'image/png' }) })
+}
+
+// ---------------------------------------------------------------- the pull harness
+
+/** The busy guard's refusal at the flip, as the test's guarded committer throws it. */
+export class FakeBusyAbort extends Error {
+    constructor() {
+        super('Work started while the pull was being prepared.')
+        this.name = 'FakeBusyAbort'
+    }
+}
+
+/** What a pull test steers: the answers of the injected platform and the log of what it was asked. */
+export interface PullPlatformState {
+    /** What the hold's unsaved-edits guard answers. */
+    guard: boolean
+    /** What `commitDurable` answers. */
+    durable: boolean
+    /** The guarded committer throws the busy refusal in the build. */
+    busy: boolean
+    /** Runs before the hold is granted: a save that slips in between the flush and the hold. */
+    beforeHold: (() => Promise<void>) | null
+    /** The hold's events (`acquire`, `release:false`, `release:true`) and `finish`, in order. */
+    readonly events: string[]
+}
+
+export interface PullWorldSpec {
+    /** What B pushes. Default: the named and the literal asset. */
+    readonly target?: readonly (readonly [string, Uint8Array])[]
+    readonly targetInlay?: string | null
+    /** What this PC holds before the pull. */
+    readonly local?: readonly (readonly [string, Uint8Array])[]
+    readonly localInlay?: string | null
+    /** Frames of B's store2 profile replaced before it pushes (a damaged unit the target then leaves out). */
+    readonly targetReplace?: (profile: RtbWorld) => ReadonlyMap<string, Uint8Array | null>
+    /** A literal asset B's push reads differently every time, so the root leaves it out as `changed`. */
+    readonly targetDrift?: string
+    /** Fills B's side stores before it pushes, so the target holds side data this PC lacks. */
+    readonly targetSides?: (sides: SideFakes) => void
+    /** The search vectors this PC holds, as keys under the vector prefix; they live in the file model, so their folders can be created and removed. */
+    readonly localVectors?: readonly (readonly [string, Uint8Array])[]
+}
+
+export const PULL_INLAY_ID = 'inlay-one.png'
+
+/** The recording hooks of the pull store. */
+export interface PullStoreHooks {
+    /** Runs when a writer is opened for `key`. */
+    onOpen: ((key: string) => void) | null
+    /** A write or writer finish for a key matching this fails. */
+    failKey: ((key: string) => boolean) | null
+}
+
+export interface PullWorld {
+    readonly b: PushWorld
+    readonly a: PushWorld
+    readonly native: FakeSyncNative
+    readonly snapId: string
+    readonly root: RootBody
+    /** Every native command and store operation in order. */
+    readonly ops: string[]
+    readonly platform: PullPlatformState
+    readonly hooks: PullStoreHooks
+    readonly deps: PullDeps
+    /** The search vectors of this PC by key (the recording store behind `backends.vectors`; empty unless `localVectors` was given). */
+    readonly vectors: Map<string, Uint8Array>
+    pull(overrides?: Partial<PullDeps>): Promise<PullResult>
+    /** B changes its state with `change` and pushes again over its own record; the folder gains a root on top of the target. Returns its snap id. */
+    pushOnB(change: (b: PushWorld) => Promise<void>): Promise<string>
+    /** Recovery of an interrupted pull in a fresh session and busy entry, as a boot would run it. */
+    recover(overrides?: Partial<PullDeps>, targetValid?: (snapId: string) => boolean): Promise<RecoverResult>
+}
+
+/**
+ * Two PCs over one fake folder. B pushes the target with the real push; A is another profile with real stores, a real store2
+ * committer and a store that mirrors the native file system model (every written key is a file the flush plan can sync). The
+ * platform side (hold, guarded committer, reload) is injected as plain recorders.
+ */
+export async function pullWorld(spec: PullWorldSpec = {}): Promise<PullWorld> {
+    const target = spec.target ?? [[NAMED_KEY, NAMED_BYTES], [LITERAL_KEY, LITERAL_BYTES]]
+    const profileB = await profileWith(target.map(([key]) => key))
+    const b = await pushWorld(await profileB.open(spec.targetReplace?.(profileB)))
+    const native = b.native
+    for (const [key, bytes] of target) {
+        native.assets.set(key, bytes)
+    }
+    if (spec.targetInlay !== null) {
+        await addInlay(b, PULL_INLAY_ID, spec.targetInlay ?? 'inlay body')
+    }
+    if (spec.targetDrift !== undefined) {
+        const drifting = spec.targetDrift
+        let reads = 0
+        native.assetRead = key => {
+            if (key !== drifting) {
+                return undefined
+            }
+            reads++
+            return (native.assets.get(key) ?? new Uint8Array(1)).map((byte, index) => (index === 0 ? (byte + reads) & 0xff : byte))
+        }
+    }
+    spec.targetSides?.(b.sides)
+    const pushed = publishedOf(await b.run())
+    native.assetRead = null
+    const root = rootOf(b, pushed.snapId)
+    const profile = await profileWith(['assets/local-only.png'], 11)
+    const a = await pushWorld(await profile.open(), {}, native)
+    const bRecord = { held: structuredClone(native.record) }
+    native.record = null
+    native.assets.clear()
+    for (const [key, bytes] of spec.local ?? []) {
+        native.assets.set(key, bytes)
+        native.folders.write(key)
+    }
+    if (spec.localInlay !== undefined && spec.localInlay !== null) {
+        await addInlay(a, PULL_INLAY_ID, spec.localInlay)
+    }
+    for (const key of await a.inlayStore.list('inlays/')) {
+        native.folders.write(key)
+    }
+    const ops: string[] = []
+    native.log.length = 0
+    native.onCall = name => ops.push(`native:${name}`)
+    const hooks: PullStoreHooks = { onOpen: null, failKey: null }
+    const platform: PullPlatformState = { guard: true, durable: true, busy: false, beforeHold: null, events: [] }
+
+    const { readAppInlayRecord } = await import('src/ts/process/files/inlayStore')
+    const { Store2BulkAbortError } = await import('src/ts/storage/store2/commit')
+    const { committerOf, createClock } = await import('src/ts/storage/tests/store2/commitFixtures')
+    const { pullRun } = await import('../syncPull')
+    const isAsset = (key: string): boolean => key.startsWith('assets/')
+    const { inlayStore } = a
+    const vectors = new Map<string, Uint8Array>()
+    const removeVector = (key: string): void => {
+        if (vectors.delete(key)) {
+            ops.push(`vec:remove:${key}`)
+            native.folders.remove(key)
+            native.folders.pruneEmpty(VECTORS_KEY_PREFIX)
+        }
+    }
+    const vectorStore = {
+        list: async (prefix: string) => [...vectors.keys()].filter(key => key.startsWith(prefix)).sort(),
+        read: async (key: string) => ({ bytes: vectors.get(key) ?? null }),
+        write: async (key: string, bytes: Uint8Array) => {
+            ops.push(`vec:write:${key}`)
+            native.folders.write(key)
+            vectors.set(key, bytes.slice())
+            return {}
+        },
+        delete: async (key: string) => { removeVector(key) },
+        deleteMany: async (entries: readonly { key: string }[]) => { entries.forEach(entry => removeVector(entry.key)) },
+    } as unknown as ByteStore
+    for (const [key, bytes] of spec.localVectors ?? []) {
+        vectors.set(key, bytes.slice())
+        native.folders.write(key)
+    }
+    const store: PullStore = {
+        ...inlayStore,
+        delete: async (key, condition) => {
+            ops.push(`store:delete:${key}`)
+            native.folders.remove(key)
+            await inlayStore.delete(key, condition)
+        },
+        deleteMany: async entries => {
+            for (const entry of entries) {
+                ops.push(`store:delete:${entry.key}`)
+                native.folders.remove(entry.key)
+            }
+            await inlayStore.deleteMany(entries)
+        },
+        has: async key => (isAsset(key) ? native.assets.has(key) : await inlayStore.has(key)),
+        write: async (key, bytes, condition) => {
+            ops.push(`store:write:${key}`)
+            if (hooks.failKey?.(key) === true) {
+                throw new Error('the store write failed')
+            }
+            native.folders.write(key)
+            return await inlayStore.write(key, bytes, condition)
+        },
+        openWriter: key => {
+            ops.push(`store:open:${key}`)
+            const opened = native.folders.open(key)
+            hooks.onOpen?.(key)
+            const pieces: Uint8Array[] = []
+            return {
+                write: async data => {
+                    if (!opened || hooks.failKey?.(key) === true) {
+                        throw new Error('the writer cannot write')
+                    }
+                    pieces.push(data.slice())
+                },
+                finish: async finalKey => {
+                    const at = finalKey ?? key
+                    ops.push(finalKey === undefined ? `store:finish:${key}` : `store:finish-to:${finalKey}`)
+                    // As the PieceWriter contract: a final key that already holds a value keeps it and drops the pieces.
+                    if (finalKey !== undefined && (isAsset(finalKey) ? native.assets.has(finalKey) : await inlayStore.has(finalKey))) {
+                        native.folders.abort(key)
+                        return
+                    }
+                    if (!native.folders.finish(key, at)) {
+                        throw new Error('the writer cannot finish onto that key')
+                    }
+                    const whole = new Uint8Array(pieces.reduce((total, piece) => total + piece.length, 0))
+                    let offset = 0
+                    for (const piece of pieces) {
+                        whole.set(piece, offset)
+                        offset += piece.length
+                    }
+                    native.assets.set(at, whole)
+                },
+                abort: async () => {
+                    ops.push(`store:abort:${key}`)
+                    native.folders.abort(key)
+                },
+            }
+        },
+    }
+    const committer = committerOf(a.backend, createClock(), 7)
+    const deps: PullDeps = {
+        ...a.deps,
+        ...(spec.localVectors === undefined ? {} : { sideBackends: { ...a.sides.backends, vectors: async () => vectorStore } }),
+        store,
+        legacyInlayIds: async () => new Set<string>(),
+        platform: 'posix',
+        noteAndSettle: async key => { ops.push(`note:${key}`) },
+        onLowSpace: async () => 'continue',
+        committer,
+        acquireHold: async busy => {
+            await platform.beforeHold?.()
+            platform.events.push('acquire')
+            return {
+                kind: 'held',
+                hold: {
+                    busy,
+                    guard: { check: async () => platform.guard },
+                    release: async keep => { platform.events.push(`release:${keep}`) },
+                },
+            }
+        },
+        guardCommitter: (inner, _busy) => ({
+            ...inner,
+            commit: (read, request) => inner.commit(read, {
+                ...request,
+                build: context => {
+                    if (platform.busy) {
+                        throw new FakeBusyAbort()
+                    }
+                    return request.build(context)
+                },
+            }),
+        }),
+        isBusyAbort: error => error instanceof FakeBusyAbort || (error instanceof Store2BulkAbortError && error.original instanceof FakeBusyAbort),
+        finishLanded: async hold => {
+            platform.events.push('finish')
+            await hold?.release(true)
+        },
+        commitDurable: async () => platform.durable,
+        readInlayBody: async id => (await readAppInlayRecord(inlayStore, id))?.body ?? null,
+    }
+    return {
+        b, a, native, snapId: pushed.snapId, root, ops, platform, hooks, deps, vectors,
+        pull: (overrides = {}) => pullRun({
+            slots: native, session: native, password: PUSH_PASSWORD, deps: { ...deps, ...overrides }, snapId: pushed.snapId, slotOptions: { kdf: cheapKdf },
+        }),
+        pushOnB: async change => {
+            const aRecord = native.record
+            native.record = structuredClone(bRecord.held)
+            try {
+                await change(b)
+                const published = publishedOf(await b.run())
+                bRecord.held = structuredClone(native.record)
+                return published.snapId
+            } finally {
+                native.record = aRecord
+            }
+        },
+        recover: async (overrides = {}, targetValid = () => true) => {
+            const { pullRecover } = await import('../pullRecovery')
+            const { withSyncSession } = await import('../syncSession')
+            const { withBusy } = await import('src/ts/process/memory/busyActions')
+            const commit: PullDeps = { ...deps, ...overrides }
+            return await withBusy('sync', async busy => {
+                const outcome = await withSyncSession(native, native, PUSH_PASSWORD, session => pullRecover({ session, deps: commit, busy, targetValid }), { kdf: cheapKdf })
+                if (outcome.kind !== 'ok') {
+                    throw new Error('The recovery session did not open.')
+                }
+                return outcome.value
+            })
+        },
+    }
+}
+
+/** A commit of a peer: the same manifest content under a new `seq`, so a decision's `seq` is stale. */
+export async function peerCommit(world: PullWorld): Promise<void> {
+    await commitManifest(world, body => body)
+}
+
+/** A unit edit: a commit whose manifest lacks the first task preset, so this PC's portable manifest is neither of any pull's two. */
+export async function unitEdit(world: PullWorld): Promise<void> {
+    await commitManifest(world, body => ({ ...body, fixed: { ...body.fixed, taskPresets: (body.fixed.taskPresets ?? []).slice(1) } }))
+}
+
+async function commitManifest(world: PullWorld, change: (body: Manifest) => Manifest): Promise<void> {
+    const { classifyCommitRead } = await import('src/ts/storage/store2/commitKey')
+    const { readUnit, UNIT_TYPE } = await import('src/ts/storage/store2/format')
+    const committer = world.deps.committer as Committer
+    const read = await committer.readCommit()
+    const classified = classifyCommitRead(read)
+    if (classified.status !== 'parsed' || classified.value.current === null) {
+        throw new Error('The commit key names no current manifest.')
+    }
+    const key = classified.value.current.key
+    const bytes = (await world.a.backend.readUnits([key])).get(key)
+    const parsed = readUnit(bytes as Uint8Array, UNIT_TYPE.manifest)
+    if (parsed.status !== 'ok') {
+        throw new Error('The current manifest does not parse.')
+    }
+    const body = parsed.value.body as Manifest
+    const result = await committer.commit(read, {
+        newUnits: 1, label: 'import', force: true, carry: { from: key, units: 0 },
+        build: context => ({ units: [], manifest: { key: context.mint.manifest(), body: { ...change(body), seq: context.seq, createdAt: context.now } } }),
+    })
+    if (result.status !== 'committed') {
+        throw new Error(`The peer commit ended ${result.status}.`)
+    }
 }
 

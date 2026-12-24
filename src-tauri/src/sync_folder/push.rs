@@ -1673,7 +1673,7 @@ pub(crate) fn run_base_read<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Resul
             TableState::Damaged => ("damaged", Vec::new()),
         },
     };
-    let summary = serde_json::json!({
+    let mut summary = serde_json::json!({
         "v": file.v,
         "folderId": file.folder_id,
         "base": file.base,
@@ -1681,6 +1681,10 @@ pub(crate) fn run_base_read<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Resul
         "verifyFailed": file.verify_failed,
         "table": label,
     });
+    // Absent unless the record carries the member, so a record that never owed a flush reads as before.
+    if let Some(owed) = file.flush_owed {
+        summary["flushOwed"] = serde_json::json!(owed);
+    }
     let summary = serde_json::to_vec(&summary).map_err(|_| SessionCode::Internal)?;
     let mut out = head(BASE_READ_OK, &summary);
     out.extend_from_slice(&table);

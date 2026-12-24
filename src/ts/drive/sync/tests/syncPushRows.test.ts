@@ -970,6 +970,32 @@ describe('S4a-PUSHSTOP: a pending pull stops the push before precondition 2 (gua
         expect(result).toMatchObject({ kind: 'stopped', stop: { code: 'not-fast-forward' } })
     })
 
+    test('S4b-PUSHGATE: the states the commit adds (committing, landed with a side begun) stop the push the same way and leave the record and the stage alone', async () => {
+        const { push, t } = await aheadByB()
+        const { token } = await push.native.sessionOpen(push.kId, push.kId, PUSH_FOLDER)
+        await push.native.pullCommitting(token, { baseState: 'state-after', lineage: [t], omittedList: null })
+        await push.native.sessionClose(token)
+        push.native.restart()
+        for (const phase of ['committing', 'landed', 'side begun'] as const) {
+            if (phase !== 'committing') {
+                const session = await push.native.sessionOpen(push.kId, push.kId, PUSH_FOLDER)
+                if (phase === 'landed') {
+                    await push.native.pullLanded(session.token)
+                } else {
+                    await push.native.pullSideStarted(session.token, 'side.iris')
+                }
+                await push.native.sessionClose(session.token)
+                push.native.restart()
+            }
+            const before = structuredClone(push.native.record)
+            const result = await push.run()
+            expect(result, phase).toEqual({ kind: 'stopped', stop: { code: 'pull-pending' } })
+            expect(push.native.record, phase).toEqual(before)
+            expect(push.native.log, phase).not.toContain('pushBegin')
+            push.native.restart()
+        }
+    })
+
     test('wire arm: a native pull-pending (the code push_begin answers) is a pull-pending stop, not internal', () => {
         expect(stopOf(new SyncNativeError('pull-pending'))).toEqual({ code: 'pull-pending', message: 'pull-pending' })
         expect(stopOf(new SyncNativeError('some-new-code'))?.code).toBe('internal')

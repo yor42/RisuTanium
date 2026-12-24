@@ -6,13 +6,17 @@
  * "Guard" has no pre-fix base and is falsified by the scratch mutant named beside it.
  */
 import { sha256 } from '@noble/hashes/sha2.js'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { oracleFrame } from 'src/ts/storage/tests/store2/goldenVectors'
 import { newerTypeFrame, damagedFrame, type RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
-import { encodeUnit, keyOfTail, UNIT_TYPE } from 'src/ts/storage/store2/format'
+import { encodeUnit, keyOfTail, readUnit, refOfFrame, refsOfWith, UNIT_TYPE, type Manifest, type Shard, type UnitBody, type UnitType } from 'src/ts/storage/store2/format'
+import { PATH_TYPES } from 'src/ts/storage/store2/recoveryPick'
+import { WALK_PARENT_TYPES, WALK_TABLE } from 'src/ts/storage/store2/rtb/rows'
+import type { BuildContext, CommitResult } from 'src/ts/storage/store2/commit'
+import { committerOf, createClock } from 'src/ts/storage/tests/store2/commitFixtures'
 import { FRAME_FMT } from 'src/ts/storage/store2/format/versions'
 import { classifyCommitRead } from 'src/ts/storage/store2/commitKey'
-import type { Store2Read } from 'src/ts/storage/store2/backend/types'
+import type { Store2Read, UnitWrite } from 'src/ts/storage/store2/backend/types'
 import { inlayMetaKey } from 'src/ts/process/files/inlayKeys'
 import { readAppInlayRecord, removeAppInlay, withInlayLock } from 'src/ts/process/files/inlayStore'
 import { assetBucketOf, assetOidFromName, buildBuckets, parseBucketBody, type BucketItem } from '../buckets'
@@ -22,12 +26,15 @@ import { IRIS_STORE } from '../../rtb/sideStoreConfig'
 import type { ObjRead, PullReplacing } from '../syncNative'
 import { buildOmitted, encodeRoot, type OmittedItem, type RootBody } from '../snapshotRoot'
 import type { Kdf } from '../../rtb/sealed/kdf'
-import { pageLegacyInlayIds, pullRun, targetRootOf, type PullDeps, type PullPrepared, type PullResult, type PullStop, type PullStore } from '../syncPull'
+import { clearLandedPageForTests, pageHoldsLandedPull } from '../pullCommit'
+import { buildLocal } from '../syncPush'
+import { pageLegacyInlayIds, pullPrepareRun, pullRun, targetRootOf, type PullDeps, type PullPrepareDeps, type PullPrepared, type PullResult, type PullStop, type PullStore } from '../syncPull'
 import { encodeSyncTable } from '../syncTable'
 import { readView } from '../syncView'
 import {
     addInlay, bytesOfText, hashName, LITERAL_BYTES, LITERAL_KEY, NAMED_BYTES, NAMED_KEY, plainWorld, profileWith, PUSH_PASSWORD,
-    publishedOf, pushWorld, rootOf, snapIdOf, CrashError, type FakeRecord, type FakeSyncNative, type PushWorld,
+    publishedOf, pushWorld, rootOf, snapIdOf, CrashError, peerCommit, pullWorld, PULL_INLAY_ID,
+    type FakeRecord, type FakeSyncNative, type PullWorld, type PushWorld,
 } from './syncNativeFake'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
@@ -47,6 +54,8 @@ vi.mock('localforage', () => ({
         }),
     },
 }))
+
+afterEach(() => { clearLandedPageForTests() })
 
 const cheapKdf: Kdf = async (password, salt) => sha256(Uint8Array.from([...password, ...salt]))
 const text = id32ToText
@@ -127,8 +136,8 @@ interface World {
     readonly asks: [number, number][]
     readonly hooks: Hooks
     answer: 'continue' | 'cancel'
-    deps: PullDeps
-    pull(overrides?: Partial<PullDeps>, snapId?: string): Promise<PullResult>
+    deps: PullPrepareDeps
+    pull(overrides?: Partial<PullPrepareDeps>, snapId?: string): Promise<PullResult>
 }
 
 interface Spec {
@@ -195,7 +204,7 @@ async function worlds(spec: Spec = {}): Promise<World> {
                 return world.answer
             },
         },
-        pull: (overrides = {}, snapId = pushed.snapId) => pullRun({
+        pull: (overrides = {}, snapId = pushed.snapId) => pullPrepareRun({
             slots: native, session: native, password: PUSH_PASSWORD, deps: { ...world.deps, ...overrides }, snapId, slotOptions: { kdf: cheapKdf },
         }),
     }
@@ -878,7 +887,7 @@ describe('S4a-KEYSET: two keys that one name folds to, and a file against a fold
     const bytes = (n: number): Uint8Array => bytesOfText(`bytes ${n}`)
     const targetOf = (...keys: string[]): (readonly [string, Uint8Array])[] => keys.map((key, index) => [key, bytes(index)] as const)
 
-    async function stopped(spec: Spec, overrides: Partial<PullDeps> = {}): Promise<PullStop> {
+    async function stopped(spec: Spec, overrides: Partial<PullPrepareDeps> = {}): Promise<PullStop> {
         const world = await worlds(spec)
         const before = beforeOf(world)
         const stop = stopOf(await world.pull(overrides))
@@ -1703,7 +1712,7 @@ describe('S4a-PUSHAFTERPULL: after a prepared pull the next push stops pull-pend
         await removeAppInlay(x.inlayStore, INLAY_ID)
         const ops: string[] = []
         const hooks: Hooks = { beforeHas: null, onOpen: null, phantom: new Set() }
-        const deps: PullDeps = {
+        const deps: PullPrepareDeps = {
             ...x.deps,
             store: pullStoreOf(x, ops, hooks),
             legacyInlayIds: async () => new Set<string>(),
@@ -1711,7 +1720,7 @@ describe('S4a-PUSHAFTERPULL: after a prepared pull the next push stops pull-pend
             noteAndSettle: async () => {},
             onLowSpace: async () => 'continue',
         }
-        const pulled = await pullRun({ slots: x.native, session: x.native, password: PUSH_PASSWORD, deps, snapId: target.snapId, slotOptions: { kdf: cheapKdf } })
+        const pulled = await pullPrepareRun({ slots: x.native, session: x.native, password: PUSH_PASSWORD, deps, snapId: target.snapId, slotOptions: { kdf: cheapKdf } })
         const prepared = preparedOf(pulled)
         expect(prepared.items.find(item => item.ref === INLAY_ID)).toMatchObject({ cls: 'additive', written: true })
         // A fast-forward carries every unchanged leaf with its tail: it is neither located nor staged, and S4b reads no folder for it.
@@ -1729,6 +1738,379 @@ describe('S4a-PUSHAFTERPULL: after a prepared pull the next push stops pull-pend
         expect(x.native.log).not.toContain('pushAdvance')
         expect(x.native.log).not.toContain('hashAssets')
         expect(x.native.record?.pending).toEqual(pending)
+    })
+})
+
+// ---------------------------------------------------------------- the whole pull (S4b)
+
+/** The whole pull of `snapId` over the world's commit-capable deps. */
+const pullOf = (world: PullWorld, snapId: string, overrides: Partial<PullDeps> = {}): Promise<PullResult> => pullRun({
+    slots: world.native, session: world.native, password: PUSH_PASSWORD, deps: { ...world.deps, ...overrides }, snapId, slotOptions: { kdf: cheapKdf },
+})
+
+function pulledOf(result: PullResult): Extract<PullResult, { kind: 'pulled' }> {
+    if (result.kind !== 'pulled') {
+        throw new Error(`Expected a pulled result, got ${result.kind}${result.kind === 'stopped' ? ` ${JSON.stringify(result.stop)}` : ''}`)
+    }
+    return result
+}
+
+/** The state digest and portable manifest of this PC as a push would build them now. */
+async function localOf(world: PullWorld): Promise<{ state: string, manifest: string }> {
+    const { native } = world
+    const { token } = await native.sessionOpen(world.a.kId, new Uint8Array(32), native.folderId)
+    try {
+        const build = await buildLocal({ deps: world.a.deps, native, token, kId: world.a.kId }, null, new Set())
+        return { state: build.state, manifest: id32ToText(build.portable.manifestOid) }
+    } finally {
+        await native.sessionClose(token)
+    }
+}
+
+/** What the page does when it reloads after a landed pull. */
+const reload = (): void => { clearLandedPageForTests() }
+
+async function inlayTextOf(world: PullWorld, id: string): Promise<string | null> {
+    const record = await readAppInlayRecord(world.a.inlayStore, id)
+    const body = record === null ? null : (await world.a.inlayStore.read(record.body)).bytes
+    return body === null ? null : new TextDecoder().decode(body)
+}
+
+describe('S4b-E2E: a whole pull from the prepare to the base advance, then a push over it (AS1; guard; mutant MB72)', () => {
+    test('a join pull lands the target, advances the base and clears the pending pull; the next push publishes this PC\'s edit', async () => {
+        const world = await pullWorld()
+        const done = pulledOf(await world.pull())
+        expect(done.omittedUnits).toEqual([])
+        reload()
+        const built = await localOf(world)
+        expect(world.native.record?.pending).toBeNull()
+        expect(world.native.record?.base).toMatchObject({ snapId: world.snapId, state: built.state })
+        expect(world.native.stageDirs.has(world.snapId)).toBe(false)
+        expect(await inlayTextOf(world, PULL_INLAY_ID)).toBe('inlay body')
+        await addInlay(world.a, PULL_INLAY_ID, 'edited on this PC')
+        const pushed = publishedOf(await world.a.run())
+        expect(world.native.record?.base?.snapId).toBe(pushed.snapId)
+        expect(world.native.record?.pending).toBeNull()
+    })
+
+    test('a fast-forward pull carries what this PC holds, replaces what the target changed and ends equal to the target', async () => {
+        const world = await pullWorld()
+        pulledOf(await world.pull())
+        reload()
+        const second = await world.pushOnB(async b => { await addInlay(b, PULL_INLAY_ID, 'edited on the other PC') })
+        pulledOf(await pullOf(world, second))
+        reload()
+        expect(await inlayTextOf(world, PULL_INLAY_ID)).toBe('edited on the other PC')
+        expect(world.native.assets.get(NAMED_KEY)).toEqual(NAMED_BYTES)
+        const built = await localOf(world)
+        expect(built.manifest).toBe(rootOf(world.b, second).manifest.oid)
+        expect(world.native.record?.base).toMatchObject({ snapId: second, state: built.state })
+        expect(world.native.record?.pending).toBeNull()
+        expect(world.platform.events).toEqual(['acquire', 'finish', 'release:true', 'acquire', 'finish', 'release:true'])
+    })
+
+    test('a save between the decision and the hold stops `saved`, replaces nothing, and the recovery of the pending pull completes it (AS2)', async () => {
+        const world = await pullWorld({ local: [[LITERAL_KEY, Uint8Array.from(LITERAL_BYTES, byte => byte ^ 1)]], targetInlay: null })
+        world.platform.beforeHold = async () => { await peerCommit(world) }
+        const stopped = await world.pull()
+        expect(stopped.kind === 'stopped' && stopped.stop.code).toBe('saved')
+        expect(world.native.assets.get(LITERAL_KEY)).not.toEqual(LITERAL_BYTES)
+        expect(world.native.record?.pending).toMatchObject({ kind: 'pull', committing: false })
+        world.platform.beforeHold = null
+        const recovered = await world.recover()
+        expect(recovered.kind).toBe('pulled')
+        expect(world.native.assets.get(LITERAL_KEY)).toEqual(LITERAL_BYTES)
+        expect(world.native.record?.base).toMatchObject({ snapId: world.snapId })
+    })
+})
+
+describe('S4b-TABLE: the pull\'s table is the committed store\'s, so the next push sees no restore signal (guard; mutant MB45)', () => {
+    test('after a join pull a push of an unchanged state is not stopped for a choice or a restore', async () => {
+        const world = await pullWorld()
+        pulledOf(await world.pull())
+        reload()
+        const idle = await world.a.run()
+        expect(idle.kind).not.toBe('stopped')
+        expect(world.native.log).not.toContain('pushPrepare')
+    })
+
+    test('after a pull over a base this PC already had, the next push finds the pulled leaves in the table, not a restore of unknown keys', async () => {
+        const world = await pullWorld()
+        // The base this PC held before holds a non-empty table of unit keys the target does not share.
+        const stale = new Map([['0'.repeat(26), { oid: new Uint8Array(32), bytes: 40, crc: 1, fmt: 1 }]])
+        world.native.setBase(world.snapId, 'earlier state', encodeSyncTable(stale))
+        pulledOf(await world.pull())
+        reload()
+        await addInlay(world.a, PULL_INLAY_ID, 'edited after the pull')
+        publishedOf(await world.a.run())
+    })
+})
+
+describe('S4b-TABLE (PR2): every outcome of the whole pull maps to its stop, its record phase and its hold (guard; one mapped-wrong mutant per status)', () => {
+    type Phase = 'none' | 'pending' | 'committing' | 'landed'
+    const phaseOf = (world: PullWorld): Phase => {
+        const pending = world.native.record?.pending ?? null
+        return pending === null ? 'none' : pending.landed ? 'landed' : pending.committing ? 'committing' : 'pending'
+    }
+    const refusal = (reason: string) => ({ status: 'refused', reason, detail: `refused: ${reason}` }) as unknown as CommitResult
+    const answering = (world: PullWorld, result: CommitResult): Partial<PullDeps> => ({ committer: { ...world.deps.committer, commit: async () => result } })
+    const LOCAL_LITERAL = Uint8Array.from(LITERAL_BYTES, byte => byte ^ 1)
+
+    interface Outcome {
+        readonly name: string
+        readonly spec?: Parameters<typeof pullWorld>[0]
+        readonly arrange?: (world: PullWorld) => Partial<PullDeps> | void
+        readonly result: string
+        readonly phase: Phase
+        readonly events: readonly string[]
+        readonly landedPage: boolean
+    }
+    const FREE = ['acquire', 'release:false']
+    const outcomes: readonly Outcome[] = [
+        { name: 'completes', result: 'pulled', phase: 'none', events: ['acquire', 'finish', 'release:true'], landedPage: true },
+        { name: 'a save between the decision and the hold', arrange: world => { world.platform.beforeHold = async () => { await peerCommit(world) } }, result: 'saved', phase: 'pending', events: FREE, landedPage: false },
+        { name: 'a synced side changed under the hold', arrange: world => { world.platform.beforeHold = async () => { world.a.sides.forage(IRIS_STORE).data.set('k', { v: 'x' }) } }, result: 'changed', phase: 'pending', events: FREE, landedPage: false },
+        { name: 'the person declines the unsaved-edits question', arrange: world => { world.platform.guard = false }, result: 'guard-declined', phase: 'pending', events: FREE, landedPage: false },
+        { name: 'the commit refuses for another reason', arrange: world => answering(world, refusal('marker-present')), result: 'refused', phase: 'pending', events: FREE, landedPage: false },
+        { name: 'the commit refuses because the base is unnamed', arrange: world => answering(world, refusal('base-unnamed')), result: 'saved', phase: 'pending', events: FREE, landedPage: false },
+        { name: 'the busy guard refuses at the flip', arrange: world => { world.platform.busy = true }, result: 'busy', phase: 'pending', events: FREE, landedPage: false },
+        { name: 'the hold is not granted', arrange: () => ({ acquireHold: async () => ({ kind: 'refused' as const }) }), result: 'busy', phase: 'pending', events: [], landedPage: false },
+        { name: 'the commit is not known flushed', arrange: world => { world.platform.durable = false }, result: 'unconfirmed', phase: 'committing', events: ['acquire'], landedPage: true },
+        { name: 'the commit answers unknown', arrange: world => answering(world, { status: 'unknown' } as unknown as CommitResult), result: 'unconfirmed', phase: 'committing', events: ['acquire'], landedPage: true },
+        {
+            name: 'a replacing write fails', spec: { local: [[LITERAL_KEY, LOCAL_LITERAL]] }, arrange: world => { world.hooks.failKey = key => key === LITERAL_KEY },
+            result: 'replace-failed', phase: 'landed', events: ['acquire'], landedPage: true,
+        },
+        { name: 'an additive file cannot be made durable', arrange: world => { world.native.failSyncs.add(`f:${NAMED_KEY}`) }, result: 'flush-failed', phase: 'pending', events: [], landedPage: false },
+        {
+            name: 'a replacing file cannot be made durable', spec: { local: [[LITERAL_KEY, LOCAL_LITERAL]] }, arrange: world => { world.native.failSyncs.add(`f:${LITERAL_KEY}`) },
+            result: 'replace-failed', phase: 'landed', events: ['acquire'], landedPage: true,
+        },
+    ]
+
+    test.each(outcomes)('$name -> $result', async outcome => {
+        const world = await pullWorld(outcome.spec)
+        const arranged = outcome.arrange?.(world)
+        const result = await world.pull(typeof arranged === 'object' ? arranged : {})
+        expect(result.kind === 'stopped' ? result.stop.code : result.kind).toBe(outcome.result)
+        expect(phaseOf(world)).toBe(outcome.phase)
+        expect(world.platform.events).toEqual(outcome.events)
+        expect(pageHoldsLandedPull()).toBe(outcome.landedPage)
+    })
+
+    test('a page that holds a landed pull answers `restart` and changes nothing', async () => {
+        const world = await pullWorld()
+        world.platform.durable = false
+        await world.pull()
+        const record = structuredClone(world.native.record)
+        world.native.log.length = 0
+        const result = await world.pull()
+        expect(result.kind === 'stopped' && result.stop.code).toBe('restart')
+        expect(world.native.log).toEqual([])
+        expect(world.native.record).toEqual(record)
+    })
+})
+
+/** A committed store's manifest and one shard that holds characters, read through the real decoders. */
+interface ShardView {
+    readonly read: Store2Read
+    readonly manifestKey: string
+    readonly body: Manifest
+    readonly at: number
+    readonly shard: Shard
+}
+
+async function shardView(backend: PushWorld['backend'], which: 'first' | 'last'): Promise<ShardView> {
+    const read = await backend.readCommit()
+    const classified = classifyCommitRead(read)
+    if (classified.status !== 'parsed' || classified.value.current === null) {
+        throw new Error('The commit key names no current manifest.')
+    }
+    const manifestKey = classified.value.current.key
+    const manifest = readUnit((await backend.readUnits([manifestKey])).get(manifestKey) as Uint8Array, UNIT_TYPE.manifest)
+    if (manifest.status !== 'ok') {
+        throw new Error('The current manifest does not parse.')
+    }
+    const body = manifest.value.body as Manifest
+    const found: { at: number, shard: Shard }[] = []
+    for (const [at, ref] of body.shards.entries()) {
+        const key = keyOfTail(ref[0])
+        const shard = readUnit((await backend.readUnits([key])).get(key) as Uint8Array, UNIT_TYPE.shard)
+        if (shard.status !== 'ok') {
+            throw new Error('A shard does not parse.')
+        }
+        if ((shard.value.body as Shard).entries.length > 0) {
+            found.push({ at, shard: shard.value.body as Shard })
+        }
+    }
+    const chosen = which === 'first' ? found[0] : found[found.length - 1]
+    if (chosen === undefined) {
+        throw new Error('No shard holds a character.')
+    }
+    return { read, manifestKey, body, ...chosen }
+}
+
+/** B's next commit: `change` of the chosen shard, written as a new shard unit under a new manifest. */
+async function commitShard(
+    backend: PushWorld['backend'], which: 'first' | 'last', label: string,
+    change: (shard: Shard, mint: BuildContext['mint']) => { readonly shard: Shard, readonly units: readonly UnitWrite[] },
+    extraUnits = 0,
+): Promise<void> {
+    const view = await shardView(backend, which)
+    const committer = committerOf(backend, createClock(), 9)
+    const result = await committer.commit(view.read, {
+        newUnits: 2 + extraUnits, label: 'import', force: true, carry: { from: view.manifestKey, units: 0 },
+        build: context => {
+            const key = context.mint.shard()
+            const changed = change(view.shard, context.mint)
+            const bytes = encodeUnit(UNIT_TYPE.shard, changed.shard)
+            const shards = view.body.shards.map((ref, at) => (at === view.at ? refOfFrame(key, bytes) : ref))
+            return {
+                units: [...changed.units, { key, bytes }],
+                manifest: { key: context.mint.manifest(), body: { ...view.body, shards, seq: context.seq, createdAt: context.now } },
+            }
+        },
+    })
+    if (result.status !== 'committed') {
+        throw new Error(`The ${label} commit ended ${result.status}.`)
+    }
+}
+
+describe('S4-DEL: a character the target deleted is gone from this PC after the pull (guard; mutant MB71)', () => {
+    /** B's committed store with its last character removed, written through the real encoder and committer. */
+    const deleteLastCharacter = (b: PushWorld): Promise<void> => commitShard(b.backend, 'last', 'deleting', shard => ({ shard: { ...shard, entries: shard.entries.slice(0, -1) }, units: [] }))
+
+    async function charactersOf(world: PullWorld): Promise<string[]> {
+        const read = classifyCommitRead(await world.a.backend.readCommit())
+        if (read.status !== 'parsed' || read.value.current === null) {
+            throw new Error('The commit key names no current manifest.')
+        }
+        const key = read.value.current.key
+        const manifest = readUnit((await world.a.backend.readUnits([key])).get(key) as Uint8Array, UNIT_TYPE.manifest)
+        if (manifest.status !== 'ok') {
+            throw new Error('The current manifest does not parse.')
+        }
+        const names: string[] = []
+        for (const ref of (manifest.value.body as Manifest).shards) {
+            const shardKey = keyOfTail(ref[0])
+            const shard = readUnit((await world.a.backend.readUnits([shardKey])).get(shardKey) as Uint8Array, UNIT_TYPE.shard)
+            if (shard.status !== 'ok') {
+                throw new Error('A shard does not parse.')
+            }
+            names.push(...(shard.value.body as Shard).entries.map(entry => entry.name))
+        }
+        return names
+    }
+
+    test('the fast-forward pull of a target without one character leaves this PC with exactly the target\'s characters', async () => {
+        const world = await pullWorld()
+        pulledOf(await world.pull())
+        reload()
+        const before = await charactersOf(world)
+        expect(before.length).toBeGreaterThan(1)
+        const second = await world.pushOnB(deleteLastCharacter)
+        pulledOf(await pullOf(world, second))
+        reload()
+        const after = await charactersOf(world)
+        expect(after).toEqual(before.slice(0, -1))
+        const built = await localOf(world)
+        expect(built.manifest).toBe(rootOf(world.b, second).manifest.oid)
+        expect(world.native.record?.base).toMatchObject({ snapId: second, state: built.state })
+    })
+})
+
+describe('S4b-GS end to end: two failed recoveries of the same side offer Keep mine, the side left partly restored (MC-15731)', () => {
+    test('a side whose write fails after its clear: no offer in the run, none at the first recovery, the offer at the second', async () => {
+        const world = await pullWorld({ targetSides: sides => { sides.forage(IRIS_STORE).data.set('k', { v: 'target' }) } })
+        const iris = world.a.sides.forage(IRIS_STORE)
+        iris.data.set('k', { v: 'local' })
+        iris.setItem = async () => { throw new Error('the store cannot write') }
+        const failedOf = (): number | undefined => world.native.record?.pending?.replacing?.find(item => item.ref === 'side.iris')?.failed
+        const inRun = await world.pull()
+        expect(inRun.kind === 'stopped' && inRun.stop.code).toBe('replace-failed')
+        expect(failedOf()).toBeUndefined()
+        // The clear ran and the write did not: the side holds neither version.
+        expect(iris.data.has('k')).toBe(false)
+        world.native.restart()
+        reload()
+        const first = await world.recover()
+        expect(first.kind === 'stopped' && first.stop.code).toBe('replace-failed')
+        expect(first.kind === 'stopped' && first.stop.offer).toBeUndefined()
+        expect(failedOf()).toBe(1)
+        const second = await world.recover()
+        expect(second.kind === 'stopped' && second.stop.offer).toBe('keep-mine')
+        expect(failedOf()).toBe(2)
+        expect(world.native.log).not.toContain('pullAdvance')
+        expect(world.native.record?.pending).toMatchObject({ landed: true })
+    })
+})
+
+describe('S4b-SHAREDUNIT (diagnostic): two chats of the target that share one chunk keep it through a pull and an edit of one of them', () => {
+    /** B's store with its first character holding a second chat that names the first chat's core and chunks. */
+    const shareChunk = (b: PushWorld): Promise<void> => commitShard(b.backend, 'first', 'sharing', shard => {
+        const [first, ...rest] = shard.entries
+        const twin = { ...first.chats[0], cid: `${first.chats[0].cid}-twin` }
+        return { shard: { ...shard, entries: [{ ...first, chats: [first.chats[0], twin, ...first.chats.slice(1)] }, ...rest] }, units: [] }
+    })
+
+    const firstEntryOf = async (world: PullWorld): Promise<Shard['entries'][number]> => (await shardView(world.a.backend, 'first')).shard.entries[0]
+
+    /** The keys the committed manifest reaches, walked as the commit plan walks the target. */
+    async function reachableKeys(backend: PushWorld['backend']): Promise<Set<string>> {
+        const view = await shardView(backend, 'first')
+        const reached = new Set<string>([view.manifestKey])
+        const visit = async (type: UnitType, body: UnitBody): Promise<void> => {
+            for (const target of refsOfWith(WALK_TABLE, type, body)) {
+                const key = keyOfTail(target.tail)
+                const childType = PATH_TYPES[target.path]
+                if (reached.has(key) || childType === undefined) {
+                    continue
+                }
+                reached.add(key)
+                if (WALK_PARENT_TYPES.has(childType)) {
+                    const parsed = readUnit((await backend.readUnits([key])).get(key) as Uint8Array, childType)
+                    if (parsed.status === 'ok' || parsed.status === 'stale') {
+                        await visit(childType, parsed.value.body)
+                    }
+                }
+            }
+        }
+        await visit(UNIT_TYPE.manifest, view.body)
+        return reached
+    }
+
+    test('after the pull both chats name one chunk unit and the pull wrote no unit the manifest does not reach; an edit of one chat leaves the other\'s chunk readable and unchanged', async () => {
+        const world = await pullWorld()
+        // This PC joins at the sharing snapshot, so the shared chunk is fetched, not carried from a local unit.
+        const second = await world.pushOnB(shareChunk)
+        const before = new Set(await world.a.backend.listStore2())
+        pulledOf(await pullOf(world, second))
+        reload()
+        const reached = await reachableKeys(world.a.backend)
+        const written = (await world.a.backend.listStore2()).filter(key => !before.has(key))
+        expect(written.length).toBeGreaterThan(0)
+        expect(written.filter(key => !reached.has(key))).toEqual([])
+        const entry = await firstEntryOf(world)
+        const [one, two] = entry.chats
+        expect(two.cid).toBe(`${one.cid}-twin`)
+        expect(two.chunks[0][0]).toBe(one.chunks[0][0])
+        const chunkKey = keyOfTail(one.chunks[0][0])
+        const held = (await world.a.backend.readUnits([chunkKey])).get(chunkKey) as Uint8Array
+        expect(held.length).toBeGreaterThan(0)
+
+        // An edit of the first chat only: it moves to a copy of the chunk under a new key.
+        await commitShard(world.a.backend, 'first', 'editing', (shard, mint) => {
+            const copyKey = mint.unit()
+            const [tail, bytes, crc] = refOfFrame(copyKey, held)
+            const moved: typeof one.chunks[0] = [tail, bytes, crc, one.chunks[0][3]]
+            const [first, ...rest] = shard.entries
+            return { shard: { ...shard, entries: [{ ...first, chats: [{ ...one, chunks: [moved] }, ...first.chats.slice(1)] }, ...rest] }, units: [{ key: copyKey, bytes: held }] }
+        }, 1)
+        const after = await firstEntryOf(world)
+        expect(after.chats[0].chunks[0][0]).not.toBe(one.chunks[0][0])
+        expect(after.chats[1].chunks[0][0]).toBe(one.chunks[0][0])
+        expect((await world.a.backend.readUnits([chunkKey])).get(chunkKey)).toEqual(held)
+        expect(after.chats[1].cid).toBe(`${one.cid}-twin`)
     })
 })
 

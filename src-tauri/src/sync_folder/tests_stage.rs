@@ -15,7 +15,7 @@ use super::pack::PackWriter;
 use super::sink::{Id26, ObjName};
 use super::stage::{
     cleanup_stages, decode_stage_header, encode_stage_header, folder_stage_dir, remove_stage, snap_stage_dir, stage_file_path,
-    stage_object, stage_read_chunk, StageErr, StageHead, StageReadErr, STAGE_HEADER_BYTES,
+    stage_object, stage_plain_len, stage_read_chunk, StageErr, StageHead, StageReadErr, STAGE_HEADER_BYTES,
 };
 use super::test_mem_sink::MemSink;
 use super::test_util::Scratch;
@@ -268,6 +268,28 @@ fn s4a_stage_read_answers_missing_for_a_file_that_is_not_a_v1_stage_and_damaged_
     lying[12] ^= 1;
     fs::write(s.file(), &lying).unwrap();
     assert_eq!(s.read(0), Err(StageReadErr::Damaged), "a changed plainLen");
+}
+
+#[test]
+fn s4b_stage_plain_len_is_the_header_length_and_needs_no_chunk_to_open() {
+    let s = Stage::new(300);
+    s.stage(&RealOps).unwrap();
+    let good = fs::read(s.file()).unwrap();
+    assert_eq!(stage_plain_len(&s.dir(), &s.entry.oid), Ok(300));
+    // A flipped byte inside a chunk does not matter: only the header is read.
+    let mut flipped = good.clone();
+    flipped[STAGE_HEADER_BYTES + SALT_LEN + 3] ^= 1;
+    fs::write(s.file(), &flipped).unwrap();
+    assert_eq!(stage_plain_len(&s.dir(), &s.entry.oid), Ok(300), "a damaged chunk leaves the length readable");
+    // Missing: no file, version 2, magic, a file shorter than the header.
+    let mut v2 = good.clone();
+    v2[4] = 2;
+    fs::write(s.file(), &v2).unwrap();
+    assert_eq!(stage_plain_len(&s.dir(), &s.entry.oid), Err(StageReadErr::Missing), "version 2");
+    fs::write(s.file(), &good[..STAGE_HEADER_BYTES - 1]).unwrap();
+    assert_eq!(stage_plain_len(&s.dir(), &s.entry.oid), Err(StageReadErr::Missing), "shorter than the header");
+    fs::remove_file(s.file()).unwrap();
+    assert_eq!(stage_plain_len(&s.dir(), &s.entry.oid), Err(StageReadErr::Missing), "no file");
 }
 
 #[test]

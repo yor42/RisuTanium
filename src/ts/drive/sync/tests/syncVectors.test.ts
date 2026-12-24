@@ -24,11 +24,11 @@ import { encodeSyncTable } from '../syncTable'
 import { buildSlotWith, classifySlot, deriveSyncKeys, mayDelete, wipeSyncKeys, type ParsedSlot, type Rng } from '../syncKeys'
 import { baseReadOf, pullBeginRefusal, type BaseRead } from '../baseRecord'
 import {
-    decodeBaseRead, decodeHeads, decodeLocates, decodeProbe, decodeStageRead, decodeStaged, encodeOids, encodeProbeKeys, encodePullBegin, encodePullReplacing,
-    encodeSnapOids, encodeStageRead, KEY_CAP, probeKeyViolation, PROBE_BODY_CAP, PROBE_MAX_KEYS, pullFreeOf, PULL_OID_BATCH, type PullBeginBody, type PullReplacing,
+    decodeBaseRead, decodeFlush, decodeHeads, decodeLocates, decodeProbe, decodeStageLen, decodeStageRead, decodeStaged, encodeOids, encodeProbeKeys, encodePullBegin, encodePullReplacing,
+    encodeSnapOids, encodeStageRead, KEY_CAP, STAGE_LEN_CHUNK, probeBatches, probeKeyViolation, PROBE_BODY_CAP, PROBE_MAX_KEYS, pullFreeOf, PULL_OID_BATCH, type PullBeginBody, type PullReplacing,
 } from '../syncNative'
 import parityTable from 'src/ts/storage/tests/assetKeyParity.json'
-import { FakeSyncNative, FolderModel, type FakePending, type FakeRecord } from './syncNativeFake'
+import { FakeSyncNative, flushPlanOf, FolderModel, type FakePending, type FakeRecord, type FakeReplacing } from './syncNativeFake'
 import {
     KIND_INDEX,
     KIND_ROOT,
@@ -369,7 +369,7 @@ function buildS4aSection(): Obj {
             locate: [hex(encodeOids(labelOids('locate', 3))), hex(encodeOids(labelOids('locate wide', 40)))],
             leafHead: [hex(encodeOids(labelOids('head', 2)))],
             stageObjects: [hex(encodeSnapOids(S4A_SNAP, labelOids('stage', 3)))],
-            stageRead: [hex(encodeStageRead(S4A_SNAP, labelOid('read'), 0)), hex(encodeStageRead(S4A_SNAP, labelOid('read'), 0x01020304))],
+            stageRead: [hex(encodeStageRead(S4A_SNAP, labelOid('read'), 0)), hex(encodeStageRead(S4A_SNAP, labelOid('read'), 0x01020304)), hex(encodeStageRead(S4A_SNAP, labelOid('read'), STAGE_LEN_CHUNK))],
             addReplacing: entries.map(entry => hex(encodePullReplacing(entry))),
             pullBegin: [hex(encodePullBegin(begin))],
             probe: [{ keys: probeKeys, body: hex(encodeProbeKeys(probeKeys)) }],
@@ -644,7 +644,7 @@ describe('S4a-VEC producer (ts.s4a section)', () => {
 
 const rustS4a = (): Obj => asObj(asObj(readVectors().rust).s4a)
 const decisionCases = (): Obj[] => asArr(asObj(rustS4a().decisions).cases).map(asObj)
-const recordHexes = (): string[] => asArr(asObj(rustS4a().decisions).records).map(str)
+const recordHexes = (section: Obj = rustS4a()): string[] => asArr(asObj(section.decisions).records).map(str)
 const plain = (value: Json | undefined): Json => value === undefined ? null : value
 
 /** The case's record as the fake holds it: the summary Rust gave, which carries no `startedAt` and no `table`. */
@@ -661,16 +661,19 @@ function recordOfSummary(summary: Obj): FakeRecord {
         ...(str(pending.kind) === 'pull' ? {
             target: asObj(pending.target) as unknown as PullBeginBody['target'],
             pre: asObj(pending.pre) as unknown as PullBeginBody['pre'],
-            replacing: asArr(pending.replacing).map(item => asObj(item) as unknown as PullReplacing),
+            replacing: asArr(pending.replacing).map(item => asObj(item) as unknown as FakeReplacing),
             committing: pending.committing === true,
             landed: pending.landed === true,
-            sideStarted: pending.sideStarted === true,
+            sideStarted: typeof pending.sideStarted === 'string' ? pending.sideStarted : null,
+            ...(pending.lineage === undefined ? {} : { lineage: asArr(pending.lineage).map(str) }),
+            ...(pending.omittedList === undefined ? {} : { omittedList: str(pending.omittedList) }),
         } : {}),
     }
     return {
         base: summary.base === null ? null : structuredClone(asObj(summary.base)) as unknown as FakeRecord['base'],
         pending: loaded,
         verifyFailed: asArr(summary.verifyFailed).map(str),
+        ...(summary.flushOwed === undefined ? {} : { flushOwed: summary.flushOwed === true }),
     }
 }
 
@@ -678,8 +681,12 @@ function recordOfSummary(summary: Obj): FakeRecord {
  * A record of the decisions table as the case shows it: its status and, for a parsed record, the summary `base_read` carried
  * without `startedAt` and `table` (the two members the fake does not model). `bytes` are the `base_read` reply itself.
  */
-function recordAt(index: number): { readonly status: string, readonly summary: Obj | null, readonly bytes: Uint8Array } {
-    const bytes = fromHex(recordHexes()[index])
+function recordAt(index: number, section: Obj = rustS4a()): ReturnType<typeof recordOfHex> {
+    return recordOfHex(recordHexes(section)[index])
+}
+
+function recordOfHex(text: string): { readonly status: string, readonly summary: Obj | null, readonly bytes: Uint8Array } {
+    const bytes = fromHex(text)
     if (bytes[0] !== 0) {
         return { status: bytes[0] === 1 ? 'missing' : 'damaged', summary: null, bytes }
     }
@@ -693,10 +700,10 @@ function recordAt(index: number): { readonly status: string, readonly summary: O
 }
 
 /** What a case says of its state: the record, the roots as `snapId:state:plain`, the view's newer flag and the stage directories. */
-function stateOf(item: Obj): { readonly record: ReturnType<typeof recordAt>, readonly roots: string[], readonly newer: boolean, readonly stageDirs: string[] } {
+function stateOf(item: Obj, section: Obj = rustS4a()): { readonly record: ReturnType<typeof recordAt>, readonly roots: string[], readonly newer: boolean, readonly stageDirs: string[] } {
     const state = asObj(item.state)
     return {
-        record: recordAt(num(state.record)),
+        record: recordAt(num(state.record), section),
         roots: asArr(state.roots).map(str),
         newer: state.newer === true,
         stageDirs: asArr(state.stageDirs ?? []).map(str),
@@ -704,14 +711,14 @@ function stateOf(item: Obj): { readonly record: ReturnType<typeof recordAt>, rea
 }
 
 /** A command's entry of a case: a bare answer, or an object carrying what differs from the state (`record`, `stageDirs`) and the command's own members. */
-function wantOf(item: Obj, name: string): { readonly answer: string, readonly record: Json, readonly stageDirs: string[], readonly extra: Obj } | undefined {
+function wantOf(item: Obj, name: string, section: Obj = rustS4a()): { readonly answer: string, readonly record: Json, readonly stageDirs: string[], readonly extra: Obj } | undefined {
     const entry = item[name]
     if (entry === undefined) {
         return undefined
     }
     const delta = typeof entry === 'string' ? { answer: entry } : asObj(entry)
     const state = asObj(item.state)
-    const shown = recordAt(num(delta.record ?? state.record))
+    const shown = recordAt(num(delta.record ?? state.record), section)
     return {
         answer: str(delta.answer),
         record: { status: shown.status, summary: shown.summary },
@@ -721,8 +728,8 @@ function wantOf(item: Obj, name: string): { readonly answer: string, readonly re
 }
 
 /** A fake loaded with a decision case: its record, the roots of its view and the stage directories on disk. */
-function loadDecision(item: Obj): FakeSyncNative {
-    const state = stateOf(item)
+function loadDecision(item: Obj, section: Obj = rustS4a()): FakeSyncNative {
+    const state = stateOf(item, section)
     const record = state.record
     const fake = new FakeSyncNative(record.summary !== null ? str(record.summary.folderId) : 'f'.repeat(26))
     for (const root of state.roots) {
@@ -799,6 +806,7 @@ describe('S4a-VEC consumer: the decision states DS1-DS13 (guard; MA83a-e, MA21)'
             const summary = record.summary
             expect(read.record.base).toEqual(summary.base)
             expect(read.record.verifyFailed).toEqual(summary.verifyFailed)
+            expect(read.record.flushOwed, 'flushOwed').toBe(summary.flushOwed === true)
             const pending = summary.pending === null ? null : asObj(summary.pending)
             if (pending === null) {
                 expect(read.record.pending).toBeNull()
@@ -806,8 +814,11 @@ describe('S4a-VEC consumer: the decision states DS1-DS13 (guard; MA83a-e, MA21)'
                 expect(read.record.pending).toMatchObject({
                     kind: pending.kind, snapId: pending.snapId, packs: pending.packs,
                     choice: pending.choice ?? null,
-                    target: pending.target ?? null, pre: pending.pre ?? null, replacing: pending.replacing ?? [],
-                    committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? false,
+                    target: pending.target ?? null, pre: pending.pre ?? null,
+                    replacing: asArr(pending.replacing ?? []).map(item => ({ failed: 0, ...asObj(item) })),
+                    committing: pending.committing ?? false, landed: pending.landed ?? false,
+                    sideStarted: typeof pending.sideStarted === 'string' ? pending.sideStarted : null,
+                    lineage: pending.lineage ?? null, omittedList: pending.omittedList ?? null, baseState: pending.baseState ?? null,
                 })
             }
         }
@@ -1033,6 +1044,40 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
         expect(first.status === 'ok' ? first.plain.length : 0).toBe(64)
     })
 
+    test('stageLen: the request is the page\'s bytes with the length chunk, the replies decode to the length and the statuses Rust gave', async () => {
+        const lengths = family('stageLen')
+        // The fake answers what Rust answered: the staged object's length, and missing for an object that is not staged.
+        const stagedOid = fromHex(str(lengths[0].request)).slice(26, 58)
+        const fake = new FakeSyncNative('f'.repeat(26))
+        const token = await opened(fake)
+        const snapId = new TextDecoder().decode(fromHex(str(lengths[0].request)).subarray(0, 26))
+        fake.plantObject(stagedOid, 3, new Uint8Array(300))
+        expect(await fake.stageLen(token, snapId, stagedOid)).toEqual({ status: 'missing' })
+        await fake.stageObjects(token, snapId, [stagedOid])
+        expect(await fake.stageLen(token, snapId, stagedOid)).toEqual(decodeStageLen(fromHex(str(lengths[0].reply))))
+        expect(await fake.stageLen(token, snapId, new Uint8Array(32).fill(7))).toEqual(decodeStageLen(fromHex(str(lengths[1].reply))))
+        expect(lengths.map(item => item.name)).toEqual(['length of a staged object', 'length of a removed stage file'])
+        for (const item of lengths) {
+            const request = fromHex(str(item.request))
+            expect(new DataView(request.buffer, request.byteOffset + 58, 4).getUint32(0, true)).toBe(STAGE_LEN_CHUNK)
+            expect(hex(encodeStageRead(new TextDecoder().decode(request.subarray(0, 26)), request.slice(26, 58), STAGE_LEN_CHUNK))).toBe(str(item.request))
+        }
+        expect(lengths.map(item => decodeStageLen(fromHex(str(item.reply))))).toEqual([{ status: 'ok', plainLen: 300 }, { status: 'missing' }])
+        const bodies = asArr(asObj(asObj(asObj(readVectors().ts).s4a).bodies).stageRead)
+        expect(new DataView(fromHex(str(bodies[2])).buffer).getUint32(58, true)).toBe(STAGE_LEN_CHUNK)
+    })
+
+    test('decodeStageLen: damaged is its own status; an empty, short, long or unknown reply is internal', () => {
+        expect(decodeStageLen(Uint8Array.of(2))).toEqual({ status: 'damaged' })
+        expect(decodeStageLen(Uint8Array.of(1))).toEqual({ status: 'missing' })
+        expect(() => decodeStageLen(new Uint8Array(0))).toThrow()
+        expect(() => decodeStageLen(Uint8Array.of(0, 1, 0, 0, 0, 0, 0, 0))).toThrow()
+        expect(() => decodeStageLen(Uint8Array.of(0, 1, 0, 0, 0, 0, 0, 0, 0, 0))).toThrow()
+        expect(() => decodeStageLen(Uint8Array.of(1, 0))).toThrow()
+        expect(() => decodeStageLen(Uint8Array.of(3))).toThrow()
+        expect(() => decodeStageLen(Uint8Array.of(0, 255, 255, 255, 255, 255, 255, 255, 255))).toThrow()
+    })
+
     test('probe: the request is the page\'s encoding and the reply decodes per key: folder, folder, file, absent, cannot-hold', () => {
         for (const item of family('probe')) {
             const keys = asArr(item.keys).map(str)
@@ -1077,5 +1122,355 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
         expect(PROBE_MAX_KEYS).toBe(limits.maxRequestOids)
         expect(KEY_CAP).toBe(limits.keyCap)
         expect(PROBE_BODY_CAP).toBe(limits.probeBodyCap)
+    })
+})
+
+// ---------------------------------------------------------------- S4b-VEC, the consumer of the rust.s4b section
+
+const rustS4b = (): Obj => asObj(asObj(readVectors().rust).s4b)
+const s4bCases = (): Obj[] => asArr(asObj(rustS4b().decisions).cases).map(asObj)
+const S4B_NAMES = [...Array.from({ length: 8 }, (_, i) => `DS${i + 14}`), 'DS22', 'DS22b', 'DS23']
+
+/** The bodies the Rust producer ran its commands with (`rust.s4b.decisions`). */
+const COMMIT_BODY = { baseState: 'st-new', lineage: ['c'.repeat(26)], omittedList: 'om-2' }
+const SIDE_ID = 'side.hypa-vector'
+const TABLE_V2 = new TextEncoder().encode('table-v2')
+
+const S4B_COMMANDS: readonly (readonly [string, (fake: FakeSyncNative, token: number) => Promise<unknown>])[] = [
+    ['committing', (fake, token) => fake.pullCommitting(token, COMMIT_BODY)],
+    ['uncommit', (fake, token) => fake.pullUncommit(token)],
+    ['landed', (fake, token) => fake.pullLanded(token)],
+    ['sideStarted', (fake, token) => fake.pullSideStarted(token, SIDE_ID)],
+    ['itemFailed', (fake, token) => fake.pullItemFailed(token, { kind: 'asset', ref: 'assets/a.png' })],
+    ['advance', (fake, token) => fake.pullAdvance(token, TABLE_V2)],
+    ['pullDrop', (fake, token) => fake.pullDrop(token)],
+]
+
+describe('S4b-VEC consumer: the decision states DS14-DS21 and DS22-DS23 (S4b-1 and S4b-D rows; MB1-MB7, MB82, MB83, PR1)', () => {
+    test('Rust gave every state the plan names, and every record of the table is referenced by a case and resolves', () => {
+        const cases = s4bCases()
+        expect(cases.map(item => item.name)).toEqual(S4B_NAMES)
+        const count = recordHexes(rustS4b()).length
+        const referenced = new Set<number>()
+        for (const item of cases) {
+            for (const value of Object.values(item)) {
+                if (typeof value === 'object' && value !== null && !Array.isArray(value) && asObj(value).record !== undefined) {
+                    referenced.add(num(asObj(value).record))
+                }
+            }
+            referenced.add(num(asObj(item.state).record))
+        }
+        expect([...referenced].sort((x, y) => x - y)).toEqual(Array.from({ length: count }, (_, i) => i))
+    })
+
+    test.each(S4B_NAMES.map((name, i) => [name, i] as const))('%s: the fake loaded with the state shows Rust\'s record, stage directories and view', async (_name, index) => {
+        const item = s4bCases()[index]
+        const state = stateOf(item, rustS4b())
+        const fake = loadDecision(item, rustS4b())
+        const token = await opened(fake)
+        expect(stageDirsOf(fake)).toEqual(state.stageDirs)
+        expect((await fake.view(token)).newer).toBe(state.newer)
+        expect(await recordAfter(fake, token)).toEqual({ status: state.record.status, summary: state.record.summary })
+    })
+
+    test.each(S4B_NAMES.map((name, i) => [name, i] as const))('%s: every commit command over the state answers, writes and cleans up as Rust did', async (_name, index) => {
+        const item = s4bCases()[index]
+        for (const [name, run] of S4B_COMMANDS) {
+            const want = wantOf(item, name, rustS4b())!
+            const fake = loadDecision(item, rustS4b())
+            const token = await opened(fake)
+            expect(await answerOf(() => run(fake, token)), name).toBe(want.answer)
+            expect(await recordAfter(fake, token), `${name} record`).toEqual(want.record)
+            expect(stageDirsOf(fake), `${name} stage dirs`).toEqual(want.stageDirs)
+        }
+    })
+
+    test.each(S4B_NAMES.map((name, i) => [name, i] as const))('%s: the S4a commands over the new states are the same decisions (PUSHGATE guard)', async (_name, index) => {
+        const item = s4bCases()[index]
+        const begin = wantOf(item, 'pullBegin', rustS4b())!
+        const pull = loadDecision(item, rustS4b())
+        expect(await answerOf(async () => pull.pullBegin(await opened(pull), PULL_BODY)), 'pullBegin').toBe(begin.answer)
+        expect(await recordAfter(pull, 1), 'pullBegin record').toEqual(begin.record)
+        const push = wantOf(item, 'pushBegin', rustS4b())!
+        const pushed = loadDecision(item, rustS4b())
+        if (push.answer === 'not-fast-forward') {
+            // The fake does not model the base-is-the-tip rule (the S3b push rows and the page's publish check own it); here the state must be the one that rule refuses: a base behind a newer root, no pending, nothing written.
+            const state = stateOf(item, rustS4b())
+            expect(state.roots.length, 'pushBegin').toBeGreaterThan(1)
+            expect(asObj(state.record.summary).base, 'pushBegin').not.toBeNull()
+            expect(asObj(state.record.summary).pending, 'pushBegin').toBeNull()
+            expect(push.record, 'pushBegin record').toEqual({ status: state.record.status, summary: state.record.summary })
+        } else {
+            expect(await answerOf(async () => pushed.pushBegin(await opened(pushed), 'c'.repeat(26))), 'pushBegin').toBe(push.answer)
+            expect(await recordAfter(pushed, 1), 'pushBegin record').toEqual(push.record)
+        }
+        const recovered = loadDecision(item, rustS4b())
+        const want = wantOf(item, 'recover', rustS4b())!
+        let action = ''
+        const got = await answerOf(async () => {
+            action = (await recovered.recover(await opened(recovered))).action
+        })
+        expect(got === 'ok' ? `ok:${action}` : got, 'recover').toBe(want.answer)
+        expect(await recordAfter(recovered, 1), 'recover record').toEqual(want.record)
+        expect(stageDirsOf(recovered), 'recover stage dirs').toEqual(want.stageDirs)
+    })
+
+    test('the page\'s pullBeginRefusal over every state classifies as Rust\'s pull_begin did', () => {
+        for (const item of s4bCases()) {
+            const state = stateOf(item, rustS4b())
+            const read: BaseRead = baseReadOf(decodeBaseRead(state.record.bytes))
+            const refusal = pullBeginRefusal(read, { newer: state.newer, rootIds: new Set(state.roots.map(root => root.split(':')[0])) })
+            expect(refusal ?? 'ok', str(item.name)).toBe(wantOf(item, 'pullBegin', rustS4b())!.answer)
+        }
+    })
+
+    test('every record of the table decodes through the page\'s reader to the summary Rust holds, a damaged one to damaged', () => {
+        for (let index = 0; index < recordHexes(rustS4b()).length; index++) {
+            const record = recordAt(index, rustS4b())
+            const read = baseReadOf(decodeBaseRead(record.bytes))
+            expect(read.kind, `record ${index}`).toBe(record.status)
+            if (read.kind === 'ok' && record.summary !== null && record.summary.pending !== null) {
+                const pending = asObj(record.summary.pending)
+                const pull = pending.kind === 'pull'
+                expect(read.record.pending, `record ${index}`).toMatchObject({
+                    committing: pull ? pending.committing : false, landed: pull ? pending.landed : false, baseState: pending.baseState ?? null,
+                    lineage: pending.lineage ?? null, omittedList: pending.omittedList ?? null,
+                    sideStarted: typeof pending.sideStarted === 'string' ? pending.sideStarted : null,
+                    replacing: asArr(pending.replacing ?? []).map(entry => ({ failed: 0, ...asObj(entry) })),
+                })
+            }
+            if (read.kind === 'ok' && record.summary !== null) {
+                expect(read.record.flushOwed, `record ${index} flushOwed`).toBe(record.summary.flushOwed === true)
+            }
+        }
+    })
+})
+
+describe('S4b-VEC consumer: frozen S4a records (DS19; LENIENT guard)', () => {
+    const frozen = (): string[] => asArr(asObj(rustS4b().frozen).records).map(str)
+
+    test('the six records S4a\'s begin_pull wrote read as a pull with no side, and the fake loaded with each shows the same record back', async () => {
+        expect(frozen()).toHaveLength(6)
+        for (const [index, text] of frozen().entries()) {
+            const record = recordOfHex(text)
+            expect(record.status, `frozen ${index}`).toBe('ok')
+            expect(JSON.stringify(record.summary)).toContain('"sideStarted":false')
+            const read = baseReadOf(decodeBaseRead(record.bytes))
+            expect(read.kind === 'ok' ? read.record.pending : null, `frozen ${index}`).toMatchObject({ kind: 'pull', sideStarted: null, lineage: null, omittedList: null })
+            const fake = new FakeSyncNative(str(asObj(record.summary).folderId))
+            fake.record = recordOfSummary(asObj(record.summary))
+            expect(await recordAfter(fake, await opened(fake)), `frozen ${index}`).toEqual({ status: 'ok', summary: record.summary })
+        }
+    })
+})
+
+describe('S4b-VEC consumer: rust.s4b.replies.baseRead (LENIENT; MB10a-d, PR2)', () => {
+    const family = (): Obj[] => replyFamily(asObj(rustS4b().replies), 'baseRead')
+    const want: Readonly<Record<string, 'damaged' | Record<string, unknown>>> = {
+        s4aFalse: { sideStarted: null, replacing: [{ failed: 0 }] },
+        sideAbsent: { sideStarted: null },
+        sideNull: { sideStarted: null },
+        sideId: { sideStarted: 'side.iris' },
+        sideTrue: 'damaged',
+        failedCounted: { replacing: [{ failed: 3 }] },
+        committed: { committing: true, baseState: 'st-after', lineage: ['a'.repeat(26), 'b'.repeat(26)], omittedList: 'om-1' },
+        lineageBad: 'damaged',
+        flushOwedTrue: { sideStarted: null },
+        flushOwedFalse: { sideStarted: null },
+        flushOwedBad: 'damaged',
+    }
+    /** The record-level `flushOwed` each arm means (S4b-LENIENT flushOwed arms); the arms that carry no member mean false. */
+    const owed: Readonly<Record<string, boolean>> = { flushOwedTrue: true }
+
+    test('the replies are the eleven the plan names', () => {
+        expect(family().map(item => item.name)).toEqual(Object.keys(want))
+    })
+
+    test('the reply bytes decode through the page to what Rust meant, one status each (mapped-wrong status fails here)', () => {
+        for (const item of family()) {
+            const name = str(item.name)
+            const reply = fromHex(str(item.reply))
+            const read = baseReadOf(decodeBaseRead(reply))
+            const expected = want[name]
+            if (expected === 'damaged') {
+                expect(reply[0], name).toBe(2)
+                expect(read, name).toEqual({ kind: 'damaged' })
+            } else {
+                expect(reply[0], name).toBe(0)
+                expect(read.kind === 'ok' ? read.record.pending : null, name).toMatchObject(expected)
+                expect(read.kind === 'ok' ? read.record.flushOwed : null, `${name} flushOwed`).toBe(owed[name] ?? false)
+            }
+        }
+    })
+
+    test('the page\'s reader agrees with Rust on the record text itself, so its own leniency does not rest on Rust\'s verdict', () => {
+        for (const item of family()) {
+            const name = str(item.name)
+            const summary = { ...(JSON.parse(str(item.record)) as Obj), table: 'none' }
+            const fromText = baseReadOf({ status: 'ok', summary, table: new Uint8Array(0) })
+            const fromReply = baseReadOf(decodeBaseRead(fromHex(str(item.reply))))
+            expect(fromText.kind, name).toBe(fromReply.kind)
+            if (fromText.kind === 'ok' && fromReply.kind === 'ok') {
+                expect(fromText.record.pending, name).toEqual(fromReply.record.pending)
+                expect(fromText.record.flushOwed, name).toBe(fromReply.record.flushOwed)
+            }
+        }
+    })
+})
+
+// ---------------------------------------------------------------- S4b-VEC-FLUSH, the consumer of rust.s4b.replies.flush and rust.s4b.flushPlan
+
+describe('S4b-VEC-FLUSH consumer: rust.s4b.replies.flush (N24; MB59d, MB11r)', () => {
+    const flush = (): Obj => asObj(asObj(rustS4b().replies).flush)
+    const cases = (): Obj[] => asArr(flush().cases).map(asObj)
+    const refused = (): Obj[] => asArr(flush().refused).map(asObj)
+    /** The keys a request body carries, or null when it is not a whole list of UTF-8 keys. */
+    function keysOfBody(bytes: Uint8Array): string[] | null {
+        const out: string[] = []
+        for (let at = 0; at < bytes.length;) {
+            if (at + 4 > bytes.length) {
+                return null
+            }
+            const len = new DataView(bytes.buffer, bytes.byteOffset + at, 4).getUint32(0, true)
+            if (at + 4 + len > bytes.length) {
+                return null
+            }
+            try {
+                out.push(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(at + 4, at + 4 + len)))
+            } catch {
+                return null
+            }
+            at += 4 + len
+        }
+        return out
+    }
+    const pulling = async (): Promise<{ fake: FakeSyncNative, token: number }> => {
+        const fake = new FakeSyncNative('f'.repeat(26))
+        const token = await opened(fake)
+        await fake.pullBegin(token, PULL_BODY)
+        return { fake, token }
+    }
+
+    test('the status bytes Rust froze are the ones the page decodes: 0 flushed, 1 absent, 2 failed, and a byte above 2 is no answer', () => {
+        const statuses = asObj(flush().statuses)
+        expect(Object.keys(statuses).sort()).toEqual(['absent', 'failed', 'flushed'])
+        for (const [name, byte] of Object.entries(statuses)) {
+            expect(decodeFlush(Uint8Array.of(num(byte)), 1), name).toEqual([name])
+        }
+        expect(() => decodeFlush(Uint8Array.of(3), 1)).toThrow()
+    })
+
+    test('each case: the request is what the page encodes, the reply decodes to the statuses Rust meant, and the fake answers the same over the same files', async () => {
+        const statuses = asObj(flush().statuses)
+        const names = Object.keys(statuses)
+        const seen = new Set<string>()
+        expect(cases().length).toBeGreaterThanOrEqual(3)
+        for (const item of cases()) {
+            const keys = asArr(item.keys).map(str)
+            expect(hex(encodeProbeKeys(keys)), str(item.name)).toBe(str(item.request))
+            const reply = fromHex(str(item.reply))
+            const got = decodeFlush(reply, keys.length)
+            got.forEach((answer, i) => {
+                expect(num(statuses[answer]), `${str(item.name)} ${keys[i]}`).toBe(reply[i])
+                seen.add(answer)
+            })
+            const { fake, token } = await pulling()
+            for (const key of keys) {
+                if (key === 'assets/f.png' || key.startsWith('inlays/') || key.startsWith('derived/chromemory-vectors/') && key.length > 'derived/chromemory-vectors/'.length) {
+                    fake.folders.write(key)
+                }
+            }
+            if (keys.includes('assets/dir')) {
+                fake.folders.makeDir('assets/dir')
+            }
+            expect(await fake.pullFlush(token, keys), str(item.name)).toEqual(got)
+        }
+        expect([...seen].sort(), 'every status is exercised').toEqual(names.sort())
+    })
+
+    test('every refused request: a body the page never builds does not decode to keys; a key the fake refuses is bad-request; no pull pending is order; a generated body is split by the page under both caps', async () => {
+        expect(refused().length).toBeGreaterThanOrEqual(10)
+        for (const item of refused()) {
+            const name = str(item.name)
+            if (item.generate !== undefined) {
+                const spec = asObj(item.generate)
+                const keys = Array.from({ length: num(spec.count) }, () => str(spec.key))
+                const whole = encodeProbeKeys(keys)
+                expect(whole.length > PROBE_BODY_CAP || keys.length > PROBE_MAX_KEYS, `${name}: one request is over a cap`).toBe(true)
+                if (spec.bytesOver !== undefined) {
+                    expect(whole.length - PROBE_BODY_CAP, name).toBe(num(spec.bytesOver))
+                }
+                const batches = probeBatches(keys)
+                expect(batches.length, name).toBeGreaterThan(1)
+                expect(batches.flat(), name).toEqual(keys)
+                for (const batch of batches) {
+                    expect(batch.length, name).toBeLessThanOrEqual(PROBE_MAX_KEYS)
+                    expect(encodeProbeKeys(batch).length, name).toBeLessThanOrEqual(PROBE_BODY_CAP)
+                }
+                continue
+            }
+            const keys = keysOfBody(fromHex(str(item.request)))
+            if (keys === null) {
+                expect(str(item.code), name).toBe('bad-request')
+                continue
+            }
+            if (keys.some(key => new TextEncoder().encode(key).length > KEY_CAP)) {
+                expect(() => probeBatches(keys), name).toThrow()
+                continue
+            }
+            if (str(item.code) === 'order') {
+                const fake = new FakeSyncNative('f'.repeat(26))
+                expect(await answerOf(async () => fake.pullFlush(await opened(fake), keys)), name).toBe('order')
+                continue
+            }
+            const { fake, token } = await pulling()
+            expect(await answerOf(() => fake.pullFlush(token, keys)), name).toBe(str(item.code))
+            expect(fake.flushLog, name).toEqual([])
+        }
+    })
+})
+
+describe('S4b-VEC-FLUSH consumer: rust.s4b.flushPlan (flushPlanOf parity; PR1)', () => {
+    const plans = (): Obj[] => asArr(asObj(rustS4b()).flushPlan).map(asObj)
+    /** `syncs` as Rust defines it: the plan flattened in order, a folder kept at its first occurrence, files kept as often as named. */
+    function distinct(plan: string[][]): string[] {
+        const seen = new Set<string>()
+        return plan.flat().filter(step => {
+            if (!step.startsWith('d:')) {
+                return true
+            }
+            const first = !seen.has(step)
+            seen.add(step)
+            return first
+        })
+    }
+
+    test('the fake\'s plan is Rust\'s for every case: steps per entry, and the syncs a call makes', () => {
+        expect(plans().length).toBeGreaterThanOrEqual(6)
+        for (const item of plans()) {
+            const world = asObj(item.world)
+            const entries = asArr(item.entries).map(str)
+            const plan = flushPlanOf(entries, { dirs: asArr(world.dirs).map(str), files: asArr(world.files).map(str) })
+            expect(plan, str(item.name)).toEqual(asArr(item.plan).map(steps => asArr(steps).map(str)))
+            expect(distinct(plan), str(item.name)).toEqual(asArr(item.syncs).map(str))
+        }
+    })
+
+    test('the fake flushing over the same files makes exactly the syncs Rust planned, and a removed tree is durable once its parent is', async () => {
+        for (const item of plans()) {
+            const world = asObj(item.world)
+            const fake = new FakeSyncNative('f'.repeat(26))
+            const token = await opened(fake)
+            await fake.pullBegin(token, PULL_BODY)
+            for (const dir of asArr(world.dirs).map(str)) {
+                fake.folders.makeDir(dir)
+            }
+            for (const key of [...asArr(world.files).map(str), ...asArr(item.entries).map(str).filter(key => !key.endsWith('/'))]) {
+                fake.folders.write(key)
+            }
+            const entries = asArr(item.entries).map(str)
+            expect(await fake.pullFlush(token, entries), str(item.name)).toEqual(entries.map(() => 'flushed'))
+            expect(fake.flushLog, str(item.name)).toEqual(asArr(item.syncs).map(str))
+        }
     })
 })
