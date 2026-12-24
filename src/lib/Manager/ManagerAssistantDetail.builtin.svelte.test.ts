@@ -75,6 +75,8 @@ function seeded(): void {
 
 beforeAll(async () => {
     await import('./ManagerScreen.svelte')
+    // The assistant editor's Voice section imports this on mount and nothing awaits it; still loading at teardown, it fails the run.
+    await import('src/ts/process/utility/speech/voiceUiEntry')
 }, 120_000)
 
 beforeEach(async () => {

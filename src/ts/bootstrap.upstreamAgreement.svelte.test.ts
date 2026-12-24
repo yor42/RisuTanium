@@ -81,7 +81,7 @@ vi.mock(import('src/ts/platform'), () => ({
 // server; with `forageStorage` mocked it would first authenticate with its own request, so the caps answer is stubbed
 // (no paired runner) and the request-free assertions below cover only what the boot sends beyond it.
 const nodeCapsMock = vi.hoisted(() => vi.fn(async () => ({
-    ok: true, workspace: false, libraryProxy: false, privateProxy: false, scheduleRunner: false, serverClockOffset: 0,
+    ok: true, workspace: false, libraryProxy: false, privateProxy: false, scheduleRunner: false, serverClockOffset: 0, workspaceUndo: null,
 })))
 vi.mock(import('src/ts/storage/nodeStorage'), async (importOriginal) => ({
     ...(await importOriginal()),

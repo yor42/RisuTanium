@@ -20,6 +20,7 @@ import { findCharacterbyId, getUserName, getAuthorNoteDefaultText, getPersonaPro
 import { requestChatData } from "./request/request";
 import { stableDiff } from "./stableDiff";
 import { processScript, processScriptFull, risuChatParser, type MessageLocator, type MessageRef, type PromptModuleScripts } from "./scripts";
+import { keepOnCbsError, refusesCbsResult } from "./cbsLimits";
 import { exampleMessage } from "./exampleMessages";
 import { firstMessageOf } from "./firstMessage";
 import { readLatest, yieldTask } from "./latestSnapshot";
@@ -582,14 +583,38 @@ async function sendChatRecursion(chatProcessIndex: number, arg: SendChatArg): Pr
  * result back to the message itself. The array object is kept: a replaced array would rebuild the dirty tracking of
  * every message of the chat. `firstMessageDecision` is the decision a send already took; without one the first message
  * counts as sent when the chat has not been reset and the owner is not a group. `onView` receives the prompt view
- * before any message is written.
+ * before any message is written. A message keeps its text, and the variables go back to what they were before it, when
+ * its parse is refused or throws.
  */
 function expandChatVariables(ctx: OriginContext, subject: SendSubject, currentChar: character, firstMessageDecision: boolean | undefined, onView?: (view: PromptView) => void): void {
     const split = splitSentMessages(ctx.chat.message)
     const view = promptViewOf(split, firstMessageDecision ?? (ctx.owner.type !== 'group' && split.resetAt === -1))
     onView?.(view)
-    ctx.chat.message.forEach((v, i) => {
-        v.data = risuChatParser(v.data, {chara: currentChar, runVar: true, subject, promptView: promptViewAt(view, i)})
+    const chat = ctx.chat
+    // Every variable write of a parse marks its subject, so the mark tells whether the message at hand wrote one.
+    let wrote = false
+    const watched: SendSubject = { ...subject, mark(scope){ wrote = true; subject.mark(scope) } }
+    // The variables before the message at hand, copied again only after a stored message changed them.
+    let before: Chat['scriptstate']
+    chat.message.forEach((v, i) => {
+        before ??= { ...chat.scriptstate }
+        wrote = false
+        let stored = false
+        try {
+            const parsed = risuChatParser(v.data, {chara: currentChar, runVar: true, subject: watched, promptView: promptViewAt(view, i)})
+            if(!refusesCbsResult(v.data, parsed)){
+                v.data = parsed
+                stored = true
+            }
+        } finally {
+            // A message that keeps its tags runs them again on the next send, so its writes must not stay.
+            if(wrote && !stored){
+                chat.scriptstate = { ...before }
+            }
+            else if(wrote){
+                before = undefined
+            }
+        }
     })
 }
 
@@ -2029,7 +2054,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         const firstMsg = firstMessageOf(nowChatroom, currentChat)
 
         const firstRaced = await raceAbort(abortSignal, (abandoned) => processScript(nowChatroom,
-            risuChatParser(firstMsg, {chara: currentChar, subject, promptView}),
+            keepOnCbsError(firstMsg, risuChatParser(firstMsg, {chara: currentChar, subject, promptView})),
         'editprocess', {}, undefined, subject, promptView, abandoned), { label: 'The edit-process script pass' })
         if(!firstRaced.settled){
             return false
@@ -2123,7 +2148,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     const tooLarge = new Map<string, { name: string, limitBytes: number }>()
     for(const msg of ms){
         const chatIndex = msChatIndexes[index]
-        const editRaced = await raceAbort(abortSignal, (abandoned) => processScriptFull(nowChatroom,risuChatParser(msg.data, {chara: currentChar, role: msg.role, subject, promptView: promptViewAt(promptView, chatIndex)}), 'editprocess', chatIndex, {
+        const editRaced = await raceAbort(abortSignal, (abandoned) => processScriptFull(nowChatroom,keepOnCbsError(msg.data, risuChatParser(msg.data, {chara: currentChar, role: msg.role, subject, promptView: promptViewAt(promptView, chatIndex)})), 'editprocess', chatIndex, {
             chatRole: msg.role,
         }, undefined, subject, {message: msg, index: chatIndex, locator: messageLocator}, promptView, 'use', moduleScripts, abandoned), { label: 'The edit-process script pass' })
         if(!editRaced.settled){

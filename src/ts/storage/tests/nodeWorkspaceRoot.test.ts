@@ -14,7 +14,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { startNodeServer, type NodeServerFixture } from './nodeServerFixture'
 
 type PathApi = typeof nodePath.posix
@@ -335,8 +335,14 @@ function refusalLines(fixture: NodeServerFixture): string[] {
     return fixture.output().split(/\r?\n/).filter((line) => line.includes('Workspace root refused'))
 }
 
+const DEFAULT_LIMITS_LINE = '[Workspace] Undo limits: 50 changes, 52428800 bytes, 30 days'
+
 async function expectRefused(fixture: NodeServerFixture, rule: string): Promise<void> {
-    expect(await authed(fixture, '/api/caps')).not.toHaveProperty('workspace')
+    const caps = await authed(fixture, '/api/caps')
+    expect(caps).not.toHaveProperty('workspace')
+    expect(caps).not.toHaveProperty('workspaceUndo')
+    // The limits are logged whether or not the root is usable; the line can arrive after the ready line.
+    await vi.waitFor(() => expect(fixture.output().split(/\r?\n/).filter((line) => line.includes('Undo limits:'))).toEqual([DEFAULT_LIMITS_LINE]), { timeout: 10_000 })
     expect(await authed(fixture, '/api/workspace')).toMatchObject({ root: false })
     const lines = refusalLines(fixture)
     expect(lines).toHaveLength(1)

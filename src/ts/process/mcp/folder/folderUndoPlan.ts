@@ -12,6 +12,9 @@ import type { GrantSubject } from './folderGrants'
 /** The most bytes of a file the journal keeps as an undo copy. */
 export const FOLDER_UNDO_BLOB_MAX = 5 * 1024 * 1024
 /** `entries` and `bytes` bound the whole journal, or each workspace of a shared journal; `days` bounds each entry. */
+export type FolderUndoLimits = { entries: number, bytes: number, days: number }
+
+/** The fixed limits, which are also the defaults of a Node server. `sweepMs`, the age an orphan copy must reach, is not a limit. */
 export const FOLDER_UNDO_CAPS = { entries: 50, bytes: 50 * 1024 * 1024, days: 30, sweepMs: 3_600_000 }
 export const FOLDER_UNDO_DIR = 'consent/folder-undo/'
 export const FOLDER_UNDO_INDEX_KEY = `${FOLDER_UNDO_DIR}index.json`
@@ -530,13 +533,13 @@ function orphanMarks(entries: readonly FolderUndoEntry[], gone: Set<string>): vo
  * are neither counted nor evicted; with only protected entries left the caps stay exceeded. Never a protected id, and never
  * an undo entry while a step it reverses remains. Marks whose steps are all gone go too.
  */
-export function selectCaps(index: FolderUndoIndex, protectedIds: ReadonlySet<string>): string[] {
+export function selectCaps(index: FolderUndoIndex, protectedIds: ReadonlySet<string>, limits: FolderUndoLimits = FOLDER_UNDO_CAPS): string[] {
     const { entries } = index
     const gone = new Set<string>()
     const counted = () => entries.filter((entry) => entry.op !== 'mark' && entry.state !== 'pending' && !gone.has(entry.id))
     const over = () => {
         const rest = counted()
-        return rest.length > FOLDER_UNDO_CAPS.entries || rest.reduce((sum, entry) => sum + entry.size, 0) > FOLDER_UNDO_CAPS.bytes
+        return rest.length > limits.entries || rest.reduce((sum, entry) => sum + entry.size, 0) > limits.bytes
     }
     for (;;) {
         if (!over()) {
@@ -559,7 +562,7 @@ export function selectCaps(index: FolderUndoIndex, protectedIds: ReadonlySet<str
  * one group. The ids come back in index order. An undo entry or mark and the steps it reverses must share a `ws`, which every
  * writer to a shared journal guarantees; with that, an index `selectCaps` leaves alone is left alone here.
  */
-export function selectWorkspaceCaps(index: FolderUndoIndex, protectedIds: ReadonlySet<string>): string[] {
+export function selectWorkspaceCaps(index: FolderUndoIndex, protectedIds: ReadonlySet<string>, limits: FolderUndoLimits = FOLDER_UNDO_CAPS): string[] {
     const groups = new Map<string | null, FolderUndoEntry[]>()
     for (const entry of index.entries) {
         const group = groups.get(entry.ws)
@@ -571,7 +574,7 @@ export function selectWorkspaceCaps(index: FolderUndoIndex, protectedIds: Readon
     }
     const gone = new Set<string>()
     for (const entries of groups.values()) {
-        for (const id of selectCaps({ v: index.v, entries }, protectedIds)) {
+        for (const id of selectCaps({ v: index.v, entries }, protectedIds, limits)) {
             gone.add(id)
         }
     }
@@ -579,12 +582,12 @@ export function selectWorkspaceCaps(index: FolderUndoIndex, protectedIds: Readon
 }
 
 /**
- * The ids the 30-day trim drops: entries older than the limit, as a fixed point, skipping the protected set. An undo entry
+ * The ids the age trim drops: entries older than the limit, as a fixed point, skipping the protected set. An undo entry
  * becomes eligible once its steps are gone; a mark goes with its age.
  */
-export function selectTrim(index: FolderUndoIndex, now: number, protectedIds: ReadonlySet<string>): string[] {
+export function selectTrim(index: FolderUndoIndex, now: number, protectedIds: ReadonlySet<string>, limits: FolderUndoLimits = FOLDER_UNDO_CAPS): string[] {
     const { entries } = index
-    const limit = now - FOLDER_UNDO_CAPS.days * DAY_MS
+    const limit = now - limits.days * DAY_MS
     const gone = new Set<string>()
     for (;;) {
         const remaining = remainingIds(entries, gone)

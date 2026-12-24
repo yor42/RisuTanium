@@ -10,7 +10,7 @@ import {
     blobKeyOf, classifyFolderUndo, decodeIndex, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_CAPS,
     FOLDER_UNDO_INDEX_KEY, liveEffects, newEntryId, ownsEntry, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, selectWorkspaceCaps, stepScope,
     type UndoEffect, type ClassifiedStep, type FolderUndoEntry, type FolderUndoIndex, type FolderUndoOwner, type FolderUndoPlan, type Observed,
-    type PlannedAction, type UndoScope,
+    type PlannedAction, type UndoScope, type FolderUndoLimits,
 } from './folderUndoPlan'
 import type { GrantSubject } from './folderGrants'
 
@@ -291,9 +291,26 @@ function protectedNow(): Set<string> {
 
 // ---- links ----
 
+/**
+ * The limits that apply to this journal: the fixed ones, unless the journal is shared, where the server's answer says them.
+ * A server that sends no limits has the fixed ones. Null means the page does not know the operator's limits, so it must
+ * remove nothing because of a limit.
+ */
+async function undoLimitsOf(store: ByteStore): Promise<FolderUndoLimits | null> {
+    if (!sharedJournal(store)) {
+        return FOLDER_UNDO_CAPS
+    }
+    const { nodeCaps } = await import('src/ts/storage/nodeStorage')
+    const limits = (await nodeCaps()).workspaceUndo
+    if (limits === 'default') {
+        return FOLDER_UNDO_CAPS
+    }
+    return limits ? { entries: limits.changes, bytes: limits.bytes, days: limits.days } : null
+}
+
 /** The ids over the caps: per workspace on a shared journal, over the whole journal otherwise. */
-function capsOf(store: ByteStore, index: FolderUndoIndex, guard: ReadonlySet<string>): string[] {
-    return sharedJournal(store) ? selectWorkspaceCaps(index, guard) : selectCaps(index, guard)
+function capsOf(store: ByteStore, index: FolderUndoIndex, guard: ReadonlySet<string>, limits: FolderUndoLimits): string[] {
+    return sharedJournal(store) ? selectWorkspaceCaps(index, guard, limits) : selectCaps(index, guard, limits)
 }
 
 /** One link: the blob (when given) durably, then the index with the entry. A failure leaves no index naming an unwritten blob. */
@@ -380,12 +397,16 @@ function capsLink(): Promise<void> {
     return journalStep(async () => {
         try {
             const store = await getAppStore()
+            const limits = await undoLimitsOf(store)
+            if (limits === null) {
+                return
+            }
             await retryOnConflict(store, async () => {
                 const read = await readIndex(store)
                 if (read.kind !== 'ok') {
                     return
                 }
-                const evict = new Set(capsOf(store, read.index, protectedNow()))
+                const evict = new Set(capsOf(store, read.index, protectedNow(), limits))
                 if (evict.size === 0) {
                     return
                 }
@@ -782,8 +803,11 @@ async function listedBlobOk(store: ByteStore, key: string, hash: string): Promis
     return ok
 }
 
-/** The done entries of the workspace and its current folder, newest first; `mark` and pending entries are never listed. */
-export async function listFolderUndo(ws: string, canon: string, limit = 50): Promise<FolderUndoListing> {
+/**
+ * The done entries of the workspace and its current folder, newest first; `mark` and pending entries are never listed.
+ * Without `limit` it lists as many as the journal's limit keeps, so every kept change can be undone from the list.
+ */
+export async function listFolderUndo(ws: string, canon: string, limit?: number): Promise<FolderUndoListing> {
     try {
         const store = await getAppStore()
         const read = await journalStep(() => readIndex(store))
@@ -793,7 +817,9 @@ export async function listFolderUndo(ws: string, canon: string, limit = 50): Pro
         if (!(await boundTo(ws, canon))) {
             return { status: 'ok', items: [], hiddenOtherFolder: 0 }
         }
-        const listed = await listedItems(store, read.index.entries, (entry) => ownsEntry(entry, ws), await folderRootKey(canon), limit)
+        // Read after the consent check: an empty answer needs no limits, and a failure to read them must not turn it into `disabled`.
+        const shown = limit ?? (await undoLimitsOf(store))?.entries ?? FOLDER_UNDO_CAPS.entries
+        const listed = await listedItems(store, read.index.entries, (entry) => ownsEntry(entry, ws), await folderRootKey(canon), shown)
         return { status: 'ok', items: listed.items, hiddenOtherFolder: listed.hidden }
     } catch (error) {
         console.error('Folder: Failed to list the undo journal:', error)
@@ -1520,10 +1546,11 @@ function folderPlatform(): boolean {
 }
 
 /**
- * Launch work of the journal: the 30-day trim and the caps in one link, the orphan-blob sweep in another, then the
+ * Launch work of the journal: the age trim and the caps in one link, the orphan-blob sweep in another, then the
  * resolution of every bound root with a pending entry. Desktop, Android and store2 pages, and a Node page whose server offers
  * the workspace (`node`, which is false when the caps read failed: that page has no server time and does no boot work), never a
- * runner page. Never rejects, never writes while the index is unreadable or newer (MC-350).
+ * runner page. Never rejects, never writes while the index is unreadable or newer (MC-350). A page that does not know the
+ * limits trims and evicts nothing, and still sweeps, which removes only copies no entry names, and resolves.
  */
 export async function folderJournalAtBoot(deps?: { desktop?: () => boolean, node?: () => Promise<boolean>, runnerPage?: () => boolean }): Promise<void> {
     try {
@@ -1538,16 +1565,20 @@ export async function folderJournalAtBoot(deps?: { desktop?: () => boolean, node
         }
         const store = await getAppStore()
         const now = await journalNow(store)
+        const limits = await undoLimitsOf(store)
         const proceed = await journalStep(async (): Promise<boolean> => {
             return await retryOnConflict(store, async () => {
                 const read = await readIndex(store)
                 if (read.kind !== 'ok') {
                     return false
                 }
+                if (limits === null) {
+                    return true
+                }
                 const guard = protectedNow()
-                const trimmed = new Set(selectTrim(read.index, now, guard))
+                const trimmed = new Set(selectTrim(read.index, now, guard, limits))
                 const kept: FolderUndoIndex = { v: 1, entries: read.index.entries.filter((entry) => !trimmed.has(entry.id)) }
-                for (const id of capsOf(store, kept, guard)) {
+                for (const id of capsOf(store, kept, guard, limits)) {
                     trimmed.add(id)
                 }
                 if (trimmed.size > 0) {

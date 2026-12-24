@@ -646,7 +646,7 @@ export async function loadData() {
                 } catch (error) {
                     console.error(error)
                 }
-                // The folder undo journal: the 30-day trim, the caps, the orphan-blob sweep and the resolution of entries a
+                // The folder undo journal: the age trim, the caps, the orphan-blob sweep and the resolution of entries a
                 // previous launch left pending. Runs on a desktop or Android page and on a Node page whose server offers the workspace,
                 // never on a runner page; never awaited (no `await` may sit between it and the module update below), and a throw never
                 // reaches the outer catch.

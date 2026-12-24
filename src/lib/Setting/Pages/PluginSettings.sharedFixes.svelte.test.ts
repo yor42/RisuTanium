@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 
 /**
- * Two defects the legacy `PluginSettings.svelte` shared with the new Plugins page, fixed in both:
+ * The slow-plugin warning switch of the legacy page, and two defects the legacy `PluginSettings.svelte` shared with the
+ * new Plugins page, fixed in both:
  * - a select argument showed the letter "a" for every option instead of the option itself;
  * - the starter-template choice built an anchor that was never clicked, so nothing downloaded; it now goes
  *   through `downloadFile`, which also works on Tauri and Android.
@@ -62,6 +63,7 @@ vi.mock('src/lib/UI/GUI/TextAreaInput.svelte', () => ({ default: () => {} }))
 
 //#endregion
 
+import { language } from 'src/lang'
 import { DBState } from 'src/ts/stores.svelte'
 import PluginSettings from './PluginSettings.svelte'
 
@@ -134,5 +136,34 @@ describe('the starter template choice of the legacy page', () => {
 
         expect(mocks.download).not.toHaveBeenCalled()
         expect(mocks.error).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('the slow-plugin warning switch of the legacy page', () => {
+    const slowSwitch = (target: HTMLElement) => target.querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label="${language.pluginsPage.slowNotice}"]`)
+
+    test('reproducer: absent shows unchecked and mounting writes nothing; a click turns it on and another off', async () => {
+        const target = render([])
+        const box = slowSwitch(target)!
+
+        expect(box).not.toBeNull()
+        expect(box.checked).toBe(false)
+        expect(Object.hasOwn(DBState.db, 'pluginSlowNotice')).toBe(false)
+        box.click()
+        await settle()
+        expect(DBState.db.pluginSlowNotice).toBe(true)
+        box.click()
+        await settle()
+        expect(DBState.db.pluginSlowNotice).toBe(false)
+    })
+
+    test('reproducer: a stored true shows checked', () => {
+        DBState.db = { plugins: [], currentPluginProvider: '', pluginSlowNotice: true } as unknown as Database
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        mounted.push({ target, app: mount(PluginSettings, { target, props: {} }) as unknown as Record<string, unknown> })
+        flushSync()
+
+        expect(slowSwitch(target)!.checked).toBe(true)
     })
 })

@@ -19,10 +19,12 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { writable } from 'svelte/store'
 import type { Database } from '../../storage/database.svelte'
 import type { RisuPlugin } from '../plugins.svelte'
+import type { HeartbeatEvent } from './pluginWatchdog'
 
 //#region module mocks
 
 const alertConfirmMock = vi.hoisted(() => vi.fn(async (_message: string) => true))
+const alertToastMock = vi.hoisted(() => vi.fn())
 const hasherMock = vi.hoisted(() => vi.fn(async (data: Uint8Array) => `hash:${new TextDecoder().decode(data)}`))
 const replacers = vi.hoisted(() => ({
     beforeRequest: new Set<unknown>(),
@@ -108,11 +110,14 @@ vi.mock(import('../plugins.svelte'), () => ({
 const hostTerminateMock = vi.hoisted(() => vi.fn())
 const hostedApis = vi.hoisted(() => [] as unknown[])
 const hostedGates = vi.hoisted(() => [] as unknown[])
+/** The third and fourth constructor arguments of every host, as `executePluginV3` passed them. */
+const hostedHealth = vi.hoisted(() => [] as unknown[][])
 vi.mock(import('./factory'), () => ({
     SandboxHost: class {
-        constructor(api: unknown, callGate?: unknown) {
+        constructor(api: unknown, callGate?: unknown, ...health: unknown[]) {
             hostedApis.push(api)
             hostedGates.push(callGate)
+            hostedHealth.push(health)
         }
         run() {}
         terminate() {
@@ -153,6 +158,7 @@ vi.mock(import('../../alert'), () => ({
     alertConfirm: alertConfirmMock,
     alertError: vi.fn(),
     alertNormal: vi.fn(),
+    alertToast: alertToastMock,
 }) as unknown as typeof import('../../alert'))
 
 vi.mock(import('../../globalApi.svelte'), () => ({
@@ -238,7 +244,7 @@ vi.mock(import('../../process/ttsHooks'), () => ({
 
 //#endregion
 
-import { additionalFloatingActionButtons, bodyIntercepterStore } from '../../stores.svelte'
+import { additionalFloatingActionButtons, bodyIntercepterStore, DBState } from '../../stores.svelte'
 import { sleep } from '../../util'
 import { unregisterTTSPreprocessor } from '../../process/ttsHooks'
 import { customProviderStore, pluginV2 } from '../plugins.svelte'
@@ -1042,6 +1048,96 @@ describe('overlapping loads', () => {
         expect(hostedApis.length - hostCountAfterFirst).toBe(1)
         expect(hostCountAfterFirst - hostCountBefore).toBe(1)
         expect(getV3PluginInstance(plugin.name)).toBeDefined()
+    })
+})
+
+//#endregion
+
+//#region slow-plugin warning switch
+
+/**
+ * A real `SandboxHost` built from the health arguments `executePluginV3` passed, so the wiring to the database
+ * switch is the shipped one. The guest is never started: it says it is ready and then answers no ping. Clocks are
+ * manual and the timers fake.
+ */
+describe('slow-plugin warning switch', () => {
+    let clock = 0
+    let host: import('./factory').SandboxHost | null = null
+
+    beforeEach(() => {
+        clock = 1000
+        alertToastMock.mockReset()
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+        vi.spyOn(performance, 'now').mockImplementation(() => clock)
+        vi.spyOn(Date, 'now').mockImplementation(() => clock)
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+    })
+    afterEach(() => {
+        host?.terminate()
+        host = null
+        vi.useRealTimers()
+        DBState.db = {} as unknown as Database
+    })
+
+    async function hungPlugin(db: Partial<Database>) {
+        DBState.db = db as Database
+        const plugin = makePlugin()
+        await executePluginV3(plugin)
+        const [onHealth, isHealthOn] = hostedHealth[hostedHealth.length - 1] as [((event: HeartbeatEvent) => void) | undefined, (() => boolean) | undefined]
+        const { SandboxHost } = await vi.importActual<typeof import('./factory')>('./factory')
+        host = new SandboxHost({}, undefined, onHealth, isHealthOn)
+        const container = document.createElement('div')
+        document.body.appendChild(container)
+        host.run(container, '')
+        const win = (container.querySelector('iframe') as HTMLIFrameElement).contentWindow as Window
+        const posted: Msg[] = []
+        vi.spyOn(win, 'postMessage').mockImplementation(((message: Msg) => {
+            posted.push(message)
+        }) as unknown as typeof win.postMessage)
+        const ready = new MessageEvent('message', { data: { type: 'HEARTBEAT_READY' } })
+        Object.defineProperty(ready, 'source', { value: win })
+        window.dispatchEvent(ready)
+        const pings = () => posted.filter((m) => m.type === 'HEARTBEAT_PING').length
+        return { plugin, pings }
+    }
+
+    async function elapse(ms: number) {
+        for (let done = 0; done < ms; done += 100) {
+            clock += 100
+            await vi.advanceTimersByTimeAsync(100)
+        }
+    }
+
+    // reproducer: red when the switch is not consulted
+    test.each([{}, { pluginSlowNotice: false }])('a hung plugin gets no ping and no toast while the switch is off: %j', async (db) => {
+        const rig = await hungPlugin(db)
+        await elapse(90000)
+        expect(rig.pings()).toBe(0)
+        expect(alertToastMock).not.toHaveBeenCalled()
+    })
+
+    // compatibility guard: passes before and after
+    test('with the switch on, a hung plugin is named in one toast', async () => {
+        const rig = await hungPlugin({ pluginSlowNotice: true })
+        await elapse(90000)
+        expect(alertToastMock).toHaveBeenCalledTimes(1)
+        expect(String(alertToastMock.mock.calls[0][0])).toContain(rig.plugin.name)
+    })
+
+    // reproducer: red when the switch is read once, or ignored
+    test('a running plugin follows the switch: off, on, off and on again', async () => {
+        await hungPlugin({})
+        await elapse(20000)
+        expect(alertToastMock).toHaveBeenCalledTimes(0)
+        DBState.db.pluginSlowNotice = true
+        await elapse(10000)
+        expect(alertToastMock).toHaveBeenCalledTimes(1)
+        DBState.db.pluginSlowNotice = false
+        await elapse(70000)
+        expect(alertToastMock).toHaveBeenCalledTimes(1)
+        DBState.db.pluginSlowNotice = true
+        await elapse(10000)
+        expect(alertToastMock).toHaveBeenCalledTimes(2)
     })
 })
 
