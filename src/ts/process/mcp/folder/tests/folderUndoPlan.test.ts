@@ -420,6 +420,42 @@ describe('caps, trim and sweep', () => {
     })
 })
 
+describe('the limits a selector is given', () => {
+    const MIB = 1024 * 1024
+    const files = (count: number, size = 0): FolderUndoEntry[] =>
+        Array.from({ length: count }, (_x, n) => entry({ id: `l${n}`, op: 'create', rel: `l${n}.md`, size }))
+    const select = (entries: FolderUndoEntry[], entriesCap: number, bytes: number) =>
+        selectCaps({ v: 1, entries }, new Set(), { entries: entriesCap, bytes, days: 30 })
+
+    test('selectCaps keeps to the entry limit it is given, small or raised', () => {
+        expect(select(files(3), 2, 1000)).toEqual(['l0'])
+        expect(select(files(60), 60, 1000)).toEqual([])
+        expect(select(files(61), 60, 1000)).toEqual(['l0'])
+    })
+
+    test('selectCaps keeps to the byte limit it is given, small or raised', () => {
+        expect(select(files(3, 10), 50, 25)).toEqual(['l0'])
+        expect(select(files(3, 30 * MIB), 50, 100 * MIB)).toEqual([])
+        expect(select(files(3, 1e12), 3, Number.MAX_SAFE_INTEGER)).toEqual([])
+        expect(select(files(3, 1e12), 2, Number.MAX_SAFE_INTEGER)).toEqual(['l0'])
+    })
+
+    test('selectWorkspaceCaps applies the limits it is given to each workspace', () => {
+        const of = (ws: string, n: number) => entry({ id: `${ws}${n}`, op: 'create', rel: `${ws}${n}.md`, ws })
+        const entries = [of('x', 0), of('y', 0), of('x', 1), of('y', 1), of('x', 2), of('y', 2), of('x', 3)]
+        expect(selectWorkspaceCaps({ v: 1, entries }, new Set(), { entries: 2, bytes: MIB, days: 30 })).toEqual(['x0', 'y0', 'x1'])
+    })
+
+    test.each([10, 60])('selectTrim drops what is older than %i days and keeps what is younger', (days) => {
+        const now = 1_900_000_000_000
+        const entries = [
+            entry({ id: 'older', op: 'create', rel: 'o.md', at: now - (days + 1) * DAY }),
+            entry({ id: 'younger', op: 'create', rel: 'y.md', at: now - (days - 1) * DAY }),
+        ]
+        expect(selectTrim({ v: 1, entries }, now, new Set(), { entries: 50, bytes: MIB, days })).toEqual(['older'])
+    })
+})
+
 describe('caps per workspace', () => {
     /** `count` done creates of workspace `ws`, ids `<prefix><n>`. */
     function group(prefix: string, ws: string, count: number, over: Partial<Omit<FolderUndoEntry, 'ws' | 'owner'>> = {}): FolderUndoEntry[] {

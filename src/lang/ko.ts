@@ -4658,7 +4658,7 @@ export const languageKorean = {
     "toolApprovalAllowAlwaysFileChanges": "이 폴더에서 파일 변경 항상 허용",
     "toolApprovalFileChangesNote": (limit: number) => `허용된 변경은 묻지 않고 실행되며, 답변당 최대 ${limit}개이고, 각 변경은 단계에서 실행 취소할 수 있습니다. 실행 가능한 파일, 지침 파일, 실행 취소용 사본이 없는 변경은 계속 묻습니다. "항상"은 설정에서 취소하거나 폴더가 제거 또는 교체될 때까지 이 워크스페이스의 폴더에 적용됩니다.`,
     "toolApprovalAllowAlwaysAssistantChanges": "이 어시스턴트에 항상 허용",
-    "toolApprovalAssistantChangesNote": (limit: number) => `허용된 변경은 묻지 않고 실행되며, 답변당 최대 ${limit}개이고, 각 변경은 단계에서 실행 취소할 수 있습니다. 실행 가능한 파일, 지침 파일, 실행 취소용 사본이 없는 변경은 계속 묻습니다. "항상"은 이 어시스턴트의 설정에서 끄거나 워크스페이스 폴더를 끌 때까지 유지됩니다.`,
+    "toolApprovalAssistantChangesNote": (limit: number) => `허용된 변경은 묻지 않고 실행되며, 답변당 최대 ${limit}개이고, 각 변경은 실행 취소용 사본이 보관되어 있는 동안에는 단계에서 실행 취소할 수 있습니다. 실행 가능한 파일, 지침 파일, 실행 취소용 사본이 없는 변경은 계속 묻습니다. "항상"은 이 어시스턴트의 설정에서 끄거나 워크스페이스 폴더를 끌 때까지 유지됩니다.`,
     "toolApprovalAllowAlwaysFileDeletes": "이 폴더에서 파일 삭제 항상 허용",
     "toolApprovalFileDeletesNote": (limit: number) => `삭제는 영구적이며 휴지통이 없습니다. 허용된 삭제는 묻지 않고 실행되며, 파일 변경과 합쳐 답변당 최대 ${limit}개이고, 사본이 보관되어 있는 동안에는 단계의 실행 취소로 삭제된 파일을 복원할 수 있습니다. 5 MB를 넘는 파일, 지침 파일, 실행 취소용 사본이 없는 삭제는 계속 묻습니다. "항상"은 설정에서 취소하거나 파일 삭제를 끄거나 폴더가 제거 또는 교체될 때까지 이 워크스페이스의 폴더에 적용됩니다.`,
     "toolApprovalGrantFolder": "폴더:",

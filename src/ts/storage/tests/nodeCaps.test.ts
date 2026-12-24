@@ -4,6 +4,7 @@
  * The stub rows are offline; the offset rows run against the real server with tokens signed on the real clock while
  * the page's `Date` is faked.
  */
+import { createRequire } from 'node:module'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { nodeCaps, setNodeCapsSourceForTests } from '../nodeStorage'
 import { startNodeServer, type NodeServerFixture } from './nodeServerFixture'
@@ -59,7 +60,7 @@ describe('nodeCaps with a fetch stub', () => {
         const fetch = vi.fn(async () => { throw new TypeError('down') })
         setNodeCapsSourceForTests({ fetch, authHeader: async () => 't' })
         const caps = await nodeCaps()
-        expect(caps).toEqual({ ok: false, workspace: false, libraryProxy: false, privateProxy: false, scheduleRunner: false, serverClockOffset: 0 })
+        expect(caps).toEqual({ ok: false, workspace: false, libraryProxy: false, privateProxy: false, scheduleRunner: false, serverClockOffset: 0, workspaceUndo: null })
         await nodeCaps()
         expect(fetch).toHaveBeenCalledTimes(1)
     })
@@ -103,6 +104,59 @@ describe('nodeCaps with a fetch stub', () => {
         expect((await nodeCaps()).workspace).toBe(true)
         setNodeCapsSourceForTests({ fetch: async () => reply({}), authHeader: async () => 't' })
         expect((await nodeCaps()).workspace).toBe(false)
+    })
+})
+
+/** `nodeCaps()` over a server that answers `body`. */
+async function capsOfBody(body: unknown) {
+    setNodeCapsSourceForTests({ fetch: async () => reply(body), authHeader: async () => 't' })
+    return await nodeCaps()
+}
+
+describe('the Undo limits in the caps answer', () => {
+    const limits = { changes: 200, bytes: 6_000_000, days: 60 }
+
+    test('the three numbers are read, and unknown keys beside them are ignored', async () => {
+        expect((await capsOfBody({ workspaceUndo: limits })).workspaceUndo).toEqual(limits)
+        expect((await capsOfBody({ workspaceUndo: { ...limits, bytes: Number.MAX_SAFE_INTEGER } })).workspaceUndo)
+            .toEqual({ ...limits, bytes: Number.MAX_SAFE_INTEGER })
+        expect((await capsOfBody({ workspaceUndo: { ...limits, total: 1 } })).workspaceUndo).toEqual(limits)
+    })
+
+    test('a server without the field has the fixed limits', async () => {
+        expect((await capsOfBody({ workspace: 1 })).workspaceUndo).toBe('default')
+    })
+
+    test('a field that does not hold all three numbers is unknown as a whole', async () => {
+        const bad: unknown[] = [null, [], 'x', {}]
+        for (const key of ['changes', 'bytes', 'days'] as const) {
+            bad.push({ ...limits, [key]: undefined })
+            for (const value of ['200', 0, -1, 1.5, 1e20, null]) {
+                bad.push({ ...limits, [key]: value })
+            }
+        }
+        for (const workspaceUndo of bad) {
+            expect((await capsOfBody({ workspaceUndo })).workspaceUndo, JSON.stringify(workspaceUndo)).toBeNull()
+        }
+    })
+
+    test('a read that fails, is refused or answers no object leaves the limits unknown', async () => {
+        setNodeCapsSourceForTests({ fetch: async () => { throw new TypeError('down') }, authHeader: async () => 't' })
+        expect((await nodeCaps()).workspaceUndo).toBeNull()
+        setNodeCapsSourceForTests({ fetch: async () => reply({}, 401), authHeader: async () => 't' })
+        expect((await nodeCaps()).workspaceUndo).toBeNull()
+        expect((await capsOfBody(7)).workspaceUndo).toBeNull()
+    })
+
+    test.each([
+        { label: 'of 400 digits', bytes: '9'.repeat(400) },
+        { label: 'one above the largest safe integer', bytes: '9007199254740992' },
+    ])('a byte limit $label reaches the page as the largest safe integer', async ({ bytes }) => {
+        const { resolveUndoLimits } = createRequire(import.meta.url)('../../../../server/node/undoLimits.cjs') as {
+            resolveUndoLimits(env: Record<string, string>, log: (line: string) => void): unknown
+        }
+        const sent = resolveUndoLimits({ RISU_WORKSPACE_UNDO_MAX_CHANGES: '200', RISU_WORKSPACE_UNDO_MAX_BYTES: bytes, RISU_WORKSPACE_UNDO_MAX_DAYS: '60' }, () => { })
+        expect((await capsOfBody({ workspaceUndo: sent })).workspaceUndo).toEqual({ changes: 200, bytes: 9007199254740991, days: 60 })
     })
 })
 

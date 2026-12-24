@@ -5,9 +5,9 @@ import { groupUndoByRun, isScheduledItem, nodeWorkspaceUndoAddress } from '../no
 
 /**
  * The pure parts of the assistant Undo list (U-T1, U-T2), and the real journal read for the scope and root the list addresses
- * (U-T4). (NR) = new-rule test: the base has no such module. The U-T4 rows are compatibility guards: `listFolderUndo` is
- * unchanged, so they pass before and after. For them the byte store (one index value) and the consent are mocked; the consent
- * answers the Node canon only while the workspace switch is on.
+ * (U-T4). (NR) = new-rule test: the base has no such module. The U-T4 rows are compatibility guards: they pass before and
+ * after. For them the byte store (one index value, no conditional writes, so the list uses the fixed limits) and the consent
+ * are mocked; the consent answers the Node canon only while the workspace switch is on.
  */
 
 const held = vi.hoisted(() => ({ index: null as Uint8Array | null, answers: new Map<string, string | null>() }))
@@ -19,6 +19,7 @@ vi.mock('src/ts/storage/store/appStore', async () => {
     const { FOLDER_UNDO_INDEX_KEY } = await import('src/ts/process/mcp/folder/folderUndoPlan')
     return {
         getAppStore: async () => ({
+            capabilities: { conditionalWrites: false },
             read: async (key: string) => key === FOLDER_UNDO_INDEX_KEY ? { bytes: held.index, version: held.index === null ? null : 'v1' } : { bytes: null, version: null },
         }),
     }

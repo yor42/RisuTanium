@@ -4704,7 +4704,7 @@ export const languageChineseTraditional = {
     "toolApprovalAllowAlwaysFileChanges": "在此資料夾中一律允許變更檔案",
     "toolApprovalFileChangesNote": (limit: number) => `允許的變更無需詢問即可執行，每次回覆最多 ${limit} 次，且每項都可從步驟中復原。可執行檔案、指示檔案以及沒有復原副本的變更仍會詢問。「一律」適用於此工作區的資料夾，直到你在設定中撤銷，或該資料夾被移除或取代。`,
     "toolApprovalAllowAlwaysAssistantChanges": "對此助手一律允許",
-    "toolApprovalAssistantChangesNote": (limit: number) => `允許的變更無需詢問即可執行，每次回覆最多 ${limit} 次，且每項都可從步驟中復原。可執行檔案、指示檔案以及沒有復原副本的變更仍會詢問。「一律」持續到你在此助手的設定中關閉它，或關閉其工作區資料夾為止。`,
+    "toolApprovalAssistantChangesNote": (limit: number) => `允許的變更無需詢問即可執行，每次回覆最多 ${limit} 次，且每項在保留其復原副本期間都可從步驟中復原。可執行檔案、指示檔案以及沒有復原副本的變更仍會詢問。「一律」持續到你在此助手的設定中關閉它，或關閉其工作區資料夾為止。`,
     "toolApprovalAllowAlwaysFileDeletes": "在此資料夾中一律允許刪除檔案",
     "toolApprovalFileDeletesNote": (limit: number) => `刪除是永久性的，沒有資源回收筒。允許的刪除無需詢問即可執行，與檔案變更合計每次回覆最多 ${limit} 次，且在保留其副本期間，可透過步驟中的復原還原已刪除的檔案。超過 5 MB 的檔案、指示檔案以及沒有復原副本的刪除仍會詢問。「一律」適用於此工作區的資料夾，直到你在設定中撤銷、關閉檔案刪除，或該資料夾被移除或取代。`,
     "toolApprovalGrantFolder": "資料夾：",

@@ -15,6 +15,7 @@ This is the Node.js server for RisuTanium, for self-hosting purposes, who want t
 - `RISU_SCHEDULE_RUNNER_POLL_MS`: how often the server holding the schedule lock checks for a pairing request (`save/__schedule-runner-code.request`). Default `10000`; it exists for tests.
 - `RISU_WORKSPACE_ROOT`: the folder that holds the assistant workspaces. Unset or blank, it is `save/__workspaces`. A relative path is resolved against the server's working directory. See "Assistant workspaces" for the places it may not be.
 - `RISU_WORKSPACE_MAX_BYTES` and `RISU_WORKSPACE_MAX_FILES`: how many bytes (default 1 GiB) and files (default `10000`) one workspace may hold. A value that is not a positive integer is ignored.
+- `RISU_WORKSPACE_UNDO_MAX_CHANGES`, `RISU_WORKSPACE_UNDO_MAX_BYTES` and `RISU_WORKSPACE_UNDO_MAX_DAYS`: how much Undo history each assistant workspace keeps. Changes: default `50`, from 1 to 500. Bytes of Undo copies: default `52428800` (50 MiB), at least `5242880` (5 MiB), with no upper limit. Days: default `30`, from 1 to 3650. Write digits only, without a unit. Unset or blank, the default applies. Any other value also gives the default, and a log line at start names the variable. Lowering a limit removes Undo history for good: read "Undo history" below first.
 - `RISU_WORKSPACE_RATE_LIMIT_MAX`: how many workspace requests one client may send per minute. Default `6000`; it exists for tests.
 
 ## Assistant workspaces
@@ -28,6 +29,18 @@ The root is checked on resolved real paths, so a link or a different spelling of
 Docker keeps the server root (MC-14699). Bind-mount ownership shows up two ways. A root the server cannot write at all is refused at start: one log line names the cause, and the server runs without the workspace. A folder under a working root that the server cannot write answers `read-only`. Do not mount or name any part of `save` as the root by another route (`-v ./save/__exports:/ws`, or a case variant on a case-insensitive Linux mount): the server cannot see that two spellings are one place.
 
 A `<uuid>` folder whose assistant no longer exists is listed in the assistant manager and is never deleted by the server; stop the server, then delete the folder by hand. Running a second server process on one `save` folder is unsupported.
+
+### Undo history
+
+Before an assistant changes a file, the page saves a copy of the old content in the `save` folder, so the change can be undone. A file larger than 5 MiB gets no copy, so that change cannot be undone. When a workspace goes over a limit, its oldest changes leave the Undo history first. The workspace files themselves are not touched. The limits count for each assistant; there is no limit for all assistants together.
+
+At every start the server logs the limits in use, for example `[Workspace] Undo limits: 50 changes, 52428800 bytes, 30 days`. After you change a limit, check this line before you open a page. If it does not show your numbers, stop the server and fix the variable first. One difference is normal: a byte limit above `9007199254740991` is shown and used as that number. A misspelled variable name gives no other message. Docker passes a variable on only when you give it to the container, in your compose file or with `docker run -e`.
+
+- Lowering a limit, or removing a variable that raised it, cannot be reversed. The next time someone opens the app, the page removes what is over the new limits, for every assistant. The next file change does the same for changes and bytes, also when a scheduled run makes it. A typo in a raised limit has the same effect, because the default then applies.
+- The limit in days is applied only when someone opens or reloads the app in a browser. A page that stays open keeps older changes until it is reloaded. The schedule runner's own page never applies this limit, not even after a restart. If nobody opens the app, older changes stay until the limits for changes or bytes remove them.
+- A page keeps the limits it loaded with, and so does the schedule runner. Before you raise a limit, close every open page of this server and stop a schedule runner you started yourself. Start them again after the server has restarted. Otherwise they can still remove changes by the old limits, for every assistant. The Docker runner restarts with its container.
+- When one reply makes more changes than the limits keep, its first changes can no longer be undone. "Undo this reply" then restores only the changes that are still kept, and the app does not say that the rest was not undone. Check the files after you undo a long reply.
+- High limits use more disk space and make file changes and the Undo list slower. The list is slowest the first time a page shows it.
 
 ## Schedule runner pairing
 

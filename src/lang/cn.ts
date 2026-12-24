@@ -4657,7 +4657,7 @@ export const languageChinese = {
     "toolApprovalAllowAlwaysFileChanges": "在此文件夹中始终允许更改文件",
     "toolApprovalFileChangesNote": (limit: number) => `允许的更改无需询问即可执行，每次回复最多 ${limit} 次，且每项都可从步骤中撤销。可运行文件、指令文件以及没有撤销副本的更改仍会询问。"始终"适用于此工作区的文件夹，直到你在设置中撤销，或该文件夹被移除或替换。`,
     "toolApprovalAllowAlwaysAssistantChanges": "对此助手始终允许",
-    "toolApprovalAssistantChangesNote": (limit: number) => `允许的更改无需询问即可执行，每次回复最多 ${limit} 次，且每项都可从步骤中撤销。可运行文件、指令文件以及没有撤销副本的更改仍会询问。"始终"持续到你在此助手的设置中关闭它，或关闭其工作区文件夹为止。`,
+    "toolApprovalAssistantChangesNote": (limit: number) => `允许的更改无需询问即可执行，每次回复最多 ${limit} 次，且每项在保留其撤销副本期间都可从步骤中撤销。可运行文件、指令文件以及没有撤销副本的更改仍会询问。"始终"持续到你在此助手的设置中关闭它，或关闭其工作区文件夹为止。`,
     "toolApprovalAllowAlwaysFileDeletes": "在此文件夹中始终允许删除文件",
     "toolApprovalFileDeletesNote": (limit: number) => `删除是永久性的，没有回收站。允许的删除无需询问即可执行，与文件更改合计每次回复最多 ${limit} 次，且在保留其副本期间，可通过步骤中的撤销恢复已删除的文件。超过 5 MB 的文件、指令文件以及没有撤销副本的删除仍会询问。"始终"适用于此工作区的文件夹，直到你在设置中撤销、关闭文件删除，或该文件夹被移除或替换。`,
     "toolApprovalGrantFolder": "文件夹：",

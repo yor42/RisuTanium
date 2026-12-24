@@ -141,4 +141,23 @@ describe('the caps of a desktop journal', () => {
         await settleFolderJournalForTests()
         expect(readIndexOf(rig.store).entries.map((entry) => entry.id)).toEqual(entries.slice(1).map((entry) => entry.id))
     })
+
+    test('(CG) a desktop journal keeps the fixed limits and never reads a server\'s', async () => {
+        const { setNodeCapsSourceForTests } = await import('src/ts/storage/nodeStorage')
+        const caps = vi.fn(async () => new Response(JSON.stringify({ workspace: 1, workspaceUndo: { changes: 200, bytes: 104857600, days: 365 } }), { status: 200 }))
+        setNodeCapsSourceForTests({ url: 'http://127.0.0.1:1/api/caps', fetch: caps as unknown as typeof fetch, authHeader: async () => '' })
+        try {
+            const now = Date.now()
+            const old = entryOf({ op: 'create', rel: 'old.md', at: now - 31 * 24 * 3_600_000 })
+            const fresh = Array.from({ length: 51 }, (_, n) => entryOf({ op: 'create', rel: `f${n}.md`, at: now }))
+            putIndex(rig.store, [old, ...fresh])
+            await folderJournalAtBoot({ desktop: () => true, runnerPage: () => false })
+            await settleFolderJournalForTests()
+            expect(readIndexOf(rig.store).entries.map((entry) => entry.id)).toEqual(fresh.slice(1).map((entry) => entry.id))
+            expect(caps).not.toHaveBeenCalled()
+        }
+        finally {
+            setNodeCapsSourceForTests()
+        }
+    })
 })

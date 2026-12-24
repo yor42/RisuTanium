@@ -969,3 +969,199 @@ describe('caps per workspace on the shared journal', () => {
         await page.run(async () => page.undo.cancelFolderUndo(pre.ticket))
     }, LONG)
 })
+
+const DAY = 24 * HOUR
+
+/** Runs `fn` while the server runs with these Undo limits, and restarts it without them afterwards, whether or not `fn` failed. */
+async function withServerLimits(env: Record<string, string>, fn: () => Promise<void>): Promise<void> {
+    await fixture.restart({ env })
+    try {
+        await fn()
+    } finally {
+        await fixture.restart({ env: {} })
+    }
+}
+
+/** Answers this page's caps read with `body`, or fails it when `body` is null. */
+function stubCaps(page: Page, body: Record<string, unknown> | null): void {
+    page.nodeStorage.setNodeCapsSourceForTests({
+        url: `${fixture.baseUrl}/api/caps`,
+        authHeader: realClockAuth(fixture),
+        fetch: async () => {
+            if (body === null) {
+                throw new TypeError('down')
+            }
+            return new Response(JSON.stringify(body), { status: 200 })
+        },
+    })
+}
+
+/** `count` done entries of `ws`, oldest first, ending at `now`. */
+function series(ws: string, prefix: string, count: number, now: number): FolderUndoEntry[] {
+    return Array.from({ length: count }, (_, n) => planted(ws, `${prefix}${n}.md`, now - (count - n) * 1000))
+}
+
+const idsOf = (entries: readonly FolderUndoEntry[]): string[] => entries.map((entry) => entry.id)
+
+describe('the Undo limits of the server', () => {
+    test('(RR) a raised changes limit keeps 60, and the next change evicts one, the oldest', async () => {
+        await withServerLimits({ RISU_WORKSPACE_UNDO_MAX_CHANGES: '60' }, async () => {
+            fake.file('a.md', 'old')
+            const page = await newPage()
+            const seeded = series('ws1', 'seed', 60, await serverNow())
+            seeded[0] = await withCopy(page.store, seeded[0])
+            seeded[1] = await withCopy(page.store, seeded[1])
+            await plantEntries(page.store, seeded)
+            expect(await page.run(() => page.undo.journaledWrite(replaceInput('a.md', 'old', 'new')))).toMatchObject({ ok: true })
+            const index = await indexOf(page.store)
+            expect(idsOf(index.entries)).toEqual([...idsOf(seeded.slice(1)), entryOn(index, 'a.md')?.id])
+            expect(await copyExists(page.store, seeded[0].preKey as string)).toBe(false)
+            expect(await copyExists(page.store, seeded[1].preKey as string)).toBe(true)
+        })
+    }, LONG)
+
+    test('(RR) a page load removes nothing that is inside a raised changes limit', async () => {
+        await withServerLimits({ RISU_WORKSPACE_UNDO_MAX_CHANGES: '60' }, async () => {
+            const page = await newPage()
+            await page.store.write(INDEX, encodeIndex(series('wsX', 'x', 60, await serverNow())), 'unconditional')
+            const orphan = await plantOrphan(page.store, 3 * HOUR)
+            const before = (await page.store.read(INDEX)).bytes
+            await page.run(() => page.undo.folderJournalAtBoot())
+            // The swept orphan shows the launch work ran.
+            expect(await copyExists(page.store, orphan)).toBe(false)
+            expect((await page.store.read(INDEX)).bytes).toEqual(before)
+        })
+    }, LONG)
+
+    test('(RR) a lowered changes limit brings every workspace to its newest ones at a page load', async () => {
+        await withServerLimits({ RISU_WORKSPACE_UNDO_MAX_CHANGES: '20' }, async () => {
+            const page = await newPage()
+            const now = await serverNow()
+            const x = series('wsX', 'x', 30, now)
+            const y = series('wsY', 'y', 25, now)
+            x[0] = await withCopy(page.store, x[0])
+            y[0] = await withCopy(page.store, y[0])
+            y[5] = await withCopy(page.store, y[5])
+            await page.store.write(INDEX, encodeIndex([...x, ...y]), 'unconditional')
+            await page.run(() => page.undo.folderJournalAtBoot())
+            const index = await indexOf(page.store)
+            expect(idsOfWorkspace(index, 'wsX')).toEqual(idsOf(x.slice(10)))
+            expect(idsOfWorkspace(index, 'wsY')).toEqual(idsOf(y.slice(5)))
+            expect(await copyExists(page.store, x[0].preKey as string)).toBe(false)
+            expect(await copyExists(page.store, y[0].preKey as string)).toBe(false)
+            expect(await copyExists(page.store, y[5].preKey as string)).toBe(true)
+        })
+    }, LONG)
+
+    test('(RR) a lowered changes limit brings every workspace to its newest ones at one file change', async () => {
+        await withServerLimits({ RISU_WORKSPACE_UNDO_MAX_CHANGES: '20' }, async () => {
+            fake.file('a.md', 'old')
+            const page = await newPage()
+            const now = await serverNow()
+            const x = series('wsX', 'x', 30, now)
+            const y = series('wsY', 'y', 25, now)
+            await page.store.write(INDEX, encodeIndex([...x, ...y]), 'unconditional')
+            expect(await page.run(() => page.undo.journaledWrite({ ...replaceInput('a.md', 'old', 'new'), ws: 'wsX' }))).toMatchObject({ ok: true })
+            const index = await indexOf(page.store)
+            expect(idsOfWorkspace(index, 'wsX')).toEqual([...idsOf(x.slice(11)), entryOn(index, 'a.md')?.id])
+            expect(idsOfWorkspace(index, 'wsY')).toEqual(idsOf(y.slice(5)))
+        })
+    }, LONG)
+
+    test('(RR) the days limit follows the setting in both directions at a page load', async () => {
+        const bootOver = async (page: Page, ages: number[]): Promise<boolean[]> => {
+            const now = await serverNow()
+            const entries = ages.map((age, n) => planted('wsX', `d${n}.md`, now - age * DAY))
+            await page.store.write(INDEX, encodeIndex(entries), 'unconditional')
+            await page.run(() => page.undo.folderJournalAtBoot())
+            const left = new Set(idsOf((await indexOf(page.store)).entries))
+            return entries.map((entry) => left.has(entry.id))
+        }
+        await withServerLimits({ RISU_WORKSPACE_UNDO_MAX_DAYS: '60' }, async () => {
+            expect(await bootOver(await newPage(), [61, 40])).toEqual([false, true])
+        })
+        await withServerLimits({ RISU_WORKSPACE_UNDO_MAX_DAYS: '10' }, async () => {
+            expect(await bootOver(await newPage(), [20, 9])).toEqual([false, true])
+        })
+    }, LONG)
+
+    test('(RR) the byte limit follows the setting', async () => {
+        await withServerLimits({ RISU_WORKSPACE_UNDO_MAX_BYTES: '5242880' }, async () => {
+            const page = await newPage()
+            const now = await serverNow()
+            const SIZE = 3 * 1024 * 1024
+            const older = await withCopy(page.store, planted('wsX', 'x1.md', now - 2000, { size: SIZE }))
+            const newer = await withCopy(page.store, planted('wsX', 'x2.md', now - 1000, { size: SIZE }))
+            await page.store.write(INDEX, encodeIndex([older, newer]), 'unconditional')
+            await page.run(() => page.undo.folderJournalAtBoot())
+            expect(idsOf((await indexOf(page.store)).entries)).toEqual([newer.id])
+            expect(await copyExists(page.store, older.preKey as string)).toBe(false)
+            expect(await copyExists(page.store, newer.preKey as string)).toBe(true)
+        })
+    }, LONG)
+
+    test('(RR) a page whose caps read fails evicts nothing at a file change', async () => {
+        fake.file('a.md', 'old')
+        const page = await newPage()
+        stubCaps(page, null)
+        const seeded = series('ws1', 'seed', 52, await serverNow())
+        await plantEntries(page.store, seeded)
+        expect(await page.run(() => page.undo.journaledWrite(replaceInput('a.md', 'old', 'new')))).toMatchObject({ ok: true })
+        const index = await indexOf(page.store)
+        expect(idsOf(index.entries)).toEqual([...idsOf(seeded), entryOn(index, 'a.md')?.id])
+    }, LONG)
+
+    test('(RR) a partial answer trims and evicts nothing at a page load, which still sweeps', async () => {
+        const page = await newPage()
+        stubCaps(page, { workspace: 1, workspaceUndo: { changes: 200 } })
+        const now = await serverNow()
+        const seeded = series('wsX', 'x', 51, now)
+        await page.store.write(INDEX, encodeIndex([planted('wsX', 'old.md', now - 40 * DAY), ...seeded]), 'unconditional')
+        const orphan = await plantOrphan(page.store, 3 * HOUR)
+        const before = (await page.store.read(INDEX)).bytes
+        await page.run(() => page.undo.folderJournalAtBoot())
+        expect(await copyExists(page.store, orphan)).toBe(false)
+        expect((await page.store.read(INDEX)).bytes).toEqual(before)
+    }, LONG)
+
+    test('(CG) a server answer without the field keeps the fixed limits', async () => {
+        const page = await newPage()
+        const now = await serverNow()
+        stubCaps(page, { workspace: 1, now })
+        const seeded = series('wsX', 'x', 52, now)
+        await page.store.write(INDEX, encodeIndex(seeded), 'unconditional')
+        await page.run(() => page.undo.folderJournalAtBoot())
+        expect(idsOf((await indexOf(page.store)).entries)).toEqual(idsOf(seeded.slice(2)))
+    }, LONG)
+
+    test('(RR) the Undo list shows every change a raised limit keeps', async () => {
+        const ID = 'ffffffff-6666-4666-8666-66666666666f'
+        const SCOPE = `assistant:${ID}`
+        const NODE_CANON = `node-workspace:${ID}`
+        const target = globalThis.window as unknown as Record<string, unknown>
+        const os = target.__TAURI_OS_PLUGIN_INTERNALS__
+        await withServerLimits({ RISU_WORKSPACE_UNDO_MAX_CHANGES: '60' }, async () => {
+            delete target.__TAURI_OS_PLUGIN_INTERNALS__
+            ;(globalThis as { __NODE__?: boolean }).__NODE__ = true
+            try {
+                const switched = await fetch(`${fixture.baseUrl}/api/workspace/${ID}/switch`, {
+                    method: 'PUT', headers: { 'content-type': 'application/json', 'risu-auth': await realClockAuth(fixture)() }, body: JSON.stringify({ on: true }),
+                })
+                expect(switched.status).toBe(200)
+                const page = await newPage()
+                const node = await import('../folderBackendNode')
+                node.setNodeFolderSourceForTests({ origin: fixture.baseUrl, authHeader: realClockAuth(fixture) })
+                const rootKey = await page.undo.folderRootKey(NODE_CANON)
+                await plantEntries(page.store, series(SCOPE, 'n', 60, await serverNow()).map((entry) => ({ ...entry, rootKey })))
+                const listed = await page.run(() => page.undo.listFolderUndo(SCOPE, NODE_CANON))
+                expect(listed.status).toBe('ok')
+                expect(listed.items).toHaveLength(60)
+            } finally {
+                delete (globalThis as { __NODE__?: boolean }).__NODE__
+                if (os !== undefined) {
+                    target.__TAURI_OS_PLUGIN_INTERNALS__ = os
+                }
+            }
+        })
+    }, LONG)
+})
