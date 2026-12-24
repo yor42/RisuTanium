@@ -373,7 +373,7 @@ const SELF = '{{getvar::v}}'
 
 let legacyEngine = false
 
-function world(messages: Message[], state: Record<string, string | number> = {}, scripts: Partial<customscript>[] = [], extra: Record<string, unknown> = {}): Chat {
+function world(messages: Message[], state: Record<string, string | number | boolean> = {}, scripts: Partial<customscript>[] = [], extra: Record<string, unknown> = {}): Chat {
     installDb([makeChar('c', 'Alice', [makeChat('chat', messages, { scriptstate: state })], {
         customscript: scripts.map((s) => ({ comment: '', type: 'editprocess', ...s })),
         defaultVariables: '',
