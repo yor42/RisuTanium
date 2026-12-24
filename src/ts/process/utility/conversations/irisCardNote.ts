@@ -83,13 +83,29 @@ function lifecycleOutcomeText(item: DecidedIrisItem): string | null {
     switch (item.outcome) {
         case 'applied': {
             // The live library state of the subject, so an Undo or a manual trash or restore shows without a stored change.
+            // A subject no longer in the library has no name to show, so its text carries none (decided items store no name).
             const state = lifecycleSubjectState(item, DBState.db.characters ?? [])
             if (item.tool === IRIS_CREATE_TOOL) {
+                if (state === 'gone' || created === '') {
+                    return language.iris.noteCreatedGone
+                }
                 return fillLang(state === 'trashed' ? language.iris.noteCreateTrashed : language.iris.noteCreated, { name })
+            }
+            if (state === 'gone') {
+                return language.iris.noteDeletedGone
             }
             return fillLang(state === 'listed' ? language.iris.noteDeleteRestored : language.iris.noteDeleted, { name })
         }
-        case 'discarded': return item.tool === IRIS_CREATE_TOOL ? language.iris.noteCreateDiscarded : fillLang(language.iris.noteDeleteDiscarded, { name })
+        case 'discarded': {
+            if (item.tool === IRIS_CREATE_TOOL) {
+                return language.iris.noteCreateDiscarded
+            }
+            const target = item.target.k === 'character' ? item.target.id : ''
+            if (!(DBState.db.characters ?? []).some((slot) => slot?.chaId === target)) {
+                return language.iris.noteDeleteDiscardedGone
+            }
+            return fillLang(language.iris.noteDeleteDiscarded, { name })
+        }
         case 'stale':
         case 'partial':
         case 'failed':

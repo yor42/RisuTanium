@@ -3,7 +3,7 @@
  * focus rescue. Everything here takes the elements it works on, so none of it reads the page.
  */
 
-import { holdModalLayer } from './modalLayers.svelte'
+import { holdModalLayer, type ModalLayerOptions } from './modalLayers.svelte'
 
 const FOCUSABLE = [
     'a[href]',
@@ -199,11 +199,12 @@ export function onShellOpen(listener: (element: HTMLElement | undefined) => void
 
 /**
  * Records an opened shell. Only the most recently opened one acts on keys. An open shell also holds a modal layer,
- * which pauses the toast timers. Returns the unregister function.
+ * which pauses the toast stack unless the caller passes `pausesToasts: false` (a shell whose root is opaque and
+ * full-screen above the stack's pause level). Returns the unregister function.
  */
-export function registerShell(token: object, element?: HTMLElement): () => void {
+export function registerShell(token: object, element?: HTMLElement, options?: ModalLayerOptions): () => void {
     openShells.push(token)
-    const releaseLayer = holdModalLayer()
+    const releaseLayer = holdModalLayer(options)
     for (const listener of [...shellOpenListeners]) listener(element)
     return () => {
         releaseLayer()

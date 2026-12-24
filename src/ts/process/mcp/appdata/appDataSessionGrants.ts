@@ -34,6 +34,21 @@ export function clearConversationGrants(conversationId: string): void {
     grants.delete(conversationId)
 }
 
+/** Ends the grants of every conversation whose assistant `keep` does not accept. Only deletes; a `keep` that throws ends that entry's grants. */
+export function retainConversationGrants(keep: (assistantId: string) => boolean): void {
+    for (const [conversationId, held] of [...grants]) {
+        let kept = false
+        try {
+            kept = keep(held.assistantId)
+        } catch {
+            kept = false
+        }
+        if (!kept) {
+            grants.delete(conversationId)
+        }
+    }
+}
+
 /** Ends the grants of every conversation made under `assistantId`. */
 export function clearAssistantConversationGrants(assistantId: string): void {
     for (const [conversationId, held] of [...grants]) {

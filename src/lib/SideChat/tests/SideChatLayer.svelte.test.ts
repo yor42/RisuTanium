@@ -86,6 +86,9 @@ import { enterQuickChatConversation } from '../../Utility/hybridEntry'
 import { openChatSideChat, openSideChatEntry } from '../sideChatEntry'
 import { hideSideChatLayer, showSideChatLayer, sideChatLayer } from '../sideChatLayerState.svelte'
 import SideChatLayer from '../SideChatLayer.svelte'
+import ToastHostView from '../../Nexus/pattern/ToastHost.svelte'
+import { holdModalLayer, modalLayerOpen } from '../../Nexus/pattern/modalLayers.svelte'
+import { createToastHost, type ToastClock } from 'src/ts/toast/toastHost.svelte'
 
 type Db = Record<string, unknown> & { characters: Array<Record<string, unknown>>, utilityAssistants: Array<Record<string, unknown>>, utilityConversations?: Conversation[] }
 const db = () => DBState.db as unknown as Db
@@ -796,5 +799,77 @@ describe('T25 and T37: the reading chip and the send-target clear', () => {
         flushSync()
 
         expect(input(root).value).toBe('half typed')
+    })
+})
+
+describe('the toast stack over the layer (#2789)', () => {
+    function fakeClock(): ToastClock & { advance(ms: number): void } {
+        let time = 0
+        let nextKey = 1
+        const timers = new Map<number, { at: number, run: () => void }>()
+        return {
+            now: () => time,
+            after(ms, run) {
+                const key = nextKey++
+                timers.set(key, { at: time + ms, run })
+                return () => { timers.delete(key) }
+            },
+            advance(ms) {
+                time += ms
+                for (const [key, timer] of [...timers]) {
+                    if (timer.at <= time) {
+                        timers.delete(key)
+                        timer.run()
+                    }
+                }
+            },
+        }
+    }
+
+    function mountToasts(host: ReturnType<typeof createToastHost>): HTMLElement {
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        mounted.push({ instance: mount(ToastHostView, { target, props: { host } }), target })
+        flushSync()
+        return target.querySelector<HTMLElement>('[data-part="toast-host"]')!
+    }
+
+    const undo = { id: 'u', run: () => ({ ok: true as const, text: 'Restored' }), failedText: 'FAILED' }
+
+    test('R: with the layer open the toast stack is not paused or inert, its Undo is pressable and its timer runs', async () => {
+        const clock = fakeClock()
+        const host = createToastHost({ clock })
+        const root = mountToasts(host)
+        show()
+        expect(modalLayerOpen()).toBe(true)
+        host.postUndo({ text: 'Removed', actionLabel: 'Undo', action: undo })
+        flushSync()
+
+        expect(root.hasAttribute('data-paused')).toBe(false)
+        expect(root.hasAttribute('inert')).toBe(false)
+        expect(root.closest('[inert]')).toBeNull()
+        const button = root.querySelector<HTMLButtonElement>('[data-part="toast-action"]')!
+        expect(button.hasAttribute('aria-disabled')).toBe(false)
+        // The toast expires on its normal window while the layer is open.
+        clock.advance(60_000)
+        flushSync()
+        expect(host.visible).toHaveLength(0)
+    })
+
+    test('C: a dialog-like layer held over the open side chat pauses the stack again, and releasing it resumes', () => {
+        const clock = fakeClock()
+        const host = createToastHost({ clock })
+        const root = mountToasts(host)
+        show()
+        host.postUndo({ text: 'Removed', actionLabel: 'Undo', action: undo })
+        flushSync()
+        const release = holdModalLayer()
+        flushSync()
+        expect(root.hasAttribute('data-paused')).toBe(true)
+        clock.advance(60_000)
+        expect(host.visible).toHaveLength(1)
+        release()
+        flushSync()
+        expect(root.hasAttribute('data-paused')).toBe(false)
     })
 })

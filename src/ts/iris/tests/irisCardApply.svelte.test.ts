@@ -212,6 +212,46 @@ describe('Apply', () => {
         expect(stateOf(1)?.kind).toBe('pending')
     })
 
+    describe('a conversation whose record mode this build cannot run (read-only)', () => {
+        const setMode = (mode: string): void => { (getSavedConversation('c1')!.record as unknown as Record<string, unknown>).mode = mode }
+        const lifecycleDraft = (): IrisCardDraft => {
+            const sink = createIrisCardSink({ limit: 9, storedPending: 0, toolLimits: { delete: 5, create: 5 }, turnBytesLimit: 262144, signal: new AbortController().signal, allowed: () => true })
+            expect(sink.sink.storeLifecycle!({ tool: 'iris-propose-character-create', target: { k: 'new-character' }, args: { name: 'Mira' } })).toBe('stored')
+            return sink.items()[0]
+        }
+
+        test('T16 Apply of a field card is refused at entry: the character is not edited and the card stays pending', async () => {
+            seed(field({ description: 'new desc' }))
+            setMode('future')
+            expect(await applyHybridCard('c1', 'a1', 1, deps())).toEqual({ kind: 'ignored' })
+            expect(live().desc).toBe('d0')
+            expect(stateOf(1)?.kind).toBe('pending')
+            expect(saves.count).toBe(0)
+        })
+
+        test('T16b a record that turns read-only while the applier waits stops the write: the character is not edited', async () => {
+            seed(field({ description: 'new desc' }))
+            const result = await applyHybridCard('c1', 'a1', 1, deps({ loadService: async () => { setMode('future'); return service } }))
+            expect(result).toEqual({ kind: 'ignored' })
+            expect(live().desc).toBe('d0')
+            expect(stateOf(1)?.kind).toBe('pending')
+        })
+
+        test('T17 Discard and Apply of a create card write nothing: no character, the item stays pending', async () => {
+            seed(lifecycleDraft())
+            setMode('future')
+            expect(await discardHybridCard('c1', 'a1', 1, deps())).toEqual({ kind: 'ignored' })
+            expect(await applyHybridCard('c1', 'a1', 1, deps())).toEqual({ kind: 'ignored' })
+            expect(characters()).toHaveLength(1)
+            expect(stateOf(1)?.kind).toBe('pending')
+        })
+
+        test('C: a runnable record still applies and discards', async () => {
+            seed(field({ description: 'new desc' }))
+            expect(await applyHybridCard('c1', 'a1', 1, deps())).toMatchObject({ kind: 'decided', decision: 'applied' })
+            expect(live().desc).toBe('new desc')
+        })
+    })
     test('T13 Apply while a run of the conversation is live is refused; a double tap writes once', async () => {
         seed(field({ description: 'new desc' }))
         const run = startUtilityRun('c1')

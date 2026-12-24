@@ -5,7 +5,7 @@
     import { installUiSoundUnlock, playUiSound } from '../../../ts/uiSound/uiSound'
     import { currentToastSoundSink, setToastSoundSink, toastHost, type ToastHost, type ToastKind } from '../../../ts/toast/toastHost.svelte'
     import NexusStatusMark from '../brand/NexusStatusMark.svelte'
-    import { modalLayerOpen } from './modalLayers.svelte'
+    import { modalLayerOpen, toastPausingLayerOpen } from './modalLayers.svelte'
     import './pattern-task-toast.css'
 
     interface Props {
@@ -19,9 +19,10 @@
     // The host is fixed for the component's lifetime; the suspension follows `covered` through the closure.
     // svelte-ignore state_referenced_locally
     host.suspendWhile(() => covered)
-    // An open focus-trapping overlay holds timers and yields stacking/pointer interaction to the modal layer while staying visible behind its scrim.
+    // An open focus-trapping overlay that pauses toasts holds timers and yields stacking/pointer interaction to the modal layer, so the stack
+    // sits behind that layer's scrim. A layer with an opaque full-screen root opts out (`pausesToasts: false`) and the stack stays pressable above it.
     // svelte-ignore state_referenced_locally
-    host.pauseWhile(() => modalLayerOpen())
+    host.pauseWhile(() => toastPausingLayerOpen())
 
     // Only the view of the app-wide host carries its cues: a host a harness passes in has no module-level sink, and the sink is
     // cleared on destroy only while it is still the one this view installed.

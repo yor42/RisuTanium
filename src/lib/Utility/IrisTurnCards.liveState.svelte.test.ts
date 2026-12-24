@@ -102,3 +102,33 @@ describe('UI2-T6 a decided lifecycle row follows the live trash state of its sub
         expect(texts[1]).toBe(fillLang(language.iris.noteDeleteRestored, { name: 'Rin' }))
     })
 })
+describe('T19 a decided row whose character is gone from the library carries no name', () => {
+    function seedGone(): void {
+        const items = [
+            decidedItem(pending(1, IRIS_CREATE_TOOL, { k: 'new-character' }), 'applied', 7, { created: 'PURGED1' }),
+            decidedItem(pending(2, IRIS_DELETE_TOOL, { k: 'character', id: 'PURGED2' }), 'applied', 7),
+            decidedItem(pending(3, IRIS_DELETE_TOOL, { k: 'character', id: 'PURGED3' }), 'discarded', 7),
+            decidedItem(pending(4, IRIS_DELETE_TOOL, { k: 'character', id: 'R1' }), 'discarded', 7),
+        ]
+        const turns = [codecTurn('u1', 'user', 'suggest'), codecTurn('a1', 'assistant', 'proposed', { irisCards: { v: 1, items } })]
+        const read = assembled(roundTrip(dbWith([codecConversation('c1', turns)])).first)
+        ;(DBState.db as unknown as { utilityConversations: unknown }).utilityConversations = read as unknown as Conversation[]
+    }
+
+    test('the created, deleted and discarded-delete rows read the name-free text, and a discarded delete of a listed character keeps its name', async () => {
+        seedGone()
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        mounted.push(mount(IrisTurnCards, { target, props: { conversationId: 'c1', turnId: 'a1' } }))
+        await settle(() => rowTexts(target).length === 4)
+        expect(rowTexts(target)).toEqual([
+            language.iris.noteCreatedGone,
+            language.iris.noteDeletedGone,
+            language.iris.noteDeleteDiscardedGone,
+            fillLang(language.iris.noteDeleteDiscarded, { name: 'Rin' }),
+        ])
+        for (const text of rowTexts(target)) {
+            expect(text).not.toContain(language.iris.scriptUnnamed)
+        }
+    })
+})

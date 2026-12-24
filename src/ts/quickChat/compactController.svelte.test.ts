@@ -80,6 +80,8 @@ vi.mock('src/ts/model/modellist', async () => {
 })
 
 import QuickChatCompact from 'src/lib/QuickChat/QuickChatCompact.svelte'
+import ToastHostView from 'src/lib/Nexus/pattern/ToastHost.svelte'
+import { createToastHost, type ToastClock } from 'src/ts/toast/toastHost.svelte'
 import { enterQuickChatConversation, openFullChat, quickChatCompactAvailable } from 'src/lib/Utility/hybridEntry'
 import { utilityDraft } from 'src/lib/Utility/utilityDraft.svelte'
 import { utilityOpen } from 'src/lib/Utility/utilityGate'
@@ -624,5 +626,23 @@ describe('Tab while the compact layer is shown', () => {
         expect(document.activeElement).toBe(field)
         release()
         await tick()
+    })
+})
+
+describe('the toast stack over the compact layer', () => {
+    test('R21: the stack stays unpaused and unlocked above the shown compact layer, so an Undo toast is pressable', async () => {
+        let time = 0
+        const clock: ToastClock = { now: () => time, after: () => () => {} }
+        const host = createToastHost({ clock })
+        const view = mount(ToastHostView, { target: document.body, props: { host } })
+        flushSync()
+        await pressAndShow()
+        host.postUndo({ text: 'Removed', actionLabel: 'Undo', action: { id: 'u', run: () => ({ ok: true, text: 'Restored' }), failedText: 'FAILED' } })
+        flushSync()
+        const root = document.querySelector<HTMLElement>('[data-part="toast-host"]')!
+        expect(root.hasAttribute('data-paused')).toBe(false)
+        expect(root.hasAttribute('inert')).toBe(false)
+        time += 1
+        unmount(view)
     })
 })
