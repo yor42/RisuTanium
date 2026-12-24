@@ -199,6 +199,8 @@ const EMBEDDED = [
     // Enters through the TaskYieldHarness test harness; in production App renders it over the chat.
     'src/lib/Others/AlertComp.svelte',
     'src/lib/Others/CharListAvatar.svelte',
+    // The character onboarding button in the shell's floating column (MC-15982).
+    'src/lib/Others/OnboardingFloatingButton.svelte',
     'src/lib/Others/PluginDefinedIcon.svelte',
     // The writing badge's Stop on a shell chat row (#449).
     'src/lib/Others/ReplyStopButton.svelte',
