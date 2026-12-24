@@ -2324,6 +2324,7 @@ export const languageVietnamese = {
         "numberInvalid": "Hãy nhập một số.",
         "starterFailed": "Không thể tải xuống mẫu khởi đầu.",
         "slowWarning": "Plugin \"{name}\" chạy chậm hoặc không phản hồi, ứng dụng có thể bị giật. Bạn có thể tắt nó trong Plugin.",
+        "slowNotice": "Cảnh báo khi plugin chạy chậm",
         "bootLoadAskOne": "Ứng dụng đã đóng khi plugin \"{name}\" đang tải. Tắt plugin này?",
         "bootLoadAskMany": "Ứng dụng đã đóng khi các plugin sau đang tải: {names}. Tắt chúng?",
         "bootLoadTurnOff": "Tắt",

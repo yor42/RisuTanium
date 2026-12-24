@@ -32,17 +32,21 @@ const advance = (ms: number) => {
     }
 }
 
-function rig(options: { hidden?: () => boolean } = {}) {
+function rig(options: { hidden?: () => boolean, isOn?: () => boolean } = {}) {
     const pings: number[] = []
     const events: HeartbeatEvent[] = []
+    /** Pings and resumes in the order the guest would receive them. */
+    const posted: string[] = []
     const hb = createHeartbeat({
-        sendPing: (seq) => { pings.push(seq) },
+        sendPing: (seq) => { pings.push(seq); posted.push('ping') },
         onEvent: (e) => { events.push(e) },
+        onResume: () => { posted.push('resume') },
         now: () => clock,
         isHidden: options.hidden,
+        isOn: options.isOn,
     })
     hb.start()
-    return { hb, pings, events }
+    return { hb, pings, events, posted }
 }
 
 describe('heartbeat', () => {
@@ -223,5 +227,56 @@ describe('warning', () => {
         t += 1
         notify({ state: 'slow', rttMs: 5000 })
         expect(toast).toHaveBeenCalledTimes(2)
+    })
+})
+
+describe('heartbeat switched off', () => {
+    /** The heartbeat timer ticks at half the slow limit. */
+    const TICK_MS = HEARTBEAT_SLOW_MS / 2
+
+    // reproducer: red when the switch is ignored
+    test('nothing is sent or reported while off', () => {
+        const { hb, posted, events } = rig({ isOn: () => false })
+        advance(30000)
+        expect(posted).toEqual([])
+        expect(events).toEqual([])
+        hb.stop()
+    })
+
+    // reproducer: red when a pong is handled while off, or ignored without dropping its ping
+    test('a late answer arriving while off reports nothing and does not block the next ping', () => {
+        let on = true
+        const { hb, pings, events } = rig({ isOn: () => on })
+        advance(TICK_MS)
+        expect(pings).toEqual([1])
+        on = false
+        hb.pong(1, 6000)
+        expect(events).toEqual([])
+        on = true
+        advance(TICK_MS)
+        expect(pings).toEqual([1, 2])
+        hb.pong(2)
+        advance(HEARTBEAT_SLOW_MS)
+        expect(events).toEqual([])
+        hb.stop()
+    })
+
+    // reproducer: red when the outstanding ping survives an off period or no resume precedes the next ping
+    test('a ping outstanding when switched off is dropped, and the next one follows one resume', () => {
+        let on = true
+        const { hb, posted, events } = rig({ isOn: () => on })
+        advance(TICK_MS)
+        on = false
+        advance(TICK_MS * 4)
+        expect(events).toEqual([])
+        on = true
+        advance(TICK_MS)
+        expect(posted).toEqual(['ping', 'resume', 'ping'])
+        advance(TICK_MS)
+        expect(events).toEqual([])
+        advance(TICK_MS)
+        expect(events).toEqual([{ state: 'slow', rttMs: null }])
+        expect(posted).toEqual(['ping', 'resume', 'ping'])
+        hb.stop()
     })
 })

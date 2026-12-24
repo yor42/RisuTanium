@@ -45,8 +45,8 @@ afterEach(() => {
 })
 
 /** Starts the real guest script in a fake iframe window and wires both directions to the host. */
-function makeWholePath(onHealth: (e: HeartbeatEvent) => void) {
-    const host = new SandboxHost({}, undefined, onHealth)
+function makeWholePath(onHealth: (e: HeartbeatEvent) => void, isHealthOn?: () => boolean) {
+    const host = new SandboxHost({}, undefined, onHealth, isHealthOn)
     rigs.push(host)
     const container = document.createElement('div')
     document.body.appendChild(container)
@@ -144,6 +144,40 @@ describe('slow-plugin warning after the page returns from a frozen background', 
         visibility = 'visible'
         document.dispatchEvent(new Event('visibilitychange'))
         await elapse(30000)
+        expect(events).toEqual([])
+        freezeFor(5500)
+        await elapse(15000)
+        expect(events.some((e) => e.state === 'slow')).toBe(true)
+    })
+})
+
+describe('slow-plugin warning after the switch is turned on again', () => {
+    async function offThenOn(events: HeartbeatEvent[], whileOff: () => Promise<void>) {
+        let on = true
+        makeWholePath((e) => events.push(e), () => on)
+        await elapse(12000)
+        on = false
+        await elapse(2000)
+        await whileOff()
+        on = true
+        await elapse(15000)
+    }
+
+    // reproducer: red when the switch is ignored or the guest keeps its stall measure across the off period
+    test('a stall that happened while off is not reported', async () => {
+        const events: HeartbeatEvent[] = []
+        await offThenOn(events, async () => {
+            // Below the host's suspend-gap rule, so only the resume can discard it.
+            freezeFor(8000)
+            await elapse(5000)
+        })
+        expect(events).toEqual([])
+    })
+
+    // compatibility guard: passes before and after
+    test('a plugin that blocks the page for 5.5 s after the switch is on again still warns', async () => {
+        const events: HeartbeatEvent[] = []
+        await offThenOn(events, async () => {})
         expect(events).toEqual([])
         freezeFor(5500)
         await elapse(15000)

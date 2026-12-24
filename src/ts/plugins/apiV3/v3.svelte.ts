@@ -2362,7 +2362,7 @@ export async function executePluginV3(plugin:RisuPlugin){
     iframe.style.display = "none";
     document.body.appendChild(iframe);
     watchPluginFrame(plugin.name, iframe);
-    const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin), pluginCallGate(plugin.name), pluginHealthNotifier(plugin.name));
+    const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin), pluginCallGate(plugin.name), pluginHealthNotifier(plugin.name), () => DBState.db.pluginSlowNotice === true);
     v3PluginInstances.push({
         name: plugin.name,
         host

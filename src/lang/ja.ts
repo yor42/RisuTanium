@@ -2458,6 +2458,7 @@ export const languageJapanese = {
         numberInvalid: "数値を入力してください。",
         starterFailed: "スターターテンプレートをダウンロードできませんでした。",
         slowWarning: "プラグイン「{name}」の動作が遅いか応答していないため、アプリが重くなる可能性があります。プラグイン画面でオフにできます。",
+        slowNotice: "プラグインの動作が遅いときに警告する",
         bootLoadAskOne: "アプリがプラグイン「{name}」の読み込み中に終了しました。オフにしますか？",
         bootLoadAskMany: "次のプラグインの読み込み中にアプリが終了しました：{names}。オフにしますか？",
         bootLoadTurnOff: "オフにする",

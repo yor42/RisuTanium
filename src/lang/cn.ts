@@ -2324,6 +2324,7 @@ export const languageChinese = {
         "numberInvalid": "请输入数字。",
         "starterFailed": "无法下载入门模板。",
         "slowWarning": "插件“{name}”运行缓慢或无响应，应用可能会卡顿。你可以在“插件”中将其关闭。",
+        "slowNotice": "插件运行缓慢时发出警告",
         "bootLoadAskOne": "应用在加载插件“{name}”时关闭了。要将其关闭吗？",
         "bootLoadAskMany": "应用在加载以下插件时关闭了：{names}。要将它们关闭吗？",
         "bootLoadTurnOff": "关闭",

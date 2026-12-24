@@ -1129,6 +1129,8 @@ export interface Database{
     useExperimental:boolean
     /** Turns on the experimental RapidCBS engine; effective only together with `useExperimental === true`. Absent means off; fork-only, never in a `.bin`. */
     rapidCbsEngine?:boolean
+    /** Warns when a running plugin is slow or not answering. Absent means off; fork-only, never in a `.bin`. */
+    pluginSlowNotice?:boolean
     showMemoryLimit:boolean
     roundIcons:boolean
     useStreaming:boolean
