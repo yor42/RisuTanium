@@ -397,7 +397,11 @@ describe('postInlayAsset', () => {
     test('returns null for any unsupported extension', async () => {
         await fc.assert(
             fc.asyncProperty(
-                fc.string({ minLength: 1, maxLength: 10 }).filter((ext) => !allSupportedExts.includes(ext as any)),
+                fc.string({ minLength: 1, maxLength: 10 }).filter((ext) => {
+                    // Only the part after the last dot decides the type, in any letter case.
+                    const last = ext.split('.').at(-1)!.toLowerCase()
+                    return !allSupportedExts.some((supported) => supported === last)
+                }),
                 async (ext) => {
                     resetStores()
                     const result = await postInlayAsset({
@@ -408,6 +412,16 @@ describe('postInlayAsset', () => {
                 },
             ),
         )
+    })
+
+    test.each([
+        ['sound.Mp3', 'mp3', 'audio'],
+        ['clip.MkV', 'mkv', 'video'],
+    ])('accepts the mixed-case extension of %s', async (name, ext, type) => {
+        const result = await postInlayAsset({ name, data: new Uint8Array([0x00]) })
+
+        expect(result).toBe('test-uuid-1234')
+        expect(await stored('test-uuid-1234')).toMatchObject({ name, ext, type })
     })
 
     test('routes audio extensions to audio type', async () => {
