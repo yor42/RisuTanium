@@ -1,0 +1,28 @@
+Block MC-16260..16269. Raised in #2901 (restart loop after a chat that runs the page out of memory). Asked through AskUserQuestion on 2026-12-25.
+
+### MC-16260 — A chat the launch reopened is remembered again only once the user uses it (#2901)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Home", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: when the app reopened the last chat by itself, nobody used it, and the app died with it on screen, the next start shows Home. The chat counts as used after a touch, a key press or a scroll, or when the user leaves the app; it is then reopened at the next start as before. Narrows MC-1310 for this one case.
+- Rejected: remembering it again after 60 seconds open; always reopening it once it opened.
+- Related: `MC-1310`, `MC-1161`, `MC-1288`.
+
+### MC-16261 — A chat that had not opened yet is not reopened at the next start (#2901)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Home", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: when the user taps a chat and the app is closed or dies before the messages appear, the next start shows Home. This includes a chat that is only slow, or still waiting for auto-translate.
+- Rejected: opening the character that was open before the tap.
+- Related: `MC-1310`, `MC-16260`.
+
+### MC-16262 — A safe way to open a chat that runs the page out of memory is built later (#2901)
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Not in this ticket, build later", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: #2901 only stops the restart loop. Tapping such a chat still ends in a page death with no explanation.
+- Deferred part and follow-up: a safe open, for example the raw text after a page death, is #2904.
+- Related: `MC-16111`, `MC-1161`.
