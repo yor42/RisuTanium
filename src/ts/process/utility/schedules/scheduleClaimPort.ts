@@ -8,7 +8,7 @@ import {
     type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry,
 } from './scheduleLedger'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
-import { removeMatchingStopMark, updateScheduleState, type ScheduleStateRefusals } from './scheduleState'
+import { armAuthOf, removeMatchingStopMark, updateScheduleState, type ScheduleArmAuth, type ScheduleStateRefusals } from './scheduleState'
 
 /**
  * The claim behind the scheduled-run runner, as a port. `createStateFileClaimPort` implements it over the device state file: each
@@ -31,7 +31,8 @@ export type ScheduleStateRefusal = 'sealed' | 'unsupported' | 'unreadable' | 'fa
 export type ClaimRefusal = ScheduleStateRefusal
     | 'switch-off' | 'unarmed' | 'before-arm' | 'future' | 'resolved' | 'busy' | 'foreign' | 'late' | 'day-unreadable' | 'cap-runs' | 'cap-tokens'
 export type ScheduleClaimResult =
-    | { ok: true, ticket: ScheduleClaimTicket, reports: ScheduleOutcomeReport[] }
+    /** tokensLeft: the day's tokens left at the claim (the cap less the day's count); memory only, never stored. Absent on a port that cannot say. */
+    | { ok: true, ticket: ScheduleClaimTicket, reports: ScheduleOutcomeReport[], tokensLeft?: number }
     | { ok: false, reason: ClaimRefusal, reports: ScheduleOutcomeReport[] }
 export type NoteAttemptResult =
     | { ok: true }
@@ -51,7 +52,7 @@ export type ResolveByYouRefusal = ScheduleStateRefusal | 'not-offered' | 'absent
 export type ResolveByYouResult = { ok: true, already: boolean } | { ok: false, reason: ResolveByYouRefusal }
 export type ScheduleCapsRead = { ok: true, caps: ScheduleCaps } | { ok: false, reason: ScheduleStateRefusal }
 /** What one requested item looks like in the state file: its arm when it confirms the given hash, and its ledger entry (`'opaque'` when it is not a run entry). */
-export type ScheduleRunView = { arm: { at: number } | null, entry: ScheduleRunEntry | 'opaque' | null }
+export type ScheduleRunView = { arm: { at: number, auth?: ScheduleArmAuth } | null, entry: ScheduleRunEntry | 'opaque' | null }
 export type ScheduleSnapshotRead =
     | { ok: true, switchOn: boolean, caps: ScheduleCaps, views: Map<string, ScheduleRunView> }
     | { ok: false, reason: ScheduleStateRefusal }
@@ -305,7 +306,7 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 if (look.stranded !== null) {
                     dropped.push(look.stranded.key)
                 }
-                return { next: view, result: { ok: true, ticket: { id, slot, slotAt, owner: { ...owner } }, reports } }
+                return { next: view, result: { ok: true, ticket: { id, slot, slotAt, owner: { ...owner } }, reports, tokensLeft: caps.tokensPerDay - rolled.tokens } }
             }, stateRefusals((reason) => ({ ok: false, reason, reports: [] })), (result, sealedAfterWrite) => {
                 if (!result.ok) {
                     return result
@@ -508,7 +509,8 @@ export function stateFileRunViews(view: Record<string, unknown>, items: readonly
                 entry = read.kind === 'run' ? read.entry : 'opaque'
             }
         }
-        views.set(id, { arm: isArmed(arm, armHash) ? { at: arm.at } : null, entry })
+        const auth = isArmed(arm, armHash) ? armAuthOf(arm) : null
+        views.set(id, { arm: isArmed(arm, armHash) ? (auth !== null && auth.tools ? { at: arm.at, auth } : { at: arm.at }) : null, entry })
     }
     return views
 }

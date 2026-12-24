@@ -1,7 +1,7 @@
 import { language } from 'src/lang'
 import type { RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
-import { advertisedToolKey, approverOf, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, rootOf, type LoopAsk, type ToolLoopGrantEntry, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
+import { advertisedToolKey, approverOf, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, rootOf, unattendedOf, type LoopAsk, type ToolLoopGrantEntry, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
 import { baseCapability, capabilityFlags, classifyCapability, isSideEffectFree, SCRIPT_URL, type CapabilityClass } from './toolCapability'
@@ -19,9 +19,11 @@ import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
 import { folderFloorRefuses, folderTargetCheck, folderTargetHolds, previewFolderWrite } from './folder/folderGate'
 import { FOLDER_GRANT_ARG, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_SYNC_FOLDER_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderChangedContent, folderCodeTag, folderGrantAuditOf, folderPlainContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, recordFolderApproval, type FolderBinding, type FolderPreviewStop, type FolderTarget } from './folder/folderApproval'
 import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy, type FolderGrantAudit } from './toolAudit'
-import type { FolderResult } from './folder/folderBackend'
+import type { FolderCode, FolderResult } from './folder/folderBackend'
+import { exceptionCap, exceptionReasonOf, gateUnattendedCall, policyAnswer, raiseException, tierMissReason } from './unattended'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
+import type { UnattendedReason } from '../request/toolLoop'
 import { recordApproval } from './risuaccess/approvalBinding'
 import { allowanceKey, grantAllowance, hasAllowance, type AllowanceKey } from './toolAllowance.svelte'
 import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, NO_APPROVAL_SLOT, slotEligible, snapshotArgs } from './approvalSlot'
@@ -225,6 +227,16 @@ export async function authorizeToolCall(name: string, args: unknown, info: ToolC
         reportToolStep(info.toolLoop, name, args, 'error', undefined, undefined, info.mcpURL)
         throw error
     }
+    // An unattended run takes the policy once for every refusal in its domain; the call's text and loop outcome are the policy's,
+    // and the refusal is the run's exception, reported with its reason. Anything outside the domain is left exactly as decided.
+    const unattended = unattendedOf(info.toolLoop)
+    if(unattended !== undefined) {
+        const exception = exceptionReasonOf(decision)
+        if(exception !== null) {
+            decision = { ...decision, ...policyAnswer(name, unattended.policy) }
+            raiseException(unattended, name, exceptionCap(info.mcpURL, name, args), exception)
+        }
+    }
     recordDecision(decision.audit, name, args, info, grantAudit)
     // A call that may run is reported by `callMCPTool` after it ends, so it is the one step of that call.
     if(decision.content) {
@@ -246,7 +258,18 @@ export async function authorizeToolCall(name: string, args: unknown, info: ToolC
  * The answer for the model (null when the call may run) and how the call ended for the run's step list; `reason` says
  * why a `refused` call was refused.
  */
-type ToolDecision = { content: RPCToolCallContent[] | null, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia, audit?: DecisionAudit, approved?: SlotApproval }
+type ToolDecision = {
+    content: RPCToolCallContent[] | null
+    outcome: ToolStepOutcome
+    reason?: ToolRefusalReason
+    via?: ToolStepVia
+    audit?: DecisionAudit
+    approved?: SlotApproval
+    /** The native code of a folder refusal; set only where a preview stopped on a coded refusal. Read by the unattended mapping. */
+    code?: FolderCode
+    /** Set only by the unattended gate, the tier-miss refusal and the dialog-site belt: one of the closed set of reasons. */
+    unattendedReason?: UnattendedReason
+}
 
 /**
  * What the approval log records for a decision, named by the gate and appended by `authorizeToolCall` after the decision
@@ -322,6 +345,14 @@ function folderRefusal(content: RPCToolCallContent[], cap: string | null): ToolD
 }
 
 /**
+ * The refusal an unattended run makes where an attended one would ask or let the call pass: it carries its reason from the closed
+ * set, and `authorizeToolCall` turns it into the run's policy answer and its exception row. The text here is never the model's.
+ */
+function unattendedRefusal(name: string, cap: string | null, reason: UnattendedReason): ToolDecision {
+    return { content: refused(`Tool ${name} was not run in this scheduled run.`), outcome: 'refused', unattendedReason: reason, audit: { dec: 'refused', src: null, why: null, cap } }
+}
+
+/**
  * The refusal of a call whose approval the run's own approver did not give: the policy denied it, the approver threw or
  * rejected, or it answered outside the contract. A run that stops first ends the call as stopped instead. Never attributed
  * to the user: no reason, and the log shows `refused` with no source.
@@ -349,9 +380,9 @@ function folderStopDecision(stop: FolderPreviewStop, name: string, cap: string |
             const tag = folderCodeTag(stop.code)
             const content = folderWriteCodeContent(name, stop.code)
             if(tag.outcome === 'refused' && tag.reason !== undefined && tag.reason !== 'server-changed' && tag.reason !== 'limit') {
-                return refusal(content, tag.reason, cap)
+                return { ...refusal(content, tag.reason, cap), code: stop.code }
             }
-            return tag.outcome === 'refused' ? folderRefusal(content, cap) : { content, outcome: 'error' }
+            return tag.outcome === 'refused' ? { ...folderRefusal(content, cap), code: stop.code } : { content, outcome: 'error' }
         }
     }
 }
@@ -556,6 +587,15 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     // A folder write is judged, previewed, carded and bound on this one value: the arguments as classified. It is taken here, before any await.
     const isFolderWrite = url === 'internal:folder' && FOLDER_WRITE_NAMES.has(name)
     const folderSnapshot = isFolderWrite && capabilityFlags(cap).prompt ? folderArgsJson(args) : null
+    // An unattended run's authority is read fresh for this call, and a class it never runs (and a failed read) is refused before
+    // anything is previewed, looked up, asked or dispatched. The snapshots above are compared again after this await (Check A).
+    const unattendedRun = unattendedOf(info.toolLoop)
+    if(unattendedRun !== undefined) {
+        const gated = await gateUnattendedCall(unattendedRun, url, cap)
+        if(gated !== null) {
+            return unattendedRefusal(name, cap, gated)
+        }
+    }
     const advertised = info.toolLoop?.advertised
     if(advertised && !advertised.has(advertisedToolKey(name, url))) {
         return refusal(refusedToolContent(name), 'unadvertised', cap)
@@ -963,6 +1003,12 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             return result
         }
     }
+    // An unattended run never reaches the slot or the dialog: a folder write no saved row covered is refused with the tier's own miss.
+    if(unattendedRun !== undefined && isFolderWrite) {
+        const kept = folderPlan?.ok === true && folderPlan.binding.undo === 'keep'
+        const runnable = folderPlan?.ok === true && folderRunnable(folderPlan.binding)
+        return unattendedRefusal(name, cap, tierMissReason({ undoKept: kept, runnable, spent: tierSpent, auditBroken }))
+    }
     // The approval slot (PLAN G) is consulted last before the dialog, only for a class the capability table marks auto-approvable
     // in a bound workspace, and only after every refusal and cover above. The slot in this build never approves.
     // An approval is void unless the arguments still equal those the refusals were judged on.
@@ -1058,6 +1104,10 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     // await, this one when the tier block ran. A subject that stopped holding gets the preview's own refusal, no card and no binding.
     if(folderPlan?.ok && tierSubject !== null && !subjectHolds()) {
         return folderStopDecision({ kind: 'code', code: 'grant-expired' }, name, cap)
+    }
+    // The last guard against asking in an unattended run: whatever reached this point with no tier miss to name is `class`.
+    if(unattendedRun !== undefined) {
+        return unattendedRefusal(name, cap, 'class')
     }
     // The asking run's label is display-only: a label that throws leaves the request without one and the decision as is.
     try {

@@ -7,6 +7,8 @@ import { getModelContextLimit } from '../../../model/modelData/modelDataService.
 import { DBState } from '../../../stores.svelte'
 import type { Database } from '../../../storage/database.svelte'
 import type { UsageSinkEntry } from '../../../usage/usageCapture'
+import type { PresetRequestRest } from '../../mcp/delegateSink'
+import type { AdvertisedTool } from '../advertisedFor'
 import { productionRunCommitDeps, saveAndWait, type RunCommitDeps } from '../../../pluginImport/commitWait'
 import type { OpenAIChat } from '../../index.svelte'
 import type { requestDataResponse } from '../../request/request'
@@ -29,6 +31,7 @@ import { abortUtilityRun, onUtilityRunEnded, startUtilityRun, utilityRunLive, ty
 import { randomUuid } from '../../../util/randomUuid'
 import { scheduleArmHashInput } from './scheduleArmHash'
 import type { ScheduleClaimPort, ScheduleSnapshotRead } from './scheduleClaimPort'
+import { exceptionReportHeader, fitHeader, toolsMember, type ToolsReport } from './schedTools'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
 import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
@@ -36,9 +39,9 @@ import type { ScheduleAbortCause, ScheduleCaps, ScheduleOutcomeReport, ScheduleR
 import { readSchedules, type ScheduleView } from './scheduleList'
 import { notePageRun } from './pageRunMirror.svelte'
 import { emitScheduleRunEvent, reportOutcomes, type ScheduleRunEvent } from './scheduleRunEvents'
-import { runToolsOf } from './scheduleRunRule'
+import { runOnExceptionOf, runToolsOf, type ScheduleOnException } from './scheduleRunRule'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
-import { scheduleStateSealed } from './scheduleState'
+import { scheduleStateSealed, type ScheduleArmAuth } from './scheduleState'
 import { scheduledRequestRest } from './scheduledRequestRest'
 import { schedRecordKey } from './scheduleRecordKey'
 import { carriesSecretReference, parsePreviewRequest } from './schedulePrepare'
@@ -57,9 +60,13 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * re-checks everything the claim could not and starts the run and appends the turn. The reply is stored, its commit confirmed
  * by the save loop and only then is the ledger written `done`, so a `done` entry never precedes a committed reply.
  *
- * A run is tool-free: an item marked `tools` is skipped as `tools-marked` before the claim on every page without the server runner,
- * no tool is offered, the tool loop is exhausted before the first round so a tool request ends the reply,
- * the reply streams, plugin providers are refused, and a Hybrid run suppresses plugin body interceptors like an attended one.
+ * A run is tool-free unless it is an item marked `tools` on the Node runner whose arm holds the tool authority: an item marked `tools`
+ * is skipped as `tools-marked` before the claim on every page without the server runner, no tool is offered, the tool loop is
+ * exhausted before the first round so a tool request ends the reply, the reply streams, plugin providers are refused, and a
+ * Hybrid run suppresses plugin body interceptors like an attended one. The Node runner's tool run takes its loop from `loopFor`
+ * (`unattendedRun.ts`): the reply is requested whole, a call that was dispatched is never retried, and the record carries what the
+ * run did (`tools`). A run that ends without a reply and refused a call under a `deny` or `notify` policy reports it in an
+ * `exception-report` record, best effort.
  */
 
 export { SCHEDULE_GRACE_MS }
@@ -86,13 +93,51 @@ export interface ScheduledRunSeams {
     commitDeps: RunCommitDeps
     /** The prompt size in tokens; the page's tokenizer in production. */
     estimate: (messages: readonly OpenAIChat[], localOnly: boolean) => Promise<number>
-    /** The tool loop one run uses and whether it executed a tool; the page's own is tool-free (`newToolFreeLoop`, never executes one). */
-    loopFor?: (id: string, signal: AbortSignal) => RunLoop
+    /**
+     * The tool loop of one run of an item marked `tools`, or null for the tool-free one (`newToolFreeLoop`, which never executes a
+     * tool). Present only on the Node runner page; asked once per run, after the claim. A rejection ends the run `failed` at once.
+     */
+    loopFor?: (run: LoopRun) => Promise<RunLoop | null>
     /** Present only on the Node runner page: the run takes the delivery path of `NodeRunnerSeams` instead of writing the conversation. */
     nodeRunner?: NodeRunnerSeams
 }
 
-export type RunLoop = { state: ToolLoopState, executedTool: () => boolean }
+/** What `loopFor` is given for one run. */
+export type LoopRun = {
+    id: string
+    slot: string
+    slotAt: number
+    mode: UtilityMode
+    conversationId: string
+    /** The bound assistant's id; null when the conversation is unbound. */
+    assistantId: string | null
+    /** The day's tokens left at the claim; null when the claim could not say. */
+    tokensLeft: number | null
+    policy: ScheduleOnException
+    signal: AbortSignal
+    copy: PresetCopy
+    /** Sends one request on the run's preset (a sub-task's). */
+    request: (rest: PresetRequestRest, signal: AbortSignal | null) => Promise<requestDataResponse>
+    /** The tool authority the item's arm holds now, read fresh; null when it cannot be read. */
+    readAuth: () => Promise<ScheduleArmAuth | null>
+    /** Counts a settled sub-task request's usage with the run's own. */
+    usage: (entry: UsageSinkEntry) => void
+    /** Ends the run keeping what it did; the run settles `failed: cap-tokens`. */
+    end: (cause: 'day-tokens') => void
+}
+
+/**
+ * A run's tool loop, whether it executed a tool and, for a tool loop, what it advertised and what it did. `tools` present means
+ * the request offers them and is not streamed.
+ */
+export type RunLoop = {
+    state: ToolLoopState
+    executedTool: () => boolean
+    tools?: AdvertisedTool[]
+    report?: () => ToolsReport
+    /** The request's running token total, for the day check between rounds. */
+    usageProgress?: PresetRequestRest['usageProgress']
+}
 
 /** The server's answer to one outbox append: the status and the error `code` of its JSON body (null when there is none). */
 export type NodeAppendAnswer = { status: number, code: string | null }
@@ -165,16 +210,28 @@ type Item = {
     input: string | null
     /** Whether the entry is marked to use tools; a page with no tool runner skips it before the claim. */
     tools: boolean
+    /** What a refused tool call does (`onException`); meaningful only with `tools`. */
+    policy: ScheduleOnException
 }
 
 type RunContext = {
-    cause: ScheduleAbortCause | 'timeout' | null
+    cause: ScheduleAbortCause | 'timeout' | 'day-tokens' | null
     run: UtilityRun | null
     settleWait: AbortController
     /** Node runner: the time the delivery window (append and settle) ends; set when the reply is complete. */
     windowEnd: number | null
     /** Node runner: the restore generation the claim was made under (the record's header carries it). */
     restoreGen: number
+    /** The arm hash the claim was made under; the tool authority is read against it for every call. */
+    armHash: string | null
+    /** The day's tokens left at the claim; null when the claim could not say. */
+    tokensLeft: number | null
+    /** The attempt the run is on (the final one when it ends); its record key names the `exception-report`. */
+    attempt: number
+    /** Whether the run reached the delivery of its reply, so an `exception-report` is never added to a delivered reply. */
+    reachedDelivery: boolean
+    /** What the run's tool loop reports, once the loop exists. */
+    report: (() => ToolsReport) | null
 }
 
 type Attempt =
@@ -216,6 +273,7 @@ function readItem(db: Database, view: ScheduleView): Item | null {
         trigger, saved, mode, assistantId: assistant === undefined ? null : assistant.id, assistantRefused: !presetRead.ok, copy: resolved !== null && resolved.ok ? resolved.copy : null,
         input: model === null ? null : scheduleArmHashInput(raw, model),
         tools: runToolsOf(raw),
+        policy: runOnExceptionOf(raw),
     }
 }
 
@@ -237,6 +295,14 @@ function attemptTokens(entries: readonly UsageSinkEntry[]): number {
         usage = addUsage(usage, entry)
     }
     return usedTokens(usage)
+}
+
+/** The `sched` v1 ticket blob of a Node record; the reply and the `exception-report` carry the same shape (`readBlob` reads both). */
+function schedBlob(item: Item, due: { slot: string, slotAt: number }, stamp: string, copy: PresetCopy, usage: TokenUsage | null): Record<string, unknown> {
+    return {
+        kind: 'sched', v: 1, id: item.id, slot: due.slot, slotAt: due.slotAt, conversationId: item.conversationId, stamp,
+        text: item.text, preset: recordPresetOf(copy), format: copy.model, readRule: { kind: 'node-text', v: 1, usage },
+    }
 }
 
 export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner {
@@ -355,7 +421,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             return null
         }
         const controller = new AbortController()
-        const loop = seams.loopFor?.(item.id, controller.signal).state ?? newToolFreeLoop(controller.signal)
+        // The preview only looks for `${NAME}` secret references, which tools change none of, so it never builds a tool loop.
+        const loop = newToolFreeLoop(controller.signal)
         applyTurnScope(loop, buildTurnScope({ mode: item.mode, workspace: null, readOnly: true }))
         let response: requestDataResponse
         try {
@@ -421,7 +488,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             stale = true
             return false
         }
-        const ctx: RunContext = { cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen }
+        const ctx: RunContext = {
+            cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen, armHash, tokensLeft: null, attempt: 1,
+            reachedDelivery: false, report: null,
+        }
         const claim = await port.claim({
             id: item.id, slot: due.slot, slotAt: due.slotAt, armHash,
             abort: (cause) => {
@@ -452,6 +522,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                     return false
             }
         }
+        ctx.tokensLeft = claim.tokensLeft ?? null
         await runClaimed(item, due, claim.ticket, snapshot.caps, ctx)
         return true
     }
@@ -561,7 +632,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
         }
         try {
-            await settle(await produce(item, due, ticket, caps, ctx, run, copy, keepAlive, clearMinutes))
+            const verdict = await produce(item, due, ticket, caps, ctx, run, copy, keepAlive, clearMinutes)
+            if (verdict.state === 'failed') {
+                await reportWithoutReply(item, due, ctx, copy)
+            }
+            await settle(verdict)
         } finally {
             run.end()
             pageRun.release?.()
@@ -576,14 +651,12 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         keepAlive: RunKeepAlive, clearMinutes: () => void,
     ): Promise<Verdict> {
         const db = DBState.db
-        // Exhausted before the first round: a tool request ends the reply at once and sets `capped`.
-        const runLoop: RunLoop = seams.loopFor?.(item.id, run.signal) ?? { state: newToolFreeLoop(run.signal), executedTool: () => false }
-        const toolLoop: ToolLoopState = runLoop.state
         const node = seams.nodeRunner
         const startedAt = seams.now()
         // Node: what the provider reported over every attempt, carried in the record instead of being added to the conversation.
         const reportedEntries: UsageSinkEntry[] = []
-        applyTurnScope(toolLoop, buildTurnScope({ mode: item.mode, workspace: null, readOnly: true }))
+        // Settled usage of the run's sub-task requests; only a dispatched call makes one, and a run that dispatched is never retried.
+        const childEntries: UsageSinkEntry[] = []
         if (suppressesInterceptors(item.mode, null, item.assistantId)) {
             suppressInterceptorsFor(run.signal)
         }
@@ -597,15 +670,55 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             const sched = last?.sched
             return last !== undefined && last.role === 'user' && isObject(sched) && sched.id === item.id && sched.slot === due.slot
         }
-        const interruptedCause = (): 'timeout' | 'interrupted' | 'stopped' | null => {
+        const interruptedCause = (): 'timeout' | 'interrupted' | 'cap-tokens' | 'stopped' | null => {
             if (ctx.cause === 'timeout') {
                 return 'timeout'
             }
             if (ctx.cause === 'restore' || scheduleStateSealed()) {
                 return 'interrupted'
             }
+            // The day's token limit ended the run itself; it keeps what it did and is no Stop.
+            if (ctx.cause === 'day-tokens') {
+                return 'cap-tokens'
+            }
             return ctx.cause === 'cancelled' || run.signal.aborted ? 'stopped' : null
         }
+
+        // The loop is built once and reused by every attempt. A tool loop is asked of an item marked `tools` only; no answer is the
+        // tool-free loop, exhausted before the first round so a tool request ends the reply at once and sets `capped`.
+        let runLoop: RunLoop | null = null
+        if (item.tools && seams.loopFor !== undefined) {
+            try {
+                runLoop = await seams.loopFor({
+                    id: item.id, slot: due.slot, slotAt: due.slotAt, mode: item.mode, conversationId: item.conversationId, assistantId: item.assistantId,
+                    tokensLeft: ctx.tokensLeft, policy: item.policy, signal: run.signal, copy,
+                    request: (rest, signal) => seams.request(copy, rest, signal),
+                    readAuth: async () => {
+                        const read = await port.snapshot([{ id: item.id, armHash: ctx.armHash }])
+                        if (!read.ok || !read.switchOn) {
+                            return null
+                        }
+                        return read.views.get(item.id)?.arm?.auth ?? { tools: false, files: false }
+                    },
+                    usage: (entry) => { childEntries.push(entry) },
+                    end: (cause) => {
+                        ctx.cause ??= cause
+                        abortUtilityRun(run.id)
+                    },
+                })
+            } catch (error) {
+                console.error('Schedules: The tool loop of a run could not be built:', error)
+                // Settled at once with the reason an early failure already has; falling back to the tool-free loop could only end `tools requested`.
+                return { state: 'failed', reason: interruptedCause() ?? 'request failed', tokens: 0 }
+            }
+        }
+        if (runLoop === null) {
+            runLoop = { state: newToolFreeLoop(run.signal), executedTool: () => false }
+            applyTurnScope(runLoop.state, buildTurnScope({ mode: item.mode, workspace: null, readOnly: true }))
+        }
+        const toolLoop: ToolLoopState = runLoop.state
+        const toolRun = runLoop
+        ctx.report = runLoop.report ?? null
 
         const attemptOnce = async (): Promise<Attempt> => {
             const entries: UsageSinkEntry[] = []
@@ -629,10 +742,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                         reportedEntries.push(entry)
                     }
                 },
+                usageProgress: toolRun.usageProgress,
+                tools: toolRun.tools,
             })
             const done = (partial: { kind: 'text', text: string } | { kind: 'failed', reason: string, transient: boolean } | { kind: 'aborted' }): Attempt => {
-                return { ...partial, tokens: attemptTokens(entries) } as Attempt
+                return { ...partial, tokens: attemptTokens([...entries, ...childEntries]) } as Attempt
             }
+            // A capped tool loop ran out of rounds or hit the consecutive-error cap; a capped tool-free one met a tool request it never offered.
+            const cappedReason = (): string => toolRun.tools === undefined ? 'tools requested' : toolLoop.errorCapped === true ? 'tool errors' : 'rounds'
             let result: requestDataResponse
             try {
                 result = await seams.request(copy, rest, run.signal, (arg) => { seen.arg = arg })
@@ -647,7 +764,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
             if (result.type === 'fail') {
                 if (toolLoop.capped) {
-                    return done({ kind: 'failed', reason: 'tools requested', transient: false })
+                    return done({ kind: 'failed', reason: cappedReason(), transient: false })
                 }
                 const transient = result.failByServerError === true && result.noRetry !== true && result.keyLimited === undefined && result.endsTurn !== true
                 return done({ kind: 'failed', reason: 'provider error', transient })
@@ -675,7 +792,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                         return done({ kind: 'aborted' })
                     }
                     if (toolLoop.capped) {
-                        return done({ kind: 'failed', reason: 'tools requested', transient: false })
+                        return done({ kind: 'failed', reason: cappedReason(), transient: false })
                     }
                     return text.trim() === ''
                         ? done({ kind: 'failed', reason: 'request failed', transient: true })
@@ -700,10 +817,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
 
         // The attempts: at most MAX_ATTEMPTS, the claim, the turn and the run reused by every one.
         let n = 1
+        ctx.attempt = n
         let last = await attemptOnce()
         let tokens = last.tokens
         let refused: Verdict | null = null
-        while (last.kind === 'failed' && last.transient && n < MAX_ATTEMPTS && refused === null && !runLoop.executedTool()) {
+        while (last.kind === 'failed' && last.transient && n < MAX_ATTEMPTS && refused === null && !toolRun.executedTool()) {
             await seams.sleep(RETRY_DELAYS_MS[n - 1], run.signal)
             if (interruptedCause() !== null) {
                 last = { kind: 'aborted', tokens: last.tokens }
@@ -733,6 +851,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 break
             }
             n += 1
+            ctx.attempt = n
             last = await attemptOnce()
             tokens = last.tokens
         }
@@ -753,7 +872,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             run.end()
             keepAlive.settled()
             clearMinutes()
-            return await deliverNode(node, item, due, ctx, caps, copy, last.text, n, tokens, sumReported(reportedEntries), startedAt)
+            ctx.reachedDelivery = true
+            return await deliverNode(node, item, due, ctx, caps, copy, last.text, n, tokens, sumReported([...reportedEntries, ...childEntries]), startedAt)
         }
         if (!schedLast()) {
             return { state: 'failed', reason: 'conversation changed', tokens }
@@ -794,14 +914,16 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         const bounded = boundAssistantTurn({ id: randomUuid(), role: 'assistant', content: text, at: seams.now(), state: 'done' }, readUtilityLimits(DBState.db).turnBytes)
         const body = new TextEncoder().encode(typeof bounded.content === 'string' ? bounded.content : '')
-        const blob = {
-            kind: 'sched', v: 1, id: item.id, slot: due.slot, slotAt: due.slotAt, conversationId: item.conversationId, stamp: stamp.stamp,
-            text: item.text, preset: recordPresetOf(copy), format: copy.model, readRule: { kind: 'node-text', v: 1, usage },
-        }
-        const headerLine = JSON.stringify({
-            v: 1, kind: 'reply', key: schedRecordKey(item.id, due.slot, due.slotAt, attempt), restoreGen: ctx.restoreGen, at: seams.now(),
-            bodyBytes: body.length, blob,
-        })
+        const blob = schedBlob(item, due, stamp.stamp, copy, usage)
+        const key = schedRecordKey(item.id, due.slot, due.slotAt, attempt)
+        const at = seams.now()
+        const report = ctx.report?.() ?? null
+        const dispatchedOrRefused = report !== null && (report.ran > 0 || report.rows.length > 0 || report.overflow > 0)
+        // A run that dispatched or refused a call says so in the record; any other run's record is the tool-free one, byte for byte.
+        const headerLine = fitHeader((tools) => JSON.stringify({
+            v: 1, kind: 'reply', key, restoreGen: ctx.restoreGen, at, ...(tools === null ? {} : { needs: ['tool-outcomes'] }),
+            bodyBytes: body.length, blob: tools === null ? blob : { ...blob, tools },
+        }), dispatchedOrRefused ? toolsMember(report) : null)
         const body64 = utf8ToBase64(body)
         const windowEnd = Math.min(seams.now() + DELIVERY_WINDOW_MS, startedAt + caps.minutes * 60_000)
         ctx.windowEnd = windowEnd
@@ -837,6 +959,57 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
         }
         return { state: 'failed', reason: 'not-delivered', tokens }
+    }
+
+    /**
+     * A tool run that ends without a reply while it holds its claim and refused calls under a `deny` or `notify` policy tells the
+     * attended page so in an `exception-report` record (no body), keyed like the reply of its final attempt. Best effort: three
+     * tries (now, 2 s and 6 s later) on a locked or failing server, none after a restore, and a record or refusal of any other
+     * kind ends the tries. Its loss loses only the denial toast: the run's own `failed` outcome carries its file changes.
+     */
+    async function reportWithoutReply(item: Item, due: { slot: string, slotAt: number }, ctx: RunContext, copy: PresetCopy): Promise<void> {
+        const node = seams.nodeRunner
+        const report = ctx.report?.() ?? null
+        if (node === undefined || ctx.reachedDelivery || report === null || report.policy === 'skip' || report.rows.length === 0) {
+            return
+        }
+        try {
+            const stamp = node.baselineStamp()
+            if (!stamp.known) {
+                return
+            }
+            const member = toolsMember(report, ctx.cause === 'day-tokens' ? 'day-tokens' : undefined)
+            const blob = schedBlob(item, due, stamp.stamp, copy, null)
+            const key = schedRecordKey(item.id, due.slot, due.slotAt, ctx.attempt)
+            const at = seams.now()
+            const line = fitHeader((tools) => exceptionReportHeader(blob, key, ctx.restoreGen, at, tools ?? member), member, false)
+            if (line === null) {
+                return
+            }
+            for (let step = 0; step < 3; step++) {
+                if (ctx.cause === 'restore' || scheduleStateSealed()) {
+                    return
+                }
+                let answer: NodeAppendAnswer | null
+                try {
+                    answer = await node.append(line, '')
+                } catch {
+                    answer = null
+                }
+                if (answer !== null) {
+                    const again = answer.status === 423 || answer.status >= 500 || (answer.status === 409 && answer.code === 'schedule-rev')
+                    if (answer.status === 200 || !again) {
+                        return
+                    }
+                }
+                if (step < 2) {
+                    // Never aborted: the run is over and only this report is left to try.
+                    await seams.sleep(DELIVERY_RETRY_MS[step], new AbortController().signal)
+                }
+            }
+        } catch (error) {
+            console.error('Schedules: A scheduled-run exception report was not sent:', error)
+        }
     }
 
     async function pass(): Promise<void> {

@@ -4,6 +4,7 @@ import {
     clockChangedSummary, clockChangedText, noticeName, outcomeHeadlineFor, outcomesNotKeptText, outcomesSummary, prepareGroupOf, prepareRefusedSummary,
     prepareRefusedText,
 } from './runCopy'
+import type { ScheduleOutcomeReport } from './scheduleLedger'
 import { readSchedules } from './scheduleList'
 import { onScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
 
@@ -18,13 +19,18 @@ import { onScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
  * toast only: the row's last-outcome line remains.
  *
  * Held notices are bounded: per bucket (outcomes, refusals, clock) a count and at most two items, since three or more are
- * posted as one summary that needs only the count. Imports stay clear of the runner, its boot and the run commands.
+ * posted as one summary that needs only the count. What a failed tools run changed with Undo still available is listed by the
+ * carrier itself, at report time, in the held-runs notice (one task toast that stays; the carrier answers null), so a hidden page
+ * holds nothing for it. Only the plain warnings of a failed tools run ("may have changed files", "Undo is no longer available")
+ * come back as posting closures: at most CHANGES_MAX are kept (the oldest dropped), and they post after the three buckets, once,
+ * only while the page is visible. Imports stay clear of the runner, its boot and the run commands.
  */
 
 const DEBOUNCE_MS = 400
 const CAP_MS = 2000
 const SUMMARY_FROM = 3
 const KEPT_ITEMS = 2
+const CHANGES_MAX = 8
 
 type Item = { text: string, sub: string | null }
 type Bucket = { count: number, items: Item[] }
@@ -39,6 +45,8 @@ export type RunNoticeDeps = {
     after: (ms: number, fn: () => void) => () => void
     /** The name a notice gives a run, or null when it has none. Never needs to guard against its own throw. */
     nameOf: (id: string) => string | null
+    /** What a failed outcome left changed: a closure that posts a plain warning, or null (nothing left, or already listed in the held-runs notice). Loads its module on demand. */
+    changesOf: (report: ScheduleOutcomeReport) => Promise<(() => void) | null>
 }
 
 function defaultNameOf(id: string): string | null {
@@ -72,6 +80,7 @@ const DEFAULT_DEPS: RunNoticeDeps = {
         return () => { clearTimeout(handle) }
     },
     nameOf: defaultNameOf,
+    changesOf: (report) => import('./scheduleToolReport').then((module) => module.reportRunChanges(report)),
 }
 
 const emptyBucket = (): Bucket => ({ count: 0, items: [] })
@@ -86,10 +95,11 @@ export function installRunNotices(overrides: Partial<RunNoticeDeps> = {}): () =>
     }
     const deps: RunNoticeDeps = { ...DEFAULT_DEPS, ...overrides }
     let held = emptyBuckets()
+    let changes: Array<() => void> = []
     let cancelDebounce: (() => void) | null = null
     let cancelCap: (() => void) | null = null
 
-    const isHeld = (): boolean => held.outcome.count + held.refusal.count + held.clock.count > 0
+    const isHeld = (): boolean => held.outcome.count + held.refusal.count + held.clock.count + changes.length > 0
 
     function cancelTimers(): void {
         cancelDebounce?.()
@@ -127,6 +137,15 @@ export function installRunNotices(overrides: Partial<RunNoticeDeps> = {}): () =>
         postBucket(taken.outcome, outcomesSummary)
         postBucket(taken.refusal, prepareRefusedSummary)
         postBucket(taken.clock, clockChangedSummary)
+        const takenChanges = changes
+        changes = []
+        for (const post of takenChanges) {
+            try {
+                post()
+            } catch (error) {
+                console.error('Schedules: A scheduled-run notice could not be shown:', error)
+            }
+        }
     }
 
     function schedule(): void {
@@ -155,12 +174,30 @@ export function installRunNotices(overrides: Partial<RunNoticeDeps> = {}): () =>
         }
     }
 
+    function holdChange(post: (() => void) | null): void {
+        if (post === null) {
+            return
+        }
+        changes.push(post)
+        if (changes.length > CHANGES_MAX) {
+            changes.shift()
+        }
+        schedule()
+    }
+
     function take(event: ScheduleRunEvent): void {
         switch (event.kind) {
             case 'outcome': {
                 const { state, reason, id } = event.report
                 if (state !== 'failed' && state !== 'skipped' && state !== 'missed') {
                     return
+                }
+                // What a failed tools run changed is reported whatever ended it, the person's Stop included.
+                if (state === 'failed') {
+                    void Promise.resolve()
+                        .then(() => deps.changesOf(event.report))
+                        .then(holdChange)
+                        .catch((error: unknown) => { console.error('Schedules: A scheduled-run change report failed:', error) })
                 }
                 // A run the person stopped (or deleted while it ran) needs no word.
                 if (state === 'failed' && reason === 'stopped') {
@@ -204,6 +241,7 @@ export function installRunNotices(overrides: Partial<RunNoticeDeps> = {}): () =>
         stopVisible()
         cancelTimers()
         held = emptyBuckets()
+        changes = []
         installed = null
     }
     return installed

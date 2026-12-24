@@ -1,0 +1,123 @@
+import { escapeBidiControls } from '../../mcp/bidiEscape'
+import type { UnattendedPolicy, UnattendedReason } from '../../request/toolLoop'
+import { schedRecordKey } from './scheduleRecordKey'
+
+/**
+ * The pure parts of a scheduled run's tool report: the run id the journal and the audit log share with the page, the clipped
+ * tool names, the record's `tools` member and the rule that keeps that member from costing a reply its delivery. It imports no
+ * platform module, so the Node runner page and the attended page load it alike.
+ */
+
+/** The most distinct exception rows one run reports. */
+export const TOOL_ROWS_MAX = 16
+/** The longest a tool name is in a report, in code points. */
+export const TOOL_NAME_MAX = 64
+/** The most bytes the `tools` member may take in a record header. */
+export const TOOLS_MEMBER_BYTES = 4096
+/** The most bytes a record header line may take (the server's `headerBytes`). */
+export const HEADER_LINE_BYTES = 32 * 1024
+
+/** One refused call as the record's member reports it, aggregated by `(tool, cap, outcome, reason)`. */
+export type ToolExceptionRow = {
+    tool: string
+    cap: string | null
+    outcome: 'denied' | 'skipped'
+    reason: UnattendedReason
+    n: number
+}
+
+/** What the run reports of its tool calls: the calls dispatched, the exception rows, the rows past the limit and the Undo scope. */
+export type ToolsReport = {
+    ran: number
+    policy: UnattendedPolicy
+    rows: ToolExceptionRow[]
+    /** Calls refused in rows the limit left out. */
+    overflow: number
+    undo: { ws: string, run: string } | null
+}
+
+/** The `tools` member of a reply or exception-report record. */
+export type ToolsMember = {
+    ran: number
+    policy: UnattendedPolicy
+    exceptions: ToolExceptionRow[]
+    more?: number
+    undo?: { ws: string, run: string }
+    end?: 'day-tokens'
+}
+
+/**
+ * The journal and audit run id of a scheduled run: a pure function of the occurrence (never of the attempt, since a run that
+ * dispatched a call is never retried), 42 characters, never the 6-hex id of an attended run. The page derives the same id from the
+ * imported turn's `sched` and `at`.
+ */
+export function schedRunId(id: string, slot: string, slotAt: number): string {
+    // Attempts count from 1, so attempt 0 never equals a record key.
+    return `sched-${schedRecordKey(id, slot, slotAt, 0)}`
+}
+
+/** A model-chosen tool name as a report shows it: bidi controls escaped, C0 controls dropped, at most `TOOL_NAME_MAX` code points. */
+export function clipToolName(name: string): string {
+    const plain = escapeBidiControls(name.replace(/[\u0000-\u001F]/g, ''))
+    const points = Array.from(plain)
+    return points.length <= TOOL_NAME_MAX ? plain : points.slice(0, TOOL_NAME_MAX).join('')
+}
+
+/** The member of a report: names clipped, at most `TOOL_ROWS_MAX` rows, the rest counted in `more`. */
+export function toolsMember(report: ToolsReport, end?: 'day-tokens'): ToolsMember {
+    const exceptions = report.rows.slice(0, TOOL_ROWS_MAX).map((row) => ({ ...row, tool: clipToolName(row.tool) }))
+    let more = report.overflow
+    for (const row of report.rows.slice(TOOL_ROWS_MAX)) {
+        more += row.n
+    }
+    const member: ToolsMember = { ran: report.ran, policy: report.policy, exceptions }
+    if (more > 0) {
+        member.more = more
+    }
+    if (report.undo !== null) {
+        member.undo = { ws: report.undo.ws, run: report.undo.run }
+    }
+    if (end !== undefined) {
+        member.end = end
+    }
+    return member
+}
+
+function byteLength(text: string): number {
+    return new TextEncoder().encode(text).length
+}
+
+/**
+ * A header line that fits whatever tool names the model chose: while the line passes the header limit or the member passes its
+ * own, the last exception row moves into `more`; a member that does not fit even without rows is given up and the tool-free
+ * header (`build(null)`) is sent, or null when `fallback` is false. Tools data never turns an acceptable reply into a refused one.
+ */
+export function fitHeader(build: (tools: ToolsMember | null) => string, tools: ToolsMember | null, fallback?: true): string
+export function fitHeader(build: (tools: ToolsMember | null) => string, tools: ToolsMember | null, fallback: false): string | null
+export function fitHeader(build: (tools: ToolsMember | null) => string, tools: ToolsMember | null, fallback = true): string | null {
+    if (tools === null) {
+        return fallback ? build(null) : null
+    }
+    const member: ToolsMember = { ...tools, exceptions: [...tools.exceptions] }
+    for (;;) {
+        const line = build(member)
+        if (byteLength(line) <= HEADER_LINE_BYTES && byteLength(JSON.stringify(member)) <= TOOLS_MEMBER_BYTES) {
+            return line
+        }
+        const dropped = member.exceptions.pop()
+        if (dropped === undefined) {
+            return fallback ? build(null) : null
+        }
+        member.more = (member.more ?? 0) + dropped.n
+    }
+}
+
+/**
+ * The header line of an `exception-report` record: the same blob as the reply the run never reached, plus the `tools` member, no
+ * body. The one producer of this record, so tests and the runner build the same bytes.
+ */
+export function exceptionReportHeader(blob: Record<string, unknown>, key: string, restoreGen: number, at: number, tools: ToolsMember): string {
+    return JSON.stringify({
+        v: 1, kind: 'exception-report', key, restoreGen, at, needs: ['tool-outcomes'], bodyBytes: 0, blob: { ...blob, tools },
+    })
+}

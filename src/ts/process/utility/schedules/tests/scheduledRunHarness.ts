@@ -138,6 +138,8 @@ export type SetupOptions = {
     presetExtra?: Record<string, unknown>
     conversationExtra?: { mode?: string, assistantId?: string | null }
     listener?: boolean
+    /** The tool authority the arm holds (`makeArm`'s own); absent: an arm with none. */
+    auth?: { tools: boolean, files: boolean }
     /** How far the claim port's clock runs ahead of the runner's, so a report stamped by the wrong clock differs from the ledger. */
     portSkewMs?: number
 }
@@ -190,7 +192,7 @@ export async function setup(options: SetupOptions = {}): Promise<Harness> {
     const model = scheduleRunModel(db, preset)
     const hash = await scheduleArmHash((db.utilitySchedules as unknown[])[0], model)
     put({
-        v: 1, runs: { on: true }, ...(options.armed === false ? {} : { arms: { [ITEM_ID]: makeArm(hash as string, NOW - 3 * 3_600_000) } }), ...options.seed,
+        v: 1, runs: { on: true }, ...(options.armed === false ? {} : { arms: { [ITEM_ID]: makeArm(hash as string, NOW - 3 * 3_600_000, options.auth) } }), ...options.seed,
     })
     const clock = { now: NOW }
     const events: ScheduleRunEvent[] = []

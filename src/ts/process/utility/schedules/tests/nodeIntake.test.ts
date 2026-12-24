@@ -23,6 +23,25 @@ vi.mock('src/ts/globalApi.svelte', () => ({
 vi.mock('src/ts/studio/edit/saveAck.svelte', () => ({ ACK_BOUND_MS: 30_000, ACK_CEILING_MS: 120_000 }))
 vi.mock('src/ts/storage/store2/saveLoop', () => ({ withCurrentTree: vi.fn() }))
 vi.mock('src/ts/alert', () => ({ alertToast: vi.fn() }))
+const toasts = vi.hoisted(() => ({ posted: [] as Array<Record<string, unknown>>, reportFails: false, reportCalls: [] as string[] }))
+vi.mock('src/ts/toast/toastHost.svelte', () => ({
+    postToast: (init: Record<string, unknown>) => { toasts.posted.push(init); return 1 },
+    postUndoToast: (init: Record<string, unknown>) => { toasts.posted.push(init); return 1 },
+}))
+// The real report reader, behind a switch that makes it fail, so a tool-free import that wrongly reaches it is seen.
+vi.mock('../scheduleToolReport', async (importOriginal) => {
+    const real = await importOriginal<typeof import('../scheduleToolReport')>()
+    return {
+        ...real,
+        reportRecord: (key: string, blob: unknown) => {
+            toasts.reportCalls.push(key)
+            if (toasts.reportFails) {
+                throw new Error('report module failed')
+            }
+            return real.reportRecord(key, blob as Parameters<typeof real.reportRecord>[1])
+        },
+    }
+})
 vi.mock('../../conversations/conversationStore', async (importOriginal) => ({
     ...await importOriginal<typeof import('../../conversations/conversationStore')>(),
     isConversationTombstoned: (id: string) => tombstoned.ids.has(id),
@@ -35,7 +54,11 @@ import type { Turn } from '../../conversations/conversationModel'
 import { newConversationRecord, type WriteResult } from '../../conversations/conversationStore'
 import { startNodeServer, type NodeServerFixture } from 'src/ts/storage/tests/nodeServerFixture'
 import { FAST_RUNNER_POLL, createKeyPair, loginAndPair } from 'src/ts/storage/tests/nodeScheduleKeys'
-import { createNodeIntakeHost, goneOfOnPage } from '../nodeIntakeHost'
+import { language } from 'src/lang'
+import { createNodeIntakeHost, goneOfOnPage, nodeIntakeSeams } from '../nodeIntakeHost'
+import { toolReasonText } from '../runCopy'
+import { exceptionReportHeader, schedRunId, toolsMember, type ToolsReport } from '../schedTools'
+import { scheduledReplyRun } from '../scheduleToolReport'
 import { outboxAppend, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
 import { createScheduleIntake, isNodeTextRule, replayNodeText, type IntakeBlob, type IntakeSeams, type ScheduleIntake } from '../scheduleIntake'
 import { schedRecordKey } from '../scheduleRecordKey'
@@ -50,7 +73,7 @@ const USAGE: TokenUsage = { input: 3, output: 4, cacheRead: 0, cacheWrite: 0 }
 
 interface Env {
     log: string[]
-    records: Array<{ key: string, blob: string, body: string, needs?: unknown[] }>
+    records: Array<{ key: string, blob: string, body: string, needs?: unknown[], kind?: string }>
     runIds: Set<string>
     conversations: Set<string>
     /** What `goneOf` answers; scripted per test. */
@@ -97,7 +120,7 @@ function nodeSeams(over: Partial<IntakeSeams> = {}): IntakeSeams {
                 return ok(rows)
             },
             outboxList: async (): Promise<SchedAnswer<SchedOutboxPage>> => ok({
-                items: env.records.map((entry) => ({ key: entry.key, state: 'terminal', outcome: 'done', status: 200, blob: entry.blob, ...(entry.needs === undefined ? {} : { needs: entry.needs }) })),
+                items: env.records.map((entry) => ({ key: entry.key, state: 'terminal', outcome: 'done', status: 200, blob: entry.blob, ...(entry.needs === undefined ? {} : { needs: entry.needs }), ...(entry.kind === undefined ? {} : { kind: entry.kind }) })),
                 next: null,
             }),
             outboxRead: async (key, offset, len) => {
@@ -144,6 +167,9 @@ function nodeSeams(over: Partial<IntakeSeams> = {}): IntakeSeams {
                 throw new Error('refused')
             }
         },
+        onRecordReport: async (key) => {
+            env.log.push(`report:${key}`)
+        },
         proveDead: async (judge) => {
             env.proofCalls += 1
             env.log.push('prove')
@@ -163,6 +189,9 @@ function nodeSeams(over: Partial<IntakeSeams> = {}): IntakeSeams {
 
 beforeEach(() => {
     env = freshEnv()
+    toasts.posted = []
+    toasts.reportFails = false
+    toasts.reportCalls = []
     tombstoned.ids.clear()
     dbRef.db = {}
     intake = createScheduleIntake(nodeSeams())
@@ -210,6 +239,37 @@ describe('N-8 the Node read rule, replay, needs and afterImport seams', () => {
         expect(env.turns).toEqual([])
         expect(consumed()).toEqual([])
         expect(env.proofCalls).toBe(0)
+        expect(env.events).toMatchObject([{ kind: 'intake-held', reason: 'needs' }])
+    })
+})
+
+describe('T3b-35 the exception-report listing on the Node page', () => {
+    test('a listed exception-report is reported then consumed: never held as needs, never imported', async () => {
+        env.records = [{ key: KEY, blob: blobText({ tools: { ran: 0, policy: 'deny', exceptions: [] } }), body: '', needs: ['tool-outcomes'], kind: 'exception-report' }]
+        await intake.start('visible')
+        expect(env.log).toEqual([`report:${KEY}`, `consume:${KEY}`, 'ack'])
+        expect(env.turns).toEqual([])
+        expect(env.events).toEqual([])
+    })
+
+    test('older-build fixture: a build that knows no token and no kind holds both the reply and the report (CG, passes before and after)', async () => {
+        const { onRecordReport: _r, ...older } = nodeSeams()
+        intake = createScheduleIntake(older)
+        env.records = [{ key: KEY, blob: blobText(), body: '', needs: ['future-token'], kind: 'exception-report' }]
+        await intake.start('visible')
+        expect(consumed()).toEqual([])
+        expect(env.events).toMatchObject([{ kind: 'intake-held', reason: 'needs' }])
+    })
+
+    test('a reply that needs the known token is imported, a reply that needs another is held', async () => {
+        env.records = [{ key: KEY, blob: blobText(), body: 'pong', needs: ['tool-outcomes'] }]
+        await intake.start('visible')
+        expect(env.turns).toHaveLength(2)
+        env = freshEnv()
+        intake = createScheduleIntake(nodeSeams())
+        env.records = [{ key: KEY, blob: blobText(), body: 'pong', needs: ['tool-outcomes', 'other'] }]
+        await intake.start('visible')
+        expect(env.turns).toEqual([])
         expect(env.events).toMatchObject([{ kind: 'intake-held', reason: 'needs' }])
     })
 })
@@ -410,7 +470,7 @@ describe('the Node host against the real server outbox', () => {
         fixture = null
     }, 60_000)
 
-    async function seeded(): Promise<{ append: (key: string, text: string) => Promise<void> }> {
+    async function seeded(): Promise<{ append: (key: string, text: string) => Promise<void>, appendLine: (headerLine: string, body: string) => Promise<number> }> {
         fixture = await startNodeServer({ env: { ...FAST_RUNNER_POLL } })
         const live = fixture
         const runner = await createKeyPair()
@@ -433,8 +493,87 @@ describe('the Node host against the real server outbox', () => {
                 expect((await outboxAppend(header, body.toString('base64'))).status).toBe(200)
                 await as(() => live.authHeader())
             },
+            appendLine: async (headerLine, body) => {
+                await as(() => runner.token())
+                const answer = await outboxAppend(headerLine, Buffer.from(body, 'utf-8').toString('base64'))
+                await as(() => live.authHeader())
+                return answer.status
+            },
         }
     }
+
+    /** The intake over the real Node host and the real server, with the production report seams (`nodeIntakeSeams`). */
+    function realIntake(): ScheduleIntake {
+        const production = nodeIntakeSeams()
+        return createScheduleIntake({ ...nodeSeams(), host: createNodeIntakeHost(), afterImport: production.afterImport, onRecordReport: production.onRecordReport })
+    }
+
+    const DENY_ROWS = [
+        { tool: 'folder_delete', cap: 'folder-delete', outcome: 'denied', reason: 'class', n: 1 },
+        { tool: 'folder_write', cap: 'folder-write', outcome: 'denied', reason: 'no-row', n: 2 },
+    ] as const
+    const reportFor = (policy: 'deny' | 'skip' | 'notify', rows: readonly Record<string, unknown>[] = DENY_ROWS) => toolsMember({ ran: 1, policy, rows: rows.map((entry) => ({ ...entry })) as ToolsReport['rows'], overflow: 0, undo: null })
+
+    function replyLine(tools: unknown): string {
+        const body = Buffer.from('pong', 'utf-8')
+        return JSON.stringify({ v: 1, kind: 'reply', key: KEY, restoreGen: 0, at: SLOT_AT + 1000, needs: ['tool-outcomes'], bodyBytes: body.length, blob: { ...JSON.parse(blobText()), tools } })
+    }
+
+    test('T3b-35 (a) a deny reply with two refusals: one toast naming both reasons, shown after the import, then consumed', async () => {
+        const { appendLine } = await seeded()
+        expect(await appendLine(replyLine(reportFor('deny')), 'pong')).toBe(200)
+        await realIntake().start('visible')
+        expect(env.turns.map((turn) => turn.content)).toEqual(['ping', 'pong'])
+        // The turns the real intake wrote derive the run id the runner reports in the member.
+        expect(scheduledReplyRun(env.turns, env.turns[1].id)).toBe(schedRunId('r1', SLOT, SLOT_AT))
+        expect(toasts.posted).toEqual([{ kind: 'warning', text: language.scheduledRuns.toolsBlocked, sub: `ping: ${toolReasonText('class')}; ${toolReasonText('no-row')}` }])
+        const host = createNodeIntakeHost()
+        await host.listOutcomes()
+        expect(await host.outboxList(null, 64)).toMatchObject({ kind: 'ok', value: { items: [] } })
+    }, 60_000)
+
+    test('T3b-35 (b) an exception-report from the producer goes through the report branch: toast, consume, no import, no network report', async () => {
+        const { appendLine } = await seeded()
+        const line = exceptionReportHeader(JSON.parse(blobText()), KEY, 0, SLOT_AT + 1000, reportFor('deny'))
+        expect(await appendLine(line, '')).toBe(200)
+        await realIntake().start('visible')
+        expect(env.turns).toEqual([])
+        expect(env.events).toEqual([])
+        expect(toasts.posted).toHaveLength(1)
+        expect(toasts.posted[0]).toMatchObject({ text: language.scheduledRuns.toolsBlocked })
+        const host = createNodeIntakeHost()
+        await host.listOutcomes()
+        expect(await host.outboxList(null, 64)).toMatchObject({ kind: 'ok', value: { items: [] } })
+    }, 60_000)
+
+    test('T3b-36 a member the page cannot read (producer header with only tools replaced) shows nothing and the record is still consumed', async () => {
+        const { appendLine } = await seeded()
+        expect(await appendLine(replyLine({ policy: 'deny', exceptions: 'not a list' }), 'pong')).toBe(200)
+        await realIntake().start('visible')
+        expect(env.turns).toHaveLength(2)
+        expect(toasts.posted).toEqual([])
+        expect(env.events).toEqual([])
+        const host = createNodeIntakeHost()
+        await host.listOutcomes()
+        expect(await host.outboxList(null, 64)).toMatchObject({ kind: 'ok', value: { items: [] } })
+    }, 60_000)
+
+    test('T3b-35 (c) and R3-5 a tool-free reply keeps its exact blob keys and never reaches the report module, even when that module would fail', async () => {
+        const { append } = await seeded()
+        await append(KEY, 'pong')
+        toasts.reportFails = true
+        const seen: IntakeBlob[] = []
+        const production = nodeIntakeSeams()
+        const wrapped = createScheduleIntake({
+            ...nodeSeams(), host: createNodeIntakeHost(), onRecordReport: production.onRecordReport,
+            afterImport: (key, blob) => { seen.push(blob); return production.afterImport?.(key, blob) },
+        })
+        await wrapped.start('visible')
+        expect(Object.keys(seen[0]).sort()).toEqual(['conversationId', 'format', 'id', 'preset', 'readRule', 'slot', 'slotAt', 'stamp', 'text'])
+        expect(toasts.reportCalls).toEqual([])
+        expect(env.turns).toHaveLength(2)
+        expect(env.events).toEqual([])
+    }, 60_000)
 
     test('one cached listing per pass: rows synthesised, the body read in ranges, the consume carries the listing generation, the ack is a no-op', async () => {
         const { append } = await seeded()

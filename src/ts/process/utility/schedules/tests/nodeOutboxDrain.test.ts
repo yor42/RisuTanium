@@ -30,6 +30,7 @@ import { createNodeIntakeHost } from '../nodeIntakeHost'
 import { drainDroppedOutbox, resetOutboxDrainForTests } from '../nodeOutboxDrain'
 import { outboxAppend, outboxConsume, outboxList, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
 import { schedRecordKey } from '../scheduleRecordKey'
+import { exceptionReportHeader, toolsMember } from '../schedTools'
 
 const SLOT = '2026-12-22T08:00'
 const SLOT_AT = 1_766_390_400_000
@@ -47,6 +48,7 @@ afterEach(async () => {
 
 async function rig(): Promise<{
     append: (key: string, gen: number, id?: string) => Promise<void>
+    appendReport: (key: string, gen: number) => Promise<void>
     restoreClear: (gen: number) => Promise<void>
     posts: PlainToastInit[]
     deps: (over?: Parameters<typeof drainDroppedOutbox>[0]) => Parameters<typeof drainDroppedOutbox>[0]
@@ -78,6 +80,13 @@ async function rig(): Promise<{
             expect((await outboxAppend(header, body.toString('base64'))).status).toBe(200)
             as(() => live.authHeader())
         },
+        appendReport: async (key, gen) => {
+            as(() => runner.token())
+            const blob = { v: 1, kind: 'sched', id: 'r1', slot: SLOT, slotAt: SLOT_AT, conversationId: 'c1', stamp: 's1', text: 'ping', preset: null, format: 'm' }
+            const tools = toolsMember({ ran: 0, policy: 'deny', rows: [{ tool: 'folder_delete', cap: 'folder-delete', outcome: 'denied', reason: 'class', n: 1 }], overflow: 0, undo: null })
+            expect((await outboxAppend(exceptionReportHeader(blob, key, gen, SLOT_AT + 1000, tools), '')).status).toBe(200)
+            as(() => live.authHeader())
+        },
         restoreClear: async (gen) => {
             const state = await (await viewerFetch('GET', '/api/schedule/state')).json() as { rev: number }
             const reply = await viewerFetch('PUT', '/api/schedule/state', { kind: 'restore-clear', ifRev: state.rev, writeId: 'b'.repeat(32), doc: { restoreGen: gen } })
@@ -107,6 +116,17 @@ describe('T3-21 the dropped drain', () => {
         expect(await r.listed('deliver')).toEqual([keyOf(3)])
         await drainDroppedOutbox(r.deps())
         expect(r.posts).toHaveLength(2)
+    }, 60_000)
+
+    test('T3b-41 a dropped exception-report is consumed with no reply notice; a dropped reply beside it is still noticed', async () => {
+        const r = await rig()
+        await r.append(keyOf(1), 0)
+        await r.appendReport(keyOf(2), 0)
+        await r.restoreClear(1)
+        expect(await r.listed('dropped')).toEqual([keyOf(1), keyOf(2)].sort())
+        await drainDroppedOutbox(r.deps())
+        expect(r.posts).toEqual([{ kind: 'info', text: COPY }])
+        expect(await r.listed('dropped')).toEqual([])
     }, 60_000)
 
     test('the notice carries the schedule name when the page holds it and none when the schedule is gone', async () => {

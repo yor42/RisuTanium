@@ -131,6 +131,16 @@ export function auditRunId(state: ToolLoopState | undefined): string | null {
     return runIdOf(state)
 }
 
+/**
+ * Fixes the audit run id of a run's state to `id` before its first entry, so a run whose id the page must derive again (a
+ * scheduled run's) shares it with its journal entries. A state that already has an id keeps it.
+ */
+export function bindAuditRunId(state: ToolLoopState, id: string): void {
+    if (!runIds.has(state)) {
+        runIds.set(state, id)
+    }
+}
+
 function runIdOf(state: ToolLoopState | undefined): string | null {
     if (state === undefined) {
         return null
@@ -676,6 +686,16 @@ export async function listAudit(): Promise<AuditEntry[]> {
     }
     const merged = mergeAuditEntries(stored, pending, Number.NEGATIVE_INFINITY)
     return merged.filter(isRenderable).reverse()
+}
+
+/**
+ * Whether the log holds a folder write the run was let through: an entry of that run id whose capability is `folder-write` and
+ * whose decision is `covered` or `auto-create`. Both are logged and awaited before the call may go, so the entry is a sound
+ * "a write was let through" signal; it can also be true for a run whose writes then failed. A refused or denied entry never counts.
+ */
+export async function auditShowsRunWrite(run: string): Promise<boolean> {
+    const entries = await listAudit()
+    return entries.some((entry) => entry.run === run && entry.cap === 'folder-write' && (entry.dec === 'covered' || entry.dec === 'auto-create'))
 }
 
 function isRenderable(element: StoredElement): element is AuditEntry {

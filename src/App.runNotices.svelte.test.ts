@@ -7,10 +7,14 @@
  * MOCKED: every child component of the app and the stores, as in `App.taskHost.svelte.test.ts`; `DBState.db` has no schedule
  * list, so a notice has no name. The listener, the event door and the toast host are real.
  */
-import { flushSync, mount, unmount } from 'svelte'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { flushSync, mount, tick, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const stub = vi.hoisted(() => () => ({ default: () => { } }))
+// What each held run's control reads in the real dialog: pending keeps a run listed, gone settles it when the dialog closes.
+const control = vi.hoisted(() => ({ mode: 'pending' as 'pending' | 'gone' }))
 const countingStub = (kind: string) => async () => {
     const { default: Counting } = await import('./App.keepChatCountingStub.svelte')
     return { default: (anchor: Parameters<typeof Counting>[0], props: object) => Counting(anchor, { ...props, kind }) }
@@ -44,6 +48,14 @@ vi.mock('./lib/Others/PopupEditor.svelte', stub)
 vi.mock('./lib/Others/LoadoutModal.svelte', stub)
 vi.mock('./lib/Others/Legal.svelte', stub)
 vi.mock('./lib/Others/CustomSidebarConfig.svelte', stub)
+vi.mock('./ts/process/utility/schedules/scheduleToolReport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./ts/process/utility/schedules/scheduleToolReport')>()),
+    scheduledReplyControl: () => control.mode === 'pending' ? new Promise<never>(() => { }) : Promise.resolve('gone' as const),
+}))
+vi.mock('./lib/Utility/folderUndoRun.svelte', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./lib/Utility/folderUndoRun.svelte')>()),
+    loadFolderUndoModules: async () => null,
+}))
 
 vi.mock('./ts/stores.svelte', async () => {
     const { writable } = await import('svelte/store')
@@ -90,6 +102,8 @@ import { resetBootScreenForTests } from './ts/storage/store2/ui/bootScreen.svelt
 import { resetChatSurfaceForTests } from './lib/ChatScreens/chatSurface.svelte'
 import { resetTopLevelChangesForTests } from './ts/storage/topLevelChanges'
 import { resetToastHostForTests, toastHost } from './ts/toast/toastHost.svelte'
+import { returnFocus } from './lib/Nexus/pattern/patternFocus'
+import { heldRuns, holdRun, resetHeldRunsForTests } from './ts/process/utility/schedules/heldRunChanges.svelte'
 import { resetRunNoticesForTests } from './ts/process/utility/schedules/runNotices'
 import { emitScheduleRunEvent, resetScheduleRunEventsForTests } from './ts/process/utility/schedules/scheduleRunEvents'
 
@@ -101,6 +115,8 @@ beforeEach(() => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     resetStubCounts()
     resetToastHostForTests()
+    resetHeldRunsForTests()
+    control.mode = 'pending'
     resetScheduleRunEventsForTests()
 })
 
@@ -114,6 +130,7 @@ afterEach(async () => {
     resetRunNoticesForTests()
     resetScheduleRunEventsForTests()
     resetToastHostForTests()
+    resetHeldRunsForTests()
     resetChatSurfaceForTests()
     resetTopLevelChangesForTests()
     resetBootScreenForTests()
@@ -140,4 +157,74 @@ describe('App installs the scheduled-run report listener', () => {
             expect(toastHost.visible.filter((toast) => toast.text === language.scheduledRuns.outcomeFailed)).toHaveLength(2)
         }, { timeout: 3000 })
     })
+})
+
+const DIALOG = '[data-testid="scheduled-runs-undo-dialog"]'
+const dialogShown = () => document.querySelector(DIALOG) !== null
+const heldRun = (index: number) => ({ run: `run-${index}`, assistantId: '11111111-1111-4111-8111-111111111111', text: language.scheduledRuns.runChangedFiles(1), name: '' })
+
+describe('App mounts the held-runs dialog', () => {
+    test('T13 the dialog is imported only dynamically, and the store flag mounts it and unmounts it', async () => {
+        const source = readFileSync(resolve(process.cwd(), 'src/App.svelte'), 'utf8')
+        expect(source).not.toMatch(/^\s*import\s[^\n]*ScheduledRunsUndoDialog/m)
+        expect(source).toMatch(/import\(\s*'\.\/lib\/Utility\/ScheduledRunsUndoDialog\.svelte'\s*\)/)
+        await showApp()
+        expect(dialogShown()).toBe(false)
+        heldRuns.open = true
+        flushSync()
+        await vi.waitFor(() => expect(dialogShown()).toBe(true), { timeout: 30000 })
+        heldRuns.open = false
+        flushSync()
+        await vi.waitFor(() => expect(dialogShown()).toBe(false), { timeout: 5000 })
+    }, 60000)
+
+    test('T9b closing returns focus to the notice\'s Review button while runs remain, and leaves it on the page when the last run ended', async () => {
+        // Browsers reflect `inert` to the attribute; jsdom has no such property, so the reflection is added for this test.
+        const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'inert')
+        Object.defineProperty(HTMLElement.prototype, 'inert', {
+            configurable: true,
+            get() { return this.hasAttribute('inert') },
+            set(value: boolean) { if (value) this.setAttribute('inert', ''); else this.removeAttribute('inert') },
+        })
+        try {
+            await showApp()
+            holdRun(heldRun(0))
+            holdRun(heldRun(1))
+            flushSync()
+            const review = document.querySelector<HTMLButtonElement>('[data-part="task-toast-open"]')!
+            expect(review).not.toBeNull()
+            const closeDialog = () => document.querySelector<HTMLButtonElement>('[data-testid="scheduled-runs-undo-close"]')!.click()
+
+            // Runs remain (their controls are still pending): the notice stays and Review gets focus back.
+            review.focus()
+            review.click()
+            await vi.waitFor(() => expect(dialogShown()).toBe(true), { timeout: 30000 })
+            expect(document.activeElement === review).toBe(false)
+            closeDialog()
+            await vi.waitFor(() => expect(dialogShown()).toBe(false), { timeout: 5000 })
+            await vi.waitFor(() => expect(document.activeElement).toBe(review), { timeout: 5000 })
+            expect(toastHost.tasks).toHaveLength(1)
+
+            // Every run's copies are gone: closing ends the notice, Review is removed and nothing is left to focus.
+            control.mode = 'gone'
+            review.focus()
+            review.click()
+            await vi.waitFor(() => expect(dialogShown()).toBe(true), { timeout: 30000 })
+            await vi.waitFor(() => expect(document.querySelectorAll('[data-testid="scheduled-reply-undo-gone"]')).toHaveLength(2), { timeout: 5000 })
+            closeDialog()
+            await vi.waitFor(() => expect(dialogShown()).toBe(false), { timeout: 5000 })
+            await tick()
+            flushSync()
+            expect(toastHost.tasks).toEqual([])
+            expect(review.isConnected).toBe(false)
+            expect(document.activeElement).toBe(document.body)
+            expect(returnFocus(review)).toBe(false)
+        } finally {
+            if (before === undefined) {
+                Reflect.deleteProperty(HTMLElement.prototype, 'inert')
+            } else {
+                Object.defineProperty(HTMLElement.prototype, 'inert', before)
+            }
+        }
+    }, 90000)
 })

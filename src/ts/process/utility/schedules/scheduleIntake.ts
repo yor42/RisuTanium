@@ -52,6 +52,12 @@ const RUN_STATES: readonly string[] = ['claimed', 'done', 'failed', 'skipped', '
 const PAGE_LIMIT = 64
 const RANGE_BYTES = 64 * 1024
 const LISTING_STATES: readonly string[] = ['live', 'unreadable', 'terminal', 'incomplete', 'dead']
+/** The `needs` tokens this build reads; a record that needs another is kept unread. */
+const KNOWN_NEEDS: readonly string[] = ['tool-outcomes']
+const REPORT_KIND = 'exception-report'
+
+const needsUnknown = (listing: { needs: readonly unknown[] | null }): boolean =>
+    listing.needs !== null && listing.needs.some((token) => typeof token !== 'string' || !KNOWN_NEEDS.includes(token))
 
 export interface IntakeHost {
     listOutcomes(): Promise<SchedAnswer<SchedOutcomeRow[]>>
@@ -91,6 +97,11 @@ export interface IntakeSeams {
      */
     afterImport?(key: string, blob: IntakeBlob): Promise<void> | void
     /**
+     * Shows the report of an `exception-report` record (Node only), before the record is consumed; a rejection holds the occurrence
+     * (`after-import`). Absent: such a record is held, never consumed.
+     */
+    onRecordReport?(key: string, blob: IntakeBlob): Promise<void> | void
+    /**
      * Dead discard (Node only; absent on Android, where a held record stays held). Runs `judge` synchronously under the write
      * lock only while the page's tree is proven the store's current tree; `{ current: false }` otherwise.
      */
@@ -125,6 +136,8 @@ interface Listing {
     detail: string | null
     /** The header's `needs` list (Node records); null when the listing carries none (every Android listing). */
     needs: readonly unknown[] | null
+    /** The header's `kind` (Node records: `reply` or `exception-report`); null when the listing carries none (every Android listing). */
+    kind: string | null
 }
 
 function readListing(item: JsonRecord): Listing | null {
@@ -139,6 +152,7 @@ function readListing(item: JsonRecord): Listing | null {
         status: typeof item.status === 'number' ? item.status : null,
         detail: typeof item.detail === 'string' ? item.detail : null,
         needs: Array.isArray(item.needs) ? item.needs : null,
+        kind: typeof item.kind === 'string' ? item.kind : null,
     }
 }
 
@@ -153,6 +167,8 @@ export interface IntakeBlob {
     preset: RecordPreset | null
     format: string | null
     readRule: unknown
+    /** The record's `tools` member, opaque here (a boundary value the report reader narrows). Present only when the blob carries it. */
+    tools?: unknown
 }
 
 type SchedBlob = IntakeBlob
@@ -174,7 +190,7 @@ function readBlob(text: string | null): SchedBlob | null {
     const preset = isRecord(parsed.preset) && typeof parsed.preset.id === 'string' && typeof parsed.preset.name === 'string'
         ? { id: parsed.preset.id, name: parsed.preset.name }
         : null
-    return {
+    const blob: SchedBlob = {
         id: parsed.id,
         slot: parsed.slot,
         slotAt: parsed.slotAt,
@@ -185,6 +201,10 @@ function readBlob(text: string | null): SchedBlob | null {
         format: typeof parsed.format === 'string' ? parsed.format : null,
         readRule: parsed.readRule,
     }
+    if (Object.hasOwn(parsed, 'tools')) {
+        blob.tools = parsed.tools
+    }
+    return blob
 }
 
 const STREAM_KINDS: readonly string[] = ['openai-chat-stream', 'openai-responses-stream', 'anthropic-stream', 'gemini-stream']
@@ -529,6 +549,31 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         return await ack(occurrence)
     }
 
+    /**
+     * An occurrence whose records are all `exception-report`: each record's report is shown in key order, then every record is
+     * consumed and the rows acknowledged. Its verdict is never used. A record needing an unknown token, a missing
+     * report seam, a mixed occurrence (`reports` null) or a report that cannot be shown holds the occurrence, nothing consumed.
+     */
+    async function reportOccurrence(occurrence: Occurrence, reports: ReadonlyArray<{ listing: Listing, blob: SchedBlob }> | null): Promise<Outcome> {
+        if (reports === null) {
+            return hold(occurrence, 'unreadable', 'unreadable')
+        }
+        if (reports.some((entry) => needsUnknown(entry.listing)) || seams.onRecordReport === undefined) {
+            return hold(occurrence, 'needs')
+        }
+        for (const { listing, blob } of [...reports].sort((a, b) => (a.listing.key < b.listing.key ? -1 : a.listing.key > b.listing.key ? 1 : 0))) {
+            try {
+                await seams.onRecordReport(listing.key, blob)
+            } catch {
+                return hold(occurrence, 'after-import', null)
+            }
+        }
+        if (!await consumeAll(reports.map((entry) => entry.listing.key))) {
+            return hold(occurrence, 'consume', null)
+        }
+        return await ack(occurrence)
+    }
+
     async function handle(occurrence: Occurrence): Promise<Outcome> {
         if (occurrence.rows.length === 0) {
             return { kind: 'deferred', counted: true }
@@ -544,9 +589,13 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         if (occurrence.unreadable.length > 0 || verdicts.some((entry) => entry.verdict.cls === 'held')) {
             return hold(occurrence, 'unreadable', 'unreadable')
         }
+        const reports = verdicts.filter((entry) => entry.listing.kind === REPORT_KIND)
+        if (reports.length > 0) {
+            return await reportOccurrence(occurrence, verdicts.length === reports.length ? reports : null)
+        }
         const success = verdicts.find((entry) => entry.verdict.cls === 'success')
         if (success !== undefined) {
-            if (success.listing.needs !== null && success.listing.needs.length > 0) {
+            if (needsUnknown(success.listing)) {
                 // A record that needs something this build does not do is kept (MC-350): never imported, consumed or discarded.
                 return hold(occurrence, 'needs')
             }

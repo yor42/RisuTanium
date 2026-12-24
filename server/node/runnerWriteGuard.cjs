@@ -29,6 +29,14 @@ function decodeKeyName(hex) {
     return decoded;
 }
 
+// The only storage keys a runner may write or remove: the approval log and the
+// folder undo journal an unattended tool run produces. Everything else, and
+// every other route (upload, touch, export), stays refused.
+const RUNNER_TOOL_KEYS = [
+    (name) => name === 'consent/tool-audit.json',
+    (name) => name.startsWith('consent/folder-undo/') && name.length > 'consent/folder-undo/'.length,
+];
+
 function isAllowed(allow, name) {
     return allow.some((entry) => (typeof entry === 'function' ? entry(name) === true : entry === name));
 }
@@ -84,4 +92,4 @@ function createRunnerWriteGuard({ isRunnerKey, isIoError, log }) {
     return { callerRole, refuseRunnerWrite };
 }
 
-module.exports = { decodeKeyName, createRunnerWriteGuard };
+module.exports = { decodeKeyName, createRunnerWriteGuard, RUNNER_TOOL_KEYS };

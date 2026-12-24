@@ -897,6 +897,63 @@ export async function replyUndoAvailable(ws: string, canon: string, run: string)
     }
 }
 
+/**
+ * What "Undo this reply" can say about a run, from the same reads as `replyUndoAvailable`. `off`: the journal is unusable or the
+ * workspace is not bound to `canon`. `none`: the journal holds no entry of the run. `reversed`: it holds entries, but none still
+ * has a live effect (the reply was undone), so there is nothing left to undo or to claim. `gone`: live effects remain but no
+ * done step has a readable undo copy. `available`: at least one step has its copies.
+ */
+export type ReplyUndoState = 'available' | 'gone' | 'none' | 'reversed' | 'off'
+
+export async function replyUndoState(ws: string, canon: string, run: string): Promise<ReplyUndoState> {
+    try {
+        const read = await journalStep(async () => readIndex(await getAppStore()))
+        if (read.kind !== 'ok' || !(await boundTo(ws, canon))) {
+            return 'off'
+        }
+        const store = await getAppStore()
+        const rootKey = await folderRootKey(canon)
+        const entries = read.index.entries
+        const own = entries.filter((entry) => entry.op !== 'mark' && ownsEntry(entry, ws) && entry.rootKey === rootKey && entry.run === run)
+        if (own.length === 0) {
+            return 'none'
+        }
+        const live = liveEffects(entries)
+        if (!own.some((entry) => live.has(entry.id))) {
+            return 'reversed'
+        }
+        for (const step of replyScope(entries, ws, rootKey, run).steps) {
+            if (await stepHasCopies(store, step.effects)) {
+                return 'available'
+            }
+        }
+        return 'gone'
+    } catch (error) {
+        console.error(error)
+        return 'off'
+    }
+}
+
+/**
+ * What a run left in the journal that is not undone: the files its settled writes changed (distinct paths) and the writes whose
+ * outcome is not known (pending). Null when the journal is unusable or the workspace is not bound to `canon`.
+ */
+export async function runJournalCounts(ws: string, canon: string, run: string): Promise<{ done: number, pending: number } | null> {
+    try {
+        const read = await journalStep(async () => readIndex(await getAppStore()))
+        if (read.kind !== 'ok' || !(await boundTo(ws, canon))) {
+            return null
+        }
+        const rootKey = await folderRootKey(canon)
+        const live = liveEffects(read.index.entries)
+        const own = read.index.entries.filter((entry) => entry.op !== 'mark' && entry.undoOf === undefined && ownsEntry(entry, ws) && entry.rootKey === rootKey && entry.run === run && live.has(entry.id))
+        return { done: new Set(own.filter((entry) => entry.state === 'done').map((entry) => entry.rel)).size, pending: own.filter((entry) => entry.state === 'pending').length }
+    } catch (error) {
+        console.error(error)
+        return null
+    }
+}
+
 /** `replyUndoAvailable` for a grant's subject and folder; false when no live grant of the subject covers the folder. */
 export async function grantReplyUndoAvailable(sub: GrantSubject, rootKey: string, run: string): Promise<boolean> {
     try {

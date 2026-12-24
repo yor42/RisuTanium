@@ -150,6 +150,15 @@ export function outcomeHeadlineFor(state: 'failed' | 'skipped' | 'missed', reaso
     if (state === 'failed' && reason === 'not-delivered') {
         return language.scheduledRuns.outcomeFailedNotDelivered
     }
+    if (state === 'failed' && reason === 'rounds') {
+        return language.scheduledRuns.outcomeFailedRounds
+    }
+    if (state === 'failed' && reason === 'tool errors') {
+        return language.scheduledRuns.outcomeFailedToolErrors
+    }
+    if (state === 'failed' && reason === 'cap-tokens') {
+        return language.scheduledRuns.outcomeFailedDayLimit
+    }
     if (state === 'skipped') {
         switch (reason) {
             case 'runner-plugin-model': return language.scheduledRuns.outcomeSkippedPluginRunner
@@ -224,6 +233,12 @@ export function runnerStatusText(status: ScheduleRunnerStatus): string | null {
         case 'running':
         case 'no-host': return null
     }
+}
+
+/** The word for one reason a tool call of a scheduled run was refused; a reason this build does not know reads as the generic refusal. */
+export function toolReasonText(reason: string): string {
+    const words: Readonly<Record<string, string>> = language.scheduledRuns.toolBlockedReason
+    return Object.hasOwn(words, reason) ? words[reason] : language.scheduledRuns.toolBlockedReason.refused
 }
 
 const NOTICE_NAME_MAX = 60

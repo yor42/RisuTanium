@@ -27,7 +27,7 @@ import type { Turn } from '../../conversations/conversationModel'
 import { newConversationRecord, type WriteResult } from '../../conversations/conversationStore'
 import type { UsageSinkEntry } from 'src/ts/usage/usageCapture'
 import {
-    createScheduleIntake, deliverForIntake, onIntakeSettled, onStaleScheduleIds, resetScheduleIntakeForTests, type IntakeSeams, type ScheduleIntake,
+    createScheduleIntake, deliverForIntake, onIntakeSettled, onStaleScheduleIds, resetScheduleIntakeForTests, type IntakeBlob, type IntakeSeams, type ScheduleIntake,
 } from '../scheduleIntake'
 import type { ScheduleOutcomeReport } from '../scheduleLedger'
 import { schedRecordKey } from '../scheduleRecordKey'
@@ -45,6 +45,10 @@ interface FakeRecord {
     detail: string | null
     blob: string | null
     body: string
+    /** The header's kind and 
+eeds, listed only by a Node host. */
+    kind?: string
+    needs?: unknown[]
 }
 
 interface Env {
@@ -76,6 +80,9 @@ interface Env {
     pageLimit: number
     onReplay: () => void
     listAnswer: 'ok' | 'refused'
+    /** What the onRecordReport seam does: report, throw, or (undefined) be absent. */
+    report: 'ok' | 'throws' | 'absent'
+    reported: Array<{ key: string, blob: IntakeBlob }>
 }
 
 let env: Env
@@ -104,7 +111,7 @@ function freshEnv(): Env {
         rows: [], records: [], log: [], reports: [], taken: true, events: [], usage: [], turns: [], sealed: false, restoring: false, cannotSave: null,
         root: {}, stamp: { known: true, stamp: 's1' }, runIds: new Set(['r1']), conversations: new Set(['c1']), readOnly: new Set(), busy: new Set(),
         marks: 0, committed: 0, commit: true, loop: true, ackAnswer: ok(true), consumeAnswer: ok({ result: 'removed', flushed: true }),
-        replayUsage: null, pageLimit: 64, onReplay: () => { }, listAnswer: 'ok',
+        replayUsage: null, pageLimit: 64, onReplay: () => { }, listAnswer: 'ok', report: 'ok', reported: [],
     }
 }
 
@@ -143,7 +150,10 @@ function seams(): IntakeSeams {
                 const next = rest.length > page.length ? page[page.length - 1] : null
                 const items = page.map((key) => {
                     const entry = env.records.find((candidate) => candidate.key === key)!
-                    return { key, state: entry.state, blob: entry.blob, outcome: entry.outcome, status: entry.status, detail: entry.detail }
+                    return {
+                        key, state: entry.state, blob: entry.blob, outcome: entry.outcome, status: entry.status, detail: entry.detail,
+                        ...(entry.kind === undefined ? {} : { kind: entry.kind }), ...(entry.needs === undefined ? {} : { needs: entry.needs }),
+                    }
                 })
                 return ok({ items, next })
             },
@@ -209,6 +219,15 @@ function seams(): IntakeSeams {
             return env.taken
         },
         emit: (event) => { env.events.push(event) },
+        ...(env.report === 'absent' ? {} : {
+            onRecordReport: async (key: string, blob: IntakeBlob) => {
+                env.log.push(`report:${key}`)
+                env.reported.push({ key, blob })
+                if (env.report === 'throws') {
+                    throw new Error('cannot show')
+                }
+            },
+        }),
     }
 }
 
@@ -801,5 +820,91 @@ describe('T-B1 the count a pass resolves with: replies held outside the database
         expect(first).toEqual(zero)
         expect(await second).toEqual(zero)
         expect(intake.held()).toBe(0)
+    })
+})
+
+describe('T3b-35 the exception-report occurrence (the report branch of the intake)', () => {
+    const TOOLS = { ran: 1, policy: 'deny', exceptions: [{ tool: 'folder_delete', cap: 'folder-delete', outcome: 'denied', reason: 'class', n: 1 }] }
+    const reportRecord = (key: string, over: Partial<FakeRecord> = {}): FakeRecord => record(key, {
+        kind: 'exception-report', needs: ['tool-outcomes'], body: '', blob: blobText({ tools: TOOLS, readRule: undefined }), ...over,
+    })
+    const quiet = (): string[] => env.log.filter((entry) => !entry.startsWith('listOutcomes') && !entry.startsWith('outboxList'))
+
+    test('the report is shown, then every record consumed, then the row acknowledged; nothing is imported, no verdict report is offered', async () => {
+        env.rows = [row('ck1', { state: 'failed', reason: 'timeout' })]
+        env.records = [reportRecord(attemptKey(1))]
+        await runPass()
+        expect(quiet()).toEqual([`report:${attemptKey(1)}`, `consume:${attemptKey(1)}`, 'ack:ck1'])
+        expect(env.turns).toEqual([])
+        expect(env.reports).toEqual([])
+        expect(env.events).toEqual([])
+        expect(env.reported[0].blob.tools).toEqual(TOOLS)
+    })
+
+    test('a report that cannot be shown holds the occurrence as after-import: nothing consumed, nothing acknowledged', async () => {
+        env.report = 'throws'
+        intake = createScheduleIntake(seams())
+        env.rows = [row('ck1', { state: 'failed', reason: 'timeout' })]
+        env.records = [reportRecord(attemptKey(1))]
+        await runPass()
+        expect(consumed()).toEqual([])
+        expect(acked()).toEqual([])
+        expect(env.events).toMatchObject([{ kind: 'intake-held', reason: 'after-import' }])
+    })
+
+    test('a host with no report seam holds the record (needs) and never consumes it', async () => {
+        env.report = 'absent'
+        intake = createScheduleIntake(seams())
+        env.rows = [row('ck1', { state: 'failed' })]
+        env.records = [reportRecord(attemptKey(1))]
+        await runPass()
+        expect(consumed()).toEqual([])
+        expect(env.events).toMatchObject([{ kind: 'intake-held', reason: 'needs' }])
+    })
+
+    test('a record that needs a token this build does not know is held, report or reply', async () => {
+        env.rows = [row('ck1', { state: 'failed' })]
+        env.records = [reportRecord(attemptKey(1), { needs: ['tool-outcomes', 'future-token'] })]
+        await runPass()
+        expect(consumed()).toEqual([])
+        expect(env.events).toMatchObject([{ kind: 'intake-held', reason: 'needs' }])
+        env.log = []
+        env.events = []
+        intake = createScheduleIntake(seams())
+        env.rows = [row('ck1')]
+        env.records = [record(attemptKey(1), { needs: ['future-token'] })]
+        await runPass()
+        expect(env.turns).toEqual([])
+        expect(env.events).toMatchObject([{ kind: 'intake-held', reason: 'needs' }])
+    })
+
+    test('a reply that needs only the known token is imported', async () => {
+        env.rows = [row('ck1')]
+        env.records = [record(attemptKey(1), { needs: ['tool-outcomes'] })]
+        await runPass()
+        expect(env.turns).toHaveLength(2)
+        expect(consumed()).toEqual([`consume:${attemptKey(1)}`])
+    })
+
+    test('an exception-report beside a reply record is a mixed occurrence: held unreadable, nothing consumed', async () => {
+        env.rows = [row('ck1')]
+        env.records = [reportRecord(attemptKey(1)), record(attemptKey(2))]
+        await runPass()
+        expect(consumed()).toEqual([])
+        expect(env.events).toMatchObject([{ kind: 'intake-held', reason: 'unreadable' }])
+    })
+
+    test('the blob carries tools only when the record does (a tool-free blob keeps exactly its S3a-2 keys)', async () => {
+        env.rows = [row('ck1')]
+        env.records = [record(attemptKey(1))]
+        const seen: IntakeBlob[] = []
+        intake = createScheduleIntake({ ...seams(), afterImport: (_key, blob) => { seen.push(blob) } })
+        await runPass()
+        expect(Object.keys(seen[0]).sort()).toEqual(['conversationId', 'format', 'id', 'preset', 'readRule', 'slot', 'slotAt', 'stamp', 'text'])
+        env.turns = []
+        env.rows = [row('ck1')]
+        env.records = [record(attemptKey(1), { blob: blobText({ tools: { opaque: [1, 2] } }) })]
+        await runPass()
+        expect(seen[1].tools).toEqual({ opaque: [1, 2] })
     })
 })
