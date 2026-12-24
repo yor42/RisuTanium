@@ -21,6 +21,7 @@ import { runIdsOf } from './scheduleList'
 import { emitScheduleRunEvent, showReport, type ScheduleRunEvent } from './scheduleRunEvents'
 import { scheduleStateSealed } from './scheduleState'
 import { schedRecordKey } from './scheduleRecordKey'
+import { readExternalMember } from './schedExternal'
 import { attemptVerdict, type ListingState } from './scheduleVerdict'
 
 /**
@@ -53,7 +54,7 @@ const PAGE_LIMIT = 64
 const RANGE_BYTES = 64 * 1024
 const LISTING_STATES: readonly string[] = ['live', 'unreadable', 'terminal', 'incomplete', 'dead']
 /** The `needs` tokens this build reads; a record that needs another is kept unread. */
-const KNOWN_NEEDS: readonly string[] = ['tool-outcomes']
+const KNOWN_NEEDS: readonly string[] = ['tool-outcomes', 'external-transfer']
 const REPORT_KIND = 'exception-report'
 
 const needsUnknown = (listing: { needs: readonly unknown[] | null }): boolean =>
@@ -110,6 +111,8 @@ export interface IntakeSeams {
     goneOf?(blob: IntakeBlob): 'schedule' | 'conversation' | null
     /** Tells the person one discarded reply; called at most once per occurrence per page life, before the record is consumed. */
     discardDead?(notice: { id: string, slot: string, slotAt: number, gone: 'schedule' | 'conversation' }): void
+    /** Tells the person that an imported reply came without the report on its servers, because that report could not be read. */
+    summaryUnreadable?(): void
 }
 
 /** The Node runner's read rule: the body is the reply text as UTF-8 and `usage` the run's token usage over all its attempts. */
@@ -169,6 +172,8 @@ export interface IntakeBlob {
     readRule: unknown
     /** The record's `tools` member, opaque here (a boundary value the report reader narrows). Present only when the blob carries it. */
     tools?: unknown
+    /** The record's `external` member, opaque here (`readExternalMember` rebuilds it). Present only when the blob carries it. */
+    external?: unknown
 }
 
 type SchedBlob = IntakeBlob
@@ -203,6 +208,9 @@ function readBlob(text: string | null): SchedBlob | null {
     }
     if (Object.hasOwn(parsed, 'tools')) {
         blob.tools = parsed.tools
+    }
+    if (Object.hasOwn(parsed, 'external')) {
+        blob.external = parsed.external
     }
     return blob
 }
@@ -505,6 +513,8 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             return hold(occurrence, 'parse')
         }
         const deps = seams.commitDeps()
+        // What went to the picked servers is saved on the reply, rebuilt; one that cannot be read never costs the reply.
+        const summary = blob.external === undefined ? null : readExternalMember(blob.external)
         // The synchronous stretch: nothing here awaits, so the checks and the import see one state of the page.
         const stretch = ((): { reason: string } | { wrote: boolean, before: number } => {
             const decision = blockedBy(blob, root)
@@ -513,7 +523,10 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             }
             const before = deps.getMarkCount()
             const user: Turn = { id: `${successKey}/u`, role: 'user', content: blob.text ?? '', at: occurrence.slotAt, sched: { id: occurrence.id, slot: occurrence.slot } }
-            const assistant: Turn = { id: `${successKey}/a`, role: 'assistant', content: replayed.modelText, at: seams.now(), state: 'done' }
+            const assistant: Turn = {
+                id: `${successKey}/a`, role: 'assistant', content: replayed.modelText, at: seams.now(), state: 'done',
+                ...(summary === null ? {} : { external: summary }),
+            }
             const written = seams.importPair(decision.conversationId, user, assistant, blob.preset)
             if (written.ok === false && written.reason !== 'exists') {
                 return { reason: written.reason === 'absent' ? 'conversation' : 'full' }
@@ -527,6 +540,9 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         })()
         if ('reason' in stretch) {
             return hold(occurrence, stretch.reason)
+        }
+        if (stretch.wrote && blob.external !== undefined && summary === null) {
+            seams.summaryUnreadable?.()
         }
         // After an `exists` the save request adds a mark of its own, so a commit past `count - 1` covers the earlier write too;
         // `no-mark` (no live save loop) is never coverage. The target conversation is not re-checked for a skipped save item:

@@ -99,7 +99,18 @@ describe('routes to an MCP client', () => {
         expect(callersOf(/\blibraryNativeFetch\b/)).toEqual([
             'ts/network/untrustedFetch.ts',
             'ts/process/mcp/libraryTransport.ts',
+            'ts/process/utility/schedules/runServices.ts',
             'ts/process/utility/speech/transport.ts',
+        ])
+        // A scheduled run's servers hand the wrapper to the library transport, only as the inner function of the noting fetch.
+        const services = readFileSync(join(ROOT, 'ts/process/utility/schedules/runServices.ts'), 'utf8')
+        expect(services).not.toMatch(/\b(untrustedNativeFetch|untrustedGlobalFetch|globalFetch|fetchNative|userScriptFetch)\b/)
+        expect(services).not.toMatch(/\.callTool\(/)
+        expect(services).not.toMatch(/\blibraryNativeFetch\s*\(/)
+        const uses = services.split(/\r?\n/).filter((line) => /\blibraryNativeFetch\b/.test(line)).map((line) => line.trim())
+        expect(uses).toEqual([
+            "{ prepareHttpAccess, SERVER_LISTING_BUDGET_MS }, { createLibraryTransport }, { MCPClient }, { libraryNativeFetch, nodeLibraryCaps },",
+            "{ fetch: notedFetch(row, seams.fetch ?? libraryNativeFetch) },",
         ])
         // The speech route is deliberate and uses only the policy-carrying wrapper, never the unpoliced natives.
         const speech = readFileSync(join(ROOT, 'ts/process/utility/speech/transport.ts'), 'utf8')
@@ -111,6 +122,7 @@ describe('routes to an MCP client', () => {
             'ts/process/mcp/mcplib.ts',
             'ts/process/mcp/runServerClients.ts',
             'ts/process/utility/runServerTools.ts',
+            'ts/process/utility/schedules/runServices.ts',
         ])
         for (const path of importers) {
             expect(path.startsWith('ts/plugins/'), path).toBe(false)

@@ -6,7 +6,9 @@ import { getSavedConversation } from '../conversations/conversationStore'
 import { readAssistantBinding, type Turn } from '../conversations/conversationModel'
 import { nodeWorkspaceCanon, nodeWorkspaceScopeKey } from '../nodeWorkspace/nodeWorkspaceAddress'
 import { noticeName, toolReasonText } from './runCopy'
-import { schedRunId, type ToolsMember } from './schedTools'
+import { clipToolName, schedRunId, type ToolsMember } from './schedTools'
+import { readExternalMember } from './schedExternal'
+import type { ServiceLogServer } from './heldRunServices.svelte'
 import type { IntakeBlob } from './scheduleIntake'
 import type { ScheduleOutcomeReport } from './scheduleLedger'
 import { readSchedules } from './scheduleList'
@@ -14,9 +16,10 @@ import { schedRecordKey } from './scheduleRecordKey'
 import { runToolsOf } from './scheduleRunRule'
 
 /**
- * What a scheduled run's tool calls tell the page. Two readers meet here and neither reaches the runner: the record's `tools`
- * member (the denial report of a delivered reply or an `exception-report`), and the journal (what a failed run changed, with
- * Undo). It holds no static platform import; the platform and the notification probe load when they are needed.
+ * What a scheduled run's tool calls tell the page. Its readers meet here and none reaches the runner: the record's `tools`
+ * member (the denial report of a delivered reply or an `exception-report`), the record's `external` member of a run without a
+ * reply, the journal (what a failed run changed, with Undo) and the approval log (the servers of a run that could send no
+ * record). It holds no static platform import; the platform and the notification probe load when they are needed.
  */
 
 /** The most reasons one denial toast names. */
@@ -123,6 +126,88 @@ async function notifyOnce(title: string, body: string): Promise<void> {
     } catch (error) {
         console.error('Schedules: A tool report notification could not be shown:', error)
     }
+}
+
+/**
+ * Holds the server report of a run that gave no reply for the staying notice; a record without one shows nothing, and one
+ * that cannot be read is said so. A run already held stays held once.
+ */
+export async function holdRecordServers(blob: IntakeBlob): Promise<void> {
+    if (blob.external === undefined) {
+        return
+    }
+    const summary = readExternalMember(blob.external)
+    if (summary === null) {
+        postToast({ kind: 'warning', text: language.scheduledRuns.servicesUnreadable })
+        return
+    }
+    const { holdServices } = await import('./heldRunServices.svelte')
+    holdServices({ run: schedRunId(blob.id, blob.slot, blob.slotAt), name: noticeName(blob.text ?? ''), summary })
+}
+
+const SERVICE_LOG_SERVER = 'wsmcp:http/'
+
+/** The servers and tools the approval log says a run was let through to, oldest first; a `revoked` entry takes its call back. */
+async function letThrough(run: string): Promise<Array<{ id: string, tool: string }>> {
+    const { listAudit } = await import('../../mcp/toolAudit')
+    const calls: Array<{ srv: string, tool: string }> = []
+    for (const entry of (await listAudit()).reverse()) {
+        const { srv, tool } = entry
+        if (entry.run !== run || srv === null || tool === null || !srv.startsWith(SERVICE_LOG_SERVER)) {
+            continue
+        }
+        if (entry.dec === 'covered') {
+            calls.push({ srv, tool })
+        } else if (entry.dec === 'revoked') {
+            const at = calls.map((call) => call.srv === srv && call.tool === tool).lastIndexOf(true)
+            if (at >= 0) {
+                calls.splice(at, 1)
+            }
+        }
+    }
+    return calls.map(({ srv, tool }) => ({ id: srv.slice(SERVICE_LOG_SERVER.length).split('/')[0], tool }))
+}
+
+/** The library's name of a server, or null when no record of that id is left. */
+function libraryName(id: string): string | null {
+    const list: unknown = DBState.db.utilityMcpServers
+    const record = Array.isArray(list) ? list.find((entry: unknown) => isRecord(entry) && entry.id === id) as JsonRecord | undefined : undefined
+    return record !== undefined && typeof record.name === 'string' ? clipToolName(record.name) : null
+}
+
+function scheduleName(id: string): string {
+    const list = readSchedules(DBState.db.utilitySchedules)
+    if (list.kind !== 'list') {
+        return ''
+    }
+    const view = list.items.find((candidate) => candidate.status !== 'unreadable' && candidate.envelope.id === id)
+    return view === undefined || view.status === 'unreadable' ? '' : noticeName(view.envelope.text ?? '')
+}
+
+/**
+ * For a run that could send no record (the runner died, or the reply was not delivered): holds the servers and tools the
+ * approval log let through, without results or amounts. Nothing when the log holds none for the run.
+ */
+export async function reportRunServers(report: ScheduleOutcomeReport): Promise<void> {
+    if (report.state !== 'failed' || (report.reason !== 'interrupted' && report.reason !== 'not-delivered')) {
+        return
+    }
+    const { isNodeServer } = await import('src/ts/platform')
+    if (!isNodeServer) {
+        return
+    }
+    const run = schedRunId(report.id, report.slot, report.slotAt)
+    const calls = await letThrough(run)
+    if (calls.length === 0) {
+        return
+    }
+    const tools = new Map<string, Set<string>>()
+    for (const call of calls) {
+        tools.set(call.id, (tools.get(call.id) ?? new Set<string>()).add(clipToolName(call.tool)))
+    }
+    const log: ServiceLogServer[] = [...tools].map(([id, names]) => ({ name: libraryName(id), tools: [...names] }))
+    const { holdServices } = await import('./heldRunServices.svelte')
+    holdServices({ run, name: scheduleName(report.id), log })
 }
 
 /** The journal and audit run id of an imported scheduled reply, from its turn id and the user turn before it; null when it is not one. */

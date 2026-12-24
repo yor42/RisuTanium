@@ -1,5 +1,6 @@
 import { escapeBidiControls } from '../../mcp/bidiEscape'
 import type { UnattendedPolicy, UnattendedReason } from '../../request/toolLoop'
+import type { ExternalMember } from './schedExternal'
 import { schedRecordKey } from './scheduleRecordKey'
 
 /**
@@ -120,11 +121,27 @@ export function fitHeader(build: (tools: ToolsMember | null) => string, tools: T
 }
 
 /**
- * The header line of an `exception-report` record: the same blob as the reply the run never reached, plus the `tools` member, no
- * body. The one producer of this record, so tests and the runner build the same bytes.
+ * The tokens a record header names, undefined for none: `tool-outcomes` for a tool report, and `external-transfer` for a
+ * record that reports picked servers or holds a `services-off` exception, so a page without that reader keeps the record.
  */
-export function exceptionReportHeader(blob: Record<string, unknown>, key: string, restoreGen: number, at: number, tools: ToolsMember): string {
+export function recordNeeds(tools: ToolsMember | null, external: boolean): string[] | undefined {
+    const needs = tools === null ? [] : ['tool-outcomes']
+    if (external || tools?.exceptions.some((row) => row.reason === 'services-off') === true) {
+        needs.push('external-transfer')
+    }
+    return needs.length === 0 ? undefined : needs
+}
+
+/**
+ * The header line of an `exception-report` record: the same blob as the reply the run never reached, plus the `tools` member
+ * (empty when the run made no tool report) and the `external` member when servers were picked, no body. The one producer of
+ * this record, so tests and the runner build the same bytes.
+ */
+export function exceptionReportHeader(
+    blob: Record<string, unknown>, key: string, restoreGen: number, at: number, tools: ToolsMember, external?: ExternalMember,
+): string {
     return JSON.stringify({
-        v: 1, kind: 'exception-report', key, restoreGen, at, needs: ['tool-outcomes'], bodyBytes: 0, blob: { ...blob, tools },
+        v: 1, kind: 'exception-report', key, restoreGen, at, needs: recordNeeds(tools, external !== undefined), bodyBytes: 0,
+        blob: external === undefined ? { ...blob, tools } : { ...blob, tools, external },
     })
 }

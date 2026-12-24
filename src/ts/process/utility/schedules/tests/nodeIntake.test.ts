@@ -274,6 +274,67 @@ describe('T3b-35 the exception-report listing on the Node page', () => {
     })
 })
 
+describe('T4 a reply that reports picked servers', () => {
+    test('a listed reply naming both tokens is imported and its turn keeps the summary', async () => {
+        const external = { v: 1, servers: [{ name: 'Search', calls: 1, failed: 0, bytes: 2048, tools: [{ name: 'find', calls: 1, failed: 0 }] }] }
+        env.records = [{ key: KEY, blob: blobText({ external }), body: 'pong', needs: ['tool-outcomes', 'external-transfer'] }]
+        await intake.start('visible')
+        expect(env.events).toEqual([])
+        expect(env.turns).toHaveLength(2)
+        expect(env.turns[1].external).toEqual(external)
+    })
+})
+
+describe('T31 what of a reported member is kept', () => {
+    const summaryUnreadable = vi.fn()
+    const imported = async (external: unknown): Promise<Turn> => {
+        env = freshEnv()
+        intake = createScheduleIntake(nodeSeams({ summaryUnreadable }))
+        env.records = [{ key: KEY, blob: blobText({ external }), body: 'pong', needs: ['external-transfer'] }]
+        await intake.start('visible')
+        return env.turns[1]
+    }
+    const server = { name: 'Search', calls: 1, failed: 0, bytes: 10 }
+
+    test.each([
+        ['is not a member', 'nope'],
+        ['has another version', { v: 2, servers: [] }],
+        ['has a negative count', { v: 1, servers: [{ ...server, calls: -1 }] }],
+        ['has a reason that is not a short token', { v: 1, servers: [{ ...server, why: 'Server said: no' }] }],
+        ['has too many servers', { v: 1, servers: Array.from({ length: 65 }, () => server) }],
+        ['has too many tool rows', { v: 1, servers: [{ ...server, tools: Array.from({ length: 17 }, () => ({ name: 't', calls: 1, failed: 0 })) }] }],
+    ])('a member that %s imports the reply without a summary and says so', async (_label, external) => {
+        summaryUnreadable.mockClear()
+        const turn = await imported(external)
+        expect(turn.content).toBe('pong')
+        expect(turn).not.toHaveProperty('external')
+        expect(summaryUnreadable).toHaveBeenCalledTimes(1)
+    })
+
+    test('extra keys are dropped, names are cleaned and clipped again, and an unknown reason is kept', async () => {
+        summaryUnreadable.mockClear()
+        const turn = await imported({
+            v: 1, extra: 'x', servers: [{ ...server, id: 's1', url: 'https://a', name: `a\u202Eb${'n'.repeat(100)}`, why: 'from-the-future', tools: [{ name: 'find\u0007', calls: 1, failed: 0, args: 'x' }] }],
+        })
+        const kept = turn.external as { servers: Array<Record<string, unknown> & { name: string, tools: Array<Record<string, unknown>> }> }
+        expect(Object.keys(kept).sort()).toEqual(['servers', 'v'])
+        expect(Object.keys(kept.servers[0]).sort()).toEqual(['bytes', 'calls', 'failed', 'name', 'tools', 'why'])
+        expect(kept.servers[0].name).not.toContain('\u202E')
+        expect(Array.from(kept.servers[0].name)).toHaveLength(64)
+        expect(kept.servers[0].tools).toEqual([{ name: 'find', calls: 1, failed: 0 }])
+        expect(kept.servers[0].why).toBe('from-the-future')
+        expect(summaryUnreadable).not.toHaveBeenCalled()
+    })
+
+    test('the Node page\'s own seams warn about a member they cannot read', async () => {
+        const { alertToast } = await import('src/ts/alert')
+        intake = createScheduleIntake(nodeSeams({ summaryUnreadable: nodeIntakeSeams().summaryUnreadable }))
+        env.records = [{ key: KEY, blob: blobText({ external: 'nope' }), body: 'pong', needs: ['external-transfer'] }]
+        await intake.start('visible')
+        expect(alertToast).toHaveBeenCalledWith(language.scheduledRuns.servicesUnreadable)
+    })
+})
+
 describe('N-4 the dead discard', () => {
     beforeEach(() => {
         env.runIds = new Set()
@@ -573,6 +634,17 @@ describe('the Node host against the real server outbox', () => {
         expect(toasts.reportCalls).toEqual([])
         expect(env.turns).toHaveLength(2)
         expect(env.events).toEqual([])
+    }, 60_000)
+
+    test('T4 a reply naming both tokens is stored by the real server and imported with its member', async () => {
+        const { appendLine } = await seeded()
+        const external = { v: 1, servers: [{ name: 'Search', calls: 2, failed: 1, bytes: 4000 }] }
+        const body = Buffer.from('pong', 'utf-8')
+        const line = JSON.stringify({ v: 1, kind: 'reply', key: KEY, restoreGen: 0, at: SLOT_AT + 1000, needs: ['external-transfer'], bodyBytes: body.length, blob: { ...JSON.parse(blobText()), external } })
+        expect(await appendLine(line, 'pong')).toBe(200)
+        await realIntake().start('visible')
+        expect(env.events).toEqual([])
+        expect(env.turns[1].external).toEqual(external)
     }, 60_000)
 
     test('one cached listing per pass: rows synthesised, the body read in ranges, the consume carries the listing generation, the ack is a no-op', async () => {

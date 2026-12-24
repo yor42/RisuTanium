@@ -75,6 +75,8 @@ vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: async () => hostState.tools,
     fileOperationsAvailable: async () => hostState.tools,
     fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }),
+    libraryServersAvailable: async () => hostState.tools,
+    libraryPrivateAllowed: async () => false,
 }))
 // The seam keeps its real `lastRunLine`; its engine-facing dependencies load only when a tap reaches them, which this suite never does.
 vi.mock('../../../ts/process/utility/schedules/runNowAction', async (original) => ({
@@ -453,6 +455,26 @@ describe('the actions', () => {
         expect(root.querySelector<HTMLInputElement>('[data-testid="schedule-run-tools"] input')?.checked).toBe(true)
         expect(root.querySelector<HTMLInputElement>('[data-testid="schedule-run-files"] input')?.checked).toBe(true)
         expect(root.querySelector<HTMLInputElement>('[data-testid="schedule-run-exception-notify"]')?.checked).toBe(true)
+    })
+
+    test('the card of a row is handed its picked servers, and Save hands them back', async () => {
+        hostState.tools = true
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada' })
+        mocks.editRun.mockResolvedValue({ ok: true, armed: true })
+        const pick = { id: 'one', hash: 'e'.repeat(64) }
+        const server = { v: 1, id: 'one', kind: 'http', name: 'First', http: { url: 'https://one.example.invalid/mcp' }, rev: 'a'.repeat(32), createdAt: 1, updatedAt: 1 }
+        DBState.db.utilityMcpServers = [server] as unknown as typeof DBState.db.utilityMcpServers
+        const target = row('t1', 'active')
+        target.fields = { ...target.fields!, tools: true, onException: 'deny' }
+        target.auth = { tools: true, files: false, services: [pick] }
+        const root = await render(listing([target]))
+        press(root, text.edit)
+        await settle()
+        expect(byId(root, 'schedule-run-server')).not.toBeNull()
+        press(byId(root, 'schedule-run-card')!, text.cardSave)
+        await settle()
+        expect(mocks.editRun.mock.calls[0][1].authority).toEqual({ tools: true, files: false, onException: 'deny', services: [pick] })
+        delete DBState.db.utilityMcpServers
     })
 
     test('T-W2 Edit opens the card and Cancel closes it', async () => {

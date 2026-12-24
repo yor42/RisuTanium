@@ -44,7 +44,8 @@ import { advertisedFor } from '../../advertisedFor'
 import { newToolLoop } from '../../../request/toolLoop'
 import { createScheduledRunner, type NodeRunnerSeams, type ScheduledRunSeams } from '../scheduledRun'
 import { HEADER_LINE_BYTES, type ToolsReport } from '../schedTools'
-import { setup, streamOf, type Harness } from './scheduledRunHarness'
+import { ITEM_ID, setup, streamOf, type Harness } from './scheduledRunHarness'
+import { addHttp, armOf } from './runServicesRig'
 
 let h: Harness
 let outbox: OutboxRig
@@ -67,7 +68,7 @@ const PURE_TOOLS = advertisedFor({ mode: 'utility', workspace: null, pure: true 
 type Sent = { headerLine: string, body64: string }
 
 /** One run of the Node runner over the harness; answers the lines it appended. */
-async function runOnce(text: string, report: ToolsReport | null, presetName = 'Fixer'): Promise<Sent[]> {
+async function runOnce(text: string, report: ToolsReport | null, presetName = 'Fixer', picked = false): Promise<Sent[]> {
     h = await setup({ presetExtra: { name: presetName }, itemExtra: { text, ...(report === null ? {} : { tools: true }) }, ...(report === null ? {} : { auth: { tools: true, files: false } }) })
     const sent: Sent[] = []
     rig.request.mockImplementation(async (_copy: unknown, rest: { previewBody?: boolean }) => {
@@ -92,6 +93,13 @@ async function runOnce(text: string, report: ToolsReport | null, presetName = 'F
         }),
     }
     const runner = createScheduledRunner(seams)
+    if (picked) {
+        addHttp('s1', 'Search')
+        const file = h.file()
+        const arms = file.arms as Record<string, Record<string, unknown>>
+        arms[ITEM_ID].auth = armOf('s1')
+        h.put(file)
+    }
     await runner.trigger()
     runner.stop()
     return sent
@@ -139,5 +147,33 @@ describe('T3b-27 the header of a tool run', () => {
         const tools = (JSON.parse(sent[0].headerLine) as { blob: { tools: { exceptions: Array<{ tool: string }> } } }).blob.tools
         expect(tools.exceptions.every((entry) => Array.from(entry.tool).length <= 64)).toBe(true)
         expect(appendToServer(sent[0]).status).toBe(200)
+    })
+})
+
+describe('T30 the tokens of a record that reports picked servers', () => {
+    const external = { v: 1, servers: [{ name: 'Search', calls: 0, failed: 0, bytes: 0, why: 'not-tried' }] }
+
+    test('a tool run with picks names both tokens, carries both members, and the real append accepts it', async () => {
+        const sent = await runOnce('good morning', report([row('delete_all', 2)]), 'Fixer', true)
+        const header = JSON.parse(sent[0].headerLine) as { needs?: string[], blob: { tools?: unknown, external?: unknown } }
+        expect(header.needs).toEqual(['tool-outcomes', 'external-transfer'])
+        expect(header.blob.external).toEqual(external)
+        expect(appendToServer(sent[0]).status).toBe(200)
+    })
+
+    test('a run with picks that called and refused nothing names external-transfer alone', async () => {
+        const sent = await runOnce('good morning', { ran: 0, policy: 'deny', rows: [], overflow: 0, undo: null }, 'Fixer', true)
+        const header = JSON.parse(sent[0].headerLine) as { needs?: string[], blob: Record<string, unknown> }
+        expect(header.needs).toEqual(['external-transfer'])
+        expect(header.blob).not.toHaveProperty('tools')
+        expect(header.blob.external).toEqual(external)
+        expect(appendToServer(sent[0]).status).toBe(200)
+    })
+
+    test('a services-off exception names external-transfer even with no picks', async () => {
+        const sent = await runOnce('good morning', report([{ tool: 'find', cap: null, outcome: 'denied', reason: 'services-off', n: 1 }]))
+        const header = JSON.parse(sent[0].headerLine) as { needs?: string[], blob: Record<string, unknown> }
+        expect(header.needs).toEqual(['tool-outcomes', 'external-transfer'])
+        expect(header.blob).not.toHaveProperty('external')
     })
 })

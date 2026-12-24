@@ -101,6 +101,8 @@ export type RunScopeAssembly = Record<'appData', boolean> & {
     skills?: readonly RunSkill[]
     scripts?: readonly AdvertisedTool[]
     servers?: readonly AdvertisedTool[]
+    /** The tools of the servers picked for a scheduled run; offered only without a workspace. */
+    services?: readonly AdvertisedTool[]
     grants?: ToolLoopGrants | null
 }
 
@@ -123,6 +125,7 @@ export function assembleRunScope(input: RunScopeAssembly): TurnScopeInput {
         skills: input.skills,
         scripts: input.scripts,
         servers: input.servers,
+        services: input.services,
         pure,
         checklist: input.checklistAllowed,
         remind: pure && input.canRemind,

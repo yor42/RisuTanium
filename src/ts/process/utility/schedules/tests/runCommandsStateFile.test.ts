@@ -247,6 +247,22 @@ describe('T3b-1 T3b-31 T3b-32 the authority a Save writes, through the real comm
         expect(runner).not.toBe(await hashOf({ onException: 'notify' }))
     })
 
+    test('T5 (RR) a create with picked servers writes them into the arm, reads them back and leaves the item and its hash unchanged', async () => {
+        const services = [{ id: 'srv-1', hash: 'a'.repeat(64) }]
+        expect(await createRun({ ...BASE, authority: { tools: true, files: false, onException: 'deny' } }, { ...DEPS, newId: () => 'plain' })).toMatchObject({ ok: true })
+        expect(await createRun({ ...BASE, authority: { tools: true, files: false, onException: 'deny', services } }, DEPS)).toMatchObject({ ok: true })
+
+        expect(armOf().auth).toEqual({ tools: true, files: false, services })
+        const rows = (await listRuns({ now: () => NOW, zone: () => 'UTC' })).entries
+        expect(rows.find((entry) => entry.view.status !== 'unreadable' && entry.view.envelope.id === 'new1')?.auth).toEqual({ tools: true, files: false, services })
+        const { id: _id, ...picked } = storedItem()
+        const { id: _plainId, ...plain } = storedItem('plain')
+        expect(picked).toEqual(plain)
+        expect(JSON.stringify(storedItem())).not.toContain('srv-1')
+        expect(armOf().hash).toBe(await independentHash(storedItem()))
+        expect(introducedForbidden(null, h.file())).toEqual([])
+    })
+
     test('T3b-31 create writes tools and onException into the item, never files or auth, and auth into the arm', async () => {
         expect(await createRun({ ...BASE, authority: { tools: true, files: true, onException: 'notify' } }, DEPS)).toMatchObject({ ok: true })
         const item = storedItem()

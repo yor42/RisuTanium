@@ -36,6 +36,13 @@ vi.mock('../../../../storage/store2/saveLoop', async (importOriginal) => ({
     isSaveLoopParked: () => rig.parked,
 }))
 vi.mock('../../../../studio/edit/saveAck.svelte', () => ({ ACK_BOUND_MS: 30_000, ACK_CEILING_MS: 120_000 }))
+// The server route of a picked MCP server is a scripted one; only the tests that open a run's servers reach it.
+vi.mock('../../../../network/untrustedFetch', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../../network/untrustedFetch')>()),
+    libraryNativeFetch: (await import('./runServicesRig')).fetchSeam,
+    nodeLibraryCaps: async () => ({ ok: true, workspace: true, libraryProxy: true, privateProxy: false, serverClockOffset: 0 }),
+    nodeLibraryAvailable: async () => true,
+}))
 
 import { LLMFormat, LLMProvider, LLMTokenizer } from '../../../../model/modellist'
 import { customV3ProviderMetaStore } from '../../../../plugins/apiV3/v3.svelte'
@@ -49,9 +56,11 @@ import { newToolFreeLoop } from '../../utilityConversation.svelte'
 import { advertisedFor } from '../../advertisedFor'
 import { newToolLoop } from '../../../request/toolLoop'
 import type { LoopRun } from '../scheduledRun'
-import type { ToolsReport } from '../schedTools'
+import { HEADER_LINE_BYTES, type ToolsReport } from '../schedTools'
 import { CONVERSATION_ID, ITEM_ID, SLOT, SLOT_AT, setup, streamOf, type Harness, type SetupOptions } from './scheduledRunHarness'
 import { outboxAppend, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
+import { addHttp, armOf, originOf, resetWire, streamable, urlOf, wire } from './runServicesRig'
+import { labelledTurn, promptTurnsAfter, shownTurnOf } from '../../utilityConversation.svelte'
 
 let h: Harness
 
@@ -85,6 +94,7 @@ type Rig = {
 async function nodeRig(options: SetupOptions = {}, config: {
     text?: string, previewHeaders?: Record<string, string>, stamp?: boolean, full?: boolean | null, restoreGen?: number | null, loopFor?: ScheduledRunSeams['loopFor'],
     failFirst?: number, settleFailures?: number, onRequest?: () => void, onAppend?: (call: number) => void,
+    noteAttemptFails?: boolean, armUnreadableAfterClaim?: boolean,
 } = {}): Promise<Rig> {
     h = await setup(options)
     const appends: Rig['appends'] = []
@@ -118,7 +128,12 @@ async function nodeRig(options: SetupOptions = {}, config: {
         restoreGen: async () => (config.restoreGen === undefined ? 0 : config.restoreGen),
         baselineStamp: () => (config.stamp === false ? { known: false } : { known: true, stamp: 'stamp-1' }),
     }
-    const claims = vi.fn(h.port.claim)
+    let claimed = false
+    const claims = vi.fn(async (...args: Parameters<ScheduledRunSeams['port']['claim']>) => {
+        const answer = await h.port.claim(...args)
+        claimed = true
+        return answer
+    })
     let settleFailures = config.settleFailures ?? 0
     // A settle the server could not take: the answer the port gives for a write that failed.
     const settle: ScheduledRunSeams['port']['settle'] = async (ticket, decide) => {
@@ -130,7 +145,16 @@ async function nodeRig(options: SetupOptions = {}, config: {
     }
     const seams: ScheduledRunSeams = {
         ...h.seams,
-        port: { ...h.port, claim: claims, settle },
+        port: {
+            ...h.port, claim: claims, settle,
+            snapshot: async (...args) => config.armUnreadableAfterClaim && claimed ? { ok: false, reason: 'failed' } as Awaited<ReturnType<ScheduledRunSeams['port']['snapshot']>> : h.port.snapshot(...args),
+            noteAttempt: async (...args) => {
+                if (config.noteAttemptFails) {
+                    throw new Error('ledger write failed')
+                }
+                return h.port.noteAttempt(...args)
+            },
+        },
         request: request as unknown as ScheduledRunSeams['request'],
         nodeRunner: node,
         storeKind: async () => 'node',
@@ -749,5 +773,203 @@ describe('T3b-37: a run without a reply tells the page what it refused', () => {
         r.answers.push({ status: 503, code: null })
         await r.runner.trigger()
         expect(r.appends).toHaveLength(1)
+    })
+})
+
+/** Puts an HTTP server in the library and picks it on the item's arm, as a tick on the card does. */
+function pickServer(id: string, name: string): void {
+    addHttp(id, name)
+    const file = h.file()
+    const arms = file.arms as Record<string, Record<string, unknown>>
+    arms[ITEM_ID].auth = armOf(id)
+    h.put(file)
+}
+
+/** A provider that fails every run request for good, so the run ends with no reply. */
+function failingProvider(r: Rig): void {
+    r.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest) => {
+        if (rest.previewBody === true) {
+            return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+        }
+        return { type: 'fail', result: 'x' }
+    })
+}
+
+const TOOL_ITEM: SetupOptions = { itemExtra: { tools: true }, auth: { tools: true, files: false } }
+const headerAt = (r: Rig, index: number): Record<string, unknown> & { needs?: string[], blob: Record<string, unknown> } => JSON.parse(r.appends[index].headerLine)
+
+describe('T2 a run with picked servers that ends without a reply', () => {
+    test('under skip with no refused call, one exception-report carries both tokens and the server row', async () => {
+        const r = await nodeRig({ ...TOOL_ITEM, itemExtra: { tools: true, onException: 'skip' } }, { loopFor: fakeToolLoop().loopFor })
+        pickServer('s1', 'Search')
+        failingProvider(r)
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'provider error' })
+        expect(r.appends).toHaveLength(1)
+        const header = headerAt(r, 0)
+        expect(header.kind).toBe('exception-report')
+        expect(header.needs).toEqual(['tool-outcomes', 'external-transfer'])
+        expect(header.blob.external).toEqual({ v: 1, servers: [{ name: 'Search', calls: 0, failed: 0, bytes: 0, why: 'not-tried' }] })
+    })
+})
+
+describe('T24 a loop that cannot be built still reports the picked servers', () => {
+    test('loopFor rejects before the servers are opened: one report naming every pick', async () => {
+        const r = await nodeRig(TOOL_ITEM, { loopFor: async () => { throw new Error('boom') } })
+        pickServer('s1', 'Search')
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'request failed' })
+        expect(r.appends).toHaveLength(1)
+        expect(headerAt(r, 0).blob.external).toEqual({ v: 1, servers: [{ name: 'Search', calls: 0, failed: 0, bytes: 0, why: 'not-tried' }] })
+    })
+
+    test('loopFor rejects after a server connected: the report names it and its connection is closed', async () => {
+        resetWire()
+        wire.handlers.set(originOf('s1'), streamable())
+        let services: LoopRun['services']
+        let readyAfterOpen = false
+        const r = await nodeRig(TOOL_ITEM, {
+            loopFor: async (run) => {
+                services = run.services
+                await run.services!.open(run.readAuth)
+                readyAfterOpen = run.services!.ready(urlOf('s1'))
+                throw new Error('boom')
+            },
+        })
+        pickServer('s1', 'Search')
+        await r.runner.trigger()
+        expect(readyAfterOpen).toBe(true)
+        expect(r.appends).toHaveLength(1)
+        expect(headerAt(r, 0).blob.external).toMatchObject({ servers: [{ name: 'Search', why: 'not-needed' }] })
+        expect(services!.ready(urlOf('s1'))).toBe(false)
+    })
+})
+
+describe('T25 permissions that can never be read', () => {
+    test('a reply carries unread and no servers, and names external-transfer', async () => {
+        const r = await nodeRig(TOOL_ITEM, { loopFor: async (run) => { await run.readAuth(); return null }, armUnreadableAfterClaim: true })
+        pickServer('s1', 'Search')
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        const header = headerAt(r, 0)
+        expect(header.kind).toBe('reply')
+        expect(header.needs).toEqual(['external-transfer'])
+        expect(header.blob.external).toEqual({ v: 1, servers: [], unread: true })
+    })
+})
+
+describe('T27 the connections are closed before anything is delivered', () => {
+    async function openedRun(config: Parameters<typeof nodeRig>[1], seen: boolean[]): Promise<{ r: Rig, services: () => NonNullable<LoopRun['services']> }> {
+        resetWire()
+        wire.handlers.set(originOf('s1'), streamable())
+        let services: LoopRun['services']
+        const r = await nodeRig(TOOL_ITEM, {
+            ...config,
+            loopFor: async (run) => {
+                services = run.services
+                await run.services!.open(run.readAuth)
+                return { state: newToolFreeLoop(run.signal), executedTool: () => false }
+            },
+            onAppend: () => { seen.push(services!.ready(urlOf('s1'))) },
+        })
+        pickServer('s1', 'Search')
+        return { r, services: () => services! }
+    }
+
+    test('a reply: closed before the append starts', async () => {
+        const seen: boolean[] = []
+        const { r } = await openedRun({}, seen)
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        expect(seen).toEqual([false])
+    })
+
+    test('a failure: closed before the report is appended', async () => {
+        const seen: boolean[] = []
+        const { r } = await openedRun({}, seen)
+        failingProvider(r)
+        await r.runner.trigger()
+        expect(headerAt(r, 0).kind).toBe('exception-report')
+        expect(seen).toEqual([false])
+    })
+
+    test('a run whose own steps throw still closes the connections', async () => {
+        const seen: boolean[] = []
+        const { r, services } = await openedRun({ noteAttemptFails: true }, seen)
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        r.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest) => {
+            if (rest.previewBody === true) {
+                return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            }
+            return { type: 'fail', result: 'x', failByServerError: true }
+        })
+        await r.runner.trigger()
+        expect(services().ready(urlOf('s1'))).toBe(false)
+    })
+})
+
+describe('a later authority read of the run turns its servers off', () => {
+    const WAYS: Array<[string, (file: Record<string, unknown>) => void]> = [
+        ['the pick is removed', (file) => { (file.arms as Record<string, Record<string, unknown>>)[ITEM_ID].auth = { tools: true, files: false } }],
+        ['the device switch is turned off', (file) => { file.runs = { on: false } }],
+    ]
+
+    test.each(WAYS)('%s: the open server is no longer ready', async (_label, take) => {
+        resetWire()
+        wire.handlers.set(originOf('s1'), streamable())
+        const ready: boolean[] = []
+        const r = await nodeRig(TOOL_ITEM, {
+            loopFor: async (run) => {
+                await run.services!.open(run.readAuth)
+                ready.push(run.services!.ready(urlOf('s1')))
+                const file = h.file()
+                take(file)
+                h.put(file)
+                await run.readAuth()
+                ready.push(run.services!.ready(urlOf('s1')))
+                return { state: newToolFreeLoop(run.signal), executedTool: () => false }
+            },
+        })
+        pickServer('s1', 'Search')
+
+        await r.runner.trigger()
+
+        expect(ready).toEqual([true, false])
+    })
+})
+
+describe('a reply whose server report cannot fit', () => {
+    test('is still delivered, with its whole header and no server report', async () => {
+        const probe = await nodeRig(TOOL_ITEM, { loopFor: fakeToolLoop().loopFor })
+        await probe.runner.trigger()
+        const base = probe.appends[0].headerLine
+        probe.runner.stop()
+        abortAllUtilityRuns()
+        h.runner.stop()
+
+        const r = await nodeRig(TOOL_ITEM, { loopFor: fakeToolLoop().loopFor })
+        pickServer('s1', 'Search')
+        // 'stamp-1' is replaced by a stamp that leaves 20 bytes of the header limit, too few for any server report.
+        const stamp = 's'.repeat(HEADER_LINE_BYTES - 20 - new TextEncoder().encode(base).length + 'stamp-1'.length)
+        r.node.baselineStamp = () => ({ known: true, stamp })
+
+        await r.runner.trigger()
+
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        expect(r.appends).toHaveLength(1)
+        const header = headerAt(r, 0)
+        expect(header.kind).toBe('reply')
+        expect(header.blob.stamp).toBe(stamp)
+        expect(header.blob.external).toBeUndefined()
+        expect(header.needs).toBeUndefined()
+    })
+})
+
+describe('T32 the report on a saved reply stays out of the next prompt', () => {
+    test('a stored reply with a member shows its text only', () => {
+        const stored = { id: 'a', role: 'assistant', content: 'pong', at: 1, state: 'done', external: { v: 1, servers: [{ name: 'Marker-server-name', calls: 1, failed: 0, bytes: 1 }] } }
+        const prompt = promptTurnsAfter([stored].map(shownTurnOf).map(labelledTurn), ['a'], null)
+        expect(prompt).toEqual([{ role: 'assistant', content: 'pong' }])
+        expect(JSON.stringify(prompt)).not.toContain('Marker-server-name')
     })
 })

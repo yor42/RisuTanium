@@ -33,6 +33,29 @@ export async function fileOperationsAvailable(): Promise<boolean> {
     }
 }
 
+/**
+ * Whether this page can offer a scheduled run MCP servers: its server has the library route. The network module stays a lazy
+ * import, as for `scheduleToolHost`. Any failure answers `false`.
+ */
+export async function libraryServersAvailable(): Promise<boolean> {
+    try {
+        const { nodeLibraryCaps } = await import('../../../network/untrustedFetch')
+        return (await nodeLibraryCaps()) !== null
+    } catch {
+        return false
+    }
+}
+
+/** Whether that server lets library requests reach private addresses. Any failure answers `false`. */
+export async function libraryPrivateAllowed(): Promise<boolean> {
+    try {
+        const { nodeLibraryCaps } = await import('../../../network/untrustedFetch')
+        return (await nodeLibraryCaps())?.privateProxy === true
+    } catch {
+        return false
+    }
+}
+
 /** The limits the card states for file operations: changes per run (the setting's value) and the megabyte size limit of a file. */
 export async function fileOperationLimits(): Promise<{ changes: number, megabytes: number }> {
     const { readFolderChangeLimit } = await import('../../mcp/folder/folderTier')

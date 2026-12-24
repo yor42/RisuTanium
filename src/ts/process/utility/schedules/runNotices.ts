@@ -23,7 +23,8 @@ import { onScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
  * carrier itself, at report time, in the held-runs notice (one task toast that stays; the carrier answers null), so a hidden page
  * holds nothing for it. Only the plain warnings of a failed tools run ("may have changed files", "Undo is no longer available")
  * come back as posting closures: at most CHANGES_MAX are kept (the oldest dropped), and they post after the three buckets, once,
- * only while the page is visible. Imports stay clear of the runner, its boot and the run commands.
+ * only while the page is visible. The servers of a run that could send no record are held the same way by their own reader.
+ * Imports stay clear of the runner, its boot and the run commands.
  */
 
 const DEBOUNCE_MS = 400
@@ -47,6 +48,8 @@ export type RunNoticeDeps = {
     nameOf: (id: string) => string | null
     /** What a failed outcome left changed: a closure that posts a plain warning, or null (nothing left, or already listed in the held-runs notice). Loads its module on demand. */
     changesOf: (report: ScheduleOutcomeReport) => Promise<(() => void) | null>
+    /** Lists, in the held-servers notice, what a run that could send no record was let through to. Loads its module on demand. */
+    serversOf: (report: ScheduleOutcomeReport) => Promise<void>
 }
 
 function defaultNameOf(id: string): string | null {
@@ -81,6 +84,7 @@ const DEFAULT_DEPS: RunNoticeDeps = {
     },
     nameOf: defaultNameOf,
     changesOf: (report) => import('./scheduleToolReport').then((module) => module.reportRunChanges(report)),
+    serversOf: (report) => import('./scheduleToolReport').then((module) => module.reportRunServers(report)),
 }
 
 const emptyBucket = (): Bucket => ({ count: 0, items: [] })
@@ -198,6 +202,12 @@ export function installRunNotices(overrides: Partial<RunNoticeDeps> = {}): () =>
                         .then(() => deps.changesOf(event.report))
                         .then(holdChange)
                         .catch((error: unknown) => { console.error('Schedules: A scheduled-run change report failed:', error) })
+                }
+                // Only these two ends can leave a run without any record of its servers.
+                if (state === 'failed' && (reason === 'interrupted' || reason === 'not-delivered')) {
+                    void Promise.resolve()
+                        .then(() => deps.serversOf(event.report))
+                        .catch((error: unknown) => { console.error('Schedules: A scheduled-run server report failed:', error) })
                 }
                 // A run the person stopped (or deleted while it ran) needs no word.
                 if (state === 'failed' && reason === 'stopped') {
