@@ -130,7 +130,9 @@ export async function postInlayAsset(img:{
         if(size > limit){
             return { refused: 'too-large', name: img.name, limit }
         }
-        const blob = new Blob([partOf()], {type: `${kind}/${extention}`})
+        // `mkv` is not a MIME subtype; the Matroska type is `video/x-matroska`.
+        const mime = extention === 'mkv' ? 'video/x-matroska' : `${kind}/${extention}`
+        const blob = new Blob([partOf()], {type: mime})
         const imgid = v4()
 
         report(0, size)

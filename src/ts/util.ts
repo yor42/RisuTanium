@@ -95,6 +95,8 @@ export async function selectSingleFile(ext:string[]){
  */
 export interface PickOptions {
     nativeSource?: boolean
+    /** Hears the picked files the extension filter removed, so the caller can name them; not called when none were. */
+    onFiltered?: (removed: File[]) => void
 }
 
 /**
@@ -328,14 +330,19 @@ export function selectFileByDom(allowedExtensions:string[], multiple:'multiple'|
             if (pickToken !== null) {
                 registerPickedFiles(pickToken, Array.from(fileInput.files))
             }
-            const files = acceptAll ? Array.from(fileInput.files) :(Array.from(fileInput.files).filter(file => {
+            const picked = Array.from(fileInput.files)
+            const files = acceptAll ? picked : picked.filter(file => {
                 // The extension is the text after the last dot; a dotless name or a leading-dot name has none.
                 const dot = file.name.lastIndexOf('.')
                 const fileExtension = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : ''
                 return extensions.includes(fileExtension);
-            }))
+            })
 
             finish(files)
+            // After the settle, so a throwing callback cannot leave the pick unresolved.
+            if(files.length < picked.length){
+                opts.onFiltered?.(picked.filter(file => !files.includes(file)))
+            }
         });
         fileInput.addEventListener('cancel', () => finish([]));
 

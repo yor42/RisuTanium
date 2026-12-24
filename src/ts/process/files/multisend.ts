@@ -12,7 +12,7 @@ import { isInlayRefusal, postInlayAsset } from './inlays';
 import type { InlayWriteProgress } from './inlays';
 import { alertError } from '../../alert';
 import { language } from 'src/lang';
-import { chatFileExts } from './attachFiles';
+import { chatFileExts, reportSkipped, type SkippedFile } from './attachFiles';
 
 type sendFileArg = {
     file:string
@@ -265,7 +265,21 @@ export async function postChatFile(query:string|{
 }, key?:ComposerDraftKey|null, hint?:OriginHint|null, onProgress?:((progress:InlayWriteProgress|null) => void)|null, options?:PostChatFileOptions):Promise<postFileResult[]>{
     // A picked file stays a File, unread: an audio or video attachment goes to the store in slices, and a text
     // branch reads the file to text itself.
-    const files:{name:string, data:Uint8Array|Blob}[]|null = typeof(query) === 'string' ? (await selectMultipleFileObjects(chatFileExts))?.map((file) => ({name: file.name, data: file})) : [query]
+    const extensionOf = (name:string) => name.split('.').at(-1)?.toLowerCase() ?? ''
+    // Picked files that cannot be taken, named in one warning. A dropped or pasted file's caller reports its own.
+    const unsupported:SkippedFile[] = []
+    const refuseType = (name:string) => { unsupported.push({ name, reason: 'type' }) }
+    const files:{name:string, data:Uint8Array|Blob}[]|null = typeof(query) === 'string' ? (await selectMultipleFileObjects(chatFileExts, {
+        onFiltered: (removed) => removed.forEach((file) => refuseType(file.name))
+    }))?.map((file) => ({name: file.name, data: file})) : [query]
+
+    if(typeof(query) === 'string'){
+        // The extensions the switch below has a case for: the picker's types, plus `pdf` and `xml`.
+        const taken = [...chatFileExts, 'pdf', 'xml']
+        files?.filter((file) => !taken.includes(extensionOf(file.name))).forEach((file) => refuseType(file.name))
+    }
+    // Before any file is processed, so a file that throws cannot lose the warning.
+    reportSkipped(unsupported)
 
     if(!files){
         return null
@@ -277,7 +291,7 @@ export async function postChatFile(query:string|{
     const results: postFileResult[] = []
 
     for(const file of files){
-        const extention = file.name.split('.').at(-1)?.toLowerCase() ?? ''
+        const extention = extensionOf(file.name)
 
         switch(extention){
             case 'po':{
@@ -331,7 +345,8 @@ export async function postChatFile(query:string|{
 
             //video format
             case 'mp4':
-            case 'webm':{
+            case 'webm':
+            case 'mkv':{
                 let postData: Awaited<ReturnType<typeof postInlayAsset>>
                 try{
                     postData = await postInlayAsset(file, onProgress ?? undefined)
