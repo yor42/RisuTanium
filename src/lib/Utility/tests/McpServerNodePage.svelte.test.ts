@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
     consentReads: 0,
     privateProxy: false,
     capsFail: false,
+    sent: 0,
 }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
@@ -68,6 +69,7 @@ vi.mock('src/ts/android/keyVault', () => ({
 }))
 
 import { language } from 'src/lang'
+import { setNodeLibrarySourceForTests } from 'src/ts/network/untrustedFetch'
 import { resetVaultStoreForTest } from 'src/ts/connections/keyVaultStore.svelte'
 import { addServerRecord, writeServerRecord, type ModelSeams } from 'src/ts/process/mcp/library/mcpServerModel.svelte'
 import { resetOAuthStoreForTests } from 'src/ts/process/mcp/library/mcpOAuthStore'
@@ -144,6 +146,11 @@ beforeEach(() => {
     h.consentReads = 0
     h.privateProxy = false
     h.capsFail = false
+    h.sent = 0
+    setNodeLibrarySourceForTests({
+        fetch: async () => { h.sent++; throw new Error('nothing may be sent') },
+        authHeader: async () => 'auth',
+    })
     DBState.db = {} as unknown as Database
     resetPageStorageModeForTests()
     setPageStorageMode({ kind: 'store2' })
@@ -158,6 +165,7 @@ afterEach(() => {
     resetVaultStoreForTest()
     resetOAuthStoreForTests()
     resetPageStorageModeForTests()
+    setNodeLibrarySourceForTests()
 })
 
 describe('M2-T8 the library on a Node page (NM)', () => {
@@ -212,10 +220,10 @@ describe('M2-T8 the library on a Node page (NM)', () => {
         await vi.waitFor(() => expect(all(root, 'server-needs-server-lan')).toHaveLength(1))
     })
 
-    test('an OAuth-bound server reads needs-sign-in even though its refresh key is held', () => {
+    test('T6 an OAuth-bound server with its refresh key held reads signed-in, as in the app', () => {
         addSignedIn(ID_OAUTH, 'Auth')
         const root = mountInto(McpServerLibrary, { onclose: () => {} })
-        expect(all(root, 'server-signin-badge').map((node) => node.textContent)).toEqual([page.needsSignIn])
+        expect(all(root, 'server-signin-badge').map((node) => node.textContent)).toEqual([page.signedIn])
     })
 })
 
@@ -270,11 +278,15 @@ describe('M2-T8 the workspace section on a Node page (NM)', () => {
         await vi.waitFor(() => expect(all(root, 'workspace-server-run').map((node) => node.textContent)).toEqual([workspaceText.run.needsServerLan]))
     })
 
-    test('an OAuth-bound row reads needs-sign-in even though its refresh key is held', async () => {
+    test('T6 an OAuth-bound row with its refresh key held reads signed-in, as in the app', async () => {
         addSignedIn(ID_OAUTH, 'Auth')
         const id = workspaceWith(ID_OAUTH)
         const root = mountInto(WorkspaceServers, { workspaceId: id, workspaceName: 'Notes' })
-        await vi.waitFor(() => expect(all(root, 'workspace-server-run').map((node) => node.textContent)).toEqual([workspaceText.run.needsSignIn]))
+        // A signed-in row shows no run label.
+        await vi.waitFor(() => expect(all(root, 'workspace-server-name')).toHaveLength(1))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        flushSync()
+        expect(all(root, 'workspace-server-run').map((node) => node.textContent)).toEqual([])
     })
 })
 
@@ -295,12 +307,13 @@ describe('M2-T8 the editor on a Node page (NM)', () => {
         expect(h.consentReads).toBe(0)
     })
 
-    test('sign-in on a private-address server asks no LAN question and shows the app-only notice', async () => {
+    test('T6e-i sign-in on a private-address server the host does not allow shows the server-LAN notice, asks no question and sends nothing', async () => {
         addHttp(ID_LAN, 'Lan', LAN_URL)
         const before = stored()
         const root = mountInto(McpServerEditor, { entryId: ID_LAN, onclose: () => {} })
         buttonIn(root, editorText.signIn).click()
-        await vi.waitFor(() => expect(h.notice).toHaveBeenCalledWith(language.utility.servers.signIn.appOnly))
+        await vi.waitFor(() => expect(h.notice).toHaveBeenCalledWith(language.utility.servers.needsServerLan('Lan')))
+        expect(h.sent).toBe(0)
         expect(h.confirm).not.toHaveBeenCalled()
         // The page consent answers no, so the question is reachable: a Node page must neither read nor write it.
         expect(h.allowPrivateReads).toBe(0)
@@ -308,5 +321,20 @@ describe('M2-T8 the editor on a Node page (NM)', () => {
         expect(h.grant).not.toHaveBeenCalled()
         expect(h.revoke).not.toHaveBeenCalled()
         expect(stored()).toBe(before)
+    })
+
+    test('T6e-ii the same server with the host allowing private addresses is probed through the server and, answering 200, needs no sign-in', async () => {
+        h.privateProxy = true
+        addHttp(ID_LAN, 'Lan', LAN_URL)
+        setNodeLibrarySourceForTests({
+            fetch: async () => { h.sent++; return new Response('{}', { status: 200 }) },
+            authHeader: async () => 'auth',
+        })
+        const root = mountInto(McpServerEditor, { entryId: ID_LAN, onclose: () => {} })
+        buttonIn(root, editorText.signIn).click()
+        await vi.waitFor(() => expect(h.notice).toHaveBeenCalledWith(language.utility.servers.signIn.notNeeded('Lan')))
+        expect(h.sent).toBe(1)
+        expect(h.allowPrivateReads).toBe(0)
+        expect(h.consentReads).toBe(0)
     })
 })

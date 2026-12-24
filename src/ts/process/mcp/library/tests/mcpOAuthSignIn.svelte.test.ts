@@ -56,6 +56,7 @@ import { addServerRecord, removeServerRecord, writeServerRecord, type OAuthBindi
 import type { McpServerRecord } from '../mcpServerRecord'
 import { bearerFor, resetOAuthStoreForTests, signOutServer } from '../mcpOAuthStore'
 import { pkceChallenge, REDIRECT } from '../mcpOAuthFlow'
+import { NativeDestinationError } from '../../../../network/untrustedFetch'
 import { resetSignInForTests, signInServer, type SignInUi } from '../mcpOAuthSignIn'
 import { URL_CANARY, WRITER_SHAPED_ID } from './mcpServerFixtures'
 
@@ -737,6 +738,32 @@ describe('S11 every outcome shows its mapped notice, or none', () => {
     test('a record the page cannot read is a failure with no request', async () => {
         const { ui } = asked()
         expect(await signInServer(ID, ui, seams)).toEqual({ ok: false, reason: 'failed' })
+        expect(net.calls).toHaveLength(0)
+    })
+})
+
+describe('T3t / T3c4 the app is unchanged', () => {
+    test('T3c4 no open-confirm is asked in the app: the only confirm is the other-hosts one', async () => {
+        addHttp()
+        const { ui } = makeUi()
+        expect(await signInServer(ID, ui, seams)).toEqual({ ok: true })
+        expect(ui.confirm).toHaveBeenCalledTimes(1)
+        expect(ui.confirm.mock.calls.map(([text]) => text)).not.toContain(servers.signIn.openPage('Docs server'))
+    })
+
+    test('T3t a probe the app refuses as private is a network failure, not the server-LAN notice', async () => {
+        addHttp()
+        route('POST', URL_CANARY, () => { throw new NativeDestinationError('blocked-private', 'canary-mcp.invalid', 'PROXY_DESTINATION_BLOCKED') })
+        const { ui } = makeUi()
+        expect(await signInServer(ID, ui, seams)).toEqual({ ok: false, reason: 'network' })
+        expect(ui.notice).toHaveBeenCalledExactlyOnceWith(servers.signIn.failed('Docs server'))
+    })
+
+    test('T3t a private address without the page toggle or consent is endpoint-refused, as before', async () => {
+        addHttp('http://10.0.0.7/mcp')
+        const { ui } = makeUi()
+        expect(await signInServer(ID, ui, seams)).toEqual({ ok: false, reason: 'endpoint-refused' })
+        expect(ui.notice).toHaveBeenCalledExactlyOnceWith(servers.signIn.endpointRefused('Docs server', '10.0.0.7'))
         expect(net.calls).toHaveLength(0)
     })
 })

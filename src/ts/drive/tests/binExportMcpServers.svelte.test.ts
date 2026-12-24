@@ -442,6 +442,23 @@ describe('T3 a .bin export carries no MCP server field', () => {
     }, 120_000)
 })
 
+describe('T9 a .bin export carries no OAuth token of a signed-in server', () => {
+    test('guard (passes before and after): a record bound by a sign-in on a Node page, its refresh slot plain, leaves no token, no binding and no field in the file', async () => {
+        const REFRESH_CANARY = 'REFRESH-CANARY-2625'
+        const signedIn = cloned(WRITER_SHAPED)
+        signedIn.oauth = { url: URL_CANARY, clientId: 'client-1', tokenUrl: 'https://as.invalid/token', at: 1 }
+        signedIn.secrets = [{ id: 'mcp:signed-in-1:oauth-refresh', name: 'x', key: REFRESH_CANARY, slot: 'oauth-refresh', use: 'oauth-refresh' }]
+        page({ utilityMcpServers: [signedIn] })
+
+        expect(await SaveLocalBackup()).toMatchObject({ status: 'saved' })
+        const written = await decodedDatabase()
+        expect(Object.hasOwn(written, 'utilityMcpServers')).toBe(false)
+        const text = JSON.stringify(written)
+        expect(text).not.toContain(REFRESH_CANARY)
+        expect(text).not.toContain('as.invalid')
+    }, 120_000)
+})
+
 describe('T3b the MCP server leave-out entry and prompt', () => {
     test('reproducer: the entry is last and names a readable record, a newer build\'s record, a nameless entry and nothing else', async () => {
         const nameless = { ...cloned(WRITER_SHAPED_STDIO), name: '' }

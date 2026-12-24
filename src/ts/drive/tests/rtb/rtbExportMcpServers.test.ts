@@ -79,7 +79,17 @@ const encoder = new TextEncoder()
 /** A newer build's record, hand-added (no S1 writer produces `v: 2`). */
 const NEWER_BUILD_RECORD: Obj = { v: 2, id: 'future-1', name: 'From a newer build', future: { deep: [1, 2] } }
 
-const SERVERS: Obj[] = [cloned(WRITER_SHAPED) as unknown as Obj, cloned(WRITER_SHAPED_STDIO) as unknown as Obj, NEWER_BUILD_RECORD]
+/** A server a Node page signed in to: the binding and its plain refresh slot, as the writer leaves them. */
+function signedInRecord(): Obj {
+    const record = cloned(WRITER_SHAPED) as unknown as Obj
+    record.id = 'signed-in-1'
+    record.name = 'Signed in'
+    record.oauth = { url: 'https://as.invalid/mcp', clientId: 'client-1', tokenUrl: 'https://as.invalid/token', at: 1 }
+    record.secrets = [{ id: 'mcp:signed-in-1:oauth-refresh', name: 'x', key: 'REFRESH-CANARY-2625', slot: 'oauth-refresh', use: 'oauth-refresh' }]
+    return record
+}
+
+const SERVERS: Obj[] = [cloned(WRITER_SHAPED) as unknown as Obj, cloned(WRITER_SHAPED_STDIO) as unknown as Obj, NEWER_BUILD_RECORD, signedInRecord()]
 
 let world: RtbWorld
 
@@ -125,6 +135,8 @@ describe('the .rtb export of a profile that holds MCP servers', () => {
         const restored = await commitRestore(request)
         const database = assembleStore(restored.units, restored.manifestKey) as Obj
         expect(database.utilityMcpServers).toEqual(SERVERS)
+        // T9r: the signed-in record's binding and plain refresh slot come back byte-equal.
+        expect((database.utilityMcpServers as Obj[]).find((record) => record.id === 'signed-in-1')).toEqual(signedInRecord())
         expect(database).toEqual(assembleStore(world.store, world.manifestKey))
     })
 })

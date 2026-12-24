@@ -9,7 +9,7 @@ import { isAndroidTransport } from '../../storage/tauriByteTransport'
 import { DBState } from '../../stores.svelte'
 import { defHash } from '../mcp/library/mcpServerHash'
 import {
-    admitServerUrl, oauthBoundShape, readServerList, vaultCarriers,
+    admitServerUrl, readServerList, vaultCarriers,
     type McpServerRecord,
 } from '../mcp/library/mcpServerRecord'
 import { bearerFor } from '../mcp/library/mcpOAuthStore'
@@ -76,8 +76,8 @@ type Prepared = { ok: true, ref: PreparedRef } | { ok: false, notice: ServerNoti
 
 /**
  * How HTTP servers are reached: `native` on the desktop and Android apps, `node` through the page's own server when it offers
- * the library route. On `node` the server alone judges private destinations (`privateProxy`), and an OAuth-bound server is
- * skipped because no bearer or sign-in exists there.
+ * the library route. On `node` the server alone judges private destinations (`privateProxy`); an OAuth-bound server gets
+ * its bearer and refresh through the same route as on `native`.
  */
 type ListingRoute = 'native' | 'node'
 
@@ -263,10 +263,10 @@ function failureNotice(ref: OfferedRef, failure: TransportFailure | null, route:
     if (failure === 'auth-required') {
         if (route === 'node') {
             // A server with its own key was refused for that key, so a sign-in is no remedy; only a server with no key of its
-            // own can be waiting for one, and sign-in works only in the app.
+            // own can be waiting for one.
             return ownKey
                 ? notice(`keyRejected:${ref.id}`, servers.keyRejected(ref.name))
-                : notice(`signInAppOnly:${ref.id}`, servers.signInAppOnly(ref.name))
+                : notice(`needsSignIn:${ref.id}`, servers.needsSignIn(ref.name))
         }
         return notice(`needsSignIn:${ref.id}`, servers.needsSignIn(ref.name))
     }
@@ -589,11 +589,6 @@ async function prepareHttpRef(
         return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
     }
 
-    // An OAuth-bound server needs a bearer and a sign-in, neither of which exists on a Node page: nothing is read or sent.
-    if (route === 'node' && oauthBoundShape(record)) {
-        return skip(notice(`signInAppOnly:${ref.id}`, servers.signInAppOnly(ref.name)))
-    }
-
     // On a Node page the page's own toggle and consent do not apply; the server's `privateProxy` decides.
     const lan = route === 'node' ? privateProxy : (await getAllowPrivate()) || await hasServerLanConsent(ref.id, rawUrl)
     if (gone()) {
@@ -658,6 +653,6 @@ async function prepareHttpRef(
     }
     // The bearer source is built only after the definition recheck, from the live stored address it must still equal at
     // every `current` and `renew`.
-    const bearer = route === 'node' ? null : bearerFor(ref.id, rawUrl)
+    const bearer = bearerFor(ref.id, rawUrl)
     return { ok: true, ref: { ...ref, url: admission.url, origin, slots, bearer, ownKey: slots.length > 0 } }
 }
