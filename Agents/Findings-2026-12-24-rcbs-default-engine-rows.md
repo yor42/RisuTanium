@@ -65,7 +65,7 @@ The DOM holds only part of a long chat, and an errored message renders as the er
 ### Things that look odd and are not regressions
 
 - A `setvar` written in a character description reaches the prompt as literal `{{setvar::seen::}}` text with an empty value, and `getvar` reads `null`. The legacy parser produces the same request.
-- Earlier budget figures for the opt-in engine (compat mode) do not describe the default engine. The default engine's `panpka` mode renders the old trigger text as empty in under 1 ms, so the fixtures use different triggers.
+- Earlier budget figures for the opt-in engine (compat mode) do not describe the default engine. The default engine's `panpka` mode renders the old trigger text as empty, so the fixtures use different triggers.
 
 ## v0.1.4 release rows
 
@@ -78,8 +78,8 @@ Build: debug, aarch64, from `origin/main` at `2dcd07c06`, with boot marks. APK S
 | D4: button in the middle of a first message longer than the screen | **FAIL on `2dcd07c06`, #2897.** The chat jumps to the top; the new page ends up off screen. Also on the classic screen and on an ordinary message, on both screens. |
 | D5: alternate greeting | Pass. |
 | Card state across two chats of one card | Pass: the second chat shows its own page. |
-| Card state across two characters with the same text and scripts | **Leaks** until restart: a never-tapped card shows the other card's page. Stored variables are correct. Lane A traced it to the display cache key, which v0.1.3 and upstream share; it is filed as its own issue and does not stop the release. |
-| Onboarding, full custom layout: Back, chip, fixed footer, banner, floating button, menu entry | Pass. With no background in the card HTML the chat shows through, as upstream does. |
+| Card state across two characters with the same text and scripts | **Leaks** until restart: a never-tapped card shows the other card's page. Stored variables are correct. Lane A traced it to the display cache key, which v0.1.3 and upstream share; it is filed as #2896, and lane A judged that it does not stop the release. |
+| Onboarding, full custom layout: Back, chip, fixed footer, banner, floating button, menu entry | Pass. With no background in the card HTML the chat shows through; whether that is intended was not checked by these rows (lane A ruled it expected). |
 | Onboarding open over a chat (#2869) | Pass: the chat follows each choice and keeps its scroll position. X restores the earlier values and Done keeps them (MC-15980, MC-15985). |
 | Slow-plugin notice (a synthetic plugin that blocks 5 s every 20 s) | Pass. Switch off: no notice in 97 s with the plugin running. Switch on: the notice names the plugin after about 10 s and returns every 80 s, as the 60 s per-plugin cooldown gives. |
 
@@ -93,7 +93,7 @@ Build: debug, aarch64, from `origin/main` at `2dcd07c06`, with boot marks. APK S
 
 ### Grayhall-like card, refusal churn (phone 2, classic screen, ms)
 
-Three samples each. "Frame" is the largest frame gap.
+Three samples each. The open and reopen figures run from the home screen to text (not from the tap); the send figures are tap to reply. "Frame" is the largest frame gap. The legacy opens waited about 8 s on home and the new-engine ones 10 s.
 
 | Row | New engine | Legacy parser |
 |---|---|---|
@@ -111,19 +111,20 @@ Opening it blocks the screen for one frame: 12646, 12187 and 12246 ms (the first
 
 The chat is synthetic and built to be pathological: every message exhausts the budget.
 
-## #2868 regex-script CBS rows (after build only)
+## #2868 regex-script CBS rows
 
-Build: the `2dcd07c06` APK above. Phone 1 (`29f3cde9193f7ece`), Wi-Fi off, mock model server, synthetic data. The rows are the eight in `Agents/stages/2868/STAGE_HANDOFF.md`. The before build (`88f0dfff4`) was **not run**, so none of these figures says whether #2868 made anything faster or slower.
+Build: the `2dcd07c06` APK above. Phone 1 (`29f3cde9193f7ece`), Wi-Fi off, mock model server, synthetic data. The rows are the eight in `Agents/stages/2868/STAGE_HANDOFF.md`. The intended before build (`88f0dfff4`) was **not built**. A shorter comparison afterwards used the `34f043794` APK as the older build (below). The two differ by more than #2868, so a difference does not name the change that caused it.
 
 ### Release problem: legacy parser, very large expansions
 
 With `useLegacyCBS` on, opening the row 6 or row 7 cards runs the renderer out of memory. These inputs are extreme by design: row 6 expands a 1,000,000-character variable 120 times, and row 7 stores 1,300,000 characters that refer to their own variable.
 
-- No message text appeared. The renderer hit `V8 javascript OOM` 53 to 79 s after the tap (heap about 1395 MB), and the app process was then killed and restarted by Android. The out-of-memory line was retained for most, not all, of the deaths.
-- After such a kill the home screen froze and the app died again every 45 to 85 s with no input (seen after a row 6 and a row 7 kill). A force-stop ended the loop only until the next launch. Clearing the app data and importing again recovered.
-- A fresh legacy import with no heavy open stayed responsive on home for 138 s.
+- No message text appeared. The renderer hit `V8 javascript OOM` 53 to 79 s after the tap (heap about 1395 MB), and the app process was then killed and restarted by Android. The out-of-memory line was retained for 8 of about 18 deaths; the others show only the process death, or their lines were not kept (including the first one).
+- The loop: after the first row 6 kill and after one row 7 kill, the app died again about every 40 to 85 s with no input. The home screen was found frozen in the one launch that was probed. The other kills were cleared or force-stopped within seconds, so they were not watched. A force-stop ended the loop only until the next launch. Clearing the app data and importing again recovered.
+- A fresh legacy import with no heavy open did not die or restart on home in 138 s (one launch).
 - The default engine, same content: no kill. The cards show `ERROR: Allocation limit reached` in about 0.5 to 1.3 s.
-- Not known: whether the before build does the same, and why the loop continues from the home screen.
+- **The older build does the same** (`34f043794`, one sample each): the row 6 card was killed 59 s after the tap and died 4 more times with no input; the row 7 card was killed after 75 s and died 2 more times, with the home screen visible between deaths. So this is not new with #2868. The out-of-memory line was retained for every one of these deaths.
+- Not known: why the loop continues from the home screen.
 
 Row 7's send and reopen could not be run on the legacy parser.
 
@@ -164,15 +165,28 @@ Row 7's send and reopen could not be run on the legacy parser.
 | Latin | 1348359, 1183946 | 1261888, 1348454 |
 | Hangul | 1422686, 1424030 | 1684685, 1681456 |
 
+### Older build against newer (phone 1; ms, tap to reply or text / largest frame gap)
+
+| Row | `34f043794` | `2dcd07c06` |
+|---|---|---|
+| First send after import (row 8), default engine | 3241 / 489, 3909 / 553 | 19293 / 16174, 19448 / 15867 |
+| The same, legacy parser | not measured | 18040 / 14918, 18309 / 15199 |
+| `{{lastmessage}}` card open (row 4), default engine | 343 / 178 | 1630, 1675, 1904 / 1114 to 1221 |
+| Hangul 8 Mi-character open (row 5), default engine | 6485 / 5108 | 7328, 6470 / 5955, 5064 |
+
+**The slow first send is new after `34f043794`**, and it is not specific to the engine on the newer build. The row 4 open is also slower, from one older-build sample. Which change did it was not determined.
+
 ## Rows dropped or not run
 
 | Row | Disposition |
 |---|---|
 | No wasm request with the setting off (opt-in engine) | Dropped: the default engine loads the wasm whatever the setting says. |
 | Failure breaker trips after repeated engine errors | Not run: no card text was found that raises a non-budget engine error. Covered by unit tests only (`rapidcbsGuard.test.ts`). |
-| `pnpm dev` chunk load | Dropped: moot for the default engine. |
+| `pnpm dev` chunk load (does the dev server load the wasm and reach ready) | Not run. Left over. |
+| Timing of a mid-render host refusal (optional row) | Not run. |
+| Memory with the failure breaker | Budget errors never count toward the breaker (`rapidcbsGuard.test.ts`), so the 60-error run did not exercise it. |
 | macOS and Linux WebViews | Not run: no such machine. |
-| #2868 before build (`88f0dfff4`), rows 1 to 8 | Not run: a driver service on the PC held about 9.5 GB, so the memory floor for a build was not met. Lane A ruled it droppable. |
+| #2868 before build (`88f0dfff4`), rows 1 to 8 | Not built: a driver service on the PC held about 9.5 GB, so the memory floor for a build was not met. Rows 4, 5 (Hangul), 6, 7 and 8 were compared on `34f043794` instead; rows 1 to 3 were not. |
 | Row 7 send and reopen on the legacy parser | Not possible: the chat never opened. |
 
 ## Tooling on this PC
@@ -198,3 +212,8 @@ Row 7's send and reopen could not be run on the legacy parser.
 ## Kept for a D4 re-run
 
 The D4 fixture (`rel5-engine.bin`) and the probe scripts stay in this session's scratch folder on the PC.
+- On the PC, the engine-default, opt-out and `isWellFormed` observations were read live; the debugging output was not saved.
+- Three legacy samples (row 6) were never tapped because the loop had frozen the home screen, and were replaced. Extra diagnostics were run (home probe, menu tap, process watches, a control launch).
+- In the #2868 rows the "New chat screen (preview)" switch (left at its default) and the engine import's parser setting were not read on the device.
+- One runner made a second file-chooser call with another button after the first failed, instead of stopping; one listing was outside the allowed forms (the app's parent folder); in one slow-plugin attempt, navigation taps opened a chat popup (no setting changed).
+- The loop and its control are single observations on one Note 9.
