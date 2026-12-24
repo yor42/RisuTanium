@@ -1006,6 +1006,20 @@ export function trimPurifiersForTests(){
     return { html: trimHtmlPurifier(), dom: trimDomPurifier(), config: trimPurifyConfig, domConfig: trimPurifyDomConfig }
 }
 
+// The two sanitize calls of `sanitizeTrimmed` read one pair, so a caller with another allowlist reuses the same
+// style-decoding and image-theming path without touching the chat instances.
+interface TrimPurifierPair{
+    html: () => Purifier
+    dom: () => Purifier
+    domConfig: Config & { RETURN_DOM: true }
+}
+
+const chatPurifierPair: TrimPurifierPair = {
+    html: trimHtmlPurifier,
+    dom: trimDomPurifier,
+    domConfig: trimPurifyDomConfig,
+}
+
 /**
  * Sanitizes `data`. With `deferLargeAssetImages` (Android chat bodies that scan for the result) an `<img>` whose `src` is
  * a whole-read asset URL (or an Android Blob inlay image URL registered with its size) of 8 MiB or more keeps that URL in `data-risu-deferred-src` and shows a placeholder source,
@@ -1098,7 +1112,7 @@ function verifyMemoHit(data: string, defer: boolean, stored: string, source: San
     }
 }
 
-function sanitizeTrimmed(data:string, colors: HiddenImageColors | null){
+function sanitizeTrimmed(data:string, colors: HiddenImageColors | null, purifiers: TrimPurifierPair = chatPurifierPair){
 
     if(!data){
         return ''
@@ -1110,7 +1124,7 @@ function sanitizeTrimmed(data:string, colors: HiddenImageColors | null){
     // output and user scripts can author one directly. Only its position in the
     // parsed tree is relied on.
     if(!data.includes('<risu-style') && !colors){
-        return trimHtmlPurifier().sanitize(data)
+        return purifiers.html().sanitize(data)
     }
 
     // Decoded CSS must never be handed back to the HTML sanitizer as <style>
@@ -1122,7 +1136,7 @@ function sanitizeTrimmed(data:string, colors: HiddenImageColors | null){
     // for empty input, which the guard above already excludes.
     // The instance already holds this config and ignores the per-call argument; it is passed only so the
     // overload is typed as returning the DOM.
-    const root = trimDomPurifier().sanitize(data, trimPurifyDomConfig) as HTMLElement | null
+    const root = purifiers.dom().sanitize(data, purifiers.domConfig) as HTMLElement | null
     if(!root){
         return ''
     }
@@ -1149,6 +1163,69 @@ function sanitizeTrimmed(data:string, colors: HiddenImageColors | null){
     }
 
     return root.innerHTML
+}
+
+// Onboarding HTML is the chat config plus exactly the four attributes the onboarding layer reads. They are kept off the
+// chat instances, so a chat body can never carry a variable-writing attribute. Names match the constants of
+// `src/ts/onboarding.ts`.
+const onboardingPurifyConfig = {
+    ...trimPurifyConfig,
+    ADD_ATTR: [
+        ...trimPurifyConfig.ADD_ATTR,
+        'risu-change-var-name',
+        'risu-change-var-value',
+        'risu-change-var-mode',
+        'risu-onboarding-action',
+    ],
+}
+
+const onboardingPurifyDomConfig: Config & { RETURN_DOM: true } = { ...onboardingPurifyConfig, RETURN_DOM: true }
+
+let onboardingHtmlPurifier: Purifier | null = null
+let onboardingDomPurifier: Purifier | null = null
+
+const onboardingPurifierPair: TrimPurifierPair = {
+    html: () => onboardingHtmlPurifier ??= createTrimPurifier(onboardingPurifyConfig),
+    dom: () => onboardingDomPurifier ??= createTrimPurifier(onboardingPurifyDomConfig),
+    domConfig: onboardingPurifyDomConfig,
+}
+
+export function onboardingPurifiersForTests(){
+    return {
+        html: onboardingPurifierPair.html(),
+        dom: onboardingPurifierPair.dom(),
+        config: onboardingPurifyConfig,
+        domConfig: onboardingPurifyDomConfig,
+    }
+}
+
+// No memo and no deferral: the output is the same for every call with the same input and `hideAllImages` state.
+function sanitizeOnboarding(data: string){
+    const hideAll = !!DBState.db?.hideAllImages
+    const colors = hideAll ? (hiddenImageColorsFromProvider() ?? DBState.db?.colorScheme) : null
+    return sanitizeTrimmed(data, colors ?? null, onboardingPurifierPair)
+}
+
+/**
+ * Renders onboarding or floating-button HTML: asset and CBS passes, then the onboarding allowlist. CBS goes through
+ * `risuChatParser`, so the parse engine hook applies. There is no markdown pass and no script pass.
+ */
+export async function parseOnboardingHTML(data: string, char: character){
+    const unavailable = rendererFailure()
+    if(unavailable !== null){
+        throw unavailable
+    }
+    // Started now and awaited only before the style encoding, as ParseMarkdown does.
+    const pendingRenderer = loadedRenderer() === null ? ensureRenderer() : null
+    pendingRenderer?.catch(() => {})
+    data = await parseAdditionalAssets(data ?? '', char, 'normal', { ch: -1 })
+    data = risuChatParser(data, { chara: char })
+    data = await parseInlayAssets(data ?? '')
+    if(pendingRenderer !== null){
+        await pendingRenderer
+    }
+    data = encodeStyle(data)
+    return sanitizeOnboarding(data)
 }
 
 const metaCodes = [

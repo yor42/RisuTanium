@@ -42,6 +42,7 @@
     import { startVisibleChatWatcher } from './ts/process/mcp/serverChatGrants.svelte';
     import { installRunNotices } from './ts/process/utility/schedules/runNotices';
     import { closeHeldRuns, heldRuns } from './ts/process/utility/schedules/heldRunChanges.svelte';
+    import { closeOnboardingModal, onboardingModalStore } from './ts/onboardingModal.svelte';
     import ToastHost from './lib/Nexus/pattern/ToastHost.svelte';
     import './styles/overlay-roles.css';
     import './styles/overlay-pack-base.css';
@@ -151,6 +152,7 @@
     const loadEasyPanel = lazySurface(() => import('./lib/Others/ProTools/EasyPanel.svelte'), () => { easyPanelStore.open = false })
     const loadPopupEditor = lazySurface(() => import('./lib/Others/PopupEditor.svelte'), () => { popUpEditorStore.open = false })
     const loadLoadoutModal = lazySurface(() => import('./lib/Others/LoadoutModal.svelte'), () => { loadoutModalStore.open = false })
+    const loadOnboardingModal = lazySurface(() => import('./lib/Others/OnboardingModal.svelte'), closeOnboardingModal)
     const loadCustomSidebarConfig = lazySurface(() => import('./lib/Others/CustomSidebarConfig.svelte'), () => { customSideBarConfigDialogStore.open = false })
     const loadHeldRunsDialog = lazySurface(() => import('./lib/Utility/ScheduledRunsUndoDialog.svelte'), closeHeldRuns)
     // The dialog is given no trigger: focus returns to the notice's Review button here, once, after the dialog is gone. When the
@@ -458,6 +460,11 @@
     {/if}
     {#if loadoutModalStore.open}
         {#await loadLoadoutModal() then m}
+            <m.default />
+        {:catch}{/await}
+    {/if}
+    {#if onboardingModalStore.open}
+        {#await loadOnboardingModal() then m}
             <m.default />
         {:catch}{/await}
     {/if}

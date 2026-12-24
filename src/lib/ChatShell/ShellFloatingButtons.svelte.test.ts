@@ -10,6 +10,17 @@ vi.mock('../../ts/stores.svelte', () => {
 })
 vi.mock('../../lang', () => ({ language: { chatShellJumpLatest: 'Jump to latest', chatShellNewCount: (count: number) => `${count} new`, chatShellJumpLatestWithNew: (jump: string, n: string) => `${jump}, ${n}`, utility: { sideChatOpen: 'Open side chat' } } }))
 vi.mock('../Others/PluginDefinedIcon.svelte', () => ({ default: () => ({}) }))
+// The onboarding button reads the GUI reload store and the parser; here it is a stand-in that shows the props it got.
+vi.mock('../Others/OnboardingFloatingButton.svelte', () => ({
+    default: (anchor: Comment, props: { onclick: () => void, buttonClass?: string }) => {
+        const button = document.createElement('button')
+        button.setAttribute('data-test', 'onboarding-float')
+        button.className = props.buttonClass ?? ''
+        button.addEventListener('click', () => props.onclick())
+        anchor.before(button)
+        return {}
+    },
+}))
 
 async function render(props: { visible: boolean, count: number, onclick: () => void, iris?: (() => void) | null, onheight?: (px: number) => void }) {
     const { default: ShellFloatingButtons } = await import('./ShellFloatingButtons.svelte')
@@ -167,5 +178,50 @@ describe('T2 the column publishes its measured height', () => {
         expect(onheight).toHaveBeenCalledWith(52)
         await unmount(app)
         expect(onheight).toHaveBeenLastCalledWith(0)
+    })
+})
+
+describe('SH2 the onboarding float in the shell column', () => {
+    const character = { chaId: 'c', name: 'C', type: 'character' as const } as never
+    const config = { enabled: true, mode: 'html' as const, questions: [], html: '<b>x</b>', floatingButton: true }
+
+    beforeEach(async () => {
+        const { additionalFloatingActionButtons } = await import('../../ts/stores.svelte')
+        additionalFloatingActionButtons.length = 0
+    })
+
+    async function renderWith(onboarding: { char: never, config: typeof config } | null, onopenonboarding = vi.fn()) {
+        const { default: ShellFloatingButtons } = await import('./ShellFloatingButtons.svelte')
+        const target = document.createElement('div')
+        const app = mount(ShellFloatingButtons, { target, props: { visible: false, count: 0, onclick: vi.fn(), onboarding, onopenonboarding } })
+        flushSync()
+        return { target, app, onopenonboarding }
+    }
+
+    test('SH2 R: the column exists for the onboarding float alone and a tap opens the onboarding', async () => {
+        const { target, app, onopenonboarding } = await renderWith({ char: character, config })
+        const column = target.querySelector('[data-part="chat-floating-actions"]')
+        expect(column).not.toBeNull()
+        const wrapper = column!.querySelector('[data-part="chat-onboarding-float"]')
+        expect(wrapper).not.toBeNull()
+        wrapper!.querySelector<HTMLButtonElement>('[data-test="onboarding-float"]')!.click()
+        expect(onopenonboarding).toHaveBeenCalledOnce()
+        await unmount(app)
+    })
+
+    test('SH2 G: without the prop there is no column and no float (passes before and after)', async () => {
+        const { target, app } = await renderWith(null)
+        expect(target.querySelector('[data-part="chat-floating-actions"]')).toBeNull()
+        expect(target.querySelector('[data-part="chat-onboarding-float"]')).toBeNull()
+        await unmount(app)
+    })
+
+    test('SH2 R: the float leads the column, ahead of the Iris handle', async () => {
+        const { default: ShellFloatingButtons } = await import('./ShellFloatingButtons.svelte')
+        const target = document.createElement('div')
+        const app = mount(ShellFloatingButtons, { target, props: { visible: false, count: 0, onclick: vi.fn(), iris: vi.fn(), onboarding: { char: character, config }, onopenonboarding: vi.fn() } })
+        flushSync()
+        expect(target.querySelector('[data-part="chat-floating-actions"]')?.firstElementChild?.getAttribute('data-part')).toBe('chat-onboarding-float')
+        await unmount(app)
     })
 })
