@@ -36,12 +36,19 @@ Session `rel014rows`, branch `claude/rel014rows`, MC block 16280 to 16289. Raw e
 - The cut-off reply of row 12 is made last, just before the install. How long the app keeps one was not established.
 - Census: `tools\dump.mjs` copies the saved files, hashes every asset and reads the page databases, all read-only, so before and after are compared by content. Exports are also checked with `synth-bin-verify.mjs`.
 
+## Profiles
+
+- Phone 2, Iris-off profile: MADE (`p2c\result.md`; copy `p2c\state1b`, decoded by the session with 0 missing units). All 1979 fixture images present with equal content hashes, 8 modules, 50 list entries plus 2 in Trash, three Iris histories (two made in the app, the general one written by the run), Iris off, model connection with the synthetic key, streaming on. An open message edit is stored.
+- Seen on 0.1.3 itself after a force-stop: the unsent composer text is gone; the open edit is not shown at once but comes back with "Unsaved edit restored" when the message is edited again. Row 12 is judged against that.
+- Run `p2b` on phone 2 stopped at the import: the session's steps did not say that two questions come before the file chooser, and the runner made a second file-chooser call after the first exit 7 (a breach of the stop rule, no effect on the phone). Run `p2c` started with a new run folder and so a new failure counter. To be disclosed in the findings.
+- The state copier needs the app in front: in the background its page read times out.
+
 ## Running
 
-- `rel014rows-p1b`: import of the base library on phone 1. Next `p1c\steps.md`.
-- `rel014rows-p2b`: the Iris-off profile on phone 2 (`p2b\steps.md`).
+- `rel014rows-p1c`: the main profile on phone 1 (`p1c\steps.md`, `p1c\result.md` grows item by item).
 
 ## Next
 
-1. Judge both profiles, check the exports on the PC.
-2. Stop, message nobody, wait for lane A.
+1. Large vector cache on phone 2 (row 10).
+2. Judge phone 1's profile, check the exports on the PC.
+3. Stop, message nobody, wait for lane A.
