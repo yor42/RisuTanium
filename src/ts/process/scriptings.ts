@@ -28,6 +28,7 @@ import { createRunSubject, type Origin, type RunSubject } from "./chatOrigin";
 import { clearSupaMemoryIfEmpty, withSupaRepoint } from "./memory/supaResume";
 import { clearAltOnFullClear, reattachOrphans } from "./chatTree";
 import { countLuaScripts } from "./luaScriptCount";
+import { selectedChatUsesLua } from "./luaChatHold";
 import { detach } from "./abortRace";
 import { firstMessageOf } from "./firstMessage";
 import { MEASURE } from "./memory/measureFlag";
@@ -197,8 +198,10 @@ let ScriptingModes = new Map<string, ScriptingModeRecord>()
 let luaFactoryPromise: Promise<void> | null = null;
 
 /**
- * How long no Lua call may be in flight before `releaseIdleLua` closes every Lua engine and drops the factory, so
- * the wasm module can be collected. The next Lua call builds a new factory; Lua globals start over as after a reload.
+ * How long no Lua call may be in flight before the idle timer checks whether to release: `onLuaIdleTimer` closes every
+ * Lua engine and drops the factory (`releaseIdleLua`) so the wasm module can be collected, unless the selected chat
+ * uses Lua, which holds the engines. The first tick after a hold only re-arms, so a release lands 5 to 10 minutes after
+ * leaving such a chat. The next Lua call builds a new factory; Lua globals start over as after a reload.
  */
 export const LUA_IDLE_RELEASE_MS = 5 * 60 * 1000
 // Lua calls between the first statement of the Lua path of `runScripted` and its outermost `finally`. A release
@@ -210,6 +213,9 @@ let luaCallsInFlight = 0
 // or chat), and nothing clears it, not an idle release, an eviction or a close; an edited text is a new script.
 const trippedCodes = new Set<string>()
 let luaIdleTimer: ReturnType<typeof setTimeout> | undefined
+// Set when a tick held because the selected chat uses Lua; the next tick that finds no Lua chat then re-arms once
+// (a grace tick) instead of releasing, so a short visit to another chat does not drop the globals. A release clears it.
+let luaIdleHeld = false
 // The `globalThis` accessors the current factory's build added or replaced; each getter retains the module.
 let luaFactoryGlobals: AccessorRecord[] = []
 // Set by the first failed factory build and cleared by the next successful one, so a streak of failures posts one
@@ -1687,14 +1693,35 @@ function noteLuaCallExit() {
     luaCallsInFlight--
     if (luaCallsInFlight === 0 && luaFactory) {
         clearTimeout(luaIdleTimer)
-        luaIdleTimer = setTimeout(releaseIdleLua, LUA_IDLE_RELEASE_MS)
+        luaIdleTimer = setTimeout(onLuaIdleTimer, LUA_IDLE_RELEASE_MS)
     }
+}
+
+// The idle timer's callback; it never throws. While the selected chat uses Lua it holds and re-arms. The first tick
+// without a Lua chat after a hold re-arms once more; any other tick releases. A scan that throws counts as no Lua chat.
+function onLuaIdleTimer() {
+    let usesLua = false
+    try {
+        usesLua = selectedChatUsesLua()
+    } catch {
+        usesLua = false
+    }
+    if (usesLua) {
+        luaIdleHeld = true
+    } else if (luaIdleHeld) {
+        luaIdleHeld = false
+    } else {
+        releaseIdleLua()
+        return
+    }
+    luaIdleTimer = setTimeout(onLuaIdleTimer, LUA_IDLE_RELEASE_MS)
 }
 
 /**
  * Closes every Lua engine state, drops the factory and removes the `globalThis` accessors its build added, in one
  * synchronous step, and only while no Lua call is in flight. A call that starts afterwards finds no factory and builds
- * a new one. It never touches `luaFactoryPromise`, so a build in progress stays single-flight.
+ * a new one. It never touches `luaFactoryPromise`, so a build in progress stays single-flight. It is unconditional:
+ * it does not consult the selected chat, which only `onLuaIdleTimer` does.
  */
 function releaseIdleLua(): { released: boolean, closed: number } {
     if (luaCallsInFlight > 0 || !luaFactory) {
@@ -1713,6 +1740,7 @@ function releaseIdleLua(): { released: boolean, closed: number } {
     luaFactoryGlobals = []
     clearTimeout(luaIdleTimer)
     luaIdleTimer = undefined
+    luaIdleHeld = false
     return { released: true, closed }
 }
 
@@ -1758,8 +1786,8 @@ function getOrCreateModeRecord(mode: string): ScriptingModeRecord {
  * linear memory the factory's module owns (`null` before the factory exists or after a release); it is the module's own
  * high water, not process memory. `release` is the idle release (`releaseIdleLua`) run now: it closes every engine state,
  * drops the factory and its `globalThis` accessors so the module can be collected, and declines while a Lua call is in
- * flight; the next Lua run builds a new factory. `moduleRef` is a WeakRef to the current factory's module (`null` without
- * a factory), for checking that a release made it collectable.
+ * flight, whichever chat is open; the next Lua run builds a new factory. `moduleRef` is a WeakRef to the current
+ * factory's module (`null` without a factory), for checking that a release made it collectable.
  * A measurement build only: the call sits under `MEASURE`
  * and a normal build folds it away.
  */
