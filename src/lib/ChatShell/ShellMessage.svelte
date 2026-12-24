@@ -35,9 +35,10 @@
         'chat-swipe-peek', 'chat-swipe-peek-chip', 'chat-swipe-peek-text', 'chat-swipe-meter', 'chat-swipe-arm', 'chat-swipe-commit-mark', 'chat-long-press-ring',
         'chat-status-row', 'chat-message-delete-pending', 'chat-message-render-failed', 'chat-message-interrupted', 'chat-message-truncated', 'chat-message-memory-limit', 'chat-message-divider',
     ])
-    // Inside an allowed part these keep their own touch behaviour (taps, text entry, media controls, sliders, the pager and the end control).
+    // Inside an allowed part these keep their own touch behaviour (taps, card buttons of any element, text entry, media controls, sliders, the pager and the end control).
     const DOUBLE_TAP_MS = 350
-    const SWIPE_INTERACTIVE = 'a, button, input, textarea, select, summary, label, [contenteditable], audio[controls], video[controls], [role="button"], [role="link"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="slider"], [role="scrollbar"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="option"], [role="combobox"], [role="textbox"], [role="spinbutton"], [data-part="chat-message-alts"], [data-part="chat-message-end"]'
+    const CARD_BUTTON = '[risu-btn], [risu-trigger]'
+    const SWIPE_INTERACTIVE = CARD_BUTTON + ', a, button, input, textarea, select, summary, label, [contenteditable], audio[controls], video[controls], [role="button"], [role="link"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="slider"], [role="scrollbar"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="option"], [role="combobox"], [role="textbox"], [role="spinbutton"], [data-part="chat-message-alts"], [data-part="chat-message-end"]'
     // The control inside the row that has focus, as a selector the successor row can resolve; null when the row itself or nothing in it has focus.
     function focusedControl(row: HTMLElement): string | null {
         const active = document.activeElement
@@ -364,6 +365,14 @@
         const request: ActionRequest = { index: idx, opener, anchor: point, available: () => sheetActions, disabled: () => unavailable, generating: () => streaming, run: (id) => { void act(id) } }
         hostedRequest = request
         onOpenActions?.(request)
+    }
+    // A touch or pen hold on a card button belongs to the card, so the context menu it raises opens no sheet; a mouse or keyboard context menu still does.
+    function onContextMenu(event: MouseEvent & { currentTarget: HTMLElement }): void {
+        if (codeBlockOf(event.target) !== null) return
+        const held = 'pointerType' in event && (event.pointerType === 'touch' || event.pointerType === 'pen')
+        const cardButton = event.target instanceof Element ? event.target.closest(CARD_BUTTON) : null
+        if (held && cardButton !== null && article?.contains(cardButton)) { event.preventDefault(); return }
+        if (!window.getSelection()?.toString() || event.shiftKey) { event.preventDefault(); openActions(event.currentTarget, { x: event.clientX, y: event.clientY }) }
     }
     // The row's own status line: a copy outcome stays visible for a while and only clears the text it was started for.
     function setStatusMessage(text: string, timeout: number): void {
@@ -848,7 +857,7 @@
 
 <!-- The article keeps the transcript semantics and is a tab stop and the focus target of message navigation, so its key and context-menu events and the captured clicks and submits of rich message content must reach it; the swipe gesture listens here too, so it starts on the message's own parts (SWIPE_START_PARTS) except on an interactive descendant, and the body moves. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
-<article class="risu-chat" class:user={message.role === 'user'} data-part="chat-message" data-role={message.role} data-run={firstMessage ? 'single' : run} data-meta={namesHidden ? 'hidden' : 'shown'} data-streaming={streaming ? '' : undefined} data-top-row={idx <= 0 ? '' : undefined} data-hold-select={holdNoSelect ? 'none' : undefined} data-hidden={disabled ? '' : undefined} data-bookmarked={isBookmarked ? '' : undefined} data-chat-index={idx} data-chat-id={chatId ?? ''} aria-labelledby={labelId} tabindex="0" bind:this={article} style:touch-action="pan-y" onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={onPointerUp} onpointercancel={onPointerCancel} onclickcapture={(event) => handleButtonTriggerWithin(event, liveIndex)} onsubmitcapture={(event) => handleFormTriggerWithin(event, liveIndex)} onkeydown={onMessageKey} oncontextmenu={(event) => { if (codeBlockOf(event.target) !== null) return; if (!window.getSelection()?.toString() || event.shiftKey) { event.preventDefault(); openActions(event.currentTarget, { x: event.clientX, y: event.clientY }) } }}>
+<article class="risu-chat" class:user={message.role === 'user'} data-part="chat-message" data-role={message.role} data-run={firstMessage ? 'single' : run} data-meta={namesHidden ? 'hidden' : 'shown'} data-streaming={streaming ? '' : undefined} data-top-row={idx <= 0 ? '' : undefined} data-hold-select={holdNoSelect ? 'none' : undefined} data-hidden={disabled ? '' : undefined} data-bookmarked={isBookmarked ? '' : undefined} data-chat-index={idx} data-chat-id={chatId ?? ''} aria-labelledby={labelId} tabindex="0" bind:this={article} style:touch-action="pan-y" onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={onPointerUp} onpointercancel={onPointerCancel} onclickcapture={(event) => handleButtonTriggerWithin(event, liveIndex)} onsubmitcapture={(event) => handleFormTriggerWithin(event, liveIndex)} onkeydown={onMessageKey} oncontextmenu={onContextMenu}>
     {#if disabled === true}<div data-part="chat-message-divider" data-kind="disabled"></div>{/if}
     <div data-part="chat-message-name-row">
         <div data-part="chat-message-meta">

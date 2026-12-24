@@ -1389,6 +1389,68 @@ describe('MC-1571 the swipe starts anywhere on the message except on interactive
         vi.advanceTimersByTime(2000)
         expect(onOpenActions).toHaveBeenCalledTimes(1)
     })
+    // REGRESSION REPRODUCER (#2887): a card button is any element that carries one of the attributes, so holding it or pulling on it belongs to the card, as on a real button.
+    test.each(['risu-btn', 'risu-trigger'])('a hold or a pull on a plain element with %s opens no actions and drags nothing', (attribute) => {
+        vi.useFakeTimers()
+        const onOpenActions = vi.fn()
+        show({ index: 2, count: 3, onOpenActions })
+        const button = inBody(withAttributes(document.createElement('div'), { [attribute]: 'go' }))
+        const label = document.createElement('span')
+        button.append(label)
+        pointer('pointerdown', 400, 0, label)
+        vi.advanceTimersByTime(600)
+        expect(onOpenActions).not.toHaveBeenCalled()
+        pointer('pointerup', 400, 600, label)
+        pullFrom(label)
+        expect(dragged()).toBe(0)
+        pointer('pointerup', 520, 800, label)
+        vi.advanceTimersByTime(260)
+        expect(stepSibling).not.toHaveBeenCalled()
+    })
+    // Chromium raises `contextmenu` for a held finger as a pointer event that names the pointer.
+    function contextMenu(on: Element, pointerType: string): MouseEvent {
+        const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+        Object.defineProperty(event, 'pointerType', { value: pointerType })
+        on.dispatchEvent(event)
+        flushSync()
+        return event
+    }
+    function cardButton(attribute: string): HTMLElement {
+        const button = inBody(withAttributes(document.createElement('div'), { [attribute]: 'go' }))
+        const label = document.createElement('span')
+        button.append(label)
+        return label
+    }
+    // REGRESSION REPRODUCER (#2887): the context menu a held finger raises on a card button opens no sheet.
+    test.each(['risu-btn', 'risu-trigger'])('the context menu of a touch hold on an element with %s opens no actions and is prevented', (attribute) => {
+        vi.useFakeTimers()
+        const onOpenActions = vi.fn()
+        show({ index: 2, count: 3, onOpenActions })
+        const label = cardButton(attribute)
+        pointer('pointerdown', 400, 0, label)
+        const event = contextMenu(label, 'touch')
+        expect(onOpenActions).not.toHaveBeenCalled()
+        expect(event.defaultPrevented).toBe(true)
+    })
+    // COMPATIBILITY GUARD (#2887): a mouse context menu on a card button still opens the sheet.
+    test.each(['risu-btn', 'risu-trigger'])('a mouse context menu on an element with %s opens the actions once', (attribute) => {
+        const onOpenActions = vi.fn()
+        show({ index: 2, count: 3, onOpenActions })
+        contextMenu(cardButton(attribute), 'mouse')
+        expect(onOpenActions).toHaveBeenCalledTimes(1)
+    })
+    // COMPATIBILITY GUARD (#2887): a touch context menu on ordinary text still opens the sheet.
+    test('a touch context menu on ordinary body text opens the actions once', () => {
+        vi.useFakeTimers()
+        const onOpenActions = vi.fn()
+        show({ index: 2, count: 3, onOpenActions })
+        const text = inBody(document.createElement('p'))
+        pointer('pointerdown', 400, 0, text)
+        pointer('pointercancel', 400, 500, text)
+        contextMenu(text, 'touch')
+        vi.advanceTimersByTime(1000)
+        expect(onOpenActions).toHaveBeenCalledTimes(1)
+    })
     // COMPATIBILITY GUARD (G-BA-LINK): passes before and after.
     test('a tap on a link starts no drag and no long press, and the click is not prevented', () => {
         vi.useFakeTimers()

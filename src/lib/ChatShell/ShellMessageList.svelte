@@ -89,6 +89,9 @@
     let rebuildEpoch = $state(chatSurface.rebuildEpoch)
     let guiPointer = $state(0)
     let rowPointers = $state<Record<number, number>>({})
+    // What a row parses again for; the first message's index is -1. A GUI bump clears the row entries in the same step, so a plain sum could come out unchanged
+    // (one row reload, then a bump) and the redraw would be lost: an entry therefore weighs less than one whole GUI step.
+    function rowRevision(idx: number): number { return guiPointer + (rowPointers[idx] ?? 0) / 1024 }
     let previousLength = 0
     let previousRoom: string | null = null
     // Where the reader was at the latest hide; the return that follows consumes it.
@@ -949,7 +952,7 @@
                         interrupted={row.message.interrupted === true && !isActiveStreamReply(row.message.chatId) && !isNativeReplyRunning(row.message.chatId)}
                         replyRunning={row.message.interrupted === true && !isActiveStreamReply(row.message.chatId) && isNativeReplyRunning(row.message.chatId)}
                         deferAutoTranslate={chat?.isStreaming === true && row.idx === messages.length - 1 && isActiveStreamReply(row.message.chatId) && DBState.db.autoTranslate === true}
-                        guiRevision={guiPointer + (rowPointers[row.idx] ?? 0)} stepRow={runStep} {onBranch} {getTreeView} {getBusy} {onReroll} {unReroll} {onOpenActions} {onCloseActions} {onOpenCustomize} onOverlay={(open) => setOverlay(row.key, open)} />
+                        guiRevision={rowRevision(row.idx)} stepRow={runStep} {onBranch} {getTreeView} {getBusy} {onReroll} {unReroll} {onOpenActions} {onCloseActions} {onOpenCustomize} onOverlay={(open) => setOverlay(row.key, open)} />
                     {#snippet failed(_error, reset)}
                         <div data-part="chat-message-failed" role="note">{row.message.data}<p>{language.messageRenderFailed}</p><button onclick={reset}>{language.messageRenderRetry}</button></div>
                     {/snippet}
@@ -960,7 +963,7 @@
         {#if chat && win.firstMounted && character.type === 'character'}
             <div data-part="chat-first-message" class:search-hit={searchHit !== null && searchHit.message === null}>
                 <svelte:boundary onerror={(error) => recordCaughtError('chat.message', error)}>
-                    <ShellMessage idx={-1} message={{ role: 'char', data: firstMessageOf(character, chat) }} name={character.name} img={character.image} character={createSimpleCharacter(character)} firstMessage getTreeView={firstMessageTreeView} neighbourText={(index) => chat ? firstMessageOf(character, { fmIndex: index - 2 }) : null} onReroll={() => stepFirstMessage(1)} unReroll={() => stepFirstMessage(-1)} stepRow={runStep} {onOpenActions} {onCloseActions} {onOpenCustomize} />
+                    <ShellMessage idx={-1} message={{ role: 'char', data: firstMessageOf(character, chat) }} name={character.name} img={character.image} character={createSimpleCharacter(character)} firstMessage guiRevision={rowRevision(-1)} getTreeView={firstMessageTreeView} neighbourText={(index) => chat ? firstMessageOf(character, { fmIndex: index - 2 }) : null} onReroll={() => stepFirstMessage(1)} unReroll={() => stepFirstMessage(-1)} stepRow={runStep} {onOpenActions} {onCloseActions} {onOpenCustomize} />
                     {#snippet failed(_error, reset)}<div role="note">{language.messageRenderFailed}<button onclick={reset}>{language.messageRenderRetry}</button></div>{/snippet}
                 </svelte:boundary>
                 {#if searchHit !== null && searchHit.message === null}<p class="search-hit-note" role="note">{searchHitNote}</p>{/if}
