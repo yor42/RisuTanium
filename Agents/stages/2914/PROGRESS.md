@@ -60,12 +60,15 @@ Session `rel014rows`, branch `claude/rel014rows`, MC block 16280 to 16289. Raw e
 
 The `.bin` warning named what it leaves out before it started (text in `p1d\result.md`). The password file was saved with the suffix after the extension (`.rtb (1)`): the name comes from the phone's save screen because the plain name was taken. Row 15 will show whether the app accepts it.
 
-## State at the end of stage 1
+## Stage 2 (started 2026-12-25 08:38 KST, after lane A's message)
 
-No run is open. Both phones hold published 0.1.3 with data, app force-stopped, Wi-Fi off, leases held.
+| Row | State | Evidence |
+|---|---|---|
+| 1 | PASS | draft APK 338130485 bytes, sha256 `e9b2525c64fa386a97d516ba638140db830087d71b7b05c26e703c6dc01e0a5f` (recomputed, equal to the draft's digest on GitHub); same package and signer certificate `c8619986...ecb2e0` as 0.1.3 (`apksigner`); versionCode 1003 to 1004, versionName 0.1.4 |
+| 2 | done in stage 1 | above |
+| 3, 4, 9 | running on phone 1 | `q1\a\steps.md`, `q1\a\result.md` |
+| 12, 8, 10 (large cache) | running on phone 2 | `q2\a\steps.md`, `q2\a\result.md` |
 
-## Next
+Order: rows 14 and 15 replace the whole profile, so they run on phone 2 (with phone 1's exports) after rows 12, 8 and 10 there, and phone 1 keeps its profile for rows 5, 6, 10, 11, 13 and 16. Row 17 goes with a later install on phone 2, because row 12 needs the first one undisturbed. Common rules for the stage 2 runs: `s2-rules.md`. Mocks on 6271 and 6311 and the lease heartbeat are background tasks of the session (2 hours at most, then restart).
 
-1. Wait for lane A's message that the private v0.1.4 draft exists and passed its own checks. Message nobody before that.
-2. Keep the heartbeat running (restart `lease\renew.mjs` when it ends).
-3. When the message comes: start the mock servers from the session, make the cut-off reply of row 12 on phone 2, take a fresh state copy on both phones, then install.
+A successor must not run the reset helper's `end` before the ticket is finished (it runs `pm clear`).
