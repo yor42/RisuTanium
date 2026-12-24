@@ -2,6 +2,8 @@
     import { onMount } from 'svelte'
     import { language } from 'src/lang'
     import { nodeWorkspaceAvailable, readFileChangesGrant, readWorkspaces, setFileChangesGrant, setSwitch } from 'src/ts/process/utility/nodeWorkspace/nodeWorkspace'
+    import ManagerAssistantWorkspaceFiles from './ManagerAssistantWorkspaceFiles.svelte'
+    import ManagerAssistantWorkspaceUndo from './ManagerAssistantWorkspaceUndo.svelte'
 
     interface Props {
         id: string
@@ -125,6 +127,10 @@
             </span>
         </button>
         <p class="text-sm text-textcolor2" data-testid="manager-node-file-changes-help" data-part="manager-node-file-changes-help">{language.utility.manager.nodeFileChangesHelp}</p>
+        {#if on}
+            <ManagerAssistantWorkspaceFiles {id} disabled={off} />
+            <ManagerAssistantWorkspaceUndo {id} disabled={off} />
+        {/if}
         {#if readFailed}
             <p class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="manager-node-workspace-read-failed" data-part="manager-alert">{language.utility.manager.nodeWorkspaceReadFailed}</p>
         {/if}

@@ -14,6 +14,10 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     return { DBState: state, selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
 })
 
+// The files panel has its own tests; here it would add its own requests to the exact request lists below.
+vi.mock('../ManagerAssistantWorkspaceFiles.svelte', () => ({ default: function ManagerAssistantWorkspaceFilesStub() { } }))
+vi.mock('../ManagerAssistantWorkspaceUndo.svelte', () => ({ default: function ManagerAssistantWorkspaceUndoStub() { } }))
+
 import { language } from 'src/lang'
 import { setNodeCapsSourceForTests } from 'src/ts/storage/nodeStorage'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
