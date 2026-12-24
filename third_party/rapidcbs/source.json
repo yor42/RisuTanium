@@ -1,0 +1,7 @@
+{
+    "version": "0.3.2",
+    "commit": "c366d2839b00ada0d413c44c108cab45a274e377",
+    "commitObject": "tree 7add834b096c87271dc08e9e0732ce0a9cbcd2d6\nparent 8e39bfddd92588f4daa89e9012075f6045663735\nauthor panpka <dev@panpka.xyz> 1798013242 +0900\ncommitter panpka <dev@panpka.xyz> 1798013518 +0900\n\nchore: release v0.3.2\n",
+    "sha256": "6b036946d01dd6afa26fc70ea4ae445928bbd9b793ccf77c88c09b2d3e4011d5",
+    "length": 912811
+}

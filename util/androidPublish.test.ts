@@ -7,7 +7,8 @@
  *
  * T1 release-check rows, T2 latest-android.json bytes, T3 the APK URL, T4 the publish order, T5 the draft choice,
  * T6 the re-run rule, T7 the file rules, T8 the upload answers, T9 release and upload address checks, T10 log hygiene,
- * T11 the source has no write verb besides POST, T12 attach-locks (#814).
+ * T11 the source has no write verb besides POST, T12 attach-locks (#814), P1..P7 the RapidCBS source archive: the
+ * release-check refusal, readSource and attach-source.
  */
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -16,8 +17,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
 import { parseAndroidRelease } from '../src/ts/android/appUpdateRelease'
-import { androidAssetNames, apkUrl, buildLatestJson, deleteCommands, githubApi, isAndroidAsset, main, selectDraft, tagReleases } from './androidPublish.mjs'
-import { releaseVersion } from './androidRelease.mjs'
+import { androidAssetNames, apkUrl, buildLatestJson, deleteCommands, githubApi, isAndroidAsset, main, readSource, selectDraft, tagReleases } from './androidPublish.mjs'
+import { Refusal, releaseVersion } from './androidRelease.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
@@ -146,9 +147,11 @@ const baseEnv = (over: Record<string, string | undefined> = {}): Record<string, 
 })
 const readConf = (version = VERSION) => () => ({ confText: JSON.stringify({ version }), contractText })
 
-async function run(argv: string[], env: Record<string, string | undefined>, fake: Fake, version = VERSION) {
+type Source = () => { name: string; bytes: Buffer }
+
+async function run(argv: string[], env: Record<string, string | undefined>, fake: Fake, version = VERSION, source?: Source) {
   const lines: string[] = []
-  const code = await main(argv, env as NodeJS.ProcessEnv, line => lines.push(line), { api: fake.api, readConf: readConf(version) })
+  const code = await main(argv, env as NodeJS.ProcessEnv, line => lines.push(line), { api: fake.api, readConf: readConf(version), readSource: source })
   return { code, lines, text: lines.join('\n') }
 }
 const check = (env: Record<string, string | undefined>, fake: Fake, version?: string) => run(['check'], env, fake, version)
@@ -394,10 +397,13 @@ describe('T4: publish order and content', () => {
       expect(fake.calls).toHaveLength(0)
     }
   })
-  test('the CLI takes exactly check or publish', async () => {
+  test('the CLI takes exactly its four commands', async () => {
     const fake = new Fake([])
-    for (const argv of [[], ['other'], ['check', 'extra'], ['delete']]) expect((await run(argv, baseEnv(), fake)).code).toBe(2)
+    for (const argv of [[], ['other'], ['check', 'extra'], ['delete'], ['attach-source', 'extra'], ['toString']]) expect((await run(argv, baseEnv(), fake)).code).toBe(2)
     expect(fake.calls).toHaveLength(0)
+    for (const command of ['check', 'publish', 'attach-locks', 'attach-source']) {
+      expect((await run([command], baseEnv(), new Fake([]))).code, command).not.toBe(2)
+    }
   })
 })
 
@@ -768,5 +774,202 @@ describe('T12: attach-locks attaches the resolved Cargo.lock files to this commi
     expect(r.text).not.toContain('NOTES-MARKER')
     const bad = await attach(lockEnv(makeLocks(NAMES.slice(1), () => MARKER)), new Fake([release(5)]))
     expect(bad.text).not.toContain('NOTES-MARKER')
+  })
+})
+
+// ---------------------------------------------------------------- the RapidCBS source archive
+const ZIP_NAME = 'rapidcbs-9.9.9-source.zip'
+const ZIP_BYTES = Buffer.from('synthetic archive bytes 0123456789')
+const fixedSource: Source = () => ({ name: ZIP_NAME, bytes: ZIP_BYTES })
+const attachSource = (env: Record<string, string | undefined>, fake: Fake, version = VERSION) => run(['attach-source'], env, fake, version, fixedSource)
+/** A held asset as the REST API lists a finished upload of the same file. */
+const identical = (id: number, over: Partial<FakeAsset> = {}) => asset(id, ZIP_NAME, { size: ZIP_BYTES.length, digest: `sha256:${sha256(ZIP_BYTES)}`, ...over })
+
+describe('P1: release-check refuses a run without a valid source archive', () => {
+  const refusing: Source = () => {
+    throw new Refusal('::error::fixed source refusal')
+  }
+  // Regression reproducer: the pre-fix check never looks for the archive.
+  test.each(['true', 'false'])('includeAndroid %s: exit 1, the fixed line, no API call', async mode => {
+    const fake = new Fake([])
+    const r = await run(['check'], baseEnv({ INCLUDE_ANDROID: mode }), fake, VERSION, refusing)
+    expect(r.code, r.text).toBe(1)
+    expect(r.lines).toEqual(['::error::fixed source refusal'])
+    expect(fake.calls).toHaveLength(0)
+  })
+  test('the source refusal is reported together with the other preflight errors', async () => {
+    const r = await run(['check'], baseEnv({ GITHUB_REF: 'refs/heads/feature' }), new Fake([]), VERSION, refusing)
+    expect(r.lines).toHaveLength(2)
+    expect(r.lines).toContain('::error::fixed source refusal')
+  })
+})
+
+describe('P2: readSource', () => {
+  interface RootOptions {
+    pin?: string | Record<string, unknown>
+    dependency?: string
+    file?: Buffer | 'folder' | null
+  }
+  const makeRoot = ({ pin, dependency = '9.9.9', file = ZIP_BYTES }: RootOptions = {}) => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'risu2862-src-'))
+    scratch.push(dir)
+    const folder = path.join(dir, 'third_party', 'rapidcbs')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { '@panpka/rapidcbs': dependency } }))
+    const good = { version: '9.9.9', sha256: sha256(ZIP_BYTES), length: ZIP_BYTES.length }
+    writeFileSync(path.join(folder, 'source.json'), typeof pin === 'string' ? pin : JSON.stringify({ ...good, ...pin }))
+    if (file === 'folder') mkdirSync(path.join(folder, ZIP_NAME))
+    else if (file) writeFileSync(path.join(folder, ZIP_NAME), file)
+    return dir
+  }
+  const refusal = (root: string): string => {
+    try {
+      readSource(root)
+    } catch (error) {
+      if (error instanceof Refusal) return error.line
+      throw error
+    }
+    return 'accepted'
+  }
+  test('a matching pin, package.json and file give the name and bytes', () => {
+    const found = readSource(makeRoot())
+    expect(found.name).toBe(ZIP_NAME)
+    expect(found.bytes.equals(ZIP_BYTES)).toBe(true)
+  })
+  test('a missing or malformed pin', () => {
+    const missing = makeRoot()
+    rmSync(path.join(missing, 'third_party', 'rapidcbs', 'source.json'))
+    for (const root of [
+      missing,
+      makeRoot({ pin: 'not json' }),
+      makeRoot({ pin: 'null' }),
+      makeRoot({ pin: { version: '../9.9.9' } }),
+      makeRoot({ pin: { sha256: 'abc' } }),
+      makeRoot({ pin: { length: '34' } }),
+    ]) {
+      expect(refusal(root)).toContain('source.json is missing or malformed')
+    }
+  })
+  test('a version that differs from package.json', () => {
+    expect(refusal(makeRoot({ dependency: '9.9.8' }))).toContain('is not for the @panpka/rapidcbs version in package.json')
+    expect(refusal(makeRoot({ dependency: '^9.9.9' }))).toContain('is not for the @panpka/rapidcbs version in package.json')
+  })
+  test('a missing file, or a folder in its place', () => {
+    expect(refusal(makeRoot({ file: null }))).toContain('is missing or is not a regular file')
+    expect(refusal(makeRoot({ file: 'folder' }))).toContain('is missing or is not a regular file')
+  })
+  test('one flipped byte, or a wrong length', () => {
+    const flipped = Buffer.from(ZIP_BYTES)
+    flipped[0] ^= 0x01
+    expect(refusal(makeRoot({ file: flipped }))).toContain('is not the file that source.json pins')
+    expect(refusal(makeRoot({ pin: { length: ZIP_BYTES.length + 1 } }))).toContain('is not the file that source.json pins')
+  })
+  test('a link is refused', ctx => {
+    const root = makeRoot({ file: null })
+    const target = path.join(root, 'target.zip')
+    writeFileSync(target, ZIP_BYTES)
+    try {
+      symlinkSync(target, path.join(root, 'third_party', 'rapidcbs', ZIP_NAME))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EPERM' && !process.env.CI) {
+        ctx.skip()
+        return
+      }
+      throw error
+    }
+    expect(refusal(root)).toContain('is missing or is not a regular file')
+  })
+})
+
+describe('P3: the default readSource accepts the committed files', () => {
+  test('name, length and hash of third_party/rapidcbs', () => {
+    const pinned = JSON.parse(readFileSync(path.join(root, 'third_party', 'rapidcbs', 'source.json'), 'utf8'))
+    const found = readSource()
+    expect(found.name).toBe(`rapidcbs-${pinned.version}-source.zip`)
+    expect(found.bytes.length).toBe(pinned.length)
+    expect(sha256(found.bytes)).toBe(pinned.sha256)
+  })
+  test('attach-source without an injected source uploads that file', async () => {
+    const fake = new Fake([release(5)])
+    const r = await run(['attach-source'], baseEnv(), fake)
+    expect(r.code, r.text).toBe(0)
+    expect(fake.uploads[0].body?.equals(readSource().bytes)).toBe(true)
+  })
+})
+
+describe('P4: attach-source uploads the archive once', () => {
+  test.each(['true', 'false'])('includeAndroid %s: the draft rules, one upload, a second look at the draft', async mode => {
+    const fake = new Fake([release(5, { assets: [asset(77, 'latest.json')] }), release(1, { tag_name: 'v0.1.0', draft: false })])
+    const r = await attachSource(baseEnv({ INCLUDE_ANDROID: mode }), fake)
+    expect(r.code, r.text).toBe(0)
+    expect(fake.kinds()).toEqual(['list', 'list', 'get', 'assets', 'assets', `upload:${ZIP_NAME}`, 'get'])
+    expect(fake.uploads[0].url).toBe(`https://uploads.github.com/repos/${REPO}/releases/5/assets?name=${ZIP_NAME}`)
+    expect(fake.uploads[0].contentType).toBe('application/zip')
+    expect(fake.uploads[0].body?.equals(ZIP_BYTES)).toBe(true)
+    expect(r.lines).toEqual([`attach-source: attached ${ZIP_NAME} (asset id 9000, ${ZIP_BYTES.length} bytes) to draft release id 5 of v${VERSION}.`])
+  })
+})
+
+describe('P5: a draft that already holds the identical file passes without an upload', () => {
+  test.each([
+    ['on the first page', [identical(9100)]],
+    ['on a later page', [...fillerAssets(40), identical(9100)]],
+  ])('%s', async (_label, assets) => {
+    const fake = new Fake([release(5, { assets })])
+    const r = await attachSource(baseEnv(), fake)
+    expect(r.code, r.text).toBe(0)
+    expect(fake.uploads).toHaveLength(0)
+    expect(r.lines).toEqual([`attach-source: draft release id 5 of v${VERSION} already holds the identical ${ZIP_NAME} (asset id 9100); nothing to upload.`])
+  })
+})
+
+describe('P6: any other file under the name is refused', () => {
+  test.each([
+    ['another digest', { digest: `sha256:${'0'.repeat(64)}` }],
+    ['no digest', { digest: null }],
+    ['another size', { size: ZIP_BYTES.length + 1 }],
+    ['an unfinished upload', { state: 'starter' }],
+  ])('%s: exit 1, the delete command, no upload', async (_label, over) => {
+    const fake = new Fake([release(5, { assets: [identical(9100, over)] })])
+    const r = await attachSource(baseEnv(), fake)
+    expect(r.code, r.text).toBe(1)
+    expect(r.lines.slice(1)).toEqual([deleteLine(9100)])
+    expect(fake.uploads).toHaveLength(0)
+  })
+})
+
+describe('P7: attach-source keeps the draft rules', () => {
+  test('a race, no draft, a published tag, another commit: no upload', async () => {
+    for (const releases of [[release(5), release(6)], [release(1, { tag_name: 'v0.1.0' })], [release(5), release(9, { draft: false })], [release(6, { target_commitish: OTHER })]]) {
+      const fake = new Fake(releases)
+      expect((await attachSource(baseEnv(), fake)).code).toBe(1)
+      expect(fake.uploads).toHaveLength(0)
+    }
+  })
+  test('a draft that differs when it is fetched is refused with no upload', async () => {
+    for (const change of [{ draft: false }, { target_commitish: OTHER }, { upload_url: uploadUrl(6) }]) {
+      const fake = new Fake([release(5)])
+      fake.getReply = (_id, _count, current) => ({ ...current, ...change })
+      const r = await attachSource(baseEnv(), fake)
+      expect(r.code, JSON.stringify(change)).toBe(1)
+      expect(fake.uploads, JSON.stringify(change)).toHaveLength(0)
+    }
+  })
+  test('a draft that changed during the upload, and an unconfirmed upload, fail', async () => {
+    const moved = new Fake([release(5)])
+    moved.getReply = (_id, count, current) => (count >= 2 ? { ...current, draft: false } : current)
+    const r = await attachSource(baseEnv(), moved)
+    expect(r.code).toBe(1)
+    expect(r.text).toContain('attach-source: the draft changed during the upload')
+    const unconfirmed = new Fake([release(5)])
+    unconfirmed.uploadReply = () => ({ status: 500, body: null })
+    expect((await attachSource(baseEnv(), unconfirmed)).code).toBe(1)
+  })
+  test('another repository, a malformed commit or an unusable version is refused before any API call', async () => {
+    for (const [env, version] of [[baseEnv({ GITHUB_REPOSITORY: 'someone/RisuTanium' }), VERSION], [baseEnv({ GITHUB_SHA: 'xyz' }), VERSION], [baseEnv(), 'v 1']] as const) {
+      const fake = new Fake([release(5)])
+      expect((await attachSource(env, fake, version)).code).toBe(1)
+      expect(fake.calls).toHaveLength(0)
+    }
   })
 })

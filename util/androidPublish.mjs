@@ -3,6 +3,7 @@
 //   node util/androidPublish.mjs check      before any build: refuses a run that would collide with a release
 //   node util/androidPublish.mjs publish    attaches the signed APK and latest-android.json to this commit's draft
 //   node util/androidPublish.mjs attach-locks   attaches the resolved Cargo.lock of every build to this commit's draft
+//   node util/androidPublish.mjs attach-source  attaches the committed RapidCBS source archive to this commit's draft
 //
 // Importing this file has no effect. Every message printed is a fixed text plus values this script computed (the tag,
 // numeric release and asset ids, the repository constant): never release notes, a draft's name or body, or any other
@@ -18,6 +19,7 @@ import { Refusal, releaseVersion } from './androidRelease.mjs'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const TAURI_CONF = path.resolve(here, '..', 'src-tauri', 'tauri.conf.json')
 const CONTRACT = path.resolve(here, '..', 'src-tauri', 'gen', 'android', 'app', 'src', 'test', 'resources', 'app-update-v1', 'contract.properties')
+const REPO_ROOT = path.resolve(here, '..')
 
 export const REPOSITORY = 'yor42/RisuTanium'
 export const API_BASE = 'https://api.github.com'
@@ -90,7 +92,8 @@ export function normalizeAssets(list) {
         if (typeof item !== 'object' || item === null || !Number.isSafeInteger(item.id) || item.id < 1 || typeof item.name !== 'string') {
             throw new Refusal(BAD_ANSWER)
         }
-        return { id: item.id, name: item.name }
+        // size, state and digest are only ever compared, never printed.
+        return { id: item.id, name: item.name, size: item.size, state: item.state, digest: item.digest }
     })
 }
 
@@ -210,14 +213,63 @@ function parseMode(env) {
     return env.INCLUDE_ANDROID === 'true'
 }
 
+// ---------------------------------------------------------------- the RapidCBS source archive
+
+const PLAIN_SEMVER = /^\d+\.\d+\.\d+$/
+
+const readJson = file => {
+    try {
+        const parsed = JSON.parse(readFileSync(file, 'utf8'))
+        return typeof parsed === 'object' && parsed !== null ? parsed : null
+    } catch {
+        return null
+    }
+}
+
+/**
+ * The committed source archive of the RapidCBS wasm as { name, bytes }, or a Refusal. It must be for the version that
+ * package.json pins and have the length and SHA-256 of third_party/rapidcbs/source.json. Built-ins only: release-check
+ * runs without installed packages.
+ */
+export function readSource(root = REPO_ROOT) {
+    const folder = path.join(root, 'third_party', 'rapidcbs')
+    const pin = readJson(path.join(folder, 'source.json'))
+    if (!pin || typeof pin.version !== 'string' || !PLAIN_SEMVER.test(pin.version) || typeof pin.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(pin.sha256) || !Number.isSafeInteger(pin.length) || pin.length < 1) {
+        refuse('RapidCBS source: third_party/rapidcbs/source.json is missing or malformed.')
+    }
+    if (readJson(path.join(root, 'package.json'))?.dependencies?.['@panpka/rapidcbs'] !== pin.version) {
+        refuse('RapidCBS source: third_party/rapidcbs/source.json is not for the @panpka/rapidcbs version in package.json. Run util/rapidcbsSource.mjs.')
+    }
+    const name = `rapidcbs-${pin.version}-source.zip`
+    const file = path.join(folder, name)
+    let info = null
+    try {
+        info = lstatSync(file)
+    } catch {
+        info = null
+    }
+    if (!info || !info.isFile() || info.isSymbolicLink()) refuse(`RapidCBS source: third_party/rapidcbs/${name} is missing or is not a regular file.`)
+    const bytes = info.size === pin.length ? readFileSync(file) : null
+    if (!bytes || bytes.length !== pin.length || sha256Of(bytes) !== pin.sha256) {
+        refuse(`RapidCBS source: third_party/rapidcbs/${name} is not the file that source.json pins.`)
+    }
+    return { name, bytes }
+}
+
 /** Returns { lines, version, includeAndroid }. Empty lines mean the run may build. */
-export async function check(env, { api, readConf = readRepoConf }) {
+export async function check(env, { api, readConf = readRepoConf, readSource: source = readSource }) {
     const includeAndroid = parseMode(env)
     const repo = env.GITHUB_REPOSITORY ?? ''
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) refuse('release-check: the repository name is missing.')
     const { confText, contractText } = readConf()
     const pre = preflight({ includeAndroid, ref: env.GITHUB_REF, repo, sha: env.GITHUB_SHA, confText, contractText, notes: env.RELEASE_NOTES ?? '' })
-    if (pre.errors.length > 0) return { lines: pre.errors, version: pre.version, includeAndroid }
+    const errors = [...pre.errors]
+    try {
+        source()
+    } catch (error) {
+        errors.push(error instanceof Refusal ? error.line : UNEXPECTED)
+    }
+    if (errors.length > 0) return { lines: errors, version: pre.version, includeAndroid }
     const version = pre.version
     const releases = tagReleases(await pagedGet(api, releasesUrl(repo)), `v${version}`)
     const assetsById = {}
@@ -309,7 +361,7 @@ export async function publish(env, { api, readConf = readRepoConf }) {
     return { ok: true, lines: [`publish: attached ${apkName} (asset id ${apkId}, ${apk.size} bytes) and ${jsonName} (asset id ${jsonId}) to draft release id ${draft.id} of ${tag}.`] }
 }
 
-// ---------------------------------------------------------------- attach-locks
+// ---------------------------------------------------------------- the lock files
 
 export const LOCK_MAX_BYTES = 4 * 1024 * 1024
 const LOCK_NAME = /^Cargo\.lock-[0-9A-Za-z._-]{1,80}$/
@@ -337,8 +389,10 @@ function readLocks(dir, expected) {
     })
 }
 
-/** Returns { ok, lines }. Like publish: one matching draft of this commit, nothing deleted, a re-run over held names uploads nothing. */
-export async function attachLocks(env, { api, readConf = readRepoConf }) {
+// ---------------------------------------------------------------- shared by the attach commands
+
+/** The release tag's version and the commit of this run, checked before any API call. */
+function runIdentity(command, env, readConf) {
     const version = (() => {
         try {
             const parsed = JSON.parse(readConf().confText).version
@@ -347,19 +401,38 @@ export async function attachLocks(env, { api, readConf = readRepoConf }) {
             return null
         }
     })()
-    if (version === null) refuse('attach-locks: the version in src-tauri/tauri.conf.json is not usable as a release tag.')
+    if (version === null) refuse(`${command}: the version in src-tauri/tauri.conf.json is not usable as a release tag.`)
     const sha = env.GITHUB_SHA ?? ''
-    if (env.GITHUB_REPOSITORY !== REPOSITORY) refuse(`attach-locks: this runs only in ${REPOSITORY}.`)
-    if (!COMMIT.test(sha)) refuse('attach-locks: the commit of this run is not a 40-digit lower-case hex id.')
-    const locks = readLocks(env.LOCK_DIR, expectedLockNames(env.EXPECTED_LOCKS))
+    if (env.GITHUB_REPOSITORY !== REPOSITORY) refuse(`${command}: this runs only in ${REPOSITORY}.`)
+    if (!COMMIT.test(sha)) refuse(`${command}: the commit of this run is not a 40-digit lower-case hex id.`)
+    return { version, sha }
+}
 
+/** The one draft of this commit, fetched again and checked. Returns { draft, tag, base } with base the upload URL. */
+async function openDraft(command, api, sha, version) {
     const tag = `v${version}`
     const draft = selectDraft(tagReleases(await pagedGet(api, releasesUrl(REPOSITORY)), tag), sha, version)
     const base = `${UPLOAD_BASE}/repos/${REPOSITORY}/releases/${draft.id}/assets`
     const release = await getRelease(api, draft.id)
     if (release.id !== draft.id || release.draft !== true || release.tag_name !== tag || release.target_commitish !== sha || release.upload_url !== `${base}{?name,label}`) {
-        refuse('attach-locks: the draft changed or does not match this run.')
+        refuse(`${command}: the draft changed or does not match this run.`)
     }
+    return { draft, tag, base }
+}
+
+async function checkStillDraft(command, api, draft, sha) {
+    const after = await getRelease(api, draft.id)
+    if (after.id !== draft.id || after.draft !== true || after.target_commitish !== sha) refuse(`${command}: the draft changed during the upload. Check it by hand.`)
+}
+
+// ---------------------------------------------------------------- attach-locks
+
+/** Returns { ok, lines }. Like publish: one matching draft of this commit, nothing deleted, a re-run over held names uploads nothing. */
+export async function attachLocks(env, { api, readConf = readRepoConf }) {
+    const { version, sha } = runIdentity('attach-locks', env, readConf)
+    const locks = readLocks(env.LOCK_DIR, expectedLockNames(env.EXPECTED_LOCKS))
+
+    const { draft, tag, base } = await openDraft('attach-locks', api, sha, version)
     const names = locks.map(lock => lock.name)
     const held = (await assetsOf(api, REPOSITORY, draft.id)).filter(asset => names.includes(asset.name))
     if (held.length > 0) {
@@ -367,9 +440,32 @@ export async function attachLocks(env, { api, readConf = readRepoConf }) {
     }
     const ids = []
     for (const lock of locks) ids.push(await upload(api, base, lock.name, 'text/plain', lock.bytes))
-    const after = await getRelease(api, draft.id)
-    if (after.id !== draft.id || after.draft !== true || after.target_commitish !== sha) refuse('attach-locks: the draft changed during the upload. Check it by hand.')
+    await checkStillDraft('attach-locks', api, draft, sha)
     return { ok: true, lines: [`attach-locks: attached ${locks.length} Cargo.lock files (asset ids ${ids.join(', ')}) to draft release id ${draft.id} of ${tag}.`] }
+}
+
+// ---------------------------------------------------------------- attach-source
+
+/**
+ * Returns { ok, lines }. The same draft rules as attach-locks. The archive's bytes are fixed per version, so a draft that
+ * already holds the identical, fully uploaded file passes without an upload; any other file under that name is refused.
+ */
+export async function attachSource(env, { api, readConf = readRepoConf, readSource: source = readSource }) {
+    const { version, sha } = runIdentity('attach-source', env, readConf)
+    const archive = source()
+
+    const { draft, tag, base } = await openDraft('attach-source', api, sha, version)
+    const held = (await assetsOf(api, REPOSITORY, draft.id)).filter(asset => asset.name === archive.name)
+    if (held.length > 0) {
+        const digest = `sha256:${sha256Of(archive.bytes)}`
+        if (held.every(asset => asset.state === 'uploaded' && asset.size === archive.bytes.length && asset.digest === digest)) {
+            return { ok: true, lines: [`attach-source: draft release id ${draft.id} of ${tag} already holds the identical ${archive.name} (asset id ${held[0].id}); nothing to upload.`] }
+        }
+        return { ok: false, lines: [`::error::attach-source: the draft (release id ${draft.id}) holds another or unfinished ${archive.name}. Delete it by hand, then re-run:`, ...deleteCommands(held)] }
+    }
+    const id = await upload(api, base, archive.name, 'application/zip', archive.bytes)
+    await checkStillDraft('attach-source', api, draft, sha)
+    return { ok: true, lines: [`attach-source: attached ${archive.name} (asset id ${id}, ${archive.bytes.length} bytes) to draft release id ${draft.id} of ${tag}.`] }
 }
 
 // ---------------------------------------------------------------- network
@@ -414,22 +510,24 @@ export function githubApi(token) {
 // ---------------------------------------------------------------- command line
 
 /** Returns the exit code. Output lines go through `log`. */
-export async function main(argv, env = process.env, log = console.log, { api, readConf } = {}) {
+export async function main(argv, env = process.env, log = console.log, { api, readConf, readSource: source } = {}) {
     try {
         const [command] = argv
-        if (argv.length !== 1 || (command !== 'check' && command !== 'publish' && command !== 'attach-locks')) {
-            log('::error::usage: androidPublish.mjs check | publish | attach-locks')
+        if (argv.length !== 1 || !['check', 'publish', 'attach-locks', 'attach-source'].includes(command)) {
+            log('::error::usage: androidPublish.mjs check | publish | attach-locks | attach-source')
             return 2
         }
         const deps = { api: api ?? githubApi(env.GITHUB_TOKEN) }
         if (readConf !== undefined) deps.readConf = readConf
+        if (source !== undefined) deps.readSource = source
         if (command === 'check') {
             const result = await check(env, deps)
             for (const line of result.lines) log(line)
             if (result.lines.length === 0) log(`release-check: v${result.version}: no conflicting release (Android ${result.includeAndroid ? 'on' : 'off'}).`)
             return result.lines.length === 0 ? 0 : 1
         }
-        const result = command === 'publish' ? await publish(env, deps) : await attachLocks(env, deps)
+        const commands = { publish, 'attach-locks': attachLocks, 'attach-source': attachSource }
+        const result = await commands[command](env, deps)
         for (const line of result.lines) log(line)
         return result.ok ? 0 : 1
     } catch (error) {

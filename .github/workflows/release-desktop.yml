@@ -31,18 +31,24 @@ name: Desktop draft release
 # workflow artifact (cargo-lock-<target>, cargo-lock-android-all), and attach-locks
 # attaches them all to the draft as Cargo.lock-<target> and Cargo.lock-android-all (MC-4410). The security-relevant
 # resolved versions (tauri, tauri-plugin-fs, tauri-plugin-dialog, wry, url) of a release are read from those files.
-# attach-locks runs last, after the six builds (and the Android attach when includeAndroid is on) all succeeded, and
+# attach-locks runs after the six builds (and the Android attach when includeAndroid is on) all succeeded, and
 # holds no key. A re-run of a failed run replaces the lock artifacts; attach-locks refuses a draft that already
 # holds a Cargo.lock file and prints the delete commands. Desktop-only runs over a published tag, another commit's
-# draft, or a draft that already holds Cargo.lock files pass release-check but end red at attach-locks, after the builds;
-# clear them by hand first. Lock artifacts last 3 days (Android: as long as the signed APK), so re-run failed jobs
-# within that time.
+# draft, or a draft that already holds Cargo.lock files pass release-check but end red at attach-locks, after the builds
+# (the first two also at attach-source); clear them by hand first. Lock artifacts last 3 days (Android: as long as the
+# signed APK), so re-run failed jobs within that time.
+#
+# attach-source attaches rapidcbs-<version>-source.zip, the source of the GPL RapidCBS wasm in every build, from
+# third_party/rapidcbs to the draft in both modes (MC-16080, MC-16081, MC-16082). release-check refuses the run before any
+# build when that file is missing, differs from its pinned hash, or is for another version than package.json. A re-run
+# that finds the identical file on the draft passes without an upload.
 #
 # Publish checklist (this workflow never publishes; you do):
 #   1. Read the three script success lines of the reusable workflow (guard, inspect unsigned, inspect signed) and the
 #      release-check and publish success lines. A green step without its line is a failure.
 #   2. The draft holds exactly one APK and one latest-android.json from this run, and no other .apk. It also holds one
-#      Cargo.lock-<target> per desktop target (six) and, with Android, Cargo.lock-android-all.
+#      Cargo.lock-<target> per desktop target (six) and, with Android, Cargo.lock-android-all. In both modes it holds one
+#      rapidcbs-<version>-source.zip.
 #   3. Never publish a draft from a red run, and never publish a draft whose android job failed.
 #   4. Download the draft's own APK and run the SIGNING.md item 6 dumpsys checks on the spare Note 9 (API 29) and the
 #      API 35 emulator, with synthetic data only (MC-3722).
@@ -441,3 +447,30 @@ jobs:
         run: |
           set -euo pipefail
           node util/androidPublish.mjs attach-locks
+
+  # Both modes: runs after all six desktop builds succeeded. No key, no environment. It attaches the committed source
+  # archive of the RapidCBS wasm to this commit's draft.
+  attach-source:
+    name: Attach the RapidCBS source to the draft
+    needs: [release-check, build-desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - id: attach-source
+        name: Attach the RapidCBS source archive
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node util/androidPublish.mjs attach-source

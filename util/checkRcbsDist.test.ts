@@ -20,6 +20,10 @@ const WASM = 'assets/rcbs-AbC_1.wasm'
 const ENGINE = 'assets/engine-x.js'
 const BYTES = Buffer.from('synthetic wasm bytes 0123456789')
 const NOTICES = 'Notices for @panpka/rapidcbs 9.9.9, GPL-3.0-or-later, https://github.com/panpka/rapidcbs\n'
+    + 'License text: RAPIDCBS-LICENSE.txt. Source: rapidcbs-9.9.9-source.zip\n'
+const LICENSE_NAME = 'RAPIDCBS-LICENSE.txt'
+// The GPL text as published in the installed package.
+const LICENSE_BYTES = readFileSync(path.join(here, '..', 'node_modules', '@panpka', 'rapidcbs', 'LICENSE.txt'))
 
 const made: string[] = []
 
@@ -48,6 +52,7 @@ function fixture(): { dir: string, cwd: string, pinFile: string } {
     writeFileSync(path.join(dir, 'assets/index-y.js'), 'console.log(1);\n')
     writeFileSync(path.join(dir, 'index.html'), '<script type="module" src="/assets/index-y.js"></script>\n')
     writeFileSync(path.join(dir, 'THIRD_PARTY_NOTICES.md'), NOTICES)
+    writeFileSync(path.join(dir, LICENSE_NAME), LICENSE_BYTES)
     return { dir, cwd, pinFile: writePin(cwd) }
 }
 
@@ -63,16 +68,16 @@ afterEach(() => {
 })
 
 describe('checkRcbsDist', () => {
-    test('T10a the passing fixture exits 0 with five ok lines and a full summary', () => {
+    test('T10a the passing fixture exits 0 with six ok lines and a full summary', () => {
         const { dir, cwd, pinFile } = fixture()
 
         const { status, out } = run(cwd, ['--pin', pinFile, dir])
 
         expect(status).toBe(0)
-        for (const id of ['a', 'c', 'e', 'g', 'n']) {
+        for (const id of ['a', 'c', 'e', 'g', 'l', 'n']) {
             expect(out).toContain(`(${id}) ok`)
         }
-        expect(out).toContain('5 of 5 checks run, 0 failed')
+        expect(out).toContain('6 of 6 checks run, 0 failed')
     })
 
     test('T10b one flipped wasm byte fails (c) even when node_modules holds the same flipped bytes', () => {
@@ -90,7 +95,7 @@ describe('checkRcbsDist', () => {
         expect(out).toContain('(c) FAILED')
     })
 
-    test('T10d no wasm fails (a) and runs only (a) and (n)', () => {
+    test('T10d no wasm fails (a) and runs only (a), (l) and (n)', () => {
         const { dir, cwd, pinFile } = fixture()
         rmSync(path.join(dir, WASM))
 
@@ -98,7 +103,7 @@ describe('checkRcbsDist', () => {
 
         expect(status).toBe(1)
         expect(out).toContain('(a) FAILED')
-        expect(out).toContain('2 of 5 checks run, 1 failed')
+        expect(out).toContain('3 of 6 checks run, 1 failed')
     })
 
     test('T10e a second wasm asset with the same bytes fails (a)', () => {
@@ -187,14 +192,20 @@ describe('checkRcbsDist', () => {
 
         const { status, out } = run(cwd, ['--pin', pinFile, dir])
 
-        expect(out).toContain('5 of 5 checks run, 0 failed')
+        expect(out).toContain('6 of 6 checks run, 0 failed')
         expect(status).toBe(0)
     })
 
     test('T10k missing notices, a missing version and a missing licence each fail (n)', () => {
         const { dir, cwd, pinFile } = fixture()
         const notices = path.join(dir, 'THIRD_PARTY_NOTICES.md')
-        const variants: Array<string | null> = [null, NOTICES.replace('9.9.9', '1.0.0'), NOTICES.replace('GPL-3.0-or-later', 'GPL')]
+        const variants: Array<string | null> = [
+            null,
+            NOTICES.replaceAll('9.9.9', '1.0.0'),
+            NOTICES.replace('GPL-3.0-or-later', 'GPL'),
+            NOTICES.replace('RAPIDCBS-LICENSE.txt', 'the license file'),
+            NOTICES.replace('rapidcbs-9.9.9-source.zip', 'the source archive'),
+        ]
         for (const variant of variants) {
             if (variant === null) {
                 rmSync(notices)
@@ -206,6 +217,34 @@ describe('checkRcbsDist', () => {
 
             expect(status).toBe(1)
             expect(out).toContain('(n) FAILED')
+        }
+    })
+
+    // Regression reproducer: the pre-fix check did not ask for the licence text.
+    test('L1 a build without the licence file fails (l)', () => {
+        const { dir, cwd, pinFile } = fixture()
+        rmSync(path.join(dir, LICENSE_NAME))
+
+        const { status, out } = run(cwd, ['--pin', pinFile, dir])
+
+        expect(status).toBe(1)
+        expect(out).toContain('(l) FAILED: RAPIDCBS-LICENSE.txt is missing from the build root')
+    })
+
+    // Regression reproducer: the text is compared byte for byte, so a changed or converted copy is not accepted.
+    test('L2 a licence with one byte changed, or converted to CRLF, fails (l)', () => {
+        const flipped = Buffer.from(LICENSE_BYTES)
+        flipped[100] ^= 0x01
+        const crlf = Buffer.from(LICENSE_BYTES.toString('utf8').replace(/\r?\n/g, '\r\n'), 'utf8')
+        expect(crlf.equals(LICENSE_BYTES)).toBe(false)
+        for (const changed of [flipped, crlf]) {
+            const { dir, cwd, pinFile } = fixture()
+            writeFileSync(path.join(dir, LICENSE_NAME), changed)
+
+            const { status, out } = run(cwd, ['--pin', pinFile, dir])
+
+            expect(status).toBe(1)
+            expect(out).toContain('(l) FAILED: RAPIDCBS-LICENSE.txt differs from the GPL-3.0 text')
         }
     })
 
@@ -265,11 +304,12 @@ describe('checkRcbsDist', () => {
         copyFileSync(installed, path.join(dir, WASM))
         writeFileSync(path.join(dir, ENGINE), 'const u = "/assets/rcbs-AbC_1.wasm";\n')
         writeFileSync(path.join(dir, 'index.html'), '<script type="module" src="/assets/index-y.js"></script>\n')
-        writeFileSync(path.join(dir, 'THIRD_PARTY_NOTICES.md'), `@panpka/rapidcbs ${pin.version} GPL-3.0-or-later https://github.com/panpka/rapidcbs\n`)
+        writeFileSync(path.join(dir, 'THIRD_PARTY_NOTICES.md'), `@panpka/rapidcbs ${pin.version} GPL-3.0-or-later https://github.com/panpka/rapidcbs RAPIDCBS-LICENSE.txt rapidcbs-${pin.version}-source.zip\n`)
+        writeFileSync(path.join(dir, LICENSE_NAME), LICENSE_BYTES)
 
         const { status, out } = run(cwd, [dir])
 
-        expect(out).toContain('5 of 5 checks run, 0 failed')
+        expect(out).toContain('6 of 6 checks run, 0 failed')
         expect(status).toBe(0)
         expect(readFileSync(path.join(dir, WASM)).length).toBe(pin.wasmLength)
     })

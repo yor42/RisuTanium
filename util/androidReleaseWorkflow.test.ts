@@ -592,7 +592,7 @@ describe('D1: release-desktop is dispatch-only and includeAndroid is a boolean t
 
 describe('D2: job graph, conditions and permissions', () => {
   test('jobs, needs, conditions, permissions', () => {
-    expect(Object.keys(dJobs())).toEqual(['release-check', 'build-desktop', 'android', 'publish', 'attach-locks', 'attach-locks-android'])
+    expect(Object.keys(dJobs())).toEqual(['release-check', 'build-desktop', 'android', 'publish', 'attach-locks', 'attach-locks-android', 'attach-source'])
     expect(Object.fromEntries(Object.entries(dJobs()).map(([k, v]) => [k, needsOf(v)]))).toEqual({
       'release-check': [],
       'build-desktop': ['release-check'],
@@ -600,6 +600,7 @@ describe('D2: job graph, conditions and permissions', () => {
       publish: ['release-check', 'build-desktop', 'android'],
       'attach-locks': ['release-check', 'build-desktop'],
       'attach-locks-android': ['release-check', 'build-desktop', 'publish'],
+      'attach-source': ['release-check', 'build-desktop'],
     })
     expect(Object.fromEntries(Object.entries(dJobs()).map(([k, v]) => [k, v.permissions]))).toEqual({
       'release-check': { contents: 'write' },
@@ -608,6 +609,7 @@ describe('D2: job graph, conditions and permissions', () => {
       publish: { contents: 'write' },
       'attach-locks': { contents: 'write' },
       'attach-locks-android': { contents: 'write' },
+      'attach-source': { contents: 'write' },
     })
   })
   test('android and publish run only with includeAndroid, with no status function that could run them after a failure', () => {
@@ -616,6 +618,7 @@ describe('D2: job graph, conditions and permissions', () => {
     expect(dJobs()['attach-locks-android'].if).toBe('inputs.includeAndroid')
     expect(dJobs()['release-check'].if).toBeUndefined()
     expect(dJobs()['build-desktop'].if).toBeUndefined()
+    expect(dJobs()['attach-source'].if).toBeUndefined()
     for (const [id, job] of Object.entries(dJobs())) expect(JSON.stringify(job.if ?? ''), id).not.toMatch(/always|cancelled|failure|success/)
   })
 })
@@ -740,6 +743,30 @@ describe('D7: the header carries the publish checklist', () => {
       expect(body, needle).toContain(needle)
     }
     expect(body).not.toMatch(/[0-9a-f]{2}(:[0-9a-f]{2}){15,}|\b[0-9a-f]{64}\b/i)
+  })
+})
+
+describe('D8: attach-source holds no key and runs the one command', () => {
+  test('no environment, no secrets, a checkout without credentials, no expression in the script, github.token only', () => {
+    const job = dJobs()['attach-source']
+    expect(job.environment).toBeUndefined()
+    expect(JSON.stringify(job)).not.toMatch(/secrets\.|ANDROID_KEY|TAURI_SIGNING/)
+    const checkouts = stepsOf(job).filter(s => /^actions\/checkout@/.test(String(s.uses ?? '')))
+    expect(checkouts).toHaveLength(1)
+    expect(checkouts[0].with).toEqual({ 'persist-credentials': false })
+    const scripts = stepsOf(job).filter(s => s.run !== undefined)
+    expect(scripts).toHaveLength(1)
+    expect(runOf(scripts[0])).not.toContain('${{')
+    expect(runOf(scripts[0]).replace(/\n$/, '')).toBe('set -euo pipefail\nnode util/androidPublish.mjs attach-source')
+    expect(asObj(scripts[0].env)).toEqual({ GITHUB_TOKEN: '${{ github.token }}' })
+  })
+})
+
+describe('D9: the publish checklist names the source archive', () => {
+  test('the header lists it among what the draft holds', () => {
+    const body = text(DESKTOP).replace(/\r\n/g, '\n')
+    const checklist = body.slice(body.indexOf('Publish checklist'), body.indexOf('\non:'))
+    expect(checklist).toContain('rapidcbs-<version>-source.zip')
   })
 })
 
