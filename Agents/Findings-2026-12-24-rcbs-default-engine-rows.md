@@ -1,6 +1,6 @@
 # RapidCBS default engine: Note 9 and PC rows (#2816)
 
-Findings only; no application code changed. Release findings first: the button jump (D4, #2897) and the legacy-parser out-of-memory restart loop, both under the later sections.
+Findings only; no application code changed. Release findings first: the button jump (D4, #2897), a first send after an import that blocks for about 16 s and is new after `34f043794` (#2900), and the legacy-parser out-of-memory restart loop, which the older build also has (#2901). All are under the later sections. Two re-runs are still to come, on a build with the #2897 and #2900 fixes.
 
 ## Inputs
 
@@ -120,10 +120,10 @@ Build: the `2dcd07c06` APK above. Phone 1 (`29f3cde9193f7ece`), Wi-Fi off, mock 
 With `useLegacyCBS` on, opening the row 6 or row 7 cards runs the renderer out of memory. These inputs are extreme by design: row 6 expands a 1,000,000-character variable 120 times, and row 7 stores 1,300,000 characters that refer to their own variable.
 
 - No message text appeared. The renderer hit `V8 javascript OOM` 53 to 79 s after the tap (heap about 1395 MB), and the app process was then killed and restarted by Android. The out-of-memory line was retained for 8 of about 18 deaths; the others show only the process death, or their lines were not kept (including the first one).
-- The loop: after the first row 6 kill and after one row 7 kill, the app died again about every 40 to 85 s with no input. The home screen was found frozen in the one launch that was probed. The other kills were cleared or force-stopped within seconds, so they were not watched. A force-stop ended the loop only until the next launch. Clearing the app data and importing again recovered.
+- The loop: after the first row 6 kill and after one row 7 kill, the app died again about every 40 to 85 s with no input. The home screen was found frozen in the one launch that was probed. In that run the other kills were cleared or force-stopped within seconds, so they were not watched. A force-stop ended the loop only until the next launch. Clearing the app data and importing again recovered.
 - A fresh legacy import with no heavy open did not die or restart on home in 138 s (one launch).
 - The default engine, same content: no kill. The cards show `ERROR: Allocation limit reached` in about 0.5 to 1.3 s.
-- **The older build does the same** (`34f043794`, one sample each): the row 6 card was killed 59 s after the tap and died 4 more times with no input; the row 7 card was killed after 75 s and died 2 more times, with the home screen visible between deaths. So this is not new with #2868. The out-of-memory line was retained for every one of these deaths.
+- **The older build does the same** (`34f043794`, one sample each): the row 6 card was killed 59 s after the tap and died 4 more times with no input; the row 7 card was killed after 75 s and died 2 more times, with the home screen visible between deaths. So this is not new with #2868. Filed as #2901; lane A judged it not a release stop. The out-of-memory line was retained for every one of these deaths.
 - Not known: why the loop continues from the home screen.
 
 Row 7's send and reopen could not be run on the legacy parser.
@@ -174,7 +174,7 @@ Row 7's send and reopen could not be run on the legacy parser.
 | `{{lastmessage}}` card open (row 4), default engine | 343 / 178 | 1630, 1675, 1904 / 1114 to 1221 |
 | Hangul 8 Mi-character open (row 5), default engine | 6485 / 5108 | 7328, 6470 / 5955, 5064 |
 
-**The slow first send is new after `34f043794`**, and it is not specific to the engine on the newer build. The row 4 open is also slower, from one older-build sample. Which change did it was not determined.
+**The slow first send is new after `34f043794`**, and it is not specific to the engine on the newer build. The row 4 open is also slower, from one older-build sample. #2900 names a likely cause (the chat variables are copied for every message that writes one, from #2868; timed on a PC), not confirmed on the phone.
 
 ## Rows dropped or not run
 
@@ -186,7 +186,7 @@ Row 7's send and reopen could not be run on the legacy parser.
 | Timing of a mid-render host refusal (optional row) | Not run. |
 | Memory with the failure breaker | Budget errors never count toward the breaker (`rapidcbsGuard.test.ts`), so the 60-error run did not exercise it. |
 | macOS and Linux WebViews | Not run: no such machine. |
-| #2868 before build (`88f0dfff4`), rows 1 to 8 | Not built: a driver service on the PC held about 9.5 GB, so the memory floor for a build was not met. Rows 4, 5 (Hangul), 6, 7 and 8 were compared on `34f043794` instead; rows 1 to 3 were not. |
+| #2868 before build (`88f0dfff4`), rows 1 to 8 | Not built: a driver service on the PC held about 9.5 GB, so the memory floor for a build was not met. Rows 4, 5 (Hangul) and 8 were compared on `34f043794` instead, and rows 6 and 7 with the legacy parser only; rows 1 to 3 were not. |
 | Row 7 send and reopen on the legacy parser | Not possible: the chat never opened. |
 
 ## Tooling on this PC
@@ -208,12 +208,13 @@ Row 7's send and reopen could not be run on the legacy parser.
 - In the timing run, `pm clear` ran six times between legacy re-runs, each followed by a new import. The phone was cleared and released afterwards.
 - One runner sent a tap at the screen origin that no row needed.
 - On phone 2 the previous app was uninstalled for the same signature reason (MC-3874).
-
-## Kept for a D4 re-run
-
-The D4 fixture (`rel5-engine.bin`) and the probe scripts stay in this session's scratch folder on the PC.
 - On the PC, the engine-default, opt-out and `isWellFormed` observations were read live; the debugging output was not saved.
 - Three legacy samples (row 6) were never tapped because the loop had frozen the home screen, and were replaced. Extra diagnostics were run (home probe, menu tap, process watches, a control launch).
 - In the #2868 rows the "New chat screen (preview)" switch (left at its default) and the engine import's parser setting were not read on the device.
 - One runner made a second file-chooser call with another button after the first failed, instead of stopping; one listing was outside the allowed forms (the app's parent folder); in one slow-plugin attempt, navigation taps opened a chat popup (no setting changed).
-- The loop and its control are single observations on one Note 9.
+- All on one Note 9: the 138 s control is a single observation, and the loop was seen on two builds, on both the row 6 and row 7 cards.
+- In the older-build comparison, the "Use legacy CBS parser" value was not read back (inferred from the fixture names, so every legacy figure of that run rests on them) and the preview switch was not read. The newer-build default-engine figures in the comparison table come from the earlier run on the same phone and fixture, not from a rerun. Row 5 was imported over existing data, one import check ran before its notice appeared, and the newer APK was left installed.
+
+## Kept for a D4 re-run
+
+The D4 fixture (`rel5-engine.bin`) and the probe scripts stay in this session's scratch folder on the PC.
