@@ -1,6 +1,6 @@
 // The negative cache: templates the engine path refused for a reason that does not change between two parses, so the
-// next parse of the same text for the same owner goes straight to the fork. It is module memory only, bounded, and
-// cleared by the loader's reset hook; nothing about it is persisted.
+// next parse of the same text for the same owner goes straight to the fork. It is module memory only and bounded; it
+// lasts until reload or the test-only reset in `parser/rapidcbs.ts`, and nothing about it is persisted.
 import { CACHEABLE_KINDS, type RefusalKind } from './refusal'
 
 const CAPACITY = 256
@@ -22,8 +22,8 @@ export function fnv1a53(text: string): number {
     return (hi & 0x1fffff) * 4294967296 + lo
 }
 
-// `flags` is the `rmVar` and `runVar` bits of the parse, so display and display-script renders of one text never share
-// an entry.
+// `flags` is the four bits `flagsOf` in `parser/rapidcbs.ts` passes (`rmVar`, `runVar`, `visualize`, `tokenizeAccurate`),
+// so renders of one text under different options never share an entry.
 export function cacheKey(group: string, flags: string, text: string, ownerId: string): string {
     return `${group}|${flags}|${fnv1a53(text).toString(36)}|${text.length}|${ownerId}`
 }

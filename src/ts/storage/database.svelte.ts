@@ -794,6 +794,7 @@ export function prepareDatabase(data:StoredDatabase){
     data.longPressToPopupEditor ??= false
     data.customSidebarItems ??= []
     data.moveInsteadOfCopyOnCMPConvert ??= false
+    data.useLegacyCBS ??= false
     data.coldstorage ??= data?.plugins?.length === 0
     for(const char of data.characters){
         for(const chat of char.chats ?? []){
@@ -1537,6 +1538,8 @@ export interface Database{
     customSidebarItems: CustomSideBarItem[]
     lastLoadedLoadoutName: string
     moveInsteadOfCopyOnCMPConvert?:boolean
+    /** Renders CBS with the legacy JS parser instead of RapidCBS; an upstream key, carried in `.bin`. */
+    useLegacyCBS?:boolean
 }
 
 /**

@@ -1638,6 +1638,8 @@ export const languageEnglish = {
         automaticCachePoint: "Automatically creates a cache point after the chat ends, if one doesn't exist.",
         rapidCbsEngine:
             "Uses RapidCBS, an alternative third-party engine, to process CBS in prompts and chat messages. Some cards may render differently.\n\nRapidCBS is licensed under GPL-3.0-or-later. See the [third-party notices](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md).",
+        useLegacyCBS:
+            "Processes CBS with the older JavaScript parser instead of RapidCBS, the default engine.\n\nRapidCBS is licensed under GPL-3.0-or-later. See the [third-party notices](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md).",
         promptInfoInsideChatDesc:
             "When enabled, this stores prompt preset information in the chat metadata. The stored data includes the preset name and active toggles, and the prompt text if Add prompt text to chat is also enabled. This may slightly increase processing time and storage usage.",
         autoAdjustSchema: "This setting is saved with the preset but has no effect in this app.",
@@ -4428,6 +4430,7 @@ export const languageEnglish = {
     presetChain: "Preset chain",
     presetChainPlaceholder: "Leave blank to disable",
     legacyMediaFindings: "Legacy Media Findings",
+    useLegacyCBS: "Use legacy CBS parser",
     staticsDisclaimer: "The statistics may be incomplete.",
     subtitles: "Subtitles",
     subtitlesWarning1: "This feature requires a model with audio/video input.",

@@ -73,6 +73,7 @@ const GENERATION_FIELDS = [
     'ollamaModel', 'ollamaModelSource', 'ollamaInputMode', 'ollamaRequestFormat', 'ollamaModelName',
     'ollamaCloudModel', 'ollamaCloudModelName', 'ollamaThinkingMode', 'nanogptRequestModel',
     'nanogptRequestModelName', 'nanogptProvider', 'customTokenizer', 'openrouterInputMode', 'nanogptInputMode',
+    'useLegacyCBS',
 ] as const satisfies readonly (keyof Database)[]
 
 const TRANSLATOR_FIELDS = [
@@ -169,7 +170,7 @@ export const SETTINGS_FIELD_RULES: Readonly<Record<SettingsField, FieldRule>> = 
     ollamaModel: str, ollamaModelSource: str, ollamaInputMode: str, ollamaRequestFormat: num, ollamaModelName: str,
     ollamaCloudModel: str, ollamaCloudModelName: str, ollamaThinkingMode: str, nanogptRequestModel: str,
     nanogptRequestModelName: str, nanogptProvider: str, customTokenizer: str, openrouterInputMode: str,
-    nanogptInputMode: str,
+    nanogptInputMode: str, useLegacyCBS: bool,
     //#endregion
 
     //#region translator

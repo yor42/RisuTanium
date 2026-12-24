@@ -16,7 +16,9 @@ import { engineToggleDefault } from './toggleDefaultsLive.svelte'
 // call. A write through a subject marks its owner for save, since a subject
 // may not be the selected character, and nothing else would notice its edit.
 
-export function getChatVar(key:string, subject?: RunSubject): string {
+// The value `getChatVar` returns for a key the chat has not set: the owner's default variable, then the database's
+// template default, else 'null'. Reads no chat state, so a buffered write that clears a key reads back through it.
+export function chatVarDefault(key:string, subject?: RunSubject): string {
     if(subject){
         const ctx = subject.resolve()
         if(!ctx){
@@ -26,16 +28,38 @@ export function getChatVar(key:string, subject?: RunSubject): string {
             const findResult = defaultVariables.find((f) => f[0] === key)
             return findResult ? findResult[1] : 'null'
         }
+        const defaultVariables = parseKeyValue(ctx.owner.defaultVariables).concat(parseKeyValue(DBState.db.templateDefaultVariables))
+        const findResult = defaultVariables.find((f) => f[0] === key)
+        if(findResult){
+            return findResult[1]
+        }
+        return 'null'
+    }
+    const char = DBState.db.characters[get(selectedCharID)]
+    if(!char){
+        return 'null'
+    }
+    const defaultVariables = parseKeyValue(char.defaultVariables).concat(parseKeyValue(DBState.db.templateDefaultVariables))
+    const findResult = defaultVariables.find((f) => {
+        return f[0] === key
+    })
+    if(findResult){
+        return findResult[1]
+    }
+    return 'null'
+}
+
+export function getChatVar(key:string, subject?: RunSubject): string {
+    if(subject){
+        const ctx = subject.resolve()
+        if(!ctx){
+            return chatVarDefault(key, subject)
+        }
         const chat = ctx.chat
         chat.scriptstate ??= {}
         const state = chat.scriptstate['$' + key]
         if(state === undefined || state === null){
-            const defaultVariables = parseKeyValue(ctx.owner.defaultVariables).concat(parseKeyValue(DBState.db.templateDefaultVariables))
-            const findResult = defaultVariables.find((f) => f[0] === key)
-            if(findResult){
-                return findResult[1]
-            }
-            return 'null'
+            return chatVarDefault(key, subject)
         }
         return state.toString()
     }
@@ -48,14 +72,7 @@ export function getChatVar(key:string, subject?: RunSubject): string {
     chat.scriptstate ??= {}
     const state = (chat.scriptstate['$' + key])
     if(state === undefined || state === null){
-        const defaultVariables = parseKeyValue(char.defaultVariables).concat(parseKeyValue(DBState.db.templateDefaultVariables))
-        const findResult = defaultVariables.find((f) => {
-            return f[0] === key
-        })
-        if(findResult){
-            return findResult[1]
-        }
-        return 'null'
+        return chatVarDefault(key)
     }
     return state.toString()
 }

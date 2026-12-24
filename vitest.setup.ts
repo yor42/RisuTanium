@@ -33,6 +33,17 @@ vi.mock('./src/ts/themePack/bundledArchive', async (importOriginal) => {
   }
 })
 
+// Boot starts the engine with no source, which fetches the app's own wasm asset; under Vitest that fetch fails and logs after the
+// test file's environment closes. A call with no source resolves false without a fetch (every parse renders with the legacy
+// parser); a test that passes wasm bytes gets the real init.
+vi.mock('./src/ts/parser/rapidcbs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./src/ts/parser/rapidcbs')>()
+  return {
+    ...actual,
+    initRapidCBS: (source?: Parameters<typeof actual.initRapidCBS>[0]) => source === undefined ? Promise.resolve(false) : actual.initRapidCBS(source),
+  }
+})
+
 // Tests that mount Svelte transitions rely on `Element.prototype.animate` being
 // absent: components feature-detect it and collapse their transition to zero
 // duration, which finishes synchronously. happy-dom's own Animation never

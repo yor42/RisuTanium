@@ -326,6 +326,7 @@ interface PageFields {
     irisEnabled?: boolean
     rapidCbsEngine?: boolean
     useExperimental?: boolean
+    useLegacyCBS?: boolean
     assistantPersona?: 'iris' | 'plain'
     irisHistoryImports?: Record<string, { at: number }>
 }
@@ -518,5 +519,19 @@ describe('the RapidCBS switch over a .bin export', () => {
         const written = await decodedDatabase()
         expect(Object.hasOwn(written, 'rapidCbsEngine')).toBe(false)
         expect((db as unknown as PageFields).rapidCbsEngine).toBe(true)
+    }, 120_000)
+})
+
+describe('the legacy CBS switch over a .bin export', () => {
+    // Compatibility guard: passes before and after the field exists, because the exporter deletes only the fork-only keys it names.
+    test('guard (passes before and after): useLegacyCBS is written as it stands and nothing is named or asked', async () => {
+        page({ useLegacyCBS: true })
+        let summary: readonly BinLeaveOutEntry[] = []
+        const outcome = await run({ askLeaveOut: async (given) => { summary = given; return true } })
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(summary).toEqual([])
+        expect(alertConfirmMock.mock.calls.map((call) => String(call[0])).filter((text) => /legacycbs/i.test(text))).toEqual([])
+        expect((await decodedDatabase()).useLegacyCBS).toBe(true)
     }, 120_000)
 })
