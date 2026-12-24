@@ -24,3 +24,11 @@ Kind: product ruling
 - Tag: maintainer decision (AskUserQuestion in the #2886 ticket session: "Nothing (Recommended)"). Date: 2026-12-24. Sweep ref: none.
 - Decided: while the switch is off there is no quieter sign that a plugin is slow, and no pings are sent. A mark on the plugin row was not chosen.
 - Related: `MC-16210`, `MC-9530`.
+
+### MC-16213 — Slow-plugin notice (#2886), 2026-12-24: the Stop action is left to a follow-up
+
+Kind: scope cut
+
+- Tag: lane A staging instruction for this ticket (not a maintainer decision). Date: 2026-12-24. Sweep ref: none.
+- Deferred: the "Stop for this session" action of MC-9892 is not built in #2886. Follow-up issue #2891. Not a ruling against building it.
+- Related: `MC-9892`, `MC-9893`, `MC-16210`.
