@@ -160,10 +160,16 @@ export function displayScriptOptions(extra: RisuChatParserArg = {}): RisuChatPar
     return { chatID: -1, [GROUP_MARKER]: 'display', cbsConditions: {}, ...extra }
 }
 
-async function settle(): Promise<void> {
+// The loader settles after the engine chunk's dynamic import and the wasm compile, whose time depends on the machine's
+// load, so the wait is for the state to leave 'loading', not for a fixed number of turns. The deadline stays below the
+// 60 s boot hooks, so a load that never settles fails with its state instead of a hook timeout.
+const LOADER_DEADLINE_MS = 45_000
+
+async function waitForLoader(loader: typeof import('../loader')): Promise<void> {
     await vi.dynamicImportSettled()
-    for (let turn = 0; turn < 3; turn++) {
-        await new Promise<void>((done) => setTimeout(done, 0))
+    const started = Date.now()
+    while (loader.rcbsLoaderState() === 'loading' && Date.now() - started < LOADER_DEADLINE_MS) {
+        await new Promise<void>((done) => setTimeout(done, 10))
     }
 }
 
@@ -191,7 +197,7 @@ export async function bootRealEngine(): Promise<RealEngine> {
     world.db.useExperimental = true
     world.db.rapidCbsEngine = true
     loader.sync(ON)
-    await settle()
+    await waitForLoader(loader)
     if (loader.rcbsLoaderState() !== 'ready') {
         throw new Error(`the real engine did not become ready: ${loader.rcbsLoaderState()}`)
     }
