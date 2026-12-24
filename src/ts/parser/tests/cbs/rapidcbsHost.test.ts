@@ -168,6 +168,44 @@ describe('an unselected owner is read and written as the legacy parser does', ()
         expect(engine.out).toBe(legacy.out)
     })
 
+    // Regression reproducer: a global read without the subject shows the selection's value, not this chat's own.
+    test('a global variable set locally on the subject\'s chat is read from that chat', () => {
+        const setup = () => {
+            const chat = world.other.chats[0] as WorldChat & { useLocallySetGlobalVariables?: boolean, GLGlobalVariables?: Record<string, string> }
+            chat.useLocallySetGlobalVariables = true
+            chat.GLGlobalVariables = { gv: 'fromOther' }
+            world.db.globalChatVariables = { gv: 'shared' }
+        }
+        const options = () => ({ chara: world.other as never, subject: subjectOf(world.other).subject })
+        const engine = parseOn('{{getglobalvar::gv}}', options, false, setup)
+        const legacy = parseOn('{{getglobalvar::gv}}', options, true, setup)
+
+        expect(legacy.out).toBe('fromOther')
+        expect(engine.sdk).toBe(1)
+        expect(engine.out).toBe(legacy.out)
+    })
+
+    // Regression reproducer: the jailbreak toggle of a chat set separately beats the global toggle.
+    test.each([
+        ['the selected chat', false],
+        ['the subject\'s chat', true],
+    ])('jbtoggled follows the chat-scoped jailbreak of %s', (_name, viaSubject) => {
+        const owner = viaSubject ? world.other : world.char
+        const setup = () => {
+            const chat = owner.chats[0] as WorldChat & { useLocallySetGlobalVariables?: boolean, scopedJailbreak?: boolean }
+            chat.useLocallySetGlobalVariables = true
+            chat.scopedJailbreak = true
+            world.db.jailbreakToggle = false
+        }
+        const options = () => viaSubject ? { chara: owner as never, subject: subjectOf(world.other).subject } : {}
+        const engine = parseOn('{{jbtoggled}}', options, false, setup)
+        const legacy = parseOn('{{jbtoggled}}', options, true, setup)
+
+        expect(legacy.out).toBe('1')
+        expect(engine.sdk).toBe(1)
+        expect(engine.out).toBe('1')
+    })
+
     test('a subject that resolves to nothing writes nowhere and renders as the legacy parser does', () => {
         const options = () => {
             const { subject } = subjectOf(world.other)
