@@ -484,6 +484,25 @@ for (const arm of ['whole', 'stream'] as const) describe(`the Hybrid assistants 
         expect(vi.mocked(window.location.reload)).toHaveBeenCalledTimes(1)
     })
 
+    // Compatibility guard (passes before and after): `useLegacyCBS` is an upstream key outside the leave-out list, so a .bin that holds it keeps it.
+    test('guard (passes before and after): a .bin holding useLegacyCBS true stores true', async () => {
+        const page = await openPage()
+
+        await loadBin(page, await binWith(page, { useLegacyCBS: true }))
+
+        expect((await storedDatabase(page)).useLegacyCBS).toBe(true)
+    })
+
+    // Compatibility guard (passes before and after): the import stores the file's own fields and invents no key; the
+    // default is applied where the stored database is read at boot (databaseLegacyCbsDefault.test.ts).
+    test('guard (passes before and after): a .bin without useLegacyCBS leaves the key unset in the store', async () => {
+        const page = await openPage()
+
+        await loadBin(page, await binWith(page, {}))
+
+        expect(Object.hasOwn(await storedDatabase(page), 'useLegacyCBS')).toBe(false)
+    })
+
     // T5a/T5b (#2646). The record of removed Iris history imports is fork-only: no `.bin` carries it (the exporter deletes it),
     // so the import keeps the page's own, by value and verbatim, beside the page's conversations.
     const REMOVED_MAP = { 'current_dialogue': { at: 11 }, 'dialogue:gone': { at: 22, future: ['kept'] } }

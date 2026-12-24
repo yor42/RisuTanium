@@ -63,16 +63,16 @@ afterEach(() => {
 })
 
 describe('checkRcbsDist', () => {
-    test('T10a the passing fixture exits 0 with six ok lines and a full summary', () => {
+    test('T10a the passing fixture exits 0 with five ok lines and a full summary', () => {
         const { dir, cwd, pinFile } = fixture()
 
         const { status, out } = run(cwd, ['--pin', pinFile, dir])
 
         expect(status).toBe(0)
-        for (const id of ['a', 'c', 'e', 'f', 'g', 'n']) {
+        for (const id of ['a', 'c', 'e', 'g', 'n']) {
             expect(out).toContain(`(${id}) ok`)
         }
-        expect(out).toContain('6 of 6 checks run, 0 failed')
+        expect(out).toContain('5 of 5 checks run, 0 failed')
     })
 
     test('T10b one flipped wasm byte fails (c) even when node_modules holds the same flipped bytes', () => {
@@ -98,7 +98,7 @@ describe('checkRcbsDist', () => {
 
         expect(status).toBe(1)
         expect(out).toContain('(a) FAILED')
-        expect(out).toContain('2 of 6 checks run, 1 failed')
+        expect(out).toContain('2 of 5 checks run, 1 failed')
     })
 
     test('T10e a second wasm asset with the same bytes fails (a)', () => {
@@ -149,26 +149,46 @@ describe('checkRcbsDist', () => {
         expect(run(cwd, ['--pin', pinFile, dir]).status).toBe(0)
     })
 
-    test('T10h a Blob URL in the engine chunk fails (g); in another script only it passes', () => {
+    // Regression reproducer: the pre-fix (g) looked only for a Blob URL in the engine chunk, so an inlined wasm passed.
+    test('T10h2 a script that inlines the wasm as a data URL fails (g)', () => {
         const { dir, cwd, pinFile } = fixture()
-        writeFileSync(path.join(dir, 'assets/index-y.js'), 'URL.createObjectURL(new Blob([]));\n')
-        expect(run(cwd, ['--pin', pinFile, dir]).status).toBe(0)
+        writeFileSync(path.join(dir, 'assets/index-y.js'), `const w = "data:application/wasm;base64,${BYTES.toString('base64')}";\n`)
 
-        writeFileSync(path.join(dir, ENGINE), 'const u = "/assets/rcbs-AbC_1.wasm"; URL.createObjectURL(new Blob([]));\n')
+        const { status, out } = run(cwd, ['--pin', pinFile, dir])
+
+        expect(status).toBe(1)
+        expect(out).toContain('(g) FAILED')
+        expect(out).toContain('1 script or html file(s) inline the wasm, expected 0')
+    })
+
+    // Regression reproducer: a bare base64 copy of the whole wasm, with no data URL, in an html file.
+    test('T10h3 the wasm as bare base64 text in an html file fails (g)', () => {
+        const { dir, cwd, pinFile } = fixture()
+        writeFileSync(path.join(dir, 'index.html'), `<script type="module" src="/assets/index-y.js"></script><script>const w = "${BYTES.toString('base64')}"</script>\n`)
+
         const { status, out } = run(cwd, ['--pin', pinFile, dir])
 
         expect(status).toBe(1)
         expect(out).toContain('(g) FAILED')
     })
 
-    test('T10j the engine chunk named in html fails (f)', () => {
+    // Compatibility guard: an unrelated base64 blob and the media type without `data:` are not an inline of the wasm.
+    test('T10h4 an unrelated base64 blob and a bare application/wasm string pass', () => {
         const { dir, cwd, pinFile } = fixture()
-        writeFileSync(path.join(dir, 'index.html'), '<link rel="modulepreload" href="/assets/engine-x.js">\n')
+        writeFileSync(path.join(dir, 'assets/index-y.js'), `const t = "application/wasm"; const b = "${Buffer.from('some other bytes, not the wasm at all').toString('base64')}";\n`)
+
+        expect(run(cwd, ['--pin', pinFile, dir]).status).toBe(0)
+    })
+
+    // Regression reproducer: the pre-fix (f) failed a build whose entry html names the chunk that holds the wasm URL.
+    test('T10j2 the html naming the script that names the wasm passes', () => {
+        const { dir, cwd, pinFile } = fixture()
+        writeFileSync(path.join(dir, 'index.html'), '<link rel="modulepreload" href="/assets/engine-x.js"><script type="module" src="/assets/engine-x.js"></script>\n')
 
         const { status, out } = run(cwd, ['--pin', pinFile, dir])
 
-        expect(status).toBe(1)
-        expect(out).toContain('(f) FAILED')
+        expect(out).toContain('5 of 5 checks run, 0 failed')
+        expect(status).toBe(0)
     })
 
     test('T10k missing notices, a missing version and a missing licence each fail (n)', () => {
@@ -249,7 +269,7 @@ describe('checkRcbsDist', () => {
 
         const { status, out } = run(cwd, [dir])
 
-        expect(out).toContain('6 of 6 checks run, 0 failed')
+        expect(out).toContain('5 of 5 checks run, 0 failed')
         expect(status).toBe(0)
         expect(readFileSync(path.join(dir, WASM)).length).toBe(pin.wasmLength)
     })

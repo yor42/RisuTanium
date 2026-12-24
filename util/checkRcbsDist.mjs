@@ -5,11 +5,10 @@
 // Checks, each printed as one line and never with file contents:
 // (a) exactly one `rcbs-<hash>.wasm` asset in the build;
 // (c) its SHA-256 equals the pinned one (the message also gives both byte lengths);
-// (e) exactly one script file names the asset, that file is the engine chunk, and no html file names the asset;
-// (f) no html file names the engine chunk, so it is neither an entry nor preloaded;
-// (g) the engine chunk builds no Blob URL;
+// (e) exactly one script file names the asset and no html file does;
+// (g) no script or html file inlines the wasm, as a data URL or as its base64 text;
 // (n) THIRD_PARTY_NOTICES.md sits in the build root with the package name, the pinned version, the licence and the source URL.
-// A failed (a) skips (c), (e), (f) and (g); a failed (e) skips (f) and (g). A pass needs all six checks to run and pass.
+// A failed (a) skips (c), (e) and (g). A pass needs all five checks to run and pass.
 // Exit codes: 0 pass, 1 a check failed or did not run, 2 missing directory, missing or malformed pin, or an unknown option.
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -17,7 +16,7 @@ import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const WASM_NAME = /^rcbs-[A-Za-z0-9_-]+\.wasm$/
-const TOTAL = 6
+const TOTAL = 5
 
 let root = 'dist'
 let pinPath = fileURLToPath(new URL('../src/ts/parser/rcbs/pin.json', import.meta.url))
@@ -96,6 +95,7 @@ const report = (id, ok, text) => {
 
 const files = listFiles(root)
 const scripts = files.filter((file) => /\.(js|mjs)$/.test(file))
+const inlineCandidates = files.filter((file) => /\.(js|mjs|html)$/.test(file))
 const pages = files.filter((file) => /\.html$/.test(file))
 const holders = (list, name) => list.filter((file) => readFileSync(file, 'utf8').includes(name))
 
@@ -113,12 +113,13 @@ if (wasmFiles.length === 1) {
     const oneChunk = namingScripts.length === 1 && namingPages.length === 0
     report('e', oneChunk, `${namingScripts.length} script file(s) and ${namingPages.length} html file(s) name the wasm asset, expected 1 and 0`)
 
-    if (oneChunk) {
-        const chunk = namingScripts[0]
-        const chunkPages = holders(pages, basename(chunk))
-        report('f', chunkPages.length === 0, `${chunkPages.length} html file(s) name the engine chunk, expected 0`)
-        report('g', !readFileSync(chunk, 'utf8').includes('createObjectURL'), 'the engine chunk builds no Blob URL')
-    }
+    // Any whole-file base64 inline of the wasm starts with this prefix of its encoding.
+    const prefix = bytes.toString('base64').slice(0, Math.min(64, 4 * Math.floor(bytes.length / 3)))
+    const inlining = inlineCandidates.filter((file) => {
+        const text = readFileSync(file, 'utf8')
+        return text.includes('data:application/wasm') || text.includes(prefix)
+    })
+    report('g', inlining.length === 0, `${inlining.length} script or html file(s) inline the wasm, expected 0`)
 }
 
 let notices = null

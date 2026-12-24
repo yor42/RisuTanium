@@ -39,6 +39,7 @@ import { dateTimeFormat } from './dateTimeFormat'
 import { CbsScanCursor } from './cbsScanCursor'
 import { isCbsIdentityText } from './cbsIdentity'
 import { ensureRenderer, loadedRenderer, rendererFailure, rendererVersion, RendererNotReadyError, type RendererModule } from './rendererChunk.svelte'
+import { isRapidCBSReady, refuseNestedParse, tryRapidCBS } from './rapidcbs'
 
 /** The loaded renderer stack. Throws before any markup is built when the stack is not loaded. */
 function requireRenderer(): RendererModule {
@@ -2003,6 +2004,34 @@ function forkChatParser(da:string, arg:RisuChatParserArg = {}):string{
     const chatID = arg.chatID ?? arg.promptView?.at ?? -1
     const db = arg.db ?? DBState.db
     const chara = resolveParseChara(arg)
+
+    // A parse that starts during an engine render discards that render, so the JS parse below never applies a write
+    // the engine's render also applies.
+    refuseNestedParse()
+
+    // The engine renders an outermost string parse; nested registry and `call::` parses stay on the JS parser, and
+    // identity text keeps the caller's depth increment below.
+    if(typeof da === 'string' && !isCbsIdentityText(da) && !db?.useLegacyCBS && isRapidCBSReady() && !arg.functions && !arg.var && !arg.callStack){
+        const out = tryRapidCBS(da, {
+            chatID,
+            db,
+            chara,
+            consistantChar: arg.consistantChar ?? false,
+            role: arg.role,
+            cbsConditions: arg.cbsConditions ?? {},
+            runVar: arg.runVar ?? false,
+            rmVar: arg.rmVar ?? false,
+            tokenizeAccurate: arg.tokenizeAccurate ?? false,
+            visualize: arg.visualize ?? false,
+            compat: 'panpka',
+            subject: arg.subject,
+            promptView: arg.promptView,
+        })
+        if(out !== null){
+            return out
+        }
+    }
+
     arg.callStack = (arg.callStack ?? 0) + 1
 
     if(arg.callStack > 20){

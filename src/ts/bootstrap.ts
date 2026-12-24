@@ -64,7 +64,7 @@ import { StoreNotBinaryError } from "./storage/store/errors";
 import { getStore2Boot, type Store2BootNotice, type Store2BootResult } from "./storage/store2/bootActive";
 import { getActiveStore2Save } from "./storage/store2/saveActive";
 import { scheduleAfterFirstFrame } from "./storage/store2/afterFirstFrame";
-import { sync as syncRcbs } from "./parser/rcbs/loader";
+import { initRapidCBS } from "./parser/rapidcbs";
 import { startStore2Maintenance } from "./storage/store2/maintenance";
 import { nativeImportAtBoot } from "./drive/nativeImport";
 import { nativeRtbRestoreAtBoot } from "./drive/nativeRtbRestore";
@@ -125,6 +125,8 @@ export async function loadData() {
     if (MEASURE) bootMark('loadData-start')
     const loaded = get(loadedStore)
     if (!loaded) {
+        // Compiles the wasm while storage loads; the promise never rejects, and a failed init leaves every parse on the JS parser.
+        const rapidCBSInit = initRapidCBS()
         // The workspace step (order 50) of an assistant delete comes first, in its own guard; it does nothing off a Node page.
         try {
             registerNodeWorkspaceDeleteStep()
@@ -559,6 +561,8 @@ export async function loadData() {
             if (db.botSettingAtStart) {
                 botMakerMode.set(true)
             }
+            await rapidCBSInit
+            if (MEASURE) bootMark('rapidcbs-init-end')
             if (MEASURE) bootMark('vault-wait-start')
             await whenVaultReady()
             // The vault wait resolves inside an IndexedDB callback task. The first Home mount that loadedStore starts must not run in that task:
@@ -580,7 +584,6 @@ export async function loadData() {
             scheduleAfterFirstFrame(() => {
                 if (MEASURE) bootMark('home-first-frame')
                 getActiveStore2Save()?.deferredPrevious?.settle('frame')
-                syncRcbs(DBState.db)
             })
             void vault?.afterLoad()
             selectedCharID.set(-1)

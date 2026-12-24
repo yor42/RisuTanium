@@ -101,13 +101,14 @@ afterEach(() => {
 describe('engine hook install', () => {
     // Regression reproducer: the stub engine never installs a hook, so "installed after ready" fails on it, and a hook
     // installed at import time fails the "before ready" half.
-    test('T9b not effective: no SDK import and no hook; the hook appears only after the init resolves', async () => {
+    test('T9b not effective: no init call and no hook; the hook appears only after the init resolves', async () => {
         const { parser, loader } = await boot()
         for (const view of [undefined, null, {}, { useExperimental: true }, { useExperimental: true, rapidCbsEngine: false }]) {
             loader.sync(view)
         }
         await flush()
-        expect(h.sdkImported).toBe(0)
+        // The SDK module is in the main graph; init is what the loader controls.
+        expect(h.initCalls).toBe(0)
         expect(parser.hasParseEngineHook()).toBe(false)
 
         expect(loader.sync({ useExperimental: true, rapidCbsEngine: true })).toBe('loading')
