@@ -35,7 +35,7 @@ const MAX_RECORD_BYTES = OUTBOX_LIMITS.headMax + OUTBOX_LIMITS.bodyBytes;
 const REQUEST_LIMIT = 6 * 1024 * 1024;
 // Header `needs` tokens this build understands; a record naming any other is
 // kept unread (an additive path for later record kinds).
-const KNOWN_NEEDS = [];
+const KNOWN_NEEDS = ['tool-outcomes'];
 const DIR_SYNC_UNSUPPORTED = ['EISDIR', 'EPERM', 'EINVAL'];
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -76,6 +76,18 @@ function validNeeds(needs) {
     return Array.isArray(needs) && needs.every((token) => typeof token === 'string' && KNOWN_NEEDS.includes(token));
 }
 
+// A record kind this build reads: a reply, or an exception report that carries
+// only the tool outcomes (no body) and names the token that says so.
+function validKind(header) {
+    if (header.kind === 'reply') {
+        return true;
+    }
+    return header.kind === 'exception-report'
+        && Array.isArray(header.needs)
+        && header.needs.includes('tool-outcomes')
+        && header.bodyBytes === 0;
+}
+
 // Splits the read prefix at its first two newlines; null when they are not
 // both inside `limit` bytes.
 function splitHead(bytes, limit) {
@@ -114,7 +126,7 @@ function classifyRecord(head, context, fileKey, limits = OUTBOX_LIMITS) {
     if (!isPlainObject(server) || !isPlainObject(header)) {
         return unreadable;
     }
-    if (server.v !== 1 || header.v !== 1 || header.kind !== 'reply' || typeof server.epoch !== 'string') {
+    if (server.v !== 1 || header.v !== 1 || !validKind(header) || typeof server.epoch !== 'string') {
         return unreadable;
     }
     if (header.needs !== undefined && !validNeeds(header.needs)) {
@@ -408,8 +420,8 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
         if (typeof header.key !== 'string' || !KEY_PATTERN.test(header.key)) {
             return { ok: false, answer: failure(400, 'schedule-outbox-key', 'The record key is malformed.') };
         }
-        if (header.v !== 1 || header.kind !== 'reply') {
-            return bad('header v must be 1 and kind reply.');
+        if (header.v !== 1 || (header.kind !== 'reply' && header.kind !== 'exception-report')) {
+            return bad('header v must be 1 and kind reply or exception-report.');
         }
         for (const member of ['restoreGen', 'at', 'bodyBytes']) {
             if (!Number.isSafeInteger(header[member]) || header[member] < 0) {
@@ -421,6 +433,9 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
         }
         if (header.needs !== undefined && !validNeeds(header.needs)) {
             return bad('header needs names a token this build does not know.');
+        }
+        if (header.kind === 'exception-report' && !validKind(header)) {
+            return bad('An exception-report needs tool-outcomes and no body.');
         }
         if (header.bodyBytes > limits.bodyBytes) {
             return { ok: false, answer: failure(413, 'schedule-outbox-too-large', 'The reply is too large for the outbox.') };

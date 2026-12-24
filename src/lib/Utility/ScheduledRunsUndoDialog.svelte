@@ -1,0 +1,42 @@
+<script lang="ts">
+    import { language } from 'src/lang'
+    import { closeHeldRuns, heldRuns, settleHeldRun } from 'src/ts/process/utility/schedules/heldRunChanges.svelte'
+    import PatternDialog from '../Nexus/pattern/PatternDialog.svelte'
+    import ScheduledRunUndoRow from './ScheduledRunUndoRow.svelte'
+
+    // The held-runs dialog (MC-15723): each failed scheduled run that changed files, with its own Undo. Closing it keeps Undo for
+    // the runs still listed; only closing the notice ends it. Close is always available: closing unmounts the rows, which release
+    // their pre-check tickets, and an execution already under way finishes on its own.
+    const uid = $props.id()
+    const text = $derived(language.scheduledRuns)
+    const buttonClass = 'min-h-[44px] rounded-md border border-darkborderc px-3 text-sm text-textcolor hover:bg-darkbutton'
+</script>
+
+<PatternDialog labelId="{uid}-title" role="dialog" cancelSafe oncancel={closeHeldRuns}>
+    <div class="flex min-w-0 flex-col gap-4 p-4 text-textcolor" data-testid="scheduled-runs-undo-dialog">
+        <h2 id="{uid}-title" tabindex="-1" data-pattern-initial class="text-2xl font-bold [overflow-wrap:anywhere]">{text.runsChangedTitle}</h2>
+        <ul class="flex flex-col gap-2">
+            {#each heldRuns.runs as held (held.run)}
+                <li class="flex min-w-0 flex-col gap-1 rounded-md border border-darkborderc p-3" data-testid="scheduled-runs-undo-item">
+                    <span class="min-w-0 font-bold [overflow-wrap:anywhere]">{held.text}</span>
+                    {#if held.name !== ''}
+                        <span class="min-w-0 text-sm text-textcolor2 [overflow-wrap:anywhere]">{held.name}</span>
+                    {/if}
+                    <ScheduledRunUndoRow
+                        assistantId={held.assistantId}
+                        run={held.run}
+                        undoLabel={language.utility.workspaces.folderUndo}
+                        goneText={text.runUndoGoneSub('')}
+                        oncontrol={(control) => { if (control !== 'undo') settleHeldRun(held.run) }}
+                    />
+                </li>
+            {/each}
+        </ul>
+        {#if heldRuns.unlisted > 0}
+            <p class="text-sm text-textcolor2" data-testid="scheduled-runs-undo-unlisted">{text.runsNotListed(heldRuns.unlisted)}</p>
+        {/if}
+        <div class="flex justify-end">
+            <button type="button" class={buttonClass} data-testid="scheduled-runs-undo-close" onclick={closeHeldRuns}>{language.uiCommon.close}</button>
+        </div>
+    </div>
+</PatternDialog>

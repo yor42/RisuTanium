@@ -14,9 +14,10 @@ import localforage from "localforage";
 import { MCP_TOOL_CALLS_STORE } from "src/ts/drive/rtb/sideStoreConfig";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
-import { budgetGate, dispatchGateOf, reportToolStep, stepResultTag, toolCallStartOf, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
+import { budgetGate, dispatchGateOf, reportToolStep, stepResultTag, toolCallStartOf, unattendedOf, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
 import { withAfterToolContext } from "../utility/workspace/hookEngine";
 import { authorizeToolCall, type SlotApproval } from "./toolAuthorize";
+import { noteExecutionRefusal } from "./unattended";
 import { snapshotArgs } from "./approvalSlot";
 import { markUserCall } from "./risuaccess/approvalBinding";
 import { linkedAbort, raceAbort } from "../abortRace";
@@ -462,6 +463,11 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     const outcome = dispatchOutcome(methodName, result, toolLoop);
     // A client's tag carries the reason of a refusal and the undo of a write; each is passed only with the outcome that owns it.
     const tag = stepResultTag(result);
+    // An unattended run takes the policy once for a refusal the backend made at execution time; its text and outcome stay.
+    const unattended = unattendedOf(toolLoop);
+    if(unattended !== undefined) {
+        noteExecutionRefusal(unattended, methodName, mcpURL, args, outcome, tag);
+    }
     reportToolStep(toolLoop, methodName, args, outcome, outcome === 'refused' ? tag?.reason : undefined, via, mcpURL, outcome === 'ran' && tag?.undo !== undefined ? { undo: tag.undo } : undefined);
     return withAfterToolContext(result, methodName, args, mcpURL, toolLoop, outcome);
 }

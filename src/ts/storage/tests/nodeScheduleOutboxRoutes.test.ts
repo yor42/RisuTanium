@@ -372,7 +372,7 @@ describe('records of a newer producer (T3-24)', () => {
             [1, 'header v 2', await writeRecord(r, uuid(1), epoch, goodHeader(uuid(1), { v: 2 }))],
             [2, 'server v 2', await writeRecord(r, uuid(2), epoch, goodHeader(uuid(2)), 'abc', swapServerLine(JSON.stringify({ v: 2, epoch, storedAt: 1 })))],
             [3, 'kind x', await writeRecord(r, uuid(3), epoch, goodHeader(uuid(3), { kind: 'x' }))],
-            [4, 'needs a token', await writeRecord(r, uuid(4), epoch, goodHeader(uuid(4), { needs: ['tool-outcomes'] }))],
+            [4, 'needs a token', await writeRecord(r, uuid(4), epoch, goodHeader(uuid(4), { needs: ['future-token'] }))],
             [5, 'an unparseable line', await writeRecord(r, uuid(5), epoch, goodHeader(uuid(5)), 'abc', swapServerLine('{torn'))],
             [6, 'a key mismatch', await writeRecord(r, uuid(6), epoch, goodHeader(uuid(7)))],
             [8, 'a size mismatch', await writeRecord(r, uuid(8), epoch, goodHeader(uuid(8)), 'abc', (bytes) => Buffer.concat([bytes, Buffer.from('x')]))],

@@ -196,7 +196,12 @@ function asContent(result: ToolResult): RPCToolCallContent[] {
  * read alike, a link, floor or invalid name reads like a deny rule, and no text names a path.
  */
 function codedReply(name: string, code: FolderCode): RPCToolCallContent[] {
-    return tagStepResult(codedContent(name, code), folderCodeTag(code));
+    return tagStepResult(codedContent(name, code), codedTag(code));
+}
+
+/** The step tag of a coded refusal, carrying the code itself so an unattended run can map it; the tag lives in memory only. */
+function codedTag(code: FolderCode): StepTag {
+    return { ...folderCodeTag(code), code };
 }
 
 /** A refusal of a path the floor or the deny rules cover, before any native call: the step list shows the floor. */
@@ -560,7 +565,7 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
                 if (result.code === 'changed') {
                     noteFolderChanged(toolLoop, folderChangedKey(target, binding.rels[0]));
                 }
-                return tagStepResult(folderWriteCodeContent(name, result.code), folderCodeTag(result.code));
+                return tagStepResult(folderWriteCodeContent(name, result.code), codedTag(result.code));
             case 'copy-failed': {
                 const { queueNotice } = await import("src/ts/alertPrompts");
                 queueNotice(language.utility.workspaces.folderUndoCopyFailed);
@@ -603,10 +608,10 @@ export class FolderClient extends MCPClientLike {
             // A grant call is held to its subject and its rights here too, so a caller that skips the gate still reaches no native call.
             const { folderGrantSubjectHolds } = await import("./folder/folderGrants");
             if (!folderGrantSubjectHolds(target.entry.sub)) {
-                return tagStepResult(refusedToolContent(toolName), folderCodeTag('grant-expired'));
+                return tagStepResult(refusedToolContent(toolName), codedTag('grant-expired'));
             }
             if (!folderToolRightsAllow(toolName, target.entry.rights)) {
-                return tagStepResult(folderWriteCodeContent(toolName, 'no-right'), folderCodeTag('no-right'));
+                return tagStepResult(folderWriteCodeContent(toolName, 'no-right'), codedTag('no-right'));
             }
         }
         if (FOLDER_WRITE_NAMES.has(toolName) && ctx?.toolLoop) {

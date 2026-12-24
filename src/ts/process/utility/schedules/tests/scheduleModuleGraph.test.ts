@@ -4,8 +4,8 @@
  * Type-only imports are erased and dynamic `import()` is lazy, so neither counts. The mutants "the registry imports the platform
  * transport eagerly" and "the restore step imports the claim port" turn these red.
  */
-import { readdirSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
 const DIR = resolve(process.cwd(), 'src/ts/process/utility/schedules')
@@ -171,6 +171,131 @@ describe('A2-T37 the revocation, reconcile and wiring modules', () => {
         }
         for (const name of names) {
             expect(visit(name), `a cycle through ${name}`).toBeNull()
+        }
+    })
+})
+
+describe('T3b-39 the unattended-run modules reach no platform module through static imports', () => {
+    const ROOT = process.cwd()
+    const strip = (code: string): string => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+    /** The module specifiers of the static value imports and re-exports of one file (type-only ones are erased by the compiler). */
+    function staticValueSpecifiers(file: string): string[] {
+        const code = strip(readFileSync(file, 'utf8'))
+        const found = [...code.matchAll(/^import\s+(?!type\b)(?:[\s\S]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1])
+        for (const match of code.matchAll(/^export\s+(?!type\b)(?:\*|\{[\s\S]*?\})\s+from\s+['"]([^'"]+)['"]/gm)) {
+            found.push(match[1])
+        }
+        return found
+    }
+
+    /** The file a relative or `src/` specifier names, or null for a package (outside the repository's own graph). */
+    function resolveSpecifier(from: string, specifier: string): string | null {
+        const base = specifier.startsWith('src/') ? resolve(ROOT, specifier) : specifier.startsWith('.') ? resolve(dirname(from), specifier) : null
+        if (base === null) {
+            return null
+        }
+        for (const candidate of [`${base}.ts`, `${base}.svelte.ts`, join(base, 'index.ts'), base]) {
+            if (candidate.endsWith('.ts') && existsSync(candidate) && statSync(candidate).isFile()) {
+                return candidate
+            }
+        }
+        return null
+    }
+
+    /** The first static value-import chain from `entry` to a file named `target`, or null. */
+    function chainTo(entry: string, target: RegExp): string[] | null {
+        const seen = new Set<string>()
+        const visit = (file: string, path: string[]): string[] | null => {
+            if (seen.has(file)) {
+                return null
+            }
+            seen.add(file)
+            const here = [...path, relative(ROOT, file).replaceAll('\\', '/')]
+            if (target.test(file.replaceAll('\\', '/'))) {
+                return here
+            }
+            for (const specifier of staticValueSpecifiers(file)) {
+                const next = resolveSpecifier(file, specifier)
+                if (next !== null) {
+                    const found = visit(next, here)
+                    if (found !== null) {
+                        return found
+                    }
+                }
+            }
+            return null
+        }
+        return visit(entry, [])
+    }
+
+    const PLATFORM = /src\/ts\/platform\.ts$/
+    const NODE_RUN = [
+        resolve(ROOT, 'src/ts/process/mcp/unattended.ts'),
+        resolve(DIR, 'schedTools.ts'),
+        resolve(DIR, 'unattendedRun.ts'),
+    ]
+
+    test.each(NODE_RUN)('%s reaches no platform.ts however deep its static value imports go', (entry) => {
+        expect(chainTo(entry, PLATFORM)).toBeNull()
+    })
+
+    test('the walker finds a platform import where one exists (the page-side report module reads the notification probe lazily, never statically)', () => {
+        expect(chainTo(resolve(DIR, 'pageCanNotify.ts'), PLATFORM)).not.toBeNull()
+        expect(valueImports('scheduleToolReport.ts')).not.toContain('./pageCanNotify')
+        expect(dynamicImports('scheduleToolReport.ts')).toContain('./pageCanNotify')
+        expect(dynamicImports('scheduleToolReport.ts')).toContain('src/ts/platform')
+    })
+
+    test('T12 the held-runs store value-imports the language table and the toast host only; its static closure reaches no folder undo module or component, and the carrier loads it on demand', () => {
+        expect(valueImports('heldRunChanges.svelte.ts')).toEqual(['src/lang', 'src/ts/toast/toastHost.svelte'])
+        expect(valueImports('scheduleToolReport.ts')).not.toContain('./heldRunChanges.svelte')
+        expect(dynamicImports('scheduleToolReport.ts')).toContain('./heldRunChanges.svelte')
+        const files = new Set<string>()
+        const components: string[] = []
+        const visit = (file: string): void => {
+            if (files.has(file)) {
+                return
+            }
+            files.add(file)
+            for (const specifier of staticValueSpecifiers(file)) {
+                const next = resolveSpecifier(file, specifier)
+                if (next !== null) {
+                    visit(next)
+                } else if (specifier.endsWith('.svelte')) {
+                    components.push(specifier)
+                }
+            }
+        }
+        visit(resolve(DIR, 'heldRunChanges.svelte.ts'))
+        expect(files.size).toBeGreaterThan(1)
+        expect([...files].map((file) => relative(ROOT, file).replaceAll('\\', '/')).filter((file) => /folderUndo|folderUndoRun/.test(file))).toEqual([])
+        expect(components).toEqual([])
+    })
+
+    test('the walker sees a multi-line re-export and skips a type-only one', () => {
+        const probe = "export type { A } from './a'\nexport {\n    b,\n} from './b'\nexport * from './c'\n"
+        const found = [...probe.matchAll(/^export\s+(?!type\b)(?:\*|\{[\s\S]*?\})\s+from\s+['"]([^'"]+)['"]/gm)].map((match) => match[1])
+        expect(found).toEqual(['./b', './c'])
+    })
+
+    test('T11 the report listener and the Node intake host reach neither the run commands, the runner nor its boot, dynamic imports included', () => {
+        for (const entry of ['runNotices.ts', 'nodeIntakeHost.ts']) {
+            const closure = new Set<string>()
+            const walk = (name: string): void => {
+                if (closure.has(name)) {
+                    return
+                }
+                closure.add(name)
+                for (const specifier of [...valueImports(name), ...dynamicImports(name)].filter((found) => found.startsWith('./'))) {
+                    walk(`${specifier.slice(2)}.ts`)
+                }
+            }
+            walk(entry)
+            expect(closure.has('scheduleToolReport.ts'), `${entry} reaches the report module`).toBe(true)
+            for (const forbidden of ['runCommands.ts', 'scheduledRun.ts', 'scheduledRunBoot.ts']) {
+                expect(closure.has(forbidden), `${entry} reaches ${forbidden}`).toBe(false)
+            }
         }
     })
 })

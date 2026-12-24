@@ -61,7 +61,7 @@ export type AdvertisedFor = {
  * run comes first and the assistant folder adds tools only when there are none. Without a workspace they follow the pure tools and
  * precede the grant, checklist, reminder, delegation and app-data tools, none of which is dropped or reordered.
  */
-export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean, checklist?: boolean, remind?: boolean, delegate?: boolean, readOnly?: boolean, appData?: boolean, propose?: boolean, grants?: ToolLoopGrants | null, assistantFolder?: ToolLoopFolder | null }): AdvertisedFor {
+export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean, checklist?: boolean, remind?: boolean, delegate?: boolean, readOnly?: boolean, appData?: boolean, propose?: boolean, grants?: ToolLoopGrants | null, assistantFolder?: ToolLoopFolder | null, folderDelete?: boolean }): AdvertisedFor {
     // A read-only request (a sub-task) is offered the pure tools alone, and only without a workspace: no checklist, delegation,
     // workspace, folder, script or server tool, whatever else the input asks for.
     if (input.readOnly === true) {
@@ -87,7 +87,11 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
     // The grant tools of a run that holds assistant folder grants (never a read-only request, which returned above). Without a
     // workspace folder they follow the other tools; a workspace folder's own tools win and grants add none (they are never both held).
     const grantToolList: AdvertisedTool[] = input.grants != null && input.grants.entries.length > 0 ? grantTools(input.grants.entries) : []
-    const assistantFolderTools: AdvertisedTool[] = input.assistantFolder != null ? [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS].map((tool) => ({ ...tool, mcpURL: FOLDER_URL })) : []
+    // `folderDelete: false` (an unattended run, which never deletes) leaves `folder_delete` out of every folder tool list below.
+    const folderToolList = (): AdvertisedTool[] => [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS]
+        .filter((tool) => input.folderDelete !== false || tool.name !== 'folder_delete')
+        .map((tool) => ({ ...tool, mcpURL: FOLDER_URL }))
+    const assistantFolderTools: AdvertisedTool[] = input.assistantFolder != null ? folderToolList() : []
     if (input.workspace === null) {
         // `delegate` is offered only with the pure tools: a sub-task never holds a tool its parent could not be offered.
         const delegateTools: AdvertisedTool[] = input.delegate === true && input.pure === true ? [{ ...DELEGATE_TOOL, mcpURL: DELEGATE_URL }] : []
@@ -99,7 +103,7 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
     const offered = input.skills !== undefined && input.skills.length > 0 ? [...WORKSPACE_TOOLS, READ_SKILL_TOOL] : WORKSPACE_TOOLS
     // A folder on an Android phone (a `saf:` canon) is offered the same read and write tools as a desktop folder.
     const folderTools: AdvertisedTool[] = input.folder != null && input.folder.workspaceId === input.workspace.id
-        ? [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS].map((tool) => ({ ...tool, mcpURL: FOLDER_URL }))
+        ? folderToolList()
         : assistantFolderTools
     const tools: AdvertisedTool[] = [...offered.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL })), ...folderTools, ...(folderTools.length === 0 ? grantToolList : []), ...checklistTools, ...(input.scripts ?? []), ...(input.servers ?? []), ...appDataTools]
     return { tools, advertised: new Set(tools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }

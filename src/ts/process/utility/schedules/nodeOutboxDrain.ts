@@ -67,6 +67,10 @@ function idOf(item: JsonRecord): string | null {
     return isRecord(blob) && typeof blob.id === 'string' ? blob.id : null
 }
 
+function isReport(item: JsonRecord): boolean {
+    return isRecord(item.header) && item.header.kind === 'exception-report'
+}
+
 async function pass(deps: DroppedDrainDeps): Promise<void> {
     let cursor: string | undefined
     for (;;) {
@@ -85,7 +89,9 @@ async function pass(deps: DroppedDrainDeps): Promise<void> {
                 continue
             }
             const key = raw.key
-            if (!shownKeys.has(key)) {
+            // A dropped exception-report is no reply: it shows no notice and is only consumed. Its changes reach the page through
+            // the run's own failed outcome.
+            if (!shownKeys.has(key) && !isReport(raw)) {
                 const id = idOf(raw)
                 const name = id === null ? null : deps.nameOf(id)
                 try {

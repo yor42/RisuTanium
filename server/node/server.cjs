@@ -26,7 +26,7 @@ const { STATE_LIMIT_BYTES, createScheduleState, parsePutBody, parseReadQuery } =
 const { createKnownKeys } = require('./knownKeys.cjs');
 const { REQUEST_LIMIT: OUTBOX_REQUEST_LIMIT, createScheduleOutbox } = require('./scheduleOutbox.cjs');
 const { BindingIoError, createRunnerBinding } = require('./scheduleRunnerBinding.cjs');
-const { createRunnerWriteGuard } = require('./runnerWriteGuard.cjs');
+const { createRunnerWriteGuard, RUNNER_TOOL_KEYS } = require('./runnerWriteGuard.cjs');
 const { createLibraryProxy } = require('./libraryProxy.cjs');
 const { createWorkspaceEngine, isWorkspaceId, parseWriteArgs } = require('./workspaceFs.cjs');
 const { createWorkspaceState, prepareWorkspaceRoot } = require('./workspaceState.cjs');
@@ -2247,7 +2247,7 @@ async function handleRemove(req, res, next, guarded){
         });
         return;
     }
-    if(runnerWriteGuard.refuseRunnerWrite(req, res, filePaths)){
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, filePaths, { allow: RUNNER_TOOL_KEYS })){
         return;
     }
 
@@ -2978,7 +2978,7 @@ async function handleWrite(req, res, next, guarded){
         });
         return;
     }
-    if(runnerWriteGuard.refuseRunnerWrite(req, res, [filePath])){
+    if(runnerWriteGuard.refuseRunnerWrite(req, res, [filePath], { allow: RUNNER_TOOL_KEYS })){
         return;
     }
 

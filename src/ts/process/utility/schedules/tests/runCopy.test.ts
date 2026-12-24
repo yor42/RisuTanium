@@ -6,12 +6,13 @@
  */
 import { describe, expect, test } from 'vitest'
 import { language } from 'src/lang'
+import { UNATTENDED_REASONS } from '../../../mcp/unattended'
 import type { RunFailureReason } from '../runCommands'
 import type { PrepareRefusal } from '../scheduledRequestRest'
 import {
     capLabel, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, groupTitle, lastLine, nextLine,
     noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
-    runnerStatusText, weekdayLabel,
+    runnerStatusText, toolReasonText, weekdayLabel,
 } from '../runCopy'
 
 const REASONS: Record<RunFailureReason, true> = {
@@ -164,5 +165,30 @@ describe('formatters', () => {
         expect(language.reminders.title).toBe('Reminders and scheduled runs')
         expect(language.settingsShellPageReminders).toBe('Reminders and scheduled runs')
         expect(language.scheduledRuns.turnOnAgain).toBe(language.reminders.turnOnAgain)
+    })
+})
+
+describe('T3b the copy of tool runs', () => {
+    test('the failed reasons a tool run adds have their own headlines, not the generic one', () => {
+        expect(outcomeHeadlineFor('failed', 'rounds')).toBe(language.scheduledRuns.outcomeFailedRounds)
+        expect(outcomeHeadlineFor('failed', 'cap-tokens')).toBe(language.scheduledRuns.outcomeFailedDayLimit)
+        expect(outcomeHeadlineFor('failed', 'tool errors')).toBe(language.scheduledRuns.outcomeFailedToolErrors)
+        expect(outcomeHeadlineFor('failed', 'tool errors')).not.toBe(language.scheduledRuns.outcomeFailedRounds)
+        expect(outcomeHeadlineFor('failed', 'rounds')).not.toBe(outcomeHeadline('failed'))
+        expect(outcomeHeadlineFor('skipped', 'rounds')).toBe(outcomeHeadline('skipped'))
+    })
+
+    test.each(UNATTENDED_REASONS)('the refusal reason %s has its own words', (reason) => {
+        const words = toolReasonText(reason)
+        expect(words.length).toBeGreaterThan(0)
+        expect(words).not.toBe(reason)
+        expect(Object.hasOwn(language.scheduledRuns.toolBlockedReason, reason)).toBe(true)
+    })
+
+    test('no two reasons share words, and a reason from a newer build reads as the generic refusal', () => {
+        const all = UNATTENDED_REASONS.map(toolReasonText)
+        expect(new Set(all).size).toBe(all.length)
+        expect(toolReasonText('from-the-future')).toBe(language.scheduledRuns.toolBlockedReason.refused)
+        expect(toolReasonText('constructor')).toBe(language.scheduledRuns.toolBlockedReason.refused)
     })
 })

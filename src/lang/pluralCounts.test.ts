@@ -22,6 +22,8 @@ interface Case {
     five: string
     /** The string reads a count of 0 as a word ("No notes"), so the digit checks skip 0 for this case only. */
     zeroWord?: boolean
+    /** The string reads a count of 1 as a word ("A scheduled run"), so the digit check skips 1 for this case only. */
+    oneWord?: boolean
 }
 
 const cases: Case[] = [
@@ -38,6 +40,9 @@ const cases: Case[] = [
     { name: 'hypaV3Modal.lorebookTransferSkippedNote', call: (l, n) => l.hypaV3Modal.lorebookTransferSkippedNote(n), one: '1 already present will be skipped.', five: '5 already present will be skipped.' },
     { name: 'hypaV3Modal.exportToLorebookDone', call: (l, n) => l.hypaV3Modal.exportToLorebookDone(n), one: 'Added 1 entry to this chat\'s lorebook.', five: 'Added 5 entries to this chat\'s lorebook.' },
     { name: 'hypaV3Modal.importFromLorebookDone', call: (l, n) => l.hypaV3Modal.importFromLorebookDone(n), one: 'Added 1 summary.', five: 'Added 5 summaries.' },
+    { name: 'scheduledRuns.runsChangedNotice', call: (l, n) => l.scheduledRuns.runsChangedNotice(n), one: 'A scheduled run changed files', five: '5 scheduled runs changed files', oneWord: true },
+    { name: 'scheduledRuns.runsNotListed', call: (l, n) => l.scheduledRuns.runsNotListed(n), one: '1 more run changed files.', five: '5 more runs changed files.' },
+    { name: 'scheduledRuns.runsChangedAnnounce', call: (l, n) => l.scheduledRuns.runsChangedAnnounce(n), one: 'A scheduled run changed files. Closing this ends Undo for that run.', five: '5 scheduled runs changed files. Closing this ends Undo for those runs.', oneWord: true },
     { name: 'utility.memory.summaryNotes', call: (l, n) => l.utility.memory.summaryNotes(n), one: '1 note', five: '5 notes', zeroWord: true },
     { name: 'utility.memory.notesUnreadable', call: (l, n) => l.utility.memory.notesUnreadable(n), one: '1 note was saved by a newer version of the app and isn\'t shown.', five: '5 notes were saved by a newer version of the app and aren\'t shown.' },
     { name: 'utility.memory.clearCount', call: (l, n) => l.utility.memory.clearCount(n), one: '1 note will be deleted permanently.', five: '5 notes will be deleted permanently.' },
@@ -73,13 +78,13 @@ describe('English count-branching strings', () => {
 
 describe('every locale renders the count', () => {
     for (const [code, lang] of locales) {
-        test.each(cases)(`${code} $name`, ({ name, call, zeroWord }) => {
+        test.each(cases)(`${code} $name`, ({ name, call, zeroWord, oneWord }) => {
             for (const n of [0, 1, 5]) {
                 const text = call(lang, n)
                 expect(typeof text).toBe('string')
                 // bulkApplyConfirm shows the merged count (n + 1); its removed count may read as a word at 1.
-                // A zero-word case may read 0 as a word, so only its 0 skips the digit check.
-                if (!(zeroWord === true && n === 0)) expect(text).toContain(String(name === 'hypaV3Modal.bulkApplyConfirm' ? n + 1 : n))
+                // A zero-word case may read 0 as a word, and a one-word case 1, so only that count skips the digit check.
+                if (!(zeroWord === true && n === 0) && !(oneWord === true && n === 1)) expect(text).toContain(String(name === 'hypaV3Modal.bulkApplyConfirm' ? n + 1 : n))
                 expect(text).not.toMatch(/undefined|NaN|\{\w+\}/)
             }
         })

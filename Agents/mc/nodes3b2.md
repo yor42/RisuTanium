@@ -1,0 +1,20 @@
+# nodes3b2 (#2609) decisions
+
+Block MC-15720..15729, assigned by lane A. Lane A folds these into Maintainer-Context.
+
+### MC-15720 — A scheduled reply that changed files offers "Undo this reply" on any page while the change log still holds its changes, 2026-12-23
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2609 plan question QS-8. An attended reply's "Undo this reply" lasts until the page reloads; a scheduled reply is usually read on a later page. Offered "While the log holds it", "Importing page only" and "Not in this ticket, build later", the maintainer chose the first: the imported scheduled reply derives its run from the turn's schedule metadata and offers Undo on any page for as long as the folder change log still holds that run's entries; once they are evicted (global journal caps, R-3), the control says Undo is no longer available. The run report notice offers Undo in every case. QS-7 (runs a restore ended) was not asked: MC-14827 already rules that a failed or stopped run reports its changes with Undo, and a restore-ended run settles `failed: interrupted`.
+- Clarification (session, #2609 Gate 1 r2 N2 and r3 R3-1/R3-3, 2026-12-23): the "no longer available" line shows while the folder change log or the approval log still records that the run changed files; when neither holds the run any more, or the run's changes were already undone, the control is hidden, because no record remains that changes are still there to undo. The line reads only "Undo is no longer available for this reply." and makes no claim about the folder's current state.
+
+### MC-15721 — On Node, a failed or stopped scheduled tool run's changes notice stays until acted on or closed, and offers the conflict choice itself, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2609 Gate 2 r1 finding S2, question Q1. The changes notice (MC-14827) was an undo toast that expired after 6 seconds, and Node has no other surface listing an assistant folder's journal; its conflict copy pointed at a panel that does not exist on Node. Offered "Sticky + conflict choice now, list later", "Build the list in this PR too", "Sticky notice only, list later" and "Sticky notice only, never a list", the maintainer chose the first: the notice stays until the person acts on it or closes it, and when files changed after the run it offers "Restore anyway / Skip changed files" from the notice itself, as the attended Undo panel does. Until the follow-up list exists, a closed notice ends Undo for that run (its journal entries stay until eviction).
+
+### MC-15722 — A "Recent folder changes" list for a Node assistant is not in #2609; build later (#2823), 2026-12-24
+Kind: scope cut
+- Tag: decisions. Same question as MC-15721. Deferred part: a list of a Node assistant workspace folder's recent changes with Undo per run, in the assistant's settings. Follow-up issue #2823. Binds only #2609.
+
+### MC-15723 — On Node, failed scheduled runs that changed files share one notice that opens a list with Undo per run; amends MC-15721, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2609 after three consecutive Gate 2 rejects on the per-run toast design (r1 S2, r2 N1, r3 N2) and senior-advisor escalation (`Agents/stages/2454/ADVISOR-S3b-2-g2.md`). Offered "One notice, opens a list", "Keep one popup per run", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose the first: one notice that stays (for example "3 scheduled runs changed files") with a Review action opens a small dialog listing those runs, each with Undo; when files changed after a run, its row shows those files with Restore anyway / Skip changed files, the same panel as in a chat. Closing the notice ends Undo for every run it lists. Other notices are unaffected and the shared toast host keeps its base behaviour. Amends MC-15721: "the notice" becomes one notice for all held runs, and a closed notice ends Undo for every run it lists (journal entries stay until eviction).

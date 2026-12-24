@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { tick, untrack } from 'svelte';
     import { DynamicGUI, settingsOpen, sideBarStore, ShowRealmFrameStore, openPresetList, openPersonaList, CustomGUISettingMenuStore, loadedStore, alertStore, LoadingStatusState, bookmarkListOpen, popupStore, easyPanelStore, popUpEditorStore, loadoutModalStore, customSideBarConfigDialogStore } from './ts/stores.svelte';
     import Sidebar from './lib/SideBars/Sidebar.svelte';
     import { DBState } from './ts/stores.svelte';
@@ -40,10 +41,12 @@
     import { installReplyNotifications } from './ts/android/replyNotifications.svelte';
     import { startVisibleChatWatcher } from './ts/process/mcp/serverChatGrants.svelte';
     import { installRunNotices } from './ts/process/utility/schedules/runNotices';
+    import { closeHeldRuns, heldRuns } from './ts/process/utility/schedules/heldRunChanges.svelte';
     import ToastHost from './lib/Nexus/pattern/ToastHost.svelte';
     import './styles/overlay-roles.css';
     import './styles/overlay-pack-base.css';
     import TaskHost from './lib/Nexus/pattern/TaskHost.svelte';
+    import { returnFocus } from './lib/Nexus/pattern/patternFocus';
     import { coversPage } from './ts/alertEscape';
     import { installAlertFocusReturn } from './ts/alertFocusReturn';
     import { quickChatCompact } from './ts/quickChat/compactController.svelte';
@@ -149,6 +152,23 @@
     const loadPopupEditor = lazySurface(() => import('./lib/Others/PopupEditor.svelte'), () => { popUpEditorStore.open = false })
     const loadLoadoutModal = lazySurface(() => import('./lib/Others/LoadoutModal.svelte'), () => { loadoutModalStore.open = false })
     const loadCustomSidebarConfig = lazySurface(() => import('./lib/Others/CustomSidebarConfig.svelte'), () => { customSideBarConfigDialogStore.open = false })
+    const loadHeldRunsDialog = lazySurface(() => import('./lib/Utility/ScheduledRunsUndoDialog.svelte'), closeHeldRuns)
+    // The dialog is given no trigger: focus returns to the notice's Review button here, once, after the dialog is gone. When the
+    // last run ended on close the notice is gone too, `returnFocus` answers false and focus stays where it is.
+    let heldOpener: HTMLElement | null = null
+    let heldWasOpen = false
+    $effect(() => {
+        if (heldRuns.open) {
+            heldOpener = untrack(() => heldRuns.trigger)
+            heldWasOpen = true
+            return
+        }
+        if (!heldWasOpen) return
+        heldWasOpen = false
+        const target = heldOpener
+        heldOpener = null
+        void tick().then(() => returnFocus(target))
+    })
     // The legal notice has no surface to fall back to; the report is the usable result, and a reload retries.
     const loadLegal = lazySurface(() => import('./lib/Others/Legal.svelte'), () => {})
 
@@ -443,6 +463,11 @@
     {/if}
     {#if customSideBarConfigDialogStore.open}
         {#await loadCustomSidebarConfig() then m}
+            <m.default />
+        {:catch}{/await}
+    {/if}
+    {#if heldRuns.open}
+        {#await loadHeldRunsDialog() then m}
             <m.default />
         {:catch}{/await}
     {/if}

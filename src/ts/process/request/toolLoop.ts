@@ -3,6 +3,7 @@ import { fillLang } from 'src/lang/fill'
 import type { RPCToolCallContent } from '../mcp/mcplib'
 import type { FolderGrantDuration, GrantSubject } from '../mcp/folder/folderGrants'
 import type { FolderRight } from '../mcp/folder/folderRights'
+import type { FolderCode } from '../mcp/folder/folderBackend'
 import { escapeBidiControls } from '../mcp/bidiEscape'
 import { workspacePathTarget } from '../mcp/toolPathArgs'
 import type { CapabilityClass } from '../mcp/toolCapability'
@@ -124,6 +125,37 @@ export type ToolLoopState = {
      * as if it said yes.
      */
     authorityCeiling?: (request: { cap: CapabilityClass, url: string, ws: string }) => boolean
+    /**
+     * The unattended-run owner's authority and report seam. Set only on a root, by a run nobody watches; read only through
+     * `unattendedOf`. Its presence means no call of the run asks the user or auto-approves: every call is judged by the gate
+     * of `mcp/unattended.ts` and each refusal in its domain takes `policy` once, reported through `onException`.
+     */
+    unattended?: UnattendedRun
+}
+
+/** What an unattended run's tool authority is, read fresh for each call; `ok: false` is a failed read. */
+export type UnattendedSnapshot = { readonly ok: true, readonly tools: boolean, readonly files: boolean } | { readonly ok: false }
+
+/** What an unattended run does with a refused call: refuse it as denied (`deny`, `notify`) or as skipped (`skip`). */
+export type UnattendedPolicy = 'deny' | 'notify' | 'skip'
+
+/** The closed set of reasons an unattended refusal can carry; the record's `exceptions` rows use exactly these. */
+export type UnattendedReason = 'tools-off' | 'files-off' | 'class' | 'no-row' | 'change-limit' | 'no-undo-copy' | 'runnable-name' | 'log-unwritable' | 'workspace-full' | 'workspace-off' | 'folder-missing' | 'refused'
+
+/** One refused call as the run reports it: the tool, its class (null when unclassified), what the record calls the outcome and why. */
+export type UnattendedException = {
+    readonly tool: string
+    readonly cap: string | null
+    readonly outcome: 'denied' | 'skipped'
+    readonly reason: UnattendedReason
+}
+
+export type UnattendedRun = {
+    /** Read once per call, fresh; a rejection reads as `{ ok: false }`. */
+    readonly snapshot: () => Promise<UnattendedSnapshot>
+    readonly policy: UnattendedPolicy
+    /** Called exactly once per refused call in the domain; a throw never changes the call. */
+    readonly onException: (row: UnattendedException) => void
 }
 
 /**
@@ -247,6 +279,8 @@ export type StepTag = {
     readonly outcome: ToolStepOutcome
     readonly reason?: ToolRefusalReason
     readonly undo?: ToolStepUndo
+    /** The native code a folder refusal answered with; memory only, read by the unattended mapping and never stored. */
+    readonly code?: FolderCode
 }
 
 const stepTags = new WeakMap<RPCToolCallContent[], StepTag>()
@@ -517,6 +551,11 @@ export function dispatchGateOf(loop: ToolLoopState | undefined): 'go' | 'stop' {
  */
 export function approverOf(loop: ToolLoopState | undefined): ToolLoopState['approve'] {
     return loop === undefined ? undefined : rootOf(loop).approve
+}
+
+/** The unattended run's authority and report seam, or undefined for an attended run. A sub-task reads the root's. */
+export function unattendedOf(loop: ToolLoopState | undefined): UnattendedRun | undefined {
+    return loop === undefined ? undefined : rootOf(loop).unattended
 }
 
 /**

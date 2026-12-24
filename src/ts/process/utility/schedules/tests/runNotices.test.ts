@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { PlainToastInit } from 'src/ts/toast/toastHost.svelte'
 
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} } }))
+const changes = vi.hoisted(() => ({ next: null as (() => void) | null, calls: [] as Array<{ id: string, reason?: string }>, fail: false }))
 
 import { language } from 'src/lang'
 import { resetToastHostForTests, toastHost } from 'src/ts/toast/toastHost.svelte'
@@ -41,6 +42,14 @@ function rig(names: Record<string, string> = {}) {
             return () => { timer.live = false }
         },
         nameOf: (id) => names[id] ?? null,
+        // The changes carrier reads the journal and the database; here it is a seam whose answer each test scripts.
+        changesOf: async (report) => {
+            changes.calls.push(report)
+            if (changes.fail) {
+                throw new Error('journal unreadable')
+            }
+            return changes.next
+        },
     }
     return {
         deps, posts, timers, state, visibleCallbacks,
@@ -67,6 +76,9 @@ beforeEach(() => {
     resetScheduleRunEventsForTests()
     resetToastHostForTests()
     DBState.db = {} as unknown as Database
+    changes.next = null
+    changes.calls = []
+    changes.fail = false
 })
 
 afterEach(() => {
@@ -441,5 +453,130 @@ describe('N-13: the reasons the server runner writes have their own headline', (
         emitScheduleRunEvent(outcome('f', 'failed', 'interrupted'))
         t.fire(400)
         expect(t.posts.map((post) => post.text)).toEqual([text.outcomeSkipped, text.outcomeFailed])
+    })
+})
+
+const settle = async (): Promise<void> => {
+    for (let turn = 0; turn < 4; turn++) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+}
+
+describe('T3b-37 the changes of a failed run are held like any other notice', () => {
+    test('a failed outcome of any reason asks the carrier, and its closure posts once the page is visible, after the buckets', async () => {
+        const t = rig({ a: 'Alpha' })
+        installRunNotices(t.deps)
+        const order: string[] = []
+        changes.next = () => { order.push('changes') }
+        const post = t.deps.post
+        t.deps.post = (init) => { order.push(init.text); post(init) }
+        for (const [index, reason] of ['timeout', 'interrupted', 'not-delivered', 'cap-tokens', 'rounds', 'stopped'].entries()) {
+            emitScheduleRunEvent(outcome('a', 'failed', reason, index + 1))
+        }
+        await vi.waitFor(() => expect(changes.calls).toHaveLength(6))
+        await settle()
+        expect(changes.calls.map((call) => call.reason)).toEqual(['timeout', 'interrupted', 'not-delivered', 'cap-tokens', 'rounds', 'stopped'])
+        t.fire(400)
+        expect(order.filter((entry) => entry === 'changes')).toHaveLength(6)
+        expect(order.indexOf('changes')).toBeGreaterThan(order.lastIndexOf(text.outcomesSummary(5)))
+    })
+
+    test('the person Stop posts no outcome notice but still posts what the run changed', async () => {
+        const t = rig()
+        installRunNotices(t.deps)
+        let posted = 0
+        changes.next = () => { posted += 1 }
+        emitScheduleRunEvent(outcome('a', 'failed', 'stopped'))
+        await settle()
+        t.fire(400)
+        expect(t.posts).toEqual([])
+        expect(posted).toBe(1)
+    })
+
+    test('a hidden page posts nothing, posts once when it is visible again, and not again on a second change of visibility', async () => {
+        const t = rig()
+        installRunNotices(t.deps)
+        t.state.visible = false
+        let posted = 0
+        changes.next = () => { posted += 1 }
+        emitScheduleRunEvent(outcome('a', 'failed', 'timeout'))
+        await settle()
+        t.fire(400)
+        t.fire(2000)
+        expect(posted).toBe(0)
+        t.setVisible(true)
+        t.fire(400)
+        expect(posted).toBe(1)
+        t.setVisible(false)
+        t.setVisible(true)
+        t.fire(400)
+        t.fire(2000)
+        expect(posted).toBe(1)
+    })
+
+    test('at most eight plain-warning closures are held: the oldest are dropped (a run listed in the held-runs notice answers null and holds nothing)', async () => {
+        const t = rig()
+        installRunNotices(t.deps)
+        t.state.visible = false
+        const seen: number[] = []
+        for (let index = 0; index < 10; index++) {
+            changes.next = () => { seen.push(index) }
+            emitScheduleRunEvent(outcome(`r${index}`, 'failed', 'timeout', index + 1))
+            await settle()
+        }
+        t.setVisible(true)
+        t.fire(400)
+        expect(seen).toEqual([2, 3, 4, 5, 6, 7, 8, 9])
+    })
+
+    test('a carrier that answers null (nothing left, or the run already listed in the held-runs notice) holds nothing and posts nothing', async () => {
+        const t = rig()
+        installRunNotices(t.deps)
+        changes.next = null
+        for (let index = 0; index < 30; index++) {
+            emitScheduleRunEvent(outcome(`n${index}`, 'failed', 'stopped', index + 1))
+        }
+        await settle()
+        expect(changes.calls).toHaveLength(30)
+        expect(t.timers).toEqual([])
+        expect(t.posts).toEqual([])
+    })
+
+    test('a carrier that rejects is logged and holds nothing; a closure that throws does not stop the other notices', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => { })
+        const t = rig({ a: 'Alpha' })
+        installRunNotices(t.deps)
+        changes.fail = true
+        emitScheduleRunEvent(outcome('a', 'failed', 'timeout'))
+        await settle()
+        expect(logged).toHaveBeenCalled()
+        t.fire(400)
+        expect(t.posts).toEqual([{ kind: 'info', text: text.outcomeFailed, sub: 'Alpha' }])
+        changes.fail = false
+        changes.next = () => { throw new Error('toast host down') }
+        t.posts.length = 0
+        emitScheduleRunEvent(outcome('a', 'failed', 'timeout', 2))
+        await settle()
+        t.fire(400)
+        expect(t.posts).toEqual([{ kind: 'info', text: text.outcomeFailed, sub: 'Alpha' }])
+    })
+
+    test('only a failed outcome asks the carrier', async () => {
+        const t = rig()
+        installRunNotices(t.deps)
+        emitScheduleRunEvent(outcome('a', 'skipped', 'paused'))
+        emitScheduleRunEvent(outcome('b', 'missed'))
+        emitScheduleRunEvent(outcome('c', 'done'))
+        await settle()
+        expect(changes.calls).toEqual([])
+    })
+
+    test('the new failed reasons read as their own headlines', () => {
+        const t = rig()
+        installRunNotices(t.deps)
+        emitScheduleRunEvent(outcome('a', 'failed', 'rounds'))
+        emitScheduleRunEvent(outcome('b', 'failed', 'cap-tokens'))
+        t.fire(400)
+        expect(t.posts.map((post) => post.text)).toEqual([text.outcomeFailedRounds, text.outcomeFailedDayLimit])
     })
 })

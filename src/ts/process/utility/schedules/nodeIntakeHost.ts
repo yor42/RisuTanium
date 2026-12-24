@@ -68,6 +68,9 @@ function itemOf(raw: unknown): { item: JsonRecord, row: SchedOutcomeRow | null }
     if (Array.isArray(header.needs)) {
         item.needs = header.needs
     }
+    if (typeof header.kind === 'string') {
+        item.kind = header.kind
+    }
     const at = typeof header.at === 'number' && Number.isFinite(header.at) ? header.at : blob.slotAt
     return { item, row: { claimKey: raw.key, id: blob.id, slot: blob.slot, slotAt: blob.slotAt, state: 'done', at } }
 }
@@ -179,6 +182,17 @@ export function goneOfOnPage(blob: IntakeBlob): 'schedule' | 'conversation' | nu
 
 let nodeIntake: ScheduleIntake | null = null
 
+/**
+ * Shows a record's denial report. The report module loads only for a record that carries a `tools` member, so a tool-free
+ * import is exactly today's path and a module that cannot load cannot hold it.
+ */
+function reportToolsOf(key: string, blob: IntakeBlob): Promise<void> | void {
+    if (blob.tools === undefined) {
+        return
+    }
+    return import('./scheduleToolReport').then((module) => module.reportRecord(key, blob))
+}
+
 /** The attended Node page's intake entry: one pass (or the re-run of a pass already running) over the Node seams. */
 export function startNodeScheduleIntake(trigger: IntakeTrigger): Promise<IntakeCount | null> {
     nodeIntake ??= createScheduleIntake(nodeIntakeSeams())
@@ -200,6 +214,8 @@ export function nodeIntakeSeams(): IntakeSeams {
         replay: replayNodeText,
         proveDead: withCurrentTree,
         goneOf: goneOfOnPage,
+        afterImport: reportToolsOf,
+        onRecordReport: reportToolsOf,
         discardDead: () => {
             alertToast(language.scheduledRuns.replyDiscardedGone)
         },

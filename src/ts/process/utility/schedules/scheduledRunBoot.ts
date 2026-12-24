@@ -38,7 +38,7 @@ import type { ScheduledRunner, ScheduledRunSeams } from './scheduledRun'
  *
  * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port. The one exception is the
  * runner page (`#risu-runner`, `bootNodeRunner`): it reads the server's binding and, only when its own key is the bound runner,
- * takes a state-file claim port and starts the runner.
+ * takes a state-file claim port and starts the runner, which builds the tool loop of a tool item through `unattendedRun`.
  *
  * `runnerStatus()` is `waiting-for-host` until the boot ends or the probe answers; `no-host` without the Tauri store; `running`
  * once the boot ended with a port (a runner start that rejects afterwards leaves it, and is retried by the next start);
@@ -378,6 +378,8 @@ async function bootNodeRunner(): Promise<void> {
         notify: await state.createNodeNoticeNotifier(),
         // The runner shows no outcome: viewers read the ledger and the server's notices.
         outcomes: async () => { },
+        // Loaded when a tool run starts, so a runner with no tool item never pulls the tool modules into its boot.
+        loopFor: async (run) => (await import('./unattendedRun')).unattendedLoopFor(run),
         nodeRunner: {
             append: async (headerLine, body64) => {
                 const answer = await transport.outboxAppend(headerLine, body64)

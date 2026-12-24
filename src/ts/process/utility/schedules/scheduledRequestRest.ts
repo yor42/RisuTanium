@@ -8,7 +8,7 @@ import type { ScheduleClaimPort } from './scheduleClaimPort'
  * The request fields of a scheduled run and the contract of the due-entry preparer. A leaf: it imports types only, so the
  * runner and the preparer share one request shape and no runner module is pulled into the preparer.
  *
- * The page runner and the preparer build the same request: one reply, streamed, no tools, no JSON extraction. A plugin model is
+ * The page runner and the preparer build the same request: one reply, streamed, no tools, no JSON extraction (a Node tool run adds its tools and is not streamed; the preparer never does). A plugin model is
  * not blocked here: the page runner reaches its provider, and the preparer refuses a plugin model itself (`needs-plugin`). The
  * preparer adds `previewBody` and a `usageSink`-free copy; nothing else may differ, so a preview is what the runner would send.
  */
@@ -20,6 +20,9 @@ export type ScheduledRestInput = {
     toolLoop: ToolLoopState
     usagePurpose: PresetRequestRest['usagePurpose']
     usageSink?: PresetRequestRest['usageSink']
+    usageProgress?: PresetRequestRest['usageProgress']
+    /** The tools a tool loop advertises; present only for a Node tool run, which then does not stream. Absent: the request is the tool-free one. */
+    tools?: PresetRequestRest['tools']
 }
 
 /** The request fields of one scheduled run, before the preset's own model, pin and overrides are written over them. */
@@ -40,6 +43,15 @@ export function scheduledRequestRest(input: ScheduledRestInput): PresetRequestRe
     }
     if (input.usageSink !== undefined) {
         rest.usageSink = input.usageSink
+    }
+    if (input.usageProgress !== undefined) {
+        rest.usageProgress = input.usageProgress
+    }
+    if (input.tools !== undefined) {
+        // Some stream readers have no tool handling, so a tool request is answered whole, as a sub-task's is.
+        rest.tools = input.tools
+        rest.useStreaming = false
+        delete rest.forceStreaming
     }
     return rest
 }

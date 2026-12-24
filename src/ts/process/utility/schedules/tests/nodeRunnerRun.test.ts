@@ -46,6 +46,10 @@ import { createScheduledRunner, SCHEDULE_GRACE_MS, type NodeAppendAnswer, type N
 import { abortScheduledRuns } from '../scheduleClaimRegistry'
 import { schedRecordKey } from '../scheduleRecordKey'
 import { newToolFreeLoop } from '../../utilityConversation.svelte'
+import { advertisedFor } from '../../advertisedFor'
+import { newToolLoop } from '../../../request/toolLoop'
+import type { LoopRun } from '../scheduledRun'
+import type { ToolsReport } from '../schedTools'
 import { CONVERSATION_ID, ITEM_ID, SLOT, SLOT_AT, setup, streamOf, type Harness, type SetupOptions } from './scheduledRunHarness'
 import { outboxAppend, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
 
@@ -323,10 +327,10 @@ describe('G-2: off the Node runner a plugin model is still claimed and run (MC-1
 describe('N-8: the loop seam and the executed-tool gate', () => {
     test('the injected loop is the run\'s; a transient failure after a tool ran is not retried', async () => {
         let used: RunLoop | null = null
-        const r = await nodeRig({}, {
+        const r = await nodeRig({ itemExtra: { tools: true } }, {
             failFirst: 5,
-            loopFor: (_id, signal) => {
-                used = { state: newToolFreeLoop(signal), executedTool: () => true }
+            loopFor: async (run) => {
+                used = { state: newToolFreeLoop(run.signal), executedTool: () => true }
                 return used
             },
         })
@@ -422,6 +426,328 @@ describe('T3-23: the park does not end a run, and a slot due while parked is not
         rig.parked = false
         await r.runner.trigger()
         expect(h.ledger()).toMatchObject({ state: 'done' })
+        expect(r.appends).toHaveLength(1)
+    })
+})
+const PURE_TOOLS = advertisedFor({ mode: 'utility', workspace: null, pure: true }).tools
+
+type ToolRunRequest = { previewBody?: boolean, tools?: unknown[], useStreaming?: boolean, forceStreaming?: boolean, toolLoop: { capped: boolean } }
+const ROW: ToolsReport['rows'][number] = { tool: 'delete_all', cap: 'free', outcome: 'denied', reason: 'class', n: 2 }
+
+/** A `loopFor` that answers a tool loop over the real pure tools, recording what the runner asked it. */
+function fakeToolLoop(options: { rows?: ToolsReport['rows'], ran?: number, executed?: () => boolean, onRun?: (run: LoopRun) => void } = {}): { loopFor: NonNullable<ScheduledRunSeams['loopFor']>, runs: LoopRun[] } {
+    const runs: LoopRun[] = []
+    return {
+        runs,
+        loopFor: async (run) => {
+            runs.push(run)
+            options.onRun?.(run)
+            return {
+                state: newToolLoop(run.signal), executedTool: options.executed ?? (() => false), tools: PURE_TOOLS,
+                report: () => ({ ran: options.ran ?? 0, policy: run.policy, rows: options.rows ?? [], overflow: 0, undo: null }),
+            }
+        },
+    }
+}
+
+/** A model that answers whole when offered tools and, offered none, asks for a tool and so caps the tool-free loop. */
+function modelWantingTools(r: Rig, text = 'done with tools'): void {
+    r.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest) => {
+        if (rest.previewBody === true) {
+            return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: { authorization: 'Bearer plain' }, body: {} }) }
+        }
+        if ((rest.tools?.length ?? 0) === 0) {
+            rest.toolLoop.capped = true
+            return { type: 'fail', result: 'tool request' }
+        }
+        return { type: 'success', result: text }
+    })
+}
+
+const lastRunRest = (r: Rig): ToolRunRequest => r.request.mock.calls.filter((call) => (call[1] as ToolRunRequest).previewBody !== true).at(-1)![1] as ToolRunRequest
+
+describe('T3b-31: a Node tools item runs a tool loop', () => {
+    test('the request advertises the loop\'s tools unstreamed, the run is told what it needs, and the record carries the tools member', async () => {
+        const loop = fakeToolLoop({ rows: [ROW], ran: 2 })
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, { loopFor: loop.loopFor })
+        modelWantingTools(r)
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        const rest = lastRunRest(r)
+        expect(rest.tools).toEqual(PURE_TOOLS)
+        expect(rest.useStreaming).toBe(false)
+        expect(rest.forceStreaming).toBeUndefined()
+        expect(loop.runs).toHaveLength(1)
+        expect(loop.runs[0]).toMatchObject({ id: ITEM_ID, slot: SLOT, slotAt: SLOT_AT, mode: 'utility', conversationId: CONVERSATION_ID, assistantId: null, policy: 'deny', tokensLeft: 100_000 })
+        const header = JSON.parse(r.appends[0].headerLine) as { kind: string, needs?: string[], blob: { tools?: unknown } }
+        expect(header.kind).toBe('reply')
+        expect(header.needs).toEqual(['tool-outcomes'])
+        expect(header.blob.tools).toEqual({ ran: 2, policy: 'deny', exceptions: [ROW] })
+    })
+
+    test('the preview of a tool item is the tool-free request and never asks for the tool loop', async () => {
+        const loop = fakeToolLoop()
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, { loopFor: loop.loopFor })
+        modelWantingTools(r)
+        await r.runner.trigger()
+        const preview = r.request.mock.calls.find((call) => (call[1] as ToolRunRequest).previewBody === true)![1] as ToolRunRequest
+        expect(preview.tools).toEqual([])
+        expect(preview.useStreaming).toBe(true)
+        expect(loop.runs).toHaveLength(1)
+    })
+
+    test('an item with no tool authority runs tool-free: a tool request ends failed: tools requested', async () => {
+        const r = await nodeRig({ itemExtra: { tools: true } }, { loopFor: async () => null })
+        modelWantingTools(r)
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'tools requested' })
+        expect(r.appends).toHaveLength(0)
+    })
+
+    test('an item not marked tools never asks for a loop', async () => {
+        const loop = fakeToolLoop()
+        const r = await nodeRig({ auth: { tools: true, files: false } }, { loopFor: loop.loopFor })
+        await r.runner.trigger()
+        expect(loop.runs).toHaveLength(0)
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        expect(JSON.parse(r.appends[0].headerLine)).not.toHaveProperty('needs')
+    })
+
+    test('a capped tool loop ends failed: rounds', async () => {
+        const loop = fakeToolLoop()
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, { loopFor: loop.loopFor })
+        r.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest) => {
+            if (rest.previewBody === true) {
+                return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            }
+            rest.toolLoop.capped = true
+            return { type: 'fail', result: 'cap' }
+        })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'rounds' })
+    })
+
+    test('a tool loop that hit the consecutive-error cap ends failed: tool errors, not rounds', async () => {
+        const loop = fakeToolLoop()
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, { loopFor: loop.loopFor })
+        r.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest & { toolLoop: { errorCapped?: boolean } }) => {
+            if (rest.previewBody === true) {
+                return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            }
+            rest.toolLoop.capped = true
+            rest.toolLoop.errorCapped = true
+            return { type: 'fail', result: 'cap' }
+        })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'tool errors' })
+    })
+})
+
+describe('T3b-26: the run reads its authority fresh', () => {
+    test('readAuth answers the arm\'s authority at the moment it is asked, and off once the arm no longer holds it', async () => {
+        const seen: unknown[] = []
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: true } }, {
+            loopFor: async (run) => {
+                seen.push(await run.readAuth())
+                const file = h.file()
+                const arms = file.arms as Record<string, Record<string, unknown>>
+                delete arms[ITEM_ID].auth
+                h.put(file)
+                seen.push(await run.readAuth())
+                return null
+            },
+        })
+        await r.runner.trigger()
+        expect(seen).toEqual([{ tools: true, files: true }, { tools: false, files: false }])
+    })
+
+    test('a switch that is off or an unreadable state reads as no authority', async () => {
+        const seen: unknown[] = []
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, {
+            loopFor: async (run) => {
+                const file = h.file()
+                h.put({ ...file, runs: { on: false } })
+                seen.push(await run.readAuth())
+                return null
+            },
+        })
+        await r.runner.trigger()
+        expect(seen).toEqual([null])
+    })
+})
+
+describe('T3b-28: tool runs and retries, the day limit, a loop that cannot be built', () => {
+    test('a run that executed no tool is retried; one that dispatched a call is not', async () => {
+        const refusedOnly = fakeToolLoop({ rows: [ROW], executed: () => false })
+        const first = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, { failFirst: 1, loopFor: refusedOnly.loopFor })
+        modelWantingTools(first)
+        let calls = 0
+        first.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest) => {
+            if (rest.previewBody === true) {
+                return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            }
+            calls += 1
+            return calls === 1 ? { type: 'fail', result: 'x', failByServerError: true } : { type: 'success', result: 'fine' }
+        })
+        await first.runner.trigger()
+        expect(calls).toBe(2)
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        h.runner.stop()
+        const dispatched = fakeToolLoop({ ran: 1, executed: () => true })
+        const second = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, { loopFor: dispatched.loopFor })
+        let again = 0
+        second.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest) => {
+            if (rest.previewBody === true) {
+                return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            }
+            again += 1
+            return { type: 'fail', result: 'x', failByServerError: true }
+        })
+        await second.runner.trigger()
+        expect(again).toBe(1)
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'provider error' })
+    })
+
+    test('the day\'s token limit ends the run keeping its work: failed cap-tokens, never a Stop', async () => {
+        let end: LoopRun['end'] | null = null
+        const loop = fakeToolLoop({ onRun: (run) => { end = run.end } })
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, { loopFor: loop.loopFor })
+        r.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest) => {
+            if (rest.previewBody === true) {
+                return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            }
+            end!('day-tokens')
+            return { type: 'fail', result: 'stopped' }
+        })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'cap-tokens' })
+    })
+
+    test('a loop that cannot be built settles failed: request failed at once: no request, no record, no fall back to the tool-free loop', async () => {
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, { loopFor: async () => { throw new Error('boom') } })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'request failed' })
+        expect(runRequests(r)).toBe(0)
+        expect(r.appends).toHaveLength(0)
+    })
+
+    test('a Stop while the loop is built reads stopped, not a failure to build', async () => {
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, {
+            loopFor: async () => { abortScheduledRuns('cancelled'); throw new Error('boom') },
+        })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'stopped' })
+        expect(runRequests(r)).toBe(0)
+    })
+})
+
+describe('T3b-37: a run without a reply tells the page what it refused', () => {
+    const failing = (r: Rig, order: Array<'transient' | 'plain'> = ['plain']): void => {
+        let call = 0
+        r.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest) => {
+            if (rest.previewBody === true) {
+                return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            }
+            const kind = order[Math.min(call, order.length - 1)]
+            call += 1
+            return kind === 'transient' ? { type: 'fail', result: 'x', failByServerError: true } : { type: 'fail', result: 'x' }
+        })
+    }
+    const toolOptions = (extra: Record<string, unknown> = {}): SetupOptions => ({ itemExtra: { tools: true, ...extra }, auth: { tools: true, files: false } })
+
+    test('one exception-report keyed like the reply, with the tools member and no body; the run still ends failed', async () => {
+        const loop = fakeToolLoop({ rows: [ROW], ran: 1 })
+        const r = await nodeRig(toolOptions(), { loopFor: loop.loopFor })
+        failing(r)
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'provider error' })
+        expect(r.appends).toHaveLength(1)
+        const header = JSON.parse(r.appends[0].headerLine) as Record<string, unknown> & { blob: Record<string, unknown> }
+        expect(header).toMatchObject({ v: 1, kind: 'exception-report', key: schedRecordKey(ITEM_ID, SLOT, SLOT_AT, 1), restoreGen: 0, needs: ['tool-outcomes'], bodyBytes: 0 })
+        expect(header.blob).toMatchObject({ kind: 'sched', id: ITEM_ID, slot: SLOT, slotAt: SLOT_AT, conversationId: CONVERSATION_ID, stamp: 'stamp-1', tools: { ran: 1, policy: 'deny', exceptions: [ROW] } })
+        expect(r.appends[0].body64).toBe('')
+    })
+
+    test('the key is the final attempt\'s', async () => {
+        const loop = fakeToolLoop({ rows: [ROW] })
+        const r = await nodeRig(toolOptions(), { loopFor: loop.loopFor })
+        failing(r, ['transient', 'plain'])
+        await r.runner.trigger()
+        expect(r.appends).toHaveLength(1)
+        expect(JSON.parse(r.appends[0].headerLine).key).toBe(schedRecordKey(ITEM_ID, SLOT, SLOT_AT, 2))
+    })
+
+    test('a policy of skip, no refused call, or a delivered reply sends no exception-report', async () => {
+        const skip = await nodeRig(toolOptions({ onException: 'skip' }), { loopFor: fakeToolLoop({ rows: [ROW] }).loopFor })
+        failing(skip)
+        await skip.runner.trigger()
+        expect(skip.appends).toHaveLength(0)
+        h.runner.stop()
+        const none = await nodeRig(toolOptions(), { loopFor: fakeToolLoop({ ran: 1 }).loopFor })
+        failing(none)
+        await none.runner.trigger()
+        expect(none.appends).toHaveLength(0)
+        h.runner.stop()
+        const delivered = await nodeRig(toolOptions(), { loopFor: fakeToolLoop({ rows: [ROW] }).loopFor })
+        modelWantingTools(delivered)
+        await delivered.runner.trigger()
+        expect(delivered.appends).toHaveLength(1)
+        expect(JSON.parse(delivered.appends[0].headerLine).kind).toBe('reply')
+    })
+
+    test('a locked or failing server is tried three times at 0, 2 and 6 seconds; a first 423 then 200 is two appends', async () => {
+        const retried = await nodeRig(toolOptions(), { loopFor: fakeToolLoop({ rows: [ROW] }).loopFor })
+        failing(retried)
+        retried.answers.push({ status: 423, code: null })
+        await retried.runner.trigger()
+        expect(retried.appends).toHaveLength(2)
+        expect(new Set(retried.appends.map((a) => a.headerLine)).size).toBe(1)
+        expect(h.sleeps).toEqual([2000])
+        h.runner.stop()
+        const lost = await nodeRig(toolOptions(), { loopFor: fakeToolLoop({ rows: [ROW] }).loopFor })
+        failing(lost)
+        for (let i = 0; i < 5; i++) {
+            lost.answers.push({ status: 503, code: null })
+        }
+        await lost.runner.trigger()
+        expect(lost.appends).toHaveLength(3)
+        expect(h.sleeps).toEqual([2000, 4000])
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'provider error' })
+    })
+
+    test('a reply that reached delivery and then fails to append sends no exception-report beside it', async () => {
+        const r = await nodeRig(toolOptions(), { loopFor: fakeToolLoop({ rows: [ROW] }).loopFor })
+        modelWantingTools(r)
+        r.answers.push({ status: 409, code: 'schedule-outbox-conflict' })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'not-delivered' })
+        expect(r.appends).toHaveLength(1)
+        expect(JSON.parse(r.appends[0].headerLine).kind).toBe('reply')
+    })
+
+    test('an exception-report append that throws on the first try is tried again', async () => {
+        const r = await nodeRig(toolOptions(), { loopFor: fakeToolLoop({ rows: [ROW] }).loopFor })
+        failing(r)
+        r.answers.push('throw')
+        await r.runner.trigger()
+        expect(r.appends).toHaveLength(2)
+        expect(new Set(r.appends.map((a) => a.headerLine)).size).toBe(1)
+        expect(JSON.parse(r.appends[1].headerLine).kind).toBe('exception-report')
+    })
+
+    test('a different record already under the key (409 conflict) ends the tries after one', async () => {
+        const r = await nodeRig(toolOptions(), { loopFor: fakeToolLoop({ rows: [ROW] }).loopFor })
+        failing(r)
+        r.answers.push({ status: 409, code: 'schedule-outbox-conflict' })
+        await r.runner.trigger()
+        expect(r.appends).toHaveLength(1)
+    })
+
+    test('a restore between two tries ends the tries', async () => {
+        const r = await nodeRig(toolOptions(), { loopFor: fakeToolLoop({ rows: [ROW] }).loopFor, onAppend: (call) => { if (call === 1) { abortScheduledRuns('restore') } } })
+        failing(r)
+        r.answers.push({ status: 503, code: null })
+        await r.runner.trigger()
         expect(r.appends).toHaveLength(1)
     })
 })
