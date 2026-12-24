@@ -1,4 +1,4 @@
-// @vitest-environment node
+// @vitest-environment happy-dom
 /**
  * The size rule during a send: a self-referencing variable stops growing a stored message and the prompt over sends,
  * a refused message changes no chat variable, and a large text without tags is stored in full.
@@ -66,8 +66,7 @@ vi.mock('src/lib/UI/PopupList.svelte', () => ({
     default: class {},
 }))
 
-// Inert passthrough: real DOMPurify needs `document`, real wasmoon needs it
-// absent, and sanitization is not what this suite tests.
+// Inert passthrough: sanitization is not what this suite tests.
 vi.mock('dompurify', () => ({
     default: { addHook: vi.fn(), sanitize: (html: string) => html },
 }))
@@ -382,7 +381,10 @@ function world(messages: Message[], state: Record<string, string | number> = {},
         ...extra,
     })], { useLegacyCBS: legacyEngine, rapidCbsEngine: false })
     selectedCharID.set(0)
-    return DBState.db.characters[0].chats[0]
+    const chat = DBState.db.characters[0].chats[0]
+    // The undo acts on Svelte state: in an environment where `$state` returns the plain object these rows prove nothing.
+    expect(chat.scriptstate !== state).toBe(true)
+    return chat
 }
 
 /** One send whose model reply is `reply`: what it returned, or the error it failed with. */
@@ -419,11 +421,13 @@ describe.each(ENGINES)('the size rule during a send (%s)', { timeout: 60_000 }, 
     })
 
     test('regression reproducer: a message refused for its size changes no chat variable', async () => {
-        const data = '{{addvar::n::1}}' + SELF.repeat(3)
+        const data = '{{addvar::n::1}}{{setvar::made::1}}' + SELF.repeat(3)
         const chat = world([msg('user', 'hi'), msg('char', data), msg('user', 'n')], { $n: '0', $v: SLOW })
 
         expect(await send('ok')).toBe('true')
-        expect(chat.scriptstate!.$n).toBe('0')
+        const state = { ...chat.scriptstate }
+        delete state.$v
+        expect(state).toStrictEqual({ $n: '0' })
         expectSame(chat.message[1].data, data)
     })
 
