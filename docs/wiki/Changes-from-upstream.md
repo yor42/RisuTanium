@@ -285,7 +285,7 @@ Links to upstream appear only where the records name one. The fixes are on main.
 ### Lua, triggers, and lorebook
 
 - Lua loads from the app instead of `unpkg.com`, so Lua works offline.
-- Each trigger write applies to its own chat. Nested trigger runs have a cap.
+- Each trigger write applies to its own chat. Nested trigger runs have a cap. A low-level trigger can nest runs at most 100 deep and start at most 10,000 nested runs per top-level run; upstream has no cap for it (2026-12-24). An earlier fork version stopped a low-level trigger after 50 nested runs, counting calls in sequence too. See [[Trigger Script]].
 - Regex lorebook keys such as `/dragon/i` now activate ([upstream #1532](https://github.com/kwaroran/Risuai/pull/1532), merged from upstream). Invalid regex keys match nothing.
 - A lorebook scan depth beyond the chat length works as in upstream again (2026-12-24). The app counts the window back from the end of the chat without a floor. So with 3 messages and a depth of 5 it scans only the last 2 messages, and from a depth of twice the chat length on it scans every message. An earlier fork version scanned every message whenever the depth was larger than the chat.
 - `@@move_top` and `@@move_bottom` move only the first match, as in upstream, also with the `g` flag (2026-12-24). An earlier fork version moved every match when the flag text had `g` or the flag box was off. See [[Regex Script]].

@@ -112,9 +112,9 @@ The command decides one time, at the start, whether it generates. It generates o
 
 ### `/trigger`
 
-The command runs the named trigger with the same stop signal as the line. The `/trigger` commands of one line share a counter. Each `/trigger` adds 1 to it. The app never lowers it within that line. So after it has reached 10, further `/trigger` calls in that line silently do nothing, unless the trigger has low-level access. A nested trigger run receives the current value as a plain number. So the count adds up down a chain of nested runs. Increments inside a nested run do not flow back to the parent run or to sibling runs. When the command comes from the `command` effect of a trigger, the counter is the own recursion count of that run. The Run Trigger effect also advances it.
+The command runs the named trigger with the same stop signal as the line. The `/trigger` commands of one line share a counter. Each `/trigger` adds 1 to it. The app never lowers it within that line. So after it has reached 10, further `/trigger` calls in that line silently do nothing, unless the trigger has low-level access. With low-level access the counter does not apply; runs can nest at most 100 deep instead, and one top-level run can start at most 10,000 nested runs (see [[Trigger Script]]). A nested trigger run receives the current value as a plain number. So the count adds up down a chain of nested runs. Increments inside a nested run do not flow back to the parent run or to sibling runs. When the command comes from the `command` effect of a trigger, the counter is the own recursion count of that run. The Run Trigger effect also advances it.
 
-<!-- src/ts/process/command.ts:92,327-349; src/ts/process/triggers.ts:1198-1212,1553-1554 -->
+<!-- src/ts/process/command.ts CommandContext.recursion, case trigger; src/ts/process/triggers.ts recursion, runtrigger; src/ts/process/triggerLimits.ts -->
 
 ### `/?`
 

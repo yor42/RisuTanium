@@ -12,7 +12,7 @@ import { createRunShared, enterLine, leaveLine, openLineCount, postedKey, setSet
 import { askTrigger } from "./triggerAsk";
 import { withdrawFollowUp } from "./commandFollowUps";
 import { sendRefusalIn } from "./sendAdmission";
-import { LOW_LEVEL_NESTED_TRIGGER_LIMIT, NORMAL_NESTED_TRIGGER_LIMIT } from "./triggerLimits";
+import { mayStartNestedRun, type NestedRunBudget } from "./triggerLimits";
 import { language } from "src/lang";
 import { clearSupaMemoryIfEmpty, withSupaRepoint } from "./memory/supaResume";
 import { clearAltOnFullClear } from "./chatTree";
@@ -44,6 +44,9 @@ export function commandSourceOf(ctx: { source?: CommandSource }): CommandSource 
     return ctx.source ?? 'trigger'
 }
 
+/** The nesting state a command line's `/trigger` reads and advances (see `CommandContext.recursion`). */
+export type CommandRecursion = { count: number, depth?: number, nestedRuns?: NestedRunBudget }
+
 /**
  * What a command line runs against. Every field is fixed when the line
  * starts; the chat itself is found again by id at each command, segment or
@@ -74,12 +77,15 @@ export interface CommandContext {
      * Shared by reference, so every nested run started from the same run
      * draws from one budget. A line with none starts from a count of 0 that
      * its own `/trigger`s share.
+     * `depth` and `nestedRuns` are the invoking run's nesting depth and the
+     * nested-run total of its top-level run (`./triggerLimits`); a line with
+     * none is at depth 0 and starts a total of its own.
      */
-    recursion?: { count: number }
+    recursion?: CommandRecursion
     /**
-     * Whether the trigger that runs the line nests up to the low-level limit
-     * instead of the normal one. `runtrigger` and `v2RunTrigger` apply the same
-     * two limits (`./triggerLimits`).
+     * Whether the trigger that runs the line is held to the low-level bounds
+     * instead of the normal limit. `runtrigger` and `v2RunTrigger` apply the
+     * same check (`./triggerLimits`).
      */
     lowLevelAccess?: boolean
     /**
@@ -143,7 +149,7 @@ export async function processMultiCommand(command:string, ctx:CommandContext) {
         const splited = splitCommandLine(command)
         console.log(splited.map((segment) => segment.text))
         const subject = ctx.hint ? createSendSubject(ctx.origin, ctx.hint) : createRunSubject(ctx.origin)
-        const recursion = ctx.recursion ?? { count: 0 }
+        const recursion: CommandRecursion = ctx.recursion ?? { count: 0 }
         // The state every command of this line reads. `subject`, `hint` and
         // `ownsWindow` start as the line's chat; `/new` and `/chat` move all three
         // (and set `switchTo`) to the chat they name. Further fields are written while it runs:
@@ -241,7 +247,7 @@ function ranNameOf(entry: CommandEntry | null, command:string):string{
     return entry ? `/${entry.names[0]}` : command.split(' ')[0]
 }
 
-async function processCommand(command:string, pipe:string, ctx:CommandContext, line:CommandLine, index:number, recursion:{ count: number }):Promise<false | string>{
+async function processCommand(command:string, pipe:string, ctx:CommandContext, line:CommandLine, index:number, recursion:CommandRecursion):Promise<false | string>{
     const parsed = commandParser(command, pipe)
     // Read before the command awaits anything: a custom stays the one this segment started as.
     const custom = parsed.entry === null ? findActiveCustom(DBState.db.slashCommands, parsed.commandName, parsed.slashed) : null
@@ -276,7 +282,7 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, l
     return result
 }
 
-async function runCommand(command:string, pipe:string, ctx:CommandContext, line:CommandLine, index:number, recursion:{ count: number }):Promise<false | string>{
+async function runCommand(command:string, pipe:string, ctx:CommandContext, line:CommandLine, index:number, recursion:CommandRecursion):Promise<false | string>{
     const subject = line.subject
     // A cancelled line, or one whose chat is gone (or ambiguous with no hint
     // to tell the holders apart), runs nothing more.
@@ -591,10 +597,13 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
             if(currentChar.type === 'group'){
                 return pipe
             }
-            if(recursion.count >= (ctx.lowLevelAccess ? LOW_LEVEL_NESTED_TRIGGER_LIMIT : NORMAL_NESTED_TRIGGER_LIMIT)){
+            const depth = recursion.depth ?? 0
+            recursion.nestedRuns ??= { used: 0 }
+            if(!mayStartNestedRun(ctx.lowLevelAccess ?? false, recursion.count, depth, recursion.nestedRuns)){
                 return pipe
             }
             recursion.count++
+            recursion.nestedRuns.used++
             const workHandle = registerWork(subject.origin)
             try {
                 await runTrigger(currentChar, 'manual', {
@@ -602,6 +611,8 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
                     manualName: arg,
                     origin: subject.origin,
                     recursiveCount: recursion.count,
+                    nestingDepth: depth + 1,
+                    nestedRuns: recursion.nestedRuns,
                     signal: ctx.signal,
                     ownsWindow: line.ownsWindow,
                     shared: line.shared,
@@ -631,7 +642,7 @@ const MAX_EXPANSIONS_PER_RUN = 16
  * Every inner command reports the outer segment `index`, so a failure puts the line back from the custom. `pipe` goes
  * in as the first inner pipe and the last one comes out.
  */
-async function runCustom(custom:ActiveCustom, rawArg:string, pipe:string, ctx:CommandContext, line:CommandLine, index:number, recursion:{ count: number }, fail:ShortcutCtx['fail']):Promise<false | string>{
+async function runCustom(custom:ActiveCustom, rawArg:string, pipe:string, ctx:CommandContext, line:CommandLine, index:number, recursion:CommandRecursion, fail:ShortcutCtx['fail']):Promise<false | string>{
     const shared = line.shared
     if(shared.depth >= MAX_EXPANSION_DEPTH || shared.expansions >= MAX_EXPANSIONS_PER_RUN){
         return fail('slashFailCustomLimit', [custom.name])

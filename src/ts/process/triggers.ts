@@ -21,7 +21,7 @@ import { countLuaScripts } from "./luaScriptCount";
 import { calcString } from "./infunctions";
 import { createRunSubject, type Origin } from "./chatOrigin";
 import { createRunShared, settleRun, triggerSourceOf, type RunOutcome, type RunShared, type TriggerSource } from "./runShared";
-import { LOW_LEVEL_NESTED_TRIGGER_LIMIT, NORMAL_NESTED_TRIGGER_LIMIT } from "./triggerLimits";
+import { mayStartNestedRun, type NestedRunBudget } from "./triggerLimits";
 import { withSupaRepoint } from "./memory/supaResume";
 import { createTriggerLuaYield } from "./triggerLuaYield";
 import type { YieldBudget } from "../storage/saveYield";
@@ -1073,6 +1073,8 @@ async function collectStreamingText(stream: ReadableStream<{ [key: string]: stri
 type RunTriggerLiveArg = {
     chat: Chat
     recursiveCount?: number
+    nestingDepth?: number
+    nestedRuns?: NestedRunBudget
     additonalSysPrompt?: additonalSysPrompt
     stopSending?: boolean
     manualName?: string
@@ -1089,6 +1091,8 @@ type RunTriggerLiveArg = {
 type RunTriggerDisplayArg = {
     chat: Chat
     recursiveCount?: number
+    nestingDepth?: number
+    nestedRuns?: NestedRunBudget
     additonalSysPrompt?: additonalSysPrompt
     stopSending?: boolean
     manualName?: string
@@ -1102,6 +1106,9 @@ type RunTriggerDisplayArg = {
     ownsWindow?: boolean
     shared?: RunShared
 }
+// `nestingDepth` is how many runs deep this run is nested under runs started through `runtrigger`, `v2RunTrigger` or
+// `/trigger` (absent for a top-level run); `nestedRuns` counts the nested runs of the whole top-level run and is shared
+// with every run nested under it. Both bound a low-level trigger (`./triggerLimits`).
 // `promptFirstSent` is set only on the run the send makes for its start
 // trigger, with the send's own decision on whether the first message is sent;
 // every run it starts through `runtrigger` or `v2RunTrigger` carries it on. The
@@ -1132,6 +1139,8 @@ export async function runTrigger(char:character,mode:triggerMode, arg: RunTrigge
 
 async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerArg, shared: RunShared | null | undefined){
     arg.recursiveCount ??= 0
+    const nestingDepth = arg.nestingDepth ?? 0
+    const nestedRuns: NestedRunBudget = arg.nestedRuns ?? { used: 0 }
     let varChanged = false
     let stopSending = arg.stopSending ?? false
     // Created at the pass's first `triggerlua` run: a pass without one never yields, and the first run is never
@@ -1248,6 +1257,8 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
             recursion: {
                 get count() { return arg.recursiveCount ?? 0 },
                 set count(value: number) { arg.recursiveCount = value },
+                depth: nestingDepth,
+                nestedRuns,
             },
             lowLevelAccess: trigger.lowLevelAccess,
             shared: shared ?? undefined,
@@ -1607,11 +1618,14 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
                     if(runner === null){
                         break
                     }
-                    if(arg.recursiveCount < (trigger.lowLevelAccess ? LOW_LEVEL_NESTED_TRIGGER_LIMIT : NORMAL_NESTED_TRIGGER_LIMIT)){
+                    if(mayStartNestedRun(trigger.lowLevelAccess ?? false, arg.recursiveCount, nestingDepth, nestedRuns)){
                         arg.recursiveCount++
+                        nestedRuns.used++
                         const r = await runTrigger(runner,'manual',{
                             chat,
                             recursiveCount: arg.recursiveCount,
+                            nestingDepth: nestingDepth + 1,
+                            nestedRuns,
                             additonalSysPrompt,
                             stopSending,
                             manualName: effect.value,
@@ -2030,11 +2044,14 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
                     if(runner === null){
                         break
                     }
-                    if(arg.recursiveCount < (trigger.lowLevelAccess ? LOW_LEVEL_NESTED_TRIGGER_LIMIT : NORMAL_NESTED_TRIGGER_LIMIT)){
+                    if(mayStartNestedRun(trigger.lowLevelAccess ?? false, arg.recursiveCount, nestingDepth, nestedRuns)){
                         arg.recursiveCount++
+                        nestedRuns.used++
                         const r = await runTrigger(runner,'manual',{
                             chat,
                             recursiveCount: arg.recursiveCount,
+                            nestingDepth: nestingDepth + 1,
+                            nestedRuns,
                             additonalSysPrompt,
                             stopSending,
                             manualName: effect.target,
