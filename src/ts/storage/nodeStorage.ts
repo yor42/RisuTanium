@@ -466,7 +466,13 @@ export async function nodeServerAuthHeader(): Promise<string> {
     return await sharedNodeStorage.authHeader()
 }
 
-/** What `/api/caps` told this page about the server; every flag is false and the offset 0 when the answer is unusable. */
+/** How much Undo history the server's operator keeps for each assistant workspace. */
+export type NodeUndoLimits = { readonly changes: number, readonly bytes: number, readonly days: number }
+
+/**
+ * What `/api/caps` told this page about the server; every flag is false, the offset 0 and `workspaceUndo` null when the
+ * answer is unusable.
+ */
 export type NodeCaps = {
     readonly ok: boolean
     readonly workspace: boolean
@@ -476,6 +482,11 @@ export type NodeCaps = {
     readonly scheduleRunner: boolean
     /** Server time minus page time at the midpoint of the request, in ms. */
     readonly serverClockOffset: number
+    /**
+     * `'default'`: the server sends no limits, so the page's fixed ones apply. `null`: the limits are unknown, and nothing
+     * may be removed because of a limit.
+     */
+    readonly workspaceUndo: NodeUndoLimits | 'default' | null
 }
 
 /** Where `nodeCaps` reads; the defaults are the page's own. */
@@ -485,7 +496,24 @@ export type NodeCapsSource = {
     authHeader?: () => Promise<string>
 }
 
-const NO_CAPS: NodeCaps = { ok: false, workspace: false, libraryProxy: false, privateProxy: false, scheduleRunner: false, serverClockOffset: 0 }
+const NO_CAPS: NodeCaps = { ok: false, workspace: false, libraryProxy: false, privateProxy: false, scheduleRunner: false, serverClockOffset: 0, workspaceUndo: null }
+
+/**
+ * The server's Undo limits from the `workspaceUndo` field of `/api/caps`. A missing field means a server that has no such
+ * setting. A field that is present but does not hold all three numbers is unknown as a whole: the number it lacks could be
+ * a raised one, and filling in a default would delete copies. The ranges are the server's to check.
+ */
+function parseWorkspaceUndo(value: unknown): NodeUndoLimits | 'default' | null {
+    if (value === undefined) {
+        return 'default'
+    }
+    if (typeof value !== 'object' || value === null) {
+        return null
+    }
+    const { changes, bytes, days } = value as Record<string, unknown>
+    const count = (entry: unknown): entry is number => typeof entry === 'number' && Number.isSafeInteger(entry) && entry >= 1
+    return count(changes) && count(bytes) && count(days) ? { changes, bytes, days } : null
+}
 
 let capsSource: NodeCapsSource = {}
 let capsMemo: Promise<NodeCaps> | null = null
@@ -520,6 +548,7 @@ async function readNodeCaps(): Promise<NodeCaps> {
             privateProxy: fields.privateProxy === true,
             scheduleRunner: fields.scheduleRunner === true,
             serverClockOffset: offset,
+            workspaceUndo: parseWorkspaceUndo(fields.workspaceUndo),
         }
     } catch {
         return NO_CAPS

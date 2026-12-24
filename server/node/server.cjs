@@ -30,6 +30,7 @@ const { createRunnerWriteGuard, RUNNER_TOOL_KEYS } = require('./runnerWriteGuard
 const { createLibraryProxy } = require('./libraryProxy.cjs');
 const { createWorkspaceEngine, isWorkspaceId, parseWriteArgs } = require('./workspaceFs.cjs');
 const { createWorkspaceState, prepareWorkspaceRoot } = require('./workspaceState.cjs');
+const { resolveUndoLimits } = require('./undoLimits.cjs');
 const { classifyAddress, isKindAllowed, redirectPolicy, literalHostKind, createCheckedLookup, blockedError, ProxyPolicyError, InvalidHeaderError, sanitizeOutboundHeaders } = require('./proxyPolicy.cjs');
 const { SECRET_REF_ERROR_HEADER, SecretRefUnavailableError, secretRefErrorBody, substituteReferences } = require('./envSecretRef.cjs');
 
@@ -415,6 +416,10 @@ installReleaseOnSignals({ proc: process, lease: scheduleLease, exit: (code) => p
 const WORKSPACE_MAX_BYTES = positiveIntegerFromEnv('RISU_WORKSPACE_MAX_BYTES', 1073741824)
 const WORKSPACE_MAX_FILES = positiveIntegerFromEnv('RISU_WORKSPACE_MAX_FILES', 10000)
 const workspaceLog = (message) => console.error(`[Workspace] ${message}`)
+// Resolved and logged whether or not the workspace root is usable, so a mistyped
+// or missing variable shows at every start.
+const WORKSPACE_UNDO_LIMITS = resolveUndoLimits(process.env, workspaceLog)
+workspaceLog(`Undo limits: ${WORKSPACE_UNDO_LIMITS.changes} changes, ${WORKSPACE_UNDO_LIMITS.bytes} bytes, ${WORKSPACE_UNDO_LIMITS.days} days`)
 const workspaceState = createWorkspaceState({
     fs: require('fs'),
     saveDir: savePath,
@@ -2459,7 +2464,7 @@ app.get('/api/caps', storageRouteLimiter, asyncRoute(async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, ...(workspaceEngine ? { workspace: 1 } : {}), ...exportJobs.caps(), now: Date.now() });
+    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, ...(workspaceEngine ? { workspace: 1, workspaceUndo: WORKSPACE_UNDO_LIMITS } : {}), ...exportJobs.caps(), now: Date.now() });
 }));
 
 // The server-owned schedule file. The module calls are synchronous and never
