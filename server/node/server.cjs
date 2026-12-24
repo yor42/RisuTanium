@@ -9,7 +9,7 @@ if (trustProxy !== undefined) {
 const http = require('http');
 const path = require('path');
 const net = require('net');
-const htmlparser = require('node-html-parser');
+const { injectNodeFlag } = require('./indexPage.cjs');
 const { existsSync, mkdirSync, readFileSync, writeFileSync, openSync, closeSync, fsyncSync, renameSync, unlinkSync, readdirSync, rmSync } = require('fs');
 const fs = require('fs/promises')
 const crypto = require('crypto')
@@ -1565,12 +1565,8 @@ app.get('/', asyncRoute(async (req, res, next) => {
     console.log(`[Server] ${timestamp} | Connection from: ${clientIP}`);
     
     try {
-        const mainIndex = await fs.readFile(path.join(process.cwd(), 'dist', 'index.html'))
-        const root = htmlparser.parse(mainIndex)
-        const head = root.querySelector('head')
-        head.innerHTML = `<script>globalThis.__NODE__ = true</script>` + head.innerHTML
-        
-        res.send(root.toString())
+        const mainIndex = await fs.readFile(path.join(process.cwd(), 'dist', 'index.html'), 'utf-8')
+        res.type('html').send(injectNodeFlag(mainIndex))
     } catch (error) {
         console.log(error)
         next(error)
