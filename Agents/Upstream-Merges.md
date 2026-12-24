@@ -869,15 +869,15 @@ No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`, `MC-223`);
 | `978655854` full custom HTML onboarding, live CBS updates, floating button HTML | PORTED (#2839, PR #2841, data; #2840, PR #2859, interface; #2869, PR #2877, live refresh of the chat behind it; `MC-15980` to `MC-15989`, `MC-16022`) | The triage found one missing hunk, which became #2869. |
 | `ced3a409f` version 2026.12.240 | SKIPPED | The fork keeps its own version; only the suffix moves, to the later 2026.12.241. |
 | `76eb848d8` bounded multi-pass CBS after regex scripts | PORTED (#2868, PR #2894; `MC-16020`, `MC-16021`, `MC-16110` to `MC-16119`) | Five passes, as upstream. The fork adds limits on text size and on engine errors that upstream does not have. |
-| `c187f3cba` cold-storage skeletons keep `lastInteraction`, `trashTime`, `type`, `lastDate` | NOT APPLICABLE (writing half), ALREADY COVERED (reading half) | Nothing in the fork writes such skeletons; its import already restores these fields. |
+| `c187f3cba` cold-storage skeletons keep `lastInteraction`, `trashTime`, `type`, `lastDate` | NOT APPLICABLE (writing half), ALREADY COVERED (reading half) | The fork creates no legacy skeletons, and its own stubs keep these fields; its import already restores them. |
 | `c5c6aa550` version 2026.12.241 | SKIPPED, suffix only | `appSubVer` and the suffix of `version.json` move to `up2026.12.241` in this PR. |
 
 ### Persistence
 
-This PR changes no stored shape, `.bin`, `.rtb` or migration. The ports did: #2868 changes the text that typed input, replies, Continue and `@@inject` store (accepted, `MC-16020`); #2839 keeps the onboarding fields of imported cards; #2842 adds `useLegacyCBS` to backups (`MC-15953`).
+This PR changes no stored shape, `.bin`, `.rtb` or migration. The ports did: #2868 changes the text that typed input, replies, Continue and `@@inject` store (accepted, `MC-16020`); #2839 keeps the onboarding fields of imported cards; #2842 adds `useLegacyCBS` to backups (`MC-15953`) and changes some stored values where the new engine's output differs (`MC-15955`).
 
 ### Follow-ups
 
-- Phone and PC timings of the default engine and of the repeated passes: #2816.
+- Phone and PC timings of the default engine and of the repeated passes: run under #2816; the rows are listed in `MC-15959` and `Agents/stages/2868/STAGE_HANDOFF.md`, not in the issue text.
 - Deleting the dormant opt-in engine tree `src/ts/parser/rcbs/`: #2857.
 - **Next merge:** done by this PR (upstream fetched again on 2026-12-25, no newer commit). The next range starts at `git log --first-parent c5c6aa550..upstream/main`.
