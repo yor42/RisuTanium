@@ -93,11 +93,6 @@ vi.mock(import('src/ts/util'), () => ({
     selectFileByDom: vi.fn(async () => null),
 }) as unknown as typeof import('src/ts/util'))
 
-// Boot starts the engine init, which fetches the app's own wasm asset; this file asserts no request reaches an upstream host.
-vi.mock(import('src/ts/parser/rapidcbs'), () => ({
-    initRapidCBS: async () => true,
-}) as unknown as typeof import('src/ts/parser/rapidcbs'))
-
 vi.mock(import('src/ts/reloadGuard'), () => ({
     markAppInitiatedReload: markAppInitiatedReloadMock,
     isAppInitiatedReload: vi.fn(() => false),
