@@ -603,6 +603,180 @@ describe('idle release (TL-2)', () => {
   })
 })
 
+describe('idle release holds while the selected chat uses Lua', () => {
+  // The literal value, not `LUA_IDLE_RELEASE_MS`: a changed constant must not hide behind the test.
+  const IDLE = 300000
+
+  function luaTrigger(code: string): triggerscript {
+    return {
+      comment: '',
+      type: 'start',
+      conditions: [],
+      effect: [{ type: 'triggerlua', code }],
+      lowLevelAccess: false,
+    }
+  }
+
+  function plainTrigger(): triggerscript {
+    return {
+      comment: '',
+      type: 'start',
+      conditions: [],
+      effect: [{ type: 'triggercode', code: 'return 1' }],
+      lowLevelAccess: false,
+    }
+  }
+
+  function luaCharacter(code: string): character {
+    return { type: 'character', chaId: 'c', triggerscript: [luaTrigger(code)] } as unknown as character
+  }
+
+  async function database() {
+    return import('../storage/database.svelte')
+  }
+
+  async function modules() {
+    return import('./modules')
+  }
+
+  async function select(value: unknown) {
+    vi.mocked((await database()).getCurrentCharacter).mockReturnValue(value as never)
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true })
+  })
+
+  afterEach(async () => {
+    vi.useRealTimers()
+    vi.mocked((await database()).getCurrentCharacter).mockImplementation(() => ({}) as never)
+    vi.mocked((await database()).getDatabase).mockImplementation(() => ({ characters: [] }) as never)
+    vi.mocked((await modules()).getModuleTriggers).mockImplementation(() => [])
+  })
+
+  test('H1 while a Lua character is selected no tick releases, the globals stay and one timer is pending', async () => {
+    await select(luaCharacter('H1'))
+    const mode = 'probe_hold_h1'
+    const code = counter(mode, 'H1')
+    expect((await run(mode, code)).res).toBe(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+    vi.advanceTimersByTime(3 * IDLE)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+    expect(vi.getTimerCount()).toBe(1)
+    expect((await run(mode, code)).res).toBe(2)
+    expect(factoryControl.constructed).toBe(1)
+  })
+
+  test('H2 after leaving the Lua chat the release lands on the second tick, and the next run starts over', async () => {
+    await select(luaCharacter('H2'))
+    const mode = 'probe_hold_h2'
+    const code = counter(mode, 'H2')
+    await run(mode, code)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+    await select({ type: 'character', chaId: 'plain', triggerscript: [] })
+    vi.advanceTimersByTime(IDLE)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+    vi.advanceTimersByTime(IDLE)
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+    expect((await run(mode, code)).res).toBe(1)
+    expect(factoryControl.constructed).toBe(2)
+  })
+
+  test('H3 a chat whose only trigger has a non-Lua effect releases at five minutes', async () => {
+    await select({ type: 'character', chaId: 'c', triggerscript: [plainTrigger()] })
+    const mode = 'probe_hold_h3'
+    await run(mode, counter(mode, 'H3'))
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+  })
+
+  test('H4 with no character selected the release lands at five minutes', async () => {
+    await select(undefined)
+    const mode = 'probe_hold_h4'
+    await run(mode, counter(mode, 'H4'))
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+  })
+
+  test('H5 a group with a Lua member is held', async () => {
+    await select({ type: 'group', chaId: 'g', characters: ['m1'], characterActive: [true] })
+    vi.mocked((await database()).getDatabase).mockImplementation(
+      () => ({ characters: [luaCharacter('H5')].map((member) => ({ ...member, chaId: 'm1' })) }) as never,
+    )
+    const mode = 'probe_hold_h5'
+    await run(mode, counter(mode, 'H5'))
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+    vi.advanceTimersByTime(2 * IDLE)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+  })
+
+  test('H6 a character without Lua in a chat whose modules have Lua is held', async () => {
+    await select({ type: 'character', chaId: 'c', triggerscript: [] })
+    vi.mocked((await modules()).getModuleTriggers).mockImplementation(() => [luaTrigger('H6')])
+    const mode = 'probe_hold_h6'
+    await run(mode, counter(mode, 'H6'))
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+  })
+
+  test('H7 switching to another Lua chat that has no engine keeps the engines', async () => {
+    await select(luaCharacter('H7 A'))
+    const mode = 'probe_hold_h7'
+    const code = counter(mode, 'H7')
+    await run(mode, code)
+    vi.advanceTimersByTime(IDLE + 1)
+    await select(luaCharacter('H7 B'))
+    vi.advanceTimersByTime(3 * IDLE)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+    expect((await run(mode, code)).res).toBe(2)
+  })
+
+  test('H8 a visit to a chat without Lua over one held tick, then back, keeps the globals', async () => {
+    await select(luaCharacter('H8'))
+    const mode = 'probe_hold_h8'
+    const code = counter(mode, 'H8')
+    await run(mode, code)
+    vi.advanceTimersByTime(IDLE + 1)
+    await select({ type: 'character', chaId: 'plain', triggerscript: [] })
+    vi.advanceTimersByTime(IDLE)
+    await select(luaCharacter('H8'))
+    vi.advanceTimersByTime(IDLE)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+    expect((await run(mode, code)).res).toBe(2)
+    expect(factoryControl.constructed).toBe(1)
+  })
+
+  test('H9 the meter release ignores the open chat and clears the grace', async () => {
+    await select(luaCharacter('H9'))
+    const mode = 'probe_hold_h9'
+    const code = counter(mode, 'H9')
+    await run(mode, code)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+    const meter = (globalThis as { __risuLuaMem?: { release(): Promise<{ released: boolean }> } }).__risuLuaMem
+    expect(meter).toBeDefined()
+    expect((await meter!.release()).released).toBe(true)
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+    await select({ type: 'character', chaId: 'plain', triggerscript: [] })
+    expect((await run(mode, code)).res).toBe(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[1].global.isClosed()).toBe(true)
+  })
+
+  test('H10 a scan that throws counts as no Lua chat, and no error escapes the timer', async () => {
+    await select({ type: 'character', chaId: 'c', triggerscript: [] })
+    vi.mocked((await modules()).getModuleTriggers).mockImplementation(() => {
+      throw new Error('synthetic scan failure')
+    })
+    const mode = 'probe_hold_h10'
+    await run(mode, counter(mode, 'H10'))
+    expect(() => vi.advanceTimersByTime(IDLE + 1)).not.toThrow()
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+  })
+})
 describe('a failed build or chunk leaves no committed state', () => {
   const IDLE = 300000
 
