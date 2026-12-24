@@ -60563,3 +60563,1140 @@ An imported "Iris history" conversation feeds the built-in Iris assistant's memo
 ### MC-15472 — A damaged imported conversation does not block its bucket's re-import, 2026-12-23
 Kind: product ruling
 An imported "Iris history" conversation that later reads as a damaged placeholder names no bucket: the import brings that bucket in again as a fresh conversation, and the placeholder is kept byte-equal (MC-350). Answers plan open item O6 (Option 1).
+
+### MC-15450 — Iris v2 E5 (#2643), 2026-12-23: an Iris delete card may move a private (restricted-license) character to the trash
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Allow", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: a character whose license is private is a valid target for the Iris delete card, as it is for the manual trash. The trash shows no character content. The other delete refusals stay: out of scope, twin, group, already trashed, hidden (`§playground`/`§temp`). E3b's edit cards still read a private target as unusable; this ruling covers only the move to the trash.
+- Related: `MC-13894`, `MC-14711`.
+
+### MC-15451 — Iris v2 E5 (#2643), 2026-12-23: no Undo toast for an applied create card in E5
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Not in this ticket, build later", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided only to bound #2643: applying a create card shows no Undo. The user can trash the new character by hand. MC-13894 names Undo for delete only, and E5 ships that Undo.
+- Deferred: an Undo for create, to UI-2 (#2648).
+- Related: `MC-13894`.
+
+### MC-15480 — The side chat is hosted in a new overlay over the open chat, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("New overlay", recommended). The side chat opens in a new layer over the open chat, like the Quick Chat compact view, with the character staying selected, so a card for the open character applies without the Open chip. The VN theme of the side chat lives in this overlay and replaces the old Iris novel view. Not chosen: the Utility screen (deselects the character), relaxing the Utility mount gate.
+
+### MC-15481 — The chat's floating button opens the side chat; Home opens the general one, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("Re-point chat button", recommended). The floating button in a chat opens the side chat of the open character or group with the side-chat assistant. E8 (#2376) keeps this button re-pointed instead of deleting it (amends DESIGN section 13's deletion list for the ChatShell handle). The general side chat gets an entry on Home. Not chosen: a plus-sheet item, or both.
+
+### MC-15482 — Home's recent Hybrid rows hide side chats; History lists them with a marker, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion (recommended). Home's recent Hybrid rows skip side chats. History lists them with a side-chat marker and the earlier and removed markers; opening one from History opens the side chat. Settles E2b's U1.
+
+### MC-15483 — A deleted group's side chat is marked as from a removed group chat, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("Yes, in this ticket", recommended). A `{k:'group'}` side chat whose group has no holder shows a removed marker, as a character's does. Settles E2b's U3.
+
+### MC-15484 — UI-1 ships the side-chat layer and the VN theme in one PR, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("One PR, A then B", recommended). Stage A (layer, entries, markers, History and Home, picker, settings row) and stage B (VN novel theme) ship together in #2647's PR, as two serial coder passes.
+
+### MC-15485 — The side chat's reading chip has a clear button, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("Chip with a clear button"; the recommended read-only chip was not chosen). A character side chat shows which character the assistant reads, and the chip offers a clear button that drops that target for the side chat's runs. This changes the side-chat send target (`recordTargetOf`, E2b), a critical contract: Gate 2 goes to opus-reviewer. Not chosen: a read-only chip, no chip.
+Amended 2026-12-23 (maintainer answers via AskUserQuestion to plan r2 Q7 and Q8, both recommended): the clear lasts while that conversation stays open (it survives closing and reopening the layer and a re-tap of the chat button; it ends with any other open, a fresh side chat, New, an entry, or restart; nothing is saved), and a cleared chip shows "Not reading X" with a "Read X again" button, both disabled while a reply runs. Not chosen: a per-side-chat memory until restart; no in-place way back.
+
+### MC-15486 — The emotion opt-in for the VN theme is built in #2385, not UI-1, 2026-12-23
+Kind: scope cut
+Maintainer answer via AskUserQuestion ("Not in this ticket", recommended). UI-1 ships the default "none" (MC-14716): the VN theme shows status images and makes no extra model call. Deferred part: the opt-in character emotion method, its setting and the emotion hook at the side chat's settle point; follow-up #2385.
+
+### MC-15487 — The Utility screen does not continue a side chat, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion (recommended). While the open conversation is a side chat, the Utility screen shows "This side chat continues in its own view." and an "Open side chat" button in place of the composer, Send, Continue, Remind and Schedule; New stays. No schedule or reminder attaches to a side chat.
+
+### MC-15488 — The side chat's novel or chat view is kept in memory only, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion (recommended). The view choice lasts while the app runs and defaults to the chat view, like the old Iris view toggle; no persisted setting.
+
+### MC-15489 — Closing the side-chat layer only hides it, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion (recommended). Close, Back and Escape hide the layer; the side chat stays the open conversation and a running reply continues. The conversation that was open before is reopened from History or Home, not automatically.
+
+### MC-15510 — A native refusal of an uncarded new file stops auto-create for the rest of the reply, 2026-12-23
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: #2677, #2636, MC-12923, MC-12926, MC-14941, MC-14945.
+- Asked: the app skipped the approval card for a new file (auto-create), but the native layer then refuses the write because its per-run count or rules disagree with the app's copy. Offered "Refuse, ask next time (Recommended)", "Show the card now" (fall back to the card inside the same tool call), "Plain error" (the generic refused-write text). Answer: **Refuse, ask next time.** Nothing is written; the assistant is told the new file needs the user's approval and to call the tool again; for the rest of that reply every new file on that folder grant shows the usual card. Nothing is retried silently.
+
+### MC-15530 — Chat and Gemini stream lines join multi-line `data:` by a line-level parse rule, and bare CR is a line end, 2026-12-23
+
+Kind: product ruling
+
+- Source: maintainer brief for #2661 (2026-12-23). Builds the part MC-14898 deferred and replaces MC-14897's "LF stays the only line end" for the chat and Gemini parsers.
+- Mechanism: a line-level data-join rule, not upstream 04fe15a89's event split (rejected at the #2632 Gate 1 because it changes what stored records replay to). A `data:` line is applied as soon as its payload parses, alone or joined with the earlier `data:` lines that did not parse; a blank line drops what is left over.
+- Gemini keeps "a malformed line halts": a held line that still fails to parse when the next `data:` line is joined to it halts the stream, as today.
+- Bare CR is a line end. A CR at the end of a read is held back, or marked so that an LF opening the next read is skipped.
+- Replay gives identical results for every stored record with no bare CR and no multi-line event.
+- `responsesStreamTransform` splits events on any line end (CRLF, LF or bare CR). `replayGeminiStream` feeds bytes one line at a time, so it splits at bare-CR line ends too.
+
+### MC-15531 — A Gemini stream holds at most one unparsed `data:` line, 2026-12-23
+
+Kind: product ruling
+
+- Source: maintainer answer to #2661 OQ-1 (2026-12-23), option A. If the next `data:` line joined to the held line still doesn't parse, the stream halts. So a Gemini event of three or more data lines halts at its second line. Gemini sends single-line JSON.
+
+### MC-15532 — A Gemini blank line while a line is held halts the stream, 2026-12-23
+
+Kind: product ruling
+
+- Source: maintainer answer to #2661 OQ-2 (2026-12-23). In Gemini, "a blank line drops what is left over" (MC-15530) gives way to "a malformed line halts". A record such as `data: A`, blank, `data: {not json}`, blank, `data: B` still replays to `A` and halts, so replay parity holds. Chat drops the leftover at a blank line, as MC-15530 says.
+
+### MC-15533 — A data line that parses alone drops the held lines; `[DONE]` ends the stream whatever is held, 2026-12-23
+
+Kind: product ruling
+
+- Source: maintainer answer to #2661 OQ-3 and OQ-4 (2026-12-23). In chat, a join is contiguous. A `data:` line that parses on its own while earlier unparsed lines are held is applied alone, and the held lines are dropped. So line-delimited streams with a garbage line behave as today. In chat and Gemini, `[DONE]` on its own line ends the stream and drops the held lines, as today.
+
+### MC-15534 — No cap on the chat parser's held text in #2661, 2026-12-23
+
+Kind: scope cut
+
+- Decided only to bound #2661 (maintainer answer to OQ-5, 2026-12-23). Deferred: a size cap on the unparsed `data:` text the chat parser holds, and whether going over it drops or halts. Follow-up issue: #2763. Not a "never".
+
+### MC-15580 — Fix the `#each` prefix copy and rewrite `#each` to be linear
+Kind: product ruling
+Recorded 2026-12-23. The maintainer answered lane A's question on #2725: fix the `#each` prefix copy now AND do a full linear `#each` rewrite, so sequential and nested `#each` blocks cost work proportional to the input plus the expanded text. Parser output stays byte-identical for every input (MC-175): output text, variable writes, random draw order, `#func`/`call::` and the call stack limit, comments, pure/escape blocks, legacy blocks, early return and the reassembly of unclosed tags. The maintainer confirmed this session's start through AskUserQuestion ("Yes, start #2764").
+
+### MC-15581 — RapidCBS adoption is parked
+Kind: scope cut
+Recorded 2026-12-23. The maintainer parked adopting RapidCBS (opt-in or as a replacement parser), so #2764 is the CBS parser only. Deferred: RapidCBS adoption, tracked in #2725, which stays open for lane A to answer its author. A later ticket may take it up; this entry does not rule it out. The two behaviour differences listed in the #2725 evidence (`{{// comment}}` output and `{{date}}`/`{{time}}` seconds) are unsettled: neither is recorded as a settled divergence from upstream.
+
+### MC-15570 — Iris v2 UI-2 (#2648), 2026-12-23: applying an Iris create card shows an Undo that moves the new character to the trash
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Undo moves it to trash", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: an applied create card shows the same trash Undo toast as an applied delete card. Undo moves the character the card created to the trash, restorable for 30 days, through the existing trash path. No toast deletes a character permanently.
+- Builds the Undo that MC-15451 (scope cut, E5) deferred to this ticket.
+- Related: `MC-13894`, `MC-15450`, `MC-15451`.
+
+### MC-15571 — Iris v2 UI-2 (#2648), 2026-12-23: a side-chat reading clear does not end conversation grants of the cleared character
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Note as known limit", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: UI-1's Gate advisory A2 (#2647, `Agents/stages/2647/gate/merge-r2.md`) stays as built. After a clear of character X in a side chat, an "Allow for this conversation" answer about X lets later sends in that conversation read X without asking, while the chip still reads "Not reading X". The grant is the user's own explicit answer after the clear, and the Utility screen's reading clear behaves the same. Recorded as a known limitation in the #2648 PR; no code change.
+- Related: `MC-15485`, `MC-15460`.
+
+### MC-15572 — Iris v2 UI-2 (#2648), 2026-12-23: a create Undo trashes the new character even while it is open or busy
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Trash it anyway", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: when Undo on an applied create card runs while the created character is open, or a reply is being written into it, it acts as the library's trash: the work stops, the character is deselected and moved to the trash, with no further prompt. The Undo tap is the confirmation.
+- Related: `MC-15570`.
+
+### MC-15573 — Iris v2 UI-2 (#2648), 2026-12-23: no busy line on the Iris delete card in UI-2
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Not in this ticket, build later", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided only to bound #2648: the delete card does not say that the target character has a reply being written (E5 limitation R8).
+- Deferred: a reactive busy line, to #2766.
+- Related: `MC-15450`.
+
+### MC-15540 — Iris v2 E6 (#2645), 2026-12-23: a module card is "open" when the module is attached to the selected character
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Attached to open char", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: MC-15054 (irisv2-P5, "open it to apply") reads, for module cards, as "the module is attached to the selected character". Apply re-checks that rule with the propose-time scope (MC-14362) and binds the module owner only for its own synchronous block. A card whose module is not attached to the selected character stays pending, and its Open chip opens the character the card was proposed through. The literal reading (module selected in Studio's module detail) was not chosen: the chat surface is hidden while Studio is open, so Apply would be unreachable.
+- Related: `MC-15054`, `MC-14711`, `MC-14362`, `MC-14713`.
+
+### MC-15541 — Iris v2 E6 (#2645), 2026-12-23: Iris can read personas
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Add persona reads", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: `app_list` and `app_read` gain a persona kind (name, description, note; no icon) under the same "Read app data" opt-in, and the opt-in help text names personas. Write-only persona cards and moving personas out of E6 were not chosen.
+- Related: `MC-14713`.
+
+### MC-15542 — Iris v2 E6 (#2645), 2026-12-23: no Undo for applied settings and persona cards in E6
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "OK, Undo later in UI-2", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided only to bound #2645: settings and persona cards apply with no Undo in E6-1. Deferred: Undo for these kinds, built with the Undo/toast UI in UI-2 #2648. This entry is not a spec for #2648.
+- Related: `MC-15451`.
+
+### MC-15543 — Iris v2 E6 (#2645), 2026-12-23: turning on a global module whose Low Level Access is on shows a fact line
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Show a fact line", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: a settings card that turns on a global module whose Low Level Access is already on shows the live line "Low Level Access is on for this module". It needs no extra tick and is not refused. Iris still never writes `lowLevelAccess` itself.
+- Related: `MC-14713`.
+
+### MC-15544 — Iris v2 E6 (#2645), 2026-12-23: preset cards include the prompt template and the regex list in E6-2
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Include in this PR", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: Iris preset cards cover the MC-14361 non-secret info fields plus the preset's prompt template and its regex list, as the E6 plan states, and they ship in E6-2 itself. The first E6-2 implementation had left the template and regex list out; "Not in this ticket, build later" and "Never" were not chosen.
+- Related: `MC-14361`, `MC-14713`.
+
+### MC-15560 — On a Node page, a 401 from a server with its own key names the key, not a sign-in, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("N1: 401 notice on Node"). On a Node page, an `auth-required` failure from a server whose record carries its own header or bearer key gives a notice that the server rejected its key and points to the server's settings. `signInAppOnly` stays only for servers with no key of their own, where a sign-in is the remedy. Desktop and Android keep `needsSignIn` unchanged (no change outside Node pages in this ticket). Wording, chosen by the maintainer via AskUserQuestion after the remediation re-check: "{server} didn't accept the key saved for it. Check the key in {server}'s settings. Its tools are unavailable in this reply." Not chosen: pointing to the server library, or the first draft "rejected its key".
+
+### MC-15561 — On a Node page, a private-address server row names the server operator as the remedy, 2026-12-23
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("N4: Node LAN row label"). On a Node page, a library or workspace row for a server at a private address, while the server does not allow private addresses (`privateProxy` false), shows a Node-specific label: the server's operator must allow local addresses. The desktop label "Needs local network access" and its consent control are unchanged. The listing notice stays `needsServerLan`. Badge wording, chosen by the maintainer via AskUserQuestion: "Host must allow local addresses" (names the RisuAI host, not the MCP server on whose row it sits). Not chosen: "Needs the server operator's permission", or the first draft "Server must allow local addresses".
+
+### MC-15340 — #410 S4a: the pull shows the low-space warning before it writes, 2026-12-22
+
+Kind: product ruling
+
+- Ruling: the pull's pre-checks end with the MC-12973 low-space warning (Continue / Cancel), estimated as the additive bytes plus the stage, before anything is written. It ships in S4a, not S6.
+- Rejected: deferring it to S6; no warning for a pull.
+
+### MC-15341 — #410 S4a: delivered as one PR with two commits, each with its own Gate 2, 2026-12-22
+
+Kind: product ruling
+
+- Ruling: with the plan at about 6,950 lines against the design row's 1,100-1,400, S4a stays one PR closing #2583, built as two commits: S4a-1 (Rust and the native layer: pending pull record, stage, coalesced reads, commands, TS wrappers, fake) and S4a-2 (the TS pull: tree walk, checks, classification, additive phase, E-2/E-3). One Gate 1 covers the plan; each commit gets its own Gate 2 with a size check.
+- Rejected: two PRs (a separate S4a-2 ticket); one PR with a single Gate 2.
+
+### MC-15342 — #410 S4a: a target key this PC cannot store stops the pull before it writes, 2026-12-22
+
+Kind: product ruling
+
+- Ruling: when the target snapshot holds an asset key this PC's store cannot hold (outside `assets/`, or refused by this platform's key rules) or an inlay id with no usable meta key, the pull stops as damaged before any write and names the key(s) and their count. The way out is item 18 (Keep this PC's data and publish it).
+- Rejected: skipping and naming the item while pulling the rest (the pulled units would reference an asset this PC does not hold, and a later push could publish a state without it); deferring the behaviour to a later stage.
+
+### MC-15343 — #410 S4a: target asset keys that differ only by letter case stop the pull on every desktop, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: when two target asset keys differ only by letter case (for example `assets/Pic.png` and `assets/pic.png`), the pull treats them as keys this PC cannot hold under MC-15342: it stops as damaged before any write and names both keys. This applies on every desktop, Linux included, with no OS check.
+- Rejected: stopping only on case-insensitive file systems (Windows, default macOS); deferring it to S4b; no special handling.
+
+### MC-15344 — #410 S4a: a target asset key that collides as file versus folder stops the pull, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: when a target asset key collides as file versus folder with another target key or with a key this PC already holds (for example `assets/a` beside `assets/a/b.png`), the pull takes the MC-15342 stop: damaged before any write, naming the key(s). The comparison uses the MC-15343 whole-key fold on every desktop, so Linux also stops on pairs that collide only on a case-insensitive file system.
+- Rejected: exact-name comparison only; deferring local-file collisions to a later stage.
+
+### MC-15345 — #410 S4a: the key collision fold also folds Unicode normalization, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: the collision check of MC-15343 and MC-15344 folds each key with Unicode NFC normalization before lowercasing (as `workspacePathKey` does), so keys that differ only by normalization stop like case pairs, on every desktop. It ships in S4a.
+- Rejected: deferring normalization pairs; no normalization handling.
+
+### MC-15346 — #410 S4a: a target asset key that names a folder on this PC stops the pull before it writes, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: when a target asset key names a folder under `assets/` on this PC that the store does not list (for example a folder left empty after its files were removed, or one holding only writer temps), the pull takes the MC-15342 stop before `pull_begin`, found by a native folder probe in step 1.6a, naming the key. It ships in S4a.
+- Rejected: a named known limitation (an io stop after `pull_begin`, whose pending pull would also block this PC's pushes); never handling it.
+
+### MC-15347 — #410 S4a: one PR with two commits stays at about 9,000 lines, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: with the plan re-estimated at about 9,000 lines after Gate 1 rounds 1-2 and MC-15342..15346, MC-15341's shape stays: one PR, commits S4a-1 (about 3,850) and S4a-2 (about 5,150), each with its own Gate 2 and a 1.5x size trigger that asks the maintainer.
+- Rejected: two PRs.
+
+### MC-15348 — #410 S4a-1: over the size trigger, the generated vectors are compacted and the PR continues, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: S4a-1 measured 9,620 added lines at its first Gate 2 (production 2,083, hand-written tests and fake 4,224, generated `syncVectors.json` 3,313) against the MC-15347 trigger of 5,775. The generated decision cases are compacted to the same coverage (shared fixtures, no repeated record bytes, target under about 1,000 JSON lines) before the Gate 2 re-check, and S4a continues as one PR with two commits.
+- Rejected: accepting the size unchanged; splitting S4a-2 into a second PR.
+
+### MC-15520 — The runner supervisor stops when its runner is unpaired or replaced; only a waiting page is enrolled, 2026-12-23
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2605 implementation plan finding F-1. As merged, the lock holder mints a code for any request file and an enrol replaces the binding, so a supervisor that enrolled on `unpaired` would undo an unpair (`DELETE /api/schedule/runner`) within about a minute, and two supervisors would keep replacing each other. Offered "Stop with a message", "Idle until restart" and "Re-pair automatically", the maintainer chose "Stop with a message": when the runner page reports `unpaired`, the supervisor stops Chromium, prints one line and exits with code 4 (`unpaired`); pairing again needs a supervisor start. The supervisor enrols only while the page is `enrolling` (waiting for a first code). Amends plan r4 S4a-1 step 5, A1 and T4a-7.
+
+### MC-15521 — The runner supervisor gives up after 10 restarts with no 10-minute stretch of normal running between them, 2026-12-23
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2605 implementation plan finding F-2. Plan r4's rule (over 10 restarts in 10 minutes exits 1) can never fire under its own backoff of 1, 5, 30, then 300 s, so a crash loop would retry forever. Offered "10 without a 10-min good run", "10 restarts in 1 hour" and "Never give up", the maintainer chose the first: a restart counts toward giving up until the page has stayed `running` for 10 minutes; at that point the count and the backoff start over; the 11th counted restart exits 1. Amends plan r4 S4a-1 step 7, A4 and T4a-3.
+
+### MC-15640 — QA-3: the Docker runner's example configuration ships a seccomp profile allowing Chromium's namespace sandbox, 2026-12-23
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), plan question QA-3 (security, packaging), asked after the #2606 spike (`Agents/Findings-2026-12-23-docker-runner-spike.md`). The spike measured that Debian `chromium` as uid 10001 does not start under Docker's default settings (`No usable sandbox`), and that it starts with both sandbox layers either with a seccomp profile (Docker's default plus one rule allowing `clone`, `unshare` and `chroot`) or with `SYS_ADMIN`. Offered "Security profile (Recommended)", "SYS_ADMIN, documented", "Not in this ticket, later" and "Never / no Docker runner". The maintainer chose the security profile. S4a-D ships that profile file with the compose `runner` variant, and the readme names it as the way to start the runner in Docker. `SYS_ADMIN` and `--no-sandbox` are not offered (MC-14690, MC-14699 stand). Applies at: S4a-D (#2606).
+
+### MC-15610 — Iris chat button hidden on pages without Utility; side chats there built later
+- Kind: scope cut
+- Date: 2026-12-23. Source: maintainer via AskUserQuestion in the #2649 session, answer "Hide; build later (Recommended)".
+- Context: deleting the old Iris sheet leaves the chat's Iris button with nothing to open on pages where `utilityVisible` is false (a Node-server-hosted page, any profile not in store2 mode). Before E8 those pages opened the old sheet.
+- Decision: in #2649 the button is hidden wherever `utilityVisible` is false. Stored Iris history stays in `iris_dialogues` and imports once Utility is available there.
+- Deferred: side chats on pages without Utility, follow-up issue #2786. As a scope cut this bounds only #2649 and is never a criterion for the follow-up.
+
+### MC-15611 — Side chat gets an always-visible fresh-start action
+- Kind: product ruling
+- Date: 2026-12-23. Source: maintainer via AskUserQuestion in the #2649 session (parity check of the old sheet), selected "Reset button".
+- Decision: the side chat offers "Start a fresh side chat" at any time, not only on `conversation-full`, replacing the old sheet's Reset. It uses the existing `startFreshSideChat` path; the earlier conversation stays in History.
+
+### MC-15612 — Old sheet intro/tip lines and novel backlog panel are not carried over
+- Kind: product ruling
+- Date: 2026-12-23. Source: maintainer via AskUserQuestion in the #2649 session; "Intro and tips" and "Novel backlog" were offered and not selected, with "anything not selected is dropped with no follow-up" stated in the question.
+- Decision: the side chat shows no intro or tip lines and the novel view has no backlog panel. No follow-up issue.
+
+### MC-15613 — "Tool rounds per reply" Iris limit hidden
+- Kind: product ruling
+- Date: 2026-12-23. Source: maintainer via AskUserQuestion in the #2649 session, answer "Hide it here (Recommended)".
+- Context: after the old sheet is deleted, `irisToolRounds` has no reader except the settings page; side chats use the Utility tool-round setting.
+- Decision: #2649 hides the field in the Iris limits setting and rewords the limits hint. The stored `irisToolRounds` value stays and backups keep carrying it.
+
+### MC-15614 — Iris setting hint and privacy help describe the side chat
+- Kind: product ruling
+- Date: 2026-12-23. Source: maintainer via AskUserQuestion in the #2649 session, answer "Reword in this PR (Recommended)".
+- Decision: `settingsShellInputIrisHint` and `help.irisPrivacy` are reworded to say the Iris button opens a side chat in the new chat screen, Iris is added to the assistants, it can read characters, chats, modules and presets, and what it reads goes to the model of Iris's preset. Wording follows ui-copy; the translator writes the 7 other locales.
+
+### MC-15630 — #2778: a pulled asset key whose path runs through a file or a link on this PC stops the pull before it writes, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: when a target asset key's path on this PC runs through a file or a dangling link, or the key itself is an unlisted (dangling) link, the pull takes the MC-15342 stop before `pull_begin`, naming the key. Extends MC-15346.
+- Second answer: a live link at the key is listed by the store and stays replaced by the pull's rename as today; only a link the store does not list stops.
+- Rejected: stopping for live links too (needs a listing-side link flag); keeping it a known limitation (an io stop after `pull_begin` that also blocks pushes); deferring it.
+
+### MC-15631 — #2779: Windows device names stop the pull only on a PC that treats them as devices; the shared key rules stay unchanged, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: a target asset key that this PC's Windows maps to a device path stops the pull before it writes, found by the native probe. `keyRules.ts` is not changed, so upstream data holding such names still restores everywhere (MC-223).
+- Rejected: refusing the names in the shared key rules on every platform; deferring it.
+
+### MC-15632 — #2779: the key collision fold is NFD, lowercase, NFC, then final sigma to sigma, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: the MC-15345 fold becomes `normalize('NFD').toLowerCase().normalize('NFC')` followed by U+03C2 to U+03C3, so names Windows stores as one file stop the pull, including pairs that differ only in the case of a letter before a combining mark (found at Gate 1 r1, S2). Amends MC-15345; a superset of it on the Gate 1 sample (2.28M keys, sampled, not proven).
+- First answer (final sigma only, NFC then lowercase) was widened by the maintainer's second answer after Gate 1 r1 showed it misses NTFS pairs such as J+U+030C against j+U+030C.
+- Rejected: sigma-only fold with the combining-mark pairs as a named limitation; deferring it.
+
+### MC-15660 — QD-2: when the Docker runner stops for good, the container keeps the server running, 2026-12-23
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), plan question QD-2 (error behaviour) of the S4a-D build plan. In the `runner` image the server and the schedule runner supervisor share one container under tini. When the supervisor exits on its own for good (unpaired or replaced, MC-15520 exit 4; gave up after repeated failures, MC-15521; sandbox unavailable, exit 3; a refused setting, exit 2), the container entry logs one line naming the status and why, does not respawn the supervisor, and keeps the server running. Restarting the container starts the runner again. Offered "Keep server running (Recommended)", "Stop whole container" (exit with the runner's status, so the restart policy cycles the server), "Not in this ticket, later" and "Never / not wanted". Applies at: S4a-D (#2606).
+
+### MC-15661 — MQ-1: the Docker runner container makes the save folder private to the server at start, 2026-12-23
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), Gate 1 r1 question MQ-1 (security) of the S4a-D build plan. Gate 1 measured that in the `runner` image the save volume's top folder is `755 root` and `save/__password` is `644 root`, so the browser's own user (uid 10001) can read the login credential, the same exposure as a bare host. At container start, the runner entry sets the save volume's top folder to owner-only (0700). The owner stays the same, so MC-14699's "no ownership change" stands; the plain and upstream images, which run as root, are unaffected. Offered "Make it private (Recommended)", "Leave as bare host, document", "Not in this ticket, later" and "Never / not wanted". Applies at: S4a-D (#2606).
+
+### MC-15662 — QM-2: if making the save folder private fails, the Docker runner container runs the server only, 2026-12-23
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), plan r2 question QM-2 (security, error behaviour) of the S4a-D build. If the entry's chmod of the save volume's top folder to 0700 (MC-15661) fails, or the folder still is not owner-only afterwards (for example a mount that ignores permission changes), the entry logs one line saying why, starts the server but not the schedule runner supervisor, and stays up; restarting the container tries again. This matches MC-15660's end state. Offered "Server only, log why (Recommended)", "Start runner with a warning", "Stop whole container" and "Not in this ticket, later". Applies at: S4a-D (#2606).
+
+### MC-15663 — O-2: a stale supervisor pid file after a hard container kill is fixed in S4a-D, 2026-12-23
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), plan r2 open item O-2 (risk R-10). `.supervisor.pid` survives a hard kill (docker kill, OOM, power loss); in the next container the stale pid can name another live process, most likely the new supervisor itself, giving `already-running` and leaving the runner down. Included in this PR: the liveness check also requires that process's command line to name `scheduleRunner.cjs`, with its own test and docker-check row. Offered "Include in this PR (Recommended)", "Not in this ticket, later" and "Never / not wanted". Applies at: S4a-D (#2606).
+
+### MC-15664 — amends MC-15663: the supervisor pid file identifies the process by pid plus start time, 2026-12-23
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), after Gate 1 r2 measured that MC-15663's command-line rule still refuses `already-running` when the stale pid names one of the new supervisor's own threads (threads share the command line; 15 of 210 restart pairs in a mimic). Amends MC-15663's mechanism: `.supervisor.pid` also records the process start time (`/proc/<pid>/stat` field 22), and a live pid counts as a running supervisor only if both the pid and its start time match; the command-line check is dropped. Where the start time cannot be read (Windows, no /proc), today's decision stands. The pid file is transient, so no saved user data changes. Offered "Pid + start time (Recommended)", "Keep cmdline + thread check" and "Not in this ticket, later". Applies at: S4a-D (#2606).
+
+### MC-15740 — Port upstream e312b73f5 and 8c0b47a84 by hand (#2801)
+
+Kind: scope cut. Decided only to bound ticket #2801: the sionyw.ts half of e312b73f5 is not applicable (MC-14270), and the pipeFetchLog uncapped-tee follow-up in globalApi.svelte.ts is deferred to a separate follow-up ticket. The MCP OAuth calls (refresh, register, helper, token) in mcplib.ts are sent with `logFetch: false`, `LibrarySendInit` gains the optional flag, and `attachFetchLogResponse` returns a response untouched when its status is outside 200-599 or its body is locked. Plugin-added providers are not refused by these guards (MC-14640). The discovery GET stays logged.
+
+### MC-15760 — OpenAI prompt_cache_key past 64 characters is hashed to a stable short key
+
+Kind: product ruling. Issue #2803, from triage #2800 (upstream 5e1e3963c). OpenAI's public docs (prompt-caching guide, Chat Completions and Responses create references, read 2026-12-23) state no maximum length for `prompt_cache_key`; upstream slices its key to 64 characters without a documented reason. The fork key `risu-<chaId>-<chatId>` is about 78 characters (two UUIDs). The maintainer chose, via AskUserQuestion on 2026-12-23, to hash. A key of 64 characters or fewer is sent unchanged; a longer one becomes `risu-` plus 28 hex characters of two seeded cyrb53 passes over `<chaId>\n<chatId>`, so one chat always maps to one key and different chats differ. Still sent only to `api.openai.com`, Chat Completions and Responses alike (`providerOptions.ts`, MC-12070). The fork has never shipped, so the one-time cache miss from the changed key costs nothing. Rejected: leaving the key as is (a possible undocumented 400) and truncating (cuts the chat id, so two chats of one character could share a key).
+
+### MC-15761 — processToolCalls puts the GPT-5.6 cache breakpoint on the last split message only
+
+Kind: product ruling. Issue #2803, upstream 5e53fba89 (tool half). `processToolCalls` (`openAI/requests.ts`) no longer spreads the original message's `cachePoint` onto every assistant segment and no longer hardcodes `cachePoint: true` on tool messages; the flag goes on the last message the original splits into, only when the original carried one. The instruct/messages-array half of 5e53fba89 is not ported (MC-14331).
+
+### MC-15700 — RapidCBS (#2794), 2026-12-23: an opt-in experimental RapidCBS engine is wanted, with the JS parser as default and fallback
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer, 2026-12-23, recorded in the body of issue #2794 by the maintainer: "Maintainer decision 2026-12-23: opt-in experiment is wanted (Refs #2725)"; paraphrased into the sizing session's staging prompt by lane A). Date: 2026-12-23. Sweep ref: none.
+- Decided: the fork builds an opt-in experimental CBS engine using RapidCBS (`@panpka/rapidcbs`, wasm) behind a setting that is off by default. The built-in JS parser stays the default engine and is the all-or-nothing fallback: any engine throw re-renders the whole template with the JS parser from the original state. The host does not depend on panpka/rapidcbs#40 (instance reuse after a failed render) being fixed; a fixed SDK must be a drop-in.
+- Related: #2725 (evidence thread, stays open), `Agents/Findings-2026-12-23-rapidcbs-phone-timing.md`, `Agents/Findings-2026-12-23-rapidcbs-032-remeasure.md`.
+
+### MC-15701 — RapidCBS (#2794), 2026-12-23: the engine covers both prompt builds and chat display
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23, to "which renders use the engine first?": "Prompt and display"; the recommended option was "Prompt builds only"). Date: 2026-12-23. Sweep ref: none.
+- Decided: when the setting is on, the parses that build the prompt and the chat-display renders (including display-mode regex-script `<cbs>` parses) are eligible for the engine, behind one setting. "Display only" and "every caller" (all triggers, Lua and plugins) were not chosen. Staging the two groups as separate build tickets under the one setting is a design choice, not part of this ruling.
+- Related: `MC-15700`, `MC-15702`.
+
+### MC-15702 — RapidCBS (#2794), 2026-12-23: plugin (v3 API) and Lua parses always use the JS parser
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Always JS", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: parses made through the v3 plugin API and Lua scripts use the built-in JS parser whatever the setting, so upstream-compatible plugins see unchanged behaviour (MC-175). "Follow the setting" and "Not in this ticket, build later" were not chosen.
+- Related: `MC-15701`, `MC-175`.
+
+### MC-15703 — RapidCBS (#2794), 2026-12-23: the setting lives in Advanced > Experimental
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "In Experimental section", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: one checkbox, off by default, in the existing collapsed Experimental section of Advanced settings, which shows only when "Use experimental" is on; the label names the engine and says it is experimental. A standalone row and separate prompt/display switches were not chosen.
+- Related: `MC-15700`.
+
+### MC-15704 — RapidCBS (#2794), 2026-12-23: the setting travels in backups like irisEnabled
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Same as irisEnabled", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: the field is left out of `.bin` export silently (upstream has no such field; an import leaves it off), is carried by a full `.rtb` restore, and is not in the settings-only `.rtb` field list. No export-warning line. Carrying it in the settings-only `.rtb`, leaving it out of every backup, and naming it in the `.bin` warning were not chosen.
+- Related: `MC-774`, `MC-175`, `MC-350`.
+
+### MC-15705 — RapidCBS (#2794), 2026-12-23: the wasm memory budget stays at the SDK default of 64 MiB
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "64 MiB default", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: the engine runs with the SDK default allocation budget (64 MiB); a template that exceeds it falls back to the JS parser. 128 MiB and "64 then retry once at 128" were not chosen, because a large instance would stay resident on a 4 GB-class phone.
+- Related: `MC-15700`, `MC-15706`.
+
+### MC-15706 — RapidCBS (#2794), 2026-12-23: repeated fallbacks are bounded by an in-memory negative cache and a session circuit breaker
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Cache + session breaker", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: templates that fell back for a template-intrinsic reason are remembered in memory and go straight to the JS parser; after a small number of engine errors in a short window the engine is off for the rest of the session. Both are silent, nothing is saved, and both reset on restart or when the setting is toggled. The exact thresholds are a design choice (soft, MC-7895). "Negative cache only" and "no protection" were not chosen.
+- Related: `MC-15700`, `MC-7895`.
+
+### MC-15707 — RapidCBS (#2794), 2026-12-23: the RapidCBS licence notice goes in a new third-party notices file
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "New notices file", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: a new, unprotected third-party notices file names the package, version, licence (GPL-3.0-or-later) and source link, and the setting's help text links to it. `src/lib/Others/Legal.svelte` stays untouched (no authorization was given for it). "No in-app notice" was not chosen.
+- Related: `MC-15700`.
+
+### MC-15708 — RapidCBS (#2794), 2026-12-23: kill rules for the experiment
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, multi-select, 2026-12-23, to "when should the experiment be removed?": "Engine output differs" and "Upstream stalls/relicenses"). Date: 2026-12-23. Sweep ref: none.
+- Decided: the experiment is removed (or the case routed to the JS parser) when an engine-attributed output difference or data bug is found that the routing list cannot cover; it is removed if RapidCBS is abandoned or relicensed incompatibly with GPL-3.0. "Phone memory regression" and "Unused for 6 months" were not chosen as kill rules; a memory finding from the device rows is reported to the maintainer, not an automatic removal.
+- Related: `MC-15700`, `MC-15706`.
+
+### MC-15709 — RapidCBS (#2794), 2026-12-23: CBS assembled during a render inside `#each` is routed to the JS parser by text rules
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Route to JS by rules", recommended; asked after the second substantive Gate 1 `[REJECT]` (finding N1) as the product simplification offer for the failing edge case). Date: 2026-12-23. Sweep ref: none.
+- Decided: a `{{// ...}}` comment or a `{{date}}`/`{{time}}` with arguments that a template can assemble at render time and that `{{#each}}` re-renders (JSON `\u007b`/`\u007d` escapes, the char-code macros such as `u`/`unicodedecode`, a name token followed directly by `{{`, single braces glued into `{{`) never reaches the engine: text rules send such templates and host strings to the JS parser, including any `#each` string that holds an unpaired brace. Output stays equal to the JS parser; templates iterating JSON-object arrays lose the speed-up (performance only). Accepting the brace-glued case as a known limitation, sending every `#each` to JS, and accepting the engine's output for these cases were not chosen.
+- Related: `MC-15700`, `MC-15708`.
+
+### MC-15780 — RapidCBS (#2794), 2026-12-23: keep the Grayhall speed-up; dates always on JS, literal comments on JS, render-time-assembled comments are a known limitation
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Keep the speed-up", recommended; asked after the third consecutive substantive Gate 1 `[REJECT]` and the senior-advisor escalation, which found that the MC-15709 rules also send the Grayhall benchmark, the only large measured gain, to the JS parser). Date: 2026-12-23. Sweep ref: none.
+- Decided: supersedes MC-15709 in its whole scope. Every `{{date}}`/`{{time}}`/`{{datetimeformat}}` evaluation renders on the JS parser (caught at evaluation time however the text was built; undated ones too, at a performance cost only). A `{{// ...}}` comment written as text in a template or in text the app hands to the engine renders on the JS parser. A comment that a template assembles while rendering stays visible as text, as upstream renders it: a recorded known limitation, exempt from kill rule 1 of MC-15708 for this case only. Grayhall-class templates that build macros at render time keep the engine. "Keep strict equality", "Not in this ticket, build later" and "Never" were not chosen.
+- Accepted risk: residual risk: a card that builds a comment during the render shows the comment text (opt-in, off by default, Experimental section only). Invariant: no data-integrity or write-order effect; the stored-format, commit-order and fallback contracts are unchanged. Reopen triggers: an engine difference outside the recorded list, or a reported real card affected. Review trigger: RapidCBS gains a kept-tag hook or comment option (MC-15781), owned by whoever stages the SDK bump.
+- Related: `MC-15709`, `MC-15708`, `MC-15700`, `MC-15781`.
+
+### MC-15781 — RapidCBS (#2794), 2026-12-23: a kept-tag hook request for RapidCBS is drafted for the maintainer to post
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Yes, draft it for me", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: the design records a short draft request to panpka/rapidcbs (an optional callback for tags the engine keeps as written, or a render option to strip comments). The maintainer or lane A posts it; no session posts it. Nothing in the plan depends on the answer.
+- Related: `MC-15780`.
+
+### MC-15782 — RapidCBS (#2794), 2026-12-23: a chat-variable value derived from a render-time-assembled comment falls under the MC-15780 limitation
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Yes, same limitation", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: when a prompt render builds a comment at render time and writes a value computed from it to a chat variable (for example its length), the engine's written value is accepted under the MC-15780 known limitation; a written value that itself contains `{{//` still falls back to the JS parser. "Prompt renders with writes stay strict" was not chosen.
+- Accepted risk: the affected value is the card's own chat variable; no effect on save format, commit order or other data. Reopen triggers as MC-15780.
+- Related: `MC-15780`.
+
+### MC-15783 — RapidCBS (#2794), 2026-12-23: a render-time-built date with a non-finite or out-of-range timestamp, consumed by another macro, falls under the MC-15780 limitation
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Same known limitation", recommended; asked because Gate 1 on plan v5 found engine difference D-5, which fired the MC-15780 reopen trigger "an engine difference outside the recorded list"). Date: 2026-12-23. Sweep ref: none.
+- Decided: a `{{date}}`/`{{time}}`/`{{datetimeformat}}` whose timestamp is non-finite or larger in magnitude than about 8.64e18 makes no host callback; the engine keeps the tag where the JS parser prints `NaN`. Literal and app-supplied text with such a date goes to the JS parser, and a visible or written kept tag is caught by an output check and falls back. The remaining case, a template that builds such a date while rendering and passes it to another macro, is accepted under the MC-15780 known limitation. "Route every render-time-assembling template to JS" and "remove the experiment" were not chosen.
+- Accepted risk: realism very low (needs an astronomically large or infinite timestamp built at render time); output and the card's own chat variables only; no save-format, commit-order or fallback effect. Reopen triggers as MC-15780.
+- Related: `MC-15780`, `MC-15782`, `MC-15708`.
+
+### MC-15770 — Port T4 (#2804): intgemm8 gemm-precision lives in the registry's files.config, verified by source only
+Kind: scope cut
+
+The bergamot library only sets `gemm-precision` to `int8shiftAll` when `files.model.name` ends with `intgemm8.bin`, and the fork names model files by attachment URL, so the registry now carries an explicit `files.config` for intgemm8 models (hand-port of upstream 72a9644f5, with a typed `ModelFiles` instead of a loose record). The effect is inferred from the library's `translator.js` source and a mocked-registry unit test; no real model was downloaded or translated. Deferred: a device or desktop translate with a real intgemm8 model, if the maintainer wants runtime proof. The VOICEVOX `audio_query` text is percent-encoded (upstream efce99c81), checked with a mocked `directFetch` only.
+
+### MC-15790 — RapidCBS S1 (#2811), 2026-12-23: the dispatcher's engine hook is a null-by-default setter with a refuse-or-throw contract
+
+Kind: scope cut
+
+- Tag: decisions (session design call inside the #2794 Gate 1 envelope; no maintainer question). Date: 2026-12-23. Sweep ref: none.
+- Decided: S1 ships `setParseEngineHook(hook | null)` in `parser.svelte.ts`. With no hook (the default and the only state S1 ships), `risuChatParser` is `forkChatParser` byte for byte. A hook returns the rendered string, or `null` to refuse; a throw also refuses. Both restore `callStack` and `functions` and re-render with the fork on the caller's own options object. The engine receives a copy (`{...arg}`) after the fork's depth increment and `> 20` refusal. Non-string input reaches the fork before the hook.
+- Deferred: the real engine adapter, the loader and the setting (S2/S3/S4). S4 may change the hook's signature; nothing in S1 binds it.
+- Related: `Agents/stages/2794/DESIGN.md` S1, MC-15700.
+
+### MC-15791 — RapidCBS S1 (#2811), 2026-12-23: S1 ran as Tier 1 with a Gate 2 only
+
+Kind: scope cut
+
+- Tag: gates (process note). Date: 2026-12-23. Sweep ref: none.
+- Decided: issue #2811 states Tier 1, covered by the #2794 Gate 1 (design v8, S1 section unchanged since v4). The session brief said Tier 2; S1 followed the issue and design: short in-session plan, no new designer plan, no new Gate 1. The default path stays byte-identical (golden test T4a, also run against the pre-seam parser), which is why Gate 2 does not need opus-reviewer.
+- Deferred: nothing.
+- Related: MC-2746 (size tiers).
+
+### MC-15810 — RapidCBS S3 (#2813), 2026-12-23: the S3 PR may add one dist-check step to ci.yml
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Allow the one step", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: the S3 session may edit the protected `.github/workflows/ci.yml` for exactly one step, which runs `node util/checkRcbsDist.mjs` after the existing web build step, so PR CI goes red when the built wasm does not match the pin. Nothing else in ci.yml changes in this PR. "No ci.yml, tauribuild only" and "maintainer adds it later" were not chosen. The authorization covers this one step in this ticket only; any other ci.yml change still asks.
+- Related: `MC-15707`, #2813, `Agents/stages/2794/DESIGN.md` (S3).
+
+### MC-15811 — RapidCBS S3 (#2813), 2026-12-23: @panpka/rapidcbs is exempt from pnpm's minimumReleaseAge
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Exclude this one package"; the recommended option was "Wait until 12-26"). Date: 2026-12-23. Sweep ref: none.
+- Decided: `@panpka/rapidcbs` is listed in pnpm's `minimumReleaseAgeExclude`, so S3 installs 0.3.2 (published 2026-12-23T08:17Z) without waiting the 3-day release age. The exact version pin, the lockfile integrity and the pinned wasm hash checks remain. Waiting until 2026-12-26 and pinning 0.3.1 were not chosen.
+- Related: `MC-15812`, `MC-15700` (R4: each SDK bump is a deliberate ticket).
+
+### MC-15812 — RapidCBS S3 (#2813), 2026-12-23: dependabot ignores @panpka/rapidcbs
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Ignore it in dependabot", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: `.github/dependabot.yml` ignores `@panpka/rapidcbs`, as MC-15201 does for svelte. The package is bumped by hand, each bump as its own ticket that updates the pin and re-runs the differentials (design R4). "Leave dependabot as is" and "Not in this ticket" were not chosen.
+- Related: `MC-15201`, `MC-15811`.
+
+### MC-15840 — The chat parser holds at most 1 MiB of unparsed `data:` text; going over drops it and the stream goes on, 2026-12-24
+
+Kind: product ruling
+
+- Source: maintainer answer to #2763 (2026-12-24), option "Drop at 1 MiB, keep streaming". Builds the cap MC-15534 deferred.
+- Cap: 1,048,576 characters of the held payloads joined by newline (`MAX_HELD_DATA_CHARS`). A held line that would take the total past it drops all held text, as a blank line does, and the line itself is not held. Exactly at the cap is kept.
+- No error, no user-facing string. Live and replay share the one transform, so a stored record replays to the same text.
+- A line that parses alone is never held, so a single large event (including from a plugin-added provider) is not subject to the cap. Only multi-line events whose parts do not parse alone and total over 1 MiB lose their text (MC-14640: nothing is refused).
+- Not covered: the incomplete last line of a read (the carry) is still uncapped; that is a different buffer.
+
+### MC-15710 — Iris v2 follow-ups (#2770), 2026-12-23: Iris cards in a read-only conversation disable Apply and Discard and say why
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Disable + one line", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: in a format-read-only conversation (the store's own refusal, `readOnlyReason`) Iris cards keep their buttons visible but disabled, with one line saying the conversation is read-only. Open and Load stay usable. Apply and Discard are also refused by the engine before any write. Workspace-gone and assistant-gone conversations are not restricted (Apply works there today).
+- Related: `MC-15570`.
+
+### MC-15711 — Iris v2 follow-ups (#2771), 2026-12-23: a decided lifecycle card whose character is gone reads name-free
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Name-free wording", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: a decided create or delete card whose character was later permanently deleted reads without a name (for example "Created a character that is no longer in the library"). The decided item does not store the name; the persisted card format is unchanged.
+- Related: `MC-15573`.
+
+### MC-15712 — Iris v2 follow-ups (#2789), 2026-12-23: the Quick Chat compact view gets the same toast fix as the side-chat layer
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Include in this PR", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: the opaque full-screen layers of the side chat and of the Quick Chat compact view no longer pause the toast stack, so a toast (including an Undo) stays visible and pressable above them. Every other pattern layer still pauses toasts. Known limit: a compact view shown over an open pattern sheet still hides toasts.
+- Related: `MC-15570`.
+
+### MC-15713 — Iris v2 follow-ups (#2769), 2026-12-23: the resident delete card's asset count includes hash-named assets
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Include in this PR", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: the delete card's asset count adds hash-named assets to the literal-named ones. A stub (not loaded) character's delete card shows its chat count only: no cheap stub asset count exists (the stub carries no asset list; it sits in a store unit behind an async read).
+- Related: `MC-15450`.
+
+### MC-15714 — Iris v2 follow-ups (#2755), 2026-12-23: an off-then-on of reading inside one sync pass is not covered; reads epoch built later
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-23: "Not in this ticket, build later", recommended). Date: 2026-12-23. Sweep ref: none.
+- Decided: this ticket clears a page's conversation read grants when the store2 fast-forward brings an assistant that is absent or not reading. If a peer page turns reading off and on again before this page syncs, `utilityAssistants` shows no net change and the grants stay. Closing that needs a persisted reads epoch (a stored-format change). Deferred part: the reads epoch; follow-up issue #2796.
+- Related: `MC-15460`.
+
+### MC-15850 — On a Node page, MCP OAuth sign-in uses the same paste-the-address flow as the app, 2026-12-24
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("Redirect"). On a Node page the sign-in opens the provider and the user pastes the failed `127.0.0.1` address back, as in the app; only the sign-in network calls change, going through the Node server. Reason: many providers refuse http redirects that are not localhost, and the Node server has no configured public address. Not chosen: a server-hosted callback page with paste fallback, a server page only, or deferring the whole ticket.
+
+### MC-15851 — On a Node server, MCP OAuth tokens live in the server record's key slots, shared by every page of that server, 2026-12-24
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("Tokens"). The refresh token and client secret stay in the MCP server record's key slots in the saved data, as other keys do on Node pages (plain there, no Keystore); one sign-in serves every signed-in page of that Node server. Full `.rtb` carries them as today; `.bin` leaves MCP servers out as today. The page holds only the in-memory access token; every OAuth and MCP request goes through the Node server. Accepted limitation: page code, including plugins, can read the slots, consistent with the private-only honest-agent model. Not chosen: a new server-only token store, or deferring.
+
+### MC-15852 — Scheduled runs on a Node server using OAuth-signed MCP servers: not in this ticket, build later, 2026-12-24
+Kind: scope cut
+Maintainer answer via AskUserQuestion ("Runner", recommended option). Offered "Not in this ticket, build later", "Include the runner here" and "Never / not wanted"; the maintainer chose the first. Deferred part: the Node runner page listing and using OAuth-signed MCP servers (refresh only). Follow-up: #2824.
+
+### MC-15853 — On Node and web pages, a confirm opens the MCP sign-in tab, 2026-12-24
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("Pop-up", recommended option). Off Tauri, the sign-in shows one short confirm right before opening the provider's page, so the tab opens from a fresh click and a pop-up blocker does not stop it. The app (desktop and Android) is unchanged. One new string, final wording per docs/workflow/ui-copy.md, with all 7 locales. Not chosen: opening directly as today, a link inside the paste dialog, or deferring.
+
+### MC-15854 — Two Node pages refreshing one rotating sign-in at once: accepted limitation, 2026-12-24
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("Two pages", recommended option). Refresh is single-flight per page only; if two pages of one Node server refresh at once and the provider rotates refresh tokens, one may spend the old token and both may fall back to needing sign-in. No leak or damaged record results. This is shipped and named as a known limitation; no cross-page lock or server-side refresh. Not chosen: keeping the saved refresh token on invalid_grant on Node pages, or a follow-up.
+
+### MC-15855 — On a Node page, sign-in to a private-address MCP server the host does not allow shows the Node LAN notice, 2026-12-24
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("LAN notice", recommended option). When the Node server does not allow private addresses (`privateProxy` false), sign-in to a private-address server reuses the existing `needsServerLan` notice (MC-15561); no new string. Not chosen: the generic address-refused notice.
+
+### MC-15856 — On a Node page, a 401 from a server with no key of its own asks for sign-in, as in the app, 2026-12-24
+Kind: product ruling
+Derived from MC-15850 with MC-15560 (no separate question). Since sign-in now works on Node pages, `auth-required` from a server with no key of its own gives `needsSignIn` there as in the app, and `servers.signInAppOnly` (its only producers are the Node paths) is removed from en and the 7 locales. MC-15560's key-rejected notice for servers with their own key stays. The Node design invariant "MCP OAuth never runs on a Node page" (Agents/stages/2457/DESIGN.md, nodews-design-P3) is superseded by MC-15850 and MC-15851.
+
+### MC-15860 — Fold #2823 (per-run "Undo this reply") into the Node workspace Undo history list, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Include in this PR (Recommended)", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose the first: the Recent folder changes list of a Node assistant groups entries by run and offers one Undo per run, in this PR; a scheduled-run row waits for #2609.
+
+### MC-15861 — Browser transfers on the Node workspace stop at 5 MiB; larger files by host copy, 2026-12-24
+
+Kind: scope cut
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Not in this ticket, build later (Recommended)", "Include in this PR" and "Never / not wanted", the maintainer chose the first: the browser panel uploads and downloads files up to the assistant's own file-tool limit (5 MiB), with no new server route. Deferred part: streaming transfers above 5 MiB. Follow-up: to be filed by lane A if wanted.
+
+### MC-15862 — An uploaded name that already exists asks, then replaces, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "Ask, then replace (Recommended)", "Refuse" and "Save under a new name", the maintainer chose the first: the person confirms each existing name, and only the version they saw is replaced.
+
+### MC-15863 — Browser uploads and the files they replace are not undoable, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Offered "No, the person's own changes (Recommended)" and "Keep an Undo copy of a replaced file", the maintainer chose the first: a browser upload is the person's own change, like a host copy, and writes no journal entry.
+
+### MC-15720 — A scheduled reply that changed files offers "Undo this reply" on any page while the change log still holds its changes, 2026-12-23
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2609 plan question QS-8. An attended reply's "Undo this reply" lasts until the page reloads; a scheduled reply is usually read on a later page. Offered "While the log holds it", "Importing page only" and "Not in this ticket, build later", the maintainer chose the first: the imported scheduled reply derives its run from the turn's schedule metadata and offers Undo on any page for as long as the folder change log still holds that run's entries; once they are evicted (global journal caps, R-3), the control says Undo is no longer available. The run report notice offers Undo in every case. QS-7 (runs a restore ended) was not asked: MC-14827 already rules that a failed or stopped run reports its changes with Undo, and a restore-ended run settles `failed: interrupted`.
+- Clarification (session, #2609 Gate 1 r2 N2 and r3 R3-1/R3-3, 2026-12-23): the "no longer available" line shows while the folder change log or the approval log still records that the run changed files; when neither holds the run any more, or the run's changes were already undone, the control is hidden, because no record remains that changes are still there to undo. The line reads only "Undo is no longer available for this reply." and makes no claim about the folder's current state.
+
+### MC-15721 — On Node, a failed or stopped scheduled tool run's changes notice stays until acted on or closed, and offers the conflict choice itself, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2609 Gate 2 r1 finding S2, question Q1. The changes notice (MC-14827) was an undo toast that expired after 6 seconds, and Node has no other surface listing an assistant folder's journal; its conflict copy pointed at a panel that does not exist on Node. Offered "Sticky + conflict choice now, list later", "Build the list in this PR too", "Sticky notice only, list later" and "Sticky notice only, never a list", the maintainer chose the first: the notice stays until the person acts on it or closes it, and when files changed after the run it offers "Restore anyway / Skip changed files" from the notice itself, as the attended Undo panel does. Until the follow-up list exists, a closed notice ends Undo for that run (its journal entries stay until eviction).
+
+### MC-15722 — A "Recent folder changes" list for a Node assistant is not in #2609; build later (#2823), 2026-12-24
+Kind: scope cut
+- Tag: decisions. Same question as MC-15721. Deferred part: a list of a Node assistant workspace folder's recent changes with Undo per run, in the assistant's settings. Follow-up issue #2823. Binds only #2609.
+
+### MC-15723 — On Node, failed scheduled runs that changed files share one notice that opens a list with Undo per run; amends MC-15721, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2609 after three consecutive Gate 2 rejects on the per-run toast design (r1 S2, r2 N1, r3 N2) and senior-advisor escalation (`Agents/stages/2454/ADVISOR-S3b-2-g2.md`). Offered "One notice, opens a list", "Keep one popup per run", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose the first: one notice that stays (for example "3 scheduled runs changed files") with a Review action opens a small dialog listing those runs, each with Undo; when files changed after a run, its row shows those files with Restore anyway / Skip changed files, the same panel as in a chat. Closing the notice ends Undo for every run it lists. Other notices are unaffected and the shared toast host keeps its base behaviour. Amends MC-15721: "the notice" becomes one notice for all held runs, and a closed notice ends Undo for every run it lists (journal entries stay until eviction).
+
+### MC-15820 — RapidCBS S4 (#2814), 2026-12-24: the T33 prompt column and the T35 runVar half move to S5
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Move to S5", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: S4 runs the T33 whole-table differential in display and display-script options and the display half of T35. The T33 prompt-options column and the T35 `runVar` (prompt-write) half move to S5 (#2815), whose acceptance now includes both (comments on #2814 and #2815). Reason: S4 builds only the display path, so in S4 every prompt write refuses and those checks would pass without testing anything. "Keep in S4, run them host-direct" was not chosen.
+- Deferred part and follow-up: the two checks above, in #2815. As a scope cut this binds only S4.
+- Related: `MC-15701`, #2814, #2815, `Agents/stages/2794/DESIGN.md` (S4, Required tests T33, T35).
+
+### MC-15821 — RapidCBS S4 (#2814), 2026-12-24: assembled no-argument getglobalvar is a recorded Tier C limitation
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Accept as Tier C", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: a no-argument `{{getglobalvar}}` that a card builds while rendering (braces from char codes, or a name from a temp variable, for example inside `#each`) renders `null` on the RapidCBS engine and keeps the tag as written on the JS parser. This is accepted as a recorded Tier C limitation under MC-15780's terms: display output only, in the opt-in experiment, no effect on save format, commit order or fallback. Written-out forms (`{{getglobalvar}}`, `{#getglobalvar}}`, `{{get_global_var}}`) are routed to JS by the Tier B denied-name row (`DENIED_NAMES`, found by the T33 whole-table differential). The case is added to the upstream request draft in `Agents/stages/2794/DESIGN.md` (MC-15781). "Apply kill rule 1" and "hold S4 for an SDK fix" were not chosen.
+- Why it needed a ruling: S4 code cannot catch the assembled form. The engine makes no host callback for it and its output holds no tag, so it fired the MC-15780 reopen trigger and MC-15708 kill rule 1 (Gate 2 r1 F1).
+- Reopen: as MC-15780; also if a real card is seen relying on the kept tag.
+- Related: `MC-15708`, `MC-15780`, `MC-15781`, `MC-15782`, `MC-15783`, #2814.
+
+### MC-15870 — Iris v2 reads epoch (#2796), 2026-12-24: the reads epoch is an optional string key on each assistant record
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Key on record", recommended; persisted-format approval). Date: 2026-12-24. Sweep ref: none.
+- Decided: each `utilityAssistants` v1 record may carry `readsEpoch`, a random token (uuid) stored fresh on every write of the app-data reading switch (off and on) and on a built-in Iris seed made with reading on (the toggle seed). A boot seed (reading off) stores no epoch, so two pages that boot-seed at once still merge silently (amended by the maintainer, AskUserQuestion 2026-12-24, "Only toggle seed mints", after Gate 1 r1 E1). The record version stays 1. A record without the key reads as the initial epoch `''` and is not rewritten (MC-350). A conversation grant and a run count only under the epoch they were made under. The key travels inside the record in a full `.rtb`; a `.bin` still leaves the assistants out with the existing warning (MC-774). No separate store2 field.
+- Related: `MC-15714`, `MC-15460`.
+
+### MC-15871 — Iris v2 reads epoch (#2796), 2026-12-24: a stored epoch that is not a string reads no app data until the switch is written again
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "No app data until reset", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: an assistant whose stored `readsEpoch` is present but not a string starts no app-data run and no conversation grant counts for it, until the reading switch is written again (that write replaces the value). The switch still shows the stored on or off.
+- Related: `MC-15870`.
+
+### MC-15872 — Iris v2 reads epoch (#2796), 2026-12-24: a peer's reading-off parked on this page counts only once a pass lands; closing that window is built later
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Not in this ticket, build later", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: this ticket ends the grants and the live run when the sync pass carrying a peer's off (or off-then-on) lands. While the peer's off is parked on this page (a conflict question pending, an oracle park, a wait on a busy conversation), this page's grants still count. Deferred part: a check of the parked peer state before landing; follow-up issue #2832.
+- Related: `MC-15714`.
+
+### MC-15873 — Iris v2 reads epoch (#2796), 2026-12-24: a pre-epoch page that turns reading off and on again is a known limitation
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Known limitation", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: a page still running a bundle without the reads epoch (for example a stale hosted-Node tab) that turns an assistant's reading off and then on again stores no new epoch, so another page's conversation grants stay. Accepted and named in the PR body; it ends once every page runs a build with the epoch. A new-build write on either side still changes the epoch. No follow-up.
+- Related: `MC-15870`.
+
+### MC-15970 — Release status (amends MC-011), 2026-12-24: the fork has shipped public releases and has a real user base
+
+Kind: product ruling
+
+- Tag: decisions (maintainer ruling, 2026-12-24). Date: 2026-12-24. Sweep ref: none.
+- Decided: MC-011 ("this fork has never shipped and has no userbase") is outdated. yor42/RisuTanium has public GitHub releases v0.1.1 (2026-12-16), v0.1.2 (2026-12-16) and v0.1.3 (2026-12-17, Latest). There is release pressure and a real user base. Fork-local behavior still is not a reason to preserve a defect, and MC-350 stays in force unchanged (saved Android data carries forward without loss). MC-011 itself is not rewritten; this entry amends it.
+- Related: `MC-011`, `MC-350`, `MC-089`.
+
+### MC-15971 — Card-facing parity (amends MC-011), 2026-12-24: the upstream userbase fully adopts CBS and Lua and uses HTML/CSS/trigger scripts heavily, so card-facing gaps rank high and ship as a parity release
+
+Kind: product ruling
+
+- Tag: decisions (maintainer ruling, 2026-12-24). Date: 2026-12-24. Sweep ref: none.
+- Decided: the real upstream RisuAI userbase fully adopts CBS and Lua and extensively uses HTML, CSS and trigger scripts. A card-facing deferral therefore shows as an immediate visible disparity and is weighed as high priority. If a major card-facing gap exists, the fork ships a parity release as soon as possible.
+- Related: `MC-15970`, `MC-175`.
+
+### MC-15972 — RapidCBS (#2794, implementation #2842), 2026-12-24: the fork ports upstream's default-on RapidCBS for parity
+
+Kind: product ruling
+
+- Tag: decisions (maintainer ruling, 2026-12-24). Date: 2026-12-24. Sweep ref: none.
+- Decided: the fork ports upstream's default-on RapidCBS (panpka mode, upstream commit 546b2471e) for parity. This supersedes MC-15700 (opt-in experimental engine, JS parser default), MC-15702 and MC-15704. Implementation is in #2842.
+- Related: `MC-15700`, `MC-15702`, `MC-15704`, `MC-15971`.
+
+### MC-15973 — Parity with upstream (implementation #2843), 2026-12-24: move scripts match upstream (the `g` flag is stripped) and lorebook scan depth matches upstream
+
+Kind: product ruling
+
+- Tag: decisions (maintainer ruling, 2026-12-24). Date: 2026-12-24. Sweep ref: none.
+- Decided: the behaviour that changes is move scripts (`@@move_top`/`@@move_bottom`): the fork currently honours the `g` flag (MC-208 chose that), upstream strips `g` so only the first match moves and is removed, and the fork stops honouring `g` to match upstream. This reverses the move-script part of MC-208. Lorebook scan depth matches upstream, which reverses the lorebook clamp decision. Lua and trigger caps are sized in part 3 of #2843. Implementation is in #2843.
+- Related: `MC-208`, `MC-15971`.
+
+### MC-15940 — #2839 ports the onboarding data fields only; the onboarding UI is a later ticket
+Kind: scope cut
+Recorded 2026-12-24. #2839 assumed the fork already had upstream's character onboarding UI, but MC-324 item 5 took only the data fields of upstream `450a598aa`, so the modal, editor, floating button and `parseOnboardingHTML` do not exist in the fork. Asked through AskUserQuestion, the maintainer chose "Data only, UI later": #2839 adds `fullCustomHTML` and `floatingButtonHTML` to `CharacterOnboarding` and to `normalizeOnboarding`, so cards keep every onboarding field on import and export (MC-175). Deferred: the onboarding UI of both upstream commits and the four design questions of #2839 (spoofing layer, touch dismissal, per-event chat-variable writes, re-parse cost), tracked in #2840. This entry does not rule the UI in or out for a later ticket.
+
+### MC-15960 — #2843, 2026-12-24: move scripts drop `g` as upstream does (supersedes MC-208 item 5)
+
+Kind: product ruling
+
+- Tag: decision (maintainer ruling 2026-12-24 in the #2843 issue and its staging prompt: "match upstream behaviour for parts 1 and 2 (this reverses MC-208 for the move g flag)"). Date: 2026-12-24. Sweep ref: none.
+- Decided: `@@move_top`, `@@move_bottom` and the `<move_top>`/`<move_bottom>` actions act on the first match only, as upstream: the first `g` of the raw flag text (or of the box-off default `g`) is dropped before the flags are cleaned, and an empty result falls back to `u`. This applies in the chat script pass (where a move is an `@@move_` replacement or a move action, whichever branch then runs it, inject included) and in the edittrans pass (move actions only). The Studio regex checks use the same flags. Reason: the real upstream user base is card-heavy, and cards are written against upstream's behaviour; MC-208 was decided before that picture.
+- Consequences: a flag text `gg<move_top>` keeps one `g` and stays global, as upstream. A box-off move script compiles with `u`, so a pattern invalid under `u` (for example `\-`) makes that script do nothing, as upstream. The fork keeps resetting `lastIndex` after the test, so a sticky (`y`) move still finds its match at 0 where upstream's would read from the advanced position (accepted, edge case).
+- Supersedes: `MC-208` item 5 and its rule "move scripts honour `g`". MC-208's other items stay.
+- Related: #2843, `MC-208`, `MC-15962`.
+
+### MC-15961 — #2843, 2026-12-24: the lorebook scan window is not clamped, as upstream (supersedes MC-540 answer 1)
+
+Kind: product ruling
+
+- Tag: decision (maintainer ruling 2026-12-24, as MC-15960). Date: 2026-12-24. Sweep ref: none.
+- Decided: the messages a lorebook key scan reads are `messages.slice(length - depth, length)`, with no floor, as upstream. A depth up to the message count scans the last `depth` messages; a depth between the count and twice the count scans only the last `depth - count` (for example depth 5 over 3 messages scans 2); from twice the count on, every message. Depth 0 scans none. The probe's message indexes count from the real first scanned message.
+- Supersedes: `MC-540` answer 1 and its first rule ("a scan depth larger than the number of scanned messages scans every message"), and the CHORE-178 fix. MC-540's `@@scan_depth` rules (a non-number or negative value keeps the configured depth) stay.
+- Note: the #2843 issue text gives the kept count as `2*length - depth`; the code and tests show `depth - length`.
+- Related: #2843, `MC-540`, CHORE-178.
+
+### MC-15962 — #2843, 2026-12-24: Studio compile check without a replacement text reads only move actions
+
+Kind: scope cut
+
+- Tag: decision (orchestrator, derived from MC-15960 to bound this ticket). Date: 2026-12-24. Sweep ref: none.
+- Decided: `regexProblems` uses the move flags when the entry has a move action, or an `@@move_` replacement outside edittrans. The Studio regex form and list call it without the replacement text, so there an `@@move_` entry with the flag box off and a pattern valid only without `u` is not reported invalid; the Studio try panel and the engines are exact.
+- Deferred part and follow-up: passing the replacement text from the form and list, recorded as a leftover in the #2843 PR. As a scope cut this binds only #2843.
+- Related: `MC-15960`.
+
+### MC-15963 — #2843 part 3, 2026-12-24: file S1, loosen the Lua time cap and give a tripped script a way back
+
+Kind: product ruling
+
+- Tag: decision (maintainer answer via AskUserQuestion, 2026-12-24: "File stage ticket (Recommended)"). Date: 2026-12-24. Sweep ref: none.
+- Decided: a stage ticket (#2845) sizes a looser 5 s cap and a way back for a tripped script (timed retry or re-enable), keeping some cap so Android cannot hang. The limit value, the retry rule and any setting are that ticket's questions; MC-10440, MC-10442, MC-10731 and MC-10733 stay in force until it rules. "Not now, build later" and "Never, keep as is" were not chosen.
+- Related: #2843, #2845, `Agents/stages/2843/SIZING-part3.md`.
+
+### MC-15964 — #2843 part 3, 2026-12-24: file S2, a depth-only guard for low-level nested triggers
+
+Kind: product ruling
+
+- Tag: decision (maintainer answer via AskUserQuestion, 2026-12-24: "File stage ticket (Recommended)"). Date: 2026-12-24. Sweep ref: none.
+- Decided: a stage ticket (#2846) replaces the cumulative low-level cap of 50 with a depth-only guard whose limit comes from a Note 9 stack measurement. Normal triggers keep upstream's cumulative 10. MC-208's cap stays until #2846 rules.
+- Related: #2843, #2846, `MC-208`.
+
+### MC-15965 — #2843 part 3, 2026-12-24: file S3, an idle-release policy that keeps open Lua chats' globals
+
+Kind: product ruling
+
+- Tag: decision (maintainer answer via AskUserQuestion, 2026-12-24: "File stage ticket (Recommended)"). Date: 2026-12-24. Sweep ref: none.
+- Decided: a stage ticket (#2847) changes the 5-minute release of Lua globals (a longer timer, or no release while a Lua-trigger chat is open) and re-runs the #1716 Note 9 memory rows. MC-10691 and MC-10693 stay until #2847 rules.
+- Related: #2843, #2847, `MC-10691`, `MC-10693`, `MC-10695`.
+
+### MC-15966 — #2843 part 3, 2026-12-24: the per-mode Lua engine limit is not changed now (S4 deferred)
+
+Kind: scope cut
+
+- Tag: decision (maintainer answer via AskUserQuestion, 2026-12-24: "Not now, build later (Recommended)"). Date: 2026-12-24. Sweep ref: none.
+- Decided: the limit of 8 Lua engines per mode, found during the part 3 sizing (upstream keeps one engine per mode; an evicted engine loses its globals), is not changed in #2843 or its stages.
+- Deferred part and follow-up: measuring state loss for cards with more than 8 Lua scripts in one mode and adjusting the limit, in #2848 (not scheduled). As a scope cut this binds only #2843.
+- Related: #2843, #2848.
+
+### MC-15967 — #2843, 2026-12-24: an edittrans flag text of tags alone gives `u`, as upstream
+
+Kind: product ruling
+
+- Tag: decision (maintainer answer via AskUserQuestion, 2026-12-24: "Include in this PR (Recommended)", after Gate 2 found the difference). Date: 2026-12-24. Sweep ref: none.
+- Decided: in the translation pass (`edittrans`) and its Studio checks, a flag text with the box on that holds only tags (for example `<order 1>`, `<cbs>`) gives the flags `u`, as upstream applies the default `g` before stripping the tags. An empty or absent flag text and an off box keep `g`. The chat script pass keeps its rule (tags alone fall back to `g`, also upstream). "Not now, build later" and "Never, keep fork's g" were not chosen.
+- Related: #2843, `MC-15960`.
+
+### MC-15890 — Iris v2 background markup list (#2651), 2026-12-24: the list reports what the proposed code contains, not what will render
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "What the code contains", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: the disclosure list on a background proposal (character `backgroundHTML`, module background embedding) names every kind (script code, embedded pages, forms, remote styles, remote media, CBS, encoded styles) whose marker appears anywhere in the raw proposed code, including inside comments or quoted text. It may list more than takes effect. Classification reads only the raw text and never models the render chain. The review tick and the full escaped text stay the control (MC-13893, MC-14193); the list is information only. Not chosen: a render-accurate list (rejected at Gate 1 five times across #2374 and #2651, senior-advisor direction 2026-12-24), parking the ticket, or no list.
+- Related: `MC-13893`, `MC-14193`, `MC-15060`.
+
+### MC-15891 — Iris v2 background markup list (#2651), 2026-12-24: the empty result is a scoped line
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Scoped line", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: when the scan finds nothing, the card says that nothing on this list was found in this code, with the fixed note under it. It never states a guarantee about what the background does when shown. Exact wording follows docs/workflow/ui-copy.md.
+- Related: `MC-15890`.
+
+### MC-15892 — Iris v2 background markup list (#2651), 2026-12-24: the link warning decodes character references too
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Include in this PR", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: the shipped Iris link warning also names remote addresses hidden behind character references such as `&Tab;` or `&NewLine;` in an attribute, which the browser still resolves. The decoding lives once in `irisLinks.ts` and serves both the link warning and the markup list (shared cause, MC-091).
+- Related: `MC-15890`.
+
+### MC-15893 — Iris v2 background markup list (#2651), 2026-12-24: the link warning decodes CSS escapes too
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Include in this PR", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: the Iris link warning also names hosts hidden by CSS escapes inside `url()` (for example `\68ttps:\2f\2f`). The CSS unescape lives once in `irisLinks.ts` and serves both the link warning and the markup list (shared cause, MC-091).
+- Related: `MC-15892`, `MC-15890`.
+
+### MC-15894 — Iris v2 background markup list (#2651), 2026-12-24: the style line shows for any style code
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Any style code", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: the list's style line shows whenever the proposed code holds style code at all (a `style` element or attribute, `<link`, `@import`), without reading the CSS, and says that style code can load files from other sites. Addresses elsewhere are listed by presence-only markers on a normalized text. Not chosen: listing styles only when an address or `@import` is found (rejected at Gate 1 r4 for hidden-address inputs).
+- Related: `MC-15890`, `MC-15891`.
+
+### MC-15990 — #2846, 2026-12-24: a low-level trigger's nested runs are bounded by depth, not by the cumulative count (supersedes the low-level half of MC-208 item 3)
+
+Kind: product ruling
+
+- Tag: decision (maintainer answer 2026-12-24, AskUserQuestion in the #2846 session: "Measured depth"). Date: 2026-12-24. Sweep ref: none.
+- Decided: a trigger without low-level access keeps the cumulative count of 10 for `runtrigger` and `v2RunTrigger` (as upstream) and for `/trigger` (the fork's own, MC-208; upstream's `/trigger` has no count), unchanged. A low-level trigger is no longer held to the cumulative count (fork 50, upstream unbounded). Instead its nested runs are bounded by nesting depth: depth goes back down when a nested run returns, so calls in sequence are unbounded by depth. Every nested run, a low-level trigger's included, still advances the cumulative count, so a normal trigger later in the same run sees them, as upstream. The depth limit is taken from a Note 9 measurement (MC-15991). Reason: upstream parity for card-visible trigger behaviour (MC-15970, MC-15971); a low-level card looping `runtrigger` more than 50 times stopped early in the fork only.
+- Supersedes: the low-level limit of `MC-208` item 3 (`LOW_LEVEL_NESTED_TRIGGER_LIMIT` 50, cumulative). The normal limit of item 3 and its `/trigger` sharing stay.
+- Related: #2846, #2843, `MC-208`, `MC-15964`, `MC-15991`, `MC-15992`.
+
+### MC-15991 — #2846, 2026-12-24: the low-level nesting depth limit is 100, about half of the Note 9 WebView's estimated overflow depth
+
+Kind: product ruling
+
+- Tag: decision (maintainer chose "measure the Note 9 WebView, set about half", 2026-12-24; the number follows from the measurement). Date: 2026-12-24. Sweep ref: none.
+- Measurement: Note 9 phone 1, the app's own WebView (Chrome 156.0.8078.47, Android 10), a plain synchronous self-recursion and an async one, 10 runs each over CDP: minimum 10384 (sync) and 7787 (async) frames. Node 24 under Vitest, same probes: 12434 and 8877. The WebView reaches 0.84 (sync) and 0.88 (async) of Node's depth. With the limit removed, a low-level self-call overflowed on Node under Vitest at 344 levels (`runtrigger`, `v2RunTrigger`) and 245 (`/trigger`). Estimated Note 9 overflow: 245 x 0.84, about 204 levels for `/trigger`, about 287 for the effects. Limit: 100 (`LOW_LEVEL_NESTED_TRIGGER_DEPTH`).
+- Limits of the evidence: the estimate scales a mocked test run by a plain-probe ratio; the production call stack per level and the stack already in use when a send starts its trigger run are not measured. Half of the smallest estimate is the margin for that.
+- Related: #2846, `MC-15990`.
+
+### MC-15992 — #2846, 2026-12-24: a low-level trigger's top-level run starts at most 10,000 nested runs
+
+Kind: product ruling
+
+- Tag: decision (maintainer answer 2026-12-24, AskUserQuestion in the #2846 session: "Add total bound 10,000"). Date: 2026-12-24. Sweep ref: none.
+- Decided: with low-level access, one top-level trigger run (the run and every run nested under it, at any depth and in any branch) starts at most 10,000 nested runs (`LOW_LEVEL_NESTED_TRIGGER_TOTAL`); later calls are skipped and the caller continues. Reason: a depth-only bound lets a trigger that calls itself twice per level start about 2^100 runs and freeze the app; upstream throws a stack overflow there instead.
+- Correction to the question as asked: it said the fork "today stops at 50 total runs". The old count was per run and inherited, not shared across sibling branches, so a branching low-level trigger was already exponential in the fork (the #2846 test with the old code ran to its stop condition of 30,000). The total is new in both.
+- Related: #2846, `MC-15990`.
+
+### MC-15730 — #2584: units the other PC left out of its snapshot follow the other PC, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: when the pulled snapshot's `omittedList` names units (task presets, chat alternatives, saved Utility conversations its store could not read), this PC's copies of those units go, as a `.rtb` restore does, and the result names them. Settles the unit half of advisory A-1 (S4a obligation B3).
+- Reason: the refs name the other PC's device-minted keys, so this PC cannot match its own copies; the other PC's own store already dropped them.
+- Rejected: stopping the pull naming them (way out Keep mine); keeping this PC's copies by merging them into the pulled lists (a new merge rule, about +600 lines).
+
+### MC-15731 — #2584: a pulled side store that restores only partly or fails is a failed item, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: a side store whose restore skips records this build cannot read, or fails, is treated as a failed item: named, the sync is not finished, and after the second failed retry the mixed-state Keep mine is offered (the G-s rule, M17).
+- Rejected: accepting it, naming the skipped records and finishing (this PC would publish its reduced copy at the next Sync); a pre-commit check through a new read-only export in `sideStores.ts`.
+
+### MC-15732 — #2584: re-staging a staged copy found missing after a crash past the commit is not in this ticket, 2026-12-23
+
+Kind: scope cut
+
+- Ruling: S4b keeps the `io` stop when a stage read answers `missing` for an oid the pull pending names after the commit point; before the commit the resume already re-stages. The re-fetch from the folder is deferred, not rejected.
+- Deferred part and follow-up: #2798 (re-stage once from the folder, oid-checked; amends the "no folder read after step 3" rule).
+- Not a spec: per MC-14060 this binds only #2584.
+
+### MC-15733 — #2584: S4b ships as one PR with two commits, 2026-12-23
+
+Kind: scope cut
+
+- Ruling: one PR, two commits (S4b-1 native and Rust, about 1,500 lines; S4b-2 TS, about 3,700 lines), each with its own Gate 2. Passing 1.5x of a commit's estimate (2,250 / 5,550) stops and asks.
+- Rejected: two PRs; one commit with one Gate 2.
+
+### MC-15734 — #2584: a power cut right after a pull that reverts browser-side stores is not caught in this ticket, 2026-12-23
+
+Kind: scope cut
+
+- Ruling: S4b does not detect browser-side stores (Iris, Google search, HypaMemory vectors, plugin data, MCP tool calls) reverted by a power cut in the seconds after a pull; until the follow-up lands the next Sync may publish the reverted values. Files, inlays and ChroMemory vectors are flushed and are not affected.
+- Deferred part and follow-up: #2806 (base keeps each pulled store's pre-pull value; a store back at exactly that value asks the mixed-state question instead of pushing).
+- Not a spec: per MC-14060 this binds only #2584.
+
+### MC-15735 — #2584: a resumed pull whose left-out list cannot be read finishes and says the removed items cannot be listed, 2026-12-23
+
+Kind: product ruling
+
+- Ruling: when a pull interrupted after its commit finishes at the next Sync and the target's left-out list cannot be read, the sync finishes and its result says the removed items cannot be listed (amends how MC-15730's naming applies in that case).
+- Reason: the removal already happened at the commit; blocking adds no safety.
+- Rejected: stopping and retrying until the list reads (no way out).
+
+### MC-15736 — #2584: S4b ships as one PR with three commits after the durability layer grew it, 2026-12-23
+
+Kind: scope cut
+
+- Ruling: one PR, three commits, each with its own Gate 2: S4b-1 native (about 1,650 lines), S4b-D the power-cut safety layer (Rust flush command, record flag, write-set module and their tests, about 1,600), S4b-2 the TS sync steps (about 5,200). Amends MC-15733; passing 1.5x of a commit's new estimate (2,475 / 2,400 / 7,800) stops and asks.
+- Cause: Gate 1 r2 G2-1 required flushing the pull's whole write set before the base advance.
+- Rejected: two commits at about 2,800 / 5,650; two PRs.
+
+### MC-15737 — #2584: commit S4b-1 continues at about 2,540 lines, past its 2,475 trigger, 2026-12-24
+
+Kind: scope cut
+
+- Ruling: S4b-1 (native pull commands N16-N21 and their TS mirrors) goes to Gate 2 at 2,538 added lines (about 530 production; the rest tests, the fake and 308 lines of generated vectors), about 2.6% past MC-15736's trigger. The S4b-D and S4b-2 triggers (2,400 / 7,800) are unchanged.
+- Rejected: trimming test rows before Gate 2; pausing S4b to rethink scope.
+
+### MC-15738 — #2584: the PC sandbox rows D2, D3 and D11 are owed, not run in this PR, 2026-12-24
+
+Kind: scope cut
+
+- Ruling: the S4b PR opens with PC rows D2, D3 and D11 listed as owed; they run later through the lease and a device-runner on synthetic profiles, in a later session or with S7's binding page.
+- Deferred part and follow-up: #2855.
+- Rejected: running them before the PR opens; running them after the PR opens in this session.
+- Not a spec: per MC-14060 this binds only #2584.
+
+### MC-15920 — A paired runner that has not checked in keeps the Node gate open and shows an offline line, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2455 sizing (`Agents/stages/2455/SURVEY-S4b.md` Q2). `/api/caps` reports only that a runner is paired (`scheduleRunner`), not that it is alive; liveness and zone come from `GET /api/schedule/runner` (`heartbeatAgeMs`, `zone`, null until the first heartbeat after a server restart). Offered "Open, show offline line", "Close while offline" and "Not in this ticket, build later", the maintainer chose the first: the gate follows pairing as MC-14217 states, arming stays allowed, and Settings "Scheduled runs" shows a reason line when the paired runner has not checked in recently. Runs wait until it is back.
+
+### MC-15921 — The `${NAME}` key effect of pairing is told in the supervisor console, the operator docs and a page line, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2455 sizing, D0 C7. Pairing is started by the operator's supervisor, not by a page, so no page can speak before pairing completes. Offered "Console + docs + page line", "Console + docs only" and "Not in this ticket, build later", the maintainer chose the first: the supervisor keeps its pre-pairing console line, `server/node/readme.md` documents the effect (scheduled runs skip connections that use a server-environment `${NAME}` key; unpairing ends the narrowing), and Settings "Scheduled runs" on a paired server shows a line saying so.
+
+### MC-15922 — A Node page follows a pairing change at its next load, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2455 sizing (survey Q1, open question 3). The page reads caps once per page life. Offered "Next page load", "Live, within a minute" and "Not in this ticket, build later", the maintainer chose the first: Utility, Hybrid and schedule arming follow pairing or unpairing at the next page load. A command sent to a server that is no longer paired still fails safely, with a reason line that tells the user to reload.
+
+### MC-15923 — S4a's development-only Node schedule override is removed when the gate opens, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2455 sizing (survey Q3). Offered "Remove it", "Keep for development" and "Not in this ticket, build later", the maintainer chose the first: `nodeDevGate`/`nodeDevOverride`, their release-dist markers and their tests go; pairing a runner through the supervisor or the Docker image is the only way to open the gate. Supersedes the development-only override part of the S4a decision (D0 section 9, E7) from this stage on.
+
+### MC-15924 — After unpairing, a stale Node page refuses only arming commands, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2455 plan question Q1 (`Agents/stages/2455/PLAN-S4b.md`). Offered "Arming ones only", "Every command" and "Not in this ticket, build later", the maintainer chose the first: on a page loaded while a runner was paired, once the server answers that no runner is paired, create, edit, resume and switch-on refuse with the reload line and write nothing; delete, pause, switch-off, Stop, limits and disarm still go through, since they only reduce what runs and refusing them would strand schedules after the reload hides the list.
+
+### MC-15925 — A runner booted with the switch off starts once the switch turns on, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2455 plan question Q2. A runner page that booted with Scheduled runs switched off never started until restarted, so an opened gate would let pages arm runs nothing fires. Offered "Include in this PR", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose the first: the runner checks the switch on each heartbeat and starts once it is on.
+
+### MC-15926 — #2235 L1, L3 and L4 are accepted as known limitations of Utility on paired Node servers, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2455 plan question Q3, the MC-13334 re-check. With FF-conv (#2571) merged an attended page parks on a scheduled import only when it also changed that conversation (or another record class moved). Offered "Accept, name in PR", "Fix first" and "Not in this ticket, build later", the maintainer chose the first: L1 (other Utility forms register no drafts), L3 (held writes on a parked page are lost on Reload) and L4 (`.bin` rescue leaves out Utility/Hybrid conversations, its confirm names them, MC-13102) stand as known limitations, named in the PR body; a PC live row observes how often an import parks an attended page.
+- Amendment (maintainer ruling, AskUserQuestion, recommended option; #2455 plan r2 question QL, 2026-12-24): offered "Accept, name in PR", "Fix first" and "Not in this ticket, build later", the maintainer extended the acceptance to #2235 L2 (a tool call already handed to its client, and an approval or "Always" grant given after the park, are still recorded) and N1 (a consent a client asks while it starts or signs in is not re-gated). S4b changes neither; both are named in the PR body.
+
+### MC-15927 — S4b also builds the Utility card zone line, server-zone times on Node pages and Run now on Node pages, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, multi-select; all three chosen), #2455 plan questions Q4-Q6. Offered each as an item to build in this PR, with unchecked items filed as follow-ups, the maintainer chose all three: (a) the Utility schedule card also shows "Times use the server's time zone (X)"; (b) Node pages validate schedule times and show the next run in the server's time zone rather than the page's own (MC-14219); (c) Node pages offer Run now.
+### MC-15928 — While the server's time zone is unknown, a Node page uses the device's zone with a visible note, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2455 plan question QZ. After a server restart the runner status reports no zone until the runner's first heartbeat. Offered "Device zone + note", "Refuse arming until known", "Allow, skip checks" and "Not in this ticket, build later", the maintainer chose the first: validation, the default time and next-run lines use the device's zone, the Utility schedule card and Settings show a line saying the server's zone is not known yet and naming the device zone in use, and arming stays allowed (MC-15920). Schedules store wall time, so nothing saved is wrong once the zone is known.- Amendment (maintainer ruling, AskUserQuestion, recommended option; #2455 plan r2 question QR, 2026-12-24): a runner zone this page's Intl does not recognise is handled the same way: the page uses the device's zone, shows a line naming both zones, and arming stays allowed. Offered "Device zone + note", "Refuse arming" and "Not in this ticket, build later".
+
+### MC-15929 — Node pages show each run the server's runner holds, with Stop, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2455 Gate 1 r1 finding F2 (`Agents/stages/2455/g1-r1.md`). A Node page had no surface for a run the paired runner executes, so Stop reached nothing but Switch off, which stops every run. Offered "Include in this PR", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose the first: Settings "Scheduled runs" (and the Utility schedule card where it costs little) shows each run the server's runner has claimed, with Stop through the existing Stop mark the runner already honours. Block MC-15920..15929 is now used up.
+
+### MC-15950 — RapidCBS port (#2842), 2026-12-24: the default engine renders every eligible parse, chat-aware
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24, to "which parses should use the engine?": "All, chat-aware", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: upstream's RapidCBS engine (546b2471e, `panpka` mode) is the default CBS engine for every parse upstream's eligibility admits (no `functions`, `var` or `callStack`), plus the fork's string and non-identity checks; Lua and plugin v3 parses included. The host resolves the owner and chat exactly as the JS parser does (`subject`, `promptView`), buffers variable writes per render, reads them back, and commits them only after a successful render, in insertion order, through `setChatVar(key, value, subject)`, so the owning chat is marked for save. Nothing commits on a JS fallback or a budget error. A `promptView` parse whose template would read messages the JS parser hides, or an unsent greeting, refuses and renders with the JS parser. A parse that starts while an engine render runs discards that render, which then renders with the JS parser once. "Display only" and "exactly as upstream" were not chosen.
+- Related: `MC-15954`, `MC-15955`, `MC-15956`.
+
+### MC-15951 — RapidCBS port (#2842), 2026-12-24: a failure guard sits in front of the default engine
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Include in this PR", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: the fork's in-memory negative cache and session breaker are reused in front of the ported engine. A failing text renders with the JS parser, silently; after repeated engine errors the engine stays off for the rest of the session. The engine instance is never dropped in production, and a trip never changes `useLegacyCBS`. "Build later" and "never" were not chosen.
+- Related: `MC-15958`, `MC-15706`.
+
+### MC-15952 — RapidCBS port (#2842), 2026-12-24: the default engine runs with the SDK's own memory budget
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Upstream default", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: no `budget` is passed, as upstream does, so results match upstream. A heavy card can briefly hold more memory on the phone (about 129 MiB measured on the Note 9). Supersedes MC-15705 (64 MiB) for the default engine; "keep 64 MiB" was not chosen.
+- Related: `MC-15705`.
+
+### MC-15953 — RapidCBS port (#2842), 2026-12-24: `useLegacyCBS` travels in every backup
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24, to "should the switch be in the settings-only .rtb?": "Yes, carry it", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: `useLegacyCBS` (upstream's key, default false) is exported in `.bin` and never left out, travels in the full `.rtb`, and is in the settings-only `.rtb` (`SETTINGS_FIELDS`, boolean rule). The fork-only `rapidCbsEngine` keeps its rules: left out of `.bin`, carried by an old full `.rtb`, which still loads.
+- Related: `MC-15704`, `MC-223`, `MC-774`.
+
+### MC-15954 — RapidCBS port (#2842), 2026-12-24: Lua and plugin v3 parses use the default engine
+
+Kind: product ruling
+
+- Tag: decisions (derived from the maintainer's parity ruling of 2026-12-24 recorded in issue #2842 and from MC-15950; recorded by the ticket session). Date: 2026-12-24. Sweep ref: none.
+- Decided: Lua and plugin v3 CBS parses follow upstream and are engine-eligible. Supersedes MC-15702.
+- Related: `MC-15702`, `MC-15950`.
+
+### MC-15955 — RapidCBS port (#2842), 2026-12-24: engine output follows upstream where it differs from the fork's JS parser
+
+Kind: product ruling
+
+- Tag: decisions (derived from the maintainer's parity ruling of 2026-12-24, issue #2842: cards render like upstream). Date: 2026-12-24. Sweep ref: none.
+- Decided: where upstream's engine renders differently from the fork's JS parser, the engine's result stands; the legacy path (`useLegacyCBS`, and every JS fallback) keeps the fork's behaviour. Effects on installed users' cards: (1) a `setvar` in an unselected `#if`/`#when` arm no longer runs (the fix); (2) date macros take millisecond timestamps, so a card passing seconds gets 1970 dates where MC-9110 gave correct ones; (3) `{{// ...}}` comments stay as text instead of being removed (MC-9480); (4) a built no-argument `getglobalvar` renders `null` instead of `{{getglobalvar}}`, also inside stored values; (5) `setvar` then a bare `setvar` of an absent key leaves it absent; (6) date and locale formatting use the device defaults; (7) runaway templates show upstream's ERROR strings (MC-15958); (8) Lua and v3 parses use the engine (MC-15954); (9) model and metadata keys follow upstream's host. One host value follows the fork's JS parser instead of upstream's host: `{{char}}` with no resolvable owner renders empty, as the JS `char` macro does, where upstream's host leaves it unresolved. The JS parser's depth limit of 20 no longer applies to outer engine renders; the engine's own depth budget does.
+- Related: `MC-9110`, `MC-9480`, `MC-15950`.
+
+### MC-15956 — RapidCBS port (#2842), 2026-12-24: the opt-in engine rulings are superseded; the licence notice ruling continues
+
+Kind: product ruling
+
+- Tag: decisions (maintainer ruling 2026-12-24 in issue #2842: "Parity release ... supersedes MC-15700/15702/15704 opt-in"). Date: 2026-12-24. Sweep ref: none.
+- Decided: MC-15700 (opt-in, off by default), MC-15702 (v3 and Lua always JS) and MC-15704 (the opt-in setting's backup rules) are superseded by the parity ruling; MC-15705 is superseded for the default engine by MC-15952. MC-15707 continues: the new "Use legacy CBS parser" setting's help text links the third-party notices file, which now describes RapidCBS as the default engine; `Legal.svelte` stays untouched.
+- Related: `MC-15700`, `MC-15702`, `MC-15704`, `MC-15705`, `MC-15707`.
+
+### MC-15957 — RapidCBS port (#2842), 2026-12-24: the fork's opt-in engine tree is suspended, not deleted
+
+Kind: scope cut
+
+- Tag: decisions (Gate 1 decision on the ticket's open choice, 2026-12-24, accepted by the ticket session). Date: 2026-12-24. Sweep ref: none.
+- Decided: in this ticket the opt-in tree's live entries (the boot sync, the Experimental row and its `useExperimental` hook, the shell row) are removed; `src/ts/parser/rcbs/*` and its tests stay dormant, and a structural test fails if any of it becomes live again or if the SDK instance can be dropped outside the test reset. Deferred: deleting the dormant tree and the dispatcher seam; follow-up issue #2857. Not a ruling against deletion.
+- Related: `MC-15950`.
+
+### MC-15958 — RapidCBS port (#2842), 2026-12-24: budget errors show upstream's ERROR strings
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Show upstream's ERROR", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: an engine depth or allocation budget error shows `ERROR: Call stack limit reached` or `ERROR: Allocation limit reached` as upstream does, discards the render's writes, and is remembered in the negative cache per text, owner and flags until it is evicted or the app restarts; it does not count toward the breaker. Other engine failures render silently with the JS parser. "Fall back to JS" was not chosen.
+- Related: `MC-15951`.
+
+### MC-15959 — RapidCBS port (#2842), 2026-12-24: device checks of the default engine are deferred to #2816
+
+Kind: scope cut
+
+- Tag: decisions (plan scope, ticket session). Date: 2026-12-24. Sweep ref: none.
+- Decided: cold-start cost of the wasm now loaded at boot (about 483 KB fetched and compiled before the home screen), the Grayhall-class speed-up and refusal churn on the Note 9 are not measured in this ticket. Deferred to #2816 (S6), which gains these rows.
+- Related: `MC-15950`.
+
+### MC-16010 — RapidCBS notice gaps accepted for the parity release, GPL text and source mirror built later
+
+Kind: scope cut
+
+2026-12-24, #2860. The notice names panpka (Cargo.toml `authors`, npm publisher) and states that the project gives no copyright holder. The tag is `v0.3.2`, commit c366d2839b00ada0d413c44c108cab45a274e377. The maintainer accepted the remaining gaps for this PR: the build ships `THIRD_PARTY_NOTICES.md` (which reaches the Docker image through `dist`) but no GPL text file (M1), and source is only the upstream GitHub link with no mirror (M2). Deferred part: shipping the licence text and a source mirror or offer. Follow-up issue: to be filed by lane A.
+
+### MC-16000 — #2847, 2026-12-24: no idle Lua release while the open chat uses Lua triggers (supersedes MC-10691, amends MC-10693)
+
+Kind: product ruling
+
+- Tag: decision (maintainer, AskUserQuestion in the #2847 ticket session; answer "Skip while chat open (Recommended)"). Date: 2026-12-24. Sweep ref: none.
+- The option read: "No release while the open chat has Lua triggers: globals persist like upstream for as long as you stay in it. The 5-minute release still runs after you leave that chat or switch to one without Lua. Note: backgrounding the app with the chat open keeps the memory held."
+- Decided: the idle timer still fires 5 minutes after the last Lua call ends (MC-10693's interval). When it fires while the selected chat uses Lua triggers (its character's own triggers, every member's for a group, or the selected chat's modules), it holds and fires again 5 minutes later. The first tick that finds no Lua chat after a hold waits one more interval, so the release lands 5 to 10 minutes after leaving such a chat; without an earlier hold it lands 5 minutes after the last Lua call, as before. The release itself is unchanged and all-or-nothing: while any Lua chat is open, engines built in earlier chats are held too. The measurement build's meter still releases on request, whichever chat is open.
+- Reason: upstream keeps Lua engines and their globals until the app closes, and the real user base is card-heavy (MC-15970, MC-15971); a card keeping state in Lua globals lost it silently after 5 minutes between messages.
+- Consequences: backgrounding the app with a Lua chat open keeps the Lua memory (accepted). The Note 9 memory return of MC-10695 now happens after leaving the chat.
+- Supersedes: `MC-10691`. Amends: `MC-10693` (interval kept; timing after leaving is 5 to 10 minutes).
+- Related: #2847, #2843, `MC-10695`, `MC-15965`, `MC-7895`.
+
+### MC-16001 — #2847, 2026-12-24: a failed Lua-chat check releases
+
+Kind: scope cut
+
+- Tag: decision (orchestrator, derived default to bound this ticket; the designer's OQ-1). Date: 2026-12-24. Sweep ref: none.
+- Decided: if reading the selected chat's triggers throws when the idle timer fires, the tick counts as no Lua chat and the release proceeds as before MC-16000, so the timer chain never stops and memory is never held until restart.
+- Deferred part and follow-up: none; a different error behaviour would be a new maintainer ruling. As a scope cut this binds only #2847.
+- Related: `MC-16000`.
+
+### MC-15980 — HTML-mode onboarding writes chat variables live, and Skip restores them
+Kind: product ruling
+Recorded 2026-12-24. Upstream writes the bound chat variable on every click and input event in HTML mode, so Skip left partial answers in the chat; form mode writes only on Done. The maintainer chose "Write live, Skip reverts": HTML mode keeps upstream's live writes, so a card's live CBS preview keeps working, but the values of the variables the onboarding touches are snapshotted when it opens, and Skip or closing without Done restores them, so Skip leaves the chat unchanged. Done keeps the written values. Rejected: exact upstream behaviour (Skip keeps writes) and staging every write until Done.
+
+### MC-15981 — The full custom onboarding layout always shows an app-owned exit chip, and Android Back closes it
+Kind: product ruling
+Recorded 2026-12-24. Upstream's full custom layout covers the viewport (z-50, no backdrop) and hides the app's Skip/Done bar whenever the card's HTML contains an action element, found by DOM presence even when invisible; only Escape (keyboard) always closes it. The maintainer chose "Always-on app chip + Back": a small app-owned chip, labelled as card onboarding and offering Skip/close, stays visible in a corner even when the card supplies its own action buttons, and Android Back closes the layer. The label also marks the layer as card content, which limits UI spoofing. Rejected: upstream's rule plus Back only, and a visibility heuristic on the card's action element.
+
+### MC-15982 — The UI-S chat shell gets the onboarding banner, floating button and menu entry in #2840
+Kind: product ruling
+Recorded 2026-12-24. Upstream adds the onboarding banner, floating button and chat-menu entry only to the classic chat screen; the fork's UI-S chat shell (opt-in preview, off by default) has its own floating buttons and menus. The maintainer chose "Include in this PR": shell users get the same entries as classic users.
+
+### MC-15983 — Studio gets an onboarding editor in #2840
+Kind: product ruling
+Recorded 2026-12-24. Upstream puts the onboarding editor in the classic character settings panel, after the trigger list; the fork's Studio character detail view has no onboarding editor. The maintainer chose "Include in this PR": the editor goes into the classic panel and Studio's character detail view.
+
+### MC-15984 — Studio onboarding edits save directly and are not in Studio undo history in #2840
+Kind: scope cut
+Recorded 2026-12-24. Studio's history service holds only flat values (text, bool, number, list), and `character.onboarding` is a nested object with question arrays. The maintainer chose "Direct save, note, undo later": the Studio onboarding form writes straight to the live character, as the classic panel does, edits are not undoable in Studio, and a visible note says so. Deferred: Studio undo support for onboarding edits, tracked in #2850. Rejected for this ticket: an onboarding history kind now, and a read-only summary with a link to the classic editor.
+
+### MC-15985 — Switching the selected chat while an onboarding is open closes it and restores its variables
+Kind: product ruling
+Recorded 2026-12-24. When the selected chat changes while an HTML onboarding is open (a hotkey or a plugin), the layer closes as a close without Done under MC-15980: the variables it wrote in the chat it opened for are restored, and the onboarding stays pending there. No toast; the banner reopens it. Rejected: upstream's behaviour of following the new chat, where later writes land in a chat the restore does not cover.
+
+### MC-15986 — A process kill during an open HTML onboarding leaves its live writes in place
+Kind: product ruling
+Recorded 2026-12-24. If Android kills the app or it crashes while an HTML onboarding is open, the Skip/close restore of MC-15980 never runs, so the live writes stay in the chat and the onboarding stays pending. The maintainer accepted this as a known limitation named in the PR: no open-time snapshot is persisted. Rejected: persisting the snapshot in this PR, and a follow-up to build it.
+
+### MC-15987 — The onboarding editor is hidden for private characters in both the classic panel and Studio
+Kind: product ruling
+Recorded 2026-12-24. Studio hides a private character's (license `private`) HTML form. The maintainer chose the same rule for the onboarding editor in both the classic character panel and Studio; the onboarding itself still runs for users of that character. Rejected: showing the editor in both, and showing it in classic only.
+
+### MC-15988 — Top-layer card content may cover the onboarding exit chip; Back and Escape stay the guaranteed exits
+Kind: product ruling
+Recorded 2026-12-24. Gate 1 found that card HTML in the full custom layout can cover the MC-15981 chip through the HTML popover attributes (and a user-started fullscreen video), which the chat-message sanitizer already allows, as it does for chat bodies. The maintainer accepted this as a known limitation named in the PR: the onboarding sanitizer stays the chat config plus the four onboarding attributes, and Android Back and Escape remain the exits that always work. Rejected: re-raising the chip into the top layer after a card popover opens, and stripping the popover attributes from onboarding HTML.
+
+### MC-15989 — Onboarding stays available on chats showing the legacy cold-load error
+Kind: product ruling
+Recorded 2026-12-24. Onboarding is gated off while a chat's first message is a cold-storage pointer (Gate 1 F1), but a chat showing the legacy cold-load error text keeps a stub `scriptstate` until Retry merges the stored blob in. If a plugin triggers Retry behind an open HTML onboarding, closing it can delete a key the retry restored. The maintainer chose "Offer it, name the residual": onboarding stays available on such chats, and the plugin-retry case is named as a known limitation in the PR. Rejected: hiding onboarding on error-state chats until a retry succeeds.
+
+Addendum, same day (asked after Gate 1 round 2; the session's MC block was used up, so it is recorded here as the same kind of plugin-driven residual): if a plugin with database access replaces the selected chat or character object with a copy while an HTML onboarding is open, the restore runs on the captured, now detached object, so the copy keeps the onboarding's writes. The maintainer chose "Name as residual": it is listed as a known limitation in the PR, with no extra code. Rejected: finding the replacement by character and chat id and restoring there.
+
+### MC-16020 — Multi-pass CBS matches upstream, including the first parse (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer ruling, 2026-12-24). Sweep ref: none.
+- Decided: the port of upstream `76eb848d8` loops every parse site in the regex-script pass, the initial parse included. Accepted with it: typed input, AI replies and the Continue path evaluate nested CBS and save the result, and a `{{return::X}}` inside a literal region replaces the whole text.
+- Rejected: re-parsing only after a script changes the text.
+- Related: `MC-15971`, `MC-175`.
+
+### MC-16021 — A size stop on the multi-pass loop (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer ruling, 2026-12-24). Sweep ref: none.
+- Decided: the fork stops further passes once the text grows past a large bound, although upstream has no limit. Output for normal cards stays identical to upstream's. The bound is set by the port's plan.
+- Related: `MC-16020`.
+
+### MC-16022 — The chat behind an open HTML onboarding updates live (#2869)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer ruling, 2026-12-24). Sweep ref: none.
+- Decided: port upstream's refresh of the chat behind an open HTML onboarding, which PR #2859 left out as a known limitation.
+- Related: `MC-15980`, `MC-15971`.

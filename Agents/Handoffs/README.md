@@ -4,7 +4,7 @@ Tracked in the repository since 2026-12-17 so that a lane A on another account o
 
 ## Read in this order
 
-1. `Agents/Handoffs/laneA-2026-12-17.md`: CURRENT lane A handoff (rules, recipes including the merge watcher script, state, the Hybrid Assistant v2 campaign, first actions, event log).
+1. `Agents/Handoffs/laneA-2026-12-24-records.md`: CURRENT tracked lane A handoff (durable facts of the 2026-12-24 account switch). Then `Agents/Handoffs/laneA-2026-12-17.md` for the longer-standing material it does not repeat (merge watcher script, the Hybrid Assistant v2 campaign, event log up to then).
 2. `Agents/Handoffs/INVOKE-NEW-LANE-A.md`: the prompt to paste into the new lane A session.
 3. `Agents/Live-State.md` and `git log origin/main`; the GitHub issues and board 1 on yor42/RisuTanium are the ticket authority.
 4. For the campaign: issue #2150, `Agents/RisuTanium-Hybrid-Assistant-v2.md` and `Agents/stages/hybrid-v2/`.
