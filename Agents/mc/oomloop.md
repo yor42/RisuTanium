@@ -26,3 +26,12 @@ Kind: scope cut
 - Decided: #2901 only stops the restart loop. Tapping such a chat still ends in a page death with no explanation.
 - Deferred part and follow-up: a safe open, for example the raw text after a page death, is #2904.
 - Related: `MC-16111`, `MC-1161`.
+
+### MC-16263 — Two opens that keep the memory they had are accepted (#2901)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, acceptable", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: an exception to MC-16261, with no follow-up issue. (1) Switching to another chat of the same character keeps the character remembered, so if that chat ends the page, the app reopens it once more and then shows Home. (2) Tapping an archived character from inside another chat keeps the open chat remembered until the archive has loaded, so an app that ends meanwhile reopens the chat the user came from.
+- Rejected: Home in both cases, now or in a later ticket.
+- Related: `MC-16260`, `MC-16261`.
