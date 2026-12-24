@@ -20,11 +20,14 @@ import { noteScriptPass, type ScriptCacheOutcome } from "./chatPhaseRing";
 import { noteEditDisplayTrigger } from "./editDisplayMeasure";
 import { firstMessageOf } from "./firstMessage";
 import { effectiveRegexFlag } from "./effectiveRegexFlag";
+import { CBS_TEXT_LIMIT, isCbsEngineError, refusesCbsResult } from "./cbsLimits";
 
 const dreg = /{{data}}/g
 const randomness = /\|\|\|/g
 
 export type ScriptMode = 'editinput'|'editoutput'|'editprocess'|'editdisplay'
+
+const MAX_SCRIPT_CBS_PASSES = 5
 
 type pScript = {
     script: customscript,
@@ -442,6 +445,9 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
     let emoChanged = false
     const subject = sendSubject ?? (origin ? createRunSubject(origin) : undefined)
     const refPass = subject && messageRef !== undefined ? { subject, ref: messageRef } : undefined
+    // True while the text stands in for an engine error: such text is shown, never saved. Checked before the edit hooks,
+    // which may add text around the sentence.
+    let showsEngineError = isCbsEngineError(data)
     data = await runLuaEditTrigger(char, mode, data, { index:chatID }, origin, sendSubject, signal)
     // An abandoned pass ends before anything below can store its result: the cache would hold a
     // result without the Lua edit, and the regex actions would write after the caller stopped waiting.
@@ -487,7 +493,59 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
 
     // Only a display pass without a prompt view is eligible for the engine; the marker is computed once per pass.
     const engineGroup = mode === 'editdisplay' && promptView === undefined ? 'display' as const : undefined
-    data = risuChatParser(data, { chatID: chatID, cbsConditions, subject, promptView, engineGroup })
+    // An edit hook may also return the sentence itself.
+    showsEngineError ||= isCbsEngineError(data)
+    // Shared by every parse site of the call, because growth compounds over the initial parse and each matching script.
+    let cbsGrowthLeft = CBS_TEXT_LIMIT
+    let cbsStarted = false
+    let cbsStopped = false
+    const parseCBS = (text: string): string => {
+        let current = text
+        for(let pass = 0; pass < MAX_SCRIPT_CBS_PASSES && !cbsStopped; pass++){
+            const first = !cbsStarted
+            cbsStarted = true
+            let next: string
+            try {
+                // A new object each pass: the parser counts depth on the object it is given.
+                next = risuChatParser(current, { chatID, cbsConditions, subject, promptView, engineGroup })
+            } catch (error) {
+                // An ordinary parser error on the first pass of a site is thrown on: it rejects the call at the initial
+                // parse and skips the script at a script site.
+                if(pass === 0 && !(error instanceof RangeError)){
+                    throw error
+                }
+                console.error(error)
+                cbsStopped ||= error instanceof RangeError
+                return current
+            }
+            const growth = next.length - current.length
+            const failed = next !== current && isCbsEngineError(next)
+            if(failed || growth > cbsGrowthLeft){
+                console.warn('CBS passes stopped: the text grew too large or the engine reported a limit')
+                cbsStopped = true
+                if(failed && engineGroup === 'display'){
+                    showsEngineError = true
+                    return next
+                }
+                // Outside the prompt the first parse of the call stands at any size; any other parse over the limit is dropped.
+                return first && !failed && !promptView ? next : current
+            }
+            if(next === current){
+                return next
+            }
+            // A prompt text follows the rule of a stored message. The call goes on: a later script may remove the large part.
+            if(promptView && refusesCbsResult(current, next)){
+                return current
+            }
+            cbsGrowthLeft -= Math.max(0, growth)
+            if(!next.includes('{') && !next.includes('<')){
+                return next
+            }
+            current = next
+        }
+        return current
+    }
+    data = parseCBS(data)
     const passInput = data
     const moduleRegexScripts = moduleScripts ? (moduleScripts.list ??= getModuleRegexScripts(subject)) : getModuleRegexScripts(subject)
     const scripts = (db.presetRegex ?? []).concat(char.customscript).concat(moduleRegexScripts)
@@ -501,7 +559,8 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
         }
         return {data, emoChanged}
     }
-    const useCache = cache === 'use' && (!promptPass || isKeyDeterminedPass(scripts, mode, data))
+    // A stopped call is never stored, so it is never served either.
+    const useCache = !cbsStopped && cache === 'use' && (!promptPass || isKeyDeterminedPass(scripts, mode, data))
     const charAssetNames = dynamicAssetBlockCanRun ? (char as character | simpleCharacterArgument).additionalAssets!.map((v) => v[0]) : []
     const moduleAssetNames = dynamicAssetBlockCanRun ? getModuleAssets(subject).map((v) => v[0]) : []
     const assetSignature = dynamicAssetBlockCanRun ? assetNamesSignature(charAssetNames, moduleAssetNames) : ''
@@ -531,6 +590,9 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
         return {data: hit, emoChanged: false}
     }
     const storePass = (result: string) => {
+        if(cbsStopped){
+            return
+        }
         if(promptPass){
             admitPromptPass(hash, result === passInput ? null : result, promptPassFingerprint(scripts, mode, subject))
         }
@@ -607,9 +669,15 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                             const ctx = refPass.subject.resolve()
                             const at = ctx && refPass.ref ? locateMessage(ctx.chat.message, refPass.ref) : -1
                             if(ctx && at !== -1){
-                                ctx.chat.message[at].data = data
-                                refPass.subject.mark('chat')
-                                data = data.replace(reg, "")
+                                // A refused text is not written; the match is still removed.
+                                if(!showsEngineError && !refusesCbsResult(ctx.chat.message[at].data, data)){
+                                    ctx.chat.message[at].data = data
+                                    refPass.subject.mark('chat')
+                                }
+                                const replaced = data.replace(reg, "")
+                                if(replaced !== data){
+                                    data = parseCBS(replaced)
+                                }
                             }
                         }
                         else{
@@ -618,8 +686,13 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                             const selchar = db.characters[get(selectedCharID)]
                             const target = selchar?.chats?.[selchar.chatPage]?.message?.[chatID]
                             if(target){
-                                target.data = data
-                                data = data.replace(reg, "")
+                                if(!showsEngineError && !refusesCbsResult(target.data, data)){
+                                    target.data = data
+                                }
+                                const replaced = data.replace(reg, "")
+                                if(replaced !== data){
+                                    data = parseCBS(replaced)
+                                }
                             }
                         }
                     }
@@ -630,6 +703,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                         // The test above advances lastIndex of a global or sticky regex; every
                         // match the replace below removes must also be found here.
                         reg.lastIndex = 0
+                        const beforeMove = data
                         const isGlobal = flag.includes('g')
                         const matchAll = isGlobal ? data.matchAll(reg) : [data.match(reg)]
                         data = data.replace(reg, "")
@@ -664,12 +738,15 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                         else{
                             data = data + moved.map((out) => '\n' + out).join('')
                         }
+                        if(data !== beforeMove){
+                            data = parseCBS(data)
+                        }
                     }
                     else{
                         const replaced = data.replace(reg, outScript)
                         // A script that changed nothing leaves the text as parsed already.
                         if(replaced !== data){
-                            data = risuChatParser(replaced, { chatID: chatID, cbsConditions, subject, promptView, engineGroup })
+                            data = parseCBS(replaced)
                         }
                     }
                 }
@@ -718,6 +795,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                             return
                         }
 
+                        const beforeRepeat = data
                         const r = lastChat.match(reg)
                         if(!v){
                             data = data + r[0]
@@ -738,7 +816,10 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                                     break
                             }
 
-                        }                        
+                        }
+                        if(data !== beforeRepeat){
+                            data = parseCBS(data)
+                        }
                     }
                 }
             }
@@ -746,7 +827,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                 const replaced = data.replace(reg, outScript)
                 // A script that changed nothing leaves the text as parsed already.
                 if(replaced !== data){
-                    data = risuChatParser(replaced, { chatID: chatID, cbsConditions, subject, promptView, engineGroup })
+                    data = parseCBS(replaced)
                 }
             }
         }
