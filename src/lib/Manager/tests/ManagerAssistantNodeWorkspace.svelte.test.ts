@@ -126,6 +126,15 @@ describe('T-UI1 the switch row', () => {
         expect(byId(root, 'manager-node-workspace-existing')).toBeNull()
     })
 
+    test('(RR) the help text says the undo copies are shared with this assistant\'s scheduled runs, not with every assistant', async () => {
+        const root = mountSwitch()
+        await shown(root)
+
+        const help = byId(root, 'manager-node-workspace-help')!.textContent
+        expect(help).toContain("this assistant's scheduled runs")
+        expect(help).not.toContain('every assistant')
+    })
+
     test.each([[3, 3], [null, null]] as [number | null, number | null][])('(NR) a folder with %s files names them while the switch is off', async (files, count) => {
         server.files = files
         const root = mountSwitch()

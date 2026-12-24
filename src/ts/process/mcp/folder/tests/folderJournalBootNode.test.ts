@@ -131,3 +131,14 @@ describe('W2-T9 a desktop journal keeps its own rules', () => {
         expect(readIndexOf(rig.store).entries.map((entry) => entry.rel)).toEqual(['a.md'])
     })
 })
+
+describe('the caps of a desktop journal', () => {
+    test('(CG) boot counts the entries of all workspaces together', async () => {
+        const now = Date.now()
+        const entries = Array.from({ length: 51 }, (_, n) => entryOf({ op: 'create', rel: `f${n}.md`, ws: n < 25 ? 'ws1' : 'ws2', at: now }))
+        putIndex(rig.store, entries)
+        await folderJournalAtBoot({ desktop: () => true, runnerPage: () => false })
+        await settleFolderJournalForTests()
+        expect(readIndexOf(rig.store).entries.map((entry) => entry.id)).toEqual(entries.slice(1).map((entry) => entry.id))
+    })
+})

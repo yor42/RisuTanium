@@ -3,8 +3,8 @@
  * The folder undo journal shared by several pages over the real Node server (`server/node/server.cjs`, one child
  * process): conditional index writes, the foreign-entry grace and the server clock. Each page is its own module graph over
  * its own HTTP store; every call a page makes runs in that page's async context, which is how the one `appStore` stub
- * finds the page's store. The pages share the server's `save/` directory and one desktop-wire folder; the W2-T10 row
- * instead runs a Node page over the assistant's workspace folder on the server. Clock rows fake only
+ * finds the page's store. The pages share the server's `save/` directory and one desktop-wire folder; the rows that
+ * switch an assistant's workspace on instead run a Node page over its folder on the server. Clock rows fake only
  * `Date`, and every token is signed on the real clock (`realClockAuth`).
  */
 import { createHash } from 'node:crypto'
@@ -797,5 +797,175 @@ describe('W2-T7 only a version conflict is retried', () => {
         expect(await indexOf(page.store)).toEqual({ v: 1, entries: [] })
         expect(await page.store.list(FOLDER_UNDO_BLOB_PREFIX)).toEqual([])
         expect(fake.dump().files['a.md'].text).toBe('old')
+    }, LONG)
+})
+
+let plantedSerial = 0
+
+/** A done replace entry of workspace `ws` as another writer left it in the index, without a copy unless `over` names one. */
+function planted(ws: string, rel: string, at: number, over: { preKey?: string, size?: number } = {}): FolderUndoEntry {
+    plantedSerial++
+    const id = newEntryId(at, plantedSerial.toString(16).padStart(16, '0'))
+    return {
+        id, at, state: 'done', run: 'rS', conv: 'c1', ws, rootKey: 'rk-seed', op: 'replace', rel, preKey: null, preHash: sha('old'),
+        postHash: sha('new'), mode: null, tmp: null, size: 0, ...over,
+    }
+}
+
+/** Appends `entries` to the shared index with a conditional write. */
+async function plantEntries(store: ByteStore, entries: FolderUndoEntry[]): Promise<void> {
+    const { bytes, version } = await store.read(INDEX)
+    const held = bytes === null ? [] : (await indexOf(store)).entries
+    await store.write(INDEX, encodeIndex([...held, ...entries]), version === null ? 'unconditional' : { ifVersion: version })
+}
+
+/** A small stored copy for `entry`, which then names it. */
+async function withCopy(store: ByteStore, entry: FolderUndoEntry): Promise<FolderUndoEntry> {
+    const key = blobKeyOf(entry.id)
+    await store.write(key, enc('seed'), 'unconditional')
+    return { ...entry, preKey: key }
+}
+
+async function copyExists(store: ByteStore, key: string): Promise<boolean> {
+    return (await store.read(key)).bytes !== null
+}
+
+const idsOfWorkspace = (index: FolderUndoIndex, ws: string): string[] => index.entries.filter((entry) => entry.ws === ws).map((entry) => entry.id)
+
+describe('caps per workspace on the shared journal', () => {
+    test('(RR) an assistant passing 50 changes loses its own oldest, and another assistant keeps its entry, copy and Undo', async () => {
+        const Y = 'dddddddd-4444-4444-8444-44444444444d'
+        const X = 'eeeeeeee-5555-4555-8555-55555555555e'
+        const scope = (id: string) => `assistant:${id}`
+        const canon = (id: string) => `node-workspace:${id}`
+        const TMP = '.rt-0123456789abcdef.tmp'
+        const target = globalThis.window as unknown as Record<string, unknown>
+        const os = target.__TAURI_OS_PLUGIN_INTERNALS__
+        delete target.__TAURI_OS_PLUGIN_INTERNALS__
+        ;(globalThis as { __NODE__?: boolean }).__NODE__ = true
+        try {
+            for (const id of [Y, X]) {
+                const switched = await fetch(`${fixture.baseUrl}/api/workspace/${id}/switch`, {
+                    method: 'PUT', headers: { 'content-type': 'application/json', 'risu-auth': await realClockAuth(fixture)() }, body: JSON.stringify({ on: true }),
+                })
+                expect(switched.status).toBe(200)
+            }
+            const page = await newPage()
+            const node = await import('../folderBackendNode')
+            node.setNodeFolderSourceForTests({ origin: fixture.baseUrl, authHeader: realClockAuth(fixture) })
+            const backend = node.createNodeFolderBackend()
+            const replace = async (id: string, rel: string, run: string) => {
+                expect(await backend.write(canon(id), rel, enc('old'), 'absent', TMP)).toMatchObject({ ok: true })
+                expect(await page.run(() => page.undo.journaledWrite({
+                    ws: scope(id), conv: 'c1', run, canon: canon(id), undo: 'keep', signal: new AbortController().signal,
+                    op: { op: 'replace', rel, bytes: enc('new'), preHash: sha('old'), preImage: enc('old') },
+                }))).toMatchObject({ ok: true, settled: true })
+            }
+            await replace(Y, 'y.md', 'ry')
+            const now = await serverNow()
+            const seeded = Array.from({ length: 50 }, (_, n) => planted(scope(X), `seed${n}.md`, now + n))
+            seeded[0] = await withCopy(page.store, seeded[0])
+            await plantEntries(page.store, seeded)
+            await replace(X, 'x.md', 'rx')
+
+            const index = await indexOf(page.store)
+            const kept = entryOn(index, 'y.md')
+            expect(kept?.ws).toBe(scope(Y))
+            expect(await blobPresent(page.store, kept)).toBe(true)
+            expect(idsOfWorkspace(index, scope(X))).toEqual([...seeded.slice(1).map((entry) => entry.id), entryOn(index, 'x.md')?.id])
+            expect(await copyExists(page.store, seeded[0].preKey as string)).toBe(false)
+
+            const undone = await page.run(() => page.undo.precheckFolderUndo(scope(Y), canon(Y), { kind: 'reply', run: 'ry' }))
+            expect(undone).toMatchObject({ kind: 'done', result: { restored: 1, stop: null } })
+            expect(await backend.hash(canon(Y), 'y.md')).toMatchObject({ ok: true, hash: sha('old') })
+        } finally {
+            delete (globalThis as { __NODE__?: boolean }).__NODE__
+            if (os !== undefined) {
+                target.__TAURI_OS_PLUGIN_INTERNALS__ = os
+            }
+        }
+    }, LONG)
+
+    test('(RR) a page load over two full workspaces leaves the index as it was', async () => {
+        const page = await newPage()
+        const now = await serverNow()
+        const entries = ['wsX', 'wsY'].flatMap((ws) => Array.from({ length: 50 }, (_, n) => planted(ws, `${ws}-${n}.md`, now - 100_000 + n)))
+        await page.store.write(INDEX, encodeIndex(entries), 'unconditional')
+        const orphan = await plantOrphan(page.store, 3 * HOUR)
+        const before = (await page.store.read(INDEX)).bytes
+        await page.run(() => page.undo.folderJournalAtBoot())
+        // The swept orphan shows the launch work ran.
+        expect(await copyExists(page.store, orphan)).toBe(false)
+        expect((await page.store.read(INDEX)).bytes).toEqual(before)
+    }, LONG)
+
+    test('(RR) the byte cap counts one workspace only', async () => {
+        const page = await newPage()
+        const now = await serverNow()
+        const MIB = 1024 * 1024
+        const y = await withCopy(page.store, planted('wsY', 'y.md', now - 3000, { size: 1024 }))
+        const first = await withCopy(page.store, planted('wsX', 'x1.md', now - 2000, { size: 26 * MIB }))
+        const second = await withCopy(page.store, planted('wsX', 'x2.md', now - 1000, { size: 26 * MIB }))
+        await page.store.write(INDEX, encodeIndex([y, first, second]), 'unconditional')
+        await page.run(() => page.undo.folderJournalAtBoot())
+        expect((await indexOf(page.store)).entries.map((entry) => entry.id)).toEqual([y.id, second.id])
+        expect(await copyExists(page.store, first.preKey as string)).toBe(false)
+        expect(await copyExists(page.store, y.preKey as string)).toBe(true)
+        expect(await copyExists(page.store, second.preKey as string)).toBe(true)
+    }, LONG)
+
+    test('(RR) a caps pass that meets the write of another page selects again over what that page added', async () => {
+        fake.file('a.md', 'old')
+        const pageA = await newPage()
+        const pageB = await newPage()
+        const now = await serverNow()
+        const seeded = Array.from({ length: 50 }, (_, n) => planted('wsX', `seed${n}.md`, now - 100_000 + n))
+        for (let n = 0; n < 4; n++) {
+            seeded[n] = await withCopy(pageA.store, seeded[n])
+        }
+        await pageA.store.write(INDEX, encodeIndex(seeded), 'unconditional')
+        const hold = pageA.holdStore(INDEX, (bytes) => {
+            const decoded = decodeIndex(bytes)
+            return decoded.kind === 'ok' && !decoded.index.entries.some((entry) => entry.id === seeded[0].id)
+        })
+        const writeA = pageA.run(() => pageA.undo.journaledWrite({ ...replaceInput('a.md', 'old', 'new', 'rA'), ws: 'wsX' }))
+        await hold.arrived
+        const added = [planted('wsX', 'b1.md', now), planted('wsX', 'b2.md', now + 1)]
+        const other = planted('wsY', 'by.md', now + 2)
+        await plantEntries(pageB.store, [...added, other])
+        hold.release()
+        expect(await writeA).toMatchObject({ ok: true })
+        const index = await indexOf(pageA.store)
+        const own = entryOn(index, 'a.md')?.id
+        expect(idsOfWorkspace(index, 'wsX')).toEqual([...seeded.slice(3).map((entry) => entry.id), own, ...added.map((entry) => entry.id)])
+        expect(idsOfWorkspace(index, 'wsY')).toEqual([other.id])
+        for (let n = 0; n < 3; n++) {
+            expect(await copyExists(pageA.store, seeded[n].preKey as string)).toBe(false)
+        }
+        expect(await copyExists(pageA.store, seeded[3].preKey as string)).toBe(true)
+    }, LONG)
+
+    test('an entry pinned by an open Undo choice survives the caps link as the oldest of its full workspace', async () => {
+        fake.file('a.md', 'old').file('b.md', 'old')
+        const page = await newPage()
+        expect((await page.run(() => page.consent.bindFolder('ws1', CANON))).ok).toBe(true)
+        expect(await page.run(() => page.undo.journaledWrite(replaceInput('a.md', 'old', 'new', 'r1')))).toMatchObject({ ok: true })
+        fake.file('a.md', 'other')
+        const pre = await page.run(() => page.undo.precheckFolderUndo('ws1', CANON, { kind: 'reply', run: 'r1' }))
+        expect(pre.kind).toBe('choose')
+        if (pre.kind !== 'choose') {
+            return
+        }
+        const pinned = entryOn(await indexOf(page.store), 'a.md') as FolderUndoEntry
+        const now = await serverNow()
+        const seeded = Array.from({ length: 49 }, (_, n) => planted('ws1', `seed${n}.md`, now + n))
+        seeded[0] = await withCopy(page.store, seeded[0])
+        await plantEntries(page.store, seeded)
+        expect(await page.run(() => page.undo.journaledWrite(replaceInput('b.md', 'old', 'new', 'r2')))).toMatchObject({ ok: true })
+        const index = await indexOf(page.store)
+        expect(idsOfWorkspace(index, 'ws1')).toEqual([pinned.id, ...seeded.slice(1).map((entry) => entry.id), entryOn(index, 'b.md')?.id])
+        expect(await blobPresent(page.store, pinned)).toBe(true)
+        expect(await copyExists(page.store, seeded[0].preKey as string)).toBe(false)
+        await page.run(async () => page.undo.cancelFolderUndo(pre.ticket))
     }, LONG)
 })

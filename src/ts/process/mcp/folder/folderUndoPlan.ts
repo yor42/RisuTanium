@@ -11,6 +11,7 @@ import type { GrantSubject } from './folderGrants'
 
 /** The most bytes of a file the journal keeps as an undo copy. */
 export const FOLDER_UNDO_BLOB_MAX = 5 * 1024 * 1024
+/** `entries` and `bytes` bound the whole journal, or each workspace of a shared journal; `days` bounds each entry. */
 export const FOLDER_UNDO_CAPS = { entries: 50, bytes: 50 * 1024 * 1024, days: 30, sweepMs: 3_600_000 }
 export const FOLDER_UNDO_DIR = 'consent/folder-undo/'
 export const FOLDER_UNDO_INDEX_KEY = `${FOLDER_UNDO_DIR}index.json`
@@ -551,6 +552,30 @@ export function selectCaps(index: FolderUndoIndex, protectedIds: ReadonlySet<str
     }
     orphanMarks(entries, gone)
     return entries.filter((entry) => gone.has(entry.id)).map((entry) => entry.id)
+}
+
+/**
+ * `selectCaps` run on each workspace's entries alone, so one workspace never evicts another's; grant entries (`ws` null) are
+ * one group. The ids come back in index order. An undo entry or mark and the steps it reverses must share a `ws`, which every
+ * writer to a shared journal guarantees; with that, an index `selectCaps` leaves alone is left alone here.
+ */
+export function selectWorkspaceCaps(index: FolderUndoIndex, protectedIds: ReadonlySet<string>): string[] {
+    const groups = new Map<string | null, FolderUndoEntry[]>()
+    for (const entry of index.entries) {
+        const group = groups.get(entry.ws)
+        if (group) {
+            group.push(entry)
+        } else {
+            groups.set(entry.ws, [entry])
+        }
+    }
+    const gone = new Set<string>()
+    for (const entries of groups.values()) {
+        for (const id of selectCaps({ v: index.v, entries }, protectedIds)) {
+            gone.add(id)
+        }
+    }
+    return index.entries.filter((entry) => gone.has(entry.id)).map((entry) => entry.id)
 }
 
 /**
