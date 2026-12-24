@@ -74,7 +74,7 @@ import {
     deriveRestoreWrites,
     emptyRecord,
     invertOp,
-    holdsObjList,
+    journalsObjList,
     isOpAllowedFor,
     objItemAllowedFor,
     objRefusalOf,
@@ -1809,7 +1809,7 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
         const ownerKind = parseOwnerKey(owner)?.kind
         const notes =
             stored !== null && !thisVisit && hasFields && ownerKind !== undefined
-                ? (Object.keys(OBJ_LIST_FIELDS) as ObjListName[]).filter((list) => holdsObjList(ownerKind, list))
+                ? (Object.keys(OBJ_LIST_FIELDS) as ObjListName[]).filter((list) => journalsObjList(ownerKind, list))
                 : []
         return {
             ownerKey: owner,

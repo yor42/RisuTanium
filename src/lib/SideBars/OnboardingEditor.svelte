@@ -15,6 +15,7 @@
     import SegmentedControl from "../UI/GUI/SegmentedControl.svelte";
     import Button from "../UI/GUI/Button.svelte";
 
+    // `StudioOnboardingForm.svelte` is the Studio editor of the same shape: a control added here is added there.
     // The editor writes the character named by `chaId`, looked up on every render, never the selected one: the
     // Studio form can show a character other than the selected one.
     interface Props {
