@@ -211,7 +211,7 @@ describe('the dialog lists the held runs', () => {
         for (const row of rows()) {
             expect(byId(row, 'scheduled-reply-undo-button')?.textContent?.trim()).toBe(language.utility.workspaces.folderUndo)
         }
-        // The consequence of closing the notice is carried by the notice and its announcement, not by the dialog.
+        // Where else to undo is said by the notice and its announcement, not by the dialog.
         expect(byId(document, 'scheduled-runs-undo-dialog')?.textContent).not.toContain(text.runsChangedEnds(2))
         expect(toastHost.polite.text).toContain(text.runsChangedEnds(2))
     })

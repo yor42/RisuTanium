@@ -1,4 +1,5 @@
 import type { FolderUndoItem } from 'src/ts/process/mcp/folder/folderUndo'
+import { isSchedRunId } from '../schedules/schedTools'
 import { nodeWorkspaceCanon, nodeWorkspaceScopeKey } from './nodeWorkspaceAddress'
 
 /**
@@ -17,6 +18,11 @@ export type UndoListRow =
     | { kind: 'single', item: FolderUndoItem }
     /** `replyable` is a display hint (some item can be undone); the controller's pre-check decides on press. */
     | { kind: 'group', run: string, items: FolderUndoItem[], replyable: boolean }
+
+/** A change a scheduled run made. An Undo's own entry is never one, whatever its run id. */
+export function isScheduledItem(item: FolderUndoItem): boolean {
+    return !item.isUndo && item.run !== null && isSchedRunId(item.run)
+}
 
 /**
  * Rows of the listing in its own (newest first) order. An Undo's own entries and entries without a run are always single rows:

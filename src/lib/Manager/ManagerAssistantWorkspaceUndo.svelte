@@ -6,7 +6,8 @@
     import { appDateFormat } from 'src/ts/appIntl.svelte'
     import type { FolderUndoItem, FolderUndoScope } from 'src/ts/process/mcp/folder/folderUndo'
     import { itemParts } from 'src/ts/process/mcp/folder/folderUndoUi'
-    import { groupUndoByRun, nodeWorkspaceUndoAddress, type UndoListRow } from 'src/ts/process/utility/nodeWorkspace/nodeWorkspaceUndoList'
+    import { groupUndoByRun, isScheduledItem, nodeWorkspaceUndoAddress, type UndoListRow } from 'src/ts/process/utility/nodeWorkspace/nodeWorkspaceUndoList'
+    import { heldRuns } from 'src/ts/process/utility/schedules/heldRunChanges.svelte'
 
     /**
      * The Undo history of one assistant's Node workspace. It is mounted only while the workspace switch is on. The journal is read
@@ -47,11 +48,14 @@
         }
     }
 
-    // The listing is taken again after any undo and whenever a reply of this workspace starts or ends (and when the modules
-    // finish loading); the latest listing wins.
+    // The listing is taken again after any undo, whenever a reply of this workspace starts or ends (and when the modules
+    // finish loading), and whenever the held-runs notice's runs or count change, so an open list shows a scheduled run that has
+    // just failed; the latest listing wins.
     $effect(() => {
         const target = address
         void epoch
+        void heldRuns.runs
+        void heldRuns.unlisted
         const token = ++listToken
         if (target === null) {
             rows = []
@@ -80,10 +84,17 @@
     const buttonClass = 'risu-focus-ring min-h-11 rounded-md border border-darkborderc bg-darkbg px-3 py-2 text-left text-textcolor hover:bg-selected/30 disabled:opacity-50 [overflow-wrap:anywhere]'
 </script>
 
+{#snippet scheduledLabel()}
+    <span class="text-sm text-textcolor2" data-testid="manager-node-undo-scheduled" data-part="manager-node-undo-status">{manager.nodeUndoScheduledRun}</span>
+{/snippet}
+
 {#snippet itemRow(item: FolderUndoItem, grouped: boolean)}
     <li class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc px-3 py-2 {grouped ? 'ml-3' : ''}" data-testid="manager-node-undo-row" data-part="manager-node-undo-row">
         <div class="flex min-w-0 flex-1 flex-col">
             <span class="text-sm text-textcolor2" data-testid="manager-node-undo-time" data-part="manager-node-undo-time">{timeFormat.format(item.at)}</span>
+            {#if !grouped && isScheduledItem(item)}
+                {@render scheduledLabel()}
+            {/if}
             <span class="break-words">{#each itemParts(item) as part}{#if part.path}<bdi class="font-mono break-all">{part.text}</bdi>{:else}{part.text}{/if}{/each}</span>
             {#if item.undoable === 'no-live-effect'}
                 <span class="text-sm text-textcolor2" data-testid="manager-node-undo-status" data-part="manager-node-undo-status">{manager.nodeUndoUndone}</span>
@@ -108,9 +119,13 @@
         <ul class="flex flex-col gap-2" data-testid="manager-node-undo-list">
             {#each rows as row (row.kind === 'group' ? `run:${row.run}` : row.item.id)}
                 {#if row.kind === 'group'}
+                    {@const scheduled = isScheduledItem(row.items[0])}
                     <li class="flex flex-col gap-2" data-testid="manager-node-undo-run" data-part="manager-node-undo-run">
+                        {#if scheduled}
+                            {@render scheduledLabel()}
+                        {/if}
                         {#if row.replyable}
-                            <button type="button" class="{buttonClass} self-start" disabled={disabled || blocked || folderUndoBusy()} onclick={() => start({ kind: 'reply', run: row.run })} data-testid="manager-node-undo-reply">{text.folderUndoThisReply}</button>
+                            <button type="button" class="{buttonClass} self-start" disabled={disabled || blocked || folderUndoBusy()} onclick={() => start({ kind: 'reply', run: row.run })} data-testid="manager-node-undo-reply">{scheduled ? manager.nodeUndoThisRun : text.folderUndoThisReply}</button>
                         {/if}
                         <ul class="flex flex-col gap-2">
                             {#each row.items as item (item.id)}

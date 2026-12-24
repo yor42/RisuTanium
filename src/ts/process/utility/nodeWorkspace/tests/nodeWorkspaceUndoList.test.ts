@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { encodeIndex, type FolderUndoEntry } from 'src/ts/process/mcp/folder/folderUndoPlan'
-import { groupUndoByRun, nodeWorkspaceUndoAddress } from '../nodeWorkspaceUndoList'
+import { schedRunId } from '../../schedules/schedTools'
+import { groupUndoByRun, isScheduledItem, nodeWorkspaceUndoAddress } from '../nodeWorkspaceUndoList'
 
 /**
  * The pure parts of the assistant Undo list (U-T1, U-T2), and the real journal read for the scope and root the list addresses
@@ -76,6 +77,24 @@ describe('groupUndoByRun', () => {
 
     test('(NR) an empty listing has no rows', () => {
         expect(groupUndoByRun([])).toEqual([])
+    })
+})
+
+describe('isScheduledItem', () => {
+    const scheduled = schedRunId('schedule-1', '09:00', 1_700_000_000_000)
+
+    test('(NR) accepts the run id a scheduled run writes', () => {
+        expect(isScheduledItem(item('s1', scheduled))).toBe(true)
+    })
+
+    test('(NR) refuses an attended run, an Undo run and an entry without a run', () => {
+        expect(isScheduledItem(item('a1', '0a1b2c'))).toBe(false)
+        expect(isScheduledItem(item('u1', 'u-0a1b2c'))).toBe(false)
+        expect(isScheduledItem(item('n1', null))).toBe(false)
+    })
+
+    test('(NR) refuses an Undo entry that carries a scheduled run id', () => {
+        expect(isScheduledItem(item('u2', scheduled, { isUndo: true }))).toBe(false)
     })
 })
 
