@@ -59,7 +59,7 @@ import { LLMFormat as PresetFillFormat } from '../model/types';
 
 //APP_VERSION_POINT is to locate the app version in the database file for version bumping
 export let appVer = "0.1.3" //<APP_VERSION_POINT>
-export let appSubVer = 'up2026.10.295'
+export let appSubVer = 'up2026.12.241'
 
 export type StreamingDisplayOptimizationMode = 'off'|'balanced'|'strong'
 
