@@ -311,8 +311,12 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
         all?:boolean
         dontSearchWhenRecursive: boolean
     }, capture?: { hits: LoreQueryRecord['hits'], invalidRegex?: string }) => {
-        //a depth beyond the message count must scan every message, not wrap around from the end
-        const sliced = messages.slice(Math.max(0, messages.length - arg.searchDepth),messages.length)
+        // As upstream, no clamp: a depth beyond the message count gives a negative start, which slice counts from the
+        // end, so a depth between the count and twice the count scans only the last `depth - count` messages; from twice
+        // the count on, all.
+        const sliced = messages.slice(messages.length - arg.searchDepth,messages.length)
+        // The chat index of the first scanned message: the window always ends at the last message.
+        const firstScanned = messages.length - sliced.length
         const newKeys = []
         for (const key of arg.keys) {
             const trimmed = key.trim()
@@ -358,7 +362,7 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
         const plainKeys = arg.keys.map(plainKey)
         // Only a probe's capture calls this. `k` indexes the scanned items: the sliced messages first, then the recursed entries.
         const hitAt = (k:number): LoreHitAt => k < sliced.length
-            ? { message: Math.max(0, messages.length - arg.searchDepth) + k }
+            ? { message: firstScanned + k }
             : { entry: recursivePrompt[k - sliced.length].index }
 
         if(arg.regex){

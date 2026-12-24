@@ -49,7 +49,7 @@ If you leave out `<pos>`, the app adds the text at the end.
 <!-- src/ts/process/scripts.ts:252-287 -->
 
 ### `@@move_top <replacement>` / `@@move_bottom <replacement>`
-The app removes the matched text from its original position. It inserts `<replacement>` at the very top or the very bottom of the message. `<replacement>` can use the capture-group references `$&`, `$1`, `$2`, and so on, and `$<name>`. These work the same way as in normal regex replacement text. Without the `g` flag only the first match moves. With `g`, every match moves, and each one fills the replacement. See [[Regex Script]] for details.
+The app removes the matched text from its original position. It inserts `<replacement>` at the very top or the very bottom of the message. `<replacement>` can use the capture-group references `$&`, `$1`, `$2`, and so on, and `$<name>`. These work the same way as in normal regex replacement text. Only the first match moves, even with the `g` flag, as in upstream RisuAI. See [[Regex Script]] for details.
 <!-- src/ts/process/scripts.ts:160-162,216-246 -->
 
 ### `@@inject`

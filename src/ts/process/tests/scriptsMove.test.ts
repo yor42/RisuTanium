@@ -92,40 +92,51 @@ beforeEach(() => {
 })
 
 describe('processScriptFull move actions', () => {
-    test('regression reproducer: a global @@move_top moves every match, the last match on top', async () => {
+    // #2843 (supersedes MC-208): as upstream, a move drops the first `g` of its flags, so it moves and removes its
+    // first match only. Before, the fork honoured `g` and moved every match.
+    test('regression reproducer: upstream drops g, so a g @@move_top moves only the first match', async () => {
         expect(await run('a1 b a2 c a3', { in: 'a\\d', out: '@@move_top $&', ableFlag: true, flag: 'g' }))
-            .toBe('a3\na2\na1\n b  c ')
+            .toBe('a1\n b a2 c a3')
     })
 
-    test('regression reproducer: a global @@move_bottom moves every match once, in source order', async () => {
-        // Three matches: the first one is lost when the earlier `test` leaves lastIndex advanced.
+    test('regression reproducer: upstream drops g, so a g @@move_bottom moves only the first match', async () => {
         expect(await run('a1 b a2 c a3', { in: 'a\\d', out: '@@move_bottom $&', ableFlag: true, flag: 'g' }))
-            .toBe(' b  c \na1\na2\na3')
+            .toBe(' b a2 c a3\na1')
     })
 
-    test('regression reproducer: a script with the flag box off is global for a move', async () => {
+    test('regression reproducer: upstream gives a box-off move script u, not g: first match only', async () => {
         expect(await run('a1 b a2', { in: 'a\\d', out: '@@move_bottom [$&]', ableFlag: false, flag: 'i' }))
-            .toBe(' b \n[a1]\n[a2]')
+            .toBe(' b a2\n[a1]')
     })
 
-    test('regression reproducer: a flag box on with an empty flag is global for a move', async () => {
+    test('regression reproducer: upstream compiles a box-off move with u, so a pattern invalid under u runs nothing', async () => {
+        // `\-` is an identity escape: valid without u, a syntax error with it. The entry is skipped.
+        expect(await run('a- b', { in: 'a\\-', out: '@@move_bottom $&', ableFlag: false })).toBe('a- b')
+    })
+
+    test('regression reproducer: an empty flag text with the box on moves only the first match', async () => {
         expect(await run('a1 b a2', { in: 'a\\d', out: '@@move_bottom $&', ableFlag: true, flag: '' }))
-            .toBe(' b \na1\na2')
+            .toBe(' b a2\na1')
     })
 
-    test('regression reproducer: a flag text with only a move tag is global', async () => {
+    test('regression reproducer: a flag text with only a move tag moves only the first match', async () => {
         expect(await run('a1 b a2', { in: 'a\\d', out: '$&', ableFlag: true, flag: '<move_top>' }))
-            .toBe('a2\na1\n b ')
+            .toBe('a1\n b a2')
         expect(await run('a1 b a2', { in: 'a\\d', out: '$&', ableFlag: true, flag: '<order 1, move_bottom>' }))
-            .toBe(' b \na1\na2')
+            .toBe(' b a2\na1')
     })
 
-    test('regression reproducer: g<move_top> moves every match', async () => {
+    test('regression reproducer: g<move_top> moves only the first match', async () => {
         expect(await run('a1 b a2', { in: 'a\\d', out: '$&', ableFlag: true, flag: 'g<move_top>' }))
+            .toBe('a1\n b a2')
+    })
+
+    test('guard: upstream drops only the first g, so gg<move_top> stays global (passes before and after)', async () => {
+        expect(await run('a1 b a2', { in: 'a\\d', out: '$&', ableFlag: true, flag: 'gg<move_top>' }))
             .toBe('a2\na1\n b ')
     })
 
-    test('guard: a flag text without g moves the first match only', async () => {
+    test('guard: a flag text without g moves the first match only (passes before and after)', async () => {
         expect(await run('a1 b a2', { in: 'a\\d', out: '$&', ableFlag: true, flag: 'i<move_top>' }))
             .toBe('a1\n b a2')
         expect(await run('a1 b a2', { in: 'a\\d', out: '@@move_bottom $&', ableFlag: true, flag: 'i' }))
@@ -149,19 +160,19 @@ describe('processScriptFull move actions', () => {
             .toBe('\n[$<n>|a|a]')
     })
 
-    test('regression reproducer: a pattern matching at every position terminates and moves every match', async () => {
+    test('regression reproducer: as upstream, a pattern matching at every position moves only its empty first match and terminates', async () => {
         const text = 'y'.repeat(100000)
         const start = performance.now()
         const bottom = await run(text, { in: 'x*', out: '@@move_bottom $&', ableFlag: true, flag: 'g' })
         const top = await run(text, { in: 'x*', out: '@@move_top $&', ableFlag: true, flag: 'g' })
         expect(performance.now() - start).toBeLessThan(2000)
-        expect(bottom.length).toBe(text.length + 100001)
-        expect(top.length).toBe(text.length + 100001)
+        expect(bottom).toBe(text + '\n')
+        expect(top).toBe('\n' + text)
     })
 
-    test('regression reproducer: inject combined with a move removes every match and keeps the original in the message', async () => {
+    test('regression reproducer: as upstream, inject combined with a move removes only the first match and keeps the original in the message', async () => {
         const result = await run('a1 b a2', { in: 'a\\d', out: '$&', ableFlag: true, flag: 'g<inject, move_top>' }, 0)
-        expect(result).toBe(' b ')
+        expect(result).toBe(' b a2')
         expect(messages[0].data).toBe('a1 b a2')
     })
 

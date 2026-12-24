@@ -79,10 +79,18 @@ describe("applyEdittransRegex", () => {
         ])).toBe("baa");
     });
 
-    it("regression reproducer: a flag text with only tags left is global, like an off flag box", () => {
+    // #2843: as upstream, the translation pass applies the default g before the tags are stripped, so a flag text of
+    // tags alone leaves nothing and becomes u; an off flag box stays global.
+    it("regression reproducer: as upstream, a flag text with only tags left replaces only the first match", () => {
         expect(apply("aaa", [
             script({ in: "a", out: "b", ableFlag: true, flag: "<cbs>" }),
-        ])).toBe("bbb");
+        ])).toBe("baa");
+        expect(apply("aaa", [
+            script({ in: "a", out: "b", ableFlag: true, flag: "<order 1>" }),
+        ])).toBe("baa");
+    });
+
+    it("guard: an off flag box is global (passes before and after)", () => {
         expect(apply("aaa", [
             script({ in: "a", out: "b", ableFlag: false, flag: "i" }),
         ])).toBe("bbb");
@@ -145,17 +153,22 @@ describe("applyEdittransRegex", () => {
             script({ in: inRe, out, ableFlag: true, flag }),
         ]);
 
-        it("regression reproducer: g<move_top> moves every match, the last match on top", () => {
-            expect(move("a1 b a2 c a3", "g<move_top>")).toBe("a3\na2\na1\n b  c ");
+        // #2843 (supersedes MC-208): as upstream, a move action drops the first `g`, so it moves its first match only.
+        it("regression reproducer: upstream drops g, so g<move_top> moves only the first match", () => {
+            expect(move("a1 b a2 c a3", "g<move_top>")).toBe("a1\n b a2 c a3");
         });
 
-        it("regression reproducer: g<move_bottom> moves every match, in source order", () => {
-            expect(move("a1 b a2 c a3", "g<move_bottom>")).toBe(" b  c \na1\na2\na3");
+        it("regression reproducer: upstream drops g, so g<move_bottom> moves only the first match", () => {
+            expect(move("a1 b a2 c a3", "g<move_bottom>")).toBe(" b a2 c a3\na1");
         });
 
-        it("regression reproducer: a tag-only flag text is global for a move", () => {
-            expect(move("a1 b a2", "<move_top>")).toBe("a2\na1\n b ");
-            expect(move("a1 b a2", "<order 1, move_bottom>")).toBe(" b \na1\na2");
+        it("regression reproducer: as upstream, a tag-only flag text gives a move u, so it moves only the first match", () => {
+            expect(move("a1 b a2", "<move_top>")).toBe("a1\n b a2");
+            expect(move("a1 b a2", "<order 1, move_bottom>")).toBe(" b a2\na1");
+        });
+
+        it("guard: upstream drops only the first g, so gg<move_top> stays global (passes before and after)", () => {
+            expect(move("a1 b a2", "gg<move_top>")).toBe("a2\na1\n b ");
         });
 
         it("guard: a flag text without g moves only the first match", () => {
@@ -176,14 +189,14 @@ describe("applyEdittransRegex", () => {
             expect(move("a", "g<move_bottom>", "(a)", "[$<n>|$1]")).toBe("\n[$<n>|a]");
         });
 
-        it("regression reproducer: a pattern matching at every position terminates and moves every match", () => {
+        it("regression reproducer: as upstream, a pattern matching at every position moves only its empty first match and terminates", () => {
             const text = "y".repeat(100000);
             const start = performance.now();
             const result = move(text, "g<move_bottom>", "x*", "$&");
             expect(performance.now() - start).toBeLessThan(2000);
-            expect(result.length).toBe(text.length + 100001);
+            expect(result).toBe(text + "\n");
             const top = move(text, "g<move_top>", "x*", "$&");
-            expect(top.length).toBe(text.length + 100001);
+            expect(top).toBe("\n" + text);
         });
     });
 
@@ -223,13 +236,13 @@ describe("applyEdittransRegex flag pipeline", () => {
     });
 
     it("guard: the cbs action parses the find text", () => {
-        expect(on("Risu Risu", { in: "{{char}}", out: "X", flag: "<cbs>" })).toBe("X X");
-        expect(on("Risu Risu", { in: "{{char}}", out: "X", flag: "<order 2, cbs>" })).toBe("X X");
+        expect(on("Risu Risu", { in: "{{char}}", out: "X", flag: "g<cbs>" })).toBe("X X");
+        expect(on("Risu Risu", { in: "{{char}}", out: "X", flag: "g<order 2, cbs>" })).toBe("X X");
     });
 
     it("guard: an order action sorts higher first, no order keeps the declaration order", () => {
         const a = script({ in: "a", out: "b" });
-        const b = script({ in: "b", out: "c", ableFlag: true, flag: "<order 2>" });
+        const b = script({ in: "b", out: "c", ableFlag: true, flag: "g<order 2>" });
         expect(apply("abab", [a, b])).toBe("bcbc");
         expect(apply("abab", [a, { ...b, flag: "" }])).toBe("cccc");
         expect(apply("abab", [a, { ...b, flag: "u<order 2>" }])).toBe("bcbb");
@@ -258,7 +271,7 @@ describe("applyEdittransRegex flag pipeline", () => {
     it("guard: a mixed list of entries of every type", () => {
         const list: customscript[] = [
             script({ in: "a", out: "b", type: "editinput", ableFlag: true, flag: "g<order 1>" }),
-            script({ in: "b", out: "c", ableFlag: true, flag: "<order 2>" }),
+            script({ in: "b", out: "c", ableFlag: true, flag: "g<order 2>" }),
             script({ in: "x", out: "y", type: "editoutput" }),
             script({ in: "d", out: "[$&]", ableFlag: true, flag: "g<move_top>" }),
             script({ in: "a", out: "Z", type: "disabled" }),

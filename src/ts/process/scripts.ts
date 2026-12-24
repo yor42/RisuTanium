@@ -29,6 +29,7 @@ export type ScriptMode = 'editinput'|'editoutput'|'editprocess'|'editdisplay'
 type pScript = {
     script: customscript,
     flags: string
+    moveFlags: string
     order: number
     actions: string[]
 }
@@ -556,7 +557,10 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
 
             let outScript2 = script.out.replaceAll("$n", "\n")
             let outScript = outScript2.replace(dreg, "$&")
-            const flag = pscript.flags
+            // As upstream, a move entry drops `g` whichever branch below runs it, inject included.
+            const isMove = outScript.startsWith('@@move_top') || outScript.startsWith('@@move_bottom') ||
+                pscript.actions.includes('move_top') || pscript.actions.includes('move_bottom')
+            const flag = isMove ? pscript.moveFlags : pscript.flags
             if(outScript.endsWith('>') && !pscript.actions.includes('no_end_nl')){
                 outScript += '\n'
             }
@@ -756,6 +760,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
             parsedScripts.push({
                 script,
                 flags: eff.flags,
+                moveFlags: eff.moveFlags,
                 order: eff.order,
                 actions: eff.actions
             })

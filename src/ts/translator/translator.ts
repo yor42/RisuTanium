@@ -817,8 +817,10 @@ export function applyEdittransRegex(
           }
 
           try {
-              const eff = effectiveRegexFlag(script.flag, script.ableFlag)
-              parsedScripts.push({ script, flag: eff.flags, order: eff.order, actions: eff.actions })
+              const eff = effectiveRegexFlag(script.flag, script.ableFlag, 'edittrans')
+              // As upstream, a move action drops `g`, so it moves the first match only.
+              const isMove = eff.actions.includes('move_top') || eff.actions.includes('move_bottom')
+              parsedScripts.push({ script, flag: isMove ? eff.moveFlags : eff.flags, order: eff.order, actions: eff.actions })
               orderChanged ||= eff.orderSet
           } catch (error) {
               console.error(error)

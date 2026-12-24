@@ -212,8 +212,28 @@ describe('tryRegexEntry main engine parity', () => {
             const r = ran(tryRegexEntry(entry({ in: 'a', ...row }), 'xaya'))
             expect(r.directive, JSON.stringify(row)).toBe(true)
             expect(r.text).toBeNull()
-            expect(r.count).toBe(2)
+            // As upstream, a move drops `g` and acts on its first match only (#2843).
+            const moves = (row.out ?? '').startsWith('@@move_') || (row.flag ?? '').includes('<move_')
+            expect(r.count, JSON.stringify(row)).toBe(moves ? 1 : 2)
         }
+    })
+
+    test('regression reproducer: as upstream, a box-off move compiles with u, so a pattern invalid under u is reported', () => {
+        // `\-` is valid without u and a syntax error with it.
+        expect(tryRegexEntry(entry({ in: 'a\\-', out: '@@move_bottom $&' }), 'a-').outcome).toBe('invalid')
+        expect(regexProblems({ in: 'a\\-', flag: '', ableFlag: false, out: '@@move_top $&' }).invalid).not.toBeNull()
+        expect(regexProblems({ in: 'a\\-', flag: '', ableFlag: false, out: 'x' }).invalid).toBeNull()
+        // The translation pass reads no `@@move_` replacement: there the pattern compiles with g.
+        expect(regexProblems({ in: 'a\\-', flag: '', ableFlag: false, out: '@@move_top $&', type: 'edittrans' }).invalid).toBeNull()
+    })
+
+    test('regression reproducer: as upstream, a translation entry with a flag text of tags alone acts on the first match with u', () => {
+        const r = ran(tryRegexEntry(entry({ in: 'a', out: 'b', type: 'edittrans', ableFlag: true, flag: '<order 1>' }), 'aaa'))
+        expect(r.count).toBe(1)
+        expect(r.text).toBe('baa')
+        expect(regexProblems({ in: 'a\\-', flag: '<order 1>', ableFlag: true, type: 'edittrans' }).invalid).not.toBeNull()
+        // The chat pass keeps the default g for the same flag text.
+        expect(ran(tryRegexEntry(entry({ in: 'a', out: 'b', ableFlag: true, flag: '<order 1>' }), 'aaa')).count).toBe(3)
     })
 
     test('a directive spans: a sticky move starts at 0, a sticky inject reads where the test stopped', () => {
