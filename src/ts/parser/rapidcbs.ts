@@ -8,8 +8,9 @@ import {
 import rcbsWasmUrl from "@panpka/rapidcbs/rcbs.wasm?url";
 import { get } from "svelte/store";
 import { personaChatOf, resolveTargetContext, type PromptView } from "../cbs";
-import { getModelInfo, type LLMModel } from "../model/modellist";
-import { LLMFlags, LLMFormat } from "../model/types";
+// The flag enums come through modellist's re-export: the render path must not import model/types directly, which reads
+// connection keys the chat row treats as inert.
+import { getModelInfo, LLMFlags, LLMFormat, type LLMModel } from "../model/modellist";
 import { isNodeServer, isTauri } from "../platform";
 import type { RunSubject } from "../process/chatOrigin";
 import { firstMessageIndexOf, firstMessageOf } from "../process/firstMessage";
