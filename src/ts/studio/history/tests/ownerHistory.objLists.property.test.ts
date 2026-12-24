@@ -49,6 +49,7 @@ import {
 import { loreImport } from 'src/ts/studio/edit/loreImport'
 import { buildLoreFlag, buildUseGlobal } from 'src/ts/studio/edit/loreSettingsOps'
 import { MAX_DONE } from '../historyModel'
+import { invertPropFieldChange } from '../propFieldChange'
 import { createOwnerHistoryService, type ObjBuildResult, type OwnerHistoryService, type StudioResult } from '../ownerHistory.svelte'
 import { entryAnchor, isObjFamilyOp, parseObjItem, type IdentityKind, type ObjEntry, type ObjFamilyOp } from '../objectListOps'
 import { characterOwnerKey, chatOwnerKey, SAVE_DEBOUNCE_MS, type OwnerKey } from '../ownerPhase'
@@ -295,6 +296,8 @@ function invertAll(ops: readonly ObjFamilyOp[]): ObjFamilyOp[] {
                 return { ...op, before: op.after, after: op.before, anchorBefore: op.anchorAfter, anchorAfter: op.anchorBefore }
             case 'propSet':
                 return { ...op, before: op.after, after: op.before }
+            case 'propField':
+                return { ...op, change: invertPropFieldChange(op.change) }
         }
     })
 }
@@ -425,7 +428,8 @@ function liveProp(name: 'loreSettings' | 'loreExt'): { had: false } | { had: tru
 function checkProps(dir: readonly ObjFamilyOp[], what: string): void {
     const last = new Map<'loreSettings' | 'loreExt', ObjFamilyOp & { op: 'propSet' }>()
     for (const op of dir) {
-        if (op.op === 'propSet') {
+        // Only the lore settings are generated.
+        if (op.op === 'propSet' && (op.prop === 'loreSettings' || op.prop === 'loreExt')) {
             last.set(op.prop, op)
         }
     }

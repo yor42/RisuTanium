@@ -591,14 +591,16 @@ function expandChatVariables(ctx: OriginContext, subject: SendSubject, currentCh
     const view = promptViewOf(split, firstMessageDecision ?? (ctx.owner.type !== 'group' && split.resetAt === -1))
     onView?.(view)
     const chat = ctx.chat
-    // Every variable write of a parse marks its subject, so the mark tells whether the message at hand wrote one.
-    let wrote = false
-    const watched: SendSubject = { ...subject, mark(scope){ wrote = true; subject.mark(scope) } }
-    // The variables before the message at hand, copied again only after a stored message changed them.
-    let before: Chat['scriptstate']
+    // What each variable the message at hand wrote held before its first write. Only written keys are remembered, so
+    // the cost of a message does not grow with the number of stored variables.
+    const written = new Map<string, { state: NonNullable<Chat['scriptstate']>, had: boolean, value: string | number | boolean | undefined }>()
+    const watched: SendSubject = { ...subject, beforeChatVarWrite(state, key){
+        if(!written.has(key)){
+            written.set(key, { state, had: Object.hasOwn(state, key), value: state[key] })
+        }
+    } }
     chat.message.forEach((v, i) => {
-        before ??= { ...chat.scriptstate }
-        wrote = false
+        written.clear()
         let stored = false
         try {
             const parsed = risuChatParser(v.data, {chara: currentChar, runVar: true, subject: watched, promptView: promptViewAt(view, i)})
@@ -608,11 +610,15 @@ function expandChatVariables(ctx: OriginContext, subject: SendSubject, currentCh
             }
         } finally {
             // A message that keeps its tags runs them again on the next send, so its writes must not stay.
-            if(wrote && !stored){
-                chat.scriptstate = { ...before }
-            }
-            else if(wrote){
-                before = undefined
+            if(!stored){
+                for(const [key, { state, had, value }] of written){
+                    if(had){
+                        state[key] = value
+                    }
+                    else{
+                        delete state[key]
+                    }
+                }
             }
         }
     })

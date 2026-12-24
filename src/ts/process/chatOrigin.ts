@@ -351,6 +351,12 @@ export interface RunSubject {
      */
     mark(scope?: 'chat'): void
     /**
+     * When set, `setChatVar` calls it before each chat variable write it makes through this subject, with the chat's
+     * `scriptstate` and the stored key. It must not throw or write. A caller that undoes writes knows only the keys
+     * reported here, so every variable write of a parse has to go through `setChatVar`.
+     */
+    beforeChatVarWrite?(state: NonNullable<Chat['scriptstate']>, stateKey: string): void
+    /**
      * When set, shared (non-chat) variable reads of this run come from this map and never from the database.
      * Only a sandboxed preview run sets it; real subjects never do.
      */

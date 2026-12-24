@@ -1,0 +1,238 @@
+{
+  "ownerKey": "character:A",
+  "touchedAt": 9008,
+  "done": [
+    {
+      "id": "p1:1",
+      "at": 1000,
+      "label": {
+        "kind": "prop",
+        "prop": "onboarding"
+      },
+      "ops": [
+        {
+          "op": "propSet",
+          "prop": "onboarding",
+          "before": {
+            "had": false
+          },
+          "after": {
+            "had": true,
+            "value": {
+              "enabled": true,
+              "mode": "form",
+              "title": "",
+              "description": "",
+              "questions": [],
+              "html": "",
+              "fullCustomHTML": false,
+              "floatingButton": false,
+              "floatingButtonHTML": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "p1:2",
+      "at": 2001,
+      "label": {
+        "kind": "prop",
+        "prop": "onboarding",
+        "field": "title"
+      },
+      "ops": [
+        {
+          "op": "propField",
+          "prop": "onboarding",
+          "key": "title",
+          "change": {
+            "kind": "text",
+            "at": 0,
+            "from": "",
+            "to": "Welcome",
+            "before": 3338908027751811,
+            "after": 7391283397090510
+          }
+        }
+      ]
+    },
+    {
+      "id": "p1:3",
+      "at": 3002,
+      "label": {
+        "kind": "prop",
+        "prop": "onboarding",
+        "field": "html"
+      },
+      "ops": [
+        {
+          "op": "propField",
+          "prop": "onboarding",
+          "key": "html",
+          "change": {
+            "kind": "text",
+            "at": 0,
+            "from": "",
+            "to": "<p>\"one\"</p>\n",
+            "before": 3338908027751811,
+            "after": 5397330171968618
+          }
+        }
+      ]
+    },
+    {
+      "id": "p1:4",
+      "at": 4003,
+      "label": {
+        "kind": "prop",
+        "prop": "onboarding",
+        "field": "enabled"
+      },
+      "ops": [
+        {
+          "op": "propField",
+          "prop": "onboarding",
+          "key": "enabled",
+          "change": {
+            "kind": "value",
+            "before": {
+              "had": true,
+              "value": true
+            },
+            "after": {
+              "had": true,
+              "value": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "p1:5",
+      "at": 5004,
+      "label": {
+        "kind": "prop",
+        "prop": "onboarding",
+        "field": "questions"
+      },
+      "ops": [
+        {
+          "op": "propField",
+          "prop": "onboarding",
+          "key": "questions",
+          "change": {
+            "kind": "value",
+            "before": {
+              "had": true,
+              "value": []
+            },
+            "after": {
+              "had": true,
+              "value": [
+                {
+                  "id": "q1",
+                  "title": "",
+                  "description": "",
+                  "type": "single",
+                  "varName": "",
+                  "required": false,
+                  "options": [
+                    {
+                      "label": "",
+                      "value": ""
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "p1:6",
+      "at": 6005,
+      "label": {
+        "kind": "prop",
+        "prop": "onboarding",
+        "field": "description"
+      },
+      "ops": [
+        {
+          "op": "propField",
+          "prop": "onboarding",
+          "key": "description",
+          "change": {
+            "kind": "value",
+            "before": {
+              "had": true,
+              "value": ""
+            },
+            "after": {
+              "had": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "p1:7",
+      "at": 7006,
+      "label": {
+        "kind": "prop",
+        "prop": "onboarding",
+        "field": "description"
+      },
+      "ops": [
+        {
+          "op": "propField",
+          "prop": "onboarding",
+          "key": "description",
+          "change": {
+            "kind": "value",
+            "before": {
+              "had": false
+            },
+            "after": {
+              "had": true,
+              "value": "Pick one"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "undone": [
+    {
+      "id": "p1:8",
+      "at": 8007,
+      "label": {
+        "kind": "prop",
+        "prop": "onboarding",
+        "field": "html"
+      },
+      "ops": [
+        {
+          "op": "propField",
+          "prop": "onboarding",
+          "key": "html",
+          "change": {
+            "kind": "text",
+            "at": 4,
+            "from": "one",
+            "to": "two",
+            "before": 5397330171968618,
+            "after": 4146955363283212
+          }
+        }
+      ]
+    }
+  ],
+  "deleted": [],
+  "restore": {
+    "visitId": "v1",
+    "at": 1000,
+    "fields": {}
+  }
+}
