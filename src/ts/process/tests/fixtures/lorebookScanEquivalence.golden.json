@@ -337,7 +337,7 @@
       "characterCount": 8,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -856,7 +856,7 @@
       "characterCount": 6,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -1394,7 +1394,7 @@
       "characterCount": 10,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -1897,7 +1897,7 @@
       "characterCount": 8,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -2312,7 +2312,7 @@
       "characterCount": 8,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -2684,7 +2684,7 @@
       "characterCount": 4,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -3172,7 +3172,7 @@
       "characterCount": 11,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -4010,7 +4010,7 @@
       "characterCount": 13,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -4629,7 +4629,7 @@
       "characterCount": 8,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -5196,7 +5196,7 @@
       "characterCount": 5,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -5799,7 +5799,7 @@
       "characterCount": 5,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -6292,7 +6292,7 @@
       "characterCount": 4,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -6569,7 +6569,7 @@
       "characterCount": 3,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -6986,7 +6986,7 @@
       "characterCount": 9,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -7576,7 +7576,7 @@
       "characterCount": 7,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -8051,7 +8051,7 @@
       "characterCount": 4,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -8532,7 +8532,7 @@
       "characterCount": 11,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -9025,7 +9025,7 @@
       "characterCount": 4,
       "chatCount": 0,
       "budget": 100000,
-      "scanDepth": 5
+      "scanDepth": 10
      }
     ],
     "entries": [
@@ -9277,7 +9277,7 @@
        "characterCount": 4,
        "chatCount": 0,
        "budget": 100000,
-       "scanDepth": 5
+       "scanDepth": 10
       }
      ],
      "entries": [
@@ -9584,7 +9584,7 @@
        "characterCount": 4,
        "chatCount": 0,
        "budget": 100000,
-       "scanDepth": 5
+       "scanDepth": 10
       }
      ],
      "entries": [

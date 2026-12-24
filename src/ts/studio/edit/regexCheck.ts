@@ -50,22 +50,33 @@ function messageOf(error: unknown): string {
 }
 
 /**
- * What the engine would say about the Find and flag text of an entry. The stage is ignored: the flag text is read the
- * same way in every stage.
+ * What the engine would say about the Find and flag text of an entry. Without a stage and a replacement text, the flags
+ * are those of the chat script pass for an entry that is not a move.
  */
-export function regexProblems(entry: Pick<RegexCheckEntry, 'in' | 'flag' | 'ableFlag'>): RegexProblems {
+export function regexProblems(entry: Pick<RegexCheckEntry, 'in' | 'flag' | 'ableFlag'> & Partial<Pick<RegexCheckEntry, 'out' | 'type'>>): RegexProblems {
     if (entry.in === '') {
         return { invalid: null, emptyFind: true, cbsFirst: false }
     }
     try {
-        const eff = effectiveRegexFlag(entry.flag, entry.ableFlag)
+        const eff = effectiveRegexFlag(entry.flag, entry.ableFlag, entry.type === 'edittrans' ? 'edittrans' : 'main')
         const cbsFirst = eff.actions.includes('cbs')
         if (cbsFirst) return { invalid: null, emptyFind: false, cbsFirst: true }
-        new RegExp(entry.in, eff.flags)
+        new RegExp(entry.in, flagsFor(entry, eff))
         return { invalid: null, emptyFind: false, cbsFirst: false }
     } catch (error) {
         return { invalid: messageOf(error), emptyFind: false, cbsFirst: false }
     }
+}
+
+/**
+ * The flags the entry's engine compiles it with. As upstream, a move drops `g` (`moveFlags`): an action move in
+ * either pass, an `@@move_` replacement only in the chat script pass. Without a replacement text only the actions count.
+ */
+function flagsFor(entry: Partial<Pick<RegexCheckEntry, 'out' | 'type'>>, eff: EffectiveRegexFlag): string {
+    const actionMove = eff.actions.includes('move_top') || eff.actions.includes('move_bottom')
+    const out = entry.out ?? ''
+    const outMove = entry.type !== 'edittrans' && (out.startsWith('@@move_top') || out.startsWith('@@move_bottom'))
+    return actionMove || outMove ? eff.moveFlags : eff.flags
 }
 
 /** The chat script pass handles these directives itself; the translation pass has only the two moves. */
@@ -85,9 +96,10 @@ function isTranslationDirective(actions: string[]): boolean {
  * replace reads at `startAt` (a sticky pattern matches only there).
  */
 function matchesOf(entry: RegexCheckEntry, eff: EffectiveRegexFlag, sample: string, startAt: number): { count: number, spans: RegexTrySpan[] } {
-    const reg = new RegExp(entry.in, eff.flags)
+    const flags = flagsFor(entry, eff)
+    const reg = new RegExp(entry.in, flags)
     let found: RegExpExecArray[]
-    if (eff.flags.includes('g')) {
+    if (flags.includes('g')) {
         found = Array.from(sample.matchAll(reg))
     } else {
         reg.lastIndex = startAt
@@ -149,11 +161,11 @@ export function tryRegexEntry(entry: RegexCheckEntry, sample: string): RegexTryR
     let eff: EffectiveRegexFlag
     let reg: RegExp
     try {
-        eff = effectiveRegexFlag(entry.flag, entry.ableFlag)
+        eff = effectiveRegexFlag(entry.flag, entry.ableFlag, entry.type === 'edittrans' ? 'edittrans' : 'main')
         if (eff.actions.includes('cbs')) {
             return { outcome: 'cbsFind' }
         }
-        reg = new RegExp(entry.in, eff.flags)
+        reg = new RegExp(entry.in, flagsFor(entry, eff))
     } catch (error) {
         return { outcome: 'invalid', message: messageOf(error) }
     }

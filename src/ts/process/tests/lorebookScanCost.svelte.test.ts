@@ -137,7 +137,9 @@ function scene(): { char: character, chat: Chat } {
         chaId: 'cha-1',
         chatPage: 0,
         globalLore,
-        loreSettings: { scanDepth: 5, tokenBudget: 100000, fullWordMatching: false, recursiveScanning: true },
+        // Depth 10 is at least twice the chat, so the oldest message, which starts the chain, is scanned with or
+        // without the upstream window (#2843).
+        loreSettings: { scanDepth: 10, tokenBudget: 100000, fullWordMatching: false, recursiveScanning: true },
         chats: [chat],
     } as unknown as character
     h.db.characters = [char]

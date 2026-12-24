@@ -150,7 +150,8 @@ function scene(lore: Entry[], tokenBudget = 60): { char: character, chat: Chat }
         chaId: 'cha-1',
         chatPage: 0,
         globalLore: lore,
-        loreSettings: { scanDepth: 5, tokenBudget, fullWordMatching: false, recursiveScanning: true },
+        // Depth 10 is at least twice the chat, so the whole chat is scanned with or without the upstream window (#2843).
+        loreSettings: { scanDepth: 10, tokenBudget, fullWordMatching: false, recursiveScanning: true },
         chats: [chat],
     } as unknown as character
     h.db.characters = [char]
@@ -281,6 +282,17 @@ describe('loadLoreBookV3Prompt with a probe', () => {
         const result = await loadLoreBookV3Prompt(sandboxSubject(char, chat))
         expect(result.actives).toHaveLength(0)
         expect(random).toHaveBeenCalledTimes(1)
+    })
+
+    test('guard: with a depth between the message count and twice it, a probe hit names the scanned message (passes before and after)', async () => {
+        // The view hides the disabled message, so three messages are scanned. Depth 4 starts the window at -1 (#2843),
+        // so only the last one, at index 2 of the scanned list, is read; an index taken from a start floored at 0 would
+        // name index 0. Before #2843 the whole list was scanned and the hit was also at index 2.
+        const { probe, entries } = recordingProbe(() => 0)
+        await runShape('subjectView', [entry('roars', '@@scan_depth 4\nroar body')], probe)
+        const hits = (entries as { queries: { kind: string, hits: { key: string, at: unknown }[] }[] }[])
+            .flatMap((record) => record.queries).filter((query) => query.kind === 'key').flatMap((query) => query.hits)
+        expect(hits).toEqual([{ key: 'roars', at: { message: 2 } }])
     })
 
     test('guard: a probe changes neither actives nor matchLog', async () => {

@@ -185,7 +185,9 @@ function buildScene(sc: Scenario): { char: character, chat: Chat } {
         chaId: 'cha-1',
         chatPage: 0,
         globalLore: sc.lore(),
-        loreSettings: { scanDepth: 5, tokenBudget: 100000, fullWordMatching: false, recursiveScanning: true, ...sc.settings },
+        // Depth 10 is at least twice every scenario's chat, so the whole chat is scanned with or without the
+        // upstream window (#2843); the scenarios pin other invariants.
+        loreSettings: { scanDepth: 10, tokenBudget: 100000, fullWordMatching: false, recursiveScanning: true, ...sc.settings },
         chats: [chat],
     }
     const char = (sc.group

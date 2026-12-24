@@ -65,6 +65,8 @@ The engine does these steps for each entry. It skips them for an entry that is A
    <!-- src/ts/characterCards.ts:1568-1582,1612-1613,2044-2045 -->
    **Fork difference:** The upstream export uses a plain `,` split.
 
+**Scan Depth** larger than the chat: as in upstream RisuAI, the window counts back from the last message without a floor. A depth between the message count and twice the count scans only the last (depth − count) messages. For example, a depth of 5 over 3 messages scans only the last 2, and over 4 messages only the last one. From twice the count on, every message is scanned.
+
 **Scan Depth** and **Token Budget**: Each character (or group) can override the defaults of the whole app. Open the **Settings** tab of the Lorebook panel and turn off **Use Global Settings**. The override then holds Recursive Scanning, Full Word Matching, the two word options (see Word matching options below), Lorebook Search Depth, and Lorebook Max Tokens. Any value the character does not set falls back to the app-wide default. The app-wide Scan Depth (5) and Token Budget (800) are set in Advanced Settings. Where nothing sets them, recursive scanning is on and full word matching is off. A new override starts with Recursive Scanning off and Full Word Matching off, and with the current app-wide depth and budget copied in.
 <!-- src/ts/storage/database.svelte.ts:90-94,870-871,1559-1562; src/ts/process/lorebook.svelte.ts:150-154 -->
 

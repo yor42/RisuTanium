@@ -1,6 +1,12 @@
 export type EffectiveRegexFlag = {
     /** The flags handed to `new RegExp`: supported, de-duplicated, never empty. */
     flags: string
+    /**
+     * The flags a move script hands to `new RegExp`. As upstream, the first `g` of the flag text (or of the
+     * box-off default) is dropped before the flags are cleaned, so a move acts on its first match only;
+     * nothing left falls back to `u`.
+     */
+    moveFlags: string
     /** The `<...>` custom actions, in order of appearance. */
     actions: string[]
     /** The `<order n>` value of the last order tag, 0 without one; NaN is kept. */
@@ -14,10 +20,15 @@ export type EffectiveRegexFlag = {
  * flag text. Both the chat script pass and the translation pass use it, so they
  * cannot drift apart. A flag text that is not a string throws, and the caller
  * decides what a malformed entry does.
+ *
+ * The passes differ only for a flag text of tags alone, as upstream: the chat
+ * pass falls back to the default `g` after the tags are stripped, the
+ * translation pass (`edittrans`) applies the default before, so nothing is left
+ * and the flags become `u`.
  */
-export function effectiveRegexFlag(flag: string | undefined, ableFlag: boolean | undefined): EffectiveRegexFlag {
+export function effectiveRegexFlag(flag: string | undefined, ableFlag: boolean | undefined, pass: 'main' | 'edittrans' = 'main'): EffectiveRegexFlag {
     if(!ableFlag){
-        return { flags: 'g', actions: [], order: 0, orderSet: false }
+        return { flags: 'g', moveFlags: 'u', actions: [], order: 0, orderSet: false }
     }
 
     let order = 0
@@ -38,11 +49,15 @@ export function effectiveRegexFlag(flag: string | undefined, ableFlag: boolean |
     }
     const text = flag?.includes('<') ? flag.replace(/<(.+?)>/g, collect) : flag
 
-    let flags = (text || 'g').trim().replace(/[^dgimsuvy]/g, '')
+    const raw = pass === 'edittrans' && flag ? text : text || 'g'
+    return { flags: cleanFlags(raw), moveFlags: cleanFlags(raw.replace('g', '')), actions, order, orderSet }
+}
+
+function cleanFlags(raw: string): string {
+    let flags = raw.trim().replace(/[^dgimsuvy]/g, '')
     flags = flags.split('').filter((v, i, a) => a.indexOf(v) === i).join('')
     if(flags.length === 0){
         flags = 'u'
     }
-
-    return { flags, actions, order, orderSet }
+    return flags
 }

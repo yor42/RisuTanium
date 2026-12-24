@@ -4,14 +4,17 @@
  * Scan depth of the REAL `loadLoreBookV3Prompt` (`../lorebook.svelte`) over an
  * in-memory character.
  *
- * - A depth larger than the number of messages scans every message; depth 0
- *   scans none; otherwise exactly the last `depth` messages are scanned.
+ * - As upstream (#2843, superseding MC-540), the window is not clamped: a depth
+ *   larger than the message count gives a negative start that slice counts from
+ *   the end, so with `count < depth < 2 * count` only the last `depth - count`
+ *   messages are scanned, and from `2 * count` on every message is; depth 0 scans
+ *   none; otherwise exactly the last `depth` messages are scanned.
  * - A `@@scan_depth` value that is not a number or is negative is ignored: the
  *   configured depth applies and a following `@@@scan_depth` fallback line is
  *   used; a valid value overrides the configured depth.
  *
- * Tests titled `regression reproducer:` fail on the rule they name (CHORE-178,
- * MC-540). Tests titled `guard:` pin behaviour that must be preserved and pass
+ * Tests titled `regression reproducer:` fail on the rule they name (#2843 for
+ * the window, MC-540 for the decorator). Tests titled `guard:` pin behaviour that must be preserved and pass
  * before and after.
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -96,8 +99,16 @@ beforeEach(() => {
 })
 
 describe('lorebook configured scan depth window', () => {
-    test.each([3, 4])('regression reproducer: depth 5 over %i messages scans the oldest message', async (count) => {
-        expect(await isActivated([dragon()], chatWithKeywordAt(count, 0), 5)).toBe(true)
+    // Upstream slices from `length - depth`: depth 5 over 3 messages starts at -2 (the last 2), over 4 at -1 (the last 1).
+    test.each([[3, 2], [4, 1]])('regression reproducer: as upstream, depth 5 over %i messages scans only the last %i', async (count, scanned) => {
+        expect(await isActivated([dragon()], chatWithKeywordAt(count, 0), 5)).toBe(false)
+        expect(await isActivated([dragon()], chatWithKeywordAt(count, count - scanned - 1), 5)).toBe(false)
+        expect(await isActivated([dragon()], chatWithKeywordAt(count, count - scanned), 5)).toBe(true)
+    })
+
+    test('guard: depth of twice the message count or more scans every message (passes before and after)', async () => {
+        expect(await isActivated([dragon()], chatWithKeywordAt(3, 0), 6)).toBe(true)
+        expect(await isActivated([dragon()], chatWithKeywordAt(3, 0), 20)).toBe(true)
     })
 
     test.each([1, 2])('guard: depth 5 over %i messages scans every message', async (count) => {

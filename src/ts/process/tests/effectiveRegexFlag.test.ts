@@ -140,41 +140,52 @@ describe('processScriptFull flag pipeline', () => {
 })
 
 describe('effectiveRegexFlag', () => {
-    const eff = (flags: string, actions: string[], order: number, orderSet: boolean) =>
-        ({ flags, actions, order, orderSet })
+    // moveFlags: as upstream, the first `g` of the raw flag text (or of the default) is dropped for a move (#2843).
+    const eff = (flags: string, actions: string[], order: number, orderSet: boolean, moveFlags: string) =>
+        ({ flags, moveFlags, actions, order, orderSet })
 
     test('a flag box that is off gives the global default whatever the text says', () => {
-        expect(effectiveRegexFlag('i', false)).toEqual(eff('g', [], 0, false))
-        expect(effectiveRegexFlag('<order 2>', undefined)).toEqual(eff('g', [], 0, false))
+        expect(effectiveRegexFlag('i', false)).toEqual(eff('g', [], 0, false, 'u'))
+        expect(effectiveRegexFlag('<order 2>', undefined)).toEqual(eff('g', [], 0, false, 'u'))
     })
 
     test('an empty or absent flag text is global', () => {
-        expect(effectiveRegexFlag('', true)).toEqual(eff('g', [], 0, false))
-        expect(effectiveRegexFlag(undefined, true)).toEqual(eff('g', [], 0, false))
+        expect(effectiveRegexFlag('', true)).toEqual(eff('g', [], 0, false, 'u'))
+        expect(effectiveRegexFlag(undefined, true)).toEqual(eff('g', [], 0, false, 'u'))
     })
 
     test('unsupported characters go, repeats are dropped, nothing left is u', () => {
-        expect(effectiveRegexFlag('ggi z', true)).toEqual(eff('gi', [], 0, false))
-        expect(effectiveRegexFlag('uv', true)).toEqual(eff('uv', [], 0, false))
-        expect(effectiveRegexFlag('z', true)).toEqual(eff('u', [], 0, false))
+        expect(effectiveRegexFlag('ggi z', true)).toEqual(eff('gi', [], 0, false, 'gi'))
+        expect(effectiveRegexFlag('uv', true)).toEqual(eff('uv', [], 0, false, 'uv'))
+        expect(effectiveRegexFlag('z', true)).toEqual(eff('u', [], 0, false, 'u'))
     })
 
     test('tags are stripped before the global default applies', () => {
-        expect(effectiveRegexFlag('<cbs>', true)).toEqual(eff('g', ['cbs'], 0, false))
-        expect(effectiveRegexFlag('<order 2>', true)).toEqual(eff('g', [], 2, true))
-        expect(effectiveRegexFlag('z<cbs>', true)).toEqual(eff('u', ['cbs'], 0, false))
-        expect(effectiveRegexFlag('gi<cbs>', true)).toEqual(eff('gi', ['cbs'], 0, false))
+        expect(effectiveRegexFlag('<cbs>', true)).toEqual(eff('g', ['cbs'], 0, false, 'u'))
+        expect(effectiveRegexFlag('<order 2>', true)).toEqual(eff('g', [], 2, true, 'u'))
+        expect(effectiveRegexFlag('z<cbs>', true)).toEqual(eff('u', ['cbs'], 0, false, 'u'))
+        expect(effectiveRegexFlag('gi<cbs>', true)).toEqual(eff('gi', ['cbs'], 0, false, 'i'))
     })
 
     test('actions and the order are read from one tag', () => {
-        expect(effectiveRegexFlag('<order 2, cbs>', true)).toEqual(eff('g', ['cbs'], 2, true))
-        expect(effectiveRegexFlag('<move_bottom>u', true)).toEqual(eff('u', ['move_bottom'], 0, false))
-        expect(effectiveRegexFlag('<inject>g', true)).toEqual(eff('g', ['inject'], 0, false))
+        expect(effectiveRegexFlag('<order 2, cbs>', true)).toEqual(eff('g', ['cbs'], 2, true, 'u'))
+        expect(effectiveRegexFlag('<move_bottom>u', true)).toEqual(eff('u', ['move_bottom'], 0, false, 'u'))
+        expect(effectiveRegexFlag('<inject>g', true)).toEqual(eff('g', ['inject'], 0, false, 'u'))
     })
 
     test('an empty tag adds nothing and empty parts are kept as empty actions', () => {
-        expect(effectiveRegexFlag('<>g', true)).toEqual(eff('g', [], 0, false))
-        expect(effectiveRegexFlag('<,>y', true)).toEqual(eff('y', ['', ''], 0, false))
+        expect(effectiveRegexFlag('<>g', true)).toEqual(eff('g', [], 0, false, 'u'))
+        expect(effectiveRegexFlag('<,>y', true)).toEqual(eff('y', ['', ''], 0, false, 'y'))
+    })
+
+    test('regression reproducer: as upstream, the translation pass gives a flag text of tags alone u', () => {
+        expect(effectiveRegexFlag('<cbs>', true, 'edittrans')).toEqual(eff('u', ['cbs'], 0, false, 'u'))
+        expect(effectiveRegexFlag('<order 2>', true, 'edittrans')).toEqual(eff('u', [], 2, true, 'u'))
+        // An empty or absent text and an off box keep the default g, as in the chat pass.
+        expect(effectiveRegexFlag('', true, 'edittrans')).toEqual(eff('g', [], 0, false, 'u'))
+        expect(effectiveRegexFlag(undefined, true, 'edittrans')).toEqual(eff('g', [], 0, false, 'u'))
+        expect(effectiveRegexFlag('<cbs>', false, 'edittrans')).toEqual(eff('g', [], 0, false, 'u'))
+        expect(effectiveRegexFlag('gi<cbs>', true, 'edittrans')).toEqual(eff('gi', ['cbs'], 0, false, 'i'))
     })
 
     test('a non numeric order is NaN and still counts as set', () => {
