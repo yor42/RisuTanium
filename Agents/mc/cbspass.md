@@ -50,7 +50,7 @@ Kind: product ruling
 Kind: product ruling
 
 - Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Undo the changes", recommended). Date: 2026-12-24. Sweep ref: none.
-- Decided: when the whole-chat parse (`index.svelte.ts:expandChatVariables`) refuses a message's result, for an engine ERROR sentence or for the size limit, the chat variables go back to what they were before that message was parsed, whichever parser rendered it. Its `setvar` and `addvar` take no effect until the message or card is fixed.
+- Decided: when the whole-chat parse (`index.svelte.ts:expandChatVariables`) refuses a message's result, for an engine ERROR sentence or for the size limit, the chat variables go back to what they were before that message was parsed, whichever parser rendered it. Its `setvar` and `addvar` take no effect until the message or card is fixed. The same undo applies when the parse of a message throws (derived by the ticket session from this ruling).
 - Rejected: letting the writes repeat on every send and reply.
 - Related: `MC-15958`, `MC-16112`, `MC-16113`.
 
