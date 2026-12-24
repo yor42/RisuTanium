@@ -43,12 +43,14 @@ Session `rel014rows`, branch `claude/rel014rows`, MC block 16280 to 16289. Raw e
 - Run `p2b` on phone 2 stopped at the import: the session's steps did not say that two questions come before the file chooser, and the runner made a second file-chooser call after the first exit 7 (a breach of the stop rule, no effect on the phone). Run `p2c` started with a new run folder and so a new failure counter. To be disclosed in the findings.
 - The state copier needs the app in front: in the background its page read times out.
 
+- Phone 2, memory and cache: ChroMemory with embeddings used in Synthetic 46 / Chat 1 (`p2d`); the page's `hypaVector` store was created by the app (Playground > Embedding) and then filled over CDP to 22802 entries, about 846 MB used (`p2e`). On 0.1.3 the count is unchanged after a restart and home shows about 4 s after the start. Copy `p2e\state2`, consistent; against `p2c\state1b` the first differences read are the memory settings and Synthetic 46, which that run changed.
+- Phone 1, main profile: C1 to C13 done (`p1c\result.md`); that runner reached its turn limit with the restore-point list open (11 times plus Cancel, on one screen, `c8-list3.png`), nothing picked.
+
 ## Running
 
-- `rel014rows-p1c`: the main profile on phone 1 (`p1c\steps.md`, `p1c\result.md` grows item by item).
+- `rel014rows-p1d`: the rest of the main profile (rename, lorebook entry, Korean, state copy, the four exports) on phone 1 (`p1d\steps.md`, `p1d\result.md`).
 
 ## Next
 
-1. Large vector cache on phone 2 (row 10).
-2. Judge phone 1's profile, check the exports on the PC.
-3. Stop, message nobody, wait for lane A.
+1. Judge phone 1's profile, check the exports on the PC.
+2. Stop, message nobody, wait for lane A.
