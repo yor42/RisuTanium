@@ -22,10 +22,10 @@ Kind: product ruling
 - Decided: the fork ports upstream's default-on RapidCBS (panpka mode, upstream commit 546b2471e) for parity. This supersedes MC-15700 (opt-in experimental engine, JS parser default), MC-15702 and MC-15704. Implementation is in #2842.
 - Related: `MC-15700`, `MC-15702`, `MC-15704`, `MC-15971`.
 
-### MC-15973 — Parity with upstream (implementation #2843), 2026-12-24: move-script `g` flag and lorebook scan depth match upstream
+### MC-15973 — Parity with upstream (implementation #2843), 2026-12-24: move scripts match upstream (the `g` flag is stripped) and lorebook scan depth matches upstream
 
 Kind: product ruling
 
 - Tag: decisions (maintainer ruling, 2026-12-24). Date: 2026-12-24. Sweep ref: none.
-- Decided: move-script regex handling honours the `g` flag as upstream does, which reverses the move-script part of MC-208, and lorebook scan depth matches upstream, which reverses the lorebook clamp decision. Lua and trigger caps are sized in part 3 of #2843. Implementation is in #2843.
+- Decided: the behaviour that changes is move scripts (`@@move_top`/`@@move_bottom`): the fork currently honours the `g` flag (MC-208 chose that), upstream strips `g` so only the first match moves and is removed, and the fork stops honouring `g` to match upstream. This reverses the move-script part of MC-208. Lorebook scan depth matches upstream, which reverses the lorebook clamp decision. Lua and trigger caps are sized in part 3 of #2843. Implementation is in #2843.
 - Related: `MC-208`, `MC-15971`.
