@@ -77,6 +77,17 @@ vi.mock(import('src/ts/platform'), () => ({
     isIOS: () => false,
 }) as unknown as typeof import('src/ts/platform'))
 
+// A Node page boot reads its own server's caps once for the schedule gate. That read goes only to the page's own
+// server; with `forageStorage` mocked it would first authenticate with its own request, so the caps answer is stubbed
+// (no paired runner) and the request-free assertions below cover only what the boot sends beyond it.
+const nodeCapsMock = vi.hoisted(() => vi.fn(async () => ({
+    ok: true, workspace: false, libraryProxy: false, privateProxy: false, scheduleRunner: false, serverClockOffset: 0,
+})))
+vi.mock(import('src/ts/storage/nodeStorage'), async (importOriginal) => ({
+    ...(await importOriginal()),
+    nodeCaps: nodeCapsMock,
+}))
+
 // `characterCards.ts` needs `decryptBuffer`/`isKnownUri`/`selectFileByDom` beyond what
 // `bootstrap.ts` itself uses; none of the three run in any scenario below.
 vi.mock(import('src/ts/util'), () => ({
@@ -570,8 +581,11 @@ describe('T-C10 (boot half): a ?code=&state= link', () => {
         arm(baseDb())
         const { loadData, alertStore, loadedStore } = await freshLoadData()
         try {
+            nodeCapsMock.mockClear()
             await loadData()
             expect(fetchCalls()).toEqual([])
+            // The only other boot traffic is the schedule gate's single read of this page's own server caps.
+            expect(nodeCapsMock).toHaveBeenCalledTimes(1)
             expect(get(loadedStore)).toBe(true)
         } finally {
             alertStore.set({ type: 'none', msg: UPSTREAM_AGREEMENT_DECLINE })
