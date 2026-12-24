@@ -977,3 +977,33 @@ describe('renaming a plugin', () => {
         expect((mocks.undoToast.mock.calls[0][0] as UndoToastInit).text).toBe(fillLang(language.pluginsPage.removed, { name: 'Mine' }))
     })
 })
+
+describe('the slow-plugin warning switch', () => {
+    const slowSwitch = (target: HTMLElement) => target.querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label="${language.pluginsPage.slowNotice}"]`)
+
+    test('reproducer: absent shows unchecked and mounting writes nothing; a click turns it on and another off', async () => {
+        installDb([])
+        const { target } = render()
+        await settle()
+        const box = slowSwitch(target)!
+
+        expect(box).not.toBeNull()
+        expect(box.checked).toBe(false)
+        expect(Object.hasOwn(DBState.db, 'pluginSlowNotice')).toBe(false)
+        box.click()
+        await settle()
+        expect(DBState.db.pluginSlowNotice).toBe(true)
+        box.click()
+        await settle()
+        expect(DBState.db.pluginSlowNotice).toBe(false)
+    })
+
+    test('reproducer: a stored true shows checked', async () => {
+        installDb([])
+        DBState.db.pluginSlowNotice = true
+        const { target } = render()
+        await settle()
+
+        expect(slowSwitch(target)!.checked).toBe(true)
+    })
+})

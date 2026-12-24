@@ -5,7 +5,7 @@
  * opens: the leave-out summary gains an `irisHistory` entry while any bucket holds a line the user wrote or any
  * unreadable copy exists, the per-kind path asks `backupIrisHistoryConfirm`, and declining writes nothing. The
  * fork-only `irisEnabled` setting is left out silently and the page keeps its value; the fork-only `rapidCbsEngine`
- * switch is treated the same way.
+ * switch is treated the same way, and so is the `pluginSlowNotice` switch.
  *
  * `SaveLocalBackup` runs for real on an Android page over the file-system and command stand-ins
  * `exportChroMemory.svelte.test.ts` uses. The Iris store is an in-memory stand-in for localforage; a mocked
@@ -327,6 +327,7 @@ interface PageFields {
     rapidCbsEngine?: boolean
     useExperimental?: boolean
     useLegacyCBS?: boolean
+    pluginSlowNotice?: boolean
     assistantPersona?: 'iris' | 'plain'
     irisHistoryImports?: Record<string, { at: number }>
 }
@@ -519,6 +520,21 @@ describe('the RapidCBS switch over a .bin export', () => {
         const written = await decodedDatabase()
         expect(Object.hasOwn(written, 'rapidCbsEngine')).toBe(false)
         expect((db as unknown as PageFields).rapidCbsEngine).toBe(true)
+    }, 120_000)
+})
+
+describe('the slow-plugin warning switch over a .bin export', () => {
+    test('reproducer: the key is absent from the written database, nothing is named or asked, and the page keeps true', async () => {
+        const db = page({ pluginSlowNotice: true })
+        let summary: readonly BinLeaveOutEntry[] = []
+        const outcome = await run({ askLeaveOut: async (given) => { summary = given; return true } })
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(summary).toEqual([])
+        expect(alertConfirmMock.mock.calls.map((call) => String(call[0])).filter((text) => /slow/i.test(text))).toEqual([])
+        const written = await decodedDatabase()
+        expect(Object.hasOwn(written, 'pluginSlowNotice')).toBe(false)
+        expect((db as unknown as PageFields).pluginSlowNotice).toBe(true)
     }, 120_000)
 })
 

@@ -2,7 +2,8 @@
 
 /**
  * The RapidCBS switch of a loaded database. A tree without `rapidCbsEngine` loads without the key, so no profile that
- * never touched the row gains a stored value; a stored false or true is kept as saved.
+ * never touched the row gains a stored value; a stored false or true is kept as saved. The `pluginSlowNotice` switch
+ * follows the same rule.
  *
  * This drives the REAL `setDatabase`/`getDatabase` with the module mocks of `databaseEmotionMethodDefault.test.ts`.
  */
@@ -106,14 +107,14 @@ function loadWith(tree: Record<string, unknown>): Record<string, unknown> {
     return getDatabase() as unknown as Record<string, unknown>
 }
 
-describe('setDatabase RapidCBS switch default', () => {
-    // reproducer: red against a load default that writes the key
+describe.each(['rapidCbsEngine', 'pluginSlowNotice'])('setDatabase %s switch default', (key) => {
+    // A load writes no default for the key: an absent switch stays absent.
     test.each([{}, { useExperimental: true }, { useExperimental: false }])('a tree without the key loads without it: %j', (tree) => {
-        expect(Object.hasOwn(loadWith(tree), 'rapidCbsEngine')).toBe(false)
+        expect(Object.hasOwn(loadWith(tree), key)).toBe(false)
     })
 
     // compatibility guard: passes before and after
     test.each([false, true])('a stored %s is kept as saved', (value) => {
-        expect(loadWith({ rapidCbsEngine: value }).rapidCbsEngine).toBe(value)
+        expect(loadWith({ [key]: value })[key]).toBe(value)
     })
 })

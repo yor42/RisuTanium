@@ -1,6 +1,6 @@
 /**
- * A settings-only `.rtb` never carries the fork-only RapidCBS switch: it is a device preference, so restoring settings
- * on another device must not turn the engine on there. The allowlist does not name the key, the records built over a
+ * A settings-only `.rtb` never carries the fork-only RapidCBS or slow-plugin warning switch: both are device
+ * preferences, so restoring settings on another device must not turn them on there. The allowlist does not name the key, the records built over a
  * database holding it carry neither key nor value, and a file that carries it sets nothing.
  */
 import { describe, expect, test, vi } from 'vitest'
@@ -22,29 +22,29 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
     readImage: vi.fn(),
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
-describe('a settings-only .rtb and the RapidCBS switch', () => {
+describe.each(['rapidCbsEngine', 'pluginSlowNotice'])('a settings-only .rtb and the %s switch', (key) => {
     test('the allowlist does not name the key', () => {
-        expect((SETTINGS_FIELDS as readonly string[]).includes('rapidCbsEngine')).toBe(false)
+        expect((SETTINGS_FIELDS as readonly string[]).includes(key)).toBe(false)
     })
 
     test('records built over a database holding the switch carry neither key nor value, and the key is never read', () => {
         const db = realisticDb()
-        Object.assign(db, { rapidCbsEngine: true, useExperimental: true })
+        Object.assign(db, { [key]: true, useExperimental: true })
         const reads: string[] = []
         const { records } = buildSettingsRecords(sourceOf(db as Database, reads))
 
         expect(records.length).toBeGreaterThan(0)
-        expect(records.map((record) => record.key)).not.toContain('rapidCbsEngine')
-        expect(JSON.stringify(records)).not.toContain('rapidCbsEngine')
-        expect(reads).not.toContain('rapidCbsEngine')
+        expect(records.map((record) => record.key)).not.toContain(key)
+        expect(JSON.stringify(records)).not.toContain(key)
+        expect(reads).not.toContain(key)
     })
 
     test('a file carrying the key sets nothing and counts it as dropped', () => {
-        const read = readSettingsPayload(inputOf([{ key: 'rapidCbsEngine', value: true }]))
+        const read = readSettingsPayload(inputOf([{ key, value: true }]))
         if ('refused' in read) {
             throw new Error(read.refused)
         }
-        expect(Object.hasOwn(read.fields, 'rapidCbsEngine')).toBe(false)
+        expect(Object.hasOwn(read.fields, key)).toBe(false)
         expect(read.dropped).toBe(1)
     })
 })

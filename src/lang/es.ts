@@ -2328,6 +2328,7 @@ export const languageSpanish = {
         "numberInvalid": "Introduce un número.",
         "starterFailed": "No se pudo descargar la plantilla inicial.",
         "slowWarning": "El plugin \"{name}\" va lento o no responde, y la app puede ir con retrasos. Puedes desactivarlo en Plugins.",
+        "slowNotice": "Avisar cuando un plugin vaya lento",
         "bootLoadAskOne": "La app se cerró mientras se cargaba el plugin \"{name}\". ¿Desactivarlo?",
         "bootLoadAskMany": "La app se cerró mientras se cargaban estos plugins: {names}. ¿Desactivarlos?",
         "bootLoadTurnOff": "Desactivar",

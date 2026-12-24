@@ -33,8 +33,16 @@ export interface HeartbeatOptions {
     onEvent: (event: HeartbeatEvent) => void;
     /** True while the page is hidden: timers are throttled then, so nothing is measured. */
     isHidden?: () => boolean;
-    /** Called when the page came back from the background, so the guest can drop its own stall measure of the pause. */
+    /**
+     * Called when the page came back from the background, and on the first tick after `isOn` turns true again, so the
+     * guest can drop its own stall measure of the pause or of the time it was off.
+     */
     onResume?: () => void;
+    /**
+     * Read on every tick and pong; while false no ping is sent and nothing is reported (a return from the background
+     * still calls `onResume`). Absent means always on.
+     */
+    isOn?: () => boolean;
     now?: () => number;
     intervalMs?: number;
     slowMs?: number;
@@ -75,6 +83,17 @@ export function createHeartbeat(options: HeartbeatOptions): Heartbeat {
     let nextPingAt = 0;
     let sawHidden = false;
     let lastTickAt = now();
+    let wasOff = false;
+
+    const isOff = () => options.isOn?.() === false;
+
+    // The outstanding ping must not survive an off period: its pong is dropped, so it could never be answered and
+    // would block every later ping.
+    const dropWhileOff = () => {
+        outstanding = null;
+        slow = false;
+        wasOff = true;
+    };
 
     const discardPaused = () => {
         sawHidden = true;
@@ -88,6 +107,15 @@ export function createHeartbeat(options: HeartbeatOptions): Heartbeat {
         if (gap >= HEARTBEAT_SUSPEND_GAP_MS) discardPaused();
         const hidden = options.isHidden?.() ?? false;
         if (hidden) sawHidden = true;
+        if (isOff()) {
+            dropWhileOff();
+            return;
+        }
+        if (wasOff) {
+            wasOff = false;
+            // The guest's stall measure spans the off period; it is cleared before the next ping is posted.
+            options.onResume?.();
+        }
         if (outstanding) {
             if (hidden) outstanding.hidden = true;
             if (!outstanding.hidden && !slow && now() - outstanding.sentAt >= slowMs) {
@@ -116,6 +144,10 @@ export function createHeartbeat(options: HeartbeatOptions): Heartbeat {
         },
         pong(value, stallMs) {
             if (!outstanding || value !== outstanding.seq) return;
+            if (isOff()) {
+                dropWhileOff();
+                return;
+            }
             const hidden = outstanding.hidden || (options.isHidden?.() ?? false);
             // A guest timer that ran late while the page was hidden says nothing about the plugin.
             const lateMs = typeof stallMs === 'number' && Number.isFinite(stallMs) && !sawHidden ? stallMs : 0;

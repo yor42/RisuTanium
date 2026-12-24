@@ -2476,6 +2476,7 @@ export const languageEnglish = {
         numberInvalid: "Enter a number.",
         starterFailed: "Couldn't download the starter template.",
         slowWarning: "The plugin \"{name}\" is slow or not responding, and the app may lag. You can switch it off under Plugins.",
+        slowNotice: "Warn when a plugin is slow",
         bootLoadAskOne: "The app closed while the plugin \"{name}\" was loading. Turn it off?",
         bootLoadAskMany: "The app closed while these plugins were loading: {names}. Turn them off?",
         bootLoadTurnOff: "Turn off",

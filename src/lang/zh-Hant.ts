@@ -2370,6 +2370,7 @@ export const languageChineseTraditional = {
         "numberInvalid": "請輸入數字。",
         "starterFailed": "無法下載入門範本。",
         "slowWarning": "外掛「{name}」執行緩慢或沒有回應，應用程式可能會卡頓。你可以在「外掛」中將其關閉。",
+        "slowNotice": "外掛執行緩慢時發出警告",
         "bootLoadAskOne": "應用程式在載入外掛「{name}」時關閉了。要將其關閉嗎？",
         "bootLoadAskMany": "應用程式在載入以下外掛時關閉了：{names}。要將它們關閉嗎？",
         "bootLoadTurnOff": "關閉",
