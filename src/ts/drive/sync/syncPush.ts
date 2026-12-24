@@ -14,6 +14,7 @@ import { inlayOid, inlayPlainOf, KIND_INLAY } from './inlayPlain'
 import { localState, baseState as baseStateOf, type CarriedState, type PermanentOmissions } from './localState'
 import { id32FromText, id32ToText, oidOf } from './objectIds'
 import { KIND_LEAF, KIND_PARENT, PortableError, buildPortable, type PortableResult } from './portable'
+import { pageHoldsLandedPull } from './pullCommit'
 import {
     buildMax, buildOmitted, classifyRoot, encodeRoot, KIND_OMITTED_LIST, LINEAGE_CAP, SUPERSEDES_CAP,
     type OmittedItem, type RootBody, type RootDevice,
@@ -49,10 +50,12 @@ import { readView, type SyncView, type ViewRoot } from './syncView'
 export type PushStopCode =
     | 'busy' | 'session-gone' | 'order' | 'folder-changed' | 'newer' | 'not-fast-forward' | 'needs-choice' | 'store-damaged'
     | 'unstable' | 'moved' | 'base-damaged' | 'verify-failed' | 'pull-pending' | 'io' | 'internal'
+    /** This page holds a landed pull: it must reload before another push or pull (D:373). */
+    | 'restart'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PushStopCode>([
     'busy', 'session-gone', 'order', 'folder-changed', 'newer', 'not-fast-forward', 'needs-choice', 'store-damaged', 'unstable',
-    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal',
+    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart',
 ])
 
 /** Why a push stopped: a code, and for the asks and the divergence the case that decides what the person is asked. */
@@ -274,6 +277,10 @@ export async function recoverPending(context: RecoveryContext): Promise<Recovery
 
 /** The whole push: busy entry, flush, key session, then `pushInSession`. Every stop is a value; a crash propagates. */
 export async function pushSnapshot(input: PushInput): Promise<PushResult> {
+    // A page that holds a landed pull stops before it waits for the busy entry or flushes anything.
+    if (pageHoldsLandedPull()) {
+        return stopped('restart')
+    }
     return await withBusy('sync', async () => {
         await input.deps.flush()
         try {

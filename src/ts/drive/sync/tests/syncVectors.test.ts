@@ -24,8 +24,8 @@ import { encodeSyncTable } from '../syncTable'
 import { buildSlotWith, classifySlot, deriveSyncKeys, mayDelete, wipeSyncKeys, type ParsedSlot, type Rng } from '../syncKeys'
 import { baseReadOf, pullBeginRefusal, type BaseRead } from '../baseRecord'
 import {
-    decodeBaseRead, decodeFlush, decodeHeads, decodeLocates, decodeProbe, decodeStageRead, decodeStaged, encodeOids, encodeProbeKeys, encodePullBegin, encodePullReplacing,
-    encodeSnapOids, encodeStageRead, KEY_CAP, probeBatches, probeKeyViolation, PROBE_BODY_CAP, PROBE_MAX_KEYS, pullFreeOf, PULL_OID_BATCH, type PullBeginBody, type PullReplacing,
+    decodeBaseRead, decodeFlush, decodeHeads, decodeLocates, decodeProbe, decodeStageLen, decodeStageRead, decodeStaged, encodeOids, encodeProbeKeys, encodePullBegin, encodePullReplacing,
+    encodeSnapOids, encodeStageRead, KEY_CAP, STAGE_LEN_CHUNK, probeBatches, probeKeyViolation, PROBE_BODY_CAP, PROBE_MAX_KEYS, pullFreeOf, PULL_OID_BATCH, type PullBeginBody, type PullReplacing,
 } from '../syncNative'
 import parityTable from 'src/ts/storage/tests/assetKeyParity.json'
 import { FakeSyncNative, flushPlanOf, FolderModel, type FakePending, type FakeRecord, type FakeReplacing } from './syncNativeFake'
@@ -369,7 +369,7 @@ function buildS4aSection(): Obj {
             locate: [hex(encodeOids(labelOids('locate', 3))), hex(encodeOids(labelOids('locate wide', 40)))],
             leafHead: [hex(encodeOids(labelOids('head', 2)))],
             stageObjects: [hex(encodeSnapOids(S4A_SNAP, labelOids('stage', 3)))],
-            stageRead: [hex(encodeStageRead(S4A_SNAP, labelOid('read'), 0)), hex(encodeStageRead(S4A_SNAP, labelOid('read'), 0x01020304))],
+            stageRead: [hex(encodeStageRead(S4A_SNAP, labelOid('read'), 0)), hex(encodeStageRead(S4A_SNAP, labelOid('read'), 0x01020304)), hex(encodeStageRead(S4A_SNAP, labelOid('read'), STAGE_LEN_CHUNK))],
             addReplacing: entries.map(entry => hex(encodePullReplacing(entry))),
             pullBegin: [hex(encodePullBegin(begin))],
             probe: [{ keys: probeKeys, body: hex(encodeProbeKeys(probeKeys)) }],
@@ -1042,6 +1042,40 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
         expect(decoded.map(entry => entry.status)).toEqual(['ok', 'damaged', 'damaged', 'missing'])
         const first = decoded[0]
         expect(first.status === 'ok' ? first.plain.length : 0).toBe(64)
+    })
+
+    test('stageLen: the request is the page\'s bytes with the length chunk, the replies decode to the length and the statuses Rust gave', async () => {
+        const lengths = family('stageLen')
+        // The fake answers what Rust answered: the staged object's length, and missing for an object that is not staged.
+        const stagedOid = fromHex(str(lengths[0].request)).slice(26, 58)
+        const fake = new FakeSyncNative('f'.repeat(26))
+        const token = await opened(fake)
+        const snapId = new TextDecoder().decode(fromHex(str(lengths[0].request)).subarray(0, 26))
+        fake.plantObject(stagedOid, 3, new Uint8Array(300))
+        expect(await fake.stageLen(token, snapId, stagedOid)).toEqual({ status: 'missing' })
+        await fake.stageObjects(token, snapId, [stagedOid])
+        expect(await fake.stageLen(token, snapId, stagedOid)).toEqual(decodeStageLen(fromHex(str(lengths[0].reply))))
+        expect(await fake.stageLen(token, snapId, new Uint8Array(32).fill(7))).toEqual(decodeStageLen(fromHex(str(lengths[1].reply))))
+        expect(lengths.map(item => item.name)).toEqual(['length of a staged object', 'length of a removed stage file'])
+        for (const item of lengths) {
+            const request = fromHex(str(item.request))
+            expect(new DataView(request.buffer, request.byteOffset + 58, 4).getUint32(0, true)).toBe(STAGE_LEN_CHUNK)
+            expect(hex(encodeStageRead(new TextDecoder().decode(request.subarray(0, 26)), request.slice(26, 58), STAGE_LEN_CHUNK))).toBe(str(item.request))
+        }
+        expect(lengths.map(item => decodeStageLen(fromHex(str(item.reply))))).toEqual([{ status: 'ok', plainLen: 300 }, { status: 'missing' }])
+        const bodies = asArr(asObj(asObj(asObj(readVectors().ts).s4a).bodies).stageRead)
+        expect(new DataView(fromHex(str(bodies[2])).buffer).getUint32(58, true)).toBe(STAGE_LEN_CHUNK)
+    })
+
+    test('decodeStageLen: damaged is its own status; an empty, short, long or unknown reply is internal', () => {
+        expect(decodeStageLen(Uint8Array.of(2))).toEqual({ status: 'damaged' })
+        expect(decodeStageLen(Uint8Array.of(1))).toEqual({ status: 'missing' })
+        expect(() => decodeStageLen(new Uint8Array(0))).toThrow()
+        expect(() => decodeStageLen(Uint8Array.of(0, 1, 0, 0, 0, 0, 0, 0))).toThrow()
+        expect(() => decodeStageLen(Uint8Array.of(0, 1, 0, 0, 0, 0, 0, 0, 0, 0))).toThrow()
+        expect(() => decodeStageLen(Uint8Array.of(1, 0))).toThrow()
+        expect(() => decodeStageLen(Uint8Array.of(3))).toThrow()
+        expect(() => decodeStageLen(Uint8Array.of(0, 255, 255, 255, 255, 255, 255, 255, 255))).toThrow()
     })
 
     test('probe: the request is the page\'s encoding and the reply decodes per key: folder, folder, file, absent, cannot-hold', () => {

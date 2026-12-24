@@ -367,9 +367,14 @@ export function oneClassEach(targets: readonly { readonly ref: string }[], class
 
 export interface OmittedPre {
     readonly omitted: readonly PullOmitted[]
+    /** The size this PC held an omitted asset or inlay at when the pull decided, by `omittedSizeKey`; absent for a ref with no oid. */
+    readonly sizes: ReadonlyMap<string, number>
     /** Omitted side refs outside the synced list: not recorded, counted. */
     readonly ignored: number
 }
+
+/** The key of `OmittedPre.sizes` for an omitted asset or inlay ref. */
+export const omittedSizeKey = (kind: PullRefKind, ref: string): string => `${kind}\n${ref}`
 
 /**
  * `pre.omitted`: this PC's value for every asset, inlay and side ref the target left out, from the full local listings, not
@@ -391,6 +396,7 @@ export async function preOmittedOf(
     const synced: ReadonlySet<string> = new Set(SYNCED_SIDE_IDS)
     const seen = new Set<string>()
     const out: PullOmitted[] = []
+    const held = new Map<string, number>()
     let ignored = 0
     const sideValue = (id: string): string | null => {
         const value = input.sides[id]
@@ -405,9 +411,15 @@ export async function preOmittedOf(
             const size = sizes.get(item.ref)
             const local = size === undefined ? null : await localOidOf(run, { kind: 'asset', key: item.ref, size })
             out.push({ kind: 'asset', ref: item.ref, oid: local?.status === 'ok' ? id32ToText(local.oid) : null })
+            if (local?.status === 'ok') {
+                held.set(omittedSizeKey('asset', item.ref), local.size)
+            }
         } else if (item.kind === 'inlay') {
             const local = input.inlayIds.has(item.ref) ? await localOidOf(run, { kind: 'inlay', id: item.ref }) : null
             out.push({ kind: 'inlay', ref: item.ref, oid: local?.status === 'ok' ? id32ToText(local.oid) : null })
+            if (local?.status === 'ok') {
+                held.set(omittedSizeKey('inlay', item.ref), local.size)
+            }
         } else if (!synced.has(item.ref)) {
             ignored++
         } else {
@@ -419,5 +431,5 @@ export async function preOmittedOf(
             out.push({ kind: 'side', ref: id, oid: sideValue(id) })
         }
     }
-    return { omitted: out, ignored }
+    return { omitted: out, sizes: held, ignored }
 }

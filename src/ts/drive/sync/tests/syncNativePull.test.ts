@@ -268,6 +268,19 @@ describe('S4a-REPLY (wrapper half): stage_read checks its chunk against the obje
         expect(await rejected(() => tauriSyncSessionNative.stageRead(TOKEN, SNAP, oid(1), 0, 10))).toBe('internal')
     })
 
+    test('stageLen asks stage_read for the length chunk and decodes the length, missing and damaged', async () => {
+        answer = () => Uint8Array.of(0, 44, 1, 0, 0, 0, 0, 0, 0)
+        expect(await tauriSyncSessionNative.stageLen(TOKEN, SNAP, oid(1))).toEqual({ status: 'ok', plainLen: 300 })
+        expect(calls[0].name).toBe('sync_folder_stage_read')
+        expect(calls[0].body).toEqual(encodeStageRead(SNAP, oid(1), 0xffffffff))
+        answer = () => Uint8Array.of(1)
+        expect(await tauriSyncSessionNative.stageLen(TOKEN, SNAP, oid(1))).toEqual({ status: 'missing' })
+        answer = () => Uint8Array.of(2)
+        expect(await tauriSyncSessionNative.stageLen(TOKEN, SNAP, oid(1))).toEqual({ status: 'damaged' })
+        answer = () => Uint8Array.of(0, 1)
+        expect(await rejected(() => tauriSyncSessionNative.stageLen(TOKEN, SNAP, oid(1)))).toBe('internal')
+    })
+
     test('T3: a missing or damaged status carries nothing after it, and no other status is an answer (guard; mutant MA21-g)', () => {
         const codeOf = (bytes: Uint8Array): string => {
             try {

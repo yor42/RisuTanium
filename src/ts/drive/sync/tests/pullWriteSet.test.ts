@@ -14,7 +14,7 @@ import { VECTORS_KEY_PREFIX } from '../../rtb/sideStoreConfig'
 import type { Kdf } from '../../rtb/sealed/kdf'
 import { readBase } from '../baseRecord'
 import type { PullRefKind } from '../syncNative'
-import { pullRun, type PullDeps, type PullPrepared, type PullStore } from '../syncPull'
+import { pullPrepareRun, type PullPrepareDeps, type PullPrepared, type PullStore } from '../syncPull'
 import { pullWriteSet, type WriteSetItem } from '../pullWriteSet'
 import {
     addInlay, bytesOfText, LITERAL_BYTES, LITERAL_KEY, NAMED_BYTES, NAMED_KEY, plainWorld, profileWith, publishedOf, pushWorld, PUSH_PASSWORD,
@@ -168,7 +168,7 @@ async function pulled(events: Events): Promise<{ prepared: PullPrepared, native:
     // This PC holds the literal key with other bytes: that item is replacing, the hash-named asset and the inlay are additive.
     native.assets.set(LITERAL_KEY, bytesOfText('another literal'))
     native.folders.write(LITERAL_KEY)
-    const deps: PullDeps = {
+    const deps: PullPrepareDeps = {
         ...a.deps,
         store: recordingStore(a, events),
         legacyInlayIds: async () => new Set<string>(),
@@ -176,7 +176,7 @@ async function pulled(events: Events): Promise<{ prepared: PullPrepared, native:
         noteAndSettle: async () => undefined,
         onLowSpace: async () => 'continue',
     }
-    const result = await pullRun({ slots: native, session: native, password: PUSH_PASSWORD, deps, snapId: pushed.snapId, slotOptions: { kdf: cheapKdf } })
+    const result = await pullPrepareRun({ slots: native, session: native, password: PUSH_PASSWORD, deps, snapId: pushed.snapId, slotOptions: { kdf: cheapKdf } })
     if (result.kind !== 'prepared') {
         throw new Error(`Expected a prepared pull, got ${result.kind}`)
     }

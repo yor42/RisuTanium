@@ -6,6 +6,9 @@
  * object sealed under its own oid; the folder is the recording fake. Synthetic data only. Labels: "guard" has no pre-fix
  * base and is falsified by the scratch mutant named beside it.
  */
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { encodeUnit, UNIT_TYPE } from 'src/ts/storage/store2/format'
 import { FRAME_CODEC, FRAME_FMT } from 'src/ts/storage/store2/format/versions'
@@ -215,5 +218,35 @@ describe('the leaf arms of S4-TOONEW and S4a-FRAME (T7, T8; guard; mutants MA33,
             .toMatchObject({ code: 'damaged', detail: 'invalid' })
         // The payload length and checksum are read by B2, not here: a head over a cut-off payload still passes.
         expect(frameStop(head(OK), 'x', { head: true })).toBeNull()
+    })
+})
+
+describe('S4b-DEVENTRY: the sandbox entry of the PC rows is reachable only by a dynamic import in a development build (guard; mutants: a static import, a static platform import, no gate)', () => {
+    const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
+    const ENTRY = join(SRC, 'ts', 'drive', 'sync', 'devSyncSandbox.ts')
+
+    function sourcesUnder(dir: string): string[] {
+        return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+            const path = join(dir, entry.name)
+            if (entry.isDirectory()) {
+                return entry.name === 'node_modules' ? [] : sourcesUnder(path)
+            }
+            return /\.(ts|svelte)$/.test(entry.name) ? [path] : []
+        })
+    }
+
+    test('no other source names it except through `import(`', () => {
+        const mentions = sourcesUnder(SRC)
+            .filter(path => path !== ENTRY && !/\.test\.(ts|svelte\.ts)$/.test(path))
+            .flatMap(path => readFileSync(path, 'utf8').split(/\r?\n/).filter(line => line.includes('devSyncSandbox')).map(line => `${path}: ${line.trim()}`))
+        expect(mentions.filter(line => !/\bimport\(/.test(line))).toEqual([])
+    })
+
+    test('it imports no page module statically (platform, hold, stores), and only installs under a development build on the desktop app', () => {
+        const source = readFileSync(ENTRY, 'utf8')
+        const staticImports = source.split(/\r?\n/).filter(line => /^import\b/.test(line))
+        expect(staticImports.filter(line => /platform'|rtbRestoreHold|appStore|bootActive|storeRestore|globalApi/.test(line))).toEqual([])
+        expect(source).toContain('if (!import.meta.env.DEV) {')
+        expect(source).toContain('if (!isTauri) {')
     })
 })

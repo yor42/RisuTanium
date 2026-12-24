@@ -789,7 +789,7 @@ fn read_replies() -> (Value, Value) {
 }
 
 /// `stage_objects` and `stage_read` replies over a real session and folder.
-fn stage_replies() -> (Value, Value) {
+fn stage_replies() -> (Value, Value, Value) {
     let rig = Rig::new();
     let pack = id('a');
     let (a, b) = (plain_of(300, 1), plain_of(70, 2));
@@ -806,6 +806,7 @@ fn stage_replies() -> (Value, Value) {
         "statuses": statuses(&reply).iter().map(|(status, oid)| json!({ "status": status, "oid": hex(oid) })).collect::<Vec<_>>(),
     });
     let ok = run_stage_read(&mut lease, &read_body('t', &oids[0], 0)).expect("a chunk");
+    let len_ok = run_stage_read(&mut lease, &read_body('t', &oids[0], super::pull::STAGE_LEN_CHUNK)).expect("a length");
     let past = run_stage_read(&mut lease, &read_body('t', &oids[0], 5)).expect("a chunk past the last");
     let file = rig.local.join("sync-stage").join(id('f').as_str()).join(id('t').as_str()).join(format!("{}.rss", oids[0].to_text()));
     let good = std::fs::read(&file).unwrap();
@@ -815,6 +816,7 @@ fn stage_replies() -> (Value, Value) {
     let damaged = run_stage_read(&mut lease, &read_body('t', &oids[0], 1)).expect("a flipped chunk");
     std::fs::remove_file(&file).unwrap();
     let missing = run_stage_read(&mut lease, &read_body('t', &oids[0], 0)).expect("a removed file");
+    let len_missing = run_stage_read(&mut lease, &read_body('t', &oids[0], super::pull::STAGE_LEN_CHUNK)).expect("a length of a removed file");
     let read_case = |name: &str, chunk: u32, reply: &[u8]| {
         json!({ "name": name, "request": hex(&read_body('t', &oids[0], chunk)), "reply": hex(reply) })
     };
@@ -824,9 +826,13 @@ fn stage_replies() -> (Value, Value) {
         read_case("a flipped byte in chunk 1", 1, &damaged),
         read_case("a removed stage file", 0, &missing),
     ]);
+    let lengths = json!([
+        read_case("length of a staged object", super::pull::STAGE_LEN_CHUNK, &len_ok),
+        read_case("length of a removed stage file", super::pull::STAGE_LEN_CHUNK, &len_missing),
+    ]);
     assert_eq!(ok[1..], a[..64]);
     drop(lease);
-    (json!([stage_case]), reads)
+    (json!([stage_case]), reads, lengths)
 }
 
 fn probe_replies() -> Value {
@@ -932,7 +938,7 @@ fn s4a_section() -> &'static Value {
     static SECTION: OnceLock<Value> = OnceLock::new();
     SECTION.get_or_init(|| {
         let (locate_replies, leaf_head_replies) = read_replies();
-        let (stage_objects_replies, stage_read_replies) = stage_replies();
+        let (stage_objects_replies, stage_read_replies, stage_len_replies) = stage_replies();
         sorted(&json!({
             "limits": {
                 "maxRequestOids": MAX_REQUEST_OIDS,
@@ -948,6 +954,7 @@ fn s4a_section() -> &'static Value {
                 "leafHead": leaf_head_replies,
                 "stageObjects": stage_objects_replies,
                 "stageRead": stage_read_replies,
+                "stageLen": stage_len_replies,
                 "probe": probe_replies(),
                 "free": free_replies(),
             },

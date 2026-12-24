@@ -37,7 +37,7 @@ use super::push::{asset_path, AssetEnv, KEY_CAP};
 use super::session::{usable_base, Lease, SessionCode, SessionState};
 use super::sink::{Id26, ObjName, SinkCode, SyncSink};
 use super::sink_desktop::free_bytes_of;
-use super::stage::{cleanup_stages, ensure_stage_dir, remove_stage, snap_stage_dir, stage_envelope, stage_object, stage_read_chunk, StageErr, StageReadErr};
+use super::stage::{cleanup_stages, ensure_stage_dir, remove_stage, snap_stage_dir, stage_envelope, stage_object, stage_plain_len, stage_read_chunk, StageErr, StageReadErr};
 use super::view::{
     now_ms, plan_ranges, read_at, read_order, token_of, tried_order, BadSet, Span, ViewData, MAX_REQUEST_OIDS, RANGE_MAX, STATUS_DAMAGED,
     STATUS_MISSING, STATUS_OK,
@@ -458,11 +458,18 @@ pub(crate) fn run_stage_objects<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body
     }
 }
 
+/// The chunk number of a `stage_read` that asks for the object's plaintext length.
+pub(crate) const STAGE_LEN_CHUNK: u32 = u32::MAX;
+
 /// `stage_read`: the body is the snapId (26 ASCII bytes), the oid (32 bytes) and the chunk
 /// number (`u32le`); the reply is `status u8` and, for status 0, the chunk's plaintext. Status
 /// 1 is a stage file that is absent or has no v1 header, status 2 a chunk that does not open,
 /// a file that ends inside it or a chunk past the last. Any other read failure is `io`.
 /// Nothing is recorded in `bad`: a stage file is no folder location.
+///
+/// The chunk number `STAGE_LEN_CHUNK` is the length request: status 0 and the object's plaintext
+/// length (`u64le`) from the stage header, status 1 as above. It is no chunk index: that chunk
+/// is past the last of every object.
 pub(crate) fn run_stage_read(lease: &mut Lease<'_>, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
     lease.checkpoint()?;
     let (snap, rest) = snap_of(body)?;
@@ -474,6 +481,18 @@ pub(crate) fn run_stage_read(lease: &mut Lease<'_>, body: &[u8]) -> Result<Vec<u
     let chunk = u32::from_le_bytes(rest[ID32_LEN..].try_into().map_err(|_| SessionCode::BadRequest)?);
     let session = lease.session();
     let dir = snap_stage_dir(session.store().dir(), session.folder_id(), &snap);
+    if chunk == STAGE_LEN_CHUNK {
+        return match stage_plain_len(&dir, &Id32(oid)) {
+            Ok(len) => {
+                let mut out = vec![STATUS_OK];
+                out.extend_from_slice(&len.to_le_bytes());
+                Ok(out)
+            }
+            Err(StageReadErr::Missing) => Ok(vec![STATUS_MISSING]),
+            Err(StageReadErr::Damaged) => Ok(vec![STATUS_DAMAGED]),
+            Err(StageReadErr::Io) => Err(SessionCode::Io),
+        };
+    }
     let keys = session.obj_keys()?;
     match stage_read_chunk(&keys, &dir, &Id32(oid), u64::from(chunk)) {
         Ok(plain) => {

@@ -755,6 +755,39 @@ fn s4a_stage_read_answers_missing_and_damaged_without_touching_bad() {
     assert_eq!(run_stage_read(&mut lease, &read_body('t', &oids[0], 0)[..60]), Err(SessionCode::BadRequest));
 }
 
+/// The length request of `stage_read` (chunk `u32::MAX`) answers the staged object's plaintext
+/// length from the stage file alone, so recovery needs no folder index.
+#[test]
+fn s4b_stage_read_length_request_answers_the_plain_length_from_the_stage_file() {
+    let rig = Rig::new();
+    let pack = Id26::parse(&"a".repeat(26)).unwrap();
+    let oids = plant_pack(&rig, &pack, &[(3, plain_of(300, 1)), (4, plain_of(70, 2))]);
+    let mut lease = viewed(&rig);
+    run_stage_objects(&mut lease, &RealOps, &stage_body('t', &oids)).unwrap();
+    let length = |lease: &mut Lease<'_>, oid: &Id32| run_stage_read(lease, &read_body('t', oid, u32::MAX));
+    let mut want = vec![STATUS_OK];
+    want.extend_from_slice(&300u64.to_le_bytes());
+    assert_eq!(length(&mut lease, &oids[0]).unwrap(), want);
+    let mut want = vec![STATUS_OK];
+    want.extend_from_slice(&70u64.to_le_bytes());
+    assert_eq!(length(&mut lease, &oids[1]).unwrap(), want, "per object");
+    // A chunk past the last stays damaged: only the maximum index is the length request.
+    assert_eq!(run_stage_read(&mut lease, &read_body('t', &oids[0], u32::MAX - 1)).unwrap(), vec![STATUS_DAMAGED]);
+    // A flipped chunk does not hide the length; no file or no v1 header is missing.
+    let file = rig.local.join("sync-stage").join(id('f').as_str()).join(snap('t').as_str()).join(format!("{}.rss", oids[0].to_text()));
+    let good = fs::read(&file).unwrap();
+    let mut flipped = good.clone();
+    flipped[32 + 16 + 3] ^= 1;
+    fs::write(&file, &flipped).unwrap();
+    assert_eq!(length(&mut lease, &oids[0]).unwrap()[0], STATUS_OK);
+    let mut v2 = good.clone();
+    v2[4] = 2;
+    fs::write(&file, &v2).unwrap();
+    assert_eq!(length(&mut lease, &oids[0]).unwrap(), vec![STATUS_MISSING]);
+    fs::remove_file(&file).unwrap();
+    assert_eq!(length(&mut lease, &oids[0]).unwrap(), vec![STATUS_MISSING]);
+}
+
 /// The stage's directory chain is made, then flushed from the folder directory up, before the
 /// first object's temp is created; a refused flush stops nothing.
 #[test]
@@ -2033,6 +2066,10 @@ fn s4bd_flush_a_key_outside_the_four_prefixes_another_tree_or_a_non_addressable_
         "assets/ . /x",
         "inlays/m-1/../x",
         "inlays/b-1//x",
+        "assets\\a.png",
+        "assets/a\\b.png",
+        "inlays/m-1\\x",
+        "derived/chromemory-vectors/a\\b.bin",
     ];
     for key in refused {
         let ops = FlushOps::new(app.path());

@@ -256,6 +256,11 @@ export type StageReadReply =
     | { readonly status: 'ok', readonly plain: Uint8Array }
     | { readonly status: 'missing' | 'damaged' }
 
+/** The plaintext length of a staged object, as its stage file records it, or why there is none. */
+export type StageLenReply =
+    | { readonly status: 'ok', readonly plainLen: number }
+    | { readonly status: 'missing' | 'damaged' }
+
 /**
  * What an asset key holds in this PC's app data: nothing, a file, a folder, or `cannot-hold`: no entry can exist at the key's
  * path and none can be created there. That is a path the host cannot name (over its name or path limit, or on Windows a device
@@ -318,6 +323,8 @@ export interface SyncSessionNative {
     stageObjects(token: number, snapId: string, oids: readonly Uint8Array[]): Promise<StageReply[]>
     /** `plainLen` is the object's size: an ok chunk that is empty or longer is `internal`. */
     stageRead(token: number, snapId: string, oid: Uint8Array, chunk: number, plainLen: number): Promise<StageReadReply>
+    /** A staged object's plaintext length from its stage file alone: no folder index is asked, so a recovery needs none. */
+    stageLen(token: number, snapId: string, oid: Uint8Array): Promise<StageLenReply>
     /** The pending pull is durable when it answers; `packs` counts the packs a push pending handed on. */
     pullBegin(token: number, body: PullBeginBody): Promise<{ readonly packs: number }>
     pullAddReplacing(token: number, entry: PullReplacing): Promise<void>
@@ -528,6 +535,9 @@ export function encodeStageRead(snapId: string, oid: Uint8Array, chunk: number):
     return join([snapBytes(snapId), oidChecked(oid), index])
 }
 
+/** The chunk number of a `stage_read` that asks for the object's plaintext length instead of a chunk. */
+export const STAGE_LEN_CHUNK = 0xffffffff
+
 /** The JSON body of `pull_begin`: exactly the members Rust takes, nothing else. */
 export function encodePullBegin(body: PullBeginBody): Uint8Array {
     const { snapId, target, pre } = body
@@ -649,6 +659,21 @@ export function decodeStageRead(bytes: Uint8Array, plainLen: number): StageReadR
     if (bytes[0] === 0) {
         const plain = bytes.slice(1)
         return plain.length === 0 || plain.length > plainLen ? internal() : { status: 'ok', plain }
+    }
+    if (bytes.length !== 1 || (bytes[0] !== 1 && bytes[0] !== 2)) {
+        return internal()
+    }
+    return { status: bytes[0] === 1 ? 'missing' : 'damaged' }
+}
+
+/** `status u8` and, for ok, the plaintext length `u64le`; status 1 and 2 stand alone. */
+export function decodeStageLen(bytes: Uint8Array): StageLenReply {
+    if (bytes.length === 9 && bytes[0] === 0) {
+        try {
+            return { status: 'ok', plainLen: readU64(view(bytes), 1) }
+        } catch {
+            return internal()
+        }
     }
     if (bytes.length !== 1 || (bytes[0] !== 1 && bytes[0] !== 2)) {
         return internal()
@@ -801,6 +826,7 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     leafHead: (token, oids) => inOidBatches(oids, async batch => decodeHeads(await raw('sync_folder_leaf_head', token, encodeOids(batch)), batch)),
     stageObjects: (token, snapId, oids) => inOidBatches(oids, async batch => decodeStaged(await raw('sync_folder_stage_objects', token, encodeSnapOids(snapId, batch)), batch)),
     stageRead: async (token, snapId, oid, chunk, plainLen) => decodeStageRead(await raw('sync_folder_stage_read', token, encodeStageRead(snapId, oid, chunk)), plainLen),
+    stageLen: async (token, snapId, oid) => decodeStageLen(await raw('sync_folder_stage_read', token, encodeStageRead(snapId, oid, STAGE_LEN_CHUNK))),
     pullBegin: async (token, body) => {
         const reply = await command(() => invoke<unknown>('sync_folder_pull_begin', encodePullBegin(body), { headers: { [TOKEN_HEADER]: String(token) } }))
         const packs = reply !== null && typeof reply === 'object' ? (reply as { packs?: unknown }).packs : undefined
