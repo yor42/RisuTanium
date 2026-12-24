@@ -209,7 +209,7 @@ export function isMarked(raw: unknown): boolean {
 export const BY_YOU_REASON = 'by-you'
 
 /** The skipped reasons an ordinary send can honour, so Run now is offered for them; every other skipped reason is not offered. */
-export const RUN_NOW_SKIP_REASONS: readonly string[] = ['paused', 'needs-confirmation', 'preset', 'cap-runs', 'cap-tokens', 'prompt-too-long']
+export const RUN_NOW_SKIP_REASONS: readonly string[] = ['paused', 'needs-confirmation', 'preset', 'cap-runs', 'cap-tokens', 'prompt-too-long', 'runner-plugin-model']
 
 /** Whether an entry is a slot the person ran by hand. */
 export function isDoneByYou(entry: ScheduleRunEntry | null): boolean {

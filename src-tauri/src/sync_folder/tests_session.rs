@@ -390,6 +390,28 @@ fn a_dirty_base_record_is_written_once_at_close() {
 }
 
 #[test]
+fn s4bd_flushowed_a_close_that_writes_dirty_view_state_keeps_the_member() {
+    let rig = Rig::new();
+    let store = rig.base_store();
+    let mut owing = BaseFile::fresh(&folder());
+    owing.flush_owed = Some(true);
+    store.write(&RealOps, &owing).unwrap();
+    let reply = rig.open().unwrap();
+    {
+        let mut lease = rig.sessions.lease(reply.token).unwrap();
+        assert!(lease.session_mut().edit_base(&RealOps, |file| drop(file.seen.insert("r".into(), json!({"n": 1})))));
+    }
+    rig.sessions.close(&RealOps, reply.token).unwrap();
+    match store.read(&RealOps) {
+        BaseState::Ok(file) => {
+            assert_eq!(file.seen.get("r"), Some(&json!({"n": 1})), "the close wrote the dirty record");
+            assert_eq!(file.flush_owed, Some(true), "and carried what the dropped pull owes");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn a_newer_or_unparsable_base_record_is_never_edited_or_written_at_close() {
     for planted in [&br#"{"v":2,"x":1}"#[..], &b"{ torn"[..]] {
         let rig = Rig::new();

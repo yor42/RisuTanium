@@ -294,6 +294,20 @@ pub(crate) fn stage_read_chunk(keys: &ObjKeys, dir: &Path, oid: &Id32, index: u6
     Ok(plain.to_vec())
 }
 
+/// The plaintext length the stage header of the staged copy of `oid` in `dir` records. Only the
+/// header is read: a chunk that does not open leaves the length readable, and a read of that
+/// chunk answers damaged. `Missing` for no file or one without a v1 header.
+pub(crate) fn stage_plain_len(dir: &Path, oid: &Id32) -> Result<u64, StageReadErr> {
+    let mut file = File::open(stage_file_path(dir, oid)).map_err(|e| io_err(&e))?;
+    let mut head_bytes = [0u8; STAGE_HEADER_BYTES];
+    match file.read_exact(&mut head_bytes) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Err(StageReadErr::Missing),
+        Err(e) => return Err(io_err(&e)),
+    }
+    decode_stage_header(&head_bytes).map(|head| head.plain_len).ok_or(StageReadErr::Missing)
+}
+
 /// N9: deletes the stage directories of `folder` that no pull pending of the record names.
 /// It runs only over a missing or parsed v1 record: any other state deletes nothing. A stage
 /// root that cannot be listed, or a directory that fails to delete, is not counted and the

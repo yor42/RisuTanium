@@ -2,7 +2,9 @@ import {
     nativeSyncState, onNativeSyncState, registerPageInstance, schedIncarnation, setSchedProbeEventSink, type NativeSyncAnswer,
 } from 'src/ts/android/schedHost'
 import { createNativeClaimPort } from './nativeClaimPort'
-import { createStateFileClaimPort, type ScheduleClaimPort } from './scheduleClaimPort'
+import { createStateFileClaimPort, resolveByYouInStateFile, snapshotInStateFile, type ScheduleClaimPort } from './scheduleClaimPort'
+import { nodeRunnerGateOpen } from './nodeRunnerGate'
+import { readNodeRunnerNote } from './nodeRunnerNote'
 import {
     abortScheduledRuns, isInFlight, pageScheduleOwner, setStrandedClaimConverter, setStrandedClaimListener, ticketKey, type ScheduleClaimTicket,
 } from './scheduleClaimRegistry'
@@ -57,6 +59,8 @@ let stopNodeTriggers: Array<() => void> = []
 /** The Node runner page's timers and its runner, ended together by stopNodeRunner. */
 let stopRunnerWork: Array<() => void> = []
 let runnerStopped = false
+/** Set once the runner page's own boot start finished without error; the heartbeat then starts a runner that booted switched off. */
+let switchWatch = false
 /** The Node runner page's seams (delivery, visibility, notices); null on every other page, which runs as it always did. */
 let runnerSeams: Partial<ScheduledRunSeams> | null = null
 
@@ -91,6 +95,19 @@ export function registerNativeSync(start: ((trigger: 'boot') => Promise<void>) |
 /** The claim port the page runs on this page life, or null before the boot chose one (or while the host's answer is unknown). */
 export function activeClaimPort(): { kind: 'native' | 'state-file', port: ScheduleClaimPort } | null {
     return port === null || portKind === null ? null : { kind: portKind, port }
+}
+
+/**
+ * The two port operations Run now needs: the host's own port when one is active, else, on a Node viewer page with the gate open,
+ * the state file's snapshot and by-you record through the Node backend. Null on every other page (Tauri and Android keep the
+ * active port exactly; the runner page never opens the attended gate).
+ */
+export function runNowPort(): Pick<ScheduleClaimPort, 'snapshot' | 'resolveByYou'> | null {
+    const active = activeClaimPort()
+    if (active !== null) {
+        return active.port
+    }
+    return nodeRunnerGateOpen() ? { snapshot: snapshotInStateFile, resolveByYou: (args) => resolveByYouInStateFile(args, Date.now) } : null
 }
 
 async function resolveAbandoned(claimPort: ScheduleClaimPort): Promise<void> {
@@ -213,6 +230,10 @@ async function bootNodeViewer(): Promise<void> {
         markIntakeAbsent()
         return
     }
+    // Primes the server's zone for the page's validation and lines; one status read per page load, its failure is the note's `unknown`.
+    if (nodeRunnerGateOpen()) {
+        void readNodeRunnerNote()
+    }
     const reports = stateFileDrain()
     const viewer = await import('./scheduleNoticeViewer')
     setReportDrain(async (ids) => {
@@ -281,6 +302,7 @@ function trackTickets(inner: ScheduleClaimPort, tickets: Map<string, ScheduleCla
 /** Ends the runner page's timers and its runner. Safe to call twice. */
 async function stopNodeRunner(): Promise<void> {
     runnerStopped = true
+    switchWatch = false
     const work = stopRunnerWork
     stopRunnerWork = []
     for (const stop of work) {
@@ -407,9 +429,28 @@ async function bootNodeRunner(): Promise<void> {
     }
     const zone = runnerZone()
     const beat = async (): Promise<void> => {
-        if (await transport.runnerHeartbeat(zone) === 'replaced' && !runnerStopped) {
+        if (await transport.runnerHeartbeat(zone) === 'replaced') {
+            if (!runnerStopped) {
+                await stopNodeRunner()
+                page.setRunnerState('unpaired', 'replaced')
+            }
+            return
+        }
+        // A runner booted with the switch off starts on the first heartbeat after the switch turns on, and only once the boot's
+        // own start finished. Never after `stopNodeRunner`, and never on a page the save observer blocked (it blocks without
+        // stopping the runner). All of it is read after the heartbeat's await.
+        if (!switchWatch || started !== null || runnerStopped || page.runnerState() === 'blocked') {
+            return
+        }
+        try {
+            await startScheduledRunsIfOn()
+            if (runnerStopped) {
+                await stopNodeRunner()
+            }
+        } catch (error) {
+            console.error('Schedules: The runner did not start:', error)
             await stopNodeRunner()
-            page.setRunnerState('unpaired', 'replaced')
+            block('runner-start')
         }
     }
     void beat()
@@ -419,6 +460,8 @@ async function bootNodeRunner(): Promise<void> {
         await startScheduledRunsIfOn()
         if (runnerStopped) {
             await stopNodeRunner()
+        } else {
+            switchWatch = true
         }
     } catch (error) {
         console.error('Schedules: The runner did not start:', error)
@@ -502,6 +545,7 @@ export function resetScheduledRunBootForTests(): void {
     }
     stopRunnerWork = []
     runnerStopped = false
+    switchWatch = false
     runnerSeams = null
     started = null
     port = null

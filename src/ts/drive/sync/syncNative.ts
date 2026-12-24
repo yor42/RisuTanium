@@ -228,6 +228,19 @@ export interface PullBeginBody {
     readonly pre: PullPre
 }
 
+/** What the commit adopts as the base, written with `committing` in one record write (N16): the state digest, the lineage and the staged omitted-units list (`null`: none). */
+export interface PullCommitting {
+    readonly baseState: string
+    readonly lineage: readonly string[]
+    readonly omittedList: string | null
+}
+
+/** The (kind, ref) of an item the pull replaces; `pull_item_failed` counts a failure on its entry (N20). */
+export interface PullItem {
+    readonly kind: PullRefKind
+    readonly ref: string
+}
+
 /** `locate` per oid: where an index entry says it is, or that it is not there or only in locations already known bad. */
 export type LocateReply =
     | { readonly status: 'ok', readonly oid: Uint8Array, readonly kind: number, readonly plainLen: number, readonly len: number }
@@ -243,12 +256,24 @@ export type StageReadReply =
     | { readonly status: 'ok', readonly plain: Uint8Array }
     | { readonly status: 'missing' | 'damaged' }
 
+/** The plaintext length of a staged object, as its stage file records it, or why there is none. */
+export type StageLenReply =
+    | { readonly status: 'ok', readonly plainLen: number }
+    | { readonly status: 'missing' | 'damaged' }
+
 /**
  * What an asset key holds in this PC's app data: nothing, a file, a folder, or `cannot-hold`: no entry can exist at the key's
  * path and none can be created there. That is a path the host cannot name (over its name or path limit, or on Windows a device
  * path), a key under a file, under a link that leads nowhere or to a file, or a link at the key.
  */
 export type ProbeAnswer = 'absent' | 'file' | 'folder' | 'cannot-hold'
+
+/**
+ * What `pull_flush` (N24) answers per entry: `flushed` (the file's data, or every file and folder of the tree, and every folder
+ * from its parent up to the app data root are synced), `absent` (nothing is at the key; nothing was synced) or `failed`. Only
+ * `flushed` lets a commit write follow; `absent` and `failed` are both a flush that did not happen.
+ */
+export type FlushAnswer = 'flushed' | 'absent' | 'failed'
 
 /** The free bytes of the two file systems a pull writes to; `null` for one that cannot be read. */
 export interface PullFree {
@@ -298,12 +323,32 @@ export interface SyncSessionNative {
     stageObjects(token: number, snapId: string, oids: readonly Uint8Array[]): Promise<StageReply[]>
     /** `plainLen` is the object's size: an ok chunk that is empty or longer is `internal`. */
     stageRead(token: number, snapId: string, oid: Uint8Array, chunk: number, plainLen: number): Promise<StageReadReply>
+    /** A staged object's plaintext length from its stage file alone: no folder index is asked, so a recovery needs none. */
+    stageLen(token: number, snapId: string, oid: Uint8Array): Promise<StageLenReply>
     /** The pending pull is durable when it answers; `packs` counts the packs a push pending handed on. */
     pullBegin(token: number, body: PullBeginBody): Promise<{ readonly packs: number }>
     pullAddReplacing(token: number, entry: PullReplacing): Promise<void>
     pullDrop(token: number): Promise<void>
     pullFree(token: number): Promise<PullFree>
     pullProbeKeys(token: number, keys: readonly string[]): Promise<ProbeAnswer[]>
+    // ---- the pull's commit (#410 S4b); each is one durable record write, or none where it says so
+    /** N16: `committing` and the three members the base advance adopts. */
+    pullCommitting(token: number, body: PullCommitting): Promise<void>
+    /** N17: a commit that did not happen is undone and its members cleared. */
+    pullUncommit(token: number): Promise<void>
+    /** N18: the commit is durable; an already landed pull answers ok and writes nothing. */
+    pullLanded(token: number): Promise<void>
+    /** N19: the side whose write begins, durable before it does. */
+    pullSideStarted(token: number, id: string): Promise<void>
+    /** N20: one more failed write of an item the pull names. */
+    pullItemFailed(token: number, item: PullItem): Promise<void>
+    /** N21: the landed pull becomes the base; `table` is the new base's table bytes. */
+    pullAdvance(token: number, table: Uint8Array): Promise<void>
+    /**
+     * N24: one answer per key in request order, split at the request caps. A key is a file under `assets/`, `inlays/m-`,
+     * `inlays/b-` or `derived/chromemory-vectors/`, or exactly the tree `derived/chromemory-vectors/`. Writes no record.
+     */
+    pullFlush(token: number, keys: readonly string[]): Promise<FlushAnswer[]>
 }
 
 // ---------------------------------------------------------------- wire codecs
@@ -490,6 +535,9 @@ export function encodeStageRead(snapId: string, oid: Uint8Array, chunk: number):
     return join([snapBytes(snapId), oidChecked(oid), index])
 }
 
+/** The chunk number of a `stage_read` that asks for the object's plaintext length instead of a chunk. */
+export const STAGE_LEN_CHUNK = 0xffffffff
+
 /** The JSON body of `pull_begin`: exactly the members Rust takes, nothing else. */
 export function encodePullBegin(body: PullBeginBody): Uint8Array {
     const { snapId, target, pre } = body
@@ -509,6 +557,21 @@ export function encodePullBegin(body: PullBeginBody): Uint8Array {
 /** The JSON body of `pull_add_replacing`. */
 export function encodePullReplacing(entry: PullReplacing): Uint8Array {
     return UTF8.encode(JSON.stringify({ ref: entry.ref, kind: entry.kind, preOid: entry.preOid, targetOid: entry.targetOid }))
+}
+
+/** The JSON body of `pull_committing`: exactly the three members Rust takes. */
+export function encodePullCommitting(body: PullCommitting): Uint8Array {
+    return UTF8.encode(JSON.stringify({ baseState: body.baseState, lineage: body.lineage, omittedList: body.omittedList }))
+}
+
+/** The JSON body of `pull_side_started`. */
+export function encodePullSide(id: string): Uint8Array {
+    return UTF8.encode(JSON.stringify({ id }))
+}
+
+/** The JSON body of `pull_item_failed`. */
+export function encodePullItem(item: PullItem): Uint8Array {
+    return UTF8.encode(JSON.stringify({ kind: item.kind, ref: item.ref }))
 }
 
 /** `keyLen u32le | key` per key, in order. */
@@ -603,6 +666,21 @@ export function decodeStageRead(bytes: Uint8Array, plainLen: number): StageReadR
     return { status: bytes[0] === 1 ? 'missing' : 'damaged' }
 }
 
+/** `status u8` and, for ok, the plaintext length `u64le`; status 1 and 2 stand alone. */
+export function decodeStageLen(bytes: Uint8Array): StageLenReply {
+    if (bytes.length === 9 && bytes[0] === 0) {
+        try {
+            return { status: 'ok', plainLen: readU64(view(bytes), 1) }
+        } catch {
+            return internal()
+        }
+    }
+    if (bytes.length !== 1 || (bytes[0] !== 1 && bytes[0] !== 2)) {
+        return internal()
+    }
+    return { status: bytes[0] === 1 ? 'missing' : 'damaged' }
+}
+
 const PROBE_ANSWERS: readonly ProbeAnswer[] = ['absent', 'file', 'folder', 'cannot-hold']
 
 /** One byte per key in request order: 0 absent, 1 file, 2 folder, 3 cannot-hold. */
@@ -611,6 +689,16 @@ export function decodeProbe(bytes: Uint8Array, count: number): ProbeAnswer[] {
         internal()
     }
     return Array.from(bytes, byte => PROBE_ANSWERS[byte] ?? internal())
+}
+
+const FLUSH_ANSWERS: readonly FlushAnswer[] = ['flushed', 'absent', 'failed']
+
+/** One byte per key in request order: 0 flushed, 1 absent, 2 failed. A reply of another length or with another byte is `internal`, never a flush. */
+export function decodeFlush(bytes: Uint8Array, count: number): FlushAnswer[] {
+    if (bytes.length !== count) {
+        internal()
+    }
+    return Array.from(bytes, byte => FLUSH_ANSWERS[byte] ?? internal())
 }
 
 /** A free-space member that is a safe non-negative integer; anything else is unknown. */
@@ -649,7 +737,7 @@ async function inOidBatches<T>(oids: readonly Uint8Array[], send: (batch: readon
 }
 
 /** Splits `keys` into requests within `PROBE_MAX_KEYS` keys and `PROBE_BODY_CAP` bytes, keeping order. A key over `KEY_CAP` is what Rust refuses `bad-request`. */
-function probeBatches(keys: readonly string[]): string[][] {
+export function probeBatches(keys: readonly string[]): string[][] {
     const batches: string[][] = []
     let current: string[] = []
     let size = 0
@@ -738,6 +826,7 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     leafHead: (token, oids) => inOidBatches(oids, async batch => decodeHeads(await raw('sync_folder_leaf_head', token, encodeOids(batch)), batch)),
     stageObjects: (token, snapId, oids) => inOidBatches(oids, async batch => decodeStaged(await raw('sync_folder_stage_objects', token, encodeSnapOids(snapId, batch)), batch)),
     stageRead: async (token, snapId, oid, chunk, plainLen) => decodeStageRead(await raw('sync_folder_stage_read', token, encodeStageRead(snapId, oid, chunk)), plainLen),
+    stageLen: async (token, snapId, oid) => decodeStageLen(await raw('sync_folder_stage_read', token, encodeStageRead(snapId, oid, STAGE_LEN_CHUNK))),
     pullBegin: async (token, body) => {
         const reply = await command(() => invoke<unknown>('sync_folder_pull_begin', encodePullBegin(body), { headers: { [TOKEN_HEADER]: String(token) } }))
         const packs = reply !== null && typeof reply === 'object' ? (reply as { packs?: unknown }).packs : undefined
@@ -745,6 +834,26 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     },
     pullAddReplacing: (token, entry) => rawVoid('sync_folder_pull_add_replacing', token, encodePullReplacing(entry)),
     pullDrop: token => command(() => invoke<void>('sync_folder_pull_drop', { token })),
+    pullCommitting: (token, body) => rawVoid('sync_folder_pull_committing', token, encodePullCommitting(body)),
+    pullUncommit: token => command(() => invoke<void>('sync_folder_pull_uncommit', { token })),
+    pullLanded: token => command(() => invoke<void>('sync_folder_pull_landed', { token })),
+    pullSideStarted: (token, id) => rawVoid('sync_folder_pull_side_started', token, encodePullSide(id)),
+    pullItemFailed: (token, item) => rawVoid('sync_folder_pull_item_failed', token, encodePullItem(item)),
+    pullAdvance: (token, table) => rawVoid('sync_folder_pull_advance', token, table),
+    pullFlush: async (token, keys) => {
+        const out: FlushAnswer[] = []
+        for (const batch of probeBatches(keys)) {
+            let reply: Uint8Array
+            try {
+                reply = await raw('sync_folder_pull_flush', token, encodeProbeKeys(batch))
+            } catch (error) {
+                // No key the pull builds draws a bad request (N24), so one is the page's own fault.
+                throw error instanceof SyncNativeError && error.code === 'bad-request' ? new SyncNativeError('internal') : error
+            }
+            out.push(...decodeFlush(reply, batch.length))
+        }
+        return out
+    },
     pullFree: async token => pullFreeOf(await command(() => invoke<unknown>('sync_folder_pull_free', { token }))),
     pullProbeKeys: async (token, keys) => {
         const out: ProbeAnswer[] = []

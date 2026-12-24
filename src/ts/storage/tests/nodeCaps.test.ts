@@ -44,11 +44,22 @@ describe('nodeCaps with a fetch stub', () => {
         expect(await nodeCaps()).toMatchObject({ ok: true, workspace: false, libraryProxy: false, privateProxy: false, serverClockOffset: 0 })
     })
 
+    test('scheduleRunner is true only for the JSON value true; a failed read is false', async () => {
+        for (const value of [1, '1', 'true', 0, null, undefined]) {
+            setNodeCapsSourceForTests({ fetch: async () => reply({ scheduleRunner: value }), authHeader: async () => 't' })
+            expect((await nodeCaps()).scheduleRunner, JSON.stringify(value) ?? 'undefined').toBe(false)
+        }
+        setNodeCapsSourceForTests({ fetch: async () => reply({ scheduleRunner: true }), authHeader: async () => 't' })
+        expect((await nodeCaps()).scheduleRunner).toBe(true)
+        setNodeCapsSourceForTests({ fetch: async () => { throw new TypeError('down') }, authHeader: async () => 't' })
+        expect((await nodeCaps()).scheduleRunner).toBe(false)
+    })
+
     test('a failure is memoized as ok:false with no flags and no offset, and never rejects', async () => {
         const fetch = vi.fn(async () => { throw new TypeError('down') })
         setNodeCapsSourceForTests({ fetch, authHeader: async () => 't' })
         const caps = await nodeCaps()
-        expect(caps).toEqual({ ok: false, workspace: false, libraryProxy: false, privateProxy: false, serverClockOffset: 0 })
+        expect(caps).toEqual({ ok: false, workspace: false, libraryProxy: false, privateProxy: false, scheduleRunner: false, serverClockOffset: 0 })
         await nodeCaps()
         expect(fetch).toHaveBeenCalledTimes(1)
     })

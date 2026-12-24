@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid'
 import { inlayMetaKey } from '../../process/files/inlayKeys'
 import { legacyInlayStore, withInlayLock, writeAppInlay } from '../../process/files/inlayStore'
-import { withBusy } from '../../process/memory/busyActions'
+import { withBusy, type BusyHandle } from '../../process/memory/busyActions'
 import type { ByteStore } from '../../storage/store/contract'
 import type { FilePlatform } from '../../storage/store/keyRules'
 import type { Store2Read } from '../../storage/store2/backend/types'
@@ -17,8 +17,9 @@ import {
     classifyAssets, classifyInlays, classifySides, hashBindViolations, keySetViolations, oneClassEach, preOmittedOf, preSidesOf,
     probeSetOf, probeTargetKeys, type ClassifiedRef, type KeyEntry, type LocalSide, type RefClass,
 } from './pullClasses'
+import { pageHoldsLandedPull, pullCommitRun, type PullCommitDeps } from './pullCommit'
 import { leafFrameStop, walkTarget, type PullTreeStop, type TargetTree } from './pullTree'
-import type { RootBody } from './snapshotRoot'
+import type { OmittedItem, RootBody } from './snapshotRoot'
 import type { NotOpened, SlotOptions } from './syncKeys'
 import {
     PULL_OID_BATCH, SyncNativeError, type LocateReply, type ObjRead, type PullPre, type PullRefKind, type StageReadReply, type SyncNative,
@@ -34,7 +35,8 @@ import { readView, type SyncView } from './syncView'
  * pre-checks that write nothing (record and view, the target walk, the key-set check, the classes, `locate`, the leaf frames,
  * the low-space ask), the pending pull, then the additive phase: the stage, every additive asset and inlay written under a
  * fresh absence check, and every item that is replacing or that another writer made present moved into `pending.replacing`
- * after its envelope is staged. Nothing commits, holds, replaces or advances the base (S4b).
+ * after its envelope is staged. Nothing here commits, holds, replaces or advances the base: `pullRun` hands the prepared pull to
+ * `pullCommitRun` (S4b), and `pullPrepareRun` stops at `prepared`.
  *
  * INV-REF: identity is per ref (asset key, inlay id, side id, omitted ref). An oid is only the key a fetch, a stage entry and a
  * presence test use; two refs that share an oid are classified, written and recorded one by one.
@@ -62,11 +64,37 @@ const KIND_OMITTED_LIST = 7
 export type PullStopCode =
     | 'newer' | 'missing' | 'damaged' | 'pull-pending' | 'needs-choice' | 'base-damaged' | 'store-damaged' | 'moved'
     | 'unstable' | 'order' | 'busy' | 'session-gone' | 'io' | 'internal'
+    /** The commit key moved between the decision and the hold: nothing was replaced; Sync again. */
+    | 'saved'
+    /** A synced side or a replacing item changed between the decision and the hold: nothing was replaced. */
+    | 'changed'
+    /** The person declined the unsaved-edits question at the hold. */
+    | 'guard-declined'
+    /** The commit was refused before it wrote anything. */
+    | 'refused'
+    /** The commit may have landed and is not known flushed: the next boot's recovery decides. */
+    | 'unconfirmed'
+    /** A replacing item failed, was skipped or never started after the commit: recovery decides. */
+    | 'replace-failed'
+    /** This page holds a landed pull: it must reload before another pull or push. */
+    | 'restart'
+    /** A file or folder the pull wrote could not be made durable: no record write followed. */
+    | 'flush-failed'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PullStopCode>([
     'newer', 'missing', 'damaged', 'pull-pending', 'needs-choice', 'base-damaged', 'store-damaged', 'moved', 'unstable', 'order',
-    'busy', 'session-gone', 'io', 'internal',
+    'busy', 'session-gone', 'io', 'internal', 'saved', 'changed', 'guard-declined', 'refused', 'unconfirmed', 'replace-failed',
+    'restart', 'flush-failed',
 ])
+
+/** What became of one item the commit replaces after it landed. */
+export interface PullItemState {
+    readonly kind: PullRefKind
+    readonly ref: string
+    readonly state: 'failed' | 'skipped' | 'not-started'
+    /** Of `failed`: the staged copy could not be read, the store write failed, or the file could not be made durable. */
+    readonly cause?: 'io' | 'write' | 'flush'
+}
 
 /** Why a pull stopped. `missing` and `damaged` name the device that made the root; `damaged`/`key` also names the keys. */
 export interface PullStop {
@@ -81,23 +109,29 @@ export interface PullStop {
     /** How many objects (`missing`, `damaged`) or keys (`damaged`/`key`) the stop names. */
     readonly count?: number
     readonly keys?: readonly KeyEntry[]
+    /** The refs a `changed` stop names, or the first keys a `flush-failed` stop could not make durable (`count` is all of them). */
+    readonly refs?: readonly string[]
+    /** The items a `replace-failed` or post-commit `io` stop lists. */
+    readonly items?: readonly PullItemState[]
+    /** Of a recovery stop: an item failed its write in two recoveries, so the mixed-state Keep mine is offered (G-s, M17). */
+    readonly offer?: 'keep-mine'
 }
 
 /** A step that ends the pull at once with a value; thrown inside the run and caught by `pullPrepare`. */
-class PullAbort extends Error {
+export class PullAbort extends Error {
     constructor(readonly stop: PullStop) {
         super(stop.message ?? stop.code)
         this.name = 'PullAbort'
     }
 }
 
-const abort = (code: PullStopCode, message: string, extra: Partial<PullStop> = {}): PullAbort => new PullAbort({ code, message, ...extra })
+export const abort = (code: PullStopCode, message: string, extra: Partial<PullStop> = {}): PullAbort => new PullAbort({ code, message, ...extra })
 
 /** The store the pull writes into: the app byte store, with the piece writer assets are written through. */
 export type PullStore = ByteStore & Required<Pick<ByteStore, 'openWriter'>>
 
-/** What a pull needs beyond what a push builds from: the stores it writes, the platform's key rules and the questions it asks. */
-export interface PullDeps extends PushDeps {
+/** What the pre-checks and the additive phase need beyond what a push builds from: the stores they write, the platform's key rules and the questions they ask. */
+export interface PullPrepareDeps extends PushDeps {
     readonly store: PullStore
     /** The inlay ids the legacy LocalForage store lists; a rejection stops `io`. */
     legacyInlayIds(): Promise<ReadonlySet<string>>
@@ -110,14 +144,21 @@ export interface PullDeps extends PushDeps {
     readonly readObjectCap?: number
 }
 
-export interface PullInput {
+/** Everything a whole pull needs: the prepare side and the commit side, which is wired through `pullCommitDepsOf` and the page's hold. */
+export interface PullDeps extends PullPrepareDeps, PullCommitDeps {}
+
+export interface PullPrepareInput {
     readonly slots: SyncNative
     readonly session: SyncSessionNative
     readonly password: Uint8Array
-    readonly deps: PullDeps
+    readonly deps: PullPrepareDeps
     /** The root to pull: an ok root of the view. */
     readonly snapId: string
     readonly slotOptions?: SlotOptions
+}
+
+export interface PullInput extends PullPrepareInput {
+    readonly deps: PullDeps
 }
 
 /** One ref of the plan. `omitted` items are the refs the target left out: never classified or fetched. */
@@ -158,6 +199,10 @@ export interface PullPrepared {
     readonly packs: number
     /** Target side refs and omitted side refs outside the synced list: counted, never classified or recorded. */
     readonly ignored: number
+    /** The plaintext length of every object in the stage by oid: what a staged read asks for. */
+    readonly plainLens: ReadonlyMap<string, number>
+    /** The size this PC held an omitted asset or inlay at when the pull decided (`omittedSizeKey`). */
+    readonly omittedSizes: ReadonlyMap<string, number>
 }
 
 export type PullPrepareResult =
@@ -166,17 +211,49 @@ export type PullPrepareResult =
     | { readonly kind: 'declined' }
     | { readonly kind: 'prepared', readonly prepared: PullPrepared }
 
-export type PullResult = PullPrepareResult | { readonly kind: 'unlock', readonly result: NotOpened }
+/** The pull landed and the base advanced; the page reloads. `omittedUnits` are the units the target left out (MC-15730). */
+export interface PullDone {
+    readonly kind: 'pulled'
+    readonly omittedUnits: readonly OmittedItem[]
+}
+
+/** A pull finished by recovery whose staged left-out list could not be read: the removed items cannot be listed (MC-15735). */
+export interface PullDoneUnlisted {
+    readonly kind: 'pulled'
+    readonly omittedUnits: null
+    readonly omittedUnreadable: true
+}
+
+export type PullResult = PullPrepareResult | PullDone | { readonly kind: 'unlock', readonly result: NotOpened }
 
 // ---------------------------------------------------------------- entry
 
-/** The whole pull so far: busy entry, flush, key session, then `pullPrepare`. The session closes when the callback returns (T0). */
+/**
+ * The whole pull: busy entry, flush, key session, `pullPrepare`, then the commit and the replacing phase (`pullCommitRun`).
+ * The session closes when the callback returns (T0).
+ */
 export async function pullRun(input: PullInput): Promise<PullResult> {
-    return await withBusy('sync', async () => {
+    return await runPull(input, (session, prepared, busy) => pullCommitRun({ session, deps: input.deps, prepared, busy }))
+}
+
+/** The same entry ending at `prepared`: steps 1 to 3 with the page's busy entry, flush, session and close rules, and no commit. */
+export async function pullPrepareRun(input: PullPrepareInput): Promise<PullResult> {
+    return await runPull(input, async (_session, prepared) => ({ kind: 'prepared', prepared }))
+}
+
+async function runPull(
+    input: PullPrepareInput,
+    afterPrepared: (session: SyncSession, prepared: PullPrepared, busy: BusyHandle) => Promise<PullResult>,
+): Promise<PullResult> {
+    if (pageHoldsLandedPull()) {
+        return { kind: 'stopped', stop: { code: 'restart', message: 'A pull landed on this page; reload before pulling again.' } }
+    }
+    return await withBusy('sync', async busy => {
         await input.deps.flush()
         try {
-            const outcome = await withSyncSession(input.slots, input.session, input.password, async (session): Promise<PullPrepareResult> => {
-                const result = await pullPrepare(session, input.deps, input.snapId)
+            const outcome = await withSyncSession(input.slots, input.session, input.password, async (session): Promise<PullResult> => {
+                const prepared = await pullPrepare(session, input.deps, input.snapId)
+                const result = prepared.kind === 'prepared' ? await afterPrepared(session, prepared.prepared, busy) : prepared
                 if (closesWithDiscard(result)) {
                     session.discardOnClose()
                 }
@@ -195,7 +272,7 @@ export async function pullRun(input: PullInput): Promise<PullResult> {
 }
 
 /** A newer stop, the key-set stop and a declined ask write nothing, the close included (T0). */
-function closesWithDiscard(result: PullPrepareResult): boolean {
+function closesWithDiscard(result: PullResult): boolean {
     if (result.kind === 'declined') {
         return true
     }
@@ -214,7 +291,7 @@ export async function pageLegacyInlayIds(): Promise<ReadonlySet<string>> {
 }
 
 /** The stop a thrown value is, or null for a value that is no stop (a crash or a programming error propagates). */
-function stopFromError(error: unknown): PullStop | null {
+export function stopFromError(error: unknown): PullStop | null {
     if (error instanceof PullAbort) {
         return error.stop
     }
@@ -230,7 +307,7 @@ function stopFromError(error: unknown): PullStop | null {
 // ---------------------------------------------------------------- the decision read (step 1.4)
 
 /** The commit key as the pull decides on it, by `baseOfRead`'s rule (rtbRestoreHold.ts): the `seq` of a parsed key with a current manifest. */
-function decisionBaseOf(read: Store2Read): DecisionBase {
+export function decisionBaseOf(read: Store2Read): DecisionBase {
     const classified = classifyCommitRead(read)
     switch (classified.status) {
         case 'too-new':
@@ -261,7 +338,7 @@ const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 
 const deviceOf = (root: RootBody): { device: string, createdAt: number } => ({ device: root.device.label, createdAt: root.createdAt })
 
 /** The stop a walk or frame finding is, with the device and the number of objects it names. */
-function stopOfFinding(root: RootBody, stop: PullTreeStop, count: number): PullStop {
+export function stopOfFinding(root: RootBody, stop: PullTreeStop, count: number): PullStop {
     switch (stop.code) {
         case 'newer':
             return { code: 'newer', message: stop.reason }
@@ -332,7 +409,7 @@ async function ioOf<T>(work: () => Promise<T>, message: string): Promise<T> {
 /** What the steps share: the session, the deps, the target and the position the run is at. */
 interface Run extends LocalRun {
     readonly session: SyncSession
-    readonly deps: PullDeps
+    readonly deps: PullPrepareDeps
     readonly root: RootBody
     readonly snapId: string
     readonly readCap: number
@@ -363,7 +440,7 @@ function plannedOf(item: ClassifiedRef): Planned {
  * Steps 1 to 3 over an open session. Every stop is a value; a crash or a programming error propagates. Step 1 writes nothing;
  * `pull_begin` is the first write, and from there a stop keeps the pending pull and the stage.
  */
-export async function pullPrepare(session: SyncSession, deps: PullDeps, snapId: string): Promise<PullPrepareResult> {
+export async function pullPrepare(session: SyncSession, deps: PullPrepareDeps, snapId: string): Promise<PullPrepareResult> {
     try {
         return await prepare(session, deps, snapId)
     } catch (error) {
@@ -375,7 +452,7 @@ export async function pullPrepare(session: SyncSession, deps: PullDeps, snapId: 
     }
 }
 
-async function prepare(session: SyncSession, deps: PullDeps, snapId: string): Promise<PullPrepareResult> {
+async function prepare(session: SyncSession, deps: PullPrepareDeps, snapId: string): Promise<PullPrepareResult> {
     const native = session.native
     const token = session.token
 
@@ -510,6 +587,8 @@ async function prepare(session: SyncSession, deps: PullDeps, snapId: string): Pr
             ],
             leaves: leaves.map(leaf => ({ ...leaf, staged: phase.isStaged(leaf.oid) })),
             base, pre, packs: begun.packs, ignored: sideClasses.ignored + omittedPre.ignored,
+            plainLens: new Map([...located].filter(([oid]) => phase.isStaged(oid)).map(([oid, held]): [string, number] => [oid, held.plainLen])),
+            omittedSizes: omittedPre.sizes,
         },
     }
 }

@@ -29,6 +29,8 @@ vi.mock('../scheduledRun', () => {
 })
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: { utilitySchedules: [] } }, selIdState: { selId: -1 } }))
 
+import { setNodeRunnerGateForTests, resetNodeRunnerGateForTests } from '../nodeRunnerGate'
+import { lastNodeRunnerZone, resetNodeRunnerNoteForTests } from '../nodeRunnerNote'
 import { addClockNotice } from '../scheduleNotices'
 import { resetNodeIntakeForTests } from '../nodeIntakeHost'
 import { resetOutboxDrainForTests } from '../nodeOutboxDrain'
@@ -56,6 +58,9 @@ async function routeFetch(url: string, init: RequestInit): Promise<Response> {
             await net.gate
         }
         return json(200, { checkOnly: true, scheduleState: net.scheduleState, ...(net.outbox ? { scheduleOutbox: 1 } : {}) })
+    }
+    if (target.pathname === '/api/schedule/runner') {
+        return json(200, { paired: true, holder: true, isMe: false, outboxFull: false, zone: 'Asia/Seoul', heartbeatAgeMs: 100 })
     }
     if (target.pathname === '/api/schedule/outbox') {
         await net.gate
@@ -152,6 +157,37 @@ describe('T2-4 the Node boot is a viewer', () => {
         expect(net.urls).toEqual(['GET /api/caps'])
         expect(runnerStatus()).toBe('no-host')
         expect(intakeStatus()).toBe('absent')
+    })
+})
+
+describe('the viewer boot primes the runner zone', () => {
+    const runnerReads = (): string[] => net.urls.filter((line) => line.includes('/api/schedule/runner'))
+
+    beforeEach(() => {
+        resetNodeRunnerNoteForTests()
+        resetNodeRunnerGateForTests()
+    })
+
+    afterEach(() => {
+        resetNodeRunnerNoteForTests()
+        resetNodeRunnerGateForTests()
+    })
+
+    test('with the gate open one status read is made and its zone is cached for the page', async () => {
+        setNodeRunnerGateForTests(true)
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        await scheduledRunsAtBoot()
+        await flush()
+        expect(runnerReads()).toEqual(['GET /api/schedule/runner'])
+        expect(lastNodeRunnerZone()).toBe('Asia/Seoul')
+    })
+
+    test('with the gate closed no status read is made and no zone is cached', async () => {
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        await scheduledRunsAtBoot()
+        await flush()
+        expect(runnerReads()).toEqual([])
+        expect(lastNodeRunnerZone()).toBeNull()
     })
 })
 

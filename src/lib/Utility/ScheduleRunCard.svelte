@@ -2,7 +2,10 @@
     import { language } from 'src/lang'
     import { alertToast } from 'src/ts/alert'
     import { createRun, editRun, prepareRun, type RunFields, type RunInput, type RunRepeatInput } from 'src/ts/process/utility/schedules/runCommands'
-    import { failureText } from 'src/ts/process/utility/schedules/runCopy'
+    import { failureText, nodeZoneLine } from 'src/ts/process/utility/schedules/runCopy'
+    import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
+    import { localZone } from 'src/ts/process/utility/schedules/remindRuntime'
+    import { wallFieldsAt } from 'src/ts/process/utility/schedules/scheduleDue'
     import { SCHEDULE_TEXT_MAX_CODE_POINTS, type ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import type { ScheduleOnException } from 'src/ts/process/utility/schedules/scheduleRunRule'
     import type { ScheduleArmAuth } from 'src/ts/process/utility/schedules/scheduleState'
@@ -30,14 +33,15 @@
         return String(value).padStart(2, '0')
     }
 
-    function dateOf(at: Date): string {
-        return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+    /** The wall clock one hour from now in the zone this page reads times in: the server runner's on a Node page, else the device's. */
+    function aheadFields(): { date: string, h: number, m: number } {
+        return wallFieldsAt(Date.now() + 60 * 60 * 1000, lastNodeRunnerZone() ?? localZone())
     }
 
-    /** A new run starts daily at the time one hour ahead on the local clock; an edit starts from what the run says now. */
+    /** A new run starts daily at the time one hour ahead on the page's zone; an edit starts from what the run says now. */
     function startValues(): { text: string, time: string, kind: RepeatKind, date: string, days: number[] } {
-        const ahead = new Date(Date.now() + 60 * 60 * 1000)
-        const fallbackDate = dateOf(ahead)
+        const ahead = aheadFields()
+        const fallbackDate = ahead.date
         if (editing !== undefined) {
             const { text, h, m, repeat } = editing.fields
             return {
@@ -46,7 +50,7 @@
                 days: repeat.kind === 'weekly' ? [...repeat.days] : [],
             }
         }
-        return { text: '', time: `${pad(ahead.getHours())}:${pad(ahead.getMinutes())}`, kind: 'daily', date: fallbackDate, days: [] }
+        return { text: '', time: `${pad(ahead.h)}:${pad(ahead.m)}`, kind: 'daily', date: fallbackDate, days: [] }
     }
 
     const start = startValues()
@@ -55,11 +59,38 @@
     let kind = $state<RepeatKind>(start.kind)
     let date = $state(start.date)
     let days = $state<number[]>(start.days)
+    // A field the person typed in is never rewritten by a later answer of the server's zone.
+    let timeTouched = false
+    let dateTouched = false
+    /** The line naming the zone the times use; empty off Node pages and until the first status read answered. */
+    let zoneLine = $state('')
     let error = $state('')
     let busy = $state(false)
     let runsWith = $state('')
     let limits = $state('')
     let count = $derived([...text].length)
+
+    // On a Node page the times are the server runner's: read its zone on open, show the line, and move the untouched defaults.
+    $effect(() => {
+        let current = true
+        void readNodeRunnerNote().then((note) => {
+            if (!current || note.kind === 'not-node') {
+                return
+            }
+            const known = lastNodeRunnerNote()
+            zoneLine = known !== null && known.kind === 'paired' ? nodeZoneLine(known, localZone()) : language.scheduledRuns.nodeZoneUnknown(localZone())
+            const ahead = aheadFields()
+            if (editing === undefined && !timeTouched) {
+                time = `${pad(ahead.h)}:${pad(ahead.m)}`
+            }
+            if (!dateTouched && (editing === undefined || editing.fields.repeat.kind !== 'once')) {
+                date = ahead.date
+            }
+        }).catch((caught) => {
+            console.error('Scheduled runs: The card could not read the runner zone:', caught)
+        })
+        return () => { current = false }
+    })
 
     // Tool authority. `toolHost` is null until the seam has answered; Save waits for it. The full controls need a tool host and a
     // conversation with an assistant; elsewhere an item already marked `tools` shows one switch that can only be turned off.
@@ -239,9 +270,13 @@
             type="time"
             class="min-h-11 rounded-md border border-darkborderc bg-transparent px-3 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
             data-testid="schedule-run-time"
+            oninput={() => { timeTouched = true }}
             bind:value={time}
         />
     </label>
+    {#if zoneLine !== ''}
+        <p class="text-sm text-textcolor2" data-testid="schedule-run-zone">{zoneLine}</p>
+    {/if}
     <div class="flex flex-col gap-1" role="radiogroup" aria-labelledby="{uid}-repeats">
         <span id="{uid}-repeats" class="text-textcolor2">{language.scheduledRuns.cardRepeats}</span>
         <div class="flex flex-wrap gap-2">
@@ -260,6 +295,7 @@
                 type="date"
                 class="min-h-11 rounded-md border border-darkborderc bg-transparent px-3 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
                 data-testid="schedule-run-date"
+                oninput={() => { dateTouched = true }}
                 bind:value={date}
             />
         </label>

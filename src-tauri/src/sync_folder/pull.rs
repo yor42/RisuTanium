@@ -6,6 +6,12 @@
 //!   pull pending names go, and the record is written once.
 //! - `pull_add_replacing` and `pull_drop` stop on a newer record or view before they touch
 //!   anything. `pull_drop` writes the cleared record before it deletes the stage.
+//! - `pull_committing`, `pull_uncommit`, `pull_landed`, `pull_side_started`, `pull_item_failed` and
+//!   `pull_advance` move the pending pull through its commit (#410 S4b): each is at most one durable
+//!   record write after the same stale-record stop (`pull_landed` on a pull already landed writes
+//!   nothing), and `pull_advance` makes the table file durable first.
+//! - `pull_flush` (#410 S4b) flushes the files and the vector tree a pull wrote, and every directory above them up to
+//!   the app data directory, and answers per key whether they are durable. It writes no record.
 //! - `stage_objects` copies verified envelopes into the stage of one snapshot and
 //!   `stage_read` answers one authenticated chunk of a staged copy.
 //! - `pull_free` answers the free bytes of the two file systems a pull writes to.
@@ -24,14 +30,14 @@ use std::sync::atomic::Ordering;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
-use super::base::{BaseFile, BaseState, PullPre, PullTarget, Replacing};
+use super::base::{ids_valid, is_token, side_id_valid, BaseErr, BaseFile, BaseState, PullPre, PullTarget, RefKind, Replacing, LINEAGE_CAP, TABLE_READ_CAP};
 use super::envelope::{Entry, ObjKeys};
 use super::ids::{Id32, ID32_LEN};
 use super::push::{asset_path, AssetEnv, KEY_CAP};
 use super::session::{usable_base, Lease, SessionCode, SessionState};
 use super::sink::{Id26, ObjName, SinkCode, SyncSink};
 use super::sink_desktop::free_bytes_of;
-use super::stage::{cleanup_stages, ensure_stage_dir, remove_stage, snap_stage_dir, stage_envelope, stage_object, stage_read_chunk, StageErr, StageReadErr};
+use super::stage::{cleanup_stages, ensure_stage_dir, remove_stage, snap_stage_dir, stage_envelope, stage_object, stage_plain_len, stage_read_chunk, StageErr, StageReadErr};
 use super::view::{
     now_ms, plan_ranges, read_at, read_order, token_of, tried_order, BadSet, Span, ViewData, MAX_REQUEST_OIDS, RANGE_MAX, STATUS_DAMAGED,
     STATUS_MISSING, STATUS_OK,
@@ -169,6 +175,116 @@ pub(crate) fn run_pull_drop<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Resul
         let session = lease.session();
         remove_stage(session.store().dir(), session.folder_id(), &snap);
     }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- the commit commands (S4b)
+
+/// Edits the pull pending of the stored record and writes it durably when `edit` answers that it changed something.
+/// A record or view that stops comes first and writes nothing; no record at all is `order`.
+fn edit_pull<O: FileOps>(lease: &mut Lease<'_>, ops: &O, edit: impl FnOnce(&mut BaseFile) -> Result<bool, BaseErr>) -> Result<(), SessionCode> {
+    let Some(file) = stop_stale(lease, ops)? else {
+        return Err(SessionCode::Order);
+    };
+    let mut next = file;
+    if edit(&mut next).map_err(SessionCode::from)? {
+        write_record(lease, ops, next)?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct CommittingBody {
+    base_state: String,
+    lineage: Vec<String>,
+    omitted_list: Option<String>,
+}
+
+/// `pull_committing` (N16): one durable write sets `committing` and the three members the base advance adopts, the
+/// state digest, the lineage and the staged omitted-units list (`null`: none). Body not JSON, a `baseState` that is
+/// no token, a lineage over `LINEAGE_CAP` or with a bad id, an `omittedList` that is neither null nor a token, or any
+/// unknown member: `bad-request`, nothing written. A record or view that stops comes next; then no pull pending, a
+/// committing one and a landed one are `order`.
+pub(crate) fn run_pull_committing<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    let body: CommittingBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    if !is_token(&body.base_state) || !ids_valid(&body.lineage, LINEAGE_CAP) || !body.omitted_list.as_deref().map_or(true, is_token) {
+        return Err(SessionCode::BadRequest);
+    }
+    edit_pull(lease, ops, |file| file.commit_pull(&body.base_state, &body.lineage, body.omitted_list.as_deref()).map(|()| true))
+}
+
+/// `pull_uncommit` (N17): a commit that did not happen is undone in one durable write, the members cleared.
+/// Not committing, landed, or no pull pending: `order`.
+pub(crate) fn run_pull_uncommit<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    edit_pull(lease, ops, |file| file.uncommit_pull().map(|()| true))
+}
+
+/// `pull_landed` (N18): the commit is durable. An already landed pull answers ok and writes nothing; a pull that is
+/// not committing, or no pull pending, is `order`.
+pub(crate) fn run_pull_landed<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    edit_pull(lease, ops, BaseFile::land_pull)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SideBody {
+    id: String,
+}
+
+/// `pull_side_started` (N19): `sideStarted` names the side about to be written, durably. An id that is empty or over
+/// `REF_CAP` is `bad-request`; a pull that is not landed is `order`.
+pub(crate) fn run_pull_side_started<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    let body: SideBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    if !side_id_valid(&body.id) {
+        return Err(SessionCode::BadRequest);
+    }
+    edit_pull(lease, ops, |file| file.start_side(&body.id).map(|()| true))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemBody {
+    kind: RefKind,
+    #[serde(rename = "ref")]
+    reference: String,
+}
+
+/// `pull_item_failed` (N20): one more failure counted on the `replacing` entry of (kind, ref), saturating. A pull that
+/// is not landed is `order`; an entry the record does not hold is `internal`, and none is made.
+pub(crate) fn run_pull_item_failed<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    let body: ItemBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    edit_pull(lease, ops, |file| file.fail_item(body.kind, &body.reference).map(|()| true))
+}
+
+/// `pull_advance` (N21): the body is the table bytes. A landed pull becomes the base: the table file (the next
+/// generation) is durable first, then one record write names it with the state, manifest and lineage the pending
+/// holds and clears the pending, then the stage goes and the old generation with it. An empty table or one over
+/// `TABLE_READ_CAP` is `bad-request`. A pull that is not landed (or a verify-failed snapId) is `order`; a landed pull
+/// with no `baseState` or `lineage` is `internal`; both write nothing, not even a table file.
+pub(crate) fn run_pull_advance<O: FileOps>(lease: &mut Lease<'_>, ops: &O, table: &[u8]) -> Result<(), SessionCode> {
+    lease.checkpoint()?;
+    if table.is_empty() || table.len() > TABLE_READ_CAP {
+        return Err(SessionCode::BadRequest);
+    }
+    let Some(file) = stop_stale(lease, ops)? else {
+        return Err(SessionCode::Order);
+    };
+    let mut next = file;
+    let snap = {
+        let parts = lease.session_mut().push_parts();
+        let snap = parts.store.commit_pull_advance(ops, &mut next, table).map_err(SessionCode::from)?;
+        *parts.base = Some(BaseState::Ok(next));
+        *parts.dirty = false;
+        snap
+    };
+    let session = lease.session();
+    remove_stage(session.store().dir(), session.folder_id(), &snap);
     Ok(())
 }
 
@@ -342,11 +458,18 @@ pub(crate) fn run_stage_objects<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body
     }
 }
 
+/// The chunk number of a `stage_read` that asks for the object's plaintext length.
+pub(crate) const STAGE_LEN_CHUNK: u32 = u32::MAX;
+
 /// `stage_read`: the body is the snapId (26 ASCII bytes), the oid (32 bytes) and the chunk
 /// number (`u32le`); the reply is `status u8` and, for status 0, the chunk's plaintext. Status
 /// 1 is a stage file that is absent or has no v1 header, status 2 a chunk that does not open,
 /// a file that ends inside it or a chunk past the last. Any other read failure is `io`.
 /// Nothing is recorded in `bad`: a stage file is no folder location.
+///
+/// The chunk number `STAGE_LEN_CHUNK` is the length request: status 0 and the object's plaintext
+/// length (`u64le`) from the stage header, status 1 as above. It is no chunk index: that chunk
+/// is past the last of every object.
 pub(crate) fn run_stage_read(lease: &mut Lease<'_>, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
     lease.checkpoint()?;
     let (snap, rest) = snap_of(body)?;
@@ -358,6 +481,18 @@ pub(crate) fn run_stage_read(lease: &mut Lease<'_>, body: &[u8]) -> Result<Vec<u
     let chunk = u32::from_le_bytes(rest[ID32_LEN..].try_into().map_err(|_| SessionCode::BadRequest)?);
     let session = lease.session();
     let dir = snap_stage_dir(session.store().dir(), session.folder_id(), &snap);
+    if chunk == STAGE_LEN_CHUNK {
+        return match stage_plain_len(&dir, &Id32(oid)) {
+            Ok(len) => {
+                let mut out = vec![STATUS_OK];
+                out.extend_from_slice(&len.to_le_bytes());
+                Ok(out)
+            }
+            Err(StageReadErr::Missing) => Ok(vec![STATUS_MISSING]),
+            Err(StageReadErr::Damaged) => Ok(vec![STATUS_DAMAGED]),
+            Err(StageReadErr::Io) => Err(SessionCode::Io),
+        };
+    }
     let keys = session.obj_keys()?;
     match stage_read_chunk(&keys, &dir, &Id32(oid), u64::from(chunk)) {
         Ok(plain) => {
@@ -555,6 +690,205 @@ pub(crate) fn run_probe_keys(lease: &mut Lease<'_>, env: &AssetEnv<'_>, body: &[
     probe_asset_keys(env, body)
 }
 
+// ---------------------------------------------------------------- the flush of a pull's writes (S4b)
+
+/// `pull_flush` answers per entry: its data and every directory above it are flushed, nothing is at the key, or a
+/// flush did not succeed.
+pub(crate) const FLUSH_FLUSHED: u8 = 0;
+pub(crate) const FLUSH_ABSENT: u8 = 1;
+pub(crate) const FLUSH_FAILED: u8 = 2;
+
+/// The folder of the ChroMemory vectors, the one tree an entry may name (with a trailing `/`).
+const VECTOR_TREE: &str = "derived/chromemory-vectors";
+/// What a file key starts with: assets, inlay metas, inlay bodies, vector files.
+const FLUSH_PREFIXES: [&str; 4] = ["assets/", "inlays/m-", "inlays/b-", "derived/chromemory-vectors/"];
+
+/// One request entry: a file by its key, or the whole vector tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FlushKey {
+    File(String),
+    Tree,
+}
+
+/// One flush of a plan; a directory key is relative to the app data directory, which is `""`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SyncStep {
+    File(String),
+    Dir(String),
+}
+
+/// What a vector tree holds, as keys: its directories (the tree itself and `derived` when they exist) and its files.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TreeWorld {
+    pub(crate) dirs: Vec<String>,
+    pub(crate) files: Vec<String>,
+}
+
+/// `key`'s directories from its parent up to and including the app data directory.
+fn ancestor_steps(key: &str) -> Vec<SyncStep> {
+    let mut steps = Vec::new();
+    let mut at = key;
+    while let Some(cut) = at.rfind('/') {
+        at = &at[..cut];
+        steps.push(SyncStep::Dir(at.to_owned()));
+    }
+    steps.push(SyncStep::Dir(String::new()));
+    steps
+}
+
+/// The flushes that make the vector tree durable: every file, every folder deepest first, the tree itself, `derived` and
+/// the app data directory. A tree that is not there is durable once the nearest folder above it that is there is.
+fn tree_steps(world: &TreeWorld) -> Vec<SyncStep> {
+    let there = |key: &str| world.dirs.iter().any(|dir| dir == key);
+    let mut steps = Vec::new();
+    if !there(VECTOR_TREE) {
+        if there("derived") {
+            steps.push(SyncStep::Dir("derived".to_owned()));
+        }
+        steps.push(SyncStep::Dir(String::new()));
+        return steps;
+    }
+    let mut files: Vec<&String> = world.files.iter().collect();
+    files.sort();
+    steps.extend(files.into_iter().map(|key| SyncStep::File(key.clone())));
+    let mut inner: Vec<&String> = world.dirs.iter().filter(|dir| dir.strip_prefix(VECTOR_TREE).is_some_and(|rest| rest.starts_with('/'))).collect();
+    inner.sort_by(|a, b| b.matches('/').count().cmp(&a.matches('/').count()).then_with(|| a.cmp(b)));
+    steps.extend(inner.into_iter().map(|key| SyncStep::Dir(key.clone())));
+    steps.push(SyncStep::Dir(VECTOR_TREE.to_owned()));
+    steps.extend(ancestor_steps(VECTOR_TREE));
+    steps
+}
+
+/// The flushes of each entry, in the order they are made: a file, then its directories up to the app data directory; a
+/// tree as `tree_steps` says. A directory a call syncs for one entry is not synced again for the next.
+pub(crate) fn flush_plan(entries: &[FlushKey], world: &TreeWorld) -> Vec<Vec<SyncStep>> {
+    entries
+        .iter()
+        .map(|entry| match entry {
+            FlushKey::File(key) => std::iter::once(SyncStep::File(key.clone())).chain(ancestor_steps(key)).collect(),
+            FlushKey::Tree => tree_steps(world),
+        })
+        .collect()
+}
+
+fn key_path(base: &Path, key: &str) -> PathBuf {
+    key.split('/').filter(|segment| !segment.is_empty()).fold(base.to_path_buf(), |path, segment| path.join(segment))
+}
+
+/// What a request entry names, after the key rules: the vector tree, or a file key and the path it resolves to.
+fn flush_entry(env: &AssetEnv<'_>, key: &str) -> Result<(FlushKey, Option<PathBuf>), SessionCode> {
+    if key.strip_suffix('/') == Some(VECTOR_TREE) {
+        return Ok((FlushKey::Tree, None));
+    }
+    if key.contains('\\') || !FLUSH_PREFIXES.iter().any(|prefix| key.starts_with(prefix)) {
+        return Err(SessionCode::BadRequest);
+    }
+    let path = if key.starts_with("assets/") { asset_path(env, key) } else { crate::chunked_io::resolve_addressable(env.base, key).ok() };
+    Ok((FlushKey::File(key.to_owned()), Some(path.ok_or(SessionCode::BadRequest)?)))
+}
+
+fn flush_entries(env: &AssetEnv<'_>, body: &[u8]) -> Result<Vec<(FlushKey, Option<PathBuf>)>, SessionCode> {
+    parse_probe_keys(body)?.into_iter().map(|key| flush_entry(env, key)).collect()
+}
+
+fn is_absent(kind: io::ErrorKind) -> bool {
+    matches!(kind, io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+}
+
+/// The vector tree as it is on disk. Links are listed nowhere: they are neither followed nor synced. A tree that is not a
+/// folder, or any entry that cannot be read, is an error.
+fn list_tree(base: &Path) -> io::Result<TreeWorld> {
+    fn walk(dir: &Path, key: &str, world: &mut TreeWorld) -> io::Result<()> {
+        world.dirs.push(key.to_owned());
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name().into_string().map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+            let child = format!("{key}/{name}");
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                walk(&entry.path(), &child, world)?;
+            } else if kind.is_file() {
+                world.files.push(child);
+            }
+        }
+        Ok(())
+    }
+    let mut world = TreeWorld::default();
+    match fs::symlink_metadata(base.join("derived")) {
+        Ok(_) => world.dirs.push("derived".to_owned()),
+        Err(e) if is_absent(e.kind()) => return Ok(world),
+        Err(e) => return Err(e),
+    }
+    let root = key_path(base, VECTOR_TREE);
+    match fs::symlink_metadata(&root) {
+        Ok(meta) if meta.is_dir() => walk(&root, VECTOR_TREE, &mut world)?,
+        Ok(_) => return Err(io::Error::from(io::ErrorKind::InvalidInput)),
+        Err(e) if is_absent(e.kind()) => {}
+        Err(e) => return Err(e),
+    }
+    Ok(world)
+}
+
+/// Makes the steps of one entry; `false` at the first that fails. A directory is synced once per call and a failed one
+/// stays failed for every entry under it.
+fn run_steps<O: FileOps>(ops: &O, base: &Path, steps: &[SyncStep], done: &mut HashMap<String, bool>) -> bool {
+    steps.iter().all(|step| match step {
+        SyncStep::File(key) => ops.sync_file(&key_path(base, key)).is_ok(),
+        SyncStep::Dir(key) => *done.entry(key.clone()).or_insert_with(|| ops.sync_dir(&key_path(base, key)).is_ok()),
+    })
+}
+
+/// N24: one status per entry in request order. A file key is `absent` when nothing is at it (nothing is synced), `failed`
+/// when what is there is not a regular file; the tree is `failed` when it cannot be listed. The rest are flushed as
+/// `flush_plan` orders; an entry whose flush fails is `failed`, never `flushed`.
+fn pull_flush<O: FileOps>(ops: &O, base: &Path, entries: &[(FlushKey, Option<PathBuf>)]) -> Vec<u8> {
+    let mut replies = vec![FLUSH_FAILED; entries.len()];
+    let mut planned: Vec<FlushKey> = Vec::new();
+    let mut at: Vec<usize> = Vec::new();
+    let mut world: Option<Option<TreeWorld>> = None;
+    for (i, (key, path)) in entries.iter().enumerate() {
+        let syncable = match path {
+            Some(path) => match fs::symlink_metadata(path) {
+                Ok(meta) => meta.is_file(),
+                Err(e) if is_absent(e.kind()) => {
+                    replies[i] = FLUSH_ABSENT;
+                    false
+                }
+                Err(_) => false,
+            },
+            None => world.get_or_insert_with(|| list_tree(base).ok()).is_some(),
+        };
+        if syncable {
+            planned.push(key.clone());
+            at.push(i);
+        }
+    }
+    let world = world.flatten().unwrap_or_default();
+    let mut done: HashMap<String, bool> = HashMap::new();
+    for (steps, i) in flush_plan(&planned, &world).iter().zip(at) {
+        if run_steps(ops, base, steps, &mut done) {
+            replies[i] = FLUSH_FLUSHED;
+        }
+    }
+    replies
+}
+
+/// `pull_flush` (N24): the body is the probe's (per key a `u32le` byte length and the UTF-8 key); the reply is one status
+/// byte per key in request order. A key is a file under `assets/`, `inlays/m-`, `inlays/b-` or `derived/chromemory-vectors/`,
+/// or exactly `derived/chromemory-vectors/` for the whole tree. A body over `PROBE_BODY_CAP`, more than `MAX_REQUEST_OIDS`
+/// keys, a key over `KEY_CAP` or not UTF-8, any other key and a key the addressable or asset rules refuse are `bad-request`
+/// before anything is flushed; a record or view that stops comes next, then no pull pending (any phase) is `order`. Writes no
+/// record.
+pub(crate) fn run_pull_flush<O: FileOps>(lease: &mut Lease<'_>, ops: &O, env: &AssetEnv<'_>, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
+    lease.checkpoint()?;
+    let entries = flush_entries(env, body)?;
+    let pulling = stop_stale(lease, ops)?.is_some_and(|file| file.pending.is_some_and(|pending| pending.kind == "pull"));
+    if !pulling {
+        return Err(SessionCode::Order);
+    }
+    Ok(pull_flush(ops, env.base, &entries))
+}
+
 // ---------------------------------------------------------------- commands
 
 fn gate() -> Result<(), String> {
@@ -621,6 +955,110 @@ pub(crate) async fn sync_folder_pull_drop(app: AppHandle, token: u64) -> Result<
     .map_err(failed)
 }
 
+/// Starts the commit of a pull: `committing` and the members the base advance adopts, in one record write.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_committing(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_committing(&mut lease, &crate::durable_write::RealOps, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Undoes a commit that did not happen.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_uncommit(app: AppHandle, token: u64) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_uncommit(&mut lease, &crate::durable_write::RealOps)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Marks the commit durable.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_landed(app: AppHandle, token: u64) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_landed(&mut lease, &crate::durable_write::RealOps)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Names the side about to be written.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_side_started(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_side_started(&mut lease, &crate::durable_write::RealOps, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Counts one failed write of a replacing item.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_item_failed(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_item_failed(&mut lease, &crate::durable_write::RealOps, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Adopts the landed pull as the base: the body is the table bytes.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_advance(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        run_pull_advance(&mut lease, &crate::durable_write::RealOps, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
 /// Copies verified folder envelopes into the stage of a snapshot.
 #[tauri::command]
 pub(crate) async fn sync_folder_stage_objects(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
@@ -675,6 +1113,27 @@ pub(crate) async fn sync_folder_pull_free(app: AppHandle, token: u64) -> Result<
     })
     .await
     .map_err(|_| failed(SessionCode::Io))?
+    .map_err(failed)
+}
+
+/// Flushes the files, folders and vector tree a pull wrote, and answers per key whether they are durable.
+#[tauri::command]
+pub(crate) async fn sync_folder_pull_flush(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    use tauri::Manager;
+
+    gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let base = app.path().app_data_dir().map_err(|_| SessionCode::Io)?;
+        let sessions = app.state::<SessionState>();
+        let mut lease = sessions.lease(token)?;
+        let env = AssetEnv { base: &base, open: &super::push::open_asset_file, windows: cfg!(windows) };
+        run_pull_flush(&mut lease, &crate::durable_write::RealOps, &env, &body)
+    })
+    .await
+    .map_err(|_| failed(SessionCode::Io))?
+    .map(tauri::ipc::Response::new)
     .map_err(failed)
 }
 

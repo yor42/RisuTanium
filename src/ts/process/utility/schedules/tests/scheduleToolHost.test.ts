@@ -29,6 +29,7 @@ vi.mock('src/ts/process/mcp/folder/folderBackendNode', () => ({
 
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
 import { fileOperationsAvailable, scheduleToolHost } from '../scheduleToolHost'
+import { resetNodeRunnerGateForTests, setNodeRunnerGateForTests } from '../nodeRunnerGate'
 import { resetNodeScheduleForTests, setNodeCommandsOpenForTests } from '../scheduleStateNode'
 
 beforeEach(() => {
@@ -42,6 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
     resetNodeScheduleForTests()
+    resetNodeRunnerGateForTests()
     setPageStorageMode({ kind: 'unset' })
 })
 
@@ -62,9 +64,11 @@ describe('scheduleToolHost', () => {
         expect(await scheduleToolHost()).toBe(false)
     })
 
-    test('is false while the command gate is closed, as it is in production', async () => {
+    test('T4-15 follows the settled runner gate: false while it is closed, true once it is open', async () => {
         setNodeCommandsOpenForTests(null)
         expect(await scheduleToolHost()).toBe(false)
+        setNodeRunnerGateForTests(true)
+        expect(await scheduleToolHost()).toBe(true)
     })
 
     test('is false when the store cannot answer', async () => {

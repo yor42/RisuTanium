@@ -27,6 +27,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
 vi.mock('../scheduledRunBoot', () => ({
     startScheduledRunsIfOn: async () => true,
     activeClaimPort: () => boot.active,
+    runNowPort: () => boot.active === null ? null : boot.active.port,
 }))
 vi.mock('../../../request/request', () => ({ requestChatDataMain: rig.request, requestChatData: rig.outer }))
 vi.mock('../../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))

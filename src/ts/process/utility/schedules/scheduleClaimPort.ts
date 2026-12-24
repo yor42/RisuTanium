@@ -482,12 +482,17 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
         },
 
         async snapshot(items) {
-            return await updateScheduleState<ScheduleSnapshotRead>((view) => {
-                const views = stateFileRunViews(view, items)
-                return { next: null, result: { ok: true, switchOn: isRecord(view.runs) && view.runs.on === true, caps: capsOf(view.caps), views } }
-            }, stateRefusals((reason) => ({ ok: false, reason })))
+            return await snapshotInStateFile(items)
         },
     }
+}
+
+/** The state-file port's `snapshot`: one read-only step over the state doc, the switch, the limits and the requested views. */
+export async function snapshotInStateFile(items: readonly { id: string, armHash: string | null }[]): Promise<ScheduleSnapshotRead> {
+    return await updateScheduleState<ScheduleSnapshotRead>((view) => {
+        const views = stateFileRunViews(view, items)
+        return { next: null, result: { ok: true, switchOn: isRecord(view.runs) && view.runs.on === true, caps: capsOf(view.caps), views } }
+    }, stateRefusals((reason) => ({ ok: false, reason })))
 }
 
 /**

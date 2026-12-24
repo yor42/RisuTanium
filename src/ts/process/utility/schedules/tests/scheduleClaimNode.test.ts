@@ -47,6 +47,8 @@ import { claimKey, type ScheduleOutcomeReport, type ScheduleOwner } from '../sch
 import { markScheduleStop, patchScheduleState, removeMatchingStopMark, resetScheduleStateForTests, writeScheduleArm } from '../scheduleState'
 import { resetNodeScheduleForTests, setNodeCommandsOpenForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
 import { readRunState, stopRun } from '../runCommands'
+import { resetNodeRunnerGateForTests, setNodeRunnerGateForTests } from '../nodeRunnerGate'
+import { setPageStorageMode } from '../../../../storage/pageStorageMode'
 
 type Doc = Record<string, unknown>
 type Req = { method: string, query: Record<string, string>, body: Doc | null }
@@ -138,6 +140,8 @@ beforeEach(() => {
 
 afterEach(() => {
     setStrandedClaimListener(null)
+    resetNodeRunnerGateForTests()
+    setPageStorageMode({ kind: 'unset' })
     resetNodeScheduleForTests()
     resetScheduleStateForTests()
     resetScheduleClaimsForTests()
@@ -304,6 +308,14 @@ describe('T2-C the Node commands in production', () => {
         expect(await stopRun('r1')).toEqual({ ok: true })
         expect(net.requests).toHaveLength(0)
         expect(net.capsCalls).toBe(0)
+    })
+
+    test('T4-5 with the real gate open on a Node store2 page, Stop marks the claimed run on the server file', async () => {
+        seed({ ledger: { r1: claimed(S1) } })
+        setNodeRunnerGateForTests(true)
+        setPageStorageMode({ kind: 'store2' })
+        expect(await stopRun('r1')).toEqual({ ok: true })
+        expect(file().doc.cancels).toEqual({ r1: { slot: S1.slot, slotAt: S1.slotAt } })
     })
 
     test('with the gate opened by the seam, Stop marks the claimed run on the server file', async () => {

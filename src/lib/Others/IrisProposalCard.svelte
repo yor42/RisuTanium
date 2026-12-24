@@ -11,6 +11,7 @@
     import { IRIS_CARD_COLLAPSE_OVER } from "src/ts/iris/irisCardClip";
     import { createReview, markFullOpened, needsReview, reviewReady, reviewTicked, reviewUnlocked, setTicked } from "src/ts/iris/irisReview.svelte";
     import IrisListChangeRows from "./IrisListChangeRows.svelte";
+    import IrisMarkupList from "./IrisMarkupList.svelte";
     import IrisScriptChanges from "./IrisScriptChanges.svelte";
 
     let {
@@ -111,6 +112,10 @@
         </div>
     {/each}
     {#if card.state === "pending" && needsReview(proposal)}
+        {@const backgroundChange = proposal.changes.find((item) => item.path === "backgroundHTML")}
+        {#if backgroundChange !== undefined}
+            <IrisMarkupList text={backgroundChange.after} kind="character" />
+        {/if}
         <label class="flex min-h-11 items-center gap-2 text-sm text-textcolor" data-part="iris-background-confirm">
             <input
                 type="checkbox"

@@ -172,7 +172,7 @@ describe('the Run now allowlist and the by-you mark', () => {
     const OFFERED: [ScheduleRunState, string | undefined][] = [
         ['missed', undefined], ['missed', 'late'], ['missed', 'busy'],
         ['skipped', 'paused'], ['skipped', 'needs-confirmation'], ['skipped', 'preset'], ['skipped', 'cap-runs'], ['skipped', 'cap-tokens'],
-        ['skipped', 'prompt-too-long'],
+        ['skipped', 'prompt-too-long'], ['skipped', 'runner-plugin-model'],
     ]
     const REFUSED: [ScheduleRunState, string | undefined][] = [
         ['skipped', 'conversation'], ['skipped', 'saving-stopped'], ['skipped', 'conversation-full'], ['skipped', 'conversation-cap'],
@@ -188,8 +188,8 @@ describe('the Run now allowlist and the by-you mark', () => {
         expect(isRunNowOutcome(state, reason)).toBe(false)
     })
 
-    test('the list is the six reasons of the ruling', () => {
-        expect([...RUN_NOW_SKIP_REASONS].sort()).toEqual(['cap-runs', 'cap-tokens', 'needs-confirmation', 'paused', 'preset', 'prompt-too-long'])
+    test('the list is the seven reasons of the ruling', () => {
+        expect([...RUN_NOW_SKIP_REASONS].sort()).toEqual(['cap-runs', 'cap-tokens', 'needs-confirmation', 'paused', 'preset', 'prompt-too-long', 'runner-plugin-model'])
     })
 
     test('only a done entry with the by-you reason is done by you', () => {

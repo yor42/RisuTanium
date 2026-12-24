@@ -65,6 +65,15 @@ function localFields(instant: number, zone: string): LocalFields {
     return out
 }
 
+/**
+ * The wall clock of `instant` in `zone`: the calendar date `YYYY-MM-DD` and the hour and minute. Throws on a zone Intl does not
+ * know, as the due reads do.
+ */
+export function wallFieldsAt(instant: number, zone: string): { date: string, h: number, m: number } {
+    const fields = localFields(instant, zone)
+    return { date: dateKey({ y: fields.y, mo: fields.mo, d: fields.d }), h: fields.h, m: fields.mi }
+}
+
 /** The zone's offset from UTC at `instant`, in milliseconds. */
 function offsetAt(instant: number, zone: string): number {
     const f = localFields(instant, zone)

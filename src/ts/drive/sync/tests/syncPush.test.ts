@@ -14,6 +14,7 @@ import { id32ToText } from '../objectIds'
 import type { RootBody } from '../snapshotRoot'
 import { SYNCED_SIDE_IDS } from '../syncSides'
 import type { PushResult } from '../syncPush'
+import { clearLandedPageForTests, markLandedPageForTests } from '../pullCommit'
 import {
     addInlay, CrashError, plainWorld, publishedOf, rootOf, snapIdOf, type PushWorld,
 } from './syncNativeFake'
@@ -112,6 +113,28 @@ describe('the busy mark (D4.1): the sweeps wait for the whole push', () => {
         await expect(push.run()).rejects.toBeInstanceOf(CrashError)
         expect(busyKinds()).toEqual([])
         expect(isBusy()).toBe(false)
+    })
+})
+
+describe('S4b-LANDEDPAGE (push arm, D:373): a page that holds a landed pull stops `restart` before it waits, flushes or reads anything', () => {
+    test('the push answers `restart` with no flush, no native call and no busy mark; a new page pushes again', async () => {
+        const { push } = await plainWorld()
+        markLandedPageForTests()
+        try {
+            let busySeen = false
+            push.native.onCall = () => { busySeen = busySeen || isBusy() }
+            expect(await push.run()).toEqual({ kind: 'stopped', stop: { code: 'restart' } })
+            expect(push.flushes).toBe(0)
+            expect(push.native.log).toEqual([])
+            expect(busySeen).toBe(false)
+            expect(busyKinds()).toEqual([])
+            expect(push.native.record).toBeNull()
+        } finally {
+            clearLandedPageForTests()
+        }
+        push.native.onCall = null
+        publishedOf(await push.run())
+        expect(push.flushes).toBe(1)
     })
 })
 

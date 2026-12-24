@@ -6,15 +6,18 @@
  * run-origin machinery (`../chatOrigin`). The CBS parser is an identity
  * stand-in, the model call, Lua and every other heavy collaborator are stubbed.
  *
- * Every trigger here is a manual trigger that increments the chat variable `n`
- * and then runs itself, gated by the condition `n < STOP`. A run that nests
- * runs of itself therefore ends either at the nesting limit or, when none
- * applies, at `STOP` -- which is set far enough above the limit to tell the
- * two apart, and low enough for the run to terminate regardless.
+ * Every trigger here is a manual trigger that counts its runs in the chat
+ * variable `n`. The depth tests use a trigger `self` that increments `n` and
+ * then runs itself (once, or twice for the total), gated by the condition
+ * `n < STOP`. Such a run ends either at a limit or, when none applies, at
+ * `STOP` -- which is set far enough above the limit to tell the two apart,
+ * and low enough for the run to terminate regardless. Run number `k` of a
+ * chain is `k` runs deep and starts run `k + 1` only while `k` is below the
+ * limit, so `n` ends at `limit + 1`.
  *
- * Run number `k` of the chain starts with a recursion count of `k`, increments
- * `n` to `k + 1` and starts run `k + 1` only while `k` is below the limit. So
- * `n` ends at `limit + 1`: runs `0..limit` all execute.
+ * The sequence tests use a trigger `p` with no condition that runs a counter
+ * trigger `c` a fixed number of times in a row; `n` ends at the number of
+ * runs of `c` that started.
  *
  * Tests whose title starts with `guard:` pin behaviour that must be preserved.
  */
@@ -97,7 +100,8 @@ vi.mock(import('src/ts/parser/parser.svelte'), () => ({
 vi.mock(import('src/ts/parser/chatML'), () => ({ parseChatML: vi.fn(() => []) }) as unknown as typeof import('src/ts/parser/chatML'))
 vi.mock(import('src/ts/cbs'), () => ({ promptViewOfMessages: vi.fn() }) as unknown as typeof import('src/ts/cbs'))
 vi.mock(import('src/ts/tokenizer'), () => ({ tokenize: vi.fn(async () => 1) }) as unknown as typeof import('src/ts/tokenizer'))
-vi.mock(import('src/ts/process/modules'), () => ({ getModuleTriggers: vi.fn(() => []) }) as unknown as typeof import('src/ts/process/modules'))
+const moduleTriggers = vi.hoisted(() => ({ list: [] as Record<string, unknown>[] }))
+vi.mock(import('src/ts/process/modules'), () => ({ getModuleTriggers: vi.fn(() => moduleTriggers.list.map((t) => ({ ...t }))) }) as unknown as typeof import('src/ts/process/modules'))
 vi.mock(import('src/ts/process/memory/hypamemory'), () => ({ HypaProcesser: class {} }) as unknown as typeof import('src/ts/process/memory/hypamemory'))
 vi.mock(import('src/ts/process/request/request'), () => ({ requestChatData: vi.fn() }) as unknown as typeof import('src/ts/process/request/request'))
 vi.mock(import('src/ts/process/stableDiff'), () => ({ generateAIImage: vi.fn() }) as unknown as typeof import('src/ts/process/stableDiff'))
@@ -119,7 +123,8 @@ type Fixture = Record<string, unknown>
 let runTrigger: typeof import('src/ts/process/triggers').runTrigger
 let DBState: { db: Database }
 let selectedCharID: ReturnType<typeof writable<number>>
-let LOW_LEVEL_NESTED_TRIGGER_LIMIT: number
+let LOW_LEVEL_NESTED_TRIGGER_DEPTH: number
+let LOW_LEVEL_NESTED_TRIGGER_TOTAL: number
 let NORMAL_NESTED_TRIGGER_LIMIT: number
 
 beforeAll(async () => {
@@ -128,60 +133,123 @@ beforeAll(async () => {
     DBState = stores.DBState as unknown as { db: Database }
     selectedCharID = stores.selectedCharID as unknown as ReturnType<typeof writable<number>>
     const limits = await import('src/ts/process/triggerLimits')
-    LOW_LEVEL_NESTED_TRIGGER_LIMIT = limits.LOW_LEVEL_NESTED_TRIGGER_LIMIT
+    LOW_LEVEL_NESTED_TRIGGER_DEPTH = limits.LOW_LEVEL_NESTED_TRIGGER_DEPTH
+    LOW_LEVEL_NESTED_TRIGGER_TOTAL = limits.LOW_LEVEL_NESTED_TRIGGER_TOTAL
     NORMAL_NESTED_TRIGGER_LIMIT = limits.NORMAL_NESTED_TRIGGER_LIMIT
 })
 
 type Flavor = 'runtrigger' | 'v2RunTrigger' | '/trigger'
+const FLAVORS = ['runtrigger', 'v2RunTrigger', '/trigger'] as const
 
-/** The effects of a manual trigger `self` that counts one level in `n` and then runs `self` the way `flavor` does. */
-function selfCalling(flavor: Flavor, stop: number): Fixture {
-    const count = flavor === 'v2RunTrigger'
-        ? [{ type: 'v2SetVar', var: 'n', value: '1', valueType: 'value', operator: '+=', indent: 0 }]
-        : [{ type: 'setvar', var: 'n', operator: '+=', value: '1' }]
-    const call = flavor === 'runtrigger' ? { type: 'runtrigger', value: 'self' }
-        : flavor === 'v2RunTrigger' ? { type: 'v2RunTrigger', target: 'self', indent: 0 }
-        : { type: 'command', value: '/trigger self' }
+/** The effect that adds one to the chat variable `n`, in the effect family of `flavor`. */
+function countOne(flavor: Flavor): Fixture {
+    return flavor === 'v2RunTrigger'
+        ? { type: 'v2SetVar', var: 'n', value: '1', valueType: 'value', operator: '+=', indent: 0 }
+        : { type: 'setvar', var: 'n', operator: '+=', value: '1' }
+}
+
+/** The effect that runs the manual trigger `target` the way `flavor` does. */
+function call(flavor: Flavor, target: string): Fixture {
+    return flavor === 'runtrigger' ? { type: 'runtrigger', value: target }
+        : flavor === 'v2RunTrigger' ? { type: 'v2RunTrigger', target, indent: 0 }
+        : { type: 'command', value: `/trigger ${target}` }
+}
+
+/**
+ * A manual trigger `self` that counts one run in `n` and then runs `self` `calls` times the way `flavor` does,
+ * gated by the condition `n < stop`.
+ */
+function selfCalling(flavor: Flavor, stop: number, calls = 1): Fixture {
     return {
         comment: 'self', type: 'manual', lowLevelAccess: false,
         conditions: [{ type: 'var', var: 'n', operator: '<', value: String(stop) }],
-        effect: [...count, call],
+        effect: [countOne(flavor), ...Array.from({ length: calls }, () => call(flavor, 'self'))],
     }
 }
 
-function makeChar(lowLevelAccess: boolean, trigger: Fixture): Fixture {
+/** A manual trigger `name` that runs the manual trigger `target` `times` times in sequence. */
+function looping(flavor: Flavor, name: string, target: string, times: number): Fixture {
+    return { comment: name, type: 'manual', lowLevelAccess: false, conditions: [], effect: Array.from({ length: times }, () => call(flavor, target)) }
+}
+
+/** A manual trigger `c` that counts one run in `n` and starts nothing. */
+function counter(flavor: Flavor): Fixture {
+    return { comment: 'c', type: 'manual', lowLevelAccess: false, conditions: [], effect: [countOne(flavor)] }
+}
+
+function makeChar(lowLevelAccess: boolean, triggers: Fixture[]): Fixture {
     return {
         chaId: 'a', name: 'Alice', type: 'character', chatPage: 0, modules: [], customscript: [], globalLore: [], defaultVariables: '',
         chats: [{ id: 'c1', note: '', name: '', localLore: [], fmIndex: -1, message: [], scriptstate: {}, GLGlobalVariables: {}, modules: [] }],
-        triggerscript: [trigger], lowLevelAccess,
+        triggerscript: triggers, lowLevelAccess,
     }
 }
 
-/** Runs `self` as a manual trigger in a fresh chat and returns the final value of `n`. */
-async function levelsReached(flavor: Flavor, lowLevelAccess: boolean, stop: number): Promise<number> {
-    const A = makeChar(lowLevelAccess, selfCalling(flavor, stop))
+/**
+ * Runs the manual trigger `name` of a character holding `triggers` in a fresh chat, with `modules` as the module
+ * triggers of every run, and returns the final value of `n`.
+ */
+async function finalCount(triggers: Fixture[], lowLevelAccess: boolean, name: string, modules: Fixture[] = []): Promise<number> {
+    moduleTriggers.list = modules
+    const A = makeChar(lowLevelAccess, triggers)
     DBState.db = {
         characters: [A], enabledModules: [], modules: [], templateDefaultVariables: '', personas: [], selectedPersona: 0, username: 'U',
     } as unknown as Database
     selectedCharID.set(0)
     const char = DBState.db.characters[0] as character
-    await runTrigger(char, 'manual', { chat: char.chats[0], origin: { chaId: 'a', chatId: 'c1' }, manualName: 'self' })
+    try {
+        await runTrigger(char, 'manual', { chat: char.chats[0], origin: { chaId: 'a', chatId: 'c1' }, manualName: name })
+    } finally {
+        moduleTriggers.list = []
+    }
     return Number((char.chats[0].scriptstate as Record<string, string>)['$n'])
+}
+
+/** Runs `self` as a manual trigger in a fresh chat and returns the final value of `n`. */
+function levelsReached(flavor: Flavor, lowLevelAccess: boolean, stop: number, calls = 1): Promise<number> {
+    return finalCount([selfCalling(flavor, stop, calls)], lowLevelAccess, 'self')
 }
 
 //#endregion
 
-describe('a low-level trigger\'s nested runs stop at the low-level limit', () => {
-    for (const flavor of ['runtrigger', 'v2RunTrigger', '/trigger'] as const) {
-        test(`${flavor} nests LOW + 1 runs deep in a low-level run and no further`, async () => {
-            const reached = await levelsReached(flavor, true, 3 * LOW_LEVEL_NESTED_TRIGGER_LIMIT)
-            expect(reached).toBe(LOW_LEVEL_NESTED_TRIGGER_LIMIT + 1)
+describe('a low-level trigger\'s nested runs are bounded by depth', () => {
+    for (const flavor of FLAVORS) {
+        test(`${flavor} nests DEPTH + 1 runs deep in a low-level run and no further`, async () => {
+            const reached = await levelsReached(flavor, true, 3 * LOW_LEVEL_NESTED_TRIGGER_DEPTH)
+            expect(reached).toBe(LOW_LEVEL_NESTED_TRIGGER_DEPTH + 1)
+        })
+
+        test(`regression reproducer: ${flavor} called 120 times in sequence by a low-level trigger starts all 120 runs`, async () => {
+            const reached = await finalCount([looping(flavor, 'p', 'c', 120), counter(flavor)], true, 'p')
+            expect(reached).toBe(120)
         })
 
         test(`guard: ${flavor} nests 11 runs deep in a run without low-level access and no further`, async () => {
-            const reached = await levelsReached(flavor, false, 3 * LOW_LEVEL_NESTED_TRIGGER_LIMIT)
+            const reached = await levelsReached(flavor, false, 3 * LOW_LEVEL_NESTED_TRIGGER_DEPTH)
             expect(reached).toBe(NORMAL_NESTED_TRIGGER_LIMIT + 1)
             expect(reached).toBe(11)
         })
+
+        test(`guard: ${flavor} called 30 times in sequence by a trigger without low-level access starts 10 runs (passes before and after)`, async () => {
+            const reached = await finalCount([looping(flavor, 'p', 'c', 30), counter(flavor)], false, 'p')
+            expect(reached).toBe(NORMAL_NESTED_TRIGGER_LIMIT)
+            expect(reached).toBe(10)
+        })
+
+        test(`guard: the runs a low-level trigger starts with ${flavor} count against a normal trigger later in the same run (passes before and after)`, async () => {
+            // The character's low-level `p` starts 12 runs; the module's normal `p` then sees a count of 12 and starts none.
+            const moduleP = { ...looping(flavor, 'p', 'c', 1), lowLevelAccess: false }
+            const reached = await finalCount([looping(flavor, 'p', 'c', 12), counter(flavor)], true, 'p', [moduleP])
+            expect(reached).toBe(12)
+        })
+    }
+})
+
+describe('a low-level trigger\'s nested runs are bounded in total over the top-level run', () => {
+    for (const flavor of FLAVORS) {
+        test(`a low-level trigger that runs itself twice per level with ${flavor} stops after TOTAL nested runs`, async () => {
+            const reached = await levelsReached(flavor, true, 3 * LOW_LEVEL_NESTED_TRIGGER_TOTAL, 2)
+            expect(reached).toBe(LOW_LEVEL_NESTED_TRIGGER_TOTAL + 1)
+        }, 120_000)
     }
 })

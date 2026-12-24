@@ -25,6 +25,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
 })
 
 import type { ScheduleOutcomeReport } from '../scheduleLedger'
+import { onNodeStateRevision } from '../nodeStateRevision'
 import { addClockNotice, mergeReportNotices, removeShownNotices } from '../scheduleNotices'
 import { drainNotices, resetNoticeViewerForTests, startNoticeViewer, type NoticePoll } from '../scheduleNoticeViewer'
 import { onScheduleRunEvent, requestReportDrain, resetScheduleRunEventsForTests, setReportDrain, type ScheduleRunEvent } from '../scheduleRunEvents'
@@ -294,6 +295,43 @@ describe('the poll', () => {
         expect(rig.state.polls).toEqual([null, 4, 4])
         expect(drain).toHaveBeenCalledTimes(2)
         stop()
+    })
+
+    test('T4-34 each changed answer the viewer acts on relays one revision signal; same and failed relay none', async () => {
+        await registerDrain()
+        const signal = vi.fn()
+        const stopSignal = onNodeStateRevision(signal)
+        const rig = viewerDeps([{ kind: 'changed', rev: 4 }, { kind: 'same' }, { kind: 'failed' }, { kind: 'changed', rev: 6 }])
+        const stop = startNoticeViewer(rig.deps)
+        await flush()
+        expect(signal).toHaveBeenCalledTimes(1)
+        rig.fire()
+        await flush()
+        rig.fire()
+        await flush()
+        expect(signal).toHaveBeenCalledTimes(1)
+        rig.fire()
+        await flush()
+        expect(signal).toHaveBeenCalledTimes(2)
+        stop()
+        stopSignal()
+    })
+
+    test('T4-34 a changed answer that arrives after the page was hidden relays nothing', async () => {
+        await registerDrain()
+        const signal = vi.fn()
+        const stopSignal = onNodeStateRevision(signal)
+        const rig = viewerDeps([])
+        let answer: (value: NoticePoll) => void = () => { }
+        rig.deps.poll = async () => await new Promise<NoticePoll>((resolve) => { answer = resolve })
+        const stop = startNoticeViewer(rig.deps)
+        await flush()
+        rig.state.visible = false
+        answer({ kind: 'changed', rev: 9 })
+        await flush()
+        expect(signal).not.toHaveBeenCalled()
+        stop()
+        stopSignal()
     })
 
     test('T2-10 a hidden page cancels the timer and sends nothing; showing it polls at once', async () => {

@@ -255,3 +255,95 @@ describe('#1227 the card look', () => {
         expect(Array.from(line.childNodes).some((node) => node.nodeType === 3 && (node.textContent ?? '').includes('x.invalid'))).toBe(true)
     })
 })
+/**
+ * The background markup list (#2651): what the proposed background text contains, shown before the review tick. The list
+ * is information only; the tick, the hint and Apply behave the same whatever it lists.
+ */
+describe('#2651 the background markup list', () => {
+    const part = (root: HTMLElement, name: string): HTMLElement | null => root.querySelector(`[data-part="${name}"]`)
+    const items = (root: HTMLElement): string[] => Array.from(root.querySelectorAll('[data-part="iris-background-markup-item"]')).map((node) => node.getAttribute('data-class') ?? '')
+    const HEX = (text: string): string => Buffer.from(text).toString('hex')
+
+    test('T15 the items follow the table order and use the language strings, with the fixed note under them', () => {
+        const text = '<script>x</script><iframe></iframe><form></form><style></style><img src="https://h.invalid/a.png"><risu-style>00</risu-style>'
+        const root = show(cardOf([change('backgroundHTML', text, null)]))
+        expect(items(root)).toEqual(['script', 'embed', 'form', 'style', 'address', 'encodedStyle', 'cbs'])
+        const labels = Array.from(root.querySelectorAll('[data-part="iris-background-markup-item"]')).map((node) => node.textContent)
+        expect(labels).toEqual([
+            language.iris.markupScript, language.iris.markupEmbed, language.iris.markupForm, language.iris.markupStyle,
+            language.iris.markupAddress, language.iris.markupEncodedStyle, language.iris.markupCbs,
+        ])
+        const list = part(root, 'iris-background-markup') as HTMLElement
+        expect(list.textContent).toContain(language.iris.markupFound)
+        expect(part(root, 'iris-background-markup-note')?.textContent).toBe(language.iris.markupShownNote)
+        expect(part(root, 'iris-background-markup-none')).toBeNull()
+        expect(part(root, 'iris-background-markup-joined')).toBeNull()
+        const confirm = part(root, 'iris-background-confirm') as HTMLElement
+        expect(list.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    test('T15 a plain background shows the none line and the note, and no item', () => {
+        const root = show(cardOf([change('backgroundHTML', '<div class="bg"><p>Hello</p></div>', null)]))
+        expect(items(root)).toEqual([])
+        expect(part(root, 'iris-background-markup-none')?.textContent).toBe(language.iris.markupNone)
+        expect(part(root, 'iris-background-markup-note')?.textContent).toBe(language.iris.markupShownNote)
+    })
+
+    test('T15 style code with an address hidden in it never shows the none line', () => {
+        const root = show(cardOf([change('backgroundHTML', '<style>.a{background:url(htt/**/ps:h.invalid/a.png)}</style>', null)]))
+        expect(items(root)).toEqual(['style'])
+        expect(part(root, 'iris-background-markup-none')).toBeNull()
+    })
+
+    test('M19 the list shows language strings only: no part of the proposed text appears inside it', () => {
+        const root = show(cardOf([change('backgroundHTML', '<div class="zqxmarker7" style="color:red">zqxmarker7 {{user}}</div>', null)]))
+        expect(items(root)).toEqual(['style', 'cbs'])
+        const list = part(root, 'iris-background-markup') as HTMLElement
+        expect(list.textContent).not.toContain('zqxmarker7')
+        expect(list.textContent).not.toContain('color:red')
+    })
+
+    test('T15 CBS inside an encoded style body lists the CBS item', () => {
+        const root = show(cardOf([change('backgroundHTML', '<risu-style>' + HEX('.a::after{content:"{{user}}"}') + '</risu-style>', null)]))
+        expect(items(root)).toEqual(['style', 'encodedStyle', 'cbs'])
+    })
+
+    test('T15 the list shows on a pending background card only, and the before text is not read', () => {
+        const withScriptBefore = show(cardOf([change('backgroundHTML', '<div>plain</div>', '<script>old()</script>')]))
+        expect(items(withScriptBefore)).toEqual([])
+        expect(part(withScriptBefore, 'iris-background-markup-none')).not.toBeNull()
+        const applying = show(cardOf([change('backgroundHTML', '<script>x()</script>', null)], { state: 'applying' }))
+        expect(part(applying, 'iris-background-markup')).toBeNull()
+        const decided = show(cardOf([change('backgroundHTML', '<script>x()</script>', null)], { state: 'refused', message: 'Not applied: x' }))
+        expect(part(decided, 'iris-background-markup')).toBeNull()
+        const other = show(cardOf([change('desc', '<script>x()</script>')]))
+        expect(part(other, 'iris-background-markup')).toBeNull()
+    })
+
+    test('T14 the card passes the raw proposed text, so a character the escaped display would show as a code still counts', () => {
+        const root = show(cardOf([change('backgroundHTML', '<a href="java\u000Cscript:x()">y</a>', null)]))
+        expect(items(root)).toEqual(['script'])
+        const framed = show(cardOf([change('backgroundHTML', '<iframe\u000Csrc="a.html"></iframe>', null)]))
+        expect(items(framed)).toEqual(['embed'])
+    })
+
+    test('T16 guard: the tick, the hint and Apply behave the same for a background that lists everything and one that lists nothing', () => {
+        const everything = '<script>x</script><iframe></iframe><form></form><style></style><img src="https://h.invalid/a.png"><risu-style>00</risu-style>' + 'q'.repeat(500)
+        const nothing = '<div>' + 'q'.repeat(500) + '</div>'
+        const states = (text: string): boolean[] => {
+            const root = show(cardOf([change('backgroundHTML', text, 'o'.repeat(500))]))
+            const apply = part(root, 'iris-proposal-apply') as HTMLButtonElement
+            const tick = part(root, 'iris-background-confirm')?.querySelector('input') as HTMLInputElement
+            const seen: boolean[] = [apply.disabled, tick.disabled, part(root, 'iris-background-hint') !== null]
+            ;(root.querySelectorAll('[data-part="iris-proposal-toggle"]')[1] as HTMLButtonElement).click()
+            flushSync()
+            seen.push(apply.disabled, tick.disabled, part(root, 'iris-background-hint') !== null)
+            tick.click()
+            flushSync()
+            seen.push(apply.disabled, tick.checked)
+            return seen
+        }
+        expect(states(everything)).toEqual(states(nothing))
+        expect(states(nothing)).toEqual([true, true, true, true, false, false, false, true])
+    })
+})

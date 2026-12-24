@@ -15,6 +15,7 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from '../../../ts/storage/database.svelte'
 import type { RunGroup, RunListEntry, RunListing, RunStateRead } from '../../../ts/process/utility/schedules/runCommands'
+import type { NodeRunnerNote } from '../../../ts/process/utility/schedules/nodeRunnerNote'
 import type { ScheduleView } from '../../../ts/process/utility/schedules/scheduleList'
 import type { WallRepeat } from '../../../ts/process/utility/schedules/scheduleDue'
 
@@ -39,6 +40,11 @@ const mocks = vi.hoisted(() => ({
     isAndroid: vi.fn(() => false),
     runNow: vi.fn(),
     runNowAction: vi.fn(),
+    readNote: vi.fn(),
+    lastNote: vi.fn(),
+    lastZone: vi.fn(),
+    stopRun: vi.fn(),
+    unpair: vi.fn(),
 }))
 
 vi.mock('../../../ts/alert', () => ({ alertConfirm: mocks.alertConfirm, alertToast: mocks.alertToast }))
@@ -57,6 +63,12 @@ vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({
     resetRunCaps: mocks.resetRunCaps,
     setScheduleSwitch: mocks.setScheduleSwitch,
     runNow: mocks.runNow,
+    stopRun: mocks.stopRun,
+}))
+vi.mock('../../../ts/process/utility/schedules/nodeRunnerTransport', () => ({ runnerUnpair: mocks.unpair }))
+// The runner status read is a stub: its answer is what the section shows on a Node page, and no store or transport loads.
+vi.mock('../../../ts/process/utility/schedules/nodeRunnerNote', () => ({
+    readNodeRunnerNote: mocks.readNote, lastNodeRunnerNote: mocks.lastNote, lastNodeRunnerZone: mocks.lastZone,
 }))
 // The card waits for the tool-host seam before Save; this suite is a page that offers no tools.
 vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
@@ -73,6 +85,8 @@ vi.mock('../../../ts/process/utility/schedules/runNowAction', async (original) =
 import { language } from '../../../lang'
 import { requestRescan, resetRemindRuntimeForTests } from '../../../ts/process/utility/schedules/remindRuntime'
 import { formatRunWhen } from '../../../ts/process/utility/schedules/runCopy'
+import { noteNodeStateRevision } from '../../../ts/process/utility/schedules/nodeStateRevision'
+import { localZone } from '../../../ts/process/utility/schedules/remindRuntime'
 import type { RunNowOutcome } from '../../../ts/process/utility/schedules/runNowAction'
 import { capsOf } from '../../../ts/process/utility/schedules/scheduleLedger'
 import { resetRunnerStatusForTests, setRunnerStatus } from '../../../ts/process/utility/schedules/scheduleRunnerStatus'
@@ -163,6 +177,11 @@ beforeEach(() => {
     DBState.db = { utilitySchedules: [] } as unknown as Database
     hostState.tools = false
     mocks.isAndroid.mockReturnValue(false)
+    mocks.readNote.mockResolvedValue({ kind: 'not-node' })
+    mocks.lastNote.mockReturnValue(null)
+    mocks.lastZone.mockReturnValue(null)
+    mocks.stopRun.mockResolvedValue({ ok: true })
+    mocks.unpair.mockResolvedValue('removed')
     mocks.setScheduleSwitch.mockResolvedValue({ ok: true })
     mocks.alertConfirm.mockResolvedValue(true)
     mocks.setRunPaused.mockReturnValue({ ok: true })
@@ -748,5 +767,255 @@ describe('Run now', () => {
         const at = Date.UTC(2027, 0, 4, 9, 31)
         const root = await render(listing([row('a1', 'active', { last: { slot: 's1', slotAt: 1000, state: 'done', at, owner: null } })]))
         expect(byId(root, 'scheduled-run-last')?.textContent).toBe(text.lastDone(formatRunWhen(at)))
+    })
+})
+describe('T4-11 the Node runner lines', () => {
+    const lineIds = (root: ParentNode): string[] => [...root.querySelectorAll('[data-testid^="scheduled-runs-node-"]:not([data-testid$="-unpair"])')].map((node) => node.getAttribute('data-testid') ?? '')
+
+    test('a closed gate shows the no-runner line in place of the app-only note', async () => {
+        mocks.readNote.mockResolvedValue({ kind: 'no-runner' })
+        const root = await render(listing([], { ok: false, reason: 'unsupported' }))
+        expect(byId(root, 'scheduled-runs-no-runner')?.textContent).toBe(text.nodeNoRunner)
+        expect(byId(root, 'scheduled-runs-off-app')).toBeNull()
+    })
+
+    test('a paired runner shows the offline, zone and key-reference lines under the switch', async () => {
+        mocks.readNote.mockResolvedValue({ kind: 'paired', offline: true, zone: 'Asia/Seoul', zoneRejected: null })
+        const root = await render(listing([]))
+        expect(lineIds(root)).toEqual(['scheduled-runs-node-offline', 'scheduled-runs-node-zone', 'scheduled-runs-node-key-ref'])
+        expect(byId(root, 'scheduled-runs-node-zone')?.textContent).toBe(text.nodeTimeZone('Asia/Seoul'))
+        expect(byId(root, 'scheduled-runs-node-offline')?.textContent).toBe(text.nodeRunnerOffline)
+        expect(byId(root, 'scheduled-runs-node-key-ref')?.textContent).toBe(text.nodeKeyRefNote)
+    })
+
+    test('an online runner with no zone yet shows the unknown-zone line and no offline line', async () => {
+        mocks.readNote.mockResolvedValue({ kind: 'paired', offline: false, zone: null, zoneRejected: null })
+        const root = await render(listing([]))
+        expect(lineIds(root)).toEqual(['scheduled-runs-node-zone', 'scheduled-runs-node-key-ref'])
+        expect(byId(root, 'scheduled-runs-node-zone')?.textContent).toMatch(/isn't known yet/)
+    })
+
+    test.each([['unpaired', text.nodeUnpairedReload], ['not-holder', text.nodeNotHolder]] as const)('a %s note shows only its own line', async (kind, line) => {
+        mocks.readNote.mockResolvedValue({ kind })
+        const root = await render(listing([]))
+        expect(lineIds(root)).toEqual([`scheduled-runs-node-${kind}`])
+        expect(byId(root, `scheduled-runs-node-${kind}`)?.textContent).toBe(line)
+    })
+
+    test('a Tauri page (not-node) shows no Node line', async () => {
+        const root = await render(listing([]))
+        expect(lineIds(root)).toEqual([])
+    })
+
+    test('turning the switch on on a Node page asks the Node confirm', async () => {
+        mocks.readNote.mockResolvedValue({ kind: 'paired', offline: false, zone: 'UTC', zoneRejected: null })
+        const root = await render(listing([]))
+        root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click()
+        await settle()
+        expect(mocks.alertConfirm).toHaveBeenLastCalledWith(text.switchConfirmNode)
+    })
+})
+describe('T4-22 T4-28 T4-31 T4-32 T4-34 a Node page', () => {
+    const PAIRED: NodeRunnerNote = { kind: 'paired', offline: false, zone: 'Pacific/Kiritimati', zoneRejected: null }
+    const missed = (): RunListEntry['last'] => ({ slot: 's1', slotAt: 1000, state: 'missed', at: Date.UTC(2027, 0, 4, 9, 31), owner: null })
+    const claimed = (slot = 's1'): RunListEntry['last'] => ({ slot, slotAt: 1000, state: 'claimed', at: Date.UTC(2027, 0, 4, 9, 31), owner: null })
+    const button = (root: ParentNode, id: string): HTMLButtonElement | null => byId(root, id)?.querySelector('button') ?? null
+
+    beforeEach(() => {
+        setRunnerStatus('no-host')
+        mocks.readNote.mockResolvedValue(PAIRED)
+    })
+
+    describe('T4-22 Run now', () => {
+        test('it is offered on a paired page with an answered note, though the page has no runner of its own', async () => {
+            const root = await render(listing([row('a1', 'active', { last: missed() })]))
+            expect(button(root, 'scheduled-run-now')).not.toBeNull()
+        })
+
+        test.each(['unpaired', 'unknown'] as const)('a %s note still offers it: only arming refuses', async (kind) => {
+            mocks.readNote.mockResolvedValue({ kind })
+            const root = await render(listing([row('a1', 'active', { last: missed() })]))
+            expect(button(root, 'scheduled-run-now')).not.toBeNull()
+        })
+
+        test('a process that does not hold the schedule lock offers none', async () => {
+            mocks.readNote.mockResolvedValue({ kind: 'not-holder' })
+            const root = await render(listing([row('a1', 'active', { last: missed() })]))
+            expect(byId(root, 'scheduled-run-item')).not.toBeNull()
+            expect(byId(root, 'scheduled-run-now')).toBeNull()
+        })
+
+        test('a closed gate offers none, and nothing is shown before the first note answers', async () => {
+            mocks.readNote.mockResolvedValue({ kind: 'no-runner' })
+            const closed = await render(listing([row('a1', 'active', { last: missed() })], { ok: false, reason: 'unsupported' }))
+            expect(byId(closed, 'scheduled-run-now')).toBeNull()
+
+            mocks.readNote.mockReturnValue(new Promise(() => { }))
+            const target = document.createElement('div')
+            document.body.appendChild(target)
+            mounted.push(mount(ScheduledRunsSection, { target }))
+            await settle()
+            expect(target.querySelector('*')).toBeNull()
+        })
+
+        test('a Tauri or Android page with no runner still offers none', async () => {
+            mocks.readNote.mockResolvedValue({ kind: 'not-node' })
+            const root = await render(listing([row('a1', 'active', { last: missed() })]))
+            expect(byId(root, 'scheduled-run-now')).toBeNull()
+        })
+    })
+
+    describe('T4-31 Unpair', () => {
+        test.each([
+            ['a paired note', PAIRED, true],
+            ['an offline paired note', { ...PAIRED, offline: true }, true],
+            ['a not-holder note', { kind: 'not-holder' }, false],
+            ['an unpaired note', { kind: 'unpaired' }, false],
+            ['an unknown note with nothing answered before', { kind: 'unknown' }, false],
+            ['a closed gate', { kind: 'no-runner' }, false],
+            ['a page with no Node store', { kind: 'not-node' }, false],
+        ] as const)('%s: the button is %s', async (_name, note, shown) => {
+            mocks.readNote.mockResolvedValue(note)
+            const root = await render(listing([]))
+            expect(byId(root, 'scheduled-runs-node-unpair') !== null).toBe(shown)
+        })
+
+        test('an unknown read keeps what the last answered note said: a paired page still offers it', async () => {
+            mocks.readNote.mockResolvedValue({ kind: 'unknown' })
+            mocks.lastNote.mockReturnValue(PAIRED)
+            const root = await render(listing([]))
+            expect(byId(root, 'scheduled-runs-node-unpair')).not.toBeNull()
+        })
+
+        test('cancel sends nothing; the confirm names what happens', async () => {
+            mocks.alertConfirm.mockResolvedValue(false)
+            const root = await render(listing([]))
+            button(root, 'scheduled-runs-node-unpair')?.click()
+            await settle()
+            expect(mocks.alertConfirm).toHaveBeenLastCalledWith(text.nodeUnpairConfirm)
+            expect(mocks.unpair).not.toHaveBeenCalled()
+        })
+
+        test('confirm sends one unpair, then the page shows the reload line and no button', async () => {
+            const root = await render(listing([]))
+            mocks.readNote.mockResolvedValue({ kind: 'unpaired' })
+            button(root, 'scheduled-runs-node-unpair')?.click()
+            await settle()
+            expect(mocks.unpair).toHaveBeenCalledTimes(1)
+            expect(byId(root, 'scheduled-runs-node-unpaired')?.textContent).toBe(text.nodeUnpairedReload)
+            expect(byId(root, 'scheduled-runs-node-unpair')).toBeNull()
+            expect(byId(root, 'scheduled-runs-action-error')).toBeNull()
+        })
+
+        test.each([['not-holder', text.nodeNotHolder], ['failed', text.nodeUnpairFailed]] as const)('a %s answer shows its error and leaves the runner paired', async (answer, line) => {
+            mocks.unpair.mockResolvedValue(answer)
+            const root = await render(listing([]))
+            button(root, 'scheduled-runs-node-unpair')?.click()
+            await settle()
+            expect(byId(root, 'scheduled-runs-action-error')?.textContent).toBe(line)
+            expect(byId(root, 'scheduled-runs-node-unpair')).not.toBeNull()
+        })
+    })
+
+    describe('T4-32 Stop for a run the server holds', () => {
+        test('a claimed row shows Stop; a tap stops that run once and the button stays off while the claim stands', async () => {
+            const root = await render(listing([row('a1', 'active', { last: claimed() })]))
+            expect(button(root, 'scheduled-run-stop')?.textContent?.trim()).toBe(language.utility.stop)
+            button(root, 'scheduled-run-stop')?.click()
+            await settle()
+            expect(mocks.stopRun).toHaveBeenCalledTimes(1)
+            expect(mocks.stopRun).toHaveBeenCalledWith('a1')
+            expect(button(root, 'scheduled-run-stop')?.disabled).toBe(true)
+            requestRescan()
+            await settle()
+            expect(button(root, 'scheduled-run-stop')?.disabled).toBe(true)
+            button(root, 'scheduled-run-stop')?.click()
+            await settle()
+            expect(mocks.stopRun).toHaveBeenCalledTimes(1)
+        })
+
+        test('another claim of that run frees the button; a settled one removes it', async () => {
+            const root = await render(listing([row('a1', 'active', { last: claimed() })]))
+            button(root, 'scheduled-run-stop')?.click()
+            await settle()
+            mocks.listRuns.mockResolvedValue(listing([row('a1', 'active', { last: claimed('s2') })]))
+            requestRescan()
+            await settle()
+            expect(button(root, 'scheduled-run-stop')?.disabled).toBe(false)
+            mocks.listRuns.mockResolvedValue(listing([row('a1', 'active', { last: missed() })]))
+            requestRescan()
+            await settle()
+            expect(byId(root, 'scheduled-run-stop')).toBeNull()
+        })
+
+        test('a refusal shows its text and frees the button', async () => {
+            mocks.stopRun.mockResolvedValue({ ok: false, reason: 'store-refused' })
+            const root = await render(listing([row('a1', 'active', { last: claimed() })]))
+            button(root, 'scheduled-run-stop')?.click()
+            await settle()
+            expect(byId(root, 'scheduled-runs-action-error')?.textContent).toBe(text.failStoreRefused)
+            expect(button(root, 'scheduled-run-stop')?.disabled).toBe(false)
+        })
+
+        test('no Stop on a settled row, on a process that does not hold the lock, or on a Tauri or Android row', async () => {
+            const done = await render(listing([row('a1', 'active', { last: { slot: 's1', slotAt: 1000, state: 'done', at: 5, owner: null } })]))
+            expect(byId(done, 'scheduled-run-stop')).toBeNull()
+            for (const kind of ['not-holder', 'not-node'] as const) {
+                mocks.readNote.mockResolvedValue({ kind })
+                const root = await render(listing([row('a1', 'active', { last: claimed() })]))
+                expect(byId(root, 'scheduled-run-item')).not.toBeNull()
+                expect(byId(root, 'scheduled-run-stop')).toBeNull()
+            }
+        })
+
+        test('a stale unpaired page still offers Stop: it only reduces what runs', async () => {
+            mocks.readNote.mockResolvedValue({ kind: 'unpaired' })
+            const root = await render(listing([row('a1', 'active', { last: claimed() })]))
+            expect(byId(root, 'scheduled-run-stop')).not.toBeNull()
+        })
+    })
+
+    describe('T4-34 the revision signal', () => {
+        test('a state revision the viewer saw lists again on a Node page and not on another', async () => {
+            await render(listing([row('a1', 'active', { last: claimed() })]))
+            const before = mocks.listRuns.mock.calls.length
+            noteNodeStateRevision()
+            await settle()
+            expect(mocks.listRuns.mock.calls.length).toBeGreaterThan(before)
+
+            for (const component of mounted.splice(0)) unmount(component)
+            document.body.replaceChildren()
+            mocks.readNote.mockResolvedValue({ kind: 'not-node' })
+            await render(listing([]))
+            const other = mocks.listRuns.mock.calls.length
+            noteNodeStateRevision()
+            await settle()
+            expect(mocks.listRuns.mock.calls.length).toBe(other)
+        })
+    })
+
+    describe('T4-28 and the run zone in the lines', () => {
+        test('the next and last lines are written in the zone the runner reports', async () => {
+            mocks.lastZone.mockReturnValue('Pacific/Kiritimati')
+            const nextAt = Date.UTC(2026, 5, 1, 12, 0)
+            const root = await render(listing([row('a1', 'active', { nextAt, last: missed() })]))
+            expect(byId(root, 'scheduled-run-next')?.textContent).toBe(text.nextAt(formatRunWhen(nextAt, 'Pacific/Kiritimati')))
+            expect(byId(root, 'scheduled-run-last')?.textContent).toContain(formatRunWhen(Date.UTC(2027, 0, 4, 9, 31), 'Pacific/Kiritimati'))
+            expect(formatRunWhen(nextAt, 'Pacific/Kiritimati')).not.toBe(formatRunWhen(nextAt, 'Pacific/Pago_Pago'))
+        })
+
+        test('with no zone answered the lines stay in the device zone and the zone line names it', async () => {
+            mocks.readNote.mockResolvedValue({ kind: 'paired', offline: false, zone: null, zoneRejected: null })
+            const nextAt = Date.UTC(2026, 5, 1, 12, 0)
+            const root = await render(listing([row('a1', 'active', { nextAt })]))
+            expect(byId(root, 'scheduled-run-next')?.textContent).toBe(text.nextAt(formatRunWhen(nextAt)))
+            expect(byId(root, 'scheduled-runs-node-zone')?.textContent).toBe(text.nodeZoneUnknown(localZone()))
+        })
+
+        test('a zone this page cannot use is named with the device zone in use', async () => {
+            mocks.readNote.mockResolvedValue({ kind: 'paired', offline: false, zone: null, zoneRejected: 'Not/AZone' })
+            const root = await render(listing([]))
+            expect(byId(root, 'scheduled-runs-node-zone')?.textContent).toBe(text.nodeZoneUnsupported('Not/AZone', localZone()))
+        })
     })
 })

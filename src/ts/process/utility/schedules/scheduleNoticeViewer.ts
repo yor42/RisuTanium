@@ -1,3 +1,4 @@
+import { noteNodeStateRevision } from './nodeStateRevision'
 import { listNotices, removeShownNotices, type NoticeListing, type NoticeShown } from './scheduleNotices'
 import { emitScheduleRunEvent, requestReportDrain, showReport } from './scheduleRunEvents'
 import { updateScheduleState } from './scheduleState'
@@ -145,6 +146,7 @@ export function startNoticeViewer(overrides: Partial<NoticeViewerDeps> = {}): ()
             // A poll answered after the page was hidden is not acted on: the revision stays unseen, so the next visible poll drains it.
             if (!stopped && deps.visible() && answer.kind === 'changed') {
                 lastRev = answer.rev
+                noteNodeStateRevision()
                 try {
                     deps.onRevision?.()
                 } catch (error) {
