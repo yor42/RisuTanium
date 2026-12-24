@@ -65,10 +65,12 @@ jobs:
           set -euo pipefail
           bash .github/scripts/ci-relevance.sh git "$EVENT" | tee -a "$GITHUB_OUTPUT" | sed 's/^/CI scope: /' >> "$GITHUB_STEP_SUMMARY"
 
-  # The full unit test run is about an hour of vitest time, split into four shards (vitest picks files by a hash of the path, so shard times vary run to run; three shards peaked at 24.6 of 25 minutes, #1188; four shards peaked at 24.2 of 25 minutes, #2241, so the limit is 30 and the heavy shard rotates between runs, which a fifth shard would not fix).
+  # The full unit test run is about an hour of vitest time on a fast runner, and runners differ by half again. It is split into six
+  # shards by recorded duration (util/testShardSequencer.mjs, util/testTimings.json), not by vitest's hash of the path, so the slow
+  # files are spread out. The check job runs util/checkShards.mjs, which fails unless the shards run every test file exactly once.
   # fail-fast is off so one failing shard does not hide failures in the others.
   test:
-    name: Unit tests (shard ${{ matrix.shard }}/4)
+    name: Unit tests (shard ${{ matrix.shard }}/6)
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
@@ -76,7 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
 
     steps:
       - uses: actions/checkout@v7
@@ -98,13 +100,13 @@ jobs:
       # Naming a reporter drops vitest's automatic github-actions one, so all three are listed: the console log, the
       # annotations and counts the github-actions reporter writes, and a JSON report for the failure list below.
       - name: Unit tests
-        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4 --reporter=default --reporter=github-actions --reporter=json --outputFile.json="$RUNNER_TEMP/vitest-report.json"
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/6 --reporter=default --reporter=github-actions --reporter=json --outputFile.json="$RUNNER_TEMP/vitest-report.json"
 
       # Lists each failed test with its message in this shard's job summary; it never changes the job result.
       - name: Failure list in the job summary
         if: ${{ !cancelled() }}
         continue-on-error: true
-        run: node .github/scripts/vitest-summary.mjs "$RUNNER_TEMP/vitest-report.json" "unit tests, shard ${{ matrix.shard }}/4"
+        run: node .github/scripts/vitest-summary.mjs "$RUNNER_TEMP/vitest-report.json" "unit tests, shard ${{ matrix.shard }}/6"
 
   check:
     name: Check, build and release check
@@ -132,6 +134,10 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # A test file no shard runs would never fail anything.
+      - name: Check the unit test shards cover every test file once
+        run: node util/checkShards.mjs
 
       # svelte-check outgrew Node's default ~4 GB heap; the runner has 16 GB.
       - name: Type check
