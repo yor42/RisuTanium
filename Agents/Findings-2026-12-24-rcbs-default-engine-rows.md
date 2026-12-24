@@ -174,7 +174,9 @@ Row 7's send and reopen could not be run on the legacy parser.
 | `{{lastmessage}}` card open (row 4), default engine | 343 / 178 | 1630, 1675, 1904 / 1114 to 1221 |
 | Hangul 8 Mi-character open (row 5), default engine | 6485 / 5108 | 7328, 6470 / 5955, 5064 |
 
-**The slow first send is new after `34f043794`**, and it is not specific to the engine on the newer build. The row 4 open is also slower, from one older-build sample. #2900 names a likely cause (the chat variables are copied for every message that writes one, from #2868; timed on a PC), not confirmed on the phone.
+**The slow first send is new after `34f043794`**, and it is not specific to the engine on the newer build. The row 4 open is also slower, from one older-build sample. #2900 names a likely cause (the chat variables are copied for every message that writes one, from #2868; timed on a PC), not confirmed on the phone when these rows ran. #2900 was then fixed (#2903), and the re-run below is back in the old range; that fits the cause but does not isolate it, since that build holds other changes too.
+
+The `{{lastmessage}}` card was not re-run on `af406824`. Its likely cause is the repeated parsing #2868 added for a message that expands to itself (not verified). It is a known limitation: the card is synthetic and self-referencing.
 
 ## Release re-run (`af406824`)
 
@@ -190,7 +192,7 @@ Build: debug, aarch64, from `af406824409a6fcaceb6a227cdc9597ad071248a`, the v0.1
 | Studio onboarding (#2850): change the title, the HTML and a question, remove a question, undo and redo each, restart | Pass: the values after the restart are the last ones shown. The oldest history step (a mode switch) was not undone. |
 | Import, send, export, clear data, import the export | Pass: the chat holds the history, the sent message and the reply. The app cannot read its export from Download directly, so it was copied to the app's folder through the PC first. |
 
-**Finding: typing lag in a Studio question title** (30 questions): key to next frame 112 ms on average, 265 ms at most, largest frame gap 273 ms. The text was injected in bursts, so this is not a human typing rate, and no other field or older build was measured.
+**Finding: typing lag in a Studio question title** (30 questions): key to next frame 112 ms on average, 265 ms at most, largest frame gap 273 ms. The text was injected in bursts, so this is not a human typing rate, and no other field or older build was measured. Recorded as a known limitation.
 
 ## Rows dropped or not run
 
@@ -198,7 +200,7 @@ Build: debug, aarch64, from `af406824409a6fcaceb6a227cdc9597ad071248a`, the v0.1
 |---|---|
 | No wasm request with the setting off (opt-in engine) | Dropped: the default engine loads the wasm whatever the setting says. |
 | Failure breaker trips after repeated engine errors | Not run: no card text was found that raises a non-budget engine error. Covered by unit tests only (`rapidcbsGuard.test.ts`). |
-| `pnpm dev` chunk load (does the dev server load the wasm and reach ready) | Not run, and no follow-up filed. |
+| `pnpm dev` chunk load (does the dev server load the wasm and reach ready) | Not run; filed as #2911 (no phone needed). |
 | Timing of a mid-render host refusal (optional row) | Not run (it was optional). |
 | Memory with the failure breaker | Budget errors never count toward the breaker (`rapidcbsGuard.test.ts`), so the 60-error run did not exercise it. |
 | macOS and Linux WebViews | Not run: no such machine. |
