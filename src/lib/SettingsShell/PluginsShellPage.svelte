@@ -22,6 +22,7 @@
     import { downloadPluginStarter } from '../../ts/setting/pluginStarterDownload'
     import { DBState } from '../../ts/stores.svelte'
     import { createListDrag } from '../../ts/studio/listDrag.svelte'
+    import CheckInput from '../UI/GUI/CheckInput.svelte'
     import PluginRow from './plugins/PluginRow.svelte'
 
     /**
@@ -214,6 +215,14 @@
             </button>
         {/if}
     </div>
+
+    <CheckInput
+        check={DBState.db.pluginSlowNotice === true}
+        onChange={(check) => { DBState.db.pluginSlowNotice = check }}
+        name={language.pluginsPage.slowNotice}
+        className="min-h-11"
+        margin={false}
+    />
 
     {#if arranging}
         <p class="text-sm text-(--settings-text-2)" data-part="settings-plugins-order-note">{language.pluginsPage.orderNote}</p>

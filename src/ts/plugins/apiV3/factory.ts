@@ -1369,14 +1369,19 @@ export class SandboxHost {
     private resultTransfers = new Set<{ cancelled: boolean }>();
 
     private onHealth: ((event: HeartbeatEvent) => void) | undefined;
+    private isHealthOn: (() => boolean) | undefined;
     private heartbeat: Heartbeat | null = null;
     private removeResumeListeners: (() => void) | null = null;
 
-    /** `onHealth` hears when the plugin page answers its heartbeat late or not at all; it never stops the plugin. */
-    constructor(apiFactory: any, callGate?: CallGate, onHealth?: (event: HeartbeatEvent) => void) {
+    /**
+     * `onHealth` hears when the plugin page answers its heartbeat late or not at all; it never stops the plugin.
+     * `isHealthOn` is read while the plugin runs; while it returns false no heartbeat is sent or reported.
+     */
+    constructor(apiFactory: any, callGate?: CallGate, onHealth?: (event: HeartbeatEvent) => void, isHealthOn?: () => boolean) {
         this.apiFactory = apiFactory;
         this.callGate = callGate;
         this.onHealth = onHealth;
+        this.isHealthOn = isHealthOn;
     }
 
     public executeInIframe(code: string): Promise<any> {
@@ -2181,6 +2186,7 @@ export class SandboxHost {
                 } catch (_) { /* iframe already removed */ }
             },
             isHidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+            isOn: this.isHealthOn,
         });
         this.heartbeat.start();
         if (typeof document !== 'undefined' && typeof window !== 'undefined') {

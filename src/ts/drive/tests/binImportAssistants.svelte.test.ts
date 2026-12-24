@@ -484,6 +484,19 @@ for (const arm of ['whole', 'stream'] as const) describe(`the Hybrid assistants 
         expect(vi.mocked(window.location.reload)).toHaveBeenCalledTimes(1)
     })
 
+    test('guard (passes before and after): an upstream-shaped .bin leaves the slow-plugin warning switch off, with the page holding true beforehand', async () => {
+        const page = await openPage()
+        await pageHolds(page, { pluginSlowNotice: true })
+        expect((await storedDatabase(page)).pluginSlowNotice).toBe(true)
+
+        await loadBin(page, await binWith(page, {}))
+
+        const stored = await storedDatabase(page)
+        expect(stored.mainPrompt).toBe('backup')
+        expect(stored.pluginSlowNotice).toBeUndefined()
+        expect(vi.mocked(window.location.reload)).toHaveBeenCalledTimes(1)
+    })
+
     // Compatibility guard (passes before and after): `useLegacyCBS` is an upstream key outside the leave-out list, so a .bin that holds it keeps it.
     test('guard (passes before and after): a .bin holding useLegacyCBS true stores true', async () => {
         const page = await openPage()

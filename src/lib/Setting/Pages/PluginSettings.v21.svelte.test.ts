@@ -98,7 +98,9 @@ async function toggleRow(target: HTMLElement): Promise<void> {
     await settle()
 }
 
-const controlCount = (target: HTMLElement) => target.querySelectorAll('select, input, textarea').length
+/** The box that holds the plugin rows; the page has its own controls outside it. */
+const listBox = (target: HTMLElement) => target.querySelector('div.border-solid.border-darkborderc.p-2') as HTMLElement
+const controlCount = (target: HTMLElement) => listBox(target).querySelectorAll('select, input, textarea').length
 const settingsFileButton = (target: HTMLElement) => target.querySelector(`button[aria-label="${language.pluginSettingsFile.button}"]`)
 const versionWarning = language.pluginVersionWarn.replace('{{plugin_version}}', 'API V2.1').replace('{{required_version}}', 'API V3')
 
@@ -136,7 +138,7 @@ describe('a V2.1 plugin row', () => {
         const target = await render('3.0', true)
 
         expect(target.querySelectorAll('select').length).toBe(1)
-        expect(target.querySelectorAll('input').length).toBeGreaterThanOrEqual(1)
+        expect(listBox(target).querySelectorAll('input').length).toBeGreaterThanOrEqual(1)
         expect(settingsFileButton(target)).not.toBeNull()
     })
 

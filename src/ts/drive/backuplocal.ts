@@ -391,6 +391,8 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     delete plain.irisEnabled
     // The RapidCBS switch is a fork-only device preference: left out silently, so an import ends with it off.
     delete plain.rapidCbsEngine
+    // The slow-plugin warning switch is a fork-only device preference: left out silently, so an import ends with it off.
+    delete plain.pluginSlowNotice
     // The assistant's voice setting is fork-only and has no place in a `.bin`; left out silently, so an import ends with Iris.
     delete plain.assistantPersona
     // The ChroMemory choice and its settings are fork-only and have no place in a `.bin` (the export confirm names the engine

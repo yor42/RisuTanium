@@ -29,6 +29,13 @@
 
 <span class="text-draculared text-xs mb-4">{language.pluginWarn}</span>
 
+<CheckInput
+    check={DBState.db.pluginSlowNotice === true}
+    onChange={(check) => { DBState.db.pluginSlowNotice = check }}
+    name={language.pluginsPage.slowNotice}
+    className="my-2"
+/>
+
 <div class="border-solid border-darkborderc p-2 flex flex-col border-1">
     {#if !DBState.db.plugins || DBState.db.plugins?.length === 0}
         <span class="text-textcolor2">{language.noPlugins}</span>

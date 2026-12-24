@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * A full `.rtb` carries the fork-only `rapidCbsEngine` switch and the upstream `useLegacyCBS` switch. Stores come from the real producer, the file is written by
+ * A full `.rtb` carries the fork-only `rapidCbsEngine` and `pluginSlowNotice` switches and the upstream `useLegacyCBS` switch. Stores come from the real producer, the file is written by
  * the real `writeRtb` through `runRtbExportGuarded`, and read back by the real `planRestore` and `commitRestore`, as in
  * `rtbExport.test.ts` (same stand-ins for the platform, the stores and the alert module). Compatibility guard: it passes before and
  * after the field exists, because the store keeps every unlisted config field. A pass says nothing about a native writer.
@@ -62,6 +62,7 @@ beforeAll(async () => {
     database.rapidCbsEngine = true
     database.useExperimental = true
     database.useLegacyCBS = true
+    database.pluginSlowNotice = true
     world = await rtbWorld({ layout: 1, database })
 })
 
@@ -96,5 +97,6 @@ describe('the full .rtb keeps the RapidCBS switch on', () => {
         expect(database.rapidCbsEngine).toBe(true)
         expect(database.useExperimental).toBe(true)
         expect(database.useLegacyCBS).toBe(true)
+        expect(database.pluginSlowNotice).toBe(true)
     })
 })
