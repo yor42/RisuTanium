@@ -795,6 +795,22 @@ function writeObjInPlace(holder: object, kind: 'character' | 'chat', write: ObjW
         }
         return
     }
+    if (write.op === 'propField') {
+        const target = fields[write.prop]
+        // Set in place: the property object and its other keys are never replaced.
+        if (kind !== 'character' || !Object.hasOwn(OBJ_PROPS, write.prop) || !isJsonObject(target)) {
+            return
+        }
+        if (!write.value.had) {
+            delete target[write.key]
+        } else {
+            const copy = toPlainJson(write.value.value)
+            if (copy !== undefined) {
+                target[write.key] = copy
+            }
+        }
+        return
+    }
     if (write.op === 'objListSet') {
         // Decided before the stored-non-list early return below: this write is the one that replaces such a value.
         const replaced = listPropertyOf(write.list, kind)
@@ -896,6 +912,7 @@ export function applyCharacterWrites(live: character | groupChat, writes: readon
             case 'objRemove':
             case 'objSet':
             case 'propSet':
+            case 'propField':
             case 'objListSet':
                 writeObjInPlace(live, 'character', write)
                 break

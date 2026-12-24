@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The onboarding form in the scripts kind of the Studio detail: a loaded character gets it after the scripts form, with
- * the no-undo note, for the character the detail names; a private character and a group get none (the scripts
- * kind mounts neither form). The history service is a stand-in, as in `StudioDetail.scripts.svelte.test.ts`.
+ * The onboarding form in the scripts kind of the Studio detail: a loaded character gets it after the scripts form, for
+ * the character the detail names; a private character and a group get none (the scripts kind mounts neither form). The
+ * history service is a stand-in, as in `StudioDetail.scripts.svelte.test.ts`.
  * Labels: R = regression reproducer (its paired scratch mutant is the evidence), G = guard.
  */
 import { flushSync, mount, unmount } from 'svelte'
@@ -49,8 +49,6 @@ vi.mock('../../ts/stores.svelte', () => ({
 vi.mock('../../ts/globalApi.svelte', () => ({ downloadFile: vi.fn(), openURL: vi.fn(), getSaveMarkCount: () => 0, getFileSrc: async () => '', readImage: async () => undefined, saveAsset: async () => '' }))
 vi.mock('../../ts/chatShell/shellSwitch.svelte', () => ({ shellEligible: () => false }))
 vi.mock('./StudioModuleList.svelte', () => ({ default: () => {} }))
-// A marker stand-in: the editor's own behaviour is in OnboardingEditor.svelte.test.ts.
-vi.mock('../SideBars/OnboardingEditor.svelte', () => ({ default: (anchor: Comment, props: { chaId: string }) => { const el = document.createElement('div'); el.setAttribute('data-test', 'onboarding-editor'); el.setAttribute('data-chaid', props.chaId); anchor.before(el); return {} } }))
 vi.mock('../../ts/process/moduleRefList', () => ({
     moduleListOf: (ids: string[]) => listerOver(db.db.modules)(ids),
     moduleRefIdsOf: () => db.db.modules.map((row) => row.id),
@@ -95,6 +93,12 @@ function show(): void {
     host = document.createElement('div')
     document.body.appendChild(host)
     app = mount(StudioDetail, { target: host })
+    flushSync()
+}
+
+// The onboarding form loads on demand: an assertion about its presence or absence waits for that load.
+async function formSettled(): Promise<void> {
+    await vi.dynamicImportSettled()
     flushSync()
 }
 
@@ -144,42 +148,46 @@ afterEach(async () => {
     localStorage.clear()
 })
 
-
-const editor = () => document.querySelector<HTMLElement>('[data-test="onboarding-editor"]')
-
 describe('ST1a the onboarding form in the scripts kind', () => {
-    test('R: a loaded character shows the form after the scripts form, with the note and the editor for its id', async () => {
-        setChar(LUA)
+    test('R: a loaded character shows its own form after the scripts form, with no undo note', async () => {
+        setChar(LUA, { onboarding: { enabled: false, mode: 'form', questions: [] } })
         openStudio(target('character', 'cha-1'), null)
         show()
+        await formSettled()
         expect(part('studio-scripts-form')).not.toBeNull()
         const section = part('studio-char-onboarding-form')
         expect(section).not.toBeNull()
-        expect(part('studio-char-onboarding-note')?.textContent).toBe('studioOnboardingNoUndo')
-        await vi.waitFor(() => expect(editor()?.getAttribute('data-chaid')).toBe('cha-1'))
+        expect(part('studio-char-onboarding-note')).toBeNull()
+        const enable = part('studio-onboarding-enable') as HTMLInputElement
+        expect(enable.checked).toBe(false)
+        ;(live().onboarding as { enabled: boolean }).enabled = true
+        flushSync()
+        expect(enable.checked).toBe(true)
         expect(part('studio-scripts-form')!.compareDocumentPosition(section!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 
-    test('R: an empty script list shows the form too', () => {
+    test('R: an empty script list shows the form too', async () => {
         setChar([])
         openStudio(target('character', 'cha-1'), null)
         show()
+        await formSettled()
         expect(part('studio-char-onboarding-form')).not.toBeNull()
     })
 
-    test('G: a private character shows no onboarding form (passes before and after)', () => {
+    test('G: a private character shows no onboarding form (passes before and after)', async () => {
         setChar(LUA, { license: 'private' })
         openStudio(target('character', 'cha-1'), null)
         show()
+        await formSettled()
         expect(part('studio-char-onboarding-form')).toBeNull()
-        expect(editor()).toBeNull()
     })
 
-    test('G: a group and a module scripts kind show none (passes before and after)', () => {
+    test('G: a group and a module scripts kind show none (passes before and after)', async () => {
         setChar(LUA)
         live().type = 'group'
         openStudio(target('character', 'cha-1'), null)
         show()
+        await formSettled()
         expect(part('studio-char-onboarding-form')).toBeNull()
     })
 
@@ -188,7 +196,23 @@ describe('ST1a the onboarding form in the scripts kind', () => {
         setModules([moduleWith('res', LUA)])
         openStudio(target('module', 'res'), null)
         show()
+        await formSettled()
         expect(part('studio-scripts-form')).not.toBeNull()
         expect(part('studio-char-onboarding-form')).toBeNull()
+    })
+
+    test('R: a form that fails to load leaves the scripts form and says so', async () => {
+        vi.doMock('./StudioOnboardingForm.svelte', () => { throw new Error('chunk load failed') })
+        try {
+            setChar(LUA)
+            openStudio(target('character', 'cha-1'), null)
+            show()
+            await vi.waitFor(() => expect(part('studio-onboarding-load-failed')).not.toBeNull())
+            expect(part('studio-onboarding-load-failed')!.getAttribute('role')).toBe('alert')
+            expect(part('studio-scripts-form')).not.toBeNull()
+            expect(part('studio-char-onboarding-form')).toBeNull()
+        } finally {
+            vi.doUnmock('./StudioOnboardingForm.svelte')
+        }
     })
 })

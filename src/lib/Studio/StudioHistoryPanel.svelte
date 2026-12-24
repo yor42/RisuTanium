@@ -6,7 +6,7 @@
     import { language } from '../../lang'
     import { askRiskyTurnOn, type RiskyAsk } from '../../ts/studio/edit/riskyConfirm.svelte'
     import { pinnedDesc, withRiskyConfirm } from '../../ts/studio/edit/riskyReplay'
-    import { loreStepText, memberStepText, objItemPreview, objRefusalText, regexStepText, triggerStepText } from '../../ts/studio/edit/objListCopy'
+    import { loreStepText, memberStepText, objItemPreview, objRefusalText, onboardingStepText, regexStepText, triggerStepText } from '../../ts/studio/edit/objListCopy'
     import { uniqueChatById } from '../../ts/studio/edit/studioSetters'
     import { createStudioToasts, goneFileText, listReasonText, refusalTextOf, runDismissingConsumed } from '../../ts/studio/edit/studioToasts'
     import { fieldLabelText } from '../../ts/studio/history/fieldAccess'
@@ -233,7 +233,7 @@
                 if (label.list === 'members') return memberStepText(label)
                 if (label.list === 'trigger') return triggerStepText(label)
                 return label.list === 'regex' ? regexStepText(label) : loreStepText(label)
-            case 'prop': return loreStepText(label)
+            case 'prop': return label.prop === 'onboarding' ? onboardingStepText(label) : loreStepText(label)
         }
     }
 

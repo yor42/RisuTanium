@@ -25,7 +25,6 @@
     import StudioGroupForm from './StudioGroupForm.svelte'
     import StudioCharacterHtmlForm from './StudioCharacterHtmlForm.svelte'
     import StudioScriptsForm from './StudioScriptsForm.svelte'
-    import StudioOnboardingForm from './StudioOnboardingForm.svelte'
     import StudioDisplayForm from './StudioDisplayForm.svelte'
     import StudioAdvancedForm from './StudioAdvancedForm.svelte'
     import StudioExampleForm from './StudioExampleForm.svelte'
@@ -427,8 +426,14 @@
                     {#key ownerKey}
                         <StudioScriptsForm ownerType="character" selectionKey={owner.key} chaId={characterId} moduleId={null} slotIndex={null} />
                     {/key}
+                    <!-- Loaded on demand: the form's help layer reaches the alert code directly. -->
                     {#key ownerKey}
-                        <StudioOnboardingForm chaId={characterId} />
+                        {#await import('./StudioOnboardingForm.svelte') then loaded}
+                            {@const OnboardingForm = loaded.default}
+                            <OnboardingForm chaId={characterId} />
+                        {:catch}
+                            <p role="alert" data-part="studio-onboarding-load-failed" class="text-sm text-draculared">{language.error}</p>
+                        {/await}
                     {/key}
                 {:else if owner}
                     <StudioChatNoteForm chaId={studioScreen.chaId} chatId={owner.id} />

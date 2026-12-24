@@ -74,6 +74,27 @@ function fieldText(field: string | undefined): string {
     }
 }
 
+function onboardingFieldText(field: string): string {
+    switch (field) {
+        case 'title': return language.charOnboardingTitle
+        case 'description': return language.description
+        case 'html': return 'HTML'
+        case 'mode': return language.studioOnboardingFieldMode
+        case 'fullCustomHTML': return language.charOnboardingFullCustomHTML
+        case 'floatingButton': return language.charOnboardingFloatingButton
+        case 'floatingButtonHTML': return language.charOnboardingFloatingButtonHTML
+        case 'questions': return language.studioOnboardingFieldQuestions
+        default: return field
+    }
+}
+
+/** The History text of one onboarding step: the step without a field created the object. */
+export function onboardingStepText(label: PropLabel): string {
+    if (label.field === undefined) return language.studioOnboardingStepCreate
+    if (label.field === 'enabled') return language.studioOnboardingStepToggle
+    return language.studioOnboardingStepEdit(onboardingFieldText(label.field))
+}
+
 /** The History text of one lorebook step. A step without a name shows what it is (an unnamed entry or folder). */
 export function loreStepText(label: ObjLabel | PropLabel): string {
     if (label.kind === 'prop') return language.studioLoreStepSettings
