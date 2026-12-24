@@ -382,13 +382,13 @@ describe('warm chat switch through the real changeChatTo (shell list installed)'
 })
 
 describe('reloads that are not a chat switch', () => {
-    // G1: compatibility guard (passes before and after). The first message gets no revision, so it does not re-parse.
-    test('a plain GUI pointer bump re-parses every list row once, not the first message, and the background once', async () => {
+    // G1: the first message re-parses like every other row: its page can be chosen in the display pass, where only the pointers tell it to draw again (#2887).
+    test('a plain GUI pointer bump re-parses every list row, the first message and the background once', async () => {
         await setup(chatB())
         ReloadGUIPointer.update((n) => n + 1)
         await settle()
 
-        expect(parses()).toEqual({ A0: 1, A1: 1, A2: 1, A3: 1, back: 1 })
+        expect(parses()).toEqual({ Greeting: 1, A0: 1, A1: 1, A2: 1, A3: 1, back: 1 })
         expectNoBoundaryFailure()
     })
 

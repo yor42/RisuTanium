@@ -91,7 +91,7 @@
     let rowPointers = $state<Record<number, number>>({})
     // What a row parses again for; the first message's index is -1. A GUI bump clears the row entries in the same step, so a plain sum could come out unchanged
     // (one row reload, then a bump) and the redraw would be lost: an entry therefore weighs less than one whole GUI step.
-    function rowRevision(idx: number): number { return guiPointer + (rowPointers[idx] ?? 0) / 1024 }
+    function rowRevision(idx: number, gui = guiPointer, entries = rowPointers): number { return gui + (entries[idx] ?? 0) / 1024 }
     let previousLength = 0
     let previousRoom: string | null = null
     // Where the reader was at the latest hide; the return that follows consumes it.
@@ -99,6 +99,9 @@
     let initialPagesAtHide = initialPages()
     let wasHidden = false
     const installed = isChatSurfaceInstalled()
+    // The first message is not part of `renderRows`: a chat switch reaches it in the flush itself, before the effect that commits the rows with their pointers.
+    // It therefore reads the surface's pointers directly, so the new chat and its pointers arrive together and it parses once.
+    let firstMessageRevision = $derived(installed ? rowRevision(-1, chatSurface.heldGui, chatSurface.heldChat) : rowRevision(-1))
     const windowPolicy = createChatWindowPolicy({ initial: initialPages, editorsOpen: hasMessageEditorDrafts })
     const stopDrafts = onDraftsChanged(() => {
         const restored = windowPolicy.onDraftsChanged()
@@ -963,7 +966,7 @@
         {#if chat && win.firstMounted && character.type === 'character'}
             <div data-part="chat-first-message" class:search-hit={searchHit !== null && searchHit.message === null}>
                 <svelte:boundary onerror={(error) => recordCaughtError('chat.message', error)}>
-                    <ShellMessage idx={-1} message={{ role: 'char', data: firstMessageOf(character, chat) }} name={character.name} img={character.image} character={createSimpleCharacter(character)} firstMessage guiRevision={rowRevision(-1)} getTreeView={firstMessageTreeView} neighbourText={(index) => chat ? firstMessageOf(character, { fmIndex: index - 2 }) : null} onReroll={() => stepFirstMessage(1)} unReroll={() => stepFirstMessage(-1)} stepRow={runStep} {onOpenActions} {onCloseActions} {onOpenCustomize} />
+                    <ShellMessage idx={-1} message={{ role: 'char', data: firstMessageOf(character, chat) }} name={character.name} img={character.image} character={createSimpleCharacter(character)} firstMessage guiRevision={firstMessageRevision} getTreeView={firstMessageTreeView} neighbourText={(index) => chat ? firstMessageOf(character, { fmIndex: index - 2 }) : null} onReroll={() => stepFirstMessage(1)} unReroll={() => stepFirstMessage(-1)} stepRow={runStep} {onOpenActions} {onCloseActions} {onOpenCustomize} />
                     {#snippet failed(_error, reset)}<div role="note">{language.messageRenderFailed}<button onclick={reset}>{language.messageRenderRetry}</button></div>{/snippet}
                 </svelte:boundary>
                 {#if searchHit !== null && searchHit.message === null}<p class="search-hit-note" role="note">{searchHitNote}</p>{/if}
