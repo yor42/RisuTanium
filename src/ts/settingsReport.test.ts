@@ -86,11 +86,11 @@ describe('what the report keeps', () => {
 
     test('text is only filled or empty, lists are only counted, left-out fields are named and unknown ones counted', () => {
         const report = buildSettingsReport({
-            mainPrompt: 'x', customCSS: '', aiModel: '', subModel: 'typed', characters: [{}, {}], globalChatVariables: { a: 'b' },
+            mainPrompt: 'x', customCSS: '', aiModel: '', subModel: 'typed', openrouterRequestModel: 'org/typed', proxyRequestModel: 'built-in', characters: [{}, {}], globalChatVariables: { a: 'b' },
             username: 'x', utilityMemory: { v: 1 }, chatDrafts: undefined, promptTemplate: null, temperature: 'x', zoomsize: NaN, other: 1,
         }, options)
         expect(report).toEqual({
-            mainPrompt: FILLED, customCSS: EMPTY, aiModel: EMPTY, subModel: CUSTOM, characters: '(entries: 2, left out)',
+            mainPrompt: FILLED, customCSS: EMPTY, aiModel: EMPTY, subModel: CUSTOM, openrouterRequestModel: CUSTOM, proxyRequestModel: 'built-in', characters: '(entries: 2, left out)',
             globalChatVariables: '(entries: 1, left out)', promptTemplate: null, temperature: WRONG_TYPE, zoomsize: WRONG_TYPE,
             leftOut: ['username', 'utilityMemory'], unknownFields: 1, meta: { version: 'test' },
         })

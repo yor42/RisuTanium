@@ -112,12 +112,14 @@ describe('the bug-report export', () => {
         expect(text).not.toContain('gpt-test')
     })
 
-    test('P1 guard: the report keeps ltmEngine and the known members of ltmSettings, and drops a member it has no rule for', async () => {
+    test('the report keeps ltmEngine and the known members of ltmSettings, and drops a member it has no rule for', async () => {
         press(language.settingsPage.exportSettingsBugReport)
         await vi.waitFor(() => expect(mocks.downloadFile).toHaveBeenCalledTimes(1))
 
         const report = JSON.parse(new TextDecoder().decode(mocks.downloadFile.mock.calls[0][1])) as Record<string, unknown>
         expect(report.ltmEngine).toBe(true)
+        // 'm' is not in the built-in model list, so its name is not written.
+        expect(report.aiModel).toBe('(custom)')
         expect(report.ltmSettings).toEqual({ budgetTokens: 1800 })
     })
 })

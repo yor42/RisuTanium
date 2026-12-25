@@ -130,13 +130,13 @@ export const REPORT_RULES: { readonly [K in keyof Required<StoredDatabase>]: Rep
     //#endregion
 
     //#region models and parameters
-    apiType: model, aiModel: model, subModel: model, proxyRequestModel: text, customProxyRequestModel: text,
-    openrouterRequestModel: text, openrouterRequestModelName: text, openrouterInputMode: inputMode, openrouterMiddleOut: bool,
+    apiType: model, aiModel: model, subModel: model, proxyRequestModel: model, customProxyRequestModel: model,
+    openrouterRequestModel: model, openrouterRequestModelName: model, openrouterInputMode: inputMode, openrouterMiddleOut: bool,
     openrouterFallback: bool,
     openrouterProvider: group<Database['openrouterProvider']>({ order: count, only: count, ignore: count }),
-    nanogptRequestModel: text, nanogptRequestModelName: text, nanogptInputMode: inputMode, nanogptProvider: text,
-    nanogptUseSubscriptionEndpoint: bool, ollamaModel: text, ollamaModelSource: choice('local', 'cloud'), ollamaInputMode: inputMode,
-    ollamaRequestFormat: num, ollamaModelName: text, ollamaCloudModel: text, ollamaCloudModelName: text,
+    nanogptRequestModel: model, nanogptRequestModelName: model, nanogptInputMode: inputMode, nanogptProvider: text,
+    nanogptUseSubscriptionEndpoint: bool, ollamaModel: model, ollamaModelSource: choice('local', 'cloud'), ollamaInputMode: inputMode,
+    ollamaRequestFormat: num, ollamaModelName: model, ollamaCloudModel: model, ollamaCloudModelName: model,
     ollamaThinkingMode: choice('auto', 'off', 'on', 'low', 'medium', 'high'), customModels: count,
     seperateModelsForAxModels: bool, doNotChangeSeperateModels: bool,
     seperateModels: group<Database['seperateModels']>({ memory: model, emotion: model, translate: model, otherAx: model }),
@@ -243,11 +243,11 @@ export const REPORT_RULES: { readonly [K in keyof Required<StoredDatabase>]: Rep
     ImagenImageSize: choice('1K', '2K'), ImagenAspectRatio: choice('1:1', '3:4', '4:3', '9:16', '16:9'),
     ImagenPersonGeneration: choice('allow_all', 'allow_adult', 'dont_allow'),
     openaiCompatImage: group<Database['openaiCompatImage']>({
-        url: text, key: out, model: text, size: choice('1024x1024', '1536x1024', '1024x1536', '512x512', '256x256', 'auto'),
+        url: text, key: out, model, size: choice('1024x1024', '1536x1024', '1024x1536', '512x512', '256x256', 'auto'),
         quality: choice('auto', 'low', 'medium', 'high'),
     }),
     wavespeedImage: group<Database['wavespeedImage']>({
-        key: out, model: text, loras: count, reference_mode: choice('', 'image', 'character'), reference_image: text,
+        key: out, model, loras: count, reference_mode: choice('', 'image', 'character'), reference_image: text,
         reference_base64image: text,
     }),
     ttsAutoSpeech: bool, emotionProcesser: choice('submodel', 'embedding', 'decision'), newImageHandlingBeta: bool,

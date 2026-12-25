@@ -11,7 +11,6 @@
  * stores are mocks.
  *
  * `reproducer:` fails on a component that copies the field into the report.
- * `guard:` passes before and after.
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushSync, mount, unmount } from 'svelte'
@@ -107,7 +106,7 @@ describe('settings bug-report export', () => {
         expect(clipboardText).not.toContain('carried data')
     })
 
-    test('guard: ordinary settings are exported and names, keys and characters are not', async () => {
+    test('ordinary settings are exported and names, keys and characters are not', async () => {
         liveDb.value = { temperature: 0.7, username: 'someone', apikey: 'k', characters: [{ name: 'c' }] }
 
         const report = await exportedReport()

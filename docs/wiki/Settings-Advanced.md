@@ -177,7 +177,13 @@ These are three buttons. None of them changes a stored setting:
 - **Show Statistics** renders the internal usage counters of the app (`db.statics`) as a Markdown table.
 - **Export Settings for Bug Report** downloads a JSON file with your settings and also copies the same text to the clipboard.
 
-**In 0.1.4 and earlier, check the file before you share it.** Those versions remove a fixed list of fields, such as characters, personas, presets, plugins and API keys, and keep everything else. The file can still contain saved Utility and Hybrid conversations, workspaces and the text of their files, task presets, custom slash commands, assistants and their memory notes, scheduled runs, unsent message edits, prompts and custom CSS.
+**In 0.1.4 and earlier, check the file before you share it.** Those versions remove a fixed list of fields, such as characters, personas, presets, plugin code and API keys, and keep everything else. For example, the file can still contain:
+
+- saved Utility and Hybrid conversations, and workspaces with the text of their files
+- assistants and their memory notes, scheduled runs, task presets and custom slash commands
+- unsent message edits, character memos, prompts and custom CSS
+- data that plugins stored
+- server addresses and the account email of Google Vertex AI
 
 **After 0.1.4**, the report contains only fields from a fixed list of what may stay:
 

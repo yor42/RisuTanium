@@ -5,7 +5,7 @@
  * value of any database-scope credential entry of `SECRET_FIELDS`, in the
  * downloaded file or the copied text. The database is built from the registry
  * (one sentinel per credential path) and handed through a mocked
- * `getDatabase`; the component, the clone polyfill and the registry are real.
+ * `getDatabase`; the component and the registry are real.
  *
  * `reproducer:` fails on a component that copies the field into the report.
  * `guard:` passes before and after.
