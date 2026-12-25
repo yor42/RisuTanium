@@ -161,6 +161,7 @@ describe('S3-SESSION (page half)', () => {
     test('the pull commands are serialized with the rest: a wrapper exists for each and a call through it reaches the native', async () => {
         const native = await world()
         await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
+        await native.view(native.sessionToken())
         const serial = serialNative(native)
         for (const name of [
             'locate', 'leafHead', 'stageObjects', 'stageRead', 'pullBegin', 'pullAddReplacing', 'pullDrop', 'pullFree', 'pullProbeKeys',
@@ -175,6 +176,7 @@ describe('S3-SESSION (page half)', () => {
     test('S4b-1: the six commit commands run through the session one at a time, in call order, and each reaches the native', async () => {
         const native = await world()
         await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
+        await native.view(1)
         await native.pullBegin(1, { snapId: 't'.repeat(26), target: { state: 'st-t', manifestOid: 'm-t' }, pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] } })
         await native.pullAddReplacing(1, { ref: 'assets/a.png', kind: 'asset', preOid: null, targetOid: 'tgt' })
         native.log.length = 0
@@ -195,6 +197,7 @@ describe('S3-SESSION (page half)', () => {
     test('S4b-D: pullFlush has a session wrapper, runs in call order with the commit commands and reaches the native', async () => {
         const native = await world()
         await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
+        await native.view(1)
         await native.pullBegin(1, { snapId: 't'.repeat(26), target: { state: 'st-t', manifestOid: 'm-t' }, pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] } })
         native.log.length = 0
         const serial = serialNative(native)

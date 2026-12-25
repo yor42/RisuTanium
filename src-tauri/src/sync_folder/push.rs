@@ -9,7 +9,8 @@
 //!   `push_advance` moves the base. A crash is adopted by `recover` at the start of the
 //!   next run, and an own-tip repair writes packs with no pending push.
 //! - `push_begin` makes `pending` durable before the first pack, over an existing push
-//!   pending it carries the prior packs forward.
+//!   pending it carries the prior packs forward. With `over` it replaces, in that one write,
+//!   the pull pending it names (which needs a choice) or a damaged record (#410 S5).
 //! - Objects arrive as raw frames (`put_objects`), streamed (`obj_open`, `obj_write`,
 //!   `obj_close`) or as asset keys Rust reads itself (`hash_assets`, `put_assets`). Each is
 //!   sealed straight into the open pack; the sealer hashes the plaintext as it goes, so a
@@ -34,11 +35,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::AppHandle;
 
-use super::base::{cleanup_own_temps, is_token, BaseFile, BaseState, BaseStore, TableState, LINEAGE_CAP};
+use super::base::{cleanup_own_temps, held_valid, is_token, BaseFile, BaseState, BaseStore, HeldSides, Over, TableState, LINEAGE_CAP, SUPERSEDES_CAP};
 use super::envelope::{chunk_count, damaged, obj_len, open_pack_chunk, pack_chunk_span, Entry, IdSpec, SALT_LEN, ObjKeys, SealErr, SealSpec, Sealer, KIND_ROOT, OBJ_LEN_CAP, ROOT_PLAIN_CAP, WRITE_CHUNK};
 use super::ids::{root_id32, Id32, OidHasher, ID32_LEN};
 use super::pack::{classify_pair, read_object, AddErr, Cause, Done, FinishErr, PackWriter, Pair, ReadErr, MAX_ENTRIES};
@@ -46,7 +47,7 @@ use super::policy::{plan, Item, PackClass, PlanErr, PACK_CAP};
 use super::session::{usable_base, Lease, SessionCode, SessionState};
 use super::sink::{put_file, Id26, ObjName, OwnDir, SinkCode, SinkError, SyncSink};
 use super::sink_desktop::{DesktopSink, RealSinkOs};
-use super::stage::{cleanup_other_stages, cleanup_stages};
+use super::stage::{cleanup_other_stages, cleanup_stages, remove_stage};
 use super::view::{build_view, good_location, now_ms, token_of, BadSet, RootState, ViewCache, ViewData, MAX_REQUEST_OIDS};
 use crate::asset_batch::{addressable_violation, guarded_asset_path};
 use crate::durable_write::FileOps;
@@ -101,12 +102,13 @@ pub(crate) enum Cmd {
     RepairEnd,
 }
 
-/// The phase a command leaves the machine in, or `order`. Failed answers only `Begin`.
+/// The phase a command leaves the machine in, or `order`. Failed answers `Begin`, `RepairBegin` and the read-only
+/// hash pass, which leaves it failed.
 pub(crate) fn next_phase(phase: Phase, cmd: Cmd) -> Result<Phase, SessionCode> {
     use Phase::{Advanced, Begun, Failed, Idle, Packs, Prepared, Published, Repair, Verified};
     match (cmd, phase) {
         (Cmd::Begin, Idle | Begun | Packs | Advanced | Failed) => Ok(Begun),
-        (Cmd::Hash, Idle | Begun | Packs | Advanced | Repair) => Ok(phase),
+        (Cmd::Hash, Idle | Begun | Packs | Advanced | Repair | Failed) => Ok(phase),
         (Cmd::Put, Begun | Packs) => Ok(Packs),
         (Cmd::Put, Repair) => Ok(Repair),
         // A prepare may be asked again until the root is published.
@@ -129,10 +131,27 @@ fn rank_of(class: PackClass) -> u8 {
     }
 }
 
+/// What a begin records besides the snapId. `over` is checked by the caller before the machine runs.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BeginSpec {
+    pub(crate) choice: Option<Value>,
+    pub(crate) over: Option<Over>,
+    /// Replaces `heldSides` when given.
+    pub(crate) held: Option<HeldSides>,
+    /// The pending push's store stamp; a begin without one records none.
+    pub(crate) mark: Option<String>,
+}
+
+impl From<Option<Value>> for BeginSpec {
+    fn from(choice: Option<Value>) -> BeginSpec {
+        BeginSpec { choice, ..BeginSpec::default() }
+    }
+}
+
 /// How a push makes its pending state durable. Both calls return only once it is.
 pub(crate) trait PendingLog {
     /// Starts the pending push of `snap`; answers how many packs of a prior push it carries.
-    fn begin(&mut self, snap: &Id26, choice: Option<Value>, started_at: u64) -> Result<usize, SessionCode>;
+    fn begin(&mut self, snap: &Id26, spec: BeginSpec, started_at: u64) -> Result<usize, SessionCode>;
     /// Names a published pack.
     fn add_pack(&mut self, pack: &Id26) -> Result<(), SessionCode>;
 
@@ -453,6 +472,7 @@ impl<S: SyncSink> PushMachine<S> {
 
     /// `push_begin`: pending becomes durable before the first pack. Answers how many packs
     /// of a prior push pending it carries.
+    #[cfg(test)]
     pub(crate) fn begin(
         &mut self,
         cx: &mut PushCtx<'_, S>,
@@ -460,8 +480,19 @@ impl<S: SyncSink> PushMachine<S> {
         choice: Option<Value>,
         started_at: u64,
     ) -> Result<usize, SessionCode> {
+        self.begin_with(cx, snap, choice.into(), started_at)
+    }
+
+    /// The begin of a push with everything it can record.
+    pub(crate) fn begin_with(
+        &mut self,
+        cx: &mut PushCtx<'_, S>,
+        snap: Id26,
+        spec: BeginSpec,
+        started_at: u64,
+    ) -> Result<usize, SessionCode> {
         let next = next_phase(self.phase, Cmd::Begin)?;
-        let carried = cx.log.begin(&snap, choice, started_at)?;
+        let carried = cx.log.begin(&snap, spec, started_at)?;
         self.open = None;
         self.stream = None;
         self.rank = 0;
@@ -1014,11 +1045,29 @@ impl<O: FileOps> BaseLog<'_, O> {
 }
 
 impl<O: FileOps> PendingLog for BaseLog<'_, O> {
-    fn begin(&mut self, snap: &Id26, choice: Option<Value>, started_at: u64) -> Result<usize, SessionCode> {
+    fn begin(&mut self, snap: &Id26, spec: BeginSpec, started_at: u64) -> Result<usize, SessionCode> {
+        /// The record change of a begin; answers the packs it carries.
+        fn apply(file: &mut BaseFile, snap: &Id26, spec: BeginSpec, started_at: u64) -> usize {
+            file.begin_push(snap, spec.choice, started_at);
+            if let Some(held) = spec.held {
+                file.held_sides = held;
+            }
+            if let Some(pending) = &mut file.pending {
+                pending.mark = spec.mark;
+            }
+            file.pending.as_ref().map_or(0, |pending| pending.packs.len())
+        }
+        if spec.over == Some(Over::Damaged) {
+            let mut next = BaseFile::fresh(self.folder);
+            let carried = apply(&mut next, snap, spec, started_at);
+            self.store.replace_damaged(self.ops, &next).map_err(SessionCode::from)?;
+            *self.base = Some(BaseState::Ok(next));
+            *self.dirty = false;
+            return Ok(carried);
+        }
         let mut carried = 0;
         self.commit(|file| {
-            file.begin_push(snap, choice, started_at);
-            carried = file.pending.as_ref().map_or(0, |pending| pending.packs.len());
+            carried = apply(file, snap, spec, started_at);
             Ok(())
         })?;
         Ok(carried)
@@ -1098,7 +1147,7 @@ fn with_push<O: FileOps, R>(
 }
 
 /// A `newer` answer ends the session's writes, the close included; any other code passes.
-fn stopped_by(lease: &mut Lease<'_>, code: SessionCode) -> SessionCode {
+pub(super) fn stopped_by(lease: &mut Lease<'_>, code: SessionCode) -> SessionCode {
     if code == SessionCode::Newer {
         lease.session_mut().stop_writes();
     }
@@ -1113,7 +1162,8 @@ pub(crate) struct BeginReply {
     pub(crate) carried: usize,
 }
 
-/// `push_begin`: a newer view stops it; otherwise pending is durable when it answers.
+/// `push_begin` with only a snapId and a choice: a newer view stops it; otherwise pending is durable when it answers.
+#[cfg(test)]
 pub(crate) fn run_begin<O: FileOps>(
     lease: &mut Lease<'_>,
     ops: &O,
@@ -1123,18 +1173,81 @@ pub(crate) fn run_begin<O: FileOps>(
 ) -> Result<BeginReply, SessionCode> {
     lease.checkpoint()?;
     let snap = Id26::parse(snap).ok_or(SessionCode::BadRequest)?;
+    begin_checked(lease, ops, snap, choice.into(), now)
+}
+
+/// The body of `push_begin`.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct PushBeginBody {
+    pub(super) snap_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) choice: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) over: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) held: Option<HeldSides>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) mark: Option<String>,
+}
+
+/// The snapId and spec of a `push_begin` body. Its shape is judged here, before the record is looked at: an unknown
+/// member, a `snapId` that is no id, a `mark` that is no token, `held` outside its bounds, an `over` other than a
+/// pull or `"damaged"`, or an `over` without a choice is `bad-request`.
+pub(super) fn parse_push_begin(body: &[u8]) -> Result<(Id26, BeginSpec), SessionCode> {
+    let body: PushBeginBody = serde_json::from_slice(body).map_err(|_| SessionCode::BadRequest)?;
+    let snap = Id26::parse(&body.snap_id).ok_or(SessionCode::BadRequest)?;
+    let over = match &body.over {
+        None => None,
+        Some(value) => match Over::parse(value) {
+            Some(Over::Push { .. }) | None => return Err(SessionCode::BadRequest),
+            over => over,
+        },
+    };
+    if (over.is_some() && body.choice.is_none())
+        || !body.held.as_ref().map_or(true, held_valid)
+        || !body.mark.as_deref().map_or(true, is_token)
+    {
+        return Err(SessionCode::BadRequest);
+    }
+    Ok((snap, BeginSpec { choice: body.choice, over, held: body.held, mark: body.mark }))
+}
+
+/// `push_begin`: see `parse_push_begin` and `begin_checked`.
+pub(crate) fn run_push_begin<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8], now: u64) -> Result<BeginReply, SessionCode> {
+    lease.checkpoint()?;
+    let (snap, spec) = parse_push_begin(body)?;
+    begin_checked(lease, ops, snap, spec, now)
+}
+
+/// The record and view checks of a begin, then the begin. A pull it replaced has its stage deleted after the
+/// write; a delete that fails is left for the next cleanup.
+fn begin_checked<O: FileOps>(lease: &mut Lease<'_>, ops: &O, snap: Id26, spec: BeginSpec, now: u64) -> Result<BeginReply, SessionCode> {
     let state = lease.session_mut().load_base(ops).clone();
     let stop = {
         let session = lease.session();
         let Some(view) = session.run_view().data() else {
             return Err(SessionCode::Order);
         };
-        preconditions(view, &state, session.folder_id(), choice.is_some())
+        match &spec.over {
+            Some(over) => over_preconditions(view, &state, over),
+            None => preconditions(view, &state, session.folder_id(), spec.choice.is_some()),
+        }
     };
     if let Err(code) = stop {
         return Err(stopped_by(lease, code));
     }
-    with_push(lease, ops, |machine, cx| machine.begin(cx, snap, choice, now).map(|carried| BeginReply { carried }))
+    let replaced = match &spec.over {
+        Some(Over::Pull { snap, .. }) => Some(snap.clone()),
+        _ => None,
+    };
+    let reply = with_push(lease, ops, |machine, cx| machine.begin_with(cx, snap, spec, now).map(|carried| BeginReply { carried }))?;
+    if let Some(replaced) = replaced {
+        let session = lease.session();
+        remove_stage(session.store().dir(), session.folder_id(), &replaced);
+    }
+    Ok(reply)
 }
 
 pub(crate) fn run_put_objects<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) -> Result<Vec<u8>, SessionCode> {
@@ -1176,8 +1289,6 @@ pub(crate) fn run_put_assets<O: FileOps>(lease: &mut Lease<'_>, ops: &O, env: &A
 }
 
 // ---------------------------------------------------------------- root bodies
-
-const SUPERSEDES_CAP: usize = 256;
 
 /// The members of a root body Rust reads: the ids that place it in the history and the
 /// manifest oid a base names. Everything else in the body is the page's.
@@ -1271,6 +1382,20 @@ fn stop_newer<'a>(view: &ViewData, state: &'a BaseState) -> Result<Option<&'a Ba
         }
     }
     Ok(file)
+}
+
+/// The preconditions of a begin that names `over`, push and pull alike. A newer view or record is `newer`, an
+/// unreadable record `io`, a damaged one `base-damaged` unless `over` is `damaged`, which asks for a damaged record
+/// and nothing else. A pull or push `over` asks for the pending it names, else `order`.
+pub(super) fn over_preconditions(view: &ViewData, state: &BaseState, over: &Over) -> Result<(), SessionCode> {
+    if view.newer() || matches!(state, BaseState::Newer) {
+        return Err(SessionCode::Newer);
+    }
+    match (state, over) {
+        (BaseState::Damaged, Over::Damaged) => Ok(()),
+        (BaseState::Ok(file), _) if file.pending_matches(over) => Ok(()),
+        _ => usable_base(state).and(Err(SessionCode::Order)),
+    }
 }
 
 /// The push preconditions that Rust can decide (S6). Precondition 3 (the table and the
@@ -1646,8 +1771,8 @@ pub(crate) const BASE_READ_MISSING: u8 = 1;
 pub(crate) const BASE_READ_DAMAGED: u8 = 2;
 
 /// `base_read`: `status u8 | summaryLen u32le | summary JSON | table bytes`. The summary
-/// is the base, the pending push and `verifyFailed` of a parsed record and the state of the
-/// base's table file (`none`, `ok`, `missing`, `damaged`); only an `ok` table has bytes.
+/// is the base, the pending push or pull, `verifyFailed`, `flushOwed`, `heldSides` and `mark` of
+/// a parsed record and the state of the base's table file (`none`, `ok`, `missing`, `damaged`); only an `ok` table has bytes.
 /// Missing and damaged records carry no summary. A newer record stops `newer`, an
 /// unreadable one `io`. Read-only: no record write, no cleanup.
 pub(crate) fn run_base_read<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<Vec<u8>, SessionCode> {
@@ -1684,6 +1809,12 @@ pub(crate) fn run_base_read<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Resul
     // Absent unless the record carries the member, so a record that never owed a flush reads as before.
     if let Some(owed) = file.flush_owed {
         summary["flushOwed"] = serde_json::json!(owed);
+    }
+    if !file.held_sides.is_empty() {
+        summary["heldSides"] = serde_json::json!(file.held_sides);
+    }
+    if let Some(mark) = &file.mark {
+        summary["mark"] = serde_json::json!(mark);
     }
     let summary = serde_json::to_vec(&summary).map_err(|_| SessionCode::Internal)?;
     let mut out = head(BASE_READ_OK, &summary);
@@ -1724,21 +1855,18 @@ fn raw_of(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>, String> {
     crate::asset_batch::raw_body(request.body()).map(<[u8]>::to_vec).map_err(|_| failed(SessionCode::BadRequest))
 }
 
-/// Starts the push of `snap_id`; the pending record is durable before it answers.
+/// Starts the push of the body's snapId; the pending record is durable before it answers.
 #[tauri::command]
-pub(crate) async fn sync_folder_push_begin(
-    app: AppHandle,
-    token: u64,
-    snap_id: String,
-    choice: Option<Value>,
-) -> Result<BeginReply, String> {
+pub(crate) async fn sync_folder_push_begin(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<BeginReply, String> {
     use tauri::Manager;
 
     gate()?;
+    let token = token_of(&request).map_err(failed)?;
+    let body = raw_of(&request)?;
     tauri::async_runtime::spawn_blocking(move || {
         let sessions = app.state::<SessionState>();
         let mut lease = sessions.lease(token)?;
-        run_begin(&mut lease, &crate::durable_write::RealOps, &snap_id, choice, now_ms())
+        run_push_begin(&mut lease, &crate::durable_write::RealOps, &body, now_ms())
     })
     .await
     .map_err(|_| failed(SessionCode::Io))?

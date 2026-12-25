@@ -276,6 +276,19 @@ async function inSession<T>(world: World, work: (token: number) => Promise<T>): 
     }
 }
 
+/** A push of `snapId` with no choice, begun before any root had reached the folder; the roots arrive afterwards. */
+async function beginPushBeforeTheRoots(world: World, snapId: string): Promise<void> {
+    const roots = new Map(world.native.roots)
+    world.native.roots.clear()
+    await inSession(world, async token => {
+        await world.native.view(token)
+        await world.native.pushBegin(token, snapId)
+    })
+    for (const [id, root] of roots) {
+        world.native.roots.set(id, root)
+    }
+}
+
 /** Replaces the plaintext of an object the folder holds, keeping its oid and kind: what a lying folder serves. */
 function tamper(world: World, oid: string, plain: Uint8Array): void {
     const held = world.native.objects.get(oid)
@@ -364,25 +377,32 @@ describe('S4a-EARLY: each refusing record state stops at step 1.1 with N1\'s cod
 
     test('a push pending with a choice stops needs-choice', async () => {
         const world = await worlds()
-        await inSession(world, token => world.native.pushBegin(token, SNAP_OTHER, { kind: 'keep' }))
+        await inSession(world, async token => {
+            await world.native.view(token)
+            await world.native.pushBegin(token, SNAP_OTHER, { kind: 'keep' })
+        })
         await refused(world, 'needs-choice', 'ordinary')
     })
 
     test('a push pending whose root is in the view stops order', async () => {
         const world = await worlds()
-        await inSession(world, token => world.native.pushBegin(token, world.snapId))
+        await beginPushBeforeTheRoots(world, world.snapId)
         await refused(world, 'order', 'ordinary')
     })
 
     test('a push pending whose root is not in the view goes on', async () => {
         const world = await worlds()
-        await inSession(world, token => world.native.pushBegin(token, SNAP_OTHER))
+        await beginPushBeforeTheRoots(world, SNAP_OTHER)
         expect(preparedOf(await world.pull()).packs).toBe(0)
     })
 
     test('a snapId that names no root, and one that names a damaged root, stop order before the walk', async () => {
         const world = await worlds()
         world.native.plantRoot(SNAP_OTHER, null, 'damaged')
+        // A view that notes the damaged root makes the record: the one a stop must leave as it is.
+        const { token } = await world.native.sessionOpen(new Uint8Array(32), new Uint8Array(32), world.native.folderId)
+        await world.native.view(token)
+        await world.native.sessionClose(token)
         for (const snapId of ['c'.repeat(26), SNAP_OTHER]) {
             const before = beforeOf(world)
             world.native.log.length = 0
@@ -1645,7 +1665,10 @@ describe('S4a-CRASH: the state on disk after each named crash point (K2, K3, K6,
         expect(world.native.assets.has(NAMED_KEY)).toBe(false)
         expect(pendingOf(world).kind).toBe('pull')
         world.native.restart()
-        await inSession(world, token => world.native.pullDrop(token))
+        await inSession(world, async token => {
+            await world.native.view(token)
+            await world.native.pullDrop(token)
+        })
         world.deps = { ...world.deps, noteAndSettle: noted }
         const prepared = preparedOf(await world.pull())
         expect(itemOf(prepared, LITERAL_KEY)).toMatchObject({ cls: 'equal', written: false })

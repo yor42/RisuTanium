@@ -94,12 +94,15 @@ export interface ViewRootReply {
     /** The authenticated plaintext of an ok root. */
     readonly plain: Uint8Array | null
     readonly sightings: number | null
+    /** When a damaged root was first seen, in ms; null for one the run has no entry for. */
+    readonly firstSeen: number | null
 }
 
 export interface ViewProblemReply {
     readonly pack: string
     readonly row: string
     readonly sightings: number | null
+    readonly firstSeen: number | null
 }
 
 export interface ViewReply {
@@ -112,6 +115,8 @@ export interface ViewReply {
     readonly blocked: number
     /** Any newer root or index. */
     readonly newer: boolean
+    /** Stray copies of the marker in the folder's top level. */
+    readonly markerCopies: number
 }
 
 export type ObjRead =
@@ -222,17 +227,53 @@ export interface PullReplacing {
     readonly targetOid: string
 }
 
+/** How far a pull pending has got, as `over` names it. */
+export type PullPhase = 'pending' | 'committing' | 'landed'
+
+/** The pending pull a begin replaces in its own record write. */
+export interface OverPull {
+    readonly kind: 'pull'
+    readonly snapId: string
+    readonly phase: PullPhase
+}
+
+/** The pending push a `pull_begin` replaces. */
+export interface OverPush {
+    readonly kind: 'push'
+    readonly snapId: string
+}
+
+/** What `pull_begin` may replace: a pull pending, a push pending or a damaged record. */
+export type BeginOver = OverPull | OverPush | 'damaged'
+/** What `push_begin` may replace; it takes a `choice` when it names one. */
+export type PushOver = OverPull | 'damaged'
+
+/** A half-written side store: the whole copy it stands for and the value the page last saw (`at` null: not known). */
+export interface HeldSide {
+    readonly target: string
+    readonly at: string | null
+}
+
+export type HeldSides = Readonly<Record<string, HeldSide>>
+
 export interface PullBeginBody {
     readonly snapId: string
     readonly target: PullTarget
     readonly pre: PullPre
+    /** Opaque to Rust, but for its `snapId` at the base advance. */
+    readonly choice?: JsonValue
+    readonly over?: BeginOver
+    /** Replaces the record's held sides. */
+    readonly held?: HeldSides
 }
 
-/** What the commit adopts as the base, written with `committing` in one record write (N16): the state digest, the lineage and the staged omitted-units list (`null`: none). */
+/** What the commit adopts as the base, written with `committing` in one record write (N16): the state digest, the lineage, the staged omitted-units list (`null`: none) and the superseded ids. */
 export interface PullCommitting {
     readonly baseState: string
     readonly lineage: readonly string[]
     readonly omittedList: string | null
+    /** What the target root superseded, adopted by the base advance; absent is none. */
+    readonly supersedes?: readonly string[]
 }
 
 /** The (kind, ref) of an item the pull replaces; `pull_item_failed` counts a failure on its entry (N20). */
@@ -301,7 +342,8 @@ export interface SyncSessionNative {
     need(token: number, items: readonly NeedItem[]): Promise<boolean[]>
     baseRead(token: number): Promise<BaseReadReply>
     recover(token: number): Promise<RecoverReply>
-    pushBegin(token: number, snapId: string, choice?: JsonValue): Promise<{ readonly carried: number }>
+    /** `over` needs a `choice`; `held` replaces the record's held sides and `mark` is what the advance adopts. */
+    pushBegin(token: number, snapId: string, choice?: JsonValue, over?: PushOver, held?: HeldSides, mark?: string): Promise<{ readonly carried: number }>
     putObjects(token: number, frames: readonly ObjFrame[]): Promise<PutResult[]>
     objOpen(token: number, kind: number, oid: Uint8Array, plainLen: number): Promise<PutResult[]>
     objWrite(token: number, bytes: Uint8Array): Promise<PutResult[]>
@@ -332,12 +374,16 @@ export interface SyncSessionNative {
     pullFree(token: number): Promise<PullFree>
     pullProbeKeys(token: number, keys: readonly string[]): Promise<ProbeAnswer[]>
     // ---- the pull's commit (#410 S4b); each is one durable record write, or none where it says so
-    /** N16: `committing` and the three members the base advance adopts. */
+    /** N16: `committing` and the four members the base advance adopts, `supersedes` among them. */
     pullCommitting(token: number, body: PullCommitting): Promise<void>
     /** N17: a commit that did not happen is undone and its members cleared. */
     pullUncommit(token: number): Promise<void>
-    /** N18: the commit is durable; an already landed pull answers ok and writes nothing. */
-    pullLanded(token: number): Promise<void>
+    /** N18: the commit is durable, and the record's `mark` becomes `mark`, removed without one; an already landed pull answers ok and writes nothing. */
+    pullLanded(token: number, mark?: string): Promise<void>
+    /** N27: the push pending loses its `choice`. */
+    choiceDrop(token: number): Promise<void>
+    /** N30: sets one held side, or removes it (`null`). */
+    heldSide(token: number, id: string, entry: HeldSide | null): Promise<void>
     /** N19: the side whose write begins, durable before it does. */
     pullSideStarted(token: number, id: string): Promise<void>
     /** N20: one more failed write of an item the pull names. */
@@ -538,9 +584,42 @@ export function encodeStageRead(snapId: string, oid: Uint8Array, chunk: number):
 /** The chunk number of a `stage_read` that asks for the object's plaintext length instead of a chunk. */
 export const STAGE_LEN_CHUNK = 0xffffffff
 
+/** An `over` as Rust takes it: `"damaged"` or an object with exactly the named members. */
+function wireOver(over: BeginOver): string | OverPull | OverPush {
+    if (over === 'damaged') {
+        return over
+    }
+    return over.kind === 'pull' ? { kind: over.kind, snapId: over.snapId, phase: over.phase } : { kind: over.kind, snapId: over.snapId }
+}
+
+function wireHeld(held: HeldSides): HeldSides {
+    return Object.fromEntries(Object.entries(held).map(([id, entry]) => [id, { target: entry.target, at: entry.at }]))
+}
+
+/** The JSON body of `push_begin`: a member that is not given is not written. */
+export function encodePushBegin(snapId: string, choice?: JsonValue, over?: PushOver, held?: HeldSides, mark?: string): Uint8Array {
+    return UTF8.encode(JSON.stringify({
+        snapId,
+        choice,
+        over: over === undefined ? undefined : wireOver(over),
+        held: held === undefined ? undefined : wireHeld(held),
+        mark,
+    }))
+}
+
+/** The JSON body of `pull_landed`: `{}` when no mark is given. */
+export function encodePullLanded(mark?: string): Uint8Array {
+    return UTF8.encode(JSON.stringify({ mark }))
+}
+
+/** The JSON body of `held_side`; `entry` is always written, `null` removing the entry. */
+export function encodeHeldSide(id: string, entry: HeldSide | null): Uint8Array {
+    return UTF8.encode(JSON.stringify({ id, entry: entry === null ? null : { target: entry.target, at: entry.at } }))
+}
+
 /** The JSON body of `pull_begin`: exactly the members Rust takes, nothing else. */
 export function encodePullBegin(body: PullBeginBody): Uint8Array {
-    const { snapId, target, pre } = body
+    const { snapId, target, pre, choice, over, held } = body
     return UTF8.encode(JSON.stringify({
         snapId,
         target: { state: target.state, manifestOid: target.manifestOid },
@@ -551,6 +630,9 @@ export function encodePullBegin(body: PullBeginBody): Uint8Array {
             sides: pre.sides,
             omitted: pre.omitted.map(item => ({ kind: item.kind, ref: item.ref, oid: item.oid })),
         },
+        choice,
+        over: over === undefined ? undefined : wireOver(over),
+        held: held === undefined ? undefined : wireHeld(held),
     }))
 }
 
@@ -559,9 +641,9 @@ export function encodePullReplacing(entry: PullReplacing): Uint8Array {
     return UTF8.encode(JSON.stringify({ ref: entry.ref, kind: entry.kind, preOid: entry.preOid, targetOid: entry.targetOid }))
 }
 
-/** The JSON body of `pull_committing`: exactly the three members Rust takes. */
+/** The JSON body of `pull_committing`: exactly the members Rust takes, `supersedes` only when given. */
 export function encodePullCommitting(body: PullCommitting): Uint8Array {
-    return UTF8.encode(JSON.stringify({ baseState: body.baseState, lineage: body.lineage, omittedList: body.omittedList }))
+    return UTF8.encode(JSON.stringify({ baseState: body.baseState, lineage: body.lineage, omittedList: body.omittedList, supersedes: body.supersedes }))
 }
 
 /** The JSON body of `pull_side_started`. */
@@ -777,7 +859,7 @@ function rawVoid(name: string, token: number, body: Uint8Array): Promise<void> {
 }
 
 interface ViewWire {
-    roots: { snapId: string, state: RootStateName, row: string | null, size: number, plain: string | null, sightings: number | null }[]
+    roots: { snapId: string, state: RootStateName, row: string | null, size: number, plain: string | null, sightings: number | null, firstSeen: number | null }[]
     damagedIndexes: ViewProblemReply[]
     newerIndexes: ViewProblemReply[]
     shortIndexes: string[]
@@ -785,6 +867,7 @@ interface ViewWire {
     objects: number
     blocked: number
     newer: boolean
+    markerCopies: number
 }
 
 export const tauriSyncSessionNative: SyncSessionNative = {
@@ -807,7 +890,9 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     need: async (token, items) => Array.from(await raw('sync_folder_need', token, encodeNeedItems(items)), byte => byte === 1),
     baseRead: async token => decodeBaseRead(new Uint8Array(await command(() => invoke<ArrayBuffer>('sync_folder_base_read', { token })))),
     recover: token => command(() => invoke<RecoverReply>('sync_folder_recover', { token })),
-    pushBegin: (token, snapId, choice) => command(() => invoke<{ carried: number }>('sync_folder_push_begin', { token, snapId, choice })),
+    pushBegin: (token, snapId, choice, over, held, mark) => command(() => invoke<{ carried: number }>(
+        'sync_folder_push_begin', encodePushBegin(snapId, choice, over, held, mark), { headers: { [TOKEN_HEADER]: String(token) } },
+    )),
     putObjects: async (token, frames) => decodePuts(await raw('sync_folder_put_objects', token, encodeFrames(frames))),
     objOpen: async (token, kind, oid, plainLen) => decodePuts(await raw('sync_folder_obj_open', token, join([Uint8Array.of(kind), oidChecked(oid), u64le(plainLen)]))),
     objWrite: async (token, bytes) => decodePuts(await raw('sync_folder_obj_write', token, bytes)),
@@ -836,7 +921,9 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     pullDrop: token => command(() => invoke<void>('sync_folder_pull_drop', { token })),
     pullCommitting: (token, body) => rawVoid('sync_folder_pull_committing', token, encodePullCommitting(body)),
     pullUncommit: token => command(() => invoke<void>('sync_folder_pull_uncommit', { token })),
-    pullLanded: token => command(() => invoke<void>('sync_folder_pull_landed', { token })),
+    pullLanded: (token, mark) => rawVoid('sync_folder_pull_landed', token, encodePullLanded(mark)),
+    choiceDrop: token => command(() => invoke<void>('sync_folder_choice_drop', { token })),
+    heldSide: (token, id, entry) => rawVoid('sync_folder_held_side', token, encodeHeldSide(id, entry)),
     pullSideStarted: (token, id) => rawVoid('sync_folder_pull_side_started', token, encodePullSide(id)),
     pullItemFailed: (token, item) => rawVoid('sync_folder_pull_item_failed', token, encodePullItem(item)),
     pullAdvance: (token, table) => rawVoid('sync_folder_pull_advance', token, table),

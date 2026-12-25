@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Map, Value};
 
-use super::base::{ASSET_REF_CAP, REF_CAP};
+use super::base::{decode_base, BaseState, ASSET_REF_CAP, REF_CAP};
 use super::envelope::{Entry, IdSpec, SealSpec, Sealer, KIND_ROOT};
 use super::ids::{index_id32, oid_of, root_id32};
 use super::keys::{derive_key, KeyLabel};
@@ -145,6 +145,7 @@ pub(super) fn rust_section() -> Value {
         "entryCases": entry_cases_json(),
         "s4a": s4a_section().clone(),
         "s4b": s4b_section().clone(),
+        "s5": s5_section().clone(),
     }))
 }
 
@@ -528,21 +529,25 @@ fn s3_vec_rust_checks_the_portable_parent_the_table_and_the_root() {
 }
 // ---------------------------------------------------------------- S4a-VEC, the Rust half
 
-use super::push::{asset_path, run_base_read, run_begin, run_recover, AssetEnv, KEY_CAP};
+use super::push::{
+    asset_path, parse_push_begin, run_advance, run_base_read, run_begin, run_flush_pack, run_hash_assets, run_prepare, run_publish_root, run_push_begin,
+    run_recover, run_verify, AssetEnv, PushBeginBody, KEY_CAP,
+};
 use super::pull::{
     flush_plan, free_pair, probe_asset_keys, run_pull_add_replacing, run_pull_advance, run_pull_begin, run_pull_committing, run_pull_drop,
     run_pull_flush, run_pull_item_failed, run_pull_landed, run_pull_side_started, run_pull_uncommit, run_stage_objects, run_stage_read,
-    FlushKey, FreeReply, SyncStep, TreeWorld, FLUSH_ABSENT, FLUSH_FAILED, FLUSH_FLUSHED, PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT,
+    parse_committing, parse_held_body, parse_pull_begin, run_choice_drop, run_held_side, BeginBody, CommittingBody, HeldBody, LandedBody, FlushKey, FreeReply, SyncStep, TreeWorld, FLUSH_ABSENT, FLUSH_FAILED, FLUSH_FLUSHED, PROBE_ABSENT, PROBE_BODY_CAP, PROBE_CANNOT,
     PROBE_FILE, PROBE_FOLDER,
 };
 use super::session::{Lease, SessionCode};
 use super::test_util::Scratch;
 use super::tests_pull::{
     begin_body, committing_body, ds, env_of, failed_body, over_cap_body, plant_pack, probe_body, read_body, replacing_body, side_body, stage_body,
-    stage_dirs, statuses, table_bytes, viewed, write_key,
+    stage_dirs, statuses, table_bytes, viewed, write_key, adopt_first, advance_marked, closure_bytes, damage, file_of, flip_file, held_body, landed_with,
+    over_pull, over_push, plant_root, pull_body, pulled_over_part, push_body, put_one, record, rjson, snap,
 };
-use super::tests_session::{id, Rig};
-use super::view::{encode_locates, encode_reads, leaf_head, locate, BadSet, ViewCache, FRAME_HEADER_BYTES, MAX_REQUEST_OIDS};
+use super::tests_session::{folder, id, Rig};
+use super::view::{encode_locates, encode_reads, leaf_head, locate, BadSet, ViewCache, FRAME_HEADER_BYTES, MAX_REQUEST_OIDS, run_view};
 use crate::durable_write::RealOps;
 
 /// A pack id stands in for each random one a push drew, in order, so the committed case does
@@ -1178,7 +1183,7 @@ fn commit_case(n: u8, table: &mut RecordTable) -> Value {
     let commands: Vec<(&str, Box<dyn Fn(&mut Lease<'_>) -> String>)> = vec![
         ("committing", Box::new(|l| answer_text(&run_pull_committing(l, &RealOps, &committing_body("st-new", &['c'], Some("om-2")))))),
         ("uncommit", Box::new(|l| answer_text(&run_pull_uncommit(l, &RealOps)))),
-        ("landed", Box::new(|l| answer_text(&run_pull_landed(l, &RealOps)))),
+        ("landed", Box::new(|l| answer_text(&run_pull_landed(l, &RealOps, b"{}")))),
         ("sideStarted", Box::new(|l| answer_text(&run_pull_side_started(l, &RealOps, &side_body("side.hypa-vector"))))),
         ("itemFailed", Box::new(|l| answer_text(&run_pull_item_failed(l, &RealOps, &failed_body("asset", "assets/a.png"))))),
         ("advance", Box::new(|l| answer_text(&run_pull_advance(l, &RealOps, &table_bytes())))),
@@ -1520,4 +1525,763 @@ fn s4bd_vec_flush_plan_cases_decode_to_the_ordered_syncs_the_plan_names() {
     assert_eq!(by("an absent tree under derived")["plan"], json!([["d:derived", "d:"]]));
     assert_eq!(by("an absent tree and no derived")["plan"], json!([["d:"]]));
     assert_eq!(by("a file of the tree, then the tree")["syncs"][0], "f:derived/chromemory-vectors/a/f1.bin");
+}
+
+// ---------------------------------------------------------------- S5 vectors, the Rust half
+
+/// The plan's decision states DS24 to DS48 (DS32m and DS48b are second states of DS32 and DS48), then DS49 to DS58,
+/// the refusals of the commands, in order.
+const S5_STATES: [&str; 37] = [
+    "DS24", "DS25", "DS26", "DS27", "DS28", "DS29", "DS30", "DS31", "DS32", "DS32m", "DS33", "DS34", "DS35", "DS36", "DS37", "DS38", "DS39", "DS40",
+    "DS41", "DS42", "DS43", "DS44", "DS45", "DS46", "DS47", "DS48", "DS48b",
+    "DS49", "DS50", "DS51", "DS52", "DS53", "DS54", "DS55", "DS56", "DS57", "DS58",
+];
+
+fn s5_choice() -> Value {
+    json!({ "kind": "keep" })
+}
+
+/// Base `a` (or `m` over it, leaving a record mark) and a push `s` with a choice and a pending mark, whose root is
+/// `absent`, `failed` verification or `present`.
+fn s5_choice_world(root: &str, record_mark: bool) -> Rig {
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    if record_mark {
+        advance_marked(&rig, "m-0");
+    }
+    let parent = record(&rig).base.expect("a base").snap_id;
+    let mut lease = viewed(&rig);
+    run_push_begin(&mut lease, &RealOps, &push_body('s', json!({ "choice": s5_choice(), "mark": "p-1" })), 5).expect("a push");
+    let leaf = put_one(&mut lease, 1, &plain_of(300, 40));
+    if root == "absent" {
+        run_flush_pack(&mut lease, &RealOps).expect("a pack flushed");
+        drop(lease);
+        return rig;
+    }
+    let tree = put_one(&mut lease, 2, &plain_of(200, 41));
+    run_prepare(&mut lease, &RealOps, Some("st-s"), b"table-s").expect("prepare");
+    run_publish_root(&mut lease, &RealOps, &rjson(&snap('s'), Some(&parent), &[&parent], &tree.to_text())).expect("publish");
+    if root == "failed" {
+        let pack = Id26::parse(&record(&rig).pending.unwrap().packs[0]).unwrap();
+        fs::remove_file(file_of(&rig, &ObjName::Pack(pack))).unwrap();
+        assert_eq!(run_verify(&mut lease, &RealOps, &closure_bytes(&[leaf, tree])), Err(SessionCode::VerifyFailed));
+    }
+    drop(lease);
+    rig
+}
+
+/// Another PC's root `v` of a later root version, so the view is newer.
+fn s5_plant_newer(rig: &Rig) {
+    let mut body: Value = serde_json::from_slice(&rjson(&snap('v'), None, &[], "m-v")).unwrap();
+    body["rts"] = json!(2);
+    plant_root(rig, &viewed(rig), 'v', &serde_json::to_vec(&body).unwrap());
+}
+
+/// Base `a`, a push pending `s` whose root is in the folder, then a damaged record file.
+fn s5_damaged_over_root(rig: &Rig) {
+    adopt_first(rig, 'a', 1, "st-a");
+    let mut lease = viewed(rig);
+    run_push_begin(&mut lease, &RealOps, &push_body('s', json!({})), 5).expect("a push");
+    plant_root(rig, &lease, 's', &rjson(&snap('s'), Some(snap('a').as_str()), &[snap('a').as_str()], "m-s"));
+    drop(lease);
+    damage(rig);
+}
+
+/// A lease for a state's own session: with its view taken, or, after `no-view`, without one.
+fn s5_lease<'a>(rig: &'a Rig, after: &str) -> Lease<'a> {
+    if after != "no-view" {
+        return viewed(rig);
+    }
+    rig.sessions.revoke_on_reload();
+    let token = rig.open().expect("open").token;
+    rig.sessions.lease(token).unwrap()
+}
+
+fn s5_world(name: &str) -> Rig {
+    let held_base = |rig: &Rig| {
+        let mut lease = viewed(rig);
+        run_held_side(&mut lease, &RealOps, &held_body("side.a", json!({ "target": "h-1", "at": "o-1" }))).expect("held");
+    };
+    let rig = Rig::new();
+    match name {
+        "DS24" | "DS27" | "DS28" => {
+            pulled_over_part(&rig, "pending");
+        }
+        "DS25" => {
+            pulled_over_part(&rig, "committing");
+        }
+        "DS26" => {
+            pulled_over_part(&rig, "landed");
+        }
+        "DS29" | "DS43" => {
+            adopt_first(&rig, 'a', 1, "st-a");
+        }
+        "DS30" => return ds(7),
+        "DS31" => return s5_choice_world("absent", false),
+        "DS32" => return s5_choice_world("failed", false),
+        "DS32m" => return s5_choice_world("failed", true),
+        "DS33" => return s5_choice_world("present", false),
+        "DS34" => {
+            landed_with(&rig, Some(json!({ "kind": "keep", "snapId": snap('s').as_str() })));
+        }
+        "DS35" => {
+            landed_with(&rig, Some(json!({ "kind": "take", "snapId": null })));
+        }
+        "DS36" => {
+            landed_with(&rig, Some(json!({ "kind": "take" })));
+        }
+        "DS37" => {
+            landed_with(&rig, None);
+        }
+        "DS38" => {
+            landed_with(&rig, Some(json!({ "kind": "keep", "snapId": 5 })));
+        }
+        "DS39" => {
+            adopt_first(&rig, 'a', 1, "st-a");
+            held_base(&rig);
+        }
+        "DS40" => {
+            let mut lease = viewed(&rig);
+            run_push_begin(&mut lease, &RealOps, &push_body('c', json!({})), 5).expect("a push");
+            drop(lease);
+            held_base(&rig);
+        }
+        "DS41" => {
+            let mut lease = viewed(&rig);
+            run_push_begin(&mut lease, &RealOps, &push_body('c', json!({})), 5).expect("a push");
+            drop(lease);
+            damage(&rig);
+        }
+        "DS42" => return s5_choice_world("failed", false),
+        "DS44" => {
+            adopt_first(&rig, 'a', 1, "st-a");
+            let lease = viewed(&rig);
+            plant_root(&rig, &lease, 't', &rjson(&snap('t'), None, &[], "m-t"));
+        }
+        "DS45" => return s5_choice_world("absent", false),
+        "DS46" | "DS47" => {
+            adopt_first(&rig, 'a', 1, "st-a");
+            advance_marked(&rig, "m-0");
+        }
+        "DS48" | "DS48b" | "DS57" => {
+            adopt_first(&rig, 'a', 1, "st-a");
+        }
+        "DS49" => {
+            pulled_over_part(&rig, "pending");
+            s5_plant_newer(&rig);
+        }
+        "DS50" => {
+            s5_damaged_over_root(&rig);
+            s5_plant_newer(&rig);
+        }
+        "DS51" => s5_damaged_over_root(&rig),
+        "DS52" => {
+            let rig = s5_choice_world("absent", false);
+            plant_root(&rig, &viewed(&rig), 't', &rjson(&snap('t'), None, &[], "m-t"));
+            return rig;
+        }
+        "DS53" | "DS56" => {
+            pulled_over_part(&rig, "pending");
+        }
+        "DS54" => {
+            landed_with(&rig, Some(json!("keep")));
+        }
+        "DS55" => {}
+        "DS58" => {
+            let held: Map<String, Value> = (0..64).map(|n| (format!("side.{n:02}"), json!({ "target": "h", "at": null }))).collect();
+            run_push_begin(&mut viewed(&rig), &RealOps, &push_body('c', json!({ "held": held })), 5).expect("a push");
+        }
+        other => panic!("no decision state {other}"),
+    }
+    rig
+}
+
+/// What a state's own session does before its command: the label and the steps. A push of `d` (or `s`) is taken to
+/// `prepared`, `published`, `failed-verify` or `verified`.
+fn s5_after(name: &str) -> &'static str {
+    match name {
+        "DS42" | "DS43" => "prepared",
+        "DS46" => "verified-with-mark",
+        "DS47" => "verified",
+        "DS48" => "failed-verify",
+        "DS48b" => "published",
+        "DS53" => "no-view",
+        "DS57" => "prepared",
+        _ => "",
+    }
+}
+
+fn s5_prepare(rig: &Rig, lease: &mut Lease<'_>, after: &str) {
+    if after.is_empty() || after == "no-view" {
+        return;
+    }
+    let parent = record(rig).base.expect("a base").snap_id;
+    let begin = if after == "verified-with-mark" { json!({ "choice": s5_choice(), "mark": "p-1" }) } else { json!({ "choice": s5_choice() }) };
+    run_push_begin(lease, &RealOps, &push_body('d', begin), 5).expect("a push");
+    let leaf = put_one(lease, 1, &plain_of(300, 80));
+    let tree = put_one(lease, 2, &plain_of(200, 81));
+    run_prepare(lease, &RealOps, Some("st-d"), b"table-d").expect("prepare");
+    if after == "prepared" {
+        return;
+    }
+    run_publish_root(lease, &RealOps, &rjson(&snap('d'), Some(&parent), &[&parent], &tree.to_text())).expect("publish");
+    if after == "published" {
+        return;
+    }
+    if after == "failed-verify" {
+        let pack = Id26::parse(&record(rig).pending.unwrap().packs[0]).unwrap();
+        fs::remove_file(file_of(rig, &ObjName::Pack(pack))).unwrap();
+        assert_eq!(run_verify(lease, &RealOps, &closure_bytes(&[leaf, tree])), Err(SessionCode::VerifyFailed));
+        return;
+    }
+    run_verify(lease, &RealOps, &closure_bytes(&[leaf, tree])).expect("verified");
+}
+
+/// A root body of snap `c` for the folder `folder`, superseding `supersedes`.
+fn s5_root(lease: &Lease<'_>, c: char, folder: char, supersedes: &[char]) -> Value {
+    let tree = oid_of(lease.session().keys().id().expect("live keys"), 2, &plain_of(200, 81));
+    let mut root: Value = serde_json::from_slice(&rjson(&snap(c), None, &[], &tree.to_text())).unwrap();
+    root["folderId"] = json!(id(folder).as_str());
+    root["supersedes"] = json!(supersedes.iter().map(|c| id(*c).as_str().to_owned()).collect::<Vec<_>>());
+    root
+}
+
+/// The body of a hash pass over the literal asset `assets/a.bin`, as the page builds it.
+fn s5_hash_body() -> Vec<u8> {
+    let mut body = vec![0u8];
+    body.extend_from_slice(&[0u8; 32]);
+    body.extend_from_slice(&("assets/a.bin".len() as u32).to_le_bytes());
+    body.extend_from_slice(b"assets/a.bin");
+    body
+}
+
+/// The commands a state is run through, each on a world of its own, with the body the page would send.
+fn s5_commands(name: &str) -> Vec<(&'static str, Option<Value>)> {
+    let push = |c: char, extra: Value| ("pushBegin", Some(serde_json::from_slice::<Value>(&push_body(c, extra)).unwrap()));
+    let pull = |c: char, extra: Value| ("pullBegin", Some(serde_json::from_slice::<Value>(&pull_body(c, extra)).unwrap()));
+    let held = |side: &str, entry: Value| ("heldSide", Some(json!({ "id": side, "entry": entry })));
+    let over = |c: char, phase: &str| json!({ "over": over_pull(c, phase), "choice": s5_choice() });
+    // The publish bodies name the tree by a key derived from the folder keys alone, so any session of a rig builds them.
+    let root = |c: char, folder: char, supersedes: &[char]| {
+        let rig = Rig::new();
+        let lease = viewed(&rig);
+        ("publishRoot", Some(s5_root(&lease, c, folder, supersedes)))
+    };
+    match name {
+        "DS24" | "DS25" | "DS26" => {
+            let phase = match name {
+                "DS24" => "pending",
+                "DS25" => "committing",
+                _ => "landed",
+            };
+            vec![push('n', over('t', phase)), pull('t', over('t', phase)), pull('u', over('t', phase))]
+        }
+        "DS27" => vec![push('n', over('o', "pending")), pull('t', over('o', "pending"))],
+        "DS28" => vec![push('n', over('t', "landed")), pull('t', over('t', "landed"))],
+        "DS29" | "DS30" => vec![push('n', over('t', "pending")), pull('t', over('t', "pending"))],
+        "DS31" | "DS32" | "DS32m" | "DS33" => {
+            vec![pull('t', json!({ "over": over_push('s'), "choice": { "kind": "take" } })), ("choiceDrop", None)]
+        }
+        "DS34" | "DS35" | "DS36" | "DS37" | "DS38" => vec![("pullAdvance", None)],
+        "DS39" | "DS40" => vec![
+            held("side.b", json!({ "target": "h-2", "at": "unreadable" })),
+            held("side.a", json!({ "target": "h-3", "at": null })),
+            held("side.a", Value::Null),
+            held("side.z", Value::Null),
+        ],
+        "DS41" => vec![
+            push('s', json!({})),
+            push('s', json!({ "over": "damaged", "choice": s5_choice() })),
+            pull('t', json!({ "over": "damaged" })),
+        ],
+        // `s` failed verification: only a root that supersedes it is taken.
+        "DS42" => vec![root('d', 'f', &[]), root('d', 'f', &['s'])],
+        "DS43" => vec![root('d', 'g', &[]), root('e', 'f', &[])],
+        "DS44" | "DS45" => vec![push('n', json!({}))],
+        "DS46" | "DS47" => vec![("pushAdvance", None)],
+        "DS48" | "DS48b" => vec![("hashAssets", Some(json!(hex(&s5_hash_body()))))],
+        "DS49" => vec![
+            push('n', over('t', "pending")),
+            pull('t', over('t', "pending")),
+            pull('u', json!({})),
+            ("choiceDrop", None),
+        ],
+        "DS50" => vec![
+            push('n', json!({})),
+            push('n', over('t', "pending")),
+            pull('t', json!({ "over": over_push('s') })),
+            pull('t', over('t', "pending")),
+        ],
+        "DS51" => vec![
+            pull('t', over('t', "pending")),
+            pull('t', json!({ "over": over_push('s') })),
+            push('n', json!({ "over": over_pull('t', "pending") })),
+            push('n', json!({ "over": over_push('s'), "choice": s5_choice() })),
+        ],
+        "DS52" => vec![push('n', json!({})), push('n', json!({ "choice": s5_choice() }))],
+        "DS53" => vec![
+            pull('u', over('t', "pending")),
+            pull('u', json!({})),
+            push('n', json!({ "over": over_pull('t', "pending") })),
+            push('n', json!({})),
+            held("side.a", json!({ "target": "h-1", "at": null })),
+            ("choiceDrop", None),
+            ("pullLanded", Some(json!({}))),
+            ("pullCommitting", Some(serde_json::from_slice(&committing_body("st-after", &['a'], None)).unwrap())),
+        ],
+        "DS54" => vec![("pullAdvance", None)],
+        "DS55" => vec![
+            held("side.a", json!({ "target": "h-1", "at": null })),
+            held("side.a", Value::Null),
+            ("choiceDrop", None),
+            ("pullLanded", Some(json!({}))),
+            ("pullAdvance", None),
+        ],
+        "DS56" => s5_outside_bounds(),
+        "DS57" => {
+            let mut later = s5_root(&viewed(&Rig::new()), 'd', 'f', &[]);
+            later["rts"] = json!(2);
+            vec![("publishRoot", Some(json!({}))), ("publishRoot", Some(later))]
+        }
+        "DS58" => vec![
+            held("side.more", json!({ "target": "h", "at": null })),
+            held("side.00", json!({ "target": "h-1", "at": null })),
+            held("side.00", Value::Null),
+        ],
+        other => panic!("no decision state {other}"),
+    }
+}
+
+/// The commands over a pull pending with one member of the body outside its bounds each, then the two that a pull
+/// pending refuses whatever their bodies.
+fn s5_outside_bounds() -> Vec<(&'static str, Option<Value>)> {
+    let bad_id = "x".repeat(26);
+    let over = over_pull('t', "pending");
+    let bad_phase = over_pull('t', "started");
+    let bad_over = json!({ "kind": "pull", "snapId": bad_id.clone(), "phase": "pending" });
+    let bad_held = json!({ "side.a": { "target": "h h", "at": null } });
+    let push = |extra: Value| {
+        let mut body = json!({ "snapId": snap('n').as_str(), "choice": s5_choice() });
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        ("pushBegin", Some(body))
+    };
+    let pull = |extra: Value| ("pullBegin", Some(serde_json::from_slice::<Value>(&pull_body('u', extra)).unwrap()));
+    let committing = |member: &str, value: Value| {
+        let mut body: Value = serde_json::from_slice(&committing_body("st-after", &['a'], None)).unwrap();
+        body[member] = value;
+        ("pullCommitting", Some(body))
+    };
+    let held = |side: &str, entry: Value| ("heldSide", Some(json!({ "id": side, "entry": entry })));
+    vec![
+        push(json!({ "over": over.clone(), "held": bad_held.clone() })),
+        push(json!({ "mark": "a b" })),
+        push(json!({ "over": bad_phase.clone() })),
+        push(json!({ "snapId": bad_id.clone() })),
+        pull(json!({ "over": bad_phase })),
+        pull(json!({ "over": bad_over })),
+        pull(json!({ "over": over, "held": bad_held })),
+        pull(json!({ "snapId": bad_id.clone() })),
+        committing("supersedes", json!([bad_id.clone()])),
+        committing("lineage", json!([bad_id])),
+        ("pullLanded", Some(json!({ "mark": "a b" }))),
+        held("", json!({ "target": "h-1", "at": null })),
+        held("side.a", json!({ "target": "h h", "at": null })),
+        ("choiceDrop", None),
+        held("side.a", json!({ "target": "h-1", "at": null })),
+    ]
+}
+
+/// Runs one command and answers its code, with the hash pass's reply.
+fn s5_run(lease: &mut Lease<'_>, command: &str, body: Option<&Value>) -> (String, Option<Vec<u8>>) {
+    let bytes = || serde_json::to_vec(body.expect("a body")).unwrap();
+    let answer = match command {
+        "pushBegin" => answer_text(&run_push_begin(lease, &RealOps, &bytes(), 9)),
+        "pullBegin" => answer_text(&run_pull_begin(lease, &RealOps, &bytes(), 9)),
+        "choiceDrop" => answer_text(&run_choice_drop(lease, &RealOps)),
+        "pullCommitting" => answer_text(&run_pull_committing(lease, &RealOps, &bytes())),
+        "pullLanded" => answer_text(&run_pull_landed(lease, &RealOps, &bytes())),
+        "heldSide" => answer_text(&run_held_side(lease, &RealOps, &bytes())),
+        "pullAdvance" => answer_text(&run_pull_advance(lease, &RealOps, &table_bytes())),
+        "publishRoot" => answer_text(&run_publish_root(lease, &RealOps, &bytes())),
+        "pushAdvance" => answer_text(&run_advance(lease, &RealOps)),
+        "hashAssets" => {
+            let app = Scratch::new();
+            write_key(app.path(), "assets/a.bin", "00000000000000ae", true);
+            let env = env_of(app.path());
+            let result = run_hash_assets(lease, &RealOps, &env, &unhex(body.and_then(Value::as_str).expect("hex")));
+            return (answer_text(&result), result.ok());
+        }
+        other => panic!("no command {other}"),
+    };
+    (answer, None)
+}
+
+fn s5_aside_count(rig: &Rig) -> usize {
+    fs::read_dir(rig.base_store().dir()).unwrap().filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().contains("-damaged-")).count()
+}
+
+fn s5_case(name: &str, table: &mut RecordTable) -> Value {
+    let after = s5_after(name);
+    let world = s5_world(name);
+    let mut lease = s5_lease(&world, after);
+    s5_prepare(&world, &mut lease, after);
+    drop(lease);
+    // The stage and root listing is read before `record_hex` opens its own session.
+    let dirs = stage_dirs(&world);
+    let (roots, newer) = roots_case(&world);
+    let hex_record = record_hex(&world);
+    let state = (hex_record.clone(), dirs.clone());
+    let mut shown = json!({ "record": table.id(hex_record), "roots": roots, "newer": newer });
+    if !dirs.is_empty() {
+        shown["stageDirs"] = json!(dirs);
+    }
+    drop(world);
+    let runs: Vec<Value> = s5_commands(name)
+        .into_iter()
+        .map(|(command, body)| {
+            let rig = s5_world(name);
+            let mut lease = s5_lease(&rig, after);
+            s5_prepare(&rig, &mut lease, after);
+            let (answer, reply) = s5_run(&mut lease, command, body.as_ref());
+            drop(lease);
+            let mut extra = Map::new();
+            if let Some(reply) = reply {
+                extra.insert("reply".into(), json!(hex(&reply)));
+            }
+            if s5_aside_count(&rig) != 0 {
+                extra.insert("aside".into(), json!(s5_aside_count(&rig)));
+            }
+            let mut run = json!({ "command": command, "outcome": delta(table, &rig, &state, answer, extra) });
+            if let Some(body) = body {
+                run["body"] = body;
+            }
+            run
+        })
+        .collect();
+    let mut case = json!({ "name": name, "state": shown, "runs": runs });
+    if !after.is_empty() {
+        case["after"] = json!(after);
+    }
+    case
+}
+
+fn s5_decisions_json() -> Value {
+    let mut table = RecordTable::default();
+    let cases: Vec<Value> = S5_STATES.iter().map(|name| s5_case(name, &mut table)).collect();
+    json!({ "records": table.records, "cases": cases })
+}
+
+/// What `view` answers over a damaged index, an ok and a damaged root and two stray marker copies.
+fn s5_view_reply() -> Value {
+    let rig = Rig::new();
+    let pack = id('a');
+    plant_pack(&rig, &pack, &[(2, plain_of(40, 1))]);
+    flip_file(&file_of(&rig, &ObjName::PackIndex(pack)), 100);
+    {
+        let lease = viewed(&rig);
+        plant_root(&rig, &lease, 'r', &rjson(&snap('r'), None, &[], "m-r"));
+        plant_root(&rig, &lease, 'd', &rjson(&snap('d'), None, &[], "m-d"));
+    }
+    flip_file(&file_of(&rig, &ObjName::Root(snap('d'))), 100);
+    for copy in ["risutanium-sync (1).json", "risutanium-sync (2).json"] {
+        fs::write(rig.folder_dir.join(copy), b"{}").unwrap();
+    }
+    let mut lease = viewed(&rig);
+    let reply = run_view(&mut lease, &RealOps, 7).expect("a view");
+    serde_json::to_value(reply).expect("json")
+}
+
+/// `pull_flush` with a held side and no pull pending, and after the entry is removed.
+fn s5_flush_replies() -> Value {
+    let app = Scratch::new();
+    write_key(app.path(), "assets/f.png", "00000000000000aa", true);
+    let rig = s5_world("DS39");
+    let mut lease = viewed(&rig);
+    let body = probe_body(&["assets/f.png", "assets/n.png"]);
+    let held = run_pull_flush(&mut lease, &RealOps, &env_of(app.path()), &body).expect("a held side allows it");
+    run_held_side(&mut lease, &RealOps, &held_body("side.a", Value::Null)).expect("removed");
+    let code = answer_text(&run_pull_flush(&mut lease, &RealOps, &env_of(app.path()), &body));
+    json!([
+        { "name": "a held side and no pull pending", "request": hex(&body), "reply": hex(&held) },
+        { "name": "no held side and no pull pending", "request": hex(&body), "code": code },
+    ])
+}
+
+/// What `base_read` answers over records the S5 commands made: the record file's text and the reply bytes.
+fn s5_base_read_replies() -> Value {
+    let case = |name: &str, rig: Rig| {
+        let text = fs::read_to_string(rig.base_path()).unwrap();
+        json!({ "name": name, "record": text, "reply": record_hex(&rig) })
+    };
+    let held = s5_world("DS39");
+    let marked = Rig::new();
+    adopt_first(&marked, 'a', 1, "st-a");
+    advance_marked(&marked, "m-0");
+    run_push_begin(&mut viewed(&marked), &RealOps, &push_body('s', json!({ "mark": "p-1" })), 5).expect("a push");
+    let superseding = |advance: bool| {
+        let rig = ds(4);
+        let mut lease = viewed(&rig);
+        let mut body: Value = serde_json::from_slice(&committing_body("st-after", &['a'], None)).unwrap();
+        body["supersedes"] = json!([id('o').as_str()]);
+        run_pull_committing(&mut lease, &RealOps, &serde_json::to_vec(&body).unwrap()).expect("N16");
+        if advance {
+            run_pull_landed(&mut lease, &RealOps, br#"{"mark":"m-2"}"#).expect("N18");
+            run_pull_advance(&mut lease, &RealOps, &table_bytes()).expect("N21");
+        }
+        drop(lease);
+        rig
+    };
+    json!([
+        case("heldSides", held),
+        case("mark and pending mark", marked),
+        case("pending supersedes", superseding(false)),
+        case("base supersedes", superseding(true)),
+    ])
+}
+
+fn s5_section() -> &'static Value {
+    static SECTION: OnceLock<Value> = OnceLock::new();
+    SECTION.get_or_init(|| {
+        sorted(&json!({
+            "decisions": s5_decisions_json(),
+            "replies": { "view": s5_view_reply(), "flush": s5_flush_replies(), "baseRead": s5_base_read_replies() },
+        }))
+    })
+}
+
+#[test]
+fn s5n_vec_rust_producer_regenerates_the_committed_section_and_carries_every_case_the_plan_names() {
+    let built = s5_section();
+    let cases = built["decisions"]["cases"].as_array().unwrap();
+    let names: Vec<&str> = cases.iter().map(|case| case["name"].as_str().unwrap()).collect();
+    assert_eq!(names, S5_STATES);
+    let answers = |name: &str| -> Vec<String> {
+        let case = cases.iter().find(|case| case["name"] == name).unwrap();
+        case["runs"].as_array().unwrap().iter().map(|run| entry_answer(&run["outcome"]).unwrap()).collect()
+    };
+    for (name, expected) in [
+        ("DS24", &["ok", "ok", "ok"][..]),
+        ("DS25", &["ok", "ok", "ok"]),
+        ("DS26", &["ok", "ok", "ok"]),
+        ("DS27", &["order", "order"]),
+        ("DS28", &["order", "order"]),
+        ("DS29", &["order", "order"]),
+        ("DS30", &["order", "order"]),
+        ("DS31", &["ok", "ok"]),
+        ("DS32", &["ok", "ok"]),
+        ("DS32m", &["ok", "ok"]),
+        ("DS33", &["order", "ok"]),
+        ("DS34", &["ok"]),
+        ("DS35", &["ok"]),
+        ("DS36", &["ok"]),
+        ("DS37", &["ok"]),
+        ("DS38", &["internal"]),
+        ("DS39", &["ok", "ok", "ok", "ok"]),
+        ("DS40", &["ok", "ok", "ok", "ok"]),
+        ("DS41", &["base-damaged", "ok", "ok"]),
+        ("DS42", &["order", "ok"]),
+        ("DS43", &["order", "order"]),
+        ("DS44", &["not-fast-forward"]),
+        ("DS45", &["needs-choice"]),
+        ("DS46", &["ok"]),
+        ("DS47", &["ok"]),
+        ("DS48", &["ok"]),
+        ("DS48b", &["order"]),
+        ("DS49", &["newer", "newer", "newer", "newer"]),
+        ("DS50", &["base-damaged", "newer", "newer", "newer"]),
+        ("DS51", &["base-damaged", "base-damaged", "bad-request", "bad-request"]),
+        ("DS52", &["not-fast-forward", "ok"]),
+        ("DS53", &["order", "order", "bad-request", "order", "order", "order", "order", "order"]),
+        ("DS54", &["internal"]),
+        ("DS55", &["order", "order", "order", "order", "order"]),
+        ("DS56", &["bad-request", "bad-request", "bad-request", "bad-request", "bad-request", "bad-request", "bad-request",
+            "bad-request", "bad-request", "bad-request", "bad-request", "bad-request", "bad-request", "order", "order"]),
+        ("DS57", &["bad-request", "bad-request"]),
+        ("DS58", &["io", "ok", "ok"]),
+    ] {
+        assert_eq!(answers(name), expected, "{name}");
+    }
+    if writing() {
+        // `rust_section` carries the `s5` member, so the S2 producer test writes it.
+        return;
+    }
+    let committed = read_file().expect("syncVectors.json exists and parses");
+    assert_eq!(committed["rust"].get("s5"), Some(built), "regenerate with SYNC_VECTORS_WRITE=1 and review the diff");
+}
+
+#[test]
+fn s5n_vec_rust_section_is_stable_between_two_worlds() {
+    for name in ["DS24", "DS32", "DS46"] {
+        let (mut first, mut second) = (RecordTable::default(), RecordTable::default());
+        assert_eq!(s5_case(name, &mut first), s5_case(name, &mut second), "{name}");
+        assert_eq!(first.records, second.records, "{name} records");
+    }
+    assert_eq!(s5_base_read_replies(), s5_base_read_replies());
+    assert_eq!(s5_view_reply(), s5_view_reply());
+}
+
+/// Every record the committed S4a and S4b cases show reads as it did: the same members and no new one.
+#[test]
+fn s5n_read_the_committed_earlier_records_read_and_reserialise_unchanged() {
+    let committed = read_file().expect("syncVectors.json exists and parses");
+    let mut held: Vec<String> = frozen_records();
+    for section in ["s4a", "s4b"] {
+        let records = committed["rust"][section]["decisions"]["records"].as_array().expect("records");
+        held.extend(records.iter().filter_map(Value::as_str).filter(|record| record.starts_with("00")).map(str::to_owned));
+    }
+    assert!(held.len() > 6, "the frozen records and the decision records");
+    for record in &held {
+        let raw = raw_record_of(record);
+        let bytes = serde_json::to_vec(&raw).unwrap();
+        let file = match decode_base(&bytes, &folder()) {
+            BaseState::Ok(file) => file,
+            other => panic!("{other:?}: {raw}"),
+        };
+        assert_eq!(serde_json::to_value(&file).unwrap(), raw);
+    }
+}
+
+/// A frozen pull record in the member order its writer used: the current writer gives the same bytes back.
+#[test]
+fn s5n_read_a_frozen_pull_record_keeps_its_bytes() {
+    let frozen = raw_record_of(&frozen_records()[2]);
+    let bytes = format!(
+        concat!(
+            r#"{{"v":1,"folderId":"{f}","base":{{"snapId":"{a}","state":"st-a","manifestOid":"{manifest}","lineage":[],"#,
+            r#""tableGen":1,"tableCheck":"{check}"}},"pending":{{"kind":"pull","snapId":"{t}","packs":[],"startedAt":6,"#,
+            r#""target":{{"state":"st-t","manifestOid":"m-t"}},"#,
+            r#""pre":{{"state":"st-a","manifestOid":"m-a","baseSeq":4,"sides":{{}},"omitted":[]}},"#,
+            r#""replacing":[{{"ref":"assets/a.png","kind":"asset","preOid":"pre-1","targetOid":"tgt-1"}}],"#,
+            r#""committing":false,"landed":false,"sideStarted":false}},"verifyFailed":[],"bad":{{}},"seen":{{}},"gc":{{}},"runSeq":0}}"#
+        ),
+        f = folder().as_str(),
+        a = snap('a').as_str(),
+        t = snap('t').as_str(),
+        manifest = frozen["base"]["manifestOid"].as_str().unwrap(),
+        check = frozen["base"]["tableCheck"].as_str().unwrap(),
+    );
+    assert_eq!(serde_json::from_str::<Value>(&bytes).unwrap(), frozen, "the literal is the frozen record");
+    let file = match decode_base(bytes.as_bytes(), &folder()) {
+        BaseState::Ok(file) => file,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(String::from_utf8(serde_json::to_vec(&file).unwrap()).unwrap(), bytes);
+}
+
+// ---------------------------------------------------------------- the S5 bodies of the page
+
+/// The families of `ts.s5.bodies`, one per command that takes a JSON body.
+const S5_BODY_FAMILIES: [&str; 5] = ["pushBegin", "pullBegin", "pullLanded", "heldSide", "pullCommitting"];
+
+/// Each case is `{ body: hex of the page's bytes, value: what they say }`: Rust parses the bytes to that value.
+fn consume_ts_s5(ts: &Value) {
+    fn read<T: serde::de::DeserializeOwned + serde::Serialize>(bytes: &[u8]) -> Value {
+        serde_json::to_value(serde_json::from_slice::<T>(bytes).expect("a body Rust parses")).expect("json")
+    }
+    for family in S5_BODY_FAMILIES {
+        let cases = ts["bodies"][family].as_array();
+        assert!(cases.is_some_and(|items| !items.is_empty()), "ts.s5.bodies.{family} holds at least one case");
+        for case in cases.unwrap() {
+            let bytes = unhex(case["body"].as_str().expect("hex"));
+            let parsed = match family {
+                "pushBegin" => {
+                    assert!(parse_push_begin(&bytes).is_ok(), "a push_begin body in its bounds");
+                    read::<PushBeginBody>(&bytes)
+                }
+                "pullBegin" => {
+                    assert!(parse_pull_begin(&bytes).is_ok(), "a pull_begin body in its bounds");
+                    read::<BeginBody>(&bytes)
+                }
+                "pullLanded" => read::<LandedBody>(&bytes),
+                "heldSide" => {
+                    assert!(parse_held_body(&bytes).is_ok(), "a held_side body in its bounds");
+                    read::<HeldBody>(&bytes)
+                }
+                _ => {
+                    assert!(parse_committing(&bytes).is_ok(), "a pull_committing body in its bounds");
+                    read::<CommittingBody>(&bytes)
+                }
+            };
+            assert_eq!(parsed, case["value"], "{family}");
+        }
+    }
+}
+
+fn s5_documented_bodies() -> Value {
+    let case = |value: Value| json!({ "body": hex(&serde_json::to_vec(&value).unwrap()), "value": value });
+    let held = json!({ "side.iris": { "target": "h-1", "at": null } });
+    let push: Value = serde_json::from_slice(&push_body('n', json!({ "choice": s5_choice(), "over": over_pull('t', "landed"), "held": held, "mark": "p-1" }))).unwrap();
+    let pull: Value = serde_json::from_slice(&pull_body('t', json!({ "choice": s5_choice(), "over": over_push('s'), "held": held }))).unwrap();
+    json!({
+        "bodies": {
+            "pushBegin": [case(push), case(json!({ "snapId": snap('n').as_str() }))],
+            "pullBegin": [case(pull)],
+            "pullLanded": [case(json!({ "mark": "m-1" })), case(json!({}))],
+            "heldSide": [case(json!({ "id": "side.iris", "entry": { "target": "h-1", "at": "o-1" } })), case(json!({ "id": "side.iris", "entry": null }))],
+            "pullCommitting": [case(json!({ "baseState": "s", "lineage": [], "omittedList": null, "supersedes": [id('o').as_str()] }))],
+        }
+    })
+}
+
+#[test]
+fn s5n_bodies_the_consumer_takes_the_documented_shape() {
+    consume_ts_s5(&s5_documented_bodies());
+}
+
+#[test]
+fn s5n_bodies_rust_parses_the_committed_page_bodies() {
+    let committed = read_file().expect("syncVectors.json exists and parses");
+    consume_ts_s5(&committed["ts"]["s5"]);
+}
+
+#[test]
+#[should_panic(expected = "ts.s5.bodies.heldSide holds at least one case")]
+fn s5n_bodies_the_consumer_fails_on_an_empty_family() {
+    let mut ts = s5_documented_bodies();
+    ts["bodies"]["heldSide"] = json!([]);
+    consume_ts_s5(&ts);
+}
+
+/// The documented bodies with the first case of `family` changed, bytes and value alike.
+fn s5_documented_with(family: &str, change: impl FnOnce(&mut Value)) -> Value {
+    let mut ts = s5_documented_bodies();
+    let case = &mut ts["bodies"][family][0];
+    change(&mut case["value"]);
+    case["body"] = json!(hex(&serde_json::to_vec(&case["value"]).unwrap()));
+    ts
+}
+
+#[test]
+#[should_panic(expected = "a pull_begin body in its bounds")]
+fn s5n_bodies_the_consumer_refuses_a_pull_begin_over_of_an_unknown_phase() {
+    consume_ts_s5(&s5_documented_with("pullBegin", |body| body["over"] = over_pull('t', "started")));
+}
+
+#[test]
+#[should_panic(expected = "a pull_committing body in its bounds")]
+fn s5n_bodies_the_consumer_refuses_a_pull_committing_id_outside_the_alphabet() {
+    consume_ts_s5(&s5_documented_with("pullCommitting", |body| body["supersedes"] = json!(["x".repeat(26)])));
+}
+
+#[test]
+fn s5n_bodies_an_unknown_member_is_bad_request_and_writes_nothing() {
+    let documented = s5_documented_bodies();
+    for family in S5_BODY_FAMILIES {
+        let mut value = documented["bodies"][family][0]["value"].clone();
+        value["unknownMember"] = json!(1);
+        let bytes = serde_json::to_vec(&value).unwrap();
+        let rig = ds(7);
+        let before = fs::read(rig.base_path()).unwrap();
+        let mut lease = viewed(&rig);
+        let answer = match family {
+            "pushBegin" => answer_text(&run_push_begin(&mut lease, &RealOps, &bytes, 9)),
+            "pullBegin" => answer_text(&run_pull_begin(&mut lease, &RealOps, &bytes, 9)),
+            "pullLanded" => answer_text(&run_pull_landed(&mut lease, &RealOps, &bytes)),
+            "heldSide" => answer_text(&run_held_side(&mut lease, &RealOps, &bytes)),
+            _ => answer_text(&run_pull_committing(&mut lease, &RealOps, &bytes)),
+        };
+        drop(lease);
+        assert_eq!(answer, "bad-request", "{family}");
+        assert_eq!(fs::read(rig.base_path()).unwrap(), before, "{family}");
+    }
 }

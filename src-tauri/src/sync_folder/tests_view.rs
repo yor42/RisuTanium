@@ -12,7 +12,7 @@ use base64::Engine;
 use serde_json::json;
 
 use super::base::{BaseFile, BaseState};
-use super::envelope::{Entry, IdSpec, ObjKeys, SealSpec, Sealer, KIND_ROOT, SALT_LEN};
+use super::envelope::{Entry, IdSpec, ObjKeys, SealSpec, Sealer, HEADER_LEN, KIND_ROOT, SALT_LEN};
 use super::ids::{oid_of, root_id32, Id32};
 use super::pack::{PackWriter, Done};
 use super::session::SessionCode;
@@ -990,4 +990,30 @@ fn s4a_head_checks_the_oid_after_every_chunk_authenticated() {
     let mut bad = BadSet::default();
     assert_eq!(heads(&sink, &k, &view, &mut bad, &[foreign]), vec![ObjRead::Damaged(foreign)]);
     assert!(bad.contains(&pid('a'), &foreign));
+}
+
+#[test]
+fn s5n_view_answers_when_a_damaged_root_or_index_was_first_seen_and_counts_stray_marker_copies() {
+    let rig = Rig::new();
+    plant_pack(&rig, &pid('a'), &[object(2, 1, 40)]);
+    flip_file(&pack_path(&rig, &pid('a'), "rti"), 100);
+    plant_root(&rig, &id('r'), b"{\"rts\":1}", false);
+    plant_root(&rig, &id('d'), b"{\"rts\":1}", false);
+    flip_file(&rig.folder_dir.join("snapshots").join(format!("{}.rts", id('d').as_str())), HEADER_LEN);
+    for copy in ["risutanium-sync (1).json", "risutanium-sync (2).json"] {
+        fs::write(rig.folder_dir.join(copy), b"{}").unwrap();
+    }
+    for now in [5u64, 500] {
+        let reply = rig.open().unwrap();
+        {
+            let mut lease = rig.sessions.lease(reply.token).unwrap();
+            let view = run_view(&mut lease, &RealOps, now).unwrap();
+            assert_eq!(view.marker_copies, 2);
+            assert_eq!(view.damaged_indexes[0].first_seen, Some(5), "{now}");
+            let of = |snap: Id26| view.roots.iter().find(|root| root.snap_id == snap.as_str()).unwrap();
+            assert_eq!((of(id('d')).state, of(id('d')).first_seen), ("damaged", Some(5)), "{now}");
+            assert_eq!((of(id('r')).state, of(id('r')).first_seen), ("ok", None), "{now}");
+        }
+        rig.sessions.close(&RealOps, reply.token).unwrap();
+    }
 }

@@ -22,10 +22,11 @@ import { stateDigest, stateText } from '../stateDigest'
 import { KIND_SIDE, unreadableSideOid } from '../syncSides'
 import { encodeSyncTable } from '../syncTable'
 import { buildSlotWith, classifySlot, deriveSyncKeys, mayDelete, wipeSyncKeys, type ParsedSlot, type Rng } from '../syncKeys'
-import { baseReadOf, pullBeginRefusal, type BaseRead } from '../baseRecord'
+import { baseReadOf, pullBeginRefusal, pushBeginRefusal, type BaseRead } from '../baseRecord'
 import {
     decodeBaseRead, decodeFlush, decodeHeads, decodeLocates, decodeProbe, decodeStageLen, decodeStageRead, decodeStaged, encodeOids, encodeProbeKeys, encodePullBegin, encodePullReplacing,
     encodeSnapOids, encodeStageRead, KEY_CAP, STAGE_LEN_CHUNK, probeBatches, probeKeyViolation, PROBE_BODY_CAP, PROBE_MAX_KEYS, pullFreeOf, PULL_OID_BATCH, type PullBeginBody, type PullReplacing,
+    encodeHeldSide, encodePullCommitting, encodePullLanded, encodePushBegin, type BeginOver, type HeldSide, type HeldSides, type JsonValue, type PushOver, type PullCommitting,
 } from '../syncNative'
 import parityTable from 'src/ts/storage/tests/assetKeyParity.json'
 import { FakeSyncNative, flushPlanOf, FolderModel, type FakePending, type FakeRecord, type FakeReplacing } from './syncNativeFake'
@@ -381,6 +382,39 @@ function buildS4aSection(): Obj {
     }
 }
 
+/** The S5 JSON bodies as the page encodes them, each with the value it says. */
+function buildS5Section(): Obj {
+    const s = (c: string): string => c.repeat(26)
+    const choice = { kind: 'mine', kept: s('a'), snapId: s('n'), supersedes: [s('o')] }
+    const held: HeldSides = { 'side.iris': { target: 'h-1', at: null }, 'side.search': { target: 'h-2', at: 'unreadable' } }
+    const pull: PullBeginBody = {
+        snapId: s('t'),
+        target: { state: 'st-t', manifestOid: 'm-t' },
+        pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 4, sides: { 'side.iris': 'oid-1' }, omitted: [{ kind: 'asset', ref: 'assets/a.png', oid: null }] },
+    }
+    const committing = { baseState: 'st-new', lineage: [s('c')], omittedList: null }
+    const bodies = (list: readonly Uint8Array[]): Json[] => list.map(body => ({ body: hex(body), value: JSON.parse(new TextDecoder().decode(body)) as Json }))
+    return {
+        bodies: {
+            pushBegin: bodies([
+                encodePushBegin(s('n')),
+                encodePushBegin(s('n'), choice, { kind: 'pull', snapId: s('t'), phase: 'landed' }, held, 'p-1'),
+                encodePushBegin(s('n'), choice, 'damaged'),
+                encodePushBegin(s('n'), undefined, undefined, {}, 'p-1'),
+            ]),
+            pullBegin: bodies([
+                encodePullBegin(pull),
+                encodePullBegin({ ...pull, choice, over: { kind: 'push', snapId: s('s') }, held }),
+                encodePullBegin({ ...pull, over: { kind: 'pull', snapId: s('u'), phase: 'committing' } }),
+                encodePullBegin({ ...pull, over: 'damaged' }),
+            ]),
+            pullLanded: bodies([encodePullLanded(), encodePullLanded('m-1')]),
+            heldSide: bodies([encodeHeldSide('side.iris', { target: 'h-1', at: 'o-1' }), encodeHeldSide('side.iris', { target: 'h-1', at: null }), encodeHeldSide('side.iris', null)]),
+            pullCommitting: bodies([encodePullCommitting(committing), encodePullCommitting({ ...committing, omittedList: 'om-2', supersedes: [s('o')] })]),
+        },
+    }
+}
+
 /** The inputs and results the Rust side reproduces. */
 async function buildTsSection(): Promise<Obj> {
     const fk = Uint8Array.from({ length: 32 }, (_, i) => 0x40 + i)
@@ -407,6 +441,7 @@ async function buildTsSection(): Promise<Obj> {
         slots: await buildSlotsSection(),
         s3: buildS3Section(keys.id),
         s4a: buildS4aSection(),
+        s5: buildS5Section(),
     }
     wipeSyncKeys(keys)
     return section
@@ -658,7 +693,9 @@ function recordOfSummary(summary: Obj): FakeRecord {
         tableGen: pending.tableGen === undefined ? null : num(pending.tableGen),
         tableCheck: pending.tableCheck === undefined ? null : str(pending.tableCheck),
         baseState: pending.baseState === undefined ? null : str(pending.baseState),
+        ...(pending.mark === undefined ? {} : { mark: str(pending.mark) }),
         ...(str(pending.kind) === 'pull' ? {
+            ...(pending.supersedes === undefined ? {} : { supersedes: asArr(pending.supersedes).map(str) }),
             target: asObj(pending.target) as unknown as PullBeginBody['target'],
             pre: asObj(pending.pre) as unknown as PullBeginBody['pre'],
             replacing: asArr(pending.replacing).map(item => asObj(item) as unknown as FakeReplacing),
@@ -674,6 +711,8 @@ function recordOfSummary(summary: Obj): FakeRecord {
         pending: loaded,
         verifyFailed: asArr(summary.verifyFailed).map(str),
         ...(summary.flushOwed === undefined ? {} : { flushOwed: summary.flushOwed === true }),
+        ...(summary.heldSides === undefined ? {} : { heldSides: structuredClone(summary.heldSides) as unknown as Record<string, HeldSide> }),
+        ...(summary.mark === undefined ? {} : { mark: str(summary.mark) }),
     }
 }
 
@@ -749,8 +788,11 @@ function loadDecision(item: Obj, section: Obj = rustS4a()): FakeSyncNative {
     return fake
 }
 
+/** A session with its run view taken, as every Rust state a case runs over has one. */
 async function opened(fake: FakeSyncNative): Promise<number> {
-    return (await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), fake.folderId)).token
+    const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), fake.folderId)
+    await fake.view(token)
+    return token
 }
 
 /** `ok`, or the code a command failed with. */
@@ -804,7 +846,8 @@ describe('S4a-VEC consumer: the decision states DS1-DS13 (guard; MA83a-e, MA21)'
         expect(read.kind).toBe(record.status)
         if (read.kind === 'ok' && record.summary !== null) {
             const summary = record.summary
-            expect(read.record.base).toEqual(summary.base)
+            // Rust omits an empty `supersedes`; the reader shows the empty list.
+            expect(read.record.base).toEqual(summary.base === null ? null : { supersedes: [], ...asObj(summary.base) })
             expect(read.record.verifyFailed).toEqual(summary.verifyFailed)
             expect(read.record.flushOwed, 'flushOwed').toBe(summary.flushOwed === true)
             const pending = summary.pending === null ? null : asObj(summary.pending)
@@ -1193,17 +1236,8 @@ describe('S4b-VEC consumer: the decision states DS14-DS21 and DS22-DS23 (S4b-1 a
         expect(await recordAfter(pull, 1), 'pullBegin record').toEqual(begin.record)
         const push = wantOf(item, 'pushBegin', rustS4b())!
         const pushed = loadDecision(item, rustS4b())
-        if (push.answer === 'not-fast-forward') {
-            // The fake does not model the base-is-the-tip rule (the S3b push rows and the page's publish check own it); here the state must be the one that rule refuses: a base behind a newer root, no pending, nothing written.
-            const state = stateOf(item, rustS4b())
-            expect(state.roots.length, 'pushBegin').toBeGreaterThan(1)
-            expect(asObj(state.record.summary).base, 'pushBegin').not.toBeNull()
-            expect(asObj(state.record.summary).pending, 'pushBegin').toBeNull()
-            expect(push.record, 'pushBegin record').toEqual({ status: state.record.status, summary: state.record.summary })
-        } else {
-            expect(await answerOf(async () => pushed.pushBegin(await opened(pushed), 'c'.repeat(26))), 'pushBegin').toBe(push.answer)
-            expect(await recordAfter(pushed, 1), 'pushBegin record').toEqual(push.record)
-        }
+        expect(await answerOf(async () => pushed.pushBegin(await opened(pushed), 'c'.repeat(26))), 'pushBegin').toBe(push.answer)
+        expect(await recordAfter(pushed, 1), 'pushBegin record').toEqual(push.record)
         const recovered = loadDecision(item, rustS4b())
         const want = wantOf(item, 'recover', rustS4b())!
         let action = ''
@@ -1471,6 +1505,221 @@ describe('S4b-VEC-FLUSH consumer: rust.s4b.flushPlan (flushPlanOf parity; PR1)',
             const entries = asArr(item.entries).map(str)
             expect(await fake.pullFlush(token, entries), str(item.name)).toEqual(entries.map(() => 'flushed'))
             expect(fake.flushLog, str(item.name)).toEqual(asArr(item.syncs).map(str))
+        }
+    })
+})
+
+// ---------------------------------------------------------------- S5-VEC, the consumer of the rust.s5 section
+
+const rustS5 = (): Obj => asObj(asObj(readVectors().rust).s5)
+const s5Cases = (): Obj[] => asArr(asObj(rustS5().decisions).cases).map(asObj)
+/** The plan's decision states DS24 to DS48 (DS32m and DS48b are second states of DS32 and DS48), then DS49 to DS58, the refusals of the commands. */
+const S5_NAMES = Array.from({ length: 35 }, (_, i) => `DS${i + 24}`).flatMap(name => name === 'DS32' ? [name, 'DS32m'] : name === 'DS48' ? [name, 'DS48b'] : [name])
+/** The state whose bodies are outside their bounds: the classifiers judge a record and a view, not a body. */
+const S5_OUTSIDE_BOUNDS = 'DS56'
+const S5_PHASES: Readonly<Record<string, 'prepared' | 'published' | 'verified' | 'failed'>> = {
+    prepared: 'prepared', published: 'published', 'failed-verify': 'failed', verified: 'verified', 'verified-with-mark': 'verified',
+}
+
+/** A fake at a case's state, its session opened, viewed and at the phase the case's own session had reached. */
+async function s5Fake(item: Obj): Promise<{ readonly fake: FakeSyncNative, readonly token: number }> {
+    const fake = loadDecision(item, rustS5())
+    fake.assets.set('assets/a.bin', new TextEncoder().encode('literal bytes'))
+    // `no-view`: the case's own session takes no view.
+    if (item.after === 'no-view') {
+        const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), fake.folderId)
+        return { fake, token }
+    }
+    const token = await opened(fake)
+    if (item.after !== undefined) {
+        fake.atPhase(S5_PHASES[str(item.after)], 'd'.repeat(26))
+    }
+    return { fake, token }
+}
+
+async function s5Command(fake: FakeSyncNative, token: number, command: string, body: Json | undefined): Promise<unknown> {
+    const value = (): Obj => asObj(body)
+    const optional = (key: string): Json | undefined => value()[key]
+    switch (command) {
+        case 'pushBegin':
+            return fake.pushBegin(
+                token, str(value().snapId), optional('choice') as JsonValue | undefined, optional('over') as unknown as PushOver | undefined,
+                optional('held') as unknown as HeldSides | undefined, optional('mark') as string | undefined,
+            )
+        case 'pullBegin':
+            return fake.pullBegin(token, value() as unknown as PullBeginBody)
+        case 'choiceDrop':
+            return fake.choiceDrop(token)
+        case 'pullCommitting':
+            return fake.pullCommitting(token, value() as unknown as PullCommitting)
+        case 'pullLanded':
+            return fake.pullLanded(token, optional('mark') as string | undefined)
+        case 'heldSide':
+            return fake.heldSide(token, str(value().id), value().entry as unknown as HeldSide | null)
+        case 'pullAdvance':
+            return fake.pullAdvance(token, TABLE_V2)
+        case 'publishRoot':
+            return fake.pushPublishRoot(token, new TextEncoder().encode(JSON.stringify(body)))
+        case 'pushAdvance':
+            return fake.pushAdvance(token)
+        case 'hashAssets': {
+            // `mode u8 | oid[32] | keyLen u32le | key` of one literal asset.
+            const bytes = fromHex(str(body))
+            const key = new TextDecoder().decode(bytes.subarray(37))
+            return fake.hashAssets(token, [{ literal: bytes[0] === 0, oid: bytes.slice(1, 33), key }])
+        }
+        default:
+            throw new Error(`no command ${command}`)
+    }
+}
+
+describe('S5-VEC consumer: the decision states DS24-DS58 (guard; MS1-MS10, MS68)', () => {
+    test('Rust gave every state the plan names, and every record of the table is referenced and resolves', () => {
+        const cases = s5Cases()
+        expect(cases.map(item => item.name)).toEqual(S5_NAMES)
+        const count = recordHexes(rustS5()).length
+        const referenced = new Set<number>()
+        for (const item of cases) {
+            referenced.add(num(asObj(item.state).record))
+            for (const run of asArr(item.runs).map(asObj)) {
+                if (typeof run.outcome === 'object' && run.outcome !== null && asObj(run.outcome).record !== undefined) {
+                    referenced.add(num(asObj(run.outcome).record))
+                }
+            }
+        }
+        expect([...referenced].sort((x, y) => x - y)).toEqual(Array.from({ length: count }, (_, i) => i))
+    })
+
+    test('every record of the table reads through the page\'s reader to what Rust holds', () => {
+        for (let index = 0; index < recordHexes(rustS5()).length; index++) {
+            const record = recordAt(index, rustS5())
+            const read = baseReadOf(decodeBaseRead(record.bytes))
+            expect(read.kind, `record ${index}`).toBe(record.status)
+            if (read.kind === 'ok' && record.summary !== null) {
+                expectS5Members(read.record, record.summary, `record ${index}`)
+            }
+        }
+    })
+
+    test.each(S5_NAMES.map((name, i) => [name, i] as const))('%s: the fake loaded with the state shows Rust\'s record and stage directories', async (_name, index) => {
+        const item = s5Cases()[index]
+        const state = stateOf(item, rustS5())
+        const { fake, token } = await s5Fake(item)
+        expect(stageDirsOf(fake)).toEqual(state.stageDirs)
+        expect(await recordAfter(fake, token)).toEqual({ status: state.record.status, summary: state.record.summary })
+    })
+
+    test.each(S5_NAMES.map((name, i) => [name, i] as const))('%s: the fake answers every command as Rust did, with the same record, stage directories and aside copies', async (_name, index) => {
+        const item = s5Cases()[index]
+        for (const run of asArr(item.runs).map(asObj)) {
+            const command = str(run.command)
+            const outcome = typeof run.outcome === 'string' ? { answer: run.outcome } : asObj(run.outcome)
+            const want = wantOf({ state: item.state, run: outcome }, 'run', rustS5())!
+            const { fake, token } = await s5Fake(item)
+            let reply: unknown = null
+            expect(await answerOf(async () => {
+                reply = await s5Command(fake, token, command, run.body)
+            }), command).toBe(want.answer)
+            expect(await recordAfter(fake, token), `${command} record`).toEqual(want.record)
+            expect(stageDirsOf(fake), `${command} stage dirs`).toEqual(want.stageDirs)
+            expect(fake.asideRecords.length, `${command} aside copies`).toBe(outcome.aside === undefined ? 0 : num(outcome.aside))
+            if (outcome.reply !== undefined) {
+                // The oid is keyed by this PC's own K_id; the status byte and the size's presence are what the two sides share.
+                expect((reply as { status: number }[])[0].status, `${command} status`).toBe(fromHex(str(outcome.reply))[0])
+            }
+        }
+    })
+
+    test('both classifiers of a begin answer each pushBegin and pullBegin run as Rust did', async () => {
+        let classified = 0
+        for (const item of s5Cases()) {
+            // The classifiers have no run view to judge and no body bounds.
+            if (item.after === 'no-view' || item.name === S5_OUTSIDE_BOUNDS) {
+                continue
+            }
+            const state = stateOf(item, rustS5())
+            for (const run of asArr(item.runs).map(asObj)) {
+                if (run.command !== 'pushBegin' && run.command !== 'pullBegin') {
+                    continue
+                }
+                const outcome = typeof run.outcome === 'string' ? run.outcome : str(asObj(run.outcome).answer)
+                const body = asObj(run.body)
+                const read = baseReadOf(decodeBaseRead(state.record.bytes))
+                const { fake } = await s5Fake(item)
+                const got = run.command === 'pushBegin'
+                    ? pushBeginRefusal(read, fake.pushViewOf(), { choice: body.choice as JsonValue | undefined, over: body.over as unknown as PushOver | undefined })
+                    : pullBeginRefusal(read, { newer: state.newer, rootIds: new Set(state.roots.map(root => root.split(':')[0])) }, body.over as unknown as BeginOver | undefined)
+                expect(got ?? 'ok', `${str(item.name)} ${str(run.command)}`).toBe(outcome)
+                classified++
+            }
+        }
+        expect(classified).toBeGreaterThanOrEqual(20)
+    })
+})
+
+/** The members S5 adds, as the page's reader shows them against Rust's summary. */
+function expectS5Members(record: Extract<BaseRead, { kind: 'ok' }>['record'], summary: Obj, name: string): void {
+    expect(record.heldSides, `${name} heldSides`).toEqual(summary.heldSides ?? {})
+    expect(record.mark, `${name} mark`).toBe(summary.mark ?? null)
+    expect(record.base?.supersedes ?? [], `${name} base supersedes`).toEqual(summary.base === null ? [] : asObj(summary.base).supersedes ?? [])
+    const pending = summary.pending === null ? null : asObj(summary.pending)
+    expect(record.pending?.mark ?? null, `${name} pending mark`).toBe(pending?.mark ?? null)
+    expect(record.pending?.supersedes ?? [], `${name} pending supersedes`).toEqual(pending?.supersedes ?? [])
+}
+
+describe('S5-VEC consumer: rust.s5.replies (guard; MS68, MS72)', () => {
+    const replies = (): Obj => asObj(rustS5().replies)
+
+    test('view: sightings, firstSeen, damaged indexes and markerCopies', async () => {
+        const reply = asObj(replies().view)
+        const fake = new FakeSyncNative('f'.repeat(26))
+        const roots = asArr(reply.roots).map(asObj)
+        for (const root of roots) {
+            fake.plantRoot(str(root.snapId), root.plain === null ? null : new Uint8Array(1), str(root.state) as 'ok' | 'damaged')
+        }
+        const indexes = asArr(reply.damagedIndexes).map(asObj)
+        fake.damagedIndexes.push(...indexes.map(index => str(index.pack)))
+        fake.markerCopies = num(reply.markerCopies)
+        fake.viewNow = 7
+        const got = await fake.view(await opened(fake))
+        const seen = (item: { sightings: number | null, firstSeen: number | null }): Obj => ({ sightings: item.sightings, firstSeen: item.firstSeen })
+        const bySnap = new Map(got.roots.map(root => [root.snapId, seen(root)]))
+        expect(roots.map(root => bySnap.get(str(root.snapId)))).toEqual(roots.map(root => ({ sightings: root.sightings, firstSeen: root.firstSeen })))
+        expect(got.damagedIndexes.map(index => ({ pack: index.pack, ...seen(index) }))).toEqual(
+            indexes.map(index => ({ pack: index.pack, sightings: index.sightings, firstSeen: index.firstSeen })),
+        )
+        expect(got.markerCopies).toBe(2)
+        expect(roots.some(root => root.firstSeen !== null)).toBe(true)
+    })
+
+    test('flush: allowed while a side is held with no pull pending, and order once it is removed', async () => {
+        const [held, none] = asArr(replies().flush).map(asObj)
+        const fake = loadDecision(s5Cases()[S5_NAMES.indexOf('DS39')], rustS5())
+        const token = await opened(fake)
+        const keys = ['assets/f.png', 'assets/n.png']
+        expect(hex(encodeProbeKeys(keys))).toBe(str(held.request))
+        fake.folders.write('assets/f.png')
+        expect(await fake.pullFlush(token, keys)).toEqual(decodeFlush(fromHex(str(held.reply)), keys.length))
+        await fake.heldSide(token, 'side.a', null)
+        expect(await answerOf(() => fake.pullFlush(token, keys))).toBe(str(none.code))
+    })
+
+    test('base_read: each record\'s members read through the page\'s reader and the fake shows the same record back', async () => {
+        const cases = asArr(replies().baseRead).map(asObj)
+        expect(cases.map(item => item.name)).toEqual(['heldSides', 'mark and pending mark', 'pending supersedes', 'base supersedes'])
+        for (const item of cases) {
+            const name = str(item.name)
+            const record = recordOfHex(str(item.reply))
+            const written = JSON.parse(str(item.record)) as Obj
+            const read = baseReadOf(decodeBaseRead(record.bytes))
+            expect(read.kind, name).toBe('ok')
+            if (read.kind === 'ok' && record.summary !== null) {
+                expectS5Members(read.record, record.summary, name)
+                expectS5Members(read.record, written, `${name} against the file`)
+                const fake = new FakeSyncNative(str(record.summary.folderId))
+                fake.record = recordOfSummary(record.summary)
+                expect(await recordAfter(fake, await opened(fake)), name).toEqual({ status: 'ok', summary: record.summary })
+            }
         }
     })
 })

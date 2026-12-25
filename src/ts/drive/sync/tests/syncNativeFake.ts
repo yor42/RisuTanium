@@ -1,10 +1,10 @@
 import { toBase64, KEY_CAP, SyncNativeError, HELD_OWNER, PUT_CHANGED, PUT_INTERNAL, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_UNREADABLE } from '../syncNative'
 import type {
-    AssetPutResult, AssetReq, BaseReadReply, FlushAnswer, HashResult, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer,
+    AssetPutResult, AssetReq, BaseReadReply, BeginOver, FlushAnswer, HashResult, HeldSide, HeldSides, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer, PushOver,
     PruneReply, PullBeginBody, PullCommitting, PullFree, PullItem, PullPre, PullReplacing, PullTarget, PutResult, RecoverReply, SlotsListReply, StageLenReply, StageReadReply, StageReply, SyncNative,
     SyncSessionNative, ViewReply,
 } from '../syncNative'
-import { pullBeginRefusal, type BaseRead, type PendingSummary } from '../baseRecord'
+import { pullBeginRefusal, pushBeginRefusal, type BaseRead, type PendingSummary, type PushViewRoot, type PushViewState } from '../baseRecord'
 import { classifySlot } from '../syncKeys'
 import { id32FromText, id32ToText, isId26, oidOf } from '../objectIds'
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -62,6 +62,8 @@ export interface FakeBase {
     lineage: string[]
     tableGen: number
     tableCheck: string
+    /** Absent when the adopted root superseded nothing. */
+    supersedes?: string[]
 }
 
 /** A replacing entry with the failed writes N20 counted; the count is absent at zero in the record Rust writes. */
@@ -88,6 +90,10 @@ export interface FakePending {
     /** What N16 recorded for the base advance; absent otherwise. */
     lineage?: string[]
     omittedList?: string
+    /** A push pending only: what the advance copies into the record. */
+    mark?: string
+    /** A pull pending only, absent when empty. */
+    supersedes?: string[]
 }
 
 export interface FakeRecord {
@@ -96,6 +102,9 @@ export interface FakeRecord {
     verifyFailed: string[]
     /** A dropped pull run left writes unflushed (N5 sets it, N21 clears it); absent for a record that never owed. */
     flushOwed?: boolean
+    /** Absent when no side is held. */
+    heldSides?: Record<string, HeldSide>
+    mark?: string
 }
 
 export interface FakeRoot {
@@ -133,8 +142,73 @@ function summaryEntry(entry: FakeReplacing): FakeReplacing {
 const LINEAGE_CAP = 256
 const REF_CAP = 1024
 const TOKEN_TEXT = /^[A-Za-z0-9_-]{1,128}$/
+const SUPERSEDES_CAP = 256
+const HELD_CAP = 64
+
+function idList(value: unknown, cap: number): value is string[] {
+    return Array.isArray(value) && value.length <= cap && value.every(id => typeof id === 'string' && isId26(id))
+}
+
+function sideIdValid(id: string): boolean {
+    return id.length > 0 && new TextEncoder().encode(id).length <= REF_CAP
+}
+
+function heldEntryValid(id: string, entry: HeldSide): boolean {
+    return sideIdValid(id) && TOKEN_TEXT.test(entry.target) && (entry.at === null || TOKEN_TEXT.test(entry.at))
+}
+
+function heldValid(held: HeldSides): boolean {
+    const entries = Object.entries(held)
+    return entries.length <= HELD_CAP && entries.every(([id, entry]) => heldEntryValid(id, entry))
+}
+
+/** Rust's `Over::parse` for the values the page's types admit: an id that parses and, for a pull, a phase. */
+function overValid(over: BeginOver): boolean {
+    return over === 'damaged' || (isId26(over.snapId) && (over.kind === 'push' || ['pending', 'committing', 'landed'].includes(over.phase)))
+}
+
+function setHeldSides(record: FakeRecord, held: HeldSides): void {
+    if (Object.keys(held).length === 0) {
+        delete record.heldSides
+    } else {
+        record.heldSides = structuredClone(held) as Record<string, HeldSide>
+    }
+}
+
+/**
+ * Rust's `parse_root_body` for the members the preconditions read: `null` for a body it cannot read, `newer` for a later
+ * root version.
+ */
+function rootLinksOf(plain: Uint8Array): { snapId: string, folderId: string, lineage: string[], supersedes: string[], manifestOid: string } | 'newer' | null {
+    let value: unknown
+    try {
+        value = JSON.parse(new TextDecoder().decode(plain))
+    } catch {
+        return null
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        return null
+    }
+    const top = value as Record<string, unknown>
+    if (typeof top.rts === 'number' && top.rts > 1) {
+        return 'newer'
+    }
+    const manifest = top.manifest !== null && typeof top.manifest === 'object' ? (top.manifest as Record<string, unknown>).oid : undefined
+    if (top.rts !== 1 || typeof top.snapId !== 'string' || !isId26(top.snapId) || typeof top.folderId !== 'string' || !isId26(top.folderId)
+        || !idList(top.lineage, LINEAGE_CAP) || !idList(top.supersedes, SUPERSEDES_CAP) || typeof manifest !== 'string' || !TOKEN_TEXT.test(manifest)) {
+        return null
+    }
+    return { snapId: top.snapId, folderId: top.folderId, lineage: top.lineage, supersedes: top.supersedes, manifestOid: manifest }
+}
 /** Rust's `TABLE_READ_CAP`: the largest table `pull_advance` takes. */
 const TABLE_READ_CAP = 256 * 1024 * 1024
+/** The commands whose success writes the base record, and with it what the session's copy holds of `seen`. */
+const RECORD_WRITERS: ReadonlySet<string> = new Set([
+    'pushBegin', 'pushPrepare', 'pushAdvance', 'repairEnd', 'pullBegin', 'pullAddReplacing', 'pullDrop', 'pullCommitting',
+    'pullUncommit', 'pullLanded', 'pullSideStarted', 'pullItemFailed', 'pullAdvance', 'choiceDrop', 'heldSide',
+])
+type SeenFiles = Map<string, { firstSeen: number, sightings: number }>
+const copySeen = (seen: SeenFiles): SeenFiles => new Map([...seen].map(([key, entry]) => [key, { ...entry }]))
 /** What `stage_objects` holds for an oid: the object's kind and plaintext (Rust holds the folder envelope; the page never sees it). */
 export interface StagedObject {
     readonly kind: number
@@ -410,6 +484,8 @@ const FAILABLE: Readonly<Record<string, readonly string[]>> = {
     pullBegin: ['io'],
     pullAddReplacing: ['io', 'internal'],
     pullDrop: ['io'],
+    choiceDrop: ['io'],
+    heldSide: ['io'],
     pullCommitting: ['io'],
     pullUncommit: ['io'],
     pullLanded: ['io'],
@@ -444,6 +520,26 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     /** Every object put, in order: oid text and kind byte. */
     readonly putLog: { oid: string, kind: number }[] = []
     newerIndex = false
+    /** Pack ids whose index does not open. */
+    readonly damagedIndexes: string[] = []
+    /** Stray copies of the marker in the folder's top level. */
+    markerCopies = 0
+    /** The time, in ms, a view notes a damaged file first. */
+    viewNow = 1
+    /** Damaged files by `rts:<snapId>` and `rti:<pack>`: the run's view state, the session's record copy and the record on disk. */
+    private seen: SeenFiles = new Map()
+    private baseSeen: SeenFiles = new Map()
+    private savedSeen: SeenFiles = new Map()
+    /** Whether this session holds a run view, and whether it counted its sighting. */
+    private viewed = false
+    private sightingCounted = false
+    /** The roots and newer indexes of this session's last view: the begins and the stale stop judge these, not the folder now. */
+    private viewRoots: FakeRoot[] = []
+    private viewIndexNewer = false
+    /** Objects a pack published since the last view brought in: the reads do not locate them before the next view. */
+    private readonly unviewed = new Set<string>()
+    /** What stood in the place of each damaged record a begin replaced, `null` when the fake held no parsed record. */
+    readonly asideRecords: (FakeRecord | null)[] = []
     // ---- the device
     record: FakeRecord | null = null
     recordDamaged = false
@@ -464,6 +560,9 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     private nextToken = 1
     // ---- the push
     private phase: Phase = 'idle'
+    /** The push machine's snapId, the class of the last object it took and the open pack. */
+    private pushSnap: string | null = null
+    private rank = 0
     private heldPacks: FakeObject[] = []
     private heldOids: string[] = []
     private rootBody: { snapId: string, lineage: string[], supersedes: string[], manifestOid: string } | null = null
@@ -557,10 +656,9 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         this.running = false
         this.token = 0
         this.phase = 'idle'
-        this.heldPacks = []
-        this.heldOids = []
-        this.streamed = null
-        this.packClass = null
+        this.viewed = false
+        this.sightingCounted = false
+        this.resetMachine(null)
         this.crashes.clear()
         this.inFlight = 0
     }
@@ -585,6 +683,9 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 throw new SyncNativeError(injected)
             }
             const result = await run()
+            if (RECORD_WRITERS.has(name)) {
+                this.savedSeen = copySeen(this.baseSeen)
+            }
             this.hit(`after:${name}`)
             return result
         } finally {
@@ -682,6 +783,10 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             this.running = true
             this.token = this.nextToken++
             this.phase = 'idle'
+            this.viewed = false
+            this.sightingCounted = false
+            this.baseSeen = copySeen(this.savedSeen)
+            this.resetMachine(null)
             return { token: this.token, newlyBound: false }
         })
     }
@@ -689,39 +794,117 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     sessionClose(token: number, discard?: boolean): Promise<void> {
         return this.call('sessionClose', () => {
             this.closes.push({ discard: discard === true })
-            if (this.running && token === this.token) {
-                this.running = false
+            if (!this.running || token !== this.token) {
+                throw new SyncNativeError('session-gone')
+            }
+            this.running = false
+            if (discard !== true) {
+                this.savedSeen = copySeen(this.baseSeen)
             }
         })
     }
 
+    /** Entries of files that are no longer damaged go; only the first view of a session counts a sighting. */
+    private noteDamaged(): void {
+        if (!this.sightingCounted) {
+            this.seen = this.recordDamaged || this.recordNewer ? new Map() : copySeen(this.baseSeen)
+        }
+        const damaged = [
+            ...[...this.roots.values()].filter(root => root.state === 'damaged').map(root => `rts:${root.snapId}`),
+            ...this.damagedIndexes.map(pack => `rti:${pack}`),
+        ]
+        for (const key of [...this.seen.keys()]) {
+            if (!damaged.includes(key)) {
+                this.seen.delete(key)
+            }
+        }
+        for (const key of damaged) {
+            const entry = this.seen.get(key)
+            if (entry === undefined) {
+                this.seen.set(key, { firstSeen: this.viewNow, sightings: 1 })
+            } else if (!this.sightingCounted) {
+                entry.sightings++
+            }
+        }
+        this.sightingCounted = true
+    }
+
+    /** Takes the run's view of the folder, as `view` and a verify do. */
+    private takeView(): void {
+        this.noteDamaged()
+        this.viewed = true
+        this.viewRoots = [...this.roots.values()].map(root => ({ ...root }))
+        this.viewIndexNewer = this.newerIndex
+        this.unviewed.clear()
+    }
+
+    /** The view state goes into the record copy, and makes one when there is none; a newer view or record is left alone. */
+    private persistView(): void {
+        if (this.viewNewer() || this.recordDamaged || this.recordNewer) {
+            return
+        }
+        if (this.seen.size > 0) {
+            this.ensureRecord()
+        }
+        this.baseSeen = copySeen(this.seen)
+    }
+
+    private requireView(): void {
+        if (!this.viewed) {
+            this.order()
+        }
+    }
+
+    /** The object the run view locates under an oid. */
+    private located(text: string): FakeObject | undefined {
+        return this.unviewed.has(text) ? undefined : this.objects.get(text)
+    }
+
+    /** Whether no location of a located object opens; a read that finds it so keeps it in `bad`. */
+    private failsToOpen(text: string): boolean {
+        if (!this.damaged.has(text)) {
+            return false
+        }
+        this.bad.add(text)
+        return true
+    }
+
     view(token: number): Promise<ViewReply> {
-        return this.call('view', () => ({
-            roots: [...this.roots.values()].map(root => ({
-                snapId: root.snapId, state: root.state, row: root.state === 'ok' ? null : root.state, size: root.plain?.length ?? 0,
-                plain: root.state === 'ok' ? root.plain : null, sightings: null,
-            })),
-            damagedIndexes: [],
-            newerIndexes: this.newerIndex ? [{ pack: 'p'.repeat(26), row: 'newer', sightings: null }] : [],
-            shortIndexes: [],
-            completePacks: 0,
-            objects: this.objects.size,
-            blocked: 0,
-            newer: this.newerIndex || [...this.roots.values()].some(root => root.state === 'newer'),
-        }), token)
+        return this.call('view', () => {
+            this.takeView()
+            this.persistView()
+            const seenOf = (key: string): { sightings: number | null, firstSeen: number | null } => ({
+                sightings: this.seen.get(key)?.sightings ?? null, firstSeen: this.seen.get(key)?.firstSeen ?? null,
+            })
+            return {
+                roots: [...this.roots.values()].map(root => ({
+                    snapId: root.snapId, state: root.state, row: root.state === 'ok' ? null : root.state, size: root.plain?.length ?? 0,
+                    plain: root.state === 'ok' ? root.plain : null, ...seenOf(`rts:${root.snapId}`),
+                })),
+                damagedIndexes: this.damagedIndexes.map(pack => ({ pack, row: 'damaged', ...seenOf(`rti:${pack}`) })),
+                newerIndexes: this.newerIndex ? [{ pack: 'p'.repeat(26), row: 'newer', sightings: null, firstSeen: null }] : [],
+                shortIndexes: [],
+                completePacks: 0,
+                objects: this.objects.size,
+                blocked: 0,
+                newer: this.viewNewer(),
+                markerCopies: this.markerCopies,
+            }
+        }, token)
     }
 
     readObjects(token: number, oids: readonly Uint8Array[]): Promise<ObjRead[]> {
         return this.call('readObjects', () => {
+            this.requireView()
             this.oidCounts.push({ command: 'readObjects', oids: oids.length })
             return oids.map((oid): ObjRead => {
                 const text = id32ToText(oid)
                 this.readRequests.push(text)
-                const held = this.objects.get(text)
+                const held = this.located(text)
                 if (held === undefined) {
                     return { status: 'missing', oid }
                 }
-                if (this.damaged.has(text)) {
+                if (this.failsToOpen(text)) {
                     return { status: 'damaged', oid }
                 }
                 return { status: 'ok', oid, kind: held.kind, plain: held.plain }
@@ -730,12 +913,16 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     }
 
     need(token: number, items: readonly NeedItem[]): Promise<boolean[]> {
-        return this.call('need', () => items.map(item => {
-            const text = id32ToText(item.oid)
-            const pendingHas = this.pendingOids.has(text)
-            const present = item.inR && this.objects.has(text) && !this.damaged.has(text)
-            return !(present || pendingHas)
-        }), token)
+        return this.call('need', () => {
+            this.requireView()
+            // Only a push pending's packs count, and only in a record Rust can read.
+            const pushing = !this.recordNewer && !this.recordDamaged && this.record?.pending?.kind === 'push'
+            return items.map(item => {
+                const text = id32ToText(item.oid)
+                const good = this.located(text) !== undefined && !this.bad.has(text)
+                return !(good && (item.inR || (pushing && this.pendingOids.has(text))))
+            })
+        }, token)
     }
 
     baseRead(token: number): Promise<BaseReadReply> {
@@ -749,7 +936,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             if (this.record === null) {
                 return { status: 'missing', summary: null, table: new Uint8Array(0) }
             }
-            const { base, pending, verifyFailed, flushOwed } = this.record
+            const { base, pending, verifyFailed, flushOwed, heldSides, mark } = this.record
             let table: 'none' | 'ok' | 'missing' | 'damaged' = 'none'
             let bytes = new Uint8Array(0)
             if (base !== null) {
@@ -778,15 +965,19 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                         ...(pending.tableGen === null ? {} : { tableGen: pending.tableGen }),
                         ...(pending.tableCheck === null ? {} : { tableCheck: pending.tableCheck }),
                         ...(pending.baseState === null ? {} : { baseState: pending.baseState }),
+                        ...(pending.mark === undefined ? {} : { mark: pending.mark }),
                         ...(pending.kind === 'pull' ? {
                             target: pending.target, pre: pending.pre, replacing: (pending.replacing ?? []).map(summaryEntry),
                             committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? false,
                             ...(pending.lineage === undefined ? {} : { lineage: pending.lineage }),
                             ...(pending.omittedList === undefined ? {} : { omittedList: pending.omittedList }),
+                            ...(pending.supersedes === undefined ? {} : { supersedes: pending.supersedes }),
                         } : {}),
                     },
                     verifyFailed,
                     ...(flushOwed === undefined ? {} : { flushOwed }),
+                    ...(heldSides === undefined ? {} : { heldSides }),
+                    ...(mark === undefined ? {} : { mark }),
                     table,
                 },
                 table: bytes,
@@ -797,9 +988,13 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     recover(token: number): Promise<RecoverReply> {
         return this.call('recover', () => {
             this.stopStale()
+            if (this.phase !== 'idle' && this.phase !== 'advanced' && this.phase !== 'failed') {
+                this.order()
+            }
+            const tablesRemoved = this.cleanupTables()
             const stagesRemoved = this.cleanupStages()
             const reply = (action: string, snapId: string | null, packs: number): RecoverReply => ({
-                action, snapId, packs, tablesRemoved: 0, tempsRemoved: 0, stagesRemoved,
+                action, snapId, packs, tablesRemoved, tempsRemoved: 0, stagesRemoved,
             })
             const pending = this.record?.pending ?? null
             const record = this.record
@@ -809,23 +1004,28 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             if (record.verifyFailed.includes(pending.snapId)) {
                 return reply('verify-failed', pending.snapId, pending.packs.length)
             }
-            if (!this.roots.has(pending.snapId)) {
+            if (!this.viewRoots.some(root => root.snapId === pending.snapId)) {
                 return reply('absent', pending.snapId, pending.packs.length)
             }
+            this.resetMachine(pending.snapId)
             this.phase = 'published'
-            this.adoptRootBody(pending.snapId)
             return reply('present', pending.snapId, pending.packs.length)
         }, token)
     }
 
     // ---- pull (N1-N5, N7-N12)
 
+    /** A newer index, a newer root, or an intact root whose body is a later root version. */
     private viewNewer(): boolean {
-        return this.newerIndex || [...this.roots.values()].some(root => root.state === 'newer')
+        return this.viewIndexNewer || this.viewRoots.some(root => root.state === 'newer'
+            || (root.state === 'ok' && root.plain !== null && rootLinksOf(root.plain) === 'newer'))
     }
 
-    /** Rust's `stop_newer`: a newer or unparsable record, then a newer view. */
+    /** Rust's `stop_stale`: a session without a run view, then a newer or unparsable record, then a newer view. */
     private stopStale(): void {
+        if (!this.viewed) {
+            this.order()
+        }
         if (this.recordNewer) {
             throw new SyncNativeError('newer')
         }
@@ -835,6 +1035,17 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         if (this.viewNewer()) {
             throw new SyncNativeError('newer')
         }
+    }
+
+    /** Over a record there is, the table files neither its base nor its pending names go, counted. */
+    private cleanupTables(): number {
+        if (this.record === null) {
+            return 0
+        }
+        const kept = [this.record.base?.tableGen, this.record.pending?.tableGen]
+        const stale = [...this.tables.keys()].filter(gen => !kept.includes(gen))
+        stale.forEach(gen => this.tables.delete(gen))
+        return stale.length
     }
 
     /** N9: the stage directories no pull pending of the record names, counted; the record as it is before the command's own write. */
@@ -864,30 +1075,83 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         if (this.record === null) {
             return { kind: 'missing' }
         }
-        const { base, pending, verifyFailed, flushOwed } = this.record
+        const { base, pending, verifyFailed, flushOwed, heldSides, mark } = this.record
         const summary: PendingSummary | null = pending === null ? null : {
             kind: pending.kind, snapId: pending.snapId, packs: pending.packs, startedAt: 1, choice: pending.choice,
             tableGen: pending.tableGen, tableCheck: pending.tableCheck, baseState: pending.baseState,
             target: pending.target ?? null, pre: pending.pre ?? null, replacing: (pending.replacing ?? []).map(entry => ({ ...entry, failed: entry.failed ?? 0 })),
             committing: pending.committing ?? false, landed: pending.landed ?? false, sideStarted: pending.sideStarted ?? null,
-            lineage: pending.lineage ?? null, omittedList: pending.omittedList ?? null,
+            lineage: pending.lineage ?? null, omittedList: pending.omittedList ?? null, mark: pending.mark ?? null, supersedes: pending.supersedes ?? [],
         }
-        return { kind: 'ok', record: { folderId: this.folderId, base, pending: summary, verifyFailed, flushOwed: flushOwed === true }, table: 'none', tableBytes: new Uint8Array(0) }
+        const read = {
+            folderId: this.folderId, base: base === null ? null : { ...base, supersedes: base.supersedes ?? [] }, pending: summary, verifyFailed,
+            flushOwed: flushOwed === true, heldSides: heldSides ?? {}, mark: mark ?? null,
+        }
+        return { kind: 'ok', record: read, table: 'none', tableBytes: new Uint8Array(0) }
+    }
+
+    /** The record a begin that names `over` classifies: a newer one stops, a damaged one is what `over: 'damaged'` asks for. */
+    private readForBegin(): BaseRead {
+        if (this.recordNewer) {
+            throw new SyncNativeError('newer')
+        }
+        return this.recordDamaged ? { kind: 'damaged' } : this.readOfRecord()
+    }
+
+    /** The damaged record goes to the side and a fresh one takes its place. */
+    private replaceDamaged(): FakeRecord {
+        this.asideRecords.push(structuredClone(this.record))
+        this.baseSeen = new Map()
+        this.savedSeen = new Map()
+        this.record = { base: null, pending: null, verifyFailed: [] }
+        this.recordDamaged = false
+        this.pendingOids.clear()
+        return this.record
     }
 
     pullBegin(token: number, body: PullBeginBody): Promise<{ packs: number }> {
         return this.call('pullBegin', () => {
-            this.stopStale()
-            const refusal = pullBeginRefusal(this.readOfRecord(), { newer: this.viewNewer(), rootIds: new Set(this.roots.keys()) })
+            const { over, held } = body
+            if (!isId26(body.snapId) || (over !== undefined && !overValid(over)) || (held !== undefined && !heldValid(held))) {
+                throw new SyncNativeError('bad-request')
+            }
+            if (over === undefined) {
+                this.stopStale()
+            } else if (!this.viewed) {
+                this.order()
+            }
+            const refusal = pullBeginRefusal(
+                over === undefined ? this.readOfRecord() : this.readForBegin(), { newer: this.viewNewer(), rootIds: new Set(this.viewRoots.map(root => root.snapId)) }, over,
+            )
             if (refusal !== null) {
                 throw new SyncNativeError(refusal)
             }
-            this.cleanupStages()
-            const record = this.ensureRecord()
-            const carried = record.pending?.packs ?? []
+            let record: FakeRecord
+            if (over === 'damaged') {
+                record = this.replaceDamaged()
+            } else {
+                this.cleanupStages()
+                record = this.ensureRecord()
+            }
+            const prior = record.pending
+            const carried = prior?.packs ?? []
+            const handedMark = prior?.kind === 'push' && prior.choice !== null ? prior.mark : undefined
+            if (prior?.kind === 'pull') {
+                record.flushOwed = true
+            }
             record.pending = {
-                kind: 'pull', snapId: body.snapId, packs: [...carried], choice: null, tableGen: null, tableCheck: null, baseState: null,
-                target: structuredClone(body.target), pre: structuredClone(body.pre), replacing: [], committing: false, landed: false, sideStarted: null,
+                kind: 'pull', snapId: body.snapId, packs: [...carried], choice: structuredClone(body.choice ?? null), tableGen: null, tableCheck: null,
+                baseState: null, target: structuredClone(body.target), pre: structuredClone(body.pre), replacing: [], committing: false, landed: false,
+                sideStarted: null,
+            }
+            if (record.mark === undefined && handedMark !== undefined) {
+                record.mark = handedMark
+            }
+            if (held !== undefined) {
+                setHeldSides(record, held)
+            }
+            if (over !== undefined && over !== 'damaged' && over.kind === 'pull' && over.snapId !== body.snapId) {
+                this.stageDirs.delete(over.snapId)
             }
             return { packs: carried.length }
         }, token)
@@ -917,6 +1181,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             const record = this.ensureRecord()
             record.pending = null
             record.flushOwed = true
+            // No pending pack is left, so none of their objects counts as present.
+            this.pendingOids.clear()
             this.stageDirs.delete(pending.snapId)
         }, token)
     }
@@ -931,6 +1197,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     pullCommitting(token: number, body: PullCommitting): Promise<void> {
         return this.call('pullCommitting', () => {
             if (!TOKEN_TEXT.test(body.baseState) || body.lineage.length > LINEAGE_CAP || !body.lineage.every(isId26)
+                || (body.supersedes !== undefined && !idList(body.supersedes, SUPERSEDES_CAP))
                 || (body.omittedList !== null && !TOKEN_TEXT.test(body.omittedList))) {
                 throw new SyncNativeError('bad-request')
             }
@@ -946,6 +1213,11 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             } else {
                 pending.omittedList = body.omittedList
             }
+            if (body.supersedes === undefined || body.supersedes.length === 0) {
+                delete pending.supersedes
+            } else {
+                pending.supersedes = [...body.supersedes]
+            }
         }, token)
     }
 
@@ -960,12 +1232,16 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             pending.baseState = null
             delete pending.lineage
             delete pending.omittedList
+            delete pending.supersedes
         }, token)
     }
 
-    /** N18: the commit is durable; a pull already landed changes nothing. */
-    pullLanded(token: number): Promise<void> {
+    /** N18: the commit is durable and the record's mark becomes `mark`, removed without one; a pull already landed changes nothing. */
+    pullLanded(token: number, mark?: string): Promise<void> {
         return this.call('pullLanded', () => {
+            if (mark !== undefined && !TOKEN_TEXT.test(mark)) {
+                throw new SyncNativeError('bad-request')
+            }
             const pending = this.pullEdit()
             if (pending.landed === true) {
                 return
@@ -974,6 +1250,54 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 this.order()
             }
             pending.landed = true
+            const record = this.ensureRecord()
+            if (mark === undefined) {
+                delete record.mark
+            } else {
+                record.mark = mark
+            }
+        }, token)
+    }
+
+    /** N27: the push pending loses its choice and, when the record has no mark, leaves it the pending's. */
+    choiceDrop(token: number): Promise<void> {
+        return this.call('choiceDrop', () => {
+            this.stopStale()
+            const record = this.record
+            const pending = record?.pending ?? null
+            if (record === null || pending === null || pending.kind !== 'push' || pending.choice === null) {
+                this.order()
+            }
+            pending.choice = null
+            if (record.mark === undefined && pending.mark !== undefined) {
+                record.mark = pending.mark
+            }
+        }, token)
+    }
+
+    /** N30: sets or removes one held side; no record or a pull pending is `order`. */
+    heldSide(token: number, id: string, entry: HeldSide | null): Promise<void> {
+        return this.call('heldSide', () => {
+            if (!sideIdValid(id) || (entry !== null && !heldEntryValid(id, entry))) {
+                throw new SyncNativeError('bad-request')
+            }
+            this.stopStale()
+            const record = this.record
+            if (record === null || record.pending?.kind === 'pull') {
+                this.order()
+            }
+            const held = new Map(Object.entries(record.heldSides ?? {}))
+            if (entry === null) {
+                if (!held.delete(id)) {
+                    return
+                }
+            } else {
+                if (!held.has(id) && held.size >= HELD_CAP) {
+                    throw new SyncNativeError('io')
+                }
+                held.set(id, { target: entry.target, at: entry.at })
+            }
+            setHeldSides(record, Object.fromEntries(held))
         }, token)
     }
 
@@ -1020,21 +1344,52 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             if (pending.baseState === null || pending.lineage === undefined || pending.target === undefined) {
                 throw new SyncNativeError('internal')
             }
+            const superseding = this.supersedingOf(pending, record)
             const gen = Math.max(0, ...this.tables.keys(), record.base?.tableGen ?? 0, pending.tableGen ?? 0) + 1
             this.tables.set(gen, table.slice())
             const oldGen = record.base?.tableGen
             record.base = {
                 snapId: pending.snapId, state: pending.baseState, manifestOid: pending.target.manifestOid, lineage: [...pending.lineage],
-                tableGen: gen, tableCheck: checkOf(table),
+                tableGen: gen, tableCheck: checkOf(table), ...(pending.supersedes === undefined ? {} : { supersedes: [...pending.supersedes] }),
             }
-            record.pending = null
+            const held = { ...record.heldSides }
+            for (const item of pending.replacing ?? []) {
+                if (item.kind === 'side') {
+                    delete held[item.ref]
+                }
+            }
+            setHeldSides(record, held)
+            record.pending = superseding === null ? null : {
+                kind: 'push', snapId: superseding, packs: [], choice: pending.choice, tableGen: null, tableCheck: null, baseState: null,
+            }
             delete record.flushOwed
+            // No pending pack is left, so none of their objects counts as present.
+            this.pendingOids.clear()
             this.stageDirs.delete(pending.snapId)
             if (oldGen !== undefined && oldGen !== gen) {
                 this.tables.delete(oldGen)
             }
         }, token)
     }
+    /** The snapId a landed pull's choice leaves pending, `null` without one; a choice or id Rust refuses is `internal`. */
+    private supersedingOf(pending: FakePending, record: FakeRecord): string | null {
+        const choice = pending.choice
+        if (choice === null) {
+            return null
+        }
+        if (typeof choice !== 'object' || Array.isArray(choice)) {
+            throw new SyncNativeError('internal')
+        }
+        const next = choice.snapId
+        if (next === undefined || next === null) {
+            return null
+        }
+        if (typeof next !== 'string' || !isId26(next) || next === pending.snapId || record.verifyFailed.includes(next)) {
+            throw new SyncNativeError('internal')
+        }
+        return next
+    }
+
     /** Rust's envelope length: the 16-byte salt, the plaintext and one 16-byte tag per chunk of `stageChunk` (at least one chunk). */
     private envelopeLen(plainLen: number): number {
         return 16 + plainLen + 16 * Math.max(1, Math.ceil(plainLen / this.stageChunk))
@@ -1042,10 +1397,11 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     locate(token: number, oids: readonly Uint8Array[]): Promise<LocateReply[]> {
         return this.call('locate', () => {
+            this.requireView()
             this.oidCounts.push({ command: 'locate', oids: oids.length })
             return oids.map((oid): LocateReply => {
                 const text = id32ToText(oid)
-                const held = this.objects.get(text)
+                const held = this.located(text)
                 if (held === undefined) {
                     return { status: 'missing', oid }
                 }
@@ -1059,14 +1415,15 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     leafHead(token: number, oids: readonly Uint8Array[]): Promise<ObjRead[]> {
         return this.call('leafHead', () => {
+            this.requireView()
             this.oidCounts.push({ command: 'leafHead', oids: oids.length })
             return oids.map((oid): ObjRead => {
                 const text = id32ToText(oid)
-                const held = this.objects.get(text)
+                const held = this.located(text)
                 if (held === undefined) {
                     return { status: 'missing', oid }
                 }
-                if (this.damaged.has(text)) {
+                if (this.failsToOpen(text)) {
                     return { status: 'damaged', oid }
                 }
                 return { status: 'ok', oid, kind: held.kind, plain: held.plain.slice(0, 16) }
@@ -1076,20 +1433,19 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     stageObjects(token: number, snapId: string, oids: readonly Uint8Array[]): Promise<StageReply[]> {
         return this.call('stageObjects', () => {
+            this.requireView()
             this.oidCounts.push({ command: 'stageObjects', oids: oids.length })
+            // The directory is made before the first object is looked at.
+            const dir = this.stageDirs.get(snapId) ?? new Map<string, StagedObject>()
+            this.stageDirs.set(snapId, dir)
             return oids.map((oid): StageReply => {
                 const text = id32ToText(oid)
-                const held = this.objects.get(text)
+                const held = this.located(text)
                 if (held === undefined) {
                     return { status: 'missing', oid }
                 }
-                if (this.damaged.has(text)) {
+                if (this.failsToOpen(text)) {
                     return { status: 'damaged', oid }
-                }
-                let dir = this.stageDirs.get(snapId)
-                if (dir === undefined) {
-                    dir = new Map()
-                    this.stageDirs.set(snapId, dir)
                 }
                 dir.set(text, { kind: held.kind, plain: held.plain })
                 return { status: 'staged', oid }
@@ -1129,7 +1485,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     /**
      * N24: one status per key in request order. A key outside the four prefixes (or the exact vector tree), with a backslash, a
      * `.`/`..`/empty segment or over `KEY_CAP` bytes is `bad-request` for the whole request; then the record stops and no pull
-     * pending is `order`. A file is synced, then each folder above it once per call; a failed folder fails every later entry
+     * pending and no held side is `order`. A file is synced, then each folder above it once per call; a failed folder fails every later entry
      * under it. A missing key is `absent` and syncs nothing; a folder at the key is `failed`.
      */
     pullFlush(token: number, keys: readonly string[]): Promise<FlushAnswer[]> {
@@ -1142,7 +1498,10 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                     throw new SyncNativeError('bad-request')
                 }
             }
-            this.pullEdit()
+            this.stopStale()
+            if (this.record?.pending?.kind !== 'pull' && Object.keys(this.record?.heldSides ?? {}).length === 0) {
+                this.order()
+            }
             const done = new Map<string, boolean>()
             const run = (step: string): boolean => {
                 const dir = step.startsWith('d:')
@@ -1176,23 +1535,59 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     // ---- push
 
-    pushBegin(token: number, snapId: string, choice?: JsonValue): Promise<{ carried: number }> {
+    /** Puts the open session's push at a phase it reaches by its own commands, with `snapId`'s root as the one published. */
+    atPhase(phase: 'prepared' | 'published' | 'verified' | 'failed', snapId: string): void {
+        this.phase = phase
+        this.pushSnap = this.record?.pending?.snapId ?? snapId
+        this.adoptRootBody(snapId)
+    }
+
+    /** The roots as the push preconditions read them. */
+    pushViewOf(): PushViewState {
+        const roots = this.viewRoots.map((root): PushViewRoot => {
+            const links = root.state === 'ok' && root.plain !== null ? rootLinksOf(root.plain) : null
+            const own = links !== null && links !== 'newer' && links.snapId === root.snapId && links.folderId === this.folderId
+            return { snapId: root.snapId, links: own ? links : null }
+        })
+        return { newer: this.viewNewer(), roots }
+    }
+
+    pushBegin(token: number, snapId: string, choice?: JsonValue, over?: PushOver, held?: HeldSides, mark?: string): Promise<{ carried: number }> {
         return this.call('pushBegin', () => {
+            // The body is judged before the view and the record. Which `over` a push takes is the classifier's rule, asked over
+            // no record and no view; only its `bad-request` is an answer about the body.
+            const shape = over === undefined ? null : pushBeginRefusal({ kind: 'missing' }, { newer: false, roots: [] }, { choice, over })
+            if (!isId26(snapId) || (over !== undefined && !overValid(over)) || shape === 'bad-request' || (held !== undefined && !heldValid(held))
+                || (mark !== undefined && !TOKEN_TEXT.test(mark))) {
+                throw new SyncNativeError('bad-request')
+            }
+            if (!this.viewed) {
+                this.order()
+            }
+            const refusal = pushBeginRefusal(this.readForBegin(), this.pushViewOf(), { choice, over })
+            if (refusal !== null) {
+                throw new SyncNativeError(refusal)
+            }
             if (this.phase !== 'idle' && this.phase !== 'advanced' && this.phase !== 'begun' && this.phase !== 'failed') {
                 this.order()
             }
-            const record = this.usableRecord()
-            if (this.newerIndex || [...this.roots.values()].some(root => root.state === 'newer')) {
-                throw new SyncNativeError('newer')
-            }
-            if (record.pending?.kind === 'pull') {
-                throw new SyncNativeError('pull-pending')
-            }
+            const record = over === 'damaged' ? this.replaceDamaged() : this.ensureRecord()
             const carried = record.pending?.packs ?? []
-            record.pending = { kind: 'push', snapId, packs: [...carried], choice: choice ?? null, tableGen: null, tableCheck: null, baseState: null }
+            if (record.pending?.kind === 'pull') {
+                record.flushOwed = true
+            }
+            record.pending = {
+                kind: 'push', snapId, packs: [...carried], choice: choice ?? null, tableGen: null, tableCheck: null, baseState: null,
+                ...(mark === undefined ? {} : { mark }),
+            }
+            if (held !== undefined) {
+                setHeldSides(record, held)
+            }
+            if (over !== undefined && over !== 'damaged') {
+                this.stageDirs.delete(over.snapId)
+            }
+            this.resetMachine(snapId)
             this.phase = 'begun'
-            this.heldPacks = []
-            this.heldOids = []
             return { carried: carried.length }
         }, token)
     }
@@ -1215,13 +1610,17 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         if (this.packHolds(kind, text)) {
             return { status: PUT_OK, oid }
         }
+        const cls = this.classOf(kind)
+        if (cls < this.rank) {
+            this.order()
+        }
+        this.rank = cls
         const kId = this.kId()
         const hashed = this.mismatch.has(text) || (kId !== null && id32ToText(oidOf(kId, kind, plain)) !== text)
         if (hashed) {
             // A page-built tree kind has no source to change: Rust answers internal for it.
             return { status: kind === 1 || kind === 3 || kind === 4 || kind === 5 ? PUT_MISMATCH : PUT_INTERNAL, oid }
         }
-        const cls = this.classOf(kind)
         if (this.packClass !== null && this.packClass !== cls) {
             this.flushPack()
         }
@@ -1237,7 +1636,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     putObjects(token: number, frames: readonly ObjFrame[]): Promise<PutResult[]> {
         return this.call('putObjects', () => {
-            if (this.phase !== 'begun' && this.phase !== 'repair') {
+            if ((this.phase !== 'begun' && this.phase !== 'repair') || this.streamed !== null) {
                 this.order()
             }
             return frames.map(frame => this.store(frame.kind, frame.oid, frame.plain))
@@ -1282,22 +1681,27 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     }
 
     hashAssets(token: number, reqs: readonly AssetReq[]): Promise<HashResult[]> {
-        return this.call('hashAssets', () => reqs.map((req): HashResult => {
-            if (!req.literal) {
-                return { status: PUT_OK, oid: req.oid, size: 0 }
+        return this.call('hashAssets', () => {
+            if (this.phase === 'prepared' || this.phase === 'published' || this.phase === 'verified') {
+                this.order()
             }
-            const bytes = this.assetBytes(req.key)
-            const kId = this.kId()
-            if (bytes === undefined || kId === null) {
-                return { status: PUT_UNREADABLE, oid: req.oid, size: 0 }
-            }
-            return { status: PUT_OK, oid: oidOf(kId, 3, bytes), size: bytes.length }
-        }), token)
+            return reqs.map((req): HashResult => {
+                if (!req.literal) {
+                    return { status: PUT_OK, oid: req.oid, size: 0 }
+                }
+                const bytes = this.assetBytes(req.key)
+                const kId = this.kId()
+                if (bytes === undefined || kId === null) {
+                    return { status: PUT_UNREADABLE, oid: req.oid, size: 0 }
+                }
+                return { status: PUT_OK, oid: oidOf(kId, 3, bytes), size: bytes.length }
+            })
+        }, token)
     }
 
     putAssets(token: number, reqs: readonly AssetReq[]): Promise<AssetPutResult[]> {
         return this.call('putAssets', () => {
-            if (this.phase !== 'begun' && this.phase !== 'repair') {
+            if ((this.phase !== 'begun' && this.phase !== 'repair') || this.streamed !== null) {
                 this.order()
             }
             return reqs.map((req, owner) => owned(owner, this.putAsset(req)))
@@ -1350,32 +1754,60 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         return returned
     }
 
+    /** Discards the open pack and what is streaming into it. */
+    private dropPack(): void {
+        this.heldPacks = []
+        this.heldOids = []
+        this.packClass = null
+    }
+
+    /** A machine that starts over on `snap`: no pack, no stream and no verified root. */
+    private resetMachine(snap: string | null): void {
+        this.dropPack()
+        this.streamed = null
+        this.rank = 0
+        this.rootBody = null
+        this.pushSnap = snap
+    }
+
+    /** Publishes the open pack. Outside a repair a push pending names it; over any other record the push fails. */
     private flushPack(): void {
-        const pushing = (this.record?.pending ?? null) !== null
+        const named = this.phase !== 'repair'
         for (let i = 0; i < this.heldPacks.length; i++) {
+            if (!this.objects.has(this.heldOids[i])) {
+                this.unviewed.add(this.heldOids[i])
+            }
             this.objects.set(this.heldOids[i], this.heldPacks[i])
-            if (pushing) {
+            if (named) {
                 this.pendingOids.add(this.heldOids[i])
             }
             // A fresh location of the oid: the bad one no longer decides.
             this.damaged.delete(this.heldOids[i])
+            this.bad.delete(this.heldOids[i])
         }
-        this.packClass = null
-        const record = this.ensureRecord()
-        if (this.heldPacks.length > 0 && record.pending !== null) {
-            record.pending.packs.push(`pack${record.pending.packs.length}`.padEnd(26, 'a'))
+        const published = this.heldPacks.length > 0
+        this.dropPack()
+        if (!published || !named) {
+            return
         }
-        this.heldPacks = []
-        this.heldOids = []
+        const pending = this.record?.pending ?? null
+        if (pending === null || pending.kind !== 'push') {
+            this.phase = 'failed'
+            this.streamed = null
+            this.order()
+        }
+        pending.packs.push(`pack${pending.packs.length}`.padEnd(26, 'a'))
+        this.savedSeen = copySeen(this.baseSeen)
     }
 
     pushPrepare(token: number, table: Uint8Array, baseState: string | null): Promise<{ tableGen: number }> {
         return this.call('pushPrepare', () => {
-            if (this.phase !== 'begun') {
+            // A prepare may be asked again until the root is published.
+            if ((this.phase !== 'begun' && this.phase !== 'prepared') || this.streamed !== null) {
                 this.order()
             }
             const record = this.usableRecord()
-            if (record.pending === null || (baseState === null && record.pending.baseState === null)) {
+            if (record.pending === null || record.pending.kind !== 'push' || (baseState === null && record.pending.baseState === null)) {
                 this.order()
             }
             this.flushPack()
@@ -1394,15 +1826,18 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     pushPublishRoot(token: number, body: Uint8Array): Promise<void> {
         return this.call('pushPublishRoot', () => {
             const record = this.usableRecord()
-            if (this.phase !== 'prepared' || record.pending === null) {
+            if (this.phase !== 'prepared' || this.pushSnap === null) {
                 this.order()
             }
-            const parsed = JSON.parse(new TextDecoder().decode(body)) as { snapId: string, lineage: string[], supersedes: string[], manifest: { oid: string } }
-            if (parsed.snapId !== record.pending.snapId) {
+            const parsed = rootLinksOf(body)
+            if (parsed === null || parsed === 'newer') {
                 throw new SyncNativeError('bad-request')
             }
+            if (parsed.snapId !== this.pushSnap || parsed.folderId !== this.folderId
+                || record.verifyFailed.some(id => !parsed.supersedes.includes(id))) {
+                this.order()
+            }
             this.roots.set(parsed.snapId, { snapId: parsed.snapId, state: 'ok', plain: body.slice() })
-            this.adoptRootBody(parsed.snapId)
             this.phase = 'published'
         }, token)
     }
@@ -1416,23 +1851,39 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         this.rootBody = { snapId, lineage: parsed.lineage, supersedes: parsed.supersedes, manifestOid: parsed.manifest.oid }
     }
 
+    /** Takes a new view, then checks the machine's root and the closure over it; a pass and a failure both keep that view. */
     pushVerify(token: number, closure: readonly Uint8Array[]): Promise<void> {
         return this.call('pushVerify', () => {
             const record = this.usableRecord()
-            if (this.phase !== 'published' || record.pending === null) {
+            const snapId = this.pushSnap
+            if (this.phase !== 'published' || snapId === null) {
                 this.order()
             }
-            const snapId = record.pending.snapId
-            const missing = closure.some(oid => !this.objects.has(id32ToText(oid)) || this.damaged.has(id32ToText(oid)))
-            const rootOk = this.roots.get(snapId)?.state === 'ok'
+            this.takeView()
+            const pushing = record.pending?.kind === 'push'
+            let missing = false
+            for (const text of closure.map(id32ToText)) {
+                // Rust opens only the envelopes of the pending packs.
+                if (pushing && this.pendingOids.has(text)) {
+                    this.failsToOpen(text)
+                }
+                missing ||= !this.objects.has(text) || this.bad.has(text)
+            }
+            const root = this.viewRoots.find(held => held.snapId === snapId)
+            const links = root?.state === 'ok' && root.plain !== null ? rootLinksOf(root.plain) : null
+            const own = links !== null && links !== 'newer' && links.snapId === snapId && links.folderId === this.folderId ? links : null
             this.verifiedClosures.push({ snapId, closure: closure.map(id32ToText) })
-            if (missing || !rootOk || this.failVerify.has(snapId)) {
+            if (missing || own === null || this.failVerify.has(snapId)) {
+                this.persistView()
                 if (!record.verifyFailed.includes(snapId)) {
                     record.verifyFailed.push(snapId)
                 }
+                this.savedSeen = copySeen(this.baseSeen)
+                this.resetMachine(snapId)
                 this.phase = 'failed'
                 throw new SyncNativeError('verify-failed')
             }
+            this.rootBody = { snapId, lineage: own.lineage, supersedes: own.supersedes, manifestOid: own.manifestOid }
             this.phase = 'verified'
         }, token)
     }
@@ -1441,7 +1892,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         return this.call('pushAdvance', () => {
             const record = this.usableRecord()
             const pending = record.pending
-            if (this.phase !== 'verified' || pending === null || record.verifyFailed.includes(pending.snapId)
+            if (this.phase !== 'verified' || pending === null || pending.kind !== 'push' || pending.snapId !== this.pushSnap || record.verifyFailed.includes(pending.snapId)
                 || pending.tableGen === null || pending.tableCheck === null || pending.baseState === null || this.rootBody === null) {
                 this.order()
             }
@@ -1453,6 +1904,10 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 lineage: this.rootBody.lineage,
                 tableGen: pending.tableGen,
                 tableCheck: pending.tableCheck,
+                ...(this.rootBody.supersedes.length === 0 ? {} : { supersedes: this.rootBody.supersedes.slice(0, SUPERSEDES_CAP) }),
+            }
+            if (pending.mark !== undefined) {
+                record.mark = pending.mark
             }
             record.verifyFailed = record.verifyFailed.filter(id => !this.rootBody?.supersedes.includes(id))
             record.pending = null
@@ -1466,22 +1921,27 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     repairBegin(token: number): Promise<void> {
         return this.call('repairBegin', () => {
+            this.stopStale()
             if (this.phase !== 'idle' && this.phase !== 'advanced' && this.phase !== 'failed') {
                 this.order()
             }
-            this.usableRecord()
+            this.resetMachine(null)
             this.phase = 'repair'
         }, token)
     }
 
     repairEnd(token: number, table: Uint8Array): Promise<void> {
         return this.call('repairEnd', () => {
-            if (this.phase !== 'repair') {
+            if (this.phase !== 'repair' || this.streamed !== null) {
                 this.order()
             }
-            const record = this.usableRecord()
             this.flushPack()
-            if (table.length > 0 && record.base !== null) {
+            // An empty table does not look at the record; any other needs a base to take it.
+            if (table.length > 0) {
+                const record = this.usableRecord()
+                if (record.base === null) {
+                    this.order()
+                }
                 const gen = Math.max(0, ...this.tables.keys()) + 1
                 this.tables.set(gen, table.slice())
                 this.tables.delete(record.base.tableGen)
@@ -1490,6 +1950,14 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             }
             this.phase = 'idle'
         }, token)
+    }
+
+    /** A session of its own that reads the objects' heads, by real commands: one that does not open is then in `bad`. */
+    async readHeads(...oids: string[]): Promise<void> {
+        const { token } = await this.sessionOpen(new Uint8Array(32), new Uint8Array(32), this.folderId)
+        await this.view(token)
+        await this.leafHead(token, oids.map(idBytes))
+        await this.sessionClose(token)
     }
 
     sessionToken(): number {
@@ -2000,7 +2468,11 @@ export async function pullWorld(spec: PullWorldSpec = {}): Promise<PullWorld> {
             const { withBusy } = await import('src/ts/process/memory/busyActions')
             const commit: PullDeps = { ...deps, ...overrides }
             return await withBusy('sync', async busy => {
-                const outcome = await withSyncSession(native, native, PUSH_PASSWORD, session => pullRecover({ session, deps: commit, busy, targetValid }), { kdf: cheapKdf })
+                // A run reads its view before it recovers: the record edits of a recovery are refused without one.
+                const outcome = await withSyncSession(native, native, PUSH_PASSWORD, async session => {
+                    await session.native.view(session.token)
+                    return pullRecover({ session, deps: commit, busy, targetValid })
+                }, { kdf: cheapKdf })
                 if (outcome.kind !== 'ok') {
                     throw new Error('The recovery session did not open.')
                 }

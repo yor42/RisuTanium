@@ -9,7 +9,7 @@
  */
 import { describe, expect, test, vi } from 'vitest'
 import { IRIS_STORE } from '../../rtb/sideStoreConfig'
-import { id32ToText } from '../objectIds'
+import { id32FromText, id32ToText } from '../objectIds'
 import type { PushResult } from '../syncPush'
 import { decodeSyncTable } from '../syncTable'
 import { bytesOfText, CrashError, LITERAL_BYTES, LITERAL_KEY, plainWorld, publishedOf, rootOf, snapIdOf, type PushWorld } from './syncNativeFake'
@@ -126,6 +126,7 @@ describe('S3-CRASH (recovery verify): the pending root is verified over its whol
         expect(reused).toBeDefined()
         push.native.damaged.add(reused as string)
         push.native.restart()
+        await push.native.readHeads(reused as string)
         push.native.log.length = 0
         push.native.verifiedClosures.length = 0
         const third = publishedOf(await push.run())
@@ -230,6 +231,7 @@ describe('S3-VERIFYALL (page half): the verify covers the whole closure, reused 
         const verify = push.native.pushVerify.bind(push.native)
         push.native.pushVerify = async (token, closure) => {
             push.native.damaged.add(reused[0])
+            await push.native.leafHead(token, [id32FromText(reused[0]) as Uint8Array])
             await verify(token, closure)
         }
         push.native.log.length = 0
@@ -257,6 +259,7 @@ describe('S3-OWNTIP: the closure of this PC base root is checked every run (guar
         const side = closure.find(oid => kindOf(push, oid) === 5) as string
         push.native.objects.delete(leaf)
         push.native.damaged.add(side)
+        await push.native.readHeads(side)
         const again = unchangedOf(await push.run())
         expect(again.repair).toEqual({ repaired: 2, gone: 0, rotted: [] })
         expect(push.native.objects.has(leaf)).toBe(true)

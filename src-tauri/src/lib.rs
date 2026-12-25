@@ -1198,6 +1198,8 @@ pub fn run() {
             sync_folder::pull::sync_folder_pull_committing,
             sync_folder::pull::sync_folder_pull_uncommit,
             sync_folder::pull::sync_folder_pull_landed,
+            sync_folder::pull::sync_folder_choice_drop,
+            sync_folder::pull::sync_folder_held_side,
             sync_folder::pull::sync_folder_pull_side_started,
             sync_folder::pull::sync_folder_pull_item_failed,
             sync_folder::pull::sync_folder_pull_advance,

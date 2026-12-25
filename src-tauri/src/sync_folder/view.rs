@@ -161,6 +161,11 @@ impl SeenMap {
         self.0.get(key).map(|e| e.sightings)
     }
 
+    /// When the damaged file was first seen, in ms.
+    pub(crate) fn first_seen(&self, key: &str) -> Option<u64> {
+        self.0.get(key).map(|e| e.first_seen)
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -235,6 +240,8 @@ pub(crate) struct ViewData {
     /// Every pack id with an `.rtp` in the listing.
     pub(crate) listed_packs: BTreeSet<Id26>,
     pub(crate) blocked: usize,
+    /// Stray copies of the marker in the folder's top level.
+    pub(crate) marker_copies: usize,
 }
 
 impl ViewData {
@@ -346,7 +353,7 @@ pub(crate) fn build_view<S: SyncSink>(
     }
     // An entry stays only while both of its files are listed at the sizes it was read at.
     cache.packs.retain(|id, cached| packs.get(id) == Some(&(Some(cached.rtp), Some(cached.rti))));
-    let mut view = ViewData { blocked: listing.blocked.len(), ..ViewData::default() };
+    let mut view = ViewData { blocked: listing.blocked.len(), marker_copies: listing.marker_copies.len(), ..ViewData::default() };
     for (id, (rtp, rti)) in &packs {
         if revoked() {
             return Err(SessionCode::SessionGone);
@@ -948,6 +955,7 @@ pub(crate) struct ViewReply {
     pub(crate) blocked: usize,
     /// Any newer root or index.
     pub(crate) newer: bool,
+    pub(crate) marker_copies: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -962,6 +970,8 @@ pub(crate) struct RootReply {
     pub(crate) plain: Option<String>,
     /// How many runs the damaged root has been seen in.
     pub(crate) sightings: Option<u64>,
+    /// When it was first seen, in ms.
+    pub(crate) first_seen: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -970,6 +980,7 @@ pub(crate) struct ProblemReply {
     pub(crate) pack: String,
     pub(crate) row: &'static str,
     pub(crate) sightings: Option<u64>,
+    pub(crate) first_seen: Option<u64>,
 }
 
 fn reply_of(view: &ViewData, seen: &SeenMap) -> ViewReply {
@@ -989,6 +1000,7 @@ fn reply_of(view: &ViewData, seen: &SeenMap) -> ViewReply {
                 size: root.size,
                 plain,
                 sightings: seen.sightings(&root_seen_key(&root.snap)),
+                first_seen: seen.first_seen(&root_seen_key(&root.snap)),
             }
         })
         .collect();
@@ -996,6 +1008,7 @@ fn reply_of(view: &ViewData, seen: &SeenMap) -> ViewReply {
         pack: pack.as_str().to_owned(),
         row: *row,
         sightings: seen.sightings(&index_seen_key(pack)),
+        first_seen: seen.first_seen(&index_seen_key(pack)),
     };
     ViewReply {
         roots,
@@ -1006,6 +1019,7 @@ fn reply_of(view: &ViewData, seen: &SeenMap) -> ViewReply {
         objects: view.locations.len(),
         blocked: view.blocked,
         newer: view.newer(),
+        marker_copies: view.marker_copies,
     }
 }
 

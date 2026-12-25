@@ -33,7 +33,7 @@ type AnyFunction = (...args: never[]) => Promise<unknown>
 /** Every command of `SyncSessionNative`; the type makes a command added there without an entry here a compile error. */
 const COMMANDS: Record<keyof SyncSessionNative, true> = {
     sessionOpen: true, sessionClose: true, view: true, readObjects: true, need: true, baseRead: true, recover: true,
-    pushBegin: true, putObjects: true, objOpen: true, objWrite: true, objClose: true, hashAssets: true, putAssets: true,
+    pushBegin: true, choiceDrop: true, heldSide: true, putObjects: true, objOpen: true, objWrite: true, objClose: true, hashAssets: true, putAssets: true,
     pushPrepare: true, pushPublishRoot: true, pushVerify: true, pushAdvance: true, repairBegin: true, repairEnd: true,
     locate: true, leafHead: true, stageObjects: true, stageRead: true, stageLen: true, pullBegin: true, pullAddReplacing: true,
     pullDrop: true, pullFree: true, pullProbeKeys: true, pullCommitting: true, pullUncommit: true, pullLanded: true,

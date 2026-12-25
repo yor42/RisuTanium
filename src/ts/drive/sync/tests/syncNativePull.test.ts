@@ -11,7 +11,7 @@ const invoke = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
 import { sha256 } from '@noble/hashes/sha2.js'
-import { id32ToText } from '../objectIds'
+import { id32ToText, oidOf } from '../objectIds'
 import { FakeSyncNative } from './syncNativeFake'
 import {
     decodeFlush, decodeLocates, decodeStageRead, encodeProbeKeys, encodePullBegin, encodePullCommitting, encodePullReplacing, encodeSnapOids, encodeStageRead, KEY_CAP, PROBE_BODY_CAP, PROBE_MAX_KEYS, probeKeyViolation,
@@ -459,7 +459,9 @@ describe('probeKeyViolation: step 1.6a rule 1 (guard; MA82)', () => {
 describe('the fake mirrors of N7, N8 and N12 (guard; the native halves are Rust\'s and S4a-VEC binds them)', () => {
     async function opened(): Promise<{ fake: FakeSyncNative, token: number }> {
         const fake = new FakeSyncNative('f'.repeat(26))
-        return { fake, token: (await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))).token }
+        const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        await fake.view(token)
+        return { fake, token }
     }
 
     test('locate answers missing for an absent object, bad-only for an oid in the bad set and good for a damaged one (Rust opens no envelope)', async () => {
@@ -550,14 +552,60 @@ describe('S4b-1 (wrapper half): the commit commands send what Rust takes and pas
         expect(encodePullCommitting({ ...committing, extra: 1 } as typeof committing)).toEqual(encodePullCommitting(committing))
     })
 
-    test('pull_uncommit and pull_landed carry the token alone, like pull_drop', async () => {
+    test('pull_uncommit and choice_drop carry the token alone, like pull_drop', async () => {
         answer = () => undefined
         await tauriSyncSessionNative.pullUncommit(TOKEN)
-        await tauriSyncSessionNative.pullLanded(TOKEN)
+        await tauriSyncSessionNative.choiceDrop(TOKEN)
         expect(calls.map(call => ({ name: call.name, body: call.body }))).toEqual([
             { name: 'sync_folder_pull_uncommit', body: { token: TOKEN } },
-            { name: 'sync_folder_pull_landed', body: { token: TOKEN } },
+            { name: 'sync_folder_choice_drop', body: { token: TOKEN } },
         ])
+    })
+
+    test('pull_landed, held_side and push_begin send a JSON body with the token; a member that is not given is not written', async () => {
+        answer = call => (call.name === 'sync_folder_push_begin' ? { carried: 0 } : undefined)
+        const over = { kind: 'pull', snapId: SNAP, phase: 'landed' } as const
+        const held = { 'side.iris': { target: 'h-1', at: null } }
+        await tauriSyncSessionNative.pullLanded(TOKEN)
+        await tauriSyncSessionNative.pullLanded(TOKEN, 'm-1')
+        await tauriSyncSessionNative.heldSide(TOKEN, 'side.iris', { target: 'h-1', at: 'unreadable' })
+        await tauriSyncSessionNative.heldSide(TOKEN, 'side.iris', null)
+        await tauriSyncSessionNative.pushBegin(TOKEN, SNAP)
+        await tauriSyncSessionNative.pushBegin(TOKEN, SNAP, { kind: 'mine' }, over, held, 'p-1')
+        await tauriSyncSessionNative.pushBegin(TOKEN, SNAP, { kind: 'mine' }, 'damaged')
+        expect(calls.map(call => call.name)).toEqual([
+            'sync_folder_pull_landed', 'sync_folder_pull_landed', 'sync_folder_held_side', 'sync_folder_held_side',
+            'sync_folder_push_begin', 'sync_folder_push_begin', 'sync_folder_push_begin',
+        ])
+        for (const call of calls) {
+            expect(call.headers).toEqual(token)
+        }
+        expect(calls.map(json)).toEqual([
+            {}, { mark: 'm-1' }, { id: 'side.iris', entry: { target: 'h-1', at: 'unreadable' } }, { id: 'side.iris', entry: null },
+            { snapId: SNAP }, { snapId: SNAP, choice: { kind: 'mine' }, over, held, mark: 'p-1' }, { snapId: SNAP, choice: { kind: 'mine' }, over: 'damaged' },
+        ])
+    })
+
+    test('pull_begin adds choice, over and held only when given, and pull_committing supersedes only when given', () => {
+        const bytes = (body: PullBeginBody): Record<string, unknown> => JSON.parse(new TextDecoder().decode(encodePullBegin(body))) as Record<string, unknown>
+        const plain: PullBeginBody = { snapId: SNAP, target: { state: 'st-t', manifestOid: 'm-t' }, pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] } }
+        expect(Object.keys(bytes(plain))).toEqual(['snapId', 'target', 'pre'])
+        const over = { kind: 'push', snapId: SNAP } as const
+        const held = { 'side.iris': { target: 'h-1', at: 'o-1' } }
+        expect(bytes({ ...plain, choice: { kind: 'take' }, over, held })).toMatchObject({ choice: { kind: 'take' }, over, held })
+        expect(JSON.parse(new TextDecoder().decode(encodePullCommitting({ ...committing, supersedes: [SNAP] })))).toEqual({ ...committing, supersedes: [SNAP] })
+    })
+
+    test('a view reply carries markerCopies and each firstSeen through', async () => {
+        answer = () => ({
+            roots: [{ snapId: SNAP, state: 'damaged', row: 'x', size: 3, plain: null, sightings: 2, firstSeen: 7 }],
+            damagedIndexes: [{ pack: 'p', row: 'y', sightings: 1, firstSeen: 5 }], newerIndexes: [], shortIndexes: [],
+            completePacks: 0, objects: 0, blocked: 0, newer: false, markerCopies: 2,
+        })
+        const reply = await tauriSyncSessionNative.view(TOKEN)
+        expect(reply.markerCopies).toBe(2)
+        expect(reply.roots[0].firstSeen).toBe(7)
+        expect(reply.damagedIndexes[0].firstSeen).toBe(5)
     })
 
     test('pull_side_started sends the side id, pull_item_failed the kind and ref, pull_advance the table bytes untouched', async () => {
@@ -604,6 +652,7 @@ describe('S4b-1: the fake mirrors of N16-N21 follow Rust\'s rules (guard; each b
     async function pulling(): Promise<{ fake: FakeSyncNative, token: number }> {
         const fake = new FakeSyncNative('f'.repeat(26))
         const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        await fake.view(token)
         fake.setBase('a'.repeat(26), 'st-a', Uint8Array.of(1), 1)
         await fake.pullBegin(token, PULL)
         await fake.pullAddReplacing(token, ENTRY)
@@ -628,6 +677,7 @@ describe('S4b-1: the fake mirrors of N16-N21 follow Rust\'s rules (guard; each b
         expect(fake.record?.pending?.omittedList).toBe('om-2')
         const empty = new FakeSyncNative('f'.repeat(26))
         const open = await empty.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        await empty.view(open.token)
         expect(await rejected(() => empty.pullCommitting(open.token, COMMIT))).toBe('order')
         await empty.pushBegin(open.token, 'p'.repeat(26))
         expect(await rejected(() => empty.pullCommitting(open.token, COMMIT))).toBe('order')
@@ -762,10 +812,12 @@ describe('S4b-1: the fake mirrors of N16-N21 follow Rust\'s rules (guard; each b
         ]
         const before = snapshot(fake)
         fake.newerIndex = true
+        await fake.view(token)
         for (const run of runs) {
             expect(await rejected(run)).toBe('newer')
         }
         fake.newerIndex = false
+        await fake.view(token)
         fake.recordDamaged = true
         for (const run of runs) {
             expect(await rejected(run)).toBe('base-damaged')
@@ -885,6 +937,7 @@ describe('S4b-D (fake half): the flush the fake models and the record member it 
     async function pulling(): Promise<{ fake: FakeSyncNative, token: number }> {
         const fake = new FakeSyncNative('f'.repeat(26))
         const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        await fake.view(token)
         await fake.pullBegin(token, PULL)
         return { fake, token }
     }
@@ -892,6 +945,7 @@ describe('S4b-D (fake half): the flush the fake models and the record member it 
     test('without a pull pending pullFlush is order, and a push pending is order too', async () => {
         const fake = new FakeSyncNative('f'.repeat(26))
         const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+        await fake.view(token)
         expect(await rejected(() => fake.pullFlush(token, ['assets/a']))).toBe('order')
         await fake.pushBegin(token, 'p'.repeat(26))
         expect(await rejected(() => fake.pullFlush(token, ['assets/a']))).toBe('order')
@@ -992,5 +1046,460 @@ describe('S4b-D (fake half): the flush the fake models and the record member it 
         expect(fake.record?.flushOwed, 'after N20').toBe(true)
         await fake.pullAdvance(token, Uint8Array.of(1))
         expect(fake.record?.flushOwed).toBeUndefined()
+    })
+})
+
+describe('S5 (fake half): the fake answers as Rust where a later row rests on it (guard; rust.s5 binds the shared refusals)', () => {
+    const FOLDER = 'f'.repeat(26)
+    const snap = (c: string): string => c.repeat(26)
+    const PULL: PullBeginBody = {
+        snapId: snap('t'), target: { state: 'st-t', manifestOid: 'm-t' }, pre: { state: 'st-a', manifestOid: 'm-a', baseSeq: 1, sides: {}, omitted: [] },
+    }
+    async function session(fake: FakeSyncNative): Promise<number> {
+        const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
+        return token
+    }
+    async function viewed(): Promise<{ fake: FakeSyncNative, token: number }> {
+        const fake = new FakeSyncNative(FOLDER)
+        const token = await session(fake)
+        await fake.view(token)
+        return { fake, token }
+    }
+
+    test('a session without a run view begins no push and no repair: order, and no record is made', async () => {
+        const viewless = async (): Promise<{ fake: FakeSyncNative, token: number }> => {
+            const fake = new FakeSyncNative('f'.repeat(26))
+            const { token } = await fake.sessionOpen(new Uint8Array(32), new Uint8Array(32), 'f'.repeat(26))
+            return { fake, token }
+        }
+        const push = await viewless()
+        expect(await rejected(() => push.fake.pushBegin(push.token, 'p'.repeat(26)))).toBe('order')
+        expect(await rejected(() => push.fake.pushBegin(push.token, 'p'.repeat(26), { kind: 'keep' }))).toBe('order')
+        expect(push.fake.record).toBeNull()
+        await push.fake.view(push.token)
+        await push.fake.pushBegin(push.token, 'p'.repeat(26))
+        expect(push.fake.record?.pending).toMatchObject({ kind: 'push', snapId: 'p'.repeat(26) })
+        const repair = await viewless()
+        expect(await rejected(() => repair.fake.repairBegin(repair.token))).toBe('order')
+        expect(repair.fake.record).toBeNull()
+        await repair.fake.view(repair.token)
+        await repair.fake.repairBegin(repair.token)
+    })
+
+    const plain = Uint8Array.of(1, 2, 3)
+    const oid = oidOf(new Uint8Array(32), 1, plain)
+    /** A push pending `s` with a choice whose pack holds the object. */
+    async function packed(): Promise<{ fake: FakeSyncNative, token: number }> {
+        const world = await viewed()
+        await world.fake.pushBegin(world.token, snap('s'), { kind: 'keep' })
+        await world.fake.putObjects(world.token, [{ kind: 1, oid, plain }])
+        await world.fake.pushPrepare(world.token, Uint8Array.of(1), 'st')
+        await world.fake.view(world.token)
+        expect(await world.fake.need(world.token, [{ oid, inR: false }])).toEqual([false])
+        return world
+    }
+
+    test('a begin over a damaged record names no pack, so no object of one counts as present', async () => {
+        const { fake } = await packed()
+        fake.restart()
+        fake.recordDamaged = true
+        const token = await session(fake)
+        await fake.view(token)
+        await fake.pushBegin(token, snap('n'), { kind: 'keep' }, 'damaged')
+        expect(fake.record?.pending?.packs).toEqual([])
+        expect(await fake.need(token, [{ oid, inR: false }])).toEqual([true])
+    })
+
+    test('an advance that leaves the choice\'s push without packs forgets their objects', async () => {
+        const { fake, token } = await packed()
+        await fake.pullBegin(token, { ...PULL, choice: { kind: 'keep', snapId: snap('k') }, over: { kind: 'push', snapId: snap('s') } })
+        await fake.pullCommitting(token, { baseState: 'st', lineage: [], omittedList: null })
+        await fake.pullLanded(token)
+        await fake.pullAdvance(token, Uint8Array.of(1))
+        expect(fake.record?.pending).toMatchObject({ kind: 'push', snapId: snap('k'), packs: [] })
+        expect(await fake.need(token, [{ oid, inR: false }])).toEqual([true])
+    })
+
+    test('repairBegin stops at a newer view and at a damaged record, and begins no repair', async () => {
+        const { fake, token } = await viewed()
+        fake.newerIndex = true
+        await fake.view(token)
+        expect(await rejected(() => fake.repairBegin(token))).toBe('newer')
+        fake.newerIndex = false
+        await fake.view(token)
+        fake.recordDamaged = true
+        expect(await rejected(() => fake.repairBegin(token))).toBe('base-damaged')
+        expect(await rejected(() => fake.repairEnd(token, new Uint8Array(0)))).toBe('order')
+        expect(fake.record).toBeNull()
+    })
+
+    test('an intact root whose body is a later version makes the view newer for a pull as for a push', async () => {
+        const { fake, token } = await viewed()
+        fake.plantRoot(snap('r'), new TextEncoder().encode('{"rts":2}'))
+        expect((await fake.view(token)).newer).toBe(true)
+        expect(await rejected(() => fake.pullBegin(token, PULL))).toBe('newer')
+        expect(await rejected(() => fake.pushBegin(token, snap('n')))).toBe('newer')
+        expect(fake.record).toBeNull()
+    })
+
+    test('a begin of a snapId outside the id alphabet is bad-request', async () => {
+        const { fake, token } = await viewed()
+        expect(await rejected(() => fake.pushBegin(token, snap('x')))).toBe('bad-request')
+        expect(await rejected(() => fake.pullBegin(token, { ...PULL, snapId: snap('x') }))).toBe('bad-request')
+        expect(fake.record).toBeNull()
+    })
+
+    test('an over without a choice is bad-request before the view is looked for', async () => {
+        const fake = new FakeSyncNative(FOLDER)
+        const token = await session(fake)
+        const over = { kind: 'pull', snapId: snap('t'), phase: 'pending' } as const
+        expect(await rejected(() => fake.pushBegin(token, snap('n'), undefined, over))).toBe('bad-request')
+        expect(await rejected(() => fake.pushBegin(token, snap('n'), { kind: 'keep' }, over))).toBe('order')
+    })
+
+    test('the begins judge the roots and indexes of the last view, not the folder as it is now', async () => {
+        const { fake, token } = await viewed()
+        fake.plantRoot(snap('r'), new TextEncoder().encode('{"rts":2}'))
+        fake.newerIndex = true
+        await fake.pushBegin(token, snap('n'))
+        fake.record = null
+        await fake.view(token)
+        expect(await rejected(() => fake.pushBegin(token, snap('n')))).toBe('newer')
+        expect(await rejected(() => fake.pullBegin(token, PULL))).toBe('newer')
+    })
+
+    test('sightings over a damaged record start again in every run', async () => {
+        const fake = new FakeSyncNative(FOLDER)
+        fake.plantRoot(snap('d'), null, 'damaged')
+        fake.recordDamaged = true
+        const first = await session(fake)
+        expect((await fake.view(first)).roots[0]).toMatchObject({ sightings: 1, firstSeen: 1 })
+        expect((await fake.view(first)).roots[0]).toMatchObject({ sightings: 1, firstSeen: 1 })
+        await fake.sessionClose(first)
+        fake.viewNow = 9
+        expect((await fake.view(await session(fake))).roots[0]).toMatchObject({ sightings: 1, firstSeen: 9 })
+    })
+
+    // ---- state the fake keeps between commands: each case is one command's effect on a later one
+
+    const rootBody = (snapId: string, lineage: string[] = []): Uint8Array => new TextEncoder().encode(JSON.stringify({
+        rts: 1, snapId, folderId: FOLDER, lineage, supersedes: [], manifest: { oid: 'm' },
+    }))
+    const leaf = (byte: number, kind = 1): { kind: number, oid: Uint8Array, plain: Uint8Array } => {
+        const bytes = Uint8Array.of(byte)
+        return { kind, oid: oidOf(new Uint8Array(32), kind, bytes), plain: bytes }
+    }
+    /** A push of `a` that published its root; the run view was taken before the root was there. */
+    async function published(): Promise<{ fake: FakeSyncNative, token: number }> {
+        const world = await viewed()
+        await world.fake.pushBegin(world.token, snap('a'))
+        await world.fake.pushPrepare(world.token, Uint8Array.of(1), 'st')
+        await world.fake.pushPublishRoot(world.token, rootBody(snap('a')))
+        return world
+    }
+    const advanced = async (): Promise<{ fake: FakeSyncNative, token: number }> => {
+        const world = await published()
+        await world.fake.pushVerify(world.token, [])
+        await world.fake.pushAdvance(world.token)
+        return world
+    }
+    /** An object the run view locates, whatever its planted damage. */
+    async function planted(item = leaf(7)): Promise<{ fake: FakeSyncNative, token: number, oid: Uint8Array }> {
+        const world = await viewed()
+        world.fake.plantObject(item.oid, item.kind, item.plain)
+        return { ...world, oid: item.oid }
+    }
+
+    test('a verify keeps the view it took: the next begin finds the published root to be the single tip', async () => {
+        const { fake, token } = await advanced()
+        expect(await rejected(() => fake.pushBegin(token, snap('b')))).toBe('resolved')
+        expect(fake.record?.pending?.snapId).toBe(snap('b'))
+    })
+
+    test('after a verify a pull without over finds the root of the push pending: order', async () => {
+        const { fake, token } = await published()
+        await fake.pushVerify(token, [])
+        expect(await rejected(() => fake.pullBegin(token, PULL))).toBe('order')
+    })
+
+    test('a failing verify keeps its view too: a newer index and a damaged root that arrived before it are seen', async () => {
+        const { fake, token } = await published()
+        fake.newerIndex = true
+        fake.viewNow = 5
+        fake.plantRoot(snap('d'), null, 'damaged')
+        fake.failVerify.add(snap('a'))
+        expect(await rejected(() => fake.pushVerify(token, []))).toBe('verify-failed')
+        expect(await rejected(() => fake.pushBegin(token, snap('b')))).toBe('newer')
+        fake.viewNow = 9
+        expect((await fake.view(token)).roots.find(root => root.state === 'damaged')).toMatchObject({ firstSeen: 5 })
+    })
+
+    test('a verify reads the root again: a body that is no root of this snapId fails it', async () => {
+        const { fake, token } = await published()
+        fake.plantRoot(snap('a'), rootBody(snap('b')))
+        expect(await rejected(() => fake.pushVerify(token, []))).toBe('verify-failed')
+    })
+
+    test('the advance takes the links of the root the verify read', async () => {
+        const { fake, token } = await published()
+        fake.plantRoot(snap('a'), rootBody(snap('a'), [snap('c')]))
+        await fake.pushVerify(token, [])
+        await fake.pushAdvance(token)
+        expect(fake.record?.base?.lineage).toEqual([snap('c')])
+    })
+
+    test('a verify fails a closure oid whose location is bad', async () => {
+        const { fake, token } = await published()
+        const item = leaf(7)
+        fake.plantObject(item.oid, item.kind, item.plain)
+        fake.bad.add(id32ToText(item.oid))
+        expect(await rejected(() => fake.pushVerify(token, [item.oid]))).toBe('verify-failed')
+    })
+
+    test('a verify opens only the pending packs: a damaged object outside them that no read found passes', async () => {
+        const { fake, token } = await published()
+        const item = leaf(7)
+        fake.plantObject(item.oid, item.kind, item.plain)
+        fake.damaged.add(id32ToText(item.oid))
+        expect(await rejected(() => fake.pushVerify(token, [item.oid]))).toBe('resolved')
+    })
+
+    test('the push machine keeps its snapId when a pull takes the pending: the root still publishes', async () => {
+        const { fake, token } = await viewed()
+        await fake.pushBegin(token, snap('a'), { kind: 'keep' })
+        await fake.pushPrepare(token, Uint8Array.of(1), 'st')
+        await fake.pullBegin(token, { ...PULL, choice: { kind: 'keep' }, over: { kind: 'push', snapId: snap('a') } })
+        expect(await rejected(() => fake.pushPublishRoot(token, rootBody(snap('a'))))).toBe('resolved')
+        expect(fake.roots.has(snap('a'))).toBe(true)
+    })
+
+    test('a verify after a pull took the pending checks the pushed root, and the advance is order', async () => {
+        const { fake, token } = await published()
+        await fake.pullBegin(token, { ...PULL, choice: { kind: 'keep' }, over: { kind: 'push', snapId: snap('a') } })
+        expect(await rejected(() => fake.pushVerify(token, []))).toBe('resolved')
+        expect(await rejected(() => fake.pushAdvance(token))).toBe('order')
+        expect(fake.record?.base).toBeNull()
+    })
+
+    test('a dropped pull leaves no pack, so a later push counts none of their objects', async () => {
+        const { fake, token } = await packed()
+        await fake.pullBegin(token, { ...PULL, choice: { kind: 'keep' }, over: { kind: 'push', snapId: snap('s') } })
+        await fake.pullDrop(token)
+        await fake.sessionClose(token)
+        const next = await session(fake)
+        await fake.view(next)
+        await fake.pushBegin(next, snap('n'))
+        expect(await fake.need(next, [{ oid, inR: false }])).toEqual([true])
+    })
+
+    test('the packs a pull pending carries do not count as present', async () => {
+        const { fake, token } = await packed()
+        await fake.pullBegin(token, { ...PULL, choice: { kind: 'keep' }, over: { kind: 'push', snapId: snap('s') } })
+        expect(await fake.need(token, [{ oid, inR: false }])).toEqual([true])
+    })
+
+    test('need uploads an oid of a pending pack whose location is bad', async () => {
+        const { fake, token } = await packed()
+        fake.bad.add(id32ToText(oid))
+        expect(await fake.need(token, [{ oid, inR: false }])).toEqual([true])
+    })
+
+    test('need opens no envelope: a damaged object in R that no read found counts as present', async () => {
+        const { fake, token, oid: held } = await planted()
+        fake.damaged.add(id32ToText(held))
+        expect(await fake.need(token, [{ oid: held, inR: true }])).toEqual([false])
+    })
+
+    test('a session without a run view dedupes, stages and reads nothing: each command is order', async () => {
+        const fake = new FakeSyncNative(FOLDER)
+        const token = await session(fake)
+        for (const run of [
+            () => fake.need(token, [{ oid, inR: true }]), () => fake.stageObjects(token, snap('t'), [oid]),
+            () => fake.readObjects(token, [oid]), () => fake.locate(token, [oid]), () => fake.leafHead(token, [oid]),
+        ]) {
+            expect(await rejected(run)).toBe('order')
+        }
+    })
+
+    test('an object a pack published after the view is missing to the reads until the next view', async () => {
+        const { fake, token } = await viewed()
+        await fake.pushBegin(token, snap('s'))
+        await fake.putObjects(token, [{ kind: 1, oid, plain }])
+        await fake.pushPrepare(token, Uint8Array.of(1), 'st')
+        expect(await fake.need(token, [{ oid, inR: false }])).toEqual([true])
+        expect((await fake.locate(token, [oid]))[0].status).toBe('missing')
+        await fake.view(token)
+        expect(await fake.need(token, [{ oid, inR: false }])).toEqual([false])
+    })
+
+    test('a read that cannot open an object keeps its location bad', async () => {
+        for (const read of ['readObjects', 'leafHead', 'stageObjects'] as const) {
+            const { fake, token, oid: held } = await planted()
+            fake.damaged.add(id32ToText(held))
+            await (read === 'stageObjects' ? fake.stageObjects(token, snap('t'), [held]) : fake[read](token, [held]))
+            expect((await fake.locate(token, [held]))[0].status, read).toBe('bad-only')
+        }
+    })
+
+    test('a pack that brings a bad oid again makes it good', async () => {
+        const { fake, token } = await planted(leaf(1))
+        const item = leaf(1)
+        fake.bad.add(id32ToText(item.oid))
+        await fake.pushBegin(token, snap('s'))
+        await fake.putObjects(token, [item])
+        await fake.pushPrepare(token, Uint8Array.of(1), 'st')
+        // The native answers from the last view, so the new location counts from the next one on.
+        await fake.view(token)
+        expect((await fake.locate(token, [item.oid]))[0].status).toBe('ok')
+    })
+
+    test('stageObjects makes the stage directory before it looks at an object', async () => {
+        const { fake, token } = await viewed()
+        await fake.stageObjects(token, snap('t'), [oid])
+        expect([...fake.stageDirs.keys()]).toEqual([snap('t')])
+    })
+
+    test('a new session holds no streamed object of the last one', async () => {
+        const { fake, token } = await viewed()
+        await fake.pushBegin(token, snap('s'))
+        await fake.objOpen(token, 1, oid, plain.length)
+        await fake.sessionClose(token)
+        const next = await session(fake)
+        expect(await rejected(() => fake.objWrite(next, plain))).toBe('order')
+    })
+
+    test('a repair starts over at the first pack class', async () => {
+        const { fake, token } = await viewed()
+        const tree = leaf(2, 2)
+        await fake.pushBegin(token, snap('a'))
+        await fake.putObjects(token, [tree])
+        await fake.pushPrepare(token, Uint8Array.of(1), 'st')
+        await fake.pushPublishRoot(token, rootBody(snap('a')))
+        await fake.pushVerify(token, [tree.oid])
+        await fake.pushAdvance(token)
+        await fake.repairBegin(token)
+        expect(await rejected(() => fake.putObjects(token, [leaf(3)]))).toBe('resolved')
+    })
+
+    test('a streamed object that is open holds off the other puts, the prepare and the end of a repair', async () => {
+        const { fake, token } = await viewed()
+        await fake.pushBegin(token, snap('s'))
+        await fake.objOpen(token, 1, oid, plain.length)
+        expect(await rejected(() => fake.putObjects(token, [leaf(3)]))).toBe('order')
+        expect(await rejected(() => fake.putAssets(token, []))).toBe('order')
+        expect(await rejected(() => fake.pushPrepare(token, Uint8Array.of(1), 'st'))).toBe('order')
+        const repair = await viewed()
+        await repair.fake.repairBegin(repair.token)
+        await repair.fake.objOpen(repair.token, 1, oid, plain.length)
+        expect(await rejected(() => repair.fake.repairEnd(repair.token, new Uint8Array(0)))).toBe('order')
+    })
+
+    test('the pack classes go one way: a leaf after a tree object is order', async () => {
+        const { fake, token } = await viewed()
+        await fake.pushBegin(token, snap('s'))
+        await fake.putObjects(token, [leaf(2, 2)])
+        expect(await rejected(() => fake.putObjects(token, [leaf(3)]))).toBe('order')
+    })
+
+    test('a prepare may be asked again until the root is published', async () => {
+        const { fake, token } = await viewed()
+        await fake.pushBegin(token, snap('s'))
+        await fake.pushPrepare(token, Uint8Array.of(1), 'st')
+        expect(await rejected(() => fake.pushPrepare(token, Uint8Array.of(2), null))).toBe('resolved')
+        expect(fake.record?.pending?.tableGen).toBe(2)
+    })
+
+    test('recover is order while a push is under way', async () => {
+        const { fake, token } = await viewed()
+        await fake.pushBegin(token, snap('s'))
+        expect(await rejected(() => fake.recover(token))).toBe('order')
+    })
+
+    test('after a verify of this session recover is order on a pass and verify-failed on a failure', async () => {
+        const passed = await published()
+        await passed.fake.pushVerify(passed.token, [])
+        expect(await rejected(() => passed.fake.recover(passed.token))).toBe('order')
+        const failed = await published()
+        failed.fake.failVerify.add(snap('a'))
+        expect(await rejected(() => failed.fake.pushVerify(failed.token, []))).toBe('verify-failed')
+        expect(await failed.fake.recover(failed.token)).toMatchObject({ action: 'verify-failed', snapId: snap('a') })
+    })
+
+    test('recover removes the table files the record does not name', async () => {
+        const { fake, token } = await advanced()
+        fake.tables.set(9, Uint8Array.of(9))
+        fake.restart()
+        const next = await session(fake)
+        await fake.view(next)
+        expect(await fake.recover(next)).toMatchObject({ tablesRemoved: 1 })
+        expect([...fake.tables.keys()]).toEqual([fake.record?.base?.tableGen])
+    })
+
+    test('the packs of a repair are named by no push pending', async () => {
+        const { fake, token } = await viewed()
+        await fake.pushBegin(token, snap('s'))
+        await fake.sessionClose(token)
+        const next = await session(fake)
+        await fake.view(next)
+        await fake.repairBegin(next)
+        await fake.putObjects(next, [{ kind: 1, oid, plain }])
+        await fake.repairEnd(next, new Uint8Array(0))
+        expect(fake.record?.pending?.packs).toEqual([])
+        await fake.view(next)
+        expect(await fake.need(next, [{ oid, inR: false }])).toEqual([true])
+    })
+
+    test('the end of a repair looks at the record only for a table, and a table needs a base', async () => {
+        const { fake, token } = await viewed()
+        await fake.repairBegin(token)
+        expect(await rejected(() => fake.repairEnd(token, Uint8Array.of(1)))).toBe('order')
+        fake.record = null
+        fake.recordDamaged = true
+        expect(await rejected(() => fake.repairEnd(token, new Uint8Array(0)))).toBe('resolved')
+        expect(fake.record).toBeNull()
+    })
+
+    test('a pack that closes after a pull took the pending fails the push', async () => {
+        const { fake, token } = await viewed()
+        await fake.pushBegin(token, snap('s'), { kind: 'keep' })
+        await fake.putObjects(token, [{ kind: 1, oid, plain }])
+        await fake.pullBegin(token, { ...PULL, choice: { kind: 'keep' }, over: { kind: 'push', snapId: snap('s') } })
+        expect(await rejected(() => fake.putObjects(token, [leaf(2, 2)]))).toBe('order')
+        expect(await rejected(() => fake.putObjects(token, [leaf(2, 2)]))).toBe('order')
+    })
+
+    test('a close of a token that is not the open session is session-gone', async () => {
+        const { fake, token } = await viewed()
+        expect(await rejected(() => fake.sessionClose(token + 1))).toBe('session-gone')
+        await fake.sessionClose(token)
+        expect(await rejected(() => fake.sessionClose(token))).toBe('session-gone')
+    })
+
+    test('a view that notes a damaged file makes the record, so a held side can be set', async () => {
+        const fake = new FakeSyncNative(FOLDER)
+        fake.plantRoot(snap('d'), null, 'damaged')
+        const token = await session(fake)
+        await fake.view(token)
+        expect(await rejected(() => fake.heldSide(token, 'side.iris', { target: 'h-1', at: null }))).toBe('resolved')
+        expect(fake.record?.heldSides).toEqual({ 'side.iris': { target: 'h-1', at: null } })
+    })
+
+    test('a sighting is kept by a record write or a close that writes, not by a discard or a newer view', async () => {
+        const fake = new FakeSyncNative(FOLDER)
+        fake.plantRoot(snap('d'), null, 'damaged')
+        const sightings = async (token: number): Promise<number | null> => (await fake.view(token)).roots[0].sightings
+        const first = await session(fake)
+        expect(await sightings(first)).toBe(1)
+        await fake.sessionClose(first, true)
+        fake.newerIndex = true
+        const newer = await session(fake)
+        expect(await sightings(newer), 'after a discard').toBe(1)
+        await fake.sessionClose(newer)
+        fake.newerIndex = false
+        const third = await session(fake)
+        expect(await sightings(third), 'after a newer view').toBe(1)
+        await fake.heldSide(third, 'side.iris', { target: 'h-1', at: null })
+        await fake.sessionClose(third, true)
+        expect(await sightings(await session(fake)), 'after a record write').toBe(2)
     })
 })
