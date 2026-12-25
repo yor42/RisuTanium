@@ -25,7 +25,9 @@
 // overdue, every folder is blocked. An operation whose own call is out waits for
 // the real result. Only closing a handle, removing a temp, `ensureFolder`, the
 // entry checks of `scanRoot`, `usage` and the start sweep answer before their
-// call returns.
+// call returns. One exception to the limit: for a directory with a name that is
+// not valid text, the typed listing of `entriesOf` lets Node itself look up all
+// entries whose type the file system does not report, at once.
 'use strict';
 
 const nodeCrypto = require('crypto');
