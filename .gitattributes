@@ -47,3 +47,5 @@ src/ts/skills/bundled/** text eol=lf
 public/token/voyage/tokenizer.json -text
 # The grants file fixtures are pinned byte for byte (no newline, no conversion) in every checkout.
 src-tauri/tests/fixtures/grants-v*.json -text
+# The captured server and wire client files of published releases are pinned by hash: the gzip files are never converted.
+src/ts/storage/tests/releases/*.json.gz binary
