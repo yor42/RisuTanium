@@ -75,7 +75,7 @@ Once, the first reload of a 0.1.4 tab after the server swap did not finish: the 
 
 ## Not checked
 
-- The app's own update offer, which can be tried only after publishing.
+- The app's own update offer. It was run after publishing; see "Update offer after publishing" below.
 - The installer's visible windows, Windows arm64, and an install where upstream holds the `risuailocal` link type.
 - W1 with Hybrid or Utility conversations, workspaces, assistants or schedules: the profile had character chats only.
 - N1 with a paired schedule runner, in the published 0.1.5 server image (it does not exist yet), or with a web app built for the server.
@@ -85,7 +85,7 @@ An independent check (`doc-verifier`) of an earlier text of this record confirme
 
 ## State left behind
 
-RisuTanium 0.1.5 and its synthetic data stay installed on the PC, closed, with the tray switch off. `risutaniumlocal`, `risuailocal`, `.risum`, `.risup`, `.charx` and `.byaf` now open RisuTanium on this PC. Trying the update offer from 0.1.4 needs 0.1.4 installed again. No server, browser, proxy or mock of this run is still running.
+RisuTanium 0.1.5 and its synthetic data stay installed on the PC, closed, with the tray switch off. `risutaniumlocal`, `risuailocal`, `.risum`, `.risup`, `.charx` and `.byaf` now open RisuTanium on this PC. This describes the state after N1; the state after the update offer is given in its section. No server, browser, proxy or mock of this run is still running.
 
 ## Device rows (MC-2713)
 
@@ -93,3 +93,32 @@ RisuTanium 0.1.5 and its synthetic data stay installed on the PC, closed, with t
 |---|---|---|---|---|---|
 | DV-2955-W1 install over 0.1.4 | 0.1.5 release | PC desktop, NSIS, x64 | published 0.1.4 to draft 0.1.5 | synthetic, empty profile at start | PASS |
 | DV-2955-N1 server swap, two tabs | none (recommended) | Node server on the PC, Chrome | 0.1.4 to 0.1.5 | synthetic, scratch folder | PASS |
+
+## Update offer after publishing (`PRECHECKS.md`, section 7 item 2, Windows)
+
+**Verdict: PASS.** Run on 2026-12-25 from 23:42 to 23:58 local time, on the same PC and synthetic profile, against the public release (published 2026-12-25T14:38:16Z) and its public `latest.json`. No mock update server. Evidence is in `offer/` of the scratch folder.
+
+Preparation: the profile was backed up, and the published 0.1.4 was installed silently over 0.1.5; none of the 2683 files in the `%APPDATA%` data folder changed. On 0.1.4, with GitHub refused by the local proxy, the tray setting was switched on and the counts were taken. For the update the proxy allowed only GitHub's release hosts.
+
+| Point | Observed | Evidence |
+|---|---|---|
+| The offer appears without help | After an ordinary start, with nothing clicked: "Update available", Installed 0.1.4, New version 0.1.5, buttons "Not now" and "Install and restart" | `offer.json`, `shots/of-02-offer.png` |
+| Its notes | Exactly the `notes` of the public `latest.json` (3885 characters); the box scrolls to its end | `latest.json`, `offer.json`, `shots/of-03-offer-end.png` |
+| Download | 63259615 bytes, SHA-256 `cd1c1cc4d900d3e973ae2182ceba775212ce129903d357cbe61cfdc41ccef47d`: the published installer and the one used in W1 | `watch.txt` |
+| Install and restart | Click at 23:55:57, installer started by the app at 23:56:08, 0.1.5 started by the installer at 23:56:19. `ProductVersion` and `DisplayVersion` 0.1.5 | `click.txt`, `watch.txt` |
+| Version line | `Version 0.1.5-up2026.12.242` | `after-first-start.json` |
+| Data | The same counts and pictures as before (50 characters, Trash 2, 23 of 23 home pictures). After the update and one close, none of the 2683 files in the `%APPDATA%` data folder was gone, new or changed. A `.bin` export has 0 differences from the 0.1.5 export made in W1 | `census-before.json`, `census-after.json`, `files-before.json`, `files-after.json`, `verify-export.json`, `fielddiff.txt` |
+| Device setting | The tray setting was still on | `tray-after.json`, `desktop-shell-after.json` |
+| No further update | On both starts of 0.1.5 the app asked GitHub and showed no offer | `after-first-start.json`, `after-second-start.json`, `proxy.log` |
+
+Limits:
+- That the updater checked the signature is inferred from the update completing. The signature of the same file was checked offline in W1. A wrongly signed file was not tried.
+- One run, Windows x64 only. "Not now" was not pressed. The profile had character chats only.
+- The app was started for the update with 4.9 GB of free commit, just under this PC's 5 GB rule.
+- This section was not checked by a second reader.
+
+State left behind: RisuTanium 0.1.5 installed and closed, with its synthetic data and the tray setting on. The updater's folder `%TEMP%\RisuTanium-0.1.5-updater-*` stays behind. The three upstream RisuAI folders have the same file counts, sizes and latest write times as in the table above.
+
+| Row | Gating | Platform | Build | Profile and data | Verdict |
+|---|---|---|---|---|---|
+| DV-2955-U1 the app's own update offer | #2955 closeout | PC desktop, NSIS, x64 | published 0.1.4 to published 0.1.5 | synthetic | PASS |
