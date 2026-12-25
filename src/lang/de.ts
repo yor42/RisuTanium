@@ -6570,6 +6570,7 @@ export const languageGerman = {
         "sideChatGeneralTitle": "Allgemeiner Nebenchat",
         "sideChatRemovedCharacter": "Entfernte Figur",
         "irisHistoryTitle": "Iris-Verlauf",
+        irisHistoryNamed: (name: string) => `Iris-Verlauf: ${name}`,
         "irisHistoryRemovedCharacter": "Iris-Verlauf einer entfernten Figur",
         "irisHistoryWaiting": (count: number) => count === 1
             ? "Eine Iris-Unterhaltung passt nicht in Ihre Verlaufslimits und wurde nicht zum Verlauf hinzugefügt. Erhöhen Sie die Limits oder löschen Sie gespeicherte Unterhaltungen, um sie beim nächsten Start hinzuzufügen."

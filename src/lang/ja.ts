@@ -6695,6 +6695,7 @@ export const languageJapanese = {
         sideChatGeneralTitle: "一般サイドチャット",
         sideChatRemovedCharacter: "削除されたキャラクター",
         irisHistoryTitle: "Irisの履歴",
+        irisHistoryNamed: (name: string) => `Irisの履歴：${name}`,
         irisHistoryRemovedCharacter: "削除されたキャラクターのIrisの履歴",
         irisHistoryWaiting: (count: number) => count === 1
             ? "履歴の上限に収まらないIrisの会話が1件あり、履歴に追加されませんでした。上限を引き上げるか保存済みの会話を削除すると、次回の起動時に追加されます。"

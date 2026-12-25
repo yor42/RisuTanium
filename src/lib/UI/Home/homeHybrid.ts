@@ -16,10 +16,15 @@ export type HybridRowNote = 'newer' | 'assistant' | 'workspace' | null
 
 export interface HybridRow {
     id: string
-    /** The stored title; '' when it is absent or not a string, so the caller shows the untitled label. */
+    /** The shown title; '' when there is none, so the caller shows the untitled label. */
     title: string
     updatedAt: number
     note: HybridRowNote
+}
+
+/** The stored title, or '' when it is absent or not a string. */
+export function storedTitle(conversation: Conversation): string {
+    return typeof conversation.record.title === 'string' ? conversation.record.title : ''
 }
 
 function noteOf(conversation: Conversation, workspaceIds: ReadonlySet<string>, assistantIds: ReadonlySet<string> | undefined): HybridRowNote {
@@ -41,9 +46,10 @@ function noteOf(conversation: Conversation, workspaceIds: ReadonlySet<string>, a
  * The newest conversations of `mode` by `updatedAt`, newest first. Placeholders and other modes are skipped; read-only
  * ones stay listed with their note; side chats are never listed (they open from their own entries and History).
  * `assistantIds` are the readable assistants of the page: a row bound to another id
- * is marked 'assistant'; without the set no row is. The input list is never mutated.
+ * is marked 'assistant'; without the set no row is. `titleOf` gives a listed row its title (default: the stored one). The
+ * input list is never mutated.
  */
-export function recentModeRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>, mode: 'hybrid' | 'utility', assistantIds?: ReadonlySet<string>): HybridRow[] {
+export function recentModeRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>, mode: 'hybrid' | 'utility', assistantIds?: ReadonlySet<string>, titleOf: (conversation: Conversation) => string = storedTitle): HybridRow[] {
     const rows: HybridRow[] = []
     for (const item of saved) {
         if (isPlaceholder(item) || item.record.mode !== mode || isSideChatRecord(item.record)) {
@@ -51,7 +57,7 @@ export function recentModeRows(saved: readonly SavedConversation[], workspaceIds
         }
         rows.push({
             id: item.id,
-            title: typeof item.record.title === 'string' ? item.record.title : '',
+            title: titleOf(item),
             updatedAt: item.record.updatedAt,
             note: noteOf(item, workspaceIds, assistantIds),
         })
@@ -60,8 +66,8 @@ export function recentModeRows(saved: readonly SavedConversation[], workspaceIds
 }
 
 /** The newest Hybrid conversations (see `recentModeRows`). */
-export function recentHybridRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>, assistantIds?: ReadonlySet<string>): HybridRow[] {
-    return recentModeRows(saved, workspaceIds, 'hybrid', assistantIds)
+export function recentHybridRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>, assistantIds?: ReadonlySet<string>, titleOf?: (conversation: Conversation) => string): HybridRow[] {
+    return recentModeRows(saved, workspaceIds, 'hybrid', assistantIds, titleOf)
 }
 
 /** Whether any saved conversation (of either mode) is readable, which is what the screen's history lists. */

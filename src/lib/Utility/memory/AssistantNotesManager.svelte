@@ -7,6 +7,7 @@
     import type { MemoryNoteView } from '../../../ts/process/utility/assistants/memoryModel'
     import { createNote, editNote, setNoteDisabled } from '../../../ts/process/utility/assistants/memoryStore'
     import { readableConversations } from '../../../ts/process/utility/conversations/conversationStore'
+    import { conversationTitle } from '../../../ts/process/utility/conversations/conversationTitle'
     import { formatWhen } from '../formatWhen'
     import { NOTES_PAGE, capHit, filterNotes, nextPageCount, pageOf, readView, type NoteFilter } from './assistantMemoryView'
     import AssistantExcluded from './AssistantExcluded.svelte'
@@ -142,7 +143,7 @@
     function sourceText(conversationId: string): string {
         const found = conversations.find((conversation) => conversation.id === conversationId)
         if (found === undefined) return text.sourceGone
-        return text.sourceChat(escapeBidiControls(typeof found.record.title === 'string' && found.record.title !== '' ? found.record.title : language.utility.history.untitled))
+        return text.sourceChat(escapeBidiControls(conversationTitle(found) || language.utility.history.untitled))
     }
 
     function metaOf(row: NoteRow): string[] {

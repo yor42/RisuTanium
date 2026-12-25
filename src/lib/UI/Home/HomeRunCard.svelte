@@ -1,7 +1,8 @@
 <script lang="ts">
     import { language } from 'src/lang'
-    import { isPlaceholder, type SavedConversation } from 'src/ts/process/utility/conversations/conversationModel'
+    import { isPlaceholder, type Conversation, type SavedConversation } from 'src/ts/process/utility/conversations/conversationModel'
     import { openUtilityScreen } from '../../Utility/hybridEntry'
+    import { storedTitle } from './homeHybrid'
 
     type Engine = Pick<typeof import('src/ts/process/utility/utilityConversation.svelte'), 'utilityConversation' | 'stopUtility'>
 
@@ -9,9 +10,11 @@
         saved: readonly SavedConversation[]
         /** The Home the card sits on: it shows only a run of the open conversation in this mode. */
         mode: 'utility' | 'hybrid'
+        /** The title the run's conversation is shown under; the stored one when the Home gives none. */
+        titleOf?: (conversation: Conversation) => string
     }
 
-    let { saved, mode }: Props = $props()
+    let { saved, mode, titleOf = storedTitle }: Props = $props()
 
     const uid = $props.id()
     const titleId = `${uid}-home-run-title`
@@ -35,8 +38,8 @@
     const step = $derived(live !== null && running && !compacting ? live.steps.at(-1)?.name ?? '' : '')
     const record = $derived(live === null ? undefined : saved.find((item) => !isPlaceholder(item) && item.id === live.conversationId))
     const title = $derived.by(() => {
-        const stored = record !== undefined && !isPlaceholder(record) ? record.record.title : ''
-        return typeof stored === 'string' && stored !== '' ? stored : language.utility.history.untitled
+        const shown = record !== undefined && !isPlaceholder(record) ? titleOf(record) : ''
+        return shown !== '' ? shown : language.utility.history.untitled
     })
 
     const buttonClass = 'risu-focus-ring flex min-h-11 items-center gap-2 rounded-md border border-borderc/10 bg-darkbg px-4 py-2 text-textcolor hover:bg-selected/50'

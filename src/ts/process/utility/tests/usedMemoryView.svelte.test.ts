@@ -71,7 +71,16 @@ describe('T40: the rows of a stored member', () => {
         expect(rows.map((row) => row.item)).toEqual([turnItem('s1', 'question of s1'), turnItem('s1', 'answer of s1', 'a')])
     })
 
-    test('the title is the raw record title, and an empty one stays empty', () => {
+    test('#2917 R: a turn of an Iris history import is named after its character', () => {
+        ;(DBState.db as unknown as { characters: unknown[] }).characters = [{ chaId: 'here', name: 'Alice' }]
+        seed('s1', { title: 'Iris history', importedFrom: 'dialogue:here' })
+
+        const [row] = resolveUsedMemory(member(assistantOwner(), turnItem('s1', 'question of s1')), '', none)
+
+        expect(row.origin).toEqual({ kind: 'turn', role: 'user', title: 'Iris history: Alice', at: 2 })
+    })
+
+    test('an empty stored title stays empty', () => {
         seed('s1', { title: '' })
 
         const [row] = resolveUsedMemory(member(assistantOwner(), turnItem('s1', 'question of s1')), '', none)

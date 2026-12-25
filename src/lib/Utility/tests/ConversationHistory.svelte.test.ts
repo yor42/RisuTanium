@@ -155,6 +155,29 @@ describe('the list (T15)', () => {
         expect(subject('title o')).toBeNull()
     })
 
+    test('#2917 R: Iris history imports with one stored title are listed, and asked about on Delete, under the name of their character', async () => {
+        DBState.db.characters = [{ chaId: 'here', name: 'Alice' }, { chaId: 'duo', name: 'Pair', type: 'group' }] as never
+        const title = language.utility.irisHistoryTitle
+        db().utilityConversations = [
+            stored('c', 400, { mode: 'hybrid', title, importedFrom: 'dialogue:here' }),
+            stored('g', 300, { mode: 'hybrid', title, importedFrom: 'dialogue:duo' }),
+            stored('r', 200, { mode: 'hybrid', title, importedFrom: 'dialogue:gone' }),
+            stored('n', 100, { mode: 'hybrid', title, importedFrom: 'current_dialogue' }),
+        ]
+        const root = open()
+
+        expect(titles(root)).toEqual(['Iris history: Alice', 'Iris history: Pair', language.utility.irisHistoryRemovedCharacter, title])
+
+        DBState.db.characters[0].name = 'Alicia'
+        flushSync()
+        expect(titles(root)[0]).toBe('Iris history: Alicia')
+
+        h.confirm.mockResolvedValueOnce(false)
+        byId<HTMLButtonElement>(rowOf(root, 'Iris history: Alicia'), 'history-delete').click()
+        await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+        expect(h.confirm.mock.calls[0][0]).toBe(language.utility.history.deleteConfirm('Iris history: Alicia'))
+    })
+
     test('T17: only the record a pair opens is not earlier; the other records of the pair are marked', () => {
         db().utilityConversations = [
             stored('first', 100, { mode: 'hybrid', sideChatOf: { k: 'general' }, assistantId: 'A' }),

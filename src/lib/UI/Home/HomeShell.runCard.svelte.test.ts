@@ -32,7 +32,7 @@ vi.mock('src/ts/process/utility/utilityConversation.svelte', () => {
 vi.mock('../../Utility/hybridEntry', () => ({ openUtilityScreen: h.openScreen }))
 
 import { utilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
-import type { SavedConversation } from 'src/ts/process/utility/conversations/conversationModel'
+import type { Conversation, SavedConversation } from 'src/ts/process/utility/conversations/conversationModel'
 import HomeRunCard from './HomeRunCard.svelte'
 
 const fake = utilityConversation as unknown as {
@@ -59,10 +59,10 @@ function conversation(id: string, title: unknown): SavedConversation {
 const instances: unknown[] = []
 let saved: SavedConversation[] = []
 
-async function mountCard(mode: 'utility' | 'hybrid' = 'utility'): Promise<HTMLElement> {
+async function mountCard(mode: 'utility' | 'hybrid' = 'utility', titleOf?: (conversation: Conversation) => string): Promise<HTMLElement> {
     const target = document.createElement('div')
     document.body.appendChild(target)
-    instances.push(mount(HomeRunCard, { target, props: { saved, mode } }))
+    instances.push(mount(HomeRunCard, { target, props: { saved, mode, titleOf } }))
     flushSync()
     // The card loads the engine lazily; let that load settle.
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -104,6 +104,14 @@ describe('the run card', () => {
         expect(text(part(root, 'home-run-status'))).toBe(language.utility.live.working)
         expect(part(root, 'home-run-meta')!.textContent).toBe('<b>grep</b>')
         expect(part(root, 'home-run-meta')!.querySelector('b')).toBeNull()
+    })
+
+    test('#2917 R: the Home that gives a title function decides the shown title', async () => {
+        fake.mode = 'hybrid'
+        fake.runId = 'r1'
+        const root = await mountCard('hybrid', (conversation) => `shown ${conversation.id}`)
+
+        expect(text(part(root, 'home-run-title'))).toBe('shown c1')
     })
 
     test('RC2 NA: an unsaved conversation shows the untitled label', async () => {
