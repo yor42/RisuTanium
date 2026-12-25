@@ -51,7 +51,7 @@ Kind: scope cut
 
 - Tag: decisions (two maintainer answers via AskUserQuestion, 2026-12-25: "To Home, chat list around it later" and "Here if #2192 has merged, else later", both recommended). Date: 2026-12-25. Sweep ref: none.
 - Decided: (1) Back from the plain-text view goes to Home, also when it was opened from the menu of a healthy chat. (2) A notification that names chat B, while the character's current chat A had not finished opening, asks about A first. This is fixed here if #2192 has merged when this is built; otherwise it is a known limit.
-- Deferred part and follow-up: (1) the character's chat list beside the plain-text view; (2) the notification fix, if #2192 has not merged. Issue numbers: added when filed, before the PR opens.
+- Deferred part and follow-up: (1) the character's chat list beside the plain-text view; (2) the notification fix, if #2192 has not merged. Filed on 2026-12-26 as #2995 (1) and #2996 (2); #2192 had not merged.
 - Related: `MC-16481`, `MC-16483`.
 
 ### MC-16486 — The plain-text open offers the character's other chats, a new chat and Stop (#2904)
