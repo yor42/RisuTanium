@@ -13,7 +13,7 @@ RisuTanium (also written Risutanium, Risu-Tan or RT) is a fork of [RisuAI](https
 
 The original mission was modest: stop losing data, make storage less fragile, and improve a few things along the way. Keeping upstream characters, modules, presets, `.bin` backups and plugins compatible remains a priority. The mission, meanwhile, has developed a worrying number of sub-missions.
 
-> **Status: experimental, but there is now something to download.** 0.1.1 was the first public release, and the [releases page](https://github.com/yor42/RisuTanium/releases) has the latest. Expect unfinished edges, and keep a `.bin` or `.rtb` backup of anything you care about. Especially anything you *really* care about. This is not a promise of safety just because the project is about safety. See [Get it](#get-it).
+> **Status: experimental, but there is now something to download.** Expect unfinished edges, and keep a `.bin` or `.rtb` backup of anything you care about. Especially anything you *really* care about. This is not a promise of safety just because the project is about safety. See [Get it](#get-it).
 
 ## How did we get here?
 
@@ -56,7 +56,7 @@ The list of differences grew long, so it now lives on its own wiki page: [What c
 
 ## Get it
 
-The [releases page](https://github.com/yor42/RisuTanium/releases) has every build. 0.1.1 was the first public release; the newest one is at the top. The version is part of each file name. These are the files you want:
+The [releases page](https://github.com/yor42/RisuTanium/releases) has every build. The version is part of each file name. These are the files you want:
 
 | File | What it is |
 |---|---|
@@ -74,7 +74,7 @@ The other files are not for you to open. The `.sig` files, `latest.json`, `lates
 - **macOS.** The app is not signed or notarised. Right-click the app, choose Open, and confirm.
 - **Linux, macOS and Arm.** The Linux packages and the macOS and Arm builds were built, but the 0.1.1 release notes say they were not run on real hardware. Expect surprises and tell us about them.
 - **Updates.** The desktop app checks for a newer signed release once at start and offers it. The Android app has an update check too. Both were run once against the real published 0.1.2 release, updating from 0.1.1: on an Android phone (Note 9) and on Windows 11 x64, with the app's data unchanged afterwards. That was one run per platform with synthetic data. The desktop check had no screen census of the app before the update, only a count of the profile files. The Fold 7 update, macOS, Arm, Linux and a metered connection were not tested.
-- **Docker.** The image is `ghcr.io/yor42/risutanium`, for `linux/amd64` and `linux/arm64`. The tags are `latest` and one per release, for example `v0.1.2`. To start it by hand (this command is derived from the `Dockerfile` and `docker-compose.yml`; nobody ran it for this README):
+- **Docker.** The image is `ghcr.io/yor42/risutanium`, for `linux/amd64` and `linux/arm64`. The tags are `latest` and one per release (`v<version>`). To start it by hand (this command is derived from the `Dockerfile` and `docker-compose.yml`; nobody ran it for this README):
 
   ```
   docker run -d --name risutanium -p 6001:6001 -v risutanium-save:/app/save ghcr.io/yor42/risutanium:latest
