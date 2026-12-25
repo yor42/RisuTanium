@@ -310,7 +310,9 @@ export async function reportRunChanges(report: ScheduleOutcomeReport): Promise<(
     if (counts.done === 0) {
         return () => { postToast({ kind: 'warning', text: language.scheduledRuns.runMayHaveChanged, ...(sub === undefined ? {} : { sub }) }) }
     }
-    const text = counts.pending > 0 ? language.scheduledRuns.runMayHaveChanged : language.scheduledRuns.runChangedFiles(counts.done)
+    // With older changes gone the count holds only what the journal still keeps, so it says at least that many (MC-16315).
+    const changed = counts.olderGone ? language.scheduledRuns.runChangedFilesAtLeast : language.scheduledRuns.runChangedFiles
+    const text = counts.pending > 0 ? language.scheduledRuns.runMayHaveChanged : changed(counts.done)
     const { replyUndoState } = await import('../../mcp/folder/folderUndo')
     const state = await replyUndoState(target.ws, target.canon, target.run)
     if (state !== 'available') {
