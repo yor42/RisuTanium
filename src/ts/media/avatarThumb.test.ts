@@ -22,6 +22,8 @@
  * `startAvatarThumbSweep`, which none of these tests call, but the import
  * itself still runs the mocked module's top-level code at load time).
  */
+import { STAND_IN_ICON_KEY } from 'src/ts/process/moduleIcon'
+import { stubModule } from 'src/ts/studio/studioFixtures.test-helpers'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('localforage', () => ({
@@ -1037,6 +1039,14 @@ describe('T11: sweepAvatarThumbs and buildThumbKeepSet', () => {
         expect(keep.has('assets/trashed.png')).toBe(true)
         expect(keep.has('assets/folder.png')).toBe(true)
         expect(keep.size).toBe(3)
+    })
+
+    test('buildThumbKeepSet includes the icon of a loaded module and of a module stub, not the stand-in picture', () => {
+        const stub = { ...stubModule('S1'), icon: 'assets/stub-icon.png' }
+        const db = {
+            modules: [{ id: 'a', name: 'A', description: '', icon: 'assets/icon.png' }, stub, { id: 'b', name: 'B', description: '' }, { id: 'c', name: 'C', description: '', icon: STAND_IN_ICON_KEY }],
+        } as unknown as Database
+        expect([...buildThumbKeepSet(db)].sort()).toEqual(['assets/icon.png', 'assets/stub-icon.png'])
     })
 
     test('buildThumbKeepSet on an empty/missing db returns an empty set without throwing', () => {

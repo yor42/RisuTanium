@@ -64,6 +64,9 @@ vi.mock(import('src/ts/gui/systemBars'), () => ({
     syncSystemBars: vi.fn(),
 }) as unknown as typeof import('src/ts/gui/systemBars'))
 
+// No module here has an icon; the component's image lookups need more of the app than this rig mocks.
+vi.mock('src/lib/Setting/Pages/Module/ModuleIcon.svelte', () => ({ default: () => {} }))
+
 //#endregion
 
 import { colorSchemeList, colorSchemePresets, updateColorScheme } from 'src/ts/gui/colorscheme'

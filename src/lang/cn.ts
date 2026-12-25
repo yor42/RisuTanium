@@ -2670,6 +2670,7 @@ export const languageChinese = {
     "studioModuleListDeleted": (name: string) => `已移除"${name}"。`,
     "studioModuleListCreatePrompt": "新模块的名称",
     "studioModuleListNameNeeded": "请为模块命名后再创建。",
+    "moduleRisumNoIcon": (name: string) => `RisuM 文件无法包含"${name}"的图标。要保留图标，请改为以 CharX 格式导出。要不带图标导出吗？`,
     "studioModuleListConvertLowLevel": (name: string) => `"${name}"已开启低层级访问，新角色也会开启。它可以直接使用 AI 模型和您的存储空间。要创建角色吗？`,
     "studioPluginRetired": (version: string) => `已停用（${version}）`,
     "studioKindBasic": "基本信息",

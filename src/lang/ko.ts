@@ -2670,6 +2670,7 @@ export const languageKorean = {
     "studioModuleListDeleted": (name: string) => `"${name}"을(를) 제거했습니다.`,
     "studioModuleListCreatePrompt": "새 모듈의 이름",
     "studioModuleListNameNeeded": "모듈을 만들려면 이름을 입력하세요.",
+    "moduleRisumNoIcon": (name: string) => `RisuM 파일에는 "${name}"의 아이콘을 포함할 수 없습니다. 아이콘을 유지하려면 대신 CharX로 내보내세요. 아이콘 없이 내보낼까요?`,
     "studioModuleListConvertLowLevel": (name: string) => `"${name}"에는 저수준 접근이 켜져 있으며, 새 캐릭터에도 켜집니다. AI 모델과 저장소를 직접 사용할 수 있습니다. 캐릭터를 만들까요?`,
     "studioPluginRetired": (version: string) => `지원 종료 (${version})`,
     "studioKindBasic": "기본 정보",

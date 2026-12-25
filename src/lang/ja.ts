@@ -2806,6 +2806,7 @@ export const languageJapanese = {
     studioModuleListDeleted: (name: string) => `「${name}」を削除しました。`,
     studioModuleListCreatePrompt: "新しいモジュールの名前",
     studioModuleListNameNeeded: "作成するにはモジュールに名前を付けてください。",
+    moduleRisumNoIcon: (name: string) => `RisuMファイルには「${name}」のアイコンを含められません。アイコンを残すには、代わりにCharXとしてエクスポートしてください。アイコンなしでエクスポートしますか？`,
     studioModuleListConvertLowLevel: (name: string) => `「${name}」は低レベルアクセスがオンで、新しいキャラクターもオンになります。AIモデルやストレージを直接使用できます。キャラクターを作成しますか？`,
     studioPluginRetired: (version: string) => `廃止（${version}）`,
     studioKindBasic: "基本情報",

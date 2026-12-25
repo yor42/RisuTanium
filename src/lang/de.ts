@@ -2700,6 +2700,7 @@ export const languageGerman = {
     "studioModuleListDeleted": (name: string) => `„${name}“ wurde entfernt.`,
     "studioModuleListCreatePrompt": "Name des neuen Moduls",
     "studioModuleListNameNeeded": "Geben Sie dem Modul einen Namen, um es zu erstellen.",
+    "moduleRisumNoIcon": (name: string) => `RisuM-Dateien können das Symbol von „${name}“ nicht enthalten. Um es zu behalten, exportieren Sie stattdessen als CharX. Ohne das Symbol exportieren?`,
     "studioModuleListConvertLowLevel": (name: string) => `„${name}“ hat Low-Level-Zugriff aktiviert, und der neue Charakter erhält ihn ebenfalls. Er kann KI-Modelle und Ihren Speicher direkt nutzen. Charakter erstellen?`,
     "studioPluginRetired": (version: string) => `Eingestellt (${version})`,
     "studioKindBasic": "Basisinfo",
