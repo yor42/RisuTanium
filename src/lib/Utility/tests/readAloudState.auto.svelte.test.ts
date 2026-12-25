@@ -513,7 +513,7 @@ async function earlyRig() {
         return reply.text
     })
     const streaming = (): FinalReplyEvent => ({ kind: 'streaming', owner: OWNER, isCurrent: () => reply.current, read })
-    const final = (text = reply.text): FinalReplyEvent => ({ kind: 'final', owner: OWNER, text, isCurrent: () => true })
+    const final = (text = reply.text): Extract<FinalReplyEvent, { kind: 'final' }> => ({ kind: 'final', owner: OWNER, text, isCurrent: () => true })
     h.prepare.mockResolvedValue({ kind: 'off' })
     return {
         ...mounted, fake, open, prepare, ready, requestsOf, concerns, reply, read, streaming, final,
