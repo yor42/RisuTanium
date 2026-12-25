@@ -79,10 +79,16 @@ The `.bin` warning named what it leaves out before it started (text in `p1d\resu
 | 10, cache over 512 MiB | PASS | chat usable about 5 s after the start; cached vectors 22802 to 21651; memory search and the embedding check answer as before; the state copies before and after differ only in what the run did and in new 0.1.4 fields; 1979 of 1979 images equal |
 | 14 in the app | PASS, both cancels keep the profile; every count and message text equal; a `.bin` never carries the Iris switch (0.1.3 and 0.1.4 alike) | `q2\b\result.md` |
 | 15 in the app | PASS: full, password and settings-only; wrong password refused; every cancel keeps the profile. The settings file carries the values in use (reply length 500), not the stored preset's 300 | `q2\b\result.md` |
-| 14, 15 at first run, then 16 | running on phone 2 | `q2\c\steps.md`, `q2\c\result.md` |
-| 3 (receiver), 17, 7 | running on phone 1, which was put back to 0.1.3 for it | `q1\d\steps.md`, `q1\d\result.md` |
+| 14, 15 at first run | PASS: counts, message texts and image hashes equal to phone 1's 0.1.3 profile; about 10 s from the file to home | `q2\c\result.md` |
+| 3, update receiver | PASS: with the app in the background, the install started `BootRearmReceiver`; no crash, no notification | `q1\d\result.md` |
+| 17 | PASS: after a reboot without opening, no crash and no notification; the logs do not show whether the boot broadcast reached the app (the phone had preloaded an empty process) | `q1\d\result.md` |
+| 7 | PASS: after a kill about 2.3 s into the first start, one conversation per history; the too-large one gives a notice, stays whole in its store and is added after the limit is raised. 0.1.3 itself had dropped that history's question. The kill may have come before the import, so more timings are running | `q1\d\result.md`, `q1\e\steps.md` |
+| 16 | running on phone 2 | `q2\c\result.md` |
+| 14, saved approvals at an import | running on phone 1 | `q1\e\steps.md` |
 
-Open point on row 3: the app was force-stopped before the install on both phones, and its process was not started for the package-replaced broadcast, so its receiver did not run. The install before rows 7 and 17 is therefore done without a force-stop (app sent to the background), so that the receiver runs.
+Lane A was told at about 10:20 KST that rows 1, 3, 4, 9, 14 and 15 are done (it asked for that message).
+
+On the first install the app had been force-stopped, so the update receiver did not run there; the second install covers it.
 
 Order: rows 14 and 15 replace the whole profile, so they run on phone 2 (with phone 1's exports) after rows 12, 8 and 10 there, and phone 1 keeps its profile for rows 5, 6, 10, 11, 13 and 16. Rows 7 and 17 use a second install on phone 1 (`q1\d\steps.md`) once its other rows are done; row 16 runs on phone 2 at the end of `q2\c\steps.md`. Common rules for the stage 2 runs: `s2-rules.md`. Mocks on 6271 and 6311 and the lease heartbeat are background tasks of the session (2 hours at most, then restart).
 
