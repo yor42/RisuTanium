@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 /**
- * The undo surface of the step list (#1269 T6-4 Part B). (NR) = new rule; (CG) = guard.
+ * The undo surface of the step list (#1269 T6-4 Part B). (NR) = new rule; (CG) = guard; (RR) = reproducer, which fails on
+ * the code before the change for the defect it names.
  *
  * REAL: the component, the run store, the undo engine, the folder consent and backend, and the write fake at the invoke wire
  * over the rig's in-memory journal store; the Utility conversation object is the real exported one, driven as the screen does.
@@ -38,6 +39,8 @@ vi.mock('src/ts/process/mcp/folder/folderUndo', async (importOriginal) => {
 
 import { language } from 'src/lang'
 import { journaledWrite, cancelFolderUndo, executeFolderUndo, precheckFolderUndo } from 'src/ts/process/mcp/folder/folderUndo'
+import { unbindFolder } from 'src/ts/process/mcp/folder/folderConsent'
+import { refusalLine } from 'src/ts/process/mcp/folder/folderUndoUi'
 import { createRig, sha, type Rig } from 'src/ts/process/mcp/folder/tests/folderUndoRig'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { utilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
@@ -280,6 +283,7 @@ describe('the conflict panel', () => {
         expect(one(root, 'folder-undo-skip')).toBeNull()
         expect(one(root, 'folder-undo-close')?.textContent).toBe(language.uiCommon.close)
         expect(panel.textContent).not.toContain(text.folderUndoConflictTitle)
+        expect(panel.hasAttribute('aria-describedby')).toBe(false)
     })
 
     test('(NR) W18 a file that can\'t be checked safely gets its reason and Close only when it is the only step', async () => {
@@ -518,5 +522,440 @@ describe('while a reply in the workspace runs (Q7, MC-9573)', () => {
         one(root, 'folder-undo-restore-anyway')!.click()
         await until(() => expect(one(root, 'folder-undo-panel')).toBeNull())
         expect(vi.mocked(executeFolderUndo)).toHaveBeenCalledTimes(1)
+    })
+})
+
+const OLDER_GONE = 'Older changes of this reply are no longer kept, so they can\'t be undone. Some files may not return to how they were before the reply.'
+
+describe('a reply that lost older changes, and where the answer goes (#2888)', () => {
+    let scroll: ReturnType<typeof vi.fn>
+
+    beforeEach(() => {
+        scroll = vi.fn()
+        Element.prototype.scrollIntoView = scroll as unknown as Element['scrollIntoView']
+    })
+    afterEach(() => {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    })
+
+    /** 51 edits of one run, so the first has left the history; the two newest are shown as steps. */
+    async function trimmed(): Promise<ToolStep[]> {
+        const ids: string[] = []
+        for (let index = 0; index < 51; index++) {
+            rig.fake.file(`f${index}.md`, 'old')
+            ids.push(await edit(`f${index}.md`, 'old', 'new'))
+        }
+        return [stepOf(ids[49]), stepOf(ids[50])]
+    }
+    const panelOf = (root: HTMLElement) => one(root, 'folder-undo-panel')
+    const olderGone = (root: HTMLElement) => one(root, 'folder-undo-older-gone')
+    const rest = (root: HTMLElement) => one(root, 'folder-undo-rest')
+    const revealed = () => scroll.mock.contexts.map((element) => (element as HTMLElement).dataset.testid)
+    const press = (button: HTMLButtonElement) => {
+        button.focus()
+        button.click()
+        flushSync()
+    }
+
+    async function noticeOpen(): Promise<{ root: HTMLElement, props: { steps: ToolStep[] } }> {
+        const view = open(await trimmed())
+        await settleList(view.root, 2, 1)
+        press(replyUndo(view.root)[0])
+        await until(() => expect(rest(view.root)).not.toBeNull())
+        return view
+    }
+
+    test('(RR) U2 the click restores nothing and shows the notice; Undo the rest restores what is kept', async () => {
+        const { root } = open(await trimmed())
+        await settleList(root, 2, 1)
+
+        press(replyUndo(root)[0])
+        await until(() => expect(panelOf(root) ?? one(root, 'folder-undo-status')).not.toBeNull())
+
+        expect(fileText('f50.md')).toBe('new')
+        expect(olderGone(root)?.textContent).toBe(OLDER_GONE)
+        expect(rest(root)?.textContent).toBe('Undo the rest')
+        expect(one(root, 'folder-undo-cancel')).not.toBeNull()
+        expect(one(root, 'folder-undo-skip')).toBeNull()
+
+        press(rest(root)!)
+        expect(panelOf(root)).toBeNull()
+        await until(() => expect(statusText(root)).toContain('Restored 50 of 50 files.'))
+
+        expect([...one(root, 'folder-undo-status')!.querySelectorAll('[data-testid="folder-undo-line"]')].at(-1)?.textContent).toBe(OLDER_GONE)
+        expect(fileText('f0.md')).toBe('new')
+        expect(fileText('f1.md')).toBe('old')
+    })
+
+    test('(NR) U4b a kept file changed under the notice gives the changed-files panel with the notice', async () => {
+        const { root } = await noticeOpen()
+        rig.fake.file('f50.md', 'mine')
+
+        press(rest(root)!)
+        await until(() => expect(one(root, 'folder-undo-skip')).not.toBeNull())
+
+        expect(olderGone(root)?.textContent).toBe(OLDER_GONE)
+        expect(panelOf(root)!.textContent).toContain(text.folderUndoConflictTitle)
+        expect(fileText('f1.md')).toBe('new')
+    })
+
+    test('(NR) U4b with nothing left the usual refusal shows', async () => {
+        const { root } = await noticeOpen()
+        for (let index = 0; index < 50; index++) {
+            rig.fake.file(`n${index}.md`, 'old')
+            await edit(`n${index}.md`, 'old', 'new', 'r2')
+        }
+
+        press(rest(root)!)
+        await until(() => expect(statusText(root)).toBe(refusalLine('empty-scope').parts[0].text))
+        expect(panelOf(root)).toBeNull()
+    })
+
+    test('(NR) U4b a new reply closes the notice panel and cancels no ticket', async () => {
+        const { root, props } = await noticeOpen()
+
+        props.steps = [stepOf('other-entry', 'r2')]
+        flushSync()
+
+        expect(panelOf(root)).toBeNull()
+        expect(vi.mocked(cancelFolderUndo)).not.toHaveBeenCalled()
+    })
+
+    test('(NR) U4b Undo the rest is off while another Undo runs on the page', async () => {
+        const first = await noticeOpen()
+        rig.fake.file('z.md', 'z0')
+        const other = open([stepOf(await edit('z.md', 'z0', 'z1', 'r9'), 'r9')])
+        await settleList(other.root, 1, 1)
+        const hold = rig.holdWire('folder_write')
+
+        press(stepUndos(other.root)[0])
+        await until(() => expect(rest(first.root)!.disabled).toBe(true))
+        expect(one(first.root, 'folder-undo-cancel')!.disabled).toBe(false)
+
+        hold.release()
+        await until(() => expect(rest(first.root)!.disabled).toBe(false))
+    })
+
+    test('(RR) U6 a conflict panel comes into view once and takes focus', async () => {
+        const ids = await twoEdits()
+        const { root } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+
+        press(replyUndo(root)[0])
+        await until(() => expect(panelOf(root)).not.toBeNull())
+        await until(() => expect(scroll).toHaveBeenCalledTimes(1))
+
+        expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'instant' })
+        expect(revealed()).toEqual(['folder-undo-panel'])
+        expect(document.activeElement).toBe(panelOf(root))
+    })
+
+    test('(RR) U6b the result of an undo confirmed in a conflict panel comes into view and takes focus', async () => {
+        const ids = await twoEdits()
+        const { root } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        press(replyUndo(root)[0])
+        await until(() => expect(panelOf(root)).not.toBeNull())
+
+        press(one(root, 'folder-undo-skip')!)
+        await until(() => expect(statusText(root)).not.toBe(''))
+        await until(() => expect(revealed().at(-1)).toBe('folder-undo-status'))
+
+        expect(scroll).toHaveBeenCalledTimes(2)
+        expect(document.activeElement).toBe(one(root, 'folder-undo-status'))
+    })
+
+    test.each([
+        ['a result', () => { }, 'folder-undo-status'],
+        ['a conflict panel', () => { rig.fake.file('f50.md', 'mine') }, 'folder-undo-panel'],
+    ])('(NR) U6b after Undo the rest, %s comes into view and takes focus', async (_name, arrange, target) => {
+        const { root } = await noticeOpen()
+        await until(() => expect(scroll).toHaveBeenCalledTimes(1))
+        arrange()
+
+        press(rest(root)!)
+        await until(() => expect(scroll).toHaveBeenCalledTimes(2))
+
+        expect(revealed()).toEqual(['folder-undo-panel', target])
+        expect(document.activeElement).toBe(one(root, target))
+    })
+
+    test('(NR) U6b after Undo the rest, a refusal comes into view and takes focus', async () => {
+        const { root } = await noticeOpen()
+        await until(() => expect(scroll).toHaveBeenCalledTimes(1))
+        rig.rootMissing(true)
+
+        press(rest(root)!)
+        await until(() => expect(statusText(root)).not.toBe(''))
+        await until(() => expect(revealed().at(-1)).toBe('folder-undo-status'))
+
+        expect(document.activeElement).toBe(one(root, 'folder-undo-status'))
+    })
+
+    test('(CG) U7 an immediate step Undo and reply Undo move neither focus nor scroll, also with a panel open at the press', async () => {
+        const ids = await twoEdits()
+        const { root } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        press(stepUndos(root)[0])
+        await until(() => expect(panelOf(root)).not.toBeNull())
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        scroll.mockClear()
+        const second = stepUndos(root)[1]
+        await quiet()
+        press(second)
+        await until(() => expect(statusText(root)).not.toBe(''))
+        await quiet()
+
+        expect(focus.mock.contexts).toEqual([second])
+        expect(scroll).not.toHaveBeenCalled()
+    })
+
+    test('(CG) U7 the no-consent refusal moves neither focus nor scroll', async () => {
+        const ids = await twoEdits()
+        const { root } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        press(stepUndos(root)[0])
+        await until(() => expect(panelOf(root)).not.toBeNull())
+        await quiet()
+        await unbindFolder('ws1')
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        scroll.mockClear()
+        const second = stepUndos(root)[1]
+
+        press(second)
+        await until(() => expect(statusText(root)).toBe(refusalLine('not-consented').parts[0].text))
+        await quiet()
+
+        expect(focus.mock.contexts).toEqual([second])
+        expect(scroll).not.toHaveBeenCalled()
+    })
+
+    test('(NR) U8 no second focus or scroll while executing or on a relist', async () => {
+        const ids = await twoEdits()
+        const { root, props } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        press(replyUndo(root)[0])
+        await until(() => expect(scroll).toHaveBeenCalledTimes(1))
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+        props.steps = [...props.steps]
+        flushSync()
+        await quiet()
+        expect(scroll).toHaveBeenCalledTimes(1)
+        expect(focus).not.toHaveBeenCalled()
+
+        const hold = rig.holdWire('folder_write')
+        one(root, 'folder-undo-restore-anyway')!.click()
+        await until(() => expect(one(root, 'folder-undo-restore-anyway')!.disabled).toBe(true))
+        await quiet()
+        expect(scroll).toHaveBeenCalledTimes(1)
+        expect(focus).not.toHaveBeenCalled()
+        hold.release()
+        await until(() => expect(panelOf(root)).toBeNull())
+    })
+
+    test('(NR) U9 focus the person moved to while the check ran is kept, with no scroll', async () => {
+        const ids = await twoEdits()
+        const { root } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        const hold = rig.holdWire('folder_hash')
+        const field = document.createElement('input')
+        root.appendChild(field)
+
+        press(replyUndo(root)[0])
+        field.focus()
+        hold.release()
+        await until(() => expect(panelOf(root)).not.toBeNull())
+        await quiet()
+
+        expect(document.activeElement).toBe(field)
+        expect(scroll).not.toHaveBeenCalled()
+    })
+
+    test('(NR) U10 Cancel returns focus to the button that opened the panel', async () => {
+        const ids = await twoEdits()
+        const { root } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        const opener = replyUndo(root)[0]
+        press(opener)
+        await until(() => expect(document.activeElement).toBe(panelOf(root)))
+
+        press(one(root, 'folder-undo-cancel')!)
+        await until(() => expect(document.activeElement).toBe(opener))
+    })
+
+    test('(NR) U10 Cancel in the conflict panel that followed Undo the rest returns to the first button', async () => {
+        const { root } = await noticeOpen()
+        const opener = replyUndo(root)[0]
+        rig.fake.file('f50.md', 'mine')
+        press(rest(root)!)
+        await until(() => expect(one(root, 'folder-undo-skip')).not.toBeNull())
+        await until(() => expect(replyUndo(root)[0].disabled).toBe(false))
+
+        press(one(root, 'folder-undo-cancel')!)
+        await until(() => expect(document.activeElement).toBe(opener))
+    })
+
+    async function conflictFromReply(): Promise<{ root: HTMLElement, props: { steps: ToolStep[] }, opener: HTMLButtonElement }> {
+        const ids = await twoEdits()
+        const view = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(view.root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        const opener = replyUndo(view.root)[0]
+        press(opener)
+        await until(() => expect(document.activeElement).toBe(panelOf(view.root)))
+        scroll.mockClear()
+        return { ...view, opener }
+    }
+
+    test('(NR) Cancel brings the opening button into view', async () => {
+        const { root, opener } = await conflictFromReply()
+
+        press(one(root, 'folder-undo-cancel')!)
+        await until(() => expect(document.activeElement).toBe(opener))
+
+        expect(scroll.mock.contexts).toEqual([opener])
+        expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'instant' })
+    })
+
+    test('(NR) Cancel on the notice panel brings the opening button into view, also when it already has focus', async () => {
+        const { root } = await noticeOpen()
+        const opener = replyUndo(root)[0]
+        await until(() => expect(document.activeElement).toBe(panelOf(root)))
+        scroll.mockClear()
+        opener.focus()
+
+        one(root, 'folder-undo-cancel')!.click()
+        flushSync()
+
+        expect(document.activeElement).toBe(opener)
+        expect(scroll.mock.contexts).toEqual([opener])
+    })
+
+    test('(NR) Close brings the opening button into view', async () => {
+        const ids = await twoEdits()
+        const { root } = open([stepOf(ids.a)])
+        await settleList(root, 1, 1)
+        rig.fake.file('a.md', 'x'.repeat(5 * MIB + 1))
+        const opener = stepUndos(root)[0]
+        press(opener)
+        await until(() => expect(document.activeElement).toBe(panelOf(root)))
+        scroll.mockClear()
+
+        press(one(root, 'folder-undo-close')!)
+        await until(() => expect(document.activeElement).toBe(opener))
+
+        expect(scroll.mock.contexts).toEqual([opener])
+    })
+
+    test('(NR) Cancel after the person moved to another control neither focuses nor scrolls', async () => {
+        const { root } = await conflictFromReply()
+        const field = document.createElement('input')
+        root.appendChild(field)
+        field.focus()
+
+        one(root, 'folder-undo-cancel')!.click()
+        flushSync()
+
+        expect(panelOf(root)).toBeNull()
+        expect(document.activeElement).toBe(field)
+        expect(scroll).not.toHaveBeenCalled()
+    })
+
+    test('(NR) a panel closed by a new reply gives focus back without scrolling', async () => {
+        const ids = await twoEdits()
+        const { root, props } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        const opener = stepUndos(root)[0]
+        press(opener)
+        await until(() => expect(document.activeElement).toBe(panelOf(root)))
+        // An earlier Cancel on this surface does not make a later close scroll.
+        await until(() => expect(opener.disabled).toBe(false))
+        press(one(root, 'folder-undo-cancel')!)
+        await until(() => expect(document.activeElement).toBe(opener))
+        await quiet()
+        press(opener)
+        await until(() => expect(document.activeElement).toBe(panelOf(root)))
+        await until(() => expect(opener.disabled).toBe(false))
+        scroll.mockClear()
+
+        // The list's first row is reused, so the opening button stays on the page while its step is gone.
+        props.steps = [stepOf(ids.b)]
+        flushSync()
+
+        expect(panelOf(root)).toBeNull()
+        expect(document.activeElement).toBe(opener)
+        expect(scroll).not.toHaveBeenCalled()
+    })
+
+    /** The ids the panel is described by, each resolved to its element's text. */
+    const described = (root: HTMLElement) => (panelOf(root)!.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent)
+
+    test('(NR) the notice panel is named Undo and described by the notice', async () => {
+        const { root } = await noticeOpen()
+
+        expect(panelOf(root)!.getAttribute('aria-label')).toBe(text.folderUndo)
+        expect(described(root)).toEqual([OLDER_GONE])
+    })
+
+    test('(NR) a conflict panel is described by its body', async () => {
+        const { root } = await conflictFromReply()
+
+        expect(described(root)).toEqual([text.folderUndoConflictBody])
+    })
+
+    test('(NR) the conflict panel after Undo the rest is described by its body and the notice', async () => {
+        const { root } = await noticeOpen()
+        rig.fake.file('f50.md', 'mine')
+
+        press(rest(root)!)
+        await until(() => expect(one(root, 'folder-undo-skip')).not.toBeNull())
+
+        expect(described(root)).toEqual([text.folderUndoConflictBody, OLDER_GONE])
+    })
+
+    test('(NR) U10 a removed opening button causes no error', async () => {
+        const ids = await twoEdits()
+        const { root } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        const opener = replyUndo(root)[0]
+        press(opener)
+        await until(() => expect(panelOf(root)).not.toBeNull())
+        opener.remove()
+
+        press(one(root, 'folder-undo-cancel')!)
+        await quiet()
+
+        expect(panelOf(root)).toBeNull()
+        expect(vi.mocked(console.error)).not.toHaveBeenCalled()
+    })
+
+    test('(RR) G8 steps replaced by a new reply while the check is held: no panel under them', async () => {
+        const ids = await twoEdits()
+        const { root, props } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        const hold = rig.holdWire('folder_hash')
+
+        press(replyUndo(root)[0])
+        await until(() => expect(vi.mocked(precheckFolderUndo)).toHaveBeenCalled())
+        props.steps = [stepOf('other-entry', 'r2')]
+        flushSync()
+        hold.release()
+        await until(() => expect(vi.mocked(cancelFolderUndo).mock.calls.length > 0 || panelOf(root) !== null).toBe(true))
+        flushSync()
+
+        expect(panelOf(root)).toBeNull()
+        expect(vi.mocked(cancelFolderUndo)).toHaveBeenCalledTimes(1)
+        expect(one(root, 'folder-undo-status')).toBeNull()
     })
 })

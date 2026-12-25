@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import {
-    executeFolderUndo, folderRootKey, journaledWrite, precheckFolderUndo, replyUndoAvailable, replyUndoState, runJournalCounts,
+    executeFolderUndo, folderRootKey, journaledWrite, listFolderUndo, precheckFolderUndo, settleFolderJournalForTests, replyUndoAvailable, replyUndoState, runJournalCounts,
     type JournaledWriteInput,
 } from '../folderUndo'
 import { FOLDER_UNDO_BLOB_PREFIX } from '../folderUndoPlan'
@@ -119,5 +119,34 @@ describe('runJournalCounts', () => {
         await precheckFolderUndo('ws1', rig.canon, { kind: 'reply', run: RUN })
         expect(await runJournalCounts('ws1', rig.canon, RUN)).toEqual({ done: 0, pending: 0 })
         expect(await runJournalCounts('ws-unbound', rig.canon, RUN)).toBeNull()
+    })
+})
+
+describe('older changes gone in the listing and the counts (#2888)', () => {
+    test('(NR) E11 with one change left, only the trimmed run is named', async () => {
+        const write = async (rel: string, run: string) => {
+            rig.fake.file(rel, 'v0')
+            expect(await journaledWrite(input(replaceOp(rel, 'v0', 'v1'), run))).toMatchObject({ ok: true })
+        }
+        for (let n = 0; n < 3; n++) {
+            await write(`a${n}.md`, 'r1')
+        }
+        for (let n = 0; n < 48; n++) {
+            await write(`b${n}.md`, 'r2')
+        }
+        await write('c.md', 'r3')
+        await settleFolderJournalForTests()
+
+        const listed = await listFolderUndo('ws1', rig.canon)
+        expect(listed.items.filter((item) => item.run === 'r1')).toHaveLength(1)
+        expect([...(listed.olderGone ?? [])]).toEqual(['r1'])
+        expect(await runJournalCounts('ws1', rig.canon, 'r1')).toEqual({ done: 1, pending: 0, olderGone: true })
+        expect(await runJournalCounts('ws1', rig.canon, 'r2')).toEqual({ done: 48, pending: 0 })
+    })
+
+    test('(NR) a listing with nothing gone carries no olderGone member', async () => {
+        rig.fake.file('a.md', 'v0')
+        await journaledWrite(input(replaceOp('a.md', 'v0', 'v1')))
+        expect(await listFolderUndo('ws1', rig.canon)).not.toHaveProperty('olderGone')
     })
 })

@@ -67,10 +67,12 @@ describe('the step tag of a coded refusal', () => {
         expect(folderCodeTag(code)).toEqual(tag)
     })
 
-    test('T-S2f a revoked root reads like a missing folder in the tag and in the shared read content (MC-14733)', () => {
+    test('T-S2f a revoked root is tagged like a missing folder and reads as one that cannot be opened (MC-14733, MC-16539)', () => {
+        const unopened = (name: string) => [{ type: 'text', text: `Tool ${name} was not run: this workspace's folder can't be opened right now.` }]
         expect(folderCodeTag('root-revoked')).toEqual(folderCodeTag('root-missing'))
-        expect(folderSharedCodeContent('folder_read', 'root-revoked')).toEqual(folderMissingToolContent('folder_read'))
-        expect(folderSharedCodeContent('folder_read', 'root-revoked')).toEqual(folderSharedCodeContent('folder_read', 'root-missing'))
+        expect(folderSharedCodeContent('folder_read', 'root-revoked')).toEqual(unopened('folder_read'))
+        expect(folderWriteCodeContent('folder_write', 'root-revoked')).toEqual(unopened('folder_write'))
+        expect(folderSharedCodeContent('folder_read', 'root-missing')).toEqual(folderMissingToolContent('folder_read'))
     })
 
     test('(NR) a changed file never counts toward the error cap and has no reason', () => {

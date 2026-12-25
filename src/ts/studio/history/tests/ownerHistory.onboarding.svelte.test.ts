@@ -7,6 +7,7 @@ import { createOnboarding, createOnboardingQuestion } from 'src/ts/onboarding'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
+import { buildMoveQuestion, buildOptionText, buildQuestionText, buildQuestionType } from 'src/ts/studio/edit/onboardingOps'
 import { COALESCE_MS, type LiveReader, type OwnerRecord } from '../historyModel'
 import { createOwnerHistoryService, type ObjBuildResult, type OwnerHistoryService } from '../ownerHistory.svelte'
 import { planObjStep, type ObjEntry, type ObjFamilyOp } from '../objectListOps'
@@ -446,6 +447,76 @@ describe('T26: the step\'s result already stands', () => {
         expect(ob().title).toBe('new')
         expect(service.redo(A).ok).toBe(true)
         expect(ob().enabled).toBe(false)
+    })
+})
+
+describe('question edits leave the value, the steps and the marks of a whole write', () => {
+    const questions = (): Onboarding[] => [
+        { id: 'q1', title: 'One', varName: 'v1', type: 'single', extra: { deep: [1, { z: 1 }] }, options: [{ label: 'Yes', value: 'y', note: { n: 1 } }] },
+        { id: 'q2', title: 'Two', varName: 'v2', type: 'single', options: [{ label: 'No', value: 'n' }] },
+    ]
+    const list = (): Onboarding[] => ob().questions as Onboarding[]
+    const records = (): string => JSON.stringify([service.view(A).done, service.view(A).undone])
+
+    test('G: typing, a type change, undo, redo and a move', async () => {
+        await start(form({ questions: questions() }))
+        const q1 = { index: 0, id: 'q1' }
+        const q2 = { index: 1, id: 'q2' }
+        const run = (build: Parameters<OwnerHistoryService['objEdit']>[1]): void => {
+            expect(service.objEdit(A, build).ok).toBe(true)
+        }
+        const marks = h.marks
+        run(buildQuestionText(q1, 'title', 'a'))
+        run(buildQuestionText(q1, 'title', 'ab'))
+        later()
+        run(buildOptionText(q1, 0, 'label', 'Aye'))
+        later()
+        run(buildQuestionType(q2, 'text'))
+        expect(service.undo(A).ok).toBe(true)
+        expect(list()[1].type).toBe('single')
+        expect(service.redo(A).ok).toBe(true)
+        expect(list()[1].type).toBe('text')
+        later()
+        run(buildMoveQuestion(q1, 1))
+        expect(list().map((question) => question.id)).toEqual(['q2', 'q1'])
+
+        const recorded = records()
+        const moved = list()[1]
+        ;(moved.extra as { deep: unknown[] }).deep.push(2)
+        ;(moved.options as Onboarding[])[0].label = 'classic'
+        expect(records()).toBe(recorded)
+        ;(moved.extra as { deep: unknown[] }).deep.pop()
+        ;(moved.options as Onboarding[])[0].label = 'Aye'
+
+        expect(service.undo(A).ok).toBe(true)
+        expect(JSON.stringify(ob().questions)).toBe(
+            '[{"id":"q1","title":"ab","varName":"v1","type":"single","extra":{"deep":[1,{"z":1}]},"options":[{"label":"Aye","value":"y","note":{"n":1}}]},'
+            + '{"id":"q2","title":"Two","varName":"v2","type":"text","options":[{"label":"No","value":"n"}]}]',
+        )
+        expect(service.view(A).done).toHaveLength(3)
+        expect(service.view(A).undone).toHaveLength(1)
+        expect(h.marks - marks).toBe(8)
+
+        const undone = records()
+        list()[0].title = 'classic'
+        expect(records()).toBe(undone)
+    })
+})
+
+describe('one edit copies the onboarding once', () => {
+    test('R: the property is read a single time', async () => {
+        await start(form({ questions: [createOnboardingQuestion(), createOnboardingQuestion(), createOnboardingQuestion()] as unknown as Onboarding[] }))
+        const id = (ob().questions as Onboarding[])[1].id as string
+        let copies = 0
+        live().onboarding = new Proxy(ob(), {
+            ownKeys(target) {
+                copies += 1
+                return Reflect.ownKeys(target)
+            },
+        })
+        expect(service.objEdit(A, buildQuestionText({ index: 1, id }, 'title', 'zz')).ok).toBe(true)
+        expect((ob().questions as Onboarding[])[1].title).toBe('zz')
+        expect(copies).toBe(1)
     })
 })
 

@@ -71,6 +71,10 @@ export interface NodeServerFixture {
     restart(options?: NodeServerLaunchOptions): Promise<void>
     /** Everything the current run has written to stdout and stderr so far; a restart starts it afresh. */
     output(): string
+    /** Writes to the current run's stdin; throws unless the fixture was started with `pipeStdin`. */
+    writeStdin(data: string): void
+    /** Ends the current run's stdin, so a pending read sees end of file. Does nothing without `pipeStdin`; safe to call twice. */
+    endStdin(): void
     /** Stops the server and removes its working directory. Safe to call twice. */
     stop(): Promise<void>
 }
@@ -133,6 +137,8 @@ export interface NodeServerOptions extends NodeServerLaunchOptions {
      * it is offered.
      */
     portSource?: () => Promise<number>
+    /** Gives the server a stdin pipe the test writes to, for every run. By default the server has no stdin. */
+    pipeStdin?: boolean
 }
 
 /** The Node arguments that cap a request's header block at `bytes`; a larger one gets the server's own 431. */
@@ -261,9 +267,11 @@ export async function startNodeServer(options: NodeServerOptions = {}): Promise<
         child = spawn(process.execPath, [...(launchOptions.nodeArgs ?? []), options.serverScript ?? SERVER_SCRIPT], {
             cwd: workDir,
             env: { ...process.env, PORT: String(port), ...(options.serverScript === undefined ? {} : { NODE_PATH: REPO_NODE_MODULES }), ...launchOptions.env },
-            stdio: ['ignore', 'pipe', 'pipe'],
+            stdio: [options.pipeStdin === true ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         })
         const running = child
+        // A write that loses the race with the server's exit is not a test failure of its own.
+        running.stdin?.on('error', () => undefined)
         lastExit = undefined
         exited = new Promise<void>((resolve) => running.once('exit', (code, signal) => {
             lastExit = { code, signal }
@@ -278,8 +286,8 @@ export async function startNodeServer(options: NodeServerOptions = {}): Promise<
                     resolve()
                 }
             }
-            running.stdout.on('data', onData)
-            running.stderr.on('data', onData)
+            running.stdout?.on('data', onData)
+            running.stderr?.on('data', onData)
             running.once('error', (error) => {
                 clearTimeout(timer)
                 reject(error)
@@ -385,6 +393,13 @@ export async function startNodeServer(options: NodeServerOptions = {}): Promise<
                 }
             },
             output: () => output,
+            writeStdin(data) {
+                if (child?.stdin === null || child?.stdin === undefined) {
+                    throw new Error('The Node server fixture was started without pipeStdin.')
+                }
+                child.stdin.write(data)
+            },
+            endStdin: () => { child?.stdin?.end() },
             stop,
         }
     } catch (error) {

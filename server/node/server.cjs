@@ -1,3 +1,5 @@
+// Assistant folder calls may hold two of these threads; the rest of the server keeps the others.
+process.env.UV_THREADPOOL_SIZE ??= '8'
 const express = require('express');
 const app = express();
 const { parseTrustProxy } = require('./trustProxy.cjs');
