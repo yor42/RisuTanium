@@ -41,7 +41,7 @@ You set the type for each script with the "Modification Type" dropdown. Each typ
 For `editinput`, `editoutput`, and `editdisplay`, the [[Lua edit triggers|Lua Scripting]] (the callbacks `editInput`, `editOutput`, and `editDisplay`) run before the regex list. `editprocess` skips this step.
 <!-- src/ts/process/scriptings.ts:1409-1422; src/ts/process/scripts.ts:102 -->
 
-Before the regex list itself runs, every mode runs the same two steps after the Lua edit trigger: any plugin hook that is registered for that mode, then a CBS (`{{...}}` macro) parsing pass over the whole text. Only `editdisplay` has one more step, which comes before these two: it runs a "display" [[Trigger Script]] hook, for non-group characters only.
+Before the regex list itself runs, every mode runs the same two steps after the Lua edit trigger: any plugin hook that is registered for that mode, then CBS (`{{...}}` macro) parsing of the whole text, repeated up to 5 times while macros produce new macros. Only `editdisplay` has one more step, which comes before these two: it runs a "display" [[Trigger Script]] hook, for non-group characters only.
 <!-- src/ts/process/scripts.ts (runScriptPass) -->
 
 ### `edittrans` uses a separate, lighter engine

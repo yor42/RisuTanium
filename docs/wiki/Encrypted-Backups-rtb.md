@@ -37,7 +37,7 @@ If the browser has no `crypto.subtle` (the case on plain HTTP), the sheet adds a
 
 ## What is in a .rtb backup, and what is not
 
-A full `.rtb` backup holds data that a `.bin` file has no place for. The app's own `.bin` warnings say that `.rtb` backups include these and `.bin` backups leave them out: saved Utility and Hybrid conversations and their limits, task presets, workspaces, MCP servers and their secrets, the skill library and its limits, custom slash commands, Iris conversations, ChroMemory settings and search data, unsent message edits and long-chat hints, preset field locks, and usage statistics and entered model prices. The `.rtb` progress texts also name chat images, video and audio, images and files, and saved meaning vectors for chats. Theme packs appear in the `.bin` leave-out list; whether a `.rtb` carries them was not traced (not verified).
+A full `.rtb` backup holds data that a `.bin` file has no place for. The app's own `.bin` warnings say that `.rtb` backups include these and `.bin` backups leave them out: saved Utility and Hybrid conversations and their limits, task presets, workspaces, MCP servers and their secrets, the skill library and its limits, custom slash commands, assistants and their memory notes, reminders and scheduled runs, Iris conversations, ChroMemory settings and search data, unsent message edits and long-chat hints, preset field locks, and usage statistics and entered model prices. The `.rtb` progress texts also name chat images, video and audio, images and files, and saved meaning vectors for chats. Theme packs appear in the `.bin` leave-out list; whether a `.rtb` carries them was not traced (not verified).
 
 Connection keys: the `.rtb` writer carries them. The code gives each readable wrapped key as a line of the file (the envelope text and the plain key). Only sealing the file with a password protects them from someone who holds the file (this is an inference from the code, not a tested claim).
 
@@ -64,7 +64,7 @@ The project rules name the Android Keystore as the source of this case and say s
 
 Use **Restore from a backup file**. Its hint reads "A .bin or .rtb file. It replaces the matching data in this app." The first-start screens call it "Restore from a backup file (.bin or .rtb)". The app reads the first bytes of the file to tell the formats apart. A file that is neither is refused: "This file is not a backup this app can restore (an upstream RisuAI .bin or a RisuTanium .rtb backup), or it is cut short. Nothing was restored. Your current data was not changed."
 
-- **Progress**: "Checking the backup... (NN%)", then "Restoring the backup... (NN%)", then "Loading backup...".
+- **Progress**: a card titled "Restoring a backup" shows the steps of the restore.
 - **Encrypted file**: the app asks for the password before any other read: "This backup is encrypted. Enter its password." While it checks you see "Checking the password. This can take several seconds, and every try takes as long."
 - **Wrong password**: "That password does not open this backup. Check it and try again. If you are sure it is right, the file may be damaged." and the app asks again. In the 0.1.1 draft test a wrong password was refused once with the prompt kept open, and the right one restored. If you cancel the prompt, the restore ends.
 - **Unusable password text**: "This password cannot be used: it is empty or contains invalid characters. Enter it again."
@@ -76,17 +76,17 @@ Use **Restore from a backup file**. Its hint reads "A .bin or .rtb file. It repl
 
 Images and chat media that were already copied stay on the device if the restore stops partway. Restoring the same backup again skips the ones already there.
 
-A `.rtb` restore forgets the "always allow" answers for workspace tools (see [[Changes from upstream]]).
+A `.rtb` restore forgets the "always allow" answers for workspace tools (see [[Changes from upstream]]). It also turns reminders and scheduled runs off; turn them on again in Settings.
 
 <!-- src/ts/drive/rtbSealedOpen.ts; src/lang/en.ts:360-361,5520-5556,7102; Agents/Findings-2026-12-15-0.1.1-draft-verify.md V3; docs/wiki/Changes-from-upstream.md -->
 
 ### Very large restores are slow
 
-A restore of a very large backup (hundreds of thousands of files) can take many hours. Keep the app open and the screen on. The 0.1.1 release notes say this under "Known limits".
+A restore of a very large backup (hundreds of thousands of files) can take many hours. On Android, the file copy normally goes on when you leave the app or turn the screen off, and a notification shows that the restore is running. The other steps, such as checking the file, answering questions and saving at the end, may wait until the app is open again, so open it from time to time. The app itself still asks you to keep the screen on and the app in front. Do that if your phone limits background activity. If the app is closed during a restore, restore the same file again. Files that were already copied are skipped.
 
-A measurement on a Note 9 with a synthetic `.rtb` of 451,832 files (about 39 GiB) restored in 1 h 46 min at about 6 MiB/s while the app was in front. In a 100k-file run the "Copy files" counter stopped when the screen went off and when the app went to the background, and moved again when the app came back. So a restore that sits mostly screen-off or in the background looks very slow. The Findings call this a candidate explanation for a slow real restore, not a proven cause (one phone, one build).
+A measurement on a Note 9 with a draft 0.1.1 build restored a synthetic `.rtb` of 451,832 files (about 39 GiB) in 1 h 46 min, at about 6 MiB/s, while the app was in front.
 
-<!-- RisuTanium 0.1.1 release notes (Known limits); Agents/Findings-2026-12-16-restore-slow-450k.md sections 1, 5 -->
+<!-- RisuTanium 0.1.4 release notes (Android); src-tauri/src/native_rtb_restore.rs; src/ts/drive/restoreProgress.ts; src/lang/en.ts restoreKeepAppInFront; Agents/Findings-2026-12-16-restore-slow-450k.md section 1 -->
 
 ## .bin and .rtb compared
 

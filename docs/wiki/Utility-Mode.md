@@ -8,9 +8,9 @@ Note: Utility mode is a RisuTanium feature. Upstream RisuAI has no equivalent. I
 
 ## Where it works
 
-Utility mode is available in the desktop app and in the Android app, on a profile that uses the app's own save format. It is not available in a plain browser page or on the Node server. Where it is not available, Home shows only Roleplay and the Utility entries do not appear.
+Utility mode is available in the desktop app, in the Android app and on a Node server page whose server has a paired schedule runner, on a profile that uses the app's own save format. It is not available in a plain browser page, or on a Node server page without a paired runner. The server's readme explains how to pair one (`server/node/readme.md`, "Schedule runner supervisor" or "Docker runner"). A page checks this when it loads, so reload it after you pair or unpair. On a Node server page, where this page says "this device" or "the device", the data is kept on your server. Where Utility is not available, Home shows only Roleplay and the Utility entries do not appear.
 
-<!-- src/lib/Utility/utilityGate.ts (utilityVisible); src/lib/UI/Home/homeSwitcher.ts (availableHomeModes) -->
+<!-- src/ts/process/utility/utilityAvailable.ts (utilityAllowedIn); src/ts/process/utility/schedules/nodeRunnerGate.ts; server/node/readme.md "Schedule runner supervisor", "Docker runner"; src/lib/UI/Home/homeSwitcher.ts (availableHomeModes) -->
 
 ## Switching modes
 
@@ -59,9 +59,11 @@ A preset with a problem cannot be used until it is fixed. The screen lists the p
 The app refuses to send in these cases:
 
 - The preset has no model: "This task preset has no model."
-- The model is a plugin model: "Utility does not support plugin models."
-- The model is not an OpenAI-compatible, Anthropic or Google model: "Utility supports OpenAI-compatible, Anthropic and Google models only."
+- The model is a plugin model whose plugin is not available: "Plugin not available. Change the model or enable the corresponding plugin."
+- The model is not an OpenAI-compatible, Anthropic, Google or plugin model: "Utility supports OpenAI-compatible, Anthropic, Google and plugin models only."
 - The model is OpenRouter with the instruct prompt on: "Utility does not support OpenRouter with the instruct prompt on."
+
+A plugin model gets no tools: it cannot read or change files, and it uses no MCP server or script. The workspace's instructions still go into the prompt.
 
 No character, chat, persona, lorebook or trigger reaches a Utility request.
 
@@ -78,7 +80,7 @@ Choose a workspace in the **Workspace** list of the Utility screen. **Manage wor
 - Create a workspace with **New workspace** and name it.
 - Add files with **Add text files**, or bring many with **Import a .zip**. **Export as .zip** saves the files.
 - Delete a file, or use **Delete workspace**. Both are final.
-- Link a folder on your computer or phone to the workspace (see [[Hybrid Folder Tools]]). The section is **Folder** on a computer and **Folder on this phone** on Android.
+- In the desktop and Android apps, link a folder on your computer or phone to the workspace (see [[Hybrid Folder Tools]]). The section is **Folder** on a computer and **Folder on this phone** on Android.
 
 Limits:
 
@@ -97,7 +99,7 @@ The assistant works on workspace files with seven tools: `list_files`, `read_fil
 
 Workspaces are saved on this device and in full `.rtb` backups. A `.bin` export leaves them out and names them in a warning first.
 
-A reply in a conversation that has a workspace is not streamed.
+A reply in a conversation that has a workspace is not streamed, except with a plugin model.
 
 <!-- src/lib/Utility/WorkspaceManager.svelte; src/lib/Utility/WorkspacePicker.svelte; src/lib/Utility/InstructionSources.svelte; src/ts/process/utility/workspace/workspaceModel.svelte.ts (WORKSPACE_LIMITS); src/ts/process/mcp/workspaceclient.ts (WORKSPACE_TOOLS); src/ts/process/mcp/toolCapability.ts (read: no prompt); src/ts/process/utility/slashUtility.ts; src/ts/process/commandRegistry.ts; src/ts/drive/binLeaveOut.ts; src/ts/process/utility/utilityConversation.svelte.ts (header comment); src/lib/Setting/Pages/AdvancedSettings.svelte; src/lang/en.ts utility.workspaces, utility.toolGrants, utility.toolAudit, toolApproval* -->
 
@@ -112,22 +114,22 @@ An MCP (Model Context Protocol) server gives the assistant extra tools. Utility 
 3. Choose the **Type**: **HTTP** or **Program (stdio)**. For HTTP enter the **URL**. For a program enter the **Command**, **Arguments** and **Environment variables**. Add **Secrets** if the server needs them. Choose **Save**.
 4. Back in the workspace choose **Add server from library** and **Add** the server.
 
-The library also has **Starters**, built-in entries that you copy with **Add**. There are two: DeepWiki (an HTTP server) and Filesystem (a program, desktop only). The Filesystem starter asks for the **Folder the server may access**. The folder is passed to the program as an argument. The app does not enforce it, because a program runs with your own user rights.
+The library also has **Starters**, built-in entries that you copy with **Add**. There are two: DeepWiki (an HTTP server) and Filesystem (a program, desktop only). A Node server page shows only DeepWiki. The Filesystem starter asks for the **Folder the server may access**. The folder is passed to the program as an argument. The app does not enforce it, because a program runs with your own user rights.
 
-A secret is sent as a **Header**, a **Bearer token** or an **Environment variable**. A server can also ask you to **Sign in**. The app then says "Sign in through your browser" and asks you to paste the address of the page that fails to load afterwards. Sign-in works only in the app, not in a browser.
+A secret is sent as a **Header**, a **Bearer token** or an **Environment variable**. A server can also ask you to **Sign in**. The app then says "Sign in through your browser" and asks you to paste the address of the page that fails to load afterwards. On a Node server page, sign-in and all requests to an HTTP server go through your Node server.
 
 A server's tool calls ask first. The answers include **Allow once**, **Allow this server for this reply** and **Allow this server for the rest of this chat**. A workspace row for a server shows **Enabled**, **Changed**, **Missing** or **Unreadable**. If a server changed after you enabled it, the row says what it now connects to or runs, and **Accept change** takes the change. **Remove** takes the server out of the workspace.
 
 ### Limits by platform
 
-| | Desktop app | Android app |
-|---|---|---|
-| HTTP servers | Yes | Yes |
-| Program (stdio) servers | Yes | No. The server is listed but offers no tools ("Desktop app only"). |
+| | Desktop app | Android app | Node server page |
+|---|---|---|---|
+| HTTP servers | Yes | Yes | Yes |
+| Program (stdio) servers | Yes | No. The server is listed but offers no tools ("Desktop app only"). | No. The server library does not show them. |
 
 - The desktop app can start a program only through these commands: `node`, `npm`, `npx`, `docker` and `uvx`. The first time a program starts, the app asks and shows the command, every argument and each environment entry (a secret's value is not shown). The answers are **Remember**, **This session**, **Once** and **Decline**. **Remember** keeps the approval on this device for exactly that command, arguments and environment (and, for a workspace server, its secret values), so a change to any of them asks again. **This session** holds until the app reloads, and **Once** asks again at the next use. A program you declined is not started on later runs until you choose **Ask again** in the workspace's servers (or until the app reloads).
 - A program runs with your own user rights. It is not limited to the folders you have granted access to, and the app does not guarantee it stays within them. Start only programs you trust.
-- An HTTP address must start with `https://`. An `http://` address is accepted only for this device or a local network address. A local network address needs **Local network access** switched on for that server, after a warning that its requests and secrets go to that host.
+- An HTTP address must start with `https://`. An `http://` address is accepted only for this device or a local network address. A local network address needs **Local network access** switched on for that server, after a warning that its requests and secrets go to that host. On a Node server page there is no **Local network access** switch. The server makes the request, and it reaches a local network address only when its operator sets `RISU_PROXY_ALLOW_PRIVATE=1`.
 - A server that redirects to another address is refused. Enter its final URL in the server's settings.
 - A server has to answer within 20 seconds, or its tools are left out of that reply.
 - A server offers at most 64 tools, and one reply carries at most 128 server tools. Tools with an invalid or duplicate name are skipped. Each case shows a notice.
@@ -159,10 +161,12 @@ An older build refuses data that needs a newer one and keeps the data unchanged.
 
 ## What is not supported
 
-- Browser pages and the Node server: the Utility screen is not available.
-- Program (stdio) MCP servers on Android.
-- Plugin models, and model formats other than OpenAI-compatible, Anthropic and Google.
+- Plain browser pages, and Node server pages without a paired schedule runner: the Utility screen is not available.
+- Program (stdio) MCP servers on Android and on a Node server page.
+- Linked folders on a Node server page.
+- Tools with plugin models.
+- Models other than OpenAI-compatible, Anthropic, Google and plugin models.
 - Binary files in a workspace: files must be text.
 - Changing the workspace in the middle of a conversation.
 
-<!-- src/ts/process/utility/utilityConversation.svelte.ts (utilityRefusal); src/lang/en.ts utility.workspaces.reason, utility.workspaces.pickerLocked -->
+<!-- src/ts/process/utility/utilityConversation.svelte.ts (utilityRefusal); src/ts/process/utility/utilityAvailable.ts; src/ts/process/utility/runServerTools.ts; src/ts/process/mcp/folder/folderConsent.ts (folderAvailable); src/lang/en.ts utility.workspaces.reason, utility.workspaces.pickerLocked -->
