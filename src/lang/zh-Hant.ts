@@ -2712,6 +2712,7 @@ export const languageChineseTraditional = {
     "studioModuleListDeleted": (name: string) => `已移除「${name}」。`,
     "studioModuleListCreatePrompt": "新模組的名稱",
     "studioModuleListNameNeeded": "請為模組命名後再建立。",
+    "moduleRisumNoIcon": (name: string) => `RisuM 檔案無法包含「${name}」的圖示。若要保留圖示，請改以 CharX 格式匯出。要不含圖示匯出嗎？`,
     "studioModuleListConvertLowLevel": (name: string) => `「${name}」已開啟低階存取，新角色也會開啟。它可以直接使用 AI 模型和您的儲存空間。要建立角色嗎？`,
     "studioPluginRetired": (version: string) => `已停用（${version}）`,
     "studioKindBasic": "基本資訊",

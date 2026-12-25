@@ -2666,6 +2666,7 @@ export const languageVietnamese = {
     "studioModuleListDeleted": (name: string) => `Đã xóa "${name}".`,
     "studioModuleListCreatePrompt": "Tên của mô-đun mới",
     "studioModuleListNameNeeded": "Hãy đặt tên cho mô-đun để tạo.",
+    "moduleRisumNoIcon": (name: string) => `Tệp RisuM không thể chứa biểu tượng của "${name}". Để giữ biểu tượng, hãy xuất dưới dạng CharX. Xuất mà không có biểu tượng?`,
     "studioModuleListConvertLowLevel": (name: string) => `"${name}" đang bật Truy cập cấp thấp và nhân vật mới cũng sẽ bật. Nhân vật có thể dùng trực tiếp các mô hình AI và bộ nhớ của bạn. Tạo nhân vật?`,
     "studioPluginRetired": (version: string) => `Đã ngừng hỗ trợ (${version})`,
     "studioKindBasic": "Thông tin cơ bản",

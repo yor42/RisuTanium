@@ -2672,6 +2672,7 @@ export const languageSpanish = {
     "studioModuleListDeleted": (name: string) => `Se quitó "${name}".`,
     "studioModuleListCreatePrompt": "Nombre del nuevo módulo",
     "studioModuleListNameNeeded": "Ponle un nombre al módulo para crearlo.",
+    "moduleRisumNoIcon": (name: string) => `Los archivos RisuM no pueden incluir el icono de "${name}". Para conservarlo, expórtalo como CharX. ¿Exportar sin el icono?`,
     "studioModuleListConvertLowLevel": (name: string) => `"${name}" tiene Acceso de Bajo Nivel activado y el nuevo personaje también lo tendrá. Puede usar modelos de IA y tu almacenamiento directamente. ¿Crear el personaje?`,
     "studioPluginRetired": (version: string) => `Retirado (${version})`,
     "studioKindBasic": "Información básica",

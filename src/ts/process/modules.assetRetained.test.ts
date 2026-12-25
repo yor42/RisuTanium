@@ -362,3 +362,15 @@ describe('a replace keeps what the installed module holds and never takes the fi
         expect(h.calls).toEqual([])
     })
 })
+
+describe('a .risum never carries the icon', () => {
+    test('the main block has no icon key, and the live module keeps its icon', async () => {
+        const live = moduleOf({ icon: 'assets/icon.png' })
+
+        const block = await mainBlockOf(await risumBytesOf(live))
+
+        expect(block.module.name).toBe('Retained Module')
+        expect(Object.hasOwn(block.module, 'icon')).toBe(false)
+        expect(live.icon).toBe('assets/icon.png')
+    })
+})

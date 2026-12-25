@@ -190,9 +190,13 @@ export function dropDeviceAssetState<T extends object>(module:T):T{
     return module
 }
 
-/** The module as the main block describes it: a copy whose asset keys are blanked, because the records carry the bytes. */
+/**
+ * The module as the main block describes it: a copy whose asset keys are blanked, because the records carry the bytes,
+ * and without the icon, whose key names a file of this device and whose bytes no record carries.
+ */
 function snapshotModuleForRisum(module:RisuModule):RisuModule{
     const copy = dropDeviceAssetState(safeStructuredClone(module))
+    delete copy.icon
     copy.assets = (copy.assets ?? []).map((asset) => {
         return [asset[0], '', asset[2]] as [string,string,string]
     })

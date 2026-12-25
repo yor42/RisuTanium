@@ -14,17 +14,19 @@
     import TriggerList from "src/lib/SideBars/Scripts/TriggerList.svelte";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import Help from "src/lib/Others/Help.svelte";
+    import ModuleIcon from "src/lib/Setting/Pages/Module/ModuleIcon.svelte";
+    import { shownModuleIcon } from "src/ts/process/moduleIcon";
     import StudioToggleLink from "src/lib/Studio/StudioToggleLink.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import { getFileSrc, saveAssetFromBlob, downloadFile, pickedAssetLimitBytes } from "src/ts/globalApi.svelte";
     import { reportRefusedAssets, splitByAssetLimit, warnRefusedAssets } from "src/ts/storage/pickedAssetLimit";
     import { alertNormal, alertError } from "src/ts/alert";
     import { exportRegex, importRegex } from "src/ts/process/scripts";
-    import { selectMultipleFile, selectMultipleFileObjects } from "src/ts/util";
+    import { selectMultipleFile, selectMultipleFileObjects, selectSingleFileObject } from "src/ts/util";
     
     import { DBState } from 'src/ts/stores.svelte';
     import { AssetList, toAssetList, toPlainAssetArray, type AssetTuple } from "src/ts/storage/assetList";
-    import { untrack } from "svelte";
+    import { onDestroy, untrack } from "svelte";
     import { isModuleStub } from "src/ts/storage/moduleStub";
   import { v4 } from "uuid";
 
@@ -111,6 +113,47 @@
         const next = currentAssetTuples()
         next.splice(index, 1)
         commitAssets(next)
+    }
+
+    const iconText = language.utility.manager.images
+    const shownIcon = $derived(shownModuleIcon(currentModule))
+    let pickingIcon = $state(false)
+    let destroyed = false
+    onDestroy(() => {
+        destroyed = true
+    })
+
+    // The replaced picture is not deleted here: another owner may use the same file, and the asset cleanup removes it
+    // once nothing names it.
+    async function pickIcon(){
+        const target = currentModule
+        pickingIcon = true
+        try {
+            const picked = await selectSingleFileObject(['png', 'webp', 'gif', 'jpg', 'jpeg'])
+            if(!picked){
+                return
+            }
+            const limit = await pickedAssetLimitBytes()
+            if(picked.size > limit){
+                reportRefusedAssets([picked], limit)
+                return
+            }
+            const busy = beginBusy('imageAdd')
+            try {
+                const saved = await saveAssetFromBlob(picked)
+                // An editor that closed gave its module back, and the list may hold a stub in its place by now.
+                if(destroyed || currentModule !== target){
+                    return
+                }
+                currentModule.icon = saved
+            } finally {
+                busy.end()
+            }
+        } catch (error) {
+            alertError(`${error}`)
+        } finally {
+            pickingIcon = false
+        }
     }
 
     function addLorebook(){
@@ -263,6 +306,16 @@
     <TextInput labelId="{uid}-name" bind:value={currentModule.name} className="mt-1"/>
     <span id="{uid}-description" class="mt-4">{language.description}</span>
     <TextInput labelId="{uid}-description" bind:value={currentModule.description} className="mt-1" size="sm"/>
+    <span id="{uid}-icon" class="mt-4">{language.icon}</span>
+    <div role="group" aria-labelledby="{uid}-icon" class="mt-1 flex flex-wrap items-center gap-2">
+        {#if shownIcon}
+            <ModuleIcon icon={shownIcon} size={48} />
+        {/if}
+        <button type="button" data-part="module-icon-pick" class="min-h-11 rounded-md border border-darkborderc px-3 enabled:hover:bg-selected enabled:cursor-pointer disabled:text-textcolor2" disabled={pickingIcon} onclick={pickIcon}>{shownIcon ? iconText.changeIcon : iconText.chooseIcon}</button>
+        {#if shownIcon}
+            <button type="button" data-part="module-icon-remove" class="min-h-11 rounded-md px-3 text-textcolor2 enabled:hover:text-textcolor enabled:cursor-pointer" disabled={pickingIcon} onclick={() => { currentModule.icon = '' }}>{iconText.removeIcon}</button>
+        {/if}
+    </div>
     <span class="mt-4"><span id="{uid}-namespace">{language.namespace}</span> <Help key="namespace" /></span>
     <TextInput labelId="{uid}-namespace" bind:value={currentModule.namespace} className="mt-1" size="sm"/>
     <div class="flex items-center mt-4">
