@@ -554,6 +554,21 @@ describe('U: what the view shows', () => {
         expect(get(sideBarStore)).toBe(false)
     })
 
+    test.each([
+        ['a sidebar over the view', { narrow: true, open: true }, true],
+        ['no sidebar', { narrow: true, open: false }, false],
+        ['a docked sidebar', { narrow: false, open: true }, false],
+    ])('Back with %s', async (_name, sidebar, viewStays) => {
+        await show('classic', [person('A', { chats: [chat('A-1')] })])
+        DynamicGUI.set(sidebar.narrow)
+        sideBarStore.set(sidebar.open)
+
+        dispatchBack()
+        await settle()
+
+        expect(plainChatTarget() !== null).toBe(viewStays)
+    })
+
     test('raw text as written, newest last, no element from it, the names in the header', async () => {
         const raw = '{{user}} <script>alert(1)</script>\n  **kept**'
         await show('classic', [person('A', { chats: [chat('A-1', ['first', raw])] })])

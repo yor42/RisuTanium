@@ -146,8 +146,10 @@
         heading?.focus({ preventScroll: true })
     })
 
+    // This handler is newer than the sidebar's own, so it declines while the sidebar covers the view: Back closes the
+    // sidebar first. A docked sidebar on a wide screen covers nothing.
     $effect(() => registerBackHandler(backCloseHandler({
-        isOpen: () => plainChatTarget() !== null && get(selectedCharID) < 0,
+        isOpen: () => plainChatTarget() !== null && get(selectedCharID) < 0 && !(get(DynamicGUI) && get(sideBarStore)),
         snapshot: () => plainChatTarget() !== null,
         close: closePlainChat,
     })))
