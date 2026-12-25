@@ -159,7 +159,10 @@ describe('the automatic reading module in a context without a window', () => {
     it('loads through the barrel and prepares a reply to its typed result without a lazy module', async () => {
         expect(typeof window).toBe('undefined')
         const autoRead = await import('../autoRead')
+        const earlyRead = await import('../earlyRead')
         const entry = await import('../voiceUiEntry')
+        expect(entry.startEarlyReader).toBe(earlyRead.startEarlyReader)
+        expect(entry.prepareEarlyReading).toBe(autoRead.prepareEarlyReading)
         expect(autoRead.prepareAutoReading).toBeTypeOf('function')
         expect(entry.prepareAutoReading).toBe(autoRead.prepareAutoReading)
 

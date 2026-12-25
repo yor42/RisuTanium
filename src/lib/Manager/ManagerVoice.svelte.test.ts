@@ -314,7 +314,7 @@ describe('T-M4: the controls follow what the voice supports', () => {
         await setBinding(id, { selection: 'profile', profileId: 'V', mode: 'streaming' })
         const before = voiceWrites()
         const root = await openDetail(id)
-        expect((byId(root, 'manager-voice-mode') as HTMLSelectElement).value).toBe('kept')
+        expect((byId(root, 'manager-voice-mode') as HTMLSelectElement).value).toBe('streaming')
         expect(voiceWrites()).toBe(before)
     })
 })
@@ -343,6 +343,32 @@ describe('T18: After reply is offered under Read replies only', () => {
         await setBinding(id, { selection: 'profile', profileId: 'V', mode: 'after-reply' })
         const root = await openDetail(id)
         expect((byId(root, 'manager-voice-mode') as HTMLSelectElement).value).toBe('after-reply')
+    })
+})
+
+describe('the As the reply is written option of Read replies', () => {
+    test('it is the fourth option, is written as streaming, shows its help while chosen and is not offered for Quick Chat', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        const mode = byId(root, 'manager-voice-mode') as HTMLSelectElement
+        const quick = byId(root, 'manager-voice-quickchat') as HTMLSelectElement
+        expect(Array.from(mode.options).map((option) => option.value)).toEqual(['off', 'manual', 'after-reply', 'streaming'])
+        expect(Array.from(mode.options)[3].textContent).toBe(t.levelStreaming)
+        expect(Array.from(quick.options).map((option) => option.value)).not.toContain('streaming')
+        expect(root.textContent).not.toContain(t.levelStreamingHelp)
+        expect(mode.getAttribute('aria-describedby')).toBeNull()
+
+        await setValue(mode, 'streaming')
+        await vi.waitFor(() => expect(fileJson().bindings[id].mode).toBe('streaming'))
+        expect(mode.value).toBe('streaming')
+        const help = document.getElementById(mode.getAttribute('aria-describedby') ?? '')
+        expect(help?.textContent).toBe(t.levelStreamingHelp)
+
+        await setValue(mode, 'after-reply')
+        await vi.waitFor(() => expect(fileJson().bindings[id].mode).toBe('after-reply'))
+        expect(root.textContent).not.toContain(t.levelStreamingHelp)
     })
 })
 

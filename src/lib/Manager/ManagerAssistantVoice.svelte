@@ -189,7 +189,7 @@
 
     async function setLevel(field: 'mode' | 'quickChat', event: Event & { currentTarget: HTMLSelectElement }): Promise<void> {
         const level = event.currentTarget.value
-        if (field === 'mode' && level === 'after-reply') {
+        if (field === 'mode' && (level === 'after-reply' || level === 'streaming')) {
             await writeBinding({ mode: level })
             return
         }
@@ -393,14 +393,15 @@
         {/if}
 
         <label class="mt-2 text-textcolor2" for="{uid}-mode" data-part="manager-field-label">{text.readReplies}</label>
-        <select id="{uid}-mode" class={fieldClass} value={view.readReplies} disabled={writing} onchange={(event) => setLevel('mode', event)} data-testid="manager-voice-mode" data-part="manager-field">
+        <select id="{uid}-mode" class={fieldClass} value={view.readReplies} disabled={writing} onchange={(event) => setLevel('mode', event)} aria-describedby={view.readReplies === 'streaming' ? `${uid}-mode-help` : undefined} data-testid="manager-voice-mode" data-part="manager-field">
             <option value="off">{text.levelOff}</option>
             <option value="manual">{text.levelManual}</option>
             <option value="after-reply">{text.levelAfterReply}</option>
-            {#if view.readReplies === 'kept'}
-                <option value="kept" disabled>{text.levelKept}</option>
-            {/if}
+            <option value="streaming">{text.levelStreaming}</option>
         </select>
+        {#if view.readReplies === 'streaming'}
+            <p id="{uid}-mode-help" class="text-sm text-textcolor2">{text.levelStreamingHelp}</p>
+        {/if}
 
         <label class="mt-2 text-textcolor2" for="{uid}-quick" data-part="manager-field-label">{text.quickChat}</label>
         <select id="{uid}-quick" class={fieldClass} value={view.quickChat} disabled={writing} onchange={(event) => setLevel('quickChat', event)} aria-describedby="{uid}-quick-help" data-testid="manager-voice-quickchat" data-part="manager-field">
