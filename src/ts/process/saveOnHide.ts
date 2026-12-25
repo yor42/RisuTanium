@@ -27,6 +27,9 @@ import { noteReplyEnd } from '../storage/saveRequestProbe'
 import { MEASURE } from './memory/measureFlag'
 import { flushPersistedDrafts } from '../draftContentOrphanGate'
 import { flushSync } from 'svelte'
+import { runLeaveFlushes } from './leaveFlush'
+
+export { registerLeaveFlush } from './leaveFlush'
 
 export interface SaveOnHideDeps {
     /** Where `visibilitychange` is heard and `visibilityState` is read. */
@@ -50,32 +53,6 @@ export interface SaveOnHideDeps {
 }
 
 export type FlushDeps = Pick<SaveOnHideDeps, 'kinds' | 'streams' | 'unsaved' | 'mark' | 'saveNow' | 'sweepNet' | 'leaveFlush' | 'draftFlush' | 'settle'>
-
-const leaveFlushes = new Set<() => void>()
-
-/**
- * Adds a function that the page's leave rule runs on every hide, `pagehide` and Back flush. It must mark
- * nothing and never dirty the page, with one exception: a flush that moves an unsaved edit held outside the
- * database into it (the vault's pending keys) requests the save itself, because the change effects run after
- * the flush returns. A page with no unsaved edit is still never dirtied by a hide. Returns the remover.
- */
-export function registerLeaveFlush(fn: () => void): () => void {
-    leaveFlushes.add(fn)
-    return () => {
-        leaveFlushes.delete(fn)
-    }
-}
-
-// Each registered function runs in its own try/catch, so one that throws never stops the next.
-function runLeaveFlushes(): void {
-    for (const fn of [...leaveFlushes]) {
-        try {
-            fn()
-        } catch (error) {
-            console.error(error)
-        }
-    }
-}
 
 /**
  * The one rule for leaving the page, by hide or by Back: first ask the idle net for a sweep, whatever else

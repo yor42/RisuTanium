@@ -11,6 +11,9 @@
  * The library case drives the real `openHomeLibrary`: `homeView` is rune state, so the watcher hears it
  * through a microtask flush, which runs before the later task that completes the unit read.
  *
+ * The last group reads what the recorder keeps with the real sources: the events that count as use, the leave rule
+ * through `startSaveOnHide`, and the archive placeholder the archiver leaves in a chat.
+ *
  * Fixtures are built like the real producer: the stub comes from `buildColdStub(full, key, [])` and the unit
  * value is `{ character: coldUnitCharacter(full) }`.
  */
@@ -47,10 +50,44 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     const selection = $state({ selId: -1 })
-    const selectedCharID = writable(-1)
-    selectedCharID.subscribe((value) => {
-        selection.selId = value
-    })
+    // The selection store can drop its subscribers, so a recorder armed by an earlier test cannot answer a later
+    // test's selection; its `set` keeps the reactive mirror (`selIdState`) current.
+    const subscribers = new Set<(next: number) => void>()
+    const permanent = new Set<(next: number) => void>()
+    let sealed = false
+    let selected = -1
+    const selectedCharID = {
+        subscribe(run: (next: number) => void): () => void {
+            subscribers.add(run)
+            run(selected)
+            return () => { subscribers.delete(run) }
+        },
+        set(next: number): void {
+            selected = next
+            selection.selId = next
+            for (const run of [...subscribers]) {
+                run(next)
+            }
+        },
+        update(change: (current: number) => number): void {
+            selectedCharID.set(change(selected))
+        },
+        /** The first call keeps the subscribers the app's own modules added at load; later calls drop the rest. */
+        dropSubscribers(): void {
+            if (!sealed) {
+                sealed = true
+                for (const run of subscribers) {
+                    permanent.add(run)
+                }
+                return
+            }
+            for (const run of [...subscribers]) {
+                if (!permanent.has(run)) {
+                    subscribers.delete(run)
+                }
+            }
+        },
+    }
     return {
         DBState: state,
         selIdState: selection,
@@ -88,6 +125,9 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
     },
     afterNextSaveCommit: vi.fn(),
     isSaveClean: () => false,
+    hasUnsavedSaveMarks: () => false,
+    requestNetSweep: vi.fn(),
+    requestSaveNow: vi.fn(),
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
 vi.mock(import('src/ts/alert'), () => ({
@@ -191,6 +231,8 @@ import { utilityOpen } from 'src/lib/Utility/utilityGate'
 import { homeView, openHomeLibrary, showHomeLanding } from 'src/lib/UI/Home/homeView.svelte'
 import { LAST_CHARACTER_KEY, writeLastChaId } from './lastCharacterMemory'
 import { startLastCharacterRestore } from './lastCharacterRestore'
+import { coldStorageHeader } from './process/coldstorageData'
+import { flushPageBeforeLeaving, startSaveOnHide } from './process/saveOnHide'
 
 //#region fixtures
 
@@ -258,6 +300,24 @@ async function landAlpha(): Promise<void> {
     await drain()
 }
 
+const remembered = (): string | null => localStorage.getItem(LAST_CHARACTER_KEY)
+
+/** The element the message list of an open chat has; without one no chat counts as opened. */
+function showMessageList(): HTMLElement {
+    const list = document.createElement('div')
+    list.setAttribute('data-part', 'chat-messages')
+    document.body.appendChild(list)
+    return list
+}
+
+/** Long enough for two of the recorder's checks. */
+const checks = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1150))
+
+function setVisibility(state: DocumentVisibilityState): void {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    document.dispatchEvent(new Event('visibilitychange'))
+}
+
 function resetSurfaces(): void {
     settingsOpen.set(false)
     studioOpen.set(false)
@@ -274,6 +334,7 @@ function resetSurfaces(): void {
 }
 
 beforeEach(() => {
+    ;(selectedCharID as unknown as { dropSubscribers(): void }).dropSubscribers()
     readSpy.mockReset()
     vi.mocked(alertError).mockClear()
     resetRetainedForTest()
@@ -286,6 +347,8 @@ beforeEach(() => {
 
 afterEach(() => {
     resetSurfaces()
+    document.body.replaceChildren()
+    delete (document as { visibilityState?: unknown }).visibilityState
     resetRetainedForTest()
     resetChatOnScreenForTests()
     localStorage.clear()
@@ -307,7 +370,12 @@ describe('the restore of an archived last character, through the real changeChar
         expect(slot(1).coldstorage).toBeUndefined()
         expect(slot(1).lastInteraction).toBe(LONG_AGO)
         expect(alertError).not.toHaveBeenCalled()
-        expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBe('{"chaId":"alpha"}')
+        expect(remembered()).toBeNull()
+
+        showMessageList()
+        document.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+
+        expect(remembered()).toBe('{"chaId":"alpha"}')
     })
 
     test('I1: a warm last character is selected before the first render, with nothing pending', async () => {
@@ -397,5 +465,74 @@ describe('the restore of an archived last character, through the real changeChar
         expect(readSpy).not.toHaveBeenCalled()
         expect(get(selectedCharID)).toBe(-1)
         expect(await end).toBe('skipped')
+    })
+})
+
+describe('the memory of a chat the restore opened, with the real sources', () => {
+    const uses: Array<[string, () => void]> = [
+        ['a press', () => { document.dispatchEvent(new Event('pointerdown', { bubbles: true })) }],
+        ['a key', () => { document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'a' })) }],
+        ['a wheel', () => { document.dispatchEvent(new Event('wheel', { bubbles: true })) }],
+        ['the page turning hidden', () => { setVisibility('hidden') }],
+        ['a pagehide', () => { window.dispatchEvent(new Event('pagehide')) }],
+        ['the flush the desktop quit runs', () => { flushPageBeforeLeaving() }],
+    ]
+
+    test('R T12: a warm restore leaves no id behind until the chat is used', async () => {
+        writeLastChaId('zero')
+        const end = startLastCharacterRestore()
+
+        expect(get(selectedCharID)).toBe(0)
+        expect(remembered()).toBeNull()
+        await end
+    })
+
+    test.each(uses)('R T13: %s remembers the opened chat', async (_name, use) => {
+        const stop = startSaveOnHide()
+        try {
+            writeLastChaId('zero')
+            showMessageList()
+            await startLastCharacterRestore()
+            await checks()
+            expect(remembered()).toBeNull()
+
+            setVisibility('visible')
+            expect(remembered()).toBeNull()
+            use()
+
+            expect(remembered()).toBe('{"chaId":"zero"}')
+        } finally {
+            stop()
+        }
+    })
+
+    test('R T21: the tail of the tap and a scroll are no use of the opened chat', async () => {
+        writeLastChaId('zero')
+        const list = showMessageList()
+        document.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+        await startLastCharacterRestore()
+
+        for (const type of ['pointerup', 'click', 'keyup', 'scroll']) {
+            document.dispatchEvent(new Event(type, { bubbles: true }))
+        }
+        list.dispatchEvent(new Event('scroll'))
+        await checks()
+
+        expect(remembered()).toBeNull()
+    })
+
+    test('R T23: an archived chat still being read is not remembered until its messages show', async () => {
+        const chat = slot(0).chats[0]
+        chat.message = [{ role: 'char', data: `${coldStorageHeader}unit-chat`, time: 1 }]
+        showMessageList()
+        await startLastCharacterRestore(undefined, { launchClaimed: true })
+
+        selectedCharID.set(0)
+        await checks()
+        expect(remembered()).toBeNull()
+
+        chat.message = [{ role: 'user', data: 'Hi', time: 1 }]
+        await checks()
+        expect(remembered()).toBe('{"chaId":"zero"}')
     })
 })

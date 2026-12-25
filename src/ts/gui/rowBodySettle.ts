@@ -1,7 +1,8 @@
 /**
- * Which mounted rows of the legacy chat list are still waiting for their first rendered markup. A row's
- * ChatBody reports once through `noteRowBodyRendered`; a removed row is dropped through `forgetRows`. Nothing here
- * touches the document, so ChatBody can import it without adopting any sheet.
+ * What chat message bodies are still waiting for, in two separate kinds. Rows of the legacy chat list wait for
+ * their first rendered markup: a row's ChatBody reports once through `noteRowBodyRendered`, and a removed row is
+ * dropped through `forgetRows`. Every ChatBody also holds an open run wait while its latest run has no result
+ * (`takeRunWait`). Nothing here touches the document, so ChatBody can import it without adopting any sheet.
  */
 
 interface RowWait {
@@ -80,4 +81,20 @@ export function forgetRows(rows: Iterable<Element>): void {
     for (const row of rows) {
         drop(row)
     }
+}
+
+const openRuns = new Set<symbol>()
+
+/** Counts one body's latest run as unfinished until the returned function runs; calling it again does nothing. */
+export function takeRunWait(): () => void {
+    const run = Symbol()
+    openRuns.add(run)
+    return () => {
+        openRuns.delete(run)
+    }
+}
+
+/** True while any body's latest run has no result. */
+export function anyRunWaiting(): boolean {
+    return openRuns.size > 0
 }
