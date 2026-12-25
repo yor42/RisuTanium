@@ -55,6 +55,7 @@ import { ANSWER_GUARD_MS, resetAlertPromptsForTests } from 'src/ts/alertPrompts'
 import { dispatchBack, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { alertStore } from 'src/ts/stores.svelte'
 import type { ConflictRecord } from 'src/ts/storage/store2/fastForward'
+import type { ConversationSubject } from 'src/ts/storage/store2/fastForward/records'
 import type { ParkCheck, PeerLiveState, PeerOffer, PeerParkPrompt } from 'src/ts/storage/store2/saveLoop'
 import type { Staging } from 'src/ts/storage/store2/owner'
 import { formatTime } from 'src/ts/storage/store2/ui/bootText'
@@ -1218,6 +1219,44 @@ describe('resolve: the dialog of the records both tabs changed (J6)', () => {
         alertStore.set({ type: 'none', msg: '' })
         await answerWith(JSON.stringify({ a: 'mine' }))
         expect(await asked).toEqual({ a: 'mine' })
+    })
+
+    async function shownRows(records: ConflictRecord[]) {
+        const { ui } = newUi()
+        const asked = ui.resolve?.({ conflicts: records })
+        await vi.waitFor(() => expect(shown().type).toBe('peerConflicts'))
+        const rows = shown().peerConflicts ?? []
+        await answerWith('{}')
+        await asked
+        return rows
+    }
+
+    const saved = (title: string, subject: ConversationSubject | null): ConflictRecord =>
+        record({ id: 'conversation:a', keepBoth: 'copy', label: { kind: 'conversation', title, subject } })
+
+    test('C-U1 a conversation row has its own keep-both note while a chat row keeps the chat note', async () => {
+        const rows = await shownRows([saved('Trip', null), record({ id: 'char:a:chat:b', label: { kind: 'chat', character: 'Ann', chat: 'One' }, keepBoth: 'copy' })])
+        expect(rows.map(row => row.note)).toEqual([text().peerKeepBothConversation, text().peerKeepBothCopy])
+    })
+
+    test('C-U1 an empty title reads as untitled and names lose control and format characters', async () => {
+        const rows = await shownRows([saved('', null), saved('\u202Ea\nb $&', { kind: 'character', name: 'An\u202En{title}' })])
+        expect(rows.map(row => row.label)).toEqual([
+            `Conversation: ${language.utility.history.untitled}`,
+            'Side chat with Ann{title}: a b $&',
+        ])
+    })
+
+    test.each([
+        ['an ordinary conversation', null, () => 'Conversation: Iris history (Copy)'],
+        ['a character', { kind: 'character', name: 'Alice' }, () => 'Side chat with Alice: Iris history (Copy)'],
+        ['a group', { kind: 'group', name: 'Duo' }, () => 'Side chat with Duo: Iris history (Copy)'],
+        ['a blank name', { kind: 'character', name: '  ' }, () => `Side chat with ${language.utility.sideChatUnnamed}: Iris history (Copy)`],
+        ['a removed character', { kind: 'character', name: null }, () => `Side chat with ${language.utility.sideChatRemovedCharacter}: Iris history (Copy)`],
+        ['a removed group', { kind: 'group', name: null }, () => `Side chat with ${language.utility.sideChatRemovedGroup}: Iris history (Copy)`],
+    ] as const)('C-U2 the row of %s names it with the stored title', async (_name, subject, expected) => {
+        const rows = await shownRows([saved('Iris history (Copy)', subject)])
+        expect(rows.map(row => row.label)).toEqual([expected()])
     })
 
     test('names are shown as one clean line: control and format characters go, and "$&" stays literal', async () => {

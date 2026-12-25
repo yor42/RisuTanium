@@ -61,6 +61,14 @@ import { CONVERSATION_ID, ITEM_ID, SLOT, SLOT_AT, setup, streamOf, type Harness,
 import { outboxAppend, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
 import { addHttp, armOf, originOf, resetWire, streamable, urlOf, wire } from './runServicesRig'
 import { labelledTurn, promptTurnsAfter, shownTurnOf } from '../../utilityConversation.svelte'
+import { DBState } from '../../../../stores.svelte'
+import { forgetUnusableNodeCaps, setNodeCapsLimit, setNodeCapsSourceForTests } from '../../../../storage/nodeStorage'
+import { createFolderBackend } from '../../../mcp/folder/folderBackend'
+import { setNodeFolderRequestLimit, setNodeFolderSourceForTests } from '../../../mcp/folder/folderBackendNode'
+import { makeArm, scheduleArmHash } from '../scheduleArmHash'
+import { scheduleRunModel } from '../scheduleRunTarget'
+import { createSchedule } from '../scheduleStore'
+import { unattendedLoopFor } from '../unattendedRun'
 
 let h: Harness
 
@@ -971,5 +979,122 @@ describe('T32 the report on a saved reply stays out of the next prompt', () => {
         const prompt = promptTurnsAfter([stored].map(shownTurnOf).map(labelledTurn), ['a'], null)
         expect(prompt).toEqual([{ role: 'assistant', content: 'pong' }])
         expect(JSON.stringify(prompt)).not.toContain('Marker-server-name')
+    })
+})
+
+describe('#2940: a folder that never answers ends its own run only', () => {
+    const ASSISTANT = 'aaaaaaaa-1111-4111-8111-11111111111a'
+    const SECOND = 'r2'
+    const LIMIT = 40
+    const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200 })
+    /** The folder routes that never answer; every other one does. */
+    let silent: Set<string>
+    let caps: () => Promise<Response>
+
+    beforeEach(() => {
+        silent = new Set()
+        caps = async () => json({ workspace: 1 })
+        Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+        setNodeCapsSourceForTests({ fetch: () => caps(), authHeader: async () => 't' })
+        setNodeCapsLimit(LIMIT)
+        setNodeFolderRequestLimit(LIMIT)
+        setNodeFolderSourceForTests({
+            authHeader: async () => 't',
+            fetch: async (url) => {
+                const route = url.split('/').at(-1) as string
+                return silent.has(route) ? await new Promise<Response>(() => { }) : json(route === 'bound' ? { on: [ASSISTANT] } : { ok: true })
+            },
+        })
+    })
+
+    afterEach(() => {
+        Reflect.deleteProperty(globalThis, '__NODE__')
+        setNodeCapsSourceForTests()
+        setNodeCapsLimit(null)
+        setNodeFolderSourceForTests()
+        setNodeFolderRequestLimit(null)
+    })
+
+    /** Two due file items of one assistant's conversation, over the production loop as the runner page starts it. */
+    async function twoItems(): Promise<{ r: Rig, offered: string[][] }> {
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: true }, conversationExtra: { assistantId: ASSISTANT } }, {
+            loopFor: async (run) => {
+                forgetUnusableNodeCaps()
+                return await unattendedLoopFor(run)
+            },
+        })
+        const db = DBState.db
+        db.utilityAssistants = [{ v: 1, id: ASSISTANT, presetId: 'p1', name: 'Iris' }] as unknown as typeof db.utilityAssistants
+        const [first] = db.utilitySchedules as unknown as Array<Record<string, unknown>>
+        const made = createSchedule({ ...JSON.parse(JSON.stringify(first)) as typeof first, id: SECOND } as unknown as Parameters<typeof createSchedule>[0])
+        expect(made.ok).toBe(true)
+        const model = scheduleRunModel(db, db.taskPresets[0])
+        const arms: Record<string, unknown> = {}
+        for (const item of db.utilitySchedules as unknown as Array<Record<string, unknown>>) {
+            arms[item.id as string] = makeArm(await scheduleArmHash(item, model) as string, SLOT_AT - 3_600_000, { tools: true, files: true })
+        }
+        h.put({ v: 1, runs: { on: true }, arms })
+        const offered: string[][] = []
+        r.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest) => {
+            if (rest.previewBody === true) {
+                return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            }
+            offered.push((rest.tools as Array<{ name: string }>).map((tool) => tool.name))
+            return { type: 'success', result: 'done' }
+        })
+        return { r, offered }
+    }
+    const ended = (id: string): unknown => (h.file().ledger as Record<string, unknown> | undefined)?.[id]
+    const withFolder = (names: string[]): boolean => names.includes('folder_read')
+
+    test('control: with an answering folder both runs are offered its tools', async () => {
+        const { r, offered } = await twoItems()
+        await r.runner.trigger()
+        expect(offered.map(withFolder)).toEqual([true, true])
+        expect(ended(ITEM_ID)).toMatchObject({ state: 'done' })
+        expect(ended(SECOND)).toMatchObject({ state: 'done' })
+    })
+
+    test.each(['bound', 'check'])('a silent %s route as the run starts: the run goes on without the folder, and the other schedule runs', async (route) => {
+        const { r, offered } = await twoItems()
+        silent.add(route)
+        await r.runner.trigger()
+        expect(offered.map(withFolder)).toEqual([false, false])
+        expect(ended(ITEM_ID)).toMatchObject({ state: 'done' })
+        expect(ended(SECOND)).toMatchObject({ state: 'done' })
+    })
+
+    test('a folder that falls silent within a run: a Stop ends that run with its reason, and the other schedule runs', async () => {
+        const { r } = await twoItems()
+        const answer = r.request.getMockImplementation() as (...args: unknown[]) => Promise<unknown>
+        let calls = 0
+        const reads: unknown[] = []
+        r.request.mockImplementation(async (...args: unknown[]) => {
+            if ((args[1] as ToolRunRequest).previewBody !== true && calls++ === 0) {
+                silent.add('list')
+                const read = createFolderBackend().list(`node-workspace:${ASSISTANT}`, '', 10)
+                abortScheduledRuns('cancelled')
+                reads.push(await read)
+            }
+            return await answer(...args)
+        })
+        await r.runner.trigger()
+        expect(reads).toEqual([{ ok: false, code: 'io' }])
+        expect(ended(ITEM_ID)).toMatchObject({ state: 'failed', reason: 'stopped' })
+        expect(ended(SECOND)).toMatchObject({ state: 'done' })
+    })
+
+    test('one capabilities read that fails or never answers takes the folder tools from its own run only', async () => {
+        for (const bad of [async (): Promise<Response> => { throw new TypeError('down') }, () => new Promise<Response>(() => { })]) {
+            const { r, offered } = await twoItems()
+            setNodeCapsLimit(LIMIT)
+            let calls = 0
+            caps = () => (calls++ === 0 ? bad() : Promise.resolve(json({ workspace: 1 })))
+            await r.runner.trigger()
+            expect(offered.map(withFolder)).toEqual([false, true])
+            expect(calls).toBe(2)
+            r.runner.stop()
+            abortAllUtilityRuns()
+        }
     })
 })

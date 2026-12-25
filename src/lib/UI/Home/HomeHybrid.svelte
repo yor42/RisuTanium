@@ -5,6 +5,7 @@
     import { DBState } from 'src/ts/stores.svelte'
     import { assistantLabel, liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
     import { canStartHybrid } from 'src/ts/process/utility/assistants/hybridPersona'
+    import { conversationTitle } from 'src/ts/process/utility/conversations/conversationTitle'
     import MainMenu from '../MainMenu.svelte'
     import { formatWhen } from '../../Utility/formatWhen'
     import { openHybridConversation, openPersonaPresetEditor, openUtilityHistory, startHybridConversation } from '../../Utility/hybridEntry'
@@ -32,7 +33,7 @@
     const presets = $derived(DBState.db.taskPresets ?? [])
     const workspaceIds = $derived(new Set(workspaces.map((workspace) => workspace.id)))
     const assistantIds = $derived(new Set(liveAssistants().flatMap((assistant) => assistant.id === null ? [] : [assistant.id])))
-    const rows = $derived(recentHybridRows(saved, workspaceIds, assistantIds))
+    const rows = $derived(recentHybridRows(saved, workspaceIds, assistantIds, conversationTitle))
     const showAll = $derived(hasReadableConversation(saved))
     const workspaceList = $derived(workspaceChips(workspaces))
     const personaList = $derived(personaChips(presets))
@@ -85,7 +86,7 @@
 {/snippet}
 
 {#snippet homeStage()}
-    <HomeRunCard {saved} mode="hybrid" />
+    <HomeRunCard {saved} mode="hybrid" titleOf={conversationTitle} />
     <section data-part="home-tasks-panel" aria-labelledby={recentHeadingId}>
         <h2 id={recentHeadingId} data-part="home-heading" class={headingClass}>{language.homeHybridRecentHeading}</h2>
         {#if rows.length > 0}

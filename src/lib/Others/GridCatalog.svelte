@@ -60,7 +60,7 @@
     import { actingPicks, canEdit, chooseRowForms, dragPlan, gestureRef, groupPlan, menuPlan, moveIntoFolder, moveToFolderPlan, resolvePicked, samePick, stalePickedKeys, type DragPlan, type Picked, type RowMeasure } from "./charListEdit";
     import { runFolderMenu, type FolderMenuTarget } from "../SideBars/folderMenu";
     import { appendGap, buildDropModel, gapOf, resolveGridTarget, zoneCandidateAt as gridZoneCandidateAt, type GridDropModel, type GridResolved, type GridSlot } from "./gridDrop";
-    import { directionOfKey, gridKeyMove, tileKeyOfRef } from "./gridKeyboard";
+    import { directionOfKey, gridFocusTarget, gridKeyMove, tileKeyOfRef } from "./gridKeyboard";
     import type { MoveDirection, PositionInfo } from "../SideBars/railKeyboard";
     import { tileKeyAt, type GridGeometry } from "./gridTarget";
     import { registerBackHandler } from "../../ts/backHandlers";
@@ -1616,6 +1616,34 @@
         void moveFocusedTile(tileKey, dir)
     }
 
+    // The plain arrow keys, Home, End, PageUp and PageDown on a tile (or a control inside it) move focus to another
+    // tile, in every sort, in a search and in edit mode alike; the grid is one Tab stop (`CharacterWindow`). A handled
+    // key is kept from the browser, which would scroll, and from the app's hotkeys, at an end of the grid too. While
+    // an alert covers the page, a gesture is in progress or a drop waits for its answer, focus stays where it is.
+    function onFocusKeyDown(event: KeyboardEvent) {
+        if (event.altKey || event.ctrlKey || event.shiftKey || event.metaKey || event.isComposing) {
+            return
+        }
+        const target = event.target
+        const holder = target instanceof Element ? target.closest('[data-charlist-key]') : null
+        const from = holder?.getAttribute('data-charlist-key') ?? null
+        const geometry = geometryNow()
+        if (from === null || !geometry || !gridScroller || keyEventBlocked(event) || machine.isPressed || dropInFlight) {
+            return
+        }
+        const rowHeight = geometry.layout.heights[rowIndexOf(from)]
+        const pageRows = rowHeight > 0 ? Math.max(1, Math.floor(gridScroller.clientHeight / rowHeight)) : 1
+        const to = gridFocusTarget(geometry.rows, from, event.key, pageRows)
+        if (to === null) {
+            return
+        }
+        event.preventDefault()
+        event.stopPropagation()
+        if (to !== from) {
+            gridWindow?.focusCard(to)
+        }
+    }
+
     //#endregion
 
     // The long press that enters edit mode and the lift of a tile in edit mode give the same short tick.
@@ -1802,7 +1830,9 @@
         }
         node.addEventListener('contextmenu', onContextMenu)
         node.addEventListener('keydown', onTileKeyDown)
+        node.addEventListener('keydown', onFocusKeyDown)
         return () => {
+            node.removeEventListener('keydown', onFocusKeyDown)
             node.removeEventListener('keydown', onTileKeyDown)
             node.removeEventListener('contextmenu', onContextMenu)
             node.removeEventListener('pointerdown', onPressCapture, true)
@@ -1962,13 +1992,16 @@
     <span class="mt-1 w-full text-center text-xs leading-4 text-textcolor2 line-clamp-2 break-words pointer-events-none" data-charlist-tile-name aria-hidden="true">{name}</span>
 {/snippet}
 
-{#snippet gridCard(cardKey: string, position: number, visible: () => boolean)}
+<!-- Every control of a tile takes the tile's tabindex, so one Tab stop holds for the whole grid: Tab goes through the controls of the current tile and then leaves the grid. -->
+{#snippet gridCard(cardKey: string, position: number, visible: () => boolean, tabStop: boolean)}
     {@const entry = entryByKey.get(cardKey)}
+    {@const tabindex = tabStop ? undefined : -1}
     {#if entry?.kind === 'folder'}
         <!-- The tile is a native button; its picture is decorative and the folder's name is the button's. In edit mode a tap selects it and the corner chevron opens or closes the folder. -->
         <div class="relative flex text-textcolor {homeVariant ? 'flex-col items-center w-[4.5rem]' : 'items-center'}" class:opacity-40={dimmedKeys.has(entry.key)}>
             <button
                 class="relative overflow-hidden shrink-0 flex justify-center items-center rounded-md {homeVariant ? 'h-[4.5rem] w-[4.5rem] min-h-[4.5rem]' : 'h-14 w-14 min-h-14'} shadow-lg border border-selected cursor-pointer hover:border-textcolor2 transition-colors duration-150 {folderTileClass(entry.color)}"
+                {tabindex}
                 aria-expanded={entry.open}
                 aria-pressed={editing ? picks.has(entry.key) : undefined}
                 aria-label={entry.name || language.sidebarUi.defaultFolderName}
@@ -2001,6 +2034,7 @@
                 {@render pickMark(picks.has(entry.key))}
                 <button
                     class="absolute top-0 right-0 z-10 flex items-center justify-center h-7 w-7 rounded-md bg-darkbutton/90 border border-darkborderc text-textcolor hover:bg-selected cursor-pointer"
+                    {tabindex}
                     aria-expanded={entry.open}
                     aria-label={language.othersUi.editFolderToggle}
                     onclick={() => { void toggleFolder(entry.id) }}
@@ -2048,6 +2082,7 @@
                     fallbackStyle={char.image ? '' : index === $selectedCharID ? 'background:var(--color-selected)' : ''}
                     label={char.name || language.settingsPage.unnamed}
                     busy={openingIndex === index}
+                    {tabindex}
                     onclick={() => {
                         if (editing) {
                             togglePick(entry)
@@ -2072,7 +2107,7 @@
                 {/if}
                 {@render dropMark(entry.key)}
                 {#if replyState.writing}
-                    <ReplyStopButton label={language.chatStopReplyFor(char.name || language.settingsPage.unnamed)} onstop={() => stopRepliesOf(char.chaId)} class="absolute top-0 start-0 bg-darkbg/80" />
+                    <ReplyStopButton {tabindex} label={language.chatStopReplyFor(char.name || language.settingsPage.unnamed)} onstop={() => stopRepliesOf(char.chaId)} class="absolute top-0 start-0 bg-darkbg/80" />
                 {/if}
                 {#if replyState.mark === 'reply'}
                     <span data-part="reply-new-dot" role="img" aria-label={language.chatNewReplyDot} class="absolute top-0 end-0 size-3 rounded-full bg-selected border border-textcolor2 pointer-events-none"></span>
@@ -2216,11 +2251,11 @@
         {#if selected === 0}
 
             <div class="relative flex-1 min-h-0 flex flex-col">
-                <!-- Vertical panning stays with the browser; the callout and text selection are off so a long press is the Grid's. The bottom padding lets the last row scroll clear of the floating button. -->
+                <!-- Vertical panning stays with the browser; the callout and text selection are off so a long press is the Grid's. The bottom padding lets the last row scroll clear of the floating button, and the scroll padding stops a focused tile above it. -->
                 {#if libraryEmpty || libraryNoMatch}
                     {@render libraryEmptyState()}
                 {:else}
-                    <CharacterWindow bind:this={gridWindow} attach={attachGrid} class="flex-1 min-h-0 pb-16 select-none [touch-action:pan-y] [-webkit-touch-callout:none]" layout="grid" rows={gridRowsFor} metrics={gridMetrics} fallbackHeight={gridMetrics.fallbackRowPx} resetToken={JSON.stringify([sort, found.query])} rowClass="flex justify-center supports-[justify-content:safe_center]:[justify-content:safe_center] gap-2 pb-2" card={gridCard} />
+                    <CharacterWindow bind:this={gridWindow} attach={attachGrid} class="flex-1 min-h-0 pb-16 scroll-pb-16 select-none [touch-action:pan-y] [-webkit-touch-callout:none]" layout="grid" rows={gridRowsFor} metrics={gridMetrics} fallbackHeight={gridMetrics.fallbackRowPx} resetToken={JSON.stringify([sort, found.query])} rowClass="flex justify-center supports-[justify-content:safe_center]:[justify-content:safe_center] gap-2 pb-2" card={gridCard} />
                 {/if}
                 <button
                     class="absolute bottom-3 right-6 z-10 flex items-center gap-1 px-4 py-2 rounded-full shadow-lg bg-darkbutton hover:bg-selected border border-darkborderc text-textcolor cursor-pointer"

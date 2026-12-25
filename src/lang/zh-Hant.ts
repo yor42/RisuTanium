@@ -5108,6 +5108,7 @@ export const languageChineseTraditional = {
         "servicesLetThrough": "這些呼叫已獲准送出。其結果和傳送的資料量不明。",
         "servicesNotListed": (count: number) => `另有 ${count} 個執行未在此列出。`,
         "runChangedFiles": (count: number) => `排程執行在變更 ${count} 個檔案後停止`,
+        "runChangedFilesAtLeast": (count: number) => `排程執行在變更至少 ${count} 個檔案後停止`,
         "runMayHaveChanged": "排程執行已停止，可能已變更檔案",
         "runUndoGoneSub": (name: string) => name === '' ? "復原已無法使用。" : `${name}：復原已無法使用。`,
         "runsChangedNotice": (count: number) => `${count} 個排程執行變更了檔案`,
@@ -6591,6 +6592,7 @@ export const languageChineseTraditional = {
         "sideChatGeneralTitle": "一般側邊聊天",
         "sideChatRemovedCharacter": "已刪除的角色",
         "irisHistoryTitle": "Iris 歷史記錄",
+        "irisHistoryNamed": (name: string) => `Iris 歷史記錄：${name}`,
         "irisHistoryRemovedCharacter": "已刪除角色的 Iris 歷史記錄",
         "irisHistoryWaiting": (count: number) => count === 1
             ? "有 1 個 Iris 對話超出歷史記錄上限，未加入歷史記錄。提高上限或刪除已儲存的對話後，下次啟動時即可加入。"
@@ -7561,6 +7563,9 @@ export const languageChineseTraditional = {
             "folderHiddenChanges": (count: number) => `其他資料夾中的 ${count} 項變更未顯示。`,
             "folderUndo": "復原",
             "folderUndoThisReply": "復原此回覆",
+            "folderUndoOlderGone": "此回覆中較早的變更已不再保留，因此無法復原。部分檔案可能無法回到回覆之前的狀態。",
+            "folderUndoOlderGoneRun": "此次執行中較早的變更已不再保留，因此無法復原。部分檔案可能無法回到執行之前的狀態。",
+            "folderUndoRest": "復原其餘變更",
             "folderUndoThisReplyIn": "在 {name} 中復原此回覆",
             "folderUndoOf": "{name} 的復原",
             "folderChangeDelete": "刪除 {path}",
@@ -8462,6 +8467,7 @@ export const languageChineseTraditional = {
         "peerSameForAll": "全部使用相同選擇",
         "peerKeepBothCopy": "另一個分頁的版本保留在此處，此分頁的版本將作為聊天副本保留。",
         "peerKeepBothRestorePoint": "此分頁的版本保留，另一個分頁的版本將作為還原點保留。還原到該還原點會復原其後儲存的所有內容。",
+        "peerKeepBothConversation": "另一個分頁的版本保留在此處，此分頁的版本將作為對話副本保留。",
         "peerRecordSetting": "設定：{name}",
         "peerRecordPresets": "預設集",
         "peerRecordPersonas": "人設",
@@ -8476,6 +8482,8 @@ export const languageChineseTraditional = {
         "peerRecordDeletedHere": "{character} 已在此分頁中被刪除，但另一個分頁變更過它。選擇「保留對方的」會將其還原。",
         "peerRecordChatDeletedThere": "{character}：聊天 {chat} 已在另一個分頁中被刪除，但您在此處變更過它。選擇「保留我的」會將其還原。",
         "peerRecordChatDeletedHere": "{character}：聊天 {chat} 已在此分頁中被刪除，但另一個分頁變更過它。選擇「保留對方的」會將其還原。",
+        "peerRecordConversation": "對話：{title}",
+        "peerRecordSideChat": "與{character}的側邊聊天：{title}",
         "moduleEditedTitle": "模組「{name}」在此分頁中被變更，且無法儲存。角色和聊天仍會繼續儲存，但在重新載入之前，對模組的變更不會被儲存，並且如果關閉應用程式，這些變更將遺失。重新載入將捨棄這些變更以及此分頁中其他尚未儲存的內容；也可以繼續工作。",
         "moduleEditedKeep": "繼續工作（重新載入之前不會儲存模組變更）",
         "moduleNotSaved": "無法儲存模組「{name}」。角色和聊天仍會繼續儲存，但在刪除或取代「{name}」之前，對模組的變更不會被儲存，並且如果關閉或重新載入應用程式，這些變更將遺失。"

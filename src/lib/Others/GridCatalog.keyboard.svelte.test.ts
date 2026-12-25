@@ -4,7 +4,9 @@
  * `GridCatalog.svelte`, Grid tab: Alt+Left and Alt+Right on a focused tile in edit mode move that one
  * tile one place, through the rail's `keyboardMove`, and write the saved order the way a drop does (the
  * assignment of `characterOrder` followed by `checkCharOrder`, here a spy). The result is announced with
- * the rail's words and focus stays on the moved tile.
+ * the rail's words and focus stays on the moved tile. The plain arrow keys, Home, End, PageUp and
+ * PageDown move focus between tiles instead, in and out of edit mode, and write nothing; the grid is
+ * one Tab stop.
  *
  * Labels: R = the intended behaviour, which fails by assertion on the code without the keyboard handler
  * (nothing moves there, and a handled key is not kept from the browser); R through a control = the same,
@@ -343,6 +345,7 @@ interface Rig {
 
 interface RigOptions {
     edit?: boolean
+    variant?: 'app' | 'home'
     view?: number
     content?: number
 }
@@ -359,7 +362,7 @@ const endGridSpy = vi.fn()
 async function withGrid(options: RigOptions, body: (rig: Rig) => Promise<void>): Promise<void> {
     const target = document.createElement('div')
     document.body.appendChild(target)
-    const app = mount(GridCatalog, { target, props: { endGrid: endGridSpy } }) as Record<string, unknown>
+    const app = mount(GridCatalog, { target, props: { endGrid: endGridSpy, variant: options.variant ?? 'app' } }) as Record<string, unknown>
     let unmounted = false
     const unmountNow = async (): Promise<void> => {
         if (!unmounted) {
@@ -760,8 +763,6 @@ describe('Grid keyboard: folders and members', () => {
 
 describe('Grid keyboard: what is left alone', () => {
     const others: Array<[string, string, KeyboardEventInit]> = [
-        ['a plain ArrowRight', 'ArrowRight', { altKey: false }],
-        ['a plain ArrowLeft', 'ArrowLeft', { altKey: false }],
         ['Alt+Shift+ArrowRight', 'ArrowRight', { shiftKey: true }],
         ['Alt+Ctrl+ArrowRight', 'ArrowRight', { ctrlKey: true }],
         ['Alt+Meta+ArrowLeft', 'ArrowLeft', { metaKey: true }],
@@ -861,11 +862,11 @@ describe('Grid keyboard: what is left alone', () => {
             try {
                 const tile = tileButton(rig.target, 'Char B')
                 tile.focus()
-                altArrow(tile, 'ArrowRight', { altKey: false })
+                altArrow(tile, 'ArrowUp')
                 altArrow(tile, 'ArrowRight')
                 altArrow(rig.scroller, 'ArrowRight')
                 await settle()
-                expect(seen).toEqual(['ArrowRight', 'Alt+ArrowRight'])
+                expect(seen).toEqual(['Alt+ArrowUp', 'Alt+ArrowRight'])
             } finally {
                 window.removeEventListener('keydown', onKey)
             }
@@ -930,6 +931,179 @@ describe('Grid keyboard: held back', () => {
             await moveTile(rig.target, 'Char A', 'ArrowRight')
             expect(shape()).toEqual(['F1[B,C]', 'A', 'F2[D,E]'])
             expect(checkCharOrderSpy).toHaveBeenCalledTimes(1)
+        })
+    })
+})
+
+describe('Grid keyboard: plain keys move focus', () => {
+    /** Presses `key` without a modifier on whatever holds focus. */
+    async function press(key: string, init: KeyboardEventInit = {}): Promise<KeyboardEvent> {
+        const event = altArrow(document.activeElement!, key, { altKey: false, ...init })
+        await settle()
+        return event
+    }
+    /** Presses each key in turn from the tile `from` and names the tile focused after each. */
+    async function walk(root: ParentNode, from: string, keys: string[]): Promise<string[]> {
+        tileButton(root, from).focus()
+        const seen: string[] = []
+        for (const key of keys) {
+            expect((await press(key)).defaultPrevented).toBe(true)
+            seen.push(focusedLabel())
+        }
+        return seen
+    }
+    /** The names of the grid's controls that Tab reaches. */
+    const tabStops = (rig: Rig): string[] =>
+        Array.from(rig.scroller.querySelectorAll('button')).filter((button) => button.tabIndex >= 0).map((button) => button.getAttribute('aria-label') ?? '')
+
+    test.each([false, true])('(R) K-6 arrows go in reading order and between rows, and write nothing (edit mode: %s)', async (edit) => {
+        flat()
+        await withGrid({ edit }, async (rig) => {
+            const before = DBState.db.characterOrder
+            expect(await walk(rig.target, 'Char C', ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End']))
+                .toEqual(['Char D', 'Char E', 'Char D', 'Char H', 'Char D', 'Char A', 'Char H'])
+            expect(DBState.db.characterOrder).toBe(before)
+            expect(checkCharOrderSpy).not.toHaveBeenCalled()
+            expect(changeCharSpy).not.toHaveBeenCalled()
+            expect(picked(rig.target)).toBe(0)
+        })
+    })
+
+    test('(R) K-6 at the ends focus stays and the key is still kept from the browser', async () => {
+        flat()
+        await withGrid({ edit: false }, async (rig) => {
+            expect(await walk(rig.target, 'Char A', ['ArrowLeft', 'ArrowUp'])).toEqual(['Char A', 'Char A'])
+            expect(await walk(rig.target, 'Char H', ['ArrowRight', 'ArrowDown'])).toEqual(['Char H', 'Char H'])
+        })
+    })
+
+    test.each([false, true])('(R) K-6 focus goes through closed and open folders (edit mode: %s)', async (edit) => {
+        world(['A', 'B', 'C', 'D'], ['A', makeFolder('f1', 'F1', ['B', 'C']), 'D'])
+        await withGrid({ edit }, async (rig) => {
+            expect(await walk(rig.target, 'Char A', ['ArrowRight', 'ArrowRight'])).toEqual(['F1', 'Char D'])
+            if (edit) {
+                await openAllFolders(rig.target)
+            } else {
+                await tap(rig.target, 'F1')
+            }
+            // A / F1 B C / D
+            expect(await walk(rig.target, 'Char A', ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowUp']))
+                .toEqual(['F1', 'Char B', 'Char C', 'Char D', 'Char B'])
+        })
+    })
+
+    test('(R) K-6 the Home library has the same keys over its own columns', async () => {
+        flat()
+        await withGrid({ edit: false, variant: 'home' }, async (rig) => {
+            // Three columns: A B C / D E F / G H
+            expect(await walk(rig.target, 'Char B', ['ArrowDown', 'ArrowRight', 'ArrowRight', 'ArrowUp'])).toEqual(['Char E', 'Char F', 'Char G', 'Char D'])
+            expect(tabStops(rig)).toEqual(['Char D'])
+        })
+    })
+
+    test('(R) K-6 the keys work in a search result', async () => {
+        flat()
+        await withGrid({ edit: false }, async (rig) => {
+            await search(rig.target, 'Char')
+            expect(await walk(rig.target, 'Char A', ['ArrowRight', 'ArrowDown'])).toEqual(['Char B', 'Char F'])
+        })
+    })
+
+    test('(R) K-6 PageDown goes as many rows as fit in the view', async () => {
+        tall()
+        await withGrid({ edit: false, view: 192, content: 384 }, async (rig) => {
+            expect(await walk(rig.target, 'Char N02', ['PageDown', 'PageUp'])).toEqual(['Char N14', 'Char N02'])
+        })
+    })
+
+    test('(R) K-6 a held key goes on moving', async () => {
+        flat()
+        await withGrid({ edit: false }, async (rig) => {
+            tileButton(rig.target, 'Char A').focus()
+            await press('ArrowRight')
+            await press('ArrowRight', { repeat: true })
+            expect(focusedLabel()).toBe('Char C')
+        })
+    })
+
+    test('(R) K-6 the arrow after an Alt+arrow move starts from the moved tile', async () => {
+        flat()
+        await withGrid({}, async (rig) => {
+            await moveTile(rig.target, 'Char B', 'ArrowRight')
+            expect(shape()).toEqual(['A', 'C', 'B', 'D', 'E', 'F', 'G', 'H'])
+            await press('ArrowRight')
+            expect(focusedLabel()).toBe('Char D')
+            expect(shape()).toEqual(['A', 'C', 'B', 'D', 'E', 'F', 'G', 'H'])
+        })
+    })
+
+    test('(R) K-7 the grid is one Tab stop: the current tile and its own controls', async () => {
+        world(['A', 'B', 'C', 'D'], ['A', makeFolder('f1', 'F1', ['B', 'C']), 'D'])
+        await withGrid({}, async (rig) => {
+            expect(tabStops(rig)).toEqual(['Char A'])
+            await walk(rig.target, 'Char A', ['ArrowRight'])
+            expect(tabStops(rig)).toEqual(['F1', language.othersUi.editFolderToggle])
+            // An arrow on the folder's own button starts from its tile.
+            chevrons(rig.target)[0].focus()
+            await press('ArrowRight')
+            expect(focusedLabel()).toBe('Char D')
+            expect(tabStops(rig)).toEqual(['Char D'])
+        })
+    })
+
+    test('(F) K-8 a key in the search field is the field\'s', async () => {
+        flat()
+        await withGrid({ edit: false }, async (rig) => {
+            const field = rig.target.querySelector<HTMLInputElement>('input[type="text"]')!
+            field.focus()
+            for (const key of ['ArrowRight', 'ArrowDown', 'Home', 'End']) {
+                expect((await press(key)).defaultPrevented).toBe(false)
+                expect(document.activeElement).toBe(field)
+            }
+        })
+    })
+
+    test('(R through a control) K-8 while a dialog covers the page focus stays', async () => {
+        flat()
+        await withGrid({ edit: false }, async (rig) => {
+            const tile = tileButton(rig.target, 'Char B')
+            tile.focus()
+            const event = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })
+            recordKeyEventBlocked(event, true)
+            tile.dispatchEvent(event)
+            await settle()
+            expect(event.defaultPrevented).toBe(false)
+            expect(focusedLabel()).toBe('Char B')
+            await press('ArrowRight')
+            expect(focusedLabel()).toBe('Char C')
+        })
+    })
+
+    test('(R through a control) K-8 while a pointer gesture is down focus stays', async () => {
+        flat()
+        await withGrid({}, async (rig) => {
+            tileButton(rig.target, 'Char B').focus()
+            firePointer('pointerdown', rig.scroller, centre(0, 1), 'touch')
+            await settle()
+            await press('ArrowRight')
+            expect(focusedLabel()).toBe('Char B')
+            firePointer('pointerup', window, centre(0, 1), 'touch')
+            await settle()
+            await press('ArrowRight')
+            expect(focusedLabel()).toBe('Char C')
+        })
+    })
+
+    test('(R through a control) K-8 a modifier or text composition leaves the key alone', async () => {
+        flat()
+        await withGrid({ edit: false }, async (rig) => {
+            tileButton(rig.target, 'Char B').focus()
+            for (const init of [{ ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }]) {
+                expect((await press('ArrowRight', init)).defaultPrevented).toBe(false)
+                expect(focusedLabel()).toBe('Char B')
+            }
+            await press('ArrowRight')
+            expect(focusedLabel()).toBe('Char C')
         })
     })
 })

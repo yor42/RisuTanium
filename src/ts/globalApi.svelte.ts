@@ -2015,12 +2015,12 @@ async function fetchWithTauri(url: string, arg: GlobalFetchArgs): Promise<Global
 }
 
 /**
- * Fork-specific: the User-Agent tauri-plugin-http 2.8.0 adds when a request names none. The native
+ * Fork-specific: the User-Agent tauri-plugin-http 2.10.0 adds when a request names none. The native
  * event route sends the same value so that moving a request between the two routes is invisible to
  * providers. It must be re-checked whenever the plugin is updated. That providers do not validate
  * it is an assumption, not something verified.
  */
-const pluginDefaultUserAgent = 'tauri-plugin-http/2.8.0';
+const pluginDefaultUserAgent = 'tauri-plugin-http/2.10.0';
 
 /**
  * Fork-specific: performs a non-streamed JSON request over the native event route of `fetchNative`, so the reply

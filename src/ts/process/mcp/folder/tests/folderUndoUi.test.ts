@@ -159,3 +159,32 @@ describe('the line of an undo run that gave no handle', () => {
         }
     })
 })
+
+describe('the older-changes notice on a result (#2888)', () => {
+    const notice = 'NOTICE'
+    const result = (over: Record<string, unknown>) => ({ restored: 1, total: 2, stop: null, skipped: [], noCopy: [], ...over }) as never
+
+    test('(NR) U1 the notice is the last line of every kind of finished result, in the warn tone', () => {
+        for (const over of [
+            {},
+            { restored: 0 },
+            { stop: { kind: 'changed', rel: 'a.md' } },
+            { stop: { kind: 'failed', reason: 'in-use', rel: 'a.md' } },
+            { skipped: [{ rel: 'b.md', reason: 'too-large' }] },
+            { noCopy: ['c.md'] },
+        ]) {
+            const lines = undoResultLines(result(over), notice)
+            expect(flat(lines[lines.length - 1].parts)).toBe(notice)
+            expect(lines[lines.length - 1].tone).toBe('warn')
+            expect(lines.filter((line) => flat(line.parts) === notice)).toHaveLength(1)
+        }
+        expect(executeLines(result({}), notice).map((line) => flat(line.parts))).toContain(notice)
+        expect(grantExecuteLines(result({}), notice).map((line) => flat(line.parts))).toContain(notice)
+    })
+
+    test('(NR) U1 a refusal and a result without an acceptance carry no notice', () => {
+        expect(executeLines({ refused: 'expired' }, notice)).toEqual(executeLines({ refused: 'expired' }))
+        expect(grantExecuteLines({ refused: 'expired' }, notice)).toEqual(grantExecuteLines({ refused: 'expired' }))
+        expect(undoResultLines(result({}))).toHaveLength(1)
+    })
+})

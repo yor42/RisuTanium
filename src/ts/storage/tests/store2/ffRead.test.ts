@@ -287,3 +287,76 @@ describe('readPeerTree over saved conversations', () => {
         expect(await readPeerTree(damaged, second.manifestKey, old)).toMatchObject({ status: 'park', reason: 'structure' })
     })
 })
+
+describe('readPeerTree over workspaces', () => {
+    const fileOf = (id: string, text: string): Obj => ({ id, path: `${id}.md`, text, size: new TextEncoder().encode(text).length, mtime: 5 })
+
+    /** A booted tree with two workspaces, then a peer commit that changes one file of the first. */
+    async function workspaceWorld() {
+        const world = await ffWorld()
+        await world.page.commitEdit((db) => {
+            (db as unknown as Obj).utilityWorkspaces = [
+                { id: 'w1', name: 'First', createdAt: 1, files: [fileOf('f1', 'one'), fileOf('f2', 'two')] },
+                { id: 'w2', name: 'Second', createdAt: 2, files: [fileOf('f3', 'three')] },
+            ]
+        })
+        const { old } = await bootTree(world)
+        const edited = await world.page.commitEdit((db) => {
+            (db as unknown as { utilityWorkspaces: { files: Obj[] }[] }).utilityWorkspaces[0].files[1] = fileOf('f2', 'peer edit')
+        })
+        const key = edited.current?.key ?? ''
+        const peer = await readTreeBytes(world.memory, key)
+        if (peer.status !== 'ok') {
+            throw new Error(`The peer tree read ${peer.status}.`)
+        }
+        const units = previousOfTree(peer.tree).units
+        const keyOf = (identity: string): string => units.get(identity)?.key ?? ''
+        return { world, old, key, keyOf }
+    }
+
+    /** The store with `change` applied to the bytes of the unit under `target`. */
+    function altered(world: Awaited<ReturnType<typeof ffWorld>>, target: string, change: (bytes: Uint8Array) => Uint8Array | null): Store2Backend {
+        return {
+            ...world.memory,
+            readUnits: async (keys) => {
+                const found = await world.memory.readUnits(keys)
+                const bytes = found.get(target)
+                if (bytes !== undefined && bytes !== null) {
+                    found.set(target, change(new Uint8Array(bytes)))
+                }
+                return found
+            },
+            readCommit: () => world.memory.readCommit(),
+        }
+    }
+
+    test('W-R2 the changed record and the changed file are fetched and no unchanged one', async () => {
+        const { world, old, key, keyOf } = await workspaceWorld()
+        const requested: string[] = []
+        const spy: Store2Backend = { ...world.memory, readUnits: async (keys) => { requested.push(...keys); return world.memory.readUnits(keys) }, readCommit: () => world.memory.readCommit() }
+        const read = await readPeerTree(spy, key, old)
+        expect(read.status).toBe('ok')
+        expect(requested).toContain(keyOf('ws:w1'))
+        expect(requested).toContain(keyOf('wsf:w1:f2'))
+        for (const identity of ['ws:w2', 'wsf:w1:f1', 'wsf:w2:f3']) {
+            expect(requested, identity).not.toContain(keyOf(identity))
+        }
+        if (read.status === 'ok') {
+            expect(read.tree.source.get(keyOf('ws:w1'))).toBeDefined()
+            expect(read.tree.source.get(keyOf('wsf:w1:f2'))).toBeDefined()
+        }
+    })
+
+    test('W-R2 a changed file that is missing or damaged, and a record a newer build wrote, each park', async () => {
+        const { world, old, key, keyOf } = await workspaceWorld()
+        expect(await readPeerTree(altered(world, keyOf('wsf:w1:f2'), () => null), key, old)).toMatchObject({ status: 'park', reason: 'structure' })
+        const damaged = altered(world, keyOf('wsf:w1:f2'), (bytes) => { bytes[bytes.length - 1] ^= 0xff; return bytes })
+        expect(await readPeerTree(damaged, key, old)).toMatchObject({ status: 'park', reason: 'structure' })
+        const newer = altered(world, keyOf('ws:w1'), (bytes) => {
+            bytes[4] = 9
+            new DataView(bytes.buffer, bytes.byteOffset + 12, 4).setUint32(0, crc32(bytes.subarray(0, 12)), true)
+            return bytes
+        })
+        expect(await readPeerTree(newer, key, old)).toMatchObject({ status: 'park', reason: 'too-new' })
+    })
+})

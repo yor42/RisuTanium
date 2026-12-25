@@ -10,6 +10,7 @@
 # -SignOnly (needs -Kind release, takes no -Serial) aligns, signs with the test key and verifies, then writes <OutDir>\signed.apk and
 # result.json. It starts no adb, checks no package against the device allowlist and installs nothing, so a measurement package built
 # by build-apk.ps1 -MeasurePackage is signed without any agent touching a device. The -TestKeystore location refusal still applies.
+# The JDK 21 comes from -JdkHome, JAVA_HOME or a search of the usual install folders (Resolve-Jdk21 in lib.ps1).
 param(
     [Parameter(Mandatory)][string]$OutDir,
     [Parameter(Mandatory)][ValidateSet('debug', 'release')][string]$Kind,
@@ -22,7 +23,8 @@ param(
     [switch]$AllowClear,
     [switch]$SignOnly,
     [ValidateRange(1, 1800)][int]$MaxSeconds = 600,
-    [string]$RepoRoot
+    [string]$RepoRoot,
+    [string]$JdkHome
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -41,7 +43,6 @@ $testKeyPass = 'risu-test-key'
 $testKeyAlias = 'risu-test'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $resultPath = Join-Path $OutDir 'result.json'
-$jdk = 'C:\Users\yor42\.gradle\jdks\azul_systems__inc_-21-amd64-windows.2'
 $deadline = (Get-Date).AddSeconds($MaxSeconds)
 $ksDir = Join-Path $OutDir ('ks-' + [guid]::NewGuid().ToString('N'))
 $r = New-Result -CheckId ('sign-install-' + $Kind) -BuildKind $Kind -CapSec $MaxSeconds -Repo $RepoRoot -Serial $Serial
@@ -87,6 +88,9 @@ try {
     if (-not (Test-Path -LiteralPath $Apk)) { Finish 'fail' ('apk not found: ' + $Apk) }
     $bt = Get-ChildItem (Join-Path $env:ANDROID_HOME 'build-tools') -Directory | Sort-Object { [version]($_.Name -replace '[^\d.].*$', '') } | Select-Object -Last 1
     if (-not $bt) { Finish 'fail' 'no Android build-tools found' }
+    $found = Resolve-Jdk21 -Path $JdkHome
+    if (-not $found.Path) { Finish 'fail' $found.Reason }
+    $jdk = $found.Path
     $env:JAVA_HOME = $jdk
     $apksigner = Join-Path $bt.FullName 'apksigner.bat'
 

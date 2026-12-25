@@ -94,9 +94,11 @@
         // The library thumbnail path of the character, from its meta entry. Only a path in the stored asset form is
         // asked for; anything else counts as absent. The library views pass it, the rail, chat header and strips do not.
         thumb?: string;
+        // The button form's tabindex; unset leaves it a normal Tab stop.
+        tabindex?: number;
     }
 
-    let { src, fallbackStyle = "", onclick, label, class: className = "", children, visible, busy = false, large = false, thumb }: Props = $props();
+    let { src, fallbackStyle = "", onclick, label, class: className = "", children, visible, busy = false, large = false, thumb, tabindex }: Props = $props();
 
     const thumbPath = $derived(thumb !== undefined && CHAR_META_ASSET_PATH.test(thumb) ? thumb : "");
 
@@ -181,7 +183,7 @@
     </span>
 {/snippet}
 {#if onclick && label}
-    <button class="{base} cursor-pointer hover:bg-[#10b981] transition-colors duration-150 {className}" class:relative={busy} aria-label={label} aria-busy={busy ? "true" : undefined} style={style || null} {onclick}>
+    <button {tabindex} class="{base} cursor-pointer hover:bg-[#10b981] transition-colors duration-150 {className}" class:relative={busy} aria-label={label} aria-busy={busy ? "true" : undefined} style={style || null} {onclick}>
         {@render children?.()}
         {#if busy}
             {@render openingMark()}

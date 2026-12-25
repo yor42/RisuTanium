@@ -5068,6 +5068,7 @@ export const languageGerman = {
         "servicesLetThrough": "Diese Aufrufe durften gesendet werden. Ihre Ergebnisse und die gesendete Datenmenge sind nicht bekannt.",
         "servicesNotListed": (count: number) => count === 1 ? '1 weitere Ausführung ist hier nicht aufgeführt.' : `${count} weitere Ausführungen sind hier nicht aufgeführt.`,
         "runChangedFiles": (count: number) => count === 1 ? "Eine geplante Ausführung wurde nach der Änderung von 1 Datei angehalten" : `Eine geplante Ausführung wurde nach der Änderung von ${count} Dateien angehalten`,
+        "runChangedFilesAtLeast": (count: number) => count === 1 ? "Eine geplante Ausführung wurde nach der Änderung von mindestens 1 Datei angehalten" : `Eine geplante Ausführung wurde nach der Änderung von mindestens ${count} Dateien angehalten`,
         "runMayHaveChanged": "Eine geplante Ausführung wurde angehalten und hat möglicherweise Dateien geändert",
         "runUndoGoneSub": (name: string) => name === '' ? "Rückgängig ist nicht mehr verfügbar." : `${name}: Rückgängig ist nicht mehr verfügbar.`,
         "runsChangedNotice": (count: number) => count === 1 ? "Eine geplante Ausführung hat Dateien geändert" : `${count} geplante Ausführungen haben Dateien geändert`,
@@ -6576,6 +6577,7 @@ export const languageGerman = {
         "sideChatGeneralTitle": "Allgemeiner Nebenchat",
         "sideChatRemovedCharacter": "Entfernte Figur",
         "irisHistoryTitle": "Iris-Verlauf",
+        irisHistoryNamed: (name: string) => `Iris-Verlauf: ${name}`,
         "irisHistoryRemovedCharacter": "Iris-Verlauf einer entfernten Figur",
         "irisHistoryWaiting": (count: number) => count === 1
             ? "Eine Iris-Unterhaltung passt nicht in Ihre Verlaufslimits und wurde nicht zum Verlauf hinzugefügt. Erhöhen Sie die Limits oder löschen Sie gespeicherte Unterhaltungen, um sie beim nächsten Start hinzuzufügen."
@@ -7550,6 +7552,9 @@ export const languageGerman = {
             "folderHiddenChanges": (count: number) => count === 1 ? "1 Änderung in einem anderen Ordner wird nicht angezeigt." : `${count} Änderungen in einem anderen Ordner werden nicht angezeigt.`,
             "folderUndo": "Rückgängig",
             "folderUndoThisReply": "Diese Antwort rückgängig machen",
+            "folderUndoOlderGone": "Ältere Änderungen dieser Antwort werden nicht mehr aufbewahrt und können daher nicht rückgängig gemacht werden. Einige Dateien kehren möglicherweise nicht in den Zustand vor der Antwort zurück.",
+            "folderUndoOlderGoneRun": "Ältere Änderungen dieser Ausführung werden nicht mehr aufbewahrt und können daher nicht rückgängig gemacht werden. Einige Dateien kehren möglicherweise nicht in den Zustand vor der Ausführung zurück.",
+            "folderUndoRest": "Rest rückgängig machen",
             "folderUndoThisReplyIn": "Diese Antwort in {name} rückgängig machen",
             "folderUndoOf": "Rückgängig: {name}",
             "folderChangeDelete": "{path} löschen",
@@ -8451,6 +8456,7 @@ export const languageGerman = {
         "peerSameForAll": "Gleiche Auswahl für alle",
         "peerKeepBothCopy": "Die Version des anderen Tabs bleibt hier, und die Version dieses Tabs wird als Kopie des Chats behalten.",
         "peerKeepBothRestorePoint": "Die Version dieses Tabs bleibt bestehen, und die Version des anderen Tabs wird als Wiederherstellungspunkt behalten. Das Wiederherstellen dieses Punkts setzt alles zurück, was danach gespeichert wurde.",
+        "peerKeepBothConversation": "Die Version des anderen Tabs bleibt hier, und die Version dieses Tabs wird als Kopie der Unterhaltung behalten.",
         "peerRecordSetting": "Einstellung: {name}",
         "peerRecordPresets": "Presets",
         "peerRecordPersonas": "Personas",
@@ -8465,6 +8471,8 @@ export const languageGerman = {
         "peerRecordDeletedHere": "{character} wurde in diesem Tab gelöscht, aber der andere Tab hat es geändert. „Deren behalten“ stellt es wieder her.",
         "peerRecordChatDeletedThere": "{character}: Chat {chat} wurde im anderen Tab gelöscht, aber Sie haben ihn hier geändert. „Meine behalten“ stellt ihn wieder her.",
         "peerRecordChatDeletedHere": "{character}: Chat {chat} wurde in diesem Tab gelöscht, aber der andere Tab hat ihn geändert. „Deren behalten“ stellt ihn wieder her.",
+        "peerRecordConversation": "Unterhaltung: {title}",
+        "peerRecordSideChat": "Nebenchat mit {character}: {title}",
         "moduleEditedTitle": "Das Modul \"{name}\" wurde in diesem Tab so geändert, dass es nicht gespeichert werden kann. Charaktere und Chats werden weiterhin gespeichert, Änderungen an Modulen jedoch nicht, bis neu geladen wird, und sie gehen verloren, wenn die App geschlossen wird. Neu laden verwirft sie zusammen mit allem anderen, was in diesem Tab noch nicht gespeichert ist; alternativ kann weitergearbeitet werden.",
         "moduleEditedKeep": "Weiterarbeiten (Änderungen an Modulen werden nicht gespeichert, bis neu geladen wird)",
         "moduleNotSaved": "Das Modul \"{name}\" kann nicht gespeichert werden. Charaktere und Chats werden weiterhin gespeichert, Änderungen an Modulen jedoch nicht, bis \"{name}\" gelöscht oder ersetzt wird, und sie gehen verloren, wenn die App geschlossen oder neu geladen wird."

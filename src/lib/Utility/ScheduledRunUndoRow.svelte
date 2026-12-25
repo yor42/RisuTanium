@@ -9,9 +9,11 @@
     // The Undo control of one scheduled run in one assistant's folder, shared by the scheduled reply's turn and the held-runs
     // dialog: Undo while the folder change log holds the run's copies, a line that Undo is gone while a log still records the run's
     // changes, and nothing otherwise (MC-15720). The caller decides whether the run exists on this page.
-    let { assistantId, run, undoLabel = language.utility.workspaces.folderUndoThisReply, goneText = language.scheduledRuns.replyUndoGone, oncontrol }: {
+    let { assistantId, run, subject = 'reply', undoLabel = language.utility.workspaces.folderUndoThisReply, goneText = language.scheduledRuns.replyUndoGone, oncontrol }: {
         assistantId: string
         run: string
+        /** The word the older-changes notice uses for this Undo (MC-16313). */
+        subject?: 'reply' | 'run'
         undoLabel?: string
         goneText?: string
         /** Called with each answer the control read for this run, never for its initial hidden state. */
@@ -50,7 +52,7 @@
         if (ws === null || folderUndoBlocked(ws) || folderUndoBusy()) {
             return
         }
-        void controller.start(ws, { kind: 'reply', run }, `reply:${run}`)
+        void controller.start(ws, { kind: 'reply', run }, `reply:${run}`, subject)
     }
 
     const undoButton = 'min-h-[44px] rounded-md border border-darkborderc px-3 text-sm text-textcolor hover:bg-darkbutton disabled:cursor-not-allowed disabled:opacity-50'

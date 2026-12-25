@@ -24,7 +24,7 @@ import { resetStore2BootForTest, type Store2BootNotice } from 'src/ts/storage/st
 import type { Store2BootUi } from 'src/ts/storage/store2/bootDispatch'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { createNodeHttpStore } from 'src/ts/storage/store/nodeHttpStore'
-import { setFastForwardHostForTest, type ConflictChoice, type ConflictRecord, type FastForwardHost, type FastForwardOutcome } from 'src/ts/storage/store2/fastForward'
+import { setFastForwardHostForTest, type ConflictAnswers, type ConflictChoice, type ConflictRecord, type FastForwardHost, type FastForwardOutcome } from 'src/ts/storage/store2/fastForward'
 import type { ConversationFastForwardHost } from 'src/ts/storage/store2/fastForward/prepare'
 import { PERSONA_OPS } from 'src/ts/storage/store2/fastForward/records'
 import { resetResidencyForTest } from 'src/ts/storage/store2/residencyActive'
@@ -65,6 +65,10 @@ export interface HostState {
     calls?: { marked: string[], forgotten: unknown[], selects: number[], installed: unknown[] }
     /** The conversation seam of the host; absent, the host has none and a peer change to a conversation parks. */
     conversations?: ConversationHostState
+    /** Every `replaced` call of the workspace seam, in order. */
+    replaced?: Array<{ id: string, before: unknown, after: unknown }>
+    /** The host has no workspace seam, so a peer change to the workspace list parks. */
+    noWorkspaces?: boolean
 }
 
 /** The conversation members of a test host: what is busy or tombstoned here, and every hook call in order. */
@@ -73,7 +77,7 @@ export interface ConversationHostState {
     /** Ids with a run that has not ended, aborted or not. */
     unwinding: Set<string>
     tombstoned: Set<string>
-    /** Every `taken`, `restored` and `dropped` call in order, as `taken:<id>`, `restored:<id>` and `dropped:<id>`. */
+    /** Every `taken`, `restored`, `dropped` and `copied` call in order, as `taken:<id>`, `restored:<id>`, `dropped:<id>` and `copied:<from>><to>`. */
     events: string[]
     /** Ids whose `dropped` or `taken` hook throws after recording its call. */
     throwOn: Set<string>
@@ -113,6 +117,11 @@ export function testHost(state: HostState = { inUse: new Set(), writing: new Set
             calls.selects.push(index)
         },
         presetOps: () => PERSONA_OPS,
+        get workspaces() {
+            return state.noWorkspaces === true ? undefined : {
+                replaced: (id: string, before: unknown, after: unknown) => { (state.replaced ??= []).push({ id, before, after }) },
+            }
+        },
         // Read at each prepare, so a test may set `state.conversations` after the host was made.
         get conversations(): ConversationFastForwardHost | undefined {
             const seam = state.conversations
@@ -135,6 +144,7 @@ export function testHost(state: HostState = { inUse: new Set(), writing: new Set
                 },
                 taken: id => record('taken', id),
                 dropped: id => record('dropped', id),
+                copied: (from, to) => { seam.events.push(`copied:${from}>${to}`) },
             }
         },
     }
@@ -785,6 +795,11 @@ export interface AttemptOptions {
     state?: ConversationHostState | null
     /** The writer parameters given to prepare; `null` gives none. */
     params?: Partial<ConversationParams> | null
+    /** The page can ask: a conversation both pages changed comes back as a `conflict`. */
+    collect?: boolean
+    answers?: ConflictAnswers
+    /** The id a keep-both copy gets. */
+    newId?: () => string
 }
 
 export function attempt(chain: Chain, options: AttemptOptions): Attempt {
@@ -796,6 +811,7 @@ export function attempt(chain: Chain, options: AttemptOptions): Attempt {
     const params = options.params === null ? undefined : options.params ?? chain.params
     const prepared = prepareFastForward({
         db, old, target, next, host: host.host, replyOwners: new Set(), env: defaultKeyEnv, lists: fakeLists, conversationParams: params,
+        collect: options.collect, answers: options.answers, newId: options.newId,
     })
     return { prepared, next, target, old, db, state }
 }

@@ -136,11 +136,15 @@ async function openSaved(list: Conversation[], id: string): Promise<void> {
     expect(await openUtilityConversation(id, async () => true)).toBe('opened')
 }
 
-/** A request that stays open until released, so a send is held with its run live. */
+/**
+ * Requests stay open until released, so a send is held with its run live. A release before the request is sent still counts:
+ * a run has its id some awaits before it sends its request.
+ */
 function holdRequest(): () => void {
     let release: () => void = () => {}
-    h.request.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ type: 'success', result: 'late' }) }))
-    return () => release()
+    const released = new Promise<void>((resolve) => { release = resolve })
+    h.request.mockImplementation(() => released.then(() => ({ type: 'success', result: 'late' })))
+    return release
 }
 
 function fresh(chaId: string, extra: Record<string, unknown> = {}): Record<string, unknown> {

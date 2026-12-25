@@ -22,7 +22,7 @@ vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_P
 
 import { DBState, selectedCharID } from '../../../../stores.svelte'
 import {
-    commitWorkspaceChange, createWorkspace, deleteWorkspace, hasWorkspace, listFiles, listWorkspaces, readText, renameWorkspace,
+    commitWorkspaceChange, createWorkspace, deleteWorkspace, workspaceReplaced, hasWorkspace, listFiles, listWorkspaces, readText, renameWorkspace,
     statFile, WORKSPACE_LIMITS, type WorkspaceChangeError, type WorkspaceEnv,
 } from '../workspaceModel.svelte'
 
@@ -421,5 +421,33 @@ describe('deleting a workspace invalidates its enabled servers for it (T84, MC-8
         reset([workspace('b', { v: 1, enabledMcp: [{ id: 's9', hash: HASH, at: 1 }] })])
 
         expect(watch(() => { expect(deleteWorkspace('zz')).toBe(false) })).toEqual([])
+    })
+})
+
+describe('a workspace another page changed cuts off the servers it turned off (W-R11)', () => {
+    const HASH = 'a'.repeat(64)
+    const refs = (...ids: string[]) => ({ v: 1 as const, enabledMcp: ids.map(id => ({ id, hash: HASH, at: 1 })) })
+
+    function seenBy(run: () => void): Array<{ id: string, scope: { workspaceId: string } | undefined }> {
+        const seen: Array<{ id: string, scope: { workspaceId: string } | undefined }> = []
+        const off = onServerInvalidated((id, scope) => { seen.push({ id, scope }) })
+        try {
+            run()
+        } finally {
+            off()
+        }
+        return seen
+    }
+
+    test('only an id enabled before and not after is invalidated, scoped to the workspace', () => {
+        const seen = seenBy(() => workspaceReplaced('a', refs('off', 'stays', 'redefined'), {
+            v: 1, enabledMcp: [{ id: 'stays', hash: HASH, at: 1 }, { id: 'redefined', hash: 'b'.repeat(64), at: 2 }, { id: 'on', hash: HASH, at: 1 }],
+        }))
+        expect(seen).toEqual([{ id: 'off', scope: { workspaceId: 'a' } }])
+    })
+
+    test('a removed workspace invalidates every enabled id for it', () => {
+        const seen = seenBy(() => workspaceReplaced('b', refs('one', 'two'), undefined))
+        expect(seen).toEqual([{ id: 'one', scope: { workspaceId: 'b' } }, { id: 'two', scope: { workspaceId: 'b' } }])
     })
 })

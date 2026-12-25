@@ -5,7 +5,7 @@
 # RISU_ANDROID_KEY_PASSWORD, read by app/build.gradle.kts). They are removed in a finally block, never passed as command-line
 # arguments, never written to disk and never printed.
 # The script refuses an agent shell (CLAUDECODE or CLAUDE_CODE_ENTRYPOINT set) and a host without interactive input, and has no
-# override for either. The build is the one build-apk.ps1 runs (same JDK 21, NDK check, generated-files preflight, Cargo target
+# override for either. The build is the one build-apk.ps1 runs (same JDK 21 lookup with -JdkHome, NDK check, generated-files preflight, Cargo target
 # dir and lock). The output is verified with apksigner; only the signer certificate SHA-256 digest is printed. When
 # %USERPROFILE%\.risu-signing\expected-cert-sha256.txt exists (a public fingerprint) a different digest fails the run, because
 # an APK signed with another key cannot update an installed copy in place; without the file the run prints fingerprintCheck=none
@@ -25,14 +25,22 @@ param(
     [switch]$AllowClear,
     [string]$RepoRoot,
     [string]$ScratchRoot,
-    [string]$CargoTargetDir
+    [string]$CargoTargetDir,
+    [string]$JdkHome
 )
 $ErrorActionPreference = 'Stop'
 # Run as a script it always loads the lib beside it, whatever functions the session already holds. Only when dot-sourced (the
 # test seam, whose main body does not run) does a lib that is already loaded stay in force.
 if ($MyInvocation.InvocationName -ne '.' -or -not (Get-Command Get-AndroidGeneratedMissing -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'lib.ps1') }
 $script:SigningEnvNames = @('RISU_ANDROID_KEYSTORE', 'RISU_ANDROID_KEYSTORE_PASSWORD', 'RISU_ANDROID_KEY_ALIAS', 'RISU_ANDROID_KEY_PASSWORD')
-$script:SigningJdk = 'C:\Users\yor42\.gradle\jdks\azul_systems__inc_-21-amd64-windows.2'
+# Fails closed: a session that dot-sources with its own partial lib has no lookup, and the preflight then refuses.
+$script:SigningJdk = $null
+$script:SigningJdkReason = 'JDK 21 was not looked up: lib.ps1 is not loaded'
+if (Get-Command Resolve-Jdk21 -ErrorAction SilentlyContinue) {
+    $signingJdkFound = Resolve-Jdk21 -Path $JdkHome
+    $script:SigningJdk = $signingJdkFound.Path
+    $script:SigningJdkReason = $signingJdkFound.Reason
+}
 
 function Test-AgentShell {
     return [bool]($env:CLAUDECODE -or $env:CLAUDE_CODE_ENTRYPOINT)
@@ -120,7 +128,7 @@ function Get-BuildPreflight([string]$Repo) {
     # First, so a missing JDK or NDK on this machine can never mask it. The process environment is what the build inherits.
     $flagRefusal = Get-FaultFlagRefusal @{}
     if ($flagRefusal) { return $flagRefusal }
-    if (-not (Test-Path -LiteralPath (Join-Path $script:SigningJdk 'bin\java.exe'))) { return ('JDK 21 not found at ' + $script:SigningJdk) }
+    if (-not $script:SigningJdk) { return $script:SigningJdkReason }
     if (-not $env:NDK_HOME) { return 'NDK_HOME is not set' }
     $gen = @(Get-AndroidGeneratedMissing $Repo)
     if ($gen.Count -gt 0) { return ('generated Android files missing under ' + $Repo + ': ' + ($gen -join '; ') + '. See build-apk.ps1 for how to provide them') }
