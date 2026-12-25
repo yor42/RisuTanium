@@ -15,7 +15,6 @@ import {
   onboardingPurifiersForTests,
   parseOnboardingHTML,
   risuChatParser,
-  setParseEngineHook,
   trimMarkdown,
   trimPurifiersForTests,
 } from '../parser.svelte'
@@ -237,19 +236,6 @@ describe('onboarding sanitizing', () => {
 })
 
 describe('onboarding CBS', () => {
-  afterEach(() => setParseEngineHook(null))
-
-  it('R S7: CBS goes through risuChatParser, so the engine hook sees the text', async () => {
-    const seen: string[] = []
-    setParseEngineHook((text) => {
-      seen.push(text)
-      return text.replace('{{getvar::class}}', 'hooked')
-    })
-    const out = await parseOnboardingHTML('<p>{{getvar::class}}</p>', char())
-    expect(seen.length).toBeGreaterThan(0)
-    expect(out).toContain('<p>hooked</p>')
-  })
-
   it('G S8: live variables re-render with the legacy engine', async () => {
     expect(risuChatParser('{{getvar::class}}', { chara: char() })).toBe('warrior')
     const state = mockState.db.characters[0].chats[0].scriptstate

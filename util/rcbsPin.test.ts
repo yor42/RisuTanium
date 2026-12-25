@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The RapidCBS pin: the installed package bytes, the manifest spec, the lockfile integrity and the release-age exemption
-// all agree with src/ts/parser/rcbs/pin.json. A version bump changes every field together.
+// all agree with util/rcbsPin.json. A version bump changes every field together.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -8,12 +8,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
-import pin from '../pin.json'
+import pin from './rcbsPin.json'
 
 type Obj = Record<string, unknown>
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const root = path.resolve(here, '..', '..', '..', '..', '..')
+const root = path.resolve(here, '..')
 const asObj = (value: unknown): Obj => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Obj) : {})
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
 const readYaml = (name: string): Obj => asObj(parse(readFileSync(path.join(root, name), 'utf8')))

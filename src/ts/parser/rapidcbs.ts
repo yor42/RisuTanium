@@ -20,8 +20,8 @@ import { CurrentTriggerIdStore, selectedCharID } from "../stores.svelte";
 import { getPersonaPrompt, getUserName } from "../util";
 import { chatVarDefault, getChatVar, getGlobalChatVar, setChatVar } from "./chatVar.svelte";
 import type { CbsConditions } from "./parser.svelte";
-import { noteEngineError, resetBreaker } from "./rcbs/breaker";
-import { cacheKey, clearCache, isCached, remember } from "./rcbs/negativeCache";
+import { noteEngineError, resetBreaker } from "./rapidcbsBreaker";
+import { cacheKey, clearCache, isCached, remember } from "./rapidcbsNegativeCache";
 
 export interface RapidCBSArgs extends RCBSArgs {
     chatID: number;
@@ -531,16 +531,16 @@ function failedRender(key: string, e: unknown): string | null {
     const msg = e instanceof Error ? e.message : String(e);
     if (msg.includes("depth budget")) {
         console.error("RapidCBS depth budget exceeded:", e);
-        remember("depth" + key, "engine");
+        remember("depth" + key);
         return DEPTH_ERROR;
     }
     if (msg.includes("alloc budget")) {
         console.error("RapidCBS allocation budget exceeded:", e);
-        remember("alloc" + key, "engine");
+        remember("alloc" + key);
         return ALLOC_ERROR;
     }
     console.error("RapidCBS render failed, falling back to legacy JS CBS parser:", e);
-    remember(key, "engine");
+    remember(key);
     if (noteEngineError()) {
         tripped = true;
     }

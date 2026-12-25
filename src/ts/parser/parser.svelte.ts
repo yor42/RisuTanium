@@ -1208,7 +1208,7 @@ function sanitizeOnboarding(data: string){
 
 /**
  * Renders onboarding or floating-button HTML: asset and CBS passes, then the onboarding allowlist. CBS goes through
- * `risuChatParser`, so the parse engine hook applies. There is no markdown pass and no script pass.
+ * `risuChatParser`. There is no markdown pass and no script pass.
  */
 export async function parseOnboardingHTML(data: string, char: character){
     const unavailable = rendererFailure()
@@ -1468,13 +1468,6 @@ function initMatcher(){
     matcherInitialized = true
 }
 
-// Whether `matcher` would resolve this name. The caller passes the name as `matcher` normalises it (lower case, with
-// whitespace, `_` and `-` removed).
-export function isRegisteredCbsName(name:string):boolean{
-    initMatcher()
-    return matcherMap.has(name)
-}
-
 function matcher (p1:string,matcherArg:matcherArg,vars:{[key:string]:string}|null = null ):{
     text:string,
     var:{[key:string]:string}
@@ -1563,9 +1556,6 @@ function makeArray(p1: unknown[]): string{
         return f
     }))
 }
-
-// The body prefixes `blockStartMatcher` accepts as a block opener.
-export const CBS_BLOCK_NAMES: readonly string[] = ['#if', '#when', '#pure', '#pure_display', '#puredisplay', '#code', '#escape', '#each', '#func']
 
 function blockStartMatcher(p1:string,matcherArg:matcherArg):{type:blockMatch,type2?:string,funcArg?:string[],mode?:string}{
     if(p1.startsWith('#if') || p1.startsWith('#if_pure ')){
@@ -1987,12 +1977,10 @@ export type RisuChatParserArg = {
     subject?:RunSubject
     // Set only by the parses that build the prompt; never read from `cbsConditions`.
     promptView?:PromptView
-    // Set only by the display parses. The engine router reads it and nothing else decides eligibility.
-    engineGroup?:'display'
 }
 
-// Pure: reads `arg` and the chat, writes nothing. The fork and an engine adapter resolve the character through this one function.
-export function resolveParseChara(arg:RisuChatParserArg):character|string{
+// Pure: reads `arg` and the chat, writes nothing.
+function resolveParseChara(arg:RisuChatParserArg):character|string{
     const aChara = arg.chara
     let chara:character|string = null
 
@@ -2032,49 +2020,11 @@ export function resolveParseChara(arg:RisuChatParserArg):character|string{
     return chara
 }
 
-// Engine seam. `null` (the default) sends every parse to the fork. A hook returns the rendered text, or
-// `null` to refuse; a throw also counts as a refusal. Both re-render the whole text with the fork.
-export type ParseEngineHook = (da:string, arg:RisuChatParserArg) => string|null
-let parseEngineHook:ParseEngineHook|null = null
-
-export function setParseEngineHook(hook:ParseEngineHook|null){
-    parseEngineHook = hook
-}
-
-export function hasParseEngineHook():boolean{
-    return parseEngineHook !== null
-}
-
-function dispatchParse(da:string, arg:RisuChatParserArg):string{
-    const hook = parseEngineHook
-    // A non-string input goes to the fork first: it throws as it always did, and an engine would return "".
-    if(!hook || typeof da !== 'string'){
-        return forkChatParser(da, arg)
-    }
-    const savedCallStack = arg.callStack
-    const savedFunctions = arg.functions
-    arg.callStack = (arg.callStack ?? 0) + 1
-    if(arg.callStack > 20){
-        return 'ERROR: Call stack limit reached'
-    }
-    try{
-        const out = hook(da, {...arg})
-        if(typeof out === 'string'){
-            return out
-        }
-    }
-    catch(e){}
-    // The fork runs on the caller's own object: callers that reuse one options object depend on its depth count.
-    arg.callStack = savedCallStack
-    arg.functions = savedFunctions
-    return forkChatParser(da, arg)
-}
-
 export function risuChatParser(da:string, arg:RisuChatParserArg = {}):string{
     if(MEASURE && cbsMeasureDepth === 0){
         return measuredRisuChatParser(da, arg)
     }
-    return dispatchParse(da, arg)
+    return forkChatParser(da, arg)
 }
 
 function forkChatParser(da:string, arg:RisuChatParserArg = {}):string{

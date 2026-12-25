@@ -58,7 +58,7 @@ import { sameJsonValue, toPlainJson } from './store2/codec/normalize';
 import { LLMFormat as PresetFillFormat } from '../model/types';
 
 //APP_VERSION_POINT is to locate the app version in the database file for version bumping
-export let appVer = "0.1.3" //<APP_VERSION_POINT>
+export let appVer = "0.1.4" //<APP_VERSION_POINT>
 export let appSubVer = 'up2026.12.241'
 
 export type StreamingDisplayOptimizationMode = 'off'|'balanced'|'strong'
@@ -1127,7 +1127,7 @@ export interface Database{
     elevenLabKey:string
     voicevoxUrl:string
     useExperimental:boolean
-    /** Turns on the experimental RapidCBS engine; effective only together with `useExperimental === true`. Absent means off; fork-only, never in a `.bin`. */
+    /** Retired switch that nothing reads; kept so older saves load. Fork-only, never in a `.bin`. */
     rapidCbsEngine?:boolean
     /** Warns when a running plugin is slow or not answering. Absent means off; fork-only, never in a `.bin`. */
     pluginSlowNotice?:boolean
