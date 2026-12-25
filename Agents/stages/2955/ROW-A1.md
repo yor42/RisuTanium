@@ -55,7 +55,7 @@ Profile on 0.1.4: 50 characters and 2 in Trash, 97 chats, 3342 messages, 8 modul
 - **Workspace on an assistant.** 0.1.4 offers no such field; workspace and assistant were checked separately.
 - **MCP server and slash command** were compared in the saved data, not opened on screen after the update.
 - The 0.1.5 exports were hashed but not restored.
-- One phone model with Android 10. No in-app update offer: that needs the published release.
+- One phone model with Android 10. The in-app update offer was checked after publishing, see the last section.
 - The draft's own APK, `latest-android.json` and the other files of the draft.
 - The schedule screen was not opened after the screen-off restore; its saved data was compared.
 
@@ -70,3 +70,31 @@ Profile on 0.1.4: 50 characters and 2 in Trash, 97 chats, 3342 messages, 8 modul
 ## Cleanup
 
 This run's four exports and its test picture were deleted from the phone after their hashes matched the PC copies; other files there were left alone. The port reverse was removed, Wi-Fi read off, the app data was cleared by the reset helper, the end census equals the baseline and lease `rel015a1-1` is released clean. The phone keeps 0.1.5 installed without data.
+
+## After publishing: the app's own update offer (2026-12-25, 23:43 to 2026-12-26, 00:05)
+
+`PRECHECKS.md` section 7 item 2, Android half. **Verdict: PASS. The published 0.1.4 found, downloaded and installed the published 0.1.5 by itself, and no saved data changed.**
+
+Same phone, new lease `rel015a1-2`. The empty 0.1.5 test install was uninstalled, the published 0.1.4 (hash as above) installed, and the 0.1.4 `.rtb` export restored into it. Wi-Fi was on only from 23:50:14 to 23:58:57, in the guard's window. Raw evidence: folder `u1` of the scratch folder.
+
+| Point | Result | What was seen | Evidence |
+|---|---|---|---|
+| The offer appears without help | PASS | on screen 5 s after a normal start with Wi-Fi on; none on 0.1.4 while offline | `u1/w4-5.png` |
+| Text and notes | PASS | "Update available", Installed 0.1.4, New version 0.1.5, "Download size: 339.8 MB", "Not now" / "Download and install"; the notes equal those in the published `latest-android.json` | `u1/w4-dialog.png`, `u1/notes.txt` |
+| Install permission | PASS | the app explains "Install unknown apps" and opens Android's page for RisuTanium; after switching it on and one Back the download starts by itself | `u1/w5-perm.png`, `u1/w5-on.png` |
+| Download | PASS | 339.8 MB in about a minute, with a moving counter and Cancel | `u1/counter.txt` |
+| Android's install dialog | PASS | "Do you want to install an update to this existing application? Your existing data will not be lost."; Install, about 90 s, "App installed." No Play Protect question | `u1/w6-end.png`, `u1/w7-d.png` |
+| The installed file | PASS | sha256 `b85d16fc926f1fc87529c750bce9f3030ecc5a65f1cf6be389776c6c97ddb6b2`, the published APK; 0.1.5, versionCode 1005; first install time unchanged | `u1/result.md` W8 |
+| First start | PASS | Home opens; no first-run or recovery screen, no crash line in the filtered log | `u1/w8-5.png`, `u1/logcat-filtered.txt` |
+| Saved data | PASS | 2746 files compared before and after (database, 1981 images, chat pictures, consent, derived): 0 different | `u1/before`, `u1/after` |
+| Stored key | PASS | one message on 0.1.5 reached the mock server with the synthetic key | `u1/mock.log` |
+| 0.1.5 offers no update to itself | PASS | no offer on two starts with a validated connection | `u1/w8-20.png`, `u1/w8-second-20.png` |
+
+Notes:
+
+- The app checks the package name, signer and versionCode of the download before it opens Android's dialog (`AppUpdatePolicy.kt` at 0.1.4). Here only the good case ran: a file with a wrong signer or a broken download was not tried.
+- That 0.1.5 really asked the server on those two starts was not measured; the phone was online and no offer showed.
+- The store `risutanium-restored-keys` went from 2 entries to 0. This is by design: it holds the keys of a restore until the database has them, and a later start drops them.
+- Not tried: "Not now" and its reminder, Cancel during the download, mobile data, other phones or Android versions. Windows is not part of this section.
+- The runner tapped Install about 3.5 minutes late, because it was reading the page behind Android's dialog.
+- Cleanup: the install permission was switched off again, the pushed file removed, the app data cleared, the end census equals the baseline, and lease `rel015a1-2` is released clean. The phone keeps 0.1.5 without data.
