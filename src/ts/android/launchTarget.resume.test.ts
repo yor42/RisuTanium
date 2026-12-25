@@ -263,6 +263,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+    // Home first, so no recorder is left asking about a chat.
+    selectedCharID.set(-1)
+    document.body.replaceChildren()
     vi.useRealTimers()
     resetLaunchTargetForTests()
     localStorage.clear()
@@ -303,8 +306,11 @@ describe('the startup resume claims the launch', () => {
         await startLaunchNavigation()
         expect(remembered()).toContain('alpha')
         selectedCharID.set(0)
+        const list = document.createElement('div')
+        list.setAttribute('data-part', 'chat-messages')
+        document.body.appendChild(list)
 
-        expect(remembered()).toContain('zero')
+        await vi.waitFor(() => expect(remembered()).toContain('zero'), { timeout: 3000 })
     })
 
     test('A7 (vi): preference on and no plan: the restore is not claimed and picks as usual', async () => {

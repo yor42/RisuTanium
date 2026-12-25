@@ -78,7 +78,7 @@ Choose a workspace in the **Workspace** list of the Utility screen. **Manage wor
 - Create a workspace with **New workspace** and name it.
 - Add files with **Add text files**, or bring many with **Import a .zip**. **Export as .zip** saves the files.
 - Delete a file, or use **Delete workspace**. Both are final.
-- Link a **Folder** to the workspace (see [[Hybrid Folder Tools]]).
+- Link a folder on your computer or phone to the workspace (see [[Hybrid Folder Tools]]). The section is **Folder** on a computer and **Folder on this phone** on Android.
 
 Limits:
 
@@ -93,7 +93,7 @@ A `.zip` import refuses encrypted entries, symbolic links, damaged entries, name
 
 The assistant is given the instruction files of the workspace: its `AGENTS.md` files and the skills. Typing `/skill name` followed by text asks it to follow one skill. `/compact` summarizes earlier turns, and `/?` lists the commands and the skills you can use. A line that starts with `/` but names none of these is sent as a message.
 
-The assistant works on workspace files with seven tools: `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `delete_file` and `move_file`. Reading and searching do not ask. Every tool call that changes a file asks first, with **Allow once**, **Always allow this tool in this workspace** or **Deny**. The question shows what will change. A move that would overwrite a file always asks. **Advanced settings** lists the "always" answers under **Workspace tool approvals**, where you can revoke them, and keeps a **Tool approvals** log on this device. The log is never part of a backup.
+The assistant works on workspace files with seven tools: `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `delete_file` and `move_file`. Reading and searching do not ask. Every tool call that changes a file asks first, with **Allow once**, **Always allow this tool in this workspace** or **Deny**. The question shows what will change. A move that would overwrite a file always asks. The tools for a linked folder are separate and have their own answers, described on [[Hybrid Folder Tools]]. **Advanced settings** lists the "always" answers under **Workspace tool approvals**, where you can revoke them, and keeps a **Tool approvals** log on this device. The log is never part of a backup.
 
 Workspaces are saved on this device and in full `.rtb` backups. A `.bin` export leaves them out and names them in a warning first.
 

@@ -17,6 +17,7 @@
 # own label and no launcher shortcuts (#2111 E3 kit); Gradle itself refuses it with a release signing source. An
 # ORG_GRADLE_PROJECT_risuMeasurePackage in the environment or in -BuildEnv without -MeasurePackage is refused, so the variant is never
 # built by accident. result.json records measure_package=true.
+# The JDK 21 comes from -JdkHome, JAVA_HOME or a search of the usual install folders (Resolve-Jdk21 in lib.ps1).
 # Reads no signing material. A release build signs with src-tauri/gen/android/keystore.properties when that file exists
 # (existence is reported, the content is never read); sign-install.ps1 re-signs release output with the persistent test key.
 param(
@@ -31,14 +32,15 @@ param(
     [string]$Target = 'aarch64',
     [hashtable]$BuildEnv = @{},
     [string]$RepoRoot,
-    [string]$ScratchRoot
+    [string]$ScratchRoot,
+    [string]$JdkHome
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 Disable-StdHandleInherit
 if (-not $RepoRoot) { $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path }
 if (-not $ScratchRoot) { $ScratchRoot = $script:ScratchRoot }
-$jdk = 'C:\Users\yor42\.gradle\jdks\azul_systems__inc_-21-amd64-windows.2'
+$jdk = Resolve-Jdk21 -Path $JdkHome
 $missing = $null
 # A release APK must not carry the module fault switch, and -Config could point the web build at another frontendDist, which
 # would leave <RepoRoot>\dist the wrong folder to check afterwards. Both are refused before any prerequisite is looked at.
@@ -60,7 +62,7 @@ if (-not $releaseRefusal -and -not $MeasurePackage) {
 }
 if (-not $releaseRefusal -and $Measure) { $releaseRefusal = Get-MeasureSigningRefusal $RepoRoot $BuildEnv }
 if ($releaseRefusal) { $missing = $releaseRefusal }
-elseif (-not (Test-Path -LiteralPath (Join-Path $jdk 'bin\java.exe'))) { $missing = 'JDK 21 not found at ' + $jdk }
+elseif (-not $jdk.Path) { $missing = $jdk.Reason }
 elseif (-not $env:NDK_HOME) { $missing = 'NDK_HOME is not set' }
 else {
     # The generated Android project files are gitignored, so a git archive tree lacks them and Gradle would fail late. Nothing is
@@ -103,7 +105,7 @@ try {
         Write-Output 'note: keystore.properties exists, Gradle signs the release APK with it (content not read)'
     }
 
-    $envMap = @{ JAVA_HOME = $jdk; ANDROID_NDK_HOME = $env:NDK_HOME; CARGO_TARGET_DIR = $targetDir }
+    $envMap = @{ JAVA_HOME = $jdk.Path; ANDROID_NDK_HOME = $env:NDK_HOME; CARGO_TARGET_DIR = $targetDir }
     foreach ($k in $BuildEnv.Keys) { $envMap[$k] = $BuildEnv[$k] }
     if ($Measure) {
         $envMap['VITE_RISU_MEASURE'] = '1'

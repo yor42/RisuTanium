@@ -1,13 +1,14 @@
 /**
  * The restore's decisions and the recorder, with every source and the pick injected: which starting
  * conditions refuse a restore, which arrivals cancel a pending one, what each way the restore ends leaves
- * in the memory, and what a later selection records. The real `changeChar` is `lastCharacterRestore.changeChar.svelte.test.ts`.
+ * in the memory, when a selection is remembered (once its chat has opened, or on use for a chat the restore
+ * opened), and what a later selection records. The real `changeChar` is `lastCharacterRestore.changeChar.svelte.test.ts`.
  *
  * The fake pick behaves like `changeChar`: it counts itself in the generation synchronously, and when it
  * lands it selects only while it still holds the latest generation.
  */
 import { get, writable, readable, type Writable } from 'svelte/store'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ChangeCharOutcome } from './characters'
 import { startLastCharacterRestore, type RestoreDeps, type RestoreEnd, type RestorePickOptions } from './lastCharacterRestore'
 
@@ -49,7 +50,15 @@ interface World {
         realmUrl: boolean
         /** A task card is in the slot, running or waiting for its answer; it is not an alert. */
         task: boolean
+        /** What the chat on screen answers to "has it opened". */
+        opened: boolean
     }
+    /** The callbacks registered for use events and not yet removed. */
+    listeners: Set<() => void>
+    /** Every remover `onUse` handed out. */
+    removers: Array<ReturnType<typeof vi.fn>>
+    /** One use of the app: a press, a key, a wheel or leaving the page. */
+    use(): void
     selected: Writable<number>
     settings: Writable<boolean>
     studio: Writable<boolean>
@@ -76,7 +85,10 @@ function makeWorld(options: { characters?: unknown[], stored?: string | null } =
         bootNotice: false,
         realmUrl: false,
         task: false,
+        opened: true,
     }
+    const listeners = new Set<() => void>()
+    const removers: Array<ReturnType<typeof vi.fn>> = []
     const picks: PickCall[] = []
     const writes: Array<string | null> = []
     const supersedes = { count: 0 }
@@ -138,10 +150,31 @@ function makeWorld(options: { characters?: unknown[], stored?: string | null } =
             supersedes.count++
             state.generation++
         },
-        write: (chaId) => { writes.push(chaId) },
+        write: (chaId) => {
+            writes.push(chaId)
+            state.stored = chaId
+        },
+        chatOpened: () => state.opened,
+        onUse: (callback) => {
+            listeners.add(callback)
+            const remover = vi.fn(() => { listeners.delete(callback) })
+            removers.push(remover)
+            return remover
+        },
     }
-    return { deps, picks, writes, supersedes, characters, state, selected, settings, studio, customGui, botMaker, playground, utility, realm, charGrid, library }
+    const use = (): void => {
+        for (const listener of [...listeners]) {
+            listener()
+        }
+    }
+    return { deps, picks, writes, supersedes, characters, state, selected, settings, studio, customGui, botMaker, playground, utility, realm, charGrid, library, listeners, removers, use }
 }
+
+/** Lets the recorder's next check run. */
+const check = (): void => { vi.advanceTimersByTime(500) }
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 
 /** A user pick: it counts itself in the generation, as `changeChar` does, and selects at once. */
 function userPick(world: World, index: number): void {
@@ -262,10 +295,12 @@ describe('a restore the launch has claimed', () => {
         const world = makeWorld()
         const end = startLastCharacterRestore(world.deps, { launchClaimed: true })
         world.selected.set(2)
+        check()
 
         expect(world.picks).toHaveLength(0)
         expect(await end).toBe('skipped')
-        expect(world.writes).toEqual(['c2'])
+        expect(world.writes).toEqual([null, 'c2'])
+        expect(world.state.stored).toBe('c2')
     })
 
     test('L2: an unclaimed launch, or no launch argument, restores as before', () => {
@@ -356,9 +391,11 @@ describe('a restore that waits', () => {
         userPick(world, 2)
         world.picks[0].land()
         await end
+        check()
 
         expect(get(world.selected)).toBe(2)
-        expect(world.writes).toEqual(['c2'])
+        expect(world.writes).toEqual([null, null, 'c2'])
+        expect(world.state.stored).toBe('c2')
     })
 
     test('O8: once the restore has ended, no surface opening supersedes anything and the watchers are released', async () => {
@@ -402,13 +439,14 @@ describe('how a restore ends', () => {
         ['a superseded pick', 'superseded', 'superseded'],
     ]
 
-    test.each(endings)('O5: %s leaves the memory untouched and the app on Home', async (_name, outcome, expected) => {
+    test.each(endings)('O5: %s leaves the memory as it was and the app on Home', async (_name, outcome, expected) => {
         const world = makeWorld()
         const end = startLastCharacterRestore(world.deps)
         world.picks[0].land(outcome)
 
         expect(await end).toBe(expected)
-        expect(world.writes).toEqual([])
+        expect(world.writes).toEqual([null, 'c1'])
+        expect(world.state.stored).toBe('c1')
         expect(get(world.selected)).toBe(-1)
     })
 
@@ -417,7 +455,8 @@ describe('how a restore ends', () => {
         world.deps.pick = () => Promise.reject(new Error('boom'))
 
         await expect(startLastCharacterRestore(world.deps)).resolves.toBe('error')
-        expect(world.writes).toEqual([])
+        expect(world.writes).toEqual([null, 'c1'])
+        expect(world.state.stored).toBe('c1')
     })
 })
 
@@ -430,7 +469,8 @@ describe('the recorder', () => {
         const skipped = makeWorld({ stored: null })
         await startLastCharacterRestore(skipped.deps)
 
-        expect(failing.writes).toEqual([])
+        expect(failing.writes).toEqual([null, 'c1'])
+        expect(failing.state.stored).toBe('c1')
         expect(skipped.writes).toEqual([])
     })
 
@@ -439,9 +479,11 @@ describe('the recorder', () => {
         await startLastCharacterRestore(world.deps)
 
         world.selected.set(2)
+        check()
         world.selected.set(-1)
 
-        expect(world.writes).toEqual(['c2', null])
+        expect(world.writes).toEqual([null, 'c2', null])
+        expect(world.state.stored).toBeNull()
     })
 
     test('a repeated selection of the same character writes once; Home in between lets it write again', async () => {
@@ -449,12 +491,17 @@ describe('the recorder', () => {
         await startLastCharacterRestore(world.deps)
 
         world.selected.set(1)
+        check()
         world.selected.set(2)
+        check()
         world.selected.set(2)
+        check()
         world.selected.set(-1)
         world.selected.set(2)
+        check()
 
-        expect(world.writes).toEqual(['c1', 'c2', null, 'c2'])
+        expect(world.writes).toEqual([null, 'c1', null, 'c2', null, null, 'c2'])
+        expect(world.state.stored).toBe('c2')
     })
 
     test('a selection that moves to another index holding the same character (a reorder) writes once', async () => {
@@ -462,33 +509,38 @@ describe('the recorder', () => {
         await startLastCharacterRestore(world.deps)
 
         world.selected.set(1)
+        check()
         world.characters.unshift(world.characters.splice(1, 1)[0])
         world.selected.set(0)
+        check()
 
-        expect(world.writes).toEqual(['c1'])
+        expect(world.writes).toEqual([null, 'c1'])
     })
 
-    test('a restore that selects after the recorder is armed records the restored character', async () => {
+    test('a restore that selects after the recorder is armed records the restored character once it is used', async () => {
         const world = makeWorld()
         const end = startLastCharacterRestore(world.deps)
         world.picks[0].land()
         await end
+        check()
+        expect(world.writes).toEqual([null, null])
+        world.use()
 
-        expect(world.writes).toEqual(['c1'])
+        expect(world.writes).toEqual([null, null, 'c1'])
+        expect(world.state.stored).toBe('c1')
     })
 
     test('O6b: a hidden or trashed selection records Home, a missing entry keeps the memory', async () => {
         const world = makeWorld({ stored: null, characters: [{ chaId: 'c0' }, { chaId: '§playground' }, { chaId: 'c2', trashTime: 9 }] })
         await startLastCharacterRestore(world.deps)
 
-        world.selected.set(0)
-        world.selected.set(1)
-        world.selected.set(0)
-        world.selected.set(2)
-        world.selected.set(0)
-        world.selected.set(7)
+        for (const index of [0, 1, 0, 2, 0, 7]) {
+            world.selected.set(index)
+            check()
+        }
 
-        expect(world.writes).toEqual(['c0', null, 'c0', null, 'c0'])
+        expect(world.writes).toEqual([null, 'c0', null, null, 'c0', null, null, 'c0'])
+        expect(world.state.stored).toBe('c0')
     })
 
     test('O7: a recorder write that throws does not stop a later subscriber of the same store', async () => {
@@ -540,6 +592,269 @@ describe('a restore that cannot run', () => {
         expect(() => { end = startLastCharacterRestore(world.deps) }).not.toThrow()
 
         await expect(end).resolves.toBe('error')
+        errorSpy.mockRestore()
+    })
+})
+
+describe('a chat that is remembered only once it has opened', () => {
+    /** A memory holding an id that no restore picks, so a selection is the only thing under test. */
+    const untouched = async (opened: boolean): Promise<World> => {
+        const world = makeWorld({ stored: 'other' })
+        world.state.opened = opened
+        await startLastCharacterRestore(world.deps)
+        return world
+    }
+
+    test('R T1: the id is gone from the memory when the restore picks', async () => {
+        const world = makeWorld()
+        const seen: Array<string | null> = []
+        const pick = world.deps.pick
+        world.deps.pick = (index, options) => {
+            seen.push(world.state.stored)
+            return pick(index, options)
+        }
+        startLastCharacterRestore(world.deps)
+
+        expect(seen).toEqual([null])
+    })
+
+    test('R T2: a second start after a page death during the restore picks nothing', async () => {
+        const first = makeWorld()
+        first.state.opened = false
+        startLastCharacterRestore(first.deps)
+        check()
+
+        const second = makeWorld({ stored: first.state.stored })
+        startLastCharacterRestore(second.deps)
+
+        expect(second.picks).toHaveLength(0)
+    })
+
+    test('R T3: a selected chat that has not opened is not remembered, however long it is asked', async () => {
+        const world = await untouched(false)
+
+        world.selected.set(2)
+        expect(world.state.stored).toBeNull()
+        vi.advanceTimersByTime(60_000)
+
+        expect(world.state.stored).toBeNull()
+    })
+
+    test('G T4: a selected chat is remembered once it has opened', async () => {
+        const world = await untouched(true)
+
+        world.selected.set(2)
+        check()
+
+        expect(world.state.stored).toBe('c2')
+    })
+
+    test('R T5: a chat the restore opened and nobody used is not remembered', async () => {
+        const world = makeWorld()
+        const end = startLastCharacterRestore(world.deps)
+        world.picks[0].land()
+        await end
+
+        vi.advanceTimersByTime(60_000)
+
+        expect(world.state.stored).toBeNull()
+    })
+
+    test('R T6: a use of a chat the restore opened remembers it, only once it has opened', async () => {
+        const world = makeWorld()
+        const end = startLastCharacterRestore(world.deps)
+        world.picks[0].land()
+        await end
+
+        world.state.opened = false
+        world.use()
+        expect(world.state.stored).toBeNull()
+        world.state.opened = true
+        world.use()
+
+        expect(world.state.stored).toBe('c1')
+    })
+
+    const nothingSelected: Array<[string, ChangeCharOutcome | 'error']> = [
+        ['refused', { failed: 'missing' } as unknown as ChangeCharOutcome],
+        ['gone', 'gone'],
+        ['superseded', 'superseded'],
+        ['ended in an error', 'error'],
+    ]
+
+    test.each(nothingSelected)('G T7: a pick that is %s leaves the memory as it was', async (_name, outcome) => {
+        const world = makeWorld()
+        const end = startLastCharacterRestore(world.deps)
+        world.picks[0].land(outcome)
+        await end
+
+        expect(world.state.stored).toBe('c1')
+    })
+
+    test('G T7: a pick that throws at once, and one that rejects, leave the memory as it was', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => { })
+        const throwing = makeWorld()
+        throwing.deps.pick = () => { throw new Error('pick') }
+        await startLastCharacterRestore(throwing.deps)
+        const rejecting = makeWorld()
+        rejecting.deps.pick = () => Promise.reject(new Error('pick'))
+        await startLastCharacterRestore(rejecting.deps)
+
+        expect(throwing.state.stored).toBe('c1')
+        expect(rejecting.state.stored).toBe('c1')
+        errorSpy.mockRestore()
+    })
+
+    test('G T8: a pick landing after the user chose leaves the user\'s memory', async () => {
+        const world = makeWorld()
+        const end = startLastCharacterRestore(world.deps)
+        userPick(world, 2)
+        check()
+        expect(world.state.stored).toBe('c2')
+        world.picks[0].land()
+        await end
+
+        expect(world.state.stored).toBe('c2')
+    })
+
+    test('G T8: a pick landing after the user chose and went Home writes nothing back', async () => {
+        const world = makeWorld()
+        const end = startLastCharacterRestore(world.deps)
+        userPick(world, 2)
+        world.selected.set(-1)
+        world.picks[0].land()
+        await end
+
+        expect(world.state.stored).toBeNull()
+    })
+
+    const homes: Array<[string, number]> = [['Home', -1], ['a hidden character', 1], ['a trashed character', 2]]
+
+    test.each(homes)('G T9: selecting %s before the chat opened leaves no check and no listener', async (_name, index) => {
+        const world = makeWorld({ stored: 'other', characters: [{ chaId: 'c0' }, { chaId: '§playground' }, { chaId: 'c2', trashTime: 9 }] })
+        world.state.opened = false
+        await startLastCharacterRestore(world.deps)
+        world.selected.set(0)
+
+        world.selected.set(index)
+
+        expect(world.state.stored).toBeNull()
+        expect(vi.getTimerCount()).toBe(0)
+        expect(world.removers).toHaveLength(1)
+        expect(world.removers[0]).toHaveBeenCalledTimes(1)
+        expect(world.listeners.size).toBe(0)
+    })
+
+    test('G T10: a reorder while opening still remembers the chat', async () => {
+        const world = await untouched(false)
+        world.selected.set(1)
+        world.characters.unshift(world.characters.splice(1, 1)[0])
+        world.selected.set(0)
+        world.state.opened = true
+        check()
+
+        expect(world.state.stored).toBe('c1')
+    })
+
+    test('R T10: a slot that holds another character at the check is not remembered', async () => {
+        const world = await untouched(false)
+        world.selected.set(1)
+        world.characters[1] = { chaId: 'someone else' }
+        world.state.opened = true
+        check()
+        world.use()
+
+        expect(world.state.stored).toBeNull()
+    })
+
+    test('G T19: a throwing check or write stops no later subscriber and leaves no unhandled error', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => { })
+        const asking = makeWorld({ stored: null })
+        asking.deps.chatOpened = () => { throw new Error('asking') }
+        await startLastCharacterRestore(asking.deps)
+        const later: number[] = []
+        asking.selected.subscribe((value) => { later.push(value) })
+
+        asking.selected.set(1)
+        expect(() => check()).not.toThrow()
+        expect(() => asking.use()).not.toThrow()
+        expect(() => asking.selected.set(2)).not.toThrow()
+
+        expect(later).toEqual([-1, 1, 2])
+        const writing = makeWorld({ stored: null })
+        writing.deps.write = () => { throw new Error('storage full') }
+        await startLastCharacterRestore(writing.deps)
+        writing.selected.set(1)
+        expect(() => check()).not.toThrow()
+        expect(errorSpy).toHaveBeenCalled()
+        errorSpy.mockRestore()
+    })
+
+    test('a pick that selected nothing leaves no claim: a later tap on the same character is the user\'s open', async () => {
+        const world = makeWorld()
+        const end = startLastCharacterRestore(world.deps)
+        world.picks[0].land('gone')
+        await end
+
+        world.selected.set(1)
+        check()
+
+        expect(world.state.stored).toBe('c1')
+    })
+
+    test('a switch before the first chat opened leaves one check and one listener, and none after the write', async () => {
+        const world = await untouched(false)
+        world.selected.set(1)
+        world.selected.set(2)
+        expect(vi.getTimerCount()).toBe(1)
+        expect(world.listeners.size).toBe(1)
+
+        world.state.opened = true
+        check()
+        expect(world.state.stored).toBe('c2')
+        expect(vi.getTimerCount()).toBe(0)
+        expect(world.listeners.size).toBe(0)
+        const writes = world.writes.length
+        world.use()
+        vi.advanceTimersByTime(5000)
+        expect(world.writes).toHaveLength(writes)
+    })
+
+    test('a return to the character the restore opened is the user\'s open', async () => {
+        const world = makeWorld()
+        const end = startLastCharacterRestore(world.deps)
+        world.picks[0].land()
+        await end
+        world.selected.set(2)
+        check()
+
+        world.selected.set(1)
+        check()
+
+        expect(world.state.stored).toBe('c1')
+    })
+
+    test('a hidden character selected while the restore waits keeps its id from being written back', async () => {
+        const world = makeWorld({ characters: [{ chaId: 'c0' }, { chaId: 'c1' }, { chaId: '§playground' }] })
+        const end = startLastCharacterRestore(world.deps)
+        userPick(world, 2)
+        world.picks[0].land()
+        await end
+
+        expect(world.state.stored).toBeNull()
+    })
+
+    test('a check that throws is not asked again', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => { })
+        const world = makeWorld({ stored: null })
+        world.deps.chatOpened = () => { throw new Error('asking') }
+        await startLastCharacterRestore(world.deps)
+
+        world.selected.set(1)
+        vi.advanceTimersByTime(5000)
+
+        expect(errorSpy).toHaveBeenCalledTimes(1)
+        expect(vi.getTimerCount()).toBe(0)
         errorSpy.mockRestore()
     })
 })

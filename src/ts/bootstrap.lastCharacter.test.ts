@@ -2,7 +2,7 @@
  * `loadData()` restores the character this device was last left in, as the last step of the boot, and
  * remembers where the user goes afterwards. The pick is mocked at its boundary (`characterPick`); what is
  * checked is when the boot calls it, what it passes, which starting conditions stop it and what the memory
- * holds after. The stored literal is the shape `writeLastChaId` produces (`lastCharacterMemory.test.ts`).
+ * holds after: a chat is remembered once it has opened, and one the boot opened only once it is used. The stored literal is the shape `writeLastChaId` produces (`lastCharacterMemory.test.ts`).
  *
  * `bootstrap.ts` reads `isTauri` at its module top level, so this file keeps a fixed `isTauri: true` and
  * gives every test a fresh module graph. The mocked/real split mirrors `bootstrap.desktopLaunch.test.ts`.
@@ -360,6 +360,14 @@ function selectingPick(): void {
     })
 }
 
+/** The element the message list of an open chat has; the mocked screen mounts none. Removed when the test ends. */
+function showMessageList(): void {
+    const list = document.createElement('div')
+    list.setAttribute('data-part', 'chat-messages')
+    document.body.appendChild(list)
+    onTestFinished(() => list.remove())
+}
+
 beforeAll(warmBootstrap, COLD_TRANSFORM_HOOK_MS)
 // A toast the test posted must not outlive it: the host is a singleton whose timers outlast the test.
 afterEach(async () => {
@@ -399,7 +407,28 @@ describe('loadData(): restoring the last character', () => {
         expect(pickMock).toHaveBeenCalledTimes(1)
         expect(pickMock).toHaveBeenCalledWith('boot.restoreLast', 1, { keepInteraction: true, quiet: true })
         expect(get(stores.selectedCharID)).toBe(1)
+        expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBeNull()
+
+        showMessageList()
+        document.dispatchEvent(new Event('pointerdown', { bubbles: true }))
         expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBe(REMEMBERED_C2)
+        stores.selectedCharID.set(-1)
+    })
+
+    test('R T11: a boot that opened the chat and never saw it used is not followed by another restore', async () => {
+        localStorage.setItem(LAST_CHARACTER_KEY, REMEMBERED_C2)
+        await bootOnce()
+        expect(pickMock).toHaveBeenCalledTimes(1)
+
+        // The page dies here: the next start has only what the first one stored.
+        pickMock.mockClear()
+        fsStore.clear()
+        dbState.current = {}
+        vi.resetModules()
+        holder.current = holder.make()
+        await bootOnce()
+
+        expect(pickMock).not.toHaveBeenCalled()
     })
 
     test('R2: the restore is the last step: after saveDb and every launch drain', async () => {
@@ -431,9 +460,10 @@ describe('loadData(): restoring the last character', () => {
 
     test('R3: after the boot, a selection is remembered by chaId and Home forgets it', async () => {
         await bootOnce()
+        showMessageList()
 
         stores.selectedCharID.set(1)
-        expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBe(REMEMBERED_C2)
+        await vi.waitFor(() => expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBe(REMEMBERED_C2), { timeout: 3000 })
 
         stores.selectedCharID.set(-1)
         expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBeNull()
