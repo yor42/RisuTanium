@@ -100,6 +100,7 @@ import { noteChatSelect } from "./process/chatPhaseRing";
 import { draftContentOrphanGate } from "./draftContentOrphanGate";
 import { setConversationHooks } from "./process/utility/conversations/conversationStore";
 import { attachFetchLogResponse } from "./fetchLogResponse";
+import { endIfMoved } from "./chatOpening";
 
 export const forageStorage = new AutoStorage()
 
@@ -3981,6 +3982,7 @@ export function changeChatTo(IdOrIndex: string | number) {
         noteChatSelect('start')
     }
     DBState.db.characters[selIdState.selId].chatPage = index
+    endIfMoved()
     // The chat write precedes the bump, so the reload hooks and subscribers
     // see the target chat. The bump precedes the flush, so the chat and the
     // pointer land in one batch and each new row renders once.

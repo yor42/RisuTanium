@@ -1,5 +1,6 @@
 import { get, toStore, type Readable } from 'svelte/store'
-import { chatSurface } from '../lib/ChatScreens/chatSurface.svelte'
+import { armChatOpening } from './chatOpening'
+import { chatOpened } from './gui/chatOpened'
 import { utilityOpen } from '../lib/Utility/utilityGate'
 import { homeView } from '../lib/UI/Home/homeView.svelte'
 import { restoreInProgress } from './drive/restoreInProgress'
@@ -14,8 +15,6 @@ import { changeCharOrAlert } from './characterPick'
 import { readLastChaId, recordDecision, resolveRestoreIndex, writeLastChaId } from './lastCharacterMemory'
 import { noticeShowing } from './alertPrompts'
 import { taskShown } from './alertTask.svelte'
-import { anyRunWaiting } from './gui/rowBodySettle'
-import { isColdChat } from './process/coldstorageData'
 import { registerLeaveFlush } from './process/leaveFlush'
 
 /**
@@ -94,22 +93,8 @@ const QUIET_ALERT_TYPES: ReadonlySet<string> = new Set(['none', 'toast'])
 /** How often the recorder asks whether the chat being opened has opened. */
 const OPEN_CHECK_MS = 500
 
-/** The message lists of the classic screen and of the shell. */
-const MESSAGE_LIST_SELECTOR = '[data-part="chat-messages"], [data-part="chat-message-list"]'
-
 /** The DOM events that count as use. `scroll` is absent: opening a chat scrolls the list by itself. */
 const USE_EVENTS = ['pointerdown', 'keydown', 'wheel'] as const
-
-function liveChatOpened(): boolean {
-    if (anyRunWaiting()) {
-        return false
-    }
-    if (document.querySelector(MESSAGE_LIST_SELECTOR) === null || chatSurface.hidden) {
-        return false
-    }
-    const character = getDatabase().characters?.[get(selectedCharID)]
-    return !!character && !isColdChat(character.chats?.[character.chatPage])
-}
 
 function liveOnUse(callback: () => void): () => void {
     for (const type of USE_EVENTS) {
@@ -157,7 +142,7 @@ function productionDeps(): RestoreDeps {
         generation: () => changeCharGeneration(),
         supersede: () => supersedeChangeChar(),
         write: (chaId) => writeLastChaId(chaId),
-        chatOpened: liveChatOpened,
+        chatOpened,
         onUse: liveOnUse,
     }
 }
@@ -393,6 +378,15 @@ export function startLastCharacterRestore(deps?: RestoreDeps, launch?: RestoreLa
     } catch (error) {
         console.error(error)
         return Promise.resolve('error')
+    }
+
+    // Armed only with the production sources, and before the pick so that the launch's own open is marked too.
+    if (!deps) {
+        try {
+            armChatOpening()
+        } catch (error) {
+            console.error(error)
+        }
     }
 
     let end: Promise<RestoreEnd> = Promise.resolve('skipped')

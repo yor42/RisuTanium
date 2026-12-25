@@ -8,6 +8,7 @@
     import { BACKGROUND_SLOT, lookup, record, scopeOf, type RenderFingerprint } from "./chatBodyRenderCache";
     import { chatSurface, isChatSurfaceInstalled } from "./chatSurface.svelte";
     import { CARD_BACKGROUND_ATTR } from "src/ts/gui/cardAnimationHold";
+    import { takeRunWait } from "src/ts/gui/rowBodySettle";
 
     let backgroundHTML = $derived(DBState.db?.characters?.[selIdState.selId]?.backgroundHTML)
     let currentChar:character|groupChat = $derived(DBState.db?.characters?.[selIdState.selId])
@@ -62,9 +63,16 @@
             return
         }
 
+        // The chat does not count as opened while this run has no result. Modules that still load may bring the only
+        // background there is, so the wait is held for them too.
+        const endWait = selId > -1 ? takeRunWait() : () => {}
+
         if((!source && !embedding) || selId <= -1){
             shown = null
-            return
+            if(!pending){
+                endWait()
+            }
+            return endWait
         }
         // Another chat's look is never kept. An unknown scope neither clears nor caches.
         const current = untrack(() => shown)
@@ -73,7 +81,7 @@
         }
         // No CBS and no parse while the selected modules load; the background stays as it is.
         if(pending){
-            return
+            return endWait
         }
 
         let input: string
@@ -81,6 +89,7 @@
             input = risuChatParser((source || '') + '\n' + (embedding || ''), {chara})
         } catch (error) {
             console.error(error)
+            endWait()
             return
         }
         const fingerprint: RenderFingerprint | null = scope === null ? null : {
@@ -100,6 +109,7 @@
         // The teardown marks this run dead, so only the latest run of a live instance commits.
         let live = true
         ParseMarkdown(input, chara, 'back', -1, {}, 'use', { isCurrent: () => live }).then((md) => {
+            endWait()
             if(!live){
                 return
             }
@@ -108,10 +118,12 @@
                 record(fingerprint, md)
             }
         }, (error) => {
+            endWait()
             console.error(error)
         })
         return () => {
             live = false
+            endWait()
         }
     })
 
