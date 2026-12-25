@@ -5,6 +5,8 @@ import { requestChatData } from "../request/request";
 import { HypaProcesser } from "./hypamemory";
 import { stringlizeChat } from "../stringlize";
 import { globalFetch } from "src/ts/globalApi.svelte";
+import { sendBlockedByReload } from "src/ts/plugins/pluginReload";
+import { language } from "src/lang";
 import { runSummarizer } from "../transformers";
 import { parseChatML } from "src/ts/parser/chatML";
 import { getUserName } from "src/ts/util";
@@ -254,6 +256,15 @@ export async function supaMemory(
                         }
                     }
                     throw error
+                }
+
+                // This request does not pass `requestChatData`, so a send a plugin reload ended is refused here.
+                if(sendBlockedByReload(undefined, subject?.origin)){
+                    return {
+                        currentTokens: currentTokens,
+                        chats: chats,
+                        error: language.pluginsPage.reloadEndedSend
+                    }
                 }
 
                 const da = await globalFetch("https://api.openai.com/v1/completions",{
