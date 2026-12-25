@@ -306,6 +306,13 @@ function resetSurfaces(): void {
     flushSync()
 }
 
+/** The element the message list of an open chat has; without one no chat counts as opened. */
+function showMessageList(): void {
+    const list = document.createElement('div')
+    list.setAttribute('data-part', 'chat-messages')
+    document.body.appendChild(list)
+}
+
 /** The host answers the page's request with `value`, as `MainActivity` does. */
 function installHostAnswering(value: unknown): void {
     installLaunchTarget({ requestOpenTarget: () => { window.__risuTaniumLaunchTarget?.(value) } })
@@ -328,6 +335,7 @@ beforeEach(() => {
 afterEach(() => {
     resetLaunchTargetForTests()
     resetSurfaces()
+    document.body.replaceChildren()
     resetRetainedForTest()
     resetChatOnScreenForTests()
     localStorage.clear()
@@ -352,7 +360,8 @@ describe('a tap and the last-character restore, through the real changeChar', ()
         await landAlpha()
 
         expect(get(selectedCharID)).toBe(0)
-        expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBe('{"chaId":"zero"}')
+        showMessageList()
+        await vi.waitFor(() => expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBe('{"chaId":"zero"}'), { timeout: 3000 })
         expect(slot(0).chats[1].id).toBe('zero-chat2')
         expect(alertError).not.toHaveBeenCalled()
     })
@@ -367,7 +376,8 @@ describe('a tap and the last-character restore, through the real changeChar', ()
         expect(readSpy).not.toHaveBeenCalled()
         expect(get(selectedCharID)).toBe(0)
         expect(changeChatToMock).toHaveBeenCalledWith(1)
-        expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBe('{"chaId":"zero"}')
+        showMessageList()
+        await vi.waitFor(() => expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBe('{"chaId":"zero"}'), { timeout: 3000 })
     })
 
     test('L10: a cold tap on an archived target whose unit cannot be read shows the alert once, stays on Home and runs no restore', async () => {

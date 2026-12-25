@@ -97,7 +97,7 @@ describe('the base file associations', () => {
         expect(extensionsOf(base)).toEqual(ALL_EXTENSIONS)
     })
 
-    // Mirrors the table of tauri-build 2.7.1 `mobile.rs` (`extension_to_mime_type`), restricted to the extensions used here.
+    // Mirrors the table of tauri-build 2.8.1 `mobile.rs` (`extension_to_mime_type`), restricted to the extensions used here.
     const inferredMime: { [ext: string]: string } = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', json: 'application/json' }
 
     // Guard: passes before and after. The generator collects the types of one association into a hash set, whose order differs on every build.

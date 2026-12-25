@@ -171,6 +171,22 @@ describe('G the hold counter and the frame helper', () => {
         expect(secondSettled).toHaveBeenCalledTimes(1)
     })
 
+    test('G one report counts for every wait the row is in, and a cancelled wait leaves the others', () => {
+        const row = document.createElement('div')
+        row.className = 'chat-message-container'
+        const body = document.createElement('span')
+        row.append(body)
+        const [first, cancelled, last] = [vi.fn(), vi.fn(), vi.fn()]
+        waitForRows([row], first)
+        const wait = waitForRows([row], cancelled)
+        waitForRows([row], last)
+        wait.cancel()
+        noteRowBodyRendered(body)
+        expect(first).toHaveBeenCalledTimes(1)
+        expect(cancelled).not.toHaveBeenCalled()
+        expect(last).toHaveBeenCalledTimes(1)
+    })
+
     test('G holdUntilRowsRendered waits for every report, then two frames; the cap ends it; a comment-only run takes the frames only', () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
         const list = document.createElement('div')

@@ -6,6 +6,8 @@
  * world through `window.__TAURI_INTERNALS__`, because vitest does not route the plugin's own import of the core module
  * through `vi.mock`. A pass proves the page-side route; only a device run proves the native bridge.
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'
 import { createAndroidTauriWorld } from 'src/ts/storage/tests/store2/androidTauriWorld'
@@ -75,6 +77,14 @@ const BODY_MIXIN = ['text', 'json', 'arrayBuffer', 'blob', 'bytes', 'formData'] 
 let api: typeof import('src/ts/globalApi.svelte')
 let pluginFetch: typeof import('@tauri-apps/plugin-http').fetch
 let language: typeof import('src/lang').language
+
+/** The version of the HTTP plugin crate the build resolves, which is the version its default User-Agent names. */
+function lockedHttpPluginVersion(): string {
+    const lock = readFileSync(resolve(process.cwd(), 'src-tauri/Cargo.lock'), 'utf8')
+    const match = /^name = "tauri-plugin-http"\r?\nversion = "([^"]+)"/m.exec(lock)
+    if (!match) throw new Error('tauri-plugin-http is not in src-tauri/Cargo.lock')
+    return match[1]
+}
 
 /** Lets every pending promise continuation run; no timer is used to wait. */
 async function flush(rounds = 300): Promise<void> {
@@ -193,8 +203,10 @@ describe('a non-streamed reply that arrives while the Android page is frozen', (
         world.http.setBody(jsonReply(12000))
         const settled = { value: false }
         // The body stream pulls once as soon as the plugin builds it, so the page is frozen before the fetch.
+        // The request has no body: the plugin reads an upload through a Response before it sends anything, and the
+        // model stalls that read too, so a body would hang the request instead of the reply.
         freeze()
-        const res = await pluginFetch(URL_CHAT, { method: 'POST', body: '{}' })
+        const res = await pluginFetch(URL_CHAT, { method: 'POST' })
         const reader = res.body!.getReader()
         reader.read().then(() => { settled.value = true })
         await flush()
@@ -302,7 +314,7 @@ describe('the native event route returns what the plugin route returned', () => 
     test('the plugin default User-Agent is sent when the caller names none', async () => {
         await run({}, (id) => world.http.deliver(id, [encoder.encode('{}')]))
         const headers = JSON.parse(String(lastCall().headers)) as Record<string, string>
-        expect(headers['User-Agent']).toBe('tauri-plugin-http/2.8.0')
+        expect(headers['User-Agent']).toBe(`tauri-plugin-http/${lockedHttpPluginVersion()}`)
         expect(headers['Content-Type']).toBe('application/json')
     })
 

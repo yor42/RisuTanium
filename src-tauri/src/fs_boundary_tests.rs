@@ -39,6 +39,8 @@ const MARKER: &[u8] = b"s1a-marker-bytes";
 const ID: &str = "0123456789abcdef";
 const TEMP: &str = "risu-write-0123456789abcdef.tmp";
 const OUTSIDE_MESSAGE: &str = "refused key: outside the app's store";
+/// Strings with a colon and no slash after it: the fs plugin reads them as relative paths, not as URLs.
+const COLON_STRINGS: [&str; 5] = ["content:x", "notes:2024.txt", "ab:c", "data:text/plain;base64,AAAA", "mailto:a@b"];
 /// The origin the page's IPC carries in these tests. The app is served from `http://tauri.localhost` on Windows and
 /// Android and from `tauri://localhost` on other hosts, and a capability for local URLs matches only that origin.
 const LOCAL_URL: &str = if cfg!(any(windows, target_os = "android")) { "http://tauri.localhost" } else { "tauri://localhost" };
@@ -219,7 +221,7 @@ fn encode_component(text: &str) -> String {
     out
 }
 
-/// `write_file` as the fs 2.6.0 script sends it: the path in a header, the bytes as the raw body.
+/// `write_file` as the fs 2.8.0 script sends it: the path in a header, the bytes as the raw body.
 fn write_file_answer(h: &Harness, path_text: &str, bytes: &[u8]) -> Answer {
     let mut headers = tauri::http::HeaderMap::new();
     headers.insert("path", tauri::http::HeaderValue::from_str(&encode_component(path_text)).unwrap());
@@ -400,6 +402,65 @@ fn t4d_unknown_and_refused_fs_commands_answer_refused_fs_on_android() {
         }
     }
     assert!(failures.is_empty(), "commands not answered with refused-fs: {failures:#?}");
+}
+
+// ---------------------------------------------------------------------------
+// T18, T19, T20: missing paths, and strings with a colon
+// ---------------------------------------------------------------------------
+
+// The page reads "(os error 2)" and "(os error 3)" as "not there"; a refusal would be a real storage error.
+#[test]
+fn t18_a_missing_path_inside_the_scope_answers_an_os_not_found_error() {
+    let h = harness("windows", &["read_dir", "read_file"]);
+    let assets = h.data.join("assets");
+    fs::create_dir_all(&assets).unwrap();
+    let missing_directory = h.data.join("missing");
+    let cells = [
+        ("read_dir", missing_directory.clone()),
+        ("read_file", assets.join("missing.bin")),
+        ("read_file", missing_directory.join("missing.bin")),
+    ];
+    let mut failures: Vec<String> = Vec::new();
+    for (command, path) in cells {
+        h.root.assert_under(&path);
+        let answer = invoke_json(&h, &format!("plugin:fs|{command}"), json!({ "path": path.to_str().unwrap() }));
+        let not_found = matches!(&answer, Err(value) if value.as_str().map_or(false, |text| {
+            (text.ends_with("(os error 2)") || text.ends_with("(os error 3)")) && !text.contains("forbidden path")
+        }));
+        if !not_found {
+            failures.push(format!("{command} {}: {answer:?}", path.display()));
+        }
+    }
+    assert!(failures.is_empty(), "missing paths not answered as not found: {failures:#?}");
+}
+
+#[test]
+fn t19_android_open_refuses_strings_with_a_colon_and_no_slash() {
+    let h = harness("android", &["open"]);
+    let mut failures: Vec<String> = Vec::new();
+    for text in COLON_STRINGS {
+        let answer = invoke_json(&h, "plugin:fs|open", json!({ "path": text, "options": { "read": true } }));
+        if !refused_fs(&answer) {
+            failures.push(format!("{text}: {answer:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "open not refused by the gate: {failures:#?}");
+}
+
+#[test]
+fn t20_android_read_dir_refuses_bare_strings_with_a_colon() {
+    let h = harness("android", &["read_dir"]);
+    let assets = h.data.join("assets");
+    plant(&assets.join("a.bin"), MARKER);
+    h.root.assert_under(&assets);
+    let mut failures: Vec<String> = Vec::new();
+    for text in COLON_STRINGS.into_iter().chain(["content:../x"]) {
+        let answer = invoke_json(&h, "plugin:fs|read_dir", json!({ "path": text }));
+        if answer.is_ok() {
+            failures.push(format!("{text}: {answer:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "read_dir answered a listing: {failures:#?}");
 }
 
 // ---------------------------------------------------------------------------
@@ -1284,6 +1345,41 @@ fn t8_the_android_fs_scope_reaches_only_the_store_directories() {
                 failures.push(format!("store path not reachable: {}", path.display()));
             }
         }
+    }
+    assert!(failures.is_empty(), "scope cells wrong: {failures:#?}");
+}
+
+// A read_dir with a base directory turns such a string into a name under the data directory, so the scope alone
+// keeps it unreachable there.
+#[test]
+fn t8_a_colon_name_under_the_data_directory_is_outside_the_android_fs_scope() {
+    let h = harness("android", &[]);
+    let (allow, deny) = effective_android_fs_scope();
+    let scope_of = |allow: Vec<String>| {
+        tauri::scope::fs::Scope::new(
+            &h.app,
+            &FsScope::Scope { allow: to_paths(allow), deny: to_paths(deny.clone()), require_literal_leading_dot: None },
+        )
+        .expect("the scope resolves")
+    };
+    let scope = scope_of(allow.clone());
+    let mut widened = allow;
+    widened.push("$APPDATA/**".to_string());
+    let widened = scope_of(widened);
+    let mut failures: Vec<String> = Vec::new();
+    for text in COLON_STRINGS.into_iter().chain(["content:../x"]) {
+        for path in [h.data.join(text), h.data.join(text).join("x")] {
+            if reachable(&scope, &path) {
+                failures.push(format!("reachable but outside the store: {}", path.display()));
+            }
+            // Control: these cells can be reached, so the refusal above comes from the allow list.
+            if !reachable(&widened, &path) {
+                failures.push(format!("not reachable even with the whole data directory allowed: {}", path.display()));
+            }
+        }
+    }
+    if !reachable(&scope, &h.data.join("assets")) {
+        failures.push("the assets directory is not reachable".to_string());
     }
     assert!(failures.is_empty(), "scope cells wrong: {failures:#?}");
 }

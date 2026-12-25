@@ -101,7 +101,7 @@ pwsh -NoProfile -File Agents\Tools\device\Run-Check.ps1 -CheckId demo -OutDir $e
 
 `-OutDir` (required), `-Kind debug|release` (default `debug`), `-MaxSeconds 1500`, `-CleanBuild`, `-Config`, `-Target aarch64`,
 `-BuildEnv` (hashtable merged over `JAVA_HOME`, `ANDROID_NDK_HOME`, `CARGO_TARGET_DIR`), `-RepoRoot`, `-ScratchRoot`.
-Runs `pnpm tauri android build [--debug] --apk --target <Target> [--config <Config>]`. Needs the pinned JDK 21 and the
+Runs `pnpm tauri android build [--debug] --apk --target <Target> [--config <Config>]`. Needs a JDK 21 (see Toolchain paths; `-JdkHome` picks one) and the
 `NDK_HOME` environment variable; a missing prerequisite is a recorded `fail`. A held build lock for that kind refuses the run
 instead of waiting. A release build reports whether `keystore.properties` exists (existence only; the content is never read). A preflight (after the
 JDK and `NDK_HOME` checks, before any lock or build) fails with a recorded `fail` when `-RepoRoot` lacks the gitignored generated
@@ -238,7 +238,7 @@ runs at once keep the first valid keystore. A `-TestKeystore` path under `%USERP
 location) is refused. Installs with `adb install -r`, then
 checks `pm path` and `run-as ... id`; a debug install that is not debuggable fails. A signature mismatch fails with
 `signature-mismatch` and changes nothing; only `-AllowClear` uninstalls (which wipes the app data) and reinstalls. Needs
-`ANDROID_HOME` (build-tools) and the pinned JDK 21.
+`ANDROID_HOME` (build-tools) and a JDK 21 (`-JdkHome`, see Toolchain paths).
 
 ```
 pwsh -NoProfile -File Agents\Tools\device\sign-install.ps1 -OutDir $env:TEMP\risu-b715\install -Kind debug -Serial <serial>
@@ -661,8 +661,11 @@ Row recipe for a device-tester on a leased Note 9 (synthetic data, Wi-Fi off, ne
   `<OutDir>\signed.apk`. A release build signs through `src-tauri\gen\android\keystore.properties` when that file exists;
   `sign-install.ps1` uses the persistent test keystore described above (never the release key). Signing material (`src-tauri\key.txt`,
   keystores, `keystore.properties`) is never read or quoted by the scripts or by this page.
-- **Toolchain paths.** `build-apk.ps1` and `sign-install.ps1` hard-code the Gradle-managed JDK 21 at
-  `C:\Users\yor42\.gradle\jdks\azul_systems__inc_-21-amd64-windows.2`; `NDK_HOME` and `ANDROID_HOME` must be set.
+- **Toolchain paths.** `build-apk.ps1`, `sign-install.ps1`, `sign-release.ps1` and `tests\Test-Runner.ps1` take
+  `-JdkHome <folder>` and find a JDK 21 through `Resolve-Jdk21` in `lib.ps1`: `-JdkHome` (no fallback when it is not a
+  JDK 21), else `JAVA_HOME` when it is one, else a search of `%USERPROFILE%\.gradle\jdks`, `%USERPROFILE%\.jdks`, the
+  Zulu, Java, Eclipse Adoptium, Microsoft, Amazon Corretto and BellSoft folders under `%ProgramFiles%`, and Android Studio's
+  `jbr`. `NDK_HOME` and `ANDROID_HOME` must be set.
 - **Phone awake.** Run `device-prep.ps1` before a check (except screen-off checks). A cold-start attempt once timed out in
   `am start -W` because the screen was Dozing; waking it with `KEYCODE_WAKEUP` fixed it (Stage 2 hand-back).
 
@@ -810,7 +813,7 @@ pwsh -NoProfile -File Agents\Tools\device\tests\Test-Runner.ps1 -Fast -ScratchBa
   one of them makes those tests fail spuriously; a live device run on lane A's ports no longer does.
 - Current count: 387 PASS, 0 FAIL, 1 SKIP (sign-install keystore tests, build inputs missing on that machine), ALL PASSED (one full run on 2026-10-24, including 22 `mock-reverse` assertions;
   the probe remediation then added 3 `mock-reverse` assertions, 25 in all, checked in the mock-reverse section alone, not in a full run; the earlier recorded counts were 330 after the CHORE-204 remediation, 327 before it, 296 in s4a). The full
-  serial suite took about 20 to 25 minutes. The build-apk generated-files test through `build-apk.ps1` needs the pinned JDK 21
+  serial suite took about 20 to 25 minutes. The build-apk generated-files test through `build-apk.ps1` needs a JDK 21
   and prints `SKIP` without it (the unit checks of `Get-AndroidGeneratedMissing` still run).
 
 ## Development discipline
