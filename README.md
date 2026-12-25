@@ -13,7 +13,7 @@ RisuTanium (also written Risutanium, Risu-Tan or RT) is a fork of [RisuAI](https
 
 The original mission was modest: stop losing data, make storage less fragile, and improve a few things along the way. Keeping upstream characters, modules, presets, `.bin` backups and plugins compatible remains a priority. The mission, meanwhile, has developed a worrying number of sub-missions.
 
-> **Status: experimental, but there is now something to download.** 0.1.1 was the first public release; 0.1.2 is the latest. Expect unfinished edges, and keep a `.bin` or `.rtb` backup of anything you care about. Especially anything you *really* care about. This is not a promise of safety just because the project is about safety. See [Get it](#get-it).
+> **Status: experimental, but there is now something to download.** Expect unfinished edges, and keep a `.bin` or `.rtb` backup of anything you care about. Especially anything you *really* care about. This is not a promise of safety just because the project is about safety. See [Get it](#get-it).
 
 ## How did we get here?
 
@@ -31,11 +31,11 @@ The longer-term vision has three modes:
 - **Hybrid:** An assistant with a persona; useful when you want both a task done and a personality attached to it. or have your waifu crunching with you. Live2D or Holographic display not included.
 - **Utility:** A task-oriented assistant with specialized modules, because apparently an AI chat frontend wasn't a large enough project.
 
-**These are plans, not a claim that all three modes are available today.** The current feature list below describes existing Risu-derived functionality; consult the actual project status before assuming a planned feature works.
+**All three can be used today in the desktop and Android apps, but Hybrid and Utility are young.** On a self-hosted Node server those two appear only with a paired [schedule runner](server/node/readme.md#schedule-runner-supervisor); in Docker, use [the runner compose file](server/node/readme.md#docker-runner), not the default image. Assistants with their own memory and scheduled messages came with 0.1.4. The feature list below describes the Risu-derived part; see the [wiki](docs/wiki/Home.md) for [Utility mode](docs/wiki/Utility-Mode.md) and the rest before assuming that something works.
 
 ## Features
 
-The existing engine already does quite a lot. This list is about the present Risu-derived feature set, not a promise that the future Utility framework has quietly shipped while nobody was looking.
+The existing engine already does quite a lot. This list is about the Risu-derived feature set only.
 
 - Many AI providers: OpenAI, Anthropic (Claude), Google (Gemini) and Vertex AI, Mistral, Cohere, NovelAI, NovelList, DeepSeek, DeepInfra, NanoGPT, AWS (Bedrock), AI Horde, Ollama, WebLLM (runs the model in your browser), OpenRouter and Ooba (Text Generation WebUI). Plugins can add more.
 - Emotion Images: The app shows the character image that matches the current expression.
@@ -56,7 +56,7 @@ The list of differences grew long, so it now lives on its own wiki page: [What c
 
 ## Get it
 
-The [releases page](https://github.com/yor42/RisuTanium/releases) has every build. 0.1.1 was the first public release. 0.1.2 is the latest; it is a version bump with no app changes since 0.1.1, made to test the in-app update. The version is part of each file name. These are the files you want:
+The [releases page](https://github.com/yor42/RisuTanium/releases) has every build. The version is part of each file name. These are the files you want:
 
 | File | What it is |
 |---|---|
@@ -74,13 +74,13 @@ The other files are not for you to open. The `.sig` files, `latest.json`, `lates
 - **macOS.** The app is not signed or notarised. Right-click the app, choose Open, and confirm.
 - **Linux, macOS and Arm.** The Linux packages and the macOS and Arm builds were built, but the 0.1.1 release notes say they were not run on real hardware. Expect surprises and tell us about them.
 - **Updates.** The desktop app checks for a newer signed release once at start and offers it. The Android app has an update check too. Both were run once against the real published 0.1.2 release, updating from 0.1.1: on an Android phone (Note 9) and on Windows 11 x64, with the app's data unchanged afterwards. That was one run per platform with synthetic data. The desktop check had no screen census of the app before the update, only a count of the profile files. The Fold 7 update, macOS, Arm, Linux and a metered connection were not tested.
-- **Docker.** The image is `ghcr.io/yor42/risutanium`, for `linux/amd64` and `linux/arm64`. The tags are `latest` and one per release, for example `v0.1.2`. To start it by hand (this command is derived from the `Dockerfile` and `docker-compose.yml`; nobody ran it for this README):
+- **Docker.** The image is `ghcr.io/yor42/risutanium`, for `linux/amd64` and `linux/arm64`. The tags are `latest` and one per release (`v<version>`). To start it by hand (this command is derived from the `Dockerfile` and `docker-compose.yml`; nobody ran it for this README):
 
   ```
   docker run -d --name risutanium -p 6001:6001 -v risutanium-save:/app/save ghcr.io/yor42/risutanium:latest
   ```
 
-  Then open `http://localhost:6001`. The [Known problem with the Node server](#known-problem-with-the-node-server) applies, so use `localhost`.
+  Then open `http://localhost:6001`. For other devices, see [Opening the Node server from another device](#opening-the-node-server-from-another-device).
 
 ## Development process
 
@@ -182,13 +182,13 @@ VITE_RISU_LEGAL_CONFIGURED= pnpm build
 
 Windows `cmd` cannot hold an empty variable. In that shell, and in any other shell, you can put the line `VITE_RISU_LEGAL_CONFIGURED=` in an untracked `.env.production.local` file. For `pnpm dev`, use `.env.development.local`. Vite loads these files after the committed file, so they win. The `.gitignore` file lists `*.local`.
 
-### Known problem with the Node server
+### Opening the Node server from another device
 
-This one is a genuine limitation, not an invitation to try increasingly creative browser flags.
+A plain-HTTP address on your network, for example `http://192.168.0.10:6001`, works. The browser offers less on such a page than on `localhost` or HTTPS: encrypting a large backup takes longer, some features are missing, and the key that signs the page in is stored where any script on that address can read it.
 
-A plain-HTTP address other than localhost does not work at present. If you open the server over a LAN or VPN address without HTTPS, the boot stops with this error: "Cannot read properties of undefined (reading 'generateKey')". The reason is that the browser does not offer `crypto.subtle` outside a secure context.
+**Plain HTTP encrypts nothing on the way.** Anyone who can watch the network can read your password, your chats and your API keys, and a password does not change that. Use plain HTTP only on a network you trust, and HTTPS everywhere else. The server uses HTTPS when it finds `server.key` and `server.crt` in `server/node/ssl/certificate`; behind a reverse proxy, see `TRUST_PROXY` in the [server's readme](server/node/readme.md).
 
-localhost works. The authors did not test HTTPS. The asset-by-URL route of the server signs its read token in the browser in the same way, so it also needs a secure context. The issue is CHORE-49 in `Agents/Roadmap.md`.
+Set the password before other devices can reach the server: whoever opens a new server first chooses it. To keep the server on its own machine, set `HOST=127.0.0.1` when you start it; with Docker, write the port as `127.0.0.1:6001:6001` instead of `6001:6001`.
 
 ## Docker
 
@@ -207,7 +207,7 @@ The image comes from the `Dockerfile` in this repository. The base image is `nod
 
 The save lives in the `risutanium-save` volume. Docker names this volume `risutanium_risutanium-save`, which is the project name plus the volume name.
 
-The Node server problem above also applies to this container. Use `localhost`.
+To open the container from another device, see [Opening the Node server from another device](#opening-the-node-server-from-another-device).
 
 The compose file of upstream also maps host port 6001. For that reason, this container and a container of upstream cannot run at the same time. To run both, change the left-hand number of `6001:6001` under `ports:` in one of the two compose files.
 
