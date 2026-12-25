@@ -4480,6 +4480,7 @@ export const languageVietnamese = {
     "charOnboardingQuestion": "Câu hỏi",
     "charOnboardingAddQuestion": "Thêm câu hỏi",
     "charOnboardingAddOption": "Thêm tùy chọn",
+    "charOnboardingOptionN": (n: number) => `Tùy chọn ${n}`,
     "charOnboardingMoveUp": "Di chuyển câu hỏi lên",
     "charOnboardingMoveDown": "Di chuyển câu hỏi xuống",
     "charOnboardingRemoveQuestion": "Xóa câu hỏi",

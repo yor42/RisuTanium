@@ -4637,6 +4637,7 @@ export const languageEnglish = {
     charOnboardingQuestion: "Question",
     charOnboardingAddQuestion: "Add question",
     charOnboardingAddOption: "Add option",
+    charOnboardingOptionN: (n: number) => `Option ${n}`,
     charOnboardingMoveUp: "Move question up",
     charOnboardingMoveDown: "Move question down",
     charOnboardingRemoveQuestion: "Remove question",

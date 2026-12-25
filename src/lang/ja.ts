@@ -4619,6 +4619,7 @@ export const languageJapanese = {
     charOnboardingQuestion: "質問",
     charOnboardingAddQuestion: "質問を追加",
     charOnboardingAddOption: "選択肢を追加",
+    charOnboardingOptionN: (n: number) => `選択肢 ${n}`,
     charOnboardingMoveUp: "質問を上へ移動",
     charOnboardingMoveDown: "質問を下へ移動",
     charOnboardingRemoveQuestion: "質問を削除",

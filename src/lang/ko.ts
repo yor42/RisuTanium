@@ -4481,6 +4481,7 @@ export const languageKorean = {
     "charOnboardingQuestion": "질문",
     "charOnboardingAddQuestion": "질문 추가",
     "charOnboardingAddOption": "선택지 추가",
+    "charOnboardingOptionN": (n: number) => `선택지 ${n}`,
     "charOnboardingMoveUp": "질문 위로 이동",
     "charOnboardingMoveDown": "질문 아래로 이동",
     "charOnboardingRemoveQuestion": "질문 삭제",

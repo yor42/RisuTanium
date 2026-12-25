@@ -42,6 +42,7 @@ import { OBJ_LIST_ASSET_PREFIX, OBJ_LIST_FIELDS, OBJ_LIST_HOLDERS, OBJ_PROPS, ty
 import { triggerRestoreRule } from './triggerRestore'
 import { parseStoredOwnerKey, type OwnerKey, type ParsedOwnerKey, type StoredOwnerKey } from './ownerPhase'
 import { isModeStep } from './modeStep'
+import { isRemoval, removedOnboardingOf, withRestored } from './removedOnboarding'
 import { SESSION_OWNER_KINDS, type SessionOwnerKind, type SessionOwnerKindSpec } from './sessionKinds'
 
 // Typing in one field extends the open step while each write follows the previous one by less
@@ -3264,12 +3265,45 @@ export function fmAfterInsert(v: number, i: number): number {
 // (the commit then writes it by page index).
 export type RestoreContext = { chatId: string } | { chatId: null; fm: FmValue }
 
+// Puts back the onboarding question or option that the step `stepId` removed, as one edit of the question list. Only an
+// item that `removedOnboardingOf` lists for the live list is restored; anything else writes nothing.
+function planRestoreOnboarding(record: OwnerRecord, stepId: string, live: LiveReader): PlanResult {
+    const step = record.done.find((entry) => entry.id === stepId)
+    if (step === undefined || !isRemoval(step)) return { ok: false, reason: 'unknown' }
+    const refused: PlanResult = { ok: false, reason: 'precondition', obj: { list: 'onboarding', kind: 'changed' } }
+    const onboarding = live.prop?.('onboarding') ?? null
+    if (onboarding === null || !onboarding.had) return refused
+    const stored = onboarding.value.questions
+    if (stored !== undefined && !Array.isArray(stored)) return refused
+    const questions = Array.isArray(stored) ? stored : []
+    const item = removedOnboardingOf(record.done, () => questions).find((entry) => entry.id === stepId)
+    if (item === undefined) return refused
+    const after = withRestored(questions, item)
+    const completed = completeObjOps([{ op: 'propField', prop: 'onboarding', key: 'questions', after: { had: true, value: after } }], live)
+    if (completed.ok === false) return refused
+    const planned = planObjStep(completed.ops, live, new Set(record.deleted.map((listedItem) => listedItem.id)), true)
+    if (planned.ok === false) return refused
+    return {
+        ok: true,
+        label: { kind: 'restoreDeleted', deletedId: stepId },
+        ops: completed.ops,
+        writes: planned.writes,
+        restoreWrites: [],
+        deletedRemove: [],
+        skipped: 0,
+        fmNotRestored: false,
+        objEffect: planned.effect,
+        objExecuted: planned.executed,
+    }
+}
+
 // Inserts a deleted item back at its old position (or the end of a shorter list) as one new step. Only the open chat
 // (`context`) is adjusted, with at most one chatFm: it follows its text through the insert (a stored integer at or past
 // the insert index moves up one), or, when it is the chat the delete reset to main and still reads -1, it goes back
 // to the value the delete recorded. Every other chat is left as it is.
 // A list with a restore rule (the trigger list) hands the item to its rule first, which refuses an unreadable list
 // before anything else; `newId` mints the id of the item that a replaced live list becomes.
+// An id that no stored item has may name the step that removed an onboarding question or option.
 export function planRestoreDeleted(
     record: OwnerRecord,
     deletedId: string,
@@ -3280,7 +3314,7 @@ export function planRestoreDeleted(
     const item = record.deleted.find((entry) => entry.id === deletedId)
     const greetings = live.greetings()
     if (!item) {
-        return { ok: false, reason: 'unknown' }
+        return planRestoreOnboarding(record, deletedId, live)
     }
     // An obj item reinserts its rows through the obj planner, before the greeting list is read: a chat or module owner
     // has no greeting list. Each row goes back at its old index, clamped to the list as the earlier inserts left it.
