@@ -60,7 +60,9 @@ export async function downloadFile(name: string, dat: Uint8Array | ArrayBuffer |
         if (isAndroidTransport()) {
             return saveThroughPicker(name, data, options?.aroundPicker)
         }
-        await writeUserFile(name, data, BaseDirectory.Download)
+        // Characters a file name cannot hold become _. Left in, a colon on Windows puts the data in a hidden
+        // stream of an empty-looking file.
+        await writeUserFile(name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_'), data, BaseDirectory.Download)
         return true
     }
     else {
