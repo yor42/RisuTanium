@@ -511,6 +511,13 @@ afterEach(async () => {
 //#endregion
 
 describe('U: what the view shows', () => {
+    test('the header starts clear of the floating sidebar arrow', async () => {
+        await show('classic', [person('A', { chats: [chat('A-1')] })])
+
+        // pl-14 = 56 px, past the arrow's 48 px width
+        expect(view()!.querySelector('header')!.className).toContain('pl-14')
+    })
+
     test('raw text as written, newest last, no element from it, the names in the header', async () => {
         const raw = '{{user}} <script>alert(1)</script>\n  **kept**'
         await show('classic', [person('A', { chats: [chat('A-1', ['first', raw])] })])

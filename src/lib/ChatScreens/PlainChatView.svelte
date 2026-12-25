@@ -146,7 +146,8 @@
 
 {#if owner && chat}
     <section data-part="plain-chat" class="h-full w-full flex flex-col bg-bgcolor text-textcolor">
-        <header class="flex flex-wrap items-center gap-2 p-2 shrink-0 border-b border-darkborderc">
+        <!-- The left inset clears the floating Sidebar arrow (48 px wide) that overlays this corner. -->
+        <header class="flex flex-wrap items-center gap-2 p-2 pl-14 shrink-0 border-b border-darkborderc">
             <div class="min-w-0 grow">
                 <h1 bind:this={heading} tabindex="-1" class="truncate text-lg">{owner.name}</h1>
                 <div class="truncate text-sm text-textcolor2">{chat.name}</div>

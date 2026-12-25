@@ -20,7 +20,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
-import { bookmarkListOpen, hypaV3ModalOpen, selectedCharID } from 'src/ts/stores.svelte'
+import { bookmarkListOpen, hypaV3ModalOpen, OpenRealmStore, selectedCharID } from 'src/ts/stores.svelte'
 import { selectNothing, openPlainChat } from 'src/ts/plainChat'
 import { pendingChatQuestion, plainChatTarget, setPendingChatQuestion } from 'src/ts/chatOpeningState.svelte'
 
@@ -59,5 +59,14 @@ describe('U: selecting nothing', () => {
         expect(get(selectedCharID)).toBe(-1)
         expect(plainChatTarget()).toEqual({ chaId: 'a', chatId: 'c' })
         expect(pendingChatQuestion()?.chaId).toBe('a')
+    })
+
+    test('the view ends when the Realm opens, which changes no selection', () => {
+        openPlainChat('a', 'c')
+
+        OpenRealmStore.set(true)
+
+        expect(plainChatTarget()).toBeNull()
+        OpenRealmStore.set(false)
     })
 })

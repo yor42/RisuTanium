@@ -33,7 +33,8 @@ export function isPlainChat(key: { chaId: string, chatId: string }): boolean {
 
 /**
  * Makes the chat the plain view's target. It writes nothing to the database. The view ends when a character is
- * selected or the grid, Playground or the Utility screen opens, whatever the route.
+ * selected or the grid, Playground, the Utility screen or the Realm opens, whatever the route. A request for
+ * Home may change none of these, so each Home route calls `closePlainChat` itself.
  */
 export function openPlainChat(chaId: string, chatId: string): void {
     closePlainChat()
@@ -53,6 +54,7 @@ export function openPlainChat(chaId: string, chatId: string): void {
     stopWatching = [
         endWhen(selectedCharID, (id) => id >= 0),
         endWhen(PlaygroundStore, (page) => page !== 0),
+        endWhen(OpenRealmStore, (open) => open),
         endWhen(charGridOpen, (open) => open),
         endWhen(utilityOpen, (open) => open),
     ]

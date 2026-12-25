@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
     coldRead: 'error',
 }))
 
-const probe = () => { h.seen.push(localStorage.getItem('risutanium.chat.opening')); if (process.env.PROBE_STACK) { process.stdout.write('PROBE ' + h.seen.at(-1) + ' ' + new Error().stack!.split('\n').slice(2, 12).join(' | ') + '\n') } }
+const probe = () => { h.seen.push(localStorage.getItem('risutanium.chat.opening')) }
 
 vi.mock(import('src/ts/parser/rapidcbs'), async (importOriginal) => {
     const original = await importOriginal()

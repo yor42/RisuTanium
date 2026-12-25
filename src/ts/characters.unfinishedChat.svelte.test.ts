@@ -424,6 +424,8 @@ describe('U T39: the real put-back runs while the real question of `changeChar` 
         resetBusyActionsForTest()
         resetResidencyForTest()
         registerResidency(residency)
+        // The put-back leaves at once on a tree older than version 5.
+        DBState.db.formatversion = 5
     })
 
     afterEach(() => {
@@ -471,7 +473,7 @@ describe('U T39: the real put-back runs while the real question of `changeChar` 
 
     test('a member of the group that is asked about stays loaded', async () => {
         const group = { ...person('g'), type: 'group', characters: ['b'], characterActive: [true], characterTalks: [1] } as unknown as groupChat
-        DBState.db = { characters: [group, person('b'), person('c')] } as unknown as Database
+        DBState.db = { formatversion: 5, characters: [group, person('b'), person('c')] } as unknown as Database
         mark('g')
         stop = startCharacterPutBack()
         loaded('g', 'b')

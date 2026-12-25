@@ -137,10 +137,11 @@ beforeEach(() => {
     vi.mocked(alertSelect).mockClear()
 })
 
-describe('R T46: the first imported chat is the open one', () => {
-    test.each(files.flatMap(([name, file, bytes, first]) => [0, 2].map((at) => [name, at, file, bytes, first] as const)))(
-        '%s, with chat %i open and the former chat 0 marked',
-        async (_name, at, file, bytes, first) => {
+// With chat 0 open the page stays put while the list slides, so those cases are guards (G), not reproducers (R).
+describe('T46: the first imported chat is the open one', () => {
+    test.each(files.flatMap(([name, file, bytes, first]) => [0, 2].map((at) => [at === 0 ? 'G' : 'R', name, at, file, bytes, first] as const)))(
+        '%s T46: %s, with chat %i open and the former chat 0 marked',
+        async (_kind, _name, at, file, bytes, first) => {
             const data = await bytes()
             vi.mocked(selectSingleFile).mockResolvedValue({ name: file, data })
             h.db = { characters: [makeCharacter([makeChat('old-0', 'Old 0'), makeChat('old-1', 'Old 1'), makeChat('old-2', 'Old 2')], at)] } as unknown as Database

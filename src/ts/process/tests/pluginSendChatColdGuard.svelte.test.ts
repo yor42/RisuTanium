@@ -309,8 +309,8 @@ describe('CHORE-07: risuai.sendChat refuses a cold chat before the permission pr
     })
 })
 
-describe('U T33: risuai.sendChat with a chat shown as plain text', () => {
-    test('rejects and pushes nothing while nothing is selected', async () => {
+describe('G T33: risuai.sendChat with nothing selected', () => {
+    test('a plugin cannot send while a chat is shown as plain text, as nothing is selected', async () => {
         alertConfirmMock.mockClear()
         processSendChatMock.mockClear()
         const db = makeNormalChatDb()
