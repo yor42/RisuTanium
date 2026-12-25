@@ -189,7 +189,7 @@ describe('the tone of a copy inside the page', () => {
     })
 
     test('a copy of inlays only does not ask (guard)', async () => {
-        const file = await fileOf({}, [inlayFixture(INLAY_A)])
+        const file = await fileOf({}, [inlayFixture(INLAY_A, 'x'.repeat(41))])
         const store = new MemoryByteStore()
         const play = toneSpy(store)
         const { end } = await run(file, { store, deps: { playToneForPageCopy: play } })
