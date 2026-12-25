@@ -42,6 +42,7 @@ import { disarmConversationRuns } from './schedules/runCommands'
 import {
     checkUserTurn, exemptFromCount, readAssistantBinding, readCompaction, readImportedFrom, readLastPrompt, readOnlyReason, readSideChatKey, RUNNABLE_MODES, sameSideChatKey, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type SideChatKey, type SideChatRead, type Step, type Turn,
 } from './conversations/conversationModel'
+import { conversationTitle } from './conversations/conversationTitle'
 import { recordTargetOf } from './conversations/sideChat'
 import { assistantAcceptsWork, findAssistant, type AssistantView } from './assistants/assistantModel'
 import { canStartHybrid, sendPersonaOf } from './assistants/hybridPersona'
@@ -773,8 +774,8 @@ function activePrompts(): UtilityPrompts {
 function askingRunLines(conversationId: string, mode: string, workspaceId: string | null, assistantId: string | null): string[] {
     try {
         const modeName = mode === 'hybrid' ? language.settingsShellModesNameHybrid : language.settingsShellModesNameUtility
-        const stored = getSavedConversation(conversationId)?.record.title
-        const title = consentLabelText(typeof stored === 'string' ? stored : '')
+        const saved = getSavedConversation(conversationId)
+        const title = consentLabelText(saved === undefined ? '' : conversationTitle(saved))
         const lines = [language.utility.askingRun(modeName, title === '' ? language.utility.history.untitled : title)]
         if (assistantId !== null) {
             const name = consentLabelText(findAssistant(assistantId)?.name ?? '')
@@ -3065,7 +3066,7 @@ export async function deleteSavedConversation(id: string, confirm: (info: { titl
     if (target === undefined) {
         return false
     }
-    if (!(await confirm({ title: target.record.title, running: utilityRunLive(id) }))) {
+    if (!(await confirm({ title: conversationTitle(target), running: utilityRunLive(id) }))) {
         return false
     }
     abortConversationRuns(id)

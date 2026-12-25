@@ -6585,6 +6585,7 @@ export const languageChineseTraditional = {
         "sideChatGeneralTitle": "一般側邊聊天",
         "sideChatRemovedCharacter": "已刪除的角色",
         "irisHistoryTitle": "Iris 歷史記錄",
+        "irisHistoryNamed": (name: string) => `Iris 歷史記錄：${name}`,
         "irisHistoryRemovedCharacter": "已刪除角色的 Iris 歷史記錄",
         "irisHistoryWaiting": (count: number) => count === 1
             ? "有 1 個 Iris 對話超出歷史記錄上限，未加入歷史記錄。提高上限或刪除已儲存的對話後，下次啟動時即可加入。"

@@ -6720,6 +6720,7 @@ export const languageEnglish = {
         sideChatGeneralTitle: "General side chat",
         sideChatRemovedCharacter: "Removed character",
         irisHistoryTitle: "Iris history",
+        irisHistoryNamed: (name: string) => `Iris history: ${name}`,
         irisHistoryRemovedCharacter: "Iris history of a removed character",
         irisHistoryWaiting: (count: number) => count === 1
             ? "An Iris conversation does not fit your History limits and was not added to History. Raise the limits, or delete saved conversations, to add it at the next start."

@@ -15,6 +15,7 @@
     import { alertConfirm } from 'src/ts/alert'
     import { isSideChatRecord, readAssistantBinding, readOnlyReason, readSideChatKey, type Conversation, type Placeholder } from 'src/ts/process/utility/conversations/conversationModel'
     import { placeholderConversations, readableConversations } from 'src/ts/process/utility/conversations/conversationStore'
+    import { conversationTitle } from 'src/ts/process/utility/conversations/conversationTitle'
     import { findSideChatIn, sideChatSubjectOf } from 'src/ts/process/utility/conversations/sideChat'
     import { deleteAllSavedConversations, deleteSavedConversation, openUtilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
     import { DBState } from 'src/ts/stores.svelte'
@@ -68,7 +69,7 @@
     }
 
     function titleOf(conversation: Conversation): string {
-        return typeof conversation.record.title === 'string' && conversation.record.title !== '' ? conversation.record.title : text.untitled
+        return conversationTitle(conversation) || text.untitled
     }
 
     function placeholderTitle(item: Placeholder): string {

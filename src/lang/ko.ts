@@ -6541,6 +6541,7 @@ export const languageKorean = {
         sideChatGeneralTitle: "일반 사이드 채팅",
         sideChatRemovedCharacter: "삭제된 캐릭터",
         irisHistoryTitle: "Iris 대화 기록",
+        irisHistoryNamed: (name: string) => `Iris 대화 기록: ${name}`,
         irisHistoryRemovedCharacter: "삭제된 캐릭터의 Iris 대화 기록",
         irisHistoryWaiting: (count: number) => count === 1
             ? "기록 한도에 맞지 않는 Iris 대화 1개가 기록에 추가되지 않았습니다. 한도를 높이거나 저장된 대화를 삭제하면 다음 시작 때 추가됩니다."

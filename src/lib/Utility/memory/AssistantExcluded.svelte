@@ -3,6 +3,7 @@
     import { escapeBidiControls } from '../../../ts/process/mcp/bidiEscape'
     import { leftOutRows } from '../../../ts/process/utility/memory/memorySources'
     import { readableConversations } from '../../../ts/process/utility/conversations/conversationStore'
+    import { conversationTitle } from '../../../ts/process/utility/conversations/conversationTitle'
     import ExcludedList, { type ExcludedRow } from './ExcludedList.svelte'
 
     /**
@@ -28,7 +29,7 @@
     function labelOf(conversationId: string): string {
         const found = conversations.find((conversation) => conversation.id === conversationId)
         if (found === undefined) return text.excludedRowGone
-        return text.excludedRow(escapeBidiControls(typeof found.record.title === 'string' && found.record.title !== '' ? found.record.title : language.utility.history.untitled))
+        return text.excludedRow(escapeBidiControls(conversationTitle(found) || language.utility.history.untitled))
     }
 </script>
 
