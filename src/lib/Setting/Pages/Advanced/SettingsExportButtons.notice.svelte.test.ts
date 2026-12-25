@@ -15,6 +15,10 @@ const mocks = vi.hoisted(() => ({
 }))
 const platformBox = vi.hoisted(() => ({ isTauri: false }))
 
+vi.mock(import('src/ts/model/modellist'), () => ({
+    LLMModels: [{ id: 'built-in-model' }],
+}) as unknown as typeof import('src/ts/model/modellist'))
+
 vi.mock(import('src/ts/platform'), () => ({
     get isTauri() { return platformBox.isTauri },
     isNodeServer: false,
@@ -32,7 +36,8 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
 vi.mock(import('src/ts/storage/database.svelte'), () => ({
-    getDatabase: vi.fn(() => ({ aiModel: 'm' })),
+    appVer: '0.0.0',
+    getDatabase: vi.fn(() => ({ aiModel: 'built-in-model' })),
 }) as unknown as typeof import('src/ts/storage/database.svelte'))
 
 vi.mock(import('src/ts/stores.svelte'), () => ({
@@ -116,7 +121,7 @@ describe('the bug-report settings export notice', () => {
         await clickBugReport()
 
         expect(copied).toHaveLength(1)
-        expect(JSON.parse(copied[0])).toMatchObject({ aiModel: 'm' })
+        expect(JSON.parse(copied[0])).toMatchObject({ aiModel: 'built-in-model' })
         expect(mocks.alertNormal).toHaveBeenCalledWith(language.settingsReportDownloadStarted)
     })
 

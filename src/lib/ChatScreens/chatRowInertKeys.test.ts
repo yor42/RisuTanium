@@ -37,6 +37,8 @@ const SAFE_READERS: readonly RegExp[] = [
     /^lib\/Manager\/ManagerPreset(Connection|Samplers)\.svelte$/, /^ts\/process\/utility\/(presetConnection|taskPreset)\.ts$/,
     // The scheduled-run preparer reads claudeBatching once, when a due entry is prepared on the page, to refuse a schedule whose Anthropic request would be a batch request; it never runs in row creation (the render-path import check still guards it).
     /^ts\/process\/utility\/schedules\/schedulePrepare\.ts$/,
+    // The bug-report settings export has a rule for every settings key and reads the values when its button is pressed; it never runs in row creation (the render-path import check still guards it).
+    /^ts\/settingsReport\.ts$/,
 ]
 // Declarations, defaults, migrations and serialisation; the save-effect file is not exempt.
 const DECLARATION_ONLY: readonly RegExp[] = [/^ts\/storage\/(?!.*dbChangeEffects)/]
