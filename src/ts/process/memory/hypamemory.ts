@@ -3,7 +3,8 @@ import { globalFetch } from "src/ts/globalApi.svelte";
 import { runEmbedding } from "../transformers";
 import { appendLastPath } from "src/ts/util";
 import { getDatabase } from "src/ts/storage/database.svelte";
-import { resolveSecretForProxy } from "src/ts/secretRef";
+import { isSecretRef, registerSensitive, resolveSecretForProxy } from "src/ts/secretRef";
+import { redactionToken } from "src/ts/requestLogRedact";
 import { currentServiceKey } from "../request/secretKey";
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
 import { withInFlight } from "../inFlightWork";
@@ -42,6 +43,16 @@ export const localModels = {
         'multiMiniLMGPU',
         'bgeM3KoGPU',
     ]
+}
+
+/**
+ * Masks a key the caller supplied in every request log line. The log finds stored keys by itself; a key that was only
+ * typed for a trial is not stored, and a server may repeat it in an error. A reference is masked when it is resolved.
+ */
+function maskSuppliedKey(key:string) {
+    if(!isSecretRef(key)){
+        registerSensitive(key, redactionToken(key))
+    }
 }
 
 /** A custom service's request model and key for one processor, used in place of the memory settings. */
@@ -140,7 +151,11 @@ export class HypaProcesser{
             const replaceUrl = customEmbeddingUrl.endsWith('/embeddings')?customEmbeddingUrl:appendLastPath(customEmbeddingUrl,'embeddings')
 
             const db = getDatabase()
-            const customKey = this.customTrial?.key?.trim() || (await currentServiceKey('hypaCustomSettings.key', db)).trim()
+            const trialKey = this.customTrial?.key?.trim()
+            if(trialKey){
+                maskSuppliedKey(trialKey)
+            }
+            const customKey = trialKey || (await currentServiceKey('hypaCustomSettings.key', db)).trim()
             const resolvedCustomKey = customKey ? await resolveSecretForProxy(customKey) : ''
             const requestModel = this.customRequestModel()
             const fetchArgs = {
@@ -163,7 +178,11 @@ export class HypaProcesser{
                 'openai3large':'text-embedding-3-large'
             }
 
-            const chosenKey = this.oaikey?.trim() || (await currentServiceKey('supaMemoryKey', db)).trim()
+            const suppliedKey = this.oaikey?.trim()
+            if(suppliedKey){
+                maskSuppliedKey(suppliedKey)
+            }
+            const chosenKey = suppliedKey || (await currentServiceKey('supaMemoryKey', db)).trim()
             const resolvedKey = chosenKey ? await resolveSecretForProxy(chosenKey) : chosenKey
 
             gf = await globalFetch("https://api.openai.com/v1/embeddings", {

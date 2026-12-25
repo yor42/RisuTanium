@@ -122,7 +122,7 @@ afterEach(() => {
 })
 
 describe('a custom run of the embedding page', () => {
-    test('regression reproducer: every request carries the page values and the database stays byte for byte the same', async () => {
+    test('every request carries the page values and the database stays byte for byte the same', async () => {
         const before = JSON.stringify(DBState.db)
         const target = readyPage()
         type(target, 'URL', 'http://trial.invalid/v1')
