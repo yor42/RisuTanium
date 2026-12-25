@@ -1024,10 +1024,16 @@ describe('an open list follows the rounds', () => {
         expect(ledger().a).toMatchObject({ state: 'notified' })
         expect(changed).toHaveBeenCalledTimes(2)
 
+        // The settled reminder leaves the covered set once; after that the same answer changes nothing.
+        await runRemindRound()
+        expect(changed).toHaveBeenCalledTimes(3)
+        await runRemindRound()
+        expect(changed).toHaveBeenCalledTimes(3)
+
         stop()
         host.sync = { ok: false, code: 'io' }
         await runRemindRound()
         expect(remindPhase()).toBe('failed')
-        expect(changed).toHaveBeenCalledTimes(2)
+        expect(changed).toHaveBeenCalledTimes(3)
     })
 })
