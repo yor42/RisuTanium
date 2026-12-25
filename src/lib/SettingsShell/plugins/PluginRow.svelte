@@ -8,6 +8,7 @@
     import { pluginExportFile } from '../../../ts/plugins/pluginExport'
     import { announcePluginMetaUnreadable, pluginAliasIndex, pluginLabel, setPluginAlias } from '../../../ts/plugins/pluginMeta'
     import { movePlugin } from '../../../ts/plugins/pluginOrder'
+    import { isPluginStopped } from '../../../ts/plugins/pluginSessionStop'
     import { openPluginSettingsMenu, undoPluginSettings, type PluginSettingsUndo } from '../../../ts/plugins/pluginSettingsFile'
     import { pluginAccess, pluginSwitchMode, pluginVersionLine } from '../../../ts/setting/pluginAccess'
     import { pluginRemovalUndoAction, removePluginEntry } from '../../../ts/setting/pluginRemoval'
@@ -177,6 +178,9 @@
                         .replace('{{required_version}}', 'API V3')}
                 {/if}
             </span>
+            {#if plugin.enabled && isPluginStopped(plugin)}
+                <span class="text-sm text-(--settings-text-2)" data-part="settings-plugin-stopped">{language.pluginsPage.stoppedRow}</span>
+            {/if}
             {#if access.kind === 'limited' && access.ipcCount > 0}
                 <span class="text-sm text-(--settings-text-2)" data-part="settings-plugin-ipc">{fillLang(language.pluginsPage.accessIpc, { count: access.ipcCount })}</span>
             {/if}

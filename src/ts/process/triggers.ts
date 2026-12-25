@@ -20,6 +20,7 @@ import { runScripted } from "./scriptings";
 import { countLuaScripts } from "./luaScriptCount";
 import { calcString } from "./infunctions";
 import { createRunSubject, type Origin } from "./chatOrigin";
+import { sendBlockedByReload } from "../plugins/pluginReload";
 import { createRunShared, settleRun, triggerSourceOf, type RunOutcome, type RunShared, type TriggerSource } from "./runShared";
 import { mayStartNestedRun, type NestedRunBudget } from "./triggerLimits";
 import { withSupaRepoint } from "./memory/supaResume";
@@ -1774,7 +1775,8 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
 
                     const effectValue = risuChatParser(effect.value,{chara:char, subject})
                     const negValue = risuChatParser(effect.negValue,{chara:char, subject})
-                    const gen = await generateAIImage(effectValue, runner, negValue, 'inlay')
+                    // An image request does not pass `requestChatData`: one of a send a plugin reload ended fails here.
+                    const gen = sendBlockedByReload(undefined, subject?.origin) ? '' : await generateAIImage(effectValue, runner, negValue, 'inlay')
                     if(!gen){
                         setVar(effect.inputVar, 'Error: Image generation failed')
                         break
@@ -2142,7 +2144,8 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
                     }
                     let value = effect.valueType === 'value' ? risuChatParser(effect.value,{chara:char, subject}) : getVar(risuChatParser(effect.value,{chara:char, subject}))
                     let negValue = effect.negValueType === 'value' ? risuChatParser(effect.negValue,{chara:char, subject}) : getVar(risuChatParser(effect.negValue,{chara:char, subject}))
-                    let gen = await generateAIImage(value, runner, negValue, 'inlay')
+                    // As for `runImgGen`: no image request for a send a plugin reload ended.
+                    let gen = sendBlockedByReload(undefined, subject?.origin) ? '' : await generateAIImage(value, runner, negValue, 'inlay')
                     if(!refreshSubject()){
                         break triggerLoop
                     }

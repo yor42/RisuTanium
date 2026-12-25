@@ -85,6 +85,7 @@ import { endOwnedRead, forgetOwnedStream, settleOwnedStreamEnd } from "../native
 import type { ApplyOutcome, RecoveredReplyInput, RecoveredStreamInput } from "../nativeReply/reconcile";
 import { settleRecoveredUsage } from "../usage/usageCapture";
 import { pluginV2 } from "../plugins/plugins.svelte";
+import { claimReloadReport, sendBlockedByReload, stampSendStart } from "../plugins/pluginReload";
 import { isColdChat } from "./coldstorageData";
 import { markCharacterForSave } from "../storage/characterSaveMarks";
 import { flushPageReplyEndWhenHidden } from "./saveOnHide";
@@ -292,7 +293,7 @@ interface SendChatEntry {
  * nothing selected returns without a side effect. Returns null for every
  * refusal, and registers nothing for it.
  */
-function enterSendChat(chatProcessIndex: number, arg: SendChatArg, stop?: WorkStop): SendChatEntry | null {
+function enterSendChat(chatProcessIndex: number, arg: SendChatArg, sendSignal: AbortSignal | undefined, stop?: WorkStop): SendChatEntry | null {
     let origin: Origin
     let hint: SendChatOriginHint
     let owner: character | groupChat
@@ -341,6 +342,10 @@ function enterSendChat(chatProcessIndex: number, arg: SendChatArg, stop?: WorkSt
         handle?.end()
         handle = null
     }
+    // The call's own copy: a caller's origin object can serve several sends or outlive this one. Its stamp is how the
+    // requests without a signal, which carry the call's subject, know the send they belong to.
+    origin = { ...origin }
+    stampSendStart(origin, sendSignal)
     handle ??= registerWork(origin, stop, kind)
 
     const subject = createSendSubject(origin, hint)
@@ -433,7 +438,9 @@ export async function sendChat(chatProcessIndex = -1, arg: SendChatArg = {}): Pr
     // The registration carries this unit's abort, so a delete of the chat it
     // writes to stops this send alone, whatever else is running elsewhere.
     const unit = new AbortController()
-    const entry = enterSendChat(chatProcessIndex, arg, () => unit.abort())
+    // Stamped before any wait of the send, so a reload from here on ends it wherever it is.
+    stampSendStart(unit.signal, arg.signal)
+    const entry = enterSendChat(chatProcessIndex, arg, unit.signal, () => unit.abort())
     if(!entry){
         return false
     }
@@ -566,7 +573,7 @@ export async function sendChat(chatProcessIndex = -1, arg: SendChatArg = {}): Pr
  * unit.
  */
 async function sendChatRecursion(chatProcessIndex: number, arg: SendChatArg): Promise<boolean> {
-    const entry = enterSendChat(chatProcessIndex, arg)
+    const entry = enterSendChat(chatProcessIndex, arg, arg.signal)
     if(!entry){
         return false
     }
@@ -1188,6 +1195,10 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
 
     function throwError(error:string, link?:{label:string, open:() => void}){
         noteUnitFailure(abortSignal)
+        // A reload ends a send once: a later step of the same send that it refused says nothing more.
+        if(error === language.pluginsPage.reloadEndedSend && !claimReloadReport(abortSignal)){
+            return
+        }
         // Read where the failure is raised, through this send's own origin and hint, never the selection.
         const reply = { chat: replyChatLabel(origin, hint) }
         // An error with a place to fix it is always the alert, so its link stays reachable.
@@ -2414,6 +2425,11 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
             const sp = spRaced.value
             if(sp.error){
                 console.log(sp)
+                // A summary request a reload refused reaches here as the engine's own failure.
+                if(sendBlockedByReload(abortSignal)){
+                    throwError(language.pluginsPage.reloadEndedSend)
+                    return false
+                }
                 throwError(sp.error, sp.errorSetting === 'summaryModel'
                     ? {label: language.errors.openMemorySettings, open: openMemorySettings}
                     : undefined)
@@ -2445,7 +2461,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                     }
                 }
                 console.log(sp)
-                throwError(sp.error)
+                throwError(sendBlockedByReload(abortSignal) ? language.pluginsPage.reloadEndedSend : sp.error)
                 return false
             }
             chats = sp.chats
@@ -2467,7 +2483,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
             }
             const sp = spRaced.value
             if(sp.error){
-                throwError(sp.error)
+                throwError(sendBlockedByReload(abortSignal) ? language.pluginsPage.reloadEndedSend : sp.error)
                 return false
             }
             chats = sp.chats
@@ -3850,6 +3866,11 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
           // The classifier runs in its own closure so every outcome falls through to the stage-4 timing and the
           // generation info below instead of returning past them.
           const classified = await (async () => {
+            // Every method asks about the reply again, and the decision and embedding ones do not pass `requestChatData`.
+            if(sendBlockedByReload(abortSignal)){
+                throwError(language.pluginsPage.reloadEndedSend)
+                return true
+            }
             const classifierInput = emotionClassifierInput(result)
 
             let currentEmotion = currentChar.emotionImages

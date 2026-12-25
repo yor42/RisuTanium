@@ -38,6 +38,7 @@ import { installLuaTimeCap, runLuaChunk, settleLuaCall, type LuaTimeCap } from "
 import { createLuaStops } from "./luaStops";
 import { dismissUndo, postUndoToast } from "../toast/toastHost.svelte";
 import { language } from "../../lang";
+import { sendBlockedByReload } from "../plugins/pluginReload";
 import { captureAddedAccessors, restoreAccessors, type AccessorRecord } from "./luaWasmGlobals";
 let luaFactory:LuaFactory | undefined
 let ScriptingSafeIds = new Set<string>()
@@ -751,6 +752,10 @@ export async function runScripted(code:string, arg:{
                     return 'Error: Image characters must be a list with no gaps or named keys'
                 }
 
+                // An image request does not pass `requestChatData`: one of a send a plugin reload ended fails here.
+                if(sendBlockedByReload(undefined, ScriptingEngineState.subject?.origin)){
+                    return 'Error: Image generation failed'
+                }
                 const runner = ScriptingEngineState.char ?? char
                 const gen = await generateAIImage(value, runner as character, negValue, 'inlay', options)
                 if(!gen){

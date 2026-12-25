@@ -12,7 +12,8 @@ import { v4 } from "uuid";
 import type { MCPClientLike } from "./internalmcp";
 import localforage from "localforage";
 import { MCP_TOOL_CALLS_STORE } from "src/ts/drive/rtb/sideStoreConfig";
-import { registeredCustomPluginMCPs } from "./pluginmcp";
+import { CustomPluginMCPClient, registeredCustomPluginMCPs } from "./pluginmcp";
+import { awaitPluginHook } from "../../plugins/pluginReload";
 import type { RunSubject } from "../chatOrigin";
 import { budgetGate, dispatchGateOf, reportToolStep, stepResultTag, toolCallStartOf, unattendedOf, type ToolLoopState, type ToolStepOutcome, type ToolStepVia, type UnattendedRun } from "../request/toolLoop";
 import { withAfterToolContext } from "../utility/workspace/hookEngine";
@@ -357,7 +358,10 @@ export async function getMCPTools(additionalMCPs?:string[], subject?:RunSubject)
     const tools:MCPToolWithURL[] = [];
     for(const [url, client] of ensured) {
         stampMCP(url);
-        const t = (await client.getToolList()).map(tool => {
+        const list = () => client.getToolList();
+        // A reload answers a plugin's waiting list with nothing, and the request would go on without any plugin step.
+        const listed = client instanceof CustomPluginMCPClient ? awaitPluginHook(undefined, list) : list();
+        const t = (await listed).map(tool => {
             return {
                 ...tool,
                 mcpURL: url
@@ -410,7 +414,10 @@ async function callOnClient(url:string, client:MCPClientInstance, methodName:str
             entry.lastUsed = Date.now();
         }
         const target:SubjectAwareClient = client;
-        return (async () => target.callTool(methodName, args, callCtx))().finally(release);
+        const call = () => target.callTool(methodName, args, callCtx);
+        // A plugin's tool is a plugin hook: a reload during its wait ends the send, so no later request of it goes out.
+        const guarded = client instanceof CustomPluginMCPClient ? () => awaitPluginHook(callCtx.toolLoop?.signal, call) : call;
+        return (async () => guarded())().finally(release);
     }, { label: 'An MCP tool call' });
     // A stopped call returns nothing; the caller reports it as stopped.
     return raced.settled ? raced.value : [];

@@ -12,6 +12,7 @@ import { getModuleAssets, getModuleRegexScripts } from "./modules";
 import { HypaProcesser } from "./memory/hypamemory";
 import { runLuaEditTrigger } from "./scriptings";
 import { pluginV2 } from "../plugins/plugins.svelte";
+import { awaitPluginHook } from "../plugins/pluginReload";
 import { runTrigger } from "./triggers";
 import { createRunSubject, type Origin, type RunSubject } from "./chatOrigin";
 import { leadingLazyDotCannotMatch } from "./regexEarlyReject";
@@ -492,8 +493,10 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
     }
 
     if(pluginV2[mode].size > 0){
+        // A reload during an input or request edit ends the send. A reply's passes go on, or the reply would be lost.
+        const endsSendOnReload = mode === 'editinput' || mode === 'editprocess'
         for(const plugin of pluginV2[mode]){
-            const res = await plugin(data)
+            const res = endsSendOnReload ? await awaitPluginHook(undefined, () => plugin(data)) : await plugin(data)
             if(signal?.aborted){
                 return {data, emoChanged: false}
             }
