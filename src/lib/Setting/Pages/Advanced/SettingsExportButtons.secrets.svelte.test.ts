@@ -7,7 +7,7 @@
  * (one sentinel per credential path) and handed through a mocked
  * `getDatabase`; the component, the clone polyfill and the registry are real.
  *
- * `reproducer:` fails on the component before the registry-driven strip.
+ * `reproducer:` fails on a component that copies the field into the report.
  * `guard:` passes before and after.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -24,6 +24,7 @@ const { liveDb, downloadFileMock } = vi.hoisted(() => ({
 }))
 
 vi.mock(import('src/ts/storage/database.svelte'), () => ({
+    appVer: '0.0.0',
     getDatabase: vi.fn(() => liveDb.value),
 }) as unknown as typeof import('src/ts/storage/database.svelte'))
 
@@ -37,6 +38,10 @@ vi.mock(import('src/ts/alert'), () => ({
     alertPlain: vi.fn(),
     alertNormal: vi.fn(),
 }) as unknown as typeof import('src/ts/alert'))
+
+vi.mock(import('src/ts/model/modellist'), () => ({
+    LLMModels: [{ id: 'built-in-model' }],
+}) as unknown as typeof import('src/ts/model/modellist'))
 
 vi.mock(import('src/ts/platform'), () => ({
     isTauri: false,
@@ -86,32 +91,22 @@ async function exportReport(): Promise<{ text: string, report: Record<string, un
     return { text, report: JSON.parse(text) as Record<string, unknown> }
 }
 
-function nested(report: Record<string, unknown>, field: string, key: string): unknown {
-    return (report[field] as Record<string, unknown>)[key]
-}
-
 describe('settings bug-report export: credential entries of the registry', () => {
     const { object, leaves } = sentinelObject('database')
 
-    test('reproducer: the fields the substring filter misses are blank, then no database credential sentinel remains', async () => {
+    test('reproducer: no database credential sentinel remains, whatever the field is called', async () => {
         liveDb.value = { ...object, temperature: 0.7 }
         expect(missingSentinels(liveDb.value, leaves)).toEqual([])
 
         const { text, report } = await exportReport()
 
-        expect(report.novellistAPI).toBe('')
-        expect(report.mancerHeader).toBe('')
-        expect(report.falToken).toBe('')
-        expect(nested(report, 'openaiCompatImage', 'key')).toBe('')
-        expect(nested(report, 'wavespeedImage', 'key')).toBe('')
-        expect(nested(report, 'deeplXOptions', 'token')).toBe('')
-        expect(report.vertexAccessToken).toBe('')
-        expect((report.additionalParams as string[][])[0][1]).toBe('')
+        expect(report.temperature).toBe(0.7)
+        expect(report.additionalParams).toBe('(entries: 1, left out)')
         expect(sentinelsIn(text, leaves)).toEqual([])
         expect(clipboardText).not.toContain('SENTINEL:')
     })
 
-    test('reproducer: the connection store and the working proxy reference are left out of the report whole', async () => {
+    test('reproducer: the connection store is only counted and the working proxy reference is left out', async () => {
         liveDb.value = {
             temperature: 0.7,
             proxyConnectionId: 'conn-1',
@@ -120,36 +115,83 @@ describe('settings bug-report export: credential entries of the registry', () =>
 
         const { text, report } = await exportReport()
 
-        expect(Object.hasOwn(report, 'connections')).toBe(false)
+        expect(report.connections).toBe('(entries: 1, left out)')
         expect(Object.hasOwn(report, 'proxyConnectionId')).toBe(false)
         expect(text).not.toContain('url-sentinel')
         expect(text).not.toContain('host-name-sentinel')
         expect(text).not.toContain('SENTINEL:connection-key')
     })
 
-    test('T49 reproducer: the MCP servers are left out of the report whole, URL and slot value alike', async () => {
+    test('T49 reproducer: the MCP servers are only counted, URL and slot value are left out', async () => {
         liveDb.value = { temperature: 0.7, utilityMcpServers: [cloned(WRITER_SHAPED)] }
 
         const { text, report } = await exportReport()
 
-        expect(Object.hasOwn(report, 'utilityMcpServers')).toBe(false)
+        expect(report.utilityMcpServers).toBe('(entries: 1, left out)')
         expect(text).not.toContain(URL_CANARY)
         expect(text).not.toContain(SLOT_KEY_CANARY)
         expect(report.temperature).toBe(0.7)
     })
 
-    test('guard: non-credential look-alikes and ordinary settings are kept', async () => {
+    test('guard: ordinary settings and a known tokenizer name are kept', async () => {
         liveDb.value = {
             ...object,
             temperature: 0.7,
-            customTokenizer: 'tokenizer-name',
-            vertexAccessTokenExpires: 1234,
+            customTokenizer: 'claude',
         }
 
         const { report } = await exportReport()
 
         expect(report.temperature).toBe(0.7)
-        expect(report.customTokenizer).toBe('tokenizer-name')
-        expect(report.vertexAccessTokenExpires).toBe(1234)
+        expect(report.customTokenizer).toBe('claude')
+    })
+})
+
+describe('settings bug-report export: what a person wrote or received (#2942)', () => {
+    const CANARY = 'CANARY-written-text'
+    const written: Record<string, unknown> = {
+        utilityConversations: [{ v: 1, id: 'c1', title: CANARY, turns: [{ role: 'user', text: CANARY }] }],
+        utilityMemory: { v: 1, notes: [{ id: 'n1', text: CANARY }] },
+        utilityAssistants: [{ v: 1, id: 'a1', presetId: 'p1', name: CANARY, persona: CANARY }],
+        utilitySchedules: [{ v: 1, id: 's1', prompt: CANARY }],
+        utilityWorkspaces: [{ id: 'w1', name: CANARY, files: [{ path: CANARY, text: CANARY }] }],
+        utilityLibrary: [{ v: 1, id: 'l1', name: CANARY }],
+        taskPresets: [{ id: 't1', name: CANARY, prompt: CANARY }],
+        slashCommands: [{ v: 1, id: 'd1', name: CANARY, text: CANARY }],
+        chatDrafts: [{ chatId: 'x1', edits: [{ text: CANARY }] }],
+        presetFolders: [{ id: 'f1', name: CANARY }],
+        loadouts: [{ name: CANARY }],
+        lastLoadedLoadoutName: CANARY,
+        mainPrompt: CANARY,
+        customCSS: CANARY,
+        guiHTML: CANARY,
+        customBackground: CANARY,
+        risutaniumCharMeta: { [CANARY]: { memo: CANARY } },
+        risutaniumModulePresets: { presets: [{ name: CANARY }] },
+        pluginCustomStorage: { [CANARY]: CANARY },
+        [`plugin-${CANARY}`]: CANARY,
+    }
+
+    test('reproducer: none of it is in the file or in the copied text', async () => {
+        liveDb.value = { temperature: 0.7, ...cloned(written) }
+
+        const { text, report } = await exportReport()
+
+        expect(text).not.toContain(CANARY)
+        expect(clipboardText).not.toContain(CANARY)
+        expect(report.temperature).toBe(0.7)
+        expect(report.utilityConversations).toBe('(entries: 1, left out)')
+        expect(report.customCSS).toBe('(filled, left out)')
+        expect(report.leftOut).toContain('utilityMemory')
+        expect(report.unknownFields).toBe(1)
+    })
+
+    test('guard: the export changes nothing in the database', async () => {
+        liveDb.value = { temperature: 0.7, ...cloned(written) }
+        const before = JSON.stringify(liveDb.value)
+
+        await exportReport()
+
+        expect(JSON.stringify(liveDb.value)).toBe(before)
     })
 })

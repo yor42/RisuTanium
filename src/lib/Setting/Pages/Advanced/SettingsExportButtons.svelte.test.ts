@@ -28,6 +28,10 @@ const mocks = vi.hoisted(() => ({
     writeText: vi.fn(async () => {}),
 }))
 
+vi.mock(import('src/ts/model/modellist'), () => ({
+    LLMModels: [{ id: 'built-in-model' }],
+}) as unknown as typeof import('src/ts/model/modellist'))
+
 vi.mock(import('src/ts/platform'), () => ({
     isTauri: false,
     isNodeServer: false,
@@ -45,6 +49,7 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
 vi.mock(import('src/ts/storage/database.svelte'), () => ({
+    appVer: '0.0.0',
     getDatabase: vi.fn(() => ({ aiModel: 'm', statics: { ...USAGE_STATICS }, usagePriceOverrides: OVERRIDES, ltmEngine: true, ltmSettings: { budgetTokens: 1800, future: 1 } })),
 }) as unknown as typeof import('src/ts/storage/database.svelte'))
 
@@ -107,12 +112,12 @@ describe('the bug-report export', () => {
         expect(text).not.toContain('gpt-test')
     })
 
-    test('P1 guard (passes before and after): the report keeps ltmEngine and ltmSettings unchanged, because neither name matches the key, proxy or hypa filters', async () => {
+    test('P1 guard: the report keeps ltmEngine and the known members of ltmSettings, and drops a member it has no rule for', async () => {
         press(language.settingsPage.exportSettingsBugReport)
         await vi.waitFor(() => expect(mocks.downloadFile).toHaveBeenCalledTimes(1))
 
         const report = JSON.parse(new TextDecoder().decode(mocks.downloadFile.mock.calls[0][1])) as Record<string, unknown>
         expect(report.ltmEngine).toBe(true)
-        expect(report.ltmSettings).toEqual({ budgetTokens: 1800, future: 1 })
+        expect(report.ltmSettings).toEqual({ budgetTokens: 1800 })
     })
 })
