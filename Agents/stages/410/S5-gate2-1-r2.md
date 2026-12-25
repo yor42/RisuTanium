@@ -112,4 +112,4 @@ None. No `new-risk` hold.
 
 ## Artifacts
 
-All mine, under `C:\Users\yoonc\AppData\Local\Temp\risu-b715\sync5\probe-g2p1b`: `vitest.probe.config.mjs`, `view.probe.test.ts`, `out.json`, `mut.config.mjs`, `*.log`, `.vite*\`. I changed no repository file.
+All mine, under `%TEMP%\risu-b715\sync5\probe-g2p1b`: `vitest.probe.config.mjs`, `view.probe.test.ts`, `out.json`, `mut.config.mjs`, `*.log`, `.vite*\`. I changed no repository file.

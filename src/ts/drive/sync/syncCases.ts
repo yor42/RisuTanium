@@ -498,6 +498,7 @@ export function askOf(facts: AskFacts): SyncAsk {
         tips,
         own: ownStateOf(kept, base),
         target,
+        ...(facts.case === 'mixed' && target !== null ? { namedUse: target.snapId } : {}),
         warnings,
         interrupted: facts.interrupted,
         dirty: facts.dirty,

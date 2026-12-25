@@ -14,6 +14,7 @@ import { classifyRoot, encodeRoot, type RootBody } from '../snapshotRoot'
 import { clearLandedPageForTests, markLandedPageForTests } from '../pullCommit'
 import { PULL_RECORD_LIMIT, pullRecordBytes, type PullDeps } from '../syncPull'
 import { publishAs, runOf, storeMarkOf, buildLocal, type PublishPlan } from '../syncPush'
+import { NO_HELD } from '../heldSides'
 import { decodeSyncTable } from '../syncTable'
 import { readBase } from '../baseRecord'
 import { readView } from '../syncView'
@@ -520,7 +521,7 @@ describe('S5-OVER-ONCE: a begin over a pending passes `over` only once (guard; m
             const decoded = decodeSyncTable(read.tableBytes)
             const table = decoded.status === 'ok' ? decoded.table : null
             const run = runOf(session, world.deps)
-            const build = await buildLocal(run, table, new Set())
+            const build = await buildLocal(run, table, new Set(), NO_HELD)
             const plan: PublishPlan = {
                 kind: 'choice', mark: (await storeMarkOf(world.a.backend)).mark, parent: read.record.base.snapId, supersedes: [t],
                 over: { kind: 'pull', snapId: pendingSnap, phase: 'pending' },

@@ -26,6 +26,8 @@ import {
     PULL_OID_BATCH, SyncNativeError, type BeginOver, type HeldSides, type LocateReply, type ObjRead, type PullPre, type PullRefKind,
     type PullReplacing, type StageReadReply, type SyncNative, type SyncSessionNative,
 } from './syncNative'
+import { heldInput } from './heldSides'
+import { unreadableSideOid } from './syncSides'
 import { buildLocal, localOidOf, type LocalRun, type PushDeps } from './syncPush'
 import { withSyncSession, type SyncSession } from './syncSession'
 import { decodeSyncTable, type SyncTable } from './syncTable'
@@ -83,11 +85,13 @@ export type PullStopCode =
     | 'record-full'
     /** A file or folder the pull wrote could not be made durable: no record write followed. */
     | 'flush-failed'
+    /** No sync folder is recorded on this device, or the folder's marker does not read: a person can act on both. */
+    | 'not-bound' | 'marker-not-ok'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PullStopCode>([
     'newer', 'missing', 'damaged', 'pull-pending', 'needs-choice', 'base-damaged', 'store-damaged', 'moved', 'unstable', 'order',
     'busy', 'session-gone', 'io', 'internal', 'saved', 'changed', 'guard-declined', 'refused', 'unconfirmed', 'replace-failed',
-    'restart', 'flush-failed',
+    'restart', 'flush-failed', 'not-bound', 'marker-not-ok',
 ])
 
 /** What became of one item the commit replaces after it landed. */
@@ -534,8 +538,11 @@ async function prepare(
         }
         table = decoded.status === 'ok' ? decoded.table : null
     }
-    const build = await buildLocal(run, table, new Set())
-    if (options.expect !== undefined && build.state !== options.expect.state) {
+    const record = read.kind === 'ok' ? read.record : null
+    const build = await buildLocal(run, table, new Set(), heldInput(record, view, options.held))
+    const expect = options.expect
+    if (expect !== undefined && (build.state !== expect.state
+        || Object.entries(expect.held).some(([id, value]) => build.sides.find(side => side.id === id)?.real !== value))) {
         throw abort('saved', 'This PC changed since the pull was decided.')
     }
     const listing = await ioOf(() => deps.assets.listSized(), 'The asset listing failed.')
@@ -555,7 +562,11 @@ async function prepare(
         throw abort('damaged', 'A hash-named asset key is bound to another object.', { detail: 'invalid', ...deviceOf(root), count: lying.length })
     }
     const legacyIds = await ioOf(() => deps.legacyInlayIds(), 'The legacy inlay listing failed.')
-    const localSides: LocalSide[] = build.sides.map(side => ({ id: side.id, oid: side.oid, unreadable: side.unreadable }))
+    // The store's value now, also for a held one: that is what the pull replaces and what the check before its commit reads.
+    const localSides: LocalSide[] = build.sides.map((side): LocalSide => {
+        const oid = side.real === 'unreadable' ? null : id32FromText(side.real)
+        return { id: side.id, oid: oid ?? unreadableSideOid(), unreadable: oid === null }
+    })
     const assets = await ioOf(() => classifyAssets(run, tree.assets, listing), 'The assets could not be classified.')
     const inlays = await ioOf(() => classifyInlays(run, tree.inlays, { has: key => deps.store.has(key), legacyIds }), 'The inlays could not be classified.')
     const sideClasses = classifySides(tree.sides, localSides)
@@ -568,7 +579,12 @@ async function prepare(
         omitted: tree.omitted, listing, inlayIds: new Set(localInlayIds), sides: preSides, targetSideIds: new Set(tree.sides.map(item => item.ref)),
     })
 
-    const planned: Planned[] = [...assets, ...inlays, ...sideClasses.sides].map(plannedOf)
+    // A held store the target carries is replaced also when it holds the target's value, so that the advance releases its entry.
+    const held = new Set<string>(build.sides.filter(side => side.held).map(side => side.id))
+    const sides = sideClasses.sides.map((item): ClassifiedRef => item.cls === 'equal' && held.has(item.ref)
+        ? { ...item, cls: 'replacing', preOid: item.targetOid }
+        : item)
+    const planned: Planned[] = [...assets, ...inlays, ...sides].map(plannedOf)
     const leaves = tree.leaves.map(oid => {
         const source = build.portable.sources.get(oid)
         return { oid, tail: source?.kind === 'leaf' ? source.tail : null }

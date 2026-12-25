@@ -650,7 +650,7 @@ R3 replaces the drop-then-begin pair: a crash between the two used to lose the p
 | Ask | `finish` / `use` | `mine` |
 |---|---|---|
 | `restored-pull` | target usable: `finish`, no `use`. `pullPrepare(target)` with `over`, the choice described below, `expect` from the ask, `held` (item 4). Target gone: no `finish`, `use` per current tip (below) | Keep mine |
-| `neutral` | the same | Keep mine, after `commitDurable` answers true (else stop `unconfirmed`) |
+| `neutral` | the same | Keep mine, after `commitDurable` answers true (else stop `unconfirmed`). The same holds for every ask over a committing or landed pull, as E2 says (settled during commit 2b, C17) |
 | `mixed` | `use` always offered (ruled: MC-16039 item 3): `landedPhase` over the named items plus the unwritten ones, `expectOf` = each item's value now, `countFailures: true`; the folder is not read | Keep mine |
 | `worn` | not offered | Keep mine |
 
@@ -961,7 +961,7 @@ Fixtures: Rust rows use the real `BaseFile` writer and real sealed roots (`Rig`)
 - `pullRecovery.test.ts` r2 (a) and r3 (h): both assert a `pullDrop` before the resume; it is one write now.
 - r2 "a resume that stops at its own step 1": its target is gone, so R4 drops the pull and answers `dropped` instead of the stop.
 - r4 (d), r2 (b) and r3 (g) keep their assertions, but their helper changes: **`unitEdit` in `syncNativeFake.ts` must become an ordinary save** (no `label`, no `force`). Today it commits with `label: 'import'`, so it stamps a restore, and under this plan r4 (d) and r2 (b) would rightly ask `restored-pull`. No row that means "an edit" (S5-RL4, the edit arms of S5-RESTORE, S5-MARK, S5-BIN and S5-ANSWER) may use the old form.
-- `peerCommit` stamps too; its rows look only at the moved `seq` and stay as they are.
+- `peerCommit` stamps too; its rows look only at the moved `seq` and stay as they are, except AS2 in `syncPullRows.test.ts`: it also recovers, so it uses `resave`.
 - S4-INTERRUPT(l) (killed after a bulk marker) stays: a marker carries no new stamp.
 
 Everything else in `src/ts/drive/sync/tests` stays green unchanged, the rows that keep a pending pull after a broken `pullRun` included: the drop is `syncRun`'s.

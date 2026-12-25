@@ -29,7 +29,8 @@ import {
     type AssetReq, type HeldSides, type ObjFrame, type PushOver, type SyncNative, type SyncSessionNative,
 } from './syncNative'
 import { withSyncSession, type SyncSession } from './syncSession'
-import { buildSide, KIND_SIDE, SYNCED_SIDE_IDS } from './syncSides'
+import { findHeldCopy, heldInput, heldStateOf, type HeldInput } from './heldSides'
+import { buildSide, KIND_SIDE, SYNCED_SIDE_IDS, unreadableSideOid } from './syncSides'
 import { decodeSyncTable, encodeSyncTable, restoreSignal, type SyncTable } from './syncTable'
 import { publishCheck, tipsOf } from './tips'
 import { readView, type SyncView, type ViewRoot } from './syncView'
@@ -54,12 +55,14 @@ import { readView, type SyncView, type ViewRoot } from './syncView'
 export type PushStopCode =
     | 'busy' | 'session-gone' | 'order' | 'folder-changed' | 'newer' | 'not-fast-forward' | 'needs-choice' | 'store-damaged'
     | 'unstable' | 'moved' | 'base-damaged' | 'verify-failed' | 'pull-pending' | 'io' | 'internal'
+    /** No sync folder is recorded on this device, or the folder's marker does not read: a person can act on both. */
+    | 'not-bound' | 'marker-not-ok'
     /** This page holds a landed pull: it must reload before another push or pull (D:373). */
     | 'restart'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PushStopCode>([
     'busy', 'session-gone', 'order', 'folder-changed', 'newer', 'not-fast-forward', 'needs-choice', 'store-damaged', 'unstable',
-    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart',
+    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart', 'not-bound', 'marker-not-ok',
 ])
 
 /** Why a push stopped: a code, and for the asks and the divergence the case that decides what the person is asked. */
@@ -168,6 +171,8 @@ type Source =
     | { readonly kind: 'side', readonly id: StoreSideSectionId }
     | { readonly kind: 'inlay', readonly id: string }
     | { readonly kind: 'asset', readonly key: string, readonly literal: boolean }
+    /** A half-written store's whole copy, read from the folder or a stage. */
+    | { readonly kind: 'held', readonly id: StoreSideSectionId, load(): Promise<Uint8Array | null> }
 
 /** One object of the run: its id, its kind byte, its plaintext length and where its bytes are read from when it is sealed. */
 export interface HeldObject {
@@ -188,7 +193,12 @@ interface BuiltSide {
     readonly id: StoreSideSectionId
     readonly oid: Uint8Array
     readonly len: number
+    /** The store cannot be read, or it is held and its whole copy is gone. */
     readonly unreadable: boolean
+    /** What the store holds now, as oid text or `unreadable`; `oid` differs from it for a held store that is not whole. */
+    readonly real: string
+    /** The record holds an entry for it. */
+    readonly held: boolean
 }
 
 export interface PushBuild {
@@ -209,6 +219,8 @@ export interface PushBuild {
     readonly state: string
     readonly eligible: number
     readonly hits: number
+    /** The bodies of held stores read so far, by oid text. */
+    readonly heldBytes: Map<string, Uint8Array>
 }
 
 export interface PushCommon {
@@ -279,7 +291,7 @@ function isVerifyFailed(error: unknown): boolean {
     return error instanceof SyncNativeError && error.code === 'verify-failed'
 }
 
-function oidsOfText(texts: Iterable<string>): Uint8Array[] {
+export function oidsOfText(texts: Iterable<string>): Uint8Array[] {
     const out: Uint8Array[] = []
     for (const oidText of texts) {
         const oid = id32FromText(oidText)
@@ -472,7 +484,7 @@ export async function pushInSession(session: SyncSession, deps: PushDeps): Promi
     const untrusted = new Set<string>()
     for (;;) {
         try {
-            const build = await buildLocal(run, table, untrusted)
+            const build = await buildLocal(run, table, untrusted, heldInput(record, view))
             const common: PushCommon = { session, deps, view, record, base, build }
             if (base !== null && pending === null && build.state === base.state) {
                 return { kind: 'unchanged', ...common }
@@ -531,6 +543,7 @@ export async function plainOf(run: Pick<Run, 'deps' | 'kId'>, held: HeldObject):
             return built.status === 'ok' ? built.body : null
         }
         case 'inlay': return await readInlayPlain(run, source.id)
+        case 'held': return await source.load()
         case 'asset': return null
     }
 }
@@ -590,8 +603,11 @@ export async function localOidOf(run: LocalRun, ref: LocalRef): Promise<LocalOid
     return (await hashLiteral(run, [{ key: ref.key, size: ref.size }]))[0]
 }
 
-/** The build of this PC's state: the portable tree, the assets, inlays and sides at the oids this PC gives them now. */
-export async function buildLocal(run: LocalRun, table: SyncTable | null, untrusted: ReadonlySet<string>): Promise<PushBuild> {
+/**
+ * The build of this PC's state: the portable tree, the assets, inlays and sides at the oids this PC gives them now. A held
+ * store that is not whole enters at the whole copy it stands for, so its half value is neither counted nor published.
+ */
+export async function buildLocal(run: LocalRun, table: SyncTable | null, untrusted: ReadonlySet<string>, heldStores: HeldInput): Promise<PushBuild> {
     const { deps, kId } = run
     const portable = await buildPortable({ backend: deps.backend, kId, table: trimmed(table, untrusted) })
     const omitted: OmittedItem[] = portable.omitted.map(item => ({ kind: 'unit', ref: item.ref, reason: item.reason }))
@@ -651,13 +667,26 @@ export async function buildLocal(run: LocalRun, table: SyncTable | null, untrust
 
     // Sides.
     const sides: BuiltSide[] = []
+    const heldBytes = heldStores.bytes ?? new Map<string, Uint8Array>()
     for (const id of SYNCED_SIDE_IDS) {
         const built = await buildSide(kId, id, deps.sideBackends ?? defaultSideBackends)
-        if (built.status === 'ok') {
-            sides.push({ id, oid: built.oid, len: built.body.length, unreadable: false })
+        const real = built.status === 'ok' ? text(built.oid) : 'unreadable'
+        const entry = heldStores.entries[id]
+        const isHeld = entry !== undefined
+        if (entry !== undefined && heldStateOf(entry, real) !== 'whole') {
+            const oid = id32FromText(entry.target)
+            const copy = oid === null ? null : await findHeldCopy(run, { ...heldStores, bytes: heldBytes }, entry.target)
+            if (oid !== null && copy !== null) {
+                sides.push({ id, oid, len: copy.len, unreadable: false, real, held: isHeld })
+                refs.push({ oid, kind: KIND_SIDE, len: copy.len, source: { kind: 'held', id, load: () => copy.load() } })
+            } else {
+                sides.push({ id, oid: unreadableSideOid(), len: 0, unreadable: true, real, held: isHeld })
+            }
+        } else if (built.status === 'ok') {
+            sides.push({ id, oid: built.oid, len: built.body.length, unreadable: false, real, held: isHeld })
             refs.push({ oid: built.oid, kind: KIND_SIDE, len: built.body.length, source: { kind: 'side', id } })
         } else {
-            sides.push({ id, oid: built.oid, len: 0, unreadable: true })
+            sides.push({ id, oid: built.oid, len: 0, unreadable: true, real, held: isHeld })
         }
     }
 
@@ -667,7 +696,7 @@ export async function buildLocal(run: LocalRun, table: SyncTable | null, untrust
         inlays: inlays.map(({ key, oid, size }) => ({ key, oid, size })),
         sides: new Map(sides.map(side => [side.id, side.oid])),
     })
-    return { portable, assets, inlays, sides, omitted, held, refs, state, eligible: portable.eligible, hits: portable.hits }
+    return { portable, assets, inlays, sides, omitted, held, refs, state, eligible: portable.eligible, hits: portable.hits, heldBytes }
 }
 
 // ---------------------------------------------------------------- dedupe and sealing
@@ -714,7 +743,8 @@ function refOf(item: HeldObject): string {
     switch (source.kind) {
         case 'asset': return assetRef(source.key)
         case 'inlay': return inlayRef(source.id)
-        case 'side': return sideRef(source.id)
+        case 'side':
+        case 'held': return sideRef(source.id)
         case 'leaf':
         case 'frame': return `oid\0${text(item.oid)}`
     }
@@ -1133,7 +1163,10 @@ export async function publishAs(run: Run, common: PushCommon, plan: PublishPlan,
             if (attempt.kind === 'choice') {
                 attempt = { ...attempt, choice: { ...attempt.choice, snapId: null }, over: undefined, held: undefined }
             }
-            build = await buildLocal(run, table, untrusted)
+            build = await buildLocal(run, table, untrusted, {
+                ...heldInput(common.record, common.view, plan.kind === 'choice' ? plan.held : undefined),
+                stage: null, bytes: common.build.heldBytes,
+            })
         }
     }
 }
@@ -1160,6 +1193,13 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
     // The data built may be published only while the store is still the one the question or the row was judged on.
     if (plan.mark !== undefined && (await storeMarkOf(deps.backend)).mark !== plan.mark) {
         return stopped('moved')
+    }
+
+    // A held body is read before the begin, which may delete the stage that holds it.
+    for (const object of firstPhase) {
+        if (object.source.kind === 'held' && needed.has(text(object.oid))) {
+            await object.source.load()
+        }
     }
 
     // D4.7 pending, then the packs in class order. A choice that already names its new root keeps that id.

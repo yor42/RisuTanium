@@ -356,6 +356,18 @@ describe('S5-ANSWER (h) and (i): Mine acts on each ask of the sweep (guard)', ()
     })
 })
 
+describe('S5-ANSWER (i): Use acts on the rolled-back and competing asks (guard)', () => {
+    test.each(['rolled-back', 'competing'])('%s', async name => {
+        const { world, asked } = await asking(name)
+        const picked = asked.options.use[0].snapId
+        expect(didOf(await world.sync(useAnswer(asked, picked))).action).toBe('pulled')
+        expect(tipsInFolder(world)).toHaveLength(1)
+        expect(world.native.record?.pending).toBeNull()
+        clearLandedPageForTests()
+        expect(didOf(await world.sync()).action).toBe('unchanged')
+    })
+})
+
 describe('S5-ANSWER: an answer is acted on once (guard)', () => {
     test('a Use whose pull breaks returns the question, although the sync is whole again by then', async () => {
         const world = await syncedWorld()
@@ -410,13 +422,15 @@ describe('S5-MAP: when the tables ask nothing after a broken pull, the run stops
     })
 })
 
-describe('S5-MAP: until the unfinished pulls of 2b, Use on join or competing stops internal (guard)', () => {
-    test.each(['join', 'competing'])('%s: no pull begins', async name => {
+describe('S5-MAP: Use on join or competing pulls the chosen sync (guard)', () => {
+    test.each(['join', 'competing'])('%s: the pull begins and the base ends on a sync of the folder', async name => {
         const { world, asked } = await asking(name)
         const begin = vi.spyOn(world.native, 'pullBegin')
-        const result = await world.sync(useAnswer(asked, asked.tips[0].snapId))
-        expect(result).toMatchObject({ kind: 'stopped', stop: { code: 'internal' } })
-        expect(begin).not.toHaveBeenCalled()
+        const picked = asked.tips[0].snapId
+        const result = await world.sync(useAnswer(asked, picked))
+        expect(didOf(result).action).toBe('pulled')
+        expect(begin).toHaveBeenCalledTimes(1)
+        expect(begin.mock.calls[0][1]).toMatchObject({ snapId: picked })
     })
 })
 

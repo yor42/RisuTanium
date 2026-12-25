@@ -7,6 +7,8 @@ import type {
 import { pullBeginRefusal, pushBeginRefusal, type BaseRead, type PendingSummary, type PushViewRoot, type PushViewState } from '../baseRecord'
 import { classifySlot } from '../syncKeys'
 import { id32FromText, id32ToText, isId26, oidOf } from '../objectIds'
+import { buildBuckets, type BucketItem } from '../buckets'
+import { encodeInlayPlain } from '../inlayPlain'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { VECTORS_KEY_PREFIX } from '../../rtb/sideStoreConfig'
 import type { RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
@@ -24,7 +26,7 @@ import { buildSlotWith, deriveKey } from '../syncKeys'
 import type { PushDeps, PushInput, PushResult } from '../syncPush'
 import type { PullDeps, PullResult, PullStore } from '../syncPull'
 import type { RecoverResult } from '../pullRecovery'
-import type { Committer } from 'src/ts/storage/store2/commit'
+import type { Committer, CommitResult } from 'src/ts/storage/store2/commit'
 import type { Manifest } from 'src/ts/storage/store2/format'
 
 /**
@@ -2567,6 +2569,11 @@ export async function peerCommit(world: PullWorld): Promise<void> {
     await commitManifest(world, body => body, 'restore')
 }
 
+/** An ordinary save that changes nothing in the manifest: the `seq` moves and no restore stamp is made. */
+export async function resave(world: PullWorld): Promise<void> {
+    await commitManifest(world, body => body, 'save')
+}
+
 /** A unit edit: an ordinary save whose manifest lacks the first task preset, so this PC's portable manifest is neither of any pull's two. */
 export async function unitEdit(world: PullWorld): Promise<void> {
     await commitManifest(world, body => ({ ...body, fixed: { ...body.fixed, taskPresets: (body.fixed.taskPresets ?? []).slice(1) } }), 'save')
@@ -2798,3 +2805,142 @@ export async function manifestBodyOf(world: PullWorld): Promise<Manifest> {
 export async function restoreManifest(world: PullWorld, earlier: Manifest): Promise<void> {
     await commitManifest(world, () => earlier, 'restore')
 }
+
+// ---------------------------------------------------------------- unfinished pulls
+
+/** A Sync cut at `point`, whatever the run makes of the cut, and the next page. */
+export async function cutSync(world: RunWorld, point: string, answer?: SyncAnswer, overrides: Partial<PullDeps> = {}): Promise<void> {
+    const { clearLandedPageForTests } = await import('../pullCommit')
+    world.native.crashAt(point)
+    try {
+        await world.sync(answer, overrides)
+    } catch (error) {
+        if (!(error instanceof CrashError)) {
+            throw error
+        }
+    }
+    world.native.restart()
+    clearLandedPageForTests()
+}
+
+/** A pull of B's first root cut at `point`, and the next page. */
+export async function cutPull(world: PullWorld, point: string): Promise<void> {
+    const { clearLandedPageForTests } = await import('../pullCommit')
+    world.native.crashAt(point)
+    try {
+        await world.pull()
+    } catch (error) {
+        if (!(error instanceof CrashError)) {
+            throw error
+        }
+    }
+    world.native.restart()
+    clearLandedPageForTests()
+}
+
+export interface TargetWorld {
+    readonly world: RunWorld
+    /** B's first root, which this PC's base is, as a body to plant further roots from. */
+    readonly like: RootBody
+    /** The root B pushed on top of it, which the next Sync pulls without a question. */
+    readonly target: string
+}
+
+export async function targetWorld(spec: PullWorldSpec = {}): Promise<TargetWorld> {
+    const world = await syncedWorld(spec)
+    const like = rootOf(world.b, world.snapId)
+    return { world, like, target: await world.advanceB('one') }
+}
+
+/** A root of `like` on top of the folder's first sync with an inlay of its own, so that its pull has an object to fetch; its oid. */
+export function ownInlayRoot(held: TargetWorld, snapId: string): Uint8Array {
+    const { world, like } = held
+    const bytes = new TextEncoder().encode(`an inlay of ${snapId}`)
+    const plain = encodeInlayPlain({ id: 'new.png', repr: 'blob', mime: 'image/png', fields: {} }, bytes)
+    const oid = oidOf(world.b.kId, 4, plain)
+    world.native.plantObject(oid, 4, plain)
+    const items: BucketItem[] = [{ key: 'new.png', oid, size: plain.length }]
+    const buckets = buildBuckets(world.b.kId, 'inlays', items)
+    for (const bucket of buckets) {
+        world.native.plantObject(bucket.oid, 6, bucket.body)
+    }
+    forgeRoot(world, like, snapId, { lineage: [world.snapId] }, root => { root.inlays = buckets.map(bucket => id32ToText(bucket.oid)) })
+    return oid
+}
+
+export type UnfinishedPhase = 'pending' | 'committing' | 'landed'
+
+/** Where each phase is cut: before the commit, after a commit that is not recorded as landed, and after that record. */
+export const CUT_AT: Readonly<Record<UnfinishedPhase, string>> = {
+    pending: 'before:pullCommitting', committing: 'before:pullLanded', landed: 'after:pullLanded',
+}
+
+/** A commit that answers that it does not know, and commits nothing: the record stays `committing`. */
+export function unknownCommit(world: PullWorld): Partial<PullDeps> {
+    const committer = world.deps.committer as Committer
+    return { committer: { ...committer, commit: async () => ({ status: 'unknown' }) as unknown as CommitResult } }
+}
+
+/**
+ * The pull's own commit under a bulk marker: the marker takes one `seq` and the commit over the standing marker the next, so
+ * the commit's stamp is at `baseSeq` plus 2.
+ */
+export function bulkCommit(world: PullWorld, killed = false): Partial<PullDeps> {
+    const committer = world.deps.committer as Committer
+    return {
+        committer: {
+            ...committer,
+            commit: async (read, request) => {
+                const opened = await committer.openHeldBulk?.(read, { label: 'import' })
+                if (opened?.status !== 'opened') {
+                    throw new Error('The bulk marker was not set.')
+                }
+                const result = await committer.commit(opened.read, request)
+                if (result.status !== 'committed') {
+                    throw new Error(`The commit over the marker ended ${result.status}.`)
+                }
+                if (killed) {
+                    throw new CrashError('after the bulk commit')
+                }
+                return result
+            },
+        },
+    }
+}
+
+export const bulkCommitThenKill = (world: PullWorld): Partial<PullDeps> => bulkCommit(world, true)
+
+/** The key of this PC's current manifest, to restore later as the in-app restore does. */
+export async function currentManifestKey(world: PullWorld): Promise<string> {
+    const { classifyCommitRead } = await import('src/ts/storage/store2/commitKey')
+    const classified = classifyCommitRead(await (world.deps.committer as Committer).readCommit())
+    if (classified.status !== 'parsed' || classified.value.current === null) {
+        throw new Error('The commit key names no current manifest.')
+    }
+    return classified.value.current.key
+}
+
+export async function restorePointOf(world: PullWorld, manifestKey: string): Promise<void> {
+    const committer = world.deps.committer as Committer
+    const result = await committer.restore(await committer.readCommit(), manifestKey)
+    if (result.status !== 'committed') {
+        throw new Error(`The restore ended ${JSON.stringify(result)}.`)
+    }
+}
+
+/** This PC's store as it is now; calling the result puts every entry back, so that its `seq` goes back with it. */
+export function storeCopy(world: PullWorld): () => void {
+    const held = world.a.backend.snapshot()
+    return () => {
+        for (const key of world.a.backend.snapshot().keys()) {
+            if (!held.has(key)) {
+                world.a.backend.poke(key, null)
+            }
+        }
+        for (const [key, bytes] of held) {
+            world.a.backend.poke(key, bytes)
+        }
+    }
+}
+
+export const finishAnswer = (ask: SyncAsk): SyncAnswer => ({ act: 'finish', fingerprint: ask.fingerprint })

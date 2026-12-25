@@ -96,3 +96,47 @@ Gate 2 of PR 1, round 3: [EDITORIAL] (`S5-gate2-1-r3.md`). E1: the test now take
 
 - Both findings closed; C15's deferral to 2b judged sound. E1 (wording of one plan sentence and one comment) applied; no code line changed after the review.
 - Type check on the reviewed tree: 0 errors, 9 warnings.
+
+## Commit 2b, part 1 (`S5-impl-2b1.md`): readings of the coder
+
+- Accepted for writing, to be judged at Gate 2: 1 to 3, 5, 7 to 9. Reading 4 (a half-written store stops every answer) ends with part 2.
+- Reading 6: after an interrupted `finish` from `neutral`, the tables can name a restore (`restored: 'yes'`) where only the old pull's own commit stamped the store. Nothing is lost by it; Gate 2 judges whether the wording of the fact has to change.
+- AS2 in `syncPullRows.test.ts` now uses an ordinary save, as its title says; a restore there asks by R2.
+- Observation, outside this ticket: `Committer.restore` over a manifest that a pull committed throws `RangeError ... appears twice in one step` in the test world. Investigated separately before anything is filed.
+- **C16 (own commit in PR 2, MC-16270).** `checkTree` (store2/commit.ts) reads the distinct descent keys; each entry is still checked against its own size and checksum, and a shared key that is missing or damaged is counted once. Rows: a restore over a manifest with a repeated shard key and a repeated plugin-bucket key, red today; the same after a real pull. Evidence: `S5-inv-restore.md`. Changed contract: persisted read lifecycle, so its Gate 2 is by `opus-reviewer`. `storeImport.ts` reads two key lists without a dedupe as well; its records carry their own ids, so a repeat is not expected: judge it at the same gate.
+
+## Commit 2b, part 2 (`S5-impl-2b2.md`): readings and settled points
+
+- **C17, settled.** The plan names two rules for `commitDurable` before Keep mine: effect E2 (over a committing or a landed pull) and the table of 2b item 2 (`neutral` only). E2 holds: Keep mine replaces the only record of that pull, so the store it publishes from must be on disk first. A failure stops `unconfirmed` and writes nothing.
+- Accepted for writing, to be judged at Gate 2: a held store that classifies as equal is made `replacing` in `syncPull.ts`; a run that ends `superseding: 'pending'` also writes back.
+- For Gate 2: a store that was unreadable when the pull was planned has `preOid` null, while recovery reads it as `unreadable`; R11 then asks `mixed` where R10 could finish. Older than S5 and nothing is overwritten unasked, but held stores reach it more easily.
+
+## Commit 2b, part 3 (`S5-impl-2b3.md`): arbitration
+
+- **C18, the plan holds.** A sync error of `repairOwnTip` before a later run's S ends the run `done`, `unchanged`, `superseding: 'pending'`, like every other failure of S (2b item 3 step 5 and the status table). `newer` stays a stop. This replaces reading 3 of `S5-impl-2b1.md`. The row is red until the code follows.
+- Accepted: the MARK2 (c) arm without a restore as written (the literal arm is unreachable, since no ask over a landed pull without a restore offers a begin); MARK2 (a) cut after `pullAdvance`.
+- Known limitation, from the plan's bulk window: in a record WITHOUT `mark`, a restore that is the very next write after the pull's commit (`baseSeq+2`) reads as the pull's own. Only a record written before S5 lacks the mark, and no release has the sync folder.
+- `nodeLiveServer.test.ts` cannot resolve `node-html-parser` on this PC; unrelated to this work, PR CI runs it.
+
+## Delivery (2026-12-25, later)
+
+- PR #2907 is merged (1b856c11a); #2585 stays open. PR 2 is no longer stacked: it goes up from `claude/sync5-cases` against main, with `Closes #2585` and `Refs #410` as keywords of their own.
+
+## Commit 2b: mutants (`S5-mutants-2b.md`)
+
+- 111 run, 94 killed, 17 survived: 5 equivalent, 12 test gaps. No production defect. The 12 tests are in; each was red against its mutant in the scratch copy.
+- The row "committing under a bulk marker" proved nothing: its helper never committed. The helper now commits over the marker, and the row also asserts that nothing was undone or begun again.
+- C13 is closed: the routed form of X2 is killed by S5-FINISH (vi) and two S5-GONE-USE rows; the literal form is equivalent in 2b.
+
+## The Windows path test (#2919 finding, lane A question, 2026-12-25)
+
+- `s4a_vec_the_consumer_takes_a_section_in_the_documented_shape` fails on a Windows host for `assets/a:b.png`. Judged from source: the test, not the product. It asks the POSIX rule (`windows: false`) for a real path on a Windows host.
+- Every product `AssetEnv` (pull.rs, push.rs) sets `windows: cfg!(windows)`, so `addressable_violation` refuses any `:` before a join. `guarded_asset_path` then also refuses a joined path outside `<base>/assets`; that second guard is what fails the test. `key_path` (the flush) joins only a key that passed `flush_entry`, or names read from the disk. Non-asset flush keys go through `resolve_addressable`, which has the same Windows rule.
+- **C19 (own small commit in PR 2, test only).** On a Windows host the consumer checks a POSIX-only key against the lexical rule, and resolves a path only for keys the host can hold.
+
+## Gate 2 of commit 2b and C16, round 1 ([EDITORIAL], C16 [APPROVE]; `S5-gate2-2b-r1.md`)
+
+- E1 (header of `syncRun2b.test.ts`) and E2 (PLAN-S5, the `peerCommit` sentence) applied. A `failed: 0` missing from a fixture in `syncHeld.test.ts` is added. No product line changed after the review.
+- To commit 2c: one row each where `syncRun` itself ends in `not-bound` and `marker-not-ok`.
+- To S7 (#2587), in the handoff: the other slot codes still end as `internal`; "Restored" after an interrupted answer to `neutral` needs careful wording; a write-back that wrote but reported a failure does not reload the page.
+- Known limitation: a side store unreadable at the decision and again later ends as `mixed`; nothing is overwritten unasked.

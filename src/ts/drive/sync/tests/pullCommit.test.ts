@@ -16,6 +16,7 @@ import { damagedFrame, type RtbWorld } from 'src/ts/storage/tests/store2/rtbFixt
 import { clearLandedPageForTests, pageHoldsLandedPull, pullCommitDepsOf } from '../pullCommit'
 import type { PullDeps, PullResult, PullStop } from '../syncPull'
 import { buildLocal } from '../syncPush'
+import { NO_HELD } from '../heldSides'
 import { id32ToText } from '../objectIds'
 import { GOOGLE_SEARCH_STORE, IRIS_STORE, PLUGIN_PERMISSIONS_STORE, RESTORED_KEYS_STORE, UI_PREFS_KEYS } from '../../rtb/sideStoreConfig'
 import { SyncNativeError } from '../syncNative'
@@ -82,7 +83,7 @@ async function localBuild(world: PullWorld): Promise<{ state: string, manifest: 
     const { native } = world
     const { token } = await native.sessionOpen(world.a.kId, new Uint8Array(32), native.folderId)
     try {
-        const build = await buildLocal({ deps: world.a.deps, native, token, kId: world.a.kId }, null, new Set())
+        const build = await buildLocal({ deps: world.a.deps, native, token, kId: world.a.kId }, null, new Set(), NO_HELD)
         return { state: build.state, manifest: id32ToText(build.portable.manifestOid) }
     } finally {
         await native.sessionClose(token)

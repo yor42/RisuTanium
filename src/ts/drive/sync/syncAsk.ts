@@ -102,6 +102,11 @@ export interface SyncAsk {
     readonly own: OwnState
     /** Of `restored-pull`, `neutral`, `mixed` and `worn` only. */
     readonly target: SyncTarget | null
+    /**
+     * Of `mixed` only: the sync whose named items `use` overwrites from this PC's local copy, offered also when that sync is no
+     * longer a tip or has left the folder, where `options.use` cannot name it.
+     */
+    readonly namedUse?: string
     readonly warnings: SyncWarnings
     /** This run dropped a pull that had not landed, or a `mine` choice; a notice, never compared. */
     readonly interrupted: boolean

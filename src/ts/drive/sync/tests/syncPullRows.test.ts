@@ -28,12 +28,13 @@ import { buildOmitted, encodeRoot, type OmittedItem, type RootBody } from '../sn
 import type { Kdf } from '../../rtb/sealed/kdf'
 import { clearLandedPageForTests, pageHoldsLandedPull } from '../pullCommit'
 import { buildLocal } from '../syncPush'
+import { NO_HELD } from '../heldSides'
 import { pageLegacyInlayIds, pullPrepareRun, pullRun, targetRootOf, type PullDeps, type PullPrepareDeps, type PullPrepared, type PullResult, type PullStop, type PullStore } from '../syncPull'
 import { encodeSyncTable } from '../syncTable'
 import { readView } from '../syncView'
 import {
     addInlay, bytesOfText, hashName, LITERAL_BYTES, LITERAL_KEY, NAMED_BYTES, NAMED_KEY, plainWorld, profileWith, PUSH_PASSWORD,
-    publishedOf, pushWorld, rootOf, snapIdOf, CrashError, peerCommit, pullWorld, PULL_INLAY_ID,
+    publishedOf, pushWorld, rootOf, snapIdOf, CrashError, peerCommit, resave, pullWorld, PULL_INLAY_ID,
     type FakeRecord, type FakeSyncNative, type PullWorld, type PushWorld,
 } from './syncNativeFake'
 
@@ -1786,7 +1787,7 @@ async function localOf(world: PullWorld): Promise<{ state: string, manifest: str
     const { native } = world
     const { token } = await native.sessionOpen(world.a.kId, new Uint8Array(32), native.folderId)
     try {
-        const build = await buildLocal({ deps: world.a.deps, native, token, kId: world.a.kId }, null, new Set())
+        const build = await buildLocal({ deps: world.a.deps, native, token, kId: world.a.kId }, null, new Set(), NO_HELD)
         return { state: build.state, manifest: id32ToText(build.portable.manifestOid) }
     } finally {
         await native.sessionClose(token)
@@ -1837,7 +1838,7 @@ describe('S4b-E2E: a whole pull from the prepare to the base advance, then a pus
 
     test('a save between the decision and the hold stops `saved`, replaces nothing, and the recovery of the pending pull completes it (AS2)', async () => {
         const world = await pullWorld({ local: [[LITERAL_KEY, Uint8Array.from(LITERAL_BYTES, byte => byte ^ 1)]], targetInlay: null })
-        world.platform.beforeHold = async () => { await peerCommit(world) }
+        world.platform.beforeHold = async () => { await resave(world) }
         const stopped = await world.pull()
         expect(stopped.kind === 'stopped' && stopped.stop.code).toBe('saved')
         expect(world.native.assets.get(LITERAL_KEY)).not.toEqual(LITERAL_BYTES)

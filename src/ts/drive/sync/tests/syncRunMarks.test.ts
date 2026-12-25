@@ -52,11 +52,13 @@ import { id32ToText } from '../objectIds'
 import { clearLandedPageForTests } from '../pullCommit'
 import type { SyncAsk } from '../syncAsk'
 import { buildLocal, runOf } from '../syncPush'
+import { NO_HELD } from '../heldSides'
 import { withSyncSession } from '../syncSession'
 import { decodeSyncTable } from '../syncTable'
 import {
-    askOfResult, didOf, editPreset, folderSnapshot, forgeRoot, killedSync, manifestBodyOf, mineAnswer, PUSH_PASSWORD,
-    restoreManifest, rootOf, runWorld, snapIdOf, stopOfResult, syncedWorld, tipsInFolder, useAnswer, type RunWorld,
+    askOfResult, cutSync, CUT_AT, didOf, editPreset, folderSnapshot, forgeRoot, killedSync, manifestBodyOf, mineAnswer, ownInlayRoot,
+    PUSH_PASSWORD, restoreManifest, rootOf, runWorld, snapIdOf, stopOfResult, syncedWorld, targetWorld, tipsInFolder, useAnswer,
+    type RunWorld, type TargetWorld,
 } from './syncNativeFake'
 
 afterEach(() => {
@@ -139,6 +141,18 @@ async function currentKey(world: RunWorld): Promise<string> {
     return classified.value.current.key
 }
 
+/** A `.bin` of this PC's own library with one character renamed, imported: its JSON, the task presets being the page's own. */
+async function restoreFromBin(world: RunWorld): Promise<void> {
+    const read = await readTreeBytes(world.a.backend, await currentKey(world))
+    if (read.status !== 'ok') {
+        throw new Error(`The store reads ${read.status}.`)
+    }
+    const json: { characters: Record<string, unknown>[], taskPresets?: ImportRequest['taskPresets'] } =
+        JSON.parse(JSON.stringify(assembleDatabase(read.tree.manifest, read.tree.source)))
+    json.characters[0].name = 'Named as in the backup'
+    await importTree(world, { tree: json as unknown as Database, units: new Map() }, { taskPresets: json.taskPresets })
+}
+
 /** How many leaves of this PC's store the record's table still knows. */
 async function tableHits(world: RunWorld): Promise<number> {
     const outcome = await withSyncSession(world.native, world.native, PUSH_PASSWORD, async session => {
@@ -150,7 +164,7 @@ async function tableHits(world: RunWorld): Promise<number> {
         if (decoded.status !== 'ok') {
             throw new Error('The base table does not decode.')
         }
-        return (await buildLocal(runOf(session, world.deps), decoded.table, new Set())).hits
+        return (await buildLocal(runOf(session, world.deps), decoded.table, new Set(), NO_HELD)).hits
     }, { kdf: cheapKdf })
     if (outcome.kind !== 'ok') {
         throw new Error('The session did not open.')
@@ -275,15 +289,7 @@ describe('S5-MARK: the record\'s mark moves only with data that was published or
 
     test('(c) a pull without a question lands, then a .bin restore of the same library: asked', async () => {
         const world = await pulledWorld()
-        const read = await readTreeBytes(world.a.backend, await currentKey(world))
-        if (read.status !== 'ok') {
-            throw new Error(`The store reads ${read.status}.`)
-        }
-        // What a `.bin` of this library decodes to: its JSON, the task presets being the page's own.
-        const json: { characters: Record<string, unknown>[], taskPresets?: ImportRequest['taskPresets'] } =
-            JSON.parse(JSON.stringify(assembleDatabase(read.tree.manifest, read.tree.source)))
-        json.characters[0].name = 'Named as in the backup'
-        await importTree(world, { tree: json as unknown as Database, units: new Map() }, { taskPresets: json.taskPresets })
+        await restoreFromBin(world)
         expect(await tableHits(world)).toBeGreaterThan(0)
         await expectNamesRestore(world)
     })
@@ -685,5 +691,133 @@ describe('S5-CHOICE-TABLE: a base table lost before the resume (guard)', () => {
         await killedSync(world, 'before:pushPublishRoot', mineAnswer(asked))
         expect(didOf(await world.sync()).action).toBe('resolved')
         expect(tipsInFolder(world)).toHaveLength(1)
+    })
+})
+
+// ---------------------------------------------------------------- S5-MARK2
+
+describe('S5-MARK2: the mark of a pull survives what finishes or replaces it (guard)', () => {
+    test('(a) a "theirs" over two tips killed after the landing, then a .bin restore: S goes up, then the restore is asked', async () => {
+        const { world, like, target } = await targetWorld()
+        const v = forgeRoot(world, like, forgedId('v'), { lineage: [world.snapId] })
+        const first = askOfResult(await world.sync())
+        expect(first.case).toBe('competing')
+        await cutSync(world, 'after:pullAdvance', useAnswer(first, target))
+        expect(world.native.record?.pending).toMatchObject({ kind: 'push' })
+        await restoreFromBin(world)
+        world.native.log.length = 0
+
+        const asked = askOfResult(await world.sync())
+
+        expect(world.native.log).toContain('pushPublishRoot')
+        const s = tipsInFolder(world)
+        expect(s).toHaveLength(1)
+        expect(rootOf(world.b, s[0]).supersedes).toContain(v)
+        expect(asked.case).toBe('publish')
+        expect(asked.warnings.restored).toBe('yes')
+        expect(await tableHits(world)).toBeGreaterThan(0)
+    })
+
+    /** A pull whose commit landed with the record still `committing`, then recorded and finished by a later run. */
+    async function finishedLater(): Promise<RunWorld> {
+        const { world, target } = await targetWorld()
+        await cutSync(world, CUT_AT.committing)
+        expect(world.native.record?.pending).toMatchObject({ kind: 'pull', committing: true, landed: false })
+        world.native.log.length = 0
+        didOf(await world.sync())
+        expect(world.native.log).toContain('pullLanded')
+        expect(world.native.record?.base?.snapId).toBe(target)
+        expect(world.native.record?.pending).toBeNull()
+        clearLandedPageForTests()
+        return world
+    }
+
+    test('(b) a landed pull recorded by a later run, then an edit: pushed without a question', async () => {
+        const world = await finishedLater()
+        await edit(world)
+        expect(didOf(await world.sync()).action).toBe('pushed')
+    })
+
+    test('(b) a landed pull recorded by a later run, then a .bin restore: asked', async () => {
+        const world = await finishedLater()
+        await restoreFromBin(world)
+        expect(await tableHits(world)).toBeGreaterThan(0)
+        await expectNamesRestore(world)
+    })
+
+    /** A "use" of a sync with an inlay of its own, damaged so that it breaks behind its begin: the ask that follows. */
+    async function brokenUse(held: TargetWorld, v: string, oid: Uint8Array): Promise<SyncAsk> {
+        const { world } = held
+        const first = askOfResult(await world.sync())
+        world.native.damaged.add(id32ToText(oid))
+        const begin = vi.spyOn(world.native, 'pullBegin')
+        const broke = askOfResult(await world.sync(useAnswer(first, v)))
+        expect(begin).toHaveBeenCalledTimes(1)
+        expect(broke.broken?.snapId).toBe(v)
+        return broke
+    }
+
+    test('(c) a "use" that breaks behind its begin after a landed pull with no restore: not said to be restored', async () => {
+        const held = await targetWorld()
+        const { world } = held
+        await cutSync(world, CUT_AT.landed)
+        expect(world.native.record?.pending).toMatchObject({ kind: 'pull', landed: true })
+        // With no restore a landed pull is finished without a question, so the "use" begins after that.
+        didOf(await world.sync())
+        clearLandedPageForTests()
+        const oid = ownInlayRoot(held, forgedId('v'))
+        expect((await brokenUse(held, forgedId('v'), oid)).warnings.restored).toBeNull()
+    })
+
+    test('(c) a restore after the landing, and the "use" that replaces the pull breaks behind its begin: restored', async () => {
+        const held = await targetWorld()
+        const { world, target } = held
+        await cutSync(world, CUT_AT.landed)
+        await restore(world)
+        world.native.roots.delete(target)
+        const oid = ownInlayRoot(held, forgedId('v'))
+        expect((await brokenUse(held, forgedId('v'), oid)).warnings.restored).toBe('yes')
+        expect(askOfResult(await world.sync()).warnings.restored).toBe('yes')
+    })
+})
+
+// ---------------------------------------------------------------- S5-CHOICE-RESTORE, a "use" on join
+
+describe('S5-CHOICE-RESTORE: a "use" on join over a killed Mine and a restore (guard; mutants MS58, MS59)', () => {
+    test('one write replaces the push, the sync becomes the base', async () => {
+        const { world, t } = await killedMine('join', 'before:pushPublishRoot')
+        await restore(world)
+        const asked = askOfResult(await world.sync())
+        expect(asked.warnings.restored).toBe('yes')
+        const begin = vi.spyOn(world.native, 'pullBegin')
+        const drop = vi.spyOn(world.native, 'choiceDrop')
+        expect(didOf(await world.sync(useAnswer(asked, t))).action).toBe('pulled')
+        expect(begin.mock.calls[0][1].over).toMatchObject({ kind: 'push' })
+        expect(drop).not.toHaveBeenCalled()
+        expect(world.native.record?.base?.snapId).toBe(t)
+        expect(world.native.record?.pending).toBeNull()
+    })
+
+    test('a "use" that breaks behind its begin: that run, the next, and an emptied folder still name the restore', async () => {
+        const world = await runWorld()
+        const v = forgedId('v')
+        const oid = ownInlayRoot({ world, like: rootOf(world.b, world.snapId), target: v }, v)
+        const first = askOfResult(await world.sync())
+        expect(first.case).toBe('join')
+        await killedSync(world, 'before:pushPublishRoot', mineAnswer(first))
+        await restore(world)
+        const asked = askOfResult(await world.sync())
+        expect(asked.warnings.restored).toBe('yes')
+        world.native.damaged.add(id32ToText(oid))
+        const begin = vi.spyOn(world.native, 'pullBegin')
+
+        const broke = askOfResult(await world.sync(useAnswer(asked, v)))
+
+        expect(begin).toHaveBeenCalledTimes(1)
+        expect(broke.broken?.snapId).toBe(v)
+        expect(broke.warnings.restored).toBe('yes')
+        expect(askOfResult(await world.sync()).warnings.restored).toBe('yes')
+        world.native.roots.clear()
+        await expectNamesRestore(world)
     })
 })
