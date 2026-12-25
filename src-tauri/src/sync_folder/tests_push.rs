@@ -2405,14 +2405,15 @@ fn both_files(rig: &Rig, pack: &Id26) -> bool {
     file_of(rig, &ObjName::Pack(pack.clone())).exists() && file_of(rig, &ObjName::PackIndex(pack.clone())).exists()
 }
 
-/// Two objects, the commit point and the root of `c`, in a lease whose begin is done.
-fn publish_after_begin(lease: &mut Lease<'_>, c: char, seed: u8) -> Vec<Id32> {
+/// Two objects, the commit point and the root of `c`, in a lease whose begin is done. The root
+/// has to supersede every root of this PC that failed its verify.
+fn publish_after_begin(lease: &mut Lease<'_>, c: char, seed: u8, supersedes: &[&str]) -> Vec<Id32> {
     let (leaf, tree) = (plain_of(300, seed), plain_of(200, seed.wrapping_add(1)));
     put_one(lease, 1, &leaf).unwrap();
     put_one(lease, 2, &tree).unwrap();
     let (leaf_oid, tree_oid) = (session_oid(lease, 1, &leaf), session_oid(lease, 2, &tree));
     run_prepare(lease, &RealOps, Some("st-own"), b"table-own").expect("prepare");
-    run_publish_root(lease, &RealOps, &rjson(&snap(c), None, &[], &[], &tree_oid.to_text())).expect("publish");
+    run_publish_root(lease, &RealOps, &rjson(&snap(c), None, &[], supersedes, &tree_oid.to_text())).expect("publish");
     vec![leaf_oid, tree_oid]
 }
 
@@ -2432,7 +2433,7 @@ fn s6_own_a_killed_push_with_a_damaged_index_is_left_out_by_the_next_begin() {
     let mut lease = rig.sessions.lease(token).unwrap();
     begin_run(&mut lease, snap('b').as_str(), 6);
     let carried = pending_of(&rig).1;
-    let closure = publish_after_begin(&mut lease, 'b', 40);
+    let closure = publish_after_begin(&mut lease, 'b', 40, &[]);
     assert_eq!(finish(&mut lease, &closure), Ok(()));
     assert!(!carried.contains(&pack.as_str().to_owned()), "the new pending does not name the pack");
     assert!(both_files(&rig, &pack), "nothing is deleted");
@@ -2456,7 +2457,7 @@ fn s6_own_a_recorded_choice_drops_the_pack_too_with_or_without_the_root_present(
         let mut lease = rig.sessions.lease(token).unwrap();
         run_view(&mut lease, &RealOps, 1).unwrap();
         run_begin(&mut lease, &RealOps, snap('c').as_str(), Some(json!({ "kind": "keep" })), 6).expect("a begin");
-        let closure = publish_after_begin(&mut lease, 'c', 40);
+        let closure = publish_after_begin(&mut lease, 'c', 40, &[]);
         assert_eq!(finish(&mut lease, &closure), Ok(()), "present {present}");
         assert!(both_files(&rig, &pack), "present {present}");
     }
@@ -2477,7 +2478,7 @@ fn s6_own_an_index_damaged_at_the_same_size_is_read_from_disk_by_a_new_session()
     run_view(&mut lease, &RealOps, 1).unwrap();
     assert_eq!(need_of(&mut lease, 40), Ok(vec![1]), "the lost object is uploaded again");
     run_begin(&mut lease, &RealOps, snap('b').as_str(), None, 6).expect("a begin");
-    let closure = publish_after_begin(&mut lease, 'b', 40);
+    let closure = publish_after_begin(&mut lease, 'b', 40, &[]);
     assert_eq!(finish(&mut lease, &closure), Ok(()));
 }
 
@@ -2497,7 +2498,7 @@ fn s6_own_a_pack_a_pull_took_over_is_left_out_by_keep_mine_cold_and_warm() {
         run_view(&mut lease, &RealOps, 1).unwrap();
         let body = push_body('c', json!({ "choice": { "kind": "keep" }, "over": over_pull('t', "pending") }));
         run_push_begin(&mut lease, &RealOps, &body, 9).expect("a push over the pull");
-        let closure = publish_after_begin(&mut lease, 'c', 40);
+        let closure = publish_after_begin(&mut lease, 'c', 40, &[]);
         assert_eq!(finish(&mut lease, &closure), Ok(()), "warm {warm}");
         assert!(both_files(&rig, &pack), "warm {warm}");
     }
@@ -2513,13 +2514,13 @@ fn s6_own_damage_after_the_first_view_fails_this_run_and_the_next_one_publishes(
         run_view(&mut lease, &RealOps, 1).unwrap();
         flip_index(&rig, &pack);
         run_begin(&mut lease, &RealOps, snap('b').as_str(), None, 6).expect("a begin");
-        let closure = publish_after_begin(&mut lease, 'b', 40);
+        let closure = publish_after_begin(&mut lease, 'b', 40, &[]);
         assert_eq!(finish(&mut lease, &closure), Err(SessionCode::VerifyFailed));
     }
     let token = reopen(&rig);
     let mut lease = rig.sessions.lease(token).unwrap();
     begin_run(&mut lease, snap('c').as_str(), 7);
-    let closure = publish_after_begin(&mut lease, 'c', 40);
+    let closure = publish_after_begin(&mut lease, 'c', 40, &[snap('b').as_str()]);
     assert_eq!(finish(&mut lease, &closure), Ok(()));
 }
 
@@ -2536,6 +2537,6 @@ fn s6_own_a_short_index_is_carried_on_and_its_objects_are_uploaded_again() {
     assert_eq!(need_of(&mut lease, 40), Ok(vec![1]));
     run_begin(&mut lease, &RealOps, snap('b').as_str(), None, 6).expect("a begin");
     assert!(pending_of(&rig).1.contains(&pack.as_str().to_owned()), "a short index is not damaged");
-    let closure = publish_after_begin(&mut lease, 'b', 40);
+    let closure = publish_after_begin(&mut lease, 'b', 40, &[]);
     assert_eq!(finish(&mut lease, &closure), Ok(()));
 }
