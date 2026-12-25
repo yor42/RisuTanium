@@ -68,17 +68,19 @@ The `.bin` warning named what it leaves out before it started (text in `p1d\resu
 | 2 | done in stage 1 | above |
 | 3 | PASS for the install, start, counts, images and stored key; the receiver part is open (below) | `q1\a\result.md`; state before and after the update: only new default fields and the three imported Iris conversations differ; 1981 images, 2 inlay files, consent and memory files equal |
 | 4 | PASS | all seven edits on screen after a restart; two later state copies show 0 differences |
-| 9 | PASS so far; the clean-up plan is being read | quiet time of 3 min 20 s, restart, all images equal and shown. The age record of unused images (`store2-sweep`) is empty, so nothing could be deleted; the inlay clean-up has no age wait and deleted nothing |
+| 9 | PASS; the app's own "clean up unused files" finds none (`q1\c\result.md`) | quiet time of 3 min 20 s, restart, all images equal and shown. The age record of unused images (`store2-sweep`) is empty, so nothing could be deleted; the inlay clean-up has no age wait and deleted nothing |
 | 5 | PASS (no assistant could be made on 0.1.3) | `q1\b\result.md`; the stored tool approval works without asking |
 | 6 | PASS | three histories, once each, over two restarts; the deleted one stays deleted |
 | 11 | PASS | the four 0.1.3 edits are listed; "Revert to here" goes to the state right after the chosen edit |
 | 13 | PASS | a 0.1.3 version restored; the replaced state was listed; restoring it back gave 0 differences. The older version imports its Iris histories again |
-| 10, summaries and search | summaries unchanged, search works; a second look at when pieces are embedded again is running | `q1\b\result.md`, `q1\c\steps.md` |
+| 10, summaries and search | PASS: summary unchanged, search works, stored vectors equal in every copy; four sends reuse 93 of 93 vectors, also after a restart. One earlier send embedded all 93 pieces again; the cause was not found, nothing was lost | `q1\b\result.md`, `q1\c\result.md` |
 | 12 | PASS, with the unsent composer text excepted (0.1.3 loses it at a restart too) | `q2\a\result.md`: the partial reply of 0.1.3 is there with "Interrupted — the reply may be incomplete"; the open edit comes back with "Unsaved edit restored" |
 | 8 | PASS | no imported entry while Iris was off (screen and saved data); after it was turned on, three "Iris history" conversations, no duplicates after a restart. The entries carry no character name |
 | 10, cache over 512 MiB | PASS | chat usable about 5 s after the start; cached vectors 22802 to 21651; memory search and the embedding check answer as before; the state copies before and after differ only in what the run did and in new 0.1.4 fields; 1979 of 1979 images equal |
 | 14 in the app | PASS, both cancels keep the profile; every count and message text equal; a `.bin` never carries the Iris switch (0.1.3 and 0.1.4 alike) | `q2\b\result.md` |
-| 15 in the app | running on phone 2 | `q2\b\steps.md`; first run afterwards with `q2\c\steps.md` |
+| 15 in the app | PASS: full, password and settings-only; wrong password refused; every cancel keeps the profile. The settings file carries the values in use (reply length 500), not the stored preset's 300 | `q2\b\result.md` |
+| 14, 15 at first run, then 16 | running on phone 2 | `q2\c\steps.md`, `q2\c\result.md` |
+| 3 (receiver), 17, 7 | running on phone 1, which was put back to 0.1.3 for it | `q1\d\steps.md`, `q1\d\result.md` |
 
 Open point on row 3: the app was force-stopped before the install on both phones, and its process was not started for the package-replaced broadcast, so its receiver did not run. The install before rows 7 and 17 is therefore done without a force-stop (app sent to the background), so that the receiver runs.
 
