@@ -15,7 +15,7 @@ RisuTanium **0.1.1 is the first public release**. It was published on GitHub on 
 - Regex scripts fill in macros that another macro produced. Several card-button, chat-jump and Lua fixes.
 - A `.bin` backup leaves out Utility and Hybrid conversations, assistants, their memory and schedules. Use an `.rtb` backup to keep them.
 
-Before the release, the published 0.1.3 APK was updated to the 0.1.4 build with synthetic data on two Note 9 phones. All 17 rows passed, with the limits named in the record (issue #2914). After the release, the maintainer updated their own Fold 7 through the offer inside the app and reported no data loss. The in-app update on Windows was not yet checked (issue #2918).
+Before the release, the published 0.1.3 APK was updated to the 0.1.4 build with synthetic data on two Note 9 phones. All 17 rows passed, with limits named in the [record](https://github.com/yor42/RisuTanium/blob/main/Agents/Findings-2026-12-25-0.1.4-install-over.md). After the release, the maintainer updated their own Fold 7 through the offer inside the app and reported no data loss. The in-app update on Windows was not yet checked (issue #2918).
 
 Known limits of 0.1.4:
 

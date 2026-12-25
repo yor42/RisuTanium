@@ -26,7 +26,7 @@ All statements below were observed on 2026-12-25, about 11:30 KST, from the work
 
 - **Upstream:** 2 commits ahead (`git rev-list --count origin/main..upstream/main`), Tauri package pins and version 2026.12.242, ticket #2919. The last recorded merge covers upstream up to `c5c6aa550` ([Upstream-Merges](Upstream-Merges.md), #2895).
 
-- **Sessions in flight** (`git worktree list`; ticket mapping from lane A's untracked wave list): `sync5` #2585, `oomloop` #2901, `iristitle` #2917, `plugstop` #2891, `studioq` #2864 and #2910, `convconflict` #2699, `upstream242` #2919, `records14` #2920, `safdocs` #2592, `jdkpath` #2909, `styleperf` #2875. Whether each is live is UNKNOWN.
+- **Sessions in flight** (`git worktree list`; ticket mapping from lane A's untracked wave list): `sync5` #2585, `oomloop` #2901, `iristitle` #2917, `plugstop` #2891, `studioq` #2864 and #2910, `convconflict` #2699, `upstream242` #2919, `records14` #2920, `safdocs` #2592, `jdkpath` #2909, `styleperf` #2875. Lane A's event log also lists a `winupdate` session for #2918, which has no worktree. Whether each is live is UNKNOWN.
 
 - **Open areas** (`gh issue list --state open`):
   - Release follow-ups: #2918, #2917, #2901, #2904, #2905, #2911, #2875, #2909.
