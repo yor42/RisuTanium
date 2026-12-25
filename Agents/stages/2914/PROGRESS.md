@@ -67,7 +67,12 @@ The `.bin` warning named what it leaves out before it started (text in `p1d\resu
 | 1 | PASS | draft APK 338130485 bytes, sha256 `e9b2525c64fa386a97d516ba638140db830087d71b7b05c26e703c6dc01e0a5f` (recomputed, equal to the draft's digest on GitHub); same package and signer certificate `c8619986...ecb2e0` as 0.1.3 (`apksigner`); versionCode 1003 to 1004, versionName 0.1.4 |
 | 2 | done in stage 1 | above |
 | 3, 4, 9 | running on phone 1 | `q1\a\steps.md`, `q1\a\result.md` |
-| 12, 8, 10 (large cache) | running on phone 2 | `q2\a\steps.md`, `q2\a\result.md` |
+| 12 | PASS, with the unsent composer text excepted (0.1.3 loses it at a restart too) | `q2\a\result.md`: the partial reply of 0.1.3 is there with "Interrupted — the reply may be incomplete"; the open edit comes back with "Unsaved edit restored" |
+| 8 | PASS | no imported entry while Iris was off (screen and saved data); after it was turned on, three "Iris history" conversations, no duplicates after a restart. The entries carry no character name |
+| 10, cache over 512 MiB | PASS | chat usable about 5 s after the start; cached vectors 22802 to 21651; memory search and the embedding check answer as before; the state copies before and after differ only in what the run did and in new 0.1.4 fields; 1979 of 1979 images equal |
+| 14, 15 in the app | running on phone 2 | `q2\b\steps.md`; first run afterwards with `q2\c\steps.md` |
+
+Open point on row 3: the app was force-stopped before the install on both phones, and its process was not started for the package-replaced broadcast, so its receiver did not run. The install before rows 7 and 17 is therefore done without a force-stop (app sent to the background), so that the receiver runs.
 
 Order: rows 14 and 15 replace the whole profile, so they run on phone 2 (with phone 1's exports) after rows 12, 8 and 10 there, and phone 1 keeps its profile for rows 5, 6, 10, 11, 13 and 16. Row 17 goes with a later install on phone 2, because row 12 needs the first one undisturbed. Common rules for the stage 2 runs: `s2-rules.md`. Mocks on 6271 and 6311 and the lease heartbeat are background tasks of the session (2 hours at most, then restart).
 
