@@ -6,12 +6,12 @@ Refs #2955. Agent-prepared. The agent holds no key, starts no release build, pub
 
 | Check | Result |
 |---|---|
-| Version agreement on this branch (`node util/checkVersionAgreement.mjs`) | 0.1.5, versionCode 1005, upstream base up2026.12.241 |
-| Main CI | `275817092` success; `ef78691fc` to be read before the merge |
+| Version agreement on this branch (`node util/checkVersionAgreement.mjs`) | 0.1.5, versionCode 1005, upstream base up2026.12.242 |
+| Main CI | `ef78691fc` success; the version merge commit is read before the dispatch |
 | `android-release` environment | the four `ANDROID_KEY*` secrets and the variable `ANDROID_RELEASE_CERT_SHA256` are present |
 | `desktop-release` environment | the two `TAURI_SIGNING_PRIVATE_KEY*` secrets are present |
 | Releases and tags | latest is `v0.1.4`; no `v0.1.5` tag or draft |
-| Upstream (`git rev-list --count origin/main..upstream/main`) | 2: `95be68429` and `d7eba8929`. Both are triaged and ported (#2929); the pull request that records them, #2948, waits for a test fix |
+| Upstream (`git rev-list --count origin/main..upstream/main`) | 0, once #2948 is merged, which comes before the version pull request |
 
 Release condition MC-16500: #2940 and #2949 ship in the same release. Neither is on main, so 0.1.5 contains neither.
 

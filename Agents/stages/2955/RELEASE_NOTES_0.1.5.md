@@ -1,6 +1,6 @@
 # Release notes, RisuTanium 0.1.5, prepared 2026-12-25
 
-Refs #2955. Source: the merges since 0.1.4 (`5c72b686f..ef78691fc`). Two independent checks compared every sentence with the source; their corrections are in. The first found one wrong sentence, four misleading ones and three omissions, the second two misleading ones.
+Refs #2955. Source: the merges since 0.1.4 (`5c72b686f..ef78691fc`, then #2963 and #2948). Two independent checks compared every sentence with the source; their corrections are in. The first found one wrong sentence, four misleading ones and three omissions, the second two misleading ones.
 
 ## 1. User notes
 
@@ -46,4 +46,5 @@ GOOD TO KNOW. New in this version: on Linux .deb and .rpm installs, a character 
 | #2907 | shared folder sync, first half | no: nothing in the app uses it yet |
 | #2915 | the older opt-in macro engine removed | no: 0.1.4 already used the new one |
 | #2947 | server image built once, natively | no: the image contents do not change |
+| #2948, #2963 | upstream record 2026.12.242 (version suffix), a test fix | no |
 | #2902, #2916, #2921, #2931, #2932, #2937, #2946 | records, scripts, wiki | no |
