@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'vitest'
 import {
     classifyFolderUndo, compareUtf8, decodeIndex, effectsOf, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_CAPS, idTime, liveEffects,
-    newEntryId, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, selectWorkspaceCaps, stepScope,
+    newEntryId, olderGoneRuns, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, selectWorkspaceCaps, stepScope,
     ownsEntry, type FolderUndoEntry, type FolderUndoOwner, type Observed, type PlanStep,
 } from '../folderUndoPlan'
 
@@ -539,5 +539,74 @@ describe('caps per workspace', () => {
         expect(trimmedByShared).toBeGreaterThan(50)
         expect(trimmedByWorkspace).toBeGreaterThan(20)
         expect(stillOver).toBeGreaterThan(20)
+    })
+})
+
+describe('the previous link (#2888)', () => {
+    const hex = (n: number) => n.toString(16).padStart(16, '0')
+    const AT = 1_700_000_000_000
+    const first = newEntryId(AT, hex(1))
+    const second = newEntryId(AT + 1, hex(2), first)
+    const third = newEntryId(AT + 2, hex(3), second)
+    const change = (id: string, over: Partial<Omit<FolderUndoEntry, 'ws' | 'owner'>> = {}) => entry({ id, op: 'create', rel: `${id}.md`, ...over })
+    const gone = (entries: FolderUndoEntry[]) => [...olderGoneRuns(entries, 'w', 'k')]
+
+    test('(NR) P1 the link is the previous id\'s hex; the time reads back; other shapes have no link', () => {
+        expect(second).toBe(`${(AT + 1).toString(36)}-${hex(2)}-${hex(1)}`)
+        expect(newEntryId(AT + 1, hex(2), second)).toBe(`${(AT + 1).toString(36)}-${hex(2)}-${hex(2)}`)
+        expect(idTime(second)).toBe(AT + 1)
+        for (const id of [first, `${first}-${hex(9)}-x`, `a-${hex(5)}-nothex`, `a-nothex-${hex(9)}`, `a-${hex(5)}`]) {
+            expect(gone([change(id)])).toEqual([])
+        }
+        expect(gone([change(`a-${hex(5)}-${hex(9)}`)])).toEqual(['r1'])
+    })
+
+    test('(NR) P2 an intact chain, a first change gone and a middle change gone', () => {
+        expect(gone([change(first), change(second), change(third)])).toEqual([])
+        expect(gone([change(second), change(third)])).toEqual(['r1'])
+        expect(gone([change(first), change(third)])).toEqual(['r1'])
+    })
+
+    test('(NR) P2 a change undone then removed is not gone; a reversed Undo no longer counts', () => {
+        const mark = entry({ id: 'm-1', op: 'mark', rel: 'x.md', run: 'u', undoOf: [first] })
+        expect(gone([change(second), mark])).toEqual([])
+        const undoEntry = entry({ id: 'u-1', op: 'delete', rel: 'x.md', run: 'u', undoOf: [first] })
+        expect(gone([change(second), undoEntry])).toEqual([])
+        const redo = entry({ id: 'u-2', op: 'create', rel: 'x.md', run: 'v', undoOf: ['u-1'] })
+        expect(gone([change(second), undoEntry, redo])).toEqual(['r1'])
+    })
+
+    test('(NR) P2 the walk goes on through an undone change to the one before it', () => {
+        const mark = entry({ id: 'm-2', op: 'mark', rel: 'x.md', run: 'u', undoOf: [second] })
+        expect(gone([change(third), mark])).toEqual(['r1'])
+        expect(gone([change(first), change(third), mark])).toEqual([])
+    })
+
+    test('(NR) P2 an id that names itself ends the walk, and only the run that lost changes is named', () => {
+        const self = `a-${hex(7)}-${hex(7)}`
+        expect(gone([change(self)])).toEqual([])
+        expect(gone([change(second, { run: 'r1' }), change(newEntryId(AT, hex(8)), { run: 'r2' })])).toEqual(['r1'])
+    })
+
+    test('(NR) A5 a loss in one folder or for one owner names no run in another', () => {
+        const lost = [change(second), change(third)]
+        const otherFirst = newEntryId(AT, hex(8))
+        const intact = (over: Partial<Omit<FolderUndoEntry, 'ws' | 'owner'>> & { ws?: string }) => [change(otherFirst, over), change(newEntryId(AT + 1, hex(9), otherFirst), over)]
+        const folders = [...lost, ...intact({ rootKey: 'k2' })]
+        expect([...olderGoneRuns(folders, 'w', 'k')]).toEqual(['r1'])
+        expect([...olderGoneRuns(folders, 'w', 'k2')]).toEqual([])
+        const owners = [...lost, ...intact({ ws: 'w2' })]
+        expect([...olderGoneRuns(owners, 'w', 'k')]).toEqual(['r1'])
+        expect([...olderGoneRuns(owners, 'w2', 'k')]).toEqual([])
+    })
+
+    test('(CG) P3 the codec keeps a three-part id at v1 and v2 and adds no key', () => {
+        const workspace = change(second)
+        const granted = entry({ id: third, op: 'create', rel: 'g.md', owner: { kind: 'grant', sub: { kind: 'assistant', id: 'a1' } } })
+        for (const [entries, v] of [[[workspace], 1], [[workspace, granted], 2]] as const) {
+            const decoded = decodeIndex(encodeIndex([...entries]))
+            expect(decoded).toEqual({ kind: 'ok', index: { v, entries: [...entries] } })
+        }
+        expect(Object.keys(JSON.parse(new TextDecoder().decode(encodeIndex([workspace]))).entries[0]).sort()).toEqual(Object.keys(workspace).sort())
     })
 })
