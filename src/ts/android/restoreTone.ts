@@ -1,10 +1,11 @@
 /**
- * Keeps the inaudible keep-alive tone playing on Android while a backup restore runs, so the WebView treats the page as
- * audible and keeps it writing while it is hidden or the screen is off. Holds are counted like `keepScreenOn`: the tone
- * starts with the first hold and pauses with the last release, and one element serves every restore of the page. The tone
- * only helps the restore run; a failure of any kind (autoplay refused, no audio support) is swallowed and never reaches
- * the caller, so the restore, its in-flight token and its screen hold are unaffected. The element's volume, muting and
- * source are never touched: the exemption depends on the level baked into the waveform, played at full volume. An OS
+ * Keeps the inaudible keep-alive tone playing on Android while a backup restore copies files inside the page, so the
+ * WebView treats the page as audible and keeps it writing while it is hidden or the screen is off. A restore whose files
+ * the native job copies holds no tone, so it does not take the phone's audio focus. Holds are counted like `keepScreenOn`:
+ * the tone starts with the first hold and pauses with the last release, and one element serves every restore of the page.
+ * The tone only helps the restore run; a failure of any kind (autoplay refused, no audio support) is swallowed and never
+ * reaches the caller, so the restore, its in-flight token and its screen hold are unaffected. The element's volume, muting
+ * and source are never touched: the exemption depends on the level baked into the waveform, played at full volume. An OS
  * pause is not answered with a new `play()`, because that would take audio focus back from whatever the user started.
  * Off Android every call is a no-op.
  */

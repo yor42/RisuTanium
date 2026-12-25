@@ -59,13 +59,6 @@
     let notice = $state('')
     let form = $state<{ index: number | null, expected: unknown, draft: Draft } | null>(null)
 
-    // A different workspace never inherits an open form or the last refusal.
-    $effect(() => {
-        void workspaceId
-        form = null
-        notice = ''
-    })
-
     const stored = $derived(DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === workspaceId))
     const configRead = $derived(readWorkspaceConfig(stored?.config))
     const view = $derived(getWorkspacePolicyView(workspaceId).hooks)

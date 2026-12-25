@@ -104,7 +104,7 @@ describe('ToolStepList', () => {
         expect(all(root, 'tool-step-outcome')[0].className).toContain('text-draculared')
     })
 
-    test('(R) F11b a floor refusal says "blocked by safety rule", a missing folder says "folder not found", no-folder stays generic', () => {
+    test('(R) F11b a floor refusal says "blocked by safety rule", a missing folder says "folder unavailable", no-folder stays generic', () => {
         const root = open([
             { name: 'folder_read', summary: '.env', redacted: '', outcome: 'refused', reason: 'floor' },
             { name: 'folder_read', summary: 'a.md', redacted: '', outcome: 'refused', reason: 'folder-missing' },
@@ -117,7 +117,7 @@ describe('ToolStepList', () => {
             language.utility.steps.outcome.refused,
         ])
         expect(language.utility.steps.blockedBySafetyRule).toBe('blocked by safety rule')
-        expect(language.utility.steps.folderMissing).toBe('folder not found')
+        expect(language.utility.steps.folderMissing).toBe('folder unavailable')
     })
 
     test('(R) A-T9L step_list_says_folder_access_changed: a refusal for changed folder access says so, apart from no-folder', () => {

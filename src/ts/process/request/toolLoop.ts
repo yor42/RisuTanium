@@ -645,13 +645,14 @@ export function denyListedToolContent(name: string): RPCToolCallContent[] {
 }
 
 /**
- * What the gate and the folder client answer a call whose workspace folder cannot be found on this computer. The text names
- * no path.
+ * What the gate and the folder client answer a call whose workspace folder cannot be used: `folder-missing` says the folder
+ * can't be found on this computer, `folder-unopened` that it can't be opened right now. The text names no path.
  */
-export function folderMissingToolContent(name: string): RPCToolCallContent[] {
+export function folderMissingToolContent(name: string, root: 'folder-missing' | 'folder-unopened' = 'folder-missing'): RPCToolCallContent[] {
+    const state = root === 'folder-unopened' ? "can't be opened right now" : "can't be found on this computer"
     return [{
         type: 'text',
-        text: `Tool ${name} was not run: this workspace's folder can't be found on this computer.`
+        text: `Tool ${name} was not run: this workspace's folder ${state}.`
     }]
 }
 

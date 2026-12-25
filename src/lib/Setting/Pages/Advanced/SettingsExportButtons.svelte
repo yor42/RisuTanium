@@ -6,10 +6,11 @@
     import { DBState } from 'src/ts/stores.svelte';
     import { alertMd, alertNormal, alertPlain } from "src/ts/alert";
     import { downloadFile, getRequestLogText } from "src/ts/globalApi.svelte";
-    import { getDatabase } from "src/ts/storage/database.svelte";
+    import { appVer, getDatabase } from "src/ts/storage/database.svelte";
     import { isNodeServer, isTauri } from "src/ts/platform";
-    import { isUsageKey, withoutUsageKeys } from "src/ts/usage/usageLedger";
-    import { stripShareSecrets } from "src/ts/shareStrip";
+    import { isUsageKey } from "src/ts/usage/usageLedger";
+    import { buildSettingsReport } from "src/ts/settingsReport";
+    import { LLMModels } from "src/ts/model/modellist";
 
 </script>
 
@@ -43,42 +44,17 @@
 <Button
     className="mt-4"
     onclick={async () => {
-        const db = safeStructuredClone(getDatabase({
-            snapshot: true
-        }))
-
-        const keyToRemove = [
-            'characters', 'loreBook', 'plugins', 'account', 'personas', 'username', 'userIcon', 'userNote',
-            'modules', 'enabledModules', 'botPresets', 'characterOrder', 'webUiUrl', 'characterOrder',
-            'hordeConfig', 'novelai', 'koboldURL', 'ooba', 'ainconfig', 'personaPrompt', 'promptTemplate',
-            'deeplOptions', 'google', 'customPromptTemplateToggle', 'globalChatVariables', 'comfyConfig',
-            'comfyUiUrl', 'translatorPrompt', 'translatorPresets', 'translatorPresetId', 'customModels', 'mcpURLs', 'authRefreshes',
-            'upstreamKvBlocks', 'usagePriceOverrides', 'connections', 'utilityMcpServers'
-        ]
-        for(const key in db) {
-            if(
-                keyToRemove.includes(key) ||
-                key.toLowerCase().includes('key') || key.toLowerCase().includes('proxy')
-                || key.toLowerCase().includes('hypa')
-            ) {
-                delete db[key]
+        const report = buildSettingsReport(getDatabase(), {
+            isBuiltInModel: (id) => LLMModels.some((model) => model.id === id),
+            meta: {
+                version: appVer,
+                isTauri: isTauri,
+                isNodeServer: isNodeServer,
+                protocol: location.protocol
             }
-        }
+        })
 
-        stripShareSecrets(db, 'database')
-
-        if (db.statics) {
-            db.statics = withoutUsageKeys(db.statics)
-        }
-
-        //@ts-expect-error meta is not defined in Database type, added for settings export report
-        db.meta = {
-            isTauri: isTauri,
-            isNodeServer: isNodeServer,
-            protocol: location.protocol
-        }
-
-        const json = JSON.stringify(db, null, 2)
+        const json = JSON.stringify(report, null, 2)
         const saved = await downloadFile('risutanium-settings-report.json', new TextEncoder().encode(json))
         if(!saved){
             return

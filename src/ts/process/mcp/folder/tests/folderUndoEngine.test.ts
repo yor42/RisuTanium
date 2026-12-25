@@ -10,8 +10,9 @@ import {
     cancelFolderUndo, executeFolderUndo, journaledWrite, listFolderUndo, precheckFolderUndo, replyUndoAvailable,
     settleFolderJournalForTests, type FolderUndoPrecheck, type FolderUndoResult,
 } from '../folderUndo'
+import { refusalLine } from '../folderUndoUi'
 import { RejectWith } from './folderWire'
-import { createRig, journalSnapshot, readIndexOf, sentRels, sha, type Rig } from './folderUndoRig'
+import { createRig, journalSnapshot, putIndex, readIndexOf, sentRels, sha, type Rig } from './folderUndoRig'
 
 const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
 const audits = vi.hoisted(() => ({ list: [] as Record<string, unknown>[] }))
@@ -260,6 +261,41 @@ describe('refusals (J5)', () => {
         expect(rig.sent.filter((call) => call.cmd === 'folder_write').length).toBe(writes)
     })
 
+    test('a root check that cannot answer refuses the pre-check as a folder that cannot be opened, with no write', async () => {
+        rig.fake.file('a.md', 'v0')
+        const id = await edit('a.md', 'v0', 'v1')
+        const writes = rig.sent.filter((call) => call.cmd === 'folder_write').length
+        rig.failNext('folder_check_root', 'io')
+        const pre = await stepOf(id)
+        if (pre.kind !== 'refused') {
+            throw new Error(`expected refused, got ${pre.kind}`)
+        }
+        expect(refusalLine(pre.reason).parts).toEqual([{ text: "The folder can't be opened right now. Try again later." }])
+        expect(pre.reason).toBe('root-unopened')
+        expect(rig.sent.filter((call) => call.cmd === 'folder_write').length).toBe(writes)
+        expect(text('a.md')).toBe('v1')
+    })
+
+    test('a root check that cannot answer between choose and execute refuses the same way, with no write', async () => {
+        rig.fake.file('a.md', 'v0')
+        const id = await edit('a.md', 'v0', 'v1')
+        rig.fake.file('a.md', 'external')
+        const pre = await stepOf(id)
+        if (pre.kind !== 'choose') {
+            throw new Error('expected choose')
+        }
+        const writes = rig.sent.filter((call) => call.cmd === 'folder_write').length
+        rig.failNext('folder_check_root', 'io')
+        const answer = await executeFolderUndo(pre.ticket, 'restore-anyway')
+        if (!('refused' in answer)) {
+            throw new Error('expected refused')
+        }
+        expect(refusalLine(answer.refused).parts).toEqual([{ text: "The folder can't be opened right now. Try again later." }])
+        expect(answer.refused).toBe('root-unopened')
+        expect(rig.sent.filter((call) => call.cmd === 'folder_write').length).toBe(writes)
+        expect(text('a.md')).toBe('external')
+    })
+
     test('a path now under a link is blocked and never mutated', async () => {
         rig.fake.file('a.md', 'v0')
         const id = await edit('a.md', 'v0', 'v1')
@@ -405,5 +441,133 @@ describe('serialisation and consent (J16, J27)', () => {
         expect(pre.kind).toBe('choose')
         await settleFolderJournalForTests()
         expect(readIndexOf(rig.store).entries.filter((entry) => entry.state === 'pending')).toEqual([])
+    })
+})
+
+describe('a reply that lost older changes (#2888)', () => {
+    /** `count` replaces of run `run`, one file each, oldest first. */
+    async function many(count: number, run = 'r1', prefix = 'f'): Promise<string[]> {
+        const ids: string[] = []
+        for (let index = 0; index < count; index++) {
+            rig.fake.file(`${prefix}${index}.md`, 'old')
+            ids.push(await edit(`${prefix}${index}.md`, 'old', 'new', run))
+        }
+        return ids
+    }
+    const rest = (run = 'r1') => precheckFolderUndo('ws1', rig.canon, { kind: 'reply', run, rest: true })
+    const hashes = () => rig.sent.filter((call) => call.cmd === 'folder_hash').length
+
+    test('(RR) E1 a reply over the limit restores nothing and hashes nothing until the rest is accepted', async () => {
+        await many(51)
+        const before = hashes()
+        const answer = await reply()
+        expect(text('f50.md')).toBe('new')
+        expect(answer).toEqual({ kind: 'older-gone' })
+        expect(hashes()).toBe(before)
+
+        expect(done(await rest())).toMatchObject({ restored: 50, total: 50, stop: null, skipped: [] })
+        expect(text('f0.md')).toBe('new')
+        expect(text('f1.md')).toBe('old')
+    })
+
+    test('(RR) E2 a change evicted by another run is known from the next change of its run', async () => {
+        await many(1)
+        await many(50, 'r2', 'g')
+        rig.fake.file('b.md', 'old')
+        await edit('b.md', 'old', 'new')
+        expect((await reply()).kind).toBe('older-gone')
+    })
+
+    test('(CG) E6 exactly 50 changes run at once', async () => {
+        await many(50)
+        expect(done(await reply())).toMatchObject({ restored: 50 })
+    })
+
+    test('(CG) E6 a definite failure names nobody', async () => {
+        rig.fake.file('a.md', 'old').file('b.md', 'old')
+        rig.failNext('folder_write', 'in-use')
+        await expect(edit('a.md', 'old', 'new')).rejects.toThrow()
+        await edit('b.md', 'old', 'new')
+        expect((await reply()).kind).toBe('done')
+    })
+
+    test('(CG) E6 an abort after the append names nobody', async () => {
+        rig.fake.file('a.md', 'old').file('b.md', 'old')
+        const controller = new AbortController()
+        rig.store.hold('consent/folder-undo/index.json')
+        const going = journaledWrite({ ...base(), signal: controller.signal, run: 'r1', op: { op: 'replace', rel: 'a.md', bytes: enc('new'), preHash: sha('old'), preImage: enc('old') } })
+        await vi.waitFor(() => expect(rig.store.files.size).toBeGreaterThan(1))
+        controller.abort()
+        rig.store.release('consent/folder-undo/index.json')
+        expect(await going).toMatchObject({ ok: false, kind: 'stopped' })
+        await edit('b.md', 'old', 'new')
+        expect((await reply()).kind).toBe('done')
+    })
+
+    test('(CG) E6 an unknown outcome that a new launch resolves as never landed names nobody', async () => {
+        rig.fake.file('a.md', 'old').file('b.md', 'old').file('c.md', 'old')
+        rig.failNext('folder_write', new Error('the reply was lost'))
+        await expect(edit('a.md', 'old', 'new')).rejects.toThrow()
+        await edit('b.md', 'old', 'new')
+        rig.newLaunch()
+        await edit('c.md', 'old', 'new', 'r9')
+        expect(readIndexOf(rig.store).entries.map((entry) => entry.rel)).toEqual(['b.md', 'c.md'])
+        expect((await reply()).kind).toBe('done')
+    })
+
+    test('(CG) E6 another run\'s evicted change is never named', async () => {
+        rig.fake.file('x.md', 'old')
+        const other = await edit('x.md', 'old', 'new', 'r2')
+        putIndex(rig.store, readIndexOf(rig.store).entries.filter((entry) => entry.id !== other))
+        await many(2)
+        expect((await reply()).kind).toBe('done')
+    })
+
+    test('(CG) E7 changes undone first and evicted later give no notice', async () => {
+        const ids = await many(5)
+        done(await stepOf(ids[0]))
+        done(await stepOf(ids[1]))
+        await many(45, 'r2', 'g')
+        const left = readIndexOf(rig.store).entries.map((entry) => entry.id)
+        expect(left).not.toContain(ids[0])
+        expect(left).not.toContain(ids[1])
+        expect(left).toContain(ids[2])
+        expect((await reply()).kind).toBe('done')
+    })
+
+    test('(CG) E7 a reply undone with a file skipped, evicted and pressed again gives no notice', async () => {
+        const ids = await many(3)
+        rig.fake.file('f2.md', 'external')
+        const first = await reply()
+        if (first.kind !== 'choose') {
+            throw new Error(`expected a choice, got ${first.kind}`)
+        }
+        await executeFolderUndo(first.ticket, 'skip')
+        await many(47, 'r2', 'g')
+        const left = readIndexOf(rig.store).entries.map((entry) => entry.id)
+        expect(left).not.toContain(ids[0])
+        expect(left).toContain(ids[2])
+        const again = await reply()
+        expect(again.kind).toBe('choose')
+        if (again.kind === 'choose') {
+            cancelFolderUndo(again.ticket)
+        }
+    })
+
+    test('(NR) E8 a changed kept file is asked about after the acceptance, and nothing is restored yet', async () => {
+        await many(51)
+        rig.fake.file('f50.md', 'mine')
+        expect((await reply()).kind).toBe('older-gone')
+        const answer = await rest()
+        expect(answer).toMatchObject({ kind: 'choose', conflicts: [{ rel: 'f50.md', reason: 'conflict' }] })
+        expect(text('f1.md')).toBe('new')
+        if (answer.kind === 'choose') {
+            cancelFolderUndo(answer.ticket)
+        }
+    })
+
+    test('(CG) E10 a step of a trimmed reply runs at once', async () => {
+        const ids = await many(51)
+        expect((await stepOf(ids[50])).kind).toBe('done')
     })
 })

@@ -775,6 +775,48 @@ function writeCharacterFolder(live: character, folder: AssetWriteExtras['folder'
     }
 }
 
+type TextEdit = { holder: Record<string, unknown>; key: string; text: string }
+
+// The single text by which `next` differs from `live`, or null. Both trees must have the same container kinds, array
+// lengths and keys in the same order, and exactly one leaf may differ, a string on both sides under a key other than
+// `id`, which names a row. Assigning that text alone then gives the serialised value of a whole write. Anything else,
+// structural changes above all, must replace the value: matching rows by position would let text held in one row
+// reach another.
+function oneTextEdit(live: unknown, next: JsonValue): TextEdit | null {
+    const found: TextEdit[] = []
+    const matches = (a: unknown, b: unknown): boolean => {
+        if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) {
+            return Object.is(a, b)
+        }
+        if (Array.isArray(a) !== Array.isArray(b) || (Array.isArray(a) && Array.isArray(b) && a.length !== b.length)) {
+            return false
+        }
+        const from = a as Record<string, unknown>
+        const to = b as Record<string, unknown>
+        const keys = Object.keys(from)
+        const nextKeys = Object.keys(to)
+        return keys.length === nextKeys.length && keys.every((key, i) => {
+            if (key !== nextKeys[i]) {
+                return false
+            }
+            const before = from[key]
+            const after = to[key]
+            if (typeof before === 'string' && typeof after === 'string') {
+                if (before === after) {
+                    return true
+                }
+                if (key === 'id' || found.length > 0) {
+                    return false
+                }
+                found.push({ holder: from, key, text: after })
+                return true
+            }
+            return matches(before, after)
+        })
+    }
+    return matches(live, next) && found.length === 1 ? found[0] : null
+}
+
 // One obj write on a live holder (a character or a chat), in place. Every list is re-read through its property at the
 // moment of use and never held as a local array: a reactive proxy keeps a stale length for a raw array assigned into
 // it. An absent list is created by assigning the finished array; a stored non-list is written only by an
@@ -806,7 +848,13 @@ function writeObjInPlace(holder: object, kind: 'character' | 'chat', write: ObjW
         } else {
             const copy = toPlainJson(write.value.value)
             if (copy !== undefined) {
-                target[write.key] = copy
+                // A one-text edit keeps every object of the value, so only the readers of that text see a change.
+                const edit = oneTextEdit(target[write.key], copy)
+                if (edit === null) {
+                    target[write.key] = copy
+                } else {
+                    edit.holder[edit.key] = edit.text
+                }
             }
         }
         return

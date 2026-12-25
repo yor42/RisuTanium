@@ -224,6 +224,37 @@ function assemblePluginStorage(manifest: Manifest, source: UnitSource): JsonObje
     return storage
 }
 
+/** The text of one workspace file unit; a unit that is missing, damaged or has no `text` throws a `CodecAssembleError`. */
+export function readWorkspaceFileText(source: UnitSource, ref: Ref, where: string): string {
+    return readStringField(readContent(source, ref, UNIT_TYPE.workspaceFile, where), 'text', where)
+}
+
+/**
+ * The workspace one record describes: the record's fields and, per file entry, every field but `ref` plus the text
+ * `textOf` answers. A file it answers `undefined` for gets no `text` key, never an empty one.
+ */
+export function assembleWorkspace(
+    record: WorkspaceRecord, textOf: (entry: WorkspaceRecord['files'][number], fileIndex: number) => string | undefined,
+): JsonObject {
+    const files = record.files.map((entry, fileIndex) => {
+        const file: JsonObject = {}
+        for (const [key, value] of Object.entries(entry)) {
+            if (key !== 'ref') {
+                defineOwn(file, key, value as JsonValue)
+            }
+        }
+        const text = textOf(entry, fileIndex)
+        if (text !== undefined) {
+            defineOwn(file, 'text', text)
+        }
+        return file
+    })
+    const workspace: JsonObject = {}
+    copyInto(workspace, record.ws)
+    defineOwn(workspace, 'files', files)
+    return workspace
+}
+
 /**
  * The workspaces the manifest names, each record with its files' text read back in: a record field this build does not
  * know and a file field it does not know come back with it. Strict: a missing or damaged record or file throws,
@@ -233,23 +264,9 @@ function assembleWorkspaces(manifest: Manifest, source: UnitSource, placeholders
     return (manifest.fixed.workspaces ?? []).map((ref, index) => {
         const where = `workspace ${index}`
         const record = readChecked(source, ref, UNIT_TYPE.workspace, where) as WorkspaceRecord
-        const files = record.files.map((entry, fileIndex) => {
-            const fileWhere = `${where} file ${fileIndex}`
-            const file: JsonObject = {}
-            for (const [key, value] of Object.entries(entry)) {
-                if (key !== 'ref') {
-                    defineOwn(file, key, value as JsonValue)
-                }
-            }
-            if (placeholders?.has(keyOfRef(entry.ref)) !== true) {
-                defineOwn(file, 'text', readStringField(readContent(source, entry.ref, UNIT_TYPE.workspaceFile, fileWhere), 'text', fileWhere))
-            }
-            return file
-        })
-        const workspace: JsonObject = {}
-        copyInto(workspace, record.ws)
-        defineOwn(workspace, 'files', files)
-        return workspace
+        return assembleWorkspace(record, (entry, fileIndex) => placeholders?.has(keyOfRef(entry.ref)) === true
+            ? undefined
+            : readWorkspaceFileText(source, entry.ref, `${where} file ${fileIndex}`))
     })
 }
 

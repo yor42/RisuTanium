@@ -489,6 +489,8 @@ describe('P-a6: the API type row is always shown, says it is not used, and has n
             'ts/drive/rtb/settingsPayload.ts',
             'ts/process/stPresetFormats.ts',
             'ts/process/templates/templates.ts',
+            // Has a rule for every settings key and describes the values only in the bug-report file; no request uses it.
+            'ts/settingsReport.ts',
             'ts/storage/database.svelte.ts',
             // Names every preset key in its classification table; it never reads the value.
             'ts/storage/presetKeep/fieldClass.ts',

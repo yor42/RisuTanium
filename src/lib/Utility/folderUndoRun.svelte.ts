@@ -1,5 +1,6 @@
 import { conflictView, executeLines, grantExecuteLines, grantOpenFailureLine, grantRefusalLine, refusalLine, undoResultLines, type ConflictView, type UndoLine } from 'src/ts/process/mcp/folder/folderUndoUi'
 import type { FolderUndoScope, FolderUndoTicket } from 'src/ts/process/mcp/folder/folderUndo'
+import { language } from 'src/lang'
 import type { FolderRunOpened, GrantSubject } from 'src/ts/process/mcp/folder/folderGrants'
 import type { FolderResult } from 'src/ts/process/mcp/folder/folderBackend'
 import { nodeWorkspaceScopeKey } from 'src/ts/process/utility/nodeWorkspace/nodeWorkspaceAddress'
@@ -7,8 +8,9 @@ import { nodeWorkspaceScopeKey } from 'src/ts/process/utility/nodeWorkspace/node
 /**
  * The run store of the folder undo surfaces: the lazily loaded engine modules, the Q7 rule (no undo starts while a reply in
  * the same workspace runs, and none starts for a grant's subject while any run of it is live, MC-13512), one flight at a
- * time, and the controller that drives the engine's pre-check, its conflict panel and its execution for one surface. This
- * file imports no engine module statically: a component whose steps carry no `undo`
+ * time, and the controller that drives the engine's pre-check, its panels and its execution for one surface. A reply known to
+ * have lost older changes first gets a notice panel, and only its "Undo the rest" starts the undo (MC-16310). An answer is
+ * shown only while the surface still shows what asked for it. This file imports no engine module statically: a component whose steps carry no `undo`
  * never loads the engine, the folder consent or the conversation.
  */
 
@@ -83,19 +85,21 @@ export function folderUndoBusy(): boolean {
     return flight
 }
 
-/** The open conflict panel of one surface. `origin` names what asked for it, so the surface can close it when that is gone. */
+/** The open panel of one surface, a conflict panel or a notice panel. `origin` names what asked for it, so the surface can close it when that is gone. */
 export type FolderUndoPanelOwner = { kind: 'workspace', ws: string } | { kind: 'grant', sub: GrantSubject, grantId: string }
 
 export type FolderUndoPanel = {
     ws: string | null
     owner: FolderUndoPanelOwner
     origin: string
-    ticket: FolderUndoTicket
-    view: ConflictView
+    /** What the panel asks: a conflict panel holds its ticket, a notice panel holds nothing and only goes on. */
+    ask: { ticket: FolderUndoTicket, view: ConflictView } | { rest: () => Promise<void> }
+    /** The older-changes-gone sentence: the body of a notice panel, and above the buttons of a conflict panel after it. */
+    notice: string | null
     executing: boolean
 }
 
-/** Whether the panel's Restore anyway and Skip must wait: by the workspace's reply, or by the grant subject's run. */
+/** Whether the panel's Restore anyway, Skip and Undo the rest must wait: by the workspace's reply, or by the grant subject's run. */
 export function folderUndoPanelBlocked(panel: FolderUndoPanel): boolean {
     return panel.owner.kind === 'workspace' ? folderUndoBlocked(panel.owner.ws) : folderGrantUndoBlocked(panel.owner.sub)
 }
@@ -123,25 +127,77 @@ async function closeGrantRun(grants: GrantsModule, run: string): Promise<void> {
     }
 }
 
+/** The older-changes-gone sentence, saying "run" for a scheduled run's undo (MC-16313). */
+function noticeOf(subject: 'reply' | 'run'): string {
+    const words = language.utility.workspaces
+    return subject === 'run' ? words.folderUndoOlderGoneRun : words.folderUndoOlderGone
+}
+
 export function createFolderUndoController(onChange: () => void) {
     let panel = $state.raw<FolderUndoPanel | null>(null)
     let lines = $state.raw<UndoLine[]>([])
     let origin: string | null = null
     let destroyed = false
+    /** The origin of the latest pre-check, set before its first wait and cleared once the surface no longer has it. */
+    let wanted: string | null = null
+    /** The control that was focused when the latest pre-check was pressed; "Undo the rest" keeps it. */
+    let opener: Element | null = null
+    let confirmed = $state.raw<UndoLine[] | null>(null)
 
     function dropPanel(): void {
         const open = panel
         panel = null
         if (open !== null && !open.executing) {
-            modules?.undo.cancelFolderUndo(open.ticket)
+            release(open)
         }
     }
 
-    async function start(ws: string, scope: FolderUndoScope, from: string): Promise<void> {
+    function release(open: FolderUndoPanel): void {
+        if ('ticket' in open.ask) {
+            modules?.undo.cancelFolderUndo(open.ask.ticket)
+        }
+    }
+
+    /** Whether the surface no longer shows what asked for an answer. */
+    const gone = (from: string): boolean => destroyed || origin !== from
+
+    /** The only two places that show an answer (`openPanel`, `showLines`): a gone one is dropped, and its ticket released. */
+    function openPanel(next: FolderUndoPanel): void {
+        if (gone(next.origin)) {
+            release(next)
+        }
+        else {
+            panel = next
+        }
+    }
+
+    function showLines(from: string, next: UndoLine[], fromPanel: boolean): void {
+        if (!gone(from)) {
+            lines = next
+            confirmed = fromPanel ? next : null
+        }
+    }
+
+    function begin(pressed: Element | null): void {
+        dropPanel()
+        origin = wanted
+        opener = pressed
+        lines = []
+    }
+
+    async function start(ws: string, scope: FolderUndoScope, from: string, subject: 'reply' | 'run' = 'reply'): Promise<void> {
         if (folderUndoBlocked(ws) || flight) {
             return
         }
         flight = true
+        wanted = from
+        const rest = scope.kind === 'reply' && scope.rest === true
+        // The notice panel goes with the press, so its Cancel cannot stay on screen while the confirmed undo runs.
+        if (rest) {
+            dropPanel()
+        }
+        const pressed = rest ? opener : document.activeElement
+        const notice = rest ? noticeOf(subject) : null
         try {
             const loaded = await loadFolderUndoModules()
             if (loaded === null || folderUndoBlocked(ws)) {
@@ -151,23 +207,25 @@ export function createFolderUndoController(onChange: () => void) {
             if (folderUndoBlocked(ws)) {
                 return
             }
-            dropPanel()
-            origin = from
+            begin(pressed)
             if (canon === null) {
-                lines = [refusalLine('not-consented')]
+                showLines(from, [refusalLine('not-consented')], rest)
                 return
             }
-            lines = []
             const answer = await loaded.undo.precheckFolderUndo(ws, canon, scope)
-            if (answer.kind === 'choose') {
-                if (destroyed) {
-                    loaded.undo.cancelFolderUndo(answer.ticket)
-                    return
+            const owner = { kind: 'workspace', ws } as const
+            if (answer.kind === 'older-gone') {
+                // Only a reply scope gets this answer.
+                if (scope.kind === 'reply') {
+                    openPanel({ ws, owner, origin: from, ask: { rest: () => start(ws, { ...scope, rest: true }, from, subject) }, notice: noticeOf(subject), executing: false })
                 }
-                panel = { ws, owner: { kind: 'workspace', ws }, origin: from, ticket: answer.ticket, view: conflictView(answer.conflicts, answer.restoreAnyway), executing: false }
                 return
             }
-            lines = answer.kind === 'refused' ? [refusalLine(answer.reason)] : undoResultLines(answer.result)
+            if (answer.kind === 'choose') {
+                openPanel({ ws, owner, origin: from, ask: { ticket: answer.ticket, view: conflictView(answer.conflicts, answer.restoreAnyway) }, notice, executing: false })
+                return
+            }
+            showLines(from, answer.kind === 'refused' ? [refusalLine(answer.reason)] : undoResultLines(answer.result, notice), rest)
             onChange()
         }
         catch (error) {
@@ -187,6 +245,13 @@ export function createFolderUndoController(onChange: () => void) {
             return
         }
         flight = true
+        wanted = from
+        const rest = scope.kind === 'reply' && scope.rest === true
+        if (rest) {
+            dropPanel()
+        }
+        const pressed = rest ? opener : document.activeElement
+        const notice = rest ? noticeOf('reply') : null
         let opened: { grants: GrantsModule, run: string } | null = null
         try {
             const loaded = await loadFolderUndoModules()
@@ -197,13 +262,11 @@ export function createFolderUndoController(onChange: () => void) {
             if (folderGrantUndoBlocked(sub)) {
                 return
             }
-            dropPanel()
-            origin = from
+            begin(pressed)
             if (grantId === null) {
-                lines = [grantRefusalLine('not-consented')]
+                showLines(from, [grantRefusalLine('not-consented')], rest)
                 return
             }
-            lines = []
             const run = await loaded.grants.openUndoRun(sub, grantId)
             if (run.ok) {
                 opened = { grants: loaded.grants, run: run.run }
@@ -213,29 +276,25 @@ export function createFolderUndoController(onChange: () => void) {
             }
             const handle = run.ok ? handleOf(run.handles, grantId) : undefined
             if (handle === undefined) {
-                lines = [openFailureLine(run, grantId)]
+                showLines(from, [openFailureLine(run, grantId)], rest)
                 return
             }
             const answer = await loaded.undo.precheckGrantFolderUndo(
                 { sub, grant: grantId, handle, rootKey, holds: () => loaded.grants.folderGrantSubjectHolds(sub) },
                 scope,
             )
-            if (answer.kind === 'choose') {
-                if (destroyed) {
-                    loaded.undo.cancelFolderUndo(answer.ticket)
-                    return
-                }
-                panel = {
-                    ws: null,
-                    owner: { kind: 'grant', sub, grantId },
-                    origin: from,
-                    ticket: answer.ticket,
-                    view: conflictView(answer.conflicts, answer.restoreAnyway),
-                    executing: false,
+            const owner = { kind: 'grant', sub, grantId } as const
+            if (answer.kind === 'older-gone') {
+                if (scope.kind === 'reply') {
+                    openPanel({ ws: null, owner, origin: from, ask: { rest: () => startGrant(sub, rootKey, { ...scope, rest: true }, from) }, notice: noticeOf('reply'), executing: false })
                 }
                 return
             }
-            lines = answer.kind === 'refused' ? [grantRefusalLine(answer.reason)] : undoResultLines(answer.result)
+            if (answer.kind === 'choose') {
+                openPanel({ ws: null, owner, origin: from, ask: { ticket: answer.ticket, view: conflictView(answer.conflicts, answer.restoreAnyway) }, notice, executing: false })
+                return
+            }
+            showLines(from, answer.kind === 'refused' ? [grantRefusalLine(answer.reason)] : undoResultLines(answer.result, notice), rest)
             grantUndoEpoch++
             onChange()
         }
@@ -252,9 +311,10 @@ export function createFolderUndoController(onChange: () => void) {
 
     async function choose(choice: 'restore-anyway' | 'skip'): Promise<void> {
         const open = panel
-        if (open === null || open.executing || flight || folderUndoPanelBlocked(open) || modules === null) {
+        if (open === null || !('ticket' in open.ask) || open.executing || flight || folderUndoPanelBlocked(open) || modules === null) {
             return
         }
+        const { ticket } = open.ask
         const loaded = modules
         panel = { ...open, executing: true }
         flight = true
@@ -263,7 +323,7 @@ export function createFolderUndoController(onChange: () => void) {
         try {
             const owner = open.owner
             if (owner.kind === 'workspace') {
-                lines = executeLines(await loaded.undo.executeFolderUndo(open.ticket, choice))
+                showLines(open.origin, executeLines(await loaded.undo.executeFolderUndo(ticket, choice), open.notice), true)
             }
             else {
                 // A fresh undo run per execution: the pre-check's run is closed and its handle is never reused.
@@ -274,17 +334,17 @@ export function createFolderUndoController(onChange: () => void) {
                 }
                 const handle = opened.ok ? handleOf(opened.handles, grantId) : undefined
                 if (handle === undefined) {
-                    loaded.undo.cancelFolderUndo(open.ticket)
-                    lines = [openFailureLine(opened, grantId)]
+                    loaded.undo.cancelFolderUndo(ticket)
+                    showLines(open.origin, [openFailureLine(opened, grantId)], true)
                 }
                 else if (folderGrantUndoBlocked(sub)) {
                     keepPanel = true
                     lines = []
                 }
                 else {
-                    lines = grantExecuteLines(await loaded.undo.executeGrantFolderUndo(open.ticket, choice, {
+                    showLines(open.origin, grantExecuteLines(await loaded.undo.executeGrantFolderUndo(ticket, choice, {
                         sub, grant: grantId, handle, holds: () => loaded.grants.folderGrantSubjectHolds(sub),
-                    }))
+                    }), open.notice), true)
                 }
             }
         }
@@ -296,7 +356,10 @@ export function createFolderUndoController(onChange: () => void) {
             if (run !== null) {
                 await closeGrantRun(loaded.grants, run)
             }
-            panel = keepPanel ? { ...open, executing: false } : null
+            panel = null
+            if (keepPanel) {
+                openPanel(open)
+            }
             flight = false
             if (open.owner.kind === 'grant') {
                 grantUndoEpoch++
@@ -305,13 +368,16 @@ export function createFolderUndoController(onChange: () => void) {
         }
     }
 
-    /** Cancel or Close: the ticket's pins are released and the panel goes. Always allowed. */
+    /** Cancel or Close: a conflict panel's pins are released and the panel goes. Always allowed. */
     function cancel(): void {
         dropPanel()
     }
 
     /** The surface's reason for the open panel or the shown result is gone (a new reply, another workspace): both go. */
     function keepOnly(origins: ReadonlySet<string>): void {
+        if (wanted !== null && !origins.has(wanted)) {
+            wanted = null
+        }
         if (origin !== null && !origins.has(origin)) {
             dropPanel()
             lines = []
@@ -327,6 +393,9 @@ export function createFolderUndoController(onChange: () => void) {
     return {
         get panel() { return panel },
         get lines() { return lines },
+        /** The last lines an undo confirmed in a panel wrote; an immediate Undo's lines reset it, clearing the lines does not. */
+        get confirmed() { return confirmed },
+        get opener() { return opener },
         start,
         startGrant,
         choose,

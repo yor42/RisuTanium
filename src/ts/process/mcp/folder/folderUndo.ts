@@ -8,7 +8,7 @@ import { parseNodeWorkspaceCanon } from '../../utility/nodeWorkspace/nodeWorkspa
 import { createFolderBackend, mintWriteTemp, mintWriteToken, type FolderAddress, type FolderBackend, type FolderCode } from './folderBackend'
 import {
     blobKeyOf, classifyFolderUndo, decodeIndex, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_CAPS,
-    FOLDER_UNDO_INDEX_KEY, liveEffects, newEntryId, ownsEntry, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, selectWorkspaceCaps, stepScope,
+    FOLDER_UNDO_INDEX_KEY, liveEffects, newEntryId, olderGoneRuns, ownsEntry, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, selectWorkspaceCaps, stepScope,
     type UndoEffect, type ClassifiedStep, type FolderUndoEntry, type FolderUndoIndex, type FolderUndoOwner, type FolderUndoPlan, type Observed,
     type PlannedAction, type UndoScope, type FolderUndoLimits,
 } from './folderUndoPlan'
@@ -66,9 +66,11 @@ export type FolderUndoItem = {
     isUndo: boolean
     undoable: 'yes' | 'no-copy' | 'copy-unreadable' | 'no-live-effect'
 }
-export type FolderUndoListing = { status: FolderJournalStatus, items: FolderUndoItem[], hiddenOtherFolder: number }
+/** `olderGone` names the runs known to have lost older changes (`olderGoneRuns`); it is present only when not empty. */
+export type FolderUndoListing = { status: FolderJournalStatus, items: FolderUndoItem[], hiddenOtherFolder: number, olderGone?: ReadonlySet<string> }
 
-export type FolderUndoScope = { kind: 'step', id: string } | { kind: 'reply', run: string }
+/** `rest`: the person accepted that older changes of the reply are gone. */
+export type FolderUndoScope = { kind: 'step', id: string } | { kind: 'reply', run: string, rest?: true }
 export type FolderUndoSkip = { rel: string, reason: 'blocked' | 'unrestorable' | 'too-large' | 'chained' }
 export type FolderUndoStop =
     | { kind: 'changed', rel: string }
@@ -83,8 +85,10 @@ export type FolderUndoResult = {
 }
 export type FolderUndoTicket = { readonly token: symbol }
 export type FolderUndoPrecheck =
-    | { kind: 'refused', reason: 'not-consented' | 'root-missing' | 'root-revoked' | 'journal-disabled' | 'empty-scope' }
+    | { kind: 'refused', reason: 'not-consented' | 'root-missing' | 'root-revoked' | 'root-unopened' | 'journal-disabled' | 'empty-scope' }
     | { kind: 'done', result: FolderUndoResult }
+    /** A reply without `rest` that is known to have lost older changes: no copy was read, and nothing was hashed, pinned or written. */
+    | { kind: 'older-gone' }
     | {
         kind: 'choose'
         ticket: FolderUndoTicket
@@ -105,6 +109,11 @@ const resolved = new Set<string>()
 /** Verified undo copies by key, for listing only; execution always reads the copy again. */
 const blobChecked = new Map<string, boolean>()
 const locks = new Map<string, Promise<void>>()
+/**
+ * The id of the last change of each reply (owner, root and run) that landed in this launch, which the reply's next change
+ * names. A reply lives in one page, so module memory is enough; it protects nothing from eviction.
+ */
+const lastLanded = new Map<string, string>()
 let queueTail: Promise<void> = Promise.resolve()
 
 /**
@@ -130,6 +139,7 @@ export function resetFolderUndoForTests(): void {
     resolved.clear()
     blobChecked.clear()
     locks.clear()
+    lastLanded.clear()
     queueTail = Promise.resolve()
 }
 
@@ -270,8 +280,8 @@ function randomHex(bytes: number): string {
     return Array.from(buffer, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-function mintEntryId(now: number): string {
-    return newEntryId(now, randomHex(8))
+function mintEntryId(now: number, after: string | null = null): string {
+    return newEntryId(now, randomHex(8), after)
 }
 
 function dirOf(rel: string): string {
@@ -677,10 +687,12 @@ async function writeHeld(spec: WriteSpec, rootKey: string): Promise<JournaledWri
     }
 
     const tmp = op.op === 'create' || op.op === 'replace' ? mintWriteTemp() : null
+    const reply = spec.run === null ? null : JSON.stringify([spec.owner, rootKey, spec.run])
     let entry: FolderUndoEntry | null = null
     if (spec.undo !== 'off') {
         const stamp = await stampNow()
-        const id = mintEntryId(stamp)
+        // Minted once, before the append: a retried conditional write reuses the id and its copy key.
+        const id = mintEntryId(stamp, reply === null ? null : lastLanded.get(reply) ?? null)
         const postHash = op.op === 'delete' ? 'absent' : op.op === 'move' ? op.preHash : await sha256Hex(op.bytes)
         const candidate: FolderUndoEntry = {
             id, at: stamp, state: 'pending', run: spec.run, conv: spec.conv, ...ownerFields(spec.owner), rootKey,
@@ -723,6 +735,10 @@ async function writeHeld(spec: WriteSpec, rootKey: string): Promise<JournaledWri
         const unverified = result.verified === false ? { verified: false as const } : {}
         if (entry === null) {
             return { ok: true, entryId: null, settled: true, ...unverified }
+        }
+        // Only a change that landed and has an entry may be named by a later id, whether or not the entry can be settled.
+        if (reply !== null) {
+            lastLanded.set(reply, entry.id)
         }
         const settled = await doneLink(entry.id)
         if (settled) {
@@ -820,7 +836,8 @@ export async function listFolderUndo(ws: string, canon: string, limit?: number):
         // Read after the consent check: an empty answer needs no limits, and a failure to read them must not turn it into `disabled`.
         const shown = limit ?? (await undoLimitsOf(store))?.entries ?? FOLDER_UNDO_CAPS.entries
         const listed = await listedItems(store, read.index.entries, (entry) => ownsEntry(entry, ws), await folderRootKey(canon), shown)
-        return { status: 'ok', items: listed.items, hiddenOtherFolder: listed.hidden }
+        const olderGone = olderGoneRuns(read.index.entries, ws, await folderRootKey(canon))
+        return { status: 'ok', items: listed.items, hiddenOtherFolder: listed.hidden, ...(olderGone.size > 0 ? { olderGone } : {}) }
     } catch (error) {
         console.error('Folder: Failed to list the undo journal:', error)
         return { status: 'disabled', items: [], hiddenOtherFolder: 0 }
@@ -967,9 +984,10 @@ export async function replyUndoState(ws: string, canon: string, run: string): Pr
 
 /**
  * What a run left in the journal that is not undone: the files its settled writes changed (distinct paths) and the writes whose
- * outcome is not known (pending). Null when the journal is unusable or the workspace is not bound to `canon`.
+ * outcome is not known (pending). `olderGone`, present only when known, says that older changes of the run have left the
+ * journal, so `done` may be too low. Null when the journal is unusable or the workspace is not bound to `canon`.
  */
-export async function runJournalCounts(ws: string, canon: string, run: string): Promise<{ done: number, pending: number } | null> {
+export async function runJournalCounts(ws: string, canon: string, run: string): Promise<{ done: number, pending: number, olderGone?: true } | null> {
     try {
         const read = await journalStep(async () => readIndex(await getAppStore()))
         if (read.kind !== 'ok' || !(await boundTo(ws, canon))) {
@@ -978,7 +996,8 @@ export async function runJournalCounts(ws: string, canon: string, run: string): 
         const rootKey = await folderRootKey(canon)
         const live = liveEffects(read.index.entries)
         const own = read.index.entries.filter((entry) => entry.op !== 'mark' && entry.undoOf === undefined && ownsEntry(entry, ws) && entry.rootKey === rootKey && entry.run === run && live.has(entry.id))
-        return { done: new Set(own.filter((entry) => entry.state === 'done').map((entry) => entry.rel)).size, pending: own.filter((entry) => entry.state === 'pending').length }
+        const olderGone = olderGoneRuns(read.index.entries, ws, rootKey).has(run) ? { olderGone: true as const } : {}
+        return { done: new Set(own.filter((entry) => entry.state === 'done').map((entry) => entry.rel)).size, pending: own.filter((entry) => entry.state === 'pending').length, ...olderGone }
     } catch (error) {
         console.error(error)
         return null
@@ -1008,17 +1027,20 @@ export async function grantReplyUndoAvailable(sub: GrantSubject, rootKey: string
 
 // ---- undo ----
 
-type Refusal = { refused: 'not-consented' | 'root-missing' | 'root-revoked' }
+type Refusal = { refused: 'not-consented' | 'root-missing' | 'root-revoked' | 'root-unopened' }
 
 /** The codes of a lost consent or a lost grant: an undo that meets one is refused as `not-consented`. */
 const CONSENT_LOST_CODES: readonly FolderCode[] = ['not-consented', 'grant-expired', 'bad-handle', 'no-right', 'identity-changed']
 
-/** A revoked folder access (Android) is refused with its own reason: re-picking the folder, not finding it, is what restores it. */
+/**
+ * A missing folder and a revoked folder access (Android) each keep their own reason: re-picking the folder, not finding it,
+ * restores revoked access. A code that is neither of them nor a lost consent says only that the folder can't be opened now.
+ */
 function refusalOfCode(code: FolderCode): Refusal {
-    if (code === 'root-revoked') {
-        return { refused: 'root-revoked' }
+    if (code === 'root-missing' || code === 'root-revoked') {
+        return { refused: code }
     }
-    return { refused: CONSENT_LOST_CODES.includes(code) ? 'not-consented' : 'root-missing' }
+    return { refused: CONSENT_LOST_CODES.includes(code) ? 'not-consented' : 'root-unopened' }
 }
 
 /**
@@ -1125,8 +1147,10 @@ function conflictsOf(classified: readonly ClassifiedStep[]): { rel: string, reas
 }
 
 /**
- * Pre-check of an undo, under the root lock: nothing is written unless every step is `ok`, in which case the undo runs in
- * the same lock hold. Otherwise the conflicts come back with a ticket that keeps the scope pinned against eviction.
+ * Pre-check of an undo, under the root lock. A reply without `rest` that is known to have lost older changes answers
+ * `older-gone` before any copy is read or file hashed, and pins nothing. Otherwise nothing is written unless every step is
+ * `ok`, in which case the undo runs in the same lock hold, and the conflicts come back with a ticket that keeps the scope
+ * pinned against eviction.
  */
 export async function precheckFolderUndo(ws: string, canon: string, scope: FolderUndoScope): Promise<FolderUndoPrecheck> {
     const rootKey = await folderRootKey(canon)
@@ -1168,17 +1192,21 @@ async function precheckAt(target: UndoTarget, scope: FolderUndoScope): Promise<F
                 const planned = scope.kind === 'reply'
                     ? replyScope(entries, owner, rootKey, scope.run)
                     : visible ? stepScope(entries, scope.id) : { steps: [], extras: [] }
-                if (planned.steps.length > 0) {
+                const olderGone = scope.kind === 'reply' && scope.rest !== true && olderGoneRuns(entries, owner, rootKey).has(scope.run)
+                if (planned.steps.length > 0 && !olderGone) {
                     pin(token, planned, entries)
                 }
-                return { entries, planned }
+                return { entries, planned, olderGone }
             })
             if (snapshot === null) {
                 return { kind: 'refused', reason: 'journal-disabled' }
             }
-            const { entries, planned } = snapshot
+            const { entries, planned, olderGone } = snapshot
             if (planned.steps.length === 0) {
                 return { kind: 'refused', reason: 'empty-scope' }
+            }
+            if (olderGone) {
+                return { kind: 'older-gone' }
             }
             const blobs = await readBlobs(planned)
             const observed = await observePaths(backend, target.at, planned.steps.flatMap((step) => step.effects.map((effect) => effect.path)))
@@ -1210,7 +1238,7 @@ async function precheckAt(target: UndoTarget, scope: FolderUndoScope): Promise<F
     })
 }
 
-export type FolderUndoExecuted = FolderUndoResult | { refused: 'not-consented' | 'root-missing' | 'root-revoked' | 'expired' }
+export type FolderUndoExecuted = FolderUndoResult | { refused: 'not-consented' | 'root-missing' | 'root-revoked' | 'root-unopened' | 'expired' }
 
 /**
  * Runs the undo the ticket's pre-check described, under the choice. Consent and root are checked again, the copies are read

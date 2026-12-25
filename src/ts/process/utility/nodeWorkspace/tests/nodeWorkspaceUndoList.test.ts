@@ -150,3 +150,24 @@ describe('U-T4 the Node-scope journal read', () => {
         expect(await listFolderUndo(mine.ws, mine.canon)).toEqual({ status: 'ok', items: [], hiddenOtherFolder: 0 })
     })
 })
+
+describe('groupUndoByRun with older changes gone (#2888)', () => {
+    const shape = (items: FolderUndoItem[], gone?: ReadonlySet<string>) => groupUndoByRun(items, gone)
+        .map((row) => row.kind === 'group' ? `group:${row.run}:${row.replyable}` : `single:${row.item.id}`)
+
+    test('(NR) L2 one undoable item of a run that lost changes is a group with a reply flag', () => {
+        expect(shape([item('a1', 'r-a')], new Set(['r-a']))).toEqual(['group:r-a:true'])
+    })
+
+    test('(NR) L2 an item that cannot be undone stays single', () => {
+        for (const undoable of ['no-copy', 'no-live-effect', 'copy-unreadable'] as const) {
+            expect(shape([item('a1', 'r-a', { undoable })], new Set(['r-a']))).toEqual(['single:a1'])
+        }
+    })
+
+    test('(NR) L2 a run with nothing known gone, an Undo entry and an entry without a run stay single', () => {
+        expect(shape([item('a1', 'r-a')], new Set(['r-b']))).toEqual(['single:a1'])
+        expect(shape([item('a1', 'r-a')])).toEqual(['single:a1'])
+        expect(shape([item('u1', 'r-a', { isUndo: true }), item('n1', null)], new Set(['r-a']))).toEqual(['single:u1', 'single:n1'])
+    })
+})
