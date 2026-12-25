@@ -124,7 +124,7 @@ import {
     type StoredOwnerKey,
 } from './ownerPhase'
 import type { SetValue } from './fieldAccess'
-import { OBJ_LIST_FIELDS, type ObjListName } from './objectLists'
+import { OBJ_LIST_FIELDS, type ObjListName, type PropName } from './objectLists'
 import {
     completeObjOps,
     journalAppend,
@@ -140,6 +140,7 @@ import {
     type ObjJournalEntry,
     type ObjLabel,
     type PropLabel,
+    type PropValue,
 } from './objectListOps'
 import { nameOfPathIn, stepNamesAssetPath, stepsOf } from './retainedPaths'
 import type {
@@ -1097,18 +1098,34 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
                 return refused('unknown')
             }
             const id = stepIdFor(pageSession, ++counter)
-            const built = intent.build(id, live)
+            // The builder, completion and planning each read the same property, and each read copies the whole
+            // value, so this branch answers them from its first read. None of them may change the answer.
+            const source = live
+            const readProp = source.prop
+            const answered = new Map<PropName, PropValue | null>()
+            const reader: LiveReader = readProp === undefined ? source : {
+                ...source,
+                prop: (name) => {
+                    let value = answered.get(name)
+                    if (value === undefined) {
+                        value = readProp(name)
+                        answered.set(name, value)
+                    }
+                    return value
+                },
+            }
+            const built = intent.build(id, reader)
             if (built.ok === false) {
                 return built.reason === 'unchanged' ? { ok: true, unchanged: true } : refused('precondition')
             }
             // A list the owner holds as something other than a list is named before completion, which refuses it
             // without a reason.
-            const unreadable = unreadableTableListOf(built.drafts, live)
+            const unreadable = unreadableTableListOf(built.drafts, reader)
             if (unreadable !== null) {
                 return { ok: false, reason: 'precondition', obj: { list: unreadable, kind: 'unreadable' } }
             }
             // Completion checks the live preconditions, including the kind of a stored field value (MC-4090).
-            const completed = completeObjOps(built.drafts, live)
+            const completed = completeObjOps(built.drafts, reader)
             if (completed.ok === false) {
                 return completed.reason === 'unchanged' ? { ok: true, unchanged: true } : refused('precondition')
             }
@@ -1120,7 +1137,7 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
             ) {
                 return refused('precondition')
             }
-            const objPlan = planObjStep(completed.ops, live, new Set(record.deleted.map((item) => item.id)), true)
+            const objPlan = planObjStep(completed.ops, reader, new Set(record.deleted.map((item) => item.id)), true)
             if (objPlan.ok === false) {
                 return { ok: false, reason: 'precondition', obj: objRefusalOf(objPlan.failure, completed.ops, objPlan.failure.kind === 'count' ? 'idTaken' : 'changed') }
             }
