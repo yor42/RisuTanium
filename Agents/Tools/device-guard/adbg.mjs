@@ -334,7 +334,7 @@ import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { lstatSync, readdirSync, statSync } from 'node:fs'
 
 const argv = process.argv.slice(2)
-const sub = ['pick', 'locate-css', 'locate-shot', 'offset', 'tap', 'tap-home', 'swipe', 'hold', 'proc-tasks', 'net-status', 'file-chooser', 'apk-readback', 'wifi-window'].includes(argv[0]) ? argv.shift() : 'adb'
+const sub = ['pick', 'locate-css', 'locate-shot', 'offset', 'tap', 'tap-home', 'swipe', 'hold', 'proc-tasks', 'net-status', 'file-chooser', 'apk-readback', 'wifi-window', 'tabfolder'].includes(argv[0]) ? argv.shift() : 'adb'
 const sep = argv.indexOf('--')
 const opts = sep < 0 ? argv : argv.slice(0, sep)
 const rest = sep < 0 ? [] : argv.slice(sep + 1)
@@ -940,6 +940,8 @@ function note9Refusal(a) {
       const pos = args[0] === '-k' ? args.slice(1) : args
       if (pos.length !== 1 || !/^[A-Za-z0-9._]+$/.test(pos[0])) return shape('needs one package name')
       if (args.length === 1 && NOTE9_HELPER.test(args[0])) return null
+      // The measuring app of `tabfolder` (#2928) may only be removed, in this one form: it is not a test app, so no data clear reaches it.
+      if (args.length === 1 && args[0] === 'io.github.yor42.risutanium.measure') return null
       return NOTE9_TEST_APPS.has(pos[0]) ? null : zone('DZ-6', 'uninstall of a package that is not the test app')
     }
     case 'logcat': return null
@@ -1102,113 +1104,6 @@ const restricted = serial !== null && !FULL_ACCESS_SERIALS.has(serial)
 // case or substring match). This constant is the only source: no flag, env var, state file or log can extend it.
 const PLAYGROUND_SERIALS = new Set(['29f3cde9193f7ece', '2ac80128013f7ece'])
 const playground = !restricted && serial !== null && PLAYGROUND_SERIALS.has(serial)
-const SCOPE_CLASSES = ['tap', 'input-text', 'keyevent', 'am-start', 'install']
-// Only a maintainer-approved scope file naming exactly this serial opens extra classes; each call that reads
-// it logs its path and sha256 so the independent check can compare it with what the maintainer approved.
-function loadScope() {
-  const p = opt('--scope-file')
-  if (!restricted || p === null) return new Set()
-  let text
-  try { text = readFileSync(p) } catch (e) { die(2, `cannot read --scope-file: ${e.message}`) }
-  logLine(`scope-file ${JSON.stringify(p)} sha256=${createHash('sha256').update(text).digest('hex')}`)
-  let j
-  try { j = JSON.parse(text.toString('utf8')) } catch (e) { die(2, `--scope-file is not valid JSON: ${e.message}`) }
-  const valid = j !== null && typeof j === 'object' && typeof j.serial === 'string' && j.approvedBy === 'maintainer'
-    && typeof j.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.date)
-    && Array.isArray(j.allow) && j.allow.every((x) => SCOPE_CLASSES.includes(x))
-  if (!valid) die(2, `--scope-file must be {"serial","approvedBy":"maintainer","date":"YYYY-MM-DD","allow":[subset of ${SCOPE_CLASSES.join(',')}]}`)
-  if (j.serial !== serial) { logLine(`scope-file names ${JSON.stringify(j.serial)}, not ${serial}: nothing widened`); return new Set() }
-  return new Set(j.allow)
-}
-const scopeAllowed = restricted ? loadScope() : new Set()
-const scopeAllows = (cls) => scopeAllowed.has(cls)
-const refuseRestricted = (what) => die(95, `restricted serial ${serial}: ${what} is refused (personal device; only the maintainer can widen it with --scope-file)`)
-// Read-only model/boot keys; no serial number keys.
-const RESTRICTED_PROPS = new Set(['ro.product.model', 'ro.product.manufacturer', 'ro.product.brand', 'ro.product.device', 'ro.build.version.release', 'ro.build.version.sdk', 'ro.boot.hardware', 'sys.boot_completed'])
-function restrictedShell(cmd) {
-  if (typeof cmd !== 'string' || /[^\x20-\x7e]/.test(cmd)) return false
-  const t = cmd.trim().replace(/ +/g, ' ').split(' ')
-  switch (t[0]) {
-    case 'pidof': return t.length === 2 && isOwnPackage(t[1])
-    case 'pm': return t.length === 3 && t[1] === 'path' && isOwnPackage(t[2])
-    case 'sha256sum': return t.length === 2 && ownPackage !== null && /^\/data\/app\/([A-Za-z0-9._=~-]+\/)?[A-Za-z0-9._=~-]+\/base\.apk$/.test(t[1]) && t[1].includes(`/${ownPackage}-`) && !t[1].includes('..')
-    case 'getprop': return t.length === 2 && RESTRICTED_PROPS.has(t[1])
-    case 'input': return (t[1] === 'text' && scopeAllows('input-text')) || (t[1] === 'keyevent' && scopeAllows('keyevent'))
-    // am-start scope opens only the own package's explicit component: no action, category, data or extras,
-    // so CALL/DIAL/VIEW intents stay refused.
-    case 'am': return scopeAllows('am-start') && ownPackage !== null && t[1] === 'start'
-      && ((t.length === 4 && t[2] === '-n' && /^[A-Za-z0-9._]+\/[A-Za-z0-9._$]+$/.test(t[3]) && t[3].startsWith(`${ownPackage}/`))
-        || (t.length === 5 && t[2] === '-W' && t[3] === '-n' && /^[A-Za-z0-9._]+\/[A-Za-z0-9._$]+$/.test(t[4]) && t[4].startsWith(`${ownPackage}/`)))
-    default: return false
-  }
-}
-function restrictedAllows(a) {
-  const [v] = a
-  // Both ends must be own ports: the host end decides which PC service the personal device can reach.
-  if (v === 'reverse') return a[1] === '--remove' || (a.length === 3 && /^tcp:\d+$/.test(a[1]) && /^tcp:\d+$/.test(a[2]) && ownPort(a[1].slice(4)) && ownPort(a[2].slice(4)))
-  if (v === 'forward') return a[1] === '--remove' || (a.length === 3 && /^localabstract:webview_devtools_remote_[A-Za-z0-9_.-]+$/.test(a[2]))
-  if (v === 'exec-out') return a.length === 3 && a[1] === 'screencap' && a[2] === '-p'
-  if (v === 'install') return scopeAllows('install')
-  if (v === 'shell') return a.length === 2 && restrictedShell(a[1])
-  return false
-}
-
-// ---- r19 picker gates on every restricted serial ----
-// One fixed, guard-internal device command (never agent text, never an allowlisted plain call) lists the pids of the two system
-// file picker packages and of our own app with their oom_score_adj. The device shell's echo makes one `ADBG-PICKER|OWN <pid> <adj>` line
-// per pid; ADBG-PROBE-END proves the loop ran to the end.
-const PICKER_PROBE = 'for p in $(pidof com.android.documentsui) $(pidof com.google.android.documentsui); do echo "ADBG-PICKER $p $(cat /proc/$p/oom_score_adj 2>/dev/null)"; done; '
-  + 'for p in $(pidof io.github.yor42.risutanium); do echo "ADBG-OWN $p $(cat /proc/$p/oom_score_adj 2>/dev/null)"; done; echo ADBG-PROBE-END'
-const PROBE_END = 'ADBG-PROBE-END'
-const PROBE_LINE = /^ADBG-(PICKER|OWN) (\d{1,7})(?: (-?\d{1,5}))?$/
-// A picker process at 300 or more is a cached, service or backup process. 0 is the focused app, 100-199 other visible activities and
-// 200-250 perceptible ones, so 300 keeps a margin above every band that can be on screen. An unreadable adj counts as visible.
-const PICKER_VISIBLE_BELOW = 300
-// The probe's verdict: unknown unless the adb call succeeded, the end marker appears exactly once as the last line, and every other
-// line is a well-formed pid line (lines are split on \r?\n and right-trimmed, so CRLF output and an empty adj parse). Every picker line
-// is judged, whatever its package or position; our own app counts as in front only at adj exactly 0, and never overrides a visible picker.
-function probePickers() {
-  logLine(`intent: picker-probe serial=${serial} (guard-internal, fixed command)`)
-  const r = spawnAdb(['-s', serial, 'shell', PICKER_PROBE], { encoding: 'utf8', windowsHide: true, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] })
-  const lines = String(r.stdout ?? '').split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l.length > 0)
-  const body = lines.slice(0, -1)
-  const wellFormed = r.status === 0 && !r.error && lines.filter((l) => l === PROBE_END).length === 1 && lines[lines.length - 1] === PROBE_END && body.every((l) => PROBE_LINE.test(l))
-  let verdict = { unknown: true, pickerVisible: false, ownFront: false, adj: [] }
-  if (wellFormed) {
-    const parsed = body.map((l) => { const m = l.match(PROBE_LINE); return { kind: m[1], adj: m[3] === undefined ? null : Number(m[3]) } })
-    const pickers = parsed.filter((p) => p.kind === 'PICKER')
-    verdict = {
-      unknown: false,
-      pickerVisible: pickers.some((p) => p.adj === null || p.adj < PICKER_VISIBLE_BELOW),
-      ownFront: parsed.some((p) => p.kind === 'OWN' && p.adj === 0),
-      adj: pickers.filter((p) => p.adj !== null).map((p) => p.adj)
-    }
-  }
-  const status = r.status ?? (r.error?.code === 'ETIMEDOUT' ? 'timeout' : `signal ${r.signal}`)
-  // Only the verdict and the pickers' adj numbers are logged; no raw probe output ever reaches the log.
-  logLine(`exit=${status}: picker-probe picker=${verdict.unknown ? 'unknown' : verdict.pickerVisible ? 'visible' : 'none'} adj=${verdict.adj.join(',')} own=${verdict.unknown ? 'unknown' : verdict.ownFront ? 'front' : 'not-front'}`)
-  return verdict
-}
-// null when the call may go ahead, else the exit code and the reason. 90: the probe is unreadable, nothing is sent or captured.
-// 93: a picker is visible, or (needOwnFront) our own app is not in front. A Note 9 (r26) refuses coordinate input only, with its own text.
-function pickerRefusal(needOwnFront, note9 = false) {
-  const p = probePickers()
-  if (p.unknown) return { code: 90, msg: note9 ? `picker probe unreadable on ${serial}: coordinate input is not sent` : 'picker probe unreadable on a restricted serial: nothing is sent or captured' }
-  if (p.pickerVisible) return { code: 93, msg: note9 ? `system file picker is visible on ${serial}: coordinate input is not sent (MC-12350, MC-14172); Back once via the guard, sweep, stop` : 'refused: a system file picker is visible on a restricted serial' }
-  if (needOwnFront && !p.ownFront) return { code: 93, msg: `refused: ${PG_PACKAGE} is not in front on a restricted serial` }
-  return null
-}
-const requireNoPicker = (needOwnFront) => { const f = pickerRefusal(needOwnFront); if (f) die(f.code, f.msg) }
-
-if (restricted) {
-  if (sub === 'pick' || sub === 'proc-tasks' || sub === 'net-status' || sub === 'wifi-window') { needSerial(); refuseRestricted(sub) }
-  if (sub === 'tap') { needSerial(); if (!scopeAllows('tap')) refuseRestricted('tap') }
-  // The chained tap-home verb is full-access only: no scope class opens it.
-  if (sub === 'tap-home') { needSerial(); refuseRestricted('tap-home') }
-  // swipe and hold are full-access only as well, even with a tap scope.
-  if (sub === 'swipe' || sub === 'hold') { needSerial(); refuseRestricted(sub) }
-}
-
 // ---- Wi-Fi window (#2428; MC-14170, MC-14171, MC-14176) ----
 // A holder of a live lease on a Note 9 may switch the phone's Wi-Fi on for at most 60 minutes. The window is a record in the lease state (see
 // wifiWindowFor in .claude/scripts/workflow-control.mjs). Every call on a playground serial reads that record before anything else and restores the
@@ -1383,6 +1278,125 @@ function wwStatus() {
   console.log(w === null ? `wifi-window none serial=${serial}` : `wifi-window open serial=${serial} prior=${w.record.prior} endsAt=${new Date(w.record.endsAt).toISOString()}`)
   process.exit(0)
 }
+// ---- tabfolder measure (#2928) ----
+// It runs here, before scope files and the restricted-serial rules, because it holds its own serial table. Order: serial, then the Wi-Fi window
+// record on the two Note 9s (as every other call there, MC-14176), then its grammar, its hold and the device.
+if (sub === 'tabfolder') {
+  needSerial()
+  const tabfolder = await import('./tabfolder.mjs')
+  tabfolder.checkSerial(serial, die)
+  const controller = await wwSetup()
+  if (playground) { ww = controller; await wwPreflight() }
+  await tabfolder.run({ opts, sep, serial, log, logLine, die, spawnAdb, controller })
+}
+
+const SCOPE_CLASSES = ['tap', 'input-text', 'keyevent', 'am-start', 'install']
+// Only a maintainer-approved scope file naming exactly this serial opens extra classes; each call that reads
+// it logs its path and sha256 so the independent check can compare it with what the maintainer approved.
+function loadScope() {
+  const p = opt('--scope-file')
+  if (!restricted || p === null) return new Set()
+  let text
+  try { text = readFileSync(p) } catch (e) { die(2, `cannot read --scope-file: ${e.message}`) }
+  logLine(`scope-file ${JSON.stringify(p)} sha256=${createHash('sha256').update(text).digest('hex')}`)
+  let j
+  try { j = JSON.parse(text.toString('utf8')) } catch (e) { die(2, `--scope-file is not valid JSON: ${e.message}`) }
+  const valid = j !== null && typeof j === 'object' && typeof j.serial === 'string' && j.approvedBy === 'maintainer'
+    && typeof j.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.date)
+    && Array.isArray(j.allow) && j.allow.every((x) => SCOPE_CLASSES.includes(x))
+  if (!valid) die(2, `--scope-file must be {"serial","approvedBy":"maintainer","date":"YYYY-MM-DD","allow":[subset of ${SCOPE_CLASSES.join(',')}]}`)
+  if (j.serial !== serial) { logLine(`scope-file names ${JSON.stringify(j.serial)}, not ${serial}: nothing widened`); return new Set() }
+  return new Set(j.allow)
+}
+const scopeAllowed = restricted ? loadScope() : new Set()
+const scopeAllows = (cls) => scopeAllowed.has(cls)
+const refuseRestricted = (what) => die(95, `restricted serial ${serial}: ${what} is refused (personal device; only the maintainer can widen it with --scope-file)`)
+// Read-only model/boot keys; no serial number keys.
+const RESTRICTED_PROPS = new Set(['ro.product.model', 'ro.product.manufacturer', 'ro.product.brand', 'ro.product.device', 'ro.build.version.release', 'ro.build.version.sdk', 'ro.boot.hardware', 'sys.boot_completed'])
+function restrictedShell(cmd) {
+  if (typeof cmd !== 'string' || /[^\x20-\x7e]/.test(cmd)) return false
+  const t = cmd.trim().replace(/ +/g, ' ').split(' ')
+  switch (t[0]) {
+    case 'pidof': return t.length === 2 && isOwnPackage(t[1])
+    case 'pm': return t.length === 3 && t[1] === 'path' && isOwnPackage(t[2])
+    case 'sha256sum': return t.length === 2 && ownPackage !== null && /^\/data\/app\/([A-Za-z0-9._=~-]+\/)?[A-Za-z0-9._=~-]+\/base\.apk$/.test(t[1]) && t[1].includes(`/${ownPackage}-`) && !t[1].includes('..')
+    case 'getprop': return t.length === 2 && RESTRICTED_PROPS.has(t[1])
+    case 'input': return (t[1] === 'text' && scopeAllows('input-text')) || (t[1] === 'keyevent' && scopeAllows('keyevent'))
+    // am-start scope opens only the own package's explicit component: no action, category, data or extras,
+    // so CALL/DIAL/VIEW intents stay refused.
+    case 'am': return scopeAllows('am-start') && ownPackage !== null && t[1] === 'start'
+      && ((t.length === 4 && t[2] === '-n' && /^[A-Za-z0-9._]+\/[A-Za-z0-9._$]+$/.test(t[3]) && t[3].startsWith(`${ownPackage}/`))
+        || (t.length === 5 && t[2] === '-W' && t[3] === '-n' && /^[A-Za-z0-9._]+\/[A-Za-z0-9._$]+$/.test(t[4]) && t[4].startsWith(`${ownPackage}/`)))
+    default: return false
+  }
+}
+function restrictedAllows(a) {
+  const [v] = a
+  // Both ends must be own ports: the host end decides which PC service the personal device can reach.
+  if (v === 'reverse') return a[1] === '--remove' || (a.length === 3 && /^tcp:\d+$/.test(a[1]) && /^tcp:\d+$/.test(a[2]) && ownPort(a[1].slice(4)) && ownPort(a[2].slice(4)))
+  if (v === 'forward') return a[1] === '--remove' || (a.length === 3 && /^localabstract:webview_devtools_remote_[A-Za-z0-9_.-]+$/.test(a[2]))
+  if (v === 'exec-out') return a.length === 3 && a[1] === 'screencap' && a[2] === '-p'
+  if (v === 'install') return scopeAllows('install')
+  if (v === 'shell') return a.length === 2 && restrictedShell(a[1])
+  return false
+}
+
+// ---- r19 picker gates on every restricted serial ----
+// One fixed, guard-internal device command (never agent text, never an allowlisted plain call) lists the pids of the two system
+// file picker packages and of our own app with their oom_score_adj. The device shell's echo makes one `ADBG-PICKER|OWN <pid> <adj>` line
+// per pid; ADBG-PROBE-END proves the loop ran to the end.
+const PICKER_PROBE = 'for p in $(pidof com.android.documentsui) $(pidof com.google.android.documentsui); do echo "ADBG-PICKER $p $(cat /proc/$p/oom_score_adj 2>/dev/null)"; done; '
+  + 'for p in $(pidof io.github.yor42.risutanium); do echo "ADBG-OWN $p $(cat /proc/$p/oom_score_adj 2>/dev/null)"; done; echo ADBG-PROBE-END'
+const PROBE_END = 'ADBG-PROBE-END'
+const PROBE_LINE = /^ADBG-(PICKER|OWN) (\d{1,7})(?: (-?\d{1,5}))?$/
+// A picker process at 300 or more is a cached, service or backup process. 0 is the focused app, 100-199 other visible activities and
+// 200-250 perceptible ones, so 300 keeps a margin above every band that can be on screen. An unreadable adj counts as visible.
+const PICKER_VISIBLE_BELOW = 300
+// The probe's verdict: unknown unless the adb call succeeded, the end marker appears exactly once as the last line, and every other
+// line is a well-formed pid line (lines are split on \r?\n and right-trimmed, so CRLF output and an empty adj parse). Every picker line
+// is judged, whatever its package or position; our own app counts as in front only at adj exactly 0, and never overrides a visible picker.
+function probePickers() {
+  logLine(`intent: picker-probe serial=${serial} (guard-internal, fixed command)`)
+  const r = spawnAdb(['-s', serial, 'shell', PICKER_PROBE], { encoding: 'utf8', windowsHide: true, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] })
+  const lines = String(r.stdout ?? '').split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l.length > 0)
+  const body = lines.slice(0, -1)
+  const wellFormed = r.status === 0 && !r.error && lines.filter((l) => l === PROBE_END).length === 1 && lines[lines.length - 1] === PROBE_END && body.every((l) => PROBE_LINE.test(l))
+  let verdict = { unknown: true, pickerVisible: false, ownFront: false, adj: [] }
+  if (wellFormed) {
+    const parsed = body.map((l) => { const m = l.match(PROBE_LINE); return { kind: m[1], adj: m[3] === undefined ? null : Number(m[3]) } })
+    const pickers = parsed.filter((p) => p.kind === 'PICKER')
+    verdict = {
+      unknown: false,
+      pickerVisible: pickers.some((p) => p.adj === null || p.adj < PICKER_VISIBLE_BELOW),
+      ownFront: parsed.some((p) => p.kind === 'OWN' && p.adj === 0),
+      adj: pickers.filter((p) => p.adj !== null).map((p) => p.adj)
+    }
+  }
+  const status = r.status ?? (r.error?.code === 'ETIMEDOUT' ? 'timeout' : `signal ${r.signal}`)
+  // Only the verdict and the pickers' adj numbers are logged; no raw probe output ever reaches the log.
+  logLine(`exit=${status}: picker-probe picker=${verdict.unknown ? 'unknown' : verdict.pickerVisible ? 'visible' : 'none'} adj=${verdict.adj.join(',')} own=${verdict.unknown ? 'unknown' : verdict.ownFront ? 'front' : 'not-front'}`)
+  return verdict
+}
+// null when the call may go ahead, else the exit code and the reason. 90: the probe is unreadable, nothing is sent or captured.
+// 93: a picker is visible, or (needOwnFront) our own app is not in front. A Note 9 (r26) refuses coordinate input only, with its own text.
+function pickerRefusal(needOwnFront, note9 = false) {
+  const p = probePickers()
+  if (p.unknown) return { code: 90, msg: note9 ? `picker probe unreadable on ${serial}: coordinate input is not sent` : 'picker probe unreadable on a restricted serial: nothing is sent or captured' }
+  if (p.pickerVisible) return { code: 93, msg: note9 ? `system file picker is visible on ${serial}: coordinate input is not sent (MC-12350, MC-14172); Back once via the guard, sweep, stop` : 'refused: a system file picker is visible on a restricted serial' }
+  if (needOwnFront && !p.ownFront) return { code: 93, msg: `refused: ${PG_PACKAGE} is not in front on a restricted serial` }
+  return null
+}
+const requireNoPicker = (needOwnFront) => { const f = pickerRefusal(needOwnFront); if (f) die(f.code, f.msg) }
+
+if (restricted) {
+  if (sub === 'pick' || sub === 'proc-tasks' || sub === 'net-status' || sub === 'wifi-window') { needSerial(); refuseRestricted(sub) }
+  if (sub === 'tap') { needSerial(); if (!scopeAllows('tap')) refuseRestricted('tap') }
+  // The chained tap-home verb is full-access only: no scope class opens it.
+  if (sub === 'tap-home') { needSerial(); refuseRestricted('tap-home') }
+  // swipe and hold are full-access only as well, even with a tap scope.
+  if (sub === 'swipe' || sub === 'hold') { needSerial(); refuseRestricted(sub) }
+}
+
 if (sub === 'wifi-window') {
   needSerial()
   if (!playground) die(97, 'wifi-window is allowed only on the playground serials')
