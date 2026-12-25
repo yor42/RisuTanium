@@ -29,7 +29,7 @@ All V3 settings belong to a **Preset**. Presets are global. They do not belong t
 Defaults are in brackets.
 
 - **SupaMemory Model** [Auxiliary Model]: What writes the summaries.
-  - **Auxiliary Model** uses your Auxiliary Model. If **Separate Models for Auxiliary Models** is set up, it uses the memory model.
+  - **Auxiliary Model** uses your Auxiliary Model. If you picked a **Memory** model in the auxiliary model selectors, it uses that model.
   - **Qwen3 1.7B / 4B / 8B (GPU)** run locally in the browser through WebGPU. The page lists them only when WebGPU is available. The app unloads the local model after each request.
 - **Summarization Prompt** [blank]: If you leave it blank, the app uses a built-in instruction, "summarize the ongoing role story and remove redundancy". The app parses a prompt that starts with `<|im_start|>` as ChatML, and replaces `{{slot}}` with the messages. The app sends any other prompt as a system message after the messages.
 - **Re-Summarizaion Prompt** [blank]: Only the bulk **Re-summarize** of the modal uses it. That action merges summaries. If it is blank, the instruction is "Re-summarize this summaries."
