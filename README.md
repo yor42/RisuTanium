@@ -31,7 +31,7 @@ The longer-term vision has three modes:
 - **Hybrid:** An assistant with a persona; useful when you want both a task done and a personality attached to it. or have your waifu crunching with you. Live2D or Holographic display not included.
 - **Utility:** A task-oriented assistant with specialized modules, because apparently an AI chat frontend wasn't a large enough project.
 
-**All three can be used today, but Hybrid and Utility are young.** Assistants with their own memory and scheduled messages came with 0.1.4. The feature list below describes the Risu-derived part; see the [wiki](docs/wiki/Home.md) for [Utility mode](docs/wiki/Utility-Mode.md) and the rest before assuming that something works.
+**All three can be used today in the desktop and Android apps, but Hybrid and Utility are young.** On a self-hosted Node server or in Docker, those two appear only after you pair a [schedule runner](server/node/readme.md#schedule-runner-pairing). Assistants with their own memory and scheduled messages came with 0.1.4. The feature list below describes the Risu-derived part; see the [wiki](docs/wiki/Home.md) for [Utility mode](docs/wiki/Utility-Mode.md) and the rest before assuming that something works.
 
 ## Features
 
@@ -184,7 +184,11 @@ Windows `cmd` cannot hold an empty variable. In that shell, and in any other she
 
 ### Opening the Node server from another device
 
-A plain-HTTP address on your network, for example `http://192.168.0.10:6001`, works. The browser offers less on such a page than on `localhost` or HTTPS: encrypting a large backup takes longer, some features are missing, and the key that signs the page in is stored where any script on that address can read it. Use HTTPS if anyone else can reach the server, and set a password either way.
+A plain-HTTP address on your network, for example `http://192.168.0.10:6001`, works. The browser offers less on such a page than on `localhost` or HTTPS: encrypting a large backup takes longer, some features are missing, and the key that signs the page in is stored where any script on that address can read it.
+
+**Plain HTTP encrypts nothing on the way.** Anyone who can watch the network can read your password, your chats and your API keys, and a password does not change that. Use plain HTTP only on a network you trust, and HTTPS everywhere else. The server uses HTTPS when it finds `server.key` and `server.crt` in `server/node/ssl/certificate`; behind a reverse proxy, see `TRUST_PROXY` in the [server's readme](server/node/readme.md).
+
+Set the password before other devices can reach the server: whoever opens a new server first chooses it. To keep the server on its own machine, set `HOST=127.0.0.1` when you start it without Docker.
 
 ## Docker
 
