@@ -105,7 +105,7 @@ function readOutcome(value: unknown): RemindNativeOutcome | null {
         || typeof at !== 'number' || !Number.isFinite(at) || typeof slotAt !== 'number' || !Number.isFinite(slotAt)) {
         return null
     }
-    return reason === undefined ? { key, state, at, slotAt } : { key, state, reason, at, slotAt }
+    return typeof reason === 'string' ? { key, state, reason, at, slotAt } : { key, state, at, slotAt }
 }
 
 /** Sends the reminders the host should hold. The request is posted before this function first yields. */

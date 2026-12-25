@@ -212,7 +212,7 @@ async function sendRound(current: RemindRoundDeps): Promise<void> {
         return
     }
     const zone = current.zone()
-    const damaged = snapshot.mode === 'unreadable' || snapshot.ledger === null || snapshot.notify === null
+    const damaged = snapshot.mode !== 'ok' || snapshot.ledger === null || snapshot.notify === null
     const reminders: Current[] = []
     for (const { view, fields, paused } of remindViews(list.kind === 'list' ? list.items : [])) {
         const instant = remindInstant(fields, zone)
