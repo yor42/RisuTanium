@@ -185,6 +185,7 @@ vi.mock(import('src/ts/characters'), async (importOriginal) => {
 
 import { DBState, MobileGUI, CharConfigSubMenu, SettingsMenuIndex, selectedCharID, settingsOpen } from 'src/ts/stores.svelte'
 import { changeChar, removeChar } from 'src/ts/characters'
+import { alertSelect } from 'src/ts/alert'
 import { dispatchBack, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { createHostChannelFake } from 'src/ts/android/hostChannelFake'
 import { holdChatView, installChatOnScreen, resetChatOnScreenForTests } from 'src/ts/process/chatOnScreen.svelte'
@@ -292,6 +293,21 @@ afterEach(() => {
 //#endregion
 
 describe('opening', () => {
+    test('G T15: a slot whose current chat did not finish opening opens Studio at once, with no question and no new entry', async () => {
+        const stored = JSON.stringify([{ chaId: 'one', chatId: 'one-chat' }])
+        localStorage.setItem('risutanium.chat.opening', stored)
+        vi.mocked(alertSelect).mockClear()
+
+        const opened = openStudioFromHome(1, opener())
+
+        expect(opened).toBe(true)
+        expect(get(selectedCharID)).toBe(1)
+        expect(get(studioOpen)).toBe(true)
+        await Promise.resolve()
+        expect(alertSelect).not.toHaveBeenCalled()
+        expect(localStorage.getItem('risutanium.chat.opening')).toBe(stored)
+    })
+
     test('F T1: the clicked slot is selected and Studio opens bound to it, from home, in the same call', () => {
         const opened = openStudioFromHome(1, opener())
 

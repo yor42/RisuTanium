@@ -38,12 +38,13 @@ export function selectedLiveOwner(chaId: string): Owner | null {
     return owner.coldstorage ? null : owner
 }
 
-export type OpenChatOutcome = 'opened' | 'not-selected' | 'missing'
+export type OpenChatOutcome = 'opened' | 'asked' | 'not-selected' | 'missing'
 
 /**
  * Opens `chat` of the selected `owner`, found by identity (`Chat.id` is
  * optional and not unique). Calls nothing for another owner or a chat that is
- * not in the owner's list.
+ * not in the owner's list. `'asked'`: the chat did not finish opening, so the
+ * user is being asked and nothing was switched.
  */
 export function openChatOf(owner: Owner, chat: Chat): OpenChatOutcome {
     if(owner !== selectedOwner()){
@@ -53,8 +54,7 @@ export function openChatOf(owner: Owner, chat: Chat): OpenChatOutcome {
     if(index === -1){
         return 'missing'
     }
-    changeChatTo(index)
-    return 'opened'
+    return changeChatTo(index) === 'asked' ? 'asked' : 'opened'
 }
 
 /**

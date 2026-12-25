@@ -54,8 +54,23 @@ vi.mock('./TransitionImage.svelte', () => ({ default: () => ({}) }))
 vi.mock('../../ts/media/charImageLookups', () => ({ useCharImageLookups: () => ({ get: vi.fn(), getIf: vi.fn(), dispose: vi.fn() }) }))
 vi.mock('./BackgroundDom.svelte', () => ({ default: () => ({}) }))
 vi.mock('../UI/GUI/SideBarArrow.svelte', () => ({ default: () => ({}) }))
-vi.mock('../Others/ChatList.svelte', () => ({ default: () => ({}) }))
-vi.mock('../Setting/Pages/Module/ModuleChatMenu.svelte', () => ({ default: () => ({}) }))
+// Stand-ins for the two menus: like them, each reads the selected character unguarded for as long as it is shown.
+const overlay = vi.hoisted(() => ({ shown: 0 }))
+async function menu() {
+    const { flushSync: _flush } = await import('svelte')
+    return {
+        default: () => {
+            $effect(() => {
+                void state.db.characters[selection.selId].chats.length
+                overlay.shown++
+                return () => { overlay.shown-- }
+            })
+            return {}
+        },
+    }
+}
+vi.mock('../Others/ChatList.svelte', () => menu())
+vi.mock('../Setting/Pages/Module/ModuleChatMenu.svelte', () => menu())
 vi.mock('./chatSurface.svelte', () => ({ chatSurface: { closeEpoch: 0 } }))
 
 let target: HTMLElement
@@ -110,4 +125,29 @@ describe('ChatScreen with a selection that names no character', () => {
             expect(() => flushSync()).not.toThrow()
         })
     }
+})
+
+describe('R T25: a chat list or module menu that is open when the selection goes away', () => {
+    test.each(['openChatList', 'openModuleList'] as const)('is taken away without an error and is not there at the next open (%s)', async (flag) => {
+        state.db.theme = ''
+        state.db.characters = [CHAR()]
+        selectedCharID.set(0)
+        oldMount.mockImplementationOnce((...args: unknown[]) => {
+            const props = args[1] as Record<string, boolean>
+            $effect(() => { props[flag] = true })
+            return {}
+        })
+        const switcher = await show()
+        switcher.setShellEnabled(false)
+        flushSync()
+        expect(overlay.shown).toBe(1)
+
+        selectedCharID.set(-1)
+        expect(() => flushSync()).not.toThrow()
+        expect(overlay.shown).toBe(0)
+
+        selectedCharID.set(0)
+        flushSync()
+        expect(overlay.shown).toBe(0)
+    })
 })

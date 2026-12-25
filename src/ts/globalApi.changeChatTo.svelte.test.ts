@@ -28,7 +28,7 @@
  *    reverted one (see the `describe` block below for why).
  */
 import { flushSync } from 'svelte'
-import { writable } from 'svelte/store'
+import { get, writable } from 'svelte/store'
 import { describe, test, expect, vi, beforeEach } from 'vitest'
 
 //#region module mocks -- copied verbatim from globalApi.saveSequence.svelte.test.ts
@@ -72,6 +72,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
         botMakerMode: writable(false),
         loadedStore: writable(false),
         LoadingStatusState: { text: '' },
+        hypaV3ModalOpen: writable(false),
+        bookmarkListOpen: writable(false),
         ReloadGUIPointer: writable(0),
         bodyIntercepterStore: writable(null),
         savingStoppedReason: writable(null),
@@ -226,8 +228,12 @@ vi.mock(import('src/ts/process/coldstorage.svelte'), () => ({
 //#endregion
 
 import { changeChatTo, resolveReorderedChatIndex, reorderChatsKeepingCurrent } from 'src/ts/globalApi.svelte'
-import { DBState, selIdState, ReloadGUIPointer } from 'src/ts/stores.svelte'
-import { getCurrentCharacter } from 'src/ts/storage/database.svelte'
+import { DBState, selIdState, selectedCharID, ReloadGUIPointer } from 'src/ts/stores.svelte'
+import { getCurrentCharacter, getDatabase } from 'src/ts/storage/database.svelte'
+import { alertSelect } from 'src/ts/alert'
+import { openChatOf } from 'src/ts/chatShell/chatOpen'
+import { createRunShared, setSettlePort, settleRun } from 'src/ts/process/runShared'
+import { plainChatTarget, setPlainChatTarget } from 'src/ts/chatOpeningState.svelte'
 import type { Chat } from 'src/ts/storage/database.svelte'
 
 const mockedGetCurrentCharacter = getCurrentCharacter as unknown as ReturnType<typeof vi.fn>
@@ -595,5 +601,163 @@ describe('reorderChatsKeepingCurrent (the two SideChatList drag-reorder handlers
         expect(chara.chatPage).toBe(1)
 
         cleanup()
+    })
+})
+
+describe('a switch to a chat that did not finish opening', () => {
+    interface Asked {
+        signal: AbortSignal
+        answer: (choice: string) => void
+    }
+    let asked: Asked[] = []
+    const drain = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+    const mark = (chatId: string) => localStorage.setItem('risutanium.chat.opening', JSON.stringify([{ chaId: 'cha-1', chatId }]))
+    const page = () => DBState.db.characters[0].chatPage
+    let ids: string[]
+
+    beforeEach(() => {
+        localStorage.clear()
+        setPlainChatTarget(null)
+        asked = []
+        resetDb(3, 0)
+        DBState.db.characters[0].chaId = 'cha-1'
+        ids = DBState.db.characters[0].chats.map((chat) => chat.id as string)
+        selectedCharID.set(0)
+        selIdState.selId = 0
+        vi.mocked(getDatabase).mockImplementation(() => DBState.db as never)
+        vi.mocked(alertSelect).mockReset()
+        vi.mocked(alertSelect).mockImplementation((_choices, _text, options) => new Promise<string>((resolve) => {
+            const signal = options!.signal!
+            signal.addEventListener('abort', () => resolve('2'), { once: true })
+            asked.push({ signal, answer: resolve })
+        }))
+    })
+
+    test('R: nothing is switched before the answer, and the result says it asked', () => {
+        mark(ids[1])
+
+        expect(changeChatTo(1)).toBe('asked')
+
+        expect(page()).toBe(0)
+        expect(asked).toHaveLength(1)
+        expect(vi.mocked(alertSelect).mock.calls[0][0]).toEqual(['Open as plain text', 'Open normally', 'Cancel'])
+    })
+
+    test('R: the same by chat id', () => {
+        mark(ids[2])
+        mockedGetCurrentCharacter.mockReturnValue(DBState.db.characters[0])
+
+        expect(changeChatTo(ids[2])).toBe('asked')
+
+        expect(page()).toBe(0)
+    })
+
+    test.each([['1', 1], ['2', 0]])('R: answer %s leaves the page at %i', async (choice, expected) => {
+        mark(ids[1])
+        changeChatTo(1)
+
+        asked[0].answer(choice)
+        await drain()
+
+        expect(page()).toBe(expected)
+    })
+
+    test('U: "Open as plain text" makes it the plain target with nothing selected and the page as it was', async () => {
+        mark(ids[1])
+        changeChatTo(1)
+
+        asked[0].answer('0')
+        await drain()
+
+        expect(plainChatTarget()).toEqual({ chaId: 'cha-1', chatId: ids[1] })
+        expect(get(selectedCharID)).toBe(-1)
+        expect(page()).toBe(0)
+    })
+
+    test('R: opening another chat of the same character withdraws the question, and that chat stays', async () => {
+        mark(ids[1])
+        changeChatTo(1)
+
+        expect(changeChatTo(2)).toBe('switched')
+        expect(asked[0].signal.aborted).toBe(true)
+        await drain()
+
+        expect(page()).toBe(2)
+    })
+
+    test('R: a page moved by something else meanwhile is not undone by "Open normally"', async () => {
+        mark(ids[1])
+        changeChatTo(1)
+        DBState.db.characters[0].chatPage = 2
+
+        asked[0].answer('1')
+        await drain()
+
+        expect(page()).toBe(2)
+    })
+
+    test('R: another character selected meanwhile withdraws the question', async () => {
+        mark(ids[1])
+        changeChatTo(1)
+
+        selectedCharID.set(5)
+        await drain()
+
+        expect(asked[0].signal.aborted).toBe(true)
+        expect(page()).toBe(0)
+    })
+
+    test('R T42: a command run that switches to a marked chat asks, says nothing about a skipped switch and releases its follow-ups', () => {
+        mark(ids[1])
+        const skipped = vi.fn()
+        const release = vi.fn()
+        setSettlePort({
+            selectedOwner: () => DBState.db.characters[0],
+            openChatOf,
+            isShown: () => true,
+            skipped,
+            release,
+            withdraw: vi.fn(),
+        })
+        const shared = createRunShared({ chaId: 'cha-1', chatId: ids[0] } as never)
+        const target = { chaId: 'cha-1', chatId: ids[1] }
+        shared.switchTo = { owner: DBState.db.characters[0], chat: DBState.db.characters[0].chats[1] }
+        shared.posted.set('posted', { target, followUp: {} as never })
+
+        settleRun(shared, 'ok')
+
+        expect(asked).toHaveLength(1)
+        expect(page()).toBe(0)
+        expect(skipped).not.toHaveBeenCalled()
+        expect(release).toHaveBeenCalledWith(target)
+    })
+
+    test("U: unfinished: 'open' switches without asking", () => {
+        mark(ids[1])
+
+        expect(changeChatTo(1, { unfinished: 'open' })).toBe('switched')
+
+        expect(page()).toBe(1)
+        expect(asked).toHaveLength(0)
+    })
+
+    test('U: an unmarked chat and the chat on screen switch at once; an unknown id is missing', () => {
+        mark(ids[0])
+
+        expect(changeChatTo(0)).toBe('switched')
+        expect(changeChatTo(1)).toBe('switched')
+        mockedGetCurrentCharacter.mockReturnValue(DBState.db.characters[0])
+        expect(changeChatTo('no-such-chat')).toBe('missing')
+        expect(asked).toHaveLength(0)
+    })
+
+    test('U: a reorder keeps the chat on screen without asking, while its entry is still there', () => {
+        mark(ids[0])
+        const chara = DBState.db.characters[0]
+
+        reorderChatsKeepingCurrent(chara, [chara.chats[1], chara.chats[0], chara.chats[2]], 0)
+
+        expect(page()).toBe(1)
+        expect(asked).toHaveLength(0)
     })
 })

@@ -256,7 +256,9 @@ import { installChatSurface } from 'src/lib/ChatScreens/chatSurface.svelte'
 import { clearChatBodyRenderCache } from 'src/lib/ChatScreens/chatBodyRenderCache'
 import { loadChatShell } from 'src/lib/ChatScreens/chatShellChunk'
 import { setShellEnabled } from 'src/ts/chatShell/shellSwitch.svelte'
-import { changeChatTo } from 'src/ts/globalApi.svelte'
+import { changeChatTo, chatFoldedState } from 'src/ts/globalApi.svelte'
+import { alertSelect } from 'src/ts/alert'
+import { takeRunWait } from 'src/ts/gui/rowBodySettle'
 import { startLastCharacterRestore } from 'src/ts/lastCharacterRestore'
 import { writeLastChaId } from 'src/ts/lastCharacterMemory'
 import { coldStorageHeader } from 'src/ts/process/coldstorageData'
@@ -611,4 +613,90 @@ describe('G T47: changes that concern no open chat cause no parse', () => {
         })
         expect(seen).toHaveLength(0)
     })
+})
+
+describe('R T41: the branch link of a chat whose parent did not finish opening', () => {
+    /** A branch of `A-1`: it shares the parent's first message id and carries the marker the Branch action writes. */
+    function branched(): Record<string, unknown> {
+        const branch = chat('A-2', ['A-1 hi {{user}}', '{{specialcomment::branchedfrom::A-1::Parent::A-1-m0::}}'])
+        branch.message[0].chatId = 'A-1-m0'
+        branch.message[1].chatId = 'A-2-marker'
+        ;(branch.message[1] as { isComment?: boolean }).isComment = true
+        return person('A', { chats: [chat('A-1'), branch], chatPage: 1 })
+    }
+
+    const link = (): HTMLButtonElement => {
+        const found = Array.from(document.querySelectorAll('button')).find((button) => button.textContent?.includes('Parent'))
+        expect(found, 'the branch link is drawn').toBeDefined()
+        return found!
+    }
+
+    beforeEach(() => {
+        chatFoldedState.data = null
+    })
+
+    // A fold left in place is read against whatever is selected later.
+    afterEach(() => {
+        chatFoldedState.data = null
+    })
+
+    test.each(SCREENS)('nothing is folded while the question is up or after Cancel (%s)', async (kind) => {
+        await opened(kind, [branched()])
+        localStorage.setItem(KEY, mark('A', 'A-1'))
+        let answer: (choice: string) => void = () => {}
+        vi.mocked(alertSelect).mockImplementationOnce(() => new Promise<string>((resolve) => { answer = resolve }))
+
+        link().click()
+        await settle()
+
+        expect(alertSelect).toHaveBeenCalled()
+        expect(chatFoldedState.data).toBeNull()
+        expect((DBState.db.characters[0] as unknown as { chatPage: number }).chatPage).toBe(1)
+
+        answer('2')
+        await settle()
+        expect(chatFoldedState.data).toBeNull()
+    })
+
+    test.each(SCREENS)('G: an unmarked parent still opens folded to the branch point (%s)', async (kind) => {
+        await opened(kind, [branched()])
+
+        link().click()
+        await settle()
+
+        expect((DBState.db.characters[0] as unknown as { chatPage: number }).chatPage).toBe(0)
+        expect((chatFoldedState.data as { targetMessageId: string } | null)?.targetMessageId).toBe('A-1-m0')
+    })
+})
+
+describe('R T3: the entry of a page that died while a chat was opening', () => {
+    test('is asked about by a fresh module graph over the same storage, with the chat not selected', async () => {
+        await home('classic', [person('A')])
+        const release = takeRunWait()
+        try {
+            select(0)
+            await settle()
+            await checks()
+            expect(localStorage.getItem(KEY)).toBe(mark('A', 'A-1'))
+
+            vi.resetModules()
+            // The parser loads before the stores, as at the top of this file.
+            await import('src/ts/parser/parser.svelte')
+            const stores = await import('src/ts/stores.svelte')
+            const { changeChar } = await vi.importActual<typeof import('src/ts/characters')>('src/ts/characters')
+            const fresh = await import('src/ts/alert')
+            vi.mocked(fresh.alertSelect).mockReset()
+            vi.mocked(fresh.alertSelect).mockImplementation(() => new Promise<string>(() => {}))
+            stores.DBState.db = database([person('A')])
+            stores.selectedCharID.set(-1)
+
+            void changeChar(0)
+            await settle()
+
+            expect(fresh.alertSelect).toHaveBeenCalledTimes(1)
+            expect(stores.selIdState.selId).toBe(-1)
+        } finally {
+            release()
+        }
+    }, 60000)
 })

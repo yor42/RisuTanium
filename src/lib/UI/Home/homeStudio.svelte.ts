@@ -92,7 +92,8 @@ export function openStudioFromHome(index: number, opener: HTMLElement, membersHa
     if (!slot || !homeStudioAvailable(slot) || slot.coldstorage) return false
     if (!membersHandled && slot.type === 'group' && archivedMemberIds(slot).length > 0) return false
     installVisitEnd()
-    void changeChar(index, { keepInteraction: true, quiet: true, membersHandled }).catch(onHomeStudioPickError)
+    // Studio draws no chat rows, so an unfinished chat is not asked about here.
+    void changeChar(index, { keepInteraction: true, quiet: true, membersHandled, unfinished: 'open' }).catch(onHomeStudioPickError)
     // `openStudio` binds through `selIdState`, so that is what must already name this slot.
     if (selIdState.selId !== index || DBState.db.characters[index] !== slot) {
         supersedeChangeChar()

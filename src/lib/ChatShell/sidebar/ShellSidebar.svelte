@@ -565,7 +565,8 @@
     // activated before the list redraws finds its owner no longer selected and opens nothing.
     function openRow(chat: Chat, event: MouseEvent | KeyboardEvent) {
         const target = owner;
-        if (!target || openChatOf(target, chat) !== 'opened') {
+        const outcome = target ? openChatOf(target, chat) : 'missing';
+        if (outcome !== 'opened' && outcome !== 'asked') {
             return;
         }
         // The row belongs to the selected character, so a loading or failed switch to another one is dropped for good.

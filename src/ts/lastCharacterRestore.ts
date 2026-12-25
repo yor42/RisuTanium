@@ -138,7 +138,8 @@ function productionDeps(): RestoreDeps {
         taskShown: () => taskShown(),
         bootNoticeShowing: () => noticeShowing(),
         realmLinkInUrl: () => new URLSearchParams(location.search).has('realm'),
-        pick: (index, options) => changeCharOrAlert('boot.restoreLast', index, options),
+        // A launch never asks: a chat that did not finish opening leaves the app on Home.
+        pick: (index, options) => changeCharOrAlert('boot.restoreLast', index, { ...options, unfinished: 'stop' }),
         generation: () => changeCharGeneration(),
         supersede: () => supersedeChangeChar(),
         write: (chaId) => writeLastChaId(chaId),
