@@ -1066,7 +1066,7 @@ describe('#2940: a folder that never answers ends its own run only', () => {
 
     test('a folder that falls silent within a run: a Stop ends that run with its reason, and the other schedule runs', async () => {
         const { r } = await twoItems()
-        const answer = r.request.getMockImplementation()!
+        const answer = r.request.getMockImplementation() as (...args: unknown[]) => Promise<unknown>
         let calls = 0
         const reads: unknown[] = []
         r.request.mockImplementation(async (...args: unknown[]) => {
