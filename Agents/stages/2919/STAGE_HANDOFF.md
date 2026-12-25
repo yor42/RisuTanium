@@ -54,5 +54,5 @@ Windows, the CI release exe unpacked from its installer (exe SHA-256 `8d32ede1..
 ## Stage 2: the merge PR
 - Upstream was fetched again on 2026-12-25: nothing newer than `d7eba8929`.
 - `git merge -s ours upstream/main` on `a80cf9e82`; its tree equals main's. After it, `git rev-list --count HEAD..upstream/main` is 0.
-- `Agents/Upstream-Merges.md` has the dated section. `appSubVer` and `version.json` carry `up2026.12.242`. The wiki sentence in `Changes-from-upstream.md` stays, because it describes the published 0.1.4, which shows `up2026.12.241`.
+- `Agents/Upstream-Merges.md` has the dated section. `appSubVer` and `version.json` carry `up2026.12.242`. In `docs/wiki/Changes-from-upstream.md` the sentence on the latest upstream merge names 2026.12.242; the example for the published 0.1.4 keeps `up2026.12.241`, which that release shows.
 - Merge it with a merge commit, never a squash or rebase. It closes #2919. No stage follows.
