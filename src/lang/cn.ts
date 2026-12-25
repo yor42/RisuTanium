@@ -945,7 +945,7 @@ export const languageChinese = {
             `无法恢复 ${characterNames || "未知角色"}的冷存储数据。${unresolvedCount > 0 ? `有 ${unresolvedCount} 个项目无法关联到角色。` : ""}\n\n如果继续，${unavailableCount} 个冷存储项目将不可用，受影响的角色或聊天数据可能会永久丢失。\n\n仍要继续不完整的恢复吗？`,
         "coldStorageChatStillLoading": "此聊天尚未从冷存储加载完成（仍在加载中，或加载失败——请查看聊天中的提示）。在加载完成前无法发送消息。",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `此聊天的存储数据无法加载（键：${coldDataKey}）。这可能是暂时性问题——请尝试切换聊天或重启。如果问题持续出现，数据可能已经丢失，您可以删除此聊天。在此之前，请勿运行"清理未使用的归档数据和资源"。`,
+            `此聊天的存储数据无法加载（键：${coldDataKey}）。这可能是暂时性问题——请尝试切换聊天或重启。如果问题持续出现，数据可能已经丢失，您可以删除此聊天。`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `此聊天的存储数据未找到（键：${coldDataKey}）。如果您在其他设备上有备份，请先恢复该备份。否则数据已丢失，您可以删除此聊天。`,
         "coldStorageLegacyChatRetryNotice": "此聊天的早期消息在更新前加载失败。您可以尝试重新加载。",
@@ -1955,7 +1955,6 @@ export const languageChinese = {
     "playground": {
         "playground": "Playground",
         "notSupported": "不支持",
-        "embeddingSharedSettingsNote": "密钥/密码和请求模型字段是您的长期记忆设置。在此处修改也会同时更改聊天的长期记忆设置。",
         "inlayDeleteConfirm": "删除\"{name}\"？",
         "inlayDeleteMultipleConfirm": "删除选中的{count}个资源？",
         "inlayDeleteSelected": "删除选中项",
@@ -2324,6 +2323,12 @@ export const languageChinese = {
         "starterFailed": "无法下载入门模板。",
         "slowWarning": "插件“{name}”运行缓慢或无响应，应用可能会卡顿。你可以在“插件”中将其关闭。",
         "slowNotice": "插件运行缓慢时发出警告",
+        "slowStop": "本次运行中停止",
+        "slowStopped": "已停止“{name}”，直到应用重新启动。",
+        "slowStopFailed": "无法停止该插件。",
+        "stoppedRow": "已停止，直到应用重新启动",
+        "stoppedReply": "提供此模型的插件已停止。",
+        "reloadEndedSend": "插件已重新加载，未能完成发送。请重试。",
         "bootLoadAskOne": "应用在加载插件“{name}”时关闭了。要将其关闭吗？",
         "bootLoadAskMany": "应用在加载以下插件时关闭了：{names}。要将它们关闭吗？",
         "bootLoadTurnOff": "关闭",

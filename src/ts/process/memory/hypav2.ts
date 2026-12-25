@@ -13,6 +13,7 @@ import { findResumeIndex, isSkipEligibleChat } from "./hypaResume";
 import { requestChatData } from "../request/request";
 import { HypaProcesser } from "./hypamemory";
 import { globalFetch } from "src/ts/globalApi.svelte";
+import { sendBlockedByReload } from "src/ts/plugins/pluginReload";
 import { runSummarizer } from "../transformers";
 import { resolveSecretForProxy } from "src/ts/secretRef";
 import { currentServiceKey } from "../request/secretKey";
@@ -91,6 +92,11 @@ async function summary(
                 return { success: false, data: "SupaMemory: " + error.message, retryable: false };
             }
             throw error;
+        }
+
+        // This request does not pass `requestChatData`, so a send a plugin reload ended is refused here.
+        if (sendBlockedByReload(undefined, subject?.origin)) {
+            return { success: false, data: language.pluginsPage.reloadEndedSend, retryable: false };
         }
 
         const da = await globalFetch("https://api.openai.com/v1/completions", {

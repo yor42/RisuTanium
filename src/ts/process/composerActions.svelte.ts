@@ -30,6 +30,7 @@ import { markCharacterForSave } from '../storage/characterSaveMarks'
 import { composerWindowFor, composerWindowTargets, isComposerWindowOpen, openComposerWindow, resetComposerWindowsForTests, turnsReachedCount, type ComposerWindow } from './generationOwnership.svelte'
 import { registerDraft, unregisterDraft, COMPOSER_DRAFT_KIND } from '../localDrafts'
 import * as composerDrafts from './composerDrafts.svelte'
+import { PluginsReloadedError, sendBlockedByReload, stampSendStart } from '../plugins/pluginReload'
 import type { ComposerDraftKey } from './composerDrafts.svelte'
 import { v4 as uuidv4 } from 'uuid'
 
@@ -302,6 +303,7 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
     // character or chat cannot be found or given an id). The registration
     // carries the stop a delete of this chat uses on the take.
     const controller = new AbortController()
+    stampSendStart(controller.signal)
     const workHandle = beginWork(char, startChat, undefined, () => stopTake(controller))
     if(!workHandle){
         return
@@ -563,6 +565,10 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
             if(status === 'gone'){
                 return
             }
+            // Refused like a cut input edit: the put-back below returns the text and nothing is appended.
+            if(sendBlockedByReload(controller.signal)){
+                throw new PluginsReloadedError()
+            }
             const message: Message = {
                 role: 'user',
                 data: workingText,
@@ -644,6 +650,7 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
  */
 async function continueLastReply(source: ComposerActionsSource, char: character | groupChat, startChat: Chat): Promise<void> {
     const controller = new AbortController()
+    stampSendStart(controller.signal)
     const workHandle = beginWork(char, startChat, undefined, () => controller.abort())
     if(!workHandle){
         return

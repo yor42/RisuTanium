@@ -215,7 +215,7 @@ The asks `restored-pull` and `neutral` offer "finish that sync" while t is ok an
 | T10b | set | two or more, all `older`; own absent | ask `rolled-back`: one "Use" per tip, labelled older, plus Keep mine / Cancel |
 | T10c | set | two or more, otherwise | ask `competing`; each tip carries its relation; `ownUnreadable` when own is damaged and no tip is `above` |
 
-The combination "one `older` or `unlinked` tip with own ok" cannot occur: an ok base root is a tip unless an ok root names it, and a root that names it is `above` or `chose`. The classifier treats it as an internal stop. In T5 and T6 a damaged own root does not matter: a tip descends from or replaced it.
+The combination "one `older` tip with own ok" cannot occur, and the classifier treats it as an internal stop: a tip in this PC's past cannot name a root made after it. One `unlinked` tip with own ok can occur, once the tip's `lineage` or `supersedes`, capped at 256 ids each, no longer names base: the root that names base need not be the tip. It behaves as T8a, with the own-tip repair before the automatic pull as in T5 (amended at Gate 2 of commit 2a). In T5 and T6 a damaged own root does not matter: a tip descends from or replaced it.
 
 Row T7a differs from DESIGN C5 in one case: a single tip that base itself once superseded. DESIGN would pull it silently because it shares no lineage; it is older, so MC-12979 item 16 applies. This is what `base.supersedes` is for.
 
@@ -566,7 +566,7 @@ The drop is made here, by `syncRun`. `pullRun`, `pullPrepare` and `pullCommitRun
 | T10b | set | two or more, all `older`, own absent | ask `rolled-back`, each tip `older` |
 | T10c | set | two or more, otherwise | ask `competing`; `ownUnreadable` when own is damaged and no tip is `above` |
 
-An `older` or `unlinked` single tip with own ok is an `internal` stop. The base root itself, when it is one of several tips, is listed with relation `own`. Until commit 2b, an answer `use` on a case other than `diverged`, `superseded` and `unlinked` stops `internal`. That is a rule of the run; the pure functions already cover it.
+An `older` single tip with own ok is an `internal` stop; an `unlinked` one behaves as with an absent own root (amended at Gate 2 of commit 2a). The base root itself, when it is one of several tips, is listed with relation `own`. Until commit 2b, an answer `use` on a case other than `diverged`, `superseded` and `unlinked` stops `internal`. That is a rule of the run; the pure functions already cover it.
 
 `warnings.restored` is `yes` when `restoredSince` says so or D9 kept a choice for it, and `warnings.table` is set when the base table is missing or damaged. `warnings.ownUnreadable` follows one test wherever it is given: own is damaged and no tip is `above`. Both are judged only when this PC has something to publish: dirty, no base, or a push still pending after D8 and D9. **With any warning no row publishes without an answer:** T1 and T4 are the only rows that would, and both ask `publish`. `mine` on it is the ordinary `mine` below: one begin with a choice, over whatever push is pending; X holds the ids of a choice it replaces; on T1 `kept` and `parent` are null. `unreadable[].arriving` is true until a damaged root was first seen at least 7 days ago and in at least 2 runs. A damaged root is never a tip.
 
@@ -609,7 +609,8 @@ An `older` or `unlinked` single tip with own ok is an `internal` stop. The base 
 | | `saved`, `changed`, `busy`, `moved`, `unstable`, `guard-declined`, `refused`, `io`, `store-damaged`, `unconfirmed`, `flush-failed`, `replace-failed`, `internal`, `session-gone`, `order` | stop unchanged; never an ask |
 | push | `verify-failed` | stop; the choice stays recorded |
 | | `declined` | `declined`; nothing recorded |
-| | `folder-changed`, `not-fast-forward`, `needs-choice` | stop `internal` (the tables, the warnings rule and `overOf` decide these first) |
+| | `not-fast-forward`, `needs-choice` | stop `internal` (the tables, the warnings rule and `overOf` decide these first) |
+| | `folder-changed` | stop `folder-changed`: it comes from opening the session, before any table (row D2, DESIGN G-b) (amended at Gate 2 of commit 2a) |
 | | the mark after a build is not `plan.mark` | stop `moved`: no begin for that build, no root |
 | `pullPrepare` | `needs-choice`, `pull-pending` | stop `internal` (`overOf` names every pending) |
 
@@ -649,7 +650,7 @@ R3 replaces the drop-then-begin pair: a crash between the two used to lose the p
 | Ask | `finish` / `use` | `mine` |
 |---|---|---|
 | `restored-pull` | target usable: `finish`, no `use`. `pullPrepare(target)` with `over`, the choice described below, `expect` from the ask, `held` (item 4). Target gone: no `finish`, `use` per current tip (below) | Keep mine |
-| `neutral` | the same | Keep mine, after `commitDurable` answers true (else stop `unconfirmed`) |
+| `neutral` | the same | Keep mine, after `commitDurable` answers true (else stop `unconfirmed`). The same holds for every ask over a committing or landed pull, as E2 says (settled during commit 2b, C17) |
 | `mixed` | `use` always offered (ruled: MC-16039 item 3): `landedPhase` over the named items plus the unwritten ones, `expectOf` = each item's value now, `countFailures: true`; the folder is not read | Keep mine |
 | `worn` | not offered | Keep mine |
 
@@ -769,13 +770,13 @@ The decisions of `mine` are part of the begin's one write; those of `stores` are
 
 *This section stands alone.*
 
-**The list.** New `src/ts/drive/sync/syncDiff.ts`, `diffOf(local, tip, base) -> SyncDiff`. A shard unit (type 3) lists its characters: `chaId`, `name`, `core`, `lore`, `scripts`, `chats[{cid, core, chunks, alt?}]`. Local shards come from the build's portable parents, a tip's and the base root's through `readObjects`. Both use object ids in place of unit keys, so equal content has equal refs. A chat's name is the field `name` of its core unit (`f.name`), read only for chats that differ.
+**The list.** (Amended at Gate 2 of commit 2c, F2: two characters are equal when their whole shard entries are, `u`, `chatPage`, `lastInteraction` and the lists derived from the core aside, so a character moved to the trash is listed.) New `src/ts/drive/sync/syncDiff.ts`, `diffOf(local, tip, base) -> SyncDiff`. A shard unit (type 3) lists its characters: `chaId`, `name`, `core`, `lore`, `scripts`, `chats[{cid, core, chunks, alt?}]`. Local shards come from the build's portable parents, a tip's and the base root's through `readObjects`. Both use object ids in place of unit keys, so equal content has equal refs. A chat's name is the field `name` of its core unit (`f.name`), read only for chats that differ.
 - With the base root readable, three ways: `here`, `there`, `both` per character and per chat, plus `onlyHere`, `onlyThere`. Without it, two ways: `differs`, `onlyHere`, `onlyThere`.
 - `other`: which non-character parts differ, by name only: `settings`, `modules`, `presets`, `plugins`, `pluginData`, `workspaces`, `conversations`, `assets`, `inlays`, and each side id.
 - At most 500 characters and 50 chats per character are named; `total` counts all. A side that cannot be read gives `{unlisted: true}` and the ask is still returned: the list never blocks a choice.
 - One diff per tip in `use`, plus the pull target of `restored-pull` and `neutral`; none for `mixed` and `worn` (their items are named).
 
-**Second confirm (MC-16036).** Answer `mine` with no base, when this PC's portable shards hold no entry at all: without `confirmedEmpty`, return ask `empty-publish` with `counts: [{snapId, characters, chats}]` per tip (null where the tip's shards cannot be read) and **the fingerprint of the `join` ask, unchanged**: the case `empty-publish` never enters `key`. The next answer (`mine` with `confirmedEmpty`, and the store decisions again when there were any) is therefore matched against the `join` ask the front half forms. A new tip changes the key, so confirmed counts always belong to the tips shown. `confirmedEmpty` on a PC that is no longer empty is ignored. It applies to `join`, `recordDamaged` included. T1 (a folder with no root, own verify-failed ones aside) has nothing to lose and does not ask.
+**Second confirm (MC-16036).** Answer `mine` with no base, when this PC's portable shards hold no entry at all, hidden system characters aside (amended at Gate 2 of commit 2c, F1; the counts leave them out too): without `confirmedEmpty`, return ask `empty-publish` with `counts: [{snapId, characters, chats}]` per tip (null where the tip's shards cannot be read) and **the fingerprint of the `join` ask, unchanged**: the case `empty-publish` never enters `key`. The next answer (`mine` with `confirmedEmpty`, and the store decisions again when there were any) is therefore matched against the `join` ask the front half forms. A new tip changes the key, so confirmed counts always belong to the tips shown. `confirmedEmpty` on a PC that is no longer empty is ignored. It applies to `join`, `recordDamaged` included. T1 (a folder with no root, own verify-failed ones aside) has nothing to lose and does not ask.
 
 **Sandbox.** `devSyncSandbox.ts` gains `sync(password, answer?)` over the page's own deps, development builds only.
 
@@ -884,7 +885,7 @@ Fixtures: Rust rows use the real `BaseFile` writer and real sealed roots (`Rig`)
 
 | Id | Scenario | Class | Pre-fix base and expected failure | Fixture |
 |---|---|---|---|---|
-| S5-CASES | Table T, every row, pure; plus the impossible combination: `internal`; T1 and each arm of T4 with each warning: `publish`. No base and only an own verify-failed root, (a) reading ok, (b) reading damaged: a first push that supersedes it, no ask, and through the real push one tip; (c) the same in the very run whose D8 verify fails, with a literal-named asset. Base set and only an own verify-failed root: T9, not listed in `unreadable`. An own verify-failed root that names another PC's tip does not hide it | guard | - | generated roots; (a) to (c) real roots after a failed verify |
+| S5-CASES | Table T, every row, pure; plus the impossible combination (one `older` tip with own ok): `internal`; one `unlinked` tip with own ok, with real roots at 256 and at more than 256 syncs behind (amended at Gate 2 of commit 2a); T1 and each arm of T4 with each warning: `publish`. No base and only an own verify-failed root, (a) reading ok, (b) reading damaged: a first push that supersedes it, no ask, and through the real push one tip; (c) the same in the very run whose D8 verify fails, with a literal-named asset. Base set and only an own verify-failed root: T9, not listed in `unreadable`. An own verify-failed root that names another PC's tip does not hide it | guard | - | generated roots; (a) to (c) real roots after a failed verify |
 | S5-TIPS(a,b,d,e,f) | DESIGN rows; (e) b1 named although absent; (f) r0 not in the chooser's lineage, the superseder deleted by hand | guard | - | real roots |
 | S5-CAP | X for losers of 300 ids: 256 entries, one per loser in turn; `verifyFailed` first; inherited last | guard | - | pure |
 | S5-LIN256 | 300 ancestors: 256 kept, root under 16 KiB | compat | - | 300 roots |
@@ -960,7 +961,7 @@ Fixtures: Rust rows use the real `BaseFile` writer and real sealed roots (`Rig`)
 - `pullRecovery.test.ts` r2 (a) and r3 (h): both assert a `pullDrop` before the resume; it is one write now.
 - r2 "a resume that stops at its own step 1": its target is gone, so R4 drops the pull and answers `dropped` instead of the stop.
 - r4 (d), r2 (b) and r3 (g) keep their assertions, but their helper changes: **`unitEdit` in `syncNativeFake.ts` must become an ordinary save** (no `label`, no `force`). Today it commits with `label: 'import'`, so it stamps a restore, and under this plan r4 (d) and r2 (b) would rightly ask `restored-pull`. No row that means "an edit" (S5-RL4, the edit arms of S5-RESTORE, S5-MARK, S5-BIN and S5-ANSWER) may use the old form.
-- `peerCommit` stamps too; its rows look only at the moved `seq` and stay as they are.
+- `peerCommit` stamps too; its rows look only at the moved `seq` and stay as they are, except AS2 in `syncPullRows.test.ts`: it also recovers, so it uses `resave`.
 - S4-INTERRUPT(l) (killed after a bulk marker) stays: a marker carries no new stamp.
 
 Everything else in `src/ts/drive/sync/tests` stays green unchanged, the rows that keep a pending pull after a broken `pullRun` included: the drop is `syncRun`'s.

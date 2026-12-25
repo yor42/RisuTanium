@@ -4,25 +4,28 @@
 
 > **How to read the evidence notes.** "Traced in the code" means that someone read the implementation. It does **not** mean that anyone ran the behavior. "Not run" means exactly that. A review approval is not a test run. A test run is not an Android test. An Android test on one phone is not a promise that it works on every device.
 
-RisuTanium is a fork of RisuAI. It stays compatible with upstream. A `.bin` backup moves in both directions. Upstream characters, modules, presets, and plugins keep working. The release and updater statements on this page are current to **2026-12-25** (release 0.1.4). The feature sections were last checked against the code on 2026-11-02. The fork's latest upstream merge covers upstream up to commit `d7eba8929` (2026-12-25, upstream version 2026.12.242), recorded in the merge log on 2026-12-25. The version suffix on the home screen is `up2026.12.242`; 0.1.4 shows `up2026.12.241`, and releases up to 0.1.3 show `up2026.10.295`.
+RisuTanium is a fork of RisuAI. It stays compatible with upstream. A `.bin` backup moves in both directions. Upstream characters, modules, presets, and plugins keep working. The release and updater statements on this page are current to **2026-12-25** (release 0.1.5). The feature sections were last checked against the code on 2026-11-02. The fork's latest upstream merge covers upstream up to commit `d7eba8929` (2026-12-25, upstream version 2026.12.242), recorded in the merge log on 2026-12-25. The version suffix on the home screen is `up2026.12.242`; 0.1.5 shows the same, 0.1.4 shows `up2026.12.241`, and releases up to 0.1.3 show `up2026.10.295`.
 
 RisuTanium **0.1.1 is the first public release**. It was published on GitHub on 2026-12-16 (tag `v0.1.1`). 0.1.2 followed on 2026-12-16 (UTC) as a version bump with no app code change. It has an Android APK signed with the fork's own release key, installers for Windows, macOS and Linux, and signed update files. The Windows and macOS installers are not code-signed, so Windows SmartScreen and macOS Gatekeeper warn before the first start. The macOS app, the arm64 builds and the Linux packages were built but nobody ran them on real hardware. A build installed before 0.1.1 (the own phone build of the maintainer) used another signing key, so 0.1.1 cannot update it in place. Install 0.1.1 and restore an `.rtb` backup. 0.1.3 followed on 2026-12-17. This page describes what the code on the main branch of the fork does, and main can be ahead of the latest release. Items marked "on main" are in the code. But the records do not call all of them finished.
 
-**0.1.4 is the latest release**, published on 2026-12-25 (tag `v0.1.4`, Android version code 1004). The [release notes](https://github.com/yor42/RisuTanium/releases/tag/v0.1.4) are the fuller list. In short:
+**0.1.5 is the latest release** (tag `v0.1.5`, Android version code 1005). See its [release notes](https://github.com/yor42/RisuTanium/releases/tag/v0.1.5). It is a small update: a bug-report export without your text, a return to Home after a chat crashes the app, names on old Iris histories, a quieter Android restore, Tauri 2.13 on desktop, and a choice when two server pages changed the same conversation.
+
+0.1.4 was published on 2026-12-25 (tag `v0.1.4`, Android version code 1004). Its [release notes](https://github.com/yor42/RisuTanium/releases/tag/v0.1.4) are the fuller list. In short:
 
 - Card macros (CBS) run on RapidCBS, the engine upstream uses. **Use legacy CBS parser** in Advanced Settings turns it off.
 - Character onboarding, assistants with their own memory notes, and scheduled messages in Utility and Hybrid. Memory and scheduled messages are off until you turn them on.
 - Regex scripts fill in macros that another macro produced. Several card-button, chat-jump and Lua fixes.
 - A `.bin` backup leaves out Utility and Hybrid conversations, assistants, their memory and schedules. Use an `.rtb` backup to keep them.
 
-Before the release, the published 0.1.3 APK was updated to the 0.1.4 build with synthetic data on two Note 9 phones. All 17 rows passed, with limits named in the [record](https://github.com/yor42/RisuTanium/blob/main/Agents/Findings-2026-12-25-0.1.4-install-over.md). After the release, the maintainer updated their own Fold 7 through the offer inside the app and reported no data loss. The in-app update on Windows was not yet checked (issue #2918).
+Before the release, the published 0.1.3 APK was updated to the 0.1.4 build with synthetic data on two Note 9 phones. All 17 rows passed, with limits named in the [record](https://github.com/yor42/RisuTanium/blob/main/Agents/Findings-2026-12-25-0.1.4-install-over.md). After the release, the maintainer updated their own Fold 7 through the offer inside the app and reported no data loss. The in-app update on Windows x64 was also checked, from 0.1.3 to the published 0.1.4 on one PC with synthetic data, and lost no data ([record](https://github.com/yor42/RisuTanium/blob/main/Agents/Findings-2026-12-25-0.1.4-update-verify.md)).
 
-Known limits of 0.1.4:
+Known limits of 0.1.4 and 0.1.5:
 
-- The first start after the update may remove older saved embeddings above 512 MB. They are computed again when needed, which can use your embedding provider.
-- With the legacy CBS parser on, a card whose text grows extremely large can run the app out of memory. On Android the app may then keep restarting until you clear its data and restore a backup.
-- On the classic chat screen, a card button that rewrites its own message still moves the chat to the end.
+- The first start after the update to 0.1.4 may remove older saved embeddings above 512 MB. They are computed again when needed, which can use your embedding provider.
+- With the legacy CBS parser on, a card whose text grows extremely large can run the app out of memory. In 0.1.4 the app may then keep restarting on Android. Do not clear the app data: install 0.1.5. It may crash once more and then opens on Home. Opening that chat again can still crash the app.
+- In 0.1.4, on the classic chat screen, a card button that rewrites its own message moved the chat to the end. 0.1.5 keeps your place.
 - After you edit onboarding in Studio, 0.1.3 cannot show the Studio history of that character.
+- From 0.1.5, on Linux `.deb` and `.rpm` installs, a character card can make the app play any audio or video file your user account can read. The AppImage is not affected.
 
 The feature sections below do not yet cover everything that 0.1.4 added.
 
@@ -41,10 +44,10 @@ The fork has its own name and its own app-data folder, so it does not overwrite 
 
 - The product name is Risutanium.
 - The identifier of the desktop app is `io.github.yor42.risutanium`. The app data folder is new on purpose.
-- The version follows SemVer and restarted at `0.1.x`, independent of upstream's year-based numbers. The upstream version that this fork is based on is a suffix. For example, the Version line on the home screen of 0.1.4 shows `0.1.4-up2026.12.241`.
+- The version follows SemVer and restarted at `0.1.x`, independent of upstream's year-based numbers. The upstream version that this fork is based on is a suffix. For example, the Version line on the home screen of 0.1.5 shows `0.1.5-up2026.12.242`.
 - The desktop app registers two deep-link schemes: `risutaniumlocal` and `risuailocal`. The second scheme stays so that the open-in-app links from upstream Realm still reach the app.
 - The in-app updater reads the fork's own GitHub releases. On desktop, the app asks `latest.json` once at start. It offers an update only when the published version is higher than the installed one and the update file carries a valid signature. On Android, the app reads `latest-android.json`, offers the update when its version code is higher, downloads and checks the APK, and hands it to the system installer. Android asks for the permission to install apps first. A dev build never checks. The authors traced this in the code and tested it with mocks and a rehearsal build with a throwaway key. On 2026-12-17 the update from 0.1.1 to the published 0.1.2 ran for real on an Android phone (a Note 9) and on Windows x64, using synthetic data: both offered it, installed it and kept the saved data (issues #2065 and #2064, closed). That is one run per platform. The desktop run had no screen check of the app before the update, only a count of the profile files, and the stored connection key was checked only by its mask and last four characters. 0.1.2 changed no app code, so the run shows that the in-place install keeps data, not that a format migration works. In that run the Fold 7, macOS, Arm, Linux and a metered connection were not tested. On 2026-12-25 the maintainer updated their Fold 7 from 0.1.3 to 0.1.4 through the offer inside the app and reported no data loss.
-- The CBS version tags report the version of this fork. `{{version}}` returns the version of the installed build (`0.1.4` in 0.1.4) and `{{majorversion}}` returns `0`. An upstream card that compares them with a 2026 version behaves differently.
+- The CBS version tags report the version of this fork. `{{version}}` returns the version of the installed build (`0.1.5` in 0.1.5) and `{{majorversion}}` returns `0`. An upstream card that compares them with a 2026 version behaves differently.
 
 ## Where your API key goes
 
@@ -76,10 +79,9 @@ Limits: A tab that stops saving is still "parked" until you act on it. The recor
 - If the save is damaged or unreadable, the app shows a recovery screen with choices.
 - If you import a `.bin` at startup or from Settings, the app shows notices before it reloads.
 - The app deletes the old-format files by itself. This happens at the start after the conversion, after the app is quiet. The app is quiet when it is hidden after a save, or when it gets no input for about 30 seconds. The app shows nothing while it deletes.
-- In the same quiet step, the desktop app and the browser also delete leftover saved data that your save no longer uses. They also delete stored asset files (images, audio and other media) that nothing uses, once an earlier check at least a day old found them unused. In the browser, this happens only when the app can prove that it is open in this one tab and no other.
-- Over plain HTTP, for example a LAN address such as `http://192.168.0.10:6001`, the browser does not offer Web Locks (`navigator.locks`). The app then cannot prove that no other tab is open, so it deletes nothing. A development build writes two lines to the browser console, one from each clean-up. A normal build removes console output when it is built, so it shows nothing. The unused data stays and takes space, but nothing is lost. The clean-up runs when you open the app over HTTPS or on `localhost`. A test in a real browser over plain HTTP (a made-up host name) saw this refusal.
-- A self-hosted Node server does not run these two clean-ups yet. Only the deletion of old-format files runs there.
-- A normal page has no button for manual clean-up. There is no way yet to clear out unused data or assets by hand. The old "Clean Unused Archived Data and Assets" button stays only on pages that fall back to the older storage.
+- In the same quiet step, the desktop app, the Android app and a Node server also delete leftover saved data that your save no longer uses. They also delete stored asset files (images, audio and other media) that nothing uses, once an earlier check at least a day old found them unused. A Node server waits longer: an item is deleted only after three checks at least a day apart found it unused. Another tab that is known to be open stops the clean-up.
+- Over plain HTTP, for example a LAN address such as `http://192.168.0.10:6001`, the browser does not offer Web Locks (`navigator.locks`), so the app cannot check for other tabs. The automatic clean-up of asset files then does not run. The clean-up of leftover saved data and of old-format files still runs on a Node server.
+- **Clean Up Unused Files** (Settings > Backup & Files) deletes unused asset files when you ask. It works in the desktop app, the Android app and on a Node server page. On a Node server, close every other tab and device before you confirm. The old "Clean Unused Archived Data and Assets" button is gone.
 - The authors traced this in the code. They did not run it.
 
 ### Saving across tabs and devices
@@ -93,6 +95,7 @@ Two tabs that disagree about which save is newest must not settle it by silently
 - The app does not offer Save mine in three cases: you use the Node server, the profile was replaced, or the tab holds characters that are not loaded yet. In these cases, Reload is the only choice.
 - On the Node server, a tab that holds unsaved edits can also choose "Export this tab first, then reload". After you confirm, the app writes a `.bin` of this tab and reloads once. The app does not offer this choice after the profile was replaced.
 - The authors traced this in the code. They did not run it against a real server.
+- From 0.1.5, when two pages of a Node server changed the same Utility or Hybrid conversation, the page that saves second asks whether to keep its version, the other one or both (**Keep mine**, **Keep theirs**, **Keep both**, then **Apply**). If only the other page changed a workspace, this page takes the change. If both pages changed workspaces, even different ones, it still asks you to reload. Reload every open tab after you update the server.
 
 ### Characters load when you open them
 
@@ -103,7 +106,7 @@ Opening one character should not need the whole collection in memory.
 - Characters with a missing, hidden or duplicated id are the exception. The app loads them at startup.
 - After you move to another character, the loaded character goes back to its stub if you did not edit it. A large character waits for a quiet moment. This does not happen while a plugin that needs every character is on.
 - This behavior is on by default. The app tells you once when it turns on.
-- To turn it off, go to Settings > Advanced Settings > "Archive characters at startup". On the next start, every character loads in full.
+- To turn it off, go to Settings > Advanced Settings > "Archive characters and modules at startup". On the next start, every character loads in full.
 
 ### Replies that stream while the app is hidden
 
@@ -119,7 +122,7 @@ Opening one character should not need the whole collection in memory.
 - The app refuses a cut-short backup before it writes anything. The app refuses a restore while another import, export, or save runs, or while other tabs are open.
 - Backups carry every piece that they reference, all plugin storage, and inlays. The names of local backup files include the date of the export.
 - You can cancel an export on the web. You can cancel large CharX exports.
-- A faster backup format from fork to fork is only a design. It is not shipped.
+- RisuTanium also has its own backup format, `.rtb`. It carries data that a `.bin` has no place for, and only RisuTanium can restore it.
 
 ### Accounts and backup compatibility
 
@@ -133,11 +136,11 @@ Some upstream services are not part of this fork. Read the migration notes befor
 - `.bin` backups stay compatible with upstream. The authors loaded hand-made upstream backups here, exported them again and loaded them in upstream. After they decoded the files, all characters, chats and messages were there. Only the flag for a reply that is still streaming differs, on purpose.
 - That test used single runs on one PC with synthetic files. The authors did not open every character in the interface of upstream.
 - The app reads the newer plugin-index format of upstream and converts it. The app keeps the key-value data of upstream. If a backup has this data, the app writes it back in the upstream format. Otherwise it writes nothing. The values keep their content but not their key order. The authors tested this with hand-made files only, because upstream does not write this data yet.
-- On the Node server, a restore skips a backup asset of about 101 MiB or more. The app first shows a warning that names the asset and asks you to confirm.
+- On the Node server, a restore skips a backup asset larger than 1 GiB. The limit is 100 MiB on a server that does not take uploads in pieces. The app first shows a warning that names the asset and asks you to confirm.
 
 ### Restoring a backup
 
-- On the web build, Load Backup Locally and Load Internal Backup refuse to run while another tab of the app is open. If the browser cannot make sure that no other tab is open, the app warns you.
+- On a Node server page, Load Backup Locally and Load Internal Backup refuse to run while another tab of the app is open. If the browser cannot make sure that no other tab is open, the app warns you.
 - Both actions also refuse to run while the app writes a reply into a chat.
 - Load Internal Backup is a picker of restore points.
 - When you load a `.bin` from Settings, the app keeps your earlier data as an earlier saved version.
@@ -185,7 +188,7 @@ Modules that no character uses load as lightweight stubs. The app reads them onl
 ### Plugins
 
 - The fork retired the execution of V2.1 plugins. Existing V2.1 plugin entries stay untouched in your database and `.bin`. V3 plugins are not affected.
-- V3 permission choices have the scope of script and permission. A plugin needs the `db` permission for the APIs of characters, chats, and the database. It cannot read the saved arguments of another plugin. Plugin network requests go through a policy for destinations.
+- V3 permission choices have the scope of script and permission. A plugin needs the `db` permission to read characters, chats, and the database. To change them it needs `db` and `dbWrite`. It cannot read the saved arguments of another plugin. Plugin network requests go through a policy for destinations.
 - New: You can export the script of a plugin as `.js`. You can import several plugin or module files at once.
 - V3 `readInlay` returns `null` for a video or audio file larger than 20 MiB. Lua `LLM` and `axLLM` leave such a file out of the request.
 - Merged from upstream: The app now unloads all V3 plugins on a reload. Before, about half stayed running with stale scripts.
@@ -200,12 +203,12 @@ These are descriptive measurements on specific machines. They are not a promise 
 
 ### Security
 
-- The Node server needs a password, with rules for tokens and request sizes. Desktop and Android check native network destinations and trim permissions. They ask before they start the stdio command of a module.
+- The Node server needs a password, with rules for tokens and request sizes. Plain HTTP encrypts nothing on the way, so anyone who can watch the network can read your password, chats and API keys. Use it only on a network you trust, and HTTPS everywhere else. Set the password before other devices can reach the server, because whoever opens a new server first chooses it. Desktop and Android check native network destinations and trim permissions. They ask before they start the stdio command of a module.
 - Imported presets cannot redirect stored API keys. The fork closed several unsafe HTML sinks.
 
 ### Android
 
-The fork has an Android build. A foreground service keeps work alive and shows a "Generating a reply..." notification with Stop. The app saves a reply that finishes while the app is hidden. Other apps can open cards, modules, presets, and `.bin` files in it. The signed APK is a download on the GitHub release page (for 0.1.4, `RisuTanium_0.1.4_android-universal.apk`). Releases are signed with the release key that 0.1.1 introduced. A build signed with the earlier key cannot be updated in place.
+The fork has an Android build. A foreground service keeps work alive and shows a "Generating a reply..." notification with Stop. The app saves a reply that finishes while the app is hidden. Other apps can open cards, modules, presets, and `.bin` files in it. The signed APK is a download on the GitHub release page (for 0.1.5, `RisuTanium_0.1.5_android-universal.apk`). Releases are signed with the release key that 0.1.1 introduced. A build signed with the earlier key cannot be updated in place.
 
 On Android, an image in a chat that is larger than 64 MiB shows as a box with its name and size instead of the image. The app does not read the image, and it is not sent to the model. A notice names it when you send.
 
@@ -243,8 +246,8 @@ For details and routes, see [[Migrating from upstream]].
 
 | Gone | Notes |
 |---|---|
-| RisuAccount sign-in, sync, hub, and Kei | RisuRealm stays. Local `.bin` is the only restore. |
-| Google Drive backup | Local `.bin` only |
+| RisuAccount sign-in, sync, hub, and Kei | RisuRealm stays. Restore from a `.bin` or `.rtb` backup, or from an earlier saved version. |
+| Google Drive backup | Local `.bin` and `.rtb` backups |
 | Multiuser chat | The fork keeps `Message.name`. |
 | Execution of V2.1 plugins | The data stays. Nothing runs. |
 | The settings pages Global Lorebook and Global Regex | The pages are retired. |
@@ -298,7 +301,7 @@ Links to upstream appear only where the records name one. The fixes are on main.
 - Back closes dialogs, settings, and panels on mobile.
 - Runs of prompt templates now send the start text and the history-end text of triggers.
 - A video or audio file in a chat that is larger than 20 MiB is not sent to the model, and the app does not read it. When the file would otherwise be sent, a notice names it.
-- `{{date::format::N}}` and `{{time::format::N}}` read N as unix seconds, the unit of `{{unixtime}}`. Upstream divides N by 1000 and then reads it as milliseconds, so any value printed a 1970 date. A card that passed milliseconds now prints a far-future date; a value of 0 or text that is not a number still means the current moment. Tests check this.
+- With **Use legacy CBS parser** on, `{{date::format::N}}` and `{{time::format::N}}` read N as unix seconds, the unit of `{{unixtime}}`. The default engine reads N as milliseconds, as upstream does, so a value in seconds prints a 1970 date (since 0.1.4). A value of 0 or text that is not a number means the current moment.
 
 ### Lua, triggers, and lorebook
 
@@ -350,7 +353,7 @@ A review of upstream issues and unmerged pull requests with the numbers #1 to #7
 - In group chats, `{{char}}` showed the name of the room ([upstream #190](https://github.com/kwaroran/Risuai/issues/190), reported fixed. The authors assumed that callers pass the character that speaks).
 - Kobold requests left out `max_length` ([upstream #175](https://github.com/kwaroran/Risuai/issues/175), reported fixed).
 
-Two reports did not hold in this fork. The first said that the app sends backup data to the upstream hub for a validity check ([#698](https://github.com/kwaroran/Risuai/issues/698)). The backup code makes no network calls. The second said that the app sends one API key to the proxy of another model ([#185](https://github.com/kwaroran/Risuai/issues/185)). The app keeps keys for each provider. For the proxy of the web build, see "Where your API key goes on a web build" above.
+Two reports did not hold in this fork. The first said that the app sends backup data to the upstream hub for a validity check ([#698](https://github.com/kwaroran/Risuai/issues/698)). The backup code makes no network calls. The second said that the app sends one API key to the proxy of another model ([#185](https://github.com/kwaroran/Risuai/issues/185)). The app keeps keys for each provider. For where the app sends your keys, see "Where your API key goes" above.
 
 ### Android and desktop
 
@@ -367,9 +370,9 @@ Two reports did not hold in this fork. The first said that the app sends backup 
 - Some browsers lack the compression streams (Safari older than 16.4 was reported). On those browsers, the check for them in the saving code threw an error before the fallback could load. The checks now use a type test, so those browsers take the fallback ([upstream #662](https://github.com/kwaroran/Risuai/issues/662)). Tests that remove the browser features check this. Nobody tried it on an old iPhone.
 - The authors moved many hard-coded alerts into language files. Much of the interface is still English-only in other locales.
 
-## Planned, not shipped
+## Previews
 
-No fix that the reviews of upstream issues planned is still waiting. These are also planned but not shipped: the new design of the interface (only a hidden color preset exists), a new engine for long-term memory (research only), and a backup format from fork to fork.
+No fix that the reviews of upstream issues planned is still waiting. Parts of the new interface are in the app as previews that are off by default: **New chat screen (preview)**, **New Settings screen (preview)** and **Studio (preview)**. A new long-term memory engine, **ChroMemory**, is a choice under **Settings > Other Bots > Long Term Memory**. The fork also has its own backup format, `.rtb`. See [[Encrypted Backups rtb]].
 
 ## Appendix: area to ticket IDs
 

@@ -103,7 +103,7 @@ Every recovery or classification decision names the durable marker it reads. A d
 |---|---|---|---|---|---|---|
 | M1 | `base.snapId`, `base.lineage` | 4.10; 5.3 step 7; 5.1.2 steps 7 and 10; 4.12 adoption | the root this PC last agreed with | case classification C1-C6 (5.1) | root ids and lineage ids only | replaced at each base advance |
 | M2 | `base.state` | the same writes, value per 0.4 | "this PC's state when it last agreed with the folder" | L = `localState != base.state` | this PC's own recorded value only (0.4) | replaced at each base advance |
-| M3 | `table`, `tableCheck` | 4.10 (from `pending.tableDelta`), 5.3 step 7 | local unit key to oid cache | hashing shortcut; restore signal (no current unit key in table); item 15 (missing or damaged table) | Ref length and CRC (shortcut only) | replaced at base advance; missing or damaged: hash everything and ask item 15 |
+| M3 | `table`, `tableCheck` | 4.10 (from `pending.tableDelta`), 5.3 step 7 | local unit key to oid cache | hashing shortcut; restore signal (no current unit key in table; since S5 only the fallback for a record without `mark`, M18); item 15 (missing or damaged table) | Ref length and CRC (shortcut only) | replaced at base advance; missing or damaged: hash everything and ask item 15 |
 | M4 | `pending.kind='push'`, `snapId`, `packs`, `startedAt` | 4.7, before the first pack | an in-flight push of root `snapId` | 4.12 recovery (root present: re-verify and adopt; absent: keep the packs for dedupe) | root presence by name | cleared at base advance or when dropped |
 | M5 | `pending.tableDelta`, `pending.baseState` | 4.8, one durable write before the root is written. **A root-only publish (S, and any publish entering at 4.8) writes `tableDelta` only and keeps the `baseState` already recorded (C2)** | the table update and the `base.state` value this push will adopt | 4.10 and 4.12 adoption | none (applied verbatim) | with M4 |
 | M6 | `pending.verifyFailed` | 4.9 | this root failed verify | 4.12: never adopt; the next push supersedes it | none | until the superseding push's base advance |
@@ -118,6 +118,8 @@ Every recovery or classification decision names the durable marker it reads. A d
 | M15 | `gc` candidates `{packId, sizes, firstSeen, sightings, lastRunSeq}`, `runSeq` | section 6 | dead-pack ageing | the sweep | sizes, sightings, T | dropped when the pack is swept or live again |
 | M16 | content oids (dedupe in R, the equal class in a pull, own-tip closure) | per run | content identity | dedupe, skip-equal, repair | content against content | n/a (a digest of content, not history) |
 | M17 | `pending.replacing[i].failed` (count of recovery runs whose write of this item failed) | written when a recovery write of the item fails | repeats of the same replacing-write stop | the G-s offer (mixed-state Keep mine / Cancel after the second failed recovery of the same item) | none | cleared at 5.3 step 7 with the rest of `pending` |
+| M18 | `mark` and `pending.mark` (S5): the store2 `replaced` stamp of the commit key | the top level at the landing of a pull and, copied from `pending.mark`, at the adoption of a push; `pending.mark` at `push_begin` | the last time this PC's whole data was replaced, as this record knew it | the item 11 question; whether a recorded choice may still resume (5.1.1); whether a restore was made over an unfinished pull (5.3 step 9) | the store's current stamp | replaced at the next landing or adoption. A record without it: M3's restore signal |
+| M19 | `heldSides[ref] {target, at}` (S5, MC-16030) | when an answer or a finish leaves behind a side store whose write began; `at` is its value then, `unreadable` or null | a store that may be half written stands for the whole copy `target` | what a push publishes for it; the store question when its value is no longer `at` (MC-16039 item 1) | the store's current oid against `at` and `target` | removed when the store is whole again, by a write-back or by the user's answer |
 
 ### 0.2 P2: every stop has a way out (generator G2)
 
@@ -133,7 +135,7 @@ No fail-closed condition may be both permanent and without an in-app clear. Cond
 | G-d | Damaged or still-arriving root | **retention and GC** (not pull or push) | a root that fails authentication | yes for damaged | still arriving clears itself when the root arrives; after T and 2 sightings it is offered in the confirmed cleanup (user) |
 | G-e | Damaged or still-arriving `.rti` | **GC** | an index that fails authentication | yes | the same still-arriving rule as G-d (M14), then the confirmed cleanup |
 | G-f | Incomplete closure of a **kept** root | **GC only** (I4b), not retention | a kept root's tree object missing or damaged | yes if the writer is gone | the writer's next Sync (4.13); Check and repair on the writer; retention moves it out of the keep set (lineage beyond 3, or superseded by a verified root); any PC's item 18 Keep mine or item 9 Mine over that tip supersedes it, and retention then deletes it (6) |
-| G-g | This run's verify failed | deletes in this run | `pending.verifyFailed` | no | the next push supersedes it (4.12) |
+| G-g | This run's verify failed | deletes in this run | `pending.verifyFailed` | no, except G-t | the next push supersedes it (4.12) |
 | G-h | `omitted` in the new root | **nothing** (item 19) | - | - | the card names the items (0.5) |
 | G-i | Pull stop: missing or damaged object (5.2.3) | the pull | an oid with no complete location not in `bad`, or every location fails | yes if the writer is gone | wait (still syncing); Sync on the writer; Check and repair on the writer; **item 18 "Keep this PC's data and publish it"** at the stop (any PC) |
 | G-j | Pull stop: save or change while syncing (5.3 step 4) | the pull | `seq` moved, or a replacing item or side changed | no | Sync again (additive keys make it fast) |
@@ -146,6 +148,7 @@ No fail-closed condition may be both permanent and without an in-app clear. Cond
 | G-q | A lone `.rti` with an oid in R | the sweep of that pair only | live but broken | yes if the writer is gone | named for repair; Check and repair on the writer; it falls out of R when retention drops its roots (G-f path) |
 | G-r | Pick refused | the pick | folder inside app data | no | pick elsewhere |
 | G-s | **A replacing write fails permanently after landing (C3)** | Sync (recovery) | the same replacing item's write fails in every recovery run (examples: a local side store that cannot open; `restoreSection` refusing a body) | yes, on a damaged local store | outside sync: the card names the store. After a second failed recovery of the same item the card offers the mixed-state ask's "Keep this PC's data as it is and publish it" / Cancel (the reviewer's wording, adopted). No data is lost meanwhile |
+| G-t | The index (`.rti`) of a pack that this PC's own unfinished push published is damaged (S5) | the verify of every later push that takes the pack over; with a recorded Keep mine or Publish the run ends there, before any pull or question. Not the push of S | real damage to that file | yes, until S6 (#2908) | S6's confirmed clean-up removes the damaged index (G-e); the lone pack then offers nothing to verify and the next Sync publishes. Without a recorded choice, a pull that lands ends it too. Otherwise, before S6: Forget the folder. No data is lost |
 
 ### 0.3 R3-1: no hole for an item with a published value
 
@@ -172,7 +175,7 @@ Further rules:
 - **After a pull** (5.3 step 7; join Replace; 5.1.2 step 7, kept through step 10): `pending.baseStateAfter` = the digest of the **predicted post-pull state**: the target's entry for every item the target carries, plus, for each ref in the target's `omitted` list **and for each synced side id that is in neither the target's `side` map nor its `omitted` list (C6)**, this PC's oid for it as read under the hold at step 4 (absent if this PC lacks it). It is recorded in the same durable write as `committing`.
   - Effects: a puller's untouched copy of a left-out item makes no spurious L; a later edit to that item does make L; a unit edit made after the landing, in a recovery run, is not absorbed into `base.state`, so it is pushed.
   - This refines the advisor's "the local digest computed when the pull completes": a recovery completion runs in a later page, where post-landing edits would be absorbed and never pushed. In the landing page the two values are equal (the hold blocks saves).
-- **I13 restated:** after a completed pull, every item the target carries holds the target's value locally (except the `sideStarted` side re-applied at recovery, and items the user kept through the mixed-state ask), and `base.state == pending.baseStateAfter`.
+- **I13 restated:** after a completed pull, every item the target carries holds the target's value locally (except the `sideStarted` side re-applied at recovery, items the user kept through the mixed-state ask, and a held store, M19), and `base.state == pending.baseStateAfter`.
 - **Known limitation, degraded tree.** When an owner of a tree cannot be assembled, the referenced set falls back to `all` for that kind (`referencedSet.ts:184-196,217-221`). The digest then counts every local key of the kind, so keys left by a stopped pull count as local (the interrupted pull is classified, not resumed: the safe direction) and a pull's prediction may differ from the live state (a spurious L is possible). The card names the degraded owner. Nothing is overwritten silently.
 
 ### 0.5 Item 19: naming left-out data
@@ -334,12 +337,18 @@ T is the set of tips; L means the local state changed since base.
 
 | # | Situation | Action |
 |---|---|---|
-| C1 | No roots, folder ours | First push (init) |
+| C1 | No roots, folder ours | First push (init). A restore or a missing record is asked about first, when the record can tell (item 11, item 15) |
 | C2 | T = {base} | L: push (item 15 ask first when the table was missing or damaged; item 11 ask when the restore signal fired); else nothing to do |
 | C3 | T = {t}, base in t.lineage | not L: fast-forward pull; L: Theirs / Mine / Cancel (item 9) |
-| C4 | T = {t}, t in base.lineage (rollback; base root absent) | **Never pull.** Item 16 ask. Publish (a push with `parent = base`; t is named by its lineage, so one tip) / Cancel |
+| C4 | T = {t}, t in base.lineage or in `base.supersedes` (rollback; base root absent) | **Never pull.** Item 16 ask. Publish (a push with `parent = base`; t is named by its lineage, so one tip) / Cancel |
 | C5 | T = {t}, no lineage link (base pruned, beyond cap 256, base null, or base in t.supersedes) | Heading: when base is in t.supersedes, "<device> chose its data over this PC's last sync"; otherwise "sync history did not connect". Not L: **pull with that notice** (nothing unpublished can be lost). L and base null: join (section 7). L and base known: Theirs / Mine / Cancel under that heading |
 | C6 | \|T\| >= 2 | Whole-state choice listing each tip's device and time: Use <device>'s (one per tip, item 17) / Keep this PC's / Cancel (default) |
+
+**Added by S5 (#2585):**
+- **This PC's own last sync cannot be read** (its root is damaged or still arriving, or every sync file is gone or unreadable) is, when no other sync is newer or separate, a question of its own, not a rollback and not a first sync: Publish this PC's data again / Cancel (default) (MC-16033). Beside a newer or separate sync the ordinary rows apply, and their question says that the own sync cannot be read (`PLAN-S5.md`, Table T).
+- **Two or more tips, all older than this PC's last sync, which has left the folder:** each is offered as "Use <device>'s", labelled as older, next to Keep this PC's data and Cancel (default) (MC-16035). C4 stays for a single older tip.
+- **A join with two or more tips** offers "Use <device>'s" for each (MC-16035).
+- **A sync that would replace more items than the record can hold** stops before anything is written, gives the number of files, and offers Keep this PC's data and publish it / Cancel (MC-16039 item 4).
 
 - **Mine** publishes with `parent = base` and `supersedes` by rule (b') over every other tip.
 - **Theirs (t)** on C3 or C5 pulls t and publishes nothing (one tip). **Theirs (t)** on C6 pulls t, then publishes a **superseding root** S: `parent = t`, tree = t's tree, so only the root file is new; `supersedes` by rule (b') from the other tips. Order: 5.1.2.
@@ -348,11 +357,19 @@ T is the set of tips; L means the local state changed since base.
 
 #### 5.1.1 Recorded choices
 
+**Amended by S5 (#2585; `PLAN-S5.md`, `Agents/mc/sync5.md`), which wins over the text below where they differ:**
+- A choice resumes without a question over ordinary edits. After a restore, or when this PC's sync record is missing, it asks again before it publishes (MC-16032).
+- A pull that breaks before its commit (missing or damaged objects) is dropped, its choice with it, **before** its question is asked. The question lists every current sync again, and Cancel leaves the record as the question found it (MC-16034; amends 5.2.3 item 18 and both order tables).
+- An answer acts once, and only while the question it answers would be asked again with the same facts. Whatever an answer supersedes was named by that question.
+- Publish or Keep mine, when it is answered on a PC with no base and no characters, asks a second time, with the characters and chats each sync holds (MC-16036). A hidden system character (the Playground's) does not count. A recorded choice that resumes does not ask again.
+
 - Every choice (Theirs, Mine, join Replace or Publish, the item 11/15/16 Publish, item 18 Keep mine) is written into `pending` before its first effect: `choice:{kind, kept: snapId or null, snapId: S or null, supersedes: X, tipsAtChoice}`. `kept` is t for Theirs and base for Mine; `X` is the rule (b') set the new root will add.
 - **Valid** while (i) every current tip is in `X U {kept}` or in `Named` of the pending root's own lineage, i.e. no tip outside the choice appeared, and (ii) `kept`, when not null, is still ok.
 - A valid recorded choice is resumed after a crash with no dialog and a card line "finished the interrupted sync". An invalid one is dropped and the case is classified again (a real new divergence asks; I19).
 
 #### 5.1.2 Theirs on two or more tips: order and crash rule
+
+**Amended by S5 (#2585).** Between step 7 and step 8, t is repaired in the folder from what this PC holds. When neither the folder nor this PC can complete t, the choice is dropped and the case is classified again. Any other failure of the repair or of S ends the run with S still pending, and the next Sync goes on from step 7. The run that landed the pull publishes S without looking for a tip outside the choice; a later run checks the choice first.
 
 | Step | Effect | Stop outcome in the run | Crash after this step: next run |
 |---|---|---|---|
@@ -412,7 +429,10 @@ The folder never shows the losers superseded before this PC holds t's state, and
    - A failed item is named; base is not advanced; the hold stays closed (landed). A failure repeating in every recovery is G-s.
 7. **Base.** Base = target with **`state = pending.baseStateAfter`**, the target's lineage, the table gets the new keys, `pending` cleared (or, for Theirs on C6, 5.1.2 step 7), stage deleted. Then finish/reload as restore, without its side step.
 8. The hold that landed stays closed for the life of the page (`rtbRestoreHold.ts:23-24`).
-9. **Interrupted pull**, at the next run's recovery (markers only, P1):
+9. **Interrupted pull**, at the next run's recovery (markers only, P1). **Amended by S5 (#2585), which wins where the bullets differ:**
+   - A restore made over the unfinished pull (M18) is named and asked about, never overwritten: finish that sync, keep the restored data and publish it, or Cancel (MC-16031). Finishing completes that sync only; its question names every other current sync. When the sync has left the folder and its chats are not here, each newest sync is offered instead (MC-16039 item 2).
+   - "Use <device>'s" on the mixed-state ask never runs the pull again. It writes the named and the unwritten items from the local stage, whether or not the sync is still in the folder, and keeps later chat edits (MC-16037, MC-16039 item 3).
+   - "Keep this PC's data" over a pull that committed first checks that the commit is safely on disk; if this PC's disk refuses, nothing is published (MC-16037). A side store left half written is published as the whole copy it stands for (M19, MC-16030).
    - **`!committing` (and so not landed): certainly not landed.** Only additive keys and the stage can exist. The manifest is not consulted.
      - If local state == `pre.state` (recorded at decision) and the target or recorded choice is still valid: resume silently.
      - Otherwise drop pending and stage and classify normally. The card adds "the last sync was interrupted before it changed anything". **A closed join followed by chatting therefore reaches C5 with L and base null, which is the join dialog (Replace / Publish / Cancel) with that note, never the C3 dialog and never the "data was replaced" copy (C4).** A closed fast-forward pull with edits gives C3 (Theirs / Mine / Cancel) with the note.
@@ -677,7 +697,9 @@ Class: every row is **guard (new)** unless marked, because no shipped code exist
 | DIAG-3 | Check and repair wall time over a synthetic 39 GB folder; verify time at the 256 MiB threshold | diagnostic |
 | G-s (obligation) | a replacing write that fails every recovery: the card names the store; the second failed recovery of the same item (G1 row M17) offers the mixed-state Keep mine / Cancel; if that Keep mine needs a build it runs in a restart page (landed-page rule, 5.1.2). The S4b plan assigns the row and its mutant | S4b plan |
 
-**PC sandbox rows** (synthetic data only; two Tauri profiles on one PC sharing a local folder; a real-client row needs the maintainer's approval of the account): D1 init, kill mid-push, resume; D2 join/replace while saving; D3 append, push, pull; D4 divergence plus Theirs on two tips, killed between the pull and the publish; D5 wrong password; D6 retention and GC with a test knob shortening T; D7 path text search; D8 side-only change; D9 out-of-order arrival; D10 rollback; D11 pull while typing; D12 a USB exFAT stick; D13 the optional real client; D14 a flipped byte in a pack, then Check and repair; **D15** item 18 Keep mine over a root whose pack was deleted by hand, then retention.
+**PC sandbox rows** (synthetic data only; two Tauri profiles on one PC sharing a local folder; a real-client row needs the maintainer's approval of the account): D1 init, kill mid-push, resume; D2 join/replace while saving; D3 append, push, pull; D4 divergence plus Theirs on two tips, killed between the pull and the publish, then one Sync: one tip, no dialog; **D4b** as D4, killed right after S's root file appears; D5 wrong password; D6 retention and GC with a test knob shortening T; D7 path text search; D8 side-only change; D9 out-of-order arrival; D10 rollback, to one older sync and then to two; D11 pull while typing; D12 a USB exFAT stick; D13 the optional real client; D14 a flipped byte in a pack, then Check and repair; **D15** item 18 Keep mine over a root whose pack was deleted by hand, then retention (the choice half belongs to S5, retention to S6); **D16** pull killed after its commit, `.rtb` restore, Sync: the ask names the restore, run both answers; **D17** pull killed while a side store is written, with that store made unwritable: Keep mine, then Sync on the second profile, then write to that store from its plugin and Sync: the store question, run both answers; **D18** bound PC, nothing pending: restore an older `.bin` of the same library, Sync: the restore is named, run Publish and Cancel, and the same with an in-app restore point.
+
+**Owed from S5 (#2585), not run:** D4, D4b, D10, D15 (the choice half), D16, D17, D18.
 
 **Not covered by automated tests:** Windows `MoveFileExW` (win-local at Gate 2), macOS `renameatx_np` (no target), real sync-client behaviour (D13 only).
 

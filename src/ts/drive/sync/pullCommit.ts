@@ -22,7 +22,7 @@ import { leafFrameStop } from './pullTree'
 import { pullWriteSet } from './pullWriteSet'
 import type { OmittedItem } from './snapshotRoot'
 import { SyncNativeError, type PullReplacing, type SyncSessionNative } from './syncNative'
-import { localOidOf, type LocalRun } from './syncPush'
+import { localOidOf, markOfKey, type LocalRun } from './syncPush'
 import type { SyncSession } from './syncSession'
 import { buildSide, isSyncedSide, SYNCED_SIDE_IDS, unreadableSideOid } from './syncSides'
 import { decodeSyncTable, encodeSyncTable, type SyncTable } from './syncTable'
@@ -468,6 +468,8 @@ export interface CommitRunInput {
     readonly deps: CommitCapableDeps
     readonly prepared: PullPrepared
     readonly busy: BusyHandle
+    /** Runs after the base advance and before the finish; see `LandedContext.afterAdvance`. */
+    readonly afterAdvance?: (table: Uint8Array) => Promise<void>
 }
 
 function stopped(code: PullStopCode, message: string, extra: Partial<PullStop> = {}): PullResult {
@@ -583,7 +585,10 @@ export async function pullCommitRun(input: CommitRunInput): Promise<PullResult> 
             if (!await hold.guard.check()) {
                 return stopped('guard-declined', 'The person declined to go on with unsaved edits.')
             }
-            await native.pullCommitting(token, { baseState: plan.baseStateAfter, lineage: prepared.root.lineage, omittedList: prepared.root.omitted.list })
+            await native.pullCommitting(token, {
+                baseState: plan.baseStateAfter, lineage: prepared.root.lineage, omittedList: prepared.root.omitted.list,
+                ...(prepared.root.supersedes.length === 0 ? {} : { supersedes: prepared.root.supersedes }),
+            })
             committing = true
         } finally {
             if (!committing) {
@@ -618,7 +623,8 @@ export async function pullCommitRun(input: CommitRunInput): Promise<PullResult> 
         // b6: the commit key is known flushed.
         markLandedPage()
         try {
-            await native.pullLanded(token)
+            // The mark of this commit's own key, so that the pull's commit is not taken for a restore later.
+            await native.pullLanded(token, outcome?.status === 'committed' ? markOfKey(outcome.value).mark : undefined)
         } catch (error) {
             if (error instanceof SyncNativeError) {
                 return stopped('unconfirmed', 'The commit landed and its record could not be written.')
@@ -632,6 +638,7 @@ export async function pullCommitRun(input: CommitRunInput): Promise<PullResult> 
                     ? [{ ref: item.ref, kind: item.kind, preOid: item.preOid, targetOid: item.targetOid }]
                     : []),
             plainLenOf: oid => prepared.plainLens.get(oid) ?? null,
+            afterAdvance: input.afterAdvance,
             done: { kind: 'pulled', omittedUnits: plan.omittedUnits },
         })
     } catch (error) {
@@ -656,6 +663,11 @@ export interface LandedContext<D extends PullDone | PullDoneUnlisted = PullDone>
     readonly plainLenOf: (oid: string) => number | null
     /** Recovery counts each failed item in the record (N20); a first run does not. */
     readonly countFailures: boolean
+    /**
+     * Runs after the base advance, with the table bytes written by it, and before the finish. Whatever it does, the finish
+     * runs; what it throws is thrown after the finish.
+     */
+    readonly afterAdvance?: (table: Uint8Array) => Promise<void>
     readonly done: D
 }
 
@@ -880,9 +892,14 @@ export async function landedPhase<D extends PullDone | PullDoneUnlisted>(ctx: La
         table = decoded.status === 'ok' ? decoded.table : null
     }
     const portable = await buildPortable({ backend: deps.backend, kId: session.kId, table })
-    await native.pullAdvance(token, encodeSyncTable(portable.table))
+    const bytes = encodeSyncTable(portable.table)
+    await native.pullAdvance(token, bytes)
 
     // b9
-    await deps.finishLanded(ctx.hold)
+    try {
+        await ctx.afterAdvance?.(bytes)
+    } finally {
+        await deps.finishLanded(ctx.hold)
+    }
     return ctx.done
 }

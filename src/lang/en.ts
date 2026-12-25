@@ -955,7 +955,7 @@ export const languageEnglish = {
             `Cold storage data for ${characterNames || "unknown characters"} could not be restored.${unresolvedCount > 0 ? ` ${unresolvedCount} ${unresolvedCount === 1 ? "item" : "items"} could not be linked to a character.` : ""}\n\nIf you continue, ${unavailableCount} cold storage ${unavailableCount === 1 ? "item" : "items"} will remain unavailable, and the affected character or chat data may be permanently lost.\n\nContinue with the incomplete restore anyway?`,
         coldStorageChatStillLoading: "This chat hasn't loaded from cold storage yet (it is still loading, or it could not be loaded — see the notice in the chat). Sending is disabled until it loads.",
         coldStorageChatLoadFailed: (coldDataKey: string) =>
-            `This chat's stored data could not be loaded (key: ${coldDataKey}). It may be a temporary problem — try switching chats or restarting. If it keeps failing, the data may be lost and you can delete this chat. Until then, don't run "Clean Unused Archived Data and Assets".`,
+            `This chat's stored data could not be loaded (key: ${coldDataKey}). It may be a temporary problem — try switching chats or restarting. If it keeps failing, the data may be lost and you can delete this chat.`,
         coldStorageChatDataMissing: (coldDataKey: string) =>
             `This chat's stored data could not be found (key: ${coldDataKey}). If you have a backup from another device, restore it first. Otherwise the data is lost, and you can delete this chat.`,
         coldStorageLegacyChatRetryNotice: "This chat's earlier messages failed to load before an update. You can try loading them again.",
@@ -2105,7 +2105,6 @@ export const languageEnglish = {
     playground: {
         playground: "Playground",
         notSupported: "Not supported",
-        embeddingSharedSettingsNote: "The Key/Password and Request model fields are your memory settings. Editing them here changes chat memory too.",
         inlayDeleteSelected: "Delete selected",
         inlayDeselectAll: "Deselect all",
         inlayEmpty: "No saved inlay assets",
@@ -2479,6 +2478,12 @@ export const languageEnglish = {
         starterFailed: "Couldn't download the starter template.",
         slowWarning: "The plugin \"{name}\" is slow or not responding, and the app may lag. You can switch it off under Plugins.",
         slowNotice: "Warn when a plugin is slow",
+        slowStop: "Stop for this session",
+        slowStopped: "Stopped \"{name}\" until the app restarts.",
+        slowStopFailed: "Couldn't stop the plugin.",
+        stoppedRow: "Stopped until the app restarts",
+        stoppedReply: "The plugin that provides this model was stopped.",
+        reloadEndedSend: "Couldn't finish sending because plugins reloaded. Try again.",
         bootLoadAskOne: "The app closed while the plugin \"{name}\" was loading. Turn it off?",
         bootLoadAskMany: "The app closed while these plugins were loading: {names}. Turn them off?",
         bootLoadTurnOff: "Turn off",

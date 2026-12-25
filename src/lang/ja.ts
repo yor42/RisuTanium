@@ -951,7 +951,7 @@ export const languageJapanese = {
             `${characterNames || "不明なキャラクター"} のコールドストレージデータを復元できませんでした。${unresolvedCount > 0 ? ` ${unresolvedCount} 件の項目をキャラクターに関連付けられませんでした。` : ""}\n\n続行すると、${unavailableCount} 件のコールドストレージ項目が利用できないままとなり、影響を受けるキャラクターまたはチャットのデータが永久に失われる可能性があります。\n\nそれでも不完全な復元を続行しますか？`,
         coldStorageChatStillLoading: "このチャットはまだコールドストレージから読み込まれていません（現在読み込み中であるか、読み込めませんでした — チャット内の通知をご確認ください）。読み込みが完了するまで送信は無効化されます。",
         coldStorageChatLoadFailed: (coldDataKey: string) =>
-            `このチャットの保存データを読み込めませんでした (key: ${coldDataKey})。一時的な問題の可能性があります — チャットを切り替えるか再起動してみてください。失敗が続く場合はデータが失われている可能性があるため、このチャットを削除できます。それまでは「未使用のアーカイブデータとアセットをクリーンアップ」を実行しないでください。`,
+            `このチャットの保存データを読み込めませんでした (key: ${coldDataKey})。一時的な問題の可能性があります — チャットを切り替えるか再起動してみてください。失敗が続く場合はデータが失われている可能性があるため、このチャットを削除できます。`,
         coldStorageChatDataMissing: (coldDataKey: string) =>
             `このチャットの保存データが見つかりませんでした (key: ${coldDataKey})。他の端末からのバックアップがある場合は、先にそれを復元してください。ない場合はデータが失われているため、このチャットを削除できます。`,
         coldStorageLegacyChatRetryNotice: "アップデート前にこのチャットの過去のメッセージの読み込みに失敗しました。もう一度読み込みを試すことができます。",
@@ -2088,7 +2088,6 @@ export const languageJapanese = {
     playground: {
         playground: "プレイグラウンド",
         notSupported: "サポートされていません",
-        embeddingSharedSettingsNote: "「キー/パスワード」と「リクエストモデル」の項目はメモリ設定です。ここで編集すると、チャットのメモリ設定も変更されます。",
         inlayDeleteSelected: "選択項目を削除",
         inlayDeselectAll: "すべて選択解除",
         inlayEmpty: "保存されたインレイアセットはありません",
@@ -2458,6 +2457,12 @@ export const languageJapanese = {
         starterFailed: "スターターテンプレートをダウンロードできませんでした。",
         slowWarning: "プラグイン「{name}」の動作が遅いか応答していないため、アプリが重くなる可能性があります。プラグイン画面でオフにできます。",
         slowNotice: "プラグインの動作が遅いときに警告する",
+        slowStop: "今回の起動中は停止",
+        slowStopped: "アプリを再起動するまで「{name}」を停止しました。",
+        slowStopFailed: "プラグインを停止できませんでした。",
+        stoppedRow: "アプリを再起動するまで停止中",
+        stoppedReply: "このモデルを提供するプラグインは停止されています。",
+        reloadEndedSend: "プラグインが再読み込みされたため、送信を完了できませんでした。もう一度お試しください。",
         bootLoadAskOne: "アプリがプラグイン「{name}」の読み込み中に終了しました。オフにしますか？",
         bootLoadAskMany: "次のプラグインの読み込み中にアプリが終了しました：{names}。オフにしますか？",
         bootLoadTurnOff: "オフにする",

@@ -7,7 +7,7 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const toast = vi.hoisted(() => vi.fn())
-vi.mock('src/ts/alert', () => ({ alertToast: toast }))
+vi.mock('src/ts/toast/toastHost.svelte', () => ({ postUndoToast: toast, dismissUndo: vi.fn() }))
 
 import {
     createHeartbeat, estimatePayloadBytes,
@@ -214,13 +214,13 @@ describe('estimatePayloadBytes', () => {
 describe('warning', () => {
     test('R-i: the toast names the plugin, once per cooldown, and never for recovery', () => {
         let t = 0
-        const notify = pluginHealthNotifier('Demo', () => t)
+        const notify = pluginHealthNotifier('Demo', async () => {}, () => t)
         notify({ state: 'ok', rttMs: 10 })
         expect(toast).not.toHaveBeenCalled()
         notify({ state: 'slow', rttMs: null })
         expect(toast).toHaveBeenCalledTimes(1)
-        expect(toast.mock.calls[0][0]).toContain('Demo')
-        expect(toast.mock.calls[0][0]).toBe(slowPluginWarning('Demo'))
+        expect(toast.mock.calls[0][0].text).toContain('Demo')
+        expect(toast.mock.calls[0][0].text).toBe(slowPluginWarning('Demo'))
         t += WARNING_COOLDOWN_MS - 1
         notify({ state: 'slow', rttMs: 5000 })
         expect(toast).toHaveBeenCalledTimes(1)

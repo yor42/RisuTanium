@@ -945,7 +945,7 @@ export const languageKorean = {
             `${characterNames || "알 수 없는 캐릭터"}의 콜드 스토리지 데이터를 복원하지 못했습니다.${unresolvedCount > 0 ? ` 캐릭터에 연결할 수 없는 항목이 ${unresolvedCount}개 있습니다.` : ""}\n\n계속하면 콜드 스토리지 항목 ${unavailableCount}개를 사용할 수 없으며, 해당 캐릭터 또는 채팅 데이터가 영구적으로 손실될 수 있습니다.\n\n그래도 불완전한 복원을 계속하시겠습니까?`,
         "coldStorageChatStillLoading": "이 채팅은 아직 콜드 스토리지에서 불러오지 못했습니다 (아직 불러오는 중이거나 불러오기에 실패했습니다 — 채팅 안의 안내를 확인하세요). 불러오기가 완료될 때까지 메시지를 보낼 수 없습니다.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `이 채팅의 저장된 데이터를 불러올 수 없습니다 (키: ${coldDataKey}). 일시적인 문제일 수 있습니다 — 채팅을 전환하거나 앱을 재시작해보세요. 계속 실패한다면 데이터가 손실되었을 수 있으며, 이 채팅을 삭제할 수 있습니다. 그 전까지는 "사용하지 않는 보관 데이터 및 에셋 정리"를 실행하지 마세요.`,
+            `이 채팅의 저장된 데이터를 불러올 수 없습니다 (키: ${coldDataKey}). 일시적인 문제일 수 있습니다 — 채팅을 전환하거나 앱을 재시작해보세요. 계속 실패한다면 데이터가 손실되었을 수 있으며, 이 채팅을 삭제할 수 있습니다.`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `이 채팅의 저장된 데이터를 찾을 수 없습니다 (키: ${coldDataKey}). 다른 기기에서 백업이 있다면 먼저 복원하세요. 그렇지 않다면 데이터가 손실된 것이며, 이 채팅을 삭제할 수 있습니다.`,
         "coldStorageLegacyChatRetryNotice": "이 채팅의 이전 메시지가 업데이트 전에 불러오기에 실패했습니다. 다시 불러오기를 시도할 수 있습니다.",
@@ -1955,7 +1955,6 @@ export const languageKorean = {
     "playground": {
         "playground": "플레이그라운드",
         "notSupported": "지원되지 않음",
-        "embeddingSharedSettingsNote": "키/패스워드와 요청 모델 항목은 장기기억 설정입니다. 여기서 수정하면 채팅의 장기기억 설정도 함께 바뀝니다.",
         "inlayDeleteConfirm": "\"{name}\"을(를) 삭제하시겠습니까?",
         "inlayDeleteMultipleConfirm": "선택한 {count}개의 에셋을 삭제하시겠습니까?",
         "inlayDeleteSelected": "선택 항목 삭제",
@@ -2324,6 +2323,12 @@ export const languageKorean = {
         "starterFailed": "스타터 템플릿을 내려받지 못했어요.",
         "slowWarning": "플러그인 \"{name}\"이(가) 느리거나 응답하지 않아 앱이 버벅일 수 있어요. 플러그인에서 끌 수 있어요.",
         "slowNotice": "플러그인이 느리면 경고 표시",
+        "slowStop": "이번 실행에서 중지",
+        "slowStopped": "앱을 다시 시작할 때까지 \"{name}\"을(를) 중지했어요.",
+        "slowStopFailed": "플러그인을 중지하지 못했어요.",
+        "stoppedRow": "앱을 다시 시작할 때까지 중지됨",
+        "stoppedReply": "이 모델을 제공하는 플러그인이 중지됐어요.",
+        "reloadEndedSend": "플러그인을 다시 불러와서 전송을 마치지 못했어요. 다시 시도하세요.",
         "bootLoadAskOne": "플러그인 \"{name}\"을(를) 불러오는 중에 앱이 종료됐어요. 끌까요?",
         "bootLoadAskMany": "다음 플러그인을 불러오는 중에 앱이 종료됐어요: {names}. 끌까요?",
         "bootLoadTurnOff": "끄기",

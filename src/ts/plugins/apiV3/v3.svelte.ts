@@ -66,7 +66,10 @@ import { getModuleLorebooks } from "src/ts/process/modules";
 import { markPluginPanelHidden, markPluginPanelShown } from "src/ts/process/memory/busyActions";
 import { clearSupaMemoryIfEmpty, clearSupaMemoryIfEmptyIn } from "src/ts/process/memory/supaResume";
 import { createInlayFromData } from "src/ts/process/files/inlays";
-import { pluginHealthNotifier } from "./pluginHealthNotice";
+import { dismissSlowPluginNotice, pluginHealthNotifier } from "./pluginHealthNotice";
+import { answerWhenStopped } from "./callbackStopAnswers";
+import { isPluginStopped, keepStoppedOnly, markPluginStopped } from "../pluginSessionStop";
+import { notePluginReload } from "../pluginReload";
 import {
     registerTTSPreprocessor,
     unregisterTTSPreprocessor,
@@ -112,6 +115,8 @@ type TrackedEventListener = {
     type: string
     listener: EventListenerOrEventListenerObject
     options: AddEventListenerOptions
+    /** The plugin's own callback behind `listener`, which tells which host registered it. */
+    callback: Function
 };
 const pluginEventListeners: TrackedEventListener[] = [];
 
@@ -379,6 +384,7 @@ class SafeElement {
                 type,
                 listener: modifiedListener as EventListenerOrEventListenerObject,
                 options: realOptions,
+                callback: listener,
             };
             this.#eventIdMap.set(id, tracked);
             pluginEventListeners.push(tracked);
@@ -400,6 +406,7 @@ class SafeElement {
                 type,
                 listener: modifiedListener as EventListenerOrEventListenerObject,
                 options: realOptions,
+                callback: listener,
             };
             this.#eventIdMap.set(id, tracked);
             pluginEventListeners.push(tracked);
@@ -1223,6 +1230,12 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
                     },
                 )
             }
+            // A request waiting on a stopped provider fails here without retrying this model.
+            answerWhenStopped(func, () => ({
+                success: false,
+                content: language.pluginsPage.stoppedReply,
+                noRetry: true,
+            }))
             const ownOptions = options ?? {}
             pluginV2.providers.set(name, wrapper)
             pluginV2.providerOptions.set(name, ownOptions)
@@ -1287,6 +1300,8 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             if(!conf || pluginUnloaded){
                 return;
             }
+            // A stopped replacer leaves the request as it received it.
+            answerWhenStopped(func, (args) => args[0]);
             oldApis.addRisuReplacer(name, func as any);
             addPluginUnloadCallback(unloadScope,() => oldApis.removeRisuReplacer(name, func as any));
         },
@@ -1986,6 +2001,11 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             // The client calls back into this plugin's iframe, so it is removed
             // when the instance unloads; a client another registration has
             // since replaced under the same identifier stays.
+            answerWhenStopped(getToolList, () => []);
+            answerWhenStopped(callTool, () => [{
+                type: 'text',
+                text: 'The plugin that provides this tool was stopped before it returned a result. The tool may or may not have run.',
+            }]);
             const registration = registerMCPModule(arg, getToolList, callTool);
             const client = registeredCustomPluginMCPs.get(arg.identifier);
             addPluginUnloadCallback(unloadScope,() => {
@@ -2318,6 +2338,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
 type V3PluginInstance = {
     name: string;
     host: SandboxHost;
+    script: string;
 }
 
 const v3PluginInstances: V3PluginInstance[] = [];
@@ -2325,11 +2346,41 @@ const v3PluginInstances: V3PluginInstance[] = [];
 /** Only the newest overlapping `loadV3Plugins` executes its batch; an older one returns after its unload. */
 let v3LoadGeneration = 0;
 
+/**
+ * Stops one running plugin until the app restarts. The mark is set before the first await, so a reload that starts
+ * meanwhile leaves the plugin out. Nothing saved changes. A plugin that is not running is left alone.
+ */
+export async function stopV3PluginForSession(name: string){
+    const instance = v3PluginInstances.find(p => p.name === name);
+    if(!instance){
+        return;
+    }
+    markPluginStopped(name, instance.script);
+    await unloadV3Plugin(name);
+    // Its DOM listeners call into the stopped page. Those of other plugins stay.
+    for(let i = pluginEventListeners.length - 1; i >= 0; i--){
+        const entry = pluginEventListeners[i];
+        if(instance.host.ownsCallback(entry.callback)){
+            entry.eventTarget.removeEventListener(entry.type, entry.listener, entry.options);
+            pluginEventListeners.splice(i, 1);
+        }
+    }
+}
+
 export async function loadV3Plugins(plugins:RisuPlugin[]){
     const generation = ++v3LoadGeneration;
+    // Before any unload, so a hook answered by the unload already sees the reload.
+    if(v3PluginInstances.length > 0){
+        notePluginReload();
+    }
+    keepStoppedOnly(plugins);
     // iterate over a copy: unloadV3Plugin removes the instance from v3PluginInstances
     await Promise.all([...v3PluginInstances].map(async (instance) => {
+        // Before the unload, so its stop action cannot be pressed for an instance that is going away; after it,
+        // because the heartbeat runs until termination and may warn again meanwhile.
+        dismissSlowPluginNotice(instance.name);
         await unloadV3Plugin(instance.name);
+        dismissSlowPluginNotice(instance.name);
     }));
 
     for(const entry of pluginEventListeners){
@@ -2341,12 +2392,13 @@ export async function loadV3Plugins(plugins:RisuPlugin[]){
         return;
     }
     // The batch is on disk before any of its iframes exists, so a crash while they load is remembered.
-    await recordPluginsStarting(plugins.map(plugin => plugin.name));
+    const startable = plugins.filter(plugin => !isPluginStopped(plugin));
+    await recordPluginsStarting(startable.map(plugin => plugin.name));
     if(generation !== v3LoadGeneration){
         return;
     }
 
-    const loadPromises = plugins.map(plugin => executePluginV3(plugin));
+    const loadPromises = startable.map(plugin => executePluginV3(plugin));
     await Promise.all(loadPromises);
 }
 
@@ -2362,10 +2414,11 @@ export async function executePluginV3(plugin:RisuPlugin){
     iframe.style.display = "none";
     document.body.appendChild(iframe);
     watchPluginFrame(plugin.name, iframe);
-    const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin), pluginCallGate(plugin.name), pluginHealthNotifier(plugin.name), () => DBState.db.pluginSlowNotice === true);
+    const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin), pluginCallGate(plugin.name), pluginHealthNotifier(plugin.name, () => stopV3PluginForSession(plugin.name)), () => DBState.db.pluginSlowNotice === true);
     v3PluginInstances.push({
         name: plugin.name,
-        host
+        host,
+        script: plugin.script
     });
     host.run(iframe, plugin.script);
     console.log(`[RisuTanium Plugin: ${plugin.name}] Loaded API V3 plugin.`);

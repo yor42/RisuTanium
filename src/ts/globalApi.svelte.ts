@@ -45,7 +45,7 @@ import { noteInvoked, noteUnowned, requestReconcile } from "./nativeReply/pageSt
 import { createReplyStore } from "./nativeReply/store";
 import type { SkippedItem, SkippedItemScope } from "./storage/store2/codec";
 import { activeStreamOwners } from "./process/activeStreams";
-import { interceptorsSuppressed } from "./process/request/interceptorSuppression";
+import { assertSendNotEnded } from "./plugins/pluginReload";
 import { runBodyInterceptors } from "./process/request/bodyInterceptors";
 import { takeResidentLoaded } from "./storage/store2/residentLoads";
 import { saveFailureStore } from "./storage/store2/saveFailure";
@@ -1855,7 +1855,8 @@ export async function globalFetch(url: string, arg: GlobalFetchArgs = {}, intern
             return { ok: false, headers: {}, status: 400, data: 'You are trying local request on web version. This is not allowed due to browser security policy. Use the desktop version instead, or use a tunneling service like ngrok and set the CORS to allow all.' };
         }
 
-        if(arg.interceptor && !interceptorsSuppressed(arg.abortSignal)){
+        // Also for a signal whose interceptors are suppressed: the run refuses a send a plugin reload ended.
+        if(arg.interceptor){
             const intercepted = await runBodyInterceptors(arg.body, arg.interceptor, arg.abortSignal)
             if (!intercepted.settled) {
                 return { ok: false, data: 'aborted', headers: {}, status: 400 };
@@ -3174,7 +3175,6 @@ export async function fetchNative(url: string, arg: {
 }, internal?: NativeInternal): Promise<Response> {
 
     assertNoSecretRef(arg.headers, url)
-    const useInterceptor = !!arg.interceptor && !interceptorsSuppressed(arg.signal)
     if (arg.body === undefined && (arg.method === 'POST' || arg.method === 'PUT')) {
         throw new Error('Body is required for POST and PUT requests')
     }
@@ -3199,7 +3199,7 @@ export async function fetchNative(url: string, arg: {
     }
     else if (typeof arg.body === 'string') {
         let body: string = arg.body
-        if(useInterceptor) {
+        if(arg.interceptor) {
             const intercepted = await runBodyInterceptors(body, arg.interceptor, arg.signal)
             if (!intercepted.settled) {
                 throw new Error('aborted')
@@ -3209,9 +3209,12 @@ export async function fetchNative(url: string, arg: {
         realBody = new TextEncoder().encode(body)
     }
     else if (arg.body instanceof Uint8Array) {
+        // No interceptor sees a binary body, and a send a plugin reload ended must not go out with one either.
+        if(arg.interceptor) assertSendNotEnded(arg.signal)
         realBody = arg.body
     }
     else if (arg.body instanceof ArrayBuffer) {
+        if(arg.interceptor) assertSendNotEnded(arg.signal)
         realBody = new Uint8Array(arg.body)
     }
     else {

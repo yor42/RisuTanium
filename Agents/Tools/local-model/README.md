@@ -40,7 +40,7 @@ First real run, 2026-12-05 (this PC, i9-13900KF, 64 GiB, RTX 3090, model residen
 The device guard allows `adb reverse` only as `tcp:<own port> tcp:<own port>`, so `reverse tcp:9931 tcp:9931` is refused (9931 is not one of the session's own ports). Use the relay on an own port from the phone lease range (the lease grants it; phone 1 `6270-6309`, phone 2 `6310-6329`):
 
 1. On the PC, with the lease held: `node Agents/Tools/local-model/relay.mjs --listen <own port>` (run it in the background, record its PID, kill only that PID at the end).
-2. Through the guard only: `node C:\Projects\RisuAI\Agents\Tools\device-guard\adbg.mjs --serial <S> --log <run>\adb-commands.log --own-ports <P> --own-package io.github.yor42.risutanium -- reverse tcp:<P> tcp:<P>`, and `reverse --remove tcp:<P>` at the end.
+2. Through the guard only: `node <repository root>\Agents\Tools\device-guard\adbg.mjs --serial <S> --log <run>\adb-commands.log --own-ports <P> --own-package io.github.yor42.risutanium -- reverse tcp:<P> tcp:<P>`, and `reverse --remove tcp:<P>` at the end.
 3. Put `http://127.0.0.1:<P>/v1` as the provider endpoint in the app (synthetic profile, no key). Turn Wi-Fi off first when the row must prove the model is reached over USB only.
 4. Unverified: whether the Android WebView accepts a cleartext `http://127.0.0.1` provider URL, and what the app's own request path does with a loopback host. If a row needs them, the device-runner records it as MEASURED or UNKNOWN; do not widen any app allow-list from a row.
 

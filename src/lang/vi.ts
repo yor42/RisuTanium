@@ -945,7 +945,7 @@ export const languageVietnamese = {
             `Không thể khôi phục dữ liệu bộ nhớ lạnh của ${characterNames || "nhân vật không xác định"}.${unresolvedCount > 0 ? ` Có ${unresolvedCount} mục không thể liên kết với nhân vật.` : ""}\n\nNếu tiếp tục, ${unavailableCount} mục bộ nhớ lạnh sẽ vẫn không khả dụng và dữ liệu nhân vật hoặc cuộc trò chuyện bị ảnh hưởng có thể bị mất vĩnh viễn.\n\nVẫn tiếp tục khôi phục không đầy đủ?`,
         "coldStorageChatStillLoading": "Cuộc trò chuyện này chưa được tải từ bộ nhớ lạnh (vẫn đang tải, hoặc không thể tải được — xem thông báo trong cuộc trò chuyện). Việc gửi tin nhắn bị vô hiệu hóa cho đến khi tải xong.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `Dữ liệu đã lưu của cuộc trò chuyện này không thể tải được (khóa: ${coldDataKey}). Đây có thể là sự cố tạm thời — hãy thử chuyển sang cuộc trò chuyện khác hoặc khởi động lại. Nếu vẫn tiếp tục thất bại, dữ liệu có thể đã bị mất và bạn có thể xóa cuộc trò chuyện này. Cho đến lúc đó, đừng chạy \"Dọn dẹp Dữ liệu Lưu trữ và Tệp Tài sản Không sử dụng\".`,
+            `Dữ liệu đã lưu của cuộc trò chuyện này không thể tải được (khóa: ${coldDataKey}). Đây có thể là sự cố tạm thời — hãy thử chuyển sang cuộc trò chuyện khác hoặc khởi động lại. Nếu vẫn tiếp tục thất bại, dữ liệu có thể đã bị mất và bạn có thể xóa cuộc trò chuyện này.`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `Không tìm thấy dữ liệu đã lưu của cuộc trò chuyện này (khóa: ${coldDataKey}). Nếu bạn có bản sao lưu từ thiết bị khác, hãy khôi phục nó trước. Nếu không, dữ liệu đã bị mất và bạn có thể xóa cuộc trò chuyện này.`,
         "coldStorageLegacyChatRetryNotice": "Các tin nhắn trước đó của cuộc trò chuyện này đã không tải được trước khi cập nhật. Bạn có thể thử tải lại chúng.",
@@ -1955,7 +1955,6 @@ export const languageVietnamese = {
     "playground": {
         "playground": "Playground",
         "notSupported": "Không được hỗ trợ",
-        "embeddingSharedSettingsNote": "Các trường Khóa/Mật khẩu và Mô hình yêu cầu là cài đặt bộ nhớ dài hạn của bạn. Chỉnh sửa tại đây cũng sẽ thay đổi bộ nhớ dài hạn của cuộc trò chuyện.",
         "inlayDeleteConfirm": "Xóa \"{name}\"?",
         "inlayDeleteMultipleConfirm": "Xóa {count} tài sản được chọn?",
         "inlayDeleteSelected": "Xóa mục đã chọn",
@@ -2324,6 +2323,12 @@ export const languageVietnamese = {
         "starterFailed": "Không thể tải xuống mẫu khởi đầu.",
         "slowWarning": "Plugin \"{name}\" chạy chậm hoặc không phản hồi, ứng dụng có thể bị giật. Bạn có thể tắt nó trong Plugin.",
         "slowNotice": "Cảnh báo khi plugin chạy chậm",
+        "slowStop": "Dừng trong phiên này",
+        "slowStopped": "Đã dừng \"{name}\" cho đến khi khởi động lại ứng dụng.",
+        "slowStopFailed": "Không thể dừng plugin.",
+        "stoppedRow": "Đã dừng cho đến khi khởi động lại ứng dụng",
+        "stoppedReply": "Plugin cung cấp mô hình này đã bị dừng.",
+        "reloadEndedSend": "Không thể gửi xong vì các plugin đã được tải lại. Hãy thử lại.",
         "bootLoadAskOne": "Ứng dụng đã đóng khi plugin \"{name}\" đang tải. Tắt plugin này?",
         "bootLoadAskMany": "Ứng dụng đã đóng khi các plugin sau đang tải: {names}. Tắt chúng?",
         "bootLoadTurnOff": "Tắt",
