@@ -221,6 +221,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 import { addFetchLog, fetchNative, getFetchLogs, getRequestLog, getRequestLogText, globalFetch } from 'src/ts/globalApi.svelte'
 import { resetSecretRefState } from 'src/ts/secretRef'
+import { HypaProcesser } from 'src/ts/process/memory/hypamemory'
 import { setConnectionKey } from 'src/ts/connections/keyAccess'
 import { installVaultHost, resetVaultStoreForTest, unwrapAllForBoot, type VaultHost } from 'src/ts/connections/keyVaultStore.svelte'
 
@@ -269,6 +270,32 @@ async function startStreamed() {
     const send = (frame: Record<string, unknown>) => streamEvents.emit(JSON.stringify({ id, ...frame }))
     return { pending, send }
 }
+
+describe('a key typed for one embedding run, which no stored field holds', () => {
+    const echo = () => new Response(JSON.stringify({ error: { message: `Incorrect API key provided: ${K1}` } }), { status: 401 })
+
+    test('a custom service that repeats the key in its error leaves only the mask in the log', async () => {
+        viaTauri()
+        tauriFetchMock.mockResolvedValue(echo())
+        const processer = new HypaProcesser('custom', 'https://embed.example.invalid/v1/embeddings', { model: 'm', key: ` ${K1} ` })
+        await expect(processer.getEmbeds('text')).rejects.toBeDefined()
+        const [log] = getFetchLogs()
+        expect(log.response).toContain('Incorrect API key provided: [redacted …abcd]')
+        expect(JSON.stringify(log)).not.toContain(K1)
+        expect(getRequestLog()).not.toContain(K1)
+    })
+
+    test('the OpenAI service that repeats the key in its error leaves only the mask in the log', async () => {
+        viaTauri()
+        tauriFetchMock.mockResolvedValue(echo())
+        const processer = new HypaProcesser('openai3small')
+        processer.oaikey = K1
+        await expect(processer.getEmbeds('text')).rejects.toBeDefined()
+        const [log] = getFetchLogs()
+        expect(log.response).toContain('Incorrect API key provided: [redacted …abcd]')
+        expect(JSON.stringify(log)).not.toContain(K1)
+    })
+})
 
 describe('request log credential redaction', () => {
     test('R1 secret-named headers are stored redacted with the scheme kept; other headers stay', async () => {

@@ -142,7 +142,7 @@ describe('Playground field names', () => {
         h.db.hypaModel = 'custom'
         const target = await show(PlaygroundEmbedding)
         expect(fields(target).map(named)).toEqual(['URL', language.proxyAPIKey, language.playground.requestModel, language.playground.query])
-        expect(target.querySelector('[data-slot="hypaCustomSettings.key"] input')?.getAttribute('type')).toBe('password')
+        expect(fields(target)[1].getAttribute('type')).toBe('password')
         expect(unnamedControls(target, { fields: true })).toEqual([])
     })
 

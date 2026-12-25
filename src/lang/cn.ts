@@ -1955,7 +1955,6 @@ export const languageChinese = {
     "playground": {
         "playground": "Playground",
         "notSupported": "不支持",
-        "embeddingSharedSettingsNote": "密钥/密码和请求模型字段是您的长期记忆设置。在此处修改也会同时更改聊天的长期记忆设置。",
         "inlayDeleteConfirm": "删除\"{name}\"？",
         "inlayDeleteMultipleConfirm": "删除选中的{count}个资源？",
         "inlayDeleteSelected": "删除选中项",

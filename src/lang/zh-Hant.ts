@@ -2001,7 +2001,6 @@ export const languageChineseTraditional = {
     "playground": {
         "playground": "Playground",
         "notSupported": "不支援",
-        "embeddingSharedSettingsNote": "「金鑰／密碼」和「請求模型」欄位是您的長期記憶設定。在此處修改也會同時變更聊天的長期記憶設定。",
         "inlayDeleteConfirm": "刪除 {name}？",
         "inlayDeleteMultipleConfirm": "刪除已選取的 {count} 個資源？",
         "inlayDeleteSelected": "刪除已選項目",

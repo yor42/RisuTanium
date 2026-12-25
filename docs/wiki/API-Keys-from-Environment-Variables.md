@@ -197,7 +197,7 @@ See [[Settings Other Bots]].
 | API Key (WaveSpeed image) | It also serves the WaveSpeed model list. |
 | SupaMemory OpenAI Key and the OpenAI API Key for HypaMemory embeddings | The same field. SupaMemory, the HypaMemory V2 summaries, and the HypaMemory embeddings use it. |
 | Voyage API Key | The embeddings of Voyage Context 3. |
-| Key/Password (custom embedding) | The custom embedding of HypaMemory. It is also on the Playground embedding page. |
+| Key/Password (custom embedding) | The custom embedding of HypaMemory. The Playground embedding page uses it when its own key field is empty. |
 
 ### Settings → Language (Translator)
 
