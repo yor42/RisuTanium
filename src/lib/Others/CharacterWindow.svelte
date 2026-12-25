@@ -111,8 +111,8 @@
     // element a keyboard user is on.
     let focusedCard: string | null = $state(null);
     // Grid layout: the card Tab enters the grid at. It is the card that last held focus; once that card has left
-    // the list, the card now at its place; before any focus and after a reset, the first card. Its row stays
-    // mounted without focus too: a Tab stop that is not in the DOM would leave the grid out of the Tab order.
+    // the list, the card now at its place; before any focus, and after a reset while focus is outside the grid, the first
+    // card. Its row stays mounted without focus too: a Tab stop that is not in the DOM would leave the grid out of the Tab order.
     let lastFocused: { card: string, place: number } | null = $state.raw(null);
     const tabStopCard = $derived.by(() => {
         if (variant !== "grid") {

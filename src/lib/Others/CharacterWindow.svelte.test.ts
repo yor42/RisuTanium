@@ -165,7 +165,7 @@ interface MountOptions {
     resetToken?: string | number
     initialAnchor?: ScrollAnchor | null
     rowClass?: string
-    card?: Snippet<[cardKey: string, position: number, visible: () => boolean]>
+    card?: Snippet<[cardKey: string, position: number, visible: () => boolean, tabStop: boolean]>
 }
 
 /** Mounts a window with the geometry installed and the first frame read. */
