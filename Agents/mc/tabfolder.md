@@ -48,3 +48,10 @@ Kind: product ruling
 Kind: product ruling
 - Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2928. Offered "Yes, with the gap written down (Recommended)" and "No, test the full path", the maintainer chose the first.
 - What was decided: create, read, change and delete run through the app's internal file commands on Android 16, checked from outside by the guard. The docs state that this does not test the approval question in the app or the assistant's tools.
+
+### MC-16449 — The guard may decline the test app's update offer, and may close the test app, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Two maintainer rulings (AskUserQuestion, recommended options), #2928, recorded in one entry because the block has one id left.
+- 1. Update offer. Offered "Yes, decline only (Recommended)" and "No, I answer it myself", the maintainer chose the first. The guard may press "Not now" and then "Remind in 1 week", only in RisuTanium Measure. It can never press "Download and install". Amends MC-16444 ("no way to press update buttons") for these two presses only.
+- 2. Closing the test app. Offered "Yes, both cases (Recommended)", "Only at the start of a check" and "No, never", the maintainer chose the first. Every check starts by closing the test app and opening it again. If a check goes wrong while a file or folder screen is open, the guard closes the test app even when another app is in front, because only that ends an open folder request. This is the one exception to MC-16443 ("showing another app, nothing happens"). No other app is ever closed. Stated in the question: an Android file screen may stay open, and the maintainer then presses Back.
+- The same questions set the first measuring visit (MC-16446) to "Now", with the full list of hand steps given beforehand.
