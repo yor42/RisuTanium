@@ -75,3 +75,36 @@ Checks:
 Still open for the maintainer (not blocking): the default engine prints `AMpril`/`AMugust`, which MC-9400 had fixed, and MC-15955's list does not name it. The text now documents the behaviour; whether to fix it is a separate choice.
 
 Added scratch: `g2probe\now.diff`, `g2probe\probe10.mjs`.
+
+## Test updates after CI (2739ca143)
+
+[EDITORIAL]
+
+# Gate 2: two test updates for #2944 (head 2739ca143 plus uncommitted diff)
+
+## Summary
+The test changes are correct. No substantive finding, and no blocker. There is one editorial label fix (E1).
+
+## Findings
+**E1. EDITORIAL.** `src/ts/process/tests/cbsTime.test.ts`, C4 was relabelled from `R C4` to `G C4`. The header defines G as "passes before and after". Against this PR's base (origin/main 0429e5194) the examples are `1640995200` (seconds), so the new assertion fails before this PR's cbs.ts change and passes after it. That makes it a reproducer of that change. It is a guard only against the older pre-#1528 and pre-#2842 sources, which already had `1640995200000`. Suggested fix: label it `R C4`, or say in the header which base G refers to.
+
+## Answers
+- **C4 invariant: correct.** The descriptions are what authors read, and the default engine takes milliseconds (MC-15955; `rapidcbs.test.ts` asserts `{{date::YYYY::1700000000000}}` gives `2023`). The threshold `> 1e11` separates the two units cleanly (1e11 ms is 1973; 1e11 s is around year 5138). The `length > 0` check stops the test passing with no examples.
+- **Protection: none lost for the legacy unit.** C1 asserts that `'2000'` reaches the formatter as `2000000`, and C3 that `'946728000'` gives 2000-01-01T12:00:00Z, for both `date` and `time`. This is reasoning from the assertions; I ran no mutant. The old C4 guarded that the examples agreed with the fork's callback unit. The new one guards that they agree with the default engine's unit.
+- **Header: accurate.** `secondsArgToMillis` multiplies by 1000 and returns 0 for an empty or non-numeric argument. The callbacks are the legacy path, which MC-15955 also uses for every JS fallback. "Which the legacy parser runs" does not claim exclusivity. The only issue is the label meaning in E1.
+- **Golden entries: correct.** Parsed `GOLDEN` at HEAD against the working file: 10 entries against 10. Exactly three differ (cbs-basics, cbs-common, cbs-functions), each only in `sha256` and `chars`; names, descriptions and order are unchanged. The golden test passes, so all ten hashes, lengths and descriptions match the current SKILL.md bodies.
+- **Seconds requirement: none still applies to the examples.** MC-9110 ruled that the argument is in seconds. MC-15955 (later, `Kind: product ruling`) supersedes it for the default engine and keeps seconds only on the legacy path and JS fallbacks. It names the 1970-date effect explicitly. MC-9110 says nothing about example text. A search of Maintainer-Context, `Agents/mc/` and the #2944 gate report for CBS seconds or example wording found no entry requiring seconds examples. That search was by keyword, not a full read of the log.
+
+## Non-blocking improvements
+- No test in `cbsTime.test.ts` pins that the `date`/`time` descriptions still say the legacy parser takes seconds. A one-line `toContain` would keep that note from being dropped. Cost: ties the test to wording. I did not check whether another suite (for example `guidanceClaims.test.ts`) already pins it.
+
+## Evidence
+- `git status --short`: only the two test files are modified. `git diff -- src`: 6 insertions, 5 deletions.
+- `node C:/Users/yoonc/AppData/Local/Temp/risu-b715/laneA/lightrun.mjs node node_modules/vitest/vitest.mjs run src/ts/process/tests/cbsTime.test.ts src/ts/skills/tests/registry.golden.test.ts --maxWorkers=2`: 2 files passed, 16 tests passed.
+- `git show <rev>:src/ts/cbs.ts` for origin/main, `828b9f562~1` and `476dd485b~1` for the earlier example values.
+- Inline `node -e` comparison of the two `GOLDEN` arrays.
+
+## Limitations
+- I did not run `pnpm check` or the rest of the earlier 5-file, 57-test run.
+- This review covers the two test files only, not the rest of the #2944 diff.
+- No repository files or scratch files other than this report were written.
