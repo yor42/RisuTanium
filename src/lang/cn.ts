@@ -945,7 +945,7 @@ export const languageChinese = {
             `无法恢复 ${characterNames || "未知角色"}的冷存储数据。${unresolvedCount > 0 ? `有 ${unresolvedCount} 个项目无法关联到角色。` : ""}\n\n如果继续，${unavailableCount} 个冷存储项目将不可用，受影响的角色或聊天数据可能会永久丢失。\n\n仍要继续不完整的恢复吗？`,
         "coldStorageChatStillLoading": "此聊天尚未从冷存储加载完成（仍在加载中，或加载失败——请查看聊天中的提示）。在加载完成前无法发送消息。",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `此聊天的存储数据无法加载（键：${coldDataKey}）。这可能是暂时性问题——请尝试切换聊天或重启。如果问题持续出现，数据可能已经丢失，您可以删除此聊天。在此之前，请勿运行"清理未使用的归档数据和资源"。`,
+            `此聊天的存储数据无法加载（键：${coldDataKey}）。这可能是暂时性问题——请尝试切换聊天或重启。如果问题持续出现，数据可能已经丢失，您可以删除此聊天。`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `此聊天的存储数据未找到（键：${coldDataKey}）。如果您在其他设备上有备份，请先恢复该备份。否则数据已丢失，您可以删除此聊天。`,
         "coldStorageLegacyChatRetryNotice": "此聊天的早期消息在更新前加载失败。您可以尝试重新加载。",

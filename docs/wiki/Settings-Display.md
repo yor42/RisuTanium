@@ -65,7 +65,7 @@ Note: On the Lite build of the app, the app always uses the Lite palette for cha
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Fullscreen** | Toggles fullscreen mode for the window of the app. | off |
+| **Fullscreen** | Toggles fullscreen mode for the window of the app. Desktop app only. | off |
 | **Show Memory Limit** | Shows the long-term-memory boundary line in chat. It also shows Memory Limit Thickness above. | off |
 | **Show First Message Pages** | Shows a swipe pager next to the alternate greetings of a character. | off |
 | **Hide RisuRealm** | Hides the RisuRealm card from the main menu. This includes the placeholder that shows before you accept the terms of upstream ("Realm content comes from a service operated by upstream RisuAI. Agree to its terms to show it." / "Agree and show"). | off |
@@ -83,8 +83,7 @@ Note: On the Lite build of the app, the app always uses the Lite palette for cha
 | **Text Screen Borders** | A checkbox and a color picker for a border on the background box of the chat text. It works like Custom Text Screen Color. | off |
 | **Use Chat Message Copy** | Adds a copy-text button to each chat message. | off |
 | **Use Additional Assets Preview** | Shows inline media previews in the editor for the additional assets of a character or module. | off |
-| **Use Legacy GUI** | Stacks the three Display tabs into one page (see above) instead of tabbing them. | off |
-| **Hide API Keys** | Masks API-key fields as password inputs across most provider settings (chat and image providers). See [[Settings Other Bots]] for the key fields on that page that this setting covers and does not cover. | on |
+| **Use Legacy GUI** | Stacks the three Display tabs into one page (see above) instead of tabbing them. It also changes Chat Bot and Other Bots. | off |
 | **Disable Quote Formatting** | See Quote rendering below. | off |
 | **Blockquote Styling** | See Quote rendering below. | off |
 | **Custom Quotes** | See Quote rendering below. | off |
@@ -92,9 +91,8 @@ Note: On the Lite build of the app, the app always uses the Lite palette for cha
 | **Trailing Double Quote** | The character that the app uses as the closing `"` when Custom Quotes is on. | curly closing double quote |
 | **Leading Single Quote** | The character that the app uses as the opening `'` when Custom Quotes is on. | curly opening single quote |
 | **Trailing Single Quote** | The character that the app uses as the closing `'` when Custom Quotes is on. | curly closing single quote |
-| **Beta Mobile GUI** | Uses a beta mobile layout on screens narrower than 800px. You must refresh the page for it to take effect. | off |
 | **Menu Side Bar** | Shows a column with a desktop-style icon sidebar. | off |
-| **Notification** | When you check it, the app requests the permission for browser notifications. If the OS or browser denies the permission, the app shows an error and unchecks the box. | off |
+| **Notification** | When you check it, the app requests the permission for notifications. If the OS or browser denies the permission, the app shows an error and unchecks the box. The Android app does not show this row. It shows **Reply notifications** instead. | off |
 | **Use Chat Sticker** | Turns on chat stickers. The page shows it only when **Show Unrecommended** is on. See [[Settings Advanced]]. | off |
 | **Custom CSS** | See Custom CSS below. | empty |
 
@@ -116,7 +114,7 @@ The page shows the four Leading and Trailing quote fields only when **Custom Quo
 
 ### Custom CSS
 
-**Custom CSS** (Others tab) is a free-text CSS block that the app applies to itself. If a stylesheet breaks the UI, press **Ctrl + .** to switch Safe Mode on or off. This is the default **Toggle CSS** hotkey. See [[Settings Hotkeys]]. Safe Mode turns Custom CSS off without a deletion.
+**Custom CSS** (Others tab) is a free-text CSS block that the app applies to itself. If a stylesheet breaks the UI, press **Ctrl + .** to switch Safe Mode on or off. This is the default **Toggle safe mode** hotkey. See [[Settings Hotkeys]]. Safe Mode turns Custom CSS off without a deletion.
 
 Note: While Safe Mode is on, the app does not apply Custom CSS. The saved text does not matter.
 <!-- src/ts/defaulthotkeys.ts:78-82; src/ts/hotkey.ts:92-96; src/ts/gui/colorscheme.ts:407-412 -->
@@ -127,6 +125,6 @@ Note: While Safe Mode is on, the app does not apply Custom CSS. The saved text d
 
 ## Related
 
-- [[Settings Other Bots]]: The place where most API keys live. It also lists exactly which key fields **Hide API Keys** masks on that page, and which it does not mask.
+- [[Settings Other Bots]]: The place where most API keys live. It describes how a saved key is shown, replaced, and removed.
 - [[Settings Advanced]]: The **Show Unrecommended** toggle that controls **Use Chat Sticker** above.
 - [[Settings Chat Bot]]: The Chat Formating / Jinja Template block. It is not part of this page.

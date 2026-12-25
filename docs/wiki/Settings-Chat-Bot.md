@@ -14,12 +14,12 @@ Two mechanics apply across most of this page:
 
 ## Model tab
 
-**Model** and **Auxiliary Model** sit above everything else, and the page always shows them. The app uses Auxiliary Model for memory, emotion, translation, and other background calls when **Separate Models for Auxiliary Models** is off. See [Auxiliary Model Selectors](#auxiliary-model-selectors) below.
+**Model** and **Auxiliary Model** sit above everything else, and the page always shows them. The app uses Auxiliary Model for memory, emotion, translation, and other background calls, unless you pick a model for that purpose in [Auxiliary Model Selectors](#auxiliary-model-selectors) below.
 
 | Setting | Field | Default | Range/options | Shown when | What it does |
 |---|---|---|---|---|---|
 | Model | `db.aiModel` | `gemini-3-flash-preview` | every model id that the app knows | always | Picks the primary provider and model. This choice decides which of the fields below appear. |
-| Auxiliary Model | `db.subModel` | `gemini-3-flash-preview` | the same list | always | The model for background and auxiliary calls when the auxiliary models are not separated. |
+| Auxiliary Model | `db.subModel` | `gemini-3-flash-preview` | the same list | always | The model for background and auxiliary calls that have no model of their own. |
 <!-- src/lib/Setting/Pages/BotSettings.svelte:158-162 -->
 
 Everything else on this tab appears only for the matching provider or model.
@@ -161,8 +161,16 @@ For the routing options, see also the [OpenRouter Settings accordion](#openroute
 | Stream Gemini Thoughts | `db.streamGeminiThoughts` | none | bool | Response Streaming is on, and the model supports the thinking output of Gemini | Streams the thinking and reasoning tokens of Gemini while they arrive. |
 <!-- src/lib/Setting/Pages/BotSettings.svelte:100-104,417-422 -->
 
-The pickers for auxiliary models (Memory, Translations, Emotion, OtherAx) also show on this tab, at the bottom, when **Auxiliary Model Selectors under Model Settings** is on. See [Auxiliary Model Selectors](#auxiliary-model-selectors) below.
+The pickers for auxiliary models (Memory, Translations, Emotion, OtherAx) also show on this tab, at the bottom. See [Auxiliary Model Selectors](#auxiliary-model-selectors) below.
 <!-- src/lib/Setting/Pages/BotSettings.svelte:481-483 -->
+
+### Auxiliary Model Selectors
+
+| Setting | Field | Default | What it does |
+|---|---|---|---|
+| Do Not Change Separate Models on Preset Change | `db.doNotChangeSeperateModels` | off | When it is on, a switch of presets no longer overwrites your choices of separate models with those of the loaded preset. Saving into a preset also leaves that preset's own choices as they were. |
+| Memory / Translations / Emotion / OtherAx (in the **Ax Models Definition** accordion) | `db.seperateModels.{memory,translate,emotion,otherAx}` | empty each | A model for each purpose. When one is empty, the app uses Auxiliary Model. |
+<!-- src/lib/Setting/Pages/Model/AuxModelSelectors.svelte -->
 
 ---
 
@@ -260,7 +268,7 @@ A fifth accordion also appears here. Its title is the raw internal key "override
 | Custom Flags | `db.customFlags` | empty | Toggle buttons, one for each capability flag. A click adds the flag to the list or removes it. The list of buttons covers 24 of the 27 flags that the app knows now. Three flags have no button here: pool support, "no structured output", and one variant of Gemini thinking. You can set them only if you import or hand-edit a preset that already has that value. |
 | Module Integration | `db.moduleIntergration` | empty | A list of module namespaces to force-enable, separated by commas. It applies whatever the own module list of the character says. |
 | Tools → Search | `db.modelTools` (toggles `search` in the array) | empty | Turns on a tool call for web search. Only the request path of the OpenAI Responses API uses it. |
-| Regex Script | `db.presetRegex` | empty | Regex and replace scripts with the scope of the preset. They run next to the own scripts of the character and of the module. This is the regex list that the app actually applies to chats from a preset. The separate Global Regex page, which you cannot reach, does not do this. See [[Settings]]. |
+| Regex Script | `db.presetRegex` | empty | Regex and replace scripts with the scope of the preset. They run next to the own scripts of the character and of the module. This is the regex list that the app actually applies to chats from a preset. |
 | Icon | `db.botPresets[id].image` | none | Uploads an icon for the current preset (resized to 48×48, JPEG). The preset list and the picker show it. |
 | Presets | none | none | Opens the modal for the management of presets. See [Presets](#presets) below. |
 <!-- src/lib/Setting/Pages/BotSettings.svelte:622-826; src/ts/process/request/shared.ts:47-77; src/ts/process/modules.ts:424-427; src/ts/process/request/openAI/responses.ts:332; src/ts/process/index.svelte.ts:1215; src/ts/setting/accessibilitySettingsData.ts:207-210 -->
@@ -324,17 +332,6 @@ You reach this sub-page in one of two ways. You open the **Prompt Template** acc
 | Extract JSON | `db.extractJson` | empty | A dotted path (for example `response.text.0`). The app applies it to the raw response text to pull out the final answer, when JSON-schema mode is active. |
 <!-- src/lib/Setting/Pages/PromptSettings.svelte:259-306,272,279-283,294-299; src/ts/storage/database.svelte.ts:444,569; src/ts/process/index.svelte.ts:438,492,526,788-791,864,898,937,1044-1053,1061,1281,1388-1391,1467,1622; src/ts/process/request/anthropic.ts:543,1200; src/ts/process/request/google.ts:525,618,1089; src/ts/process/request/openAI/requests.ts:405,689,701,852,1014,1111; src/ts/process/request/openAI/responses.ts:363,451,608; src/ts/process/request/request.ts:348-374,427-428; src/ts/process/templates/jsonSchema.ts:128-149; src/lang/en.ts:249 -->
 
-### Auxiliary Model Selectors
-
-The page shows them here when **Auxiliary Model Selectors under Model Settings** is off. When it is on, the page shows them on the Model tab (see above).
-
-| Setting | Field | Default | What it does |
-|---|---|---|---|
-| Separate Models for Auxiliary Models | `db.seperateModelsForAxModels` | off | The master toggle. It uses a distinct model for each auxiliary purpose, instead of Auxiliary Model for all of them. |
-| Do Not Change Separate Models on Preset Change | `db.doNotChangeSeperateModels` | off | When it is on, a switch of presets no longer overwrites your choices of separate models with those of the loaded preset. When you save the current preset, the app stores this state as "off" with the models cleared. |
-| Memory / Translations / Emotion / OtherAx | `db.seperateModels.{memory,translate,emotion,otherAx}` | empty each | An override of the model for each purpose. The app uses it only when Separate Models for Auxiliary Models is on. |
-<!-- src/lib/Setting/Pages/Model/AuxModelSelectors.svelte:9-28; src/ts/storage/database.svelte.ts:2117-2118,2241-2249 -->
-
 ### Fallback Model
 
 | Setting | Field | Default | What it does |
@@ -366,5 +363,5 @@ Click **Presets** on the Others tab to open the modal for the management of pres
 **Live edits and presets.** When you change any control on this page (temperature, model, and so on), the app saves it at once to the database of the whole app. The app copies it into the *saved entry of the preset* only when you switch presets, copy a preset, or export one. A switch of presets always saves first. So under normal use, you never lose your last edits. But suppose you close the app without a switch, a copy, or an export. Then the stored preset itself is one step behind your last live edits.
 <!-- src/ts/storage/database.svelte.ts:2140,2150,2294; src/ts/storage/dbChangeEffects.svelte.ts -->
 
-**Quick switch.** Ctrl+1 through Ctrl+9 switch to the 1st through 9th preset from anywhere in the app, not only on this settings page. Each press saves the current preset first, exactly like a click on a preset row. It shows a toast with the name of the preset that you switched to. It is suppressed while any modal is open. The text on the buttons and in the footer of the app does not state an upper limit. But the hotkey reaches only the first 9 presets. A 10th or later preset has no keyboard shortcut.
-<!-- src/ts/hotkey.ts:188-244,418-427 -->
+**Quick switch.** Ctrl+1 through Ctrl+9 are the default keys of preset slots 1 to 9. Each one switches to the preset that holds that slot, not to the preset at that position in the list. Presets 1 to 9 get the slots in order one time, for data that had no slots. A new preset has no slot. You assign slots and change the keys on [[Settings Hotkeys]]. A switch works anywhere in the app. It saves the current preset first, and shows a toast ("Changed to Preset: {name}"). An empty slot shows "No preset is assigned to slot {slot}". It does nothing while a prompt or an alert covers the page.
+<!-- src/ts/defaulthotkeys.ts; src/ts/hotkey.ts selectPresetSlot; src/ts/storage/presetMeta.ts -->

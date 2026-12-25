@@ -142,11 +142,9 @@ A Vertex AI private key (PEM) normally has several lines. So it needs special ca
 - A server or desktop app that runs does not see a variable that you changed after it started. Restart it first (see [Setting the variable](#setting-the-variable)). After a Node server restart, the next request uses the new value. If you reopen the desktop app, it starts fresh.
 - **On the desktop app, a reload of the page clears both times. It also drops the copy of the value that the page keeps in memory.** Reload if you do not want to wait.
 
-## Hide API Keys and the Bot Settings note
+## Saved keys and the Bot Settings note
 
-**Hide API Keys** is in the Display settings (**Settings → Display & Audio → Others**, see [[Settings Display]]). It masks a key field. But it shows a field whose whole value is a `${NAME}` reference as you typed it, because a reference is not secret. A real key stays masked. A value that only contains a reference, such as `sk-${RISU_X_KEY}`, also stays masked.
-
-The app cannot mask every key field. Fields without masking always show what you typed.
+A saved key is not shown in its field. The page shows a short masked chip (at most the last four characters). When the whole value of the key is a `${NAME}` reference, the chip shows the reference as you typed it, because a reference is not secret. A value that only contains a reference, such as `sk-${RISU_X_KEY}`, stays masked.
 
 In **Settings → Chat Bot**, on the Model tab, RisuAI shows this note for every provider. It appears below the model selectors and above the provider key fields:
 
@@ -172,12 +170,12 @@ See [[Settings Chat Bot]].
 | Ollama API Key | |
 | NovelList API Key | |
 | Mancer API Key | |
-| NovelAI Bearer Token | Hide API Keys does not mask it. |
+| NovelAI Bearer Token | |
 | Horde API Key | |
 | GoogleAI API Key | The Imagen image provider also uses it. |
 | Vertex Private Key | See [Vertex AI private key](#vertex-ai-private-key). |
 | `<model name>` API Key (for example DeepInfra API Key, DeepSeek API Key) | The page shows it when the selected model has its own key. |
-| Key/Password for a custom model | In **Settings → Advanced Settings → Custom Models**. The app does not mask it. |
+| Key/Password for a custom model | In **Settings → Advanced Settings → Custom Models**. |
 
 ### Settings → Other Bots
 

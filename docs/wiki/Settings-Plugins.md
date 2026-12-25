@@ -9,17 +9,17 @@ The list shows one row for each installed plugin. Click the header of a row to e
 | Element | Shown when | What it does |
 |---|---|---|
 | "Hot" badge | The plugin is hot-reloading now. | Shows a status only. |
-| Version-2 warning icon | The plugin declares API version 2 or 2.1. | Opens a warning that explains the version gap. |
+| Version-2 warning icon | The plugin declares API version 2. | Opens a warning that explains the version gap. |
 | Custom link icon(s) | The plugin declares one or more `customLink` entries with an http(s) URL. | Opens that link in a new tab. |
 | Update-available icon | The plugin has an `updateURL`, and a check finds a newer version. | Asks you to accept, then updates the plugin. |
-| Enable/disable (power icon) | Always. | Turns the plugin on or off and reloads the plugins. |
+| Enable/disable (power icon) | Always. | Turns the plugin on or off and reloads the plugins. It is disabled for a V2.1 plugin, which never runs. |
 | Remove (trash icon) | Always. | Asks you to accept, then removes the plugin. If the plugin was the selected plugin provider, the app also clears that selection. |
 
 <!-- src/lib/Setting/Pages/PluginSettings.svelte:35-130 -->
 
-## Version 1 plugins
+## Version 1 and 2.1 plugins
 
-For a V1 plugin, the page shows a fixed warning instead of an argument editor. The warning says that the app expects API V3. You cannot edit the arguments of a V1 plugin on this page.
+For a V1 or V2.1 plugin, the page shows a fixed warning instead of an argument editor: "This plugin uses API V1, which is not compatible with this version of RisuTanium. Update the plugin to API V3." (or "API V2.1"). You cannot edit the arguments of these plugins on this page. A V2.1 plugin does not run. Its data stays in your save.
 <!-- src/lib/Setting/Pages/PluginSettings.svelte:135-140 -->
 
 ## Argument editor (V2/V3 plugins)
