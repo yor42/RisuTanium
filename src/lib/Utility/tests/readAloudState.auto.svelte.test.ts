@@ -6,11 +6,12 @@
  * New-export tests (red-before-green evidence is the named mutants, not a base run): mount counting, the stale and error
  * notices, the drop of a start a stop overtook, the load failure that stays silent, the end of a session on every path.
  *
- * REAL: readAloudState and the copy functions of voiceView. MOCKED: the lazy voice entry, the assistant lookup and the
+ * REAL: readAloudState, the copy functions of voiceView and, for early reading, the early reader and segmenter. MOCKED: the lazy voice entry, the assistant lookup and the
  * stop-everything function.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { failureCopy, silentCopy, unusableCopy } from 'src/ts/process/utility/speech/voiceView'
+import { EARLY_PASS_MS, startEarlyReader } from 'src/ts/process/utility/speech/earlyRead'
 import type { SpeechSessionSnapshot } from 'src/ts/process/utility/speech/player'
 import type { FinalReplyEvent } from 'src/ts/process/utility/utilityConversation.svelte'
 
@@ -449,5 +450,355 @@ describe('manual and automatic readings supersede each other', () => {
         // The manual reading is the live one now: its own Stop reaches it, not the replaced session.
         state.stopOwnReading()
         expect(h.stopManual).toHaveBeenCalledWith(manual)
+    })
+})
+
+/**
+ * Early reading of a reply that is still being written (#2923), with the real early reader and segmenter, a fake session whose
+ * `begun` the test sets and a reply that is still open. NEW behaviour: the evidence is the named mutants, not a base run.
+ */
+type Column = 'preparing' | 'polling' | 'open' | 'heard'
+
+const OWNER = { conversationId: 'c1', turnId: 't1', assistantId: 'a', mode: 'hybrid', epoch: 0 } as const
+const nextPass = () => new Promise((resolve) => setTimeout(resolve, EARLY_PASS_MS + 90))
+
+/** A session like the player's: its stop reports `stopped` at once, and only what has begun survives a withdraw. */
+function fakeSession() {
+    let begun = 0
+    let count = 0
+    let onChange: ((snapshot: SpeechSessionSnapshot) => void) | undefined
+    let stopped = false
+    const session = {
+        stop: vi.fn(() => {
+            if (stopped) return
+            stopped = true
+            onChange?.(snap('stopped'))
+        }),
+        append: vi.fn((items: unknown[]) => { count += items.length }),
+        close: vi.fn(),
+        withdraw: vi.fn(() => { count = begun; return begun }),
+        begun: () => begun,
+    }
+    return {
+        session,
+        begin: (items = 1) => { begun = items },
+        emit: (state: SpeechSessionSnapshot['state'], extra: Partial<SpeechSessionSnapshot> = {}) => onChange?.(snap(state, extra)),
+        open: (items: unknown[], options: { onChange?: (snapshot: SpeechSessionSnapshot) => void }) => {
+            count = items.length
+            onChange = options.onChange
+            return session
+        },
+    }
+}
+
+async function earlyRig() {
+    const fake = fakeSession()
+    let voiceListener: ((event: unknown) => void) | null = null
+    const concerns = vi.fn(() => true)
+    const open = vi.fn(fake.open)
+    const requestsOf = vi.fn((sentence: string) => [{ text: sentence }])
+    const ready = { kind: 'ready', source: SOURCE, requestsOf, open }
+    const prepare = vi.fn(async (): Promise<unknown> => ready)
+    const api = {
+        ...fakeApi(),
+        subscribeVoiceEvents: (listener: (event: unknown) => void) => { voiceListener = listener; return () => {} },
+        readingShouldStop: concerns,
+        prepareEarlyReading: prepare,
+        startEarlyReader,
+    }
+    const mounted = await attached(api)
+    const reply = { text: '' as string, current: true, failNext: false }
+    const read = vi.fn((): string | null => {
+        if (reply.failNext) throw new Error('the reply cannot be read')
+        return reply.text
+    })
+    const streaming = (): FinalReplyEvent => ({ kind: 'streaming', owner: OWNER, isCurrent: () => reply.current, read })
+    const final = (text = reply.text): FinalReplyEvent => ({ kind: 'final', owner: OWNER, text, isCurrent: () => true })
+    h.prepare.mockResolvedValue({ kind: 'off' })
+    return {
+        ...mounted, fake, open, prepare, ready, requestsOf, concerns, reply, read, streaming, final,
+        voice: (event: unknown = { type: 'profile-changed', profileId: 'p', affectedAssistants: [] }) => voiceListener?.(event),
+        api,
+    }
+}
+
+/** Brings the announced reply to `column`; `release` ends a held preparation. */
+async function reach(column: Column) {
+    const rig = await earlyRig()
+    let release: () => void = () => {}
+    if (column === 'preparing') {
+        rig.prepare.mockImplementation(() => new Promise((resolve) => { release = () => resolve(rig.ready) }))
+    }
+    if (column === 'open' || column === 'heard') rig.reply.text = 'Alpha one. Beta'
+    rig.fire(rig.streaming())
+    await nextPass()
+    if (column === 'open' || column === 'heard') expect(rig.open).toHaveBeenCalledTimes(1)
+    else expect(rig.open).not.toHaveBeenCalled()
+    if (column === 'heard') rig.fake.begin()
+    return { ...rig, release: () => release() }
+}
+
+type Rig = Awaited<ReturnType<typeof reach>>
+
+function startManualReadingOfPage(rig: Rig): Promise<void> {
+    void rig
+    h.readAloudTurn.mockResolvedValue({
+        kind: 'reading', reading: { id: 1, phase: 'playing', ended: new Promise<never>(() => { }) }, source: SOURCE, cut: false, skipped: false,
+    })
+    const context = { conversationId: 'c1', assistantId: 'a', mode: 'hybrid' } as const
+    return state.startReadAloud({ turn: 'c1:manual', assistantId: 'a', content: 'manual text', context, currentContext: () => context })
+}
+
+const CAUSES: Record<string, (rig: Rig, column: Column) => void | Promise<void>> = {
+    stop: () => state.stopOwnReading(),
+    leave: () => state.leaveReading(),
+    replaced: (rig) => startManualReadingOfPage(rig),
+    outside: (rig) => rig.fake.emit('stopped'),
+    voice: (rig) => rig.voice(),
+    hidden: (rig) => rig.fake.emit('failed', { failure: { kind: 'hidden' } }),
+    failure: async (rig, column) => {
+        if (column === 'open' || column === 'heard') {
+            rig.fake.emit('failed', { failure: { kind: 'rejected' } })
+        } else if (column === 'polling') {
+            rig.reply.failNext = true
+            await nextPass()
+            rig.reply.failNext = false
+        } else {
+            rig.prepare.mockRejectedValue(new Error('cannot prepare'))
+        }
+    },
+}
+
+/** `once`: the finished reply is read by the after-reply path; `silent`: nothing more; `failed`: silent with the held notice. */
+type Result = 'once' | 'silent' | 'failed'
+
+const TABLE: Array<[string, Column, Result]> = [
+    ['stop', 'preparing', 'once'], ['stop', 'polling', 'once'], ['stop', 'open', 'silent'], ['stop', 'heard', 'silent'],
+    ['leave', 'preparing', 'once'], ['leave', 'polling', 'once'], ['leave', 'open', 'once'], ['leave', 'heard', 'silent'],
+    ['replaced', 'preparing', 'once'], ['replaced', 'polling', 'once'], ['replaced', 'open', 'silent'], ['replaced', 'heard', 'silent'],
+    ['outside', 'open', 'silent'], ['outside', 'heard', 'silent'],
+    ['voice', 'preparing', 'once'], ['voice', 'polling', 'once'], ['voice', 'open', 'once'], ['voice', 'heard', 'silent'],
+    ['hidden', 'open', 'once'], ['hidden', 'heard', 'silent'],
+    ['failure', 'polling', 'once'], ['failure', 'open', 'once'], ['failure', 'heard', 'failed'],
+]
+
+describe('T18: how early reading ends, and what the finished reply gets', () => {
+    test.each(TABLE)('%s while %s: the finished reply is %s', async (cause, column, result) => {
+        const rig = await reach(column)
+        await CAUSES[cause](rig, column)
+        await settle()
+        const appended = rig.fake.session.append.mock.calls.length
+        const opened = rig.open.mock.calls.length
+        rig.reply.text = 'Alpha one. Beta two. Gamma'
+        await nextPass()
+        expect(rig.open).toHaveBeenCalledTimes(opened)
+        expect(rig.fake.session.append).toHaveBeenCalledTimes(appended)
+        if (opened > 0 && cause !== 'outside') expect(rig.fake.session.stop).toHaveBeenCalled()
+        expect(h.prepare).not.toHaveBeenCalled()
+
+        rig.fire(rig.final())
+        await settle()
+        expect(h.prepare).toHaveBeenCalledTimes(result === 'once' ? 1 : 0)
+        if (result === 'failed') {
+            expect(state.readAloudUi.notice).toEqual({ turn: 'c1:t1', key: failureCopy({ kind: 'rejected' }), action: 'retry' })
+        } else {
+            expect(state.readAloudUi.notice).toBeNull()
+        }
+    })
+
+    test('a preparation that fails or is not ready leaves the finished reply to be read, once and without a notice', async () => {
+        for (const outcome of ['rejects', 'off'] as const) {
+            const rig = await earlyRig()
+            if (outcome === 'rejects') rig.prepare.mockRejectedValue(new Error('cannot prepare'))
+            else rig.prepare.mockResolvedValue({ kind: 'off' })
+            rig.fire(rig.streaming())
+            await nextPass()
+            h.prepare.mockClear()
+            rig.fire(rig.final())
+            await settle()
+            expect(h.prepare).toHaveBeenCalledTimes(1)
+            expect(state.readAloudUi.notice).toBeNull()
+            state.resetReadAloudForTests()
+        }
+    })
+
+    test('a late preparation after the screen was left opens no session, also with the reply still open', async () => {
+        const rig = await reach('preparing')
+        state.leaveReading()
+        rig.reply.text = 'Alpha one. Beta'
+        rig.release()
+        await nextPass()
+        expect(rig.open).not.toHaveBeenCalled()
+        expect(rig.read).not.toHaveBeenCalled()
+    })
+
+    test.each(['preparing', 'polling'] as const)('a status-changed event while %s changes nothing', async (column) => {
+        const rig = await reach(column)
+        rig.voice({ type: 'status-changed', status: 'persisted' })
+        rig.reply.text = 'Alpha one. Beta'
+        rig.release()
+        await nextPass()
+        expect(rig.open).toHaveBeenCalledTimes(1)
+    })
+
+    test('a voice change that concerns another voice leaves an open reading alone', async () => {
+        const rig = await reach('open')
+        rig.concerns.mockReturnValue(false)
+        rig.voice()
+        await settle()
+        expect(rig.fake.session.stop).not.toHaveBeenCalled()
+    })
+
+    test.each(['open', 'heard'] as const)('the final event of a %s reading hands it over: the session plays on and nothing is read twice', async (column) => {
+        const rig = await reach(column)
+        rig.fire(rig.final('Alpha one. Beta two.'))
+        await settle()
+        expect(rig.fake.session.append).toHaveBeenCalledWith([{ text: 'Beta two.' }])
+        expect(rig.fake.session.close).toHaveBeenCalledTimes(1)
+        expect(rig.fake.session.stop).not.toHaveBeenCalled()
+        expect(h.prepare).not.toHaveBeenCalled()
+        expect(state.readAloudUi.turn).toBe('c1:t1')
+    })
+
+    test('a revision of the heard text stops the reading, holds its notice until the final event and reads nothing after it', async () => {
+        const rig = await reach('heard')
+        rig.reply.text = 'Altered one. Beta'
+        await nextPass()
+        expect(rig.fake.session.stop).toHaveBeenCalled()
+        expect(state.readAloudUi.phase).toBe('idle')
+        expect(state.readAloudUi.notice).toBeNull()
+        rig.fire(rig.final())
+        await settle()
+        expect(state.readAloudUi.notice).toEqual({ turn: 'c1:t1', key: 'replyChanged', action: 'retry' })
+        expect(h.prepare).not.toHaveBeenCalled()
+    })
+
+    test('a change of unheard text is not an ending', async () => {
+        const rig = await reach('open')
+        rig.reply.text = 'Altered one. Beta'
+        await nextPass()
+        expect(rig.fake.session.stop).not.toHaveBeenCalled()
+        expect(rig.fake.session.append).toHaveBeenLastCalledWith([{ text: 'Altered one.' }])
+    })
+
+    test.each([
+        ['a revision', 'Altered one. Beta two.', 'replyChanged'],
+        ['a throw', 'Alpha one. Beta two.', 'failGeneric'],
+    ])('%s found by finish after the hand-over shows its notice at once', async (what, text, key) => {
+        const rig = await reach('heard')
+        if (what === 'a throw') rig.requestsOf.mockImplementation(() => { throw new Error('cannot cut') })
+        rig.fire(rig.final(text))
+        await settle()
+        expect(state.readAloudUi.notice).toEqual({ turn: 'c1:t1', key, action: 'retry' })
+        expect(state.readAloudUi.phase).toBe('idle')
+        expect(rig.fake.session.stop).toHaveBeenCalled()
+        expect(h.prepare).not.toHaveBeenCalled()
+    })
+
+    test('a session that cannot be opened is cleaned up without a notice and the finished reply is read', async () => {
+        const rig = await earlyRig()
+        rig.open.mockImplementation(() => { throw new Error('the player refused') })
+        rig.reply.text = 'Alpha one. Beta'
+        rig.fire(rig.streaming())
+        await nextPass()
+        expect(state.readAloudUi).toMatchObject({ turn: null, phase: 'idle', notice: null })
+        rig.fire(rig.final())
+        await settle()
+        expect(h.prepare).toHaveBeenCalledTimes(1)
+    })
+
+    test.each(['preparing', 'polling', 'open', 'heard'] as const)('ended while %s drops the work, clears nothing for later and shows no notice', async (column) => {
+        const rig = await reach(column)
+        rig.fire({ kind: 'ended', owner: OWNER })
+        rig.release()
+        rig.reply.text = 'Alpha one. Beta two. Gamma'
+        const opened = rig.open.mock.calls.length
+        await nextPass()
+        expect(rig.open).toHaveBeenCalledTimes(opened)
+        if (opened > 0) expect(rig.fake.session.stop).toHaveBeenCalled()
+        expect(state.readAloudUi.notice).toBeNull()
+    })
+
+    test('ended after a held revision never shows the notice; ended of another turn changes nothing', async () => {
+        const rig = await reach('heard')
+        rig.fire({ kind: 'ended', owner: { ...OWNER, turnId: 'other' } })
+        expect(rig.fake.session.stop).not.toHaveBeenCalled()
+        rig.reply.text = 'Altered one. Beta'
+        await nextPass()
+        rig.fire({ kind: 'ended', owner: OWNER })
+        await settle()
+        expect(state.readAloudUi.notice).toBeNull()
+        rig.fire(rig.final())
+        await settle()
+        expect(state.readAloudUi.notice).toBeNull()
+        expect(h.prepare).toHaveBeenCalledTimes(1)
+    })
+
+    test('a final event of another turn does not take over the open early session', async () => {
+        const rig = await reach('open')
+        const appended = rig.fake.session.append.mock.calls.length
+        rig.fire({ ...rig.final('Alpha one. Beta two.'), owner: { ...OWNER, turnId: 'other' } })
+        await settle()
+        expect(rig.fake.session.append).toHaveBeenCalledTimes(appended)
+        expect(rig.fake.session.close).not.toHaveBeenCalled()
+        expect(rig.fake.session.stop).toHaveBeenCalled()
+        expect(h.prepare).toHaveBeenCalledTimes(1)
+    })
+
+    test.each(['preparing', 'polling', 'open', 'heard'] as const)('a cancel while %s ends the work and leaves no notice', async (column) => {
+        const rig = await reach(column)
+        rig.fire({ kind: 'cancel', reason: 'cleared' })
+        rig.release()
+        rig.reply.text = 'Alpha one. Beta two. Gamma'
+        const opened = rig.open.mock.calls.length
+        await nextPass()
+        expect(rig.open).toHaveBeenCalledTimes(opened)
+        if (opened > 0) expect(rig.fake.session.stop).toHaveBeenCalled()
+        expect(state.readAloudUi.notice).toBeNull()
+    })
+})
+
+describe('T28: the order of the teardowns, two mounts and left-over state', () => {
+    test.each([
+        ['leaveReading then detach', 'heard', 0], ['leaveReading then detach', 'open', 1],
+        ['detach then leaveReading', 'heard', 0], ['detach then leaveReading', 'open', 1],
+    ] as const)('%s, %s: the finished reply is read %i times', async (order, column, reads) => {
+        const rig = await reach(column)
+        if (order === 'leaveReading then detach') {
+            state.leaveReading()
+            rig.detach()
+        } else {
+            rig.detach()
+            state.leaveReading()
+        }
+        state.attachAutoReading(rig.subscription.subscribe)
+        rig.fire(rig.final('Alpha one. Beta two.'))
+        await settle()
+        expect(h.prepare).toHaveBeenCalledTimes(reads)
+    })
+
+    test.each([['heard', 0], ['open', 1]] as const)('two mounts, one leaves (%s): the finished reply is read %i times', async (column, reads) => {
+        const rig = await reach(column)
+        const second = state.attachAutoReading(rig.subscription.subscribe)
+        second()
+        rig.fire(rig.final('Alpha one. Beta two.'))
+        await settle()
+        expect(h.prepare).toHaveBeenCalledTimes(reads)
+    })
+
+    test('a terminal event missed while the screen was away leaves another reply to be read', async () => {
+        const rig = await reach('heard')
+        rig.detach()
+        state.attachAutoReading(rig.subscription.subscribe)
+        rig.fire({ kind: 'final', owner: { ...OWNER, turnId: 't2' }, text: 'Later.', isCurrent: () => true })
+        await settle()
+        expect(h.prepare).toHaveBeenCalledTimes(1)
+    })
+
+    test('a manual reading playing when the screen is left is stopped', async () => {
+        const rig = await earlyRig()
+        await startManualReadingOfPage(rig as unknown as Rig)
+        state.leaveReading()
+        expect(h.stopManual).toHaveBeenCalledTimes(1)
     })
 })
