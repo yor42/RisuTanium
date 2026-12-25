@@ -16,6 +16,16 @@
 // spelling, and an open file's identity must equal the walked one. A write
 // commits with one `rename`; the reply follows it, and nothing after the
 // rename can turn a committed write into an error code.
+//
+// Every file call passes one gate: at most `PLACES` are out for all folders
+// together, at most one per folder, so a folder that does not answer cannot take
+// the threads the rest of the server needs. A call out for `STALL_MS` is
+// overdue, and its folder is blocked until it returns: other work there answers
+// `io`, a queued operation included, and never runs later. With every place
+// overdue, every folder is blocked. An operation whose own call is out waits for
+// the real result. Only closing a handle, removing a temp, `ensureFolder`, the
+// entry checks of `scanRoot`, `usage` and the start sweep answer before their
+// call returns.
 'use strict';
 
 const nodeCrypto = require('crypto');
@@ -62,6 +72,8 @@ const FORBIDDEN_RE = /[\u0000-\u001f\u007f\\<>:"|?*]/;
 const RESERVED_STEMS = ['con', 'prn', 'aux', 'nul', 'conin$', 'conout$'];
 const CHUNK = 64 * 1024;
 const FRAME_VERSION = 1;
+const PLACES = 2;
+const STALL_MS = 15000;
 
 class Refusal extends Error {
     constructor(code) {
@@ -276,6 +288,145 @@ function toHex(buffer) {
     return buffer.toString('hex');
 }
 
+// The only holder of `fs.promises`. A call is keyed by the first segment of its
+// path below the root: the workspace id, `''` for the root itself, or a trash
+// folder's name. A call refused here was never started and never will be.
+function createCallGate({ fs, path, realRoot, log }) {
+    const raw = fs.promises;
+    // The calls out, by key.
+    const out = new Map();
+    // The calls not started yet, oldest first.
+    const line = new Set();
+    // The answers that are given up once their folder is blocked.
+    const waits = new Set();
+
+    const keyOf = (target) => path.relative(realRoot, target).split(path.sep)[0];
+    const allOverdue = () => out.size === PLACES && [...out.values()].every((call) => call.overdue);
+    const blocked = (key) => out.get(key)?.overdue === true || allOverdue();
+
+    function pump() {
+        for (const entry of line) {
+            if (out.size === PLACES) {
+                return;
+            }
+            if (!out.has(entry.key)) {
+                line.delete(entry);
+                start(entry);
+            }
+        }
+    }
+
+    // Removes and refuses every entry of `set` whose folder is blocked. A
+    // patient call keeps its place in the line.
+    function refuseBlocked(set) {
+        for (const entry of set) {
+            if (!entry.patient && blocked(entry.key)) {
+                set.delete(entry);
+                entry.reject(refuse('io'));
+            }
+        }
+    }
+
+    // The clock starts with the call; time in the line does not count.
+    function start({ key, run, resolve, reject }) {
+        const call = { overdue: false };
+        out.set(key, call);
+        const timer = setTimeout(() => {
+            call.overdue = true;
+            if (isWorkspaceId(key)) {
+                log(`A file call in workspace ${key} has not answered for ${STALL_MS / 1000} s; further work there is refused until it does.`);
+            }
+            if (allOverdue()) {
+                log('Folder work is refused for every workspace until a file call returns.');
+            }
+            refuseBlocked(line);
+            refuseBlocked(waits);
+        }, STALL_MS);
+        const back = () => {
+            clearTimeout(timer);
+            out.delete(key);
+            if (call.overdue && isWorkspaceId(key)) {
+                log(`Workspace ${key} answered again.`);
+            }
+            pump();
+        };
+        run().then((value) => {
+            resolve(value);
+            back();
+        }, (error) => {
+            reject(error);
+            back();
+        });
+    }
+
+    // A patient call is never refused: it stays in the line until its turn.
+    function ask(key, run, patient = false) {
+        if (!patient && blocked(key)) {
+            return Promise.reject(refuse('io'));
+        }
+        return new Promise((resolve, reject) => {
+            line.add({ key, run, patient, resolve, reject });
+            pump();
+        });
+    }
+
+    // The result of `promise`, or `io` as soon as the folder is blocked. A later
+    // result of `promise` is ignored. `gaveUp` runs at the refusal itself, before
+    // anything else can.
+    function until(key, promise, gaveUp) {
+        return new Promise((resolve, reject) => {
+            const wait = {
+                key,
+                reject: (error) => {
+                    gaveUp?.();
+                    reject(error);
+                },
+            };
+            waits.add(wait);
+            promise.then(resolve, reject).finally(() => waits.delete(wait));
+            if (blocked(key)) {
+                waits.delete(wait);
+                wait.reject(refuse('io'));
+            }
+        });
+    }
+
+    // Cleanup runs before any later call of its folder, but its caller does not
+    // wait for a folder that is blocked.
+    const patient = (key, run) => until(key, ask(key, run, true));
+    const gated = (name) => (target, ...rest) => ask(keyOf(target), () => raw[name](target, ...rest));
+
+    function wrapHandle(key, handle) {
+        const through = (name) => (...args) => ask(key, () => handle[name](...args));
+        return {
+            stat: through('stat'),
+            read: through('read'),
+            write: through('write'),
+            chmod: through('chmod'),
+            sync: through('sync'),
+            close: () => patient(key, () => handle.close()),
+        };
+    }
+
+    return {
+        fsp: {
+            lstat: gated('lstat'),
+            realpath: gated('realpath'),
+            readdir: gated('readdir'),
+            mkdir: gated('mkdir'),
+            rename: gated('rename'),
+            unlink: gated('unlink'),
+            rmdir: gated('rmdir'),
+            open: (target, ...rest) => {
+                const key = keyOf(target);
+                return ask(key, async () => wrapHandle(key, await raw.open(target, ...rest)));
+            },
+        },
+        orBlocked: (target, promise, gaveUp) => until(keyOf(target), promise, gaveUp),
+        unlinkPatient: (target) => patient(keyOf(target), () => raw.unlink(target)),
+    };
+}
+
 function createWorkspaceEngine(options) {
     const {
         fs,
@@ -289,7 +440,6 @@ function createWorkspaceEngine(options) {
         log: logSink = () => {},
         tallies = new Map(),
     } = options;
-    const fsp = fs.promises;
     // A failing log sink must never turn a committed operation into a rejection.
     const log = (line) => {
         try {
@@ -298,6 +448,8 @@ function createWorkspaceEngine(options) {
             // Logging is best effort.
         }
     };
+    const { fsp, orBlocked, unlinkPatient } = createCallGate({ fs, path, realRoot, log });
+    const folderOf = (id) => path.join(realRoot, id);
     const win32 = platform === 'win32';
     const NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
     const NONBLOCK = fs.constants.O_NONBLOCK ?? 0;
@@ -326,28 +478,53 @@ function createWorkspaceEngine(options) {
         };
     }
 
-    const tails = new Map();
+    // The folders with an operation running, each with the starts of the
+    // operations waiting behind it, oldest first.
+    const queues = new Map();
 
+    // Resolves when the operation may run; rejects, and leaves the queue, when
+    // the folder is blocked while it waits.
+    function turnOf(id) {
+        const queue = queues.get(id);
+        if (queue === undefined) {
+            queues.set(id, new Set());
+            return Promise.resolve();
+        }
+        let start;
+        const turn = new Promise((resolve) => {
+            start = resolve;
+        });
+        queue.add(start);
+        return orBlocked(folderOf(id), turn, () => queue.delete(start));
+    }
+
+    function passTurn(id) {
+        const queue = queues.get(id);
+        const [next] = queue;
+        if (next === undefined) {
+            queues.delete(id);
+            return;
+        }
+        queue.delete(next);
+        next();
+    }
+
+    // A refused operation reads no switch, runs nothing and is not kept.
     function enqueue(id, gated, task, write) {
-        const previous = tails.get(id) ?? Promise.resolve();
-        const result = previous.then(async () => {
-            if (gated && !isOn(id)) {
-                return { ok: false, code: 'not-consented' };
-            }
+        return turnOf(id).then(async () => {
             try {
-                return await task();
-            } catch (error) {
-                return failed(error, write);
+                if (gated && !isOn(id)) {
+                    return { ok: false, code: 'not-consented' };
+                }
+                try {
+                    return await task();
+                } catch (error) {
+                    return failed(error, write);
+                }
+            } finally {
+                passTurn(id);
             }
-        });
-        const tail = result.then(() => {}, () => {});
-        tails.set(id, tail);
-        tail.then(() => {
-            if (tails.get(id) === tail) {
-                tails.delete(id);
-            }
-        });
-        return result;
+        }, (error) => failed(error, write));
     }
 
     // ---- resolution ----
@@ -377,7 +554,7 @@ function createWorkspaceEngine(options) {
 
     async function unlinkQuiet(target) {
         try {
-            await fsp.unlink(target);
+            await unlinkPatient(target);
         } catch {
             // Best effort; a leftover temp is hidden and swept at start.
         }
@@ -641,7 +818,7 @@ function createWorkspaceEngine(options) {
             const dir = pending.pop();
             let dirents;
             try {
-                dirents = await fsp.readdir(dir, { withFileTypes: true });
+                dirents = await entriesOf(dir);
             } catch (error) {
                 if (error?.code === 'ENOENT' && dir !== path.join(realRoot, id)) {
                     continue;
@@ -649,11 +826,12 @@ function createWorkspaceEngine(options) {
                 throw error?.code === 'ENOENT' ? refuse('root-missing') : error;
             }
             for (const dirent of dirents) {
-                if (isWriteTemp(dirent.name) && !dirent.isDirectory()) {
-                    continue;
-                }
                 const full = path.join(dir, dirent.name);
                 const st = await lstatOrNull(full);
+                // Where no lstat resolves the name, only a typed entry can be a directory.
+                if (isWriteTemp(dirent.name) && !(st === null ? dirent.isDirectory?.() : st.isDirectory())) {
+                    continue;
+                }
                 if (st === null) {
                     // A name no lstat can resolve (not valid text) is counted by its
                     // dirent type with size 0; a name that resolves counts its bytes.
@@ -730,8 +908,15 @@ function createWorkspaceEngine(options) {
         return null;
     }
 
+    // Names only, because a typed listing can itself start one `lstat` per entry
+    // past the gate. Types are asked for only where a lossy name needs them.
+    async function entriesOf(dir) {
+        const names = await fsp.readdir(dir);
+        return names.some(isLossy) ? fsp.readdir(dir, { withFileTypes: true }) : names.map((name) => ({ name }));
+    }
+
     async function sortedDirents(dir) {
-        const dirents = await fsp.readdir(dir, { withFileTypes: true });
+        const dirents = await entriesOf(dir);
         return dirents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     }
 
@@ -1110,11 +1295,22 @@ function createWorkspaceEngine(options) {
             if (matches(TRASH_RE, name)) {
                 continue;
             }
-            const st = await lstatOrNull(path.join(realRoot, name));
-            if (st === null) {
-                continue;
+            const full = path.join(realRoot, name);
+            let kind;
+            try {
+                const st = await orBlocked(full, lstatOrNull(full));
+                if (st === null) {
+                    continue;
+                }
+                kind = classify(st);
+            } catch (error) {
+                if (!(error instanceof Refusal)) {
+                    throw error;
+                }
+                // A folder that does not answer is listed, not treated as missing.
+                kind = 'dir';
             }
-            if (isWorkspaceId(name) && classify(st) === 'dir') {
+            if (isWorkspaceId(name) && kind === 'dir') {
                 folders.push(name);
             } else {
                 unknown.push(name);
@@ -1123,22 +1319,26 @@ function createWorkspaceEngine(options) {
         return { ok: true, folders, unknown };
     }
 
+    // A blocked folder ends the whole walk of that folder with its refusal.
     async function sweepTemps(dir, counts) {
-        for (const dirent of await fsp.readdir(dir, { withFileTypes: true })) {
-            const full = path.join(dir, dirent.name);
+        for (const name of await orBlocked(dir, fsp.readdir(dir))) {
+            const full = path.join(dir, name);
             try {
-                const st = await lstatOrNull(full);
+                const st = await orBlocked(full, lstatOrNull(full));
                 if (st === null) {
                     continue;
                 }
                 if (st.isDirectory()) {
                     await sweepTemps(full, counts);
-                } else if (st.isFile() && matches(TEMP_RE, dirent.name)) {
-                    await fsp.unlink(full);
+                } else if (st.isFile() && matches(TEMP_RE, name)) {
+                    await orBlocked(full, fsp.unlink(full));
                     counts.temps += 1;
                 }
             } catch (error) {
-                log(`Workspace sweep skipped ${dirent.name}: ${error?.message ?? error}`);
+                if (error instanceof Refusal) {
+                    throw error;
+                }
+                log(`Workspace sweep skipped ${name}: ${error?.message ?? error}`);
             }
         }
     }
@@ -1148,21 +1348,21 @@ function createWorkspaceEngine(options) {
     // nothing else at the root is.
     async function sweepAtStart() {
         const counts = { trash: 0, temps: 0 };
-        for (const dirent of await fsp.readdir(realRoot, { withFileTypes: true })) {
-            const full = path.join(realRoot, dirent.name);
+        for (const name of await orBlocked(realRoot, fsp.readdir(realRoot))) {
+            const full = path.join(realRoot, name);
             try {
-                const st = await lstatOrNull(full);
+                const st = await orBlocked(full, lstatOrNull(full));
                 if (st === null || !st.isDirectory()) {
                     continue;
                 }
-                if (matches(TRASH_RE, dirent.name)) {
-                    await removeTree(full);
+                if (matches(TRASH_RE, name)) {
+                    await orBlocked(full, removeTree(full));
                     counts.trash += 1;
-                } else if (isWorkspaceId(dirent.name)) {
+                } else if (isWorkspaceId(name)) {
                     await sweepTemps(full, counts);
                 }
             } catch (error) {
-                log(`Workspace sweep skipped ${dirent.name}: ${error?.message ?? error}`);
+                log(`Workspace sweep skipped ${name}: ${error?.message ?? error}`);
             }
         }
         return { ok: true, trash: counts.trash, temps: counts.temps };
@@ -1288,12 +1488,12 @@ function createWorkspaceEngine(options) {
 
         ensureFolder: guarded(async (id) => {
             requireId(id);
-            return enqueue(id, false, () => ensureFolderTask(id), true);
+            return orBlocked(folderOf(id), enqueue(id, false, () => ensureFolderTask(id), true));
         }, true),
 
         usage: guarded(async (id) => {
             requireId(id);
-            return enqueue(id, false, () => usageTask(id), false);
+            return orBlocked(folderOf(id), enqueue(id, false, () => usageTask(id), false));
         }, false),
 
         removeWorkspace: guarded(async (id) => {
