@@ -85,7 +85,7 @@ export type FolderUndoResult = {
 }
 export type FolderUndoTicket = { readonly token: symbol }
 export type FolderUndoPrecheck =
-    | { kind: 'refused', reason: 'not-consented' | 'root-missing' | 'root-revoked' | 'journal-disabled' | 'empty-scope' }
+    | { kind: 'refused', reason: 'not-consented' | 'root-missing' | 'root-revoked' | 'root-unopened' | 'journal-disabled' | 'empty-scope' }
     | { kind: 'done', result: FolderUndoResult }
     /** A reply without `rest` that is known to have lost older changes: no copy was read, and nothing was hashed, pinned or written. */
     | { kind: 'older-gone' }
@@ -1027,17 +1027,20 @@ export async function grantReplyUndoAvailable(sub: GrantSubject, rootKey: string
 
 // ---- undo ----
 
-type Refusal = { refused: 'not-consented' | 'root-missing' | 'root-revoked' }
+type Refusal = { refused: 'not-consented' | 'root-missing' | 'root-revoked' | 'root-unopened' }
 
 /** The codes of a lost consent or a lost grant: an undo that meets one is refused as `not-consented`. */
 const CONSENT_LOST_CODES: readonly FolderCode[] = ['not-consented', 'grant-expired', 'bad-handle', 'no-right', 'identity-changed']
 
-/** A revoked folder access (Android) is refused with its own reason: re-picking the folder, not finding it, is what restores it. */
+/**
+ * A missing folder and a revoked folder access (Android) each keep their own reason: re-picking the folder, not finding it,
+ * restores revoked access. A code that is neither of them nor a lost consent says only that the folder can't be opened now.
+ */
 function refusalOfCode(code: FolderCode): Refusal {
-    if (code === 'root-revoked') {
-        return { refused: 'root-revoked' }
+    if (code === 'root-missing' || code === 'root-revoked') {
+        return { refused: code }
     }
-    return { refused: CONSENT_LOST_CODES.includes(code) ? 'not-consented' : 'root-missing' }
+    return { refused: CONSENT_LOST_CODES.includes(code) ? 'not-consented' : 'root-unopened' }
 }
 
 /**
@@ -1235,7 +1238,7 @@ async function precheckAt(target: UndoTarget, scope: FolderUndoScope): Promise<F
     })
 }
 
-export type FolderUndoExecuted = FolderUndoResult | { refused: 'not-consented' | 'root-missing' | 'root-revoked' | 'expired' }
+export type FolderUndoExecuted = FolderUndoResult | { refused: 'not-consented' | 'root-missing' | 'root-revoked' | 'root-unopened' | 'expired' }
 
 /**
  * Runs the undo the ticket's pre-check described, under the choice. Consent and root are checked again, the copies are read

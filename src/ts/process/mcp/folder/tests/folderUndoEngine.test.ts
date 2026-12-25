@@ -10,6 +10,7 @@ import {
     cancelFolderUndo, executeFolderUndo, journaledWrite, listFolderUndo, precheckFolderUndo, replyUndoAvailable,
     settleFolderJournalForTests, type FolderUndoPrecheck, type FolderUndoResult,
 } from '../folderUndo'
+import { refusalLine } from '../folderUndoUi'
 import { RejectWith } from './folderWire'
 import { createRig, journalSnapshot, putIndex, readIndexOf, sentRels, sha, type Rig } from './folderUndoRig'
 
@@ -258,6 +259,41 @@ describe('refusals (J5)', () => {
         const writes = rig.sent.filter((call) => call.cmd === 'folder_write').length
         expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toEqual({ refused: 'root-missing' })
         expect(rig.sent.filter((call) => call.cmd === 'folder_write').length).toBe(writes)
+    })
+
+    test('a root check that cannot answer refuses the pre-check as a folder that cannot be opened, with no write', async () => {
+        rig.fake.file('a.md', 'v0')
+        const id = await edit('a.md', 'v0', 'v1')
+        const writes = rig.sent.filter((call) => call.cmd === 'folder_write').length
+        rig.failNext('folder_check_root', 'io')
+        const pre = await stepOf(id)
+        if (pre.kind !== 'refused') {
+            throw new Error(`expected refused, got ${pre.kind}`)
+        }
+        expect(refusalLine(pre.reason).parts).toEqual([{ text: "The folder can't be opened right now. Try again later." }])
+        expect(pre.reason).toBe('root-unopened')
+        expect(rig.sent.filter((call) => call.cmd === 'folder_write').length).toBe(writes)
+        expect(text('a.md')).toBe('v1')
+    })
+
+    test('a root check that cannot answer between choose and execute refuses the same way, with no write', async () => {
+        rig.fake.file('a.md', 'v0')
+        const id = await edit('a.md', 'v0', 'v1')
+        rig.fake.file('a.md', 'external')
+        const pre = await stepOf(id)
+        if (pre.kind !== 'choose') {
+            throw new Error('expected choose')
+        }
+        const writes = rig.sent.filter((call) => call.cmd === 'folder_write').length
+        rig.failNext('folder_check_root', 'io')
+        const answer = await executeFolderUndo(pre.ticket, 'restore-anyway')
+        if (!('refused' in answer)) {
+            throw new Error('expected refused')
+        }
+        expect(refusalLine(answer.refused).parts).toEqual([{ text: "The folder can't be opened right now. Try again later." }])
+        expect(answer.refused).toBe('root-unopened')
+        expect(rig.sent.filter((call) => call.cmd === 'folder_write').length).toBe(writes)
+        expect(text('a.md')).toBe('external')
     })
 
     test('a path now under a link is blocked and never mutated', async () => {

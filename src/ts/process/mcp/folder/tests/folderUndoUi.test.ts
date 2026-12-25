@@ -37,7 +37,7 @@ describe('every engine code has a word (W30)', () => {
     })
 
     test('(NR) N12 each table lists every engine code, so a code with no word fails here', () => {
-        expect(Object.keys(UNDO_REFUSAL_KEY).sort()).toEqual(['empty-scope', 'expired', 'journal-disabled', 'not-consented', 'root-missing', 'root-revoked'])
+        expect(Object.keys(UNDO_REFUSAL_KEY).sort()).toEqual(['empty-scope', 'expired', 'journal-disabled', 'not-consented', 'root-missing', 'root-revoked', 'root-unopened'])
         expect(Object.keys(UNDO_SKIP_KEY).sort()).toEqual(['blocked', 'chained', 'too-large', 'unrestorable'])
         expect(Object.keys(UNDO_FAILED_REASON_KEY).sort()).toEqual(['blocked', 'copy-failed', 'io', 'in-use', 'read-only', 'unknown'].sort())
     })
