@@ -1,6 +1,6 @@
 // Fails when the build does not ship the pinned RapidCBS wasm the way the app expects.
 // Usage: node util/checkRcbsDist.mjs [--pin <file>] [directory]
-// Defaults: directory `dist` against the current directory; pin src/ts/parser/rcbs/pin.json beside this repository's util folder.
+// Defaults: directory `dist` against the current directory; pin rcbsPin.json beside this script.
 //
 // Checks, each printed as one line and never with file contents:
 // (a) exactly one `rcbs-<hash>.wasm` asset in the build;
@@ -24,7 +24,7 @@ const LICENSE_FILE = 'RAPIDCBS-LICENSE.txt'
 const LICENSE_SHA256 = '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986'
 
 let root = 'dist'
-let pinPath = fileURLToPath(new URL('../src/ts/parser/rcbs/pin.json', import.meta.url))
+let pinPath = fileURLToPath(new URL('./rcbsPin.json', import.meta.url))
 const args = process.argv.slice(2)
 for (let index = 0; index < args.length; index++) {
     const arg = args[index]

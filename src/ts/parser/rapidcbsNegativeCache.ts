@@ -1,8 +1,6 @@
-// The negative cache: templates the engine path refused for a reason that does not change between two parses, so the
-// next parse of the same text for the same owner goes straight to the fork. It is module memory only and bounded; it
-// lasts until reload or the test-only reset in `parser/rapidcbs.ts`, and nothing about it is persisted.
-import { CACHEABLE_KINDS, type RefusalKind } from './refusal'
-
+// The negative cache: templates that failed in the RapidCBS engine, so the next parse of the same text for the same
+// owner does not send it to the engine again. It is module memory only and bounded; it lasts until reload or the
+// test-only reset in `rapidcbs.ts`, and nothing about it is persisted.
 const CAPACITY = 256
 
 const entries = new Map<string, true>()
@@ -37,10 +35,7 @@ export function isCached(key: string): boolean {
     return true
 }
 
-export function remember(key: string, kind: RefusalKind): void {
-    if (!CACHEABLE_KINDS.has(kind)) {
-        return
-    }
+export function remember(key: string): void {
     entries.delete(key)
     entries.set(key, true)
     if (entries.size > CAPACITY) {

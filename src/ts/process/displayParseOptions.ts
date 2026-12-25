@@ -24,7 +24,6 @@ export function buildDisplayParseOptions(input: {
         rmVar: true,
         visualize: true,
         cbsConditions: { firstmsg: input.firstmsg, chatRole: input.chatRole },
-        engineGroup: 'display',
     }
     if (input.subject) {
         options.subject = input.subject

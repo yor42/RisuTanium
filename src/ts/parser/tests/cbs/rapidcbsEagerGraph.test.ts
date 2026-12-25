@@ -1,30 +1,13 @@
-// The default RapidCBS engine is in the main graph through one module, `parser/rapidcbs.ts`, and nothing else holds the
-// SDK or can drop the live engine. The fork's opt-in tree (loader, engine, host, route, backstop, diag) stays dormant:
-// the entry never reaches it, and no setting binds it.
+// The RapidCBS engine is in the main graph through one module, `parser/rapidcbs.ts`, and nothing else holds the
+// SDK or can drop the live engine.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import ts from 'typescript'
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { SRC, eagerGraph } from '../../../../lib/Utility/eagerGraphKit'
 
-vi.mock(import('src/ts/platform'), () => ({
-    isTauri: false,
-    isNodeServer: false,
-}) as unknown as typeof import('src/ts/platform'))
-
-vi.mock(import('src/ts/stores.svelte'), () => ({
-    DBState: { db: {} },
-    selIdState: { selId: -1 },
-}) as unknown as typeof import('src/ts/stores.svelte'))
-
-import { advancedSettingsItems } from '../../../setting/advancedSettingsData'
-import { advancedShellRowIds } from '../../../setting/advancedShellSettingsData'
-
-const DORMANT = ['loader', 'engine', 'host', 'route', 'backstop', 'diag']
 const SDK = '@panpka/rapidcbs'
 const RAPIDCBS = 'ts/parser/rapidcbs.ts'
-const ENGINE = 'ts/parser/rcbs/engine.ts'
-const HOST = 'ts/parser/rcbs/host.ts'
 
 const rel = (file: string) => relative(SRC, file).split(sep).join('/')
 
@@ -80,15 +63,12 @@ function identifiersNamed(file: ts.SourceFile, name: string): ts.Identifier[] {
     return found
 }
 
-describe('the default engine in the eager graph', () => {
-    test('the entry reaches rapidcbs.ts and the SDK, and none of the dormant opt-in modules', () => {
+describe('the engine in the eager graph', () => {
+    test('the entry reaches rapidcbs.ts and the SDK', () => {
         const { files, packages } = eagerGraph()
         const reached = new Set([...files].map(rel))
         expect(reached.has(RAPIDCBS)).toBe(true)
         expect([...packages]).toContain(SDK)
-        for (const name of DORMANT) {
-            expect(reached.has(`ts/parser/rcbs/${name}.ts`), name).toBe(false)
-        }
     }, 60000)
 })
 
@@ -136,7 +116,7 @@ describe('the engine is never dropped by a guard branch', () => {
         expect(identifiersNamed(file, 'initPanpkaRcbs')).toHaveLength(2)
     })
 
-    test('the SDK is imported only where the contract allows, and no engine hook or reset is wired elsewhere', () => {
+    test('the SDK is imported only where the contract allows, and the test reset is called nowhere else', () => {
         const valueImporters: string[] = []
         const typeImporters: string[] = []
         for (const { path, text } of NON_TEST) {
@@ -158,32 +138,10 @@ describe('the engine is never dropped by a guard branch', () => {
             }
             visit(source)
         }
-        expect([...new Set(valueImporters)].sort()).toEqual([RAPIDCBS, ENGINE].sort())
-        expect([...new Set(typeImporters)].filter((p) => p !== HOST)).toEqual([])
+        expect([...new Set(valueImporters)].sort()).toEqual([RAPIDCBS])
+        expect([...new Set(typeImporters)]).toEqual([])
 
-        for (const { path, text } of NON_TEST) {
-            if (path.startsWith('ts/parser/rcbs/')) continue
-            expect(/rcbs\/(loader|engine)/.test(text), `${path} names the loader or engine`).toBe(false)
-        }
-        const hookSetters = NON_TEST.filter((f) => /\bsetParseEngineHook\s*\(/.test(f.text)).map((f) => f.path).sort()
-        expect(hookSetters).toEqual(['ts/parser/parser.svelte.ts', ENGINE].sort())
         const resetters = NON_TEST.filter((f) => f.path !== RAPIDCBS && f.text.includes('resetRapidCBSForTesting')).map((f) => f.path)
         expect(resetters).toEqual([])
-    })
-
-    test('the live guard modules name none of the dormant modules or the SDK', () => {
-        for (const name of ['negativeCache', 'breaker', 'refusal']) {
-            const text = readFileSync(join(SRC, 'ts/parser/rcbs', `${name}.ts`), 'utf8')
-            for (const forbidden of [...DORMANT.map((d) => `./${d}`), SDK]) {
-                expect(text.includes(forbidden), `${name}.ts names ${forbidden}`).toBe(false)
-            }
-        }
-    })
-})
-
-describe('no setting binds the dormant opt-in engine', () => {
-    test('no advanced item binds rapidCbsEngine or has the retired id, and the shell does not place it', () => {
-        expect(advancedSettingsItems.filter((i) => i.bindKey === 'rapidCbsEngine' || i.id === 'adv.exp.rapidCbs')).toEqual([])
-        expect(advancedShellRowIds()).not.toContain('adv.exp.rapidCbs')
     })
 })
