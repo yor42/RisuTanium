@@ -15,6 +15,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
         selectedCharID: writable(-1),
         hypaV3ModalOpen: writable(false),
         bookmarkListOpen: writable(false),
+        PlaygroundStore: writable(0),
+        OpenRealmStore: writable(false),
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 

@@ -37,6 +37,11 @@ vi.mock(import('src/ts/parser/rendererChunk.svelte'), async (importOriginal) => 
 })
 vi.mock('@panpka/rapidcbs/rcbs.wasm?url', () => ({ default: 'rcbs.wasm' }))
 
+vi.mock(import('src/ts/util'), async (importOriginal) => ({
+    ...await importOriginal(),
+    selectSingleFile: vi.fn(),
+}))
+
 vi.mock('src/ts/process/scripts', () => ({
     risuChatParser: (...args: Parameters<typeof import('src/ts/parser/parser.svelte').risuChatParser>) => h.parser!.risuChatParser(...args),
     processScriptFull: vi.fn(async (_char: unknown, data: string) => ({ data, emoChanged: false })),
@@ -259,6 +264,8 @@ import { setShellEnabled } from 'src/ts/chatShell/shellSwitch.svelte'
 import { changeChatTo, chatFoldedState } from 'src/ts/globalApi.svelte'
 import { alertSelect } from 'src/ts/alert'
 import { takeRunWait } from 'src/ts/gui/rowBodySettle'
+import { selectSingleFile } from 'src/ts/util'
+import { processScriptFull } from 'src/ts/process/scripts'
 import { startLastCharacterRestore } from 'src/ts/lastCharacterRestore'
 import { writeLastChaId } from 'src/ts/lastCharacterMemory'
 import { coldStorageHeader } from 'src/ts/process/coldstorageData'
@@ -666,6 +673,34 @@ describe('R T41: the branch link of a chat whose parent did not finish opening',
 
         expect((DBState.db.characters[0] as unknown as { chatPage: number }).chatPage).toBe(0)
         expect((chatFoldedState.data as { targetMessageId: string } | null)?.targetMessageId).toBe('A-1-m0')
+    })
+})
+
+describe('R T46: an imported chat is marked at its first parse and its marked neighbour is never parsed', () => {
+    test.each(SCREENS.flatMap((kind) => [0, 2].map((at) => [kind, at] as const)))('%s, with chat %i open and the former chat 0 marked', async (kind, at) => {
+        const chats = [chat('old-0', ['OLDZERO {{user}}']), chat('old-1'), chat('old-2')]
+        await opened(kind, [person('A', { chats, chatPage: at })])
+        localStorage.setItem(KEY, mark('A', 'old-0'))
+        const { importChat } = await vi.importActual<typeof import('src/ts/characters')>('src/ts/characters')
+        const file = { type: 'risuChat', ver: 2, data: { id: 'f', name: 'Imported', message: [{ role: 'user', data: 'NEWCHAT {{user}}' }], note: '', localLore: [] } }
+        vi.mocked(selectSingleFile).mockResolvedValue({ name: 'one.json', data: new TextEncoder().encode(JSON.stringify(file)) })
+        vi.mocked(processScriptFull).mockClear()
+        vi.mocked(alertSelect).mockClear()
+
+        h.seen.length = 0
+        await importChat()
+        await settle()
+        const seen = [...h.seen]
+
+        const imported = (DBState.db.characters[0] as unknown as { chats: TestChat[], chatPage: number })
+        expect(imported.chatPage).toBe(0)
+        expect(imported.chats[0].name).toBe('Imported')
+        expect(seen.length).toBeGreaterThan(0)
+        expect(seen[0]).toContain(`"chatId":"${imported.chats[0].id}"`)
+        const parsed = vi.mocked(processScriptFull).mock.calls.map((call) => String(call[1]))
+        expect(parsed.some((text) => text.includes('NEWCHAT'))).toBe(true)
+        expect(parsed.filter((text) => text.includes('OLDZERO'))).toEqual([])
+        expect(alertSelect).not.toHaveBeenCalled()
     })
 })
 

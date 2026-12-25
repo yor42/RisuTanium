@@ -32,7 +32,9 @@ import { registerLeaveFlush } from './process/leaveFlush'
  * A restore never wins over the user. It starts only when nothing has taken the app off Home, and while it
  * waits (an archived character is read first) it is superseded through `changeChar`'s own generation the
  * moment a Home-level surface opens. That rule is "every Home surface opened without a selection change":
- * adding such a surface means adding it to `armWatchers` and to `guardHolds`.
+ * adding such a surface means adding it to `armWatchers` and to `guardHolds`. The plain view of a chat is not
+ * one: from Home it is reached only through a character pick, which has already superseded a waiting restore. A
+ * route that opens it without a pick must add it.
  */
 
 export type RestoreEnd = 'skipped' | 'read-only' | 'selected' | 'superseded' | 'gone' | 'failed' | 'error'

@@ -3916,11 +3916,9 @@ $effect.root(() => {
             return
         }
         const char = DBState.db.characters[selIdState.selId]
-        const chat = char.chats[char.chatPage]
-        if(chatFoldedState.data.targetCharacterId !== char.chaId){
-            chatFoldedState.data = null
-        }
-        if(chatFoldedState.data.targetChatId !== chat.id){
+        const chat = char?.chats?.[char.chatPage]
+        // A fold names one chat: it ends when none is shown or another one is.
+        if(!chat || chatFoldedState.data.targetCharacterId !== char.chaId || chatFoldedState.data.targetChatId !== chat.id){
             chatFoldedState.data = null
         }
     })
@@ -3931,7 +3929,11 @@ $effect.root(() => {
             return
         }
         const char = DBState.db.characters[selIdState.selId]
-        const chat = char.chats[char.chatPage]
+        const chat = char?.chats?.[char.chatPage]
+        if(!chat){
+            chatFoldedStateMessageIndex.index = -1
+            return
+        }
         const messageIndex = chat.message.findIndex((v) => {
             return chatFoldedState.data?.targetMessageId === v.chatId
         })

@@ -2214,6 +2214,7 @@ export const languageEnglish = {
     plainChatQuestion: "This chat didn't finish opening.",
     plainChatOpen: "Open as plain text",
     plainChatOpenNormally: "Open normally",
+    plainChatLabel: "Plain text",
     removeChat: "Remove this message?",
     loreBook: "Lorebook",
     character: "Character",

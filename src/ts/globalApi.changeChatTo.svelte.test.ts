@@ -74,6 +74,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
         LoadingStatusState: { text: '' },
         hypaV3ModalOpen: writable(false),
         bookmarkListOpen: writable(false),
+        PlaygroundStore: writable(0),
+        OpenRealmStore: writable(false),
         ReloadGUIPointer: writable(0),
         bodyIntercepterStore: writable(null),
         savingStoppedReason: writable(null),

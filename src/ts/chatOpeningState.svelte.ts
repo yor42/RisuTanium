@@ -53,11 +53,18 @@ export function withdrawChatQuestion(only?: PendingChatQuestion['askedBy']): voi
 
 /** The chat shown as plain text; it applies only while no character is selected. */
 let plainTarget = $state.raw<{ chaId: string, chatId: string } | null>(null)
+let plainTargetNow: { chaId: string, chatId: string } | null = null
 
 export function plainChatTarget(): { chaId: string, chatId: string } | null {
     return plainTarget
 }
 
+/** The same target without reading rune state: for a gate that must not become a dependency. */
+export function plainChatTargetNow(): { chaId: string, chatId: string } | null {
+    return plainTargetNow
+}
+
 export function setPlainChatTarget(target: { chaId: string, chatId: string } | null): void {
+    plainTargetNow = target
     plainTarget = target
 }

@@ -12,6 +12,11 @@ import type { Database, character, groupChat } from 'src/ts/storage/database.sve
 
 //#region module mocks
 
+const putBack = vi.hoisted(() => ({ commits: [] as Array<() => void> }))
+
+vi.mock(import('src/ts/process/chatOrigin'), () => ({ isWriting: () => false }) as unknown as typeof import('src/ts/process/chatOrigin'))
+vi.mock(import('src/ts/storage/dbChangeEffects.svelte'), () => ({ markIdentitySeen: vi.fn() }) as unknown as typeof import('src/ts/storage/dbChangeEffects.svelte'))
+
 vi.mock('localforage', () => ({
     default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) },
 }))
@@ -33,6 +38,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
         CharEmotion: writable({}),
         MobileGUIStack: writable([]),
         OpenRealmStore: writable(false),
+        PlaygroundStore: writable(0),
         settingsOpen: writable(false),
         ReloadGUIPointer: writable(0),
         ReloadChatPointer: writable({}),
@@ -42,6 +48,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 vi.mock(import('src/ts/globalApi.svelte'), () => ({
     AppendableBuffer: class {},
     changeChatTo: vi.fn(),
+    afterNextSaveCommit: (callback: () => void) => { putBack.commits.push(callback) },
+    isSaveClean: () => true,
     checkCharOrder: vi.fn(),
     downloadFile: vi.fn(),
     getFileSrc: vi.fn(),
@@ -88,6 +96,11 @@ import { answerShownPrompt, resetAlertPromptsForTests } from 'src/ts/alertPrompt
 import { askUnfinished } from 'src/ts/chatOpeningQuestion'
 import { pendingChatQuestion, plainChatTarget, setPlainChatTarget } from 'src/ts/chatOpeningState.svelte'
 import { baseKeepInline } from 'src/ts/process/memory/keepSet'
+import { findChaIdHolders, resetRetainedForTest, retainOnLoad } from 'src/ts/process/coldRetained'
+import { resetPutBackForTest, startCharacterPutBack } from 'src/ts/process/memory/characterPutBack'
+import { resetBusyActionsForTest } from 'src/ts/process/memory/busyActions'
+import { registerResidency, resetResidencyForTest } from 'src/ts/storage/store2/residencyActive'
+import type { Residency } from 'src/ts/storage/store2/residency'
 
 const KEY = 'risutanium.chat.opening'
 const LONG_AGO = 1000
@@ -371,5 +384,112 @@ describe('G: unmarked chats are selected at once', () => {
         expect(await changeChar(0)).toBe('selected')
 
         expect(shownType()).toBe('none')
+    })
+})
+
+describe('U T39: the real put-back runs while the real question of `changeChar` is up', () => {
+    /** What the put-back asks of a residency: every loaded character is clean and its stub is its identity. */
+    const residency = {
+        flush: () => {},
+        verdict: () => 'clean',
+        stubFor: (full: character | groupChat) => ({ chaId: full.chaId, name: full.name, type: full.type, coldstorage: `u-${full.chaId}`, chats: [], chatPage: 0 }),
+    } as unknown as Residency
+
+    let stop: (() => void) | null = null
+    const isStub = (chaId: string): boolean => typeof (DBState.db.characters[findChaIdHolders(chaId)[0]] as { coldstorage?: unknown }).coldstorage === 'string'
+
+    function loaded(...chaIds: string[]): void {
+        for (const chaId of chaIds) {
+            const index = findChaIdHolders(chaId)[0]
+            retainOnLoad(DBState.db.characters[index], chaId, `u-${chaId}`)
+        }
+    }
+
+    function commit(): void {
+        for (const callback of putBack.commits.splice(0)) {
+            callback()
+        }
+    }
+
+    function quiet(): void {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+        document.dispatchEvent(new Event('visibilitychange'))
+        vi.advanceTimersByTime(0)
+    }
+
+    beforeEach(() => {
+        putBack.commits.length = 0
+        resetRetainedForTest()
+        resetPutBackForTest()
+        resetBusyActionsForTest()
+        resetResidencyForTest()
+        registerResidency(residency)
+    })
+
+    afterEach(() => {
+        stop?.()
+        stop = null
+        resetResidencyForTest()
+        Reflect.deleteProperty(document, 'visibilityState')
+        vi.useRealTimers()
+    })
+
+    const triggers: Array<[string, () => void]> = [
+        ['a commit', () => { commit(); commit() }],
+        ['the quiet trigger', () => { commit(); quiet(); commit(); quiet() }],
+    ]
+
+    describe.each(triggers)('run by %s', (_name, run) => {
+        test.each([['1'], ['0']] as const)('the character stays loaded and answer %s opens its chat', async (choice) => {
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+            vi.stubGlobal('requestIdleCallback', undefined)
+            mark('a')
+            stop = startCharacterPutBack()
+            loaded('a')
+            selectedCharID.set(0)
+            selectedCharID.set(1)
+            selectedCharID.set(2)
+            selectedCharID.set(-1)
+            const pending = changeChar(0)
+            await vi.advanceTimersByTimeAsync(0)
+            expect(pendingChatQuestion()?.chaId).toBe('a')
+
+            run()
+            expect(isStub('a')).toBe(false)
+
+            expect(answerShownPrompt(choice)).toBe(true)
+            await vi.advanceTimersByTimeAsync(0)
+            await pending
+            if (choice === '1') {
+                expect(get(selectedCharID)).toBe(0)
+            } else {
+                expect(get(selectedCharID)).toBe(-1)
+                expect(plainChatTarget()).toEqual({ chaId: 'a', chatId: 'a-chat' })
+            }
+        })
+    })
+
+    test('a member of the group that is asked about stays loaded', async () => {
+        const group = { ...person('g'), type: 'group', characters: ['b'], characterActive: [true], characterTalks: [1] } as unknown as groupChat
+        DBState.db = { characters: [group, person('b'), person('c')] } as unknown as Database
+        mark('g')
+        stop = startCharacterPutBack()
+        loaded('g', 'b')
+        selectedCharID.set(1)
+        selectedCharID.set(2)
+        selectedCharID.set(-1)
+        const pending = changeChar(0)
+        await drain()
+        expect(pendingChatQuestion()?.chaId).toBe('g')
+
+        commit()
+        commit()
+
+        expect(isStub('b')).toBe(false)
+        expect(isStub('g')).toBe(false)
+        expect(answerShownPrompt('1')).toBe(true)
+        await drain()
+        await pending
+        expect(get(selectedCharID)).toBe(0)
     })
 })
