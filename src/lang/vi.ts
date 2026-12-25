@@ -1955,7 +1955,6 @@ export const languageVietnamese = {
     "playground": {
         "playground": "Playground",
         "notSupported": "Không được hỗ trợ",
-        "embeddingSharedSettingsNote": "Các trường Khóa/Mật khẩu và Mô hình yêu cầu là cài đặt bộ nhớ dài hạn của bạn. Chỉnh sửa tại đây cũng sẽ thay đổi bộ nhớ dài hạn của cuộc trò chuyện.",
         "inlayDeleteConfirm": "Xóa \"{name}\"?",
         "inlayDeleteMultipleConfirm": "Xóa {count} tài sản được chọn?",
         "inlayDeleteSelected": "Xóa mục đã chọn",

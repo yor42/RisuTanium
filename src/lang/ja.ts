@@ -2088,7 +2088,6 @@ export const languageJapanese = {
     playground: {
         playground: "プレイグラウンド",
         notSupported: "サポートされていません",
-        embeddingSharedSettingsNote: "「キー/パスワード」と「リクエストモデル」の項目はメモリ設定です。ここで編集すると、チャットのメモリ設定も変更されます。",
         inlayDeleteSelected: "選択項目を削除",
         inlayDeselectAll: "すべて選択解除",
         inlayEmpty: "保存されたインレイアセットはありません",

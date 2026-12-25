@@ -1959,7 +1959,6 @@ export const languageSpanish = {
     "playground": {
         "playground": "Playground",
         "notSupported": "No compatible",
-        "embeddingSharedSettingsNote": "Los campos Clave/Contraseña y Modelo de la solicitud son tu configuración de memoria a largo plazo. Editarlos aquí también cambia la memoria del chat.",
         "inlayDeleteConfirm": "¿Eliminar \"{name}\"?",
         "inlayDeleteMultipleConfirm": "¿Eliminar los {count} recursos seleccionados?",
         "inlayDeleteSelected": "Eliminar seleccionados",

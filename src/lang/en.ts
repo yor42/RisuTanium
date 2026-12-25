@@ -2105,7 +2105,6 @@ export const languageEnglish = {
     playground: {
         playground: "Playground",
         notSupported: "Not supported",
-        embeddingSharedSettingsNote: "The Key/Password and Request model fields are your memory settings. Editing them here changes chat memory too.",
         inlayDeleteSelected: "Delete selected",
         inlayDeselectAll: "Deselect all",
         inlayEmpty: "No saved inlay assets",

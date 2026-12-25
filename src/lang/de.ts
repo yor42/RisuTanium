@@ -1983,7 +1983,6 @@ export const languageGerman = {
     "playground": {
         "playground": "Spielwiese",
         "notSupported": "Nicht unterstützt",
-        "embeddingSharedSettingsNote": "Die Felder Schlüssel/Passwort und Anfragemodell sind Ihre Einstellungen für das Langzeitgedächtnis. Änderungen hier wirken sich auch auf das Chat-Gedächtnis aus.",
         "inlayDeleteConfirm": "\"{name}\" löschen?",
         "inlayDeleteMultipleConfirm": "Die ausgewählten {count} Ressourcen löschen?",
         "inlayDeleteSelected": "Ausgewählte löschen",

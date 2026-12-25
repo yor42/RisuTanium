@@ -44,14 +44,23 @@ export const localModels = {
     ]
 }
 
+/** A custom service's request model and key for one processor, used in place of the memory settings. */
+export interface CustomEmbeddingTrial {
+    /** Blank sends no model name; the memory settings' model is never used instead. */
+    model:string
+    /** Blank or absent uses the saved key of the custom embedding service. */
+    key?:string
+}
+
 export class HypaProcesser{
     oaikey:string
     vectors:memoryVector[]
     forage:HypaVectorCache
     model:HypaModel
     customEmbeddingUrl:string
+    private readonly customTrial?:Readonly<CustomEmbeddingTrial>
 
-    constructor(model:HypaModel|'auto' = 'auto',customEmbeddingUrl?:string){
+    constructor(model:HypaModel|'auto' = 'auto',customEmbeddingUrl?:string,customTrial?:CustomEmbeddingTrial){
         this.forage = openHypaVectorCache()
         this.vectors = []
         const db = getDatabase()
@@ -62,6 +71,13 @@ export class HypaProcesser{
             this.model = model
         }
         this.customEmbeddingUrl = customEmbeddingUrl?.trim() || db.hypaCustomSettings?.url?.trim() || ""
+        // Copied, so a run in progress keeps the values it started with.
+        this.customTrial = customTrial && { ...customTrial }
+    }
+
+    private customRequestModel():string {
+        const model = this.customTrial ? this.customTrial.model : getDatabase().hypaCustomSettings?.model
+        return model?.trim() ?? ''
     }
 
     async embedDocuments(texts: string[]): Promise<VectorArray[]> {
@@ -74,7 +90,7 @@ export class HypaProcesser{
         return withInFlight('embed', async () => {
             // A remote document batch also stays under the per-request token budget; a context model sends its own groups.
             const subPrompts = runtime === 'remote' && !isContextModel(this.model)
-                ? batchByTokenBudget(texts, await countEmbeddingTokens(this.model, getDatabase().hypaCustomSettings?.model, texts), batchSize)
+                ? batchByTokenBudget(texts, await countEmbeddingTokens(this.model, this.customRequestModel(), texts), batchSize)
                 : chunkArray(texts, batchSize);
             const embeddings: VectorArray[] = [];
 
@@ -124,15 +140,16 @@ export class HypaProcesser{
             const replaceUrl = customEmbeddingUrl.endsWith('/embeddings')?customEmbeddingUrl:appendLastPath(customEmbeddingUrl,'embeddings')
 
             const db = getDatabase()
-            const customKey = (await currentServiceKey('hypaCustomSettings.key', db)).trim()
+            const customKey = this.customTrial?.key?.trim() || (await currentServiceKey('hypaCustomSettings.key', db)).trim()
             const resolvedCustomKey = customKey ? await resolveSecretForProxy(customKey) : ''
+            const requestModel = this.customRequestModel()
             const fetchArgs = {
                 headers: {
                     ...(customKey ? {"Authorization": "Bearer " + resolvedCustomKey} : {})
                 },
                 body: {
                     "input": input,
-                    ...(db.hypaCustomSettings?.model?.trim() ? {"model": db.hypaCustomSettings.model.trim()} : {})
+                    ...(requestModel ? {"model": requestModel} : {})
                 }
             };
  
@@ -185,12 +202,15 @@ export class HypaProcesser{
     }
     
     async addText(texts:string[]) {
-        const db = getDatabase()
-        const suffix = (this.model === 'custom' && db.hypaCustomSettings?.model?.trim()) ? `-${db.hypaCustomSettings.model.trim()}` : ""
+        const requestModel = this.model === 'custom' ? this.customRequestModel() : ''
+        const suffix = requestModel ? `-${requestModel}` : ""
+        // The saved cache does not record which server made a vector, so a trial of a custom service neither reads nor
+        // writes it: its vectors would otherwise be served to long-term memory under the same model name.
+        const useCache = !(this.model === 'custom' && this.customTrial)
         // One key for the lookup and the write: a vector is cached under the recipe that produced it.
         const cacheKey = (text:string) => text + '|' + this.model + suffix + recipeCacheTag(this.model, 'document')
 
-        for(let i=0;i<texts.length;i++){
+        for(let i=0;useCache && i<texts.length;i++){
             const itm:memoryVector = await this.forage.getItem(cacheKey(texts[i]))
             if(itm){
                 itm.alreadySaved = true
@@ -219,7 +239,7 @@ export class HypaProcesser{
 
         for(let i=0;i<memoryVectors.length;i++){
             const vec = memoryVectors[i]
-            if(!vec.alreadySaved){
+            if(useCache && !vec.alreadySaved){
                 await this.forage.setItem(cacheKey(texts[i]), vec)
             }
         }
