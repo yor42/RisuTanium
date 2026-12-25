@@ -4,9 +4,8 @@ Session `rel014rows`, branch `claude/rel014rows`, MC block 16280 to 16289. Raw e
 
 ## State
 
-- Stage 1 started 2026-12-25 07:03 KST. Stage 2 waits for lane A's message that the private v0.1.4 draft exists and passed its own checks.
-- Both phones are leased by this session: `rel014rows-p1` (phone 1, `29f3cde9193f7ece`) and `rel014rows-p2` (phone 2, `2ac80128013f7ece`). Tokens: `lease\p1.token`, `lease\p2.token`. The heartbeat is `lease\renew.mjs` (it stops after 115 minutes and must then be restarted).
-- WARNING for a successor: do not run `workflow-device-reset.mjs end` before stage 2 is done. It runs `pm clear` and deletes the profiles. A lapsed lease owes a reset, which clears the app too, so keep the heartbeat running.
+- Stage 1 ran from 2026-12-25 07:03 KST, stage 2 from 08:38 KST. Both are finished.
+- Both leases are released and the profiles on the phones are gone; copies and exports are in `%TEMP%\rel014rows\`.
 
 ## Done
 
@@ -66,7 +65,7 @@ The `.bin` warning named what it leaves out before it started (text in `p1d\resu
 |---|---|---|
 | 1 | PASS | draft APK 338130485 bytes, sha256 `e9b2525c64fa386a97d516ba638140db830087d71b7b05c26e703c6dc01e0a5f` (recomputed, equal to the draft's digest on GitHub); same package and signer certificate `c8619986...ecb2e0` as 0.1.3 (`apksigner`); versionCode 1003 to 1004, versionName 0.1.4 |
 | 2 | done in stage 1 | above |
-| 3 | PASS for the install, start, counts, images and stored key; the receiver part is open (below) | `q1\a\result.md`; state before and after the update: only new default fields and the three imported Iris conversations differ; 1981 images, 2 inlay files, consent and memory files equal |
+| 3 | PASS for the install, start, counts, images and stored key; the receiver is below | `q1\a\result.md`; state before and after the update: only new default fields and the three imported Iris conversations differ; 1981 images, 2 inlay files, consent and memory files equal |
 | 4 | PASS | all seven edits on screen after a restart; two later state copies show 0 differences |
 | 9 | PASS; the app's own "clean up unused files" finds none (`q1\c\result.md`) | quiet time of 3 min 20 s, restart, all images equal and shown. The age record of unused images (`store2-sweep`) is empty, so nothing could be deleted; the inlay clean-up has no age wait and deleted nothing |
 | 5 | PASS (no assistant could be made on 0.1.3) | `q1\b\result.md`; the stored tool approval works without asking |
@@ -83,13 +82,14 @@ The `.bin` warning named what it leaves out before it started (text in `p1d\resu
 | 3, update receiver | PASS: with the app in the background, the install started `BootRearmReceiver`; no crash, no notification | `q1\d\result.md` |
 | 17 | PASS: after a reboot without opening, no crash and no notification; the logs do not show whether the boot broadcast reached the app (the phone had preloaded an empty process) | `q1\d\result.md` |
 | 7 | PASS: after a kill about 2.3 s into the first start, one conversation per history; the too-large one gives a notice, stays whole in its store and is added after the limit is raised. 0.1.3 itself had dropped that history's question. The kill may have come before the import, so more timings are running | `q1\d\result.md`, `q1\e\steps.md` |
-| 16 | running on phone 2 | `q2\c\result.md` |
-| 14, saved approvals at an import | running on phone 1 | `q1\e\steps.md` |
+| 16 | PASS: killed at 14.6 of 273.1 MiB; the earlier profile has 0 differences, one notice, the second restore completes | `q2\c\result.md` |
+| 14, saved approvals at an import | PASS: the `.bin` import clears the approval without a notice and the app asks again | `q1\e\result.md` |
+| 7, kill timings | PASS: kills at 0.4 to 4 s, three complete histories each time | `q1\e\result.md` |
+
+All rows are done. Verdicts and limits: `Agents/Findings-2026-12-25-0.1.4-install-over.md`. The independent check (`dv\result.md`) overturned no verdict; its corrections and additions are in. Both phones were cleared with the reset helper's `end` (census equal to the start) and both leases are released; the 0.1.4 draft build is still installed on them without data. Left: merge by lane A.
 
 Lane A was told at about 10:20 KST that rows 1, 3, 4, 9, 14 and 15 are done (it asked for that message).
 
 On the first install the app had been force-stopped, so the update receiver did not run there; the second install covers it.
 
 Order: rows 14 and 15 replace the whole profile, so they run on phone 2 (with phone 1's exports) after rows 12, 8 and 10 there, and phone 1 keeps its profile for rows 5, 6, 10, 11, 13 and 16. Rows 7 and 17 use a second install on phone 1 (`q1\d\steps.md`) once its other rows are done; row 16 runs on phone 2 at the end of `q2\c\steps.md`. Common rules for the stage 2 runs: `s2-rules.md`. Mocks on 6271 and 6311 and the lease heartbeat are background tasks of the session (2 hours at most, then restart).
-
-A successor must not run the reset helper's `end` before the ticket is finished (it runs `pm clear`).
