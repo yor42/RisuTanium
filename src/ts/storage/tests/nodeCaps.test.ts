@@ -6,7 +6,7 @@
  */
 import { createRequire } from 'node:module'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
-import { nodeCaps, setNodeCapsSourceForTests } from '../nodeStorage'
+import { forgetUnusableNodeCaps, nodeCaps, setNodeCapsLimit, setNodeCapsSourceForTests } from '../nodeStorage'
 import { startNodeServer, type NodeServerFixture } from './nodeServerFixture'
 import { realClockAuth } from './realClockAuth'
 
@@ -25,6 +25,7 @@ function reply(body: unknown, status = 200): Response {
 
 afterEach(() => {
     vi.useRealTimers()
+    setNodeCapsLimit(null)
     setNodeCapsSourceForTests()
 })
 
@@ -104,6 +105,88 @@ describe('nodeCaps with a fetch stub', () => {
         expect((await nodeCaps()).workspace).toBe(true)
         setNodeCapsSourceForTests({ fetch: async () => reply({}), authHeader: async () => 't' })
         expect((await nodeCaps()).workspace).toBe(false)
+    })
+})
+
+describe('nodeCaps on the runner page', () => {
+    const LIMIT = 30_000
+    const FAILED = { ok: false, workspace: false, libraryProxy: false, serverClockOffset: 0, workspaceUndo: null }
+    const bodyWithoutEnd = (): Response => new Response(new ReadableStream<Uint8Array>({ start: () => { } }), { status: 200 })
+
+    test.each([
+        ['never answers', () => new Promise<Response>(() => { })],
+        ['never ends its body', async () => bodyWithoutEnd()],
+    ] as [string, () => Promise<Response>][])('a server that %s is a failed read at the limit, and the request is aborted', async (_label, answer) => {
+        vi.useFakeTimers()
+        const fetch = vi.fn((_url: string, _init: RequestInit) => answer())
+        setNodeCapsSourceForTests({ fetch, authHeader: async () => 't' })
+        setNodeCapsLimit(LIMIT)
+        let caps: unknown = 'pending'
+        void nodeCaps().then((value) => { caps = value })
+        await vi.advanceTimersByTimeAsync(LIMIT - 1)
+        expect(caps).toBe('pending')
+        await vi.advanceTimersByTimeAsync(1)
+        expect(caps).toMatchObject(FAILED)
+        expect(fetch.mock.calls[0][1].signal?.aborted).toBe(true)
+    })
+
+    test('setting the limit drops a read begun without one', async () => {
+        const fetch = vi.fn<() => Promise<Response>>(() => new Promise<Response>(() => { }))
+        setNodeCapsSourceForTests({ fetch, authHeader: async () => 't' })
+        void nodeCaps()
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+        setNodeCapsLimit(LIMIT)
+        fetch.mockImplementation(async () => reply({ workspace: 1 }))
+        expect((await nodeCaps()).workspace).toBe(true)
+    })
+
+    test.each([
+        ['a failed read', () => { throw new TypeError('down') }],
+        ['an answer without a workspace', () => reply({ libraryProxy: 1 })],
+    ] as [string, () => Response][])('%s stands until the next run, which asks again', async (_label, first) => {
+        const fetch = vi.fn(async () => first())
+        setNodeCapsSourceForTests({ fetch, authHeader: async () => 't' })
+        setNodeCapsLimit(LIMIT)
+        const early = await nodeCaps()
+        fetch.mockImplementation(async () => reply({ workspace: 1, libraryProxy: 1, now: 5 }))
+        // Within one run every reader sees the first answer, though the server would answer otherwise now.
+        expect(await nodeCaps()).toBe(early)
+        expect(fetch).toHaveBeenCalledTimes(1)
+        forgetUnusableNodeCaps()
+        expect(await nodeCaps()).toMatchObject({ ok: true, workspace: true })
+        expect(fetch).toHaveBeenCalledTimes(2)
+    })
+
+    test('an answer with a workspace stands for the page life, and a read under way is not asked twice', async () => {
+        let answer: (response: Response) => void = () => { }
+        const fetch = vi.fn(() => new Promise<Response>((resolve) => { answer = resolve }))
+        setNodeCapsSourceForTests({ fetch, authHeader: async () => 't' })
+        setNodeCapsLimit(LIMIT)
+        const first = nodeCaps()
+        forgetUnusableNodeCaps()
+        const second = nodeCaps()
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+        answer(reply({ workspace: 1, now: 1 }))
+        const caps = await first
+        expect(await second).toBe(caps)
+        forgetUnusableNodeCaps()
+        expect(await nodeCaps()).toBe(caps)
+        expect(fetch).toHaveBeenCalledTimes(1)
+    })
+
+    test('compatibility guard: with no limit the request carries no signal and a silent server is waited for', async () => {
+        // A fresh module, as a page that never sets a limit loads it.
+        vi.resetModules()
+        const fresh = await import('../nodeStorage')
+        vi.useFakeTimers()
+        const fetch = vi.fn((_url: string, _init: RequestInit) => new Promise<Response>(() => { }))
+        fresh.setNodeCapsSourceForTests({ fetch, authHeader: async () => 't' })
+        let settled = false
+        void fresh.nodeCaps().then(() => { settled = true })
+        await vi.advanceTimersByTimeAsync(60 * 60_000)
+        expect(settled).toBe(false)
+        expect(fetch.mock.calls[0][1]).not.toHaveProperty('signal')
+        expect(vi.getTimerCount()).toBe(0)
     })
 })
 
