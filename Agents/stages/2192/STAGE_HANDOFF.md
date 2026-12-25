@@ -48,3 +48,40 @@ Test notes: the worktree `node_modules` is unusable, so vitest ran from the main
 Next: R-2 reads this file, PLAN 3.4 and `Agents/mc/remind2192.md`.
 
 Gate 2 (opus-reviewer, C6, C11, C12): round 1 [REJECT] (F1 Android stage line removed, F2 note bounds enforced, F3 reserve test added), round 2 [EDITORIAL]. Leftovers dispositioned: E1 the (R) card test does not catch an Android-gated stage line (the code and key are gone; accepted); E2 `readCard` duplicates `remindRule` date/time checks with two untested range edges (follow-up); F4 Dismiss refuses on an unreadable container (no item lost, accepted); F5 the incremental size path omits the note (accepted); N3 not actioned. Reports in the session scratch folder, not in the repo.
+
+# R-2 and R-3 stage handoff (#2192, branch claude/remindalarm)
+
+Completed: the Android reminder alarm (R-2) and its re-arm after a restart or an app update (R-3), in one PR. Plan: `PLAN-R2-R3.md` (revision 8) with the binding corrections in `PLAN-R2-R3-CHECKLIST.md`; both replace sections 3.4, 3.5 (R-2, R-3) and their parts of `PLAN.md`. Rulings: MC-16470 to MC-16475 in `Agents/mc/remindalarm.md`.
+
+## Architectural decisions
+
+- Native owns delivery on Android; no page code posts there. One file `noBackupFilesDir/remind/state-v1.json`, one worker, one inexact alarm that carries the earliest due time it answers for.
+- The claim is durable before the post. A claimed reminder is never posted again; a crash in between reads Missed.
+- The boot and update passes only set the alarm. Only an alarm that tries to post, or a sync with the app open, settles a reminder.
+- A state file that cannot be used is renamed with its bytes, never overwritten.
+- The page list follows one ordered table (T2) on the last finished round. The page writes its record before it acknowledges an outcome.
+- No migration: lists, arms and records of 0.1.4 are read as they are. 0.1.4 ignores the new folder.
+
+## Changed files
+
+New Kotlin `Remind{Store,Verdict,Core,Android,AlarmReceiver,Bridge}.kt`; new TypeScript `src/ts/android/remindHost.ts`, `schedules/reminderNative.ts`, `src/lib/Utility/remindersSettingsEntry.ts`. Changed: the shared boot receiver (each feature now re-arms on its own worker), the bridge, the tap target, the restore clear, the reminder state derivation, Settings > Reminders, eight languages. Manifest: one receiver that is not exported; no permission.
+
+## Tests
+
+- Gate 1: `r23-g1-r1.md` [REJECT], `r23-g1-r2.md` [EDITORIAL]. Advisor: `r23-advisor.md`. Gate 2: `r23-g2-r1.md` [APPROVE], no findings; its first two improvements are tests and were added.
+- Mutants: 119 killed in the four stages, 4 more for the two added tests, none left alive.
+- Device rows: see "Unresolved" until they are recorded here.
+
+## Unresolved
+
+- Device rows DR-1 to DR-8 and DR-11 to DR-14 on one Note 9 (Android 10).
+- DR-9 and DR-10 (a real restart before and across the due time) are prepared for the maintainer's phone session.
+- No hardware used: Android 12+ and the permission question on Android 13+ (AS-13, AS-15), Android 15 force stop.
+- Known limitations L1 to L14 in the plan, as corrected by the checklist.
+- A sync round of a stopped start is not cancelled. Nothing in the app stops and restarts the rounds.
+- Outside this ticket: on desktop and Node, a reminder with a Missed record whose time moves into the future reads Upcoming but never posts. Existing behaviour.
+- Windows desktop notifications: #2934 (MC-16472).
+
+## Next stage instructions
+
+None for this ticket after the device rows. #2934 reads this file and MC-16472.
