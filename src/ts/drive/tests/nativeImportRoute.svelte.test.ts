@@ -18,6 +18,15 @@ import type { Database } from 'src/ts/storage/database.svelte'
 
 //#region module mocks
 
+/** The holds of the keep-alive tone the restore takes. */
+const tone = vi.hoisted(() => ({ hold: vi.fn() }))
+vi.mock('src/ts/android/restoreTone', () => ({
+    holdRestoreTone: () => {
+        tone.hold()
+        return () => { }
+    },
+}))
+
 const platformBox = vi.hoisted(() => {
     // globalApi.svelte.ts reads navigator.locks once, at module evaluation.
     Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true })
@@ -794,6 +803,7 @@ beforeAll(async () => {
 beforeEach(() => {
     platformBox.isTauri = true
     osBox.os = 'android'
+    tone.hold.mockClear()
     desktop.reset()
     restoreStatusBox.answer = null
     nativeFake.reset()
@@ -899,6 +909,16 @@ describe('the native route of an Android restore', () => {
         expect(storedHashes()).toEqual(vectors.json.expected.stored)
         expect(shell.commits).toHaveLength(1)
         expect(end).toBe('pageEnding')
+    })
+
+    // Regression reproducer: the base took the tone, and so the phone's audio focus, for a native copy.
+    test('a native copy holds no keep-alive tone', async () => {
+        arrangeVectors()
+
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+
+        expect(commandsCalled()).toContain('native_import_copy')
+        expect(tone.hold).not.toHaveBeenCalled()
     })
 
     // Regression reproducer (#1088): on the base the done message carries no route note.
@@ -1167,11 +1187,16 @@ describe('the refusals and the order of the native route', () => {
         const vectors = arrangeVectors()
         nativeFake.ctl.sizeOverride = 1
 
+        let writesAtTone: number | null = null
+        tone.hold.mockImplementationOnce(() => { writesAtTone = pageAssetWrites() })
         await restoreOpenedBackup({ name: 'backup.bin', path: URI })
 
         expect(notes()).toContain('native route: size mismatch')
         expect(commandsCalled()).not.toContain('native_import_copy')
         expect(pageAssetWrites()).toBeGreaterThan(0)
+        // Compatibility guard: a copy inside the page holds the keep-alive tone.
+        expect(tone.hold).toHaveBeenCalledTimes(1)
+        expect(writesAtTone, 'the tone starts before the first asset write').toBe(0)
         expect(shell.commits).toHaveLength(1)
         expect(Object.keys(storedHashes()).sort()).toEqual(Object.keys(vectors.json.expected.stored).sort())
     })
