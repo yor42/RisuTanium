@@ -16,8 +16,10 @@ name: Desktop draft release
 #
 # The releaseNotes input becomes the top of the release body, and tauri-action copies the body into
 # latest.json's notes, which the in-app update popup shows. Editing the draft's body afterwards does not
-# change latest.json. The web form takes one line; for several lines run
-#   gh workflow run release-desktop.yml --repo yor42/RisuTanium -f releaseNotes="$(Get-Content -Raw notes.md)"
+# change latest.json. The web form takes one line; for several lines put them in a file and run
+#   gh workflow run release-desktop.yml --repo yor42/RisuTanium --ref main -F includeAndroid=true -F "releaseNotes=@notes.md"
+# Keep the capital -F with @, so that gh reads the file itself. Never pass the text as a quoted argument: PowerShell cut
+# the notes of 0.1.3 at the first double quote.
 #
 # Android (includeAndroid, default off): the same run also builds the universal APK through the reusable
 # android-release-apk.yml, signs it in environment android-release (the key lives only in that workflow's sign job),
