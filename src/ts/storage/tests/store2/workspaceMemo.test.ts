@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { Sha256 } from 'src/ts/assetHash'
-import { previousFrom } from '../../store2/codec'
+import { encodeScoped, previousFrom, type PreviousEncoding } from '../../store2/codec'
 import { ChunkMemo, chunkMemoChargeOf } from '../../store2/codec/chunkMemo'
 import { UNIT_TYPE, newManifestKey, newShardKey, newUnitKey } from '../../store2/format'
 import { createSaveEncoder, type SaveEncoder, type SavePassRequest } from '../../store2/saveEncoder'
@@ -189,6 +189,50 @@ describe('T3 workspace memo in the save encoder', () => {
         const encoder = encoderOf(db)
         await commit(encoder, digestSpy(BIG), db)
         expect(encoder.workspaceMemoStats()).toEqual({ entries: 0, charged: 0 })
+    })
+})
+
+describe('the fast-forward\'s compare of the workspace list', () => {
+    /** The encoding a peer page's commit over `old` would leave. */
+    async function peerEncoding(old: PreviousEncoding, theirs: Database): Promise<PreviousEncoding> {
+        const tree = await encodeScoped(theirs, { env: seededEnv(811), lists: fakeLists, seq: 9, createdAt: NOW, previous: old }, { modules: false, characters: new Set<string>() })
+        return previousFrom(tree)
+    }
+
+    test('N: W-R17 after one save, a take of a one-file change hashes only that file\'s text', async () => {
+        const mine = dbWith([WS(TWO(LONG + 'b'))])
+        const theirs = dbWith([WS(TWO(LONG + 'c'))])
+        const encoder = encoderOf(mine)
+        const spy = digestSpy(BIG)
+        await commit(encoder, spy, mine)
+        const next = await peerEncoding(encoder.acknowledged(), theirs)
+        spy.reset()
+        expect(encoder.workspacesMatch(mine, encoder.acknowledged())).toBe(true)
+        expect(spy.count()).toBe(0)
+        expect(encoder.workspacesMatch(theirs, next)).toBe(true)
+        expect(spy.count()).toBe(1)
+    })
+
+    test('N: W-R18 it changes neither the acknowledged encoding nor the pending key, and a faulted workspace answers false', async () => {
+        const db = dbWith([WS(TWO())])
+        const encoder = encoderOf(db)
+        await commit(encoder, digestSpy(BIG), db)
+        const pending = await encoder.plan(dbWith([WS(TWO('pending'))]), { marked: new Set(), modules: false, whole: false })
+        pending.commitRequest().build({ mint: mintOf(902), seq: 61, now: NOW })
+        pending.keepAsPending()
+        const before = encoder.acknowledged()
+        const units = [...before.units].map(([identity, unit]) => `${identity} ${unit.key} ${unit.digest}`)
+        const key = encoder.pendingKey
+        expect(key).not.toBeNull()
+        expect(encoder.workspacesMatch(db, before)).toBe(true)
+        expect(encoder.workspacesMatch(dbWith([WS(TWO('other'))]), before)).toBe(false)
+        const faulted = dbWith([WS(TWO())])
+        const workspace = (faulted as unknown as { utilityWorkspaces: Obj[] }).utilityWorkspaces[0]
+        workspace.self = workspace
+        expect(encoder.workspacesMatch(faulted, before)).toBe(false)
+        expect(encoder.acknowledged()).toBe(before)
+        expect([...before.units].map(([identity, unit]) => `${identity} ${unit.key} ${unit.digest}`)).toEqual(units)
+        expect(encoder.pendingKey).toBe(key)
     })
 })
 

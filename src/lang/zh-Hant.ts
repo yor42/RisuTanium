@@ -8457,6 +8457,7 @@ export const languageChineseTraditional = {
         "peerSameForAll": "全部使用相同選擇",
         "peerKeepBothCopy": "另一個分頁的版本保留在此處，此分頁的版本將作為聊天副本保留。",
         "peerKeepBothRestorePoint": "此分頁的版本保留，另一個分頁的版本將作為還原點保留。還原到該還原點會復原其後儲存的所有內容。",
+        "peerKeepBothConversation": "另一個分頁的版本保留在此處，此分頁的版本將作為對話副本保留。",
         "peerRecordSetting": "設定：{name}",
         "peerRecordPresets": "預設集",
         "peerRecordPersonas": "人設",
@@ -8471,6 +8472,8 @@ export const languageChineseTraditional = {
         "peerRecordDeletedHere": "{character} 已在此分頁中被刪除，但另一個分頁變更過它。選擇「保留對方的」會將其還原。",
         "peerRecordChatDeletedThere": "{character}：聊天 {chat} 已在另一個分頁中被刪除，但您在此處變更過它。選擇「保留我的」會將其還原。",
         "peerRecordChatDeletedHere": "{character}：聊天 {chat} 已在此分頁中被刪除，但另一個分頁變更過它。選擇「保留對方的」會將其還原。",
+        "peerRecordConversation": "對話：{title}",
+        "peerRecordSideChat": "與{character}的側邊聊天：{title}",
         "moduleEditedTitle": "模組「{name}」在此分頁中被變更，且無法儲存。角色和聊天仍會繼續儲存，但在重新載入之前，對模組的變更不會被儲存，並且如果關閉應用程式，這些變更將遺失。重新載入將捨棄這些變更以及此分頁中其他尚未儲存的內容；也可以繼續工作。",
         "moduleEditedKeep": "繼續工作（重新載入之前不會儲存模組變更）",
         "moduleNotSaved": "無法儲存模組「{name}」。角色和聊天仍會繼續儲存，但在刪除或取代「{name}」之前，對模組的變更不會被儲存，並且如果關閉或重新載入應用程式，這些變更將遺失。"

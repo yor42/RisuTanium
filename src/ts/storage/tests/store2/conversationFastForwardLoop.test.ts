@@ -57,8 +57,16 @@ import {
     conversationBusyHere, conversationUnwindingHere, deleteSavedConversation, forgetConversationDeletedElsewhere, newUtilityConversation, openUtilityConversation, reloadOpenConversation, utilityConversation,
 } from 'src/ts/process/utility/utilityConversation.svelte'
 import { abortConversationRuns, startUtilityRun } from 'src/ts/process/utility/utilityRuns.svelte'
+import { copyForgetMarks } from 'src/ts/process/utility/assistants/memoryStore'
+import { beginRunServerClients, createRunServerClient, endRunServerClients, getRunServerClient, readServerStamp, serverChangedInRun } from 'src/ts/process/mcp/runServerClients'
+import type { LibraryTransport } from 'src/ts/process/mcp/libraryTransport'
+import { newToolLoop } from 'src/ts/process/request/toolLoop'
+import { commitWorkspaceChange } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
+import { getWorkspacePolicyView } from 'src/ts/process/utility/workspace/workspacePolicy'
+import type { Database } from 'src/ts/storage/database.svelte'
+import type { ConflictChoice } from 'src/ts/storage/store2/fastForward'
 import { setFastForwardHostForTest } from 'src/ts/storage/store2/fastForward'
-import { conv, editTurn, ffSetup, ffTeardown, listOf, mergeWorld, peerCommits, remove, retitle, scheduledImporter, signal, sleepMs, turnsOf } from './ffFixtures'
+import { conv, editTurn, ffSetup, ffTeardown, find, listOf, mergeWorld, peerCommits, remove, resolver, retitle, scheduledImporter, signal, sleepMs, turnsOf } from './ffFixtures'
 import { parsedKey, until } from './lineFixtures'
 
 /**
@@ -80,6 +88,7 @@ beforeEach(async () => {
         reloadOpenConversation,
         isConversationTombstoned,
         untombstoneConversation,
+        copyForgetMarks,
     }))
     // The test host builds `conversations` from its own spy state; the page's own seam replaces it.
     Object.defineProperty(hostHandle.host.host, 'conversations', { get: () => seam, configurable: true })
@@ -205,6 +214,115 @@ describe('B-L1 D1 two pages import the same scheduled pair', () => {
         const mine = turnsOf(listOf(w.b.db)[0])
         expect(mine[mine.length - 1].at).toBe(200)
         expect(w.world.crashed).toEqual([])
+    })
+})
+
+const content = (db: Database, id: string): unknown => turnsOf(find(listOf(db), id))[1].content
+
+const suppressed = (conversationId: string, rawHash: string): Record<string, unknown> => ({ v: 1, assistantId: 'as-1', conversationId, rawHash, at: 1 })
+const leftOut = (conversationId: string, rawHash: string): Record<string, unknown> => ({ v: 1, conversationId, rawHash, at: 1 })
+
+describe('C a conversation both pages changed is asked about in the loop', () => {
+    test.each(['mine', 'theirs', 'both'] as const)('C-L1 keep %s: nothing is committed while the dialog is open, the store then holds the result and the view stays on A', async (choice: ConflictChoice) => {
+        const w = await world()
+        const held = resolver(w, () => choice, { held: true })
+        editTurn(listOf(w.b.db), 'A', 'mine')
+        expect(await openUtilityConversation('A', async () => true)).toBe('opened')
+
+        const outcome = await peerCommits(w, (db) => { editTurn(listOf(db), 'A', 'theirs') })
+
+        expect(outcome.kind).toBe('conflict')
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        const key = (await parsedKey(w.memory)).current?.key
+        await sleepMs(200)
+        expect((await parsedKey(w.memory)).current?.key).toBe(key)
+        expect(content(w.b.db, 'A')).toBe('mine')
+
+        held.release()
+        const expected = choice === 'mine' ? 'mine' : 'theirs'
+        await until(() => content(w.b.db, 'A') === expected && listOf(w.b.db).length === (choice === 'both' ? 3 : 2), 'the answer applied', 8000)
+        if (choice !== 'theirs') {
+            await until(async () => (await parsedKey(w.memory)).current?.key !== key, 'the commit of the answer', 8000)
+        }
+        await until(async () => {
+            const stored = (await w.page.freeze()).db
+            return content(stored, 'A') === expected && listOf(stored).length === listOf(w.b.db).length
+        }, 'the store holding the result', 8000)
+        const stored = listOf((await w.page.freeze()).db)
+        if (choice === 'both') {
+            expect(stored.map(item => (item.record as Record<string, unknown>).title)).toEqual(['A (Copy)', 'A', 'B'])
+            expect(turnsOf(stored[0])[1].content).toBe('mine')
+        }
+        expect(utilityConversation.conversationId).toBe('A')
+        expect(utilityConversation.turns[1].content).toBe(expected)
+        expect(held.calls).toHaveLength(1)
+        expect(w.world.crashed).toEqual([])
+    })
+
+    test('C-L5 a peer binds an assistant to the open unchanged conversation: the view follows', async () => {
+        const w = await world()
+        expect(await openUtilityConversation('A', async () => true)).toBe('opened')
+        expect(utilityConversation.assistantId).toBeNull()
+
+        const outcome = await peerCommits(w, (db) => { (find(listOf(db), 'A').record as Record<string, unknown>).assistantId = 'as-peer' })
+
+        expect(outcome.kind).toBe('applied')
+        expect(utilityConversation.assistantId).toBe('as-peer')
+    })
+
+    async function markedWorld(): Promise<Awaited<ReturnType<typeof mergeWorld>>> {
+        const w = await mergeWorld({
+            before: async (page) => {
+                await page.commitEdit((db) => {
+                    listOf(db).push(conv('A'), conv('B'))
+                    db.utilityMemory = { v: 1, suppressed: [suppressed('A', 'h1')], chatLeftOut: [leftOut('A', 'h2')] } as never
+                })
+            },
+        })
+        ;(DBState as unknown as { db: unknown }).db = w.b.db
+        return w
+    }
+
+    test.each([
+        ['the page seam', false],
+        ['the real host', true],
+    ])('C-M2 through %s, keep both commits the copy and its forget marks together', async (_name, real) => {
+        if (real) {
+            setFastForwardHostForTest(null)
+        }
+        const w = await markedWorld()
+        resolver(w)
+        editTurn(listOf(w.b.db), 'A', 'mine')
+        const saves = w.world.state.saved
+
+        await peerCommits(w, (db) => { editTurn(listOf(db), 'A', 'theirs') })
+        await until(() => w.world.state.saved > saves, 'the commit of the answer', 8000)
+
+        const stored = (await w.page.freeze()).db
+        const copy = String(listOf(stored)[0].id)
+        expect(listOf(stored)).toHaveLength(3)
+        expect(stored.utilityMemory).toEqual({
+            v: 1, suppressed: [suppressed('A', 'h1'), suppressed(copy, 'h1')], chatLeftOut: [leftOut('A', 'h2'), leftOut(copy, 'h2')],
+        })
+    })
+
+    test('C-M2 the peer also changed the memory: the copy gets the marks of both', async () => {
+        const w = await markedWorld()
+        resolver(w)
+        editTurn(listOf(w.b.db), 'A', 'mine')
+        const saves = w.world.state.saved
+
+        await peerCommits(w, (db) => {
+            editTurn(listOf(db), 'A', 'theirs')
+            db.utilityMemory = { v: 1, suppressed: [suppressed('A', 'h1'), suppressed('A', 'h3')], chatLeftOut: [leftOut('A', 'h2')] } as never
+        })
+        await until(() => w.world.state.saved > saves, 'the commit of the answer', 8000)
+
+        const stored = (await w.page.freeze()).db
+        const copy = String(listOf(stored)[0].id)
+        expect((stored.utilityMemory as unknown as { suppressed: unknown[] }).suppressed).toEqual([
+            suppressed('A', 'h1'), suppressed('A', 'h3'), suppressed(copy, 'h1'), suppressed(copy, 'h3'),
+        ])
     })
 })
 
@@ -359,6 +477,94 @@ describe('D-R6 U-R8 the page seam and the real run over a page that holds a plac
         expect(listOf(w.b.db)[0]).toBe(placeholder)
         expect(turnsOf(listOf(w.b.db)[1])[1].content).toBe('peer edit of Y')
         expect(requested).not.toContain(recordKey)
+        expect(w.world.crashed).toEqual([])
+    })
+})
+
+describe('a workspace change the peer made, in the real loop', () => {
+    const HASH = 'a'.repeat(64)
+    const wsFile = (id: string, path: string, text: string) => ({ id, path, text, size: new TextEncoder().encode(text).length, mtime: 5 })
+    const workspaceOf = (db: Database) => (db as unknown as { utilityWorkspaces: { files: Array<{ text: string }>, config: Record<string, unknown> }[] }).utilityWorkspaces[0]
+
+    async function workspaceWorld(): Promise<Awaited<ReturnType<typeof mergeWorld>>> {
+        const w = await mergeWorld({
+            before: async (page) => {
+                await page.commitEdit((db) => {
+                    listOf(db).push(conv('A'), conv('B'))
+                    ;(db as unknown as Record<string, unknown>).utilityWorkspaces = [{
+                        id: 'w1', name: 'First', createdAt: 1, config: { v: 1, enabledMcp: [{ id: 'srv', hash: HASH, at: 1 }] },
+                        files: [wsFile('f1', 'AGENTS.md', 'rules'), wsFile('f2', 'notes.md', 'note')],
+                    }]
+                })
+            },
+        })
+        ;(DBState as unknown as { db: unknown }).db = w.b.db
+        return w
+    }
+
+    test('R: W-R12 a server the peer turned off is closed for a run here, and the deny rule it added is read', async () => {
+        setFastForwardHostForTest(null)
+        const w = await workspaceWorld()
+        const state = newToolLoop(null)
+        const closed = new AbortController()
+        const transport: LibraryTransport = {
+            send: async () => ({ status: 200, body: '' }) as unknown as Awaited<ReturnType<LibraryTransport['send']>>,
+            closedSignal: closed.signal,
+            get closed() { return closed.signal.aborted },
+            lastFailure: () => null,
+            close: () => closed.abort(),
+        }
+        beginRunServerClients(state, 'w1')
+        await createRunServerClient(state, {
+            url: 'wsmcp:srv', entryId: 'srv', stamp: readServerStamp('srv', 'w1'), build: () => ({ transport, client: {} as never }),
+            connect: async () => 'connected', budget: new AbortController().signal,
+        })
+        expect(getRunServerClient(state, 'wsmcp:srv')).not.toBeNull()
+
+        const outcome = await peerCommits(w, (db) => { workspaceOf(db).config = { v: 1, enabledMcp: [], denyTools: ['fetch_page'] } })
+
+        expect(outcome.kind).toBe('applied')
+        expect(transport.closed).toBe(true)
+        expect(serverChangedInRun(state, 'srv')).toBe(true)
+        expect(getWorkspacePolicyView('w1').denyTools).toContain('fetch_page')
+        endRunServerClients(state)
+    })
+
+    test('R: W-R13 with a reply live, the peer edits another file: applied without a wait, and the reply\'s later write lands on the peer\'s list', async () => {
+        const w = await workspaceWorld()
+        const run = startUtilityRun('A')
+
+        const outcome = await peerCommits(w, (db) => { workspaceOf(db).files[1].text = 'peer edit' })
+
+        expect(outcome.kind).toBe('applied')
+        expect(commitWorkspaceChange('w1', [{ kind: 'write', path: 'AGENTS.md', text: 'reply write' }]).ok).toBe(true)
+        w.world.mark(String((w.b.db.characters[0] as unknown as { chaId: string }).chaId))
+        await until(async () => workspaceOf((await w.page.freeze()).db).files[0].text === 'reply write', 'the commit of the reply\'s write', 8000)
+        expect(workspaceOf((await w.page.freeze()).db).files[1].text).toBe('peer edit')
+        run?.end()
+    })
+
+    test.each(['mine', 'theirs', 'both'] as const)('R: W-R15 keep %s: the workspace and the conversation are untouched until Apply, then the workspace is taken', async (choice: ConflictChoice) => {
+        const w = await workspaceWorld()
+        const held = resolver(w, () => choice, { held: true })
+        editTurn(listOf(w.b.db), 'A', 'mine')
+
+        const outcome = await peerCommits(w, (db) => {
+            editTurn(listOf(db), 'A', 'theirs')
+            workspaceOf(db).files[1].text = 'peer file'
+        })
+
+        expect(outcome.kind).toBe('conflict')
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        await sleepMs(200)
+        expect(workspaceOf(w.b.db).files[1].text).toBe('note')
+        expect(content(w.b.db, 'A')).toBe('mine')
+
+        held.release()
+        const expected = choice === 'mine' ? 'mine' : 'theirs'
+        await until(() => workspaceOf(w.b.db).files[1].text === 'peer file' && content(w.b.db, 'A') === expected
+            && listOf(w.b.db).length === (choice === 'both' ? 3 : 2), 'the answer applied', 8000)
+        expect(held.calls).toHaveLength(1)
         expect(w.world.crashed).toEqual([])
     })
 })
