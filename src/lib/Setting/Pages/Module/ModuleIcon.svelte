@@ -23,7 +23,7 @@
 <!-- Decorative: the module's name is beside it. Nothing is drawn while it loads, when it is missing, or when images are hidden. -->
 {#await warnOnReject('ModuleIcon: icon rejected', source) then src}
     {#if src && src !== failedSrc}
-        <img {src} alt="" width={size} height={size} data-part="module-icon" class="shrink-0 rounded-sm object-cover {className}" style:width="{size}px" style:height="{size}px" onerror={() => { failedSrc = src }} />
+        <img {src} alt="" width={size} height={size} data-testid="module-icon" class="shrink-0 rounded-sm object-cover {className}" style:width="{size}px" style:height="{size}px" onerror={() => { failedSrc = src }} />
     {/if}
 {:catch}
     <!-- A picture that cannot be read shows as no icon. -->

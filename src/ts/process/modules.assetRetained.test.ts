@@ -126,7 +126,7 @@ vi.mock(import('src/ts/process/moduleLoader'), () => ({
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { decodeRPack } from 'src/ts/rpack/rpack_js'
+import { decodeRPack, encodeRPack } from 'src/ts/rpack/rpack_js'
 import { exportModuleLegacy, importModule as importModuleOnCard, type RisuModule } from 'src/ts/process/modules'
 import { language } from 'src/lang'
 import { resetTaskHostForTests } from 'src/ts/alertTask.svelte'
@@ -372,5 +372,22 @@ describe('a .risum never carries the icon', () => {
         expect(block.module.name).toBe('Retained Module')
         expect(Object.hasOwn(block.module, 'icon')).toBe(false)
         expect(live.icon).toBe('assets/icon.png')
+    })
+
+    test('an icon key in a .json module is dropped', async () => {
+        const json = JSON.stringify({ id: 'file-id', name: 'Fresh', description: '', type: 'risuModule', icon: 'assets/theirs.png' })
+        expect((await importPicked(json, 'fresh.json'))[0]).not.toHaveProperty('icon')
+    })
+
+    test('an icon key in a .risum of an older version is dropped, so it never replaces the installed icon', async () => {
+        // The main block as an older version wrote it: the same file with the icon key put back.
+        const current = await risumBytesOf(moduleOf({ name: 'Same' }))
+        const block = await mainBlockOf(current)
+        const main = await encodeRPack(Buffer.from(JSON.stringify({ ...block, module: { ...block.module, icon: 'assets/theirs.png' } })))
+        const old = Uint8Array.from([111, 0, main.length & 255, (main.length >> 8) & 255, (main.length >> 16) & 255, 0, ...main, 0])
+        h.modules = [moduleOf({ id: 'installed-1', name: 'Same', icon: 'assets/mine.png' })]
+        const list = await importPicked(old, 'same.risum')
+        expect(list).toHaveLength(1)
+        expect(list[0].icon).toBe('assets/mine.png')
     })
 })

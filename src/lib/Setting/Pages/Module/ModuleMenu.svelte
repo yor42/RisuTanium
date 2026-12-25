@@ -127,12 +127,14 @@
     // once nothing names it.
     async function pickIcon(){
         const target = currentModule
+        // Nothing is busy while the chooser is open: a cancelled chooser never resolves on every platform, and it gives
+        // the focus back to the button, which a disabled button cannot take.
+        const picked = await selectSingleFileObject(['png', 'webp', 'gif', 'jpg', 'jpeg'])
+        if(!picked || pickingIcon){
+            return
+        }
         pickingIcon = true
         try {
-            const picked = await selectSingleFileObject(['png', 'webp', 'gif', 'jpg', 'jpeg'])
-            if(!picked){
-                return
-            }
             const limit = await pickedAssetLimitBytes()
             if(picked.size > limit){
                 reportRefusedAssets([picked], limit)
@@ -311,9 +313,9 @@
         {#if shownIcon}
             <ModuleIcon icon={shownIcon} size={48} />
         {/if}
-        <button type="button" data-part="module-icon-pick" class="min-h-11 rounded-md border border-darkborderc px-3 enabled:hover:bg-selected enabled:cursor-pointer disabled:text-textcolor2" disabled={pickingIcon} onclick={pickIcon}>{shownIcon ? iconText.changeIcon : iconText.chooseIcon}</button>
+        <button type="button" data-testid="module-icon-pick" class="min-h-11 rounded-md border border-darkborderc px-3 enabled:hover:bg-selected enabled:cursor-pointer disabled:text-textcolor2" disabled={pickingIcon} onclick={pickIcon}>{shownIcon ? iconText.changeIcon : iconText.chooseIcon}</button>
         {#if shownIcon}
-            <button type="button" data-part="module-icon-remove" class="min-h-11 rounded-md px-3 text-textcolor2 enabled:hover:text-textcolor enabled:cursor-pointer" disabled={pickingIcon} onclick={() => { currentModule.icon = '' }}>{iconText.removeIcon}</button>
+            <button type="button" data-testid="module-icon-remove" class="min-h-11 rounded-md px-3 text-textcolor2 enabled:hover:text-textcolor enabled:cursor-pointer" disabled={pickingIcon} onclick={() => { currentModule.icon = '' }}>{iconText.removeIcon}</button>
         {/if}
     </div>
     <span class="mt-4"><span id="{uid}-namespace">{language.namespace}</span> <Help key="namespace" /></span>

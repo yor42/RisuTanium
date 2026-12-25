@@ -26,9 +26,6 @@ vi.mock(import('src/ts/storage/pickedAssetLimit'), async (importOriginal) => ({
 }))
 vi.mock('src/lib/Setting/Pages/Module/ModuleIcon.svelte', () => ({ default: () => {} }))
 
-// No module here has an icon; the component's image lookups need more of the app than this rig mocks.
-vi.mock('src/lib/Setting/Pages/Module/ModuleIcon.svelte', () => ({ default: () => {} }))
-
 vi.mock(import('src/ts/storage/tauriByteTransport'), async (importOriginal) => ({
     ...(await importOriginal()),
     isAndroidTransport: () => false,
@@ -203,7 +200,7 @@ function mountEditor(icon?: string): HTMLElement {
     return target
 }
 
-const part = (target: HTMLElement, name: string) => target.querySelector<HTMLButtonElement>(`[data-part="${name}"]`)
+const part = (target: HTMLElement, name: string) => target.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)
 const moduleNow = () => DBState.db.modules[0] as RisuModule
 const picture = (bytes = 4) => new File([new Uint8Array(bytes)], 'icon.png')
 const text = language.utility.manager.images
@@ -262,6 +259,32 @@ describe('the module icon controls', () => {
         expect(h.refused).toHaveBeenCalledTimes(1)
         expect(h.save).not.toHaveBeenCalled()
         expect(moduleNow().icon).toBe('assets/old.png')
+    })
+
+    test('the buttons stay enabled while the chooser is open and are disabled while the picture is saved', async () => {
+        const target = mountEditor('assets/old.png')
+        const answers: ((file: File | null) => void)[] = []
+        h.pick.mockImplementation(() => new Promise<File | null>((resolve) => { answers.push(resolve) }))
+        let finish!: (key: string) => void
+        h.save.mockReturnValue(new Promise<string>((resolve) => { finish = resolve }))
+        part(target, 'module-icon-pick')!.click()
+        part(target, 'module-icon-pick')!.click()
+        await settle()
+        expect(answers).toHaveLength(2)
+        expect(part(target, 'module-icon-pick')!.disabled).toBe(false)
+        expect(part(target, 'module-icon-remove')!.disabled).toBe(false)
+        answers[0](picture())
+        await settle()
+        expect(part(target, 'module-icon-pick')!.disabled).toBe(true)
+        expect(part(target, 'module-icon-remove')!.disabled).toBe(true)
+        // A second chooser that was already open starts no second save.
+        answers[1](picture())
+        await settle()
+        expect(h.save).toHaveBeenCalledTimes(1)
+        finish('assets/new.png')
+        await settle()
+        expect(moduleNow().icon).toBe('assets/new.png')
+        expect(part(target, 'module-icon-pick')!.disabled).toBe(false)
     })
 
     test('a failed save shows its error, keeps the icon and lets the person try again', async () => {

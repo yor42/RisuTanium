@@ -74,7 +74,7 @@ async function show(component: Component, icons: (string | undefined)[], extra: 
     return target
 }
 
-const iconsIn = (target: HTMLElement) => Array.from(target.querySelectorAll<HTMLImageElement>('[data-part="module-icon"]'))
+const iconsIn = (target: HTMLElement) => Array.from(target.querySelectorAll<HTMLImageElement>('[data-testid="module-icon"]'))
 
 afterEach(async () => {
     if (app) await unmount(app as never)
