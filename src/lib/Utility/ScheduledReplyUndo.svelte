@@ -21,6 +21,7 @@
 
 {#if run !== null && assistantId !== null}
     <div class="flex flex-col gap-1" data-testid="scheduled-reply-undo">
-        <ScheduledRunUndoRow {assistantId} {run} />
+        <!-- A row belongs to one run: another run gets a new row, so no panel or result of the old one stays under it. -->
+        {#key run}<ScheduledRunUndoRow {assistantId} {run} />{/key}
     </div>
 {/if}

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 /**
- * The grant undo surface of the step list (#2674, stage G). (NR) = new rule; (CG) = guard.
+ * The grant undo surface of the step list (#2674, stage G). (NR) = new rule; (CG) = guard; (RR) = reproducer, which fails
+ * on the code before the change for the defect it names.
  *
  * REAL: the component, the run store, the undo engine and journal, the grant client, the folder consent and the write fakes at
  * the invoke wire; the Utility conversation module is the real one, which registers the subject run probe the controls read.
@@ -396,5 +397,80 @@ describe('Undo needs a live grant of the subject at the folder (MC-12541)', () =
         await until(() => expect(statusText(root)).not.toBe(''))
 
         expect(statusText(root)).toBe(text.folderNotBound)
+    })
+})
+
+describe('a grant reply that lost older changes (#2888)', () => {
+    test('(RR) U3 the click restores nothing; Undo the rest restores what is kept; each pre-check has its own undo run', async () => {
+        const ids: string[] = []
+        for (let index = 0; index < 51; index++) {
+            rig.fake.file(`f${index}.md`, 'old')
+            ids.push(await grantEdit(1, `f${index}.md`, 'old', 'new'))
+        }
+        const { root } = open([grantStep(ids[49], 1), grantStep(ids[50], 1)])
+        await settleList(root, 2, 1)
+        const commands = (name: string) => wireCalls.filter((cmd) => cmd === name).length
+
+        replyUndos(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-panel') ?? one(root, 'folder-undo-status')).not.toBeNull())
+        expect(fileText('f50.md')).toBe('new')
+        expect(one(root, 'folder-undo-rest')).not.toBeNull()
+        expect(one(root, 'folder-undo-older-gone')?.textContent).toBe('Older changes of this reply are no longer kept, so they can\'t be undone. Some files may not return to how they were before the reply.')
+        await until(() => expect(commands('folder_run_close')).toBe(1))
+        expect(commands('folder_run_open')).toBe(1)
+
+        await quiet()
+        one(root, 'folder-undo-rest')!.click()
+        await until(() => expect(statusText(root)).toContain('Restored 50 of 50 files.'))
+        expect(statusText(root)).toContain('Older changes of this reply are no longer kept')
+        expect(fileText('f1.md')).toBe('old')
+        await until(() => expect(commands('folder_run_close')).toBe(2))
+        expect(commands('folder_run_open')).toBe(2)
+    })
+})
+
+describe('a grant result while focus is still in the closing panel (#2888)', () => {
+    let scroll: ReturnType<typeof vi.fn>
+
+    beforeEach(() => {
+        scroll = vi.fn()
+        Element.prototype.scrollIntoView = scroll as unknown as Element['scrollIntoView']
+    })
+    afterEach(() => {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    })
+
+    test.each(['folder-undo-cancel', 'folder-undo-panel'])('(NR) with focus on %s the result gets focus, is scrolled to and keeps it', async (holder) => {
+        rig.fake.file('a.md', 'a0')
+        const id = await grantEdit(1, 'a.md', 'a0', 'a1')
+        const { root } = open([grantStep(id, 1)])
+        await settleList(root, 1, 1)
+        rig.fake.file('a.md', 'external')
+        stepUndos(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-restore-anyway')).not.toBeNull())
+        await quiet()
+        // The execution's undo run stays open, so the panel is still there when the result is written.
+        const reply = rig.fw.reply
+        let release = () => { }
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        rig.fw.reply = (cmd, args, options) => cmd === 'folder_run_close' ? gate.then(() => reply(cmd, args, options)) : reply(cmd, args, options)
+
+        one(root, 'folder-undo-restore-anyway')!.click()
+        flushSync()
+        one(root, holder)!.focus()
+        expect(document.activeElement).toBe(one(root, holder))
+        scroll.mockClear()
+        await until(() => expect(statusText(root)).not.toBe(''))
+        await quiet()
+
+        expect(one(root, 'folder-undo-panel')).not.toBeNull()
+        const status = one(root, 'folder-undo-status')
+        expect(document.activeElement).toBe(status)
+        expect(scroll.mock.contexts).toEqual([status])
+
+        release()
+        await until(() => expect(one(root, 'folder-undo-panel')).toBeNull())
+        await quiet()
+        expect(document.activeElement).toBe(status)
     })
 })

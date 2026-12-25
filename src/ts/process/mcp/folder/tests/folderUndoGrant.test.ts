@@ -20,7 +20,7 @@ import {
 } from '../folderUndo'
 import { FOLDER_UNDO_INDEX_KEY } from '../folderUndoPlan'
 import { RejectWith } from './folderWire'
-import { createRig, entryOf, journalSnapshot, putIndex, readIndexOf, sha, type Rig } from './folderUndoRig'
+import { addRoot, createRig, entryOf, journalSnapshot, putIndex, readIndexOf, sha, type Rig } from './folderUndoRig'
 
 const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
 const audits = vi.hoisted(() => ({ list: [] as Record<string, unknown>[] }))
@@ -727,5 +727,54 @@ describe('removing a subject\'s entries (A8) and the grant-history clear', () =>
         rig.store.files.set(FOLDER_UNDO_INDEX_KEY, enc(bad))
         expect(await clearGrantFolderUndo()).toMatchObject({ ok: false })
         expect(new TextDecoder().decode(rig.store.files.get(FOLDER_UNDO_INDEX_KEY))).toBe(bad)
+    })
+})
+
+describe('a grant reply that lost older changes (#2888)', () => {
+    const workspaceEdit = async (canon: string, rel: string) => {
+        const result = await journaledWrite({
+            ws: 'ws1', conv: 'c1', run: 'r1', canon, undo: 'keep', signal: new AbortController().signal,
+            op: { op: 'replace', rel, bytes: enc('new'), preHash: sha('old'), preImage: enc('old') },
+        })
+        if (!result.ok || result.entryId === null) {
+            throw new Error(`setup edit failed: ${JSON.stringify(result)}`)
+        }
+        return result.entryId
+    }
+    const drop = (id: string) => putIndex(rig.store, index().entries.filter((entry) => entry.id !== id))
+
+    test('(RR) E3 a grant reply over the limit asks first, and a second undo run restores the rest', async () => {
+        for (let n = 0; n < 51; n++) {
+            rig.fake.file(`f${n}.md`, 'old')
+            await mustWrite(replaceOp(`f${n}.md`, 'old', 'new'))
+        }
+        const answer = await precheck({ kind: 'reply', run: 'r1' })
+        expect(text('f50.md')).toBe('new')
+        expect(answer).toEqual({ kind: 'older-gone' })
+
+        expect(done(await precheck({ kind: 'reply', run: 'r1', rest: true }, OTHER_UNDO_HANDLE))).toMatchObject({ restored: 50, total: 50 })
+        expect(text('f1.md')).toBe('old')
+    })
+
+    test('(NR) E3 a workspace and a grant change of one run at one root do not link to each other', async () => {
+        rig.fake.file('w.md', 'old').file('g.md', 'old')
+        await rig.bind()
+        const workspace = await workspaceEdit(rig.canon, 'w.md')
+        await mustWrite(replaceOp('g.md', 'old', 'new'))
+        drop(workspace)
+        expect((await precheck({ kind: 'reply', run: 'r1' })).kind).toBe('done')
+    })
+
+    test('(NR) E3 changes of one run at two roots do not link to each other', async () => {
+        const canonB = 'C:\\work\\other'
+        const other = addRoot(rig, canonB)
+        rig.fake.file('a.md', 'old')
+        other.file('b.md', 'old')
+        await rig.bind()
+        const first = await workspaceEdit(rig.canon, 'a.md')
+        await rig.bind('ws1', canonB)
+        await workspaceEdit(canonB, 'b.md')
+        drop(first)
+        expect((await precheckFolderUndo('ws1', canonB, { kind: 'reply', run: 'r1' })).kind).toBe('done')
     })
 })

@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createFolderBackend } from '../folderBackend'
-import { createNodeFolderBackend, nodeFolderPage, readBoundWorkspaceIds, setNodeFolderSourceForTests } from '../folderBackendNode'
+import { createNodeFolderBackend, nodeFolderPage, nodeWorkspaceRequest, readBoundWorkspaceIds, setNodeFolderRequestLimit, setNodeFolderSourceForTests } from '../folderBackendNode'
 
 const ID = 'aaaaaaaa-1111-4111-8111-11111111111a'
 const ROOT = `node-workspace:${ID}`
@@ -25,6 +25,8 @@ function stub(answer: Answer) {
 }
 
 afterEach(() => {
+    vi.useRealTimers()
+    setNodeFolderRequestLimit(null)
     setNodeFolderSourceForTests()
     Reflect.deleteProperty(globalThis, '__NODE__')
 })
@@ -152,5 +154,93 @@ describe('the factory and the bound ids', () => {
         expect(await readBoundWorkspaceIds()).toBeNull()
         setNodeFolderSourceForTests({ fetch: async () => { throw new TypeError('down') }, authHeader: async () => 't' })
         expect(await readBoundWorkspaceIds()).toBeNull()
+    })
+})
+
+describe('the time limit of the runner page', () => {
+    const LIMIT = 30_000
+    const TMP = '.rt-0000000000000000.tmp'
+    const UNKNOWN = { ok: false, unknown: true }
+
+    /** A server that takes the request and never answers. It ignores the abort, so only the page's own limit can end the wait. */
+    const silent = () => vi.fn((_url: string, _init: RequestInit) => new Promise<Response>(() => { }))
+    /** A server that answers `status` and starts a body that never ends. */
+    const endless = (status: number) => vi.fn(async (_url: string, _init: RequestInit) => new Response(new ReadableStream<Uint8Array>({
+        start: (controller) => { controller.enqueue(new TextEncoder().encode('{"ok":true,')) },
+    }), { status }))
+
+    /** The answer of `call` once `ms` have passed on the fake clock, or 'pending'. */
+    async function after<T>(call: Promise<T>, ms: number): Promise<T | 'pending'> {
+        let answer: T | 'pending' = 'pending'
+        void call.then((value) => { answer = value })
+        await vi.advanceTimersByTimeAsync(ms)
+        return answer
+    }
+
+    test.each([
+        ['never answers', silent],
+        ['starts a 200 whose body never ends', () => endless(200)],
+        ['starts a 409 whose body never ends', () => endless(409)],
+    ] as [string, () => ReturnType<typeof silent>][])('a server that %s: a read is io and a write unknown at the limit, and the request is aborted', async (_label, make) => {
+        vi.useFakeTimers()
+        setNodeFolderRequestLimit(LIMIT)
+        const fetch = make()
+        const backend = createNodeFolderBackend({ fetch, authHeader: async () => 't', origin: 'http://h' })
+        const early = backend.list(ROOT, '', 10)
+        expect(await after(early, LIMIT - 1)).toBe('pending')
+        expect(fetch.mock.calls[0][1].signal?.aborted).toBe(false)
+        expect(await after(early, 1)).toEqual({ ok: false, code: 'io' })
+        expect(fetch.mock.calls[0][1].signal?.aborted).toBe(true)
+        for (const read of [() => backend.checkRoot(ROOT), () => backend.walk(ROOT, '', {} as never), () => backend.readMany(ROOT, ['a'], {} as never), () => backend.hash(ROOT, 'a')]) {
+            expect(await after(read() as Promise<unknown>, LIMIT)).toEqual({ ok: false, code: 'io' })
+        }
+        for (const write of [
+            () => backend.write(ROOT, 'a', new Uint8Array(1), 'absent', TMP), () => backend.move(ROOT, 'a', 'b', HASH, '0'.repeat(16)),
+            () => backend.delete(ROOT, 'a', HASH, '0'.repeat(16)), () => backend.removeTemp(ROOT, '', TMP, '0'.repeat(16)),
+        ]) {
+            expect(await after(write() as Promise<unknown>, LIMIT)).toEqual(UNKNOWN)
+        }
+        expect(await after(nodeWorkspaceRequest('GET', '', undefined, { fetch, authHeader: async () => 't' }), LIMIT)).toBeNull()
+        setNodeFolderSourceForTests({ fetch, authHeader: async () => 't' })
+        expect(await after(readBoundWorkspaceIds(), LIMIT)).toBeNull()
+        expect(fetch.mock.calls.every(([, init]) => init.signal?.aborted === true)).toBe(true)
+        expect(vi.getTimerCount()).toBe(0)
+    })
+
+    test('an auth that comes after the limit sends no request: a write reported unknown is not sent afterwards', async () => {
+        vi.useFakeTimers()
+        setNodeFolderRequestLimit(LIMIT)
+        const fetch = silent()
+        const backend = createNodeFolderBackend({ fetch, authHeader: () => new Promise((resolve) => setTimeout(() => resolve('t'), LIMIT + 5)) })
+        expect(await after(backend.write(ROOT, 'a', new Uint8Array(1), 'absent', TMP), LIMIT)).toEqual(UNKNOWN)
+        await vi.advanceTimersByTimeAsync(10)
+        expect(fetch).not.toHaveBeenCalled()
+    })
+
+    test('an answer in time is read as without a limit, a refusal and an answer without a body included, and leaves no timer', async () => {
+        vi.useFakeTimers()
+        setNodeFolderRequestLimit(LIMIT)
+        expect(await stub({ status: 200, body: { ok: true, hash: HASH, size: 3, mode: null } }).backend.hash(ROOT, 'a')).toEqual({ ok: true, hash: HASH, size: 3, mode: null })
+        expect(await stub({ status: 409, body: { ok: false, code: 'link' } }).backend.hash(ROOT, 'a')).toEqual({ ok: false, code: 'link' })
+        expect(await stub({ status: 404 }).backend.hash(ROOT, 'a')).toEqual({ ok: false, code: 'folder-unsupported' })
+        const gone = await nodeWorkspaceRequest('DELETE', `/${ID}`, undefined, { fetch: async () => new Response(null, { status: 204 }), authHeader: async () => 't' })
+        expect(gone?.status).toBe(204)
+        expect(vi.getTimerCount()).toBe(0)
+    })
+
+    test('compatibility guard: an attended page sets no limit: no signal, no timer, and a slow answer is waited for', async () => {
+        // A fresh module, as a page that never sets a limit loads it.
+        vi.resetModules()
+        const fresh = await import('../folderBackendNode')
+        vi.useFakeTimers()
+        let answer: (response: Response) => void = () => { }
+        const fetch = vi.fn((_url: string, _init: RequestInit) => new Promise<Response>((resolve) => { answer = resolve }))
+        const backend = fresh.createNodeFolderBackend({ fetch, authHeader: async () => 't' })
+        const call = backend.hash(ROOT, 'a')
+        expect(await after(call, 60 * 60_000)).toBe('pending')
+        expect(fetch.mock.calls[0][1]).not.toHaveProperty('signal')
+        expect(vi.getTimerCount()).toBe(0)
+        answer(new Response(JSON.stringify({ ok: true, hash: HASH, size: 1, mode: null }), { status: 200 }))
+        expect(await call).toMatchObject({ ok: true })
     })
 })

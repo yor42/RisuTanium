@@ -517,3 +517,68 @@ describe('the sweep with no index (E6)', () => {
         expect(rig.store.files.has(oldKey)).toBe(true)
     })
 })
+
+describe('a reply that lost older changes (#2888)', () => {
+    async function many(count: number, run = 'r1', prefix = 'f'): Promise<void> {
+        for (let index = 0; index < count; index++) {
+            rig.fake.file(`${prefix}${index}.md`, 'old')
+            const rel = `${prefix}${index}.md`
+            expect(await journaledWrite(replaceInput({ run, op: { op: 'replace', rel, bytes: enc('new'), preHash: sha('old'), preImage: enc('old') } }))).toMatchObject({ ok: true })
+        }
+        await settleFolderJournalForTests()
+    }
+    const reply = () => precheckFolderUndo('ws1', rig.canon, { kind: 'reply', run: 'r1' })
+    const rest = () => precheckFolderUndo('ws1', rig.canon, { kind: 'reply', run: 'r1', rest: true })
+
+    test('(RR) E4 a change removed by the age trim is known', async () => {
+        await many(2)
+        const [first, second] = readIndexOf(rig.store).entries
+        putIndex(rig.store, [{ ...first, at: Date.now() - 31 * 24 * 3_600_000 }, second])
+        await folderJournalAtBoot({ desktop: () => true })
+        await settleFolderJournalForTests()
+        expect(readIndexOf(rig.store).entries.map((entry) => entry.id)).toEqual([second.id])
+        expect((await reply()).kind).toBe('older-gone')
+    })
+
+    test('(RR) E5 a landed change that could not be settled and was later resolved away is known', async () => {
+        const base = { run: 'r1', undo: 'keep' as const }
+        const hold = rig.holdWire('folder_write')
+        const going = journaledWrite(replaceInput({ ...base, op: { op: 'create', rel: 'a.md', bytes: enc('A') } }))
+        await vi.waitFor(() => expect(writes()).toHaveLength(1))
+        h.failStore = true
+        hold.release()
+        expect(await going).toMatchObject({ ok: true, settled: false })
+        h.failStore = false
+        expect(await journaledWrite(replaceInput({ ...base, op: { op: 'delete', rel: 'a.md', preHash: sha('A'), preImage: enc('A') } }))).toMatchObject({ ok: true })
+        rig.newLaunch()
+        await folderJournalAtBoot({ desktop: () => true })
+        await settleFolderJournalForTests()
+        expect(readIndexOf(rig.store).entries.map((entry) => entry.op)).toEqual(['delete'])
+        expect((await reply()).kind).toBe('older-gone')
+    })
+
+    test('(NR) E9 the notice holds nothing: later changes stay and the oldest of the first run leave', async () => {
+        await many(51)
+        expect((await reply()).kind).toBe('older-gone')
+        await many(5, 'r2', 'n')
+        const entries = readIndexOf(rig.store).entries
+        expect(entries.filter((entry) => entry.run === 'r2').map((entry) => entry.rel)).toEqual(['n0.md', 'n1.md', 'n2.md', 'n3.md', 'n4.md'])
+        expect(entries.filter((entry) => entry.run === 'r1')).toHaveLength(45)
+        expect(await rest()).toMatchObject({ kind: 'done', result: { restored: 45, total: 45 } })
+    })
+
+    test('(NR) a reply with nothing left to undo gets the refusal, not the notice', async () => {
+        await many(3)
+        putIndex(rig.store, readIndexOf(rig.store).entries.slice(1))
+        expect(await rest()).toMatchObject({ kind: 'done', result: { restored: 2 } })
+        await settleFolderJournalForTests()
+        expect(await reply()).toEqual({ kind: 'refused', reason: 'empty-scope' })
+    })
+
+    test('(NR) E9 with nothing left at the confirmation the usual refusal comes', async () => {
+        await many(51)
+        expect((await reply()).kind).toBe('older-gone')
+        await many(50, 'r2', 'n')
+        expect(await rest()).toEqual({ kind: 'refused', reason: 'empty-scope' })
+    })
+})

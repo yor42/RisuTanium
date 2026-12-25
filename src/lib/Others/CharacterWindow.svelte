@@ -37,7 +37,9 @@
         // `visible` answers, when it is called, whether the card's row meets the viewport (the overscan is not
         // part of it). It reads the live scroll state without subscribing to it, so a caller may call it
         // anywhere, from an effect too, and a card is never re-rendered because it changed.
-        card: Snippet<[cardKey: string, position: number, visible: () => boolean]>;
+        // `tabStop` says whether the card's controls belong in the Tab order: a grid is one Tab stop, so it is
+        // true for one card only and the owner gives every other card's controls tabindex -1. A list card always gets true.
+        card: Snippet<[cardKey: string, position: number, visible: () => boolean, tabStop: boolean]>;
     }
 
     let { rows: rowsProp, layout: variant = "list", fallbackHeight, metrics = GRID_SMALL, heights = new Map<string, number>(), resetToken, initialAnchor = null, rowClass = "", class: className = "", attach, card }: Props = $props();
@@ -108,9 +110,29 @@
     // The row holding focus stays mounted wherever the window is, so scrolling never destroys the
     // element a keyboard user is on.
     let focusedCard: string | null = $state(null);
+    // Grid layout: the card Tab enters the grid at. It is the card that last held focus; once that card has left
+    // the list, the card now at its place; before any focus, and after a reset while focus is outside the grid, the first
+    // card. Its row stays mounted without focus too: a Tab stop that is not in the DOM would leave the grid out of the Tab order.
+    let lastFocused: { card: string, place: number } | null = $state.raw(null);
+    const tabStopCard = $derived.by(() => {
+        if (variant !== "grid") {
+            return null;
+        }
+        if (lastFocused !== null && cardOrdinal.has(lastFocused.card)) {
+            return lastFocused.card;
+        }
+        const cards = Array.from(cardOrdinal.keys());
+        return cards[Math.min(lastFocused?.place ?? 0, cards.length - 1)] ?? null;
+    });
     const pinnedKeys = $derived.by(() => {
-        const row = focusedCard === null ? undefined : rowByCard.get(focusedCard);
-        return row ? [row.key] : [];
+        const keys = new Set<string>();
+        for (const cardKey of [focusedCard, tabStopCard]) {
+            const row = cardKey === null ? undefined : rowByCard.get(cardKey);
+            if (row) {
+                keys.add(row.key);
+            }
+        }
+        return Array.from(keys);
     });
     const mountedWindow = $derived(computeWindow(layout, viewScrollTop, windowViewport, overscanPx, pinnedKeys));
     const slices = $derived(buildSlices(layout, mountedWindow));
@@ -256,6 +278,9 @@
         }
         lastResetToken = token;
         untrack(() => {
+            if (focusedCard === null) {
+                lastFocused = null;
+            }
             if (scroller) {
                 scroller.scrollTop = 0;
                 viewScrollTop = 0;
@@ -374,6 +399,25 @@
         if (next !== focusedCard) {
             focusedCard = next;
         }
+        if (next !== null) {
+            lastFocused = { card: next, place: cardOrdinal.get(next) ?? 0 };
+        }
+    }
+
+    /**
+     * Focuses the first button of a grid card, mounted or not, and scrolls its row into view by the shortest way.
+     * The card becomes the Tab stop first, which mounts its row in the same step. A card that is not listed is ignored.
+     */
+    export function focusCard(cardKey: string): void {
+        const place = cardOrdinal.get(cardKey);
+        if (place === undefined) {
+            return;
+        }
+        lastFocused = { card: cardKey, place };
+        flushSync();
+        const element = Array.from(scroller.querySelectorAll<HTMLElement>("[data-charlist-key]")).find((candidate) => candidate.getAttribute("data-charlist-key") === cardKey);
+        element?.querySelector("button")?.focus({ preventScroll: true });
+        element?.scrollIntoView({ block: "nearest" });
     }
 
     // A focused row that leaves the list (deleted, restored, filtered out) takes focus with
@@ -475,7 +519,7 @@
                                 aria-posinset={(cardOrdinal.get(cardKey) ?? 0) + 1}
                                 data-charlist-key={cardKey}
                             >
-                                {@render card(cardKey, position, () => isCardVisible(cardKey))}
+                                {@render card(cardKey, position, () => isCardVisible(cardKey), cardKey === tabStopCard)}
                             </div>
                         {/each}
                     </div>
@@ -489,7 +533,7 @@
                         use:measure={row.key}
                     >
                         {#each row.cards as cardKey (cardKey)}
-                            {@render card(cardKey, position, () => isCardVisible(cardKey))}
+                            {@render card(cardKey, position, () => isCardVisible(cardKey), true)}
                         {/each}
                     </div>
                 {/if}

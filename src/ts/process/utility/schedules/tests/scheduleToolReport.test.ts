@@ -206,7 +206,7 @@ describe('reportRecord', () => {
 describe('the reader against the real producer', () => {
     const PURE_TOOLS = advertisedFor({ mode: 'utility', workspace: null, pure: true }).tools
 
-    async function realHeader(report: ToolsReport): Promise<{ blob: IntakeBlob & { tools?: unknown }, member: ToolsMember }> {
+    async function realHeader(report: ToolsReport): Promise<{ blob: IntakeBlob & { tools?: unknown }, member: ToolsMember, needs: unknown }> {
         h = await setup({ presetExtra: { name: 'Fixer' }, itemExtra: { text: 'good morning', tools: true }, auth: { tools: true, files: false } })
         const sent: string[] = []
         rig.request.mockImplementation(async (_copy: unknown, rest: { previewBody?: boolean }) => {
@@ -228,8 +228,8 @@ describe('the reader against the real producer', () => {
         const runner = createScheduledRunner(seams)
         await runner.trigger()
         runner.stop()
-        const header = JSON.parse(sent[0]) as { blob: IntakeBlob & { tools?: unknown } }
-        return { blob: header.blob, member: toolsMember(report) }
+        const header = JSON.parse(sent[0]) as { blob: IntakeBlob & { tools?: unknown }, needs?: unknown }
+        return { blob: header.blob, member: toolsMember(report), needs: header.needs }
     }
 
     test('a deny run with two refusals: the member of the real header reads back unchanged and the toast names both reasons', async () => {
@@ -243,6 +243,20 @@ describe('the reader against the real producer', () => {
         expect(posted.toasts).toHaveLength(1)
         expect(String(posted.toasts[0].sub)).toContain(toolReasonText('class'))
         expect(String(posted.toasts[0].sub)).toContain(toolReasonText('no-row'))
+    })
+
+    test('a run that lost its folder and called no tool: the one start row reads back unchanged and the toast says the folder is not available', async () => {
+        const report: ToolsReport = {
+            ran: 0, policy: 'deny', overflow: 0, undo: null,
+            rows: [{ tool: 'folder', cap: null, outcome: 'denied', reason: 'folder-missing', n: 1 }],
+        }
+        const { blob, member: expected, needs } = await realHeader(report)
+        expect(readToolsMember(blob.tools)).toEqual(expected)
+        expect(expected).toEqual({ ran: 0, policy: 'deny', exceptions: report.rows })
+        expect(needs).toEqual(['tool-outcomes'])
+        await reportRecord('k', blob)
+        expect(posted.toasts).toHaveLength(1)
+        expect(posted.toasts[0].sub).toBe("good morning: the workspace folder isn't available")
     })
 })
 

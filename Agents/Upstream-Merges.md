@@ -881,3 +881,24 @@ This PR changes no stored shape, `.bin`, `.rtb` or migration. The ports did: #28
 - Phone and PC timings of the default engine and of the repeated passes: run under #2816; the rows are listed in `MC-15959` and `Agents/stages/2868/STAGE_HANDOFF.md`, not in the issue text.
 - Deleting the dormant opt-in engine tree `src/ts/parser/rcbs/`: #2857.
 - **Next merge:** done by this PR (upstream fetched again on 2026-12-25, no newer commit). The next range starts at `git log --first-parent c5c6aa550..upstream/main`.
+
+## 2026-12-25 — hand ports of upstream/main `c5c6aa550..d7eba8929` (triage and port #2919; `-s ours` merge in this PR)
+
+**Upstream range:** `c5c6aa550..d7eba8929`: 2 commits by `git log` (upstream version 2026.12.242). Triage: `Agents/stages/2919/SIZING.md`. Strategy `ours`: the merge commit changes no file; `git rev-list --count HEAD..upstream/main` is 0 after it. Recipe as MC-2341, MC-2976 and MC-4470: the port first, then this merge commit with a merge commit, never a squash.
+
+### Disposition
+
+| Upstream commit | Disposition | Reason / where |
+|---|---|---|
+| `95be68429` align and exact-pin the Tauri JS and Rust plugin versions | PORTED in part (#2919, PR #2929; `MC-16350` to `MC-16352`) | The fork moved to Tauri 2.13.1 with the CLI and the fs, dialog, http and shell plugins. The exact pins are not taken: `MC-3294` keeps tilde ranges, enforced by `src/ts/tauriVersionParity.test.ts`. The npm `@tauri-apps/plugin-deep-link` stays at 2.6.1 (upstream 2.6.3): the two differ only in comments and documentation, and its crate already locks 2.6.3. |
+| `d7eba8929` version 2026.12.242 | SKIPPED, suffix only | `appSubVer` and the suffix of `version.json` move to `up2026.12.242` in this PR. |
+
+### Persistence
+
+Neither this PR nor the port changes a stored shape, `.bin`, `.rtb` or migration.
+
+### Follow-ups
+
+- Update install over the published 0.1.4 and two release-note sentences: `Agents/stages/2919/STAGE_HANDOFF.md`, for the next release ticket.
+- Android Back with the classic chat menu open, found in the device check and not caused by the port: #2945.
+- **Next merge:** done by this PR (upstream fetched again on 2026-12-25, no newer commit). The next range starts at `git log --first-parent d7eba8929..upstream/main`.
