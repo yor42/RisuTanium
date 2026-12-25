@@ -163,6 +163,11 @@ export interface SpeechSegmenter {
     finish(finalText: string): SegmentEvent[]
     /** Drops pending work: nothing more is emitted. */
     cancel(): void
+    /**
+     * Takes back what was committed past the source offset `end`, so a changed text is segmented again from there, and
+     * unlocks. The caller has to know that nothing past `end` was or will be spoken. Sequence numbers are not reused.
+     */
+    rewind(end: number): void
     readonly committedEnd: number
 }
 
@@ -224,6 +229,12 @@ export function createSpeechSegmenter(options: ProjectionOptions = {}): SpeechSe
             return emit(finalText, true, false)
         },
         cancel() { locked = true },
+        rewind(end) {
+            committedEnd = Math.min(end, committedEnd)
+            committedRaw = committedRaw.slice(0, committedEnd)
+            last = committedRaw
+            locked = false
+        },
         get committedEnd() { return committedEnd },
     }
 }

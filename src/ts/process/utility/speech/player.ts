@@ -1,6 +1,6 @@
 /**
  * The speech player: an ordered list of requests spoken through ONE approved adapter, with Pause,
- * Resume, Skip, Retry and Stop. Every decision belongs to the pure state machine in `playerModel`; this
+ * Resume, Skip, Retry and Stop. An open session also takes more items while it runs and ends only after `close`. Every decision belongs to the pure state machine in `playerModel`; this
  * module only runs the effects it asks for and feeds the results back as events.
  *
  * Rules the driver keeps:
@@ -66,6 +66,23 @@ export interface SpeechSession {
     idle(): Promise<void>
 }
 
+/** A session whose list may grow while it runs: it waits for items instead of ending until `close`. */
+export interface OpenSpeechSession extends SpeechSession {
+    /** Adds items after the last one; nothing on a closed, done or stopped session. */
+    append(items: readonly SpeechRequest[]): void
+    /** No more items follow: the session ends after its last one. */
+    close(): void
+    /**
+     * Removes every item that has not begun to play and answers how many are kept. Null, with nothing removed, on a
+     * closed or ended session, on a failed one, or when called from adapter code inside an effect.
+     */
+    withdraw(): number | null
+    /** How many items have been handed to playback; it is not a sign that any sound was heard. */
+    begun(): number
+}
+
+type OpenControls = Pick<OpenSpeechSession, 'append' | 'close' | 'withdraw' | 'begun'>
+
 interface Job {
     id: number
     index: number
@@ -124,6 +141,24 @@ export function startSpeechSession(
     items: readonly SpeechRequest[],
     options: SpeechSessionOptions = {},
 ): SpeechSession {
+    return createSession(adapter, items, options).session
+}
+
+export function openSpeechSession(
+    adapter: SpeechAdapter,
+    items: readonly SpeechRequest[],
+    options: SpeechSessionOptions = {},
+): OpenSpeechSession {
+    const { session, controls } = createSession(adapter, items, options, true)
+    return Object.assign(session, controls)
+}
+
+function createSession(
+    adapter: SpeechAdapter,
+    items: readonly SpeechRequest[],
+    options: SpeechSessionOptions,
+    open?: true,
+): { session: SpeechSession, controls: OpenControls } {
     const list = items.slice()
     const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS
     const caller = options.signal
@@ -140,12 +175,13 @@ export function startSpeechSession(
     const link = linkedAbort(controller.signal, currentTTSSignal(), caller)
     const sessionSignal = link.signal
 
-    const started = initial(output, list.length)
+    const started = initial(output, list.length, open)
     let model: PlayerModel = started.model
     const jobs = new Map<number, Job>()
     const queue: PlayerEvent[] = []
     let dispatching = false
     let finished = false
+    let begunCount = 0
     let endToken: (() => void) | null = null
     let shared: SharedOutput | null = null
     let delivered: SpeechSessionSnapshot | null = null
@@ -192,6 +228,8 @@ export function startSpeechSession(
     function apply(event: PlayerEvent): PlayerReply {
         const result = transition(model, event)
         model = result.model
+        // Cut in the same step as the model, so a later append lands at the indexes the model counts.
+        if (event.type === 'withdraw' && typeof result.reply === 'number') list.length = result.reply
         reconcileToken()
         runEffects(result.effects)
         return result.reply
@@ -361,6 +399,7 @@ export function startSpeechSession(
             if (job.signal.aborted) return
             return playFailed(job, failure('unavailable'), true)
         }
+        begunCount += 1
         send({ type: 'playing', job: job.id })
         const durationMs = Number.isFinite(buffer.duration) ? buffer.duration * 1000 : 0
         const watchdog = setTimeout(() => detach('The speech clip watchdog', () => stopClip(clip)), durationMs + CLIP_WATCHDOG_SLACK_MS)
@@ -375,6 +414,7 @@ export function startSpeechSession(
     async function playNative(job: Job): Promise<void> {
         const handle = job.handle
         if (!handle) return playFailed(job, failure('unavailable'), false)
+        begunCount += 1
         send({ type: 'playing', job: job.id })
         const played = await step(job, () => handle.play(), { label: 'The speech utterance' })
         if (played.kind === 'dead') return
@@ -455,6 +495,22 @@ export function startSpeechSession(
         idle: () => idlePromise,
     }
 
+    const controls: OpenControls = {
+        append(added) {
+            if (model.open !== true || model.phase === 'done' || model.phase === 'stopped') return
+            list.push(...added)
+            send({ type: 'append', count: added.length })
+        },
+        close() {
+            send({ type: 'close' })
+        },
+        withdraw() {
+            if (dispatching) return null
+            return drain({ type: 'withdraw' }) as number | null
+        },
+        begun: () => begunCount,
+    }
+
     const previous = activeSession
     activeSession = session
     previous?.stop()
@@ -475,5 +531,5 @@ export function startSpeechSession(
         }
         notify()
     }
-    return session
+    return { session, controls }
 }

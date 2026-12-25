@@ -219,11 +219,11 @@ export function levelChoice(level: VoiceLevel): LevelChoice {
     return level === 'off' ? 'off' : level === 'manual' ? 'manual' : 'kept'
 }
 
-/** What the Read replies select shows: After reply is offered there only; streaming stays a kept level. */
-export type ReadRepliesChoice = 'off' | 'manual' | 'after-reply' | 'kept'
+/** What the Read replies select shows: it offers every level, the two automatic ones there only. */
+export type ReadRepliesChoice = VoiceLevel
 
 export function readRepliesChoice(level: VoiceLevel): ReadRepliesChoice {
-    return level === 'after-reply' ? 'after-reply' : levelChoice(level)
+    return level
 }
 
 export type SelectionState = 'unset' | 'off' | 'device-default' | 'profile' | 'missing'

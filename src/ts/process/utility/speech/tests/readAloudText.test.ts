@@ -37,6 +37,54 @@ describe('what a reply reads as (T-P1, T-P2)', () => {
     })
 })
 
+describe('thoughts are never read', () => {
+    const answer = (text: string) => ({ text, cut: false, skipped: false })
+
+    it('leaves out a leading thoughts block without reporting a skip', () => {
+        expect(projectReadAloudText('<Thoughts>\nI should greet.\n</Thoughts>\n\nThe answer.')).toEqual(answer('The answer.'))
+        expect(projectReadAloudText('<Thoughts>\r\nplan\r\n</Thoughts>\r\n\r\nThe answer.')).toEqual(answer('The answer.'))
+    })
+
+    it('leaves out everything from the first marker to the last closing marker, with the text between two blocks', () => {
+        const text = 'Before. <think>one</think> Between. <think>two</think> After.'
+        expect(projectReadAloudText(text)).toEqual(answer('Before.\n\nAfter.'))
+    })
+
+    it('leaves out the rest after an unclosed opener, and everything before a stray closer', () => {
+        expect(projectReadAloudText('The start.\n<think>\nstill thinking.')).toEqual(answer('The start.'))
+        expect(projectReadAloudText('<think>a</think> Kept? <think>b.')).toEqual(answer(''))
+        expect(projectReadAloudText('reasoning only.\n</think>\nThe answer.')).toEqual(answer('The answer.'))
+    })
+
+    it('leaves out a tool call', () => {
+        expect(projectReadAloudText('Checking.\n<tool_call>{"name": "x"}</tool_call>\nDone.')).toEqual(answer('Checking.\n\nDone.'))
+    })
+
+    it('a fence inside or around the thoughts neither silences the answer nor lets its code be read', () => {
+        expect(projectReadAloudText('<Thoughts>\n```\nx\n```\n</Thoughts>\n\nThe answer.')).toEqual(answer('The answer.'))
+        const unclosed = '<Thoughts>\n```\nx\n</Thoughts>\n\nThe answer.\n```\ncode\n```\nEnd.'
+        expect(projectReadAloudText(unclosed)).toEqual({ text: 'The answer.\n\nEnd.', cut: false, skipped: true })
+        const around = 'Intro.\n```\ncode\n<think>x</think>\nmore code\n```\nEnd.'
+        expect(projectReadAloudText(around)).toEqual({ text: 'Intro.\n\nEnd.', cut: false, skipped: true })
+    })
+
+    it('a reply of only thoughts is empty', () => {
+        expect(projectReadAloudText('<Thoughts>\nNothing to say.\n</Thoughts>\n\n')).toEqual(answer(''))
+    })
+
+    it('counts the input limit on the answer alone', () => {
+        const thoughts = '<Thoughts>\n' + 'Hmm. '.repeat(100) + '\n</Thoughts>\n\n'
+        const limit = { value: 10, unit: 'codePoints' as const }
+        expect(projectReadAloudText(thoughts + 'One. Two.', limit)).toEqual(answer('One. Two.'))
+        expect(projectReadAloudText(thoughts + 'One. Two. Three.', limit)).toEqual({ text: 'One. Two.', cut: true, skipped: false })
+    })
+
+    it('leaves a reply with no marker as it was (compatibility guard)', () => {
+        const text = 'I think so, thinking of a <thinker> and a <b>bold</b> tool_call.'
+        expect(projectReadAloudText(text)).toEqual(answer(text))
+    })
+})
+
 describe('the input limit (T-P4, T-P5, T-P6)', () => {
     const limit = (value: number, unit: 'codePoints' | 'utf8Bytes' | 'providerTokens' = 'codePoints') => ({ value, unit })
 

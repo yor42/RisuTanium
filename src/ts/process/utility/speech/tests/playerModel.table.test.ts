@@ -359,6 +359,8 @@ function replyCode(reply: PlayerTransition['reply']): string {
     if (reply === undefined) return '-'
     if (reply === true) return 'T'
     if (reply === false) return 'F'
+    // Only `withdraw`, which this table does not send, answers a number.
+    if (typeof reply === 'number') return `n${reply}`
     return reply.ok ? 'ok' : 'R'
 }
 

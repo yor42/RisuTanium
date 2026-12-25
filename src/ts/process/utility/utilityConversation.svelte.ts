@@ -5,6 +5,7 @@ import { isPluginModel } from '../../model/pluginModel'
 import { collectStreamText } from '../request/streamText'
 import type { Database } from '../../storage/database.svelte'
 import { utilityAvailable } from './utilityAvailable'
+import { typedThoughts } from './typedThoughts'
 import { DBState, selIdState } from '../../stores.svelte'
 import type { OpenAIChat } from '../index.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
@@ -1681,8 +1682,14 @@ interface FinalReplyOwner {
     epoch: number
 }
 
+/**
+ * A reply that was announced with `streaming` gets exactly one of `final` and `ended` afterwards. `read` answers the reply
+ * text so far, or null once the reply stopped being written or is no longer the current one.
+ */
 export type FinalReplyEvent =
     | { kind: 'final', owner: FinalReplyOwner, text: string, isCurrent: () => boolean }
+    | { kind: 'streaming', owner: FinalReplyOwner, isCurrent: () => boolean, read: () => string | null }
+    | { kind: 'ended', owner: FinalReplyOwner }
     | { kind: 'cancel', reason: 'new-send' | 'cleared' | 'opened' }
 
 type FinalReplyListener = (event: FinalReplyEvent) => void
@@ -1693,7 +1700,7 @@ const finalReplyListeners = new Set<FinalReplyListener>()
 let speechEpoch = 0
 
 /**
- * Registers `listener` for the finished foreground Hybrid replies and for the cancels that end them. The listener runs
+ * Registers `listener` for the foreground Hybrid replies, streamed and finished, and for the cancels that end them. The listener runs
  * synchronously inside the call that fired it, is never awaited and cannot change that call's outcome. Returns the unsubscribe.
  */
 export function subscribeFinalReplies(listener: FinalReplyListener): () => void {
@@ -1740,33 +1747,80 @@ interface ShownOwner {
 interface ShownRun {
     turn: ShownTurn | null
     owner: ShownOwner | null
+    surface: SendSurface | undefined
+    /** Set once `streaming` was emitted, so the run owes a `final` or an `ended`. */
+    streamed: boolean
+}
+
+/** The name of the run's reply and the test of whether it is still the current one; null for a run whose reply is not a bound Hybrid one. */
+function finalReplyOf(owner: ShownOwner | null): { owner: FinalReplyOwner, isCurrent: () => boolean } | null {
+    if (owner === null || owner.mode !== 'hybrid' || owner.assistantId === null) {
+        return null
+    }
+    const final: FinalReplyOwner = { conversationId: owner.conversationId, turnId: owner.turnId, assistantId: owner.assistantId, mode: 'hybrid', epoch: owner.epoch }
+    const isCurrent = (): boolean => speechEpoch === final.epoch
+        && utilityConversation.conversationId === final.conversationId
+        && utilityConversation.turnMeta.some((meta) => meta.id === final.turnId)
+        && utilityConversation.assistantId === final.assistantId
+        && getUtilityMode() === 'hybrid'
+    return { owner: final, isCurrent }
 }
 
 /**
  * Delivers the finished reply to the listeners, once, after the run's keep-alive has ended. Nothing in it throws or waits:
- * the send's result is the same with no listener, a throwing one or one that never settles.
+ * the send's result is the same with no listener, a throwing one or one that never settles. Returns whether `final` was emitted.
  */
-function deliverFinal(result: SendResult, shown: ShownRun, surface: SendSurface | undefined): void {
+function deliverFinal(result: SendResult, shown: ShownRun): boolean {
     try {
-        const owner = shown.owner
         const turn = shown.turn
-        if (surface !== 'hybrid' || result.status !== 'sent' || turn === null || turn.state !== 'done' || turn.content.trim() === ''
-            || owner === null || owner.mode !== 'hybrid' || owner.assistantId === null) {
-            return
+        if (shown.surface !== 'hybrid' || result.status !== 'sent' || turn === null || turn.state !== 'done' || turn.content.trim() === '') {
+            return false
         }
-        const final: FinalReplyOwner = { conversationId: owner.conversationId, turnId: owner.turnId, assistantId: owner.assistantId, mode: 'hybrid', epoch: owner.epoch }
-        const isCurrent = (): boolean => speechEpoch === final.epoch
-            && utilityConversation.conversationId === final.conversationId
-            && utilityConversation.turnMeta.some((meta) => meta.id === final.turnId)
-            && utilityConversation.assistantId === final.assistantId
-            && getUtilityMode() === 'hybrid'
-        if (!isCurrent()) {
-            return
+        const named = finalReplyOf(shown.owner)
+        if (named === null || !named.isCurrent()) {
+            return false
         }
-        emitSpeechEvent({ kind: 'final', owner: final, text: turn.content, isCurrent })
+        emitSpeechEvent({ kind: 'final', owner: named.owner, text: turn.content, isCurrent: named.isCurrent })
+        return true
     }
     catch (error) {
         console.error('A final reply could not be delivered:', error)
+        return false
+    }
+}
+
+/** Whether a reply to a request made with `preset` now would keep its thoughts inside a marked block. */
+function typedNow(preset: PresetCopy): boolean {
+    try {
+        return typedThoughts({ pin: preset.connectionPin, model: getModelInfo(preset.model), streamGeminiThoughts: DBState.db.streamGeminiThoughts })
+    }
+    catch (error) {
+        console.error('The reply\'s thought boundary could not be judged:', error)
+        return false
+    }
+}
+
+/**
+ * Announces a Hybrid reply that is about to stream and whose text is safe to read while it arrives. The boundary must be
+ * typed both when the request was made and now, since a setting can change in between. It runs between the response and
+ * the read of the stream, so nothing in it throws or waits.
+ */
+function announceStream(result: requestDataResponse, typedAtRequest: boolean, preset: PresetCopy, shown: ShownRun, signal: AbortSignal): void {
+    try {
+        if (!typedAtRequest || !typedNow(preset) || result.type !== 'streaming' || shown.surface !== 'hybrid' || signal.aborted) {
+            return
+        }
+        const named = finalReplyOf(shown.owner)
+        const turn = shown.turn
+        if (named === null || turn === null) {
+            return
+        }
+        const read = (): string | null => signal.aborted || turn.state !== 'streaming' || !named.isCurrent() ? null : turn.content
+        shown.streamed = true
+        emitSpeechEvent({ kind: 'streaming', owner: named.owner, isCurrent: named.isCurrent, read })
+    }
+    catch (error) {
+        console.error('A streamed reply could not be announced:', error)
     }
 }
 
@@ -1781,21 +1835,31 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
     }
     const keepAlive = createPageRunKeepAlive()
     // Read at the end: `turn` exists only once the run is past its refusals, so the end must not need it.
-    const shown: ShownRun = { turn: null, owner: null }
+    const shown: ShownRun = { turn: null, owner: null, surface, streamed: false }
     let activity: ActivityHandle | null = null
     let result: SendResult
+    let delivered = false
     try {
-        // The first statement of the try, so nothing that can throw sits between the begin and the finally that ends it.
-        activity = beginRunActivity(utilityConversation, newId())
-        result = await runSendWith(presetId, text, again, countWaits(keepAlive, activity), activity, shown)
+        try {
+            // The first statement of the try, so nothing that can throw sits between the begin and the finally that ends it.
+            activity = beginRunActivity(utilityConversation, newId())
+            result = await runSendWith(presetId, text, again, countWaits(keepAlive, activity), activity, shown)
+        }
+        finally {
+            activity?.end()
+            keepAlive.finish(shown.turn?.state === 'stopped' ? 'stopped' : shown.turn?.state === 'failed' ? 'failed' : undefined)
+        }
+        // After the run's end and its keep-alive: the reply is stored and the in-flight work released before any listener runs.
+        delivered = deliverFinal(result, shown)
+        return result
     }
     finally {
-        activity?.end()
-        keepAlive.finish(shown.turn?.state === 'stopped' ? 'stopped' : shown.turn?.state === 'failed' ? 'failed' : undefined)
+        // An announced stream is always closed, also for a reply that gets no `final` and for a run that threw.
+        const unfinished = shown.streamed && !delivered ? finalReplyOf(shown.owner) : null
+        if (unfinished !== null) {
+            emitSpeechEvent({ kind: 'ended', owner: unfinished.owner })
+        }
     }
-    // After the run's end and its keep-alive: the reply is stored and the in-flight work released before any listener runs.
-    deliverFinal(result, shown, surface)
-    return result
 }
 
 /** Whether the assistant is still there, accepts work and has the app-data switch on now. */
@@ -2492,6 +2556,7 @@ async function runSendWith(
                 }
             }
             memoryVaries = memoryBlock !== ''
+            const typed = typedNow(preset)
             const result = await requestWithPreset(preset, {
                 formated: assemble(memoryBlock),
                 bias: {},
@@ -2510,6 +2575,7 @@ async function runSendWith(
                     firstRound ??= soFar.input + soFar.cacheRead + soFar.cacheWrite
                 },
             }, run.signal)
+            announceStream(result, typed, preset, shown, run.signal)
             await settleTurn(result, turn, run.signal)
             // The loop's own cap text names rounds, so a turn the error cap ended gets its own text.
             if (turn.state === 'failed' && toolLoop.capped === true) {
