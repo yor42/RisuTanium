@@ -114,7 +114,7 @@ function expectSamePrevious(actual: PreviousEncoding, expected: PreviousEncoding
 
 const WORKSPACE_IDENTITIES = ['ws:w1', 'ws:w2', 'wsf:w1:f1', 'wsf:w1:f2', 'wsf:w2:f3']
 
-type Extras = Map<string, JsonObject>
+type Extras = ReadonlyMap<string, JsonObject>
 const EXTRAS: Extras = new Map([['w1', { future: 'one' }], ['w2', { future: 'two' }]])
 
 /** The tree as a writer that keeps `extras` as top-level fields of those workspace records would build on. */
@@ -133,7 +133,9 @@ async function extrasTree(extras: Extras): Promise<EncodedTree> {
     return tree
 }
 
-type Edit = (db: Obj) => Extras | undefined
+type Edit = (db: Obj) => Extras | void
+/** The extras an edit answered, or `fallback` when it only changed the profile. */
+const extrasOr = (made: Extras | void, fallback: Extras): Extras => made instanceof Map ? made : fallback
 const listOfDb = (db: Obj): Obj[] => db.utilityWorkspaces as Obj[]
 const filesAt = (db: Obj, index: number): Obj[] => listOfDb(db)[index].files as Obj[]
 let serial = 0
@@ -167,7 +169,7 @@ describe('T7b advancePrevious over a peer tree', () => {
     test.each(EDITS)('R: W-R1 %s: the advance equals the previous of the whole peer tree', async (_name, edit) => {
         const first = await extrasTree(EXTRAS)
         const db = profile()
-        const extras = edit(db) ?? EXTRAS
+        const extras = extrasOr(edit(db), EXTRAS)
         const second = await nextTree(withExtras(first, extras), db, 2)
         const old = previousOfTree(fullOf(first, ...chains.get(first) ?? []))
         const advanced = advancePrevious(old, changedOnly(second))
@@ -183,7 +185,7 @@ describe('T7b advancePrevious over a peer tree', () => {
         let head = trees[0]
         for (let step = 0; step < 24; step++) {
             const [, edit] = EDITS[Math.floor(random() * EDITS.length)]
-            const extras = edit(db) ?? (head.index.objects.workspaces ?? new Map())
+            const extras = extrasOr(edit(db), head.index.objects.workspaces ?? new Map())
             const next = await nextTree(withExtras(head, extras), db, 3 + step)
             trees.push(next)
             head = next
