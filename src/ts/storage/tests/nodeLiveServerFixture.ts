@@ -2,8 +2,8 @@
  * Machinery of the live-server test of the store2 protocol: store2 clients over
  * the real Node server process, a workload of committers, a restorer and a
  * collection loop, an observer that judges I1 from outside every client, and the
- * extraction of earlier server builds from git history. Import it only from a
- * test that runs in the Vitest `node` environment.
+ * unpacking of the captured server and wire client files of published releases.
+ * Import it only from a test that runs in the Vitest `node` environment.
  *
  * The observer is a second client with its own store and no injected faults. It
  * reads the commit key, walks the trees it names, lists `store2/`, and reads the
@@ -13,11 +13,12 @@
  * remove a unit the older key named). Units are immutable, so the walk of a
  * manifest is cached once complete and later snapshots cost one listing.
  */
-import { spawnSync } from 'node:child_process'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gunzipSync } from 'node:zlib'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { STORE2_PREFIX } from 'src/ts/storage/store/keyRules'
 import { createNodeHttpStore } from 'src/ts/storage/store/nodeHttpStore'
@@ -969,51 +970,115 @@ export async function runLiveWorkload(fixture: NodeServerFixture, options: LiveO
     }
 }
 
-// ---- earlier server builds ----
+// ---- published releases ----
 
-const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url))
-const SERVER_DIRECTORY = 'server/node/'
+/** Where the captures are, one `<version>.json.gz` each, written by `capture.mjs` there. */
+export const RELEASES_DIRECTORY = fileURLToPath(new URL('./releases/', import.meta.url))
+const CURRENT_SERVER_DIRECTORY = fileURLToPath(new URL('../../../../server/node/', import.meta.url))
 
-function git(...args: string[]) {
-    return spawnSync('git', ['-C', REPO_ROOT, ...args], { maxBuffer: 256 * 1024 * 1024 })
+const SERVER_PREFIX = 'server/node/'
+const CLIENT_STORE_PATH = 'src/ts/storage/store/nodeHttpStore.ts'
+const ATOMIC_WRITE_PATH = 'src/ts/storage/tauriAtomicWrite.ts'
+/** The one declaration the wire client takes from the atomic-write module. */
+const ATOMIC_PATTERN_LINE = /^export const ATOMIC_TEMP_NAME_PATTERN = .*$/m
+
+export interface ReleaseCapture {
+    version: string
+    commit: string
+    /** Other published versions whose captured files are the same. */
+    sameServerAs: string[]
+    /** Repository path to text. */
+    files: Record<string, string>
 }
 
-/** Why earlier server builds cannot be extracted from git history here, or `null` when they can. */
-export function gitHistoryUnavailable(hashes: readonly string[]): string | null {
-    const version = git('--version')
-    if (version.error !== undefined || version.status !== 0) {
-        return 'git is not available'
+function isReleaseCapture(value: unknown): value is ReleaseCapture {
+    if (typeof value !== 'object' || value === null) {
+        return false
     }
-    for (const hash of hashes) {
-        const found = git('cat-file', '-e', `${hash}^{commit}`)
-        if (found.status !== 0) {
-            return `commit ${hash} is not in this repository's history`
-        }
+    const { version, commit, sameServerAs, files } = value as Partial<Record<keyof ReleaseCapture, unknown>>
+    return typeof version === 'string' && typeof commit === 'string'
+        && Array.isArray(sameServerAs) && sameServerAs.every((entry) => typeof entry === 'string')
+        && typeof files === 'object' && files !== null && Object.values(files).every((text) => typeof text === 'string')
+}
+
+/** The capture of `version`. A missing or unreadable capture throws; a test that needs it fails. */
+export async function readReleaseCapture(version: string): Promise<ReleaseCapture> {
+    const parsed: unknown = JSON.parse(gunzipSync(await readFile(join(RELEASES_DIRECTORY, `${version}.json.gz`))).toString('utf8'))
+    if (!isReleaseCapture(parsed)) {
+        throw new Error(`The capture of ${version} is not a release capture.`)
     }
-    return null
+    return parsed
+}
+
+/** SHA-256 over every captured path and its text, in path order. */
+export function captureDigest(files: Readonly<Record<string, string>>): string {
+    const hash = createHash('sha256')
+    for (const path of Object.keys(files).sort()) {
+        hash.update(`${path}\0${files[path]}\0`)
+    }
+    return hash.digest('hex')
 }
 
 export interface ExtractedServer {
-    /** The extracted `server.cjs`; its sibling modules sit beside it. */
+    /** The unpacked `server.cjs`; its sibling modules sit beside it. */
     script: string
     dispose(): Promise<void>
 }
 
-/** Extracts the `.cjs` files of `server/node/` as of `hash` into a fresh temporary directory, read-only from git: nothing is checked out. */
-export async function extractServer(hash: string): Promise<ExtractedServer> {
-    const dir = await mkdtemp(join(tmpdir(), `risu-live-server-${hash}-`))
-    const dispose = () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+export interface ExtractedRelease extends ExtractedServer {
+    /** The unpacked page-side `nodeHttpStore.ts`, its imports beside it. */
+    clientStore: string
+}
+
+async function temporaryDirectory(label: string): Promise<{ dir: string, dispose: () => Promise<void> }> {
+    const dir = await mkdtemp(join(tmpdir(), `risu-live-server-${label}-`))
+    return { dir, dispose: () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
+}
+
+/** Unpacks the capture of `version` into a fresh temporary directory, outside the repository. */
+export async function extractRelease(version: string): Promise<ExtractedRelease> {
+    const capture = await readReleaseCapture(version)
+    const { dir, dispose } = await temporaryDirectory(version)
+    const put = async (path: string, text: string) => {
+        const target = join(dir, ...path.split('/'))
+        await mkdir(dirname(target), { recursive: true })
+        await writeFile(target, text)
+    }
     try {
-        const listed = git('ls-tree', '--name-only', hash, SERVER_DIRECTORY)
-        if (listed.status !== 0) {
-            throw new Error(`git ls-tree ${hash} failed: ${listed.stderr.toString('utf8')}`)
-        }
-        for (const path of listed.stdout.toString('utf8').split('\n').map((line) => line.trim()).filter((line) => line.endsWith('.cjs'))) {
-            const shown = git('show', `${hash}:${path}`)
-            if (shown.status !== 0) {
-                throw new Error(`git show ${hash}:${path} failed: ${shown.stderr.toString('utf8')}`)
+        for (const [path, text] of Object.entries(capture.files)) {
+            if (path === ATOMIC_WRITE_PATH) {
+                // The rest of that module belongs to the Tauri side and imports packages the wire client does not need.
+                const line = ATOMIC_PATTERN_LINE.exec(text)
+                if (line === null) {
+                    throw new Error(`The capture of ${version} has no ATOMIC_TEMP_NAME_PATTERN declaration.`)
+                }
+                await put(path, `${line[0].trimEnd()}\n`)
+                continue
             }
-            await writeFile(join(dir, path.slice(SERVER_DIRECTORY.length)), shown.stdout)
+            await put(path, text)
+        }
+        const server = capture.files[`${SERVER_PREFIX}server.cjs`]
+        if (server.includes("require('node-html-parser')")) {
+            // Only `GET /` of these servers uses the package, the tests never call that route, and the repository no
+            // longer installs it. A call would fail with this name instead of answering something else.
+            await put(posix.join(SERVER_PREFIX, 'node_modules/node-html-parser/index.js'),
+                "exports.parse = () => { const error = new Error('node-html-parser is a stand-in here'); error.name = 'ReleaseStandInError'; throw error }\n")
+        }
+        return { script: join(dir, 'server', 'node', 'server.cjs'), clientStore: join(dir, ...CLIENT_STORE_PATH.split('/')), dispose }
+    } catch (error) {
+        await dispose()
+        throw error
+    }
+}
+
+/** Copies the working tree's server files into a fresh temporary directory, so a test can patch one of them. */
+export async function copyCurrentServer(): Promise<ExtractedServer> {
+    const { dir, dispose } = await temporaryDirectory('current')
+    try {
+        for (const name of await readdir(CURRENT_SERVER_DIRECTORY)) {
+            if (name.endsWith('.cjs')) {
+                await copyFile(join(CURRENT_SERVER_DIRECTORY, name), join(dir, name))
+            }
         }
         return { script: join(dir, 'server.cjs'), dispose }
     } catch (error) {
