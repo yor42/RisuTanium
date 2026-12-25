@@ -75,8 +75,9 @@ const RESTORE_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const inFlightTokens = new Map<BusyHandle, () => void>()
 // A backup restore keeps the Android screen on while its entry is open: the copy is page-driven, and a screen-off run stalled.
 const screenHolds = new Map<BusyHandle, () => void>()
-// A backup load also plays the inaudible keep-alive tone, so the page keeps running while hidden. It only helps the load
-// run: a refused or failed tone never changes the entry, its token or its screen hold.
+// A backup load that copies files inside the page also plays the inaudible keep-alive tone (`playToneForPageCopy`), so the
+// page keeps running while hidden. A copy made by the native job holds none: the tone takes the phone's audio focus. The
+// tone only helps the load run: a refused or failed tone never changes the entry, its token or its screen hold.
 const toneHolds = new Map<BusyHandle, () => void>()
 
 // Diagnostic bookkeeping only: it never feeds a busy answer. Start times live
@@ -147,9 +148,19 @@ export function beginBusy(kind: BusyKind): BusyHandle {
         : beginInFlight('busy', { maxAgeMs: BUSY_TOKEN_MAX_AGE_MS }))
     if (kind === 'backupLoad') {
         screenHolds.set(handle, holdKeepScreenOn())
-        toneHolds.set(handle, holdRestoreTone())
     }
     return handle
+}
+
+/**
+ * Takes the keep-alive tone for a restore that is about to copy files inside the page; `end()` of the handle releases it.
+ * Only a registered `backupLoad` entry that holds no tone yet takes one; any other call does nothing.
+ */
+export function playToneForPageCopy(handle: BusyHandle): void {
+    if (handle.kind !== 'backupLoad' || !entries.has(handle) || toneHolds.has(handle)) {
+        return
+    }
+    toneHolds.set(handle, holdRestoreTone())
 }
 
 /**
