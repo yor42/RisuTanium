@@ -22,7 +22,7 @@
     import { isComposerBusyIn, stopComposerWorkIn } from '../../ts/process/composerActions.svelte'
     import { firstMessageOf } from '../../ts/process/firstMessage'
     import { markCharacterForSave } from '../../ts/storage/characterSaveMarks'
-    import { DBState, selectedCharID } from '../../ts/stores.svelte'
+    import { DBState, DynamicGUI, selectedCharID, sideBarClosing, sideBarStore } from '../../ts/stores.svelte'
     import { findCharacterbyId, getUserName } from '../../ts/util'
     import type { Chat, Message } from '../../ts/storage/database.svelte'
     import PlainChatList from './PlainChatList.svelte'
@@ -131,6 +131,15 @@
         // The button goes with the reply; focus stays in the view.
         heading?.focus({ preventScroll: true })
     }
+
+    // On a narrow screen the open sidebar covers the view, and with nothing selected it has no list to show. Each open
+    // of the view closes it, except a sidebar that is closing already. The stores are read untracked, so a sidebar the
+    // user opens over the view stays open.
+    $effect.pre(() => {
+        if (plainChatTarget() !== null && get(DynamicGUI) && get(sideBarStore) && !get(sideBarClosing)) {
+            sideBarStore.set(false)
+        }
+    })
 
     // Focus goes to the heading, not to a button: Enter must not open the chat by itself.
     onMount(() => {

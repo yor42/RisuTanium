@@ -259,7 +259,7 @@ vi.mock('src/lib/ChatShell/ChatShell.svelte', async () => {
 
 // The parser loads before the stores: the other way round its first effect runs while the stores are half loaded.
 import * as parser from 'src/ts/parser/parser.svelte'
-import { DBState, PlaygroundStore, bookmarkListOpen, hypaV3ModalOpen, selIdState, selectedCharID, settingsOpen } from 'src/ts/stores.svelte'
+import { DBState, DynamicGUI, PlaygroundStore, bookmarkListOpen, hypaV3ModalOpen, selIdState, selectedCharID, settingsOpen, sideBarClosing, sideBarStore } from 'src/ts/stores.svelte'
 import ChatScreen from 'src/lib/ChatScreens/ChatScreen.svelte'
 import MemoryModalHost from 'src/lib/Others/MemoryModalHost.svelte'
 import { installChatSurface } from 'src/lib/ChatScreens/chatSurface.svelte'
@@ -484,8 +484,13 @@ beforeEach(() => {
     clearChatBodyRenderCache()
 })
 
+const sidebarAtStart = { narrow: get(DynamicGUI), open: get(sideBarStore) }
+
 afterEach(async () => {
     closePlainChat()
+    DynamicGUI.set(sidebarAtStart.narrow)
+    sideBarStore.set(sidebarAtStart.open)
+    sideBarClosing.set(false)
     selectedCharID.set(-1)
     if (screen) {
         await unmount(screen).catch(() => {})
@@ -516,6 +521,37 @@ describe('U: what the view shows', () => {
 
         // pl-14 = 56 px, past the arrow's 48 px width
         expect(view()!.querySelector('header')!.className).toContain('pl-14')
+    })
+
+    test.each([
+        ['narrow, open', { narrow: true, open: true, closing: false }, false],
+        ['narrow, closing already', { narrow: true, open: true, closing: true }, true],
+        ['wide, open', { narrow: false, open: true, closing: false }, true],
+    ])('the sidebar when the view opens: %s', async (_name, sidebar, openAfter) => {
+        await home('classic', [person('A', { chats: [chat('A-1')] })])
+        DynamicGUI.set(sidebar.narrow)
+        sideBarStore.set(sidebar.open)
+        sideBarClosing.set(sidebar.closing)
+
+        openPlainChat('A', 'A-1')
+        await settle()
+
+        expect(view()).not.toBeNull()
+        expect(get(sideBarStore)).toBe(openAfter)
+    })
+
+    test('a sidebar opened over the view stays open, and opening the same chat again closes it', async () => {
+        DynamicGUI.set(true)
+        await show('classic', [person('A', { chats: [chat('A-1')] })])
+        const target = plainChatTarget()!
+
+        sideBarStore.set(true)
+        await settle()
+        expect(get(sideBarStore)).toBe(true)
+
+        openPlainChat(target.chaId, target.chatId)
+        await settle()
+        expect(get(sideBarStore)).toBe(false)
     })
 
     test('raw text as written, newest last, no element from it, the names in the header', async () => {

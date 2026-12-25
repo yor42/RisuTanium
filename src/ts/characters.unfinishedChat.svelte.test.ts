@@ -477,7 +477,6 @@ describe('U T39: the real put-back runs while the real question of `changeChar` 
         mark('g')
         stop = startCharacterPutBack()
         loaded('g', 'b')
-        selectedCharID.set(1)
         selectedCharID.set(2)
         selectedCharID.set(-1)
         const pending = changeChar(0)
