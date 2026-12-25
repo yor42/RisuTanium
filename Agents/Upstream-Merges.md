@@ -890,7 +890,7 @@ This PR changes no stored shape, `.bin`, `.rtb` or migration. The ports did: #28
 
 | Upstream commit | Disposition | Reason / where |
 |---|---|---|
-| `95be68429` align and exact-pin the Tauri JS and Rust plugin versions | PORTED in part (#2919, PR #2929; `MC-16350` to `MC-16352`) | The fork moved to Tauri 2.13.1 with the CLI and the fs, dialog, http and shell plugins. The exact pins are not taken: `MC-3294` keeps tilde ranges, enforced by `src/ts/tauriVersionParity.test.ts`. |
+| `95be68429` align and exact-pin the Tauri JS and Rust plugin versions | PORTED in part (#2919, PR #2929; `MC-16350` to `MC-16352`) | The fork moved to Tauri 2.13.1 with the CLI and the fs, dialog, http and shell plugins. The exact pins are not taken: `MC-3294` keeps tilde ranges, enforced by `src/ts/tauriVersionParity.test.ts`. The npm `@tauri-apps/plugin-deep-link` stays at 2.6.1 (upstream 2.6.3): the two differ only in comments and documentation, and its crate already locks 2.6.3. |
 | `d7eba8929` version 2026.12.242 | SKIPPED, suffix only | `appSubVer` and the suffix of `version.json` move to `up2026.12.242` in this PR. |
 
 ### Persistence
