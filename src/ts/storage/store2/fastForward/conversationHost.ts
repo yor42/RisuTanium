@@ -4,7 +4,8 @@ import type { ConversationFastForwardHost } from './prepare'
 export interface ConversationHostModules {
     /**
      * A reply is running or being prepared in the conversation here; a peer change to it makes the fast-forward wait. No
-     * busy period of a conversation may await a commit: the wait has no cap, so that would deadlock the page's saves.
+     * busy or unwinding period of a conversation may await a commit: the wait has no cap, so that would deadlock the page's
+     * saves.
      */
     conversationBusyHere(id: string): boolean
     /** A run of the conversation has not ended, aborted or not: its late settle may still write. */
@@ -16,6 +17,8 @@ export interface ConversationHostModules {
     isConversationTombstoned(id: string): boolean
     /** Lifts the tombstone of an id whose peer copy the fast-forward took back. */
     untombstoneConversation(id: string): void
+    /** Gives the keep-both copy `to` the forget marks memory holds for `from`. */
+    copyForgetMarks(from: string, to: string): void
 }
 
 /**
@@ -35,6 +38,7 @@ export async function conversationHostOf(load: () => Promise<ConversationHostMod
         unwinding: id => modules.conversationUnwindingHere(id),
         tombstoned: id => modules.isConversationTombstoned(id),
         restored: id => modules.untombstoneConversation(id),
+        copied: (from, to) => { modules.copyForgetMarks(from, to) },
         taken: (id) => { modules.reloadOpenConversation(id) },
         dropped: id => modules.forgetConversationDeletedElsewhere(id),
     }

@@ -192,7 +192,7 @@ describe('the head classes', () => {
     })
 
     test('guard: a head is readable whichever app version wrote it, and a missing writer reads as empty', () => {
-        for (const w of ['0.1.0', '0.1.1', '0.1.2', '0.1.3', '0.1.4']) {
+        for (const w of ['0.1.0', '0.1.1', '0.1.2', '0.1.3', '0.1.4', '0.1.5']) {
             const cls = classifyHead(head({ w }))
             expect(cls.kind, `writer ${w}`).toBe('readable')
             if (cls.kind === 'readable') expect(cls.head.w).toBe(w)

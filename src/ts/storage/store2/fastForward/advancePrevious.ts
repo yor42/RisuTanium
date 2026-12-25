@@ -1,16 +1,17 @@
 import {
     keyOfRef, readUnit, refOfFrame, UNIT_TYPE,
-    type ContentBody, type ConversationPage, type Ref, type Shard, type UnitType,
+    type ContentBody, type ConversationPage, type Ref, type Shard, type UnitType, type WorkspaceRecord,
 } from '../format'
 import {
     CodecAssembleError, IDENTITY, IDENTITY_CONVERSATION, IDENTITY_CONVERSATION_CHUNK, IDENTITY_CONVERSATION_KEPT, IDENTITY_CONVERSATION_PAGE, isJsonObject, unitDigest,
     type PreviousEncoding, type PreviousObjects, type ReusableUnit,
 } from '../codec'
 import {
-    checkedBytes, entityIdsOf, moduleHandles, registerEntityUnits, registerModuleUnits,
+    checkedBytes, entityIdsOf, IDENTITY_WORKSPACE, IDENTITY_WORKSPACE_FILE, moduleHandles, registerEntityUnits, registerModuleUnits, registerWorkspaceUnits,
     type PreviousOfTreeOptions, type StoredTree,
 } from '../previousOfTree'
 import type { JsonObject, JsonValue } from '../../blockFrame'
+import { heldWorkspaceRecords } from './read'
 
 /**
  * The acknowledged encoding of a peer's tree, built from the encoding the page holds and the units that changed: the
@@ -22,9 +23,13 @@ import type { JsonObject, JsonValue } from '../../blockFrame'
  * is carried and never compared, as `previousOfTree` does for a unit the boot did not read. A body that the old
  * encoding's objects hold is taken from them when its key is unchanged, and read from the source when it changed.
  *
- * The modules, the plugins, the plugin storage and the utility workspaces are not handled: the fast-forward parks a peer
- * change to them, so an `advancePrevious` over a changed one throws a `CodecAssembleError` and the caller parks with nothing written.
+ * The modules, the plugins and the plugin storage are not handled: the fast-forward parks a peer change to them, so an
+ * `advancePrevious` over a changed one throws a `CodecAssembleError` and the caller parks with nothing written.
  * Everything that is missing (a body to read, the old objects) throws the same way.
+ *
+ * The utility workspaces are handled when their record list changed: an unchanged record keeps its unit, its file units
+ * and its extras, a changed or new one is read and registered as `previousOfTree` registers it, and the units of a
+ * removed one are dropped.
  *
  * The saved Utility conversations are handled when their page list changed: every page is read (the read fetches them all)
  * and the records and chunks are registered as `previousOfTree` registers them, except that a unit whose key the old
@@ -113,6 +118,36 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
         }
     }
 
+    /** The workspace units of a changed record list, and the record extras `previousOfTree` of the peer's tree would keep. */
+    const registerWorkspaces = (): Map<string, JsonObject> | undefined => {
+        const held = heldWorkspaceRecords(old)
+        const extrasById = new Map<string, JsonObject>()
+        for (const ref of manifest.fixed.workspaces ?? []) {
+            const id = held.get(keyOfRef(ref))
+            if (id !== undefined) {
+                const filePrefix = `${IDENTITY_WORKSPACE_FILE}${id}:`
+                for (const [identity, unit] of old.units) {
+                    if (identity === `${IDENTITY_WORKSPACE}${id}` || identity.startsWith(filePrefix)) {
+                        units.set(identity, { ...unit })
+                    }
+                }
+                const extras = objectsBefore.workspaces?.get(id)
+                if (extras !== undefined) {
+                    extrasById.set(id, extras)
+                }
+                continue
+            }
+            const bytes = checkedBytes(source, ref)
+            const record = bodyOf('workspace', UNIT_TYPE.workspace, ref, bytes) as WorkspaceRecord
+            registerWorkspaceUnits(ref, record, register)
+            const { v: _v, ws: _ws, files: _files, ...extras } = record
+            if (Object.keys(extras).length > 0) {
+                extrasById.set(String(record.ws.id), extras as JsonObject)
+            }
+        }
+        return extrasById.size > 0 ? extrasById : undefined
+    }
+
     const manifestBytes = source.get(manifestKey)
     if (manifestBytes === undefined) {
         throw new CodecAssembleError(`The manifest ${manifestKey} was not read.`)
@@ -133,9 +168,7 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
         || !sameKeys(fixed.pluginStorage.refs, fixedBefore.pluginStorage.refs)) {
         throw new CodecAssembleError('The plugins or their storage changed; the fast-forward does not take them.')
     }
-    if (!sameKeys(fixed.workspaces, fixedBefore.workspaces)) {
-        throw new CodecAssembleError('The utility workspaces changed; the fast-forward does not take them.')
-    }
+    const workspacesChanged = !sameKeys(fixed.workspaces, fixedBefore.workspaces)
     const conversationsChanged = !sameKeys(fixed.utilityConversations, fixedBefore.utilityConversations)
 
     const orderBytes = register('order', UNIT_TYPE.order, fixed.order)
@@ -204,11 +237,11 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
     })
     fixed.taskPresets?.forEach((ref, index) => register(`taskPreset:${index}`, UNIT_TYPE.taskPreset, ref))
 
-    // The plugin, plugin-storage and workspace units are those of the old encoding, which the checks above proved unchanged;
-    // so are the conversation units unless the page list changed (then they are registered below, as `previousOfTree` does).
+    // The plugin and plugin-storage units are those of the old encoding, which the checks above proved unchanged; so are
+    // the workspace and conversation units unless their list changed (then they are registered below, as `previousOfTree` does).
     for (const [identity, unit] of old.units) {
         if (unit.type === UNIT_TYPE.plugin || unit.type === UNIT_TYPE.pluginStorageBucket || unit.type === UNIT_TYPE.pluginStorageValue
-            || unit.type === UNIT_TYPE.workspace || unit.type === UNIT_TYPE.workspaceFile
+            || (!workspacesChanged && (unit.type === UNIT_TYPE.workspace || unit.type === UNIT_TYPE.workspaceFile))
             || (!conversationsChanged && (unit.type === UNIT_TYPE.utilityConversationPage || unit.type === UNIT_TYPE.utilityConversationRecord || unit.type === UNIT_TYPE.utilityTurnChunk))) {
             units.set(identity, { ...unit })
         }
@@ -216,6 +249,7 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
     if (conversationsChanged) {
         registerConversations()
     }
+    const workspaceExtras = workspacesChanged ? registerWorkspaces() : objectsBefore.workspaces
 
     const shards: Shard[] = []
     const entries = new Map<string, Shard['entries'][number]>()
@@ -249,9 +283,8 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
     if (presetsKnown) {
         objects.presets = presets
     }
-    // The workspace records are those of the old encoding (the check above proved them unchanged), so are their extras.
-    if (objectsBefore.workspaces !== undefined) {
-        objects.workspaces = objectsBefore.workspaces
+    if (workspaceExtras !== undefined) {
+        objects.workspaces = workspaceExtras
     }
     return { units, entities, objects }
 }

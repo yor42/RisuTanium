@@ -4,7 +4,7 @@ import type { CommitRequest } from './commit'
 import {
     acknowledgedBytesOf, acknowledgedPlainSteps, builtCommitOf, characterContentMatches, characterMatchesAcknowledged, CodecError, CodecInputError, entryLiveFieldsOf, IDENTITY, isColdStub,
     handleIndexOf, movable, overlayLeavesEntry, overlayStub, planScopedEncode, plainObject, previousEntriesOf, previousEntryOf, previousFrom, runSteps, runStepsYielding, sameJsonValue, sameVerdictBasis, verdictBaseOf,
-    chatSig, readChatListOf, readChatMember, readCoreOf, sameChatFields, sameCoreSideFields, sameKnownFields, sliceChatCheck, sliceCoreSteps, sliceInlaysClean, sliceSizesOf,
+    chatSig, readChatListOf, readChatMember, readCoreOf, sameChatFields, sameCoreSideFields, sameKnownFields, sliceChatCheck, sliceCoreSteps, sliceInlaysClean, sliceSizesOf, workspacesMatch,
     type AcknowledgedVerdict, type ChatCarry, type ChatCarryEntry, type ChatDraftsMemo, type ChatMemberRead, type EncodedTree, type HandleIndex, type InlayTerm, type NarrowSpec, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
     type ScopedPlan, type SkippedCharacter, type SliceCoreRead, type StaticsMemo, type StaticsOptions, type Steps, type StepWaits, type VerdictBase, type VerdictOptions,
 } from './codec'
@@ -241,6 +241,11 @@ export interface SaveEncoder {
      * `unknown` while an attempt is pending, and for any fault of the read (logged). It changes nothing but the memos and never adopts.
      */
     frontVerdictOf(db: Database): Promise<AcknowledgedVerdict>
+    /**
+     * `workspacesMatch` of the database against `against` with the workspace memo, so a text this session already knows
+     * is not framed again. It changes nothing but the memo and never adopts.
+     */
+    workspacesMatch(db: Database, against: PreviousEncoding): boolean
     /**
      * Drops the shadow of every character not in `residents`. The idle net calls it with the resident ids it computed
      * for the slot, before any early return, so a character that was put back stops being held.
@@ -1726,6 +1731,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                 return 'unknown'
             }
         },
+        workspacesMatch: (db, against) => workspacesMatch(db, against, { env, lists: options.lists, seq: 0, createdAt: now(), previous: against, workspaceMemo }),
         pruneShadows(residents) {
             for (const chaId of [...shadows.keys()]) {
                 if (!residents.has(chaId)) {

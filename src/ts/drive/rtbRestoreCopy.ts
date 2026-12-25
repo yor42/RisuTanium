@@ -1,7 +1,7 @@
 import { alertError, alertWait } from '../alert'
 import { language } from 'src/lang'
 import { noteAndSettleAssetWrite, noteAssetWrittenThisPage } from '../globalApi.svelte'
-import type { BusyHandle } from '../process/memory/busyActions'
+import { playToneForPageCopy, type BusyHandle } from '../process/memory/busyActions'
 import { InlayUnreadableError, inlayAttachmentLimit, withInlayLock, writeAppInlay, type InlayAsset } from '../process/files/inlayStore'
 import { inlayMetaKey } from '../process/files/inlayKeys'
 import { createYieldBudget, yieldToEventLoop, type YieldBudget } from '../storage/saveYield'
@@ -99,6 +99,8 @@ export interface RtbCopyDeps {
      * marker is set. It never throws and never refuses a run. Only the start-up shell passes the real closer; the default does nothing.
      */
     closeEndedNative(): Promise<void>
+    /** Called right before assets are copied inside the page, never for a native copy (`playToneForPageCopy`). */
+    playToneForPageCopy(own: BusyHandle): void
     inlayLimit(type: InlayAsset['type'] | undefined): number
     /** The largest entry compared by CRC-32 and, without a pipeline, written whole. */
     chunkMax: number
@@ -124,6 +126,7 @@ function realCopyDeps(): RtbCopyDeps {
         assetJobs: assetCopyRunning,
         nativeOffered: async () => await restoreAssetPipelineMode() !== 'none',
         closeEndedNative: async () => { },
+        playToneForPageCopy,
         inlayLimit: (type) => inlayAttachmentLimit(type),
         chunkMax: CHUNK_MAX,
         yieldBudget: () => createYieldBudget({ budgetMs: RESTORE_YIELD_INTERVAL_MS, yieldFn: yieldToEventLoop }),
@@ -725,13 +728,22 @@ async function copyRtbEntriesUnlogged(plan: RtbCopyPlan, hold: RtbCopyHold, deps
         if (MEASURE && box !== undefined) {
             box.state = state
         }
+        const toneForPageCopy = (): void => {
+            if (plan.assets.copy.length > 0) {
+                all.playToneForPageCopy(hold.busy)
+            }
+        }
         let halt: Halt | null
         if (nativeLink === null) {
+            toneForPageCopy()
             halt = await copyAssets(state)
         } else {
             const native = await copyAssetsNative(state, nativeLink)
             if (native === 'fallback' || native === 'done') {
                 state.pipeline = await all.createPipeline()
+                if (native === 'fallback') {
+                    toneForPageCopy()
+                }
                 halt = native === 'fallback' ? await copyAssets(state) : null
             } else {
                 halt = native

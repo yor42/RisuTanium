@@ -189,6 +189,20 @@ function shownName(name: string): string {
     return letters.length > SHOWN_NAME_LENGTH_MAX * 2 ? `${letters.slice(0, SHOWN_NAME_LENGTH_MAX * 2 - 1).join('')}…` : clean
 }
 
+/** The line of a saved conversation's row: its title, with the character or group a side chat or an Iris import is about. */
+function conversationLabelText(label: Extract<ConflictLabel, { kind: 'conversation' }>): string {
+    const text = language.store2Boot
+    const title = shownName(label.title) || language.utility.history.untitled
+    const subject = label.subject
+    if (subject === null) {
+        return text.peerRecordConversation.replace('{title}', () => title)
+    }
+    const removed = subject.kind === 'group' ? language.utility.sideChatRemovedGroup : language.utility.sideChatRemovedCharacter
+    const character = subject.name === null ? removed : shownName(subject.name) || language.utility.sideChatUnnamed
+    // One pass: a name or title that holds a placeholder stays as written.
+    return text.peerRecordSideChat.replace(/\{character\}|\{title\}/g, placeholder => placeholder === '{character}' ? character : title)
+}
+
 /** The line a conflict row shows for its record (`peerRecord*`). */
 export function conflictLabelText(label: ConflictLabel): string {
     const text = language.store2Boot
@@ -206,6 +220,7 @@ export function conflictLabelText(label: ConflictLabel): string {
         case 'chat': return text.peerRecordChat.replace('{character}', () => shownName(label.character)).replace('{chat}', () => shownName(label.chat))
         case 'chatDeletedThere': return text.peerRecordChatDeletedThere.replace('{character}', () => shownName(label.character)).replace('{chat}', () => shownName(label.chat))
         case 'chatDeletedHere': return text.peerRecordChatDeletedHere.replace('{character}', () => shownName(label.character)).replace('{chat}', () => shownName(label.chat))
+        case 'conversation': return conversationLabelText(label)
     }
 }
 
@@ -216,7 +231,8 @@ function rowOf(record: ConflictRecord): PeerConflictRowView {
         label: conflictLabelText(record.label),
         choices: [...record.choices],
         preselect: record.preselect,
-        note: record.keepBoth === 'copy' ? text.peerKeepBothCopy : record.keepBoth === 'restore-point' ? text.peerKeepBothRestorePoint : null,
+        note: record.label.kind === 'conversation' ? text.peerKeepBothConversation
+            : record.keepBoth === 'copy' ? text.peerKeepBothCopy : record.keepBoth === 'restore-point' ? text.peerKeepBothRestorePoint : null,
     }
 }
 

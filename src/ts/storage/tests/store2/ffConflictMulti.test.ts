@@ -45,7 +45,7 @@ import type { FastForwardOutcome } from 'src/ts/storage/store2/fastForward'
 import { COMMIT_KEY } from 'src/ts/storage/store2/format/keys'
 import { findOrigin, placeRestored, recordTrashOrigins, releaseTrashOrigin } from 'src/ts/trashOrigin'
 import { chaIdOf, chars, parsedKey, peerPage, until } from './lineFixtures'
-import { bootPageOver, chatsAt, ffSetup, ffTeardown, mergeWorld, peerCommits, personalityOf, resolver, signal, takenBy, type BootedPage, type MergeWorld } from './ffFixtures'
+import { bootPageOver, chatsAt, conv, conversationHostState, editTurn, ffSetup, ffTeardown, find, listOf, mergeWorld, peerCommits, personalityOf, resolver, signal, takenBy, turnsOf, type BootedPage, type MergeWorld } from './ffFixtures'
 import type { ConflictRecord } from 'src/ts/storage/store2/fastForward'
 
 /**
@@ -600,5 +600,129 @@ describe('the domain is judged again in the resolution pass (P11d)', () => {
         expect((await outcomes()).some(outcome => outcome.kind === 'applied')).toBe(false)
         expect(order(w)).toContain(id)
         expect(w.world.crashed).toEqual([])
+    })
+})
+
+/** A world whose tree holds the saved conversations A and B, over the test host's conversation seam. */
+async function conversationWorld(): Promise<MergeWorld> {
+    hostHandle.host.state.conversations = conversationHostState()
+    return mergeWorld({ before: async (page) => { await page.commitEdit((db) => { listOf(db).push(conv('A'), conv('B')) }) } })
+}
+
+const answerOf = (db: Database, id = 'A'): unknown => turnsOf(find(listOf(db), id))[1].content
+
+describe('a conversation both pages changed over several hops (C-L2 to C-L4)', () => {
+    test('C-L2 a third page commits a change to A while the dialog is open: A is asked again with its new fingerprint', async () => {
+        const w = await conversationWorld()
+        const { b } = w
+        const third = peerPage(w.memory, w.clock, 31, 'page-c')
+        const calls: ConflictRecord[][] = []
+        let release: () => void = () => { }
+        const open = new Promise<void>((resolve) => { release = resolve })
+        b.peer.resolve = async ({ conflicts }) => {
+            calls.push([...conflicts])
+            if (calls.length === 1) {
+                await open
+            }
+            return Object.fromEntries(conflicts.map(row => [row.id, 'theirs' as const]))
+        }
+        editTurn(listOf(b.db), 'A', 'mine')
+        await peerCommitsAt(w, (db) => { editTurn(listOf(db), 'A', 'peer') })
+        await until(() => calls.length === 1, 'the first dialog', 8000)
+        const reads = vi.spyOn(b.context.session.committer, 'readCommit')
+        await third.commitEdit((db) => { editTurn(listOf(db), 'A', 'third page') })
+        signal(w.world)
+        await until(() => reads.mock.calls.length > 0, 'the loop re-reading the third page\'s commit', 8000)
+        await Promise.all(reads.mock.results.map(result => result.value))
+        await new Promise<void>(resolve => setTimeout(resolve, 100))
+        expect(calls).toHaveLength(1)
+        release()
+        await until(() => calls.length === 2, 'the second dialog', 8000)
+        expect(calls[1].map(row => row.id)).toEqual(['conversation:A'])
+        expect(calls[1][0].fingerprint.theirs).not.toBe(calls[0][0].fingerprint.theirs)
+        await until(() => answerOf(b.db) === 'third page', 'the answer applied', 8000)
+        expect(b.peer.asked).toEqual([])
+        expect(b.peer.clean).toEqual([])
+    })
+
+    test.each(['mine', 'theirs', 'both'] as const)('C-L3 keep %s: the other page hears the result with no prompt and ends with the same list', async (choice) => {
+        const w = await conversationWorld()
+        const { b } = w
+        const held = resolver(w, () => choice)
+        editTurn(listOf(b.db), 'A', 'mine')
+        const { atTree } = await peerCommitsAt(w, (db) => { editTurn(listOf(db), 'A', 'peer') })
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        const expected = choice === 'mine' ? 'mine' : 'peer'
+        await until(() => answerOf(b.db) === expected && listOf(b.db).length === (choice === 'both' ? 3 : 2), 'the answer applied', 8000)
+        // A later own edit, so there is a commit to hear also when the answer itself wrote nothing.
+        chars(b.db)[0].personality = 'this page\'s next edit'
+        w.world.mark(chaIdOf(b.db, 0))
+        await storeHolds(w, db => personalityOf(db, 0) === 'this page\'s next edit' && answerOf(db) === expected)
+        const mine = JSON.parse(JSON.stringify(listOf(b.db))) as unknown
+        const peer = await handOver(w, atTree)
+        expect(answerOf(peer.b.db)).toBe('peer')
+        expect((await hears(peer)).kind).toBe('applied')
+        expect(JSON.parse(JSON.stringify(listOf(peer.b.db)))).toEqual(mine)
+        await caughtUp(peer, w)
+        expectQuiet(peer)
+    })
+
+    test('W-R16 this page wrote a workspace file and changed A, the peer changed A: keep both, and the peer page takes the conversation, the copy and the file', async () => {
+        hostHandle.host.state.conversations = conversationHostState()
+        const file = (id: string, text: string) => ({ id, path: `${id}.md`, text, size: new TextEncoder().encode(text).length, mtime: 5 })
+        const w = await mergeWorld({
+            before: async (page) => {
+                await page.commitEdit((db) => {
+                    listOf(db).push(conv('A'), conv('B'))
+                    ;(db as unknown as Record<string, unknown>).utilityWorkspaces = [{ id: 'w1', name: 'First', createdAt: 1, files: [file('f1', 'rules')] }]
+                })
+            },
+        })
+        const { b } = w
+        const workspacesOf = (db: Database) => JSON.parse(JSON.stringify((db as unknown as { utilityWorkspaces: unknown }).utilityWorkspaces)) as unknown
+        const held = resolver(w, () => 'both')
+        ;(b.db as unknown as { utilityWorkspaces: { files: unknown[] }[] }).utilityWorkspaces[0].files.push(file('f2', 'written here'))
+        editTurn(listOf(b.db), 'A', 'mine')
+        const { atTree } = await peerCommitsAt(w, (db) => { editTurn(listOf(db), 'A', 'peer') })
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        await until(() => listOf(b.db).length === 3, 'the answer applied', 8000)
+        await storeHolds(w, db => listOf(db).length === 3 && JSON.stringify(workspacesOf(db)).includes('written here'))
+        const mine = JSON.parse(JSON.stringify(listOf(b.db))) as unknown
+        const workspaces = workspacesOf(b.db)
+        const peer = await handOver(w, atTree)
+        expect((await hears(peer)).kind).toBe('applied')
+        expect(JSON.parse(JSON.stringify(listOf(peer.b.db)))).toEqual(mine)
+        expect(workspacesOf(peer.b.db)).toEqual(workspaces)
+        await caughtUp(peer, w)
+        expectQuiet(peer)
+    })
+
+    test.each(['mine', 'both'] as const)('C-L4 keep %s: the own commit loses its race to a commit that leaves A alone, nothing is asked again and the result is saved', async (choice) => {
+        const w = await conversationWorld()
+        const { b } = w
+        const committer = b.context.session.committer
+        const real = committer.commit.bind(committer)
+        let injected = false
+        vi.spyOn(committer, 'commit').mockImplementation(async (read, request) => {
+            if (!injected) {
+                injected = true
+                // A peer commit lands between this page's read and its compare-and-set, so the commit is lost.
+                await w.page.commitEdit((db) => { chars(db)[1].personality = 'second peer commit' })
+                signal(w.world)
+            }
+            return real(read, request)
+        })
+        const held = resolver(w, () => choice)
+        editTurn(listOf(b.db), 'A', 'mine')
+        w.world.state.dirty = true
+        await peerCommits(w, (db) => { editTurn(listOf(db), 'A', 'peer') })
+        const expected = choice === 'mine' ? 'mine' : 'peer'
+        await storeHolds(w, db => personalityOf(db, 1) === 'second peer commit' && answerOf(db) === expected && listOf(db).length === (choice === 'both' ? 3 : 2))
+        expect(injected).toBe(true)
+        expect(held.calls).toHaveLength(1)
+        if (choice === 'both') {
+            expect(turnsOf(listOf((await w.page.freeze()).db)[0])[1].content).toBe('mine')
+        }
+        expect(b.peer.asked).toEqual([])
     })
 })

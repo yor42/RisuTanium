@@ -1,6 +1,6 @@
 # #2919 stage handoff: port PR (2026-12-25)
 
-Stage 1 of 2. This stage is PR #2929 (branch `claude/upstream242`), application code in commit `23c1a34ee`. Tier 2. Decisions: MC-16350 to MC-16352 (`Agents/mc/upstream242.md`). Triage: `SIZING.md`. Design: `PLAN.md`. Gates: `GATE1.md`, `GATE2.md`.
+Two stages. Stage 1 is PR #2929 (branch `claude/upstream242`), application code in commit `23c1a34ee`, merged as `a80cf9e82`. Stage 2 is the `-s ours` merge PR (branch `claude/upstream242-merge`), see the end. Tier 2. Decisions: MC-16350 to MC-16352 (`Agents/mc/upstream242.md`). Triage: `SIZING.md`. Design: `PLAN.md`. Gates: `GATE1.md`, `GATE2.md`.
 
 ## What it does
 - Tauri 2.12.7 to 2.13.1, with the CLI and the fs, dialog, http and shell plugins. Tilde ranges stay (MC-3294); upstream's exact pins are not taken.
@@ -32,7 +32,7 @@ Windows, the CI release exe unpacked from its installer (exe SHA-256 `8d32ede1..
 | W1 first start, import, restart, second copy, keep in tray | Met. The tray menu itself was not run |
 | W2 Korean IME | Not run: it needs real keyboard input |
 | W3 UI Automation client for 5 minutes with 600 resizes during a stream | Met: process alive, no error event. No focus event occurred, so focus handling was not exercised |
-| W4 chat and backup export | Met. The backup imports again; all 72 assets, 20 characters and 46 chats match. The preset list differs from the fixture; the cause was not determined |
+| W4 chat and backup export | Met. The backup imports again; all 72 assets, 20 characters and 46 chats match. The preset list differs only in an added `slot` (1, 2, 3) on each preset; no field is lost and no value changed (lane A decoded both files) |
 | W5 HTTP and a stdio MCP server | Met |
 | W6 export names | Met: `GPT_creative_preset`, `My preset_ x_preset`, `a_b_c_preset`, each imports again |
 
@@ -47,12 +47,12 @@ Windows, the CI release exe unpacked from its installer (exe SHA-256 `8d32ede1..
 - Sentence for the notes (MC-16351): "Files exported to Downloads on a desktop now have characters such as : and ? replaced with _."
 
 ## Leftovers
-- `sync_folder::tests_vectors::s4a_vec_the_consumer_takes_a_section_in_the_documented_shape` fails on Windows. It fails the same way on the base `64ce31a05` with Tauri 2.12.7: a key such as `assets/a:b.png`, marked for POSIX, is joined on a Windows host, where `a:` is a drive prefix. CI runs Rust tests on Linux only. For the sync folder work (#2585); no issue filed.
-- The classic composer menu has no Back handler (row N2); no issue filed.
+- `sync_folder::tests_vectors::s4a_vec_the_consumer_takes_a_section_in_the_documented_shape` fails on Windows. It fails the same way on the base `64ce31a05` with Tauri 2.12.7: a key such as `assets/a:b.png`, marked for POSIX, is joined on a Windows host, where `a:` is a drive prefix. CI runs Rust tests on Linux only. For the sync folder work (#2585); lane A passed it to that session.
+- The classic composer menu has no Back handler (row N2): #2945.
 - `TEST_MANIFEST` in `lib.rs` is probably no longer needed, because tauri-build 2.8.1 links a manifest into test binaries (Gate 2, optional).
 
-## Next stage: the merge PR, only after #2929 is merged
-1. `git fetch upstream main`. Triage anything newer than `d7eba8929` first (none on 2026-12-25).
-2. New branch from `origin/main`, then `git merge -s ours upstream/main`. The tree must equal main's.
-3. Add the dated section to `Agents/Upstream-Merges.md`, set the suffix `up2026.12.242` in `appSubVer` and `version.json` (model: PR #2895, which also changed one wiki sentence), run `node util/checkVersionAgreement.mjs`, and check that `git rev-list --count HEAD..upstream/main` is 0.
-4. The PR body says to merge with a merge commit and carries `Closes #2919`.
+## Stage 2: the merge PR
+- Upstream was fetched again on 2026-12-25: nothing newer than `d7eba8929`.
+- `git merge -s ours upstream/main` on `a80cf9e82`; its tree equals main's. After it, `git rev-list --count HEAD..upstream/main` is 0.
+- `Agents/Upstream-Merges.md` has the dated section. `appSubVer` and `version.json` carry `up2026.12.242`. In `docs/wiki/Changes-from-upstream.md` the sentence on the latest upstream merge names 2026.12.242; the example for the published 0.1.4 keeps `up2026.12.241`, which that release shows.
+- Merge it with a merge commit, never a squash or rebase. It closes #2919. No stage follows.

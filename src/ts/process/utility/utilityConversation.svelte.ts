@@ -2899,7 +2899,8 @@ function shownStateOf(target: Conversation): { createdAt: number, turns: Utility
  * turns and their identities, the usage, the cap, the checklist, the compaction, the last prompt and the read-only reason), and
  * clears the run's steps and the context queued for the next request, which belonged to an older reply. Opening and the reload
  * after another owner's write both go through it, so the two cannot differ on what a record shows. The mode, the workspace and
- * the assistant are not touched here: no writer changes them after creation.
+ * the assistant are not touched here: no writer changes the mode or the workspace after creation, and the assistant, which
+ * `bindConversationAssistant` gives a saved conversation once, is set from the record by each caller.
  */
 function showRecordOf(target: Conversation): void {
     const shownState = shownStateOf(target)
@@ -2928,8 +2929,8 @@ function showRecordOf(target: Conversation): void {
  * Re-reads the open conversation `id` from its saved copy after a run of another owner (a scheduled run) wrote to it, or the
  * fast-forward took a peer's change to it, so the view equals the stored copy. Synchronous, and only while the open conversation is
  * `id` and neither a send nor a run of this module is going on (`runId` null, not `preparing`); otherwise, or when the conversation
- * is not saved, it changes nothing and answers false. It re-derives the record-derived part of the view (`showRecordOf`); the rest
- * of the view stays.
+ * is not saved, it changes nothing and answers false. It re-derives the assistant and the record-derived part of the view
+ * (`showRecordOf`); the rest of the view stays.
  */
 export function reloadOpenConversation(id: string): boolean {
     if (utilityConversation.conversationId !== id || utilityConversation.runId !== null || utilityConversation.preparing) {
@@ -2939,6 +2940,8 @@ export function reloadOpenConversation(id: string): boolean {
     if (target === undefined) {
         return false
     }
+    const binding = readAssistantBinding(target.record)
+    utilityConversation.assistantId = binding.kind === 'bound' ? binding.id : null
     showRecordOf(target)
     return true
 }
@@ -3100,7 +3103,8 @@ export async function deleteAllSavedConversations(confirm: (info: { count: numbe
 
 /**
  * Whether a reply is running or being prepared in the saved conversation `id` here (the fast-forward waits, with no cap,
- * on a peer change to it). No busy period of a conversation may await a commit: that wait would deadlock the page's saves.
+ * on a peer change to it). No busy or unwinding period of a conversation may await a commit: that wait would deadlock the
+ * page's saves.
  */
 export function conversationBusyHere(id: string): boolean {
     return utilityRunLive(id)

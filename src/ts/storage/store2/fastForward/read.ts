@@ -3,9 +3,9 @@ import { checkUnit, type UnitCheck } from '../codec/assemble'
 import { IDENTITY_CONVERSATION, IDENTITY_CONVERSATION_CHUNK, IDENTITY_CONVERSATION_KEPT } from '../codec/conversations'
 import type { UnitSource } from '../codec'
 import { classifyCommitRead } from '../commitKey'
-import { keyOfRef, readUnit, UNIT_TYPE, type ConversationPage, type Manifest, type Ref, type UnitType } from '../format'
+import { keyOfRef, readUnit, UNIT_TYPE, type ConversationPage, type Manifest, type Ref, type UnitType, type WorkspaceRecord } from '../format'
 import type { PreviousEncoding } from '../codec'
-import type { StoredTree } from '../previousOfTree'
+import { IDENTITY_WORKSPACE, IDENTITY_WORKSPACE_FILE, type StoredTree } from '../previousOfTree'
 import { checkManifestKey, readBatch } from '../tree'
 
 /**
@@ -185,6 +185,72 @@ async function loadConversationUnits(
 }
 
 /**
+ * The workspace records the acknowledged encoding holds, record key to workspace id. A peer record under one of these
+ * keys is unchanged: the read does not fetch it or its files, the advance keeps its units and the prepare keeps this
+ * page's object.
+ */
+export function heldWorkspaceRecords(old: PreviousEncoding): Map<string, string> {
+    const out = new Map<string, string>()
+    for (const [identity, unit] of old.units) {
+        if (identity.startsWith(IDENTITY_WORKSPACE)) {
+            out.set(unit.key, identity.slice(IDENTITY_WORKSPACE.length))
+        }
+    }
+    return out
+}
+
+/**
+ * The workspaces of the peer's tree, read only when its record list differs from the acknowledged encoding's: every
+ * changed or new record, then each of its files that the old encoding does not hold under the same identity and key.
+ * Every unit read passes the codec's own check. Null when all is read and checked; otherwise the result to return.
+ */
+async function loadWorkspaceUnits(
+    manifest: Manifest,
+    old: PreviousEncoding,
+    load: (keys: readonly string[]) => Promise<PeerTreeRead | null>,
+    source: UnitSource,
+): Promise<PeerTreeRead | null> {
+    const refs = manifest.fixed.workspaces ?? []
+    if (sameKeyList(refs, old.objects?.manifest.fixed.workspaces ?? [])) {
+        return null
+    }
+    const held = heldWorkspaceRecords(old)
+    const changed = refs.filter(ref => !held.has(keyOfRef(ref)))
+    const recordsRead = await load(changed.map(keyOfRef))
+    if (recordsRead !== null) {
+        return recordsRead
+    }
+    const wanted: Ref[] = []
+    for (const ref of changed) {
+        const checked = checkUnit(source, ref, UNIT_TYPE.workspace)
+        const refused = parkOfCheck(checked, ref)
+        if (refused !== null) {
+            return refused
+        }
+        if (checked.status !== 'ok') {
+            continue
+        }
+        const record = checked.body as WorkspaceRecord
+        for (const file of record.files) {
+            if (old.units.get(`${IDENTITY_WORKSPACE_FILE}${record.ws.id}:${file.id}`)?.key !== keyOfRef(file.ref)) {
+                wanted.push(file.ref)
+            }
+        }
+    }
+    const filesRead = await load(wanted.map(keyOfRef))
+    if (filesRead !== null) {
+        return filesRead
+    }
+    for (const ref of wanted) {
+        const refused = parkOfCheck(checkUnit(source, ref, UNIT_TYPE.workspaceFile), ref)
+        if (refused !== null) {
+            return refused
+        }
+    }
+    return null
+}
+
+/**
  * Reads the tree `manifestKey` names, against `old`, the acknowledged encoding. After the units are read the commit key
  * is read once more: a `current` that is no longer `manifestKey` is `moved` (a later peer commit), never damage.
  * `heldKeys` are the unit keys this page's placeholders name; the conversation read leaves them out.
@@ -262,6 +328,10 @@ export async function readPeerTree(backend: Store2Backend, manifestKey: string, 
     const conversations = await loadConversationUnits(manifest, old, load, source, heldKeys)
     if (conversations !== null) {
         return conversations
+    }
+    const workspaces = await loadWorkspaceUnits(manifest, old, load, source)
+    if (workspaces !== null) {
+        return workspaces
     }
     let commit
     try {

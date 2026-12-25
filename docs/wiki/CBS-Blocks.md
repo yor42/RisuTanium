@@ -56,7 +56,7 @@ By default, you write `{{#when condition}}` with no `keep` or `legacy`. Then a *
 
 ### `{{:else}}`
 
-Use `{{:else}}` only inside `{{#when}}`. It does not work in `{{#if}}` or `{{#if_pure}}`, and not with the `legacy` operator. If the block spans one line, `{{:else}}` can appear inline on that line. If the block spans several lines, `{{:else}}` must be alone on its own line, with no other text before or after it on that line. Otherwise the parser does not recognize it as the separator.
+Use `{{:else}}` only inside `{{#when}}`. It does not work in `{{#if}}` or `{{#if_pure}}`, and not with the `legacy` operator. If the block spans one line, `{{:else}}` can appear inline on that line. The default engine also recognizes `{{:else}}` in a block of several lines when the line has other text. With **Use legacy CBS parser** on, such a block needs `{{:else}}` alone on its own line.
 ```
 {{#when condition}}
 shown when true
@@ -67,9 +67,9 @@ shown when false
 
 `{{:else}}` also works correctly when the `{{#when}}` is nested inside another `{{#when}}` or inside the body of an `{{#each}}` loop.
 
-### Both branches are evaluated
+### Only the taken branch runs
 
-`{{#when}}` evaluates the whole body whatever the condition, then drops the untaken part. So the tags in the untaken branch still run. For example, a `{{setvar}}` there writes wherever writes run (see "Variables" on [[Curly-Brased-Syntaxes]]), and `{{settempvar}}` in an untaken branch still sets the temp variable. A false `{{#if}}`, `{{#if_pure}}` or `{{#when::legacy::...}}` is skipped without evaluating its inner tags.
+The default engine evaluates only the branch that it takes. So a `{{setvar}}` or `{{settempvar}}` in the untaken branch does nothing. A false `{{#if}}` or `{{#if_pure}}` is skipped too. With **Use legacy CBS parser** on, `{{#when}}` evaluates the whole body, and the tags in the untaken branch still run, except for a false `{{#when::legacy::...}}`, which is skipped like a false `{{#if}}` (see "Variables" on [[Curly-Brased-Syntaxes]] for where writes run).
 ## `{{#if}}` / `{{#if_pure}}` (deprecated, still supported)
 
 ```
@@ -116,7 +116,7 @@ By default, the block trims its outer whitespace and left-trims each line, the s
 
 `{{call::name::value1::value2::...}}` replaces `{{arg::1}}`, `{{arg::2}}`, and so on in the stored body with the literal values of the call. `{{arg::0}}` is the function name, so the first value is `{{arg::1}}`. This is plain string substitution before parsing. It does not pass CBS arguments. Then the parser parses the substituted body again. A call to a name that no `{{#func}}` defined stays in the text.
 
-The limit counts calls, not depth: each parse has one counter that is never lowered. In one text, 19 `{{call}}` tags run. The 20th and every later one, and any other nested CBS evaluation that shares the counter, return `ERROR: Call stack limit reached`. A history macro that reuses one parse reaches the limit sooner.
+The default engine does not count calls. It stops when nested calls reach a depth of 10,000 and returns `ERROR: Call stack limit reached`. The legacy parser counts calls, not depth: each parse has one counter that is never lowered. In one text, 19 `{{call}}` tags run, and the later ones, with any other nested CBS evaluation that shares the counter, return the same error.
 
 ## `{{#pure}}` (deprecated) / `{{#puredisplay}}`
 
