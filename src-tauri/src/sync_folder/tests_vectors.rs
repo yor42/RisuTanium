@@ -548,6 +548,7 @@ use super::tests_pull::{
 };
 use super::tests_session::{folder, id, Rig};
 use super::view::{encode_locates, encode_reads, leaf_head, locate, BadSet, ViewCache, FRAME_HEADER_BYTES, MAX_REQUEST_OIDS, run_view};
+use crate::asset_batch::addressable_violation;
 use crate::durable_write::RealOps;
 
 /// A pack id stands in for each random one a push drew, in order, so the committed case does
@@ -1065,6 +1066,11 @@ fn consume_ts_s4a(ts: &Value) {
         let platforms = platforms.as_str().unwrap();
         for (letter, windows) in [('p', false), ('w', true)] {
             if platforms.contains(letter) {
+                assert!(addressable_violation(key, windows).is_none(), "the key guard admits every key rule 1 admits: {key:?}");
+                // A Windows host cannot hold a key only POSIX admits (`a:` is a drive prefix there), so it resolves no path for one.
+                if cfg!(windows) && !windows && addressable_violation(key, true).is_some() {
+                    continue;
+                }
                 let env = AssetEnv { base: scratch.path(), open: &super::push::open_asset_file, windows };
                 assert!(key.len() <= KEY_CAP && asset_path(&env, key).is_some(), "the probe's guard admits every key rule 1 admits: {key:?}");
             }
