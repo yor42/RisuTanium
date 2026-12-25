@@ -4,7 +4,7 @@ This page belongs to [[Curly-Brased-Syntaxes]]. The functions on this page embed
 
 Lookups of asset names are case-insensitive. If no additional asset matches the given name exactly, the client uses a fuzzy match. The fuzzy match compares the name with the file names without extensions, using the Levenshtein distance. The client accepts a match only when the distance is within the **Asset Max Difference** setting. If no asset matches, the function returns an empty string. <!-- src/ts/parser/parser.svelte.ts:553-566,627-657 -->
 
-When **Hide All Images** is on, every function in this section that normally emits an image, video, or background element returns an empty string. <!-- src/ts/parser/parser.svelte.ts:507,528-530 -->
+When **Hide All Images** is on, image functions in this section and inlay images show a placeholder image, `{{raw}}`, `{{path}}` and `{{source}}` return the placeholder path, and `{{bg}}` returns an empty string. `{{video}}`, `{{video-img}}`, `{{audio}}` and `{{bgm}}` still work. <!-- src/ts/parser/parser.svelte.ts:566,586-600,858-861 -->
 
 ## Additional assets
 

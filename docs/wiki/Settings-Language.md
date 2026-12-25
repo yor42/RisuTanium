@@ -52,7 +52,7 @@ Google has no extra fields besides **Source Language**. See General options belo
 
 On the web version (not the desktop app), the page shows a warning that DeepL can cause CORS errors.
 
-The **deepL API Key** and the **deepLX Token** (below) accept a ${NAME} environment-variable reference instead of a key. See [[API Keys from Environment Variables]].
+The **deepL API Key** and the **deepLX Token** (below) accept a ${NAME} environment-variable reference instead of a key. On a Node server, the **deepLX Token** cannot use one. See [[API Keys from Environment Variables]].
 
 | Label | What it does | Default |
 |---|---|---|
