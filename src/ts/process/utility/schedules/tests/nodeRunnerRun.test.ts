@@ -65,6 +65,7 @@ import { DBState } from '../../../../stores.svelte'
 import { forgetUnusableNodeCaps, setNodeCapsLimit, setNodeCapsSourceForTests } from '../../../../storage/nodeStorage'
 import { createFolderBackend } from '../../../mcp/folder/folderBackend'
 import { setNodeFolderRequestLimit, setNodeFolderSourceForTests } from '../../../mcp/folder/folderBackendNode'
+import { resetFolderConsentForTests } from '../../../mcp/folder/folderConsent'
 import { makeArm, scheduleArmHash } from '../scheduleArmHash'
 import { scheduleRunModel } from '../scheduleRunTarget'
 import { createSchedule } from '../scheduleStore'
@@ -1096,5 +1097,75 @@ describe('#2940: a folder that never answers ends its own run only', () => {
             r.runner.stop()
             abortAllUtilityRuns()
         }
+    })
+})
+
+describe('the row of a run whose folder could not be had at its start (real loop)', () => {
+    const ASSISTANT = 'aaaaaaaa-1111-4111-8111-11111111111a'
+    const START_ROW = { tool: 'folder', cap: null, outcome: 'denied', reason: 'folder-missing', n: 1 }
+    let asked: string[] = []
+
+    beforeEach(() => {
+        asked = []
+        resetFolderConsentForTests()
+        Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+        const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status })
+        setNodeCapsSourceForTests({ fetch: async () => json({ workspace: 1 }), authHeader: async () => 't' })
+        setNodeFolderSourceForTests({
+            authHeader: async () => 't', fetch: async (url) => {
+                const route = url.split('/').at(-1) as string
+                asked.push(route)
+                return route === 'check' ? json({ ok: false, code: 'io' }, 409) : json({ ok: true, on: [ASSISTANT] })
+            },
+        })
+    })
+
+    afterEach(() => {
+        Reflect.deleteProperty(globalThis, '__NODE__')
+        setNodeCapsSourceForTests()
+        setNodeFolderSourceForTests()
+    })
+
+    /** A tools run of a conversation bound to an assistant, with file use on its arm; the provider answers `order` call by call. */
+    async function startRun(order: Array<'transient' | 'plain' | 'ok'>): Promise<Rig> {
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: true }, conversationExtra: { assistantId: ASSISTANT } }, { loopFor: unattendedLoopFor })
+        const db = DBState.db
+        db.utilityAssistants = [{ v: 1, id: ASSISTANT, presetId: 'p1', name: 'Iris' }] as unknown as typeof db.utilityAssistants
+        const model = scheduleRunModel(db, db.taskPresets[0])
+        const arms: Record<string, unknown> = {}
+        for (const item of db.utilitySchedules as unknown as Array<Record<string, unknown>>) {
+            arms[item.id as string] = makeArm(await scheduleArmHash(item, model) as string, SLOT_AT - 3_600_000, { tools: true, files: true })
+        }
+        h.put({ v: 1, runs: { on: true }, arms })
+        let call = 0
+        r.request.mockImplementation(async (_copy: unknown, rest: ToolRunRequest) => {
+            if (rest.previewBody === true) {
+                return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            }
+            const kind = order[Math.min(call++, order.length - 1)]
+            return kind === 'ok' ? { type: 'success', result: 'done' } : { type: 'fail', result: 'x', failByServerError: kind === 'transient' }
+        })
+        await r.runner.trigger()
+        return r
+    }
+
+    test('(NR) a run without a reply sends one exception-report holding the start row', async () => {
+        const r = await startRun(['plain'])
+
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'provider error' })
+        expect(r.appends).toHaveLength(1)
+        const header = headerAt(r, 0)
+        expect(header.kind).toBe('exception-report')
+        expect(header.blob.tools).toEqual({ ran: 0, policy: 'deny', exceptions: [START_ROW] })
+    })
+
+    test('(NR) the row is added once across a retry', async () => {
+        const r = await startRun(['transient', 'ok'])
+
+        expect(r.appends).toHaveLength(1)
+        const header = headerAt(r, 0)
+        expect(header.kind).toBe('reply')
+        expect(header.blob.tools).toEqual({ ran: 0, policy: 'deny', exceptions: [START_ROW] })
+        expect(asked.filter((route) => route === 'bound')).toHaveLength(2)
     })
 })

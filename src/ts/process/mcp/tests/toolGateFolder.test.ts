@@ -332,19 +332,30 @@ describe('F26a and G-S1 the root check', () => {
         ['resolved with an empty object', () => ({})],
         ['resolved with ok false', () => ({ ok: false })],
         ['resolved with a string ok', () => ({ ok: 'true' })],
-    ])('(NR) G-S1 a root check %s refuses folder-missing, never reads and does not cap the loop', async (_label, answer) => {
+        ['rejected with root-revoked', () => new RejectWith('root-revoked')],
+    ])('(NR) G-S1 a root check %s refuses as a folder that cannot be opened, never reads and does not cap the loop', async (_label, answer) => {
         fw.reply = (cmd) => cmd === 'folder_check_root' ? answer() : { ok: true }
         const loop = loopFor()
         const steps: ToolStep[] = []
         loop.onStep = (step) => { steps.push(step) }
 
-        expect(await call('folder_read', { path: 'a.txt' }, loop)).toEqual(folderMissingToolContent('folder_read'))
+        expect(textOf(await call('folder_read', { path: 'a.txt' }, loop))).toBe("Tool folder_read was not run: this workspace's folder can't be opened right now.")
 
         expect(steps.map((step) => step.reason)).toEqual(['folder-missing'])
         expect(fw.callsOf('folder_read_many')).toEqual([])
         expect(loop.capped).toBe(false)
         await flushAudit()
         expect((await listAudit()).map((entry) => entry.why)).toEqual(['folder-missing'])
+    })
+
+    test.each(['root-missing', 'identity-changed'])('(CG) a root check rejected with %s says the folder cannot be found', async (code) => {
+        fw.reply = (cmd) => cmd === 'folder_check_root' ? new RejectWith(code) : { ok: true }
+        const steps: ToolStep[] = []
+
+        expect(textOf(await call('folder_read', { path: 'a.txt' }, loopFor(steps)))).toBe("Tool folder_read was not run: this workspace's folder can't be found on this computer.")
+
+        expect(steps.map((step) => step.reason)).toEqual(['folder-missing'])
+        expect(fw.callsOf('folder_read_many')).toEqual([])
     })
 })
 
