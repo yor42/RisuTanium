@@ -62039,3 +62039,569 @@ Kind: product ruling
 ### MC-16231 — Classic screen, a card button that rewrites its message's text still sends the chat to its end: not in this ticket, build later, 2026-12-25
 Kind: scope cut
 - Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2897. Offered "Not in this ticket, later (Recommended)", "Never / not wanted" and "Fix it in this ticket", the maintainer chose the first. Deferred part: keeping the reader's position when the classic screen replaces a whole message because its text changed. v0.1.4 ships without it. Follow-up: #2905.
+
+### MC-16300 — An imported Iris history is shown under its character's current name, old imports included, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2917. Offered "All, with current name (Recommended)", "All, name fixed once" and "New imports only", the maintainer chose the first: "Iris history: Alice", also for the histories 0.1.4 already imported. The title is worked out each time it is shown, so a renamed character renames it. A group's history shows the group's name; the general history stays "Iris history". Saved conversations are not rewritten.
+- Stated in the question: the app has no way to rename a conversation, so no title a user wrote exists. Derived: a later rename feature has to make its title win over this one.
+
+### MC-16301 — The history of a permanently deleted character is "Iris history of a removed character", 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2917. Offered `"Iris history of a removed character" (Recommended)`, `"Iris history: removed character"` and `Plain "Iris history"`, the maintainer chose the first. The name is stored nowhere once the character is gone, so several such histories share the title. A character in the Trash still shows its name.
+
+### MC-16260 — A chat the launch reopened is remembered again only once the user uses it (#2901)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Home", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: when the app reopened the last chat by itself, nobody used it, and the app died with it on screen, the next start shows Home. The chat counts as used after a touch, a key press or a scroll, or when the user leaves the app; it is then reopened at the next start as before. Narrows MC-1310 for this one case.
+- Rejected: remembering it again after 60 seconds open; always reopening it once it opened.
+- Related: `MC-1310`, `MC-1161`, `MC-1288`.
+
+### MC-16261 — A chat that had not opened yet is not reopened at the next start (#2901)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Home", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: when the user taps a chat and the app is closed or dies before the messages appear, the next start shows Home. This includes a chat that is only slow, or still waiting for auto-translate.
+- Rejected: opening the character that was open before the tap.
+- Related: `MC-1310`, `MC-16260`.
+
+### MC-16262 — A safe way to open a chat that runs the page out of memory is built later (#2901)
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Not in this ticket, build later", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: #2901 only stops the restart loop. Tapping such a chat still ends in a page death with no explanation.
+- Deferred part and follow-up: a safe open, for example the raw text after a page death, is #2904.
+- Related: `MC-16111`, `MC-1161`.
+
+### MC-16263 — Two opens that keep the memory they had are accepted (#2901)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, acceptable", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: an exception to MC-16261, with no follow-up issue. (1) Switching to another chat of the same character keeps the character remembered, so if that chat ends the page, the app reopens it once more and then shows Home. (2) Tapping an archived character from inside another chat keeps the open chat remembered until the archive has loaded, so an app that ends meanwhile reopens the chat the user came from.
+- Rejected: Home in both cases, now or in a later ticket.
+- Related: `MC-16260`, `MC-16261`.
+
+### MC-16264 — An archived character tapped on Home leaves the last character remembered while it loads (#2901)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, acceptable", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: an exception to MC-16261, with no follow-up issue. When the launch reopened nothing, the last character is still remembered on Home. If the user then taps an archived character and the app ends while it loads, the next start opens the last character, not Home.
+- Rejected: clearing the memory at the tap, with a put-back when the archive cannot be loaded.
+- Related: `MC-16261`, `MC-16263`.
+
+### MC-16265 — Tapping the archived character the launch is already loading counts as the launch's open (#2901)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, acceptable", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: MC-16260 applies to that chat although the user tapped it. If the app dies with it on screen before any use, the next start shows Home. A touch, a key press, a scroll or leaving the app makes it remembered as usual.
+- Rejected: tracking which of the two opened the chat.
+- Related: `MC-16260`.
+
+### MC-16266 — The installed 0.1.4 may be uninstalled from one Note 9 for the #2901 rows
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, uninstall it", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: `io.github.yor42.risutanium` may be uninstalled on the Note 9 `29f3cde9193f7ece`, for this run only, because the installed 0.1.4 (versionCode 1004) refuses the 0.1.3 test apps as a downgrade. The app's data there is lost.
+- Deferred part and follow-up: none. A standing rule for version downgrades was not asked; MC-3874 still covers a signer mismatch only.
+- Related: `MC-3874`, `MC-1666`.
+
+### MC-16400 — The old RisuTanium 0.1.0 on this PC is test data and is discarded (#2918)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "It's test data, discard it"). Date: 2026-12-25. Sweep ref: none.
+- Decided: the RisuTanium 0.1.0 installed on the Windows PC (user profile `yoonc`), its data folder and its cache, last written 2026-11-19, are test data. The session uninstalls it and deletes both folders for good.
+- Rejected: backing it up and restoring it after the run (recommended); leaving it and not running the Windows rows.
+- Scope: that install on that PC. It does not cover upstream RisuAI or its data, or any later RisuTanium install.
+
+### MC-16401 — The session drives the tray and shortcut input itself in the #2918 run
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "I'm away: you drive"). Date: 2026-12-25. Sweep ref: none. Related: MC-12764.
+- Decided: for this run the session sends real keyboard and mouse input for the Quick Chat shortcut and the tray icon, only to RisuTanium.
+- Rejected: the maintainer pressing the keys themselves.
+- Scope: this run only. The "no OS input without I'm away" rule in live-checks still applies to later runs.
+
+### MC-16402 — Re-run the v0.1.4 server image publish once (#2918, #2930)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Re-run it once", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the cancelled publish run for tag `v0.1.4` is run again once. A success publishes `v0.1.4` and moves `latest` to it.
+- Rejected: leaving the image unpublished until #2930.
+- Scope: this one re-run.
+
+### MC-16370 — The owed Tab S9 smoke runs before #2592 closes, 2026-12-25
+
+- Kind: product ruling
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-25; personal-device ask per MC-2776). Refs #2592, MC-15037.
+
+Answer (maintainer): **Run it now** (over "Close without it" and "Close, run later"). TS-1 to TS-3 run on the Tab S9 with a synthetic test folder; no other folder is listed or touched.
+
+### MC-16350 — #2919: the fork moves to Tauri 2.13.1 with tilde ranges, 2026-12-25
+
+Kind: product ruling
+
+Maintainer ruling (2026-12-25, AskUserQuestion in the #2919 session). The fork moves from Tauri 2.12.7 to 2.13.1 now, in one port PR: Tauri, the CLI and the fs, dialog, http and shell plugins move together. Related: `MC-3294`, `MC-3293`, `MC-11040`.
+
+**Why.** On Windows, tao 0.37.3 stops the app when a repaint re-enters (reports name an IME opened from a text field and a screen reader inspecting the window). The fix is only in tao 0.38, which Tauri 2.13 brings; the tao project declined to backport it. The crash was not reproduced here. No published Tauri advisory requires the move.
+
+**What is not taken from upstream `95be68429`.** Its exact pins: `MC-3294` keeps tilde ranges, and `src/ts/tauriVersionParity.test.ts` enforces them.
+
+**Checks named in the question.** The CI Linux and Android builds, a Windows build and a short Note 9 check (start, Back, video, import), before the PR is ready to merge.
+
+### MC-16351 — #2919: desktop exports to Downloads replace the characters file names cannot hold, 2026-12-25
+
+Kind: product ruling
+
+Maintainer ruling (2026-12-25, AskUserQuestion in the #2919 session). When a desktop export saves to Downloads, `\ / : * ? " < > |` and control characters in the file name become `_`, on Windows, macOS and Linux. The saved name can therefore differ from the preset's name.
+
+**Why.** On Windows a colon sends the data into a hidden stream of a file that looks empty. Names such as `My preset: x` already do that; from reading the fs plugin's source, `GPT:creative` changes from a visible error to the same silent loss with 2.8.0. The other characters fail visibly before and after.
+
+### MC-16352 — #2919: Linux deb and rpm media playback outside the asset scope is accepted, 2026-12-25
+
+Kind: product ruling
+
+Maintainer ruling (2026-12-25, AskUserQuestion in the #2919 session). On Linux deb and rpm installs, Tauri 2.13 plays `asset://` audio and video through a GStreamer plugin that ignores the asset scope, so a card can name any local file the user can read and the app plays it. This is accepted as a known limitation, named in the PR and in the next release notes. No follow-up issue.
+
+**Limits of the evidence.** Tauri documents the behaviour (`AssetProtocolConfig::scope`). No way for a card to read or send the file's contents was found, but the plugin's own source was not read. The AppImage is not affected, because the fork does not set `bundleMediaFramework`.
+
+### MC-16340 — A conversation both pages changed is asked in the existing conflict dialog (#2699)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Existing conflict dialog", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: a saved Utility or Hybrid conversation that both pages changed becomes one more row (keep mine, keep theirs, keep both) in the dialog of MC-2028. One Apply settles every row and saving goes on. It replaces the park MC-14666 left.
+- Rejected: a row inside the conversation on the Utility screen.
+- Related: `MC-2028`, `MC-14666`, `MC-15262`.
+
+### MC-16341 — The conversation row starts on keep both (#2699)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Keep both", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the row starts on keep both, as every row does (MC-2033). The dialog cannot be dismissed, only applied, and neither version is touched until Apply.
+- Rejected: nothing selected, with Apply disabled until each conversation row is answered.
+- Related: `MC-2033`.
+
+### MC-16342 — Keep both on a conversation: this tab's version becomes "(Copy)" and the view stays on the original (#2699)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Mine becomes "(Copy)", view stays", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the original conversation holds the other tab's version. This tab's version becomes "<title> (Copy)", then "(Copy 2)" and so on. The view stays on the original. Same as chats (MC-2034).
+- Rejected: the view follows the copy; the other tab's version becomes the copy.
+- Related: `MC-2034`.
+
+### MC-16343 — The other page takes the result of a conversation choice quietly (#2699)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Update quietly", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: a page with nothing unsaved takes the result at its next save check with no message, as for chats. After keep both it keeps its own version and gains the copy in History. After keep mine its open conversation changes to the chosen version.
+- Rejected: a short notice when the open conversation is replaced, now or in a follow-up.
+- Related: `MC-14665`.
+
+### MC-16344 — A workspace change only the other tab made is taken instead of stopping the page (#2699)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Include in this PR (same area)"; "build later" was recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: when only the other page changed the workspaces kept in the app, this page takes the change, so MC-16343 also holds for a Hybrid reply that wrote a file. It is part of #2699.
+- Related: `MC-16343`, `MC-16345`.
+
+### MC-16345 — Workspaces changed in both tabs still stop the page (#2699)
+
+Kind: scope cut
+
+- Tag: decisions (part of the option chosen for MC-16344, which said so). Date: 2026-12-25. Sweep ref: none.
+- Decided: workspaces both pages changed park the page as today. Deferred part: a rule for workspaces both pages changed. Follow-up issue: #2939.
+- Related: `MC-16344`.
+
+### MC-16346 — A side chat's conflict row names its character (#2699)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Add the character for side chats", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the row reads "Conversation: <title>"; for a side chat or an imported Iris chat it reads "Side chat with <character>: <title>".
+- Rejected: the title only; the title with the last-changed time.
+- Related: `MC-16340`.
+
+### MC-16347 — The copy gets the original's "forget" marks (#2699)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, copy the marks", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: a message memory was told to forget, or a chat left out of memory, stays so in the copy keep both makes. Part of #2699.
+- Rejected: a follow-up; treating the copy as a new conversation.
+- Related: `MC-16342`.
+
+### MC-16348 — When a copy would not fit in the store, the page stops saving as today (#2699)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Stop saving, as today", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: if the copy would need a page past the store's limit of 4,096 conversation pages, the page parks with today's prompt and no row is shown, so no conversation is dropped silently.
+- Rejected: a row that offers only keep mine and keep theirs.
+- Related: `MC-16341`.
+
+### MC-16349 — Another tab's workspace change is taken at once, also while a reply here uses that workspace (#2699)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Take it at once", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the take of MC-16344 does not wait for a running reply. A reply that read a file before the change and then rewrites the whole file replaces the other tab's text; that is accepted, as two replies in one tab can already do it.
+- Rejected: waiting until the reply ends, as conversations do (MC-15122).
+- Related: `MC-16344`, `MC-15122`.
+
+### MC-16450 — A failed server image publish for a release tag opens a GitHub issue, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2930. Offered "Open a GitHub issue (Recommended)" and "GitHub's own email only", the maintainer chose the first: a small extra job files "Server image for <tag> was not published" with a link to the run. Only that job gets permission to write issues, and it runs only for release tags.
+- Stated in the question, for both options: the build step gets a much shorter time limit and ends as "failed", not "cancelled".
+
+### MC-16451 — Pull requests build and start the arm64 server image only when Docker files change, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2930. Offered "Only when Docker files change (Recommended)", "On every PR that builds the image", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose the first: a separate workflow builds and starts arm64 without publishing, for pull requests that change the Dockerfile, `.dockerignore`, the dependency files or the publish workflow. Ordinary code pull requests keep the amd64 check only.
+
+### MC-16452 — Publishing the server image does not start the arm64 image first; the pull request check covers it, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2930. Offered "No, the PR check is enough (Recommended)" and "Yes, block the publish", the maintainer chose the first: the publish job only builds and pushes, so an emulation failure in a start test cannot hold back a release.
+- Stated in the question: every release pull request runs the arm64 check, because the version bump changes `package.json`. Accepted with it: an arm64 image that broke between the release pull request and the tag would be published.
+
+### MC-16453 — Only a pushed version tag publishes the server image; the manual run is removed, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2930. Offered "Remove it (Recommended)" and "Keep it, test run by default", the maintainer chose the first: `docker-publish.yml` loses its "Run workflow" button, which pushed a public image at once. A failed release is recovered with GitHub's "Re-run failed jobs"; test builds use the separate check that does not publish.
+
+### MC-16520 — The settings report is an allow-list with checked values (#2942)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Allow-list, values checked", recommended). Date: 2026-12-25. Sweep ref: none. Related: MC-16521, MC-16522.
+- Decided: "Export settings for bug report" writes only listed fields, and only switches, numbers and choices from a known list keep their value. Text a person could type shows only as filled or empty. A new database field stays out until someone classifies it, and the type check and a test fail until then.
+- Rejected: an allow-list that keeps the text of listed fields; adding the missing names to the removal list.
+- Scope: the downloaded file and the clipboard copy, which hold the same text.
+
+### MC-16521 — The settings report shows built-in model names only (#2942)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Built-in names only", recommended). Date: 2026-12-25. Sweep ref: none. Related: MC-16520.
+- Decided: a model from the app's own list is shown by its id. A typed name, a plugin's model and a pick from a provider's online list show as "(custom)".
+- Rejected: showing typed and online names; showing no model names.
+- Scope: the settings report.
+
+### MC-16522 — The settings report counts the entries of lists (#2942)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, counts only", recommended). Date: 2026-12-25. Sweep ref: none. Related: MC-16520.
+- Decided: the report states how many items the main lists hold (characters, modules, plugins, Utility conversations and similar), without names or content.
+- Rejected: no counts.
+- Scope: the settings report.
+
+### MC-16430 — The Android restore tone plays only while files are copied inside the page, 2026-12-25
+
+Kind: product ruling
+
+**Maintainer ruling** (AskUserQuestion, 2026-12-25; offered "Keep for fallback only (Recommended)", "Retire it completely", "Keep it as it is", "Not in this ticket, build later"): keep the tone for the fallback only. A normal Android restore, whose files the native job copies, no longer plays the keep-alive tone and so no longer takes the phone's audio focus. The tone still plays when the app has to copy the files inside the page. This amends MC-14140 (tone for the whole length of every restore) and MC-14141 (tone tied to the busy kind). It settles the "D stays until F ships" condition of MC-14290.
+
+Stated to the maintainer with the question: with the screen off a normal restore still copies its files, but the final save may wait until the app is opened again; the effect on another app's music was not tested with a real player.
+
+### MC-16431 — Four device checks of #2507 are accepted as not run, 2026-12-25
+
+Kind: product ruling
+
+**Maintainer ruling** (AskUserQuestion, 2026-12-25; offered "Accept all four (Recommended)", "Accept, but track Android 15", "Keep #2507 open"): accept all four, so that #2507 can close.
+
+- A real restore longer than 2 hours: it needs about 47 GB of small files; a run with shortened time limits passed.
+- The 6-hour limit on background work of Android 15: both Note 9 phones run Android 10.
+- The log line when the native side refuses a sealed backup's key: only code tests can trigger it.
+- The command counts of one cold desktop `.rtb` restore: the restore itself worked.
+
+### MC-16432 — Which restores hold the tone after MC-16430, 2026-12-25
+
+Kind: product ruling
+
+**Session decision under MC-16430.** The tone starts where an in-page file copy starts (an `.rtb` with assets to copy and no usable native link or a refused native job; a `.bin` on the page route) and is held through the restore's `backupLoad` entry, so it stops at every end of that restore. It does not start for: a native copy, a native job followed after a reload, a restore from an earlier saved version (it copies no files), and an `.rtb` whose assets are all on the phone already, even when inline images are still written in the page. The maintainer may redirect the last case.
+
+### MC-16433 — A normal Android restore may wait for the app to be opened again before its last step, 2026-12-25
+
+Kind: product ruling
+
+**Maintainer ruling** (AskUserQuestion, 2026-12-25; offered "Accept the wait (Recommended)", "Tone for last step only", "Accept now, build later", "Tone for whole restore"): accept the wait. Shown with the question: on a Note 9 with the screen off, the native job copied all files, and the last step (final save, reload) began only after the screen came on, in 4 of 4 runs; Home came about 9 to 15 seconds after that. The build before MC-16430, which plays the tone, finished by itself in 2 of 2 runs. If Android closed the app during the wait, the same file would have to be restored again; this did not happen in waits of about 4 minutes. This settles the "may wait" stated with MC-16430.
+
+### MC-16418 — the scheduler's folder requests get a time limit, as a separate fix before #2600, 2026-12-25
+
+Kind: product ruling
+
+- Question: a folder that stops answering lets a scheduled task block all schedules until the server's scheduler is restarted (0.1.4 has this fault).
+- Ruling: "Yes, scheduler only": "I file a small separate issue. The scheduler's folder requests end after about 30 seconds. Nothing changes when you use the app yourself. It should be merged before #2600."
+- Filed as #2940.
+- Rejected: the limit on every page; shipping it only inside #2600; filing it without scheduling.
+
+### MC-16330 — Removed onboarding questions are listed in Recently Deleted from the saved history steps
+Kind: product ruling
+Recorded 2026-12-25. The released readers of 0.1.3 (`e69ebe03e`) and 0.1.4 (`5c72b686f`) were run on a stored history that holds an unknown kind of deleted item: both refuse the whole record, show no history for that character, set the old bytes aside and never show them again. The maintainer chose "Build from saved steps": the list is computed from the removal steps already stored, and nothing new is saved. Accepted limit: a removed question leaves the list when its removal step leaves the history (100 newer steps, or a trim for size), while other deleted items can stay longer. Rejected: saving a new kind of deleted item.
+
+### MC-16331 — Removed answer options are listed in Deleted items too
+Kind: product ruling
+Recorded 2026-12-25. Asked after the grilling step. The maintainer chose "Include in this PR": an answer option removed from an onboarding question in Studio is listed in Studio History's "Deleted items" with its own Restore, like a removed question (MC-16330 applies: built from the saved steps, nothing new saved). Rejected: a follow-up issue, and leaving options to Undo only.
+
+### MC-16332 — Onboarding questions without an id of their own are listed and matched by content
+Kind: product ruling
+Recorded 2026-12-25. Studio and the classic editor always create an id; an imported card may hold a question without one, or two with the same id. The maintainer chose to list them and accept the limits: a question that is restored and then edited appears in the list again, and of two identical ones only one is listed. Rejected: not listing them, and matching the other deleted items exactly.
+
+### MC-16333 — A removed question is shown by its number and title
+Kind: product ruling
+Recorded 2026-12-25. The row reads "Question 2: <title>". Without a title it shows the description, then the variable name, then only "Question 2". The number is the place in the form at removal. Rejected: number and title without a fallback, and a title without the number.
+
+### MC-16334 — Removed options of a question without an id of its own are not listed
+Kind: product ruling
+Recorded 2026-12-25, after Gate 1 round 1 of the plan reproduced a removed option being restored into another question that shares the id. For a question whose id is shared or missing, a removed answer option comes back through Undo only. Its removed questions stay listed (MC-16332). Narrows MC-16331. Rejected: listing such options only when a stricter check over the history is certain.
+Correction to MC-16332: a card import gives a question without an id a new one and keeps repeated ids (`normalizeOnboarding`), so a repeated id is the case an imported card can bring. The maintainer was told this with the question.
+
+### MC-16335 — A restored answer option stays off the list after it is renamed
+Kind: product ruling
+Recorded 2026-12-25. Options have no id. The maintainer chose "No, it counts as restored": a restored option does not return to Deleted items because it was edited; it returns when the restore is undone. It is read from the restore step already saved, so nothing new is stored. Rejected: listing it again.
+
+### MC-16336 — A removed option's row names its question and itself, in the form's own word
+Kind: product ruling
+Recorded 2026-12-25. The row reads "Question 2: <title> · Option 3: <label>". It uses a new text in all languages, so Korean says "선택지" as the onboarding form does. Rejected: reusing the existing "옵션 3".
+
+### MC-16337 — The typing-lag fix and the deleted-items work are two PRs
+Kind: scope cut
+Recorded 2026-12-25. Gate 1 found nothing against the #2910 part and sent the #2864 part back. The maintainer chose "Split into two PRs": #2910 is built, measured and submitted first. Deferred: Deleted items for onboarding questions and options, tracked in #2864, as the next PR of this session.
+
+### MC-16338 — A removed option's row shows its question's current number
+Kind: product ruling
+Recorded 2026-12-25; asked again the same day with a consequence the first question left out, and confirmed. When the question was moved after the option was removed, the row shows the question's present number and title, because that is where the option goes back. The option's own number stays its place at removal. Accepted consequence: a removed question's row keeps its number at removal (MC-16333), so two rows can show the same number for different questions. Completes MC-16336. Rejected: the question's number at removal.
+
+### MC-16339 — After a restore line, a removed item may have no row
+Kind: product ruling
+Recorded 2026-12-25; the first question described the limit too narrowly, so it was asked again after Gate 1 round 2 and confirmed. It needs the restore point's onboarding line, used after undoing steps from an earlier visit. A removed option may then have no row when History cannot find the state the visit began with. If the removal itself had been undone, the line takes the option or question out again without a row, and undoing the line puts it back in the form. Undo works in both cases. The maintainer chose "Accept and document it": the PR for #2864 names the limit. Rejected: a further rule for restore lines.
+
+### MC-16310 — "Undo this reply" asks first when older changes of the reply are no longer kept, and the result repeats it, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2888. Offered "Ask first, and in result (Recommended)", "Only in the result" and "Beside the button, and in result", the maintainer chose the first: only when the app knows that earlier changes of the reply left the Undo history, the click opens a small panel with the notice, a button that undoes the rest and Cancel, and nothing is restored before the confirmation. The preview named the button "Undo the rest". The result repeats the notice. Every other reply keeps the immediate Undo. This builds the part MC-16205 deferred. After the second Gate 1 rejection the maintainer was offered "Keep asking first (Recommended)" and "Notice only in the result" and kept this ruling; the question stated that "Undo the rest" checks the files again and shows the usual changed-files choice if one changed meanwhile.
+
+### MC-16311 — The words of that notice, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2888. Offered three wordings, the maintainer chose the one with the effect on files: "Older changes of this reply are no longer kept, so they can't be undone. Some files may not return to how they were before the reply." The question stated that it appears only when the app knows that earlier changes of the reply were removed. The 7 other languages are translated from it.
+
+### MC-16312 — New Undo journal entries may carry a longer id that names the reply's previous change, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2888, on the persisted format. Offered "Yes, longer ids (Recommended)" and "New format version", the maintainer chose the first. The question stated the consequences: 0.1.3, 0.1.4 and old tabs read and keep such ids without the notice, no migration is needed, and the app stays silent about changes those versions recorded. A new version number would turn Undo off in them.
+
+### MC-16313 — For a scheduled run the notice says "run" instead of "reply", 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2888, extends MC-16311. Offered "Yes, say "run" there (Recommended)" and "Same text everywhere", the maintainer chose the first, for the two places that offer the Undo of a scheduled run (the held-runs dialog and the assistant's change list): "Older changes of this run are no longer kept, so they can't be undone. Some files may not return to how they were before the run."
+
+### MC-16314 — An assistant's change list keeps "Undo this reply" for a reply with one change left when older changes are known to be gone, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion), #2888. Offered "Not in this ticket, build later (Recommended)", "Include in this PR" and "Never / not wanted", the maintainer chose the second: in "Recent folder changes" such a reply or scheduled run keeps its own Undo button even with one change left, and that button asks first as in the chat (MC-16310). The single change keeps its own "Undo". Any other reply with one change stays a single row.
+
+### MC-16315 — "A scheduled run stopped after changing N files" says "at least N" when older changes are known to be gone, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion), #2888. Offered "Not in this ticket, build later (Recommended)", "Include in this PR" and "Never / not wanted", the maintainer chose the second: the count holds only changes still in the Undo history, so for a run that lost its first changes the message says at least that many files. New text in English and 7 locales.
+
+### MC-16316 — The notice may rarely appear although nothing still wanted undone is missing: accepted, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option each time), #2888, asked twice. The first question ("Accept it (Recommended)", "Fix the main case") wrongly said that the main case needs a Node server. The Gate 1 review found that, and the maintainer confirmed the answer on the corrected facts ("Still accept it (Recommended)", "Reduce the cases"). Cases: a change and its Undo both leave the history before the reply's later changes do, because the Undo was made while the reply was still being written (another tab or a scheduled run on a Node server) or because an open Undo panel kept the later changes (every platform); an Undo that had nothing to write; a change whose outcome stayed unknown until a restart; a change that the app could not confirm before it closed and that was then put back by hand. The person sees one unneeded confirmation; everything that is kept can still be undone. The PR names the cases as a known limitation.
+
+### MC-16317 — An open changed-files panel can cost another reply its Undo copies: not in this ticket, 2026-12-25
+Kind: scope cut
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2888. Offered "Not in this ticket, build later (Recommended)", "Include in this PR" and "Never / not wanted", the maintainer chose the first. Deferred: while the panel "Files changed after the AI's edit" stays open on a full history, it protects its reply's copies, so changes another reply makes meanwhile can lose their Undo. This was so before #2888; the older-changes notice does not protect anything. Follow-up issue: #2951.
+
+### MC-16570 — The character grid is one Tab stop, with arrow keys inside, 2026-12-25
+
+Kind: product ruling
+
+**Maintainer ruling** (AskUserQuestion, 2026-12-25, #2959; offered "One stop, arrows inside (Recommended)", "Keep every tile, add arrows"): one stop, arrows inside. Tab enters the grid at the tile the person was last on, or the first one, and the next Tab leaves it. A tile's own extra buttons (open or close a folder in edit mode, stop a reply) stay reachable by Tab from that tile. It holds for the Home library and the full-screen library. This replaces MC-266 item 14 ("Tab only for now") and matches the sidebar rail and the branch tree (MC-3229).
+
+Stated to the maintainer with the question: Tab no longer walks from tile to tile.
+
+### MC-16500 — dead folders that stop the whole server are fixed in the same release as the scheduler's time limit, 2026-12-25
+
+Kind: product ruling
+
+- Question: the folders of four assistants that stop answering at once can stop the whole Node server (0.1.4 has this fault); after #2940 schedules can cause it too.
+- Ruling: "Fix it in the same release": "I file a separate issue for the server and ask lane A to schedule it, so that #2940 is not released without it."
+- Filed as #2949.
+- Rejected: fixing it later; holding #2940 for it; no issue.
+
+Source of the entries below: maintainer answers through AskUserQuestion in the deadfolders session, 2026-12-25, before Gate 1. Quoted text is the option the maintainer picked.
+
+### MC-16530 — #2949: the Node server gets 8 worker threads unless the operator sets their own number, 2026-12-25
+
+Kind: product ruling
+
+- Question: with folders limited to 2 of 4 threads, two dead folders plus two hanging name lookups still stop signed-in requests until a lookup gives up. One line at the start of `server.cjs` raises the threads to 8.
+- Ruling: "Include in this PR": "The server then always keeps at least 2 threads free. #2600 is also changing server.cjs, so I agree the exact line with lane A first."
+- Stated with the question: it works on Windows; the PR's CI has to prove it on Linux.
+- Rejected: a follow-up; leaving the gap as a known limitation.
+
+### MC-16531 — #2949: two hung folder calls refuse the folder work of all assistants until one returns, 2026-12-25
+
+Kind: product ruling
+
+- Ruling: "Two": "Simplest, and leaves the most threads for the rest of the server. All folders normally sit on one drive, so if two hang, the others usually hang too."
+- Accepted with it (named in the question): healthy folders are refused too, and an assistant deleted meanwhile is removed but its files stay on the server, without a message.
+- Rejected: three.
+
+### MC-16532 — #2949: the texts that call a folder that does not answer missing are corrected in this PR, 2026-12-25
+
+Kind: product ruling
+
+- Question: a refused folder reaches the assistant as "this workspace's folder can't be found on this computer", a schedule report as "the workspace folder can't be found" and Undo as "The folder can't be found. Choose it again.", while the files are intact.
+- Ruling: "Include in this PR": "Changes page code and 8 languages here. Touches files next to #2940 and #2600, so this PR gets larger and must be coordinated with them."
+- The new wording is asked separately.
+- Rejected: a follow-up issue (the recommended option); keeping the texts.
+
+### MC-16533 — #2949: three server log lines name a folder that does not answer, 2026-12-25
+
+Kind: product ruling
+
+- Ruling: "All three lines": "The operator sees which folder hangs, when it recovers, and when all folders are affected. Only the workspace id is named, no file names."
+  1. `[Workspace] A file call in workspace <id> has not answered for 15 s; further work there is refused until it does.`
+  2. `[Workspace] Workspace <id> answered again.`
+  3. `[Workspace] Folder work is refused for every workspace until a file call returns.`
+- Rejected: only lines 1 and 2; no lines.
+
+### MC-16534 — #2949: one text for a missing and a not answering folder where the reason is saved, 2026-12-25
+
+Kind: product ruling
+
+- Question: the schedule report, the step list and the approval log choose their text by a saved reason that covers both cases.
+- Ruling: "One text for both": "Schedule report: "the workspace folder isn't available". Step list and approval log: "folder unavailable". True in both cases, on every platform, and saved data does not change. These three places no longer say that a deleted folder is gone."
+- Rejected: separate texts, which need a new saved reason that a page still open on 0.1.4 cannot read.
+
+### MC-16535 — #2949: Undo and the assistant get their own text for a folder that can't be opened right now, 2026-12-25
+
+Kind: product ruling
+
+- Ruling: "Use both texts". A folder that is really gone keeps its text. Otherwise:
+  - Undo: `The folder can't be opened right now. Try again later.`
+  - To the assistant: `Tool <name> was not run: this workspace's folder can't be opened right now.`
+- Rejected: "isn't answering", which is wrong for a disk error or a refused request.
+
+### MC-16536 — #2949: a scheduled run whose folder can't be opened at its start reports it, 2026-12-25
+
+Kind: product ruling
+
+- Question: such a run goes on without its folder tools and no report mentions it (also before this ticket).
+- Ruling: "Include in this PR": "The run's report would say that the workspace folder isn't available. Adds a change to the schedule runner, which #2600 is also working on."
+- Rejected: a follow-up issue (the recommended option); staying silent.
+
+### MC-16537 — #2949: a scheduled run that cannot find out whether its assistant has a folder reports it, 2026-12-25
+
+Kind: product ruling
+
+- Question: when the server does not answer that question either, the run goes on without folder tools and says nothing. The page cannot tell whether the assistant has a folder.
+- Ruling: "Yes, report it": "A run that lost its folder this way is not missed. In rare cases a line also appears for an assistant that has no folder, but only if the schedule may use files and that read failed."
+- Rejected: staying silent.
+
+### MC-16538 — #2949: a scheduled run also reports a workspace location the server could not use at its start, 2026-12-25
+
+Kind: product ruling
+
+- Question: a server whose workspace location is unusable when it starts offers no folders until it is restarted, and schedules say nothing.
+- Ruling: "Include in this PR" (the option named a further change in server.cjs as its cost).
+- Rejected: a follow-up issue (the recommended option); staying silent.
+
+### MC-16539 — #2949: the assistant hears "can't be opened right now" for a folder whose access was removed, 2026-12-25
+
+Kind: product ruling
+
+- Question: on Android a person can take away the app's access to a folder. The files are intact, but the assistant is told that the folder can't be found on this computer.
+- Ruling: "Use the new text": "This is true, because the files still exist. Needs a small extra change so that a call that loses access while it runs says the same."
+- Undo keeps its own text for removed access.
+- Rejected: keeping the text.
+
+### MC-16320 — Stop a slow plugin (#2891), 2026-12-25: a send waiting on the stopped plugin goes on without it
+
+Kind: product ruling
+
+- Tag: maintainer decision (AskUserQuestion in the #2891 ticket session: "Send without the plugin (Recommended)"). Date: 2026-12-25. Sweep ref: none.
+- Decided: when "Stop for this session" is pressed while a message waits on that plugin's hook, the plugin's step is skipped and the send goes on with the text as it was, so text the plugin would have rewritten or filtered goes to the AI unchanged. When the plugin is itself the AI model, the send ends with an error and the user's message stays in the chat. Canceling the send was not chosen.
+- Related: `MC-9892`, `MC-9893`, `MC-175`.
+
+### MC-16321 — Stop a slow plugin (#2891), 2026-12-25: the plugin row says that it is stopped
+
+Kind: product ruling
+
+- Tag: maintainer decision (AskUserQuestion in the #2891 ticket session: "Show it on the row (Recommended)", with the option text saying that switching the plugin off and on starts it earlier). Date: 2026-12-25. Sweep ref: none.
+- Decided: while a plugin is stopped for the session its row under Plugins says so. The saved switch stays On. Switching the plugin off and on starts it again before the next app start.
+- Related: `MC-9892`, `MC-16212`.
+
+### MC-16322 — Stop a slow plugin (#2891), 2026-12-25: a plugin reload does not restart a stopped plugin
+
+Kind: product ruling
+
+- Tag: ticket-session judgement deriving from MC-9892 ("until the next start"), not a maintainer statement. Date: 2026-12-25. Sweep ref: none.
+- Decided: every change to any plugin reloads all plugins, so the stop is remembered in memory by plugin name and script. A reload leaves the stopped plugin stopped. The mark is dropped when the plugin is switched off, removed or has a new script. Nothing is persisted.
+- Related: `MC-9892`, `MC-16321`.
+
+### MC-16323 — Stop a slow plugin (#2891), 2026-12-25: a plugin reload ends a send that waits on a plugin hook
+
+Kind: product ruling
+
+- Tag: maintainer decision (AskUserQuestion in the #2891 ticket session: "End the send with an error", chosen over leaving the hang for a later ticket and over sending without the plugins). Date: 2026-12-25. Sweep ref: none.
+- Decided: when any plugin change reloads the plugins while a message waits on a plugin hook, the send ends with an error. Nothing goes out unfiltered and nothing hangs. This differs from the Stop action (MC-16320), where the user chose to go on without that one plugin.
+- Notes, not the maintainer's words: this covers the steps before something goes to the AI (input and request edits, before-request replacers, body interceptors, plugin model providers, plugin tools). Steps on a reply that has already arrived (output edits, after-request replacers, listeners, TTS, display) pass the text through, because an error there would lose the reply.
+- Related: `MC-16320`, `MC-9893`, `MC-175`.
+
+### MC-16324 — Stop a slow plugin (#2891), 2026-12-25: a plugin reload ends every message in progress
+
+Kind: product ruling
+
+- Tag: maintainer decision (AskUserQuestion in the #2891 ticket session: "Every message in progress (Recommended)", chosen over "Only if a plugin was still answering" and over leaving it for a later ticket). Date: 2026-12-25. Sweep ref: none.
+- Decided: when a reload takes down a running plugin, every message being sent at that moment ends, also one no plugin was working on. What has been received is kept, a reply already on its way still arrives, and the message makes no further AI requests (retry, fallback model, tool follow-up, next group member, auto-continue). The error is "Couldn't finish sending because plugins reloaded. Try again."
+- This widens MC-16323, which covered only a message waiting on a plugin hook. The Stop action still ends nothing (MC-16320).
+- Notes, not the maintainer's words: it covers chat sends. Utility, scheduled and Iris runs were not part of the question; they end only when a plugin hook they wait on is cut off.
+- Related: `MC-16320`, `MC-16322`, `MC-16323`, `MC-175`.
+
+### MC-16325 — Stop a slow plugin (#2891), 2026-12-25: images and speech of an arrived reply finish after a plugin reload
+
+Kind: product ruling
+
+- Tag: maintainer decision (AskUserQuestion in the #2891 ticket session: "Let them finish (Recommended)", chosen over stopping them too and over leaving it for a later ticket). Date: 2026-12-25. Sweep ref: none.
+- Decided: when a reload ends a message whose reply text has arrived, the images its tags ask for and automatic speech, including the translation of the spoken text, still run, possibly without the plugins' edits. Requests that ask the AI about the chat again, such as choosing an emotion or writing an image prompt, are refused.
+- Related: `MC-16323`, `MC-16324`.
+
+### MC-16560 — #2786: a self-hosted server without a paired runner has no Iris, 2026-12-25
+
+Kind: product ruling
+
+Maintainer ruling (2026-12-25, AskUserQuestion, lane A). Since 0.1.4, Iris needs a paired schedule runner on a self-hosted server; without one it is not available, and its old history is kept. This stays as it is. #2786 is closed.
+
+### MC-16561 — #2848: the limit for Lua scripts of a card stays, 2026-12-25
+
+Kind: product ruling
+
+Maintainer ruling (2026-12-25, AskUserQuestion, lane A). The question said that a card with more than 8 Lua scripts does not lose its script variables, because the limit grows with the card's script count. Variables are lost only when several cards or group members together use more than 8 different scripts, or when a script that has not run lately is dropped while another is edited; upstream loses them in these cases too. No change is made. #2848 is closed.
+
+### MC-16562 — The README names no latest version, 2026-12-25
+
+Kind: product ruling
+
+Maintainer ruling (2026-12-25, in chat, lane A): "how about we remove latest version mention from readme altogether?" `README.md` links the releases page and does not say which version is the latest.
+
+### MC-16563 — Conditional follow-ups whose trigger was not shown are closed, 2026-12-25
+
+Kind: product ruling
+
+Maintainer ruling (2026-12-25, in chat, lane A): "you can close the issues that is completed or was never reproduced." Closed on it: #2377 and #2194 as completed, #2521 and #2522 as not planned. The hang of #2522 was not seen in the phone runs. For #2521 the time spent on per-file saves was not measured separately. Both can be reopened if the problem appears.
+
+### MC-16564 — Gaps found in the old roadmap are filed as issues, 2026-12-25
+
+Kind: product ruling
+
+Maintainer ruling (2026-12-25, AskUserQuestion, lane A): file #2957 (card styles load from the web), #2958 (Back in a phone browser), #2959 (arrow keys in the character grid), #2960 (Playground changes the memory settings), #2961 (memory copies of kept rerolls) and #2962 (module icons). Filing is not an approval of a particular solution; #2957 starts with a compatibility decision.

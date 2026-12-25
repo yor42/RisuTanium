@@ -2,7 +2,7 @@
 
 [Design and rationale](Hybrid-Voice-Proposal.md) · [Parent campaign #2150](https://github.com/yor42/RisuTanium/issues/2150) · [Tracker #2373](https://github.com/yor42/RisuTanium/issues/2373)
 
-Draft issue bodies for maintainer review. V01–V13 already belong to the Hybrid campaign, so the labels below use **HV-TTS** for cross-referencing. M1 and M2 are filed as GitHub issues (table below); everything is a proposed default, not a maintainer ruling. Each product choice is asked at its ticket's sizing and recorded as an MC entry. Items marked **UNVERIFIED** or **OPEN** are not traced or not decided; see the proposal's [Verification status](Hybrid-Voice-Proposal.md#9-verification-status).
+Draft issue bodies for maintainer review. V01–V13 already belong to the Hybrid campaign, so the labels below use **HV-TTS** for cross-referencing. M1 and M2 are filed as GitHub issues (table below) and are closed; everything is a proposed default, not a maintainer ruling. Each product choice is asked at its ticket's sizing and recorded as an MC entry. Items marked **UNVERIFIED** or **OPEN** are not traced or not decided; see the proposal's [Verification status](Hybrid-Voice-Proposal.md#9-verification-status).
 
 ## Filed tickets
 
@@ -16,7 +16,12 @@ Draft issue bodies for maintainer review. V01–V13 already belong to the Hybrid
 | HV-TTS-04 | [#2370](https://github.com/yor42/RisuTanium/issues/2370) | M2 |
 | HV-TTS-05 | [#2371](https://github.com/yor42/RisuTanium/issues/2371) | M2 |
 | HV-TTS-06 | [#2372](https://github.com/yor42/RisuTanium/issues/2372) | M2 |
-| HV-TTS-07 to 12, 14 | not filed; file when M2 lands | M3 and later |
+| HV-TTS-07 | [#2923](https://github.com/yor42/RisuTanium/issues/2923) | M3 and later |
+| HV-TTS-08 | [#2924](https://github.com/yor42/RisuTanium/issues/2924) | M3 and later |
+| HV-TTS-11 | [#2925](https://github.com/yor42/RisuTanium/issues/2925) | M3 and later |
+| HV-TTS-09, 10, 12, 14 | not filed | M3 and later |
+
+Status 2026-12-25: #2366 to #2372 are closed; #2923 to #2925 are open; tracker #2373.
 
 ## Rules every ticket follows
 

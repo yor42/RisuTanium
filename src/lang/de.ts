@@ -973,7 +973,7 @@ export const languageGerman = {
             `Kaltlagerdaten für ${characterNames || "unbekannte Charaktere"} konnten nicht wiederhergestellt werden.${unresolvedCount > 0 ? ` ${unresolvedCount} ${unresolvedCount === 1 ? "Element konnte" : "Elemente konnten"} keinem Charakter zugeordnet werden.` : ""}\n\nWenn Sie fortfahren, ${unavailableCount === 1 ? "bleibt" : "bleiben"} ${unavailableCount} ${unavailableCount === 1 ? "Kaltlagerelement" : "Kaltlagerelemente"} nicht verfügbar. Die betroffenen Charakter- oder Chatdaten können dauerhaft verloren gehen.\n\nTrotzdem mit der unvollständigen Wiederherstellung fortfahren?`,
         "coldStorageChatStillLoading": "Dieser Chat wurde noch nicht aus dem Kaltlager geladen (er wird noch geladen oder konnte nicht geladen werden — siehe den Hinweis im Chat). Das Senden ist deaktiviert, bis er geladen ist.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `Die gespeicherten Daten dieses Chats konnten nicht geladen werden (Schlüssel: ${coldDataKey}). Dies kann ein vorübergehendes Problem sein — versuchen Sie, den Chat zu wechseln oder neu zu starten. Wenn es weiterhin fehlschlägt, sind die Daten möglicherweise verloren und Sie können diesen Chat löschen. Führen Sie bis dahin nicht die Funktion "Nicht verwendete archivierte Daten und Assets bereinigen" aus.`,
+            `Die gespeicherten Daten dieses Chats konnten nicht geladen werden (Schlüssel: ${coldDataKey}). Dies kann ein vorübergehendes Problem sein — versuchen Sie, den Chat zu wechseln oder neu zu starten. Wenn es weiterhin fehlschlägt, sind die Daten möglicherweise verloren und Sie können diesen Chat löschen.`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `Die gespeicherten Daten dieses Chats konnten nicht gefunden werden (Schlüssel: ${coldDataKey}). Wenn Sie eine Sicherung von einem anderen Gerät haben, stellen Sie diese zuerst wieder her. Andernfalls sind die Daten verloren und Sie können diesen Chat löschen.`,
         "coldStorageLegacyChatRetryNotice": "Die früheren Nachrichten dieses Chats konnten vor einem Update nicht geladen werden. Sie können versuchen, sie erneut zu laden.",
@@ -1983,7 +1983,6 @@ export const languageGerman = {
     "playground": {
         "playground": "Spielwiese",
         "notSupported": "Nicht unterstützt",
-        "embeddingSharedSettingsNote": "Die Felder Schlüssel/Passwort und Anfragemodell sind Ihre Einstellungen für das Langzeitgedächtnis. Änderungen hier wirken sich auch auf das Chat-Gedächtnis aus.",
         "inlayDeleteConfirm": "\"{name}\" löschen?",
         "inlayDeleteMultipleConfirm": "Die ausgewählten {count} Ressourcen löschen?",
         "inlayDeleteSelected": "Ausgewählte löschen",

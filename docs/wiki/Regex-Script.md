@@ -17,9 +17,6 @@ You can define scripts in three scopes. The app combines all three and runs them
 For `edittrans` scripts only, the order is preset, then module, then character.
 <!-- src/ts/translator/translator.ts:649 -->
 
-> Note: Settings also has a separate **"Global Regex"** page. Despite the name, the app does not apply that list to any message. It is only a save slot for the Import and Export buttons of that page. To run a script everywhere, put it in the Regex Script list of the Preset. Do not put it in "Global Regex".
-> <!-- src/lib/Setting/Pages/GlobalRegex.svelte:7-28 -->
-
 Within one scope, scripts run in list order from top to bottom. The exception is a reorder with `<order N>` (see below).
 
 ## Modification types

@@ -91,7 +91,7 @@ Parentheses `()` group sub-expressions, and the evaluator evaluates them first. 
 | `{{random::a::b::c}}` | none | With 2 or more arguments, it picks one of the arguments themselves at random. |
 | `{{pick}}` / `{{pick::a,b,c}}` | none | The same handling of arguments as `{{random}}`, but deterministic. The "random" value is a hash of the message count of the chat and the character and chat id. So the same message position always picks the same element. |
 | `{{randint::min::max}}` | none | A random integer, including both ends. The result is `"NaN"` if either bound is not a number. |
-| `{{roll::XdY}}` | none | The sum of the roll of `X` dice with `Y` sides (default `1d6` if you give no argument) |
+| `{{roll::XdY}}` | none | The sum of the roll of `X` dice with `Y` sides. With no argument it returns `1` |
 | `{{rollp::XdY}}` | `rollpick` | The same as `{{roll}}`, but deterministic (hash-based, like `{{pick}}`) |
 | `{{dice::XdY}}` | none | The same computation as `{{roll}}`. It is a separate, older function. |
 | `{{hash::str}}` | none | A deterministic 7-digit number that the function derives from the string |

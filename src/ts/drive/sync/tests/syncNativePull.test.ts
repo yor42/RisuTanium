@@ -1502,4 +1502,138 @@ describe('S5 (fake half): the fake answers as Rust where a later row rests on it
         await fake.sessionClose(third, true)
         expect(await sightings(await session(fake)), 'after a record write').toBe(2)
     })
+
+    // ---- what reaches the folder's and the device's state, and when
+
+    test('a bad oid that a pack brings again reads good from the next view on, not at once', async () => {
+        const { fake, token, oid: held } = await planted(leaf(1))
+        fake.damaged.add(id32ToText(held))
+        await fake.readObjects(token, [held])
+        await fake.pushBegin(token, snap('s'))
+        await fake.putObjects(token, [leaf(1)])
+        await fake.pushPrepare(token, Uint8Array.of(1), 'st')
+        expect((await fake.locate(token, [held]))[0].status).toBe('bad-only')
+        expect((await fake.readObjects(token, [held]))[0].status).toBe('damaged')
+        await fake.view(token)
+        expect((await fake.locate(token, [held]))[0].status).toBe('ok')
+        expect((await fake.readObjects(token, [held]))[0].status).toBe('ok')
+    })
+
+    /** A viewed session over a folder with one damaged root, so the view makes a record. */
+    async function overDamagedRoot(): Promise<{ fake: FakeSyncNative, token: number }> {
+        const fake = new FakeSyncNative(FOLDER)
+        fake.plantRoot(snap('d'), null, 'damaged')
+        const token = await session(fake)
+        await fake.view(token)
+        return { fake, token }
+    }
+
+    test('a record that only a view made goes with a discarding close, and stays with a plain one or after a write', async () => {
+        const discarded = await overDamagedRoot()
+        expect(discarded.fake.record).not.toBeNull()
+        await discarded.fake.sessionClose(discarded.token, true)
+        expect(discarded.fake.record).toBeNull()
+        const kept = await overDamagedRoot()
+        await kept.fake.sessionClose(kept.token)
+        const later = await session(kept.fake)
+        await kept.fake.view(later)
+        await kept.fake.sessionClose(later, true)
+        expect(kept.fake.record).not.toBeNull()
+        const written = await overDamagedRoot()
+        await written.fake.pushBegin(written.token, snap('s'), { kind: 'keep' })
+        await written.fake.sessionClose(written.token, true)
+        expect(written.fake.record?.pending?.snapId).toBe(snap('s'))
+    })
+
+    test('removing a held side that is not there writes nothing', async () => {
+        const discarded = await overDamagedRoot()
+        await discarded.fake.heldSide(discarded.token, 'memory', null)
+        await discarded.fake.sessionClose(discarded.token, true)
+        expect(discarded.fake.record).toBeNull()
+    })
+
+    test('a crash loses a record that only a view made, and keeps one that was written', async () => {
+        const lost = await overDamagedRoot()
+        lost.fake.restart()
+        expect(lost.fake.record).toBeNull()
+        const written = await overDamagedRoot()
+        await written.fake.pushBegin(written.token, snap('s'), { kind: 'keep' })
+        written.fake.restart()
+        expect(written.fake.record?.pending?.snapId).toBe(snap('s'))
+    })
+
+    test('a verify opens every envelope of the pending packs, also outside the closure', async () => {
+        const { fake, token } = await viewed()
+        await fake.pushBegin(token, snap('a'))
+        await fake.putObjects(token, [{ kind: 1, oid, plain }])
+        await fake.pushPrepare(token, Uint8Array.of(1), 'st')
+        await fake.pushPublishRoot(token, rootBody(snap('a')))
+        fake.damaged.add(id32ToText(oid))
+        expect(await rejected(() => fake.pushVerify(token, []))).toBe('verify-failed')
+        expect((await fake.locate(token, [oid]))[0].status).toBe('bad-only')
+    })
+
+    test('a read that finds damage makes a record', async () => {
+        for (const read of ['readObjects', 'leafHead', 'stageObjects'] as const) {
+            const { fake, token, oid: held } = await planted()
+            expect(fake.record).toBeNull()
+            fake.damaged.add(id32ToText(held))
+            await (read === 'stageObjects' ? fake.stageObjects(token, snap('t'), [held]) : fake[read](token, [held]))
+            expect(fake.record, read).not.toBeNull()
+        }
+    })
+
+    /**
+     * When the damaged root was first seen, as a later run reads it after `command` ran over an unsaved view in a session
+     * that closed with discard: 5 when the command wrote the record, 9 when it wrote nothing.
+     */
+    async function firstSeenAfter(
+        before: (fake: FakeSyncNative, token: number) => Promise<void>, command: (fake: FakeSyncNative, token: number) => Promise<void>,
+    ): Promise<number | null | undefined> {
+        const fake = new FakeSyncNative(FOLDER)
+        const first = await session(fake)
+        await fake.view(first)
+        await before(fake, first)
+        await fake.sessionClose(first)
+        fake.plantRoot(snap('d'), null, 'damaged')
+        fake.viewNow = 5
+        const second = await session(fake)
+        await fake.view(second)
+        await command(fake, second)
+        await fake.sessionClose(second, true)
+        fake.viewNow = 9
+        const third = await session(fake)
+        return (await fake.view(third)).roots.find(root => root.snapId === snap('d'))?.firstSeen
+    }
+    const entry = { kind: 'asset', ref: 'assets/a.png', preOid: null, targetOid: 'o' } as const
+    const commit = { baseState: 'st', lineage: [], omittedList: null }
+
+    test('the end of a repair with nothing to write writes no record', async () => {
+        expect(await firstSeenAfter(async () => {}, async (fake, token) => {
+            await fake.repairBegin(token)
+            await fake.repairEnd(token, new Uint8Array(0))
+        })).toBe(9)
+    })
+
+    test('a repeated pullAddReplacing writes no record', async () => {
+        const added = async (fake: FakeSyncNative, token: number): Promise<void> => {
+            await fake.pullBegin(token, PULL)
+            await fake.pullAddReplacing(token, entry)
+        }
+        expect(await firstSeenAfter(added, (fake, token) => fake.pullAddReplacing(token, entry))).toBe(9)
+        expect(await firstSeenAfter(added, (fake, token) => fake.pullAddReplacing(token, { ...entry, ref: 'assets/b.png' }))).toBe(5)
+    })
+
+    test('a second pullLanded writes no record', async () => {
+        const committing = async (fake: FakeSyncNative, token: number): Promise<void> => {
+            await fake.pullBegin(token, PULL)
+            await fake.pullCommitting(token, commit)
+        }
+        const landed = async (fake: FakeSyncNative, token: number): Promise<void> => {
+            await committing(fake, token)
+            await fake.pullLanded(token)
+        }
+        expect(await firstSeenAfter(landed, (fake, token) => fake.pullLanded(token))).toBe(9)
+        expect(await firstSeenAfter(committing, (fake, token) => fake.pullLanded(token))).toBe(5)
+    })
 })

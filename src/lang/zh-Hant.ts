@@ -945,7 +945,7 @@ export const languageChineseTraditional = {
             `無法復原 ${characterNames || "未知角色"} 的冷儲存資料。${unresolvedCount > 0 ? `有 ${unresolvedCount} 個項目無法連結到角色。` : ""}\n\n若繼續，${unavailableCount} 個冷儲存項目將無法使用，受影響的角色或對話資料可能永久遺失。\n\n仍要繼續不完整的復原嗎？`,
         "coldStorageChatStillLoading": "此對話尚未從冷儲存載入完成（仍在載入中，或載入失敗——請參閱對話中的提示）。在載入完成前無法傳送訊息。",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `此對話的儲存資料無法載入（金鑰：${coldDataKey}）。這可能是暫時性問題——請嘗試切換對話或重新啟動應用程式。若持續失敗，資料可能已遺失，您可以刪除此對話。在此之前，請勿執行「清理未使用的封存資料與資源」。`,
+            `此對話的儲存資料無法載入（金鑰：${coldDataKey}）。這可能是暫時性問題——請嘗試切換對話或重新啟動應用程式。若持續失敗，資料可能已遺失，您可以刪除此對話。`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `找不到此對話的儲存資料（金鑰：${coldDataKey}）。若您在其他裝置上有備份，請先復原該備份。否則資料已遺失，您可以刪除此對話。`,
         "coldStorageLegacyChatRetryNotice": "此對話較早的訊息在更新前載入失敗。您可以嘗試重新載入它們。",
@@ -2001,7 +2001,6 @@ export const languageChineseTraditional = {
     "playground": {
         "playground": "Playground",
         "notSupported": "不支援",
-        "embeddingSharedSettingsNote": "「金鑰／密碼」和「請求模型」欄位是您的長期記憶設定。在此處修改也會同時變更聊天的長期記憶設定。",
         "inlayDeleteConfirm": "刪除 {name}？",
         "inlayDeleteMultipleConfirm": "刪除已選取的 {count} 個資源？",
         "inlayDeleteSelected": "刪除已選項目",

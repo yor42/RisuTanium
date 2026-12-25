@@ -4,7 +4,7 @@ The maintainer primarily uses the local Desktop Code tab (MC-242). The approved 
 
 ## Install manually
 
-Run from `C:\Projects\RisuAI` in PowerShell with Node/npm and rustup available. The observed CLI is 2.1.286 and Node is 24.19.0; recheck versions when using this procedure. The application currently uses TypeScript 5.9.3. The global TypeScript pin below matches that observation and does not change application dependencies.
+Run from the repository root in PowerShell with Node/npm and rustup available. The observed CLI is 2.1.286 and Node is 24.19.0; recheck versions when using this procedure. The application currently uses TypeScript 5.9.3. The global TypeScript pin below matches that observation and does not change application dependencies.
 
 | Plugin | Server and coverage |
 |---|---|

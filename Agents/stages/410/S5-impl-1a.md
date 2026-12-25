@@ -19,11 +19,11 @@ No source edit was made after that compile. A non-test build (`cargo build`/clip
 (no TypeScript changed). No mutants run.
 
 ## Still to run
-In `src-tauri`, holding the slot, with `CARGO_TARGET_DIR=C:/Users/yoonc/AppData/Local/Temp/risu-b715/cargo-target-sync5`:
+In `src-tauri`, holding the slot, with `CARGO_TARGET_DIR=%TEMP%/risu-b715/cargo-target-sync5`:
 1. `SYNC_VECTORS_WRITE=1 cargo test --lib --locked --jobs 4 sync_folder::tests_vectors::s2_vec_rust_producer`
 2. Convert `src/ts/drive/sync/tests/syncVectors.json` back to CRLF (the writer emits LF).
 3. `cargo test --lib --locked --jobs 4 sync_folder`. Known failure on this PC: `s4a_vec_the_consumer_takes_a_section_in_the_documented_shape`.
-4. Old sections byte-identical: compare with `C:\Users\yoonc\AppData\Local\Temp\risu-b715\sync5\impl1a\syncVectors.before.json`
+4. Old sections byte-identical: compare with `%TEMP%\risu-b715\sync5\impl1a\syncVectors.before.json`
    (`git diff --stat` must show additions only; or drop `rust.s5` from the new file and compare).
 
 `impl1a\heavy2.sh <log> test --lib --locked --jobs 4 sync_folder` does the slot claim, steps 1 and 3 (it gives up after 900 s).

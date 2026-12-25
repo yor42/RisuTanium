@@ -2,8 +2,9 @@
 
 A chat eventually grows past the **Max Context** size of the model. Without a memory system, RisuAI drops the oldest messages from the prompt until the prompt fits. A long-term memory system replaces that step. It decides which old content survives. The content is usually summaries, retrieved passages, or both.
 
-RisuAI has five memory systems:
+RisuAI has six memory systems:
 
+- **ChroMemory** (RisuTanium only): Searches the older messages that no longer fit the context and adds the most relevant ones to the prompt. It does no summarization.
 - [[Hanurai Memory]]: Vector search over raw old messages. It does no summarization.
 - [[SupaMemory]]: One rolling summary that the app summarizes again as it grows.
 - **HypaMemory (v1)**: SupaMemory plus vector search over the stored chunk summaries. It is a checkbox inside SupaMemory. The [[SupaMemory]] page documents it.
@@ -15,7 +16,7 @@ RisuAI has five memory systems:
 You must turn on two switches:
 
 1. **Settings → Other Bots → Long Term Memory → Type**: Pick a system. The dropdown turns the other systems off, so only one system is active when you set it here.
-2. **The memory toggle of the character.** It appears in the chat toggles after you select a system. Its label depends on the system: **Toggle SupaMemory**, **Toggle HypaMemory** (HypaMemory v1, V2, and V3), or **HanuraiMemory**. The toggle belongs to the character or group. So every chat with that character uses it.
+2. **The memory toggle of the character.** It appears in the chat toggles after you select a system. Its label depends on the system: **ChroMemory**, **Toggle SupaMemory**, **Toggle HypaMemory** (HypaMemory v1, V2, and V3), or **HanuraiMemory**. The toggle belongs to the character or group. So every chat with that character uses it.
    <!-- src/lib/SideBars/Toggles.svelte:192-194,207-209; src/lang/en.ts:1321,1486,1607 -->
    **Fork difference:** With V2 on, upstream labels the toggle **Toggle SupaMemory**. Here it is **Toggle HypaMemory**. The toggle also appears when the memory model is none and V2 is on. Upstream gives the label of V3 priority over Hanurai. Here HanuraiMemory comes first.
 
@@ -25,26 +26,30 @@ With HypaMemory V3, **Always Toggle On** turns the toggle of the character on au
 
 The Type dropdown enables only one system. Data that you did not set through the dropdown can still have several flags set at once. In that case, the prompt builder checks the flags in this order and runs **only the first match**:
 
-1. [[Hanurai Memory]]
-2. [[HypaMemory V2]]
-3. [[HypaMemory V3]]
-4. [[SupaMemory]], or HypaMemory v1 if **Enable HypaMemory** is checked
+1. ChroMemory. While it is selected, the app ignores the flags of every other system.
+2. [[Hanurai Memory]]
+3. [[HypaMemory V2]]
+4. [[HypaMemory V3]]
+5. [[SupaMemory]], or HypaMemory v1 if **Enable HypaMemory** is checked
 
 The Type dropdown shows the same order. So for such data, it displays the system that actually runs.
 <!-- src/lib/Setting/Pages/OtherBotSettings.svelte:1015-1019; src/ts/process/index.svelte.ts:1529-1605 -->
-**Fork difference:** The displayed value follows this order. The option list itself is unchanged.
+**Fork difference:** The displayed value follows this order, and the list has the added **ChroMemory** entry.
 
 ## Comparison
 
-| | Hanurai | SupaMemory | HypaMemory v1 | HypaMemory V2 | HypaMemory V3 |
-|---|---|---|---|---|---|
-| **Mechanism** | Retrieves old raw messages by similarity to the last 3 messages. It skips messages that are already in the prompt. | Summarizes the oldest messages into one running summary. It summarizes that summary again when it gets long. | SupaMemory, plus retrieval of up to 3 stored chunk summaries | Summarizes old messages in chunks of a set token size. The prompt gets the earliest summaries plus paragraphs that the app retrieves by similarity. | Summarizes old messages in batches of a set message count. The prompt gets important summaries, then recent, then similar, then random summaries within a budget. |
-| **Runs on** | Every request | Only when the prompt is over Max Context | Only when the prompt is over Max Context | Every request (it summarizes only when over) | Every request (it summarizes only when over) |
-| **Persisted in the chat** | Nothing | Plain text | The same storage as SupaMemory, but as `hypa:` + JSON | JSON | JSON. The settings live in global presets. |
-| **Model calls** | None | 1 for each summarized chunk, plus the re-summarization of the running summary | The same as SupaMemory | 1 for each summarized chunk | 1 for each summarized batch. **Enable Similarity Correction** adds 1 for each request. |
-| **Embeddings** | The app embeds every older message one time (cached). It adds 3 query embeddings for each request. | None | The stored chunk summaries (cached), plus 1 query, only when over Max Context | All summary paragraphs (cached), plus 3 queries for each request | The chunks of the unselected summaries (cached), plus one query for each recent message (for each paragraph in the experimental mode). The app skips this when **Similar Memory Ratio** is 0. |
-| **Memory budget** | The app reserves **Chunk Size**. It is also the limit for the retrieved block. | No fixed limit. A chunk has at most min(Max Context ÷ 3, **Max SupaMemory Chunk Size**) tokens. | The same as SupaMemory | **Allocated Tokens** (at most half of it for the summaries part) | **Memory Tokens Ratio** × Max Context |
-| **Editable** | No | Text box in the character settings | Text box in the character settings (raw JSON) | Hypa V2 Modal | Hypa V3 Modal (edit, reroll, importance, tags, categories, merge) |
+| | Hanurai | SupaMemory | HypaMemory v1 | HypaMemory V2 | HypaMemory V3 | ChroMemory |
+|---|---|---|---|---|---|---|
+| **Mechanism** | Retrieves old raw messages by similarity to the last 3 messages. It skips messages that are already in the prompt. | Summarizes the oldest messages into one running summary. It summarizes that summary again when it gets long. | SupaMemory, plus retrieval of up to 3 stored chunk summaries | Summarizes old messages in chunks of a set token size. The prompt gets the earliest summaries plus paragraphs that the app retrieves by similarity. | Summarizes old messages in batches of a set message count. The prompt gets important summaries, then recent, then similar, then random summaries within a budget. | Searches older messages that no longer fit the context and adds the most relevant ones to the prompt |
+| **Runs on** | Every request | Only when the prompt is over Max Context | Only when the prompt is over Max Context | Every request (it summarizes only when over) | Every request (it summarizes only when over) | Every request (it adds nothing when everything fits) |
+| **Persisted in the chat** | Nothing | Plain text | The same storage as SupaMemory, but as `hypa:` + JSON | JSON | JSON. The settings live in global presets. | Nothing |
+| **Model calls** | None | 1 for each summarized chunk, plus the re-summarization of the running summary | The same as SupaMemory | 1 for each summarized chunk | 1 for each summarized batch. **Enable Similarity Correction** adds 1 for each request. | None |
+| **Embeddings** | The app embeds every older message one time (cached). It adds 3 query embeddings for each request. | None | The stored chunk summaries (cached), plus 1 query, only when over Max Context | All summary paragraphs (cached), plus 3 queries for each request | The chunks of the unselected summaries (cached), plus one query for each recent message (for each paragraph in the experimental mode). The app skips this when **Similar Memory Ratio** is 0. | None, unless **Search by meaning too** is on; then it uses the **Embedding** model |
+| **Memory budget** | The app reserves **Chunk Size**. It is also the limit for the retrieved block. | No fixed limit. A chunk has at most min(Max Context ÷ 3, **Max SupaMemory Chunk Size**) tokens. | The same as SupaMemory | **Allocated Tokens** (at most half of it for the summaries part) | **Memory Tokens Ratio** × Max Context | **Memory budget (tokens)**. Blank means 15% of Max Context, at most 2,400 |
+| **Editable** | No | Text box in the character settings | Text box in the character settings (raw JSON) | Hypa V2 Modal | Hypa V3 Modal (edit, reroll, importance, tags, categories, merge) | No. The ChroMemory Modal shows the last send and the index |
+
+Open the **ChroMemory Modal** from the character settings. Its index tab has **Shadow mode** (search without adding anything to the prompt), **Search by meaning too**, and **Rebuild index**. A `.bin` backup leaves out the ChroMemory choice, its settings, and its saved search data, and warns first. `.rtb` backups include them.
+<!-- src/ts/process/memory/memoryEngine.ts; src/ts/process/memory/memoryLabels.ts; src/lib/Others/ChroMemoryModal/index-tab.svelte -->
 
 "Cached" means that the app stores the vector in the local embedding cache of the browser (see below). While the saved vector is still in the cache, embedding the same text again with the same model costs nothing. At startup, the app removes the least recently used vectors above 512 MB, and embeds them again when needed.
 
@@ -62,7 +67,7 @@ In this table, the app counts "prompt tokens" the same way for every system. Whe
 
 ## Embedding models
 
-Hanurai, HypaMemory v1, V2, and V3 all use the **Embedding** setting at the bottom of the Long Term Memory section. Other features use the same setting too. See its help text.
+Hanurai, HypaMemory v1, V2, and V3 all use the **Embedding** setting at the bottom of the Long Term Memory section. ChroMemory uses it only with **Search by meaning too**. Other features use the same setting too. See its help text.
 
 - **Local, in the browser**: MiniLM L6 v2, Nomic Embed Text v1.5, BGE Small English, BGE Medium 3, Multilingual MiniLM L12 v2, BGE Medium 3 Korean. Each has a CPU variant. The app lists a GPU variant only when the browser supports WebGPU. The app downloads the model on first use. BGE Medium 3 is heavy. Weaker GPUs can fail with a "Device is lost" error.
 - **OpenAI**: text-embedding-3-small, text-embedding-3-large, Ada. These use the **OpenAI API Key** field under the dropdown. It is the same stored key as the **SupaMemory OpenAI Key**.

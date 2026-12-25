@@ -32,7 +32,7 @@ Rules:
 - `{{getglobalvar::name}}` reads a variable shared by all chats. An unset variable reads as the text `null`, not empty.
 - `{{tempvar::name}}` and `{{settempvar::name::value}}` hold a value for one parsing run only.
 - `{{random::a::b::c}}` picks one of its arguments. `{{calc::expression}}` evaluates arithmetic; inside it `$name` is a chat variable and `@name` a global one, read as numbers.
-- `{{date::FMT::N}}` and `time` take N in unix seconds (as `{{unixtime}}` gives); 0 or text means now.
+- `{{date::FMT::N}}` and `time` take N in unix milliseconds (`{{unixtime}}` gives seconds); 0 or text means now. The legacy parser takes seconds.
 
 All variables are text. `{{addvar}}` on a non-numeric value gives `NaN`.
 
@@ -44,7 +44,7 @@ All variables are text. `{{addvar}}` on a non-numeric value gives `NaN`.
 
 A block wraps text and opens with `{{#name ...}}`. Close it with the matching `{{/name}}` or with `{{/}}`. Blocks nest.
 
-`{{#when}}` keeps its text when the condition is true (`1` or `true`) and drops it otherwise. `{{:else}}` is the false branch; in a multi-line block it must stand alone on its own line.
+`{{#when}}` keeps its text when the condition is true (`1` or `true`) and drops it otherwise. `{{:else}}` is the false branch; with the legacy parser, put it on its own line in a multi-line block.
 
 ```
 {{#when::var::angry}}
@@ -58,7 +58,7 @@ Operators need `::` throughout: `not::A`, `A::and::B`, `A::or::B`, `A::is::B`, `
 
 Whitespace: the default `{{#when}}` drops blank lines at the start and end of its body and keeps each line's indentation. `{{#when::keep::...}}` keeps everything. `{{#if}}` (the older form: no operators, no `{{:else}}`) and `{{#when::legacy::...}}` also trim the start of every line.
 
-`{{#when}}` evaluates its whole body whatever the condition, then drops the untaken part, so tags in the untaken branch still run: a `setvar` there writes wherever writes run (see above). A false `{{#if}}`, `{{#if_pure}}` or `{{#when::legacy::...}}` skips its inner tags.
+Only the taken branch runs, so a `setvar` in the untaken one writes nothing. With the legacy parser, `{{#when}}` (not `{{#when::legacy::...}}`) evaluates its whole body and then drops the untaken part, so a `setvar` there writes wherever writes run.
 
 `{{#each}}` repeats its body for each item of a JSON array, and `{{slot::name}}` is the current item: `{{#each [1, 2, 3] as n}}{{slot::n}} {{/each}}`.
 
@@ -70,11 +70,11 @@ Use `{{decbo}}` for `{`, `{{decbc}}` for `}`, `{{bo}}` for two opening braces, `
 
 ## Call limit
 
-One counter per parse counts calls and is never lowered, it is not a depth. In one text, 19 calls run; the 20th and later give `ERROR: Call stack limit reached`. A history macro that reuses one parse reaches the limit sooner.
+A template that runs away shows an `ERROR:` message in the output. With the legacy parser, one counter per parse counts calls and is never lowered, it is not a depth: in one text, 19 calls run and the 20th and later give `ERROR: Call stack limit reached`. A history macro that reuses one parse reaches that limit sooner.
 
 ## Mistakes that silently do nothing
 
 - A `setvar` outside message text (see When variable writes run).
-- `{{// note}}` is a comment: it prints nothing. `{{:}}` and a plain `func` tag do nothing; use `{{dec}}` and `{{#func}}`.
+- `{{// note}}` stays in the text, in chat and in the prompt; only the legacy parser removes it. `{{:}}` and a plain `func` tag do nothing; use `{{dec}}` and `{{#func}}`.
 - `{{cbr::3}}` prints `cbr::3` three times; `{{cbr}}` is a backslash and n, `{{br}}` the line break.
-- The untaken `#when` branch still runs.
+- With the legacy parser, the untaken `#when` branch still runs.
