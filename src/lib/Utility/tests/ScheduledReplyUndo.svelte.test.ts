@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
     boundWs: '',
     boundCanon: '',
     turns: [] as unknown[],
+    otherTurns: [] as unknown[],
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
@@ -35,18 +36,24 @@ vi.mock('src/ts/util', () => ({ selectMultipleFileObjects: vi.fn(), selectSingle
 vi.mock('src/ts/process/request/request', () => ({ requestChatDataMain: vi.fn() }))
 vi.mock('src/ts/process/utility/conversations/conversationStore', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/process/utility/conversations/conversationStore')>()),
-    getSavedConversation: (id: string) => id === 'c1' ? { id, record: {}, turns: h.turns } : undefined,
+    getSavedConversation: (id: string) => id === 'c1' ? { id, record: {}, turns: h.turns } : id === 'c2' ? { id, record: {}, turns: h.otherTurns } : undefined,
 }))
 vi.mock('src/ts/process/mcp/folder/folderConsent', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/process/mcp/folder/folderConsent')>()),
     getFolderConsent: async (ws: string) => ws === h.boundWs ? h.boundCanon : null,
 }))
 
+vi.mock('src/ts/process/mcp/folder/folderUndo', async (importOriginal) => {
+    const real = await importOriginal<typeof import('src/ts/process/mcp/folder/folderUndo')>()
+    return { ...real, cancelFolderUndo: vi.fn(real.cancelFolderUndo) }
+})
+
 import { language } from 'src/lang'
 import { newToolLoop } from 'src/ts/process/request/toolLoop'
 import { appendAuditAwaited, bindAuditRunId, resetToolAuditForTests } from 'src/ts/process/mcp/toolAudit'
-import { journaledWrite } from 'src/ts/process/mcp/folder/folderUndo'
-import { createRig, sha, type Rig } from 'src/ts/process/mcp/folder/tests/folderUndoRig'
+import { cancelFolderUndo, journaledWrite } from 'src/ts/process/mcp/folder/folderUndo'
+import { utilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
+import { createRig, readIndexOf, sha, type Rig } from 'src/ts/process/mcp/folder/tests/folderUndoRig'
 import { FOLDER_UNDO_BLOB_PREFIX } from 'src/ts/process/mcp/folder/folderUndoPlan'
 import type { Turn } from 'src/ts/process/utility/conversations/conversationModel'
 import { schedRecordKey } from 'src/ts/process/utility/schedules/scheduleRecordKey'
@@ -66,11 +73,11 @@ const enc = (value: string) => new Uint8Array(new TextEncoder().encode(value))
 const mounted: Array<{ instance: object, target: HTMLElement }> = []
 let rig: Rig
 
-function importedTurns(attempt = 1): Turn[] {
-    const key = schedRecordKey('r1', SLOT, SLOT_AT, attempt)
+function importedTurns(attempt = 1, slotAt = SLOT_AT): Turn[] {
+    const key = schedRecordKey('r1', SLOT, slotAt, attempt)
     return [
-        { id: `${key}/u`, role: 'user', content: 'water the plants', at: SLOT_AT, sched: { id: 'r1', slot: SLOT } },
-        { id: `${key}/a`, role: 'assistant', content: 'done', at: SLOT_AT + 5_000, state: 'done' },
+        { id: `${key}/u`, role: 'user', content: 'water the plants', at: slotAt, sched: { id: 'r1', slot: SLOT } },
+        { id: `${key}/a`, role: 'assistant', content: 'done', at: slotAt + 5_000, state: 'done' },
     ]
 }
 
@@ -89,6 +96,10 @@ beforeEach(() => {
     h.boundWs = WS
     h.boundCanon = rig.canon
     h.turns = importedTurns()
+    h.otherTurns = importedTurns(1, SLOT_AT + 60_000)
+    utilityConversation.runId = null
+    utilityConversation.assistantId = null
+    vi.mocked(cancelFolderUndo).mockClear()
 })
 
 afterEach(async () => {
@@ -96,6 +107,8 @@ afterEach(async () => {
         await unmount(instance as never).catch(() => { })
         target.remove()
     }
+    utilityConversation.runId = null
+    utilityConversation.assistantId = null
     resetToolAuditForTests()
     rig.dispose()
     resetPageStorageModeForTests()
@@ -251,5 +264,61 @@ describe('T3b-38 the imported scheduled reply control', () => {
         h.node = false
         const root = open()
         await stays(root, () => expect(byId(root, 'scheduled-reply-undo')).toBeNull())
+    })
+})
+
+describe('older changes gone, and the row of another run (#2888)', () => {
+    const OLDER_GONE = 'Older changes of this reply are no longer kept, so they can\'t be undone. Some files may not return to how they were before the reply.'
+    const fileText = (rel: string) => rig.fake.dump().files[rel]?.text
+
+    test('(NR) U4 the open notice costs later changes nothing, is off while a reply runs, and then restores the rest', async () => {
+        for (let index = 0; index < 51; index++) {
+            await edit(`f${index}.md`)
+        }
+        const root = open()
+        await settled(root, () => expect(byId(root, 'scheduled-reply-undo-button')).not.toBeNull())
+        byId(root, 'scheduled-reply-undo-button')!.click()
+        await settled(root, () => expect(byId(root, 'folder-undo-rest')).not.toBeNull())
+        expect(byId(root, 'folder-undo-older-gone')?.textContent).toBe(OLDER_GONE)
+        expect(fileText('f50.md')).toBe('v1')
+
+        utilityConversation.runId = 'run-x'
+        utilityConversation.assistantId = ASSISTANT
+        flushSync()
+        expect((byId(root, 'folder-undo-rest') as HTMLButtonElement).disabled).toBe(true)
+        expect((byId(root, 'folder-undo-cancel') as HTMLButtonElement).disabled).toBe(false)
+        for (let index = 0; index < 5; index++) {
+            await edit(`n${index}.md`, OTHER_RUN)
+        }
+        expect(readIndexOf(rig.store).entries.filter((entry) => entry.run === OTHER_RUN && entry.state === 'done')).toHaveLength(5)
+
+        utilityConversation.runId = null
+        utilityConversation.assistantId = null
+        flushSync()
+        byId(root, 'folder-undo-rest')!.click()
+        await settled(root, () => expect(byId(root, 'folder-undo-status')?.textContent).toContain('Restored 45 of 45 files.'))
+        expect(byId(root, 'folder-undo-status')?.textContent).toContain(OLDER_GONE)
+    })
+
+    test('(RR) G9 another reply\'s props drop the panel of the old run and release its ticket', async () => {
+        await edit('a.md')
+        await edit('b.md', OTHER_RUN)
+        rig.fake.file('a.md', enc('edited'))
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const props = $state({ conversationId: 'c1', turnId: (h.turns[1] as Turn).id, assistantId: ASSISTANT as string | null })
+        const instance = mount(ScheduledReplyUndo, { target, props })
+        mounted.push({ instance, target })
+        flushSync()
+        await settled(target, () => expect(byId(target, 'scheduled-reply-undo-button')).not.toBeNull())
+        byId(target, 'scheduled-reply-undo-button')!.click()
+        await settled(target, () => expect(byId(target, 'folder-undo-panel')).not.toBeNull())
+
+        props.conversationId = 'c2'
+        props.turnId = (h.otherTurns[1] as Turn).id
+        flushSync()
+
+        expect(byId(target, 'folder-undo-panel')).toBeNull()
+        expect(vi.mocked(cancelFolderUndo)).toHaveBeenCalledTimes(1)
     })
 })

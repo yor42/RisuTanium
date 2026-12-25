@@ -170,7 +170,7 @@ describe('ToolApprovalLog', () => {
         ]
         const root = await open()
         const lines = all(root, 'tool-audit-decision').map((node) => node.textContent ?? '')
-        expect(language.utility.toolAudit.why.folderMissing).toBe('folder not found')
+        expect(language.utility.toolAudit.why.folderMissing).toBe('folder unavailable')
         expect(lines[0]).toContain(language.utility.toolAudit.why.folderMissing)
         expect(lines[1]).toContain(language.utility.toolAudit.why.floor)
         expect(lines[1]).not.toContain(language.utility.toolAudit.why.folderMissing)

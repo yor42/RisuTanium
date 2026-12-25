@@ -732,8 +732,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         if(root === 'grant-ended') {
             return refusal(folderChangedContent(name), 'folder-changed', cap)
         }
-        if(root === 'folder-missing') {
-            return refusal(folderMissingToolContent(name), 'folder-missing', cap)
+        if(root === 'folder-missing' || root === 'folder-unopened') {
+            return refusal(folderMissingToolContent(name, root), 'folder-missing', cap)
         }
         if(root === 'sync-folder') {
             return refusal(folderPlainContent(FOLDER_SYNC_FOLDER_TEXT), 'floor', cap)

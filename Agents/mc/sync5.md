@@ -1,6 +1,6 @@
 # #410 S5 rulings (ticket session sync5, 2026-12-24)
 
-Source: maintainer answers through AskUserQuestion in the sync5 session, 2026-12-24, to the open questions of the independent ambiguity list (MC-778) and the sizing packet, before the plan was written. Ticket #2585 (#410 stage S5, sync folder cases and choices). MC block 16030..16039 (all used). Quoted text is the option the maintainer picked.
+Source: maintainer answers through AskUserQuestion in the sync5 session, 2026-12-24, to the open questions of the independent ambiguity list (MC-778) and the sizing packet, before the plan was written. Ticket #2585 (#410 stage S5, sync folder cases and choices). MC blocks 16030..16039 (all used) and, for PR 2, 16270..16279. Quoted text is the option the maintainer picked.
 
 ### MC-16030 — #2585: Keep mine publishes the other PC's full copy of a store that was only half written, 2026-12-24
 
@@ -85,3 +85,11 @@ Source: the second set of questions, asked after `Agents/stages/410/PLAN-S5.md` 
 2. "Finish that sync" when clean-up removed it from the folder and this PC does not hold its chats. Ruling: "Use the newest sync instead": "Offers 'Use <device>'s' for each newest sync now in the folder, next to keep this PC's data and Cancel (default)." Completes MC-16031. Rejected: only Keep mine or Cancel.
 3. "Use <device>'s" on a half-applied sync that is still in the folder. Ruling: "Named items only, always": "Same result whether or not the sync is still in the folder: only the named items are overwritten, your later chat edits stay and go up with the next Sync." Extends MC-16037 and amends DESIGN 5.3 step 9 ("Use <device>'s re-runs the pull"). Rejected: running the whole sync again.
 4. A sync that would replace more items than the recovery record can hold (very roughly 38,000). Ruling: "Stop early, offer Keep mine": "Stops before writing anything, gives the number of files, and offers 'Keep this PC's data and publish it' or Cancel." Rejected: a follow-up issue; raising the limit now.
+
+### MC-16270 — #2585: the restore of a manifest with shared unit keys is fixed in PR 2, 2026-12-25
+
+Kind: product ruling
+
+- Question: an in-app restore point made by a sync pull cannot be restored; `checkTree` in the save storage reads a unit key twice when the manifest names it twice (`Agents/stages/410/S5-inv-restore.md`). Nothing is written, and no public release is affected. Where does the fix go.
+- Ruling: "Include in this PR": "Goes into PR 2 of #2585 as its own small commit with a test that fails today, reviewed together with 2b."
+- Rejected: an own ticket before S7; an issue without a deadline.

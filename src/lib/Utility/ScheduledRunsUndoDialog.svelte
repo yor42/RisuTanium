@@ -26,6 +26,7 @@
                     <ScheduledRunUndoRow
                         assistantId={held.assistantId}
                         run={held.run}
+                        subject="run"
                         undoLabel={language.utility.workspaces.folderUndo}
                         goneText={text.runUndoGoneSub('')}
                         oncontrol={(control) => { if (control !== 'undo') settleHeldRun(held.run) }}

@@ -9,14 +9,7 @@ Two general notes apply to every numeric field on this page:
 - On a slider, the app enforces the minimum and maximum. You cannot drag the value past either end, and you cannot move it past an end with the keyboard.
 <!-- src/lib/UI/GUI/NumberInput.svelte:17-24; src/lib/UI/GUI/SliderInput.svelte:111-118,120-144 -->
 
-**Hide API Keys** (in **Settings → Display & Audio → Others**) masks the text of a key field. On this page, only four key fields respect it:
-- The **GoogleAI API Key** of Imagen.
-- The **API Key** of the OpenAI-Compatible image provider.
-- The **API Key** of WaveSpeedAI.
-- The **Voyage API Key** in the Embedding section.
-
-Every other key or token field on this page is always shown in plain text, whatever that setting says. These are the fields for NovelAI, the OpenAI key of Dall-E and TTS, Stability, Fal.ai, ComfyUI, the TTS provider keys, the OpenAI key of SupaMemory and embeddings, and the key or password of the custom embedding.
-<!-- src/ts/setting/displaySettingsData.svelte.ts:297; src/lib/Setting/Pages/OtherBotSettings.svelte:754,794,819,1321 -->
+A saved key is never shown in its field. The page shows a short masked chip (at most the last four characters) with a **Replace key** button and a **Remove key** button. **Remove key** asks first. When no key is saved, the field is open for typing.
 
 Most key fields on this page also accept a ${NAME} reference to an environment variable instead of a key. See [[API Keys from Environment Variables]].
 
@@ -41,13 +34,22 @@ A single dropdown chooses which memory system is active:
 | Option | Label |
 |---|---|
 | `none` | None |
+| `chroMemory` | ChroMemory |
 | `supaMemory` | SupaMemory |
 | `hypaV2` | HypaMemory V2 |
 | `hanuraiMemory` | HanuraiMemory |
 | `hypaV3` | HypaMemory V3 |
 
-When you pick one, the app turns the other three off. Note: The option list has a different order than the priority that the app uses at runtime. This matters when stored data sets the flags of more than one system, for example an older save or a manual edit. See [[Long Term Memory]] for the runtime order. The value that the dropdown displays follows the runtime order: HanuraiMemory, then HypaMemory V2, then HypaMemory V3, then SupaMemory, then None. So for such data, it shows the system that actually runs. **Fork difference:** The displayed value follows the runtime order. The option list is unchanged.
+When you pick one, the app turns the others off. Note: The option list has a different order than the priority that the app uses at runtime. This matters when stored data sets the flags of more than one system, for example an older save or a manual edit. See [[Long Term Memory]] for the runtime order. The value that the dropdown displays follows the runtime order: ChroMemory, then HanuraiMemory, then HypaMemory V2, then HypaMemory V3, then SupaMemory, then None. So for such data, it shows the system that actually runs. **Fork difference:** The displayed value follows the runtime order, and the list has the added **ChroMemory** entry.
 <!-- src/lib/Setting/Pages/OtherBotSettings.svelte:1011-1060 (displayed value :1015-1019) -->
+
+### ChroMemory fields (shown when Type is ChroMemory)
+
+| Label | Field | Default | Range | What it does |
+|---|---|---|---|---|
+| Memory budget (tokens) | `ltmSettings.budgetTokens` | blank (automatic: 15% of Max Context, at most 2,400) | min 1 | The most tokens that recalled messages take. |
+| Recalled lorebook limit (tokens) | `ltmSettings.loreRecallCap` | blank (5000) | min 1 | The most tokens of recalled lorebook entries that one send adds. Lorebook recall runs only for a character with **LoreBook+** on, with experimental features on. |
+<!-- src/lib/Setting/Pages/OtherBotSettings.svelte; src/ts/process/memory/chroMemory/settings.ts -->
 
 ### HanuraiMemory fields (shown when Type is HanuraiMemory)
 
@@ -136,7 +138,7 @@ The page always shows this section at the bottom of this tab, even with Type set
 | Embedding | `hypaModel` | `MiniLM` | Local CPU models (MiniLM, Nomic, BGE Small English, BGE Medium 3, Multilingual MiniLM, Multilingual E5 Small, BGE Medium 3 Korean). The GPU variants of these except E5 Small (shown only if your browser reports GPU support). OpenAI (text-embedding-3-small/large, Ada). Voyage Context 3 and 4. Or Custom. | Selects the shared embedding backend. |
 | OpenAI API Key | `supaMemoryKey` | empty | free text | The page shows it for the three OpenAI embedding options. It uses the same stored field as the SupaMemory OpenAI Key above. If you set one, you change the other. |
 | URL / Key-Password / Request Model | `hypaCustomSettings.url/key/model` | empty | free text | The page shows these for Custom: an embedding endpoint that is compatible with OpenAI. |
-| Voyage API Key | `voyageApiKey` | empty | free text | The page shows it for Voyage Context 3 and 4. **Hide API Keys** masks it. |
+| Voyage API Key | `voyageApiKey` | empty | free text | The page shows it for Voyage Context 3 and 4. |
 <!-- src/lib/Setting/Pages/OtherBotSettings.svelte:1293-1335 -->
 
 ---
@@ -285,7 +287,7 @@ The legacy panel also shows static notes. One says that the app uses the first i
 
 | Label | Field | Default | Options | Notes |
 |---|---|---|---|---|
-| GoogleAI API Key | `google.accessToken` | none | free text | **Hide API Keys** masks it. |
+| GoogleAI API Key | `google.accessToken` | none | free text | |
 | Model | `ImagenModel` | `imagen-4.0-generate-001` | Imagen 4, Imagen 4 Ultra, Imagen 4 Fast, Imagen 3.0 | |
 | Image size | `ImagenImageSize` | `1K` | 1K, 2K | The page shows it only for the two 4.0 models that are not Fast. Imagen 4 Fast has no size control. |
 | Aspect ratio | `ImagenAspectRatio` | `1:1` | 1:1, 3:4, 4:3, 9:16, 16:9 | |
@@ -297,7 +299,7 @@ The legacy panel also shows static notes. One says that the app uses the first i
 | Label | Field | Default | Options | Notes |
 |---|---|---|---|---|
 | API URL | `openaiCompatImage.url` | empty | free text | |
-| API Key | `openaiCompatImage.key` | empty | free text | **Hide API Keys** masks it. |
+| API Key | `openaiCompatImage.key` | empty | free text | |
 | Model | `openaiCompatImage.model` | empty | free text | |
 | Image Size | `openaiCompatImage.size` | `1024x1024` | 1024x1024, 1536x1024, 1024x1536, 512x512, 256x256 | |
 | Quality | `openaiCompatImage.quality` | `auto` | auto, low, medium, high | |
@@ -307,7 +309,7 @@ The legacy panel also shows static notes. One says that the app uses the first i
 
 | Label | Field | Default | Notes |
 |---|---|---|---|
-| API Key | `wavespeedImage.key` | empty | **Hide API Keys** masks it. The app uses it both for the model list and for image generation. |
+| API Key | `wavespeedImage.key` | empty | The app uses it both for the model list and for image generation. |
 | Refresh Models (button) | none (not saved) | none | Fetches the current model catalog of WaveSpeedAI, keeps only text-to-image and image-to-image models, and fills the Model dropdown. |
 | Search models | none (not saved) | none | Filters the Model dropdown by a match of your search terms against the name and ID of each model. |
 | Model | `wavespeedImage.model` | empty | The options come from the fetched catalog. If the app has not fetched one yet, the page shows only the model ID that is already saved. If you switch to a model without support for image input, the app clears the reference-image fields below. If you switch to a model without support for LoRA, the app clears the LoRA fields. |

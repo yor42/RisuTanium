@@ -4,6 +4,7 @@ import { processScript } from "./scripts";
 import { raceAbort } from "./abortRace";
 import { createSendSubject, originStatus, writeAt, type WorkHandle } from "./chatOrigin";
 import { markCharacterForSave } from "../storage/characterSaveMarks";
+import { PluginsReloadedError, sendBlockedByReload, stampSendStart } from "../plugins/pluginReload";
 
 /**
  * Runs a character's input trigger, then its `editinput` script, and
@@ -33,13 +34,19 @@ import { markCharacterForSave } from "../storage/characterSaveMarks";
  *
  * The input trigger and the `editinput` pass are raced on `signal`: a hook that never settles does not hold the composer after a cancel, and the pass is told when it was abandoned.
  *
+ * A plugin reload since the send of `signal` started throws a
+ * `PluginsReloadedError` in place of the append.
+ *
  * Returns false, appending nothing, when `signal` is already aborted by the
  * time the append would run, or when that chat is gone by then. An
  * ambiguous origin still appends, to `startChat`, read at the moment of the
  * append.
  */
 export async function sendCharacterMessage(workHandle: WorkHandle, char: character, startChat: Chat, messageInput: string, signal: AbortSignal, onAppended: () => void): Promise<boolean> {
-    const triggerRaced = await raceAbort(signal, () => runTrigger(char, 'input', { chat: startChat, origin: workHandle.origin, signal, ownsWindow: true }), { label: 'The input trigger' })
+    // The trigger's own copy of the origin, stamped with the send's start: its model calls have no signal.
+    const triggerOrigin = { ...workHandle.origin }
+    stampSendStart(triggerOrigin, signal)
+    const triggerRaced = await raceAbort(signal, () => runTrigger(char, 'input', { chat: startChat, origin: triggerOrigin, signal, ownsWindow: true }), { label: 'The input trigger' })
     if (!triggerRaced.settled) {
         return false
     }
@@ -58,6 +65,10 @@ export async function sendCharacterMessage(workHandle: WorkHandle, char: charact
     const status = originStatus(workHandle.origin)
     if (status === 'gone') {
         return false
+    }
+    // The trigger and script passes can wait through a reload that no hook guard sees.
+    if (sendBlockedByReload(signal)) {
+        throw new PluginsReloadedError()
     }
 
     const message: Message = {

@@ -104,15 +104,16 @@ describe('r1: no pull pending', () => {
 })
 
 describe('r2: not committing, so certainly not landed (S4-INTERRUPT a, b)', () => {
-    test('(a) this PC unchanged: the pending pull is dropped and the same snapshot is pulled again to the end', async () => {
+    test('(a) this PC unchanged: the same snapshot is pulled again over the pending pull, to the end', async () => {
         const world = await pullWorld({ local: [[LITERAL_KEY, OTHER_LITERAL]], targetInlay: null })
         await killAt(world, 'before:pullCommitting')
         expect(pendingOf(world)).toMatchObject({ committing: false })
         const done = pulledOf(await world.recover())
         expect(done.omittedUnits).toEqual([])
         const log = world.native.log
-        expect(log.indexOf('pullDrop')).toBeGreaterThan(-1)
-        expect(log.indexOf('pullBegin')).toBeGreaterThan(log.indexOf('pullDrop'))
+        // One write replaces the pending: a drop before it would lose the pull and its choice in a crash.
+        expect(log).not.toContain('pullDrop')
+        expect(log).toContain('pullBegin')
         expect(world.native.assets.get(LITERAL_KEY)).toEqual(LITERAL_BYTES)
         expect(world.native.record?.base).toMatchObject({ snapId: world.snapId })
         expect(world.native.record?.pending).toBeNull()
@@ -141,12 +142,22 @@ describe('r2: not committing, so certainly not landed (S4-INTERRUPT a, b)', () =
         expect(world.native.log).not.toContain('pullBegin')
     })
 
-    test('a resume that stops at its own step 1 returns that stop and keeps what it wrote', async () => {
+    test('a target that left the folder is not pulled again: the pending pull is dropped', async () => {
         const world = await pullWorld({ targetInlay: null })
         await killAt(world, 'before:pullCommitting')
         world.native.roots.delete(world.snapId)
-        const result = await world.recover()
-        expect(result.kind).toBe('stopped')
+        expect(await world.recover()).toEqual({ kind: 'dropped', interrupted: true })
+        expect(world.native.log).not.toContain('pullBegin')
+        expect(world.native.record?.pending).toBeNull()
+    })
+
+    test('a resume that stops at its own begin returns that stop and keeps the pending pull', async () => {
+        const world = await pullWorld({ targetInlay: null })
+        await killAt(world, 'before:pullCommitting')
+        world.native.failAt('pullBegin', 'io')
+        expect(stopOf(await world.recover()).code).toBe('io')
+        expect(pendingOf(world)).toMatchObject({ kind: 'pull', committing: false })
+        expect(world.native.log).not.toContain('pullDrop')
     })
 })
 
@@ -199,7 +210,8 @@ describe('r3: committing and not landed (S4-INTERRUPT f, f2, g, h)', () => {
         pulledOf(await world.recover())
         const log = world.native.log
         expect(log.indexOf('pullUncommit')).toBeGreaterThan(-1)
-        expect(log.indexOf('pullDrop')).toBeGreaterThan(log.indexOf('pullUncommit'))
+        expect(log).not.toContain('pullDrop')
+        expect(log.indexOf('pullBegin')).toBeGreaterThan(log.indexOf('pullUncommit'))
         expect(world.native.record?.base).toMatchObject({ snapId: world.snapId })
     })
 

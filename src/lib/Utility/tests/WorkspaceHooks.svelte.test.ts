@@ -24,6 +24,7 @@ vi.mock('src/ts/process/mcp/toolGrants', () => ({ removeWorkspaceToolGrants: vi.
 import { language } from 'src/lang'
 import { alertConfirm } from 'src/ts/alert'
 import { HOOK_PRESETS } from 'src/ts/process/utility/workspace/hookPresets'
+import { commitWorkspaceChange } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { DBState } from 'src/ts/stores.svelte'
 import WorkspaceManager from '../WorkspaceManager.svelte'
@@ -574,5 +575,24 @@ describe('presets', () => {
         click(button(presetRow(root, 0), t.presetAdd))
         expect(byId(hooksOf(root), 'workspace-hooks-notice').textContent).toBe(t.refusal['too-many'])
         expect(config()).toEqual(stored)
+    })
+})
+
+describe('an open rule form and a changing workspace list', () => {
+    test('R: W-U1 a file written in the same workspace keeps the form and its text, and another workspace starts without a form', async () => {
+        const workspace = (id: string) => ({ id, name: id, createdAt: 1, files: [] }) as unknown as UtilityWorkspace
+        DBState.db = { utilityWorkspaces: [workspace('w1'), workspace('w2')] } as unknown as Database
+        const root = open()
+        click(button(hooksOf(root), t.add))
+        type(field(form(root), t.nameLabel) as HTMLInputElement, 'half typed')
+
+        expect(commitWorkspaceChange('w1', [{ kind: 'write', path: 'notes.md', text: 'written' }]).ok).toBe(true)
+        await settle()
+
+        expect((field(form(root), t.nameLabel) as HTMLInputElement).value).toBe('half typed')
+
+        click(all(root, 'workspace-row')[1])
+        await settle()
+        expect(maybe(root, 'workspace-hook-form')).toBeNull()
     })
 })

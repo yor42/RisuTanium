@@ -16,16 +16,16 @@ This page belongs to [[Settings]]. To open it, go to **Settings → Language**.
 | 中文 | Chinese |
 | 中文(繁體) | Chinese Traditional |
 | Tiếng Việt | Vietnamese |
+| Español | Spanish |
+| 日本語 | Japanese |
 | [Translate in your own language] | Opens the flow below. |
 
 If you pick **[Translate in your own language]**, a second choice opens:
 
-1. **Continue Translating Existing Language**: Pick one of German, Korean, Chinese, Vietnamese, or Chinese Traditional. The app downloads the current translation file of that language as JSON. You can then fill in anything that is missing.
+1. **Continue Translating Existing Language**: Pick one of German, Korean, Chinese, Vietnamese, Chinese Traditional, Spanish, or Japanese. The list shows their codes (de, ko, cn, vi, zh-Hant, es, ja). The app downloads the current translation file of that language as JSON. You can then fill in anything that is missing.
 2. **Make a new language**: The app downloads the English source file as JSON. Use it as a template for a language that the list does not show.
 
 In both cases, the app shows a message. The message asks you to translate the downloaded JSON and send it to the developer, by Discord DM or email. The developer can then include it in a future version. The app resets **UI Language** to English. A red "Close the settings to take effect" banner appears below the dropdown. It stays until you close and reopen Settings.
-
-Note: The list of five languages in step 1 does not include Spanish. Spanish is still a language of the app.
 
 <!-- src/ts/setting/languageSettingsData.svelte.ts:20-90; src/lang/en.ts:795-800 -->
 

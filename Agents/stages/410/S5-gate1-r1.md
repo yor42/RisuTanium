@@ -119,4 +119,4 @@ By source reading, except where marked as executed.
 
 ## Artifacts
 
-All outside the repository, in `C:\Users\yoonc\AppData\Local\Temp\risu-b715\sync5\probe-g1r1\`: `vitest.probe.config.mjs`, `restoresig.probe.test.ts`, `out.txt`, and a `.vite` cache.
+All outside the repository, in `%TEMP%\risu-b715\sync5\probe-g1r1\`: `vitest.probe.config.mjs`, `restoresig.probe.test.ts`, `out.txt`, and a `.vite` cache.

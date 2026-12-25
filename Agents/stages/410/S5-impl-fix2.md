@@ -126,7 +126,7 @@ Worktree root, one run at a time, memory checked before each (at least 5 GB phys
 
 syncNativeFake.ts +208 -72; syncNativePull.test.ts +314 -1; syncPullRows.test.ts, syncPush.test.ts, syncPushRows.test.ts, syncRecovery.test.ts: a few fixture lines each.
 
-Scratch: C:\Users\yoonc\AppData\Local\Temp\risu-b715\sync5\fix2 (pre-change copies, mutant config, logs).
+Scratch: %TEMP%\risu-b715\sync5\fix2 (pre-change copies, mutant config, logs).
 
 ## Amendment (dispatch sync5-fix3)
 

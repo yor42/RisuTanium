@@ -3,17 +3,17 @@ import { carriedCharId } from '../../../characterMetaRefs'
 import { retainConversationGrants } from '../../../process/mcp/appdata/appDataSessionGrants'
 import { readAssistants } from '../../../process/utility/assistants/assistantRead'
 import type { JsonObject, JsonValue } from '../../blockFrame'
-import type { Database, character, groupChat } from '../../database.svelte'
+import type { Database, character, groupChat, UtilityWorkspace } from '../../database.svelte'
 import {
-    assembleChatEntry, assembleCharacter, characterBodyMatches, chatDraftsBody, configFields, coreBodyIsSplit, DERIVED_COLD_FIELDS, freshEntry, isColdStub, isJsonObject,
+    assembleChatEntry, assembleCharacter, assembleWorkspace, CodecAssembleError, characterBodyMatches, chatDraftsBody, configFields, coreBodyIsSplit, DERIVED_COLD_FIELDS, freshEntry, isColdStub, isJsonObject,
     LORE_FIELDS, overlayStub, pickFields, plainObject, readCheckedUnit, readObjectField, sameJsonValue, SCRIPT_FIELDS, stubFromEntry, toPlainJson,
     unitDigest, VOLATILE_CHARACTER_FIELDS, VOLATILE_CHAT_FIELDS,
-    DEFAULT_CONVERSATION_PARAMS,
+    DEFAULT_CONVERSATION_PARAMS, readWorkspaceFileText, workspacesMatch,
     type ConversationParams, type FreshEntry, type ListDerivation, type PreviousEncoding, type VerdictOptions,
 } from '../codec'
-import { encodeUnit, keyOfRef, readUnit, UNIT_TYPE, type ChatEntry, type ContentBody, type KeyEnv, type Ref, type ShardEntry, type UnitType } from '../format'
+import { encodeUnit, keyOfRef, readUnit, UNIT_TYPE, type ChatEntry, type ContentBody, type KeyEnv, type Ref, type ShardEntry, type UnitType, type WorkspaceRecord } from '../format'
 import type { StoredTree } from '../previousOfTree'
-import { checkedBytes, registerEntityUnits } from '../previousOfTree'
+import { checkedBytes, IDENTITY_WORKSPACE_FILE, registerEntityUnits } from '../previousOfTree'
 import { residentSetOf } from '../residencyPolicy'
 import {
     charMetaChoices, classifyCharacter, classifyCharacterOrder, classifyCharacterRecords, classifyCharMeta, classifyConfig, classifyMembership, classifyMovedFields,
@@ -24,7 +24,7 @@ import {
 import type { DeferClass } from './defer'
 import type { GuardEntry } from './guard'
 import { mergeConversations } from './conversationMerge'
-import type { EntityUnit } from './read'
+import { heldWorkspaceRecords, type EntityUnit } from './read'
 import { makeChatCopy } from './chatCopy'
 import { PRESET_LOCK_FIELDS } from '../../presetLocks'
 import {
@@ -59,23 +59,35 @@ export interface WritingSet {
 export interface ConversationFastForwardHost {
     /**
      * A reply is running or being prepared in this conversation here: a peer change to it waits, the whole run, until it is
-     * idle. No busy period of a conversation may itself await a commit: the wait has no cap, so that would deadlock this
-     * page's saves.
+     * idle. No busy or unwinding period of a conversation may itself await a commit: the wait has no cap, so that would
+     * deadlock this page's saves.
      */
     busy(id: string): boolean
     /**
      * A run of this conversation has not ended, aborted or not: a take that lifts this page's tombstone of it waits until
-     * none is left, so the late settle of a run the deletion aborted is refused while the tombstone stands.
+     * none is left, so the late settle of a run the deletion aborted is refused while the tombstone stands. So does the
+     * question about a conversation both pages changed: a stopped reply can still settle a turn into the version asked about.
      */
     unwinding(id: string): boolean
     /** This page deleted the id and a later send must not re-create it: a peer copy of it replaces the deletion. */
     tombstoned(id: string): boolean
     /** The merge took the peer's copy of a conversation this page deleted: the id's tombstone is lifted. Runs before `taken`. */
     restored(id: string): void
+    /** The merge added a keep-both copy `to` of this page's version of `from`. Runs before `taken`. */
+    copied(from: string, to: string): void
     /** The merge replaced or added this conversation (the open view reloads from the merged copy). */
     taken(id: string): void
     /** The merge removed this conversation (the id is tombstoned and the open view closes). */
     dropped(id: string): void
+}
+
+/** What the fast-forward needs to tell the page's utility workspaces. */
+export interface WorkspaceFastForwardHost {
+    /**
+     * A workspace was replaced by the peer's (`configAfter` undefined: removed): what the change turned off is cut off in
+     * replies running here.
+     */
+    replaced(workspaceId: string, configBefore: UtilityWorkspace['config'], configAfter: UtilityWorkspace['config']): void
 }
 
 /** What the fast-forward needs from the page, supplied lazily so the boot dispatch imports no page module. */
@@ -106,6 +118,8 @@ export interface FastForwardHost {
     presetOps(): SwitchOps
     /** The saved Utility conversations' seam; absent, a peer change to a conversation parks. */
     readonly conversations?: ConversationFastForwardHost
+    /** The utility workspaces' seam; absent, a peer change to the workspace list parks. */
+    readonly workspaces?: WorkspaceFastForwardHost
 }
 
 export interface PrepareInput {
@@ -130,6 +144,8 @@ export interface PrepareInput {
     conversationParams?: Partial<ConversationParams>
     /** Tests only: the id a keep-both chat copy gets. */
     newId?: () => string
+    /** `workspacesMatch` with the save encoder's memo; absent, the codec's with no memo. */
+    workspacesMatch?: (db: Database, against: PreviousEncoding) => boolean
 }
 
 /** One write of the apply, with the undo that restores it and the check that its result is what was decided. */
@@ -171,6 +187,74 @@ function isSlotObject(value: JsonObject): value is JsonObject & Slot {
 /** The field of `db` as plain JSON. */
 function liveField(db: Database, name: string): Value {
     return toPlainJson(Reflect.get(db, name))
+}
+
+/**
+ * Replaces the workspace list with the peer's, in the peer's order. A record the old encoding holds is this page's own
+ * object, by reference; a changed or new one is built as the boot builds it, where a file the old encoding holds under
+ * the same identity and key takes this page's text and stays without one when this page has none. The page is told of
+ * every workspace whose record changed or left the list.
+ */
+function workspaceStep(db: Database, old: PreviousEncoding, target: StoredTree, seam: WorkspaceFastForwardHost): Step {
+    const held = heldWorkspaceRecords(old)
+    const live = new Map((db.utilityWorkspaces ?? []).map(workspace => [workspace.id, workspace]))
+    const items: Array<{ kept: UtilityWorkspace } | { built: JsonObject }> = []
+    const replaced: Array<() => void> = []
+    const listed = new Set<string>()
+    for (const ref of target.manifest.fixed.workspaces ?? []) {
+        const keptId = held.get(keyOfRef(ref))
+        if (keptId !== undefined) {
+            const workspace = live.get(keptId)
+            if (workspace === undefined) {
+                throw new CodecAssembleError(`The workspace ${keptId} is not in this page's list.`)
+            }
+            listed.add(keptId)
+            items.push({ kept: workspace })
+            continue
+        }
+        const record = readCheckedUnit(target.source, ref, UNIT_TYPE.workspace, 'workspace') as WorkspaceRecord
+        const id = String(record.ws.id)
+        const mine = live.get(id)
+        const built = assembleWorkspace(record, (entry) => {
+            if (old.units.get(`${IDENTITY_WORKSPACE_FILE}${id}:${entry.id}`)?.key !== keyOfRef(entry.ref)) {
+                return readWorkspaceFileText(target.source, entry.ref, `workspace ${id} file ${entry.id}`)
+            }
+            return mine?.files.find(file => file.id === entry.id)?.text
+        })
+        listed.add(id)
+        items.push({ built })
+        if (mine !== undefined) {
+            const configBefore = mine.config
+            replaced.push(() => seam.replaced(id, configBefore, Reflect.get(built, 'config') as UtilityWorkspace['config']))
+        }
+    }
+    for (const [id, workspace] of live) {
+        if (!listed.has(id)) {
+            const configBefore = workspace.config
+            replaced.push(() => seam.replaced(id, configBefore, undefined))
+        }
+    }
+    return {
+        apply() {
+            const had = Object.hasOwn(db, 'utilityWorkspaces')
+            const before: unknown = Reflect.get(db, 'utilityWorkspaces')
+            Reflect.set(db, 'utilityWorkspaces', items.map(item => 'kept' in item ? item.kept : structuredClone(item.built)))
+            return () => {
+                if (had) {
+                    Reflect.set(db, 'utilityWorkspaces', before)
+                } else {
+                    Reflect.deleteProperty(db, 'utilityWorkspaces')
+                }
+            }
+        },
+        verify() {
+            const now = db.utilityWorkspaces ?? []
+            return now.length === items.length && items.every((item, index) => 'kept' in item
+                ? now[index] === item.kept
+                : sameJsonValue(toPlainJson(now[index]), item.built))
+        },
+        after: () => replaced.forEach(tell => tell()),
+    }
 }
 
 function fieldStep(db: Database, name: string, value: Value): Step {
@@ -1130,21 +1214,40 @@ export function prepareFastForward(input: PrepareInput): Prepared {
         return parked('task-presets')
     }
 
-    // Utility workspaces are not taken: a peer change to a workspace or its files changes this list's keys, and
-    // `advancePrevious` refuses the same change, so the fast-forward never builds a base without them.
+    // Utility workspaces: the list is taken whole, and only while this page's list still encodes to exactly the
+    // acknowledged units, so nothing changed here is ever replaced. It is taken at once, also while a reply here uses one.
+    const oracle: Array<() => boolean> = []
     if (!sameKeyLists(baseObjects.manifest.fixed.workspaces, nextObjects.manifest.fixed.workspaces)) {
-        return parked('workspaces')
+        const match = input.workspacesMatch ?? ((live: Database, against: PreviousEncoding) =>
+            workspacesMatch(live, against, { env: input.env, lists: input.lists, seq: 0, createdAt: 0, previous: against }))
+        const seam = host.workspaces
+        if (seam === undefined || !match(db, old)) {
+            return parked('workspaces')
+        }
+        steps.push(workspaceStep(db, old, target, seam))
+        oracle.push(() => match(db, next))
+        // A stale writer that puts back the earlier list writes a replaced or deleted file's old text under its identity.
+        // A file without a digest gets no entry (it did not read at the boot, so this page holds no text to write back, and
+        // an entry without a digest matches every save that does not write the file), and a workspace record none: a unit
+        // that names other units is never in a plan's written units, so its entry could not match.
+        for (const [identity, unit] of old.units) {
+            if (identity.startsWith(IDENTITY_WORKSPACE_FILE) && unit.digest !== undefined && next.units.get(identity)?.key !== unit.key) {
+                guard.push({ kind: 'unit', identity, digest: unit.digest })
+            }
+        }
     }
 
     // Saved Utility conversations: a peer change to one changes its page's key. The merge takes what this page did not
-    // change and parks the rest; a change to one a reply is running in makes the whole run wait (the merge then takes and
-    // drops nothing). The writer parameters are those of this build unless a test names the peer's.
+    // change and asks about the rest, or parks where it cannot ask; a change to one a reply is running in makes the whole
+    // run wait (the merge then takes and drops nothing). The writer parameters are those of this build unless a test names
+    // the peer's.
     const conversationWaits: string[] = []
     /** Units of a taken conversation the peer's source lacks: they are read and the run decides again. */
     const conversationNeeds: EntityUnit[] = []
     if (!sameKeyLists(baseObjects.manifest.fixed.utilityConversations, nextObjects.manifest.fixed.utilityConversations)) {
         const merged = mergeConversations({
             db, old, target, next, host: host.conversations, params: { ...DEFAULT_CONVERSATION_PARAMS, ...input.conversationParams },
+            collect, answers: input.answers, newId: input.newId ?? v4,
         })
         if (merged.kind === 'park') {
             return parked('conversations')
@@ -1153,6 +1256,8 @@ export function prepareFastForward(input: PrepareInput): Prepared {
             conversationWaits.push(...merged.ids)
         } else if (merged.kind === 'need') {
             conversationNeeds.push(...merged.units)
+        } else if (merged.kind === 'conflict') {
+            conflicts.push(...merged.conflicts)
         } else {
             steps.push(...merged.steps)
             guard.push(...merged.guard)
@@ -1277,7 +1382,6 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     const membershipSteps: Step[] = []
     const removedSlots = new Set<Slot>()
     const replacedBy = new Map<Slot, Placed>()
-    const oracle: Array<() => boolean> = []
     const needUnits: EntityUnit[] = [...conversationNeeds]
     const marked: string[] = []
     /** The characters this page removed whose peer-side change a row already decided (collect mode). */

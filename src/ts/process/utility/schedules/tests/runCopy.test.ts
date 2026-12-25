@@ -198,6 +198,10 @@ describe('T3b the copy of tool runs', () => {
         expect(Object.hasOwn(language.scheduledRuns.toolBlockedReason, reason)).toBe(true)
     })
 
+    test('a folder that was not available reads as such, gone or not answering', () => {
+        expect(toolReasonText('folder-missing')).toBe("the workspace folder isn't available")
+    })
+
     test('no two reasons share words, and a reason from a newer build reads as the generic refusal', () => {
         const all = UNATTENDED_REASONS.map(toolReasonText)
         expect(new Set(all).size).toBe(all.length)

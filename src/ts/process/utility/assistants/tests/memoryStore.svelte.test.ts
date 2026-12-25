@@ -15,7 +15,7 @@ import { clearAssistantDeleting, markAssistantDeleting } from '../assistantModel
 import { createAssistant } from '../assistantStore'
 import { MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_SUPPRESSIONS, readMemory } from '../memoryModel'
 import {
-    clearAssistantNotes, createNote, deleteNote, editNote, leaveOutChatMessage, removeAssistantMemory, restoreChatMessage, setCasualMemory,
+    clearAssistantNotes, copyForgetMarks, createNote, deleteNote, editNote, leaveOutChatMessage, removeAssistantMemory, restoreChatMessage, setCasualMemory,
     setLegacyChoice, setNoteDisabled, suppressSource, unsuppressSource,
 } from '../memoryStore'
 
@@ -435,5 +435,55 @@ describe('leaveOutChatMessage and restoreChatMessage', () => {
         markAssistantDeleting(A)
         expect(removeAssistantMemory(A)).toEqual({ ok: true })
         expect(stored()).toEqual({ v: 1, suppressed: [], chatLeftOut: [entry] })
+    })
+})
+
+describe('C-M1 copyForgetMarks', () => {
+    const left = (conversationId: string, rawHash: string, extra: Record<string, unknown> = {}): Record<string, unknown> =>
+        ({ v: 1, conversationId, rawHash, at: 1, ...extra })
+    const members = (): { suppressed: unknown[], chatLeftOut: unknown[] } => stored() as { suppressed: unknown[], chatLeftOut: unknown[] }
+
+    test('gives the copy every readable suppression and left-out entry of the original, whole, and no other change', () => {
+        const unreadable = { v: 2, conversationId: 'c1', rawHash: 'future' }
+        const original = [{ ...sup(A, 'c1', 'h1'), future: { kept: 1 }, turnId: 't1' }, sup(B, 'c2', 'h2'), unreadable]
+        const originalLeft = [left('c1', 'h3', { future: 'x' }), left('c2', 'h4')]
+        seed({ v: 1, suppressed: original, chatLeftOut: originalLeft, recallCount: 4 })
+
+        expect(copyForgetMarks('c1', 'copy')).toEqual({ ok: true })
+
+        expect(members().suppressed).toEqual([...original, { ...sup(A, 'copy', 'h1'), future: { kept: 1 }, turnId: 't1' }])
+        expect(members().chatLeftOut).toEqual([...originalLeft, left('copy', 'h3', { future: 'x' })])
+        expect((stored() as { recallCount: number }).recallCount).toBe(4)
+    })
+
+    test('a conversation with no marks, an absent container and an inert one change nothing', () => {
+        seed({ v: 1, suppressed: [sup(A, 'c2', 'h1')] })
+        const before = snapshot()
+        expect(copyForgetMarks('c1', 'copy')).toEqual({ ok: true })
+        expect(snapshot()).toBe(before)
+
+        seed(undefined)
+        expect(copyForgetMarks('c1', 'copy')).toEqual({ ok: true })
+        expect(stored()).toBeUndefined()
+
+        seed({ v: 1, suppressed: [sup(A, 'c1', 'h1')], chatLeftOut: {} })
+        const inert = snapshot()
+        expect(copyForgetMarks('c1', 'copy')).toEqual({ ok: false, reason: 'container' })
+        expect(snapshot()).toBe(inert)
+    })
+
+    test('no cap stops it: the marks are added past the entry cap and past the byte cap', () => {
+        seed({
+            v: 1,
+            suppressed: Array.from({ length: MAX_SUPPRESSIONS }, (_, index) => sup(A, 'c1', `s${index}`)),
+            chatLeftOut: Array.from({ length: MAX_SUPPRESSIONS }, (_, index) => left('c1', `l${index}`)),
+        })
+        expect(copyForgetMarks('c1', 'copy')).toEqual({ ok: true })
+        expect(members().suppressed).toHaveLength(2 * MAX_SUPPRESSIONS)
+        expect(members().chatLeftOut).toHaveLength(2 * MAX_SUPPRESSIONS)
+
+        seed({ v: 1, notes: [note('n1', A, { text: 'q'.repeat(MAX_CONTAINER_BYTES) })], chatLeftOut: [left('c1', 'h1')] })
+        expect(copyForgetMarks('c1', 'copy')).toEqual({ ok: true })
+        expect(members().chatLeftOut).toEqual([left('c1', 'h1'), left('copy', 'h1')])
     })
 })

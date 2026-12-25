@@ -1,5 +1,7 @@
 # Carry-Forward
 
+> **No longer maintained (2026-12-25).** The last content change was on 2026-12-06; check the code and GitHub issues before acting on an item.
+
 Historical (governance v2, 2026-11-20): current rules are AGENTS.md and docs/workflow; current state is Agents/Live-State.md. Workflow resumption as of 2026-11-03 (MC-1036): [Workflow-State](Workflow-State.json), the final PAUSE section of lane A's untracked 2026-11-02 handoff (not in the repository), and the then-current [resume prompt](../docs/workflow/resume-main-campaign.md). Preserve SR2 PC acceptance and its pending S4 native gate. The workflow cutover grants no application/device acceptance; paid fallback and Antigravity remain unavailable until their specific verification prerequisites in the [cutover record](../docs/workflow/2026-11-03-workflow-cutover.md) are met.
 
 This file holds what finished stages leave for later ones: durable facts a later stage relies on,
@@ -492,7 +494,7 @@ Source: the [Roadmap](Roadmap.md) batch 39 section and the CHORE-624 row; the pl
 
 - **Suspected by the Wiki session while documenting (2026-09-30, wiki `5b366746`); not verified
   by this session.** Each needs an `investigator` check before it becomes a ticket.
-  - `prevChar`/`nextChar` in `hotkey.ts` sort all of `db.characters`, trashed ones included.
+  - `prevChar`/`nextChar` in `hotkey.ts` sort all of `db.characters`, trashed ones included. *Fixed (checked 2026-12-25): `characterCycle` in `hotkey.ts` skips trashed characters.*
   - `/multisend clear` empties the chat once per segment, not once overall (upstream the same).
   - `doingChatInputTranslate` in `DefaultChatScreen.svelte` is never assigned, so its clause in the
     busy condition is dead.
@@ -508,11 +510,12 @@ Source: the [Roadmap](Roadmap.md) batch 39 section and the CHORE-624 row; the pl
     `changeChar` does check it.
   - From earlier batches: the Global Lorebook and Global Regex settings pages are unreachable; Easy
     Panel's menu highlight checks index 16, which nothing sets; the Bug Report export's removal
-    list names a removed `account` field; inside a group member's trigger run, Lua `getName()`
+    list names a removed `account` field (*obsolete, checked 2026-12-25: the export is built from an allow-list, #2942*); inside a group member's trigger run, Lua `getName()`
     returns the group's name while trigger effects write the member.
   - (The late backup refusal leaving assets and cold-storage items is known and commented in
     `backuplocal.ts`; see "After W2e".)
-- **CHORE-43** (Roadmap): the composer's reroll history is per instance and is reset only when the
+- *Closed (checked 2026-12-25): CHORE-43 and CHORE-54 were fixed in `71e75d9db`. The text below is history.*
+  **CHORE-43** (Roadmap): the composer's reroll history is per instance and is reset only when the
   selected character's index changes (or after a send appends), so unreroll can write one chat's reply
   into another. The 2026-10-01 amendment confirmed the mechanism (run in a scratch Vitest) and
   corrected the scope: a chat switch remounts the composer only under the opt-in beta mobile layout or

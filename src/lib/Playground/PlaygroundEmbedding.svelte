@@ -9,17 +9,19 @@
     import { DBState } from "src/ts/stores.svelte"
     import { alertError } from "src/ts/alert";
     import ServiceConnectionRow from "src/lib/SettingsShell/connections/ServiceConnectionRow.svelte";
-    import SlotKeyField from "src/lib/SettingsShell/connections/SlotKeyField.svelte";
     import { serviceKeyForUi } from "src/ts/connections/serviceKeys";
 
     let query = $state("");
     // Starts on the user's own embedding model; the default only fills an unset or empty one.
     let model = $state<string>(DBState.db.hypaModel || DEFAULT_HYPA_MODEL);
-    // The custom URL is this page's own copy, seeded once from the memory settings; editing it
-    // never writes the settings. The OpenAI key is never shown: the field starts empty and a
-    // typed key applies to this page's runs only; blank runs with the saved key.
+    // The custom URL and request model are this page's own copies, seeded once from the memory
+    // settings; editing them never writes the settings, and they are gone when the page closes.
+    // A saved key is never shown: both key fields start empty and a typed key applies to this
+    // page's runs only; blank runs with the saved key.
     let openAIKey = $state('');
     let customEmbeddingUrl = $state(DBState.db.hypaCustomSettings?.url ?? "");
+    let customKey = $state('');
+    let customRequestModel = $state(DBState.db.hypaCustomSettings?.model ?? "");
     let data:string[] = $state([]);
     let dataresult:[string, number][] = $state([]);
     let running = $state(false);
@@ -42,7 +44,7 @@
         }
         running = true;
         try {
-            const processer = new HypaProcesser(model as any, customEmbeddingUrl);
+            const processer = new HypaProcesser(model as any, customEmbeddingUrl, { model: customRequestModel, key: customKey });
             processer.oaikey = openAIKey.trim() || serviceKeyForUi('supaMemoryKey', DBState.db);
             await processer.addText(data);
             console.log(processer.vectors)
@@ -89,11 +91,12 @@
     <span id="{uid}-url" class="text-textcolor text-lg">URL</span>
     <TextInput labelId="{uid}-url" size="sm" marginBottom bind:value={customEmbeddingUrl}/>
     <span id="{uid}-proxy-key" class="text-textcolor text-lg">{language.proxyAPIKey}</span>
-    <SlotKeyField keySlot={'hypaCustomSettings.key'} labelId="{uid}-proxy-key" marginBottom />
-    <ServiceConnectionRow service="hypaCustomSettings.key" />
+    <TextInput labelId="{uid}-proxy-key" size="sm" marginBottom hideText bind:value={customKey}/>
+    {#if !customKey.trim()}
+        <ServiceConnectionRow service="hypaCustomSettings.key" />
+    {/if}
     <span id="{uid}-request-model" class="text-textcolor text-lg">{language.playground.requestModel}</span>
-    <TextInput labelId="{uid}-request-model" size="sm" marginBottom bind:value={DBState.db.hypaCustomSettings.model}/>
-    <span class="text-textcolor2 text-sm mb-4">{language.playground.embeddingSharedSettingsNote}</span>
+    <TextInput labelId="{uid}-request-model" size="sm" marginBottom bind:value={customRequestModel}/>
 {/if}
 
 <div class="mb-4"></div>

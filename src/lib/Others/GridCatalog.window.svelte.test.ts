@@ -527,7 +527,8 @@ describe('GridCatalog Grid tab: a bounded window of tiles', { timeout: 60_000 },
             // Tile 250 is in row 62 of 75, 3968 px down.
             await geometry.scrollAndSettle(62 * TILE_ROW - 100)
             expect(tileNamed(target, 'Character 250')).not.toBeNull()
-            expect(tileNamed(target, 'Character 0')).toBeNull()
+            // The first row is the Tab stop and stays mounted; character 20, in row 5, comes and goes.
+            expect(tileNamed(target, 'Character 20')).toBeNull()
             expect(target.querySelectorAll('.ico').length).toBeLessThan(MOST_TILES)
 
             tileNamed(target, 'Character 250')!.click()
@@ -583,7 +584,7 @@ describe('GridCatalog Grid tab: a bounded window of tiles', { timeout: 60_000 },
             const geometry = installGeometry(scrollerOf(target))
             await settleFrame()
             await geometry.scrollAndSettle(62 * TILE_ROW - 100)
-            expect(tileNamed(target, 'Character 0')).toBeNull()
+            expect(tileNamed(target, 'Character 20')).toBeNull()
 
             const input = target.querySelector('input')!
             input.value = 'Character 1'
@@ -610,13 +611,13 @@ describe('GridCatalog Grid tab: a bounded window of tiles', { timeout: 60_000 },
             const geometry = installGeometry(scrollerOf(target))
             await settleFrame()
             await geometry.scrollAndSettle(62 * TILE_ROW - 100)
-            expect(tileNamed(target, 'Character 0')).toBeNull()
+            expect(tileNamed(target, 'Character 20')).toBeNull()
 
             clickLayoutButton(target, 1)
             await settle()
             clickLayoutButton(target, 0)
             await settle()
-            expect(tileNamed(target, 'Character 0')).not.toBeNull()
+            expect(tileNamed(target, 'Character 20')).not.toBeNull()
         })
     })
 
@@ -640,7 +641,7 @@ describe('GridCatalog Grid tab: a bounded window of tiles', { timeout: 60_000 },
             expect(geometry.writes.at(-1)).toBe(53 * TILE_ROW + 10)
             expect(Number(scroller.getAttribute('data-charlist-total'))).toBe(100 * TILE_ROW)
             expect(tileNamed(target, 'Character 160')).not.toBeNull()
-            expect(tileNamed(target, 'Character 0')).toBeNull()
+            expect(tileNamed(target, 'Character 20')).toBeNull()
             expect(Array.from(target.querySelectorAll('[data-charlist-row]')).every((row) => row.querySelectorAll('.ico').length <= 3)).toBe(true)
         })
     })
