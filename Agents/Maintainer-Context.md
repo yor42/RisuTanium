@@ -61700,3 +61700,342 @@ Kind: product ruling
 - Tag: decisions (maintainer ruling, 2026-12-24). Sweep ref: none.
 - Decided: port upstream's refresh of the chat behind an open HTML onboarding, which PR #2859 left out as a known limitation.
 - Related: `MC-15980`, `MC-15971`.
+
+### MC-16040 — The changed-files notice points to "Recent folder changes"; closing it no longer ends Undo; amends MC-15721 and MC-15723, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2823. The list built in #2831 (MC-15860) shows every run the folder change log still holds, scheduled runs included, so the notice's line "Closing this ends Undo" was no longer true. Offered "Point to the list", "Remove the line" and "Not in this ticket, build later", the maintainer chose the first: the notice says the run can also be undone later in the assistant's settings, under Recent folder changes, and the dialog's line about runs it does not list points there too. Undo for a run lasts until the change log evicts it. The rest of MC-15723 (one notice, Review, the dialog) stands.
+
+### MC-16041 — Scheduled runs in "Recent folder changes" carry a "Scheduled run" label and "Undo this run", 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2823. Offered "Label and 'Undo this run'", "Only change the button", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose the first: a scheduled run, finished or failed, is labelled "Scheduled run", one-file rows included, and its group button reads "Undo this run". Chat replies keep "Undo this reply".
+
+### MC-16042 — The Korean "Undo this run" button reads "이 실행 되돌리기", 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion; not the recommended option), #2823 Gate 2 r1 finding E3. "이 실행 실행 취소" repeated 실행 and read like a typo. Offered "이 예약 실행의 변경 취소", "이 실행 되돌리기" and "이 실행 실행 취소", the maintainer chose the second. It applies to `utility.manager.nodeUndoThisRun` only; the other buttons keep "실행 취소".
+
+### MC-16080 — The GPL text ships in every build and the exact RapidCBS source ships with each release
+
+Kind: product ruling
+
+2026-12-24, #2862. Paraphrased by lane A from the maintainer's "go ahead with 2862" on lane A's recommendation: the licence text ships inside every build, and the exact `@panpka/rapidcbs` 0.3.2 source is attached to each release. This replaces the accepted gap of MC-16010.
+
+### MC-16081 — The source archive is committed to the repository
+
+Kind: product ruling
+
+2026-12-24, #2862. The maintainer chose "Commit archive" over fetching the pinned commit at release time: a hash-pinned archive lives in the repository and the release workflow attaches it, so releases keep working if the upstream repository disappears.
+
+### MC-16082 — The source archive includes the Rust crates compiled into the wasm
+
+Kind: product ruling
+
+2026-12-24, #2862. The maintainer chose "Include them": the archive carries the exact crate files, checked against the checksums in upstream's `Cargo.lock`, not only the upstream tree.
+
+### MC-16070 — #2845, 2026-12-24: one trigger-Lua call may block the main thread for at most 10 s (amends MC-10440)
+
+Kind: product ruling
+
+- Tag: decision (maintainer, AskUserQuestion in the #2845 ticket session; answer "10 s (Recommended)"; other options 15 s, 30 s and "Keep 5 s"). Date: 2026-12-24. Sweep ref: none.
+- Decided: the limit rises from 5 s to 10 s of continuous main-thread time. Everything else of MC-10440, MC-10442 and MC-10448 stands: always on, no setting, waiting on an await never counts.
+- Basis given with the question: the Note 9 numbers of MC-16072; the heaviest real card measured earlier needed about 0.2 s (MC-10440).
+- Amends: `MC-10440` (value only).
+- Related: #2845, #2843, `MC-10442`, `MC-10448`, `MC-15963`, `MC-15970`.
+
+### MC-16071 — #2845, 2026-12-24: a stopped script comes back by a button on the notice or by a timed retry (supersedes the duration of MC-10731, amends MC-10732 and MC-10733)
+
+Kind: product ruling
+
+- Tag: decision (maintainer, AskUserQuestion in the #2845 ticket session; answer "Both (Recommended)"; other options "Button only" and "Timed retry only"). Date: 2026-12-24. Sweep ref: none.
+- The option read: "The notice gets a 'Run again' button that allows the script at its next use. If you miss it, the script is tried again by itself after 5 minutes. The wait doubles after each repeated stop (5, 10, 20, 40, then at most 60 minutes), so a stuck script freezes the screen less and less often."
+- Decided: as read. Until the button is pressed or the wait ends, the exact script text is still skipped in every mode and chat (MC-10731, MC-10733), and an edited text or an app restart still brings it back at once.
+- Reason: upstream has no cap, so a script stopped once (one slow first run, one large input) must not stay off until a restart; the skip in between keeps a stuck script from freezing every pass (MC-10730).
+- Supersedes: the "until its text changes or the app restarts" duration of `MC-10731`. Amends: `MC-10732` (new strings and an action on the notice; still one notice per stop), `MC-10733` (same duration change), `MC-10445` (two scripts of one character can now show two notices with the same text at once, because each has its own button).
+- Related: #2845, `MC-10441`, `MC-10444`, `MC-16070`.
+
+### MC-16072 — #2845, 2026-12-24: the count hook's cost on a Note 9 (answers MC-10443 with synthetic loops)
+
+Kind: scope cut
+
+- Tag: session finding (measured on Note 9 phone 1, SM-N960N, Android 10, WebView 156.0.8078.47, Wi-Fi off). Date: 2026-12-24. Sweep ref: none.
+- Method: the real `luaTimeCap.ts` and wasmoon, bundled and injected over CDP into the installed app's WebView; hook on and off interleaved, 7 repetitions of about 0.3 s (calls into the app about 0.15 to 0.25 s), two passes, medians. Synthetic loops, not a real card.
+- Finding: tight number loop 2.16x and 2.11x; table and sort 1.07x and 1.06x; string work 1.06x and 1.07x; calls into the app 1.02x and 1.03x. A hook every 10,000 instructions instead of 1,000 costs about the same (2.04x and 2.03x on the tight loop), so the interval is not the lever. A runaway loop stopped at 5002 ms and 5001 ms.
+- Finding: without the hook the same work ran 1.8 to 2.5 times slower than in headless Chrome on the maintainer's PC (tight, table and string loops).
+- Finding: a page script that blocked for 30 s produced no "not responding" dialog and no `am_anr` event, with swipes (one run) or one Back press (one run). The app left the screen about 3 s after the Back press and its process ended; why it ended was not investigated.
+- Deferred part and follow-up: a real heavy card with the hook on and off was not measured; none filed, since the four loops bound the cost.
+- Related: `MC-10443`, `MC-16070`.
+
+### MC-16073 — #2845, 2026-12-24: derived defaults of the way back (stop count, kept engines, notice time, record bound)
+
+Kind: scope cut
+
+- Tag: decision (orchestrator, derived defaults from the designer's plan; the ambiguity check and Gate 1 found no maintainer question in them). Date: 2026-12-24. Sweep ref: none.
+- Decided: (1) the stop count of a script text lasts for the app run, unless its record is dropped under (4); neither a successful call nor "Run again" resets it, because a script with one looping handler can succeed in its others. (2) An engine of the same text in another mode that was not itself stopped keeps its globals and is reused after the wait; an engine whose own cap tripped is never reused. (3) The notice stays 20 s and names the wait. (4) When a new stop is recorded and there are more than 20 records, the oldest ended ones are dropped until 20 are left; a script whose record was dropped gets the 5 minute wait again at its next stop. A record still waiting is never dropped.
+- Accepted limits: a call that arrived while the script was off is skipped, even if the script is allowed again before that call's turn under its mode; a call that arrived before the stop runs only if the script is no longer off at its turn, and is skipped otherwise. While a script is off, each already open engine of its text can still freeze once, without a notice, through a continuation it scheduled earlier. With three notices on screen a stop notice can push out another action's Undo, and the other way round.
+- Deferred part and follow-up: none; a different default would be a new maintainer ruling. As a scope cut this binds only #2845.
+- Related: `MC-16071`, `MC-16000`, `MC-10448`, `MC-10733`.
+
+### MC-16140 — #2873: the style-scoping performance guard test waits until v0.1.4 ships
+
+Kind: scope cut
+
+Maintainer ruling (2026-12-24, AskUserQuestion): the pull request for #2873 ships the dependency updates without the new performance guard test for style scoping. The test is added after v0.1.4 is released (deferred to #2875).
+
+### MC-16150 — Each Node assistant workspace keeps its own Undo copies: 50 changes, 50 MiB, 30 days; amends MC-14833, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2626. Offered "50 changes, 50 MiB (Recommended)", "50 changes, 20 MiB" and "100 changes, 100 MiB", the maintainer chose the first: on a self-hosted server every assistant workspace gets the limits the whole server shared before, so the update itself drops nothing the old rule kept. This is the per-workspace part MC-14833 deferred. The desktop and Android folder Undo keeps its shared limits (not asked; the ticket is Node only).
+
+### MC-16151 — No server-wide limit on the Undo copies of all assistants together, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2626. Offered "No total limit (Recommended)", "Yes, largest one gives way", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose the first: one assistant never removes another's Undo copies. The question stated the bound: at most 100 assistants, about 4.9 GiB when all are full, plus copies left by deleted assistants, which go by the 30-day limit when a page next loads.
+
+### MC-16152 — Operator-settable Undo limits: not in this ticket, build later, 2026-12-24
+Kind: scope cut
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2626. Offered "Not in this ticket, build later (Recommended)", "Yes, in this ticket" and "Never / not wanted", the maintainer chose the first. Deferred part: environment variables for the Undo limits of a Node workspace, handed by the server to pages and scheduled runs. Follow-up: #2879.
+
+### MC-16153 — A tab still on the old version may trim Undo history to the old shared limit; the release note says to reload, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2626. Offered "Accept, add release note (Recommended)" and "Block old tabs", the maintainer chose the first: after an update, a tab still running the old build applies the shared 50-change limit when it changes a workspace file, which can remove older Undo copies of every assistant until it is reloaded. Workspace files are not affected. The journal's index version is not raised for this. The release note tells people to reload open tabs after updating.
+
+### MC-16160 — #2865: the chat composer accepts .mkv
+
+Kind: product ruling
+
+Maintainer ruling (2026-12-24, AskUserQuestion): `.mkv` takes the same composer attach path as `.mp4` and `.webm`, and a new attachment is labelled `video/x-matroska`. Accepted limits: some MKV files do not play (depends on codec and browser), and Gemini's and OpenRouter's documented video formats do not list MKV, so a provider may reject the send while the attachment stays in the chat history.
+
+### MC-16161 — #2865: the composer's file picker names the files it cannot take
+
+Kind: product ruling
+
+Maintainer ruling (2026-12-24, AskUserQuestion): a file the composer's picker returns but cannot attach gets the same warning that drop and paste already show, naming the file and the supported types, instead of being ignored silently.
+
+### MC-16210 — Slow-plugin notice (#2886), 2026-12-24: the notice is opt-in
+
+Kind: product ruling
+
+- Tag: maintainer decision (statement in lane A's session, 2026-12-24). Date: 2026-12-24. Sweep ref: none.
+- Source: "plugin timeout alert keep pops up for every small stutter, causing UX issue. I think it should be opt in."
+- Decided: the slow-plugin notice is off by default, for existing installs too, and plugin settings has a switch for it.
+- Notes, not the maintainer's words: this amends MC-9530 (the toast is no longer unconditional) and MC-9893 (chat-awaited hooks have the warning to rely on only when it is switched on).
+- Related: `MC-9530`, `MC-9562`, `MC-9892`, `MC-9893`, `MC-12420`.
+
+### MC-16211 — Slow-plugin notice (#2886), 2026-12-24: the switch is left out of a .bin silently
+
+Kind: product ruling
+
+- Tag: maintainer decision (AskUserQuestion in the #2886 ticket session: "Leave out silently (Recommended)", with the option text naming the .rtb rules). Date: 2026-12-24. Sweep ref: none.
+- Decided: the `.bin` export leaves the switch out with no line in the export warning, so an import of a `.bin` ends with it off. A full `.rtb` and sync keep it; a settings-only `.rtb` does not. An exception to MC-774 item 2 for this key.
+- Notes, not the maintainer's words: the field is `Database.pluginSlowNotice`, optional; only `true` means on, no default is written and nothing is migrated.
+- Related: `MC-774`, `MC-175`, `MC-223`, `MC-350`.
+
+### MC-16212 — Slow-plugin notice (#2886), 2026-12-24: nothing is shown while the switch is off
+
+Kind: product ruling
+
+- Tag: maintainer decision (AskUserQuestion in the #2886 ticket session: "Nothing (Recommended)"). Date: 2026-12-24. Sweep ref: none.
+- Decided: while the switch is off there is no quieter sign that a plugin is slow, and no pings are sent. A mark on the plugin row was not chosen.
+- Related: `MC-16210`, `MC-9530`.
+
+### MC-16213 — Slow-plugin notice (#2886), 2026-12-24: the Stop action is left to a follow-up
+
+Kind: scope cut
+
+- Tag: lane A staging instruction for this ticket (not a maintainer decision). Date: 2026-12-24. Sweep ref: none.
+- Deferred: the "Stop for this session" action of MC-9892 is not built in #2886. Follow-up issue #2891. Not a ruling against building it.
+- Related: `MC-9892`, `MC-9893`, `MC-16210`.
+
+### MC-16200 — The operator of a Node server can set all three Undo limits: changes, bytes and days, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2879. Offered "All three (Recommended)", "Changes and bytes only" and "Changes and bytes; days later", the maintainer chose the first: each limit of MC-16150 gets its own environment variable. This builds the part MC-16152 deferred. The limits of desktop and Android builds stay as they are.
+
+### MC-16201 — Accepted ranges: 1 to 500 changes, at least 5 MiB, 1 to 3650 days, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2879. Offered "1-500, 5 MiB+, 1-3650 days (Recommended)", "1-1000, 5 MiB+, 1-3650 days" and "Any positive whole number", the maintainer chose the first. Bytes have no upper limit. Reasons given in the question: the list of all changes is rewritten on every file change (about 30 MB at 500 changes and 100 full assistants, an estimate), and one Undo copy can be up to 5 MiB.
+
+### MC-16202 — An invalid Undo limit falls back to its default, and the server log names the variable at start, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2879. Offered "Use default, log it (Recommended)", "Remove nothing until fixed" and "Server refuses to start", the maintainer chose the first, for a typo, a zero and a number outside the range alike. The question stated the consequence: when a raised limit is mistyped, copies beyond the default are removed.
+
+### MC-16203 — A lowered Undo limit removes the oldest copies of every assistant at the next page load or file change, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2879. Offered "Remove the oldest (Recommended)", "Only when that assistant writes" and "Keep existing copies", the maintainer chose the first: the limits keep working as they do today, disk space is freed, and the readme warns that this cannot be reversed. Workspace files are never touched.
+
+### MC-16204 — The Node assistant's approval note says a change can be undone "while its Undo copy is kept", 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2879. Offered "Include in this PR (Recommended)", "Not in this ticket, build later" and "Never / not wanted", the maintainer chose the first: `toolApprovalAssistantChangesNote` promised that each change of a reply can be undone, which an Undo limit below the per-reply change limit makes false. English and 7 locales. The desktop and Android notes were not asked and stay.
+
+### MC-16205 — "Undo this reply" does not yet say when older changes of the reply are gone: not in this ticket, build later, 2026-12-24
+Kind: scope cut
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2879. Offered "Include in this PR", "Not in this ticket, build later (Recommended)" and "Never / not wanted", the maintainer chose the second. Deferred part: a notice in the app that part of a reply was not undone because its Undo copies were removed. Until then the server readme names the effect. Follow-up: #2888.
+
+### MC-16206 — A page or schedule runner left open across a raised Undo limit may still remove copies by the old limit, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2879. Offered "Accept, warn in readme (Recommended)" and "Ask server before each removal", the maintainer chose the first, in line with MC-16153: a page reads the limits once when it loads. The readme and the release note say to close open tabs and stop a separately started runner before raising a limit.
+
+### MC-16207 — The Node server logs the Undo limits in use at every start, 2026-12-24
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2879. Offered "Yes, one line at start (Recommended)", "Only when a variable is set" and "No, invalid values only", the maintainer chose the first: a misspelled variable name, or one Docker does not pass on, gives no invalid-value line, so the operator can confirm the limits before opening a page. This is in addition to MC-16202's line.
+
+### MC-16110 — The regex-script step shows an engine limit error on screen and never saves it (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Show on screen, never save", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: when RapidCBS returns `ERROR: Allocation limit reached` or `ERROR: Call stack limit reached` in place of the whole text, chat display still shows the sentence (MC-15958). For typed input, AI replies, Continue and prompt text, the regex-script step keeps the text as it was before the failed parse, with its raw tags.
+- Rejected: keeping the text on screen too; showing and saving the sentence, as upstream does.
+- Related: `MC-15958`, `MC-16021`.
+
+### MC-16111 — A first parse over the size limit stands, then CBS stops (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Keep it as today, then stop", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: the first parse of a regex-script call is kept at any size, as today and upstream. If it goes over the call's growth limit (about 8.4 million added characters), no further CBS pass runs in that call. A later pass over the limit is discarded and the text before it is kept. A stop is logged to the console only.
+- Rejected: discarding an oversized first parse and keeping the raw tags.
+- Related: `MC-16020`, `MC-16021`.
+
+### MC-16112 — The whole-chat variable parse never saves an engine limit error (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Include in this PR"). Date: 2026-12-24. Sweep ref: none.
+- Decided: the parse that runs over every message of the chat on each send and after each finished reply (`index.svelte.ts:expandChatVariables`) keeps a stored message as it is when the engine returns an ERROR sentence in its place. The guard is part of #2868. Upstream has no such guard.
+- Rejected: a follow-up ticket; leaving the step as upstream has it.
+- Related: `MC-16110`, `MC-15958`.
+
+### MC-16113 — The prompt parses and the whole-chat parse get the same protection in this PR (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Include in this PR"; "Not in this ticket, build later" was recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: #2868 also adds a guard at the two parses that run over each message while the prompt is built, before the regex-script step, so an engine ERROR sentence does not reach the model in place of a message; and a size limit on the whole-chat parse (`index.svelte.ts:expandChatVariables`), so a self-referencing variable cannot keep growing a stored message. Upstream has neither.
+- Rejected: a follow-up issue for both; leaving both as upstream has them.
+- Related: `MC-16110`, `MC-16111`, `MC-16112`.
+
+### MC-16114 — A reply too large for the legacy engine is kept, not lost (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Keep the reply", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: on the legacy CBS engine, when a text's tags expand past the size a string can hold (about 500 million characters) and the parser throws, the regex-script step keeps the text with its raw tags, so the reply is saved. Accepted with it: later sends in that chat fail with `Invalid string length` until that message is edited or deleted.
+- Rejected: failing the reply, as today and upstream.
+- Related: `MC-16110`.
+
+### MC-16115 — A message whose parse is refused changes no chat variable (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Undo the changes", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: when the whole-chat parse (`index.svelte.ts:expandChatVariables`) refuses a message's result, for an engine ERROR sentence or for the size limit, the chat variables go back to what they were before that message was parsed, whichever parser rendered it. Its `setvar` and `addvar` take no effect until the message or card is fixed. The same undo applies when the parse of a message throws (derived by the ticket session from this ruling).
+- Rejected: letting the writes repeat on every send and reply.
+- Related: `MC-15958`, `MC-16112`, `MC-16113`.
+
+### MC-16116 — The two prompt parses use the stored-message size limit (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Include in this PR", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: the two parses that run over each message while the prompt is built pass the raw message on when its result would grow past 8,388,608 characters and still holds tags, the same rule as for stored messages. Without it, a self-referencing variable runs the legacy engine out of memory one send earlier than before #2868.
+- Rejected: a follow-up issue; accepting it as a limit of the legacy engine.
+- Related: `MC-16113`, `MC-16021`.
+
+### MC-16117 — Where #2868 sets its size limits
+
+Kind: product ruling
+
+- Tag: decisions (plan value under MC-16021, "the bound is set by the port's plan", and MC-16113; recorded by the ticket session). Date: 2026-12-24. Sweep ref: none.
+- Decided: both limits are 8,388,608 characters. In the regex-script step it counts the characters CBS adds over one whole call. For stored messages and the two prompt parses it is the length of the result, and applies only when the text grew and still holds `{{`, so a large result without tags is kept.
+- Related: `MC-16021`, `MC-16111`, `MC-16113`, `MC-16116`.
+
+### MC-16118 — The size limit also covers the first parse of prompt text (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-24: "Limit applies to prompt text", recommended). Date: 2026-12-24. Sweep ref: none.
+- Decided: in a regex-script call that builds the prompt (one that carries a `promptView`), the first parse is dropped like any later one when it goes over the call's growth limit, so the model gets the text before it. Amends MC-16111, which keeps applying to typed input, replies and display.
+- Rejected: skipping CBS in the step only for a message the parse before it already refused.
+- Related: `MC-16111`, `MC-16116`, `MC-16117`.
+
+### MC-16119 — The stored-message size rule also covers `@@inject` and every prompt pass of the regex-script step (#2868)
+
+Kind: product ruling
+
+- Tag: decisions (the `@@inject` part: maintainer answer via AskUserQuestion, 2026-12-24: "Yes, skip the write", recommended; the prompt part: derived by the ticket session from MC-16116 and MC-16118). Date: 2026-12-24. Sweep ref: none.
+- Decided: `@@inject` does not write a text over a stored message when it is an engine ERROR sentence, or is over 8,388,608 characters, longer than the stored message and still holds `{{`. Without this, a display script grew a stored message on every render. The same rule applies to every pass of a prompt call. Without that, the text sent to the model doubled (12.6 instead of 6.3 million characters). With neither half, an `@@inject` script grew the stored message by 6.3 million characters per send.
+- Accepted with it: in a message that is already that large and holds tags, an `@@inject` script's own edit is not saved either.
+- Rejected: blocking only the ERROR sentence at `@@inject`.
+- Not covered, by MC-16111: a Continue and the display keep the first parse at any size.
+- Related: `MC-16111`, `MC-16113`, `MC-16116`, `MC-16117`, `MC-16118`.
+
+### MC-16190 — #2612: the MCP servers a scheduled run may use are picked on each schedule, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), refining MC-15072. Question: which MCP servers a run with the "External services" switch may use, given that HTTP servers are enabled per workspace, assistants have no server list and scheduled runs refuse workspace conversations. Offered "Pick on each schedule (Recommended)", "One list per assistant" and "All servers in the library", the maintainer chose "Pick on each schedule": turning the switch on shows the HTTP servers of the server library on the schedule card, the person ticks the ones this schedule may use, and none is ticked at first. The choice stays on this server and a restore clears it, like the other two switches.
+
+### MC-16191 — #2612: a scheduled run may call every tool of an allowed MCP server, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Question: which tools of an allowed server a run may call with nobody present, given that some change or delete data and a server's read-only mark cannot be checked. Offered "All tools of that server (Recommended)", "Pick single tools", "Only tools marked read-only" and "All now, single tools later", the maintainer chose the first: allowing a server allows all its tools, also ones it adds later; the card says plainly that these tools may send, change or delete data there without asking.
+
+### MC-16192 — #2612: a scheduled run continues without an MCP server it cannot use and always reports it, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option). Question: what a run does when one of its servers is unreachable, rejects its key, needs a sign-in (#2824) or is a local program (#2623). Offered "Continue, always report (Recommended)", "Continue, follow the setting" and "End the run as failed", the maintainer chose the first: the run goes on without that server and the report names the server and the reason, also when the schedule is set to "Skip it without reporting". For an unusable server this is an exception to the `skip` part of MC-14697. The question stated that a call that would need a confirmation is refused the same way, as nobody can answer it.
+
+### MC-16193 — #2612: the reply of a scheduled run carries a summary of what went to MCP servers, without the sent content, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), settling "visible in the report" of MC-15072. Offered "Summary on the reply (Recommended)", "Summary plus sent content" and "One-time notice only", the maintainer chose the first: the reply shows, per server, which tools were called, how often, how many failed and roughly how much data was sent, plus each server that was not used and why. It is saved with the conversation. The sent content is not shown; keys and sign-in data are never shown. A run that fails without a reply gives the same information in the failure notice.
+
+### MC-16194 — #2612: a changed MCP server must be ticked again on the schedule, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), plan question Q1 (`Agents/stages/2612/PLAN.md`). Question: whether a schedule keeps using a ticked server after its address is edited or its key is replaced. Offered "Tick again after any change (Recommended)" and "A replaced key keeps working", the maintainer chose the first: the run leaves the server out and reports it as changed since it was allowed, until it is ticked again. Renaming a server is not a change. Accepted cost, stated in the question: after replacing an expired key the server must be ticked again on every schedule that uses it.
+
+### MC-16195 — #2612: a run that used MCP servers and ended without a reply gives one staying notice with a details button, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), plan question Q2, giving the form of the failure notice of MC-16193. Offered "Notice with a details button (Recommended)" and "Short warning only", the maintainer chose the first: the notice stays until closed and its button opens the full summary per server, as it would appear on a reply.
+
+### MC-16196 — #2612: after a runner crash the page names the servers and tools from the approval log, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), plan question Q3. Offered "Name servers and tools from the log (Recommended)" and "Only that it was interrupted", the maintainer chose the first: when no summary was written, the notice lists which servers and tools were called and says that the results and the amount sent are not known.
+
+### MC-16197 — #2612: a ticked MCP server that worked but was not called is listed as not needed, 2026-12-24
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), settling how the plan read MC-16193. Offered "List it as not needed (Recommended)" and "Leave it out", the maintainer chose the first: every ticked server always appears in the summary, so a run that called nothing still shows it.
+
+### MC-16198 — #2612: the English wording for External services on scheduled runs is approved, 2026-12-25
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, three questions, recommended option each). Approved: the switch, its warning and hints; the notes under each server; the report, its reasons and the notice for runs without a reply. The warning keeps the part about tools a server adds later (offered: a shorter warning). The local-network note names `RISU_PROXY_ALLOW_PRIVATE` (offered: leave it out). The report heading is the switch name "External services" (offered: "MCP servers"). The text is in `src/lang/en.ts` under `scheduledRuns` (`cardExternal*`, `service*`, `toolBlockedReason['services-off']`).
+
+### MC-16050 — A Studio onboarding undo is refused only when the same onboarding field changed meanwhile
+Kind: product ruling
+Recorded 2026-12-24. Studio undo refuses a step whose live value no longer matches, and the refused step blocks older undo. The maintainer chose "Only same field": a history step records only the top-level onboarding fields the edit changed (title, HTML, mode and so on), so a change made in the classic panel to another field does not block undo. All questions together count as one field. Rejected: separating each question, and one whole-object step for any onboarding change (the lore settings record), where every step stores all the HTML twice.
+
+### MC-16051 — Removed onboarding questions are not listed in Recently Deleted in #2850
+Kind: scope cut
+Recorded 2026-12-24. The maintainer chose "Not in this ticket, build later": a question or option removed in the Studio editor comes back through Undo and Redo only. Deferred: a Recently Deleted entry that restores a removed question on its own, tracked in #2864.
+
+### MC-16052 — An onboarding edit too large for Studio history behaves like the other Studio fields
+Kind: product ruling
+Recorded 2026-12-24. When one edit alone passes a character's 2 MiB share of the history store, the edit applies, the stored history loses that step and everything older, and the existing "oldest history was trimmed" banner shows (the MC-4690 consequence). The maintainer chose "Same as other fields". The question said that the design keeps ordinary HTML edits small, so that this happens only on very large replacements. Rejected: a confirmation before applying, and applying the edit without a history step.
+
+### MC-16230 — A redraw by a card button keeps the scroll position, not the tapped button's place on screen, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2897. Offered "Keep scroll position (Recommended)", "Not now, build later" and "Hold the button in this ticket", the maintainer chose the first, as the final rule with no follow-up: the chat stays at the same distance from its top. When the new page has more or less text above the tapped button, the button moves on screen by that difference. The question gave the measured example: 575 px down with 10 more paragraphs above, 403 px up with 7 fewer.
+
+### MC-16231 — Classic screen, a card button that rewrites its message's text still sends the chat to its end: not in this ticket, build later, 2026-12-25
+Kind: scope cut
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2897. Offered "Not in this ticket, later (Recommended)", "Never / not wanted" and "Fix it in this ticket", the maintainer chose the first. Deferred part: keeping the reader's position when the classic screen replaces a whole message because its text changed. v0.1.4 ships without it. Follow-up: #2905.

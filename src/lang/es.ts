@@ -6552,6 +6552,7 @@ export const languageSpanish = {
         sideChatGeneralTitle: "Chat lateral general",
         sideChatRemovedCharacter: "Personaje eliminado",
         irisHistoryTitle: "Historial de Iris",
+        irisHistoryNamed: (name: string) => `Historial de Iris: ${name}`,
         irisHistoryRemovedCharacter: "Historial de Iris de un personaje eliminado",
         irisHistoryWaiting: (count: number) => count === 1
             ? "Una conversación de Iris no cabe en tus límites del historial y no se añadió al Historial. Sube los límites o elimina conversaciones guardadas para añadirla en el próximo inicio."
@@ -8427,6 +8428,7 @@ export const languageSpanish = {
         peerSameForAll: "La misma opción para todos",
         peerKeepBothCopy: "La versión de la otra pestaña se queda aquí, y la versión de esta pestaña se conserva como una copia del chat.",
         peerKeepBothRestorePoint: "La versión de esta pestaña se queda, y la versión de la otra pestaña se conserva como un punto de restauración. Restaurar ese punto revierte todo lo guardado después de él.",
+        peerKeepBothConversation: "La versión de la otra pestaña se queda aquí, y la versión de esta pestaña se conserva como una copia de la conversación.",
         peerRecordSetting: "Ajuste: {name}",
         peerRecordPresets: "Presets",
         peerRecordPersonas: "Personas",
@@ -8441,6 +8443,8 @@ export const languageSpanish = {
         peerRecordDeletedHere: "{character} se eliminó en esta pestaña, pero la otra pestaña lo cambió. Conservar lo suyo lo restaura.",
         peerRecordChatDeletedThere: "{character}: el chat {chat} se eliminó en la otra pestaña, pero tú lo cambiaste aquí. Conservar lo mío lo restaura.",
         peerRecordChatDeletedHere: "{character}: el chat {chat} se eliminó en esta pestaña, pero la otra pestaña lo cambió. Conservar lo suyo lo restaura.",
+        peerRecordConversation: "Conversación: {title}",
+        peerRecordSideChat: "Chat lateral con {character}: {title}",
         moduleEditedTitle: "El módulo \"{name}\" se cambió en esta pestaña de una forma que no se puede guardar. Tus personajes y chats se siguen guardando, pero los cambios en los módulos no se guardan hasta que recargues, y se pierden si se cierra la aplicación. Recarga para descartarlos, junto con todo lo demás que aún no se haya guardado en esta pestaña, o sigue trabajando.",
         moduleEditedKeep: "Seguir trabajando (los cambios en los módulos no se guardan hasta que recargues)",
         moduleNotSaved: "El módulo \"{name}\" no se puede guardar. Tus personajes y chats se siguen guardando, pero los cambios en los módulos no se guardan hasta que se elimine o reemplace \"{name}\", y se pierden si se cierra o recarga la aplicación.",

@@ -759,3 +759,151 @@ describe('destroying the list', () => {
     })
 })
 
+// jsdom has no layout, so every row reports a height of its own and the tests read the height a row is given. Without
+// it the list is short until the parse ends, and a real browser cuts the reader's position to the chat's end.
+describe('a row that replaces another one keeps its height until its body has rendered', () => {
+    type LiveCharacter = { chatPage: number, chats: Array<{ id: string, message: LiveMessage[], isStreaming?: boolean }> }
+    const character = () => (DBState.db.characters as unknown as LiveCharacter[])[0]
+    /** The row that shows message `index`; rows are in DOM order newest first. */
+    const rowOf = (target: HTMLElement, index: number) => {
+        const rows = [...listOf(target).children] as HTMLElement[]
+        return rows[character().chats[character().chatPage].message.length - 1 - index]
+    }
+    const keptOf = (target: HTMLElement) => ([...listOf(target).children] as HTMLElement[]).map((row) => row.style.minHeight).filter((v) => v !== '')
+    let height = 400
+
+    beforeEach(() => {
+        height = 400
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+            const own = this.style.minHeight === '' ? height : parseFloat(this.style.minHeight)
+            return { height: this.isConnected && this.classList.contains('chat-message-container') ? own : 0, top: 0, bottom: 0, left: 0, right: 0, width: 0, x: 0, y: 0 } as DOMRect
+        })
+    })
+    afterEach(() => { vi.restoreAllMocks() })
+
+    test.each([['the newest message', 7], ['a message in the middle', 4], ['a message far up', 1]])('R a rewrite of %s', async (_name, index) => {
+        const { target, chat } = await mountChats(8)
+        const before = rowOf(target, index)
+        chat.message[index].data = 'rewritten'
+        await settleMicrotasks()
+        const row = rowOf(target, index)
+        expect(row).not.toBe(before)
+        expect(row.textContent).not.toContain('P:rewritten')
+        expect(row.style.minHeight).toBe('400px')
+        expect(keptOf(target)).toHaveLength(1)
+
+        expect(await answer()).toBe(1)
+        expect(rowOf(target, index)).toBe(row)
+        expect(row.textContent).toContain('P:rewritten')
+        expect(row.style.minHeight).toBe('')
+    })
+
+    test('R several rewrites before the first one rendered keep the first height', async () => {
+        const { target, chat } = await mountChats(8)
+        for (const text of ['one', 'two', 'three']) {
+            chat.message[4].data = text
+            await settleMicrotasks()
+            // An unrendered row is short on its own.
+            height = 20
+            expect(rowOf(target, 4).style.minHeight).toBe('400px')
+        }
+        await answer()
+        expect(rowOf(target, 4).textContent).toContain('P:three')
+        expect(keptOf(target)).toEqual([])
+    })
+
+    test('R a script that writes the whole chat and drops the changed message id', async () => {
+        const { target, chat, props } = await mountChats(8)
+        chat.message = chat.message.map((m, i) => i === 4 ? { role: m.role, data: 'rewritten' } as LiveMessage : { ...m })
+        props.messages = chat.message as never
+        await settleMicrotasks()
+        expect(rowOf(target, 4).style.minHeight).toBe('400px')
+        await answer()
+        expect(rowOf(target, 4).textContent).toContain('P:rewritten')
+        expect(keptOf(target)).toEqual([])
+    })
+
+    test('R focus in the replaced row is released before the list changes; focus in another row stays', async () => {
+        const { target, chat } = await mountChats(8)
+        const focusIn = (index: number) => {
+            const button = document.createElement('button')
+            rowOf(target, index).querySelector('.chattext')!.append(button)
+            button.focus()
+            expect(document.activeElement).toBe(button)
+            return button
+        }
+        const kept = focusIn(5)
+        chat.message[4].data = 'one'
+        await settleMicrotasks()
+        expect(document.activeElement).toBe(kept)
+
+        await answer()
+        const button = focusIn(4)
+        const rows = [...listOf(target).children]
+        const wholeAtBlur: boolean[] = []
+        button.addEventListener('blur', () => {
+            wholeAtBlur.push(button.isConnected && rows.length === listOf(target).children.length && rows.every((row, i) => listOf(target).children[i] === row))
+        })
+        chat.message[4].data = 'two'
+        await settleMicrotasks()
+        expect(wholeAtBlur).toEqual([true])
+    })
+
+    test('G the height ends the layout hold of older rows neither early nor late', async () => {
+        const { target, chat } = await mountChats(8)
+        chat.message[1].data = 'rewritten'
+        await settleMicrotasks()
+        runFrames(4)
+        expect(held(target)).toBe(true)
+        await answer()
+        expect(held(target)).toBe(true)
+        runFrames(2)
+        expect(held(target)).toBe(false)
+    })
+
+    test('G another chat, an added message, a comment and a streaming reply get no height', async () => {
+        const { target, chat, props } = await mountChats(8, { commentIndexes: [2] })
+        chat.message[2].data = 'note'
+        chat.message.push({ role: 'char', data: 'new', chatId: 'id8' })
+        await settleMicrotasks()
+        expect(keptOf(target)).toEqual([])
+        await answer()
+
+        character().chats[0].isStreaming = true
+        // New text: a body whose render is cached reports at once, which would hide a kept height.
+        chat.message[8].data = 'streamed'
+        chat.message[8].chatId = 'other'
+        await settleMicrotasks()
+        expect(keptOf(target)).toEqual([])
+        await answer()
+
+        const second = makeChat(messagesOf(8).map((m) => ({ ...m, data: `B${m.data}` })))
+        second.id = 'chat1'
+        character().chats.push(second as never)
+        character().chatPage = 1
+        props.messages = character().chats[1].message as never
+        await settleMicrotasks()
+        expect(rowOf(target, 0).textContent).not.toContain('P:BM0')
+        expect(keptOf(target)).toEqual([])
+    })
+
+    test('R a removed row leaves no kept height behind, and a destroyed list ends the open ones', async () => {
+        const { target, chat, instance } = await mountChats(8)
+        chat.message[7].data = 'rewritten'
+        await settleMicrotasks()
+        const removed = rowOf(target, 7)
+        expect(removed.style.minHeight).toBe('400px')
+        chat.message.pop()
+        await settleMicrotasks()
+        expect(removed.isConnected).toBe(false)
+        expect(removed.style.minHeight).toBe('')
+
+        chat.message[4].data = 'rewritten'
+        await settleMicrotasks()
+        const open = rowOf(target, 4)
+        expect(open.style.minHeight).toBe('400px')
+        mountedInstances.splice(mountedInstances.indexOf(instance), 1)
+        await unmount(instance as never)
+        expect(open.style.minHeight).toBe('')
+    })
+})

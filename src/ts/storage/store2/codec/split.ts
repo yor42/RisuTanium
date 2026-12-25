@@ -2,7 +2,7 @@ import type { JsonObject, JsonValue } from '../../blockFrame'
 import type { Database, character, groupChat } from '../../database.svelte'
 import { characterCreator, stubDescription, stubTags } from '../../../process/coldCharacter'
 import {
-    carryUnknownFields, encodeCanonicalJson, KNOWN_FIELDS, keyOfTail, parseStore2Key, randomId26, UNIT_TYPE,
+    carryUnknownFields, encodeCanonicalJson, KNOWN_FIELDS, keyOfRef, keyOfTail, parseStore2Key, randomId26, UNIT_TYPE,
     type ChatEntry, type ContentBody, type InlayList, type ListRef, type ModuleEntry, type ModuleIndex, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitType, type WorkspaceRecord,
 } from '../format'
 import {
@@ -1344,6 +1344,22 @@ export function emitWorkspaces(normalized: NormalizedWorkspaces, encoder: Encode
         const record: WorkspaceRecord = { ...extras, v: 1, ws: item.ws, files }
         return [refTuple(encoder.putParent(`ws:${item.id}`, UNIT_TYPE.workspace, record).ref)]
     })
+}
+
+/**
+ * Whether the database's workspace list encodes to exactly the records `against` holds, in its order: a record's key
+ * stands for its files' keys, so it is also a statement about every file. It encodes every workspace (it does not stop at
+ * the first difference, which would hide the units a faulted or flagged file is carried by) and adopts nothing. Any fault
+ * answers false, and so does a unit of `against` without a digest, which is never taken as equal.
+ */
+export function workspacesMatch(db: Database, against: PreviousEncoding, options: EncodeOptions): boolean {
+    try {
+        const refs = emitWorkspaces(normalizeWorkspaces(db, false), new Encoder(options, against))
+        const held = against.objects?.manifest.fixed.workspaces ?? []
+        return refs.length === held.length && refs.every((ref, index) => keyOfRef(ref) === keyOfRef(held[index]))
+    } catch {
+        return false
+    }
 }
 
 /** The first three elements of a Ref and of a ListRef (tail, bytes, crc) agree. */

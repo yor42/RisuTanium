@@ -8,6 +8,7 @@ import { assistantLabel, findAssistant } from '../assistants/assistantModel'
 import { codePointLength } from '../assistants/memoryModel'
 import { readAssistantBinding, type ConversationRecord } from '../conversations/conversationModel'
 import { getSavedConversation } from '../conversations/conversationStore'
+import { conversationTitle } from '../conversations/conversationTitle'
 import { resolvePresetCopy, type SendResult, type UtilityMode } from '../utilityConversation.svelte'
 import { checkLeadTime, remindInstant } from './remindDue'
 import { isCalendarDate, isWallTime } from './remindRule'
@@ -1140,7 +1141,8 @@ export async function listRuns(partial?: Partial<RunDeps>): Promise<RunListing> 
         const nextAt = waits && trigger !== null && read !== undefined
             ? nextOf(trigger, zone, now, read.armAt ?? view.envelope.createdAt, last)
             : null
-        const title = fields === null ? null : getSavedConversation(fields.conversationId)?.record.title ?? null
+        const saved = fields === null ? undefined : getSavedConversation(fields.conversationId)
+        const title = saved === undefined ? '' : conversationTitle(saved)
         entries.push({
             view, fields, title: title === '' ? null : title, conversationGone: derived !== null && derived.conversationGone,
             presetName: derived === null ? null : derived.presetName, group, nextAt, last,

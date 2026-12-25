@@ -6720,6 +6720,7 @@ export const languageEnglish = {
         sideChatGeneralTitle: "General side chat",
         sideChatRemovedCharacter: "Removed character",
         irisHistoryTitle: "Iris history",
+        irisHistoryNamed: (name: string) => `Iris history: ${name}`,
         irisHistoryRemovedCharacter: "Iris history of a removed character",
         irisHistoryWaiting: (count: number) => count === 1
             ? "An Iris conversation does not fit your History limits and was not added to History. Raise the limits, or delete saved conversations, to add it at the next start."
@@ -8594,6 +8595,7 @@ export const languageEnglish = {
         peerSameForAll: "Same choice for all",
         peerKeepBothCopy: "The other tab's version stays here, and this tab's version is kept as a copy of the chat.",
         peerKeepBothRestorePoint: "This tab's version stays, and the other tab's version is kept as a restore point. Restoring that point reverts everything saved after it.",
+        peerKeepBothConversation: "The other tab's version stays here, and this tab's version is kept as a copy of the conversation.",
         peerRecordSetting: "Setting: {name}",
         peerRecordPresets: "Presets",
         peerRecordPersonas: "Personas",
@@ -8608,6 +8610,8 @@ export const languageEnglish = {
         peerRecordDeletedHere: "{character} was deleted in this tab, but the other tab changed it. Keep theirs restores it.",
         peerRecordChatDeletedThere: "{character}: chat {chat} was deleted in the other tab, but you changed it here. Keep mine restores it.",
         peerRecordChatDeletedHere: "{character}: chat {chat} was deleted in this tab, but the other tab changed it. Keep theirs restores it.",
+        peerRecordConversation: "Conversation: {title}",
+        peerRecordSideChat: "Side chat with {character}: {title}",
         moduleEditedTitle: "The module \"{name}\" was changed in this tab in a way that cannot be saved. Your characters and chats are still being saved, but changes to modules are not saved until you reload, and they are lost if the app is closed. Reload to discard them, along with anything else not yet saved in this tab, or keep working.",
         moduleEditedKeep: "Keep working (module changes are not saved until you reload)",
         moduleNotSaved: "The module \"{name}\" cannot be saved. Your characters and chats are still being saved, but changes to modules are not saved until \"{name}\" is deleted or replaced, and they are lost if the app is closed or reloaded.",

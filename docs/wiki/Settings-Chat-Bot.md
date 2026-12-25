@@ -195,7 +195,7 @@ The pickers for auxiliary models (Memory, Translations, Emotion, OtherAx) also s
 | Thinking Tokens | `db.thinkingTokens` | none | −1 to 64000, step 200 | Thinking Mode is Budget and the model supports it | The thinking token budget of Claude. If you disable the slider (see the note about sliders that you can disable above), the app omits the parameter. A value of 0 collapses to no thinking. |
 | Adaptive Thinking Effort | `db.adaptiveThinkingEffort` | High | Low, Medium, High, XHigh (XHigh only on models that support it), Max | Thinking Mode is Adaptive | The effort level for the adaptive thinking of Claude. If the model does not support XHigh, the app quietly downgrades XHigh to High. |
 | DeepSeek Thinking Mode | `db.deepseekThinkingType` | Off | Off, Enabled | model supports the reasoning of DeepSeek that you can toggle | Turns the reasoning mode of DeepSeek on or off. |
-| DeepSeek Reasoning Effort | `db.deepseekReasoningEffort` | High | High, Max | DeepSeek Thinking Mode is Enabled | Sets the request field for the reasoning effort of DeepSeek. |
+| DeepSeek Reasoning Effort | `db.deepseekReasoningEffort` | High | Low, High, Max | DeepSeek Thinking Mode is Enabled | Sets the request field for the reasoning effort of DeepSeek. |
 <!-- src/ts/setting/botSettingsParamsData.ts:126-208; src/ts/process/request/anthropic.ts:358-386; src/ts/process/request/openAI/requests.ts:459-462,1180; src/ts/process/request/shared.ts:330-333 -->
 
 ### Legacy provider-specific blocks

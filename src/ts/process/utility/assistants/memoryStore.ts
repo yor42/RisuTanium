@@ -17,8 +17,9 @@ import {
  * never rewritten. `setRecallCount` is the only writer of `recallCount` and never replaces a stored value this build cannot read.
  *
  * A write that adds or grows data checks the caps and is refused with `limit` when it would pass one; nothing is evicted.
- * `changeLegacyChoice` is the one write that can grow the container without a cap check: its growth is bounded by the width of
- * the stored `at` field, and withdrawing consent must never fail on a cap.
+ * Two writes can grow the container without a cap check. `changeLegacyChoice`: its growth is bounded by the width of the
+ * stored `at` field, and withdrawing consent must never fail on a cap. `copyForgetMarks`: it adds at most the marks the
+ * original already holds, and a copy without them would let a forgotten message come back.
  * A write that shrinks data (a delete, a disable, a clear, an unsuppress, the removal of an assistant's memory) never checks
  * a cap, so a container that is already over a cap (a later build's data, a restore) can always shrink. A refused write
  * changes nothing. A writer that names an assistant refuses an id whose deletion has begun or that is not a readable
@@ -326,6 +327,38 @@ export function restoreChatMessage(conversationId: string, rawHash: string): Mem
     if (drop.size > 0) {
         assign({ ...state.raw, chatLeftOut: state.rawLeftOut.filter((_, index) => !drop.has(index)) })
     }
+    return { ok: true }
+}
+
+/**
+ * Gives the conversation `to`, a copy of `from`, every readable suppression and left-out entry of `from`, each spread whole
+ * with `conversationId: to`, in one assignment. An inert container feeds no recall and is left as it is. No cap is checked.
+ */
+export function copyForgetMarks(from: string, to: string): MemoryWrite {
+    const state = readMemory(DBState.db.utilityMemory)
+    if (state.kind === 'inert') {
+        return { ok: false, reason: 'container' }
+    }
+    if (state.kind === 'absent') {
+        return { ok: true }
+    }
+    const suppressed = state.suppressions
+        .filter((view) => view.readable && (view.record as MemorySuppressionRecord).conversationId === from)
+        .map((view) => ({ ...(view.record as MemorySuppressionRecord), conversationId: to }))
+    const leftOut = state.leftOut
+        .filter((view) => view.readable && (view.record as MemoryLeftOutRecord).conversationId === from)
+        .map((view) => ({ ...(view.record as MemoryLeftOutRecord), conversationId: to }))
+    if (suppressed.length === 0 && leftOut.length === 0) {
+        return { ok: true }
+    }
+    const next: Record<string, unknown> = { ...state.raw }
+    if (suppressed.length > 0) {
+        next.suppressed = [...state.rawSuppressed, ...suppressed]
+    }
+    if (leftOut.length > 0) {
+        next.chatLeftOut = [...state.rawLeftOut, ...leftOut]
+    }
+    assign(next)
     return { ok: true }
 }
 

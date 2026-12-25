@@ -14,7 +14,7 @@
     import { chatSurface, isChatSurfaceInstalled, onSurfaceHiding } from './chatSurface.svelte';
     import { scopeOf } from './chatBodyRenderCache';
     import { holdWarmAsks } from './deferredAssetImages';
-    import { holdRowLayout, holdUntilRowsRendered, releaseRowHoldAfterFrames } from 'src/ts/gui/legacyRowVisibility';
+    import { holdRowLayout, holdUntilRowsRendered, keepRowHeight, releaseRowHoldAfterFrames } from 'src/ts/gui/legacyRowVisibility';
     import { forgetRows } from 'src/ts/gui/rowBodySettle';
 
     const getCurrentChatRoomId = () => {
@@ -102,6 +102,8 @@
     let surfaceRowHold: (() => void) | null = null;
     // The holds of runs that mounted older rows, open until those rows have rendered; destroying the list ends them.
     const rowHolds = new Set<{ cancel(): void }>();
+    // The heights kept for rows that replaced another row and have not rendered yet; destroying the list ends them.
+    const keptHeights = new Set<{ cancel(): void }>();
     // Width-change holds waiting for their frames.
     const widthHolds = new Set<() => void>();
     if(surfaceInstalled){
@@ -151,7 +153,22 @@
         return hash;
     }
 
-    const updateChatBody = () => {
+    // The height of the mounted row with this hash; 0 when there is none or it has no layout.
+    const rowHeight = (hash: number): number => chatBody.querySelector(`[x-hashed="${hash}"]`)?.getBoundingClientRect().height ?? 0;
+
+    // Focus inside a row that is about to go (a tapped card button) is released while the list is whole. A browser can lay out the
+    // page when it removes a focused node, and with the row half gone the scroller loses the reader's position. The focus
+    // could not survive the removal anyway. Untracked, so a blur handler adds no dependency to the caller's effect.
+    const releaseFocusIn = (removed: Set<number>) => untrack(() => {
+        const active: (Element & Partial<HTMLOrSVGElement>) | null = document.activeElement;
+        const row = active?.closest('[x-hashed]');
+        if(row && chatBody.contains(row) && removed.has(Number(row.getAttribute('x-hashed')))){
+            active?.blur?.();
+        }
+    });
+
+    // `sameChat`: the previous run showed this chat too, so a row mounted at an index that already had one replaces it.
+    const updateChatBody = (sameChat: boolean) => {
         // A character removed while this list is still mounted leaves nothing to render; the parent tears the list down.
         if(!chatBody || !currentCharacter){
             return
@@ -258,6 +275,15 @@
                         olderBodyRows.push(b);
                     }
                 }
+                // The new row starts almost empty, so it keeps the replaced row's height until its body has rendered; otherwise
+                // the list is short for that time and the reader's position is cut to the chat's end. Matched by index, not by id:
+                // a script that writes the whole chat drops the id of the message it changed. Another chat's rows are not
+                // replaced ones. A comment row never reports, and a streaming reply grows from nothing. Measured here, while
+                // every old row is still in place and nothing was inserted.
+                const streamingRow = currentChat?.isStreaming === true && i === messages.length - 1;
+                const keepHeight = sameChat && memoEntry !== undefined && !message.isComment && !streamingRow
+                    ? rowHeight(memoEntry.hash)
+                    : 0;
                 // A tail mounted at the end of a carried stream keeps the translated view the carried instance showed.
                 // Read here, before the removal below unmounts that instance.
                 const startTranslated = !offTail
@@ -300,6 +326,10 @@
                     const inst = mount(ChatMessageBoundary, { target: b, props })
                     run.add(currentHash);
                     mountInstances.set(currentHash, inst);
+                    if(keepHeight > 0){
+                        const kept = keepRowHeight(b, keepHeight, () => { keptHeights.delete(kept); });
+                        keptHeights.add(kept);
+                    }
                     const nextElement = previousHash === 0 ? null : chatBody.querySelector(`[x-hashed="${previousHash}"]`);
                     if(nextElement){
                         chatBody.insertBefore(b, nextElement?.nextSibling);
@@ -325,6 +355,10 @@
             
         }
 
+        //@ts-expect-error Set<T> requires type arg, and Set.difference needs 'esnext' lib (polyfilled by Core-js)
+        const toRemove:Set = hashes.difference(currentHashes);
+        releaseFocusIn(toRemove);
+
         if(pendingMounts.length > 0){
             // Taken before the first row is inserted, so no older row is laid out skipped at an unmeasured size.
             if(olderMounted > 0){
@@ -345,8 +379,6 @@
             }
         }
 
-        //@ts-expect-error Set<T> requires type arg, and Set.difference needs 'esnext' lib (polyfilled by Core-js)
-        const toRemove:Set = hashes.difference(currentHashes);
         toRemove.forEach((hash) => {
             const inst = mountInstances.get(hash);
             if(inst){
@@ -413,6 +445,9 @@
         surfaceRowHold = null;
         for(const rowHold of [...rowHolds]){
             rowHold.cancel();
+        }
+        for(const kept of [...keptHeights]){
+            kept.cancel();
         }
         hashes.clear();
         hashMemo.clear();
@@ -546,7 +581,7 @@
             lastRebuildEpoch = chatSurface.rebuildEpoch;
             unmountAllRows();
         }
-        updateChatBody()
+        updateChatBody(isSameChat && currentChatRoomId !== null)
         if(restoreTop !== null && scrollHost){
             scrollHost.scrollTop = restoreTop;
         }

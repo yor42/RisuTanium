@@ -4,9 +4,10 @@ import { isHiddenSystemCharacter } from './hiddenCharacters'
  * Which character this device was last left in, so a relaunch can open it again. The value lives in
  * `localStorage`, outside the database, the save and the dirty tracker, so it never travels in a backup
  * and a different save on the same device simply names an id that is not there. Only the chaId is kept,
- * never an index. Home is stored as no key at all. Nothing here throws: storage that is blocked, full or
- * holding something unexpected reads as "nothing remembered", a failed write is ignored, and a read never
- * writes or removes, so a value this build cannot read stays as it is.
+ * never an index. Home is stored as no key at all, and so is a chat that had not finished opening. Nothing
+ * here throws: storage that is blocked, full or holding something unexpected reads as "nothing remembered",
+ * a failed write is ignored, and a read never writes or removes, so a value this build cannot read stays as
+ * it is.
  */
 
 export const LAST_CHARACTER_KEY = 'risutanium.character.last'

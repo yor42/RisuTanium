@@ -133,10 +133,10 @@ The page always shows this section at the bottom of this tab, even with Type set
 
 | Label | Field | Default | Options | What it does |
 |---|---|---|---|---|
-| Embedding | `hypaModel` | `MiniLM` | Local CPU models (MiniLM, Nomic, BGE Small English, BGE Medium 3, Multilingual MiniLM, BGE Medium 3 Korean). The GPU variants of the same models (shown only if your browser reports GPU support). OpenAI (text-embedding-3-small/large, Ada). Voyage Context 3. Or Custom. | Selects the shared embedding backend. |
+| Embedding | `hypaModel` | `MiniLM` | Local CPU models (MiniLM, Nomic, BGE Small English, BGE Medium 3, Multilingual MiniLM, Multilingual E5 Small, BGE Medium 3 Korean). The GPU variants of these except E5 Small (shown only if your browser reports GPU support). OpenAI (text-embedding-3-small/large, Ada). Voyage Context 3 and 4. Or Custom. | Selects the shared embedding backend. |
 | OpenAI API Key | `supaMemoryKey` | empty | free text | The page shows it for the three OpenAI embedding options. It uses the same stored field as the SupaMemory OpenAI Key above. If you set one, you change the other. |
 | URL / Key-Password / Request Model | `hypaCustomSettings.url/key/model` | empty | free text | The page shows these for Custom: an embedding endpoint that is compatible with OpenAI. |
-| Voyage API Key | `voyageApiKey` | empty | free text | The page shows it for Voyage Context 3. **Hide API Keys** masks it. |
+| Voyage API Key | `voyageApiKey` | empty | free text | The page shows it for Voyage Context 3 and 4. **Hide API Keys** masks it. |
 <!-- src/lib/Setting/Pages/OtherBotSettings.svelte:1293-1335 -->
 
 ---

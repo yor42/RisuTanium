@@ -170,6 +170,19 @@ function enabledServerIds(config: unknown): string[] {
 }
 
 /**
+ * Another page's change to this workspace was taken (`configAfter` undefined: it was removed there). Each server enabled
+ * before and not after is invalidated for this workspace only: an unscoped invalidation would also drop its sign-ins.
+ */
+export function workspaceReplaced(workspaceId: string, configBefore: UtilityWorkspace['config'], configAfter: UtilityWorkspace['config']): void {
+    const after = new Set(enabledServerIds(configAfter))
+    for (const entryId of enabledServerIds(configBefore)) {
+        if (!after.has(entryId)) {
+            invalidateServerClients(entryId, { workspaceId })
+        }
+    }
+}
+
+/**
  * Drops the workspace's folder binding and its native root in every consent mode. A desktop-only step: another page makes
  * no consent read and no native call. Never rejects.
  */

@@ -6695,6 +6695,7 @@ export const languageJapanese = {
         sideChatGeneralTitle: "一般サイドチャット",
         sideChatRemovedCharacter: "削除されたキャラクター",
         irisHistoryTitle: "Irisの履歴",
+        irisHistoryNamed: (name: string) => `Irisの履歴：${name}`,
         irisHistoryRemovedCharacter: "削除されたキャラクターのIrisの履歴",
         irisHistoryWaiting: (count: number) => count === 1
             ? "履歴の上限に収まらないIrisの会話が1件あり、履歴に追加されませんでした。上限を引き上げるか保存済みの会話を削除すると、次回の起動時に追加されます。"
@@ -8566,6 +8567,7 @@ export const languageJapanese = {
         peerSameForAll: "すべて同じ選択",
         peerKeepBothCopy: "別のタブのバージョンはここに残り、このタブのバージョンはチャットのコピーとして保持されます。",
         peerKeepBothRestorePoint: "このタブのバージョンは残り、別のタブのバージョンは復元ポイントとして保持されます。そのポイントを復元すると、それ以降に保存されたすべてが元に戻ります。",
+        peerKeepBothConversation: "別のタブのバージョンはここに残り、このタブのバージョンは会話のコピーとして保持されます。",
         peerRecordSetting: "設定: {name}",
         peerRecordPresets: "プリセット",
         peerRecordPersonas: "ペルソナ",
@@ -8580,6 +8582,8 @@ export const languageJapanese = {
         peerRecordDeletedHere: "{character} はこのタブで削除されましたが、別のタブで変更されています。「相手のを残す」で復元されます。",
         peerRecordChatDeletedThere: "{character}: チャット {chat} は別のタブで削除されましたが、ここで変更されています。「自分のを残す」で復元されます。",
         peerRecordChatDeletedHere: "{character}: チャット {chat} はこのタブで削除されましたが、別のタブで変更されています。「相手のを残す」で復元されます。",
+        peerRecordConversation: "会話: {title}",
+        peerRecordSideChat: "{character}とのサイドチャット: {title}",
         moduleEditedTitle: "モジュール「{name}」はこのタブで保存できない方法で変更されました。キャラクターとチャットは引き続き保存されますが、再読み込みするまでモジュールへの変更は保存されず、アプリを閉じると失われます。再読み込みしてこのタブの未保存の内容とともに破棄するか、このまま作業を続けてください。",
         moduleEditedKeep: "作業を続ける（再読み込みするまでモジュールの変更は保存されません）",
         moduleNotSaved: "モジュール「{name}」は保存できません。キャラクターとチャットは引き続き保存されますが、「{name}」を削除または置換するまでモジュールへの変更は保存されず、アプリを閉じるか再読み込みすると失われます。",

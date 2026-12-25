@@ -6540,6 +6540,7 @@ export const languageVietnamese = {
         sideChatGeneralTitle: "Trò chuyện bên lề chung",
         sideChatRemovedCharacter: "Nhân vật đã xóa",
         irisHistoryTitle: "Lịch sử Iris",
+        irisHistoryNamed: (name: string) => `Lịch sử Iris: ${name}`,
         irisHistoryRemovedCharacter: "Lịch sử Iris của một nhân vật đã xóa",
         irisHistoryWaiting: (count: number) => count === 1
             ? "Có 1 cuộc trò chuyện Iris không nằm trong giới hạn lịch sử của bạn nên chưa được thêm vào Lịch sử. Hãy tăng giới hạn hoặc xóa các cuộc trò chuyện đã lưu để thêm vào ở lần khởi động tiếp theo."
@@ -8411,6 +8412,7 @@ export const languageVietnamese = {
         peerSameForAll: "Cùng lựa chọn cho tất cả",
         peerKeepBothCopy: "Phiên bản của tab kia được giữ ở đây, còn phiên bản của tab này được giữ lại dưới dạng một bản sao của cuộc trò chuyện.",
         peerKeepBothRestorePoint: "Phiên bản của tab này được giữ nguyên, còn phiên bản của tab kia được giữ lại làm điểm khôi phục. Khôi phục điểm đó sẽ hoàn tác mọi thứ đã lưu sau nó.",
+        peerKeepBothConversation: "Phiên bản của tab kia được giữ ở đây, còn phiên bản của tab này được giữ lại dưới dạng một bản sao của cuộc trò chuyện.",
         peerRecordSetting: "Cài đặt: {name}",
         peerRecordPresets: "Preset",
         peerRecordPersonas: "Persona",
@@ -8425,6 +8427,8 @@ export const languageVietnamese = {
         peerRecordDeletedHere: "{character} đã bị xóa ở tab này, nhưng tab kia đã thay đổi nó. Giữ bản của họ sẽ khôi phục nó.",
         peerRecordChatDeletedThere: "{character}: cuộc trò chuyện {chat} đã bị xóa ở tab kia, nhưng bạn đã thay đổi nó ở đây. Giữ bản của tôi sẽ khôi phục nó.",
         peerRecordChatDeletedHere: "{character}: cuộc trò chuyện {chat} đã bị xóa ở tab này, nhưng tab kia đã thay đổi nó. Giữ bản của họ sẽ khôi phục nó.",
+        peerRecordConversation: "Cuộc trò chuyện: {title}",
+        peerRecordSideChat: "Trò chuyện bên lề với {character}: {title}",
         moduleEditedTitle: "Mô-đun \"{name}\" đã bị thay đổi trong tab này theo cách không thể lưu. Nhân vật và cuộc trò chuyện của bạn vẫn đang được lưu, nhưng các thay đổi đối với mô-đun sẽ không được lưu cho đến khi bạn tải lại, và sẽ bị mất nếu ứng dụng bị đóng. Hãy tải lại để loại bỏ chúng, cùng với mọi thứ khác chưa được lưu trong tab này, hoặc tiếp tục làm việc.",
         moduleEditedKeep: "Tiếp tục làm việc (các thay đổi đối với mô-đun không được lưu cho đến khi bạn tải lại)",
         moduleNotSaved: "Không thể lưu mô-đun \"{name}\". Nhân vật và cuộc trò chuyện của bạn vẫn đang được lưu, nhưng các thay đổi đối với mô-đun sẽ không được lưu cho đến khi \"{name}\" bị xóa hoặc được thay thế, và sẽ bị mất nếu ứng dụng bị đóng hoặc được tải lại.",

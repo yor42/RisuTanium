@@ -6541,6 +6541,7 @@ export const languageKorean = {
         sideChatGeneralTitle: "일반 사이드 채팅",
         sideChatRemovedCharacter: "삭제된 캐릭터",
         irisHistoryTitle: "Iris 대화 기록",
+        irisHistoryNamed: (name: string) => `Iris 대화 기록: ${name}`,
         irisHistoryRemovedCharacter: "삭제된 캐릭터의 Iris 대화 기록",
         irisHistoryWaiting: (count: number) => count === 1
             ? "기록 한도에 맞지 않는 Iris 대화 1개가 기록에 추가되지 않았습니다. 한도를 높이거나 저장된 대화를 삭제하면 다음 시작 때 추가됩니다."
@@ -8412,6 +8413,7 @@ export const languageKorean = {
         peerSameForAll: "모두 같은 선택",
         peerKeepBothCopy: "다른 탭의 버전은 여기에 그대로 남고, 이 탭의 버전은 채팅 사본으로 보관됩니다.",
         peerKeepBothRestorePoint: "이 탭의 버전은 그대로 남고, 다른 탭의 버전은 복원 지점으로 보관됩니다. 그 지점으로 복원하면 그 이후에 저장된 모든 내용이 되돌려집니다.",
+        peerKeepBothConversation: "다른 탭의 버전은 여기에 그대로 남고, 이 탭의 버전은 대화 사본으로 보관됩니다.",
         peerRecordSetting: "설정: {name}",
         peerRecordPresets: "프리셋",
         peerRecordPersonas: "페르소나",
@@ -8426,6 +8428,8 @@ export const languageKorean = {
         peerRecordDeletedHere: "{character}이(가) 이 탭에서 삭제되었지만 다른 탭에서 변경했습니다. 상대 것 유지를 선택하면 복원됩니다.",
         peerRecordChatDeletedThere: "{character}: 채팅 {chat}이(가) 다른 탭에서 삭제되었지만 여기서 변경하셨습니다. 내 것 유지를 선택하면 복원됩니다.",
         peerRecordChatDeletedHere: "{character}: 채팅 {chat}이(가) 이 탭에서 삭제되었지만 다른 탭에서 변경했습니다. 상대 것 유지를 선택하면 복원됩니다.",
+        peerRecordConversation: "대화: {title}",
+        peerRecordSideChat: "{character}와(과)의 사이드 채팅: {title}",
         moduleEditedTitle: "모듈 \"{name}\"이(가) 이 탭에서 저장할 수 없는 방식으로 변경되었습니다. 캐릭터와 채팅은 계속 저장되지만, 새로고침하기 전까지 모듈 변경 사항은 저장되지 않으며, 앱을 닫으면 사라집니다. 새로고침하면 변경 사항이 이 탭에서 아직 저장되지 않은 다른 내용과 함께 버려집니다. 또는 계속 작업할 수 있습니다.",
         moduleEditedKeep: "계속 작업 (새로고침하기 전까지 모듈 변경 사항은 저장되지 않습니다)",
         moduleNotSaved: "모듈 \"{name}\"을(를) 저장할 수 없습니다. 캐릭터와 채팅은 계속 저장되지만, \"{name}\"을(를) 삭제하거나 교체하기 전까지 모듈 변경 사항은 저장되지 않으며, 앱을 닫거나 새로고침하면 사라집니다.",

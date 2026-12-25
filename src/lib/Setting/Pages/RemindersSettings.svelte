@@ -5,6 +5,7 @@
     import { readNotificationStatus, requestNotifications, type NotificationStatus } from 'src/ts/gui/notificationPermission'
     import { isMobile, isNodeServer } from 'src/ts/platform'
     import { getSavedConversation } from 'src/ts/process/utility/conversations/conversationStore'
+    import { conversationTitle as shownTitle } from 'src/ts/process/utility/conversations/conversationTitle'
     import { canNotify } from 'src/ts/process/utility/schedules/pageCanNotify'
     import {
         countMissed, deleteRemind, dismissAllMissed, dismissRemind, listRemind, setSwitch, turnOnAgain,
@@ -110,8 +111,7 @@
         if (entry.fields === null || found === undefined) {
             return language.reminders.conversationDeleted
         }
-        const title = found.record.title
-        return typeof title === 'string' && title !== '' ? title : language.reminders.untitledConversation
+        return shownTitle(found) || language.reminders.untitledConversation
     }
 
     function zoneLine(entry: RemindListEntry): string | null {

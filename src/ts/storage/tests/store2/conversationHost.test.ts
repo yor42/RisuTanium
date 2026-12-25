@@ -15,6 +15,7 @@ function modules(over: Partial<ConversationHostModules> = {}): ConversationHostM
         reloadOpenConversation: vi.fn(() => true),
         isConversationTombstoned: vi.fn(() => false),
         untombstoneConversation: vi.fn(),
+        copyForgetMarks: vi.fn(),
         ...over,
     }
 }
@@ -44,5 +45,14 @@ describe('conversationHostOf', () => {
         expect(seen.forgetConversationDeletedElsewhere).toHaveBeenCalledExactlyOnceWith('B')
         expect(seen.reloadOpenConversation).not.toHaveBeenCalledWith('B')
         expect(seen.forgetConversationDeletedElsewhere).not.toHaveBeenCalledWith('A')
+    })
+
+    test('C-M2 copied gives the copy the original\'s forget marks', async () => {
+        const seen = modules()
+
+        const host = await conversationHostOf(async () => seen)
+        host?.copied('A', 'A-copy')
+
+        expect(seen.copyForgetMarks).toHaveBeenCalledExactlyOnceWith('A', 'A-copy')
     })
 })
