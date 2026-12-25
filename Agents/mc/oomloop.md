@@ -53,3 +53,12 @@ Kind: product ruling
 - Decided: MC-16260 applies to that chat although the user tapped it. If the app dies with it on screen before any use, the next start shows Home. A touch, a key press, a scroll or leaving the app makes it remembered as usual.
 - Rejected: tracking which of the two opened the chat.
 - Related: `MC-16260`.
+
+### MC-16266 — The installed 0.1.4 may be uninstalled from one Note 9 for the #2901 rows
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, uninstall it", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: `io.github.yor42.risutanium` may be uninstalled on the Note 9 `29f3cde9193f7ece`, for this run only, because the installed 0.1.4 (versionCode 1004) refuses the 0.1.3 test apps as a downgrade. The app's data there is lost.
+- Deferred part and follow-up: none. A standing rule for version downgrades was not asked; MC-3874 still covers a signer mismatch only.
+- Related: `MC-3874`, `MC-1666`.
