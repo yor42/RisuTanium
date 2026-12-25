@@ -8446,6 +8446,7 @@ export const languageGerman = {
         "peerSameForAll": "Gleiche Auswahl für alle",
         "peerKeepBothCopy": "Die Version des anderen Tabs bleibt hier, und die Version dieses Tabs wird als Kopie des Chats behalten.",
         "peerKeepBothRestorePoint": "Die Version dieses Tabs bleibt bestehen, und die Version des anderen Tabs wird als Wiederherstellungspunkt behalten. Das Wiederherstellen dieses Punkts setzt alles zurück, was danach gespeichert wurde.",
+        "peerKeepBothConversation": "Die Version des anderen Tabs bleibt hier, und die Version dieses Tabs wird als Kopie der Unterhaltung behalten.",
         "peerRecordSetting": "Einstellung: {name}",
         "peerRecordPresets": "Presets",
         "peerRecordPersonas": "Personas",
@@ -8460,6 +8461,8 @@ export const languageGerman = {
         "peerRecordDeletedHere": "{character} wurde in diesem Tab gelöscht, aber der andere Tab hat es geändert. „Deren behalten“ stellt es wieder her.",
         "peerRecordChatDeletedThere": "{character}: Chat {chat} wurde im anderen Tab gelöscht, aber Sie haben ihn hier geändert. „Meine behalten“ stellt ihn wieder her.",
         "peerRecordChatDeletedHere": "{character}: Chat {chat} wurde in diesem Tab gelöscht, aber der andere Tab hat ihn geändert. „Deren behalten“ stellt ihn wieder her.",
+        "peerRecordConversation": "Unterhaltung: {title}",
+        "peerRecordSideChat": "Nebenchat mit {character}: {title}",
         "moduleEditedTitle": "Das Modul \"{name}\" wurde in diesem Tab so geändert, dass es nicht gespeichert werden kann. Charaktere und Chats werden weiterhin gespeichert, Änderungen an Modulen jedoch nicht, bis neu geladen wird, und sie gehen verloren, wenn die App geschlossen wird. Neu laden verwirft sie zusammen mit allem anderen, was in diesem Tab noch nicht gespeichert ist; alternativ kann weitergearbeitet werden.",
         "moduleEditedKeep": "Weiterarbeiten (Änderungen an Modulen werden nicht gespeichert, bis neu geladen wird)",
         "moduleNotSaved": "Das Modul \"{name}\" kann nicht gespeichert werden. Charaktere und Chats werden weiterhin gespeichert, Änderungen an Modulen jedoch nicht, bis \"{name}\" gelöscht oder ersetzt wird, und sie gehen verloren, wenn die App geschlossen oder neu geladen wird."

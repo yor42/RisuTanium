@@ -1,27 +1,33 @@
 import type { JsonObject } from '../../blockFrame'
 import type { Database } from '../../database.svelte'
-import type { SavedConversation } from '../../../process/utility/conversations/conversationModel'
+import { isPlaceholder, type Conversation, type SavedConversation } from '../../../process/utility/conversations/conversationModel'
+import { irisHistoryClassOf, sideChatSubjectOf } from '../../../process/utility/conversations/sideChat'
 import {
     assembleConversationEntry, CodecAssembleError, CodecInputError, conversationChunkBody, conversationEntryOf, conversationPageBody, conversationRecordBody,
     groupConversationPages, IDENTITY_CONVERSATION, IDENTITY_CONVERSATION_CHUNK, isJsonObject, normalizeConversations, sameJsonValue, sealTurnChunks, storedEntryOf,
-    toPlainJson, unitDigest,
+    toPlainJson, unitDigest, worstCaseEntry,
     type ConversationParams, type HeldConversation, type PreviousEncoding, type ReadConversation, type UnitSource,
 } from '../codec'
 import { canonicalJson, encodeUnit, keyOfRef, readUnit, UNIT_TYPE, type ConversationEntry, type ConversationPage } from '../format'
 import { checkedBytes, type StoredTree } from '../previousOfTree'
+import { conversationCopyTitle } from './chatCopy'
 import type { GuardEntry } from './guard'
 import type { ConversationFastForwardHost, Step } from './prepare'
 import type { EntityUnit } from './read'
+import { answerFor, valueFingerprint, type ConflictAnswers, type ConflictRecord, type ConversationSubject } from './records'
 
 /**
  * The saved Utility conversations of a peer's tree against this page's list. A conversation the peer changed, added or
- * removed and this page did not change is taken; so is one both pages changed into the same content (equal turn ids in
- * order, copies that differ only in turn `at` and record `updatedAt`). When one page deleted a conversation and the other
- * changed it, the change wins: the peer's copy replaces this page's deletion (its tombstone is lifted), and this page's
- * changed copy stays when the peer deleted it. A peer add of an id this page deleted is taken the same way. Every other
- * case parks. A change to a conversation a reply is running in here waits instead: the result then names the ids and takes
- * and drops nothing, so the whole run decides again once they are idle. Another park wins over a wait. A taken
- * conversation whose units the peer's source lacks is a `need`: the units are named, read and the run decides again.
+ * removed and this page did not change is taken; so is one both pages changed or both added with the same content (equal
+ * turn ids in order, copies that differ only in turn `at` and record `updatedAt`). When one page deleted a conversation
+ * and the other changed it, the change wins: the peer's copy replaces this page's deletion (its tombstone is lifted), and
+ * this page's changed copy stays when the peer deleted it. A peer add of an id this page deleted is taken the same way.
+ * A conversation both pages changed or both added with different content is a row of a `conflict` result when the page can
+ * ask: keep mine takes nothing, keep theirs takes the peer's, keep both takes the peer's and adds this page's as a copy
+ * directly before it. It parks when the page cannot ask, or when a copy would not fit the page limit. A change to a
+ * conversation a reply is running in here waits instead: the result then names the ids and takes and drops nothing, so
+ * the whole run decides again once they are idle. The results rank park, wait, need, conflict, ok. A conversation whose
+ * units are needed and the peer's source lacks them is a `need`: the units are named, read and the run decides again.
  *
  * A conversation this page holds as a placeholder (unreadable, or a repeat of an id) is carried by reference, never read:
  * the peer's entry equal to it is placed in the peer's order as this page's own object, and only a placeholder no peer
@@ -33,6 +39,7 @@ export type ConversationMerge =
     | { kind: 'park' }
     | { kind: 'wait', ids: string[] }
     | { kind: 'need', units: EntityUnit[] }
+    | { kind: 'conflict', conflicts: ConflictRecord[] }
     | { kind: 'ok', steps: Step[], guard: GuardEntry[] }
 
 export interface ConversationMergeInput {
@@ -43,6 +50,12 @@ export interface ConversationMergeInput {
     /** Absent when the page offers no conversation seam: every peer change to a conversation parks. */
     host: ConversationFastForwardHost | undefined
     params: ConversationParams
+    /** The page can ask: a conversation both pages changed is a row of a `conflict` result instead of a park. */
+    collect: boolean
+    /** The answers of a resolution; each applies only while both fingerprints still match. */
+    answers: ConflictAnswers | undefined
+    /** The id a keep-both copy gets. */
+    newId: () => string
 }
 
 /** A unit of a conversation as the acknowledged encoding holds it. */
@@ -171,13 +184,95 @@ function sameContent(mine: ReadConversation, theirs: JsonObject): boolean {
     })
 }
 
+/** The record and the chunks a peer entry names, as units to read. */
+const unitsOfEntry = (entry: ConversationEntry): EntityUnit[] => [
+    { ref: entry.record, type: UNIT_TYPE.utilityConversationRecord },
+    ...entry.chunks.map((ref): EntityUnit => ({ ref, type: UNIT_TYPE.utilityTurnChunk })),
+]
+
+/** The units of `entry` that are neither in the peer's source nor among the bytes this page supplies. */
+function lackedUnits(source: UnitSource, entry: ConversationEntry, supplied: ReadonlyMap<string, Uint8Array> | undefined): EntityUnit[] {
+    return unitsOfEntry(entry).filter(unit => checkedBytes(source, unit.ref) === undefined && supplied?.has(keyOfRef(unit.ref)) !== true)
+}
+
+/** What a side chat, or an import of an Iris history, is about; null for any other, a general and an unreadable one. */
+function subjectOf(conversation: Conversation, slots: Database['characters']): ConversationSubject | null {
+    const about = sideChatSubjectOf(conversation, slots) ?? irisHistoryClassOf(conversation, slots)
+    if (about === null || about.kind === 'general' || about.kind === 'unreadable') {
+        return null
+    }
+    const kind = about.kind === 'group' ? 'group' : 'character'
+    const id = about.kind === 'group' ? about.id : about.chaId
+    const holder = slots.find(slot => slot?.chaId === id)
+    if (holder === undefined) {
+        return { kind, name: null }
+    }
+    const name: unknown = holder.name
+    return { kind, name: typeof name === 'string' ? name : '' }
+}
+
+/** The row of a conversation both pages changed. */
+function conflictOf(id: string, live: SavedConversation, mine: ReadConversation, entry: ConversationEntry, slots: Database['characters']): ConflictRecord {
+    const title = mine.record.title
+    return {
+        id: `conversation:${id}`,
+        label: { kind: 'conversation', title: typeof title === 'string' ? title : '', subject: isPlaceholder(live) ? null : subjectOf(live, slots) },
+        choices: ['mine', 'theirs', 'both'],
+        keepBoth: 'copy',
+        preselect: 'both',
+        fingerprint: { mine: valueFingerprint({ record: mine.record, turns: [...mine.turns] }), theirs: valueFingerprint(keysOfEntry(entry)) },
+        legacy: 'conversations',
+    }
+}
+
+/** A conversation both pages changed: this page's version and the peer's entry. */
+interface BothChanged {
+    mine: ReadConversation
+    entry: ConversationEntry
+}
+
+/** A stand-in of the length of the id a copy gets. */
+const COPY_ID_STAND_IN = 'x'.repeat(36)
+
+/**
+ * Whether the merged list still fits `maxPages` with one more conversation for every row, whatever is answered: the writer
+ * drops a conversation past the last page. Each row's original is counted at the larger of its two chunk counts. Every
+ * page holds at least one entry, so a short enough list always fits and nothing is measured.
+ */
+function copiesFit(
+    placed: readonly Placed[], items: readonly (ReadConversation | HeldConversation)[], taken: ReadonlyMap<string, ConversationEntry>,
+    rows: ReadonlyMap<string, BothChanged>, params: ConversationParams,
+): boolean {
+    if (placed.length + rows.size <= params.maxPages) {
+        return true
+    }
+    const entries: JsonObject[] = []
+    for (const place of placed) {
+        const item = place.kind === 'kept' ? items[place.index] : undefined
+        if (item?.kind === 'held') {
+            entries.push(item.entry)
+            continue
+        }
+        const id = place.kind === 'kept' ? (item as ReadConversation).id : place.id
+        const row = rows.get(id)
+        let chunks = place.kind === 'kept' ? sealTurnChunks((item as ReadConversation).turns, params.chunkCapBytes).length : taken.get(id)?.chunks.length ?? 0
+        if (row !== undefined) {
+            const mine = sealTurnChunks(row.mine.turns, params.chunkCapBytes).length
+            chunks = Math.max(mine, row.entry.chunks.length)
+            entries.push(worstCaseEntry(COPY_ID_STAND_IN, mine))
+        }
+        entries.push(worstCaseEntry(id, chunks))
+    }
+    return groupConversationPages(entries, params.pageEntries, params.pageCapBytes).length <= params.maxPages
+}
+
 /** One entry of the peer's list: the conversation of its id, or a stored entry this page holds as a placeholder and only carries. */
 type Classified =
     | { kind: 'primary', entry: ConversationEntry }
     | { kind: 'opaque', heldIndex: number }
 
 export function mergeConversations(input: ConversationMergeInput): ConversationMerge {
-    const { db, old, target, next, host, params } = input
+    const { db, old, target, next, host, params, collect, answers, newId } = input
     if (host === undefined) {
         return PARK
     }
@@ -292,11 +387,18 @@ export function mergeConversations(input: ConversationMergeInput): ConversationM
     const dropped: string[] = []
     /** Taken ids whose tombstone here is lifted: the peer's copy replaces this page's deletion. */
     const restored: string[] = []
-    /** Changed ids a reply is running in here: the slot stays this page's own and the run waits. */
+    /** Changed ids a reply is running or stopping in here: the slot stays this page's own and the run waits. */
     const waitIds = new Set<string>()
     const localDeletes = new Set<string>()
     const mineOnly = new Set<number>()
     const guard: GuardEntry[] = []
+    /** Units a decision or a take needs and the peer's source lacks. */
+    const needed = new Map<string, EntityUnit>()
+    /** The conversations both pages changed that the page is asked about, answered or not. */
+    const rows = new Map<string, BothChanged>()
+    const asked: ConflictRecord[] = []
+    /** This page's version of each conversation answered keep both. */
+    const copies = new Map<string, ReadConversation>()
     /** The units of `base` the take replaces: a stale writer that still holds them is caught by Guard B. */
     const guardReplaced = (base: readonly BaseUnit[]): void => {
         for (const unit of base) {
@@ -313,9 +415,8 @@ export function mergeConversations(input: ConversationMergeInput): ConversationM
             continue
         }
         const base = baseUnitsOf(old, id)
-        const touched = base !== null && (entry === undefined || keysOfEntry(entry).join() !== base.map(unit => unit.key).join())
         if (base !== null) {
-            if (!touched) {
+            if (entry !== undefined && keysOfEntry(entry).join() === base.map(unit => unit.key).join()) {
                 if (mine === undefined) {
                     localDeletes.add(id)
                 }
@@ -324,49 +425,21 @@ export function mergeConversations(input: ConversationMergeInput): ConversationM
             if (base.some(unit => unit.digest === undefined)) {
                 return PARK
             }
-            if (entry !== undefined) {
-                if (host.busy(id) || (mine === undefined && host.unwinding(id))) {
-                    waitIds.add(id)
-                    continue
-                }
-                if (mine === undefined) {
-                    // This page deleted it and the peer changed it: the peer's copy is taken and the deletion undone.
-                    taken.set(id, entry)
-                    restored.push(id)
-                    guardReplaced(base)
-                    continue
-                }
-                let converged = false
-                if (digestEqual(mine, base, params)) {
-                    unchanged.set(id, unitBytesOf(mine, base, params))
-                } else {
-                    converged = true
-                    // Both pages changed it: only a copy that holds the same content as the peer's is taken.
-                    const offered = matchingUnitBytesOf(mine, base, params)
-                    let theirsCopy: JsonObject
-                    try {
-                        theirsCopy = assembleConversationEntry({ get: key => target.source.get(key) ?? offered.get(key) }, entry, `conversation ${id}`)
-                    } catch (error) {
-                        if (error instanceof CodecAssembleError) {
-                            return PARK
-                        }
-                        throw error
-                    }
-                    if (!sameContent(mine, theirsCopy)) {
-                        return PARK
-                    }
-                    unchanged.set(id, offered)
-                }
-                taken.set(id, entry)
-                guardReplaced(base)
-                if (converged) {
-                    guard.push(...convergedGuardEntries(mine, base, next, params))
-                }
-            } else if (mine !== undefined) {
-                if (host.busy(id)) {
-                    waitIds.add(id)
-                    continue
-                }
+        }
+        // Both pages deleted it, or only this page holds it and no record of it is acknowledged: nothing of the peer's applies.
+        if (entry === undefined && (mine === undefined || base === null)) {
+            if (mine !== undefined) {
+                mineOnly.add(readableAt.get(id) as number)
+            }
+            continue
+        }
+        // A stopping reply alone holds back only what would lift this page's deletion; a conversation both pages changed asks for it below.
+        if (host.busy(id) || (mine === undefined && host.unwinding(id) && (base !== null || host.tombstoned(id)))) {
+            waitIds.add(id)
+            continue
+        }
+        if (entry === undefined) {
+            if (mine !== undefined && base !== null) {
                 if (!digestEqual(mine, base, params)) {
                     // The peer removed it and this page changed it: this page's copy stays, and the next commit writes it again.
                     mineOnly.add(readableAt.get(id) as number)
@@ -377,36 +450,78 @@ export function mergeConversations(input: ConversationMergeInput): ConversationM
                     guard.push({ kind: 'unit', identity: unit.identity, digest: unit.digest as string })
                 }
             }
-        } else if (entry !== undefined) {
-            if (mine !== undefined) {
+            continue
+        }
+        if (mine === undefined) {
+            // The peer added it, or changed what this page deleted: the peer's copy is taken and a deletion undone.
+            taken.set(id, entry)
+            if (base !== null) {
+                restored.push(id)
+                guardReplaced(base)
+            } else if (host.tombstoned(id)) {
+                restored.push(id)
+            }
+            continue
+        }
+        if (base !== null && digestEqual(mine, base, params)) {
+            unchanged.set(id, unitBytesOf(mine, base, params))
+            taken.set(id, entry)
+            guardReplaced(base)
+            continue
+        }
+        // Both pages changed it, or both added it: only a copy that holds the same content as the peer's is taken unasked.
+        const held = base ?? []
+        const offered = matchingUnitBytesOf(mine, held, params)
+        const lacked = lackedUnits(target.source, entry, offered)
+        if (lacked.length > 0) {
+            for (const unit of lacked) {
+                needed.set(keyOfRef(unit.ref), unit)
+            }
+            continue
+        }
+        let theirsCopy: JsonObject
+        try {
+            theirsCopy = assembleConversationEntry({ get: key => target.source.get(key) ?? offered.get(key) }, entry, `conversation ${id}`)
+        } catch (error) {
+            if (error instanceof CodecAssembleError) {
                 return PARK
             }
-            if (host.busy(id) || (host.tombstoned(id) && host.unwinding(id))) {
+            throw error
+        }
+        if (!sameContent(mine, theirsCopy)) {
+            if (!collect) {
+                return PARK
+            }
+            // A stopped reply can still settle a turn into the version being asked about.
+            if (host.unwinding(id)) {
                 waitIds.add(id)
                 continue
             }
-            taken.set(id, entry)
-            if (host.tombstoned(id)) {
-                restored.push(id)
+            rows.set(id, { mine, entry })
+            const record = conflictOf(id, liveItems[readableAt.get(id) as number], mine, entry, db.characters)
+            const choice = answerFor(answers, record)
+            if (choice === undefined) {
+                asked.push(record)
+                continue
             }
-        } else if (mine !== undefined) {
-            mineOnly.add(readableAt.get(id) as number)
+            if (choice === 'mine') {
+                continue
+            }
+            if (choice === 'both') {
+                copies.set(id, mine)
+            }
         }
+        unchanged.set(id, offered)
+        taken.set(id, entry)
+        guardReplaced(held)
+        guard.push(...convergedGuardEntries(mine, held, next, params))
     }
 
     // Every unit of a taken conversation must be in hand: the peer's source, or the bytes of this page's own unchanged copy.
     // A missing one is named and the whole run reads it and decides again (a wait comes first: it takes nothing).
-    const needed = new Map<string, EntityUnit>()
     for (const [id, entry] of taken) {
-        const offered = unchanged.get(id)
-        const named: EntityUnit[] = [
-            { ref: entry.record, type: UNIT_TYPE.utilityConversationRecord },
-            ...entry.chunks.map((ref): EntityUnit => ({ ref, type: UNIT_TYPE.utilityTurnChunk })),
-        ]
-        for (const unit of named) {
-            if (checkedBytes(target.source, unit.ref) === undefined && offered?.has(keyOfRef(unit.ref)) !== true) {
-                needed.set(keyOfRef(unit.ref), unit)
-            }
+        for (const unit of lackedUnits(target.source, entry, unchanged.get(id))) {
+            needed.set(keyOfRef(unit.ref), unit)
         }
     }
     if (needed.size > 0) {
@@ -469,16 +584,42 @@ export function mergeConversations(input: ConversationMergeInput): ConversationM
     if (waitIds.size > 0) {
         return { kind: 'wait', ids: [...waitIds] }
     }
+    if (rows.size > 0 && !copiesFit(placed, items, taken, rows, params)) {
+        return PARK
+    }
+    if (asked.length > 0) {
+        return { kind: 'conflict', conflicts: asked }
+    }
+    const copied: Array<[from: string, to: string]> = []
+    if (copies.size > 0) {
+        const titles = new Set<string>()
+        for (const place of placed) {
+            const item = place.kind === 'kept' ? items[place.index] : undefined
+            const record = place.kind === 'fresh' ? place.value.record : item?.kind === 'conversation' ? item.record : undefined
+            if (record !== undefined && isJsonObject(record) && typeof record.title === 'string') {
+                titles.add(record.title)
+            }
+        }
+        for (const [id, mine] of copies) {
+            const at = placed.findIndex(place => place.kind === 'fresh' && place.id === id)
+            const title = conversationCopyTitle(typeof mine.record.title === 'string' ? mine.record.title : '', titles)
+            const copyId = newId()
+            placed.splice(at, 0, { kind: 'fresh', id: copyId, value: { id: copyId, record: { ...mine.record, title }, turns: [...mine.turns] } })
+            titles.add(title)
+            copied.push([id, copyId])
+        }
+    }
     if (taken.size === 0 && dropped.length === 0 && placed.length === items.length && placed.every((place, index) => place.kind === 'kept' && place.index === index)) {
         return { kind: 'ok', steps: [], guard }
     }
-    return { kind: 'ok', steps: [conversationsStep(db, liveItems, placed, host, dropped, restored, order.flatMap(item => item.kind === 'primary' && taken.has(item.entry.id) ? [item.entry.id] : []))], guard }
+    const takenIds = order.flatMap(item => item.kind === 'primary' && taken.has(item.entry.id) ? [item.entry.id] : [])
+    return { kind: 'ok', steps: [conversationsStep(db, liveItems, placed, host, dropped, restored, copied, takenIds)], guard }
 }
 
 /** Writes the merged list as one new array: this page's own objects by reference, the taken ones fresh. */
 function conversationsStep(
     db: Database, live: readonly SavedConversation[], placed: readonly Placed[], host: ConversationFastForwardHost, dropped: readonly string[],
-    restored: readonly string[], taken: readonly string[],
+    restored: readonly string[], copied: ReadonlyArray<[from: string, to: string]>, taken: readonly string[],
 ): Step {
     const key = 'utilityConversations'
     return {
@@ -500,17 +641,18 @@ function conversationsStep(
                 && placed.every((place, index) => place.kind === 'kept' ? now[index] === live[place.index] : sameJsonValue(toPlainJson(now[index]), place.value))
         },
         after() {
-            // The tombstone is lifted before the view reloads: the reload reads through the tombstone.
-            const hooks: Array<[(id: string) => void, readonly string[]]> = [[id => host.dropped(id), dropped], [id => host.restored(id), restored], [id => host.taken(id), taken]]
-            for (const [hook, ids] of hooks) {
-                for (const id of ids) {
-                    try {
-                        hook(id)
-                    } catch (error) {
-                        console.error(error)
-                    }
+            const run = (hook: () => void): void => {
+                try {
+                    hook()
+                } catch (error) {
+                    console.error(error)
                 }
             }
+            dropped.forEach(id => run(() => host.dropped(id)))
+            // The tombstone is lifted before the view reloads: the reload reads through the tombstone.
+            restored.forEach(id => run(() => host.restored(id)))
+            copied.forEach(([from, to]) => run(() => host.copied(from, to)))
+            taken.forEach(id => run(() => host.taken(id)))
         },
     }
 }

@@ -38,24 +38,30 @@ vi.mock(import('src/ts/storage/store/appStore'), () => ({
     })),
 }) as unknown as typeof import('src/ts/storage/store/appStore'))
 
+import type { JsonObject } from 'src/ts/storage/blockFrame'
 import type { Database } from 'src/ts/storage/database.svelte'
 import {
-    assembleDatabase, CodecAssembleError, encodeScoped, isWrittenUnit, previousFrom, unitMapSource,
+    assembleDatabase, encodeScoped, isWrittenUnit, planScopedEncode, previousFrom, unitMapSource,
     type EncodedTree, type PreviousEncoding,
 } from 'src/ts/storage/store2/codec'
+import { applyVerified } from 'src/ts/storage/store2/fastForward/apply'
+import { createGuardB } from 'src/ts/storage/store2/fastForward/guard'
+import { createMemoryBackend, type MemoryBackend } from 'src/ts/storage/store2/backend'
+import { getActiveStore2Save } from 'src/ts/storage/store2/saveActive'
 import { advancePrevious } from 'src/ts/storage/store2/fastForward/advancePrevious'
 import { prepareFastForward } from 'src/ts/storage/store2/fastForward/prepare'
-import { defaultKeyEnv } from 'src/ts/storage/store2/format'
+import { defaultKeyEnv, encodeUnit, FRAME_HEADER_BYTES, readUnit, UNIT_TYPE } from 'src/ts/storage/store2/format'
+import { bootThroughDispatch, createClock, seedTree, testEnv } from '../store2SaveKit'
 import { previousOfTree, type StoredTree } from 'src/ts/storage/store2/previousOfTree'
 import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
-import { asDatabase, buildSmall, encodeWith, fakeLists, seededEnv, storeOf, type Obj } from './codecFixtures'
-import { ffSetup, ffTeardown, ffWorld, mergeWorld, peerCommits, testHost } from './ffFixtures'
-import { chars, parsedKey } from './lineFixtures'
+import { asDatabase, buildSmall, encodeWith, fakeLists, mulberry32, seededEnv, storeOf, type Obj } from './codecFixtures'
+import { ffSetup, ffTeardown, ffWorld, mergeWorld, peerCommits, SCOPE, signal, sleepMs, testHost } from './ffFixtures'
+import { chars, parsedKey, until } from './lineFixtures'
 
 /**
- * Utility workspaces under the fast-forward (#202 S1a-2): a peer change to the workspace list parks and `advancePrevious`
- * refuses it, so the acknowledged encoding never forgets a workspace unit; a peer change elsewhere carries every workspace
- * unit over unchanged. Labels: R reproducer (fails on a base without the feature), G guard, N new-rule test (scratch mutants).
+ * Utility workspaces under the fast-forward: a workspace list only the peer changed is taken whole, this page's unchanged
+ * objects are kept, and the advanced encoding equals the peer tree's own; a list this page changed too parks. Labels: R
+ * reproducer (fails on a base without the feature), G guard, N new-rule test (scratch mutants).
  */
 
 const NOW = 1_700_000_000_000
@@ -108,6 +114,43 @@ function expectSamePrevious(actual: PreviousEncoding, expected: PreviousEncoding
 
 const WORKSPACE_IDENTITIES = ['ws:w1', 'ws:w2', 'wsf:w1:f1', 'wsf:w1:f2', 'wsf:w2:f3']
 
+type Extras = Map<string, JsonObject>
+const EXTRAS: Extras = new Map([['w1', { future: 'one' }], ['w2', { future: 'two' }]])
+
+/** The tree as a writer that keeps `extras` as top-level fields of those workspace records would build on. */
+function withExtras(tree: EncodedTree, extras: Extras): EncodedTree {
+    return { ...tree, index: { ...tree.index, objects: { ...tree.index.objects, workspaces: extras } } }
+}
+
+/** The trees a `extrasTree` answer was built over. */
+const chains = new Map<EncodedTree, EncodedTree[]>()
+
+/** The profile's tree with `extras` in its records, written by the real encoder over its first tree. */
+async function extrasTree(extras: Extras): Promise<EncodedTree> {
+    const first = encodeWith(asDatabase(profile()))
+    const tree = await nextTree(withExtras(first, extras), profile(), 50)
+    chains.set(tree, [first])
+    return tree
+}
+
+type Edit = (db: Obj) => Extras | undefined
+const listOfDb = (db: Obj): Obj[] => db.utilityWorkspaces as Obj[]
+const filesAt = (db: Obj, index: number): Obj[] => listOfDb(db)[index].files as Obj[]
+let serial = 0
+
+const EDITS: Array<[string, Edit]> = [
+    ['a text edit', (db) => { if (listOfDb(db).length > 0) { filesAt(db, 0).splice(0, 1, file('f1', 'AGENTS.md', `edit ${++serial}`)) } }],
+    ['a rename', (db) => { if (listOfDb(db).length > 0) { listOfDb(db)[0].name = `Renamed ${++serial}` } }],
+    ['a file add', (db) => { if (listOfDb(db).length > 0) { const id = `n${++serial}`; filesAt(db, 0).push(file(id, `${id}.md`, id)) } }],
+    ['a file delete', (db) => { if (listOfDb(db).length > 0) { filesAt(db, 0).pop() } }],
+    ['a workspace add', (db) => { const id = `n${++serial}`; (db.utilityWorkspaces as Obj[]).push({ id, name: id, createdAt: 3, files: [file('f9', 'z.md', id)] }) }],
+    ['a workspace delete', (db) => { listOfDb(db).shift() }],
+    ['a reorder', (db) => { listOfDb(db).reverse() }],
+    ['a delete of all', (db) => { db.utilityWorkspaces = [] }],
+    ['a config change', (db) => { if (listOfDb(db).length > 0) { listOfDb(db)[0].config = { v: 1, denyTools: [`tool_${++serial}`] } } }],
+    ['record extras changed', () => new Map([['w1', { future: `changed ${++serial}` }], ['w2', { future: 'two' }]])],
+]
+
 describe('T7b advancePrevious over a peer tree', () => {
     test('R: a peer change elsewhere carries every workspace unit over, equal to the previous of the whole peer tree', async () => {
         const first = encodeWith(asDatabase(profile()))
@@ -121,25 +164,31 @@ describe('T7b advancePrevious over a peer tree', () => {
         expectSamePrevious(advanced, previousOfTree(fullOf(second, first)))
     })
 
-    test('R: a peer change to a file\'s text is refused, so the caller parks with nothing written', async () => {
-        const first = encodeWith(asDatabase(profile()))
+    test.each(EDITS)('R: W-R1 %s: the advance equals the previous of the whole peer tree', async (_name, edit) => {
+        const first = await extrasTree(EXTRAS)
         const db = profile()
-        workspaceList(db)[0].files[1].text = 'peer edit'
-        const second = await nextTree(first, db, 2)
-        expect(() => advancePrevious(previousOfTree(fullOf(first)), changedOnly(second))).toThrow(CodecAssembleError)
+        const extras = edit(db) ?? EXTRAS
+        const second = await nextTree(withExtras(first, extras), db, 2)
+        const old = previousOfTree(fullOf(first, ...chains.get(first) ?? []))
+        const advanced = advancePrevious(old, changedOnly(second))
+        expectSamePrevious(advanced, previousOfTree(fullOf(second, first, ...chains.get(first) ?? [])))
     })
 
-    test('R: an added workspace, a removed workspace and a removal of every workspace are each refused', async () => {
-        const first = encodeWith(asDatabase(profile()))
-        const added = profile()
-        ;(added.utilityWorkspaces as Obj[]).push({ id: 'w3', name: 'Third', createdAt: 3, files: [file('f9', 'z.md', 'z')] })
-        const removedOne = profile()
-        ;(removedOne.utilityWorkspaces as Obj[]).pop()
-        const removedAll = profile()
-        removedAll.utilityWorkspaces = []
-        for (const [label, db] of [['added', added], ['removed one', removedOne], ['removed all', removedAll]] as const) {
-            const second = await nextTree(first, db, 2)
-            expect(() => advancePrevious(previousOfTree(fullOf(first)), changedOnly(second)), label).toThrow(CodecAssembleError)
+    test('R: W-R1 a chain of random edits advances to the previous of each whole peer tree', async () => {
+        const random = mulberry32(2699)
+        const trees: EncodedTree[] = [await extrasTree(EXTRAS)]
+        trees.push(...chains.get(trees[0]) ?? [])
+        const db = profile()
+        let acknowledged = previousOfTree(fullOf(trees[0], ...trees.slice(1)))
+        let head = trees[0]
+        for (let step = 0; step < 24; step++) {
+            const [, edit] = EDITS[Math.floor(random() * EDITS.length)]
+            const extras = edit(db) ?? (head.index.objects.workspaces ?? new Map())
+            const next = await nextTree(withExtras(head, extras), db, 3 + step)
+            trees.push(next)
+            head = next
+            acknowledged = advancePrevious(acknowledged, changedOnly(next))
+            expectSamePrevious(acknowledged, previousOfTree(fullOf(next, ...trees.slice(0, -1))))
         }
     })
 
@@ -164,8 +213,11 @@ describe('T7b the fast-forward over a store that holds workspaces', () => {
         return world
     }
 
-    /** `prepareFastForward` over the booted page's acknowledged encoding and the peer tree's own previous (never `advancePrevious`, which refuses first). */
-    async function prepareAfterPeer(peer: (db: Database) => void) {
+    /**
+     * `prepareFastForward` over the booted page's acknowledged encoding and the peer tree's own previous. `mine` edits this
+     * page's database after the boot; `seam: false` gives a host without the workspace seam.
+     */
+    async function runAfterPeer(peer: (db: Database) => void, options: { mine?: (db: Obj) => void, seam?: boolean, old?: (old: PreviousEncoding) => void } = {}) {
         const world = await worldWithWorkspaces()
         const key = await parsedKey(world.memory)
         const read = await readTreeBytes(world.memory, key.current?.key ?? '')
@@ -173,21 +225,90 @@ describe('T7b the fast-forward over a store that holds workspaces', () => {
             throw new Error(`The tree read ${read.status}.`)
         }
         const old = previousOfTree(read.tree)
+        options.old?.(old)
         const db = assembleDatabase(read.tree.manifest, read.tree.source)
+        options.mine?.(db as unknown as Obj)
         const edited = await world.page.commitEdit(peer)
         const peerRead = await readTreeBytes(world.memory, edited.current?.key ?? '')
         if (peerRead.status !== 'ok') {
             throw new Error(`The peer tree read ${peerRead.status}.`)
         }
-        const { host } = testHost()
-        return prepareFastForward({
-            db, old, target: peerRead.tree, next: previousOfTree(peerRead.tree), host, replyOwners: new Set(), env: defaultKeyEnv, lists: fakeLists,
+        const { host, state } = testHost()
+        state.noWorkspaces = options.seam === false
+        const next = previousOfTree(peerRead.tree)
+        const prepared = prepareFastForward({
+            db, old, target: peerRead.tree, next, host, replyOwners: new Set(), env: defaultKeyEnv, lists: fakeLists,
         })
+        return { prepared, db: db as unknown as Obj, old, next, target: peerRead.tree, state }
     }
 
-    test('R: the prepare parks a peer change to a workspace file as `workspaces`', async () => {
-        const prepared = await prepareAfterPeer((db) => { workspaceList(db)[0].files[0].text = 'peer edit' })
-        expect(prepared).toEqual({ kind: 'park', reason: 'workspaces' })
+    const prepareAfterPeer = async (peer: (db: Database) => void) => (await runAfterPeer(peer)).prepared
+
+    test.each(EDITS.filter(([name]) => name !== 'record extras changed'))('R: W-R3 %s by the peer is taken: the list is the peer\'s, unchanged workspaces keep their objects', async (_name, edit) => {
+        let before: Obj[] = []
+        let beforeJson: string[] = []
+        const run = await runAfterPeer((db) => { edit(db as unknown as Obj) }, {
+            mine: (db) => {
+                before = [...listOfDb(db)]
+                beforeJson = before.map(item => JSON.stringify(item))
+            },
+        })
+        expect(run.prepared.kind).toBe('ready')
+        if (run.prepared.kind !== 'ready') {
+            return
+        }
+        expect(applyVerified(run.prepared.steps).result).toBe('applied')
+        expect(run.prepared.oracle.every(check => check())).toBe(true)
+        const expected = (assembleDatabase(run.target.manifest, run.target.source) as unknown as Obj).utilityWorkspaces ?? []
+        expect(JSON.parse(JSON.stringify(run.db.utilityWorkspaces))).toEqual(expected)
+        for (const item of run.db.utilityWorkspaces as Obj[]) {
+            const at = before.findIndex(held => held.id === item.id)
+            if (at >= 0 && JSON.stringify(item) === beforeJson[at]) {
+                expect(item).toBe(before[at])
+            }
+        }
+        const plan = await planScopedEncode(run.db as unknown as Database, { env: seededEnv(900), lists: fakeLists, seq: 9, createdAt: NOW, previous: run.next }, SCOPE)
+        expect([...plan.written.keys()].filter(identity => identity.startsWith('ws'))).toEqual([])
+    })
+
+    test('R: W-R3 a list the peer only reordered keeps both objects in the peer\'s order', async () => {
+        let before: Obj[] = []
+        const run = await runAfterPeer((db) => { listOfDb(db as unknown as Obj).reverse() }, { mine: (db) => { before = [...listOfDb(db)] } })
+        if (run.prepared.kind !== 'ready') {
+            throw new Error(`The prepare came to ${run.prepared.kind}.`)
+        }
+        applyVerified(run.prepared.steps)
+        const after = run.db.utilityWorkspaces as Obj[]
+        expect(after).toHaveLength(2)
+        expect(after[0]).toBe(before[1])
+        expect(after[1]).toBe(before[0])
+    })
+
+    test.each<[string, (db: Obj) => void]>([
+        ['a changed text', (db) => { filesAt(db, 1)[0].text = 'mine' }],
+        ['a rename', (db) => { listOfDb(db)[1].name = 'mine' }],
+        ['a new workspace', (db) => { listOfDb(db).push({ id: 'w9', name: 'mine', createdAt: 9, files: [] }) }],
+        ['another order', (db) => { listOfDb(db).reverse() }],
+        ['another config', (db) => { listOfDb(db)[1].config = { v: 1, denyTools: ['mine'] } }],
+    ])('G: W-R4 this page holds %s: the peer\'s workspace change parks and the list is untouched', async (_name, mine) => {
+        let held = ''
+        const run = await runAfterPeer((db) => { workspaceList(db)[0].files[0].text = 'peer edit' }, {
+            mine: (db) => { mine(db); held = JSON.stringify(db.utilityWorkspaces) },
+        })
+        expect(run.prepared).toEqual({ kind: 'park', reason: 'workspaces' })
+        expect(JSON.stringify(run.db.utilityWorkspaces)).toBe(held)
+    })
+
+    test('G: W-R5 a base file unit without a digest and an unchanged list parks', async () => {
+        const run = await runAfterPeer((db) => { workspaceList(db)[0].files[0].text = 'peer edit' }, {
+            old: (old) => { delete (old.units.get('wsf:w2:f3') as { digest?: string }).digest },
+        })
+        expect(run.prepared).toEqual({ kind: 'park', reason: 'workspaces' })
+    })
+
+    test('G: W-R10 a host without the workspace seam parks', async () => {
+        const run = await runAfterPeer((db) => { workspaceList(db)[0].files[0].text = 'peer edit' }, { seam: false })
+        expect(run.prepared).toEqual({ kind: 'park', reason: 'workspaces' })
     })
 
     test('G: the prepare does not park a peer change that leaves the workspace list alone', async () => {
@@ -195,13 +316,78 @@ describe('T7b the fast-forward over a store that holds workspaces', () => {
         expect(prepared.kind === 'park' ? prepared.reason : prepared.kind).not.toBe('workspaces')
     })
 
-    test('R: the run parks a peer change to a workspace and leaves the page\'s workspaces and encoder alone', async () => {
+    test('R: W-R8 the guard entries are the files edited or deleted, and only an old list put back hits them', async () => {
+        const run = await runAfterPeer((db) => {
+            const list = listOfDb(db as unknown as Obj)
+            ;(list[0].files as Obj[])[0].text = 'peer edit'
+            list.pop()
+        })
+        if (run.prepared.kind !== 'ready') {
+            throw new Error(`The prepare came to ${run.prepared.kind}.`)
+        }
+        expect(run.prepared.guard.map(entry => entry.kind === 'unit' ? entry.identity : entry.path).sort()).toEqual(['wsf:w1:f1', 'wsf:w2:f3'])
+        const stale = clone(run.db)
+        applyVerified(run.prepared.steps)
+        const armed = createGuardB(() => 0)
+        armed.arm(run.prepared.guard)
+        const hits = async (db: Obj): Promise<boolean> => {
+            const plan = await planScopedEncode(db as unknown as Database, { env: seededEnv(901), lists: fakeLists, seq: 9, createdAt: NOW, previous: run.next }, SCOPE)
+            return armed.check(plan.written, () => undefined) !== null
+        }
+        const fresh = clone(run.db)
+        ;(filesAt(fresh, 0))[0].text = 'a different new edit'
+        expect(await hits(fresh)).toBe(false)
+        const staleText = clone(run.db)
+        ;(filesAt(staleText, 0))[0].text = 'rules'
+        expect(await hits(staleText)).toBe(true)
+        const staleDeletion = clone(run.db)
+        ;(staleDeletion.utilityWorkspaces as Obj[]).push(clone((stale.utilityWorkspaces as Obj[])[1]))
+        expect(await hits(staleDeletion)).toBe(true)
+    })
+
+    test('N: W-R9 a peer tree that lists a workspace twice parks as `oracle` and the list is the one before', async () => {
         const w = await mergeWorld({ before: async (page) => { await page.commitEdit((db) => { (db as unknown as Obj).utilityWorkspaces = workspaces() }) } })
+        const before = JSON.stringify(workspaceList(w.b.db))
         const manifest = w.b.context.encoder.manifestKey
-        const outcome = await peerCommits(w, (db) => { workspaceList(db)[0].files[0].text = 'peer edit' })
-        expect(outcome.kind).toBe('park')
+        const calls = w.run.mock.calls.length
+        const committed = await w.page.commitEdit((db) => { workspaceList(db)[0].files[0].text = 'peer edit' })
+        const key = committed.current?.key ?? ''
+        const memory = w.memory as MemoryBackend
+        const parsed = readUnit(memory.snapshot().get(key) as Uint8Array, UNIT_TYPE.manifest)
+        if (parsed.status !== 'ok') {
+            throw new Error('The manifest does not read.')
+        }
+        const body = structuredClone(parsed.value.body) as unknown as { fixed: { workspaces: unknown[] } }
+        body.fixed.workspaces = [body.fixed.workspaces[0], body.fixed.workspaces[0]]
+        memory.poke(key, encodeUnit(UNIT_TYPE.manifest, body))
+        signal(w.world)
+        await until(() => w.run.mock.calls.length > calls, 'the fast-forward run', 8000)
+        expect(await w.run.mock.results[calls].value).toEqual({ kind: 'park', reason: 'oracle' })
+        expect(JSON.stringify(workspaceList(w.b.db))).toBe(before)
         expect(w.b.context.encoder.manifestKey).toBe(manifest)
-        expect(workspaceList(w.b.db)[0].files[0].text).toBe('rules')
+    })
+
+    test('R: W-R14 the run takes a peer change to a workspace with no prompt and no commit, and the encoder holds the peer\'s units', async () => {
+        const w = await mergeWorld({ before: async (page) => { await page.commitEdit((db) => { (db as unknown as Obj).utilityWorkspaces = workspaces() }) } })
+        const outcome = await peerCommits(w, (db) => { workspaceList(db)[0].files[0].text = 'peer edit' })
+        expect(outcome).toEqual({ kind: 'applied' })
+        expect(workspaceList(w.b.db)[0].files[0].text).toBe('peer edit')
+        const key = (await parsedKey(w.memory)).current?.key
+        expect(w.b.context.encoder.manifestKey).toBe(key)
+        const peerRead = await readTreeBytes(w.memory, key ?? '')
+        if (peerRead.status !== 'ok') {
+            throw new Error(`The peer tree read ${peerRead.status}.`)
+        }
+        const theirs = previousOfTree(peerRead.tree)
+        for (const identity of WORKSPACE_IDENTITIES) {
+            expect(w.b.context.encoder.acknowledged().units.get(identity)?.key, identity).toBe(theirs.units.get(identity)?.key)
+        }
+        await sleepMs(300)
+        expect((await parsedKey(w.memory)).current?.key).toBe(key)
+        expect(w.world.state.saved).toBe(0)
+        expect(w.b.peer.asked).toEqual([])
+        expect(w.b.peer.clean).toEqual([])
+        expect(w.world.crashed).toEqual([])
     })
 
     test('R: the run takes a peer change elsewhere, and the encoder still holds every workspace unit', async () => {
@@ -214,6 +400,116 @@ describe('T7b the fast-forward over a store that holds workspaces', () => {
             expect(w.b.context.encoder.acknowledged().units.get(identity)?.key, identity).toBe(before.get(identity))
         }
         expect(workspaceList(w.b.db).map(item => item.files.length)).toEqual([2, 1])
+    })
+})
+
+describe('the take of a workspace list beside a file this page could not read at boot', () => {
+    beforeEach(() => { ffSetup() })
+    afterEach(() => { ffTeardown() })
+
+    /** A booted page whose boot left `wsf:w1:f2` without text, and the healthy tree the peer builds over. */
+    async function flaggedWorld() {
+        const memory = createMemoryBackend()
+        const source = { ...profile(), archiveCharacters: false }
+        const seeded = await seedTree(memory, clone(source) as unknown as Database, testEnv(createClock(), 4242), fakeLists)
+        const damagedKey = seeded.tree.units.find(unit => unit.identity === 'wsf:w1:f2')?.key ?? ''
+        const bytes = new Uint8Array(memory.snapshot().get(damagedKey) as Uint8Array)
+        bytes[FRAME_HEADER_BYTES + 1] ^= 0xff
+        memory.poke(damagedKey, bytes)
+        const booted = await bootThroughDispatch(memory, { flagged: 'continue' })
+        if (booted.result.kind !== 'store2') {
+            throw new Error(`The boot answered ${booted.result.kind}.`)
+        }
+        const context = getActiveStore2Save()
+        if (context?.encoder === undefined) {
+            throw new Error('No save context.')
+        }
+        const old = context.encoder.acknowledged()
+        const db = booted.result.database as unknown as Obj
+        expect(Object.hasOwn(filesAt(db, 0)[1], 'text')).toBe(false)
+        return { seeded, damagedKey, old, db, source }
+    }
+
+    async function take(peer: (db: Obj) => void) {
+        const world = await flaggedWorld()
+        const theirs = clone(world.source) as unknown as Obj
+        peer(theirs)
+        const tree = await nextTree(world.seeded.tree, theirs, 2)
+        const target = changedOnly(tree)
+        const next = advancePrevious(world.old, target)
+        const { host } = testHost()
+        const prepared = prepareFastForward({ db: world.db as unknown as Database, old: world.old, target, next, host, replyOwners: new Set(), env: defaultKeyEnv, lists: fakeLists })
+        if (prepared.kind !== 'ready') {
+            throw new Error(`The prepare came to ${prepared.kind} ${prepared.kind === 'park' ? prepared.reason : ''}.`)
+        }
+        expect(applyVerified(prepared.steps).result).toBe('applied')
+        expect(prepared.oracle.every(check => check())).toBe(true)
+        const plan = () => planScopedEncode(world.db as unknown as Database, { env: seededEnv(902), lists: fakeLists, seq: 9, createdAt: NOW, previous: next }, SCOPE)
+        return { ...world, prepared, next, plan }
+    }
+
+    test('R: W-R6 the peer edits another file, then renames the unread one: taken, it stays without text and the next save names its old unit', async () => {
+        for (const peer of [
+            (db: Obj) => { filesAt(db, 0)[0].text = 'peer edit' },
+            (db: Obj) => { filesAt(db, 0)[0].text = 'peer edit'; filesAt(db, 0)[1].path = 'notes/renamed.md' },
+        ]) {
+            ffTeardown()
+            ffSetup()
+            const run = await take(peer)
+            expect(Object.hasOwn(filesAt(run.db, 0)[1], 'text')).toBe(false)
+            expect(filesAt(run.db, 0)[0].text).toBe('peer edit')
+            expect(run.next.units.get('wsf:w1:f2')?.key).toBe(run.damagedKey)
+            const plan = await run.plan()
+            expect([...plan.written.keys()].filter(identity => identity.startsWith('ws'))).toEqual([])
+        }
+    })
+
+    test.each<[string, (db: Obj) => void]>([
+        ['deletes', (db) => { filesAt(db, 0).pop() }],
+        ['rewrites', (db) => { filesAt(db, 0)[1] = file('f2', 'notes/a.md', 'rewritten') }],
+    ])('R: W-R19 the peer %s the unread file: taken, and a later save of another field does not hit the guard', async (verb, peer) => {
+        const run = await take(peer)
+        if (verb === 'rewrites') {
+            expect(filesAt(run.db, 0)[1].text).toBe('rewritten')
+        }
+        const armed = createGuardB(() => 0)
+        armed.arm(run.prepared.guard)
+        ;(run.db as { username?: string }).username = 'changed later'
+        expect(armed.check((await run.plan()).written, () => undefined)).toBeNull()
+    })
+})
+
+describe('the unknown fields of a taken workspace', () => {
+    beforeEach(() => { ffSetup() })
+    afterEach(() => { ffTeardown() })
+
+    test('R: W-R7 unknown workspace, file and record fields are there after the take and in this page\'s next record', async () => {
+        const first = encodeWith(asDatabase(profile()))
+        const theirs = profile()
+        listOfDb(theirs)[0].futureWorkspace = 'w'
+        filesAt(theirs, 0)[0].futureFile = 'f'
+        const second = await nextTree(withExtras(first, new Map([['w1', { futureRecord: 'r' }]])), theirs, 2)
+        const old = previousOfTree(fullOf(first))
+        const db = assembleDatabase(first.manifest, storeOf(first)) as unknown as Obj
+        const target = changedOnly(second)
+        const next = advancePrevious(old, target)
+        const { host } = testHost()
+        const prepared = prepareFastForward({ db: db as unknown as Database, old, target, next, host, replyOwners: new Set(), env: defaultKeyEnv, lists: fakeLists })
+        if (prepared.kind !== 'ready') {
+            throw new Error(`The prepare came to ${prepared.kind}.`)
+        }
+        applyVerified(prepared.steps)
+        expect(listOfDb(db)[0].futureWorkspace).toBe('w')
+        expect(filesAt(db, 0)[0].futureFile).toBe('f')
+        filesAt(db, 0)[0].text = 'mine, later'
+        const later = await encodeScoped(db as unknown as Database, { env: seededEnv(903), lists: fakeLists, seq: 9, createdAt: NOW, previous: next }, SCOPE)
+        const unit = later.units.find(candidate => candidate.identity === 'ws:w1')
+        if (unit === undefined || !isWrittenUnit(unit)) {
+            throw new Error('The record was not written.')
+        }
+        const parsed = readUnit(unit.bytes, UNIT_TYPE.workspace)
+        const record = (parsed.status === 'ok' ? parsed.value.body : {}) as unknown as { futureRecord?: string, ws: Obj, files: Obj[] }
+        expect([record.futureRecord, record.ws.futureWorkspace, record.files[0].futureFile]).toEqual(['r', 'w', 'f'])
     })
 })
 

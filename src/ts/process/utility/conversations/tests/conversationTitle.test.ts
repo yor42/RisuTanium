@@ -71,6 +71,33 @@ describe('an Iris history import', () => {
     })
 })
 
+describe('C-T1 the import a keep-both copy made', () => {
+    const copy = (key: string, title: string): Conversation => {
+        const conversation = imported(key)
+        conversation.record.title = title
+        return conversation
+    }
+
+    test.each(['(Copy)', '(Copy 2)'])('keeps %s after the name worked out for it', (suffix) => {
+        const title = `${language.utility.irisHistoryTitle} ${suffix}`
+        expect(['a', 'g', 'gone'].map((id) => conversationTitle(copy(`dialogue:${id}`, title)))).toEqual([
+            `${named('Alice')} ${suffix}`, `${named('Duo')} ${suffix}`, `${language.utility.irisHistoryRemovedCharacter} ${suffix}`,
+        ])
+        slots({ chaId: 'a', name: ' ' })
+        expect(conversationTitle(copy('dialogue:a', title))).toBe(`${named(language.utility.sideChatUnnamed)} ${suffix}`)
+    })
+
+    test('without the marker, the name is shown as before; a title that only holds the word is not one', () => {
+        expect(conversationTitle(copy('dialogue:a', 'Iris history (Copy) notes'))).toBe(named('Alice'))
+        expect(conversationTitle(copy('dialogue:a', 'Iris history (Branch)'))).toBe(named('Alice'))
+    })
+
+    test('an ordinary title ending in (Copy) is unchanged', () => {
+        const record = newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: 'Trip (Copy)', at: 1, assistantId: 'A' })
+        expect(conversationTitle({ id: 't', record, turns: [] })).toBe('Trip (Copy)')
+    })
+})
+
 describe('any other conversation', () => {
     test('keeps its stored title, side chats included; a title that is not a string reads as none', () => {
         const record = newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: 'Trip plan', at: 1, assistantId: 'A', sideChatOf: { k: 'character', id: 'a' } })
