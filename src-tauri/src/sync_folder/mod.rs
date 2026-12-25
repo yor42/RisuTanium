@@ -13,6 +13,7 @@
 //! - `keys`: the key schedule and the wiped holder of the folder's derived keys.
 //! - `session`: the key session of a push, its run lock and its reload revoke.
 //! - `base`: the device's base record and table files.
+//! - `gc`: the evidence about unused files and the ages, with the walk of the trees below it.
 //! - `view`: the fresh view of the folder, the index cache, locations, `read_objects`
 //!   and `need`.
 //! - `push`: the state machine of a push and the commands that put objects into packs.
@@ -31,6 +32,7 @@ use crate::folder_fs::Code;
 
 pub(crate) mod base;
 pub(crate) mod envelope;
+pub(crate) mod gc;
 pub(crate) mod ids;
 pub(crate) mod keys;
 pub(crate) mod pack;
@@ -54,6 +56,8 @@ mod test_util;
 mod tests_base;
 #[cfg(test)]
 mod tests_envelope;
+#[cfg(test)]
+mod tests_gc;
 #[cfg(test)]
 mod tests_pack;
 #[cfg(test)]

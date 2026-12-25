@@ -346,19 +346,17 @@ impl Session {
     }
 
     /// Writes the record when an edit left it dirty. A newer, unparsable or unreadable
-    /// record is never written.
+    /// record is never written. The record stays dirty until a write succeeds, so a write that
+    /// failed is carried by the next record write or by the close.
     pub(crate) fn flush_base<O: FileOps>(&mut self, ops: &O) -> Result<(), SessionCode> {
-        if !self.base_dirty {
+        if !self.base_dirty || self.stopped {
             return Ok(());
+        }
+        if let Some(BaseState::Ok(file)) = &self.base {
+            self.store.write(ops, file).map_err(SessionCode::from)?;
         }
         self.base_dirty = false;
-        if self.stopped {
-            return Ok(());
-        }
-        match &self.base {
-            Some(BaseState::Ok(file)) => self.store.write(ops, file).map_err(SessionCode::from),
-            _ => Ok(()),
-        }
+        Ok(())
     }
 }
 

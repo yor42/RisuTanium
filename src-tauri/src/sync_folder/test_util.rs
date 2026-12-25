@@ -88,6 +88,7 @@ impl Drop for Scratch {
 pub(super) struct FaultOps {
     fail: Mutex<Option<io::ErrorKind>>,
     fail_after_open: Mutex<Option<io::ErrorKind>>,
+    fail_writes: Mutex<bool>,
 }
 
 /// A reader whose every read fails: the open succeeded, the read does not.
@@ -101,7 +102,7 @@ impl io::Read for BrokenReader {
 
 impl FaultOps {
     pub(super) fn new() -> FaultOps {
-        FaultOps { fail: Mutex::new(None), fail_after_open: Mutex::new(None) }
+        FaultOps { fail: Mutex::new(None), fail_after_open: Mutex::new(None), fail_writes: Mutex::new(false) }
     }
 
     pub(super) fn fail_reads(&self, kind: io::ErrorKind) {
@@ -113,7 +114,13 @@ impl FaultOps {
         *self.fail_after_open.lock().unwrap() = Some(kind);
     }
 
+    /// Every durable replace fails at its rename, so the file keeps its old bytes.
+    pub(super) fn fail_writes(&self) {
+        *self.fail_writes.lock().unwrap() = true;
+    }
+
     pub(super) fn heal(&self) {
+        *self.fail_writes.lock().unwrap() = false;
         *self.fail.lock().unwrap() = None;
         *self.fail_after_open.lock().unwrap() = None;
     }
@@ -146,6 +153,12 @@ impl FileOps for FaultOps {
     }
     fn temp_name(&self) -> String {
         RealOps.temp_name()
+    }
+    fn rename_open(&self, file: &fs::File, from: &Path, to: &Path) -> io::Result<()> {
+        if *self.fail_writes.lock().unwrap() {
+            return Err(io::Error::new(io::ErrorKind::Other, "refused"));
+        }
+        RealOps.rename_open(file, from, to)
     }
     fn open_read(&self, path: &Path) -> io::Result<Box<dyn io::Read + Send>> {
         if let Some(kind) = *self.fail.lock().unwrap() {

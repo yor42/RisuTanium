@@ -9,11 +9,12 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { Kdf } from '../../rtb/sealed/kdf'
 import { encodeFrame, UNIT_TYPE } from 'src/ts/storage/store2/format'
 import { FRAME_CODEC, FRAME_FMT, UNIT_TYPE_IDS } from 'src/ts/storage/store2/format/versions'
+import { WALK_TABLE, rowId } from 'src/ts/storage/store2/rtb/rows'
 import { encodeSideLine } from '../../rtb/sideLines'
 import { ASSET_BUCKET_COUNT, INLAY_BUCKET_COUNT, KIND_ASSET, KIND_BUCKET, assetBucketOf, assetOidFromName, bucketOids, buildBuckets, inlayBucketOf } from '../buckets'
 import { encodeInlayPlain, inlayOid, KIND_INLAY } from '../inlayPlain'
@@ -45,6 +46,11 @@ import {
     openSelf,
     type Entry,
 } from './envelopeOpen'
+import { buildTree, pageClosure, rowsFilled, type Tree, type TreeExtra } from './syncTreeFixture'
+
+/** The writer layout of a module index, set per tree by `rtbWorld`. */
+const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 2 }))
+vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 type Obj = { [key: string]: Json }
@@ -550,6 +556,66 @@ function s6RootBodies(): Obj {
 }
 
 /** The plaintext of one `rootBodies` case, built as the Rust consumer builds it. */
+/** A bucket list of a root as its commonest oid and the positions that differ. */
+function filledList(list: readonly string[]): Obj {
+    const counts = new Map<string, number>()
+    for (const oid of list) {
+        counts.set(oid, (counts.get(oid) ?? 0) + 1)
+    }
+    const fill = [...counts].sort((a, b) => b[1] - a[1])[0][0]
+    return { fill, len: list.length, set: Object.fromEntries(list.flatMap((oid, at) => oid === fill ? [] : [[String(at), oid]])) }
+}
+
+/** The unit bodies and buckets of a tree the page's walk reaches, by oid text. */
+function treeObjects(tree: Tree, closure: ReadonlySet<string>): [string, { kind: number, plain: Uint8Array }][] {
+    return [...tree.objects].filter(([oid, object]) => (object.kind === 2 || object.kind === KIND_BUCKET) && closure.has(oid))
+        .sort(([a], [b]) => a < b ? -1 : 1)
+}
+
+const vectorObject = ([oid, object]: [string, { kind: number, plain: Uint8Array }]): Json => [object.kind, oid, Buffer.from(object.plain).toString('base64')]
+
+/**
+ * `ts.s6.tree`: a tree per module layout from the real writers, under user text that imitates the walk's spellings.
+ * `objects` are the unit bodies and buckets the page's own walk reaches in any of the trees, and `closure` of a tree every
+ * oid it reaches there, separated by spaces. `workspaceExtra` is the root of the second tree with an unknown workspace field
+ * that spells a Ref tuple; it reaches the same leaves.
+ */
+async function s6TreeSection(kId: Uint8Array, folderId: string): Promise<Obj> {
+    const names = { kId, folderId, snapId: 'tssnapshot0000000000000000' }
+    const tag = id32ToText(new Uint8Array(32).fill(0x5a))
+    const hostile = `\ud800\ud83d\n\udc00 ${tag} ["${tag}",1,2]`
+    const objects = new Map<string, Json>()
+    const build = async (moduleLayout: 1 | 2, extra: TreeExtra): Promise<{ entry: Obj, leaves: string[] }> => {
+        const tree = await buildTree(names, moduleLayout, hostile, { tag, ...extra })
+        const closure = await pageClosure(tree, names)
+        const held = treeObjects(tree, closure)
+        for (const item of held) {
+            objects.set(item[0], vectorObject(item))
+        }
+        const root: Obj = {
+            ...(tree.root as unknown as Obj),
+            assets: filledList(tree.root.assets),
+            inlays: filledList(tree.root.inlays),
+        }
+        const heldOids = new Set(held.map(([oid]) => oid))
+        return {
+            entry: { layout: moduleLayout, root, closure: [...closure].sort().join(' ') },
+            leaves: [...closure].filter(oid => !heldOids.has(oid)).sort(),
+        }
+    }
+    const one = await build(1, {})
+    const two = await build(2, {})
+    const extra = await build(2, { wsFields: { pluginData: [tag, 1, 2] } })
+    expect(extra.leaves).toEqual(two.leaves)
+    return {
+        snapId: names.snapId,
+        named: tag,
+        objects: [...objects].sort(([a], [b]) => a < b ? -1 : 1).map(([, object]) => object),
+        trees: [one.entry, two.entry],
+        workspaceExtra: extra.entry.root,
+    }
+}
+
 function s6Plain(base: Obj, one: Obj): string {
     if (one.raw !== undefined) {
         return str(one.raw)
@@ -600,7 +666,7 @@ async function buildTsSection(): Promise<Obj> {
         s3: buildS3Section(keys.id),
         s4a: buildS4aSection(),
         s5: buildS5Section(),
-        s6: { max: s6MaxSection(), rootBodies: s6RootBodies() },
+        s6: { max: s6MaxSection(), rootBodies: s6RootBodies(), tree: await s6TreeSection(keys.id, folderId) },
     }
     wipeSyncKeys(keys)
     return section
@@ -1922,5 +1988,22 @@ describe('S6-BODY-VEC: every root body of the table classifies as recorded (guar
             const plain = new TextEncoder().encode(s6Plain(asObj(table.base), one))
             expect(classifyRoot(plain, expected).status, str(one.name)).toBe(str(one.expect))
         }
+    })
+})
+
+// ---------------------------------------------------------------- S6-MARK, the page half of ts.s6.tree
+
+describe('S6-MARK: the two committed trees give every WALK_TABLE row a target (guard; mutant: a tree left out)', () => {
+    test('the rows filled by both trees together are all of them', () => {
+        const section = asObj(asObj(asObj(readVectors().ts).s6).tree)
+        const trees = asArr(section.trees).map(asObj)
+        expect(trees.map(tree => tree.layout)).toEqual([1, 2])
+        const objects = new Map(asArr(section.objects).map(asArr).map(([kind, oid, plain]) => [str(oid), { kind: Number(kind), plain: new Uint8Array(Buffer.from(str(plain), 'base64')) }]))
+        const filled = trees.flatMap(tree => {
+            const reached = str(tree.closure).split(' ')
+            return [...rowsFilled({ objects: new Map([...objects].filter(([oid]) => reached.includes(oid))) })]
+        })
+        const all = WALK_TABLE.map(rowId)
+        expect(all.filter(id => !filled.includes(id))).toEqual([])
     })
 })

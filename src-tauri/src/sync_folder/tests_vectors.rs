@@ -2423,6 +2423,16 @@ fn ts_s6() -> Value {
     whole["ts"].get("s6").expect("a ts.s6 section: run the TS producer with SYNC_VECTORS_WRITE=1").clone()
 }
 
+/// The committed `ts.s6.tree` section, the folder id it was built for and the keys its oids were made with.
+pub(super) fn ts_s6_tree() -> (Value, Id26, super::tests_envelope::Keys) {
+    let whole = read_file().expect("syncVectors.json exists and parses");
+    let ts = &whole["ts"];
+    let fk: [u8; 32] = unhex(ts["fk"].as_str().expect("an fk")).try_into().expect("32 bytes");
+    let folder = Id26::parse(ts["folderId"].as_str().expect("a folder id")).expect("a valid id");
+    let keys = super::tests_envelope::Keys::derive(&fk, &folder);
+    (ts_s6()["tree"].clone(), folder, keys)
+}
+
 /// Sets or removes the member a dotted path names.
 fn s6_member<'a>(body: &'a mut Value, path: &str) -> (&'a mut serde_json::Map<String, Value>, String) {
     match path.split_once('.') {
