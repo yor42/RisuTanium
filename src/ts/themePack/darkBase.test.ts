@@ -49,6 +49,7 @@ const SHELLS: Record<string, [string, string[]]> = {
 const STYLES_IMPORTS = ['tailwindcss', './styles/nexus.css', './styles/pattern-tokens.css', './styles/own-scheme.css']
 const APP_IMPORTS = ['./styles/overlay-roles.css', './styles/overlay-pack-base.css']
 const ALLOW: Record<string, string> = {
+    'src/lib/ChatScreens/PlainChatView.svelte | [data-part="plain-chat"]': 'COLOUR plain chat view: gives the reused message editor the chat field colour and sizes on its own root, where no chat stylesheet is loaded; no pack part sits inside it',
     'src/lib/Nexus/boot/nexus-boot.css | .nexus-boot-scheme': 'COLOUR boot screen subtree: pins the Default scheme on its own root element, never the document root; no pack part sits inside it',
     'src/styles/nexus-tokens.css | @media (prefers-reduced-motion: reduce) > :root:not(.rm-off), :root:not(.rm-off) [data-own-scheme]': 'motion names only (reduced motion)',
     'src/styles/nexus-tokens.css | :root.rm, :root.rm [data-own-scheme]': 'motion names only (app reduced-motion class)',

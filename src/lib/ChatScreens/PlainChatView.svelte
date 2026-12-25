@@ -11,18 +11,21 @@
     import { copyPlainText } from '../../ts/chatCopy'
     import { getAdditionalChatLoadPages, getInitialChatLoadPages } from '../../ts/chatLoadPages'
     import { changeCharOrAlert } from '../../ts/characterPick'
+    import { createNewChat } from '../../ts/characters'
     import { keepChatPageOf } from '../../ts/chatShell/chatOpen'
+    import { stopRunningRepliesIn } from '../../ts/nativeReply/retireOnDelete'
     import { nativeReplyRunsIn } from '../../ts/nativeReply/runningReplies.svelte'
     import { relistWhileNativeBlocked } from '../../ts/nativeReply/runningRelist.svelte'
-    import { closePlainChat } from '../../ts/plainChat'
+    import { closePlainChat, openPlainChat } from '../../ts/plainChat'
     import { coldStorageHeader, preLoadChat } from '../../ts/process/coldstorage.svelte'
     import { coldChatNoticeText } from '../../ts/process/coldstorageData'
-    import { isComposerBusyIn } from '../../ts/process/composerActions.svelte'
+    import { isComposerBusyIn, stopComposerWorkIn } from '../../ts/process/composerActions.svelte'
     import { firstMessageOf } from '../../ts/process/firstMessage'
     import { markCharacterForSave } from '../../ts/storage/characterSaveMarks'
     import { DBState, selectedCharID } from '../../ts/stores.svelte'
     import { findCharacterbyId, getUserName } from '../../ts/util'
-    import type { Message } from '../../ts/storage/database.svelte'
+    import type { Chat, Message } from '../../ts/storage/database.svelte'
+    import PlainChatList from './PlainChatList.svelte'
     import PlainChatMessage from './PlainChatMessage.svelte'
 
     let { chaId, chatId }: { chaId: string, chatId: string } = $props()
@@ -88,6 +91,46 @@
     }
 
     let heading = $state<HTMLElement>()
+    let listOpen = $state(false)
+
+    // Choosing only moves the view's target: the chosen chat is shown as plain text and nothing is written.
+    function chooseChat(item: Chat): void {
+        if (!item.id) {
+            return
+        }
+        if (item.id === chatId) {
+            listOpen = false
+            heading?.focus({ preventScroll: true })
+            return
+        }
+        openPlainChat(chaId, item.id)
+    }
+
+    // The new chat goes in front, and the page keeps naming the chat it named: this shows it as plain text only.
+    function newChat(): void {
+        if (!owner) {
+            return
+        }
+        const open = owner.chats[owner.chatPage]
+        createNewChat(owner)
+        const created = owner.chats[0]
+        if (open) {
+            keepChatPageOf(owner, open)
+        }
+        markCharacterForSave(owner.chaId, created)
+        if (created.id) {
+            openPlainChat(chaId, created.id)
+        }
+    }
+
+    // This chat's work only: the page's own, and the replies Android still receives for it.
+    function stop(): void {
+        const key = { chaId, chatId }
+        stopComposerWorkIn(key)
+        stopRunningRepliesIn(key)
+        // The button goes with the reply; focus stays in the view.
+        heading?.focus({ preventScroll: true })
+    }
 
     // Focus goes to the heading, not to a button: Enter must not open the chat by itself.
     onMount(() => {
@@ -110,40 +153,52 @@
                 <div class="text-sm text-textcolor2">{language.plainChatLabel}</div>
             </div>
             <button type="button" class="min-h-11 px-3 rounded-md bg-darkbutton hover:bg-selected transition-colors" onclick={openNormally}>{language.plainChatOpenNormally}</button>
+            <button type="button" aria-expanded={listOpen} class="min-h-11 px-3 rounded-md text-textcolor2 hover:text-textcolor hover:bg-selected transition-colors" onclick={() => { listOpen = !listOpen }}>{language.chatList}</button>
             <button type="button" class="min-h-11 px-3 rounded-md text-textcolor2 hover:text-textcolor hover:bg-selected transition-colors" onclick={closePlainChat}>{language.uiCommon.close}</button>
         </header>
-        <div class="flex-1 min-h-0 flex flex-col-reverse overflow-y-auto">
-            <div class="flex flex-col">
-                {#if archived !== null}
-                    {#await restore}
-                        <div class="w-full flex justify-center p-4 text-textcolor2 italic">{language.loadingChatData}</div>
-                    {:then result}
-                        {@const notice = result ? coldChatNoticeText(result, archived.slice(coldStorageHeader.length)) : null}
-                        {#if notice !== null}
-                            <div class="w-full flex justify-center p-4 text-textcolor2 italic">{notice}</div>
-                        {/if}
-                    {/await}
-                {/if}
-                {#if shownFrom > 0}
-                    <button type="button" class="self-center m-3 min-h-11 px-6 rounded-md bg-darkbutton hover:bg-selected transition-colors" onclick={() => { loadPages += getAdditionalChatLoadPages(DBState.db) }}>{language.loadMore}</button>
-                {/if}
-                {#if greeting}
-                    <article data-part="plain-chat-greeting" class="flex flex-col gap-1 p-3 border-b border-darkborderc">
-                        <h2 class="text-sm font-semibold text-textcolor2 wrap-break-word">{owner.name}</h2>
-                        <div data-part="plain-chat-text" class="whitespace-pre-wrap wrap-break-word">{greeting}</div>
-                        <div class="flex justify-end">
-                            <button type="button" class="min-h-11 px-3 rounded-md text-textcolor2 hover:text-textcolor hover:bg-selected transition-colors" onclick={() => copy(greeting)}>{language.settingsShellHkActions.copy}</button>
-                        </div>
-                    </article>
-                {/if}
-                {#each rows as message, i (message)}
-                    <PlainChatMessage {owner} {chat} {message} index={shownFrom + i} name={speakerName(message)} {busy} onCopy={copy} />
-                {/each}
+        {#if listOpen}
+            <div class="flex-1 min-h-0 overflow-y-auto">
+                <PlainChatList chats={owner.chats} shownId={chatId} onNew={newChat} onChoose={chooseChat} />
             </div>
-        </div>
-        <div role="status" class="shrink-0 px-3 text-sm text-textcolor2">
-            {#if busy}<div class="py-2">{language.chatWritingBadge}</div>{/if}
-            {#if copyStatus}<div class="py-2">{copyStatus}</div>{/if}
+        {:else}
+            <div class="flex-1 min-h-0 flex flex-col-reverse overflow-y-auto">
+                <div class="flex flex-col">
+                    {#if archived !== null}
+                        {#await restore}
+                            <div class="w-full flex justify-center p-4 text-textcolor2 italic">{language.loadingChatData}</div>
+                        {:then result}
+                            {@const notice = result ? coldChatNoticeText(result, archived.slice(coldStorageHeader.length)) : null}
+                            {#if notice !== null}
+                                <div class="w-full flex justify-center p-4 text-textcolor2 italic">{notice}</div>
+                            {/if}
+                        {/await}
+                    {/if}
+                    {#if shownFrom > 0}
+                        <button type="button" class="self-center m-3 min-h-11 px-6 rounded-md bg-darkbutton hover:bg-selected transition-colors" onclick={() => { loadPages += getAdditionalChatLoadPages(DBState.db) }}>{language.loadMore}</button>
+                    {/if}
+                    {#if greeting}
+                        <article data-part="plain-chat-greeting" class="flex flex-col gap-1 p-3 border-b border-darkborderc">
+                            <h2 class="text-sm font-semibold text-textcolor2 wrap-break-word">{owner.name}</h2>
+                            <div data-part="plain-chat-text" class="whitespace-pre-wrap wrap-break-word">{greeting}</div>
+                            <div class="flex justify-end">
+                                <button type="button" class="min-h-11 px-3 rounded-md text-textcolor2 hover:text-textcolor hover:bg-selected transition-colors" onclick={() => copy(greeting)}>{language.settingsShellHkActions.copy}</button>
+                            </div>
+                        </article>
+                    {/if}
+                    {#each rows as message, i (message)}
+                        <PlainChatMessage {owner} {chat} {message} index={shownFrom + i} name={speakerName(message)} {busy} onCopy={copy} />
+                    {/each}
+                </div>
+            </div>
+        {/if}
+        <div class="shrink-0 flex items-center gap-2 px-3 text-sm text-textcolor2">
+            <div role="status" class="min-w-0 grow">
+                {#if busy}<div class="py-2">{language.chatWritingBadge}</div>{/if}
+                {#if copyStatus}<div class="py-2">{copyStatus}</div>{/if}
+            </div>
+            {#if busy}
+                <button type="button" class="min-h-11 px-3 rounded-md bg-darkbutton text-textcolor hover:bg-selected transition-colors" onclick={stop}>{language.chatShellStop}</button>
+            {/if}
         </div>
     </section>
 {/if}

@@ -279,7 +279,10 @@ import { charGridOpen } from 'src/ts/charGridOpen'
 import { utilityOpen } from 'src/lib/Utility/utilityGate'
 import { ensureRenderer } from 'src/ts/parser/rendererChunk.svelte'
 import { draftContentOrphanGate, flushPersistedDrafts } from 'src/ts/draftContentOrphanGate'
-import { addRunningReplies, setRunningReplies } from 'src/ts/nativeReply/runningReplies.svelte'
+import { addRunningReplies, isNativeReplyRunning, resetRunningRepliesForTests, setRunningReplies } from 'src/ts/nativeReply/runningReplies.svelte'
+import { installReplyCanceller } from 'src/ts/nativeReply/retireOnDelete'
+import { registerWork } from 'src/ts/process/chatOrigin'
+import type { WorkHandle } from 'src/ts/process/chatOrigin'
 import { dispatchBack } from 'src/ts/backHandlers'
 import { language } from 'src/lang'
 import type { Database } from 'src/ts/storage/database.svelte'
@@ -408,6 +411,32 @@ async function type(at: number, text: string): Promise<HTMLTextAreaElement> {
 
 const editor = (): HTMLTextAreaElement | null => view()?.querySelector('textarea') ?? null
 
+const list = (): HTMLElement | null => view()?.querySelector('[data-part="plain-chat-list"]') ?? null
+const listNames = (): string[] => Array.from(list()!.querySelectorAll('button')).map((el) => el.textContent?.trim() ?? '')
+
+async function openList(): Promise<void> {
+    button(language.chatList).click()
+    await settle()
+}
+
+async function choose(name: string): Promise<void> {
+    await openList()
+    button(name, list()!).click()
+    await settle()
+}
+
+const handles: WorkHandle[] = []
+
+/** A real reply registration of a chat, whose stop ends it as a send that returns does. */
+function reply(chaId: string, chatId: string) {
+    const stop = vi.fn<() => void>()
+    const handle = registerWork({ chaId, chatId }, () => { stop(); handle.end() }, 'reply')
+    handles.push(handle)
+    return stop
+}
+
+const stopButton = (): HTMLButtonElement | undefined => buttonIfAny(language.chatShellStop, view()!)
+
 let screen: ReturnType<typeof mount> | undefined
 
 async function home(kind: typeof SCREENS[number], characters: unknown[], extra: Record<string, unknown> = {}): Promise<void> {
@@ -470,7 +499,11 @@ afterEach(async () => {
     hypaV3ModalOpen.set(false)
     bookmarkListOpen.set(false)
     chatFoldedState.data = null
-    setRunningReplies([])
+    for (const handle of handles.splice(0)) {
+        handle.end()
+    }
+    installReplyCanceller(null)
+    resetRunningRepliesForTests()
     await settle()
     vi.restoreAllMocks()
 })
@@ -580,7 +613,7 @@ describe('U T18: nothing of the card runs while the view is used', () => {
         expect(h.parserWork).toBeGreaterThan(0)
     })
 
-    test.each(SCREENS)('open, copy, edit, delete and close call none of them (%s)', async (kind) => {
+    test.each(SCREENS)('open, copy, edit, delete, the list, New Chat, Stop and close call none of them (%s)', async (kind) => {
         h.throwOn = 'BOOM'
         await home(kind, [busyCard()], card)
         h.calls.length = 0
@@ -594,10 +627,20 @@ describe('U T18: nothing of the card runs while the view is used', () => {
         await settle()
         button(remove(), articles()[1]).click()
         await settle()
+        await choose('name of A-2')
+        await choose('name of A-1')
+        await openList()
+        button(language.newChat, list()!).click()
+        await settle()
+        expect(texts()).toEqual(['BOOM greeting'])
+        reply('A', plainChatTarget()!.chatId)
+        await settle()
+        stopButton()!.click()
+        await settle()
         button(language.uiCommon.close).click()
         await settle()
 
-        expect(live().chats[0].message.map((m) => m.data)).toEqual(['edited hi', 'three hi'])
+        expect(live().chats.find((c) => c.id === 'A-1')!.message.map((m) => m.data)).toEqual(['edited hi', 'three hi'])
         expect(view()).toBeNull()
         expect(h.calls).toEqual([])
         expect(h.translate).not.toHaveBeenCalled()
@@ -612,6 +655,8 @@ describe('U T19: a plain open changes no stored data', () => {
 
         openPlainChat('A', 'A-2')
         await settle()
+        await choose('name of A-1')
+        await choose('name of A-2')
         openPlainChat('B', 'B-2')
         await settle()
         button(language.uiCommon.close).click()
@@ -791,7 +836,7 @@ describe('U T22: typed text survives every way out', () => {
         ['Back', () => dispatchBack()],
         ['a selection', () => selectedCharID.set(1)],
         ['"Open normally"', () => button(language.plainChatOpenNormally).click()],
-        ['another chat chosen', () => openPlainChat('A', 'A-2')],
+        ['another chat chosen', () => choose('name of A-2')],
         ['unmount', () => { const gone = screen!; screen = undefined; return unmount(gone) }],
         // The draft step of the page-hide handler that the app installs at boot.
         ['page hide', () => flushPersistedDrafts()],
@@ -911,5 +956,136 @@ describe('R: a fold in place when nothing or another character is selected', () 
 
         expect(chatFoldedState.data).toBeNull()
         expect(chatFoldedStateMessageIndex.index).toBe(-1)
+    })
+})
+
+describe('U: the chat list of the view', () => {
+    const three = () => person('A', { chatPage: 1, chats: [chat('A-1'), chat('A-2'), chat('A-3')] })
+
+    test.each(SCREENS)('New Chat first, then the chats in list order, the shown one current (%s)', async (kind) => {
+        await show(kind, [three()], {}, 'A-2')
+        const toggle = button(language.chatList)
+        expect(toggle.getAttribute('aria-expanded')).toBe('false')
+        expect(list()).toBeNull()
+
+        toggle.focus()
+        await openList()
+
+        expect(toggle.getAttribute('aria-expanded')).toBe('true')
+        expect(document.activeElement).toBe(toggle)
+        expect(listNames()).toEqual([language.newChat, 'name of A-1', 'name of A-2', 'name of A-3'])
+        expect(Array.from(list()!.querySelectorAll('[aria-current]')).map((el) => [el.textContent?.trim(), el.getAttribute('aria-current')])).toEqual([['name of A-2', 'true']])
+        expect(articles()).toHaveLength(0)
+
+        await openList()
+        expect(list()).toBeNull()
+        expect(texts()).toContain('A-2 hi {{user}}')
+    })
+
+    test('choosing a chat shows it as plain text, writes nothing and selects nothing', async () => {
+        await show('classic', [three()])
+        const before = JSON.stringify($state.snapshot(DBState.db))
+
+        await choose('name of A-3')
+
+        expect(plainChatTarget()).toEqual({ chaId: 'A', chatId: 'A-3' })
+        expect(list()).toBeNull()
+        expect(texts()).toContain('A-3 hi {{user}}')
+        expect(get(selectedCharID)).toBe(-1)
+        expect(JSON.stringify($state.snapshot(DBState.db))).toBe(before)
+        expect(markCharacterForSave).not.toHaveBeenCalled()
+        expect(alertSelect).not.toHaveBeenCalled()
+    })
+
+    test('choosing the shown chat closes the list and gives the view the focus', async () => {
+        await show('classic', [three()])
+
+        await choose('name of A-1')
+
+        expect(list()).toBeNull()
+        expect(plainChatTarget()).toEqual({ chaId: 'A', chatId: 'A-1' })
+        expect(document.activeElement).toBe(view()!.querySelector('h1'))
+    })
+})
+
+describe('U T31: New Chat in the view', () => {
+    test.each(SCREENS)('the new chat is in the list, shown as plain text, and the page names the former chat (%s)', async (kind) => {
+        await show(kind, [person('A', { chatPage: 1 })])
+
+        await openList()
+        button(language.newChat, list()!).click()
+        await settle()
+
+        const chats = live().chats
+        expect(chats.map((c) => c.id).slice(1)).toEqual(['A-1', 'A-2'])
+        expect(chats[live().chatPage].id).toBe('A-2')
+        expect(plainChatTarget()).toEqual({ chaId: 'A', chatId: chats[0].id })
+        expect(markCharacterForSave).toHaveBeenCalledWith('A', chats[0])
+        expect(get(selectedCharID)).toBe(-1)
+        expect(texts()).toEqual(['greeting of A {{user}}'])
+        await openList()
+        expect(listNames()).toEqual([language.newChat, chats[0].name, 'name of A-1', 'name of A-2'])
+    })
+
+    test('a group\'s new chat carries its members\' greetings', async () => {
+        await show('classic', [person('A', { type: 'group', characters: ['M'] }), person('M')])
+
+        await openList()
+        button(language.newChat, list()!).click()
+        await settle()
+
+        expect(live().chats).toHaveLength(3)
+        expect(texts()).toEqual(['greeting of M {{user}}'])
+    })
+})
+
+describe('U T32: Stop in the view', () => {
+    test('stops the shown chat\'s own reply only, then Edit works', async () => {
+        await show('classic', [person('A'), person('B')])
+        expect(stopButton()).toBeUndefined()
+        const own = reply('A', 'A-1')
+        const otherChat = reply('A', 'A-2')
+        const otherCharacter = reply('B', 'B-1')
+        await settle()
+        expect(view()!.textContent).toContain(language.chatWritingBadge)
+        expect(button(edit(), articles()[0]).disabled).toBe(true)
+        expect(button(remove(), articles()[0]).disabled).toBe(true)
+
+        stopButton()!.click()
+        await settle()
+
+        expect(own).toHaveBeenCalledTimes(1)
+        expect(otherChat).not.toHaveBeenCalled()
+        expect(otherCharacter).not.toHaveBeenCalled()
+        expect(stopButton()).toBeUndefined()
+        expect(button(edit(), articles()[0]).disabled).toBe(false)
+        expect(document.activeElement).toBe(view()!.querySelector('h1'))
+        await type(0, 'after stop')
+        expect(editor()!.value).toBe('after stop')
+    })
+
+    test('cancels every native reply of the shown chat once and no other, and keeps the message', async () => {
+        const cancel = vi.fn(async (_key: string) => ({ cancelled: true, result: 'removed' as const, flushed: true }))
+        installReplyCanceller({ cancel })
+        await show('classic', [person('A', { chats: [chat('A-1', ['asked', 'partial']), chat('A-2')] })])
+        const target = (chaId: string, chatId: string) => ({ chaId, chatId, name: chaId })
+        addRunningReplies([
+            { key: 'A-1-m1', target: target('A', 'A-1') },
+            { key: 'second', target: target('A', 'A-1') },
+            { key: 'other-chat', target: target('A', 'A-2') },
+            { key: 'other-character', target: target('B', 'A-1') },
+        ])
+        await settle()
+        expect(button(edit(), articles()[0]).disabled).toBe(true)
+
+        stopButton()!.click()
+        await settle()
+
+        expect(cancel.mock.calls).toEqual([['A-1-m1'], ['second']])
+        expect(isNativeReplyRunning('other-chat')).toBe(true)
+        expect(isNativeReplyRunning('other-character')).toBe(true)
+        expect(texts()).toContain('partial')
+        expect(stopButton()).toBeUndefined()
+        expect(button(edit(), articles()[0]).disabled).toBe(false)
     })
 })

@@ -300,7 +300,7 @@ describe('the choosers: text against the colour painted under it', () => {
         const surface = toHex(rgbOf(m.painted(box)['background-color']))
 
         const titles = Array.from(target.querySelectorAll<HTMLElement>('[data-part="pattern-alert-row-title"]'))
-        expect(titles).toHaveLength(2)
+        expect(titles).toHaveLength(3)
         for (const title of titles) {
             const row = title.closest<HTMLElement>('[data-part="pattern-alert-row"]')!
             const under = compositeHex(m.painted(row)['background-color'], surface)

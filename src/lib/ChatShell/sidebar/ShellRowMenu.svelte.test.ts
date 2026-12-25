@@ -53,6 +53,7 @@ function handlers() {
         onnewfolder: vi.fn(),
         onduplicate: vi.fn(),
         onexport: vi.fn(),
+        onplain: vi.fn(),
         ondelete: vi.fn(),
         onfoldercolor: vi.fn(),
         onfolderdelete: vi.fn(),
@@ -96,10 +97,10 @@ afterEach(() => {
 })
 
 describe('chat menu', () => {
-    test('offers the five chat actions and reports each one', () => {
+    test('offers the six chat actions and reports each one', () => {
         const row = chat('Row')
         const calls = render({ kind: 'chat', chat: row, opener: null })
-        expect(actions()).toEqual(['rename', 'move', 'duplicate', 'export', 'delete'])
+        expect(actions()).toEqual(['rename', 'move', 'duplicate', 'export', 'plain', 'delete'])
         click(item('rename'))
         expect(calls.onrename).toHaveBeenCalledTimes(1)
         click(item('duplicate'))
@@ -108,6 +109,9 @@ describe('chat menu', () => {
         expect(calls.onexport).toHaveBeenCalledTimes(1)
         click(item('delete'))
         expect(calls.ondelete).toHaveBeenCalledTimes(1)
+        const plain = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((el) => el.textContent?.trim() === language.plainChatOpen)!
+        click(plain)
+        expect(calls.onplain).toHaveBeenCalledTimes(1)
     })
 
     // TD9: the only chat cannot be deleted; the reason is shown, and activating the item does nothing.
@@ -145,7 +149,7 @@ describe('chat menu', () => {
         expect(document.querySelector('[data-action="move-none"]')).toBeNull()
         click(item('move'))
         expect(item('move').getAttribute('aria-expanded')).toBe('true')
-        expect(actions()).toEqual(['rename', 'move', 'move-none', 'move-f1', 'move-f2', 'move-new', 'duplicate', 'export', 'delete'])
+        expect(actions()).toEqual(['rename', 'move', 'move-none', 'move-f1', 'move-f2', 'move-new', 'duplicate', 'export', 'plain', 'delete'])
         expect(item('move-none').getAttribute('aria-checked')).toBe('false')
         expect(item('move-f1').getAttribute('aria-checked')).toBe('false')
         expect(item('move-f2').getAttribute('aria-checked')).toBe('true')
