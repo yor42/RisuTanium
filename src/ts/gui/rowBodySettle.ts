@@ -11,36 +11,40 @@ interface RowWait {
     onSettled: () => void
 }
 
-const waitOf = new WeakMap<Element, RowWait>()
+const waitsOf = new WeakMap<Element, Set<RowWait>>()
 let openWaits = 0
 
 function close(wait: RowWait): void {
     wait.settled = true
     openWaits--
     for (const row of wait.pending) {
-        if (waitOf.get(row) === wait) {
-            waitOf.delete(row)
-        }
+        waitsOf.get(row)?.delete(wait)
     }
     wait.pending.clear()
 }
 
 function drop(row: Element): void {
-    const wait = waitOf.get(row)
-    if (!wait) {
+    const waits = waitsOf.get(row)
+    if (!waits) {
         return
     }
-    waitOf.delete(row)
-    wait.pending.delete(row)
-    if (wait.pending.size === 0) {
-        close(wait)
-        wait.onSettled()
+    waitsOf.delete(row)
+    for (const wait of waits) {
+        // The callback of an earlier wait can cancel this one.
+        if (wait.settled) {
+            continue
+        }
+        wait.pending.delete(row)
+        if (wait.pending.size === 0) {
+            close(wait)
+            wait.onSettled()
+        }
     }
 }
 
 /**
  * Waits until every row has reported or been forgotten, then calls `onSettled` once. `cancel` ends the wait without
- * calling it. A row belongs to one wait at a time; a call without rows settles at once.
+ * calling it. A row can belong to several waits; its report counts for all of them. A call without rows settles at once.
  */
 export function waitForRows(rows: readonly Element[], onSettled: () => void): { cancel(): void } {
     const wait: RowWait = { pending: new Set(rows), settled: false, onSettled }
@@ -51,7 +55,12 @@ export function waitForRows(rows: readonly Element[], onSettled: () => void): { 
     }
     openWaits++
     for (const row of wait.pending) {
-        waitOf.set(row, wait)
+        const waits = waitsOf.get(row)
+        if (waits) {
+            waits.add(wait)
+        } else {
+            waitsOf.set(row, new Set([wait]))
+        }
     }
     return {
         cancel() {
