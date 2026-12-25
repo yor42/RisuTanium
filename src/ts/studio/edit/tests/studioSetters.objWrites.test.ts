@@ -197,6 +197,80 @@ describe('T15: a property field write', () => {
     })
 })
 
+describe('a property field write of a list', () => {
+    const stored = (): Entry[] => [
+        { id: 'q1', title: 'one', varName: 'a', required: false, options: [{ label: 'y', value: 'y' }] },
+        { id: 'q2', title: 'two', varName: 'b', required: false, options: [] },
+    ]
+
+    // Writes `change(stored())` as the whole `questions` value and reports whether the live list object was kept.
+    function written(change: (list: Entry[]) => void): { kept: boolean; live: string; wanted: string } {
+        const live = proxy(liveCharacter({ onboarding: { title: 't', questions: stored() } }))
+        const before = (live.onboarding as unknown as Entry).questions
+        const next = stored()
+        change(next)
+        applyCharacterWrites(live, [{ op: 'propField', prop: 'onboarding', key: 'questions', value: { had: true, value: next as never } }], null)
+        const after = (live.onboarding as unknown as Entry).questions
+        return { kept: after === before, live: JSON.stringify(after), wanted: JSON.stringify(next) }
+    }
+
+    const options = (list: Entry[]): Entry[] => list[0].options as Entry[]
+
+    test.each<[string, (list: Entry[]) => void]>([
+        ['a question title', (list) => { list[1].title = 'changed' }],
+        ['an option label', (list) => { options(list)[0].label = 'changed' }],
+    ])('R: one differing text keeps the list object (%s)', (_name, change) => {
+        const result = written(change)
+        expect(result.live).toBe(result.wanted)
+        expect(result.kept).toBe(true)
+    })
+
+    test.each<[string, (list: Entry[]) => void]>([
+        ['two texts', (list) => { list[0].title = 'x'; list[1].title = 'y' }],
+        ['an id only', (list) => { list[0].id = 'q9' }],
+        ['another key order', (list) => {
+            const { id, ...rest } = list[0]
+            list[0] = { ...rest, id, title: 'x' }
+        }],
+        ['a longer list', (list) => {
+            list[0].title = 'x'
+            list.push({ id: 'q3' })
+        }],
+        ['a shorter list', (list) => {
+            list[0].title = 'x'
+            list.pop()
+        }],
+        ['a longer option list', (list) => {
+            list[0].title = 'x'
+            options(list).push({ label: '', value: '' })
+        }],
+        ['an extra key', (list) => {
+            list[0].title = 'x'
+            list[0].extra = 'e'
+        }],
+        ['a boolean leaf', (list) => { list[0].required = true }],
+        ['a text that became a number', (list) => { list[0].title = 5 }],
+        ['an array that became an object', (list) => {
+            list[0].title = 'x'
+            list[1].options = {}
+        }],
+    ])('G: anything else replaces the list (%s)', (_name, change) => {
+        const result = written(change)
+        expect(result.live).toBe(result.wanted)
+        expect(result.kept).toBe(false)
+    })
+})
+
+describe('a property field write over a list with a trailing hole', () => {
+    test('G: the list is replaced, since its length differs though its keys do not', () => {
+        const held: Entry[] = [{ title: 'a' }]
+        held.length = 2
+        const live = liveCharacter({ onboarding: { questions: held } })
+        applyCharacterWrites(live, [{ op: 'propField', prop: 'onboarding', key: 'questions', value: { had: true, value: [{ title: 'b' }] } }], null)
+        expect(JSON.stringify((live.onboarding as unknown as Entry).questions)).toBe('[{"title":"b"}]')
+    })
+})
+
 describe('chat writes', () => {
     test('the chat\'s own list is written in place and the character\'s list is untouched', () => {
         const character = liveCharacter({ globalLore: [lore('g')] })

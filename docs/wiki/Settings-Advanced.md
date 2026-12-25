@@ -175,6 +175,25 @@ These are three buttons. None of them changes a stored setting:
 
 - **Show Request Logs** opens the current request log of the app as a text popup.
 - **Show Statistics** renders the internal usage counters of the app (`db.statics`) as a Markdown table.
-- **Export Settings for Bug Report** downloads a JSON snapshot of your settings and also copies it to the clipboard. Before it exports, it removes these fields: `characters`, `loreBook`, `plugins`, `personas`, `username`, `userIcon`, `userNote`, `modules`, `enabledModules`, `botPresets`, `characterOrder`, `webUiUrl`, `hordeConfig`, `novelai`, `koboldURL`, `ooba`, `ainconfig`, `personaPrompt`, `promptTemplate`, `deeplOptions`, `google`, `customPromptTemplateToggle`, `globalChatVariables`, `comfyConfig`, `comfyUiUrl`, `translatorPrompt`, `translatorPresets`, `translatorPresetId`, `customModels`, `mcpURLs`, `authRefreshes`. It also removes every field whose name contains "key", "proxy", or "hypa" (case-insensitive). Apart from MCP servers, it does not remove Utility data, for example saved Utility and Hybrid conversations, workspaces and the text of their files, task presets, custom slash commands, assistants and their memory notes, scheduled runs or unsent message edits, so check the file before you share it. Then it adds a small `meta` block. The block records whether the build is Tauri, Node-server, and the protocol of the page.
+- **Export Settings for Bug Report** downloads a JSON file with your settings and also copies the same text to the clipboard.
 
-<!-- src/lib/Setting/Pages/Advanced/SettingsExportButtons.svelte:1-76; src/lang/en.ts:864,1376,1576 -->
+**In 0.1.4 and earlier, check the file before you share it.** Those versions remove a fixed list of fields, such as characters, personas, presets, plugin code and API keys, and keep everything else. For example, the file can still contain:
+
+- saved Utility and Hybrid conversations, and workspaces with the text of their files
+- assistants and their memory notes, scheduled runs, task presets and custom slash commands
+- unsent message edits, character memos, prompts and custom CSS
+- data that plugins stored
+- server addresses and the account email of Google Vertex AI
+
+**After 0.1.4**, the report contains only fields from a fixed list of what may stay:
+
+- Switches, numbers and choices from a menu keep their value.
+- A model name is shown only if the model is in the app's built-in list. Any other name appears as `(custom)`.
+- Text that you can write, such as a prompt, custom CSS or a server address, appears only as `(filled, left out)` or `(empty)`.
+- Lists such as characters, modules, presets and Utility conversations appear only as a number of entries.
+- `leftOut` names the other fields that were left out, such as your user name, API keys and assistant memory. `unknownFields` is the number of fields that the app does not recognize.
+- `meta` records the app version, whether the build is Tauri or Node-server, and the protocol of the page.
+
+The request log is different: it shows the full text that was sent to and received from the model. Read it before you copy it into a bug report.
+
+<!-- src/lib/Setting/Pages/Advanced/SettingsExportButtons.svelte; src/ts/settingsReport.ts; src/ts/globalApi.svelte.ts getRequestLogText -->

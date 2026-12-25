@@ -141,8 +141,11 @@ function skipRow(rel: string, reason: FolderUndoSkip['reason']): UndoLine {
     return { parts: [pathPart(rel), { text: `: ${language.utility.workspaces[UNDO_SKIP_KEY[reason]]}` }], tone: 'info', row: true }
 }
 
-/** The lines of a finished undo: the count sentence or the stop, then the skipped files and the files that can't be undone. */
-export function undoResultLines(result: FolderUndoResult): UndoLine[] {
+/**
+ * The lines of a finished undo: the count sentence or the stop, then the skipped files and the files that can't be undone, then
+ * `notice`, the older-changes-gone sentence of an accepted partial undo, so that no row is separated from its own sentence.
+ */
+export function undoResultLines(result: FolderUndoResult, notice: string | null = null): UndoLine[] {
     const words = language.utility.workspaces
     const lines: UndoLine[] = []
     const stop = result.stop
@@ -165,17 +168,20 @@ export function undoResultLines(result: FolderUndoResult): UndoLine[] {
             lines.push({ parts: [pathPart(rel)], tone: 'info', row: true })
         }
     }
+    if (notice !== null) {
+        lines.push(sentence(notice, 'warn'))
+    }
     return lines
 }
 
 /** The lines of what `executeFolderUndo` answered: a result, or a refusal. */
-export function executeLines(answer: FolderUndoResult | { refused: ExecuteRefusal }): UndoLine[] {
-    return 'refused' in answer ? [refusalLine(answer.refused)] : undoResultLines(answer)
+export function executeLines(answer: FolderUndoResult | { refused: ExecuteRefusal }, notice: string | null = null): UndoLine[] {
+    return 'refused' in answer ? [refusalLine(answer.refused)] : undoResultLines(answer, notice)
 }
 
 /** The lines of what `executeGrantFolderUndo` answered: a result, or a refusal in the grant's words. */
-export function grantExecuteLines(answer: FolderUndoResult | { refused: ExecuteRefusal }): UndoLine[] {
-    return 'refused' in answer ? [grantRefusalLine(answer.refused)] : undoResultLines(answer)
+export function grantExecuteLines(answer: FolderUndoResult | { refused: ExecuteRefusal }, notice: string | null = null): UndoLine[] {
+    return 'refused' in answer ? [grantRefusalLine(answer.refused)] : undoResultLines(answer, notice)
 }
 
 export type ConflictView = {

@@ -2,9 +2,11 @@ import { describePosition, keyboardMove, type MoveDirection, type PositionInfo }
 import { buildItems, type RailEntry } from '../SideBars/railLayout'
 import { refKey, type ItemRef, type MemberRef, type OrderEntry } from '../SideBars/sidebarOrder'
 import type { GridEntry } from './charListOrder'
+import type { CharRow } from './charListRows'
 
 /**
- * Alt+Left and Alt+Right on a focused Grid tile in edit mode, decided from the tiles and the saved
+ * The Grid's keys, decided from its tiles without the DOM: the plain keys that move focus between tiles
+ * (`gridFocusTarget`), and Alt+Left and Alt+Right on a focused tile in edit mode, decided from the tiles and the saved
  * order alone (no DOM). The Grid's tiles become the rail's layout items, so the one-place move is
  * exactly the sidebar's `keyboardMove` and writes what `moveToGap` writes for the same gap. Rail items
  * are keyed by `refKey` of the order entry, never by the tile key: `keyboardMove` finds its source by
@@ -21,6 +23,50 @@ export function directionOfKey(key: string): MoveDirection | null {
         return 'up'
     }
     return null
+}
+
+/**
+ * The tile that `key` moves focus to from the tile `from`: the same tile at an end of the grid, null for a key
+ * that does not move focus or a tile that is not listed. Left and Right follow the reading order across rows; Home
+ * and End go to the first and last tile. Up and Down go one row and PageUp and PageDown `pageRows` rows, stopping at
+ * the first and last row, to the tile nearest in x: rows are centred, so a tile's x is its distance from the
+ * middle of its row, not its index. Of two tiles equally near, the earlier one is taken.
+ */
+export function gridFocusTarget(rows: readonly CharRow[], from: string, key: string, pageRows: number): string | null {
+    const rowIndex = rows.findIndex((row) => row.cards.includes(from))
+    if (rowIndex < 0) {
+        return null
+    }
+    const cards = rows[rowIndex].cards
+    const column = cards.indexOf(from)
+    const inRow = (index: number): string => {
+        const target = rows[Math.max(0, Math.min(index, rows.length - 1))].cards
+        if (target === cards) {
+            return from
+        }
+        const nearest = Math.ceil(column - (cards.length - 1) / 2 + (target.length - 1) / 2 - 0.5)
+        return target[Math.max(0, Math.min(nearest, target.length - 1))]
+    }
+    switch (key) {
+        case 'ArrowLeft':
+            return cards[column - 1] ?? rows[rowIndex - 1]?.cards.at(-1) ?? from
+        case 'ArrowRight':
+            return cards[column + 1] ?? rows[rowIndex + 1]?.cards[0] ?? from
+        case 'ArrowUp':
+            return inRow(rowIndex - 1)
+        case 'ArrowDown':
+            return inRow(rowIndex + 1)
+        case 'PageUp':
+            return inRow(rowIndex - pageRows)
+        case 'PageDown':
+            return inRow(rowIndex + pageRows)
+        case 'Home':
+            return rows[0].cards[0]
+        case 'End':
+            return rows[rows.length - 1].cards.at(-1) ?? from
+        default:
+            return null
+    }
 }
 
 /**

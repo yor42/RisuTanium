@@ -1,4 +1,5 @@
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
+import { withinLimit } from '../../../storage/requestLimit'
 import { transportKind } from '../../../storage/tauriByteTransport'
 import { nodeWorkspaceCanon, parseNodeWorkspaceCanon } from '../../utility/nodeWorkspace/nodeWorkspaceAddress'
 import type { FolderAddress, FolderBackend, FolderFailure, FolderResult, FolderUnknown, FolderWriteResult } from './folderBackend'
@@ -11,7 +12,8 @@ import {
  * The folder backend of a Node-served page: the assistant workspace on the server, over the `fs/*` routes. A root is the
  * canon `node-workspace:<uuid>` and nothing else; a handle, a pick, a retain or a forget has no meaning here and answers
  * `folder-unsupported` without a request, and any other root answers `invalid` without one. The server names every refusal
- * by code; an answer that names none is `io` for a read and leaves a write's outcome `unknown`.
+ * by code; an answer that names none is `io` for a read and leaves a write's outcome `unknown`. A request that passes the
+ * page's time limit (`setNodeFolderRequestLimit`, the runner page only) is one that failed in transit.
  */
 
 const WRITE_ARGS_HEADER = 'x-risu-folder-args'
@@ -33,6 +35,17 @@ let testSource: NodeFolderSource | undefined
 export function setNodeFolderSourceForTests(source?: NodeFolderSource): void {
     testSource = source
     heldWorkspaces.clear()
+}
+
+let requestLimitMs: number | null = null
+
+/**
+ * The longest every request of this module may take from now on, the reading of its answer included; null is no limit. Only
+ * the start-up of the runner page sets one: nobody is there to end a run whose folder never answers, and such a run would hold
+ * back every schedule. The server may still finish a write whose request was given up.
+ */
+export function setNodeFolderRequestLimit(ms: number | null): void {
+    requestLimitMs = ms
 }
 
 /** Whether this page is served by the Node server and is not a Tauri shell. */
@@ -59,37 +72,46 @@ function sourceOf(deps: NodeFolderSource | undefined): NodeFolderSource {
     return deps ?? testSource ?? {}
 }
 
-/** One POST to `fs/<route>`; null when the request failed in transit. */
-async function post(deps: NodeFolderSource | undefined, route: string, body: BodyInit, headers: Record<string, string>): Promise<Wire | null> {
+/**
+ * One request to `/api/workspace<path>` with the page's auth; null when it failed in transit or passed the limit. Every request
+ * of this module goes through here. With a limit the body is read here, so that the limit covers it, and handed on in memory.
+ */
+async function send(deps: NodeFolderSource | undefined, method: string, path: string, headers: Record<string, string>, body?: BodyInit): Promise<Wire | null> {
     const source = sourceOf(deps)
     try {
-        const auth = await (source.authHeader ?? (async () => (await import('src/ts/storage/nodeStorage')).nodeServerAuthHeader()))()
-        const doFetch = source.fetch ?? ((url, init) => globalThis.fetch(url, init))
-        const response = await doFetch(`${source.origin ?? ''}/api/workspace/fs/${route}`, { method: 'POST', cache: 'no-store', headers: { ...headers, 'risu-auth': auth }, body })
-        return { status: response.status, response }
+        return await withinLimit(requestLimitMs, async (signal) => {
+            const auth = await (source.authHeader ?? (async () => (await import('src/ts/storage/nodeStorage')).nodeServerAuthHeader()))()
+            // A write already reported as unknown must not be sent afterwards.
+            signal?.throwIfAborted()
+            const doFetch = source.fetch ?? ((url, init) => globalThis.fetch(url, init))
+            const response = await doFetch(`${source.origin ?? ''}/api/workspace${path}`, {
+                method, cache: 'no-store', headers: { ...headers, 'risu-auth': auth }, ...(body === undefined ? {} : { body }), ...(signal === undefined ? {} : { signal }),
+            })
+            if (signal === undefined) {
+                return { status: response.status, response }
+            }
+            const bytes = await response.arrayBuffer()
+            const held = new Response(bytes.byteLength === 0 ? null : bytes, { status: response.status, statusText: response.statusText, headers: response.headers })
+            return { status: response.status, response: held }
+        })
     } catch {
         return null
     }
+}
+
+/** One POST to `fs/<route>`; null when the request failed in transit. */
+function post(deps: NodeFolderSource | undefined, route: string, body: BodyInit, headers: Record<string, string>): Promise<Wire | null> {
+    return send(deps, 'POST', `/fs/${route}`, headers, body)
 }
 
 /**
  * One request to a `/api/workspace/...` route outside `fs/*` (the switch, the list, the delete, the restore clear), with the
  * page's auth; null when it failed in transit. `response` is the raw answer, read by the caller.
  */
-export async function nodeWorkspaceRequest(method: 'GET' | 'PUT' | 'DELETE' | 'POST', path: string, body?: unknown, deps?: NodeFolderSource): Promise<{ status: number, response: Response } | null> {
-    const source = sourceOf(deps)
-    try {
-        const auth = await (source.authHeader ?? (async () => (await import('src/ts/storage/nodeStorage')).nodeServerAuthHeader()))()
-        const doFetch = source.fetch ?? ((url, init) => globalThis.fetch(url, init))
-        const headers: Record<string, string> = { 'risu-auth': auth }
-        if (body !== undefined) {
-            headers['content-type'] = 'application/json'
-        }
-        const response = await doFetch(`${source.origin ?? ''}/api/workspace${path}`, { method, cache: 'no-store', headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
-        return { status: response.status, response }
-    } catch {
-        return null
-    }
+export function nodeWorkspaceRequest(method: 'GET' | 'PUT' | 'DELETE' | 'POST', path: string, body?: unknown, deps?: NodeFolderSource): Promise<{ status: number, response: Response } | null> {
+    return body === undefined
+        ? send(deps, method, path, {})
+        : send(deps, method, path, { 'content-type': 'application/json' }, JSON.stringify(body))
 }
 
 // The ids whose assistant is being deleted with its folder: a folder op under such an id answers `not-consented` without a
