@@ -189,7 +189,7 @@ test('T13 unknown pools, bad input and unsafe device-pool policy are refused', a
     'keep helper not helper-shaped': p => { p.keepHelpers = [{ package: 'com.example.app', note: 'n' }]; },
     'keep helper without note': p => { p.keepHelpers = [{ package: 'dev.risu.x', note: ' ' }]; },
     'duplicate keep helper': p => { p.keepHelpers = [{ package: 'dev.risu.x', note: 'n' }, { package: 'dev.risu.x', note: 'n' }]; },
-    'bad lock order': p => { p.lockOrder = ['note9', 'note9']; },
+    'bad lock order': p => { p.lockOrder = ['android-build', 'note9', 'note9']; },
     'lock order missing a pool': p => { p.lockOrder = ['note9']; },
     'no priority class': p => { p.priorityClasses = []; },
     'zero queue': p => { p.maxWaiting = 0; },
@@ -671,4 +671,68 @@ test('C7 the reset helper end refuses to release over an open window: it throws 
   dropWindow(root);
   const out = resetEnd(hOpts(root, 'plain', d));
   assert.deepEqual([out.status, out.released], ['ok', 'released']);
+});
+
+// ---- #2935: the Tab S9 pool. The controller stores a serial in lower case; the guard and adb use R54WA00L3WH.
+const TABLET = 'device:r54wa00l3wh';
+const tabLease = (root, id, extra = {}) => acquire(root, id, { pool: 'tabs9', ...extra });
+test('TAB-1 the tablet has one holder at a time with its own ports; the second ticket waits and gets it after the release', async t => {
+  const { root, evidence } = fixture(t);
+  const a = await tabLease(root, 't1', { ticket: '1' });
+  assert.deepEqual([a.status, a.member, a.serial, a.ports, a.resetRequired], ['granted', TABLET, 'r54wa00l3wh', { min: 6400, max: 6409 }, false]);
+  const b = await tabLease(root, 't2', { ticket: '2' }); assert.deepEqual([b.status, b.position, b.free], ['waiting', 1, 0]);
+  await release(root, 't1', evidence('record.md'));
+  const c = await tabLease(root, 't2', { ticket: '2' }); assert.deepEqual([c.status, c.member, c.resetRequired], ['granted', TABLET, false]);
+});
+test('TAB-2 a dispatch that names the tablet is refused without its live lease and registers with it', async t => {
+  const { root, device } = fixture(t);
+  await assert.rejects(register(root, device('t-unleased', ['device:R54WA00L3WH'])), /needs its live lease/);
+  await tabLease(root, 't1');
+  await register(root, device('t-leased', ['device:R54WA00L3WH', 'tcp:6400']), 't1');
+  assert.equal(loadState(root).dispatches['t-leased'].lease, 't1');
+});
+test('TAB-3 ports 6400 to 6409 belong to the tablet lease and 6410 does not', async t => {
+  const { root, device } = fixture(t);
+  await assert.rejects(register(root, device('p-low', ['device:fixture-x', 'tcp:6400'])), /needs its live lease/);
+  await assert.rejects(register(root, device('p-high', ['device:fixture-x', 'tcp:6409'])), /needs its live lease/);
+  await register(root, device('p-out', ['device:fixture-x', 'tcp:6410']));
+});
+test('TAB-4 the tablet comes last in the lock order: its holder gets no phone and no build slot, a phone holder may take it', async t => {
+  const { root } = fixture(t);
+  await tabLease(root, 't1', { ticket: '7' });
+  await assert.rejects(acquire(root, 'n1', { ticket: '7' }), /release tabs9 first/);
+  await assert.rejects(acquire(root, 'b1', { pool: 'android-build', ticket: '7' }), /release tabs9 first/);
+  const other = fixture(t);
+  await acquire(other.root, 'n2', { ticket: '8' });
+  assert.equal((await tabLease(other.root, 't2', { ticket: '8' })).status, 'granted');
+});
+test('TAB-5 a live tablet lease opens no Wi-Fi window', async t => {
+  const { root } = fixture(t);
+  assert.equal((await tabLease(root, 't1')).resetRequired, false);
+  const lease = e => e.kind === 'lease';
+  for (const serial of [TABLET.slice(7), 'R54WA00L3WH']) {
+    assert.throws(() => wifiWindowCheck({ root, request: 't1', token: tok('t1'), serial }), lease, serial);
+    assert.throws(() => wifiWindowOpen({ root, request: 't1', token: tok('t1'), serial, prior: 'off', minutes: 5 }), lease, serial);
+  }
+  assert.ok(Object.values(leases(root).members).every(m => m.wifiWindow === undefined));
+});
+test('TAB-6 the reset helper refuses a tablet lease before any guard call', async t => {
+  const { root } = fixture(t); await tabLease(root, 't1');
+  const d = phone([...STANDING]);
+  assert.throws(() => resetStart(hOpts(root, 't1', d)), /Note 9 playground phone/);
+  assert.throws(() => resetEnd(hOpts(root, 't1', d)), /Note 9 playground phone/);
+  assert.deepEqual(d.argv, []);
+});
+test('TAB-7 a lapsed tablet lease leaves a reset owed that a record file acknowledges', async t => {
+  const { root, evidence } = fixture(t);
+  await tabLease(root, 't1'); expire(root, 't1');
+  assert.equal((await tabLease(root, 't2')).resetRequired, true);
+  const record = evidence('record.md');
+  await assert.rejects(release(root, 't2', record), /Reset still owed/);
+  await resetDone(root, 't2', record);
+  assert.equal((await release(root, 't2', record)).needsReset, false);
+});
+test('TAB-8 the phone and build pools keep their values (a planned change to either edits this test)', () => {
+  assert.deepEqual(POLICY_DP.pools.note9, { members: [{ resource: PHONE1, ports: [6270, 6309] }, { resource: PHONE2, ports: [6310, 6329] }] });
+  assert.deepEqual(POLICY_DP.pools['android-build'], { members: [{ resource: 'build:%TEMP%/risu-b715/cargo-target-android', prefix: true }] });
 });
