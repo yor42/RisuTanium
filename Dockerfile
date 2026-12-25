@@ -24,10 +24,25 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --prod --frozen-l
 
 # ------------------------------------------------------------------------------------------
 
-FROM deps AS builder
-COPY . .
+# Only /app/server and /app/dist leave this stage, so nothing platform-specific may be taken from it. It runs on
+# the build platform, so a multi-platform build compiles the frontend once, natively. It starts from the image
+# and repeats the instructions of `base`, because BuildKit ignores --platform on a FROM that names a stage.
+FROM --platform=$BUILDPLATFORM node:24-slim AS builder
+WORKDIR /app
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
+COPY package.json .
+COPY pnpm-lock.yaml .
+COPY pnpm-workspace.yaml .
+COPY patches ./patches
+
+RUN corepack enable
+RUN corepack install --global pnpm@11.28.10
+
 # Install including dev deps
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
+COPY . .
 # Build-time flag, on by default. Vite bakes it into the frontend at `pnpm build`, so it can only be set
 # here (`--build-arg`), not at container run time. The default lives here because .dockerignore keeps the
 # repository's .env files out of the build context. `--build-arg VITE_RISU_LEGAL_CONFIGURED=` (empty) opts out
