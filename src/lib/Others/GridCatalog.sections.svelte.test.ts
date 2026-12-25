@@ -737,7 +737,8 @@ describe('Grid tab: the window over sections', { timeout: 60_000 }, () => {
             const mounted = target.querySelectorAll('[data-charlist-key]').length
             expect(mounted).toBeGreaterThan(0)
             expect(mounted).toBeLessThan(MOST_TILES)
-            expect(tileNamed(target, 'Char 0')).toBeNull()
+            // The first row is the Tab stop and stays mounted; a later row does not.
+            expect(tileNamed(target, 'Char 20')).toBeNull()
             const card = cardOf(target, 'Char 150')!
             expect(card).not.toBeNull()
             // 301 tiles in all (the folder tile and 300 characters); the member comes after 60 + 1 + 90 tiles.

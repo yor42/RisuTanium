@@ -703,7 +703,8 @@ describe('CharacterWindow: grid layout', () => {
         expect(tileOf(target, '250')).toBeNull()
         await geometry.scrollAndSettle(50 * GRID_ROW)
         expect(tileOf(target, '250')).not.toBeNull()
-        expect(tileOf(target, '0')).toBeNull()
+        // The first row is the Tab stop and stays; the rows after it go.
+        expect(tileOf(target, '5')).toBeNull()
         expect(totalOf(target)).toBe(60 * GRID_ROW)
         let y = 0
         for (const child of Array.from(listOf(target).children) as HTMLElement[]) {
@@ -1123,3 +1124,126 @@ describe('the visibility function each card receives', () => {
 })
 
 //#endregion
+
+describe('CharacterWindow: the grid is one Tab stop', () => {
+    /** The card's button follows `tabStop`, as a tile does. */
+    const stopCard = createRawSnippet((cardKey: () => string, _position: () => number, _visible: () => () => boolean, tabStop: () => boolean) => ({
+        render: () => `<div class="card"><button>open ${cardKey()}</button></div>`,
+        setup: (node) => {
+            $effect(() => {
+                node.querySelector('button')!.tabIndex = tabStop() ? 0 : -1
+            })
+        },
+    }))
+    const stops = (target: HTMLElement): string[] => tileEls(target).filter((el) => el.querySelector('button')!.tabIndex === 0).map((el) => el.getAttribute('data-charlist-key')!)
+
+    async function mountStops(keys: string[] = cardKeys(COUNT)) {
+        geometry.setWidth(FIVE_COLUMNS)
+        const props = $state({
+            rows: (columns: number): readonly CharRow[] => gridRows(keys, columns),
+            layout: 'grid' as const,
+            fallbackHeight: GRID_ROW,
+            resetToken: 'a',
+            card: stopCard,
+        })
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const app = mount(CharacterWindow, { target, props: props as never }) as Record<string, unknown>
+        mounted = { app, target }
+        flushSync()
+        await settleFrame()
+        const list = (next: string[]) => {
+            props.rows = (columns) => gridRows(next, columns)
+            flushSync()
+        }
+        return { target, props, list, api: app as unknown as { focusCard(cardKey: string): void } }
+    }
+
+    test('(F) exactly one card is a Tab stop: the first one, then the one that last held focus, also after focus left', async () => {
+        const { target } = await mountStops()
+        expect(stops(target)).toEqual(['0'])
+        const button = tileOf(target, '7')!.querySelector('button')!
+        button.focus()
+        await settleMicrotasks()
+        expect(stops(target)).toEqual(['7'])
+        button.blur()
+        await settleMicrotasks()
+        expect(stops(target)).toEqual(['7'])
+    })
+
+    test('(F) the Tab stop stays mounted when the reader scrolls far away, with and without an earlier focus', async () => {
+        const { target } = await mountStops()
+        await geometry.scrollAndSettle(2_500)
+        expect(tileOf(target, '20')).toBeNull()
+        expect(stops(target)).toEqual(['0'])
+        await geometry.scrollAndSettle(0)
+        const button = tileOf(target, '7')!.querySelector('button')!
+        button.focus()
+        await settleMicrotasks()
+        button.blur()
+        await settleMicrotasks()
+        await geometry.scrollAndSettle(2_500)
+        expect(stops(target)).toEqual(['7'])
+    })
+
+    test('(F) focusCard focuses a card that is not mounted, in the same step, and shows its whole card', async () => {
+        const { target, api } = await mountStops()
+        expect(tileOf(target, '299')).toBeNull()
+        const shown: Array<[string | null, unknown]> = []
+        vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, options) {
+            shown.push([this.getAttribute('data-charlist-key'), options])
+        })
+        api.focusCard('299')
+        expect(document.activeElement).toBe(tileOf(target, '299')!.querySelector('button'))
+        expect(shown).toEqual([['299', { block: 'nearest' }]])
+        await settleMicrotasks()
+        expect(stops(target)).toEqual(['299'])
+        vi.restoreAllMocks()
+    })
+
+    test('(F) focusCard ignores a card that is not listed', async () => {
+        const { target, api } = await mountStops(cardKeys(6))
+        api.focusCard('99')
+        expect(document.activeElement).toBe(document.body)
+        expect(stops(target)).toEqual(['0'])
+    })
+
+    test('(F) when the Tab stop leaves the list, the card now at its place takes over; past the end, the last card', async () => {
+        const { target, list } = await mountStops(cardKeys(6))
+        tileOf(target, '4')!.querySelector('button')!.focus()
+        await settleMicrotasks()
+        list(['0', '1', '2', '3', '5'])
+        await settleMicrotasks()
+        expect(stops(target)).toEqual(['5'])
+        list(['0', '1'])
+        await settleMicrotasks()
+        expect(stops(target)).toEqual(['1'])
+    })
+
+    test('(F) a new search or sort goes back to the first card', async () => {
+        const { target, props } = await mountStops()
+        const button = tileOf(target, '7')!.querySelector('button')!
+        button.focus()
+        await settleMicrotasks()
+        button.blur()
+        await settleMicrotasks()
+        props.resetToken = 'b'
+        flushSync()
+        expect(stops(target)).toEqual(['0'])
+    })
+
+    test('(F) a list keeps every row a Tab stop and mounts no extra row', async () => {
+        const seen: boolean[] = []
+        const listCard = createRawSnippet((cardKey: () => string, _position: () => number, _visible: () => () => boolean, tabStop: () => boolean) => ({
+            render: () => {
+                seen.push(tabStop())
+                return `<div><button>open ${cardKey()}</button></div>`
+            },
+        }))
+        const { target } = await mountWindow({ card: listCard })
+        expect(seen.length).toBeGreaterThan(1)
+        expect(seen.every(Boolean)).toBe(true)
+        await geometry.scrollAndSettle(20_000)
+        expect(rowOf(target, '0')).toBeNull()
+    })
+})
