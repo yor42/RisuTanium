@@ -12,7 +12,7 @@ import { ASSET_BUCKET_COUNT, INLAY_BUCKET_COUNT, bucketOids, buildBuckets } from
 import { id32ToText } from '../objectIds'
 import { buildPortable } from '../portable'
 import {
-    KIND_OMITTED_LIST, buildMax, buildOmitted, classifyRoot, encodeRoot, parseOmittedList, type OmittedItem, type RootBody,
+    DELETE_RULES, KIND_OMITTED_LIST, buildMax, buildOmitted, classifyRoot, encodeRoot, parseOmittedList, type OmittedItem, type RootBody,
 } from '../snapshotRoot'
 import { stateDigest, stateText } from '../stateDigest'
 
@@ -190,5 +190,92 @@ describe('S3-MAXV (root half): max follows the whole tree, table hits included (
         const max = buildMax(hit.max, [])
         expect(max.frameFmt).toBe(FRAME_FMT + 1)
         expect(classifyRoot(encodeRoot(body({ max })), EXPECTED).status).toBe('newer')
+    })
+})
+
+describe('S6-MAXFIRST: `max` is read before the shape (RR: the root read as damaged)', () => {
+    const max = body().max
+    const unknownReason = { counts: [{ kind: 'unit', reason: 'boom', count: 1 }], list: null }
+
+    test.each([
+        ['frame format', { ...max, frameFmt: FRAME_FMT + 1 }],
+        ['codec', { ...max, codec: FRAME_CODEC + 1 }],
+        ['unit type', { ...max, unitTypes: [UNIT_TYPE.manifest, 250] }],
+        ['side version', { ...max, sideV: { 'side.iris': 2 } }],
+    ])('a higher %s is newer whatever else the root changed', (_name, raised) => {
+        expect(classifyRoot(plain({ ...body(), max: raised, omitted: unknownReason }), EXPECTED).status).toBe('newer')
+        expect(classifyRoot(plain({ ...body(), max: raised, assets: 'gone' }), EXPECTED).status).toBe('newer')
+    })
+
+    test('a max member that cannot be read does not count, and the shape is then judged', () => {
+        expect(classifyRoot(plain({ ...body(), max: { ...max, frameFmt: '2' } }), EXPECTED).status).toBe('damaged')
+    })
+})
+
+/** A root of the first shape that carries a delete-rules number, as literals: a later build must not widen it quietly. */
+const FROZEN_ASSET_BUCKETS = 256
+const FROZEN_INLAY_BUCKETS = 64
+const FROZEN_OID = '0'.repeat(52)
+const FROZEN_ID = 'a'.repeat(26)
+const FROZEN = {
+    rts: 1,
+    snapId: FROZEN_ID,
+    folderId: FOLDER,
+    parent: null,
+    lineage: [],
+    supersedes: [],
+    device: { label: 'PC', platform: 'windows', tag: 't' },
+    writer: 'w',
+    createdAt: 1,
+    committedAt: 1,
+    state: FROZEN_OID,
+    manifest: { oid: FROZEN_OID, req: [] },
+    max: { frameFmt: 1, codec: 0, unitTypes: [1], sideV: {}, deleteRules: 1 },
+    assets: new Array<string>(FROZEN_ASSET_BUCKETS).fill(FROZEN_OID),
+    inlays: new Array<string>(FROZEN_INLAY_BUCKETS).fill(FROZEN_OID),
+    side: {},
+    omitted: { counts: [] as unknown[], list: null },
+    counts: { objects: 0, bytes: 0 },
+}
+const FROZEN_RULE = 'A build that writes a root this shape rejects raises `rts` or a member of `max`.'
+
+describe('S6-FROZEN: the shape of a root (guard; mutant: a new omitted reason without a version change)', () => {
+    const status = (change: Record<string, unknown>): string => classifyRoot(plain({ ...FROZEN, ...change }), { snapId: FROZEN_ID, folderId: FOLDER }).status
+
+    test('the literal root is ok and every member of it is required', () => {
+        expect(status({}), FROZEN_RULE).toBe('ok')
+        for (const member of Object.keys(FROZEN)) {
+            expect(status({ [member]: undefined }), `${member}: ${FROZEN_RULE}`).toBe('damaged')
+        }
+    })
+
+    test('the omitted kinds and reasons are these and no others', () => {
+        for (const kind of ['unit', 'asset', 'inlay', 'side']) {
+            for (const reason of ['changed', 'unreadable', 'too-large']) {
+                expect(status({ omitted: { counts: [{ kind, reason, count: 1 }], list: null } }), FROZEN_RULE).toBe('ok')
+            }
+        }
+        for (const row of [{ kind: 'chat', reason: 'changed' }, { kind: 'unit', reason: 'gone' }]) {
+            expect(status({ omitted: { counts: [{ ...row, count: 1 }], list: null } }), FROZEN_RULE).toBe('damaged')
+        }
+    })
+
+    test('the bucket counts and the list caps', () => {
+        expect(status({ assets: FROZEN.assets.slice(1) }), FROZEN_RULE).toBe('damaged')
+        expect(status({ inlays: [...FROZEN.inlays, FROZEN_OID] }), FROZEN_RULE).toBe('damaged')
+        const ids = (count: number): string[] => new Array<string>(count).fill(FROZEN_ID)
+        expect(status({ supersedes: ids(256) }), FROZEN_RULE).toBe('ok')
+        expect(status({ supersedes: ids(257) }), FROZEN_RULE).toBe('damaged')
+        expect(status({ parent: FROZEN_ID, lineage: ids(256) }), FROZEN_RULE).toBe('ok')
+        expect(status({ parent: FROZEN_ID, lineage: ids(257) }), FROZEN_RULE).toBe('damaged')
+    })
+})
+
+describe('S6-RULES-TS: the number a root of this build carries (guard; mutant: the number not written)', () => {
+    test('buildMax writes it and classifyRoot does not judge it', () => {
+        const max = buildMax({ frameFmt: FRAME_FMT, codec: FRAME_CODEC, unitTypes: [UNIT_TYPE.manifest] }, [])
+        expect(max.deleteRules).toBe(1)
+        expect(DELETE_RULES).toBe(1)
+        expect(classifyRoot(encodeRoot(body({ max: { ...max, deleteRules: 7 } })), EXPECTED).status).toBe('ok')
     })
 })

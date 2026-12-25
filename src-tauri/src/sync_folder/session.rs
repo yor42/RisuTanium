@@ -277,6 +277,14 @@ impl Session {
         }
     }
 
+    /// Every pack the pending of the base record names, whatever its kind.
+    pub(crate) fn recorded_packs<O: FileOps>(&mut self, ops: &O) -> std::collections::BTreeSet<Id26> {
+        match self.load_base(ops) {
+            BaseState::Ok(file) => file.pending.iter().flat_map(|pending| pending.packs.iter()).filter_map(|pack| Id26::parse(pack)).collect(),
+            _ => std::collections::BTreeSet::new(),
+        }
+    }
+
     pub(crate) fn token(&self) -> u64 {
         self.token
     }

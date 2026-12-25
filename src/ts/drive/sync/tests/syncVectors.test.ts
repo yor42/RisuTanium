@@ -13,13 +13,14 @@ import { describe, expect, test } from 'vitest'
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { Kdf } from '../../rtb/sealed/kdf'
 import { encodeFrame, UNIT_TYPE } from 'src/ts/storage/store2/format'
+import { FRAME_CODEC, FRAME_FMT, UNIT_TYPE_IDS } from 'src/ts/storage/store2/format/versions'
 import { encodeSideLine } from '../../rtb/sideLines'
 import { ASSET_BUCKET_COUNT, INLAY_BUCKET_COUNT, KIND_ASSET, KIND_BUCKET, assetBucketOf, assetOidFromName, bucketOids, buildBuckets, inlayBucketOf } from '../buckets'
 import { encodeInlayPlain, inlayOid, KIND_INLAY } from '../inlayPlain'
 import { id32FromText, id32ToText, indexId32, oidOf, rootId32 } from '../objectIds'
-import { buildOmitted, encodeRoot, KIND_OMITTED_LIST, type RootBody } from '../snapshotRoot'
+import { buildOmitted, classifyRoot, encodeRoot, KIND_OMITTED_LIST, LINEAGE_CAP, SUPERSEDES_CAP, type RootBody } from '../snapshotRoot'
 import { stateDigest, stateText } from '../stateDigest'
-import { KIND_SIDE, unreadableSideOid } from '../syncSides'
+import { KIND_SIDE, SIDE_VERSION, unreadableSideOid } from '../syncSides'
 import { encodeSyncTable } from '../syncTable'
 import { buildSlotWith, classifySlot, deriveSyncKeys, mayDelete, wipeSyncKeys, type ParsedSlot, type Rng } from '../syncKeys'
 import { baseReadOf, pullBeginRefusal, pushBeginRefusal, type BaseRead } from '../baseRecord'
@@ -95,6 +96,32 @@ const num = (value: Json | undefined): number => {
         throw new Error('a number was expected')
     }
     return value
+}
+
+/** The markers the Rust producer stores in place of a root body's bucket lists, and how many buckets each stands for. */
+const STORED_FILLERS: ReadonlyMap<string, number> = new Map([['~A256~', 256], ['~I64~', 64]])
+
+function fillerList(marker: string): string[] {
+    const count = STORED_FILLERS.get(marker)
+    if (count === undefined) {
+        throw new Error(`unknown stored marker ${marker}`)
+    }
+    return Array<string>(count).fill('0'.repeat(52))
+}
+
+/**
+ * A root plaintext as `rust` stores it (hex) or a stored `publishRoot` body, with every marker expanded
+ * to the list it stands for. A value without a marker is answered as it is.
+ */
+function expandStored(value: Json): Json {
+    if (typeof value === 'string') {
+        return value.replace(/~[^~]*~?/g, marker => hex(new TextEncoder().encode(JSON.stringify(fillerList(marker)))))
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        return value
+    }
+    return Object.fromEntries(Object.entries(value).map(([key, member]) =>
+        [key, typeof member === 'string' && member.startsWith('~') ? fillerList(member) : member]))
 }
 
 function entryOf(json: Json | undefined): Entry {
@@ -416,6 +443,137 @@ function buildS5Section(): Obj {
 }
 
 /** The inputs and results the Rust side reproduces. */
+const S6_SNAP = 'a'.repeat(26)
+const S6_FOLDER = 'c'.repeat(26)
+const S6_OID = id32ToText(new Uint8Array(32).fill(1))
+const S6_PARENT = 'b'.repeat(26)
+
+/** A root body; `assets` and `inlays` hold one oid here, and both consumers repeat it over every bucket. */
+function s6Base(): Obj {
+    return {
+        rts: 1,
+        snapId: S6_SNAP,
+        folderId: S6_FOLDER,
+        parent: S6_PARENT,
+        lineage: [S6_PARENT],
+        supersedes: [],
+        device: { label: 'Desk', platform: 'windows', tag: 'abcd1234' },
+        writer: 'risutanium-1',
+        createdAt: 1_700_000_000_000,
+        committedAt: 1_700_000_000_500,
+        state: S6_OID,
+        manifest: { oid: S6_OID, req: ['chat-alt'] },
+        max: { frameFmt: FRAME_FMT, codec: FRAME_CODEC, unitTypes: [UNIT_TYPE.manifest], sideV: { 'side.iris': SIDE_VERSION } },
+        assets: [S6_OID],
+        inlays: [S6_OID],
+        side: { 'side.iris': S6_OID },
+        omitted: { counts: [{ kind: 'asset', reason: 'changed', count: 1 }], list: null },
+        counts: { objects: 4, bytes: 1234 },
+    }
+}
+
+/** The `max` members this build reads, and one patch over each that only a later build would write. */
+function s6MaxSection(): Obj {
+    return {
+        frameFmt: FRAME_FMT,
+        codec: FRAME_CODEC,
+        unitTypes: [...UNIT_TYPE_IDS].sort((a, b) => a - b),
+        sideVersion: SIDE_VERSION,
+        higher: [
+            { name: 'frame format', patch: { 'max.frameFmt': FRAME_FMT + 1 } },
+            { name: 'codec', patch: { 'max.codec': FRAME_CODEC + 1 } },
+            { name: 'unit type', patch: { 'max.unitTypes': [UNIT_TYPE.manifest, 99] } },
+            { name: 'side version', patch: { 'max.sideV': { 'side.iris': SIDE_VERSION + 1 } } },
+        ],
+    }
+}
+
+function s6RootBodies(): Obj {
+    const id = (letter: string): string => letter.repeat(26)
+    const many = (count: number): Json[] => Array.from({ length: count }, () => id('d'))
+    const patched = (name: string, expected: string, patch: Obj = {}, drop: string[] = []): Obj => ({ name, expect: expected, patch, drop })
+    const raw = (name: string, text: string): Obj => ({ name, expect: 'damaged', raw: text })
+    const damaged = (name: string, patch: Obj, drop: string[] = []): Obj => patched(name, 'damaged', patch, drop)
+    const cases: Obj[] = [
+        patched('the base', 'ok'),
+        raw('not JSON', 'nonsense'),
+        raw('an array', '[1]'),
+        raw('no members', '{}'),
+        patched('a later root version', 'newer', { rts: 2 }),
+        damaged('version 0', { rts: 0 }),
+        damaged('no version', {}, ['rts']),
+        damaged('another snapshot', { snapId: id('e') }),
+        damaged('another folder', { folderId: id('e') }),
+        damaged('a lineage id', { lineage: [S6_PARENT, 'x'] }),
+        damaged('a lineage over its cap', { lineage: [S6_PARENT, ...many(LINEAGE_CAP)] }),
+        damaged('supersedes over its cap', { supersedes: many(SUPERSEDES_CAP + 1) }),
+        patched('supersedes at its cap', 'ok', { supersedes: many(SUPERSEDES_CAP) }),
+        damaged('no parent but a lineage', { parent: null }),
+        damaged('another parent', { parent: id('e') }),
+        damaged('no parent member', {}, ['parent']),
+        patched('a first root', 'ok', { parent: null, lineage: [] }),
+        damaged('no device label', {}, ['device.label']),
+        damaged('a device tag that is a number', { 'device.tag': 1 }),
+        damaged('a writer that is a number', { writer: 1 }),
+        damaged('a negative time', { createdAt: -1 }),
+        damaged('a broken time', { createdAt: 1.5 }),
+        damaged('a text time', { committedAt: '1' }),
+        damaged('a state that is no oid', { state: 'x' }),
+        damaged('a manifest oid that is no oid', { 'manifest.oid': 'm-1' }),
+        damaged('a manifest token that is a number', { 'manifest.req': [1] }),
+        damaged('no max', {}, ['max']),
+        damaged('a text frame format', { 'max.frameFmt': '1' }),
+        damaged('a negative unit type', { 'max.unitTypes': [-1] }),
+        damaged('no side versions', { 'max.sideV': null }),
+        damaged('a short asset bucket list', { assets: [S6_OID] }),
+        damaged('a short inlay bucket list', { inlays: [S6_OID] }),
+        damaged('a side oid', { side: { 'side.iris': 'x' } }),
+        damaged('no omitted list', {}, ['omitted.list']),
+        damaged('an omitted list that is a number', { 'omitted.list': 5 }),
+        damaged('an omitted kind', { 'omitted.counts': [{ kind: 'x', reason: 'changed', count: 1 }] }),
+        damaged('an omitted reason', { 'omitted.counts': [{ kind: 'asset', reason: 'x', count: 1 }] }),
+        damaged('a negative omitted count', { 'omitted.counts': [{ kind: 'asset', reason: 'changed', count: -1 }] }),
+        damaged('no object count', {}, ['counts.objects']),
+        patched('a higher delete-rules number', 'ok', { 'max.deleteRules': 2 }),
+        patched('a malformed delete-rules number', 'ok', { 'max.deleteRules': 'x' }),
+        patched('a higher frame format', 'newer', { 'max.frameFmt': FRAME_FMT + 1 }),
+        patched('a higher codec', 'newer', { 'max.codec': FRAME_CODEC + 1 }),
+        patched('a unit type this build does not know', 'newer', { 'max.unitTypes': [UNIT_TYPE.manifest, 99] }),
+        patched('a higher side version', 'newer', { 'max.sideV': { 'side.iris': SIDE_VERSION + 1 } }),
+        patched('a higher frame format and another shape', 'newer', { 'max.frameFmt': FRAME_FMT + 1, lineage: 'x' }),
+        patched('a higher codec and an unknown omitted reason', 'newer', {
+            'max.codec': FRAME_CODEC + 1, 'omitted.counts': [{ kind: 'asset', reason: 'x', count: 1 }],
+        }),
+        patched('a higher side version and no max list', 'newer', { 'max.sideV': { 'side.iris': SIDE_VERSION + 1 } }, ['max.unitTypes']),
+    ]
+    return { snapId: S6_SNAP, folderId: S6_FOLDER, base: s6Base(), cases }
+}
+
+/** The plaintext of one `rootBodies` case, built as the Rust consumer builds it. */
+function s6Plain(base: Obj, one: Obj): string {
+    if (one.raw !== undefined) {
+        return str(one.raw)
+    }
+    const body = structuredClone(base)
+    body.assets = Array.from({ length: ASSET_BUCKET_COUNT }, () => asArr(base.assets)[0])
+    body.inlays = Array.from({ length: INLAY_BUCKET_COUNT }, () => asArr(base.inlays)[0])
+    const parentOf = (path: string): { holder: Obj, key: string } => {
+        const parts = path.split('.')
+        const key = parts.pop() as string
+        const holder = parts.length === 0 ? body : asObj(body[parts[0]])
+        return { holder, key }
+    }
+    for (const [path, value] of Object.entries(asObj(one.patch))) {
+        const { holder, key } = parentOf(path)
+        holder[key] = structuredClone(value)
+    }
+    for (const path of asArr(one.drop)) {
+        const { holder, key } = parentOf(str(path))
+        delete holder[key]
+    }
+    return JSON.stringify(body)
+}
+
 async function buildTsSection(): Promise<Obj> {
     const fk = Uint8Array.from({ length: 32 }, (_, i) => 0x40 + i)
     const folderId = 'tsvectorfolder0000000000ab'
@@ -442,6 +600,7 @@ async function buildTsSection(): Promise<Obj> {
         s3: buildS3Section(keys.id),
         s4a: buildS4aSection(),
         s5: buildS5Section(),
+        s6: { max: s6MaxSection(), rootBodies: s6RootBodies() },
     }
     wipeSyncKeys(keys)
     return section
@@ -773,7 +932,7 @@ function loadDecision(item: Obj, section: Obj = rustS4a()): FakeSyncNative {
     const fake = new FakeSyncNative(record.summary !== null ? str(record.summary.folderId) : 'f'.repeat(26))
     for (const root of state.roots) {
         const [snapId, rootState, plain] = root.split(':')
-        fake.plantRoot(snapId, plain === '-' ? null : fromHex(plain), rootState as 'ok' | 'damaged' | 'newer')
+        fake.plantRoot(snapId, plain === '-' ? null : fromHex(str(expandStored(plain))), rootState as 'ok' | 'damaged' | 'newer')
     }
     // Rust's `newer` is its envelope-level judgement (a root sealed by a later root version still opens); the fake names that a newer index.
     fake.newerIndex = state.newer
@@ -1559,7 +1718,7 @@ async function s5Command(fake: FakeSyncNative, token: number, command: string, b
         case 'pullAdvance':
             return fake.pullAdvance(token, TABLE_V2)
         case 'publishRoot':
-            return fake.pushPublishRoot(token, new TextEncoder().encode(JSON.stringify(body)))
+            return fake.pushPublishRoot(token, new TextEncoder().encode(JSON.stringify(expandStored(body ?? null))))
         case 'pushAdvance':
             return fake.pushAdvance(token)
         case 'hashAssets': {
@@ -1720,6 +1879,48 @@ describe('S5-VEC consumer: rust.s5.replies (guard; MS68, MS72)', () => {
                 fake.record = recordOfSummary(record.summary)
                 expect(await recordAfter(fake, await opened(fake)), name).toEqual({ status: 'ok', summary: record.summary })
             }
+        }
+    })
+})
+
+// ---------------------------------------------------------------- S6-BODY-VEC, the page half of ts.s6
+
+describe('S6-BODY-VEC: a stored root body expands to one classifyRoot reads as ok (guard; mutant: a marker expanded to another list)', () => {
+    const table = (): Obj => asObj(asObj(asObj(readVectors().ts).s6).rootBodies)
+    const zeros = (count: number): string[] => Array<string>(count).fill('0'.repeat(52))
+    const utf8Hex = (value: Json): string => hex(new TextEncoder().encode(JSON.stringify(value)))
+    const full = (): Obj => ({ ...asObj(table().base), assets: zeros(256), inlays: zeros(64) })
+    const status = (bytes: Uint8Array): string => classifyRoot(bytes, { snapId: str(table().snapId), folderId: str(table().folderId) }).status
+
+    test('the stored hex and the stored body expand to the full body', () => {
+        const storedHex = utf8Hex(full()).replace(utf8Hex(zeros(256)), '~A256~').replace(utf8Hex(zeros(64)), '~I64~')
+        expect(storedHex).toContain('~A256~')
+        expect(storedHex).toContain('~I64~')
+        expect(expandStored(storedHex)).toBe(utf8Hex(full()))
+        expect(status(fromHex(str(expandStored(storedHex))))).toBe('ok')
+        const storedBody = { ...full(), assets: '~A256~', inlays: '~I64~' }
+        expect(expandStored(storedBody)).toEqual(full())
+        expect(status(new TextEncoder().encode(JSON.stringify(expandStored(storedBody))))).toBe('ok')
+    })
+
+    test('an unknown marker throws in both forms, and a value without one is unchanged', () => {
+        expect(() => expandStored('00~A255~11')).toThrow('unknown stored marker')
+        expect(() => expandStored({ assets: '~A255~' })).toThrow('unknown stored marker')
+        expect(expandStored('00ff')).toBe('00ff')
+        expect(expandStored({ rts: 2 })).toEqual({ rts: 2 })
+    })
+})
+
+describe('S6-BODY-VEC: every root body of the table classifies as recorded (guard; mutant: a rule of classifyRoot skipped)', () => {
+    test('classifyRoot answers ok, newer and damaged as the Rust half must', () => {
+        const table = asObj(asObj(asObj(readVectors().ts).s6).rootBodies)
+        const expected = { snapId: str(table.snapId), folderId: str(table.folderId) }
+        const cases = asArr(table.cases)
+        expect(cases.length).toBeGreaterThan(40)
+        for (const raw of cases) {
+            const one = asObj(raw)
+            const plain = new TextEncoder().encode(s6Plain(asObj(table.base), one))
+            expect(classifyRoot(plain, expected).status, str(one.name)).toBe(str(one.expect))
         }
     })
 })

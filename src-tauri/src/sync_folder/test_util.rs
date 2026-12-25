@@ -7,6 +7,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use serde_json::{json, Value};
+
 use super::pick::{PickReply, StatusReply, SyncCtx};
 use super::record::{record_file_path, SyncState};
 use super::SyncCode;
@@ -16,6 +18,44 @@ use crate::folder_fs::grants::{new_state as new_grants, GrantsLock};
 use crate::folder_fs::roots::{new_state, roots_file_path, EnvInput, Policy, RawEnv, RootsLock};
 
 pub(super) const AT: u64 = 1_700_000_000_000;
+
+/// The bucket list of `full_root_body`: one oid repeated. The vector file stores it as a marker.
+pub(super) fn filler_list(len: usize) -> Vec<String> {
+    vec!["0".repeat(52); len]
+}
+
+/// A root body with every member the page's `classifyRoot` asks for. It is `ok` to it, and to
+/// `check_root_body`, when `manifest` is an oid text and the parent agrees with the lineage.
+pub(super) fn full_root_body(
+    snap: &str,
+    folder: &str,
+    parent: Option<&str>,
+    lineage: &[&str],
+    supersedes: &[&str],
+    manifest: &str,
+) -> Value {
+    let oid = "0".repeat(52);
+    json!({
+        "rts": 1,
+        "snapId": snap,
+        "folderId": folder,
+        "parent": parent,
+        "lineage": lineage,
+        "supersedes": supersedes,
+        "device": { "label": "PC", "platform": "linux", "tag": "0123abcd" },
+        "writer": "test",
+        "createdAt": 1,
+        "committedAt": 1,
+        "state": oid,
+        "manifest": { "oid": manifest, "req": [] },
+        "max": { "frameFmt": 1, "codec": 0, "unitTypes": [1], "sideV": {}, "deleteRules": 1 },
+        "assets": filler_list(256),
+        "inlays": filler_list(64),
+        "side": {},
+        "omitted": { "counts": [], "list": null },
+        "counts": { "objects": 0, "bytes": 0 },
+    })
+}
 
 /// The candidate every pick row uses unless it says otherwise.
 pub(super) const LEAF: &str = "/zq-anc-7f/yq-mid-3c/Leaf";

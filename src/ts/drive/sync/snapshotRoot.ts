@@ -16,6 +16,12 @@ import { SIDE_VERSION } from './syncSides'
  */
 
 export const ROOT_VERSION = 1
+/**
+ * The delete rules this build writes into `max.deleteRules`. A build raises it when an older build could delete what it
+ * needs: a reference in another spelling than a Ref tuple, bucket row or root member, references below a bucket item or
+ * `side`, or a new place where a live need is recorded. `classifyRoot` does not judge the number.
+ */
+export const DELETE_RULES = 1
 /** The kind byte of the omittedList object in the pack envelope. */
 export const KIND_OMITTED_LIST = 7
 export const LINEAGE_CAP = 256
@@ -41,6 +47,8 @@ export interface RootMax {
     codec: number
     unitTypes: number[]
     sideV: Record<string, number>
+    /** A root of a build before the number has none, and it reads as 1. */
+    deleteRules?: number
 }
 
 export interface RootDevice {
@@ -82,13 +90,22 @@ const REASONS: ReadonlySet<string> = new Set(['changed', 'unreadable', 'too-larg
 const ENCODER = new TextEncoder()
 const DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
-/** The root's `max` from what the portable build carried and the sides the root names. */
+/**
+ * The root's `max` from what the portable build carried and the sides the root names.
+ *
+ * A build that raises `rts` or a member of `max` other than `deleteRules` deletes a root that carries the raised value
+ * only after another root that carries it has been in the folder for 8 days: an older build may write nothing while it
+ * sees such a root, so it cannot take back what it recorded about unused files.
+ */
 export function buildMax(portable: PortableMax, sideIds: Iterable<string>): RootMax {
     const sideV: Record<string, number> = {}
     for (const id of sideIds) {
         sideV[id] = SIDE_VERSION
     }
-    return { frameFmt: portable.frameFmt, codec: portable.codec, unitTypes: [...portable.unitTypes].sort((a, b) => a - b), sideV }
+    return {
+        frameFmt: portable.frameFmt, codec: portable.codec, unitTypes: [...portable.unitTypes].sort((a, b) => a - b), sideV,
+        deleteRules: DELETE_RULES,
+    }
 }
 
 export function encodeRoot(body: RootBody): Uint8Array {
@@ -176,6 +193,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/** Why `max` is above what this build reads, over each member that can be read; null when none is. */
+function maxAboveBuild(max: unknown): string | null {
+    if (!isRecord(max)) {
+        return null
+    }
+    const { frameFmt, codec, unitTypes, sideV } = max
+    if (isCount(frameFmt) && frameFmt > FRAME_FMT) {
+        return `Frame format ${frameFmt} is newer than this build`
+    }
+    if (isCount(codec) && codec > FRAME_CODEC) {
+        return `Codec ${codec} is newer than this build`
+    }
+    if (Array.isArray(unitTypes) && unitTypes.some(type => isCount(type) && !isKnownUnitType(type))) {
+        return 'The root carries a unit type this build does not know'
+    }
+    if (isRecord(sideV) && Object.values(sideV).some(version => isCount(version) && version > SIDE_VERSION)) {
+        return 'The root carries a side row version newer than this build'
+    }
+    return null
+}
+
 function idList(value: unknown, cap: number): string[] | null {
     if (!Array.isArray(value) || value.length > cap || !value.every(isId26)) {
         return null
@@ -201,6 +239,11 @@ export function classifyRoot(plain: Uint8Array, expected: { snapId: string, fold
     }
     if (rts !== ROOT_VERSION) {
         return damaged('The root version is not 1')
+    }
+    // `max` is read before the shape, so a later build that also changed the shape is newer and not damaged.
+    const above = maxAboveBuild(parsed.max)
+    if (above !== null) {
+        return { status: 'newer', reason: above }
     }
     const { snapId, folderId, parent, device, writer, createdAt, committedAt, state, manifest, max, assets, inlays, side, omitted, counts } = parsed
     if (snapId !== expected.snapId || folderId !== expected.folderId) {
@@ -245,19 +288,6 @@ export function classifyRoot(plain: Uint8Array, expected: { snapId: string, fold
     }
     if (!isRecord(counts) || !isCount(counts.objects) || !isCount(counts.bytes)) {
         return damaged('The counts entry is malformed')
-    }
-    const unitTypes = max.unitTypes as number[]
-    if (max.frameFmt > FRAME_FMT) {
-        return { status: 'newer', reason: `Frame format ${max.frameFmt} is newer than this build` }
-    }
-    if (max.codec > FRAME_CODEC) {
-        return { status: 'newer', reason: `Codec ${max.codec} is newer than this build` }
-    }
-    if (unitTypes.some(type => !isKnownUnitType(type))) {
-        return { status: 'newer', reason: 'The root carries a unit type this build does not know' }
-    }
-    if ((Object.values(max.sideV) as number[]).some(version => version > SIDE_VERSION)) {
-        return { status: 'newer', reason: 'The root carries a side row version newer than this build' }
     }
     return { status: 'ok', root: parsed as unknown as RootBody }
 }

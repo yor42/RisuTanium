@@ -4798,6 +4798,1338 @@
         ]
       }
     },
+    "s6": {
+      "max": {
+        "codec": 0,
+        "frameFmt": 1,
+        "higher": [
+          {
+            "name": "frame format",
+            "patch": {
+              "max.frameFmt": 2
+            }
+          },
+          {
+            "name": "codec",
+            "patch": {
+              "max.codec": 1
+            }
+          },
+          {
+            "name": "unit type",
+            "patch": {
+              "max.unitTypes": [
+                2,
+                99
+              ]
+            }
+          },
+          {
+            "name": "side version",
+            "patch": {
+              "max.sideV": {
+                "side.iris": 2
+              }
+            }
+          }
+        ],
+        "sideVersion": 1,
+        "unitTypes": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ]
+      },
+      "rootBodies": {
+        "base": {
+          "assets": [
+            "040g2081040g2081040g2081040g2081040g2081040g2081040g"
+          ],
+          "committedAt": 1700000000500,
+          "counts": {
+            "bytes": 1234,
+            "objects": 4
+          },
+          "createdAt": 1700000000000,
+          "device": {
+            "label": "Desk",
+            "platform": "windows",
+            "tag": "abcd1234"
+          },
+          "folderId": "cccccccccccccccccccccccccc",
+          "inlays": [
+            "040g2081040g2081040g2081040g2081040g2081040g2081040g"
+          ],
+          "lineage": [
+            "bbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          "manifest": {
+            "oid": "040g2081040g2081040g2081040g2081040g2081040g2081040g",
+            "req": [
+              "chat-alt"
+            ]
+          },
+          "max": {
+            "codec": 0,
+            "frameFmt": 1,
+            "sideV": {
+              "side.iris": 1
+            },
+            "unitTypes": [
+              2
+            ]
+          },
+          "omitted": {
+            "counts": [
+              {
+                "count": 1,
+                "kind": "asset",
+                "reason": "changed"
+              }
+            ],
+            "list": null
+          },
+          "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "rts": 1,
+          "side": {
+            "side.iris": "040g2081040g2081040g2081040g2081040g2081040g2081040g"
+          },
+          "snapId": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "state": "040g2081040g2081040g2081040g2081040g2081040g2081040g",
+          "supersedes": [],
+          "writer": "risutanium-1"
+        },
+        "cases": [
+          {
+            "drop": [],
+            "expect": "ok",
+            "name": "the base",
+            "patch": {}
+          },
+          {
+            "expect": "damaged",
+            "name": "not JSON",
+            "raw": "nonsense"
+          },
+          {
+            "expect": "damaged",
+            "name": "an array",
+            "raw": "[1]"
+          },
+          {
+            "expect": "damaged",
+            "name": "no members",
+            "raw": "{}"
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "a later root version",
+            "patch": {
+              "rts": 2
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "version 0",
+            "patch": {
+              "rts": 0
+            }
+          },
+          {
+            "drop": [
+              "rts"
+            ],
+            "expect": "damaged",
+            "name": "no version",
+            "patch": {}
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "another snapshot",
+            "patch": {
+              "snapId": "eeeeeeeeeeeeeeeeeeeeeeeeee"
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "another folder",
+            "patch": {
+              "folderId": "eeeeeeeeeeeeeeeeeeeeeeeeee"
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a lineage id",
+            "patch": {
+              "lineage": [
+                "bbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "x"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a lineage over its cap",
+            "patch": {
+              "lineage": [
+                "bbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "supersedes over its cap",
+            "patch": {
+              "supersedes": [
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "ok",
+            "name": "supersedes at its cap",
+            "patch": {
+              "supersedes": [
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd",
+                "dddddddddddddddddddddddddd"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "no parent but a lineage",
+            "patch": {
+              "parent": null
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "another parent",
+            "patch": {
+              "parent": "eeeeeeeeeeeeeeeeeeeeeeeeee"
+            }
+          },
+          {
+            "drop": [
+              "parent"
+            ],
+            "expect": "damaged",
+            "name": "no parent member",
+            "patch": {}
+          },
+          {
+            "drop": [],
+            "expect": "ok",
+            "name": "a first root",
+            "patch": {
+              "lineage": [],
+              "parent": null
+            }
+          },
+          {
+            "drop": [
+              "device.label"
+            ],
+            "expect": "damaged",
+            "name": "no device label",
+            "patch": {}
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a device tag that is a number",
+            "patch": {
+              "device.tag": 1
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a writer that is a number",
+            "patch": {
+              "writer": 1
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a negative time",
+            "patch": {
+              "createdAt": -1
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a broken time",
+            "patch": {
+              "createdAt": 1.5
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a text time",
+            "patch": {
+              "committedAt": "1"
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a state that is no oid",
+            "patch": {
+              "state": "x"
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a manifest oid that is no oid",
+            "patch": {
+              "manifest.oid": "m-1"
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a manifest token that is a number",
+            "patch": {
+              "manifest.req": [
+                1
+              ]
+            }
+          },
+          {
+            "drop": [
+              "max"
+            ],
+            "expect": "damaged",
+            "name": "no max",
+            "patch": {}
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a text frame format",
+            "patch": {
+              "max.frameFmt": "1"
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a negative unit type",
+            "patch": {
+              "max.unitTypes": [
+                -1
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "no side versions",
+            "patch": {
+              "max.sideV": null
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a short asset bucket list",
+            "patch": {
+              "assets": [
+                "040g2081040g2081040g2081040g2081040g2081040g2081040g"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a short inlay bucket list",
+            "patch": {
+              "inlays": [
+                "040g2081040g2081040g2081040g2081040g2081040g2081040g"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a side oid",
+            "patch": {
+              "side": {
+                "side.iris": "x"
+              }
+            }
+          },
+          {
+            "drop": [
+              "omitted.list"
+            ],
+            "expect": "damaged",
+            "name": "no omitted list",
+            "patch": {}
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "an omitted list that is a number",
+            "patch": {
+              "omitted.list": 5
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "an omitted kind",
+            "patch": {
+              "omitted.counts": [
+                {
+                  "count": 1,
+                  "kind": "x",
+                  "reason": "changed"
+                }
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "an omitted reason",
+            "patch": {
+              "omitted.counts": [
+                {
+                  "count": 1,
+                  "kind": "asset",
+                  "reason": "x"
+                }
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a negative omitted count",
+            "patch": {
+              "omitted.counts": [
+                {
+                  "count": -1,
+                  "kind": "asset",
+                  "reason": "changed"
+                }
+              ]
+            }
+          },
+          {
+            "drop": [
+              "counts.objects"
+            ],
+            "expect": "damaged",
+            "name": "no object count",
+            "patch": {}
+          },
+          {
+            "drop": [],
+            "expect": "ok",
+            "name": "a higher delete-rules number",
+            "patch": {
+              "max.deleteRules": 2
+            }
+          },
+          {
+            "drop": [],
+            "expect": "ok",
+            "name": "a malformed delete-rules number",
+            "patch": {
+              "max.deleteRules": "x"
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "a higher frame format",
+            "patch": {
+              "max.frameFmt": 2
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "a higher codec",
+            "patch": {
+              "max.codec": 1
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "a unit type this build does not know",
+            "patch": {
+              "max.unitTypes": [
+                2,
+                99
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "a higher side version",
+            "patch": {
+              "max.sideV": {
+                "side.iris": 2
+              }
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "a higher frame format and another shape",
+            "patch": {
+              "lineage": "x",
+              "max.frameFmt": 2
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "a higher codec and an unknown omitted reason",
+            "patch": {
+              "max.codec": 1,
+              "omitted.counts": [
+                {
+                  "count": 1,
+                  "kind": "asset",
+                  "reason": "x"
+                }
+              ]
+            }
+          },
+          {
+            "drop": [
+              "max.unitTypes"
+            ],
+            "expect": "newer",
+            "name": "a higher side version and no max list",
+            "patch": {
+              "max.sideV": {
+                "side.iris": 2
+              }
+            }
+          }
+        ],
+        "folderId": "cccccccccccccccccccccccccc",
+        "snapId": "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
     "slots": {
       "cases": [
         {

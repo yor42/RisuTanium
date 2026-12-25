@@ -140,6 +140,9 @@ pub(crate) struct BeginSpec {
     pub(crate) held: Option<HeldSides>,
     /// The pending push's store stamp; a begin without one records none.
     pub(crate) mark: Option<String>,
+    /// The packs whose index the run's view found damaged: the new pending does not carry them,
+    /// so their objects are uploaded again. Nothing is deleted.
+    pub(crate) damaged: Vec<Id26>,
 }
 
 impl From<Option<Value>> for BeginSpec {
@@ -1054,6 +1057,7 @@ impl<O: FileOps> PendingLog for BaseLog<'_, O> {
             }
             if let Some(pending) = &mut file.pending {
                 pending.mark = spec.mark;
+                pending.packs.retain(|pack| !spec.damaged.iter().any(|damaged| damaged.as_str() == pack.as_str()));
             }
             file.pending.as_ref().map_or(0, |pending| pending.packs.len())
         }
@@ -1211,7 +1215,7 @@ pub(super) fn parse_push_begin(body: &[u8]) -> Result<(Id26, BeginSpec), Session
     {
         return Err(SessionCode::BadRequest);
     }
-    Ok((snap, BeginSpec { choice: body.choice, over, held: body.held, mark: body.mark }))
+    Ok((snap, BeginSpec { choice: body.choice, over, held: body.held, mark: body.mark, damaged: Vec::new() }))
 }
 
 /// `push_begin`: see `parse_push_begin` and `begin_checked`.
@@ -1223,7 +1227,7 @@ pub(crate) fn run_push_begin<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &
 
 /// The record and view checks of a begin, then the begin. A pull it replaced has its stage deleted after the
 /// write; a delete that fails is left for the next cleanup.
-fn begin_checked<O: FileOps>(lease: &mut Lease<'_>, ops: &O, snap: Id26, spec: BeginSpec, now: u64) -> Result<BeginReply, SessionCode> {
+fn begin_checked<O: FileOps>(lease: &mut Lease<'_>, ops: &O, snap: Id26, mut spec: BeginSpec, now: u64) -> Result<BeginReply, SessionCode> {
     let state = lease.session_mut().load_base(ops).clone();
     let stop = {
         let session = lease.session();
@@ -1237,6 +1241,9 @@ fn begin_checked<O: FileOps>(lease: &mut Lease<'_>, ops: &O, snap: Id26, spec: B
     };
     if let Err(code) = stop {
         return Err(stopped_by(lease, code));
+    }
+    if let Some(view) = lease.session().run_view().data() {
+        spec.damaged = view.damaged_indexes.iter().map(|(pack, _)| pack.clone()).collect();
     }
     let replaced = match &spec.over {
         Some(Over::Pull { snap, .. }) => Some(snap.clone()),
@@ -1343,6 +1350,145 @@ pub(crate) fn parse_root_body(plain: &[u8]) -> RootBody {
     }
 }
 
+// ---------------------------------------------------------------- the whole root body
+
+/// The frame format, codec, unit types and side row version this build reads, and the bucket
+/// counts of a root. The page holds the same values; the shared vector binds both.
+pub(crate) const MAX_FRAME_FMT: u64 = 1;
+pub(crate) const MAX_CODEC: u64 = 0;
+pub(crate) const MAX_SIDE_VERSION: u64 = 1;
+pub(crate) const KNOWN_UNIT_TYPES: std::ops::RangeInclusive<u64> = 1..=33;
+const ASSET_BUCKETS: usize = 256;
+const INLAY_BUCKETS: usize = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BodyCheck {
+    Ok,
+    /// A later root version, or a `max` above what this build reads.
+    Newer,
+    /// Authenticated, but the page refuses it as damaged.
+    Rejected,
+}
+
+/// A JSON number the page calls a count: a safe non-negative integer, `1.0` included.
+fn count_of(value: &Value) -> Option<u64> {
+    let n = value.as_f64()?;
+    (n >= 0.0 && n <= 9_007_199_254_740_991.0 && n.fract() == 0.0).then_some(n as u64)
+}
+
+/// Whether any member of `max` that can be read is above what this build reads.
+fn max_is_newer(max: Option<&Value>) -> bool {
+    let Some(max) = max.and_then(Value::as_object) else {
+        return false;
+    };
+    let above = |key: &str, known: u64| max.get(key).and_then(count_of).is_some_and(|value| value > known);
+    let unit = max.get("unitTypes").and_then(Value::as_array);
+    let side = max.get("sideV").and_then(Value::as_object);
+    above("frameFmt", MAX_FRAME_FMT)
+        || above("codec", MAX_CODEC)
+        || unit.is_some_and(|types| types.iter().filter_map(count_of).any(|t| !KNOWN_UNIT_TYPES.contains(&t)))
+        || side.is_some_and(|sides| sides.values().filter_map(count_of).any(|v| v > MAX_SIDE_VERSION))
+}
+
+fn is_oid_value(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| Id32::parse(text).is_some())
+}
+
+fn oid_list_of(value: Option<&Value>, len: usize) -> bool {
+    value.and_then(Value::as_array).is_some_and(|items| items.len() == len && items.iter().all(is_oid_value))
+}
+
+fn is_count_member(value: Option<&Value>) -> bool {
+    value.and_then(count_of).is_some()
+}
+
+fn is_text_member(value: Option<&Value>) -> bool {
+    value.is_some_and(Value::is_string)
+}
+
+/// The shape rules of the page's `classifyRoot` below the version and `max`. `expected` is the
+/// snapId of the file name and the folderId of the marker; without it the two ids are not
+/// compared.
+fn body_has_the_shape(top: &serde_json::Map<String, Value>, expected: Option<(&Id26, &Id26)>) -> bool {
+    let named = |key: &str, id: &Id26| top.get(key).and_then(Value::as_str) == Some(id.as_str());
+    if expected.is_some_and(|(snap, folder)| !named("snapId", snap) || !named("folderId", folder)) {
+        return false;
+    }
+    let (Some(lineage), Some(_)) = (id_list(top.get("lineage"), LINEAGE_CAP), id_list(top.get("supersedes"), SUPERSEDES_CAP))
+    else {
+        return false;
+    };
+    let parent_agrees = match top.get("parent") {
+        Some(Value::Null) => lineage.is_empty(),
+        Some(Value::String(parent)) => Id26::parse(parent).is_some() && lineage.first() == Some(parent),
+        _ => false,
+    };
+    let device = top.get("device").and_then(Value::as_object);
+    let device_ok = device.is_some_and(|d| ["label", "platform", "tag"].iter().all(|key| is_text_member(d.get(*key))));
+    let manifest_ok = top.get("manifest").and_then(Value::as_object).is_some_and(|m| {
+        m.get("oid").is_some_and(is_oid_value)
+            && m.get("req").and_then(Value::as_array).is_some_and(|req| req.iter().all(Value::is_string))
+    });
+    let max_ok = top.get("max").and_then(Value::as_object).is_some_and(|max| {
+        is_count_member(max.get("frameFmt"))
+            && is_count_member(max.get("codec"))
+            && max.get("unitTypes").and_then(Value::as_array).is_some_and(|types| types.iter().all(|t| count_of(t).is_some()))
+            && max.get("sideV").and_then(Value::as_object).is_some_and(|sides| sides.values().all(|v| count_of(v).is_some()))
+    });
+    let omitted_ok = top.get("omitted").and_then(Value::as_object).is_some_and(|omitted| {
+        omitted.get("list").is_some_and(|list| list.is_null() || is_oid_value(list))
+            && omitted.get("counts").and_then(Value::as_array).is_some_and(|rows| rows.iter().all(omitted_row_ok))
+    });
+    let counts_ok = top
+        .get("counts")
+        .and_then(Value::as_object)
+        .is_some_and(|counts| is_count_member(counts.get("objects")) && is_count_member(counts.get("bytes")));
+    parent_agrees
+        && device_ok
+        && is_text_member(top.get("writer"))
+        && is_count_member(top.get("createdAt"))
+        && is_count_member(top.get("committedAt"))
+        && top.get("state").is_some_and(is_oid_value)
+        && manifest_ok
+        && max_ok
+        && oid_list_of(top.get("assets"), ASSET_BUCKETS)
+        && oid_list_of(top.get("inlays"), INLAY_BUCKETS)
+        && top.get("side").and_then(Value::as_object).is_some_and(|side| side.values().all(is_oid_value))
+        && omitted_ok
+        && counts_ok
+}
+
+fn omitted_row_ok(row: &Value) -> bool {
+    let text = |key: &str| row.get(key).and_then(Value::as_str);
+    row.is_object()
+        && text("kind").is_some_and(|kind| ["unit", "asset", "inlay", "side"].contains(&kind))
+        && text("reason").is_some_and(|reason| ["changed", "unreadable", "too-large"].contains(&reason))
+        && is_count_member(row.get("count"))
+}
+
+/// Every rule of the page's `classifyRoot`, in its order: JSON, `rts`, `max` where it can be read,
+/// then the shape. A later build that raised any member of `max` is newer, never damaged.
+pub(crate) fn check_root_body(plain: &[u8], expected: Option<(&Id26, &Id26)>) -> BodyCheck {
+    let Ok(Value::Object(top)) = serde_json::from_slice::<Value>(plain) else {
+        return BodyCheck::Rejected;
+    };
+    let rts = top.get("rts").and_then(Value::as_f64);
+    if rts.is_some_and(|version| version.fract() == 0.0 && version > 1.0) {
+        return BodyCheck::Newer;
+    }
+    if rts != Some(1.0) {
+        return BodyCheck::Rejected;
+    }
+    if max_is_newer(top.get("max")) {
+        return BodyCheck::Newer;
+    }
+    if body_has_the_shape(&top, expected) {
+        BodyCheck::Ok
+    } else {
+        BodyCheck::Rejected
+    }
+}
+
 fn seal_root(keys: &ObjKeys, snap: &Id26, plain: &[u8]) -> Result<Vec<u8>, SessionCode> {
     if plain.len() as u64 > ROOT_PLAIN_CAP {
         return Err(SessionCode::BadRequest);
@@ -1377,7 +1523,7 @@ fn stop_newer<'a>(view: &ViewData, state: &'a BaseState) -> Result<Option<&'a Ba
     for root in &view.roots {
         match &root.state {
             RootState::Newer(_) => return Err(SessionCode::Newer),
-            RootState::Ok(plain) if parse_root_body(plain) == RootBody::Newer => return Err(SessionCode::Newer),
+            RootState::Ok(plain) if check_root_body(plain, None) == BodyCheck::Newer => return Err(SessionCode::Newer),
             _ => {}
         }
     }
@@ -1552,7 +1698,7 @@ pub(crate) fn verify_run<S: SyncSink>(
             Pair::Complete(index) => envelopes.extend(index.entries.iter().map(|entry| (pack, *entry))),
             // A pack that left the folder or is still arriving offers no envelope to open;
             // the closure check below decides whether anything still depends on it.
-            Pair::Absent | Pair::Invisible | Pair::Short => {}
+            Pair::Absent | Pair::Vanished | Pair::Invisible | Pair::Short => {}
             Pair::Damaged(_) | Pair::Newer(_) => ok = false,
         }
     }
