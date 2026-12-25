@@ -256,7 +256,7 @@ Rows marked MC-2744 restate it. Rows marked "derived" are this document's readin
 | Product, scope, persisted-format or security choice | maintainer | Yes | MC-2744 |
 | Personal devices: the Fold 7 is never touched; a Tab S9 run is asked. Note 9 runs with synthetic data need no ask (MC-1666) | maintainer | Yes | MC-2744 as amended by MC-2776 |
 | Destructive cleanup | maintainer | Yes | MC-2744; a clean, merged ticket worktree is removed by lane A under MC-4189 (or by its own running session under MC-1918) |
-| Protected paths (`docs/branding/**`, ToS, Privacy, `Legal.svelte`, signing material) | maintainer | Yes | MC-2744 |
+| Protected paths (`docs/branding/**`, ToS, Privacy, `Legal.svelte`, `.claude/settings.json`, `.github/workflows/ci.yml`, `src/styles.css`, signing material) | maintainer | Yes | MC-2744; derived: `settings.json`, `ci.yml` and `styles.css` come from lane A's ask list (#2920) |
 | Close an issue through the merged PR's own closing keyword | ticket session | No | MC-2775 |
 | Closing an issue by hand (any close other than the merged PR's own keyword) | maintainer | Yes | MC-2744, MC-2775 |
 | Upstream `-s ours` merge PR after the port PRs have merged (see [Upstream triage and merge](#upstream-triage-and-merge-mc-2341-mc-2976-mc-4470-mc-11050)) | lane A | No | MC-2341, MC-2976, MC-4470; ruling MC-11050 |

@@ -7,9 +7,9 @@
  *
  * Launch order (`startLaunchNavigation`, the boot's last step): the target, when it resolves, is opened as
  * the user's own pick and the last-character restore is told the launch is claimed, so a cold tap shows
- * the target and not the remembered character. The recorder is armed before the pick, so the target is the
- * character remembered next. A refused or unknown target is no tap and the restore runs as usual. With no
- * target and the device's startup-resume preference on, a resume that plans to open claims the launch the
+ * the target and not the remembered character. The recorder is armed before the pick, so the target is
+ * remembered once its chat has opened. A refused or unknown target is no tap and the restore runs as usual.
+ * With no target and the device's startup-resume preference on, a resume that plans to open claims the launch the
  * same way and opens the default assistant's chat instead of the remembered character; a resume that has
  * no plan changes nothing. A tap that arrives later (a warm tap, or an answer after the wait) opens the
  * same way, over whatever is open, and counts as user navigation: a pending restore pick ends superseded.

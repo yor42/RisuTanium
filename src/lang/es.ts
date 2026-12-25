@@ -6552,6 +6552,7 @@ export const languageSpanish = {
         sideChatGeneralTitle: "Chat lateral general",
         sideChatRemovedCharacter: "Personaje eliminado",
         irisHistoryTitle: "Historial de Iris",
+        irisHistoryNamed: (name: string) => `Historial de Iris: ${name}`,
         irisHistoryRemovedCharacter: "Historial de Iris de un personaje eliminado",
         irisHistoryWaiting: (count: number) => count === 1
             ? "Una conversación de Iris no cabe en tus límites del historial y no se añadió al Historial. Sube los límites o elimina conversaciones guardadas para añadirla en el próximo inicio."

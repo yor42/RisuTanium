@@ -6540,6 +6540,7 @@ export const languageVietnamese = {
         sideChatGeneralTitle: "Trò chuyện bên lề chung",
         sideChatRemovedCharacter: "Nhân vật đã xóa",
         irisHistoryTitle: "Lịch sử Iris",
+        irisHistoryNamed: (name: string) => `Lịch sử Iris: ${name}`,
         irisHistoryRemovedCharacter: "Lịch sử Iris của một nhân vật đã xóa",
         irisHistoryWaiting: (count: number) => count === 1
             ? "Có 1 cuộc trò chuyện Iris không nằm trong giới hạn lịch sử của bạn nên chưa được thêm vào Lịch sử. Hãy tăng giới hạn hoặc xóa các cuộc trò chuyện đã lưu để thêm vào ở lần khởi động tiếp theo."

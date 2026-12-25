@@ -457,6 +457,79 @@ function Get-AndroidGeneratedMissing([string]$RepoRoot) {
     return $missing
 }
 
+# ---------- JDK 21 ----------
+
+# The folders searched for a JDK 21, in order. An unset environment variable contributes nothing.
+function Get-Jdk21SearchRoot {
+    $roots = @()
+    if ($env:USERPROFILE) { foreach ($n in '.gradle\jdks', '.jdks') { $roots += [IO.Path]::Combine($env:USERPROFILE, $n) } }
+    if ($env:ProgramFiles) {
+        foreach ($n in 'Zulu', 'Java', 'Eclipse Adoptium', 'Microsoft', 'Amazon Corretto', 'BellSoft', 'Android\Android Studio\jbr') { $roots += [IO.Path]::Combine($env:ProgramFiles, $n) }
+    }
+    return $roots
+}
+
+# Judges one folder by reading files only; no process is started. Path is the full path without a trailing backslash, Version
+# the JAVA_VERSION of its release file, and Problem is $null only for a JDK 21 with bin\java.exe and bin\javac.exe.
+function Get-Jdk21Probe([string]$Dir) {
+    $res = [pscustomobject]@{ Path = $Dir; Version = $null; Problem = $null }
+    try {
+        $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir)
+        $res.Path = $full.TrimEnd('\')
+        if (-not (Test-Path -LiteralPath $full -PathType Container)) { $res.Problem = 'there is no such folder'; return $res }
+        $release = [IO.Path]::Combine($full, 'release')
+        if (Test-Path -LiteralPath $release -PathType Leaf) {
+            $m = [regex]::Match([IO.File]::ReadAllText($release), '(?m)^JAVA_VERSION="?(\d+(?:\.\d+)*)')
+            if ($m.Success) { $res.Version = $m.Groups[1].Value }
+        }
+        if (-not $res.Version) { $res.Problem = 'it has no release file with a JAVA_VERSION' }
+        elseif (($res.Version -split '\.')[0] -ne '21') { $res.Problem = 'it is version ' + $res.Version + ', not 21' }
+        elseif (-not (Test-Path -LiteralPath ([IO.Path]::Combine($full, 'bin\java.exe')) -PathType Leaf) -or
+            -not (Test-Path -LiteralPath ([IO.Path]::Combine($full, 'bin\javac.exe')) -PathType Leaf)) {
+            $res.Problem = 'it is version ' + $res.Version + ' but bin\java.exe and bin\javac.exe are not both there'
+        }
+    } catch {
+        $res.Problem = 'it cannot be read: ' + $_.Exception.Message
+    }
+    return $res
+}
+
+# Finds the JDK 21 for the device scripts. Path is $null when there is none, and Reason then says why; Source is 'parameter',
+# 'JAVA_HOME' or 'search'. -Path (the scripts' -JdkHome) is final: when it is not a JDK 21 nothing else is tried. A JAVA_HOME
+# that is unset, broken or of another version is passed over for the search, so the scripts work whatever it holds. In the
+# search the first root holding a JDK 21 wins, with the highest version in that root; a root itself, its folders and their
+# folders (Gradle's nested layout) are looked at.
+function Resolve-Jdk21 {
+    param(
+        [string]$Path,
+        [string]$JavaHome = $env:JAVA_HOME,
+        [string[]]$SearchRoots = (Get-Jdk21SearchRoot)
+    )
+    if ($Path) {
+        $p = Get-Jdk21Probe $Path
+        if (-not $p.Problem) { return [pscustomobject]@{ Path = $p.Path; Source = 'parameter'; Reason = $null } }
+        return [pscustomobject]@{ Path = $null; Source = $null; Reason = ('-JdkHome ' + $p.Path + ' is not a usable JDK 21: ' + $p.Problem) }
+    }
+    $homeProblem = $null
+    if ($JavaHome) {
+        $p = Get-Jdk21Probe $JavaHome
+        if (-not $p.Problem) { return [pscustomobject]@{ Path = $p.Path; Source = 'JAVA_HOME'; Reason = $null } }
+        $homeProblem = ' JAVA_HOME ' + $p.Path + ' was not used: ' + $p.Problem + '.'
+    }
+    foreach ($root in $SearchRoots) {
+        if (-not $root -or -not (Test-Path -LiteralPath $root -PathType Container)) { continue }
+        $children = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)
+        $grandChildren = @($children | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue })
+        $dirs = @($root) + @($children | ForEach-Object { $_.FullName }) + @($grandChildren | ForEach-Object { $_.FullName })
+        $best = $dirs | ForEach-Object { Get-Jdk21Probe $_ } | Where-Object { -not $_.Problem } |
+            Sort-Object -Stable -Descending -Property { [version]((@($_.Version -split '\.') + @('0', '0', '0'))[0..3] -join '.') } |
+            Select-Object -First 1
+        if ($best) { return [pscustomobject]@{ Path = $best.Path; Source = 'search'; Reason = $null } }
+    }
+    $searched = if ($SearchRoots) { $SearchRoots -join '; ' } else { 'nothing' }
+    return [pscustomobject]@{ Path = $null; Source = $null; Reason = ('JDK 21 was not found.' + $homeProblem + ' Searched: ' + $searched + '. Pass -JdkHome or set JAVA_HOME to a JDK 21') }
+}
+
 # ---------- release web-output guards ----------
 
 # Returns the reason to refuse, or $null, for the build flag that compiles the module fault switch into the web bundle. A release
