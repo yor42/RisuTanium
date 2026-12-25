@@ -3,15 +3,19 @@ import type { ByteStore } from '../../storage/store/contract'
 import type { FilePlatform } from '../../storage/store/keyRules'
 import { pullCommitDepsOf } from './pullCommit'
 import { pullRecover, type RecoverResult } from './pullRecovery'
+import { readBase } from './baseRecord'
 import { pageLegacyInlayIds, pullRun, type PullDeps, type PullResult, type PullStore } from './syncPull'
+import type { SyncAnswer } from './syncAsk'
+import { syncRun, type SyncResult } from './syncRun'
 import { pushSnapshot, randomSnapId, type PushResult } from './syncPush'
 import { tauriSyncNative, tauriSyncSessionNative } from './syncNative'
 import { withSyncSession } from './syncSession'
 import { readView } from './syncView'
 
 /**
- * The PC sandbox entry of the sync folder (#410 S4b, rows D2, D3 and D11): `window.__risuSyncSandbox` drives a whole pull, a
- * push and the recovery of an interrupted pull on a developer's PC, so a person or a CDP script can time and break them.
+ * The PC sandbox entry of the sync folder (#410 S4b, rows D2, D3 and D11): `window.__risuSyncSandbox` drives a whole Sync and its
+ * answers, a pull, a push and the recovery of an interrupted pull on a developer's PC, so a person or a CDP script can time and
+ * break them.
  *
  * It exists only for a development build on the desktop app (`import.meta.env.DEV` and Tauri) and has no production caller:
  * nothing imports it statically, and a dev session loads it with `await import('/src/ts/drive/sync/devSyncSandbox.ts')` and
@@ -26,6 +30,8 @@ export interface SyncSandbox {
     pull(password: string, snapId: string): Promise<PullResult>
     recover(password: string): Promise<RecoverResult>
     push(password: string): Promise<PushResult>
+    /** One Sync; `answer` answers the question an earlier run returned, built from its `fingerprint`. */
+    sync(password: string, answer?: SyncAnswer): Promise<SyncResult>
 }
 
 const DEVICE_LABEL = 'Sandbox PC'
@@ -111,9 +117,15 @@ export const syncSandbox: SyncSandbox = {
     async recover(password) {
         const deps = await pageDeps()
         return await withBusy('sync', async busy => {
-            const opened = await withSyncSession(tauriSyncNative, tauriSyncSessionNative, bytesOf(password), session => pullRecover({
-                session, deps, busy, targetValid: () => true,
-            }))
+            const opened = await withSyncSession(tauriSyncNative, tauriSyncSessionNative, bytesOf(password), async session => {
+                // A recovery edits the record, which is refused unless a view was read first.
+                const read = await readBase(session.native, session.token)
+                const view = await readView({
+                    native: session.native, token: session.token, folderId: session.folderId,
+                    verifyFailed: read.kind === 'ok' ? read.record.verifyFailed : [],
+                })
+                return await pullRecover({ session, deps, busy, view, targetValid: () => true })
+            })
             if (opened.kind !== 'ok') {
                 throw new Error(`The folder did not open: ${opened.result.kind}`)
             }
@@ -122,6 +134,12 @@ export const syncSandbox: SyncSandbox = {
     },
     async push(password) {
         return await pushSnapshot({ slots: tauriSyncNative, session: tauriSyncSessionNative, password: bytesOf(password), deps: await pageDeps() })
+    },
+    async sync(password, answer) {
+        return await syncRun({
+            slots: tauriSyncNative, session: tauriSyncSessionNative, password: bytesOf(password), deps: await pageDeps(),
+            ...(answer === undefined ? {} : { answer }),
+        })
     },
 }
 

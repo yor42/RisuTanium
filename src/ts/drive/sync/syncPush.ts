@@ -1,5 +1,7 @@
-import { keyOfTail } from '../../storage/store2/format'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { keyOfTail, type CommitKey } from '../../storage/store2/format'
 import type { Store2Backend } from '../../storage/store2/backend/types'
+import { classifyCommitRead, replacedStamp } from '../../storage/store2/commitKey'
 import { withBusy } from '../../process/memory/busyActions'
 import type { SizedAssetKey } from '../../storage/tauriAssetBatch'
 import type { ExportableInlay } from '../inlayBackupExport'
@@ -19,13 +21,16 @@ import {
     buildMax, buildOmitted, classifyRoot, encodeRoot, KIND_OMITTED_LIST, LINEAGE_CAP, SUPERSEDES_CAP,
     type OmittedItem, type RootBody, type RootDevice,
 } from './snapshotRoot'
+import type { SyncChoice } from './syncAsk'
+import { rootSupersedes } from './syncCases'
 import { randomId26, systemRng, type NotOpened, type Rng, type SlotOptions } from './syncKeys'
 import {
     HELD_OWNER, PUT_CHANGED, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_TOO_LARGE, PUT_UNREADABLE, SyncNativeError,
-    type AssetReq, type ObjFrame, type SyncNative, type SyncSessionNative,
+    type AssetReq, type HeldSides, type ObjFrame, type PushOver, type SyncNative, type SyncSessionNative,
 } from './syncNative'
 import { withSyncSession, type SyncSession } from './syncSession'
-import { buildSide, KIND_SIDE, SYNCED_SIDE_IDS } from './syncSides'
+import { findHeldCopy, heldInput, heldStateOf, type HeldInput } from './heldSides'
+import { buildSide, KIND_SIDE, SYNCED_SIDE_IDS, unreadableSideOid } from './syncSides'
 import { decodeSyncTable, encodeSyncTable, restoreSignal, type SyncTable } from './syncTable'
 import { publishCheck, tipsOf } from './tips'
 import { readView, type SyncView, type ViewRoot } from './syncView'
@@ -50,12 +55,14 @@ import { readView, type SyncView, type ViewRoot } from './syncView'
 export type PushStopCode =
     | 'busy' | 'session-gone' | 'order' | 'folder-changed' | 'newer' | 'not-fast-forward' | 'needs-choice' | 'store-damaged'
     | 'unstable' | 'moved' | 'base-damaged' | 'verify-failed' | 'pull-pending' | 'io' | 'internal'
+    /** No sync folder is recorded on this device, or the folder's marker does not read: a person can act on both. */
+    | 'not-bound' | 'marker-not-ok'
     /** This page holds a landed pull: it must reload before another push or pull (D:373). */
     | 'restart'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PushStopCode>([
     'busy', 'session-gone', 'order', 'folder-changed', 'newer', 'not-fast-forward', 'needs-choice', 'store-damaged', 'unstable',
-    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart',
+    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart', 'not-bound', 'marker-not-ok',
 ])
 
 /** Why a push stopped: a code, and for the asks and the divergence the case that decides what the person is asked. */
@@ -114,6 +121,48 @@ export interface PushInput {
     readonly finish?: (outcome: PushedInSession, session: SyncSession) => Promise<PushResult>
 }
 
+// ---------------------------------------------------------------- the store mark
+
+/**
+ * The commit key as a sync reads it: `mark` names the last tree-replacing write of the store (`none` without one), `stampSeq`
+ * the commit `seq` that write took, null when the key holds no usable number, and `seq` the key's own. Every restore and the
+ * pull's commit set the stamp; an ordinary save keeps it.
+ */
+export interface StoreMark {
+    readonly mark: string
+    readonly stampSeq: number | null
+    readonly seq: number
+}
+
+const MARK_LENGTH = 32
+
+export function markOfKey(key: CommitKey): StoreMark {
+    const stamp = replacedStamp(key)
+    if (stamp === null) {
+        return { mark: 'none', stampSeq: null, seq: key.seq }
+    }
+    const digest = sha256(new TextEncoder().encode(stamp))
+    const mark = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('').slice(0, MARK_LENGTH)
+    const parsed: unknown = JSON.parse(stamp)
+    const stampSeq = typeof parsed === 'object' && parsed !== null && 'seq' in parsed && typeof parsed.seq === 'number' && Number.isFinite(parsed.seq)
+        ? parsed.seq
+        : null
+    return { mark, stampSeq, seq: key.seq }
+}
+
+export async function storeMarkOf(backend: Store2Backend): Promise<StoreMark> {
+    const classified = classifyCommitRead(await backend.readCommit())
+    switch (classified.status) {
+        case 'parsed':
+            return markOfKey(classified.value)
+        case 'too-new':
+            throw new PushError('newer', 'The commit key was written by a newer version.')
+        case 'absent':
+        case 'damaged':
+            throw new PushError('store-damaged', 'The commit key cannot be used.')
+    }
+}
+
 // ---------------------------------------------------------------- what a build holds
 
 type Source =
@@ -122,6 +171,8 @@ type Source =
     | { readonly kind: 'side', readonly id: StoreSideSectionId }
     | { readonly kind: 'inlay', readonly id: string }
     | { readonly kind: 'asset', readonly key: string, readonly literal: boolean }
+    /** A half-written store's whole copy, read from the folder or a stage. */
+    | { readonly kind: 'held', readonly id: StoreSideSectionId, load(): Promise<Uint8Array | null> }
 
 /** One object of the run: its id, its kind byte, its plaintext length and where its bytes are read from when it is sealed. */
 export interface HeldObject {
@@ -142,7 +193,12 @@ interface BuiltSide {
     readonly id: StoreSideSectionId
     readonly oid: Uint8Array
     readonly len: number
+    /** The store cannot be read, or it is held and its whole copy is gone. */
     readonly unreadable: boolean
+    /** What the store holds now, as oid text or `unreadable`; `oid` differs from it for a held store that is not whole. */
+    readonly real: string
+    /** The record holds an entry for it. */
+    readonly held: boolean
 }
 
 export interface PushBuild {
@@ -163,6 +219,8 @@ export interface PushBuild {
     readonly state: string
     readonly eligible: number
     readonly hits: number
+    /** The bodies of held stores read so far, by oid text. */
+    readonly heldBytes: Map<string, Uint8Array>
 }
 
 export interface PushCommon {
@@ -233,7 +291,7 @@ function isVerifyFailed(error: unknown): boolean {
     return error instanceof SyncNativeError && error.code === 'verify-failed'
 }
 
-function oidsOfText(texts: Iterable<string>): Uint8Array[] {
+export function oidsOfText(texts: Iterable<string>): Uint8Array[] {
     const out: Uint8Array[] = []
     for (const oidText of texts) {
         const oid = id32FromText(oidText)
@@ -328,7 +386,7 @@ function stopped(code: PushStopCode, detail?: PushStop['case']): PushResult {
     return { kind: 'stopped', stop: detail === undefined ? { code } : { code, case: detail } }
 }
 
-interface Run {
+export interface Run {
     readonly session: SyncSession
     readonly deps: PushDeps
     readonly native: SyncSessionNative
@@ -336,7 +394,7 @@ interface Run {
     readonly kId: Uint8Array
 }
 
-function runOf(session: SyncSession, deps: PushDeps): Run {
+export function runOf(session: SyncSession, deps: PushDeps): Run {
     return { session, deps, native: session.native, token: session.token, kId: session.kId }
 }
 
@@ -426,7 +484,7 @@ export async function pushInSession(session: SyncSession, deps: PushDeps): Promi
     const untrusted = new Set<string>()
     for (;;) {
         try {
-            const build = await buildLocal(run, table, untrusted)
+            const build = await buildLocal(run, table, untrusted, heldInput(record, view))
             const common: PushCommon = { session, deps, view, record, base, build }
             if (base !== null && pending === null && build.state === base.state) {
                 return { kind: 'unchanged', ...common }
@@ -438,7 +496,7 @@ export async function pushInSession(session: SyncSession, deps: PushDeps): Promi
             if (restoreSignal({ table: base === null ? null : table, eligible: build.eligible, hits: build.hits })) {
                 return stopped('needs-choice', 'restore')
             }
-            return await publishBuild(run, common, verifyFailed)
+            return await publishBuild(run, common, verifyFailed, { kind: 'plain' })
         } catch (error) {
             if (!(error instanceof RebuildSignal)) {
                 throw error
@@ -485,6 +543,7 @@ export async function plainOf(run: Pick<Run, 'deps' | 'kId'>, held: HeldObject):
             return built.status === 'ok' ? built.body : null
         }
         case 'inlay': return await readInlayPlain(run, source.id)
+        case 'held': return await source.load()
         case 'asset': return null
     }
 }
@@ -544,8 +603,11 @@ export async function localOidOf(run: LocalRun, ref: LocalRef): Promise<LocalOid
     return (await hashLiteral(run, [{ key: ref.key, size: ref.size }]))[0]
 }
 
-/** The build of this PC's state: the portable tree, the assets, inlays and sides at the oids this PC gives them now. */
-export async function buildLocal(run: LocalRun, table: SyncTable | null, untrusted: ReadonlySet<string>): Promise<PushBuild> {
+/**
+ * The build of this PC's state: the portable tree, the assets, inlays and sides at the oids this PC gives them now. A held
+ * store that is not whole enters at the whole copy it stands for, so its half value is neither counted nor published.
+ */
+export async function buildLocal(run: LocalRun, table: SyncTable | null, untrusted: ReadonlySet<string>, heldStores: HeldInput): Promise<PushBuild> {
     const { deps, kId } = run
     const portable = await buildPortable({ backend: deps.backend, kId, table: trimmed(table, untrusted) })
     const omitted: OmittedItem[] = portable.omitted.map(item => ({ kind: 'unit', ref: item.ref, reason: item.reason }))
@@ -605,13 +667,26 @@ export async function buildLocal(run: LocalRun, table: SyncTable | null, untrust
 
     // Sides.
     const sides: BuiltSide[] = []
+    const heldBytes = heldStores.bytes ?? new Map<string, Uint8Array>()
     for (const id of SYNCED_SIDE_IDS) {
         const built = await buildSide(kId, id, deps.sideBackends ?? defaultSideBackends)
-        if (built.status === 'ok') {
-            sides.push({ id, oid: built.oid, len: built.body.length, unreadable: false })
+        const real = built.status === 'ok' ? text(built.oid) : 'unreadable'
+        const entry = heldStores.entries[id]
+        const isHeld = entry !== undefined
+        if (entry !== undefined && heldStateOf(entry, real) !== 'whole') {
+            const oid = id32FromText(entry.target)
+            const copy = oid === null ? null : await findHeldCopy(run, { ...heldStores, bytes: heldBytes }, entry.target)
+            if (oid !== null && copy !== null) {
+                sides.push({ id, oid, len: copy.len, unreadable: false, real, held: isHeld })
+                refs.push({ oid, kind: KIND_SIDE, len: copy.len, source: { kind: 'held', id, load: () => copy.load() } })
+            } else {
+                sides.push({ id, oid: unreadableSideOid(), len: 0, unreadable: true, real, held: isHeld })
+            }
+        } else if (built.status === 'ok') {
+            sides.push({ id, oid: built.oid, len: built.body.length, unreadable: false, real, held: isHeld })
             refs.push({ oid: built.oid, kind: KIND_SIDE, len: built.body.length, source: { kind: 'side', id } })
         } else {
-            sides.push({ id, oid: built.oid, len: 0, unreadable: true })
+            sides.push({ id, oid: built.oid, len: 0, unreadable: true, real, held: isHeld })
         }
     }
 
@@ -621,7 +696,7 @@ export async function buildLocal(run: LocalRun, table: SyncTable | null, untrust
         inlays: inlays.map(({ key, oid, size }) => ({ key, oid, size })),
         sides: new Map(sides.map(side => [side.id, side.oid])),
     })
-    return { portable, assets, inlays, sides, omitted, held, refs, state, eligible: portable.eligible, hits: portable.hits }
+    return { portable, assets, inlays, sides, omitted, held, refs, state, eligible: portable.eligible, hits: portable.hits, heldBytes }
 }
 
 // ---------------------------------------------------------------- dedupe and sealing
@@ -668,7 +743,8 @@ function refOf(item: HeldObject): string {
     switch (source.kind) {
         case 'asset': return assetRef(source.key)
         case 'inlay': return inlayRef(source.id)
-        case 'side': return sideRef(source.id)
+        case 'side':
+        case 'held': return sideRef(source.id)
         case 'leaf':
         case 'frame': return `oid\0${text(item.oid)}`
     }
@@ -1046,7 +1122,56 @@ function unique(entries: readonly HeldObject[]): HeldObject[] {
     return [...new Map(entries.map(entry => [text(entry.oid), entry])).values()]
 }
 
-async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly string[]): Promise<PushResult> {
+/**
+ * What a publish puts into the folder and the record. `plain` is an ordinary push; without a `mark` none is recorded or
+ * compared. `choice` is a publish that was answered: `over` is the pending the first begin replaces, `held` the half-written
+ * stores it records, `parent` the root it descends from and `supersedes` the ids its losers leave.
+ */
+export type PublishPlan =
+    | { readonly kind: 'plain', readonly mark?: string }
+    | {
+        readonly kind: 'choice'
+        readonly choice: SyncChoice
+        readonly mark: string
+        readonly over?: PushOver
+        readonly held?: HeldSides
+        readonly parent: string | null
+        readonly supersedes: readonly string[]
+    }
+
+/**
+ * Publishes this PC's state by `plan`, from the build of `common` and, after a leaf that did not seal, from a rebuild. A plan
+ * with a `mark` stops `moved` before a begin when the store was replaced since that mark. It never answers `unchanged`.
+ */
+export async function publishAs(run: Run, common: PushCommon, plan: PublishPlan, table: SyncTable | null): Promise<PushResult> {
+    const untrusted = new Set<string>()
+    let build = common.build
+    let attempt = plan
+    for (;;) {
+        try {
+            return await publishBuild(run, { ...common, build }, common.record?.verifyFailed ?? [], attempt)
+        } catch (error) {
+            if (!(error instanceof RebuildSignal)) {
+                throw error
+            }
+            if (untrusted.size > 0) {
+                return stopped('unstable')
+            }
+            untrusted.add(error.tail)
+            // The begin of the failed attempt consumed `over` and recorded `held`, and the next one replaces that push itself,
+            // under a new snap id.
+            if (attempt.kind === 'choice') {
+                attempt = { ...attempt, choice: { ...attempt.choice, snapId: null }, over: undefined, held: undefined }
+            }
+            build = await buildLocal(run, table, untrusted, {
+                ...heldInput(common.record, common.view, plan.kind === 'choice' ? plan.held : undefined),
+                stage: null, bytes: common.build.heldBytes,
+            })
+        }
+    }
+}
+
+async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly string[], plan: PublishPlan): Promise<PushResult> {
     const { deps, native, token, kId } = run
     const { build, view, base, session } = common
     const startedAt = deps.now()
@@ -1065,9 +1190,27 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
         }
     }
 
-    // D4.7 pending, then the packs in class order.
-    const snapId = deps.newSnapId()
-    await native.pushBegin(token, snapId)
+    // The data built may be published only while the store is still the one the question or the row was judged on.
+    if (plan.mark !== undefined && (await storeMarkOf(deps.backend)).mark !== plan.mark) {
+        return stopped('moved')
+    }
+
+    // A held body is read before the begin, which may delete the stage that holds it.
+    for (const object of firstPhase) {
+        if (object.source.kind === 'held' && needed.has(text(object.oid))) {
+            await object.source.load()
+        }
+    }
+
+    // D4.7 pending, then the packs in class order. A choice that already names its new root keeps that id.
+    const snapId = plan.kind === 'choice' && plan.choice.snapId !== null ? plan.choice.snapId : deps.newSnapId()
+    if (plan.kind === 'choice') {
+        await native.pushBegin(token, snapId, { ...plan.choice, snapId }, plan.over, plan.held, plan.mark)
+    } else if (plan.mark !== undefined) {
+        await native.pushBegin(token, snapId, undefined, undefined, undefined, plan.mark)
+    } else {
+        await native.pushBegin(token, snapId)
+    }
     const sealer = new Sealer(run)
     const todo = (kind: number): HeldObject[] => firstPhase.filter(object => object.kind === kind && needed.has(text(object.oid)))
     await sealer.memory(todo(KIND_LEAF))
@@ -1208,7 +1351,9 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
     const baseState = baseStateOf(kId, carried, permanentOmissions)
     const rootState = localState(kId, carried)
 
-    const supersedes = [...new Set([...verifyFailed, ...(parentRoot?.supersedes ?? [])])].slice(0, SUPERSEDES_CAP)
+    const supersedes = plan.kind === 'choice'
+        ? rootSupersedes(verifyFailed, plan.supersedes, parentRoot?.supersedes ?? base?.supersedes ?? [])
+        : [...new Set([...verifyFailed, ...(parentRoot?.supersedes ?? [])])].slice(0, SUPERSEDES_CAP)
     const lineage = base === null ? [] : [base.snapId, ...base.lineage].slice(0, LINEAGE_CAP)
     const closure: Uint8Array[] = []
     const seen = new Set<string>()
@@ -1246,7 +1391,7 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
         rts: 1,
         snapId,
         folderId: session.folderId,
-        parent: base?.snapId ?? null,
+        parent: plan.kind === 'choice' ? plan.parent : base?.snapId ?? null,
         lineage,
         supersedes,
         device: deps.device,

@@ -28,12 +28,13 @@ import { buildOmitted, encodeRoot, type OmittedItem, type RootBody } from '../sn
 import type { Kdf } from '../../rtb/sealed/kdf'
 import { clearLandedPageForTests, pageHoldsLandedPull } from '../pullCommit'
 import { buildLocal } from '../syncPush'
+import { NO_HELD } from '../heldSides'
 import { pageLegacyInlayIds, pullPrepareRun, pullRun, targetRootOf, type PullDeps, type PullPrepareDeps, type PullPrepared, type PullResult, type PullStop, type PullStore } from '../syncPull'
 import { encodeSyncTable } from '../syncTable'
 import { readView } from '../syncView'
 import {
     addInlay, bytesOfText, hashName, LITERAL_BYTES, LITERAL_KEY, NAMED_BYTES, NAMED_KEY, plainWorld, profileWith, PUSH_PASSWORD,
-    publishedOf, pushWorld, rootOf, snapIdOf, CrashError, peerCommit, pullWorld, PULL_INLAY_ID,
+    publishedOf, pushWorld, rootOf, snapIdOf, CrashError, peerCommit, resave, pullWorld, PULL_INLAY_ID,
     type FakeRecord, type FakeSyncNative, type PullWorld, type PushWorld,
 } from './syncNativeFake'
 
@@ -255,13 +256,16 @@ interface Before {
 
 const beforeOf = (world: World): Before => ({ assets: assetsOf(world), record: structuredClone(world.native.record) })
 
-/** What a stop of step 1 leaves: no write, no stage, no pending pull, the record as it was, and the close the table names. */
-function expectNothingWritten(world: World, before: Before, close: 'discard' | 'ordinary'): void {
+/** The record a read that found damage leaves on a PC that had none: an empty one, which a plain close writes. */
+const EMPTY_RECORD = { base: null, pending: null, verifyFailed: [] }
+
+/** What a stop of step 1 leaves: no write, no stage, no pending pull, the record as `record` says (by default as it was), and the close the table names. */
+function expectNothingWritten(world: World, before: Before, close: 'discard' | 'ordinary', record: unknown = before.record): void {
     expect(world.native.log).not.toContain('pullBegin')
     expect(world.native.log).not.toContain('stageObjects')
     expect(world.ops.filter(op => /^store:(write|open|finish)/.test(op))).toEqual([])
     expect(assetsOf(world)).toEqual(before.assets)
-    expect(world.native.record).toEqual(before.record)
+    expect(world.native.record).toEqual(record)
     expect(world.native.stageDirs.size).toBe(0)
     expect(world.native.closes.at(-1)).toEqual({ discard: close === 'discard' })
 }
@@ -564,29 +568,29 @@ async function bucketItems(world: World, key: string): Promise<BucketItem> {
 }
 
 describe('S4-DAMAGED: an object no location opens stops the pull as damaged/unreadable naming the device (T3, T6, T7, T8; guard; mutants MA93, MA99b)', () => {
-    async function expectDamaged(world: World): Promise<PullStop> {
+    async function expectDamaged(world: World, record?: unknown): Promise<PullStop> {
         const before = beforeOf(world)
         const stop = stopOf(await world.pull())
         expect(stop).toMatchObject({ code: 'damaged', detail: 'unreadable', device: world.root.device.label, createdAt: world.root.createdAt })
-        expectNothingWritten(world, before, 'ordinary')
+        expectNothingWritten(world, before, 'ordinary', record ?? before.record)
         return stop
     }
 
     test('a bucket and a leaf at or below the cap', async () => {
         const world = await worlds()
         world.native.damaged.add(world.root.assets[assetBucketOf(NAMED_KEY)])
-        await expectDamaged(world)
+        await expectDamaged(world, EMPTY_RECORD)
         const { leaves } = await baseline()
         const leaf = await worlds()
         leaf.native.damaged.add(leaves[0])
-        expect((await expectDamaged(leaf)).count).toBe(1)
+        expect((await expectDamaged(leaf, EMPTY_RECORD)).count).toBe(1)
     })
 
     test('a leaf above the cap that the head read cannot open', async () => {
         const { leaves } = await baseline()
         const world = await worlds()
         world.native.damaged.add(leaves[0])
-        await expectDamaged(Object.assign(world, { deps: { ...world.deps, readObjectCap: 1 } }))
+        await expectDamaged(Object.assign(world, { deps: { ...world.deps, readObjectCap: 1 } }), EMPTY_RECORD)
         expect(world.native.log).toContain('leafHead')
     })
 
@@ -1783,7 +1787,7 @@ async function localOf(world: PullWorld): Promise<{ state: string, manifest: str
     const { native } = world
     const { token } = await native.sessionOpen(world.a.kId, new Uint8Array(32), native.folderId)
     try {
-        const build = await buildLocal({ deps: world.a.deps, native, token, kId: world.a.kId }, null, new Set())
+        const build = await buildLocal({ deps: world.a.deps, native, token, kId: world.a.kId }, null, new Set(), NO_HELD)
         return { state: build.state, manifest: id32ToText(build.portable.manifestOid) }
     } finally {
         await native.sessionClose(token)
@@ -1834,7 +1838,7 @@ describe('S4b-E2E: a whole pull from the prepare to the base advance, then a pus
 
     test('a save between the decision and the hold stops `saved`, replaces nothing, and the recovery of the pending pull completes it (AS2)', async () => {
         const world = await pullWorld({ local: [[LITERAL_KEY, Uint8Array.from(LITERAL_BYTES, byte => byte ^ 1)]], targetInlay: null })
-        world.platform.beforeHold = async () => { await peerCommit(world) }
+        world.platform.beforeHold = async () => { await resave(world) }
         const stopped = await world.pull()
         expect(stopped.kind === 'stopped' && stopped.stop.code).toBe('saved')
         expect(world.native.assets.get(LITERAL_KEY)).not.toEqual(LITERAL_BYTES)

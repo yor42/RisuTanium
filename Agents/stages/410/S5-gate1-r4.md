@@ -166,4 +166,4 @@ None found beyond what r4 takes. `finish` now removes a rule, and one pure funct
 
 ## Artifacts
 
-In `C:\Users\yoonc\AppData\Local\Temp\risu-b715\sync5\probe-g1r4\`: `own-sweep.md`, `e5.probe.mjs`, `shown.mutants.mjs`, `rerun-*.txt`, `m-*.txt`, `r3r4.diff`, `word.diff`. Nothing in the repository was changed.
+In `%TEMP%\risu-b715\sync5\probe-g1r4\`: `own-sweep.md`, `e5.probe.mjs`, `shown.mutants.mjs`, `rerun-*.txt`, `m-*.txt`, `r3r4.diff`, `word.diff`. Nothing in the repository was changed.
