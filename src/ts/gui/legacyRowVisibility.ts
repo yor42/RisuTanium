@@ -67,6 +67,32 @@ export function releaseRowHoldAfterFrames(release: () => void, frames = 2): () =
 }
 
 /**
+ * Keeps `row` at least `height` px tall until its body has put its first rendered markup into the document, or the row
+ * is forgotten. A row that replaces another one starts almost empty; without this the list is short until the parse
+ * ends, and the browser cuts the reader's scroll position. There is no time limit, because a translation can take long.
+ * Only for rows that render a ChatBody: a row without one never reports. `cancel` ends it at once. `onEnd` runs once.
+ */
+export function keepRowHeight(row: HTMLElement, height: number, onEnd?: () => void): { cancel(): void } {
+    let ended = false
+    const end = (): void => {
+        if (ended) {
+            return
+        }
+        ended = true
+        row.style.minHeight = ''
+        onEnd?.()
+    }
+    row.style.minHeight = `${height}px`
+    const wait = waitForRows([row], end)
+    return {
+        cancel() {
+            wait.cancel()
+            end()
+        },
+    }
+}
+
+/**
  * Holds `list` from now until every row in `bodyRows` has put its first rendered markup into the document, then 2
  * more frames, or until ROW_SETTLE_CAP_MS has passed. `bodyRows` lists only rows that render a ChatBody: a row
  * without one never reports, so counting it would always run to the cap. An empty list holds for the 2 frames only.

@@ -6542,6 +6542,7 @@ export const languageChinese = {
         "sideChatGeneralTitle": "通用侧边聊天",
         "sideChatRemovedCharacter": "已删除的角色",
         "irisHistoryTitle": "Iris 历史记录",
+        "irisHistoryNamed": (name: string) => `Iris 历史记录：${name}`,
         "irisHistoryRemovedCharacter": "已删除角色的 Iris 历史记录",
         "irisHistoryWaiting": (count: number) => count === 1
             ? "有 1 个 Iris 对话超出历史记录上限，未添加到历史记录。提高上限或删除已保存的对话后，下次启动时即可添加。"
@@ -8416,6 +8417,7 @@ export const languageChinese = {
         "peerSameForAll": "全部使用相同选择",
         "peerKeepBothCopy": "另一个标签页的版本保留在此处，此标签页的版本将作为聊天副本保留。",
         "peerKeepBothRestorePoint": "此标签页的版本保留，另一个标签页的版本将作为还原点保留。还原到该还原点会撤销其后保存的所有内容。",
+        "peerKeepBothConversation": "另一个标签页的版本保留在此处，此标签页的版本将作为对话副本保留。",
         "peerRecordSetting": "设置：{name}",
         "peerRecordPresets": "预设",
         "peerRecordPersonas": "人设",
@@ -8430,6 +8432,8 @@ export const languageChinese = {
         "peerRecordDeletedHere": "{character} 已在此标签页中被删除，但另一个标签页更改过它。选择“保留对方的”会将其恢复。",
         "peerRecordChatDeletedThere": "{character}：聊天 {chat} 已在另一个标签页中被删除，但您在此处更改过它。选择“保留我的”会将其恢复。",
         "peerRecordChatDeletedHere": "{character}：聊天 {chat} 已在此标签页中被删除，但另一个标签页更改过它。选择“保留对方的”会将其恢复。",
+        "peerRecordConversation": "对话：{title}",
+        "peerRecordSideChat": "与{character}的侧边聊天：{title}",
         "moduleEditedTitle": "模块“{name}”在此标签页中被更改，且无法保存。角色和聊天仍会继续保存，但在重新加载之前，对模块的更改不会被保存，并且如果关闭应用，这些更改将丢失。重新加载将丢弃这些更改以及此标签页中其他尚未保存的内容；也可以继续工作。",
         "moduleEditedKeep": "继续工作（重新加载之前不会保存模块更改）",
         "moduleNotSaved": "无法保存模块“{name}”。角色和聊天仍会继续保存，但在删除或替换“{name}”之前，对模块的更改不会被保存，并且如果关闭或重新加载应用，这些更改将丢失。"

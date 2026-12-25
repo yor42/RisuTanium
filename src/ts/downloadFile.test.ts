@@ -186,6 +186,40 @@ describe('downloadFile with aroundPicker', () => {
 })
 
 describe('downloadFile off Android', () => {
+    // Every character a file name cannot hold, with a tab standing for the middle of the control range.
+    const EVERY_FORBIDDEN = 'a\\b/c:d*e?f"g<h>i|j\u0000k\tl\u001fm_preset.risup'
+    const EXPORT_NAMES = [
+        { given: 'GPT:creative' + '_preset.risup', saved: 'GPT_creative_preset.risup' },
+        { given: 'My preset: x' + '_preset.risup', saved: 'My preset_ x_preset.risup' },
+        { given: EVERY_FORBIDDEN, saved: 'a_b_c_d_e_f_g_h_i_j_k_l_m_preset.risup' },
+    ]
+
+    for (const os of ['windows', 'macos', 'linux']) {
+        test.each(EXPORT_NAMES)(`(R) T17: on ${os} the name handed to the Download folder has _ for each forbidden character: $saved`, async ({ given, saved }) => {
+            box.os = os
+            expect(await downloadFile(given, INPUT)).toBe(true)
+            expect(box.writeFileCalls.map((call) => call.name)).toEqual([saved])
+            expect(Array.from(box.writeFileCalls[0].data)).toEqual(Array.from(INPUT))
+            expect(box.writeFileCalls[0].options).toEqual({ baseDir: BaseDirectory.Download })
+        })
+    }
+
+    test('(G) T18: the Android picker and the web anchor are suggested the name unchanged', async () => {
+        const name = 'My preset: x' + '_preset.risup'
+        await downloadFile(name, INPUT)
+        expect(box.saveCalls).toEqual([{ defaultPath: name, filters: [{ name: 'RISUP', extensions: ['risup'] }] }])
+
+        box.isTauri = false
+        Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => 'blob:synthetic') })
+        Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() })
+        const clicked: string[] = []
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+            clicked.push(this.download)
+        })
+        await downloadFile(name, INPUT)
+        expect(clicked).toEqual([name])
+    })
+
     test('(G) T4: desktop writes into the Download folder with no picker, and resolves true', async () => {
         box.os = 'windows'
         const result = await downloadFile('lorebook_export.json', INPUT)

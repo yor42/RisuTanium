@@ -199,6 +199,15 @@ function answer(value: unknown): void {
 }
 
 const remembered = (): string | null => localStorage.getItem(LAST_CHARACTER_KEY)
+
+/** The element the message list of an open chat has; without one no chat counts as opened. */
+function showMessageList(): void {
+    const list = document.createElement('div')
+    list.setAttribute('data-part', 'chat-messages')
+    document.body.appendChild(list)
+}
+
+const press = (): void => { document.dispatchEvent(new Event('pointerdown', { bubbles: true })) }
 const sites = (): string[] => pickMock.mock.calls.map((call) => call[0] as string)
 const restorePicks = (): number[] => pickMock.mock.calls.filter((call) => call[0] === 'boot.restoreLast').map((call) => call[1] as number)
 const openPicks = (): number[] => pickMock.mock.calls.filter((call) => call[0] === 'notification.openChat').map((call) => call[1] as number)
@@ -225,6 +234,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+    // Home first, so no recorder is left asking about a chat.
+    selectedCharID.set(-1)
+    document.body.replaceChildren()
     vi.useRealTimers()
     resetLaunchTargetForTests()
     localStorage.clear()
@@ -322,6 +334,10 @@ describe('a target that is refused', () => {
         expect(openPicks()).toEqual([])
         expect(restorePicks()).toEqual([0])
         expect(openChatMock).not.toHaveBeenCalled()
+        expect(remembered()).toBeNull()
+        showMessageList()
+        press()
+        expect(remembered()).toBe('{"chaId":"zero"}')
         warn.mockRestore()
     })
 
@@ -510,7 +526,8 @@ describe('the launch order', () => {
         expect(restorePicks()).toEqual([])
         expect(openPicks()).toEqual([1])
         expect(get(selectedCharID)).toBe(1)
-        expect(remembered()).toBe('{"chaId":"alpha"}')
+        showMessageList()
+        await vi.waitFor(() => expect(remembered()).toBe('{"chaId":"alpha"}'), { timeout: 3000 })
     })
 
     test('L8: a cold tap on an archived target holds the restore back, and records the target once it lands', async () => {
@@ -523,8 +540,9 @@ describe('the launch order', () => {
         expect(get(selectedCharID)).toBe(-1)
         expect(remembered()).toBe('{"chaId":"zero"}')
 
+        showMessageList()
         pending[0].land()
-        await vi.waitFor(() => expect(remembered()).toBe('{"chaId":"gamma"}'))
+        await vi.waitFor(() => expect(remembered()).toBe('{"chaId":"gamma"}'), { timeout: 3000 })
 
         expect(restorePicks()).toEqual([])
         expect(get(selectedCharID)).toBe(2)
@@ -540,6 +558,9 @@ describe('the launch order', () => {
 
         expect(restorePicks()).toEqual([1])
         expect(openPicks()).toEqual([])
+        expect(remembered()).toBeNull()
+        showMessageList()
+        press()
         expect(remembered()).toBe('{"chaId":"alpha"}')
         warn.mockRestore()
     })

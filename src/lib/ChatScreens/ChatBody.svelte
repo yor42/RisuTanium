@@ -24,7 +24,7 @@
     import { UNRESOLVED_IMAGE_SELECTOR } from "./imageRepairSelector";
     import { createDeferredImageLoader } from "./deferredAssetImages";
     import { assetNameIndexFor, resolveAssetName } from "./assetNameIndex";
-    import { noteRowBodyRendered } from "src/ts/gui/rowBodySettle";
+    import { noteRowBodyRendered, takeRunWait } from "src/ts/gui/rowBodySettle";
     import { MEASURE } from "src/ts/process/memory/measureFlag";
     import type { SanitizeSource } from "src/ts/parser/sanitizeMeasure";
     import {
@@ -520,9 +520,17 @@
         }
         const run = markParsingResult
         checkImg()
+        // Every pass takes its own wait, so a later pass for the same run still holds one after its cleanup. It is
+        // taken after `checkImg`: a throw there leaves no cleanup, so an earlier wait would never be released.
+        const release = takeRunWait()
         run.then((md) => {
             commitRun(run, md)
+            // Only a string is a rendering; any other result leaves the body still waiting.
+            if(typeof md === 'string'){
+                release()
+            }
         })
+        return release
     })
 
     // Repairs images after the DOM holds the markup: every time the html site is created or its string changes. Raw

@@ -132,9 +132,10 @@ function loadRealHost(): Promise<FastForwardHost> {
         ])
         // Loaded apart from the modules above: a failure here leaves only the conversation seam out, and a peer change to a conversation parks.
         const conversations = await conversationHostOf(async () => {
-            const [session, store] = await Promise.all([
+            const [session, store, memory] = await Promise.all([
                 import('../../../process/utility/utilityConversation.svelte'),
                 import('../../../process/utility/conversations/conversationStore'),
+                import('../../../process/utility/assistants/memoryStore'),
             ])
             return {
                 conversationBusyHere: session.conversationBusyHere,
@@ -143,10 +144,20 @@ function loadRealHost(): Promise<FastForwardHost> {
                 reloadOpenConversation: session.reloadOpenConversation,
                 isConversationTombstoned: store.isConversationTombstoned,
                 untombstoneConversation: store.untombstoneConversation,
+                copyForgetMarks: memory.copyForgetMarks,
             }
         })
+        // Loaded apart as well: a failure here leaves only the workspace seam out, and a peer change to the workspaces parks.
+        let workspaces: FastForwardHost['workspaces']
+        try {
+            const model = await import('../../../process/utility/workspace/workspaceModel.svelte')
+            workspaces = { replaced: (id, before, after) => model.workspaceReplaced(id, before, after) }
+        } catch (error) {
+            console.error(error)
+        }
         return {
             conversations,
+            workspaces,
             inUse: () => putBack.putBackKeepSet(),
             writing: chaId => origin.isWriting({ chaId }),
             writingTargets: () => origin.writingTargets(),
@@ -305,6 +316,7 @@ export function createFastForward(options: FastForwardOptions): FastForward {
                 prepared = prepareFastForward({
                     db, old, target: tree, next, host, replyOwners, env: options.env, lists: options.lists, fresh: options.freshEntry,
                     collect: frame.collect === true, answers: frame.answers,
+                    workspacesMatch: (live, against) => encoder.workspacesMatch(live, against),
                 })
             } catch (error) {
                 console.error(error)

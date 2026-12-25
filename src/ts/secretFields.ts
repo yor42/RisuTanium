@@ -9,9 +9,10 @@ import type { StoredDatabase, botPreset, character } from 'src/ts/storage/databa
  *   is the rollout stage in which that reader is migrated).
  * - `excluded`: a reference is never resolved there; `reason` says why.
  *
- * Every entry is also a credential that share exports (presets, the settings
- * bug report) blank, unless it is flagged `notCredential`: a look-alike whose
- * path merely resembles one. An unflagged new entry is stripped.
+ * Every entry is also a credential that share exports (presets) blank and the
+ * settings bug report leaves out (`settingsReport.ts`), unless it is flagged
+ * `notCredential`: a look-alike whose path merely resembles one. An unflagged
+ * new entry is stripped.
  *
  * `field` is checked against the owning type, so a renamed or removed
  * field breaks the build. `sub` is the path below it; `[]` stands for any

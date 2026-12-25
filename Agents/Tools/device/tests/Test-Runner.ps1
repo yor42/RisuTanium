@@ -5,7 +5,8 @@ param(
     [string]$RunnerDir,
     [string]$ScratchBase,
     [switch]$Fast,
-    [switch]$CheckIsolationOnly
+    [switch]$CheckIsolationOnly,
+    [string]$JdkHome
 )
 $ErrorActionPreference = 'Stop'
 if (-not $RunnerDir) { $RunnerDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
@@ -82,6 +83,9 @@ if ($CheckIsolationOnly) {
     exit 0
 }
 . (Join-Path $RunnerDir 'lib.ps1')
+# One JDK 21 lookup for the whole run; child runs that need a JDK get it through -JdkHome.
+$jdk21 = Resolve-Jdk21 -Path $JdkHome
+$jdkArgs = @(if ($jdk21.Path) { '-JdkHome', $jdk21.Path })
 
 $script:failures = 0
 $script:spawned = @()
@@ -379,10 +383,10 @@ try {
     # sign-install: the persistent test keystore is created once, reused by every later run and never deleted.
     # A small APK is cut from the built release APK (manifest and resources only) and a fake adb accepts the install.
     $siApkSource = Join-Path $PSScriptRoot '..\..\..\..\src-tauri\gen\android\app\build\outputs\apk\universal\release\app-universal-release-unsigned.apk'
-    $siJdk = 'C:\Users\yor42\.gradle\jdks\azul_systems__inc_-21-amd64-windows.2'
+    $siJdk = $jdk21.Path
     $siBuildTools = if ($env:ANDROID_HOME) { Get-ChildItem (Join-Path $env:ANDROID_HOME 'build-tools') -Directory -ErrorAction SilentlyContinue | Sort-Object { [version]($_.Name -replace '[^\d.].*$', '') } | Select-Object -Last 1 } else { $null }
-    if (-not (Test-Path -LiteralPath $siApkSource) -or -not (Test-Path -LiteralPath $siJdk) -or -not $siBuildTools) {
-        Write-Output 'SKIP sign-install keystore tests: the built release APK, the JDK or the Android build-tools are missing'
+    if (-not (Test-Path -LiteralPath $siApkSource) -or -not $siJdk -or -not $siBuildTools) {
+        Write-Output ('SKIP sign-install keystore tests: the built release APK, the JDK 21 or the Android build-tools are missing' + $(if ($jdk21.Reason) { '. ' + $jdk21.Reason }))
     } else {
         $siDir = Join-Path $work 'sign-install-key'
         New-Item -ItemType Directory -Force -Path $siDir | Out-Null
@@ -401,7 +405,7 @@ try {
         $siKeystore = Join-Path (Join-Path $siDir ('testks-' + [guid]::NewGuid().ToString('N'))) 'test-release.p12'
         function Invoke-SignInstallForKeyTest([string]$RunName, [string]$Keystore = $siKeystore) {
             $text = (& pwsh -NoProfile -File (Join-Path $RunnerDir 'sign-install.ps1') -OutDir (Join-Path $siDir $RunName) -Kind release -Apk $siSmallApk `
-                -Serial $note9Serial -TestKeystore $Keystore -MaxSeconds 240 | Out-String)
+                -Serial $note9Serial -TestKeystore $Keystore -MaxSeconds 240 @jdkArgs | Out-String)
             $digest = if ($text -match 'test-key-sha256=([0-9a-f]{64})') { $Matches[1] } else { $null }
             return [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Digest = $digest; Signed = (Join-Path (Join-Path $siDir $RunName) 'signed.apk') }
         }
@@ -452,7 +456,7 @@ try {
         Assert (-not (Test-Path -LiteralPath (Join-Path $siFakeProfile '.risu-signing'))) 'sign-install: the refused path creates nothing'
 
         # -SignOnly: signs with the test key, starts no adb and installs nothing
-        $soRunText = (& pwsh -NoProfile -File (Join-Path $RunnerDir 'sign-install.ps1') -OutDir (Join-Path $siDir 'signonly') -Kind release -SignOnly -Apk $siSmallApk -TestKeystore $siKeystore -MaxSeconds 240 | Out-String)
+        $soRunText = (& pwsh -NoProfile -File (Join-Path $RunnerDir 'sign-install.ps1') -OutDir (Join-Path $siDir 'signonly') -Kind release -SignOnly -Apk $siSmallApk -TestKeystore $siKeystore -MaxSeconds 240 @jdkArgs | Out-String)
         $soRunExit = $LASTEXITCODE
         $soRunDigest = if ($soRunText -match 'test-key-sha256=([0-9a-f]{64})') { $Matches[1] } else { $null }
         $soRunResultPath = Join-Path (Join-Path $siDir 'signonly') 'result.json'
@@ -496,6 +500,70 @@ try {
     Assert ($iso2.Exit -eq 0 -and $iso2.Text.Contains('isolation: removed PATH entry ' + $isoDirs['d1']) -and $iso2.Text.Contains('isolation: removed PATH entry ' + $isoDirs['d2']) -and $iso2.Text.Contains('isolation: removed PATH entry ' + $isoDirs['d3']) -and -not $iso2.Text.Contains('removed PATH entry ' + $isoDirs['d4'])) 'isolation: PATH entries that hold an adb.exe, adb.com or adb.cmd are removed and the others are kept'
     Assert ($iso2.Text -match '(?m)^isolation: adb=.*\\iso2-scratch\\[0-9a-f]+\\no-adb\\adb\.cmd\s*$') 'isolation: a bare adb resolves only to the Test-Runner sentinel'
 
+    # Resolve-Jdk21 against fake JDK folders (text files stand in for the binaries; nothing is started). -JavaHome and
+    # -SearchRoots are always passed, so the JDKs installed on this machine play no part.
+    $rjDir = Join-Path $work 'resolve jdk'
+    function New-FakeJdk([string]$Rel, [string]$Version, [switch]$NoJavac) {
+        $home2 = Join-Path $rjDir $Rel
+        New-Item -ItemType Directory -Force -Path (Join-Path $home2 'bin') | Out-Null
+        [IO.File]::WriteAllText((Join-Path $home2 'bin\java.exe'), 'fake')
+        if (-not $NoJavac) { [IO.File]::WriteAllText((Join-Path $home2 'bin\javac.exe'), 'fake') }
+        [IO.File]::WriteAllText((Join-Path $home2 'release'), "IMPLEMENTOR=`"Fake`"`nJAVA_RUNTIME_VERSION=`"$Version+1`"`nJAVA_VERSION=`"$Version`"`n")
+        return $home2
+    }
+    $rjParam = New-FakeJdk 'param' '21.0.1'
+    $rjHome = New-FakeJdk 'home' '21.0.2'
+    $rj17 = New-FakeJdk 'old' '17.0.9'
+    $rjJre = New-FakeJdk 'jre only' '21.0.9' -NoJavac
+    $rjLow = New-FakeJdk 'roots\a\jdk-21.0.3' '21.0.3'
+    $rjHigh = New-FakeJdk 'roots\a\jdk-21.0.10' '21.0.10'
+    $null = New-FakeJdk 'roots\a\jdk-25' '25'
+    $null = New-FakeJdk 'roots\b\jdk-21.0.20' '21.0.20'
+    $rjNested = New-FakeJdk 'nested\vendor-21\jdk-21.0.4' '21.0.4'
+    $rjRoots = @((Join-Path $rjDir 'roots\missing'), (Join-Path $rjDir 'roots\a'), (Join-Path $rjDir 'roots\b'))
+    $rj = Resolve-Jdk21 -Path $rjParam -JavaHome $rjHome -SearchRoots $rjRoots
+    Assert ($rj.Path -eq $rjParam -and $rj.Source -eq 'parameter' -and $null -eq $rj.Reason) 'jdk: -Path wins over a JDK 21 in JAVA_HOME and in the search roots'
+    $rj = Resolve-Jdk21 -Path $rj17 -JavaHome $rjHome -SearchRoots $rjRoots
+    Assert ($null -eq $rj.Path -and $rj.Reason.Contains($rj17) -and $rj.Reason -match '17\.0\.9' -and $rj.Reason -match '-JdkHome') 'jdk: a wrong-version -Path fails, names path and version and falls back to nothing'
+    $rj = Resolve-Jdk21 -Path $rjJre -JavaHome $rjHome -SearchRoots $rjRoots
+    $rjNo = Resolve-Jdk21 -Path (Join-Path $rjDir 'nothing here') -JavaHome $rjHome -SearchRoots $rjRoots
+    Assert ($null -eq $rj.Path -and $rj.Reason -match 'javac\.exe' -and $null -eq $rjNo.Path -and $rjNo.Reason -match 'no such folder') 'jdk: a -Path without javac.exe, or one that does not exist, fails without fallback'
+    $rj = Resolve-Jdk21 -JavaHome ($rjHome + '\') -SearchRoots $rjRoots
+    Assert ($rj.Path -eq $rjHome -and $rj.Source -eq 'JAVA_HOME') 'jdk: a JDK 21 JAVA_HOME is used, without its trailing backslash'
+    $rj = Resolve-Jdk21 -JavaHome $rj17 -SearchRoots $rjRoots
+    $rjBad = Resolve-Jdk21 -JavaHome 'Q:\no\such\jdk' -SearchRoots $rjRoots
+    Assert ($rj.Path -eq $rjHigh -and $rj.Source -eq 'search' -and $rjBad.Path -eq $rjHigh -and $rjHigh -ne $rjLow) 'jdk: a wrong or broken JAVA_HOME falls through; the first root with a hit wins with its highest version'
+    $rj = Resolve-Jdk21 -JavaHome '' -SearchRoots @((Join-Path $rjDir 'nested'))
+    Assert ($rj.Path -eq $rjNested -and $rj.Source -eq 'search') 'jdk: the nested Gradle layout is found'
+    $rjEmpty = Join-Path $rjDir 'empty root'
+    New-Item -ItemType Directory -Force -Path $rjEmpty | Out-Null
+    $rj = Resolve-Jdk21 -JavaHome $rj17 -SearchRoots @($rjEmpty)
+    Assert ($null -eq $rj.Path -and $rj.Reason -match 'JDK 21 was not found' -and $rj.Reason.Contains('JAVA_HOME ' + $rj17) -and $rj.Reason -match '17\.0\.9' -and $rj.Reason.Contains($rjEmpty) -and $rj.Reason -match 'Pass -JdkHome or set JAVA_HOME') 'jdk: nothing found says what JAVA_HOME held, where was searched and what to do'
+    $rj = Resolve-Jdk21 -JavaHome '' -SearchRoots @($rjEmpty)
+    Assert ($null -eq $rj.Path -and $rj.Reason -notmatch 'JAVA_HOME \S+ was not used') 'jdk: an unset JAVA_HOME is not reported as a wrong one'
+
+    # each script hands its -JdkHome to the lookup: a wrong one stops it with that reason
+    $rjNdk = $env:NDK_HOME; $rjAndroid = $env:ANDROID_HOME
+    try {
+        $env:NDK_HOME = $work
+        $rjBaOut = Join-Path $rjDir 'ba'
+        $null = (& pwsh -NoProfile -File (Join-Path $RunnerDir 'build-apk.ps1') -OutDir $rjBaOut -RepoRoot $rjDir -ScratchRoot $rjDir -JdkHome $rj17 | Out-String)
+        $rjCode = $LASTEXITCODE
+        $rjBaRes = if (Test-Path -LiteralPath (Join-Path $rjBaOut 'result.json')) { Get-Content -LiteralPath (Join-Path $rjBaOut 'result.json') -Raw | ConvertFrom-Json -AsHashtable } else { $null }
+        Assert ($rjCode -eq 1 -and $rjBaRes -and $rjBaRes.verdict -eq 'fail' -and $rjBaRes.reason -match '^-JdkHome .*17\.0\.9') 'jdk: build-apk records a failure for a wrong -JdkHome'
+        $env:ANDROID_HOME = Join-Path $rjDir 'sdk'
+        New-Item -ItemType Directory -Force -Path (Join-Path $env:ANDROID_HOME 'build-tools\35.0.0') | Out-Null
+        $rjApk = Join-Path $rjDir 'dummy.apk'
+        [IO.File]::WriteAllText($rjApk, 'x')
+        $rjSiText = (& pwsh -NoProfile -File (Join-Path $RunnerDir 'sign-install.ps1') -OutDir (Join-Path $rjDir 'si') -Kind release -SignOnly -Apk $rjApk -TestKeystore (Join-Path $rjDir 'ks\test.p12') -JdkHome $rj17 -MaxSeconds 60 | Out-String)
+        Assert ($LASTEXITCODE -eq 1 -and $rjSiText -match 'verdict=fail reason=-JdkHome .*17\.0\.9') 'jdk: sign-install fails for a wrong -JdkHome'
+        $rjPre = & { . (Join-Path $RunnerDir 'sign-release.ps1') -JdkHome $rj17; Get-BuildPreflight $rjDir }
+        $rjPreOk = & { . (Join-Path $RunnerDir 'sign-release.ps1') -JdkHome $rjParam; Get-BuildPreflight $rjDir }
+        Assert ($rjPre -match '^-JdkHome .*17\.0\.9' -and $rjPreOk -match 'generated Android files missing') 'jdk: the sign-release preflight refuses a wrong -JdkHome and passes a JDK 21 on to the next check'
+    } finally {
+        if ($null -eq $rjNdk) { Remove-Item Env:\NDK_HOME -ErrorAction SilentlyContinue } else { $env:NDK_HOME = $rjNdk }
+        if ($null -eq $rjAndroid) { Remove-Item Env:\ANDROID_HOME -ErrorAction SilentlyContinue } else { $env:ANDROID_HOME = $rjAndroid }
+    }
     # -Fast skips the sections the stage 4 and lock tests do not depend on; it is for scratch mutant runs only.
     if (-not $Fast) {
     # quoting
@@ -762,6 +830,8 @@ try {
         Stop-ReleaseBuildLeftovers $glRepo (Join-Path $srDir 'gl-work')
         Assert ((Test-Path -LiteralPath (Join-Path $glDir 'stop-args.txt')) -and ((Get-Content -LiteralPath (Join-Path $glDir 'stop-args.txt') -Raw) -match '--stop')) 'sign-release: the leftover cleanup runs gradlew --stop from the Android project'
         $glSentinelJava = 'C:\sentinel-java-home-before'
+        $glSigningJdk = $script:SigningJdk
+        $script:SigningJdk = Join-Path $srDir 'gl-fake-jdk'
         $glSavedJava = $env:JAVA_HOME
         New-Cmd (Join-Path $glDir 'gradlew.bat') @('@echo off', 'echo %JAVA_HOME%> "%~dp0stop-java-home.txt"', 'exit /b 0')
         $env:JAVA_HOME = $glSentinelJava
@@ -770,6 +840,7 @@ try {
         if ($null -ne $glSavedJava) { $env:JAVA_HOME = $glSavedJava } else { Remove-Item Env:\JAVA_HOME -ErrorAction SilentlyContinue }
         $glSeenJava = (Get-Content -LiteralPath (Join-Path $glDir 'stop-java-home.txt') -Raw).Trim()
         Assert ($glSeenJava -eq $script:SigningJdk -and $glAfterJava -eq $glSentinelJava) 'sign-release: the leftover cleanup stops Gradle with the JDK 21 and restores the caller JAVA_HOME afterwards'
+        $script:SigningJdk = $glSigningJdk
         Assert ($rc.GradleOpts -match '-Dkotlin\.compiler\.execution\.strategy=in-process') 'sign-release: the build runs the Kotlin compiler in-process so no Kotlin daemon keeps the signing values'
 
         # cleanup ordering, failure and lock refusal
@@ -914,7 +985,7 @@ try {
                 (Get-Item -LiteralPath $mbOldFile).LastWriteTime = (Get-Date).AddHours(-3)
             }
             $mbOut = Join-Path $srDir ('mb-out-' + $Name)
-            $mbCmd = '& ''' + $baScript + ''' -OutDir ''' + $mbOut + ''' -Kind release -RepoRoot ''' + $mbRepo + ''' -ScratchRoot ''' + (Join-Path $srDir 'mb-scr') + ''' -MaxSeconds 120 ' + $Extra
+            $mbCmd = '& ''' + $baScript + ''' -OutDir ''' + $mbOut + ''' -Kind release -RepoRoot ''' + $mbRepo + ''' -ScratchRoot ''' + (Join-Path $srDir 'mb-scr') + ''' -MaxSeconds 120 ' + $(if ($jdk21.Path) { '-JdkHome ''' + $jdk21.Path + ''' ' }) + $Extra
             $mbText = (& pwsh -NoProfile -Command $mbCmd 2>&1 | Out-String)
             $mbCode = $LASTEXITCODE
             $mbRes = $null
@@ -1070,22 +1141,21 @@ try {
     Assert ($genMiss2.Count -eq 1 -and $genMiss2[0] -match 'proguard-tauri\.pro') 'generated files: the missing proguard-tauri.pro is reported alone'
     [IO.File]::WriteAllText((Join-Path $genApp 'proguard-tauri.pro'), 'x')
     Assert (@(Get-AndroidGeneratedMissing $genRepo).Count -eq 0) 'generated files: nothing is reported when both exist'
-    # through build-apk (needs the pinned JDK, which the missing-prerequisite check looks at first)
-    $genJdk = 'C:\Users\yor42\.gradle\jdks\azul_systems__inc_-21-amd64-windows.2\bin\java.exe'
-    if (Test-Path -LiteralPath $genJdk) {
+    # through build-apk (needs a JDK 21, which the missing-prerequisite check looks at first)
+    if ($jdk21.Path) {
         $genBare = Join-Path $work 'gen-bare'
         New-Item -ItemType Directory -Force -Path $genBare | Out-Null
         $savedNdk2 = $env:NDK_HOME
         $env:NDK_HOME = $work
         $go = Join-Path $work 'build-nogen'
-        $gtext = (& pwsh -NoProfile -File (Join-Path $RunnerDir 'build-apk.ps1') -OutDir $go -RepoRoot $genBare -ScratchRoot (Join-Path $work 'gen-scratch') -MaxSeconds 20 | Out-String)
+        $gtext = (& pwsh -NoProfile -File (Join-Path $RunnerDir 'build-apk.ps1') -OutDir $go -RepoRoot $genBare -ScratchRoot (Join-Path $work 'gen-scratch') -MaxSeconds 20 @jdkArgs | Out-String)
         $gcode = $LASTEXITCODE
         if ($savedNdk2) { $env:NDK_HOME = $savedNdk2 } else { Remove-Item Env:\NDK_HOME -ErrorAction SilentlyContinue }
         $gres = $null
         if (Test-Path -LiteralPath (Join-Path $go 'result.json')) { $gres = Get-Content -LiteralPath (Join-Path $go 'result.json') -Raw | ConvertFrom-Json -AsHashtable }
         Assert ($gcode -eq 1 -and $gres -and $gres.verdict -eq 'fail' -and $gres.reason -match 'TauriActivity\.kt' -and $gres.reason -match 'proguard-tauri\.pro' -and $gres.reason -match 'copies nothing' -and -not (Test-Path -LiteralPath (Join-Path $genBare 'src-tauri'))) 'build-apk: a tree without the generated Android files fails early, names the files and how to provide them, and copies nothing'
     } else {
-        Write-Output 'SKIP build-apk generated-files preflight: the pinned JDK 21 is not installed here'
+        Write-Output ('SKIP build-apk generated-files preflight: ' + $jdk21.Reason)
     }
 
     # done, path with spaces, argument with a space
@@ -2313,9 +2383,9 @@ Write-Output ('ok=' + $ok + ' wrong=' + $wrong + ' exit=' + $v.ExitCode + ' err=
         @{ Name = 'snapshot'; Args = @('-Id', 'krsnap', '-SnapshotRoot', $sroot, '-RepoRoot', $work) },
         @{ Name = 'restore-snapshot'; Args = @('-Id', 'base1', '-SnapshotRoot', $sroot, '-RepoRoot', $work) },
         @{ Name = 'import-bin'; Args = @('-NoRestore', '-RemoteName', 'fx.bin', '-SnapshotRoot', $sroot, '-PortMin', '9770', '-PortMax', '9789', '-RepoRoot', $work) })
-    if ($env:ANDROID_HOME -and (Test-Path -LiteralPath (Join-Path $env:ANDROID_HOME 'build-tools'))) {
-        $krKit += @{ Name = 'sign-install'; Args = @('-Kind', 'debug', '-Apk', $fxFile, '-RepoRoot', $work) }
-    } else { Write-Output 'SKIP sign-install kit refusal row: the Android build-tools are missing' }
+    if ($jdk21.Path -and $env:ANDROID_HOME -and (Test-Path -LiteralPath (Join-Path $env:ANDROID_HOME 'build-tools'))) {
+        $krKit += @{ Name = 'sign-install'; Args = @('-Kind', 'debug', '-Apk', $fxFile, '-RepoRoot', $work) + $jdkArgs }
+    } else { Write-Output 'SKIP sign-install kit refusal row: the Android build-tools or a JDK 21 are missing' }
     foreach ($krSerial in @(@('emulator-5580', 97), @('R5CT1234ABC', 95))) {
         foreach ($krCase in $krKit) {
             $krOut = Join-Path $work ('kr-' + $krCase.Name + '-' + $krSerial[0])

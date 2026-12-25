@@ -1252,7 +1252,7 @@ async function requestPiece(key: string, offset: number, len: number, text = fal
             // Fork-local command (`read_range_text` in src-tauri/src/lib.rs). A frozen page still receives a
             // reply that Tauri delivers by evaluating script, which is every JSON reply that does not start
             // with `{` or `[` and every error; a Raw reply of 1 KiB or more instead goes through a fetch the
-            // frozen page never answers. The base64 string is such a reply. This holds for Tauri 2.12.1;
+            // frozen page never answers. The base64 string is such a reply. This holds for Tauri 2.13.1;
             // re-check it against the `ipc/protocol.rs` reply path and `ipc/channel.rs` thresholds whenever Tauri is updated.
             const reply = await invoke<string>(READ_RANGE_TEXT_COMMAND, { key, offset, len })
             if (typeof reply !== 'string') {

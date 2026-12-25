@@ -46,7 +46,7 @@ The Type dropdown shows the same order. So for such data, it displays the system
 | **Memory budget** | The app reserves **Chunk Size**. It is also the limit for the retrieved block. | No fixed limit. A chunk has at most min(Max Context ÷ 3, **Max SupaMemory Chunk Size**) tokens. | The same as SupaMemory | **Allocated Tokens** (at most half of it for the summaries part) | **Memory Tokens Ratio** × Max Context |
 | **Editable** | No | Text box in the character settings | Text box in the character settings (raw JSON) | Hypa V2 Modal | Hypa V3 Modal (edit, reroll, importance, tags, categories, merge) |
 
-"Cached" means that the app stores the vector in the local embedding cache of the browser (see below). If you embed the same text again with the same model, it costs nothing.
+"Cached" means that the app stores the vector in the local embedding cache of the browser (see below). While the saved vector is still in the cache, embedding the same text again with the same model costs nothing. At startup, the app removes the least recently used vectors above 512 MB, and embeds them again when needed.
 
 In this table, the app counts "prompt tokens" the same way for every system. When the app compares the prompt with Max Context, the prompt includes the reserved length of the response (**Max Response**).
 <!-- src/ts/process/index.svelte.ts:1057; src/ts/process/memory/hypav2.ts:391-393; src/ts/process/memory/hypav3.ts:196-246,978-1023 -->

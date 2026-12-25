@@ -1033,9 +1033,9 @@
                 </div>
             {/each}
 
-            <WorkspaceHooks workspaceId={selected.id} workspaceName={selected.name} />
-
+            <!-- Keyed on the id, so a different workspace never inherits an open form or the last refusal. -->
             {#key selected.id}
+                <WorkspaceHooks workspaceId={selected.id} workspaceName={selected.name} />
                 <WorkspaceScripts bind:this={scriptsSection} workspaceId={selected.id} workspaceName={selected.name} />
             {/key}
 

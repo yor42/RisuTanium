@@ -56,7 +56,7 @@ import { getStartupCleanup } from "../storage/startupCleanupState";
 import { refuseBackupLoadWhileBusy } from "./backupWorkGuard";
 import { beginRestoreRun } from "./restoreInProgress";
 import { refuseOnReadOnlyPage } from "../storage/readOnlyPage";
-import { beginBusy, withBusy, type BusyHandle } from "../process/memory/busyActions";
+import { beginBusy, playToneForPageCopy, withBusy, type BusyHandle } from "../process/memory/busyActions";
 import { inlayAttachmentLimit } from "../process/files/inlayStore";
 import { parseInlayEntryName } from "./inlayBackupCodec";
 import { ExportReadError, nodePieceOpener, openFirstPiece, writeInlaysToBackup, type PieceOpener, type ReadPiece } from "./inlayBackupExport";
@@ -3484,6 +3484,7 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 // The marker is set after every refusal above and before the first asset write, JS or native.
                 await markRestoreStarted(busy);
                 if (nativePlanned === null) {
+                    playToneForPageCopy(busy);
                     const yieldBudget = createYieldBudget({ budgetMs: RESTORE_YIELD_INTERVAL_MS, yieldFn: yieldToEventLoop });
                     let lastProgressText: string | null = null;
 

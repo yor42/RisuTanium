@@ -26,6 +26,13 @@ import { rtbWorld, type RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures
 import { dataRangeOf, inlayFixture, loggedSource, withBrokenCrc, withBrokenDeflate, writeRtbFile, type InlayFixture } from './rtb/rtbRestoreFixtures'
 import { MemoryByteStore, planOfBytes, type PlanOptions } from './rtb/rtbInstallFixtures'
 
+const tone = vi.hoisted(() => ({ hold: vi.fn(), release: vi.fn() }))
+vi.mock('src/ts/android/restoreTone', () => ({
+    holdRestoreTone: () => {
+        tone.hold()
+        return tone.release
+    },
+}))
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
 // The world fixture's Node-server helper resolves a file URL that the DOM environment's URL class refuses; this file never starts a server.
@@ -72,6 +79,8 @@ beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => { })
     resetAssetDeleteHoldForTests()
     alertStore.set({ type: 'none', msg: '' })
+    tone.hold.mockClear()
+    tone.release.mockClear()
 })
 
 afterEach(() => {
@@ -141,6 +150,65 @@ const copiedOf = (end: CopyEnd) => {
 function listingOf(sizes: Record<string, number>) {
     return { kind: 'tauri-sized' as const, items: Object.entries(sizes).map(([key, size]) => ({ key: `assets/${key}`, size })) }
 }
+
+describe('the tone of a copy inside the page', () => {
+    /** Marks each call in the store's log, so its place among the writes can be read. */
+    function toneSpy(store: MemoryByteStore) {
+        return vi.fn<RtbCopyDeps['playToneForPageCopy']>(() => { store.log.push('tone') })
+    }
+
+    test('with no native link and assets to copy it is asked once, for the run\'s own entry, before the first asset write (reproducer)', async () => {
+        const file = await fileOf({ [LITERAL]: bytesOf('literal-body'), [ABSENT]: bytesOf('fresh') })
+        const store = new MemoryByteStore()
+        const play = toneSpy(store)
+        const own: BusyHandle[] = []
+        const { end } = await run(file, { store, deps: { playToneForPageCopy: play, refuseWhileBusy: (busy) => { own.push(busy); return false } } })
+        copiedOf(end)
+        expect(play).toHaveBeenCalledTimes(1)
+        expect(play.mock.calls[0][0]).toBe(own[0])
+        const firstWrite = store.log.findIndex((entry) => entry.startsWith('write:assets/') || entry.startsWith('open:assets/'))
+        expect(firstWrite).toBeGreaterThan(store.log.indexOf('tone'))
+        expect(store.log.indexOf('tone')).toBeGreaterThanOrEqual(0)
+    })
+
+    test('the default takes the tone, which ends with the run\'s entry (guard)', async () => {
+        const file = await fileOf({ [ABSENT]: bytesOf('fresh') })
+        copiedOf((await run(file)).end)
+        expect(tone.hold).toHaveBeenCalledTimes(1)
+        expect(tone.release).toHaveBeenCalledTimes(1)
+    })
+
+    test('assets already present leave nothing to copy, so it is not asked (guard)', async () => {
+        const file = await fileOf({ [HASH]: bytesOf('hash-body') })
+        const plan = await planOfBytes(file, { listing: listingOf({ [HASH]: 9 }) })
+        expect(plan.assets.copy.length).toBe(0)
+        const store = new MemoryByteStore()
+        const play = toneSpy(store)
+        copiedOf((await run(file, { store, plan, deps: { playToneForPageCopy: play } })).end)
+        expect(play).not.toHaveBeenCalled()
+    })
+
+    test('a copy of inlays only does not ask (guard)', async () => {
+        const file = await fileOf({}, [inlayFixture(INLAY_A, 'x'.repeat(41))])
+        const store = new MemoryByteStore()
+        const play = toneSpy(store)
+        const { end } = await run(file, { store, deps: { playToneForPageCopy: play } })
+        expect(copiedOf(end).facts.inlays.written).toBe(1)
+        expect(play).not.toHaveBeenCalled()
+    })
+
+    test.each<[string, Partial<RtbCopyDeps>]>([
+        ['the page is busy', { refuseWhileBusy: () => true }],
+        ['a native asset job runs', { assetJobs: async () => true }],
+    ])('a run refused because %s does not ask (guard)', async (_name, deps) => {
+        const file = await fileOf({ [LITERAL]: bytesOf('literal-body') })
+        const store = new MemoryByteStore()
+        const play = toneSpy(store)
+        const { end } = await run(file, { store, deps: { ...deps, playToneForPageCopy: play } })
+        expect(stoppedOf(end).cause).toBe('busy')
+        expect(play).not.toHaveBeenCalled()
+    })
+})
 
 describe('the CHORE-830 note (U1a)', () => {
     test('every key the copy reads, compares or writes is noted before its first store call, and stays in the page\'s written set (guard; MU2 fails it)', async () => {

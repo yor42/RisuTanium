@@ -327,7 +327,7 @@ fn avatar_preview_cancel(ticket: u64) {
 /// `read_range` with the response as one base64 string of at most `chunked_io::TEXT_RANGE_MAX_BYTES` of
 /// piece. Fork-local: the page uses it only while it is hidden on Android, because a frozen page receives
 /// a string reply (delivered by script evaluation) but not a raw reply of 1 KiB or more. That depends on
-/// Tauri's reply path (`ipc/protocol.rs`, `ipc/channel.rs`) as of Tauri 2.12.1; re-check it whenever Tauri is updated.
+/// Tauri's reply path (`ipc/protocol.rs`, `ipc/channel.rs`) as of Tauri 2.13.1; re-check it whenever Tauri is updated.
 #[tauri::command]
 async fn read_range_text(app: AppHandle, key: String, offset: u64, len: u64) -> Result<String, String> {
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
