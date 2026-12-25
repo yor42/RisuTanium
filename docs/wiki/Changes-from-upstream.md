@@ -203,7 +203,7 @@ These are descriptive measurements on specific machines. They are not a promise 
 
 ### Security
 
-- The Node server needs a password, with rules for tokens and request sizes. Desktop and Android check native network destinations and trim permissions. They ask before they start the stdio command of a module.
+- The Node server needs a password, with rules for tokens and request sizes. Plain HTTP encrypts nothing on the way, so anyone who can watch the network can read your password, chats and API keys. Use it only on a network you trust, and set the password before other devices can reach the server, because whoever opens a new server first chooses it. Desktop and Android check native network destinations and trim permissions. They ask before they start the stdio command of a module.
 - Imported presets cannot redirect stored API keys. The fork closed several unsafe HTML sinks.
 
 ### Android
