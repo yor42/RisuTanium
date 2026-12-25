@@ -1,0 +1,64 @@
+name: Docker arm64 check
+
+# Builds both published platforms without pushing, then loads and starts the arm64 server image, so the files that
+# shape the arm64 image are exercised before a release tag. It never publishes.
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'patches/**'
+      - '.github/workflows/docker-publish.yml'
+      - '.github/workflows/docker-arm64-check.yml'
+      - '.github/scripts/docker-arm64-start.sh'
+  workflow_dispatch:
+
+concurrency:
+  group: docker-arm64-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  arm64:
+    name: Build both platforms and start arm64 (no push)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # The multi-platform result stays in the builder's cache; buildx warns about that, which is intended.
+      - name: Build both platforms
+        uses: docker/build-push-action@v7
+        timeout-minutes: 15
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+
+      # A multi-platform result cannot be loaded at once; the same builder has every arm64 step cached.
+      - name: Load the arm64 image
+        uses: docker/build-push-action@v7
+        timeout-minutes: 10
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          push: false
+          tags: risutanium:arm64-check
+
+      - name: Start the arm64 server
+        timeout-minutes: 6
+        shell: bash
+        run: bash .github/scripts/docker-arm64-start.sh risutanium:arm64-check

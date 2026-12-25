@@ -10,8 +10,7 @@
  * plain object through a mocked `getDatabase`; the download, the alerts and the
  * stores are mocks.
  *
- * `reproducer:` fails on the component before the field was on its deny list.
- * `guard:` passes before and after.
+ * `reproducer:` fails on a component that copies the field into the report.
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushSync, mount, unmount } from 'svelte'
@@ -25,6 +24,7 @@ const { liveDb, downloadFileMock } = vi.hoisted(() => ({
 }))
 
 vi.mock(import('src/ts/storage/database.svelte'), () => ({
+    appVer: '0.0.0',
     getDatabase: vi.fn(() => liveDb.value),
 }) as unknown as typeof import('src/ts/storage/database.svelte'))
 
@@ -38,6 +38,10 @@ vi.mock(import('src/ts/alert'), () => ({
     alertPlain: vi.fn(),
     alertNormal: vi.fn(),
 }) as unknown as typeof import('src/ts/alert'))
+
+vi.mock(import('src/ts/model/modellist'), () => ({
+    LLMModels: [{ id: 'built-in-model' }],
+}) as unknown as typeof import('src/ts/model/modellist'))
 
 vi.mock(import('src/ts/platform'), () => ({
     isTauri: false,
@@ -102,7 +106,7 @@ describe('settings bug-report export', () => {
         expect(clipboardText).not.toContain('carried data')
     })
 
-    test('guard: ordinary settings are exported and the existing deny list still applies', async () => {
+    test('ordinary settings are exported and names, keys and characters are not', async () => {
         liveDb.value = { temperature: 0.7, username: 'someone', apikey: 'k', characters: [{ name: 'c' }] }
 
         const report = await exportedReport()
@@ -110,7 +114,8 @@ describe('settings bug-report export', () => {
         expect(report.temperature).toBe(0.7)
         expect('username' in report).toBe(false)
         expect('apikey' in report).toBe(false)
-        expect('characters' in report).toBe(false)
+        expect(report.characters).toBe('(entries: 1, left out)')
+        expect(clipboardText).not.toContain('someone')
         expect('meta' in report).toBe(true)
     })
 })

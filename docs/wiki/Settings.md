@@ -10,24 +10,28 @@ On a wide window (700px or more), the sidebar and the page content sit side by s
 The sidebar shows these entries from top to bottom. Each entry opens a child page:
 
 1. **Chat Bot**: [[Settings Chat Bot]]
-2. **Persona**: [[Settings Persona]]
-3. **Other Bots**: [[Settings Other Bots]]
-4. **Display & Audio**: [[Settings Display]]
-5. **Language**: [[Settings Language]]
-6. **Accessibility**: [[Settings Accessibility]]
-7. **Modules**: see [[Modules]]
-8. **Plugin**: [[Settings Plugins]]
-9. **Backup & Files**: [[Settings Backup and Files]]
-10. **Hotkey**: [[Settings Hotkeys]]. The content of this page renders only when the window is 768px wide or wider.
-11. **Advanced Settings**: [[Settings Advanced]]
-12. Menu entries that loaded plugins registered.
-13. **Easy Panel**: see below. The menu shows it only when **Enable Risuai Pro Tools** is on.
+2. **Connections**
+3. **Persona**: [[Settings Persona]]
+4. **Other Bots**: [[Settings Other Bots]]
+5. **Display & Audio**: [[Settings Display]]
+6. **Language**: [[Settings Language]]
+7. **Accessibility**: [[Settings Accessibility]]
+8. **Modules**: see [[Modules]]
+9. **Plugin**: [[Settings Plugins]]
+10. **Backup & Files**: [[Settings Backup and Files]]
+11. **Slash commands**
+12. **Hotkey**: [[Settings Hotkeys]]. The content of this page renders only when the window is 768px wide or wider.
+13. **Statistics**
+14. **Reminders and scheduled runs**
+15. **Advanced Settings**: [[Settings Advanced]]
+16. Menu entries that loaded plugins registered.
+17. **Easy Panel**: see below. The menu shows it only when **Enable Risuai Pro Tools** is on.
 
 <!-- src/lib/Setting/Settings.svelte:41-184 -->
 
 ### Lite mode
 
-Lite is an option that you set when you build the app (`VITE_RISU_LITE`). You cannot turn it on or off in the app. In a Lite build, the menu keeps only **Language**, **Backup & Files**, and **Hotkey**. The build hides everything else, including the entries of plugins and Easy Panel.
+Lite is an option that you set when you build the app (`VITE_RISU_LITE`). You cannot turn it on or off in the app. In a Lite build, the menu keeps only **Language**, **Backup & Files**, **Slash commands**, **Hotkey**, and **Reminders and scheduled runs**. The build hides everything else, including the entries of plugins and Easy Panel.
 <!-- src/lib/Setting/Settings.svelte:41,89,117,136,185; src/ts/lite.ts -->
 
 ### (?) help icons, the flask icon, and the warning-triangle icon

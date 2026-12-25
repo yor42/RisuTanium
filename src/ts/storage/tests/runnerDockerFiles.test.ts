@@ -21,15 +21,18 @@ const PINNED_SHA256 = '3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b152
 
 interface Stage {
     name: string
+    image: string
+    flags: string[]
     lines: string[]
 }
 
 function stages(dockerfile: string): Stage[] {
     const out: Stage[] = []
     for (const line of dockerfile.split('\n')) {
-        const from = /^FROM\s+\S+\s+AS\s+(\S+)/i.exec(line)
+        const from = /^FROM\s+((?:--\S+\s+)*)(\S+)\s+AS\s+(\S+)/i.exec(line)
         if (from) {
-            out.push({ name: from[1], lines: [] })
+            const flags = from[1].split(/\s+/).filter((flag) => flag !== '')
+            out.push({ name: from[3], image: from[2], flags, lines: [] })
         } else if (out.length > 0) {
             out[out.length - 1].lines.push(line)
         }
@@ -115,6 +118,49 @@ describe('TD-5: the Dockerfile', () => {
                 expect(text, `${name} ${pattern}`).not.toMatch(pattern)
             }
         }
+    })
+})
+
+describe('the Dockerfile builds the frontend once, on the build platform', () => {
+    const all = stages(read('Dockerfile'))
+    const stage = (name: string): Stage => {
+        const found = all.filter((candidate) => candidate.name === name)
+        expect(found, name).toHaveLength(1)
+        return found[0]
+    }
+    const code = (of: Stage) => of.lines.filter((line) => line.trim() !== '' && !line.startsWith('#'))
+
+    test('one stage runs pnpm build, on the build platform and straight from an image', () => {
+        const building = all.filter((candidate) => instructions(candidate, 'RUN').some((line) => /\bpnpm build$/.test(line)))
+        expect(building).toHaveLength(1)
+        expect(building[0].flags).toEqual(['--platform=$BUILDPLATFORM'])
+        expect(all.map((candidate) => candidate.name)).not.toContain(building[0].image)
+    })
+
+    // Compatibility guard: it holds for the image with and without a separate build platform.
+    test('only the builder is pinned to a platform, and the runtime stage takes node_modules from deps', () => {
+        for (const other of all.filter((candidate) => candidate.name !== 'builder')) {
+            expect(other.flags.filter((flag) => flag.startsWith('--platform')), other.name).toEqual([])
+        }
+        expect(instructions(stage('runtime'), 'COPY')).toEqual([
+            'COPY package.json .',
+            'COPY --from=deps /app/node_modules /app/node_modules',
+            'COPY --from=builder /app/server ./server',
+            'COPY --from=builder /app/dist ./dist',
+        ])
+    })
+
+    test('the builder repeats base, then installs, copies the sources and builds', () => {
+        const base = stage('base')
+        const builder = stage('builder')
+        expect(builder.image).toBe(base.image)
+        expect(code(builder)).toEqual([
+            ...code(base),
+            'RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile',
+            'COPY . .',
+            'ARG VITE_RISU_LEGAL_CONFIGURED=TRUE',
+            'RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm build',
+        ])
     })
 })
 

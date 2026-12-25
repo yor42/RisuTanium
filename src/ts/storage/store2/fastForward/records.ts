@@ -147,16 +147,23 @@ export function decideSwitch(base: SwitchSide, mine: SwitchSide, theirs: SwitchS
 /** What one answer chooses. `both` keeps this page's version and keeps the peer's one too (a copy of a chat, or a restore point). */
 export type ConflictChoice = 'mine' | 'theirs' | 'both'
 
+/** What a side chat or an imported Iris history is about; a null `name` means no slot holds the id. */
+export interface ConversationSubject {
+    kind: 'character' | 'group'
+    name: string | null
+}
+
 /** What a conflict row names, as data: the dialog turns it into text in the person's language. */
 export type ConflictLabel =
     | { kind: 'setting', name: string }
     | { kind: 'presets' | 'personas' | 'loadouts' }
     | { kind: 'core' | 'lore' | 'scripts' | 'whole' | 'deletedThere' | 'deletedHere', character: string }
     | { kind: 'chat' | 'chatDeletedThere' | 'chatDeletedHere', character: string, chat: string }
+    | { kind: 'conversation', title: string, subject: ConversationSubject | null }
 
 /** One record both sides changed (or one side removed and the other changed). */
 export interface ConflictRecord {
-    /** `config:<field>`, `presets`, `personas`, `loadouts`, `char:<chaId>:core|lore|scripts|whole|deletedThere|deletedHere`, `char:<chaId>:chat:<cid>[:deletedThere|:deletedHere]`. */
+    /** `config:<field>`, `presets`, `personas`, `loadouts`, `char:<chaId>:core|lore|scripts|whole|deletedThere|deletedHere`, `char:<chaId>:chat:<cid>[:deletedThere|:deletedHere]`, `conversation:<id>`. */
     id: string
     label: ConflictLabel
     /** Three choices, or two for a record one side deleted (keep the edited version, or take the deletion). */

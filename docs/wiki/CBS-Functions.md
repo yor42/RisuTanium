@@ -101,9 +101,9 @@ Parentheses `()` group sub-expressions, and the evaluator evaluates them first. 
 | Syntax | Aliases | Result |
 |---|---|---|
 | `{{time}}` | none | The current local time as `H:M:S` (not zero-padded) |
-| `{{time::format}}` / `{{time::format::unixSeconds}}` | none | Formats a custom pattern (see below). With a second argument, it formats that Unix time in **seconds** (the unit of `{{unixtime}}`) instead of the current time. `0` or text that is not a number means the current moment. |
+| `{{time::format}}` / `{{time::format::unixTime}}` | none | Formats a custom pattern (see below). With a second argument, it formats that Unix time instead of the current time. The default engine reads it in **milliseconds**, so for a value in seconds, such as `{{unixtime}}`, add `000` after it. The legacy parser (**Use legacy CBS parser**) reads seconds. `0` or text that is not a number means the current moment. |
 | `{{date}}` | none | The current local date as `YYYY-M-D` (not zero-padded) |
-| `{{date::format}}` / `{{date::format::unixSeconds}}` | `datetimeformat` | The same custom formatting as `{{time::format}}`, with the same second argument in seconds |
+| `{{date::format}}` / `{{date::format::unixTime}}` | `datetimeformat` | The same custom formatting as `{{time::format}}`, with the same second argument |
 | `{{isotime}}` | none | The current UTC time as `H:M:S` |
 | `{{isodate}}` | none | The current UTC date as `YYYY-M-D` |
 | `{{unixtime}}` | none | The current Unix time in **seconds** |
@@ -163,13 +163,13 @@ For the full explanation of chat, global, and temp variables, see the "Variables
 | `{{ruby::base::reading}}` (alias `furigana`) | `<ruby>` markup for furigana or ruby text |
 | `{{codeblock::code}}` / `{{codeblock::lang::code}}` | A `<pre><code>` block. When you give a language, a highlighted code block. |
 | `{{comment::text}}` | Shows `text` in a `.risu-comment` div **only while the app displays it**. It resolves to an empty string when the app parses the text for the model request. |
-| `{{// anything}}` | A comment. The engine removes the tag from the output, in chat and in the text sent to the model, and a lorebook key scan strips it before matching. Inside a block that keeps its text unparsed, such as `{{#escape}}`, it stays as written. Upstream RisuAI prints the tag as written, so a card that contains it shows the text there and not here. For a note that is shown in chat but not sent to the model, use `{{comment::text}}`. |
+| `{{// anything}}` | A comment. The default engine keeps the tag as written, in chat and in the text sent to the model, as upstream RisuAI does. A lorebook key scan still strips it before matching. With **Use legacy CBS parser** on, the parser removes it, except inside a block that keeps its text unparsed, such as `{{#escape}}`. For a note that is shown in chat but not sent to the model, use `{{comment::text}}`. |
 | `{{button::label::triggerId}}` | An HTML button (`risu-trigger="triggerId"`) that fires a manual trigger when you click it |
 | `{{risu}}` / `{{risu::sizePx}}` | The Risu logo image, default 45px |
 | `{{file::name::base64}}` | While the app displays the text: a `.risu-file` div that shows `name`. Otherwise: decodes `base64` as UTF-8 text. |
 | `{{bkspc}}` | Deletes back to the previous whitespace in the text that this parser run generated so far (word-level backspace) |
 | `{{erase}}` | Deletes back to the previous sentence-ending punctuation (`.`, `!`, `?`, newline) in the text that this run generated so far |
-| `{{declare::name}}` | Marks a flag for `name`. Nothing reads it back now, so it has no visible effect. |
+| `{{declare::name}}` | Does nothing. The tag stays visible in the text, with either parser. |
 
 `{{bkspc}}` and `{{erase}}` work only on text that an earlier step of the *same* CBS run produced. An example is the edit of the own message of the character during a display or output regex pass. They cannot reach outside the current parse.
 
