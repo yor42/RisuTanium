@@ -2,8 +2,9 @@
  * The `time` CBS function is registered once. The parser keeps the last registration of a name, so a second
  * registration silently replaces the first, and every documentation consumer lists the name twice. The kept
  * registration answers local h:m:s without arguments and formats with `dateTimeFormat` when given a format.
- * `date` and `time` read the second argument as unix seconds and hand `dateTimeFormat` milliseconds, with 0
- * meaning the current moment.
+ * The registered callbacks of `date` and `time`, which the legacy parser runs, read the second argument as unix
+ * seconds and hand `dateTimeFormat` milliseconds, with 0 meaning the current moment. The descriptions are what
+ * authors read, so their usage examples follow the default engine, which takes milliseconds.
  *
  * Labels: R = regression reproducer (the base registers `time` twice), G = guard (passes before and after).
  */
@@ -88,12 +89,12 @@ describe('the time CBS function', () => {
         expect(make()('', matcher, ['x', '946728000'], null)).toBe('2000-01-01T12:00:00.000Z')
     })
 
-    test.each([['date'], ['time']])('R C4 the usage example of %s passes a timestamp in seconds', (name) => {
+    test.each([['date'], ['time']])('R C4 the usage example of %s passes a timestamp in milliseconds', (name) => {
         const entry = registrations().filter((candidate) => candidate.name === name).at(-1)
         const stamps = [...(entry?.description ?? '').matchAll(/::(\d+)\}\}/g)].map((match) => Number(match[1]))
         expect(stamps.length).toBeGreaterThan(0)
         for (const stamp of stamps) {
-            expect(stamp).toBeLessThan(1e11)
+            expect(stamp).toBeGreaterThan(1e11)
         }
     })
 

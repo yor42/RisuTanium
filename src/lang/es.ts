@@ -949,7 +949,7 @@ export const languageSpanish = {
             `No se pudieron restaurar los datos del almacenamiento frío de ${characterNames || "personajes desconocidos"}.${unresolvedCount > 0 ? ` ${unresolvedCount === 1 ? "No se pudo asociar" : "No se pudieron asociar"} ${unresolvedCount} ${unresolvedCount === 1 ? "elemento" : "elementos"} con un personaje.` : ""}\n\nSi continúas, ${unavailableCount} ${unavailableCount === 1 ? "elemento del almacenamiento frío seguirá sin estar disponible" : "elementos del almacenamiento frío seguirán sin estar disponibles"} y los datos de los personajes o chats afectados podrían perderse permanentemente.\n\n¿Continuar de todos modos con la restauración incompleta?`,
         "coldStorageChatStillLoading": "Este chat aún no se ha cargado desde el almacenamiento frío (todavía está cargando, o no se pudo cargar; consulta el aviso en el chat). El envío está deshabilitado hasta que se cargue.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `Los datos guardados de este chat no se pudieron cargar (clave: ${coldDataKey}). Puede ser un problema temporal: intenta cambiar de chat o reiniciar. Si el problema persiste, es posible que los datos se hayan perdido y puedas eliminar este chat. Hasta entonces, no ejecutes "Limpiar Datos Archivados y Activos No Utilizados".`,
+            `Los datos guardados de este chat no se pudieron cargar (clave: ${coldDataKey}). Puede ser un problema temporal: intenta cambiar de chat o reiniciar. Si el problema persiste, es posible que los datos se hayan perdido y puedas eliminar este chat.`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `No se pudieron encontrar los datos guardados de este chat (clave: ${coldDataKey}). Si tienes una copia de seguridad de otro dispositivo, restáurala primero. De lo contrario, los datos se han perdido y puedes eliminar este chat.`,
         "coldStorageLegacyChatRetryNotice": "Los mensajes anteriores de este chat no se pudieron cargar antes de una actualización. Puedes intentar cargarlos de nuevo.",
@@ -1959,7 +1959,6 @@ export const languageSpanish = {
     "playground": {
         "playground": "Playground",
         "notSupported": "No compatible",
-        "embeddingSharedSettingsNote": "Los campos Clave/Contraseña y Modelo de la solicitud son tu configuración de memoria a largo plazo. Editarlos aquí también cambia la memoria del chat.",
         "inlayDeleteConfirm": "¿Eliminar \"{name}\"?",
         "inlayDeleteMultipleConfirm": "¿Eliminar los {count} recursos seleccionados?",
         "inlayDeleteSelected": "Eliminar seleccionados",
@@ -2328,6 +2327,12 @@ export const languageSpanish = {
         "starterFailed": "No se pudo descargar la plantilla inicial.",
         "slowWarning": "El plugin \"{name}\" va lento o no responde, y la app puede ir con retrasos. Puedes desactivarlo en Plugins.",
         "slowNotice": "Avisar cuando un plugin vaya lento",
+        "slowStop": "Detener en esta sesión",
+        "slowStopped": "Se detuvo \"{name}\" hasta que se reinicie la app.",
+        "slowStopFailed": "No se pudo detener el plugin.",
+        "stoppedRow": "Detenido hasta que se reinicie la app",
+        "stoppedReply": "Se detuvo el plugin que proporciona este modelo.",
+        "reloadEndedSend": "No se pudo completar el envío porque los plugins se recargaron. Inténtalo de nuevo.",
         "bootLoadAskOne": "La app se cerró mientras se cargaba el plugin \"{name}\". ¿Desactivarlo?",
         "bootLoadAskMany": "La app se cerró mientras se cargaban estos plugins: {names}. ¿Desactivarlos?",
         "bootLoadTurnOff": "Desactivar",

@@ -22,11 +22,11 @@ These controls change the persona that you selected in the list.
 |---|---|---|
 | Portrait (click to change) | empty | Opens the image picker for the icon of this persona. |
 | Name | "User" | Holds free text. Chat shows this text as your name. |
-| Note | empty | Holds free text. When **Persona Note** is on, this field appears. To turn it on, go to **Settings → Advanced Settings → Persona Note**. |
+| Note | empty | Holds free text. The field is always shown. |
 | Description | empty | Holds a free-text description of the persona. |
 | Large Portrait | off | A checkbox. When you turn it on, the app shows the portrait of this persona at a larger size wherever it shows persona portraits. |
 
-<!-- src/lib/Setting/Pages/PersonaSettings.svelte:120-158; Note gate: src/lib/Setting/Pages/PersonaSettings.svelte:136, src/ts/storage/database.svelte.ts (personaNote field) -->
+<!-- src/lib/Setting/Pages/PersonaSettings.svelte:120-158 -->
 
 ## Export, import, and remove
 

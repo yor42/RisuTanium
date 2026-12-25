@@ -5,8 +5,8 @@
  * own copy, seeded from the memory settings and never written back; a blank URL stops the run;
  * the OpenAI key field starts empty and masked (#892), a typed key applies to the run only and a
  * blank field runs with the saved key; a failing
- * embed clears the spinner and is shown as an error. The custom key and request model stay
- * bound to the memory settings.
+ * embed clears the spinner and is shown as an error. The custom key and request model are the
+ * page's own too; `PlaygroundEmbedding.request.svelte.test.ts` checks what the request carries.
  *
  * Mounts the REAL `PlaygroundEmbedding.svelte` over a real `$state` database. `HypaProcesser`
  * is a recording stub. Titles beginning "guard:" pin behaviour that must be preserved;
@@ -118,17 +118,6 @@ async function type(input: HTMLInputElement, value: string): Promise<void> {
     await settle()
 }
 
-/** The key is never in a field: open Replace key when a key is saved, type, and Save. */
-async function replaceKey(target: HTMLElement, label: string, value: string): Promise<void> {
-    const span = Array.from(target.querySelectorAll('span')).find((s) => s.textContent?.trim() === label)!
-    const box = span.nextElementSibling as HTMLElement
-    box.querySelector<HTMLButtonElement>('[data-slot-key="replace"]')?.click()
-    await settle()
-    await type(box.querySelector<HTMLInputElement>('input')!, value)
-    box.querySelector<HTMLButtonElement>('[data-slot-key="save"]')!.click()
-    await settle()
-}
-
 const runButton = (target: HTMLElement) => {
     const buttons = Array.from(target.querySelectorAll('button'))
     return buttons[buttons.length - 1] as HTMLButtonElement
@@ -228,25 +217,58 @@ describe('the embedding page: the OpenAI key and custom URL copies', () => {
     })
 })
 
-describe('the embedding page: the shared custom key and model', () => {
-    test('guard: editing the custom key and request model writes the memory settings', async () => {
+describe('the embedding page: its own custom key and request model', () => {
+    test('regression reproducer: editing them leaves the whole database unchanged', async () => {
+        const before = JSON.stringify(DBState.db)
         const target = mountPage()
         await chooseModel(target, 'custom')
-        await replaceKey(target, 'Key/Password', 'new-key')
+        await type(field(target, 'Key/Password'), 'new-key')
         await type(field(target, 'Request model'), 'new-model')
-        expect(serviceKeyForUi('hypaCustomSettings.key', DBState.db)).toBe('new-key')
-        expect(DBState.db.hypaCustomSettings.model).toBe('new-model')
+        await run(target)
+        expect(hypa.created.length).toBe(1)
+        expect(JSON.stringify(DBState.db)).toBe(before)
+    })
+
+    test('the request model starts filled in; the saved key is masked and never in the page', async () => {
+        const target = mountPage()
+        await chooseModel(target, 'custom')
+        expect(field(target, 'Request model').value).toBe('live-model')
+        expect(field(target, 'Key/Password').value).toBe('')
+        expect(field(target, 'Key/Password').type).toBe('password')
+        expect(target.innerHTML).not.toContain('live-key')
+    })
+
+    test('a page opened again starts from the memory settings, not from the last trial', async () => {
+        const first = mountPage()
+        await chooseModel(first, 'custom')
+        await type(field(first, 'Key/Password'), 'new-key')
+        await type(field(first, 'Request model'), 'new-model')
+        await unmount(mounted.pop()!.app as never)
+        first.remove()
+        const second = mountPage()
+        await chooseModel(second, 'custom')
+        expect(field(second, 'Request model').value).toBe('live-model')
+        expect(field(second, 'Key/Password').value).toBe('')
     })
 })
 
 describe('the embedding page: the connection row', () => {
-    test('E-PLAY: the custom key editor is followed by the row of its slot; a local model shows none', async () => {
+    test('E-PLAY: the custom key field is followed by the row of its slot; a local model shows none', async () => {
         const target = mountPage()
         expect(target.querySelector('[data-part="settings-service-connection"]')).toBeNull()
         await chooseModel(target, 'custom')
         const row = target.querySelector('[data-part="settings-service-connection"]')
         expect(row?.getAttribute('data-slot')).toBe('hypaCustomSettings.key')
         expect(row?.textContent).toContain(language.connectionsServiceUses.replace('{name}', 'Custom embedding'))
+    })
+
+    test('the row is hidden while a typed key replaces the saved one', async () => {
+        const target = mountPage()
+        await chooseModel(target, 'custom')
+        await type(field(target, 'Key/Password'), 'new-key')
+        expect(target.querySelector('[data-part="settings-service-connection"]')).toBeNull()
+        await type(field(target, 'Key/Password'), '  ')
+        expect(target.querySelector('[data-part="settings-service-connection"]')).not.toBeNull()
     })
 })
 

@@ -116,4 +116,4 @@ None. No `new-risk` hold.
 
 ## Artifacts
 
-All mine, under `C:\Users\yoonc\AppData\Local\Temp\risu-b715\sync5\probe-g2p1c`: `mut.config.mjs`, `run.sh`, `*.log`, `.vite-cache\`.
+All mine, under `%TEMP%\risu-b715\sync5\probe-g2p1c`: `mut.config.mjs`, `run.sh`, `*.log`, `.vite-cache\`.

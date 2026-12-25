@@ -78,7 +78,7 @@ The menu button next to the send button opens the chat menu. What it shows depen
 - **Stop TTS**: The menu shows it for Web Speech and ElevenLabs voices.
 - **Auto Mode**: In group chats.
 - **Regenerate**: Only if **Side Menu Reroll Button** is on.
-- **Easy Panel**: The menu shows it when **Enable Risuai Pro Tools** is on.
+- **Easy Panel**: The menu shows it when **Enable RisuTanium Pro Tools** is on.
 - Memory windows for HypaMemory, and items that plugins add.
 
 On the Playground character, the menu button is a **+** that adds an empty character message.
@@ -122,7 +122,7 @@ Suppose a reply, an auto mode, a command line, `/multisend`, or a Post File job 
 
 Each message has these buttons:
 
-- **Edit** and **Remove**. Long-press Remove to choose between two options: remove only that message, or remove that message and every message after it. Or turn on **Remove subsequent when message remove** in **Settings → Accessibility**.
+- **Edit** and **Remove**. Long-press Remove to choose between two options: remove only that message, or remove that message and every message after it. Or turn on **Ask whether to remove following messages when removing a message** in **Settings → Accessibility**, and the app asks that on each removal.
 - **Translate**, when a translator is set up.
 - **Copy**, if **Use Chat Message Copy** is on in **Settings → Display & Audio**.
 - **TTS**, when the character has a voice.

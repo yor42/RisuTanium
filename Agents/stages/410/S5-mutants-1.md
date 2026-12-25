@@ -22,9 +22,9 @@ STATUS: DONE: 77 mutants run; 53 killed, 21 survived, 3 equivalent, 0 not run
 
 ## Commands
 
-- Rust, in `C:/Users/yoonc/AppData/Local/Temp/risu-b715/sync5/mut1/copy/src-tauri`: `S5_MUT=<name> C:/Users/yoonc/AppData/Local/Temp/risu-b715/sync5/mut1/mutants.exe s5n_ --test-threads=2` (script `run_rust.sh`; gates in `gate_rust.mjs`).
-- TypeScript, in `C:/Users/yoonc/AppData/Local/Temp/risu-b715/sync5/mut1/copy`: `S5_MUT=<name> node node_modules/vitest/vitest.mjs run syncVectors baseRecord syncNativePull syncPushRows syncPullRows (.test.ts) --maxWorkers=2` (`run_ts.sh`; gates in `gate_ts.mjs`). Survivors also ran the other 13 files (`run_ts_rest.sh`): no further red.
-- Full logs: `C:/Users/yoonc/AppData/Local/Temp/risu-b715/sync5/mut1/logs`. "Tests red" lists for killed TypeScript mutants cover the first five files only. Rust lists cover the `s5n_` filter only.
+- Rust, in `%TEMP%/risu-b715/sync5/mut1/copy/src-tauri`: `S5_MUT=<name> %TEMP%/risu-b715/sync5/mut1/mutants.exe s5n_ --test-threads=2` (script `run_rust.sh`; gates in `gate_rust.mjs`).
+- TypeScript, in `%TEMP%/risu-b715/sync5/mut1/copy`: `S5_MUT=<name> node node_modules/vitest/vitest.mjs run syncVectors baseRecord syncNativePull syncPushRows syncPullRows (.test.ts) --maxWorkers=2` (`run_ts.sh`; gates in `gate_ts.mjs`). Survivors also ran the other 13 files (`run_ts_rest.sh`): no further red.
+- Full logs: `%TEMP%/risu-b715/sync5/mut1/logs`. "Tests red" lists for killed TypeScript mutants cover the first five files only. Rust lists cover the `s5n_` filter only.
 
 ## Rust mutants (32)
 
@@ -143,7 +143,7 @@ P2, `tests_pull.rs`, `s5n_supersedes_a_pull_stores_what_its_commit_named_and_an_
     assert!(record_json(&rig)["pending"].get("supersedes").is_none(), "none named, no member");
 ```
 
-P3 to P5, TypeScript, verified in the copy (file `C:/Users/yoonc/AppData/Local/Temp/risu-b715/sync5/mut1/proposed_tests.test.ts`):
+P3 to P5, TypeScript, verified in the copy (file `%TEMP%/risu-b715/sync5/mut1/proposed_tests.test.ts`):
 
 - P3: its first `describe` (7 rows) goes into `syncNativePull.test.ts`; it kills x_stopstale and the surviving `f_*` mutants.
 - P4: the rows "push_begin judges the body before the record..." and "a push over judges the record and the view before the root" go into the classifier `describe` of `baseRecord.test.ts`; they kill s_push_body_over, s_push_damaged_newer, s_pull_over_root.
@@ -292,7 +292,7 @@ describe('proposed: the order of the begin classifiers (guard)', () => {
 
 ## Environment
 
-- Copy: C:/Users/yoonc/AppData/Local/Temp/risu-b715/sync5/mut1/copy, git-tracked files with working-tree content, without Agents/, .claude/ and key or keystore files; node_modules was a junction, now removed (the junction itself only).
+- Copy: %TEMP%/risu-b715/sync5/mut1/copy, git-tracked files with working-tree content, without Agents/, .claude/ and key or keystore files; node_modules was a junction, now removed (the junction itself only).
 - One compile (`compile.sh`, slot claimed 01:40, released on exit, exit 0).
 - Shared cargo target hazard: with the same `CARGO_TARGET_DIR`, the compile from the copy overwrote `debug/deps/alib-16a1be278432d1bf.exe` and its fingerprint under the same hash, so a later worktree build could have taken the mutant binary as fresh. I copied the exe to `mut1/mutants.exe`, then deleted that exe, its pdb and the three `.fingerprint/risuai-*` folders. The next build in the worktree relinks the crate. Between about 01:41 and 01:51 a direct run of that exe would have used my gated binary (same behaviour with `S5_MUT` unset, vectors read from the copy).
 - The exe needs the `.exe.manifest` beside it (already present in `debug/deps`; copied as `mutants.exe.manifest`); without it it exits 0xC0000139.

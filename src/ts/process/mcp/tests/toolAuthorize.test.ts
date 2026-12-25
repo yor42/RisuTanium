@@ -82,6 +82,7 @@ vi.mock('../filesystemclient', () => ({
     },
 }))
 vi.mock('../pluginmcp', () => {
+    class CustomPluginMCPClient {}
     const client = {
         url: 'plugin:p1',
         serverInfo: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'p', version: '1' } },
@@ -90,7 +91,7 @@ vi.mock('../pluginmcp', () => {
         async callTool(name: string) { h.calls.push(`plugin:p1#${name}`); return [{ type: 'text', text: `plug-ran:${name}` }] },
         destroy() { h.destroyed.push('plugin:p1') },
     }
-    return { registeredCustomPluginMCPs: new Map([['plugin:p1', client]]) }
+    return { CustomPluginMCPClient, registeredCustomPluginMCPs: new Map([['plugin:p1', client]]) }
 })
 
 const STDIO_URL = 'stdio:{"command":"npx","args":["-y","@x/server"]}'

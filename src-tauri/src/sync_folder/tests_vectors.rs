@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Map, Value};
 
-use super::base::{decode_base, BaseState, ASSET_REF_CAP, REF_CAP};
+use super::base::{decode_base, is_token, BaseState, ASSET_REF_CAP, REF_CAP};
 use super::envelope::{Entry, IdSpec, SealSpec, Sealer, KIND_ROOT};
 use super::ids::{index_id32, oid_of, root_id32};
 use super::keys::{derive_key, KeyLabel};
@@ -548,6 +548,7 @@ use super::tests_pull::{
 };
 use super::tests_session::{folder, id, Rig};
 use super::view::{encode_locates, encode_reads, leaf_head, locate, BadSet, ViewCache, FRAME_HEADER_BYTES, MAX_REQUEST_OIDS, run_view};
+use crate::asset_batch::addressable_violation;
 use crate::durable_write::RealOps;
 
 /// A pack id stands in for each random one a push drew, in order, so the committed case does
@@ -1065,6 +1066,11 @@ fn consume_ts_s4a(ts: &Value) {
         let platforms = platforms.as_str().unwrap();
         for (letter, windows) in [('p', false), ('w', true)] {
             if platforms.contains(letter) {
+                assert!(addressable_violation(key, windows).is_none(), "the key guard admits every key rule 1 admits: {key:?}");
+                // A Windows host cannot hold a key only POSIX admits (`a:` is a drive prefix there), so it resolves no path for one.
+                if cfg!(windows) && !windows && addressable_violation(key, true).is_some() {
+                    continue;
+                }
                 let env = AssetEnv { base: scratch.path(), open: &super::push::open_asset_file, windows };
                 assert!(key.len() <= KEY_CAP && asset_path(&env, key).is_some(), "the probe's guard admits every key rule 1 admits: {key:?}");
             }
@@ -2192,7 +2198,11 @@ fn consume_ts_s5(ts: &Value) {
                     assert!(parse_pull_begin(&bytes).is_ok(), "a pull_begin body in its bounds");
                     read::<BeginBody>(&bytes)
                 }
-                "pullLanded" => read::<LandedBody>(&bytes),
+                "pullLanded" => {
+                    let body: LandedBody = serde_json::from_slice(&bytes).expect("a body Rust parses");
+                    assert!(body.mark.as_deref().map_or(true, is_token), "a pull_landed mark in its bounds");
+                    read::<LandedBody>(&bytes)
+                }
                 "heldSide" => {
                     assert!(parse_held_body(&bytes).is_ok(), "a held_side body in its bounds");
                     read::<HeldBody>(&bytes)
@@ -2261,6 +2271,12 @@ fn s5n_bodies_the_consumer_refuses_a_pull_begin_over_of_an_unknown_phase() {
 #[should_panic(expected = "a pull_committing body in its bounds")]
 fn s5n_bodies_the_consumer_refuses_a_pull_committing_id_outside_the_alphabet() {
     consume_ts_s5(&s5_documented_with("pullCommitting", |body| body["supersedes"] = json!(["x".repeat(26)])));
+}
+
+#[test]
+#[should_panic(expected = "a pull_landed mark in its bounds")]
+fn s5n_bodies_the_consumer_refuses_a_pull_landed_mark_that_is_no_token() {
+    consume_ts_s5(&s5_documented_with("pullLanded", |body| body["mark"] = json!("a b")));
 }
 
 #[test]

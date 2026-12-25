@@ -2,7 +2,7 @@ STATUS: PARTIAL
 
 ## Summary
 
-Identity: session=71be89b1-4d27-55cd-b8d8-2dda581ee364, agent=a7580545f6d88785d, role=sonnet-coder, dispatch sync5-impl1b.
+Identity: role=sonnet-coder, dispatch sync5-impl1b.
 
 The TypeScript wrappers, classifiers, record parser, fake, `ts.s5` producer and `rust.s5` consumers are written. Nothing is staged or committed.
 

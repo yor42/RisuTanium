@@ -180,4 +180,4 @@ Something else, in two parts.
 
 ## Artifacts
 
-`C:\Users\yoonc\AppData\Local\Temp\risu-b715\sync5\probe-adv1\`: `tips.probe.mjs`, `out.txt`.
+`%TEMP%\risu-b715\sync5\probe-adv1\`: `tips.probe.mjs`, `out.txt`.

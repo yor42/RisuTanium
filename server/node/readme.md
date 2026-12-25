@@ -17,6 +17,7 @@ This is the Node.js server for RisuTanium, for self-hosting purposes, who want t
 - `RISU_WORKSPACE_MAX_BYTES` and `RISU_WORKSPACE_MAX_FILES`: how many bytes (default 1 GiB) and files (default `10000`) one workspace may hold. A value that is not a positive integer is ignored.
 - `RISU_WORKSPACE_UNDO_MAX_CHANGES`, `RISU_WORKSPACE_UNDO_MAX_BYTES` and `RISU_WORKSPACE_UNDO_MAX_DAYS`: how much Undo history each assistant workspace keeps. Changes: default `50`, from 1 to 500. Bytes of Undo copies: default `52428800` (50 MiB), at least `5242880` (5 MiB), with no upper limit. Days: default `30`, from 1 to 3650. Write digits only, without a unit. Unset or blank, the default applies. Any other value also gives the default, and a log line at start names the variable. Lowering a limit removes Undo history for good: read "Undo history" below first.
 - `RISU_WORKSPACE_RATE_LIMIT_MAX`: how many workspace requests one client may send per minute. Default `6000`; it exists for tests.
+- `UV_THREADPOOL_SIZE`: how many threads Node.js uses for file work, name lookups, compression and some cryptography. The server sets `8` when the variable is not set; Node.js's own default is 4. A value you set is kept. Calls to workspace folders may hold two of these threads when a folder stops answering, for example a network share that went away.
 
 ## Assistant workspaces
 

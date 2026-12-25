@@ -128,4 +128,4 @@ This is a bounded change to 2a's text and tests, not a rewrite.
 
 ## Artifacts
 
-In `C:\Users\yoonc\AppData\Local\Temp\risu-b715\sync5\probe-g1r2\`: `broken.probe.test.ts`, `vitest.probe.config.mjs`, `out.txt`, `.vite\` (cache). Nothing in the repository was changed.
+In `%TEMP%\risu-b715\sync5\probe-g1r2\`: `broken.probe.test.ts`, `vitest.probe.config.mjs`, `out.txt`, `.vite\` (cache). Nothing in the repository was changed.

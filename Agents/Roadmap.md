@@ -1,5 +1,7 @@
 # Fix &amp; Expansion Roadmap
 
+> **Scope history only (2026-12-25).** GitHub issues on yor42/RisuTanium are the ticket authority. Do not take work from the open-tickets table. A check on 2026-12-25 covered 161 items that look open (that table and [Roadmap-parked.md](Roadmap-parked.md)): 113 are done and 10 are obsolete. It relied mostly on closed issues and commits, not on tracing every item in code. Seven items had no issue: CHORE-555 `@import` part, now #2957; CHORE-179, now #2958; S4-6, now #2959; CHORE-16 PG-4, now #2960; CHORE-602, now #2961; CHORE-12 MOD-5, now #2962; CHORE-353 stays deferred (MC-457).
+
 Derived from [`Summary.md`](Summary.md), the four round-1 reports, four round-2 deep-dive reports, and the standalone multi-instance-conflict report (05) in [`Reports/`](Reports/), each cross-validated by an independent Codex adversarial-review pass (see [`CodexReviews/`](CodexReviews/)). Each item cites its source report for full detail before implementation begins.
 
 Ordering principle: **fix data-loss and correctness first (cheap, high-trust-impact), then the shared architectural root cause (expensive, unlocks everything downstream), then platform breadth.** Android is deliberately the last phase, gated behind Phase 2.
@@ -15,6 +17,8 @@ Ideas that are **not** part of this campaign — quality-of-life features, nice-
 ---
 
 ## Now (2026-10-27)
+
+> History: the state on 2026-10-27, not current.
 
 Replaces the finished `MC-345` work order (moved to [Archive/Roadmap-closed-2026-10-24.md](Archive/Roadmap-closed-2026-10-24.md); `MC-479`). This records state and sets no priorities; [Live-State](Live-State.md) holds the dated detail.
 
@@ -78,6 +82,8 @@ Replaces the finished `MC-345` work order (moved to [Archive/Roadmap-closed-2026
 One row per open entry below, in file order. "Needs review" marks an entry whose status lines conflict or are incomplete; a bounded pass settles it later. State is the entry's latest status phrase, shortened. Grouped entries (the feature-triage tickets CHORE-320 to 329, 450 and 451, the candidates CHORE-452 to 463, the tickets CHORE-464 to 469, the batch 18 tickets CHORE-470 to 475, CHORE-394, CHORE-395 and CHORE-413 to 415, the batch 19 tickets CHORE-376, CHORE-377 and CHORE-476 to 478, and the batch 20 tickets CHORE-396 to CHORE-399 and CHORE-479 to CHORE-482) have one row per ticket.
 
 Parked tickets and sub-items (`MC-501`, `MC-504`; CHORE-353 by `MC-439`; CHORE-154, 155, 170, 177, 05 and 111 by `MC-517`) are not in this table; they are in [Roadmap-parked.md](Roadmap-parked.md), and a parked sub-item of an open ticket carries a "PARKED" status line in its entry.
+
+> **Do not take work from this table (2026-12-25).** It is scope history only; GitHub issues on yor42/RisuTanium are the ticket authority. Of 161 items that look open here and in [Roadmap-parked.md](Roadmap-parked.md), 113 are done and 10 are obsolete (checked mostly against closed issues and commits). Items that had no issue: CHORE-555 `@import` part (#2957), CHORE-179 (#2958), S4-6 (#2959), CHORE-16 PG-4 (#2960), CHORE-602 (#2961), CHORE-12 MOD-5 (#2962), CHORE-353 (stays deferred, MC-457).
 
 | ID | Title | State | Owner | Next |
 |---|---|---|---|---|
