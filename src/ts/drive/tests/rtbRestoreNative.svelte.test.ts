@@ -447,6 +447,35 @@ describe('the decision (T10)', () => {
     })
 })
 
+describe('the tone of the copy', () => {
+    const toneSpy = () => vi.fn<RtbCopyDeps['playToneForPageCopy']>(() => { events.push('tone') })
+
+    test('a native copy that ends done does not ask for the tone (guard)', async () => {
+        const a = await arrange({ 'one.png': 'aaaa' })
+        const play = toneSpy()
+        copiedOf((await run(a, { deps: { playToneForPageCopy: play } })).end)
+        expect(sent('open_uri')).toHaveLength(1)
+        expect(play).not.toHaveBeenCalled()
+    })
+
+    test('a native fallback asks once, after the native refusal and before the first asset is added (reproducer)', async () => {
+        const a = await arrange({ 'one.png': 'aaaa', 'two.png': 'bbbb' })
+        fake.ctl.fail(cmd('open_uri'), 1, 'refused-target: scratch')
+        const store = new MemoryByteStore()
+        const writesAtCall: number[] = []
+        const play = vi.fn<RtbCopyDeps['playToneForPageCopy']>(() => {
+            events.push('tone')
+            writesAtCall.push(store.log.length)
+        })
+        const r = await run(a, { store, deps: { playToneForPageCopy: play } })
+        copiedOf(r.end)
+        expect(r.adds).toHaveLength(2)
+        expect(play).toHaveBeenCalledTimes(1)
+        expect(writesAtCall).toEqual([0])
+        expect(events.indexOf('tone')).toBeGreaterThan(events.indexOf('native:open_uri'))
+    })
+})
+
 describe('refusals and the pipeline order (T11)', () => {
     test('T11 an open refused as fallback runs the in-page copy, and the pipeline is made only then', async () => {
         const a = await arrange({ 'one.png': 'aaaa', 'two.png': 'bbbb' })
