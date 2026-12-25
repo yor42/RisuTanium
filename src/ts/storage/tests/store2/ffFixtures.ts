@@ -16,6 +16,7 @@ import { advancePrevious } from 'src/ts/storage/store2/fastForward/advancePrevio
 import { applyVerified, runAfter } from 'src/ts/storage/store2/fastForward/apply'
 import { prepareFastForward, type Prepared } from 'src/ts/storage/store2/fastForward/prepare'
 import { markIdentitySeen } from 'src/ts/storage/dbChangeEffects.svelte'
+import { leavesDenyRule } from 'src/ts/process/utility/workspace/workspacePolicy'
 import { uninstallDbWriteHook, withQuietCharacterInstall } from 'src/ts/storage/dbWriteHook'
 import type { DbWriteMark } from 'src/ts/storage/characterSaveMarks'
 import { resetPageStorageModeForTests } from 'src/ts/storage/pageStorageMode'
@@ -120,6 +121,7 @@ export function testHost(state: HostState = { inUse: new Set(), writing: new Set
         get workspaces() {
             return state.noWorkspaces === true ? undefined : {
                 replaced: (id: string, before: unknown, after: unknown) => { (state.replaced ??= []).push({ id, before, after }) },
+                leavesDenyRule,
             }
         },
         // Read at each prepare, so a test may set `state.conversations` after the host was made.

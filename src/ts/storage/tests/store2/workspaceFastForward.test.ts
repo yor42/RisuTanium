@@ -219,7 +219,7 @@ describe('T7b the fast-forward over a store that holds workspaces', () => {
      * `prepareFastForward` over the booted page's acknowledged encoding and the peer tree's own previous. `mine` edits this
      * page's database after the boot; `seam: false` gives a host without the workspace seam.
      */
-    async function runAfterPeer(peer: (db: Database) => void, options: { mine?: (db: Obj) => void, seam?: boolean, old?: (old: PreviousEncoding) => void } = {}) {
+    async function runAfterPeer(peer: (db: Database) => void, options: { mine?: (db: Obj) => void, seam?: boolean, old?: (old: PreviousEncoding) => void, advance?: boolean } = {}) {
         const world = await worldWithWorkspaces()
         const key = await parsedKey(world.memory)
         const read = await readTreeBytes(world.memory, key.current?.key ?? '')
@@ -237,7 +237,7 @@ describe('T7b the fast-forward over a store that holds workspaces', () => {
         }
         const { host, state } = testHost()
         state.noWorkspaces = options.seam === false
-        const next = previousOfTree(peerRead.tree)
+        const next = options.advance === true ? advancePrevious(old, peerRead.tree) : previousOfTree(peerRead.tree)
         const prepared = prepareFastForward({
             db, old, target: peerRead.tree, next, host, replyOwners: new Set(), env: defaultKeyEnv, lists: fakeLists,
         })
@@ -292,20 +292,35 @@ describe('T7b the fast-forward over a store that holds workspaces', () => {
         ['a new workspace', (db) => { listOfDb(db).push({ id: 'w9', name: 'mine', createdAt: 9, files: [] }) }],
         ['another order', (db) => { listOfDb(db).reverse() }],
         ['another config', (db) => { listOfDb(db)[1].config = { v: 1, denyTools: ['mine'] } }],
-    ])('G: W-R4 this page holds %s: the peer\'s workspace change parks and the list is untouched', async (_name, mine) => {
-        let held = ''
-        const run = await runAfterPeer((db) => { workspaceList(db)[0].files[0].text = 'peer edit' }, {
-            mine: (db) => { mine(db); held = JSON.stringify(db.utilityWorkspaces) },
-        })
-        expect(run.prepared).toEqual({ kind: 'park', reason: 'workspaces' })
-        expect(JSON.stringify(run.db.utilityWorkspaces)).toBe(held)
+    ])('R: W-R4 this page holds %s: the peer\'s workspace change is merged with it', async (name, mine) => {
+        const run = await runAfterPeer((db) => { workspaceList(db)[0].files[0].text = 'peer edit' }, { mine })
+        if (run.prepared.kind !== 'ready') {
+            throw new Error(`The prepare came to ${run.prepared.kind}.`)
+        }
+        expect(applyVerified(run.prepared.steps).result).toBe('applied')
+        expect(run.prepared.oracle.every(check => check())).toBe(true)
+        const expected = clone({ utilityWorkspaces: workspaces() }) as unknown as Obj
+        filesAt(expected, 0)[0].text = 'peer edit'
+        // No page can reorder the list, so of a list in another order the peer's order stands.
+        if (name !== 'another order') {
+            mine(expected)
+        }
+        const textsOf = (list: unknown) => (list as Array<Obj & { files: Obj[] }>).map(workspace => ({ ...workspace, files: workspace.files.map(item => [item.path, item.text]) }))
+        expect(textsOf(run.db.utilityWorkspaces)).toEqual(textsOf(expected.utilityWorkspaces))
     })
 
-    test('G: W-R5 a base file unit without a digest and an unchanged list parks', async () => {
+    test('R: W-R5 a base file unit without a digest and an unchanged list is taken, and the file is written again by the next save', async () => {
         const run = await runAfterPeer((db) => { workspaceList(db)[0].files[0].text = 'peer edit' }, {
             old: (old) => { delete (old.units.get('wsf:w2:f3') as { digest?: string }).digest },
+            advance: true,
         })
-        expect(run.prepared).toEqual({ kind: 'park', reason: 'workspaces' })
+        if (run.prepared.kind !== 'ready') {
+            throw new Error(`The prepare came to ${run.prepared.kind}.`)
+        }
+        expect(applyVerified(run.prepared.steps).result).toBe('applied')
+        expect(run.prepared.oracle.every(check => check())).toBe(true)
+        const plan = await planScopedEncode(run.db as unknown as Database, { env: seededEnv(904), lists: fakeLists, seq: 9, createdAt: NOW, previous: run.prepared.next ?? run.next }, SCOPE)
+        expect([...plan.written.keys()]).toContain('wsf:w2:f3')
     })
 
     test('G: W-R10 a host without the workspace seam parks', async () => {

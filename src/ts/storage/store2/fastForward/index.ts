@@ -150,8 +150,11 @@ function loadRealHost(): Promise<FastForwardHost> {
         // Loaded apart as well: a failure here leaves only the workspace seam out, and a peer change to the workspaces parks.
         let workspaces: FastForwardHost['workspaces']
         try {
-            const model = await import('../../../process/utility/workspace/workspaceModel.svelte')
-            workspaces = { replaced: (id, before, after) => model.workspaceReplaced(id, before, after) }
+            const [model, policy] = await Promise.all([
+                import('../../../process/utility/workspace/workspaceModel.svelte'),
+                import('../../../process/utility/workspace/workspacePolicy'),
+            ])
+            workspaces = { replaced: (id, before, after) => model.workspaceReplaced(id, before, after), leavesDenyRule: policy.leavesDenyRule }
         } catch (error) {
             console.error(error)
         }
@@ -317,6 +320,7 @@ export function createFastForward(options: FastForwardOptions): FastForward {
                     db, old, target: tree, next, host, replyOwners, env: options.env, lists: options.lists, fresh: options.freshEntry,
                     collect: frame.collect === true, answers: frame.answers,
                     workspacesMatch: (live, against) => encoder.workspacesMatch(live, against),
+                    readWorkspaces: (live, against) => encoder.readWorkspaces(live, against),
                 })
             } catch (error) {
                 console.error(error)
@@ -431,8 +435,12 @@ export function createFastForward(options: FastForwardOptions): FastForward {
             }
         }
         // The encoder moves before any `after` hook: a hook that throws cannot leave a verified apply at the old tree.
-        encoder.fastForward(next)
+        encoder.fastForward(prepared.next ?? next)
         guard.arm(prepared.guard)
+        if (prepared.disarm !== undefined) {
+            const kept = guard.check(prepared.disarm, () => undefined)
+            guard.disarm(kept?.entries.filter(entry => entry.kind === 'unit') ?? [])
+        }
         cached = null
         forget(port)
         if (options.apply === undefined) {

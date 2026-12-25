@@ -4,7 +4,7 @@ const state = vi.hoisted(() => ({ db: {} as { utilityWorkspaces?: unknown } }))
 vi.mock('../../../../stores.svelte', () => ({ DBState: state }))
 
 import {
-    classifyConfig, denyPathMatches, filterDeniedPaths, getWorkspacePolicyView, parseDenyPath, parseDenyTool, policyViewOf, readDenyList, type WorkspacePolicyView,
+    classifyConfig, denyPathMatches, filterDeniedPaths, getWorkspacePolicyView, leavesDenyRule, parseDenyPath, parseDenyTool, policyViewOf, readDenyList, type WorkspacePolicyView,
 } from '../workspacePolicy'
 
 // T41-T44 and T48: the deny grammar, the fail-closed policy view and the path matcher (MC-7222).
@@ -487,4 +487,35 @@ describe('V3 filterDeniedPaths (NR)', () => {
 
 beforeEach(() => {
     state.db = {}
+})
+
+describe('leavesDenyRule', () => {
+    const rule = (...entries: unknown[]) => ({ v: 1, denyPaths: entries })
+
+    test('an exact path leaves its rule', () => {
+        expect(leavesDenyRule(rule('keys.txt'), 'keys.txt', 'keys (Copy).txt')).toBe(true)
+        expect(leavesDenyRule(rule('keys.txt'), 'keys.txt', 'config/keys.txt')).toBe(true)
+    })
+
+    test('a folder rule and a name pattern keep covering the new name', () => {
+        expect(leavesDenyRule(rule('secrets/**'), 'secrets/a.txt', 'secrets/a (Copy).txt')).toBe(false)
+        expect(leavesDenyRule(rule('*.txt'), 'keys.txt', 'keys (Copy).txt')).toBe(false)
+    })
+
+    test('a name that differs only in case stays covered', () => {
+        expect(leavesDenyRule(rule('keys.txt'), 'keys.txt', 'KEYS.TXT')).toBe(false)
+    })
+
+    test('a text that was not covered leaves nothing', () => {
+        expect(leavesDenyRule(rule('keys.txt'), 'other.txt', 'keys.txt')).toBe(false)
+        expect(leavesDenyRule(rule('keys.txt'), 'a.txt', 'b.txt')).toBe(false)
+        expect(leavesDenyRule(undefined, 'keys.txt', 'b.txt')).toBe(false)
+        expect(leavesDenyRule(rule(), 'keys.txt', 'b.txt')).toBe(false)
+    })
+
+    test('a config that cannot be read covers every path, so nothing leaves it', () => {
+        for (const config of ['text', { v: 2, denyPaths: ['keys.txt'] }, { v: 1, denyPaths: 'keys.txt' }, rule('keys.txt', 5)]) {
+            expect(leavesDenyRule(config, 'keys.txt', 'b.txt'), JSON.stringify(config)).toBe(false)
+        }
+    })
 })
