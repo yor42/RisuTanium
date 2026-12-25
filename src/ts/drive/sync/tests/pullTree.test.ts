@@ -39,6 +39,7 @@ async function pushed(): Promise<Pushed> {
     await addInlay(push, 'inlay-one.png', 'inlay body')
     const result = publishedOf(await push.run())
     await push.native.sessionOpen(push.kId, push.kId, push.native.folderId)
+    await push.native.view(push.native.sessionToken())
     return { push, root: rootOf(push, result.snapId), closure: result.closure.map(text), build: result.build }
 }
 

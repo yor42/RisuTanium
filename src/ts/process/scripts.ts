@@ -197,12 +197,11 @@ function assetNamesSignature(charNames: string[], moduleNames: string[]): string
 
 function generateScriptCacheKey(scripts: customscript[], data: string, mode: ScriptMode, chatID = -1, cbsConditions: CbsConditions = {}, subject?: RunSubject, promptView?: PromptView, assetSignature = '') {
     let hash = data + '|||' + mode + '|||' + assetSignature + '|||';
-    const engineGroup = mode === 'editdisplay' && promptView === undefined ? 'display' as const : undefined
     for (const script of scripts) {
         if(script.type !== mode){
             continue
         }
-        hash += `${typeof script.flag === 'string' && script.flag.includes('<cbs>') ? risuChatParser(script.in, { chatID: chatID, cbsConditions, subject, promptView, engineGroup }) : script.in}|||${script.out}${chatID}|||${script.flag ?? ''}|||${script.ableFlag ? 1 : 0}`;
+        hash += `${typeof script.flag === 'string' && script.flag.includes('<cbs>') ? risuChatParser(script.in, { chatID: chatID, cbsConditions, subject, promptView }) : script.in}|||${script.out}${chatID}|||${script.flag ?? ''}|||${script.ableFlag ? 1 : 0}`;
     }
     return hash;
 }
@@ -504,8 +503,8 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
         }
     }
 
-    // Only a display pass without a prompt view is eligible for the engine; the marker is computed once per pass.
-    const engineGroup = mode === 'editdisplay' && promptView === undefined ? 'display' as const : undefined
+    // Only an `editdisplay` call without a prompt view shows the engine's ERROR sentence; every other call keeps its text.
+    const isPlainDisplay = mode === 'editdisplay' && promptView === undefined
     // An edit hook may also return the sentence itself.
     showsEngineError ||= isCbsEngineError(data)
     // Shared by every parse site of the call, because growth compounds over the initial parse and each matching script.
@@ -520,7 +519,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
             let next: string
             try {
                 // A new object each pass: the parser counts depth on the object it is given.
-                next = risuChatParser(current, { chatID, cbsConditions, subject, promptView, engineGroup })
+                next = risuChatParser(current, { chatID, cbsConditions, subject, promptView })
             } catch (error) {
                 // An ordinary parser error on the first pass of a site is thrown on: it rejects the call at the initial
                 // parse and skips the script at a script site.
@@ -536,7 +535,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
             if(failed || growth > cbsGrowthLeft){
                 console.warn('CBS passes stopped: the text grew too large or the engine reported a limit')
                 cbsStopped = true
-                if(failed && engineGroup === 'display'){
+                if(failed && isPlainDisplay){
                     showsEngineError = true
                     return next
                 }
@@ -643,7 +642,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
 
             let input = script.in
             if(pscript.actions.includes('cbs')){
-                input = risuChatParser(input, { chatID: chatID, cbsConditions, subject, promptView, engineGroup })
+                input = risuChatParser(input, { chatID: chatID, cbsConditions, subject, promptView })
             }
 
             const reg = new RegExp(input, flag)

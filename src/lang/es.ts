@@ -1542,7 +1542,6 @@ export const languageSpanish = {
         "legacyMediaFindings": "Si está habilitado, usará el método antiguo para encontrar activos multimedia, sin usar el algoritmo de búsqueda adicional.",
         "comfyWorkflow": "Pon el flujo de trabajo API de ComfyUI. Puedes obtener tu flujo de trabajo API en ComfyUI presionando el botón 'Workflow > Export (API)'. También debes poner {{risu_prompt}} en tu texto de flujo de trabajo. El {{risu_prompt}} será reemplazado por el prompt proporcionado por Risu.",
         "automaticCachePoint": "Crea automáticamente un punto de caché después de que termina el chat, si el punto de caché no existe.",
-        "rapidCbsEngine": "Usa RapidCBS, un motor alternativo de terceros, para procesar CBS en prompts y mensajes de chat. Algunas tarjetas pueden mostrarse de forma distinta.\n\nRapidCBS está licenciado bajo GPL-3.0-or-later. Consulta los [avisos de terceros](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md).",
         "useLegacyCBS": "Procesa CBS con el analizador de JavaScript antiguo en lugar de RapidCBS, el motor predeterminado.\n\nRapidCBS está licenciado bajo GPL-3.0-or-later. Consulta los [avisos de terceros](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md).",
         "promptInfoInsideChatDesc": "Cuando está habilitado, almacena información del preset de prompt en los metadatos del chat. Los datos almacenados incluyen el nombre del preset y los interruptores activos, y el texto del prompt si también está habilitado Agregar Texto de Prompt al Chat. Esto puede aumentar ligeramente el tiempo de procesamiento y el uso de almacenamiento.",
         "autoAdjustSchema": "Este ajuste se guarda con el preset, pero no tiene efecto en esta aplicación.",
@@ -4460,7 +4459,6 @@ export const languageSpanish = {
     "showFolderNameInIcon": "Mostrar Nombre de Carpeta en Icono",
     "claudeCachingRetrival": "Recuperación de Caché de Claude",
     "automaticCachePoint": "Punto de Caché Automático",
-    "rapidCbsEngine": "Motor RapidCBS (experimental)",
     "loadingChatData": "Cargando Datos de Chat",
     "charOnboarding": "Onboarding",
     "charOnboardingEnable": "Habilitar onboarding",
@@ -6554,6 +6552,7 @@ export const languageSpanish = {
         sideChatGeneralTitle: "Chat lateral general",
         sideChatRemovedCharacter: "Personaje eliminado",
         irisHistoryTitle: "Historial de Iris",
+        irisHistoryNamed: (name: string) => `Historial de Iris: ${name}`,
         irisHistoryRemovedCharacter: "Historial de Iris de un personaje eliminado",
         irisHistoryWaiting: (count: number) => count === 1
             ? "Una conversación de Iris no cabe en tus límites del historial y no se añadió al Historial. Sube los límites o elimina conversaciones guardadas para añadirla en el próximo inicio."

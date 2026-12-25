@@ -20,8 +20,8 @@ use super::policy::{PackClass, PACK_CAP};
 use super::push::{
     encode_puts, next_phase, run_base_read, BASE_READ_DAMAGED, BASE_READ_MISSING, BASE_READ_OK, open_asset_file, parse_asset_reqs, parse_object_frames, parse_root_body, preconditions, run_advance,
     run_begin, run_flush_pack, run_hash_assets, run_obj_close, run_obj_open, run_obj_write, run_prepare, run_publish_root,
-    run_put_assets, run_put_objects, run_recover, run_repair_begin, run_repair_end, run_verify, run_verify_with, spread,
-    verify_run, AssetEnv, AssetReq, BaseLog, BeginReply, Cmd, ObjFrame, PendingLog, Phase, PushCtx, PushMachine, RootBody,
+    run_push_begin, run_put_assets, run_put_objects, run_recover, run_repair_begin, run_repair_end, run_verify, run_verify_with, spread,
+    verify_run, AssetEnv, AssetReq, BaseLog, BeginReply, BeginSpec, Cmd, ObjFrame, PendingLog, Phase, PushCtx, PushMachine, RootBody,
     RootLinks, VerifyOutcome, PUT_CHANGED, PUT_INTERNAL, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_TOO_LARGE, PUT_UNREADABLE,
     VERIFY_FULL_LIMIT, WHOLE_OPEN_LIMIT,
 };
@@ -31,7 +31,7 @@ use super::sink_desktop::DesktopSink;
 use super::test_mem_sink::MemSink;
 use super::test_util::Scratch;
 use super::tests_envelope::{folder_id, keys, plain_of, seal_self, Keys};
-use super::tests_pull::make_link;
+use super::tests_pull::{make_link, viewed};
 use super::tests_session::{id, Rig};
 use super::view::{build_view, run_view, BadSet, RootState, ViewCache};
 use crate::durable_write::RealOps;
@@ -64,7 +64,7 @@ impl Log {
 }
 
 impl PendingLog for Log {
-    fn begin(&mut self, snap: &Id26, _choice: Option<serde_json::Value>, _started_at: u64) -> Result<usize, SessionCode> {
+    fn begin(&mut self, snap: &Id26, _spec: BeginSpec, _started_at: u64) -> Result<usize, SessionCode> {
         self.ops.push(format!("begin:{}:files={}", snap.as_str(), self.sink.names().len()));
         Ok(self.packs.len())
     }
@@ -184,7 +184,7 @@ fn the_phase_table_answers_order_for_everything_out_of_sequence() {
             Repair => assert_eq!(put, Ok(Repair)),
             _ => assert_eq!(put, Err(SessionCode::Order), "put in {phase:?}"),
         }
-        let hash_ok = matches!(phase, Idle | Begun | Packs | Advanced | Repair);
+        let hash_ok = matches!(phase, Idle | Begun | Packs | Advanced | Repair | Failed);
         assert_eq!(next_phase(phase, Cmd::Hash).is_ok(), hash_ok, "hash in {phase:?}");
         let expected = |cmd: Cmd| match (cmd, phase) {
             (Cmd::Prepare, Begun | Packs | Prepared) => Ok(Prepared),
@@ -273,7 +273,7 @@ fn s3_order_pending_is_durable_before_the_first_pack_and_the_pack_id_follows_the
 fn a_begin_that_cannot_write_pending_leaves_the_machine_where_it_was() {
     struct Refuse;
     impl PendingLog for Refuse {
-        fn begin(&mut self, _: &Id26, _: Option<serde_json::Value>, _: u64) -> Result<usize, SessionCode> {
+        fn begin(&mut self, _: &Id26, _: BeginSpec, _: u64) -> Result<usize, SessionCode> {
             Err(SessionCode::Io)
         }
         fn add_pack(&mut self, _: &Id26) -> Result<(), SessionCode> {
@@ -2280,4 +2280,116 @@ fn s4a_pushrec_base_read_shows_a_pull_pending_with_its_members_and_a_push_record
     let (_, summary, _) = split_base_read(&run_base_read(&mut lease, &RealOps).unwrap());
     let keys: Vec<&String> = summary["pending"].as_object().unwrap().keys().collect();
     assert!(keys.iter().all(|k| !["target", "pre", "replacing", "committing", "landed", "sideStarted"].contains(&k.as_str())), "{keys:?}");
+}
+
+// ---------------------------------------------------------------- S5N: the push side of the S5 record changes
+
+/// A whole push of snap `c` up to its root, begun with `mark`, over a base chain `lineage`, the root naming
+/// `supersedes`.
+fn push_marked(lease: &mut Lease<'_>, c: char, seed: u8, mark: Option<&str>, lineage: &[&str], supersedes: &[&str]) -> Vec<Id32> {
+    run_view(lease, &RealOps, 1).expect("a view");
+    let mut body = json!({ "snapId": snap(c).as_str() });
+    if let Some(mark) = mark {
+        body["mark"] = json!(mark);
+    }
+    run_push_begin(lease, &RealOps, &serde_json::to_vec(&body).unwrap(), 5).expect("begin");
+    let (leaf, tree) = (plain_of(300, seed), plain_of(200, seed.wrapping_add(1)));
+    put_one(lease, 1, &leaf).unwrap();
+    put_one(lease, 2, &tree).unwrap();
+    let (leaf_oid, tree_oid) = (session_oid(lease, 1, &leaf), session_oid(lease, 2, &tree));
+    run_prepare(lease, &RealOps, Some("st"), format!("table-{c}").as_bytes()).expect("prepare");
+    let root = rjson(&snap(c), lineage.last().copied(), lineage, supersedes, &tree_oid.to_text());
+    run_publish_root(lease, &RealOps, &root).expect("publish");
+    vec![leaf_oid, tree_oid]
+}
+
+#[test]
+fn s5n_mark_an_advance_copies_the_pending_mark_and_one_without_keeps_the_records() {
+    let rig = Rig::new();
+    let token = rig.open().unwrap().token;
+    let mut lease = rig.sessions.lease(token).unwrap();
+    let (a, b) = (snap('a'), snap('b'));
+    let closure = push_marked(&mut lease, 'a', 1, Some("p-1"), &[], &[]);
+    finish(&mut lease, &closure).expect("adopted");
+    assert_eq!(record(&rig).mark.as_deref(), Some("p-1"));
+
+    // The advance that a recovery of a new session finishes copies it too.
+    let closure = push_marked(&mut lease, 'b', 3, Some("p-2"), &[a.as_str()], &[]);
+    drop(lease);
+    let mut lease = viewed(&rig);
+    assert_eq!(run_recover(&mut lease, &RealOps).expect("recover").action, "present");
+    finish(&mut lease, &closure).expect("adopted");
+    assert_eq!(record(&rig).mark.as_deref(), Some("p-2"));
+
+    let closure = push_marked(&mut lease, 'c', 5, None, &[a.as_str(), b.as_str()], &[]);
+    finish(&mut lease, &closure).expect("adopted");
+    assert_eq!(record(&rig).base.unwrap().snap_id, snap('c').as_str());
+    assert_eq!(record(&rig).mark.as_deref(), Some("p-2"), "an advance without a mark leaves it");
+}
+
+#[test]
+fn s5n_supersedes_a_push_stores_what_the_verified_root_superseded_and_an_empty_list_is_absent() {
+    let rig = Rig::new();
+    let token = rig.open().unwrap().token;
+    let mut lease = rig.sessions.lease(token).unwrap();
+    let (a, x, y) = (snap('a'), snap('o'), snap('p'));
+    let closure = push_marked(&mut lease, 'a', 1, None, &[], &[x.as_str(), y.as_str()]);
+    finish(&mut lease, &closure).expect("adopted");
+    assert_eq!(record(&rig).base.unwrap().supersedes, [x.as_str(), y.as_str()]);
+    let closure = push_marked(&mut lease, 'b', 3, None, &[a.as_str()], &[]);
+    finish(&mut lease, &closure).expect("adopted");
+    let file: serde_json::Value = serde_json::from_slice(&fs::read(rig.base_path()).unwrap()).unwrap();
+    assert_eq!(file["base"]["snapId"], snap('b').as_str());
+    assert!(file["base"].get("supersedes").is_none());
+}
+
+#[test]
+fn s5n_phase_the_hash_pass_answers_after_a_failed_verify_and_in_no_phase_between_prepare_and_advance() {
+    let rig = Rig::new();
+    let data = AssetRig::new();
+    data.write("a.bin", &plain_of(700, 8));
+    let open = |p: &Path| open_asset_file(p);
+    let env = AssetEnv { base: &data.base, open: &open, windows: false };
+    let mut body = vec![0u8];
+    body.extend_from_slice(&[0u8; 32]);
+    body.extend_from_slice(&("assets/a.bin".len() as u32).to_le_bytes());
+    body.extend_from_slice(b"assets/a.bin");
+
+    let token = rig.open().unwrap().token;
+    let mut lease = rig.sessions.lease(token).unwrap();
+    let oid = session_oid(&lease, 3, &plain_of(700, 8));
+    let hashes = |lease: &mut Lease<'_>| run_hash_assets(lease, &RealOps, &env, &body).map(|reply| reply[..33].to_vec());
+    let answer: Vec<u8> = std::iter::once(PUT_OK).chain(oid.as_bytes().iter().copied()).collect();
+
+    begin_run(&mut lease, snap('a').as_str(), 5);
+    let (leaf, tree) = (plain_of(300, 1), plain_of(200, 2));
+    put_one(&mut lease, 1, &leaf).unwrap();
+    put_one(&mut lease, 2, &tree).unwrap();
+    let closure = vec![session_oid(&lease, 1, &leaf), session_oid(&lease, 2, &tree)];
+    run_prepare(&mut lease, &RealOps, Some("st-a"), b"table-a").expect("prepare");
+    assert_eq!(hashes(&mut lease), Err(SessionCode::Order), "prepared");
+    run_publish_root(&mut lease, &RealOps, &rjson(&snap('a'), None, &[], &[], &closure[1].to_text())).expect("publish");
+    assert_eq!(hashes(&mut lease), Err(SessionCode::Order), "published");
+    for pack in record(&rig).pending.unwrap().packs {
+        fs::remove_file(file_of(&rig, &ObjName::Pack(Id26::parse(&pack).unwrap()))).unwrap();
+    }
+    assert_eq!(run_verify(&mut lease, &RealOps, &closure_bytes(&closure)), Err(SessionCode::VerifyFailed));
+    assert_eq!(lease.session().push_phase(), Phase::Failed);
+    assert_eq!(hashes(&mut lease), Ok(answer.clone()), "failed");
+    assert_eq!(lease.session().push_phase(), Phase::Failed, "the hash pass leaves the phase");
+    assert_eq!(put_one(&mut lease, 1, &leaf), Err(SessionCode::Order));
+
+    // The next begin works, and a verified push refuses the hash pass again.
+    let supersedes = snap('a');
+    run_view(&mut lease, &RealOps, 2).expect("a view");
+    run_begin(&mut lease, &RealOps, snap('b').as_str(), Some(json!({ "kind": "keep" })), 6).expect("begin");
+    let (leaf, tree) = (plain_of(300, 11), plain_of(200, 12));
+    put_one(&mut lease, 1, &leaf).unwrap();
+    put_one(&mut lease, 2, &tree).unwrap();
+    let closure = vec![session_oid(&lease, 1, &leaf), session_oid(&lease, 2, &tree)];
+    run_prepare(&mut lease, &RealOps, Some("st-b"), b"table-b").expect("prepare");
+    let root = rjson(&snap('b'), None, &[], &[supersedes.as_str()], &closure[1].to_text());
+    run_publish_root(&mut lease, &RealOps, &root).expect("publish");
+    run_verify(&mut lease, &RealOps, &closure_bytes(&closure)).expect("verified");
+    assert_eq!(hashes(&mut lease), Err(SessionCode::Order), "verified");
 }

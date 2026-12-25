@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { afterEach, describe, expect, test } from 'vitest'
-import pin from '../src/ts/parser/rcbs/pin.json'
+import pin from './rcbsPin.json'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const SCRIPT = path.join(here, 'checkRcbsDist.mjs')

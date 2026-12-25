@@ -12,7 +12,7 @@ import { initRapidCBS, RapidCBSRefusal, resetRapidCBSForTesting, type RapidCBSAr
 import { promptViewOf, splitSentMessages } from '../../../cbs'
 import { createRunSubject, originOf, type RunSubject } from '../../../process/chatOrigin'
 import type { Message } from '../../../storage/database.svelte'
-import { resetWorld, world, type WorldChar } from '../../rcbs/tests/realEngine.test-helpers'
+import { resetWorld, world, type WorldChar } from './rapidcbsWorld.test-helpers'
 
 type Host = RCBSHost<RapidCBSArgs>
 
@@ -32,9 +32,9 @@ vi.mock('@panpka/rapidcbs', () => ({
     rcbsChatParser: (text: string, args: unknown) => h.render(text, args),
 }))
 vi.mock('@panpka/rapidcbs/rcbs.wasm?url', () => ({ default: 'rcbs.wasm' }))
-vi.mock(import('../../../storage/database.svelte'), async () => (await import('../../rcbs/tests/realEngine.test-helpers')).worldModules.database() as unknown as typeof import('../../../storage/database.svelte'))
-vi.mock(import('../../../globalApi.svelte'), async () => (await import('../../rcbs/tests/realEngine.test-helpers')).worldModules.globalApi())
-vi.mock(import('../../../stores.svelte'), async () => (await import('../../rcbs/tests/realEngine.test-helpers')).worldModules.stores() as unknown as typeof import('../../../stores.svelte'))
+vi.mock(import('../../../storage/database.svelte'), async () => (await import('./rapidcbsWorld.test-helpers')).worldModules.database() as unknown as typeof import('../../../storage/database.svelte'))
+vi.mock(import('../../../globalApi.svelte'), async () => (await import('./rapidcbsWorld.test-helpers')).worldModules.globalApi())
+vi.mock(import('../../../stores.svelte'), async () => (await import('./rapidcbsWorld.test-helpers')).worldModules.stores() as unknown as typeof import('../../../stores.svelte'))
 
 const db = world.db as typeof world.db & { useLegacyCBS?: boolean }
 const host = () => h.host as Host
@@ -343,7 +343,7 @@ describe('which parses reach the engine', () => {
         expect(calls()).toBe(0)
     })
 
-    // Regression reproducer for the string check in the hook: a non-string reaches the engine without it. The outcome
+    // Regression reproducer for the string check before the engine call: a non-string reaches the engine without it. The outcome
     // of each input equals the legacy parser's.
     test.each([['a number', 5], ['an object', { a: 1 }]])('%s never reaches the engine and behaves as under the legacy parser', (_name, input) => {
         const outcome = () => {

@@ -1634,7 +1634,6 @@ export const languageJapanese = {
         comfyWorkflow:
             "ComfyUIのAPIワークフローを入力してください。ComfyUIで「Workflow > Export (API)」ボタンを押すとAPIワークフローを取得できます。また、ワークフローのテキストに {{risu_prompt}} を含める必要があります。{{risu_prompt}} はRisuから提供されるプロンプトに置き換えられます。",
         automaticCachePoint: "チャット終了後にキャッシュポイントが存在しない場合、自動的にキャッシュポイントを作成します。",
-        rapidCbsEngine: "プロンプトとチャットメッセージのCBSの処理に、代替のサードパーティ製エンジンであるRapidCBSを使用します。一部のカードは表示が異なる場合があります。\n\nRapidCBSはGPL-3.0-or-laterでライセンスされています。[サードパーティ通知](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md)を参照してください。",
         useLegacyCBS: "CBSの処理に、既定のエンジンであるRapidCBSではなく従来のJavaScriptパーサーを使用します。\n\nRapidCBSはGPL-3.0-or-laterでライセンスされています。[サードパーティ通知](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md)を参照してください。",
         promptInfoInsideChatDesc:
             "有効にすると、チャットのメタデータにプロンプトプリセット情報を保存します。保存されるデータには、プリセット名と有効なトグルが含まれ、「チャットにプロンプトテキストを追加」も有効な場合はプロンプトのテキストも含まれます。これにより、処理時間とストレージ使用量がわずかに増加する場合があります。",
@@ -4593,7 +4592,6 @@ export const languageJapanese = {
     showFolderNameInIcon: "アイコンにフォルダ名を表示",
     claudeCachingRetrival: "Claudeのキャッシュ取得",
     automaticCachePoint: "自動キャッシュポイント",
-    rapidCbsEngine: "RapidCBSエンジン（実験的機能）",
     loadingChatData: "チャットデータを読み込み中",
     charOnboarding: "オンボーディング",
     charOnboardingEnable: "オンボーディングを有効にする",
@@ -6697,6 +6695,7 @@ export const languageJapanese = {
         sideChatGeneralTitle: "一般サイドチャット",
         sideChatRemovedCharacter: "削除されたキャラクター",
         irisHistoryTitle: "Irisの履歴",
+        irisHistoryNamed: (name: string) => `Irisの履歴：${name}`,
         irisHistoryRemovedCharacter: "削除されたキャラクターのIrisの履歴",
         irisHistoryWaiting: (count: number) => count === 1
             ? "履歴の上限に収まらないIrisの会話が1件あり、履歴に追加されませんでした。上限を引き上げるか保存済みの会話を削除すると、次回の起動時に追加されます。"

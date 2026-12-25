@@ -178,6 +178,7 @@ describe('S3-DEDUPE-R: only what the folder lacks is uploaded (guard; M27, M66)'
         expect(leaf).toBeDefined()
         push.native.damaged.add(leaf)
         push.native.restart()
+        await push.native.readHeads(leaf)
         push.native.putLog.length = 0
         push.sides.forage(IRIS_STORE).data.set('k', { v: 'v2' })
         const second = publishedOf(await push.run())

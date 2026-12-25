@@ -391,6 +391,18 @@ describe('the Hybrid Home parts', () => {
         expect(section!.getAttribute('aria-labelledby')).toBe(section!.querySelector('h2')!.id)
     })
 
+    test('#2917 R: an Iris history import is listed under the name of its character', () => {
+        makeUtilityAvailable()
+        setDb({
+            lastHomeMode: 'hybrid',
+            characters: [{ chaId: 'here', name: 'Alice', chats: [], type: 'character' }],
+            utilityConversations: [conversation('i', 10, { title: language.utility.irisHistoryTitle, importedFrom: 'dialogue:here' })],
+        })
+        const root = mountShell()
+
+        expect(partsOf(root, 'home-thread-row').map((row) => text(row.querySelector('[data-part="home-thread-title"]')))).toEqual(['Iris history: Alice'])
+    })
+
     // T15, class R: the base shows Roleplay.
     test('T15 R: 7 Hybrid and 2 Utility conversations list the 5 newest Hybrid ones newest first, with the untitled fallback and the updated time', () => {
         makeUtilityAvailable()

@@ -102,6 +102,15 @@ describe('the list', () => {
     })
 })
 
+test('#2917 R: a message of an Iris history import is named after its character', () => {
+    DBState.db.characters = [{ chaId: 'here', name: 'Alice' }] as never
+    const record = newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: 'Iris history', at: 5000, importedFrom: 'dialogue:here' })
+    expect(createConversation({ id: 'chat-i', record, turns: [] }).ok).toBe(true)
+    suppressSource(A, { conversationId: 'chat-i', rawHash: 'h-1' })
+
+    expect(rows(mountExcluded(A))[0].querySelector('span')?.textContent).toBe(text.excludedRow('Iris history: Alice'))
+})
+
 describe('Use again', () => {
     test('M29: it lifts exactly that message: the same conversation with another hash and another assistant\'s entry stay', () => {
         suppressSource(A, { conversationId: 'chat-1', rawHash: 'h-1' })

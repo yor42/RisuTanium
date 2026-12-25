@@ -1539,7 +1539,6 @@ export const languageChinese = {
         "legacyMediaFindings": "启用后，将使用旧方法查找媒体资源，而不使用额外的搜索算法。",
         "comfyWorkflow": "输入 Comfy UI 的 API 工作流。您可以通过点击“工作流 > 导出 (API)”按钮在 Comfy UI 中获取您的 API 工作流。您还必须在工作流文本中放入 {{risu_prompt}}。{{risu_prompt}} 将被替换为 Risu 提供的提示词。",
         "automaticCachePoint": "如果缓存点不存在，则在聊天结束后自动创建缓存点。",
-        "rapidCbsEngine": "使用第三方替代引擎 RapidCBS 处理提示词和聊天消息中的 CBS。部分角色卡的显示可能有所不同。\n\nRapidCBS 以 GPL-3.0-or-later 许可证授权。请参阅[第三方声明](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md)。",
         "useLegacyCBS": "使用旧版 JavaScript 解析器而非默认引擎 RapidCBS 处理 CBS。\n\nRapidCBS 以 GPL-3.0-or-later 许可证授权。请参阅[第三方声明](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md)。",
         "promptInfoInsideChatDesc": "启用后，这会将提示预设信息存储在聊天元数据中。存储的数据包括预设名称和活动切换；如果同时启用“添加提示词文本到聊天”，还包括提示文本。这可能会略微增加处理时间和存储使用量。",
         "autoAdjustSchema": "此设置会随预设一起保存，但在本应用中不起作用。",
@@ -4454,7 +4453,6 @@ export const languageChinese = {
     "showFolderNameInIcon": "在图标中显示文件夹名称",
     "claudeCachingRetrival": "Claude 缓存检索",
     "automaticCachePoint": "自动缓存点",
-    "rapidCbsEngine": "RapidCBS 引擎（实验性）",
     "loadingChatData": "加载聊天数据",
     "charOnboarding": "引导",
     "charOnboardingEnable": "启用引导",
@@ -6543,6 +6541,7 @@ export const languageChinese = {
         "sideChatGeneralTitle": "通用侧边聊天",
         "sideChatRemovedCharacter": "已删除的角色",
         "irisHistoryTitle": "Iris 历史记录",
+        "irisHistoryNamed": (name: string) => `Iris 历史记录：${name}`,
         "irisHistoryRemovedCharacter": "已删除角色的 Iris 历史记录",
         "irisHistoryWaiting": (count: number) => count === 1
             ? "有 1 个 Iris 对话超出历史记录上限，未添加到历史记录。提高上限或删除已保存的对话后，下次启动时即可添加。"

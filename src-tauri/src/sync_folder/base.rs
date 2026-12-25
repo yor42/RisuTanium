@@ -1,12 +1,19 @@
 //! The base record of the sync folder (#410), device state under `<app_local_data>`:
 //! `sync-base-<folderId>.json` and the table files `sync-base-<folderId>-<gen>.table`.
 //!
-//! `{"v":1,"folderId":...,"base":{snapId,state,manifestOid,lineage,tableGen,tableCheck}|null,
-//! "pending":null|{kind,snapId,packs,startedAt,choice?,tableGen?,tableCheck?,baseState?},
-//! "verifyFailed":[snapId],"bad":{},"seen":{},"gc":{},"runSeq":n}`. `choice` and every
+//! `{"v":1,"folderId":...,"base":{snapId,state,manifestOid,lineage,tableGen,tableCheck,supersedes?}|null,
+//! "pending":null|{kind,snapId,packs,startedAt,choice?,tableGen?,tableCheck?,baseState?,mark?},
+//! "verifyFailed":[snapId],"bad":{},"seen":{},"gc":{},"runSeq":n,"heldSides"?:{},"mark"?:...}`. `choice` and every
 //! unknown member of a push `pending` is carried verbatim; `bad`, `seen` and `gc` are objects
 //! whose members a later stage defines. There is no `root` member: a root is present by its
 //! name.
+//!
+//! `heldSides` maps a side id to `{target, at}`: the oid of the whole copy a half-written
+//! side stands for, and the value the page last saw (an oid, `unreadable` or null). The
+//! top-level `mark` is the store stamp the page last accounted for; a push pending carries the
+//! one its advance will adopt. Rust gives `at` and `mark` no meaning. `base.supersedes` is what
+//! the adopted root superseded, and a pull pending holds it until its advance. All are absent
+//! when empty, so a record that never used them keeps its bytes.
 //!
 //! A pull `pending` (`kind` `pull`) holds typed members instead: `target`, `pre`,
 //! `replacing`, `committing`, `landed` and `sideStarted`, plus the `packs` a push pending
@@ -36,8 +43,8 @@
 //! that names the table generation, and it comes after that table file is durable.
 //! `verifyFailed` is top-level: `begin_push` never touches it, only the advance of a root
 //! that supersedes an entry clears it, and a base never names a `verifyFailed` id. A root's
-//! `supersedes` is read at the advance for that clear and is not stored in the record; the
-//! next push reads it from the base root, which its preconditions require to be present.
+//! `supersedes` is read at the advance for that clear, and `base.supersedes` keeps what the
+//! adopted root superseded.
 //!
 //! Every error is a static code; no reply carries a path or a file system message.
 
@@ -76,6 +83,10 @@ pub(crate) const ASSET_REF_CAP: usize = 4096;
 /// meta key and every side id are far shorter.
 pub(crate) const REF_CAP: usize = 1024;
 pub(crate) const VERIFY_FAILED_CAP: usize = 256;
+/// The most snap ids a `supersedes` list of the record holds.
+pub(crate) const SUPERSEDES_CAP: usize = 256;
+/// The most entries `heldSides` holds.
+pub(crate) const HELD_CAP: usize = 64;
 const TOKEN_CAP: usize = 128;
 
 /// Why a base operation refused. The strings are the wire codes.
@@ -156,6 +167,67 @@ pub(crate) struct BaseInfo {
     pub(crate) lineage: Vec<String>,
     pub(crate) table_gen: u64,
     pub(crate) table_check: String,
+    /// What the adopted root superseded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) supersedes: Vec<String>,
+}
+
+/// A side store known to be half written: the whole copy it stands for and the value last seen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HeldSide {
+    pub(crate) target: String,
+    pub(crate) at: Option<String>,
+}
+
+pub(crate) type HeldSides = BTreeMap<String, HeldSide>;
+
+fn held_entry_valid(id: &str, held: &HeldSide) -> bool {
+    side_id_valid(id) && is_token(&held.target) && oid_valid(&held.at)
+}
+
+pub(crate) fn held_valid(held: &HeldSides) -> bool {
+    held.len() <= HELD_CAP && held.iter().all(|(id, entry)| held_entry_valid(id, entry))
+}
+
+/// How far a pull pending has got, as `over` names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PullPhase {
+    Pending,
+    Committing,
+    Landed,
+}
+
+/// The pending (or damaged record) a begin replaces in its own write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Over {
+    Pull { snap: Id26, phase: PullPhase },
+    Push { snap: Id26 },
+    Damaged,
+}
+
+impl Over {
+    /// `"damaged"`, `{kind:"pull", snapId, phase}` or `{kind:"push", snapId}`, with no other member.
+    pub(crate) fn parse(value: &Value) -> Option<Over> {
+        if value.as_str() == Some("damaged") {
+            return Some(Over::Damaged);
+        }
+        let object = value.as_object()?;
+        let snap = object.get("snapId")?.as_str().and_then(Id26::parse)?;
+        match (object.get("kind")?.as_str()?, object.len()) {
+            ("pull", 3) => {
+                let phase = match object.get("phase")?.as_str()? {
+                    "pending" => PullPhase::Pending,
+                    "committing" => PullPhase::Committing,
+                    "landed" => PullPhase::Landed,
+                    _ => return None,
+                };
+                Some(Over::Pull { snap, phase })
+            }
+            ("push", 2) => Some(Over::Push { snap }),
+            _ => None,
+        }
+    }
 }
 
 /// What a ref of a pull names: a store asset key, an inlay id or a side id.
@@ -291,6 +363,12 @@ pub(crate) struct Pending {
     pub(crate) lineage: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) omitted_list: Option<String>,
+    /// Push only: the store stamp `advance` copies into the record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mark: Option<String>,
+    /// Pull only: what the target root superseded, adopted by the advance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) supersedes: Option<Vec<String>>,
     #[serde(flatten)]
     pub(crate) rest: Map<String, Value>,
 }
@@ -309,6 +387,41 @@ fn oid_valid(oid: &Option<String>) -> bool {
 }
 
 impl Pending {
+    fn push(snap: &Id26, packs: Vec<String>, started_at: u64, choice: Option<Value>) -> Pending {
+        Pending {
+            kind: "push".to_owned(),
+            snap_id: Some(snap.as_str().to_owned()),
+            packs,
+            started_at,
+            choice,
+            table_gen: None,
+            table_check: None,
+            base_state: None,
+            target: None,
+            pre: None,
+            replacing: None,
+            committing: None,
+            landed: None,
+            side_started: None,
+            lineage: None,
+            omitted_list: None,
+            mark: None,
+            supersedes: None,
+            rest: Map::new(),
+        }
+    }
+
+    /// The phase of a pull pending as `over` names it.
+    fn pull_phase(&self) -> PullPhase {
+        if self.landed == Some(true) {
+            PullPhase::Landed
+        } else if self.committing == Some(true) {
+            PullPhase::Committing
+        } else {
+            PullPhase::Pending
+        }
+    }
+
     fn pull_members(&self) -> bool {
         self.target.is_some()
             || self.pre.is_some()
@@ -318,6 +431,7 @@ impl Pending {
             || self.side_started.is_some()
             || self.lineage.is_some()
             || self.omitted_list.is_some()
+            || self.supersedes.is_some()
     }
 
     /// The side whose write began, `None` while none did.
@@ -342,9 +456,9 @@ impl Pending {
             return false;
         }
         if self.kind != "pull" {
-            return !self.pull_members();
+            return !self.pull_members() && self.mark.as_deref().map_or(true, is_token);
         }
-        if !self.rest.is_empty() {
+        if !self.rest.is_empty() || self.mark.is_some() {
             return false;
         }
         let target = self.target.as_ref().map_or(true, |t| is_token(&t.state) && is_token(&t.manifest_oid));
@@ -362,6 +476,7 @@ impl Pending {
         });
         let commit = self.lineage.as_ref().map_or(true, |lineage| ids_valid(lineage, LINEAGE_CAP))
             && self.omitted_list.as_deref().map_or(true, is_token)
+            && self.supersedes.as_ref().map_or(true, |ids| ids_valid(ids, SUPERSEDES_CAP))
             && match &self.side_started {
                 Some(SideMark::Side(id)) => side_id_valid(id),
                 _ => true,
@@ -387,6 +502,11 @@ pub(crate) struct BaseFile {
     /// next pull flushes the ones it finds already equal as well. Absent when nothing is owed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) flush_owed: Option<bool>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) held_sides: HeldSides,
+    /// The store stamp the page last accounted for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mark: Option<String>,
 }
 
 pub(crate) fn ids_valid(ids: &[String], cap: usize) -> bool {
@@ -407,6 +527,8 @@ impl BaseFile {
             gc: Map::new(),
             run_seq: 0,
             flush_owed: None,
+            held_sides: BTreeMap::new(),
+            mark: None,
         }
     }
 
@@ -415,12 +537,16 @@ impl BaseFile {
         if self.v != 1 || self.folder_id != folder.as_str() || !ids_valid(&self.verify_failed, VERIFY_FAILED_CAP) {
             return false;
         }
+        if !held_valid(&self.held_sides) || !self.mark.as_deref().map_or(true, is_token) {
+            return false;
+        }
         if let Some(base) = &self.base {
             let ok = is_id(&base.snap_id)
                 && is_token(&base.state)
                 && is_token(&base.manifest_oid)
                 && is_token(&base.table_check)
                 && ids_valid(&base.lineage, LINEAGE_CAP)
+                && ids_valid(&base.supersedes, SUPERSEDES_CAP)
                 && !self.verify_failed.contains(&base.snap_id);
             if !ok {
                 return false;
@@ -435,33 +561,32 @@ impl BaseFile {
     }
 
     /// Starts a push of `snap`: pending becomes durable state before the first pack. An
-    /// existing push pending hands only its packs on, and `choice` is what the caller
-    /// gives now; the table generation, its check and the base state are cleared, so a
-    /// later prepare names a fresh generation. `verifyFailed` and `base` are untouched.
+    /// existing pending hands only its packs on, and `choice` is what the caller
+    /// gives now; the table generation, its check, the base state and the pending `mark` are
+    /// cleared, so a later prepare names a fresh generation. A replaced pull owes its flush.
+    /// `verifyFailed` and `base` are untouched.
     pub(crate) fn begin_push(&mut self, snap: &Id26, choice: Option<Value>, started_at: u64) {
         let packs = match &self.pending {
-            Some(prior) if prior.kind == "push" => prior.packs.clone(),
+            Some(prior) if prior.kind == "push" || prior.kind == "pull" => prior.packs.clone(),
             _ => Vec::new(),
         };
-        self.pending = Some(Pending {
-            kind: "push".to_owned(),
-            snap_id: Some(snap.as_str().to_owned()),
-            packs,
-            started_at,
-            choice,
-            table_gen: None,
-            table_check: None,
-            base_state: None,
-            target: None,
-            pre: None,
-            replacing: None,
-            committing: None,
-            landed: None,
-            side_started: None,
-            lineage: None,
-            omitted_list: None,
-            rest: Map::new(),
-        });
+        if self.pending.as_ref().is_some_and(|prior| prior.kind == "pull") {
+            self.flush_owed = Some(true);
+        }
+        self.pending = Some(Pending::push(snap, packs, started_at, choice));
+    }
+
+    /// Whether the pending is the one `over` names. A damaged record is not a record to match.
+    pub(crate) fn pending_matches(&self, over: &Over) -> bool {
+        let Some(pending) = &self.pending else {
+            return false;
+        };
+        let named = |snap: &Id26| pending.snap_id.as_deref() == Some(snap.as_str());
+        match over {
+            Over::Pull { snap, phase } => pending.kind == "pull" && named(snap) && pending.pull_phase() == *phase,
+            Over::Push { snap } => pending.kind == "push" && named(snap),
+            Over::Damaged => false,
+        }
     }
 
     /// Why a pull cannot begin over this record, in the order the page is told: a pull
@@ -486,6 +611,7 @@ impl BaseFile {
     /// write. A push pending whose root is absent or failed verification hands its packs on;
     /// every refusal changes nothing. Answers the packs handed on. `base`, `verifyFailed`
     /// and the rest of the record are untouched.
+    #[cfg(test)]
     pub(crate) fn begin_pull(
         &mut self,
         snap: &Id26,
@@ -494,16 +620,56 @@ impl BaseFile {
         root_present: &dyn Fn(&Id26) -> bool,
         started_at: u64,
     ) -> Result<usize, PullRefusal> {
-        if let Some(refusal) = self.pull_refusal(root_present) {
-            return Err(refusal);
+        self.begin_pull_over(snap, target, pre, None, None, root_present, started_at)
+    }
+
+    /// `begin_pull` with the choice the pull records and, in the same change, the pending it
+    /// replaces. A replaced push must not name a root in the folder that has not failed
+    /// verification. A replaced pull owes its flush; a replaced push with a choice leaves the
+    /// record its `mark` when the record has none. Damaged records are the caller's: it gives a
+    /// fresh record and no `over`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn begin_pull_over(
+        &mut self,
+        snap: &Id26,
+        target: PullTarget,
+        pre: PullPre,
+        choice: Option<Value>,
+        over: Option<&Over>,
+        root_present: &dyn Fn(&Id26) -> bool,
+        started_at: u64,
+    ) -> Result<usize, PullRefusal> {
+        match over {
+            None => {
+                if let Some(refusal) = self.pull_refusal(root_present) {
+                    return Err(refusal);
+                }
+            }
+            Some(over) => {
+                if !self.pending_matches(over) {
+                    return Err(PullRefusal::Order);
+                }
+                if let Over::Push { snap } = over {
+                    if root_present(snap) && !self.is_verify_failed(snap) {
+                        return Err(PullRefusal::Order);
+                    }
+                }
+            }
         }
-        let packs = self.pending.iter().filter(|prior| prior.kind == "push").flat_map(|prior| prior.packs.clone()).collect::<Vec<_>>();
+        let packs = self
+            .pending
+            .iter()
+            .filter(|prior| prior.kind == "push" || prior.kind == "pull")
+            .flat_map(|prior| prior.packs.clone())
+            .collect::<Vec<_>>();
+        let replaced_pull = self.pending.as_ref().is_some_and(|prior| prior.kind == "pull");
+        let handed_mark = self.pending.as_ref().filter(|prior| prior.kind == "push" && prior.choice.is_some()).and_then(|prior| prior.mark.clone());
         let pending = Pending {
             kind: "pull".to_owned(),
             snap_id: Some(snap.as_str().to_owned()),
             packs,
             started_at,
-            choice: None,
+            choice,
             table_gen: None,
             table_check: None,
             base_state: None,
@@ -515,6 +681,8 @@ impl BaseFile {
             side_started: Some(SideMark::Idle),
             lineage: None,
             omitted_list: None,
+            mark: None,
+            supersedes: None,
             rest: Map::new(),
         };
         if !pending.valid() {
@@ -522,6 +690,12 @@ impl BaseFile {
         }
         let carried = pending.packs.len();
         self.pending = Some(pending);
+        if replaced_pull {
+            self.flush_owed = Some(true);
+        }
+        if self.mark.is_none() {
+            self.mark = handed_mark;
+        }
         Ok(carried)
     }
 
@@ -556,21 +730,32 @@ impl BaseFile {
         self.pending.as_mut().filter(|pending| pending.kind == "pull").ok_or(BaseErr::Order)
     }
 
-    /// N16: the pull starts to commit, with what its base will adopt (`baseState`, `lineage`, the staged
-    /// omitted-units list or `None`). A pull pending that is already committing or landed, and any other
+    /// N16: the pull starts to commit, with what its base will adopt (`baseState`, `lineage`, `supersedes`, the
+    /// staged omitted-units list or `None`). A pull pending that is already committing or landed, and any other
     /// record state, is `order`; members that would make the record unparsable are `io`. Nothing changes on an error.
-    pub(crate) fn commit_pull(&mut self, base_state: &str, lineage: &[String], omitted_list: Option<&str>) -> Result<(), BaseErr> {
+    pub(crate) fn commit_pull(
+        &mut self,
+        base_state: &str,
+        lineage: &[String],
+        omitted_list: Option<&str>,
+        supersedes: &[String],
+    ) -> Result<(), BaseErr> {
         let pending = self.pull_pending_mut()?;
         if pending.committing == Some(true) || pending.landed == Some(true) {
             return Err(BaseErr::Order);
         }
-        if !is_token(base_state) || !ids_valid(lineage, LINEAGE_CAP) || !omitted_list.map_or(true, is_token) {
+        if !is_token(base_state)
+            || !ids_valid(lineage, LINEAGE_CAP)
+            || !ids_valid(supersedes, SUPERSEDES_CAP)
+            || !omitted_list.map_or(true, is_token)
+        {
             return Err(BaseErr::Io);
         }
         pending.committing = Some(true);
         pending.base_state = Some(base_state.to_owned());
         pending.lineage = Some(lineage.to_vec());
         pending.omitted_list = omitted_list.map(str::to_owned);
+        pending.supersedes = (!supersedes.is_empty()).then(|| supersedes.to_vec());
         Ok(())
     }
 
@@ -584,12 +769,14 @@ impl BaseFile {
         pending.base_state = None;
         pending.lineage = None;
         pending.omitted_list = None;
+        pending.supersedes = None;
         Ok(())
     }
 
-    /// N18: the commit is durable. Answers whether the record changed: a pull already landed is `Ok(false)`, a pull
-    /// that is not committing is `order`.
-    pub(crate) fn land_pull(&mut self) -> Result<bool, BaseErr> {
+    /// N18: the commit is durable, and the record's `mark` becomes `mark`, removed when there is none: the stamp it
+    /// held described a store this pull has replaced. Answers whether the record changed: a pull already landed is
+    /// `Ok(false)` and keeps its mark, a pull that is not committing is `order`.
+    pub(crate) fn land_pull(&mut self, mark: Option<&str>) -> Result<bool, BaseErr> {
         let pending = self.pull_pending_mut()?;
         if pending.landed == Some(true) {
             return Ok(false);
@@ -598,6 +785,7 @@ impl BaseFile {
             return Err(BaseErr::Order);
         }
         pending.landed = Some(true);
+        self.mark = mark.map(str::to_owned);
         Ok(true)
     }
 
@@ -630,10 +818,31 @@ impl BaseFile {
         Ok(())
     }
 
-    /// What N21 adopts, checked: the pull's snapId and the `state`, manifest oid and lineage its base takes. A pull
-    /// that is not landed, a snapId in `verifyFailed` (a base never names one) or no pull pending is `order`; a landed
-    /// pull without its `baseState` or `lineage` is a `conflict`.
-    fn pull_adoption(&self) -> Result<(Id26, String, String, Vec<String>), BaseErr> {
+    /// The push a landed pull's `choice` leaves pending once `base` is adopted: `None` without a choice or
+    /// with no `snapId` in it. A choice that is no object, a `snapId` that is no id, the new base's id or a
+    /// verify-failed one is a `conflict`.
+    fn superseding_of(&self, base: &Id26) -> Result<Option<Id26>, BaseErr> {
+        let Some(choice) = self.pending.as_ref().and_then(|pending| pending.choice.as_ref()) else {
+            return Ok(None);
+        };
+        match choice.as_object().ok_or(BaseErr::Conflict)?.get("snapId") {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(text)) => {
+                let snap = Id26::parse(text).ok_or(BaseErr::Conflict)?;
+                if snap == *base || self.is_verify_failed(&snap) {
+                    return Err(BaseErr::Conflict);
+                }
+                Ok(Some(snap))
+            }
+            Some(_) => Err(BaseErr::Conflict),
+        }
+    }
+
+    /// What N21 adopts, checked: the pull's snapId, the `state`, manifest oid and lineage its base takes and the
+    /// push its choice leaves pending. A pull that is not landed, a snapId in `verifyFailed` (a base never names
+    /// one) or no pull pending is `order`; a landed pull without its `baseState` or `lineage`, or with a choice
+    /// `superseding_of` refuses, is a `conflict`.
+    fn pull_adoption(&self) -> Result<(Id26, String, String, Vec<String>, Option<Id26>), BaseErr> {
         let pending = self.pending.as_ref().filter(|pending| pending.kind == "pull").ok_or(BaseErr::Order)?;
         if pending.landed != Some(true) {
             return Err(BaseErr::Order);
@@ -643,21 +852,65 @@ impl BaseFile {
             return Err(BaseErr::Order);
         }
         match (&pending.base_state, &pending.lineage, &pending.target) {
-            (Some(state), Some(lineage), Some(target)) => Ok((snap, state.clone(), target.manifest_oid.clone(), lineage.clone())),
+            (Some(state), Some(lineage), Some(target)) => {
+                let next = self.superseding_of(&snap)?;
+                Ok((snap, state.clone(), target.manifest_oid.clone(), lineage.clone(), next))
+            }
             _ => Err(BaseErr::Conflict),
         }
     }
 
-    /// N21: the landed pull becomes the base, with table generation `gen` named by `check`; pending clears. Answers
-    /// the generation the old base named when it is no longer the base's.
+    /// N21: the landed pull becomes the base, with table generation `gen` named by `check`. When its choice
+    /// names a `snapId`, the push of that root is pending in the same change, with the choice and no packs: it
+    /// writes a root only, so the packs the pull inherited end here. Otherwise pending clears. A held side the
+    /// pull replaced is whole again and leaves `heldSides`; `mark` stays. Answers the generation the old base
+    /// named when it is no longer the base's.
     pub(crate) fn advance_pull(&mut self, gen: u64, check: &str) -> Result<Option<u64>, BaseErr> {
-        let (snap, state, manifest_oid, lineage) = self.pull_adoption()?;
+        let (snap, state, manifest_oid, lineage, superseding) = self.pull_adoption()?;
         let old_gen = self.base.as_ref().map(|base| base.table_gen).filter(|old| *old != gen);
-        self.base = Some(BaseInfo { snap_id: snap.as_str().to_owned(), state, manifest_oid, lineage, table_gen: gen, table_check: check.to_owned() });
-        self.pending = None;
+        let pull = self.pending.take().ok_or(BaseErr::Order)?;
+        for item in pull.replacing.iter().flatten().filter(|item| item.kind == RefKind::Side) {
+            self.held_sides.remove(&item.reference);
+        }
+        self.base = Some(BaseInfo {
+            snap_id: snap.as_str().to_owned(),
+            state,
+            manifest_oid,
+            lineage,
+            table_gen: gen,
+            table_check: check.to_owned(),
+            supersedes: pull.supersedes.unwrap_or_default(),
+        });
+        self.pending = superseding.map(|next| Pending::push(&next, Vec::new(), pull.started_at, pull.choice));
         // The run that advances flushed what it wrote and what it found equal while `flush_owed` was set.
         self.flush_owed = None;
         Ok(old_gen)
+    }
+
+    /// N27: the push pending loses its `choice`, and the record takes the choice's `mark` when it has none.
+    /// Anything but a push pending with a choice is `order`.
+    pub(crate) fn drop_choice(&mut self) -> Result<(), BaseErr> {
+        let pending = self.pending.as_mut().filter(|pending| pending.kind == "push" && pending.choice.is_some()).ok_or(BaseErr::Order)?;
+        pending.choice = None;
+        if self.mark.is_none() {
+            self.mark = pending.mark.clone();
+        }
+        Ok(())
+    }
+
+    /// N30: sets or removes (`None`) one `heldSides` entry. A pull pending is `order`, and an entry that would
+    /// take the map past `HELD_CAP` is `io`. Answers whether the record changed.
+    pub(crate) fn set_held(&mut self, id: &str, entry: Option<HeldSide>) -> Result<bool, BaseErr> {
+        if self.pending.as_ref().is_some_and(|pending| pending.kind == "pull") {
+            return Err(BaseErr::Order);
+        }
+        let Some(entry) = entry else {
+            return Ok(self.held_sides.remove(id).is_some());
+        };
+        if !held_entry_valid(id, &entry) || (self.held_sides.len() >= HELD_CAP && !self.held_sides.contains_key(id)) {
+            return Err(BaseErr::Io);
+        }
+        Ok(self.held_sides.insert(id.to_owned(), entry.clone()) != Some(entry))
     }
 
     /// Clears a pull pending that has not started to commit and records that its writes may be unflushed
@@ -735,7 +988,8 @@ impl BaseFile {
     }
 
     /// The base advance: `snap` becomes the base with the pending push's state, table and
-    /// check; `verifyFailed` loses what the root supersedes; pending clears. A snapId in
+    /// check, and what the root superseded; `verifyFailed` loses that; the pending `mark`, when
+    /// there is one, becomes the record's; pending clears. A snapId in
     /// `verifyFailed`, no pending push, another pending snapId or an unprepared pending
     /// is `order` and changes nothing. Answers the table generation the old base named
     /// when it is no longer the base's.
@@ -771,9 +1025,12 @@ impl BaseFile {
             lineage: lineage.to_vec(),
             table_gen: gen,
             table_check: check,
+            supersedes: supersedes.iter().take(SUPERSEDES_CAP).cloned().collect(),
         });
         self.verify_failed.retain(|id| !supersedes.contains(id));
-        self.pending = None;
+        if let Some(mark) = self.pending.take().and_then(|pending| pending.mark) {
+            self.mark = Some(mark);
+        }
         Ok(old_gen)
     }
 }
@@ -881,6 +1138,46 @@ impl BaseStore {
             return Err(BaseErr::Io);
         }
         durable(ops, &self.record_path(), &bytes)
+    }
+
+    /// N31: replaces a damaged record by `next`. The damaged bytes are first copied whole, whatever their size,
+    /// to a new `-damaged-<n>.json` file beside it; a failed copy is `io` and leaves the record as it was.
+    pub(crate) fn replace_damaged<O: FileOps>(&self, ops: &O, next: &BaseFile) -> Result<(), BaseErr> {
+        self.set_aside(ops)?;
+        self.write(ops, next)
+    }
+
+    fn set_aside<O: FileOps>(&self, ops: &O) -> Result<(), BaseErr> {
+        let mut reader = ops.open_read(&self.record_path()).map_err(|_| BaseErr::Io)?;
+        let mut n = 1u64;
+        let path = loop {
+            let path = self.dir.join(format!("{BASE_PREFIX}{}-damaged-{n}.json", self.folder.as_str()));
+            match ops.create_empty(&path) {
+                Ok(()) => break path,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+                Err(_) => return Err(BaseErr::Io),
+            }
+        };
+        let mut buffer = vec![0u8; 1 << 20];
+        let mut offset = 0u64;
+        let copied = loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => break ops.sync_file(&path),
+                Ok(read) => {
+                    if let Err(e) = ops.append(&path, offset, &buffer[..read]) {
+                        break Err(e);
+                    }
+                    offset += read as u64;
+                }
+                Err(e) => break Err(e),
+            }
+        };
+        if copied.is_err() {
+            let _ = ops.remove(&path);
+            return Err(BaseErr::Io);
+        }
+        let _ = ops.sync_dir(&self.dir);
+        Ok(())
     }
 
     /// Writes table generation `gen` durably and answers its `tableCheck`.

@@ -5,7 +5,7 @@
  * checked against the layout `base_read` writes. Synthetic data only.
  */
 import { describe, expect, test } from 'vitest'
-import { baseReadOf, pullBeginRefusal, readBase, tableUsable, type BaseRead, type PendingSummary } from '../baseRecord'
+import { baseReadOf, pullBeginRefusal, pushBeginRefusal, readBase, tableUsable, type BaseRead, type PendingSummary } from '../baseRecord'
 import { decodeBaseRead, SyncNativeError, type PullBeginBody } from '../syncNative'
 import { FakeSyncNative } from './syncNativeFake'
 
@@ -15,6 +15,7 @@ const snap = (c: string): string => c.repeat(26)
 async function opened(): Promise<{ native: FakeSyncNative, token: number }> {
     const native = new FakeSyncNative(FOLDER)
     const reply = await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
+    await native.view(reply.token)
     return { native, token: reply.token }
 }
 
@@ -166,10 +167,10 @@ describe('T1 pullBeginRefusal: one classifier for N1, driven by the same cases a
     const rootIds = new Set([snap('s'), snap('t')])
     const pending = (change: Partial<PendingSummary>): PendingSummary => ({
         kind: 'push', snapId: snap('s'), packs: [], startedAt: 1, choice: null, tableGen: null, tableCheck: null, baseState: null,
-        target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: null, lineage: null, omittedList: null, ...change,
+        target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: null, lineage: null, omittedList: null, mark: null, supersedes: [], ...change,
     })
     const record = (value: PendingSummary | null, verifyFailed: string[] = []): BaseRead => ({
-        kind: 'ok', table: 'none', tableBytes: new Uint8Array(0), record: { folderId: FOLDER, base: null, pending: value, verifyFailed, flushOwed: false },
+        kind: 'ok', table: 'none', tableBytes: new Uint8Array(0), record: { folderId: FOLDER, base: null, pending: value, verifyFailed, flushOwed: false, heldSides: {}, mark: null },
     })
     const quiet = { newer: false, rootIds }
 
@@ -305,6 +306,108 @@ describe('S4b-LENIENT (page half): the members a committing pull adds to the pen
         expect(pendingOf(value)).toEqual({
             kind: 'push', snapId: snap('b'), packs: [], startedAt: 2, choice: null, tableGen: null, tableCheck: null, baseState: null,
             target: null, pre: null, replacing: [], committing: false, landed: false, sideStarted: null, lineage: null, omittedList: null,
+            mark: null, supersedes: [],
         })
+    })
+})
+
+describe('the members S5 adds to the record (page half; a malformed one is damaged and kept)', () => {
+    const base = { snapId: snap('a'), state: 'st-a', manifestOid: 'm-a', lineage: [], tableGen: 1, tableCheck: 'c' }
+    const push = { kind: 'push', snapId: snap('b'), packs: [], startedAt: 2 }
+    const pull = { kind: 'pull', snapId: snap('t'), packs: [], startedAt: 2, committing: false, landed: false }
+    const read = (extra: Record<string, unknown>): BaseRead => baseReadOf({
+        status: 'ok', table: new Uint8Array(0), summary: { v: 1, folderId: FOLDER, base: null, pending: null, verifyFailed: [], table: 'none', ...extra },
+    })
+    const ids = (count: number): string[] => Array.from({ length: count }, () => snap('c'))
+    const held = (count: number): Record<string, unknown> => Object.fromEntries(Array.from({ length: count }, (_, i) => [`side.${i}`, { target: 'h', at: null }]))
+
+    test('a record without them reads with the empty values', () => {
+        expect(read({ base })).toMatchObject({ kind: 'ok', record: { heldSides: {}, mark: null, base: { supersedes: [] } } })
+        expect(read({ pending: push })).toMatchObject({ kind: 'ok', record: { pending: { mark: null, supersedes: [] } } })
+    })
+
+    test('the members read back as written, at the bounds Rust holds', () => {
+        expect(read({
+            mark: 'm-1', base: { ...base, supersedes: ids(256) }, pending: { ...push, mark: 'p-1' },
+            heldSides: { 'side.iris': { target: 'h-1', at: 'unreadable' }, ['x'.repeat(1024)]: { target: 'h-2', at: null } },
+        })).toMatchObject({
+            kind: 'ok',
+            record: {
+                mark: 'm-1', pending: { mark: 'p-1' },
+                heldSides: { 'side.iris': { target: 'h-1', at: 'unreadable' }, ['x'.repeat(1024)]: { target: 'h-2', at: null } },
+            },
+        })
+        expect(read({ pending: { ...pull, supersedes: ids(256) } })).toMatchObject({ kind: 'ok', record: { pending: { supersedes: ids(256) } } })
+        expect(read({ heldSides: held(64) }).kind).toBe('ok')
+    })
+
+    test.each<readonly [string, Record<string, unknown>]>([
+        ['a mark that is no token', { mark: 'a b' }],
+        ['an empty mark', { mark: '' }],
+        ['a mark over 128 characters', { mark: 'm'.repeat(129) }],
+        ['a mark that is no string', { mark: 1 }],
+        ['257 superseded ids', { base: { ...base, supersedes: ids(257) } }],
+        ['a superseded id that is none', { base: { ...base, supersedes: ['x'] } }],
+        ['a pending mark that is no token', { pending: { ...push, mark: 'a b' } }],
+        ['a pull pending with a mark', { pending: { ...pull, mark: 'p-1' } }],
+        ['a push pending with supersedes', { pending: { ...push, supersedes: [] } }],
+        ['257 ids on a pull pending', { pending: { ...pull, supersedes: ids(257) } }],
+        ['65 held entries', { heldSides: held(65) }],
+        ['a held map that is a list', { heldSides: [] }],
+        ['a held id that is empty', { heldSides: { '': { target: 'h', at: null } } }],
+        ['a held id over 1024 bytes', { heldSides: { ['x'.repeat(1025)]: { target: 'h', at: null } } }],
+        ['a held target that is no token', { heldSides: { a: { target: 'h h', at: null } } }],
+        ['a held entry without a target', { heldSides: { a: { at: null } } }],
+        ['a held at that is no token', { heldSides: { a: { target: 'h', at: 'o o' } } }],
+        ['a held entry with another member', { heldSides: { a: { target: 'h', at: null, extra: 1 } } }],
+    ])('%s is damaged', (_name, extra) => {
+        expect(read(extra)).toEqual({ kind: 'damaged' })
+    })
+})
+
+describe('the classifiers of a begin that names `over` and of push_begin (guard; rust.s5 binds them to Rust\'s answers)', () => {
+    const record = (pending: Record<string, unknown> | null, extra: Record<string, unknown> = {}): BaseRead => baseReadOf({
+        status: 'ok', table: new Uint8Array(0), summary: { v: 1, folderId: FOLDER, base: null, pending, verifyFailed: [], table: 'none', ...extra },
+    })
+    const pull = { kind: 'pull', snapId: snap('t'), packs: [], startedAt: 1, committing: true, landed: false }
+    const push = { kind: 'push', snapId: snap('s'), packs: [], startedAt: 1, choice: { kind: 'keep' } }
+    const view = { newer: false, rootIds: new Set([snap('s')]), roots: [] }
+    const over = { kind: 'pull', snapId: snap('t'), phase: 'committing' } as const
+    const choice = { kind: 'keep' }
+
+    test('over names the pending by kind, snapId and phase, and a newer view comes before a damaged record', () => {
+        expect(pullBeginRefusal(record(pull), view, over)).toBeNull()
+        expect(pullBeginRefusal(record(pull), view, { ...over, phase: 'landed' })).toBe('order')
+        expect(pullBeginRefusal(record(pull), view, { ...over, snapId: snap('u') })).toBe('order')
+        expect(pullBeginRefusal(record(null), view, over)).toBe('order')
+        expect(pullBeginRefusal(record(push), view, over)).toBe('order')
+        expect(pullBeginRefusal({ kind: 'damaged' }, view, over)).toBe('base-damaged')
+        expect(pullBeginRefusal({ kind: 'damaged' }, view, 'damaged')).toBeNull()
+        expect(pullBeginRefusal({ kind: 'missing' }, view, 'damaged')).toBe('order')
+        expect(pullBeginRefusal(record(null), view, 'damaged')).toBe('order')
+        expect(pullBeginRefusal({ kind: 'damaged' }, { ...view, newer: true }, 'damaged')).toBe('newer')
+    })
+
+    test('a push over is refused for a root in the view that has not failed verification', () => {
+        const overPush = { kind: 'push', snapId: snap('s') } as const
+        expect(pullBeginRefusal(record(push), view, overPush)).toBe('order')
+        expect(pullBeginRefusal(record(push, { verifyFailed: [snap('s')] }), view, overPush)).toBeNull()
+        expect(pullBeginRefusal(record(push), { ...view, rootIds: new Set<string>() }, overPush)).toBeNull()
+    })
+
+    test('push_begin: an over without a choice is bad-request, the tips and a kept choice decide without one', () => {
+        expect(pushBeginRefusal(record(pull), view, { over })).toBe('bad-request')
+        expect(pushBeginRefusal(record(pull), view, { over, choice })).toBeNull()
+        expect(pushBeginRefusal(record(pull), view, {})).toBe('pull-pending')
+        expect(pushBeginRefusal(record(pull), view, { choice })).toBe('pull-pending')
+        expect(pushBeginRefusal({ kind: 'damaged' }, view, {})).toBe('base-damaged')
+        const root = { snapId: snap('a'), links: { lineage: [], supersedes: [] } }
+        const based = { base: { snapId: snap('a'), state: 'st-a', manifestOid: 'm-a', lineage: [], tableGen: 1, tableCheck: 'c' } }
+        expect(pushBeginRefusal(record(null), { ...view, roots: [root] }, {})).toBe('not-fast-forward')
+        expect(pushBeginRefusal(record(null, based), { ...view, roots: [root] }, {})).toBeNull()
+        expect(pushBeginRefusal(record(null, based), { ...view, roots: [root, { snapId: snap('b'), links: null }] }, {})).toBeNull()
+        expect(pushBeginRefusal(record(null, based), view, {})).toBe('not-fast-forward')
+        expect(pushBeginRefusal(record(push, based), { ...view, roots: [root] }, {})).toBe('needs-choice')
+        expect(pushBeginRefusal(record(push, based), { ...view, roots: [root] }, { choice })).toBeNull()
     })
 })

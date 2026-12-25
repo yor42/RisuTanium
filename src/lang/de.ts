@@ -1567,7 +1567,6 @@ export const languageGerman = {
         "legacyMediaFindings": "Wenn aktiviert, wird die alte Methode zum Auffinden von Medien-Assets verwendet, ohne den zusätzlichen Suchalgorithmus zu verwenden.",
         "comfyWorkflow": "Fügen Sie den API-Workflow von Comfy UI ein. Sie können Ihren API-Workflow in Comfy UI erhalten, indem Sie die Schaltfläche 'Workflow > Export (API)' drücken. Sie müssen auch {{risu_prompt}} in Ihren Workflow-Text einfügen. Das {{risu_prompt}} wird durch die von Risu bereitgestellte Anweisung ersetzt.",
         "automaticCachePoint": "Erstellt automatisch einen Cache-Punkt nach dem Ende des Chats, wenn der Cache-Punkt nicht existiert.",
-        "rapidCbsEngine": "Verwendet RapidCBS, eine alternative Engine eines Drittanbieters, um CBS in Prompts und Chatnachrichten zu verarbeiten. Einige Karten werden möglicherweise anders dargestellt.\n\nRapidCBS steht unter der Lizenz GPL-3.0-or-later. Siehe die [Hinweise zu Drittanbietern](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md).",
         "useLegacyCBS": "Verarbeitet CBS mit dem älteren JavaScript-Parser statt mit RapidCBS, der Standard-Engine.\n\nRapidCBS steht unter der Lizenz GPL-3.0-or-later. Siehe die [Hinweise zu Drittanbietern](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md).",
         "promptInfoInsideChatDesc": "Wenn aktiviert, werden Informationen zur Anweisungsvoreinstellung in den Chat-Metadaten gespeichert. Die gespeicherten Daten umfassen den Namen der Voreinstellung und aktive Schalter sowie den Anweisungstext, wenn auch 'Anweisungstext zum Chat hinzufügen' aktiviert ist. Dies kann die Verarbeitungszeit und den Speicherverbrauch leicht erhöhen.",
         "autoAdjustSchema": "Diese Einstellung wird mit der Voreinstellung gespeichert, hat in dieser App aber keine Wirkung.",
@@ -4460,7 +4459,6 @@ export const languageGerman = {
     "showFolderNameInIcon": "Ordnernamen im Symbol anzeigen",
     "claudeCachingRetrival": "Claude-Caching-Abruf",
     "automaticCachePoint": "Automatischer Cache-Punkt",
-    "rapidCbsEngine": "RapidCBS-Engine (experimentell)",
     "loadingChatData": "Lade Chat-Daten",
     "charOnboarding": "Onboarding",
     "charOnboardingEnable": "Onboarding aktivieren",
@@ -6572,6 +6570,7 @@ export const languageGerman = {
         "sideChatGeneralTitle": "Allgemeiner Nebenchat",
         "sideChatRemovedCharacter": "Entfernte Figur",
         "irisHistoryTitle": "Iris-Verlauf",
+        irisHistoryNamed: (name: string) => `Iris-Verlauf: ${name}`,
         "irisHistoryRemovedCharacter": "Iris-Verlauf einer entfernten Figur",
         "irisHistoryWaiting": (count: number) => count === 1
             ? "Eine Iris-Unterhaltung passt nicht in Ihre Verlaufslimits und wurde nicht zum Verlauf hinzugefügt. Erhöhen Sie die Limits oder löschen Sie gespeicherte Unterhaltungen, um sie beim nächsten Start hinzuzufügen."

@@ -224,6 +224,7 @@ describe('the key set over a real push (S4a-KEYSET; guard; mutants MA51, MA53)',
         push.native.assets.set('assets/pic.png', bytesOfText('two'))
         const pushed = publishedOf(await push.run())
         await push.native.sessionOpen(push.kId, push.kId, push.native.folderId)
+        await push.native.view(push.native.sessionToken())
         const walked = await walkTarget({ native: push.native, token: push.native.sessionToken(), root: rootOf(push, pushed.snapId) })
         if (walked.status !== 'ok') {
             throw new Error('The walk of a real push must be ok.')
@@ -238,6 +239,7 @@ describe('the key set: the native probe (S4a-KEYFOLDER, class arms; guard; mutan
     async function opened(): Promise<PushWorld> {
         const { push } = await plainWorld()
         await push.native.sessionOpen(push.kId, push.kId, push.native.folderId)
+        await push.native.view(push.native.sessionToken())
         return push
     }
 
@@ -318,6 +320,7 @@ async function pushed(): Promise<Pushed> {
     await addInlay(push, 'inlay-one.png', 'inlay body')
     const result = publishedOf(await push.run())
     await push.native.sessionOpen(push.kId, push.kId, push.native.folderId)
+    await push.native.view(push.native.sessionToken())
     const token = push.native.sessionToken()
     const walked = await walkTarget({ native: push.native, token, root: rootOf(push, result.snapId) })
     if (walked.status !== 'ok') {

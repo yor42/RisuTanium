@@ -1539,7 +1539,6 @@ export const languageVietnamese = {
         "legacyMediaFindings": "Nếu được bật, nó sẽ sử dụng phương pháp cũ để tìm tài sản phương tiện, mà không sử dụng thuật toán tìm kiếm bổ sung.",
         "comfyWorkflow": "Đặt luồng công việc API của Comfy UI. Bạn có thể lấy luồng công việc API trong Comfy UI bằng cách nhấn nút 'Workflow > Export (API)'. Bạn cũng phải đặt {{risu_prompt}} trong văn bản luồng công việc của mình. {{risu_prompt}} sẽ được thay thế bằng lời nhắc do Risu cung cấp.",
         "automaticCachePoint": "Tự động tạo điểm lưu trữ sau khi cuộc trò chuyện kết thúc, nếu điểm lưu trữ chưa tồn tại.",
-        "rapidCbsEngine": "Dùng RapidCBS, một công cụ thay thế của bên thứ ba, để xử lý CBS trong prompt và tin nhắn trò chuyện. Một số thẻ có thể hiển thị khác đi.\n\nRapidCBS được cấp phép theo GPL-3.0-or-later. Xem [thông báo của bên thứ ba](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md).",
         "useLegacyCBS": "Xử lý CBS bằng trình phân tích JavaScript cũ thay vì RapidCBS, công cụ mặc định.\n\nRapidCBS được cấp phép theo GPL-3.0-or-later. Xem [thông báo của bên thứ ba](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md).",
         "promptInfoInsideChatDesc": "Khi được bật, tính năng này lưu trữ thông tin cài đặt trước lời nhắc trong siêu dữ liệu trò chuyện. Dữ liệu được lưu trữ bao gồm tên cài đặt trước và các chuyển đổi đang hoạt động, cùng văn bản lời nhắc nếu \"Thêm văn bản lời nhắc vào trò chuyện\" cũng được bật. Điều này có thể làm tăng nhẹ thời gian xử lý và dung lượng lưu trữ.",
         "autoAdjustSchema": "Cài đặt này được lưu cùng với preset nhưng không có tác dụng trong ứng dụng này.",
@@ -4454,7 +4453,6 @@ export const languageVietnamese = {
     "showFolderNameInIcon": "Hiển thị tên thư mục trong biểu tượng",
     "claudeCachingRetrival": "Truy xuất bộ nhớ đệm Claude",
     "automaticCachePoint": "Điểm lưu trữ tự động",
-    "rapidCbsEngine": "Công cụ RapidCBS (thử nghiệm)",
     "loadingChatData": "Đang tải dữ liệu trò chuyện",
     "charOnboarding": "Onboarding",
     "charOnboardingEnable": "Bật onboarding",
@@ -6542,6 +6540,7 @@ export const languageVietnamese = {
         sideChatGeneralTitle: "Trò chuyện bên lề chung",
         sideChatRemovedCharacter: "Nhân vật đã xóa",
         irisHistoryTitle: "Lịch sử Iris",
+        irisHistoryNamed: (name: string) => `Lịch sử Iris: ${name}`,
         irisHistoryRemovedCharacter: "Lịch sử Iris của một nhân vật đã xóa",
         irisHistoryWaiting: (count: number) => count === 1
             ? "Có 1 cuộc trò chuyện Iris không nằm trong giới hạn lịch sử của bạn nên chưa được thêm vào Lịch sử. Hãy tăng giới hạn hoặc xóa các cuộc trò chuyện đã lưu để thêm vào ở lần khởi động tiếp theo."

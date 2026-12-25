@@ -1,4 +1,5 @@
 import { tokenize } from '../../memory/chroMemory/lexical'
+import { conversationTitle } from '../conversations/conversationTitle'
 import type { UsedMemoryItem, UsedMemoryMember } from '../conversations/usedMemory'
 import { noteStandingNow, turnStandingNow, type MemoryReader, type Place } from './memorySources'
 
@@ -53,11 +54,10 @@ function resolveItem(item: UsedMemoryItem, reader: MemoryReader, askingText: str
     }
     const turn = standing.conversation.turns.find((candidate) => candidate.id === item.t)
     const at = turn !== undefined && typeof turn.at === 'number' && Number.isFinite(turn.at) ? turn.at : standing.conversation.record.createdAt
-    const title = standing.conversation.record.title
     return {
         item,
         status: standing.kind,
-        origin: { kind: 'turn', role: standing.source.role, title: typeof title === 'string' ? title : '', at },
+        origin: { kind: 'turn', role: standing.source.role, title: conversationTitle(standing.conversation), at },
         words: matchedWords(askingText, standing.source.text),
     }
 }

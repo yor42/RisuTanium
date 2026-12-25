@@ -1640,8 +1640,6 @@ export const languageEnglish = {
         comfyWorkflow:
             "Put the API workflow of ComfyUI here. You can get your API workflow in ComfyUI with 'Workflow > Export (API)'. You must also put {{risu_prompt}} in your workflow text. {{risu_prompt}} is replaced with the prompt provided by Risu.",
         automaticCachePoint: "Automatically creates a cache point after the chat ends, if one doesn't exist.",
-        rapidCbsEngine:
-            "Uses RapidCBS, an alternative third-party engine, to process CBS in prompts and chat messages. Some cards may render differently.\n\nRapidCBS is licensed under GPL-3.0-or-later. See the [third-party notices](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md).",
         useLegacyCBS:
             "Processes CBS with the older JavaScript parser instead of RapidCBS, the default engine.\n\nRapidCBS is licensed under GPL-3.0-or-later. See the [third-party notices](https://github.com/yor42/RisuTanium/blob/main/THIRD_PARTY_NOTICES.md).",
         promptInfoInsideChatDesc:
@@ -4612,7 +4610,6 @@ export const languageEnglish = {
     showFolderNameInIcon: "Show Folder Name in Icon",
     claudeCachingRetrival: "Claude caching retrieval",
     automaticCachePoint: "Automatic Cache Point",
-    rapidCbsEngine: "RapidCBS engine (experimental)",
     loadingChatData: "Loading Chat Data",
     charOnboarding: "Onboarding",
     charOnboardingEnable: "Enable onboarding",
@@ -6723,6 +6720,7 @@ export const languageEnglish = {
         sideChatGeneralTitle: "General side chat",
         sideChatRemovedCharacter: "Removed character",
         irisHistoryTitle: "Iris history",
+        irisHistoryNamed: (name: string) => `Iris history: ${name}`,
         irisHistoryRemovedCharacter: "Iris history of a removed character",
         irisHistoryWaiting: (count: number) => count === 1
             ? "An Iris conversation does not fit your History limits and was not added to History. Raise the limits, or delete saved conversations, to add it at the next start."
