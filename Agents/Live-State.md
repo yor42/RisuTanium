@@ -12,7 +12,7 @@ The current-state paragraphs and governance follow-ups replaced on 2026-12-25 ar
 
 ## Current state
 
-All statements below were observed on 2026-12-25, about 11:30 KST, from the worktree `claude/records14` after `git fetch origin main` and `git fetch upstream`. Each names its source; a fresh read supersedes it.
+All statements below were observed on 2026-12-25 between about 11:10 and 11:30 KST (the issue list, sessions and server image at about 11:30), from the worktree `claude/records14` after `git fetch origin main` and `git fetch upstream`. Each names its source; a fresh read supersedes it.
 
 - **Latest release: 0.1.4.** Published 2026-12-25T02:02:16Z, marked Latest, not a draft or prerelease, tag `v0.1.4` = `5c72b686f` (`gh release view v0.1.4`, `gh release list`). Android version code 1004, home-screen suffix `up2026.12.241`. 33 assets, among them the signed APK, both update files and `rapidcbs-0.3.2-source.zip`. Earlier releases: v0.1.1 to v0.1.3. The merge freeze for the release is over (lane A event log).
 
@@ -26,14 +26,14 @@ All statements below were observed on 2026-12-25, about 11:30 KST, from the work
 
 - **Upstream:** 2 commits ahead (`git rev-list --count origin/main..upstream/main`), Tauri package pins and version 2026.12.242, ticket #2919. The last recorded merge covers upstream up to `c5c6aa550` ([Upstream-Merges](Upstream-Merges.md), #2895).
 
-- **Sessions in flight** (`git worktree list`; ticket mapping from lane A's untracked wave list): `sync5` #2585, `oomloop` #2901, `iristitle` #2917, `plugstop` #2891, `studioq` #2864 and #2910, `convconflict` #2699, `upstream242` #2919, `records14` #2920, `safdocs` #2592, `jdkpath` #2909, `styleperf` #2875. Lane A's event log also lists a `winupdate` session for #2918, which has no worktree. Whether each is live is UNKNOWN.
+- **Sessions in flight** (`git worktree list`; ticket mapping from lane A's untracked wave list): `sync5` #2585, `oomloop` #2901, `iristitle` #2917, `plugstop` #2891, `studioq` #2864 and #2910, `convconflict` #2699, `upstream242` #2919, `records14` #2920, `safdocs` #2592, `jdkpath` #2909, `winupdate` #2918, `undonote` #2888. `styleperf` (#2875) is parked until about 2027-01-15 by the maintainer, with an unpushed local branch to keep (lane A event log, MC-16390). Whether each of the others is live is UNKNOWN.
 
 - **Open areas** (`gh issue list --state open`):
-  - Release follow-ups: #2918, #2917, #2901, #2904, #2905, #2911, #2875, #2909.
+  - Release follow-ups: #2918, #2917, #2901, #2904, #2905, #2911, #2875, #2909, #2922.
   - Sync folder: #2585 to #2588, #2798, #2806, #2884, #2908.
-  - Node assistants and scheduled runs: #2452, #2456, #2458, #2459, #2570, #2610, #2611, #2613, #2621, #2623, #2679, #2715, #2824.
-  - Iris v2: #2377 (tracker), #2385, #2461, #2650, #2786, #2832.
-  - Hybrid: #2150 (campaign), #2192, #2194, #2373, #2600 to #2603, #2667.
+  - Node assistants and scheduled runs: #2456, #2458, #2459, #2570, #2610, #2611, #2613, #2621, #2623, #2679, #2715, #2824.
+  - Iris v2: #2377 (tracker), #2385, #2461, #2650, #2832.
+  - Hybrid: #2150 (campaign), #2192, #2194, #2373, #2600 to #2603, #2667, #2923 to #2925.
   - Studio and plugins: #2864, #2910, #2891.
 
 - **Dependabot:** 0 open alerts (`gh api repos/yor42/RisuTanium/dependabot/alerts?state=open`).
