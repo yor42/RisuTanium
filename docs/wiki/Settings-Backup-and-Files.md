@@ -10,7 +10,7 @@ Fork difference: Upstream calls this tab "Account & Files". It has a Risu Accoun
 
 | Control | What it does |
 |---|---|
-| **Save Backup Locally** | The page always shows it. The app asks you to accept ("Do you really want to save backup?"). Then it writes a full local `.bin` backup. The backup holds all assets, all cold-storage payloads, and the database. The app strips any `account` field. Assets come from the appdata `assets/` folder on Tauri, and from the keys of the Node server storage on other builds. The process ends with a Markdown list of skipped or missing assets, or with "Success". |
+| **Save Backup Locally** | The page always shows it. The app asks you to accept ("Do you really want to save backup?"). Then it writes a full local `.bin` backup. The backup holds all assets, all cold-storage payloads, and the database. The app strips any `account` field. It leaves out the data a `.bin` file has no place for, such as workspaces and task presets, and names it in a warning first. Assets come from the appdata `assets/` folder on Tauri, and from the keys of the Node server storage on other builds. The process ends with a Markdown list of skipped or missing assets, or with "Success". |
 | **Save Partial Backup Locally (Excluding Character Assets)** | The page always shows it. The app asks one outer confirm and two more confirms. The backup keeps the database, the images of profiles, personas, folders, and presets, and cold storage. It excludes emotion images, additional assets, VITS voice files, and character-card (CC) assets. |
 | **Load Backup Locally** | The page always shows it. The app asks two confirms ("Do you really want to load backup? All datas will be lost!", then "Do you really, really want to load backup? All datas will be lost!"). Then it restores from a `.bin` file that you pick. For the full restore behavior, see [Load Backup Locally](#load-backup-locally) below. |
 | **Load Internal Backup** | The page always shows it, with a static label. There is no "server backup" variant. That is an upstream account-sync distinction that this fork does not have. The app asks the same two confirms as above. Then it lists the periodic auto-backups (named `dbbackup-<timestamp>`). It finds them in the `database/` folder of Tauri, or in the Node server storage on other builds. Pick one to load it. The app repairs ids, installs the restored database, and shows "Loaded backup". **This does not reload the app.** |
@@ -52,6 +52,8 @@ Suppose the refusal comes at the last check of Load Backup Locally. Then the app
    - Suppose the write succeeded, but the app could not reload on its own. Then you get: "Your backup was restored and saved, but the app could not reload automatically. Please reload the page (or restart the app) to finish."
 10. **If the write of the restored backup fails**, you get: "The restored backup could not be saved. Some images or cold-storage entries may already have been added or replaced. Your current database was not changed."
 11. **If the import fails before any write happens**, you get: "Failed, Is file corrupted?"
+
+**Load Backup Locally** also unlinks every workspace folder and forgets saved "always" answers, so you have to choose each folder again. **Load Internal Backup** does not. See [[Hybrid Folder Tools]].
 
 Note: **Load Internal Backup** (in the controls table above) does not go through this streaming restore path. It does not reload the app on its own.
 
