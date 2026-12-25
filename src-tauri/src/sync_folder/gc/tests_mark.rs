@@ -98,7 +98,7 @@ fn put_root(sink: &MemSink, keys: &ObjKeys, snap: &Id26, body: &Value) {
 /// A location for an object no walk reads.
 fn add_leaf(view: &mut ViewData, leaf: Id32) {
     let entry = Entry { oid: leaf, offset: 0, len: 1, plain_len: 0, chunk_size: 64, kind: 1 };
-    view.locations.insert(leaf, vec![Location { pack: id('z'), entry, rtp_size: 1, pack_len: 1 }]);
+    view.locations.insert(leaf, vec![Location { pack: id('v'), entry, rtp_size: 1, pack_len: 1 }]);
 }
 
 /// A folder holding one root and the objects of `packs`, with the view of it and the leaves of
@@ -234,7 +234,7 @@ fn s6_mark_a_location_in_bad_is_no_good_location() {
     let root = vector.tree_root(0);
     let side = oid(root["side"]["side.iris"].as_str().unwrap());
     let mut bad = BadSet::default();
-    bad.add(&id('z'), side);
+    bad.add(&id('v'), side);
     let found = walk(&sink, &vector, &view, &mut bad);
     assert_eq!(found.gaps[&vector.snap], 1);
     assert!(found.known(), "a side cannot name a unit body");
