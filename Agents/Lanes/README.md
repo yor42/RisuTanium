@@ -1,5 +1,7 @@
 # Parallel lanes (from 2026-10-21)
 
+> **Historical (2026-12-25).** The lanes, ID ranges and paths in this folder are no longer in use.
+
 The maintainer asked on 2026-10-21 for parallel orchestrator sessions, each on its own worktree, and for a fallback when a session runs out of its ID range. This file sets the rules every lane session follows on top of `AGENTS.md` and `docs/workflow/`. Lane briefs: [lane-B-brief.md](lane-B-brief.md), [lane-C-brief.md](lane-C-brief.md), [lane-D-brief.md](lane-D-brief.md) and [lane-E-brief.md](lane-E-brief.md). Lanes F and G (2026-10-24, `MC-503`) have no brief file: lane A gave each brief to the maintainer in chat, to paste into a new Claude app session.
 
 ## Lanes

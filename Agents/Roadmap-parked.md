@@ -10,17 +10,19 @@ Parked sub-items of tickets that stay open are not moved; they carry a "PARKED" 
 
 | Ticket | Parked sub-item | Authority |
 |---|---|---|
-| CHORE-12 | MOD-5, the module icon editor | `MC-501` group C |
-| CHORE-16 | PG-4 remainder (wiki hand-off, custom key and model binding) | `MC-501` group D |
+| CHORE-12 | MOD-5, the module icon editor (issue #2962, 2026-12-25) | `MC-501` group C |
+| CHORE-16 | PG-4 remainder (wiki hand-off, custom key and model binding; issue #2960, 2026-12-25) | `MC-501` group D |
 | CHORE-109 | the web stage (service worker over the stored files) | `MC-501` group F |
 | CHORE-129 | the web/Node residual (size check before export) | `MC-501` group F |
 | CHORE-200 | the Node boot-pass strike for an oversize cold unit | `MC-501` group A |
-| Character list rework | S4-6 (arrow-key focus) and list windowing, parked to the UI overhaul | `MC-504` |
+| Character list rework | S4-6 (arrow-key focus; issue #2959, 2026-12-25) and list windowing, parked to the UI overhaul | `MC-504` |
 | A-lite storage rewrite | stage 5b (clean-up UI, quota path, prompt wording, orphan counter), parked behind CHORE-205's L3 and per-chat work | `MC-504` |
 
 Parked entries follow, in the Roadmap's file order.
 
 ### CHORE-49 — The self-hosted Node server does not boot when opened over plain HTTP
+
+**Status (2026-12-25): fixed** (#167, commit `069ca9b87`; #1798).
 
 **Status (2026-10-24, lane A records batch 10): PARKED (`MC-501`, group A).** Node-only. Can return on a maintainer decision.
 
@@ -267,6 +269,8 @@ output (below).
   fork's likely scale is unconfirmed.
 
 ### CHORE-179 — Phone-browser Back closes neither the sidebar nor Grid edit mode
+
+**Status (2026-12-25): filed as #2958.**
 
 **Status (2026-10-30, lane A records batch 22): STAYS PARKED; the Back mechanism is decided at UI-S4 sizing (`MC-892` answer 3).** One mechanism for all new screens and Android is one of that batch's questions. A recorded tension: `docs/design/DECISIONS.md` DD-207 (line 1268) has Home's hub and Trash push history entries, while `MC-278` item 4 (below) chose the app-level Back hook over history entries for the Android sidebar and edit mode and declined "Both now via browser history". The verifier read this as a mechanism tension, not a reopened declined alternative, because DD-207 is a different surface (`%TEMP%\risu-b715\ui-audit\verify-inventories.md`, item 2).
 

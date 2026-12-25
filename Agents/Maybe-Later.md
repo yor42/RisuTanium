@@ -16,6 +16,8 @@ scheduled, or estimated. This file exists so a good idea does not die in a chat 
 
 ## QOL-01 — Character-bound modules for the RisuRealm asset-module workflow
 
+**Status (2026-12-25):** still an idea; no issue, not approved.
+
 **Status:** idea. Partially built already.
 **Raised by:** yor42, 2026-09-21.
 
@@ -119,6 +121,8 @@ that persona binding got a visible, labelled UI affordance; module binding did n
 
 ## QOL-02 — Bulk import for modules and plugins
 
+**Status (2026-12-25): built.** Module and plugin import pick several files (`importModule` in `modules.ts`; `plugins.svelte.ts`). The text below predates this.
+
 **Status:** idea. Confirmed gap, narrow and self-contained.
 **Raised by:** yor42, 2026-09-21.
 
@@ -157,6 +161,8 @@ assuming this is a five-line change.
 ---
 
 ## QOL-03 — Bulk and housekeeping operations for character/module assets
+
+**Status (2026-12-25): largely built** (#178, #1675 to #1678, all closed). Unused-asset detection was not checked. The text below predates this.
 
 **Status:** idea. Partially built already — do not write "there is no asset UI".
 **Raised by:** yor42, 2026-09-21.
@@ -684,6 +690,8 @@ Two coupling points the investigator found:
 
 ## QOL-05 — Export an installed plugin
 
+**Status (2026-12-25): built** (`pluginExport.ts`, export button in `PluginSettings.svelte`; commit `3a3f9cd75`). The text below predates this.
+
 **Status:** idea. Confirmed gap, narrow and self-contained.
 **Raised by:** yor42, 2026-10-01.
 
@@ -749,6 +757,8 @@ get the installed copy out, or to hand it to someone else.
 
 ## QOL-06 — "Empty all" in the trash
 
+**Status (2026-12-25): built** (Empty trash, `CharacterTrashList.svelte`; commit `e4a060e4a`). The text below predates this.
+
 **Status:** idea. Partially built already. **Read the cross-references before designing it:** the
 trash's delete path has open data-loss findings.
 **Raised by:** yor42, 2026-10-01.
@@ -808,6 +818,8 @@ One action that permanently deletes everything in the trash, behind one confirma
 ---
 
 ## QOL-07 — Gesture-driven reroll candidates and sidebar, with following animation
+
+**Status (2026-12-25): sidebar part built** (edge swipe and finger-following, `panelGesture.ts`; commit `bd4ef45b9` added the swipe). Part (a), swiping sideways through reroll answers, is still an idea: no issue, not approved.
 
 **Status:** idea. Partially built already. The arrow buttons and an animated sidebar exist; the
 gestures and the finger-following animation do not.
@@ -894,6 +906,8 @@ sidebar, (c) dragging the sidebar's edge closes it, with the animation following
 ---
 
 ## QOL-08 — Update and replace an existing card or module
+
+**Status (2026-12-25): built.** Card update is #199 (closed, `cardUpdate.ts`); module import offers Replace (`moduleDuplicates.ts`, commit `df74f0b27`). The text below predates this.
 
 **Status:** idea. Every step of today's manual path exists; nothing joins them, and nothing matches an
 incoming card or module to one already installed.
@@ -998,6 +1012,8 @@ chats, folders and bindings across.
 ---
 
 ## QOL-09 — "Archive this character": one file holding the character and its chats
+
+**Status (2026-12-25):** still an idea; no issue, not approved.
 
 **Status:** idea. A character export and a chat export exist; no single file holds both.
 **Raised by:** yor42, 2026-10-01.
