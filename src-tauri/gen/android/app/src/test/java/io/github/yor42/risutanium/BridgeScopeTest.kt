@@ -44,6 +44,13 @@ class BridgeScopeTest {
     )
   }
 
+  @Test
+  fun aRemindCallIsItsOwnBridgeAndAnUnknownMethodIsDropped() {
+    assertEquals(BridgeCommand.RemindClear(2), toCommand("remind", "clear", emptyList(), 2))
+    assertNull(toCommand("remind", "rearm", emptyList(), 2))
+    assertNull(toCommand("reminders", "clear", emptyList(), 2))
+  }
+
   // BS1
   @Test
   fun importPickTakeAllNeedsAnIdAndAMalformedOneIsAnswered() {

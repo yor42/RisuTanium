@@ -2,6 +2,8 @@
 <resources>
     <string name="sched_channel_name">计划回复</string>
     <string name="sched_channel_description">应用在后台时，一条计划回复已完成。</string>
+    <string name="remind_channel_name">提醒</string>
+    <string name="remind_channel_description">你设置的提醒。</string>
     <string name="keepalive_restore_percent">正在恢复备份：%1$d%%</string>
     <string name="keepalive_restore">正在恢复备份</string>
     <string name="keepalive_restore_stalled">恢复正在等待备份文件。</string>

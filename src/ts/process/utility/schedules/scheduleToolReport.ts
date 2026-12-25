@@ -113,7 +113,10 @@ export async function reportRecord(_key: string, blob: IntakeBlob): Promise<void
 
 async function notifyOnce(title: string, body: string): Promise<void> {
     try {
-        const { canNotify, markNotificationThrew } = await import('./pageCanNotify')
+        const { canNotify, markNotificationThrew, pagePostsHere } = await import('./pageCanNotify')
+        if (!pagePostsHere()) {
+            return
+        }
         const can = canNotify()
         if (can.ok !== true || can.denied === true) {
             return

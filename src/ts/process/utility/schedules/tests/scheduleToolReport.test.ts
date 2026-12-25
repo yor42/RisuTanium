@@ -11,7 +11,7 @@ import { change, cleanupTempDirs, createOutboxRig, type OutboxRig } from 'src/ts
 import { rig } from './scheduledRunRig'
 
 const posted = vi.hoisted(() => ({ toasts: [] as Array<Record<string, unknown>>, tasks: [] as Array<Record<string, unknown>>, fail: false }))
-const notifier = vi.hoisted(() => ({ can: { ok: true } as { ok: boolean, denied?: true }, made: [] as Array<{ title: string, body?: string }>, throws: false, marked: 0 }))
+const notifier = vi.hoisted(() => ({ android: false, can: { ok: true } as { ok: boolean, denied?: true }, made: [] as Array<{ title: string, body?: string }>, throws: false, marked: 0 }))
 
 vi.mock('src/ts/toast/toastHost.svelte', () => ({
     postToast: (init: Record<string, unknown>) => {
@@ -28,7 +28,11 @@ vi.mock('src/ts/toast/toastHost.svelte', () => ({
         endTask: () => { },
     },
 }))
-vi.mock('../pageCanNotify', () => ({ canNotify: () => notifier.can, markNotificationThrew: () => { notifier.marked += 1 } }))
+vi.mock('../pageCanNotify', () => ({
+    canNotify: () => notifier.can,
+    markNotificationThrew: () => { notifier.marked += 1 },
+    pagePostsHere: () => !notifier.android && notifier.can.ok,
+}))
 vi.mock('src/ts/storage/store/appStore', () => {
     class AppStoreUnavailableError extends Error { }
     return {
@@ -87,6 +91,7 @@ beforeEach(() => {
     notifier.made = []
     notifier.throws = false
     notifier.marked = 0
+    notifier.android = false
     vi.stubGlobal('Notification', class {
         constructor(title: string, options?: { body?: string }) {
             if (notifier.throws) {
@@ -165,6 +170,13 @@ describe('reportRecord', () => {
         await reportRecord('k', blobOf(member('notify', [row('a', 'class')])))
         expect(notifier.made).toEqual([])
         expect(posted.toasts).toHaveLength(3)
+    })
+
+    test('in the Android app no notification is made, only the toast', async () => {
+        notifier.android = true
+        await reportRecord('k', blobOf(member('notify', [row('a', 'class')])))
+        expect(posted.toasts).toHaveLength(1)
+        expect(notifier.made).toEqual([])
     })
 
     test('a notification that throws marks the page and does not fail the report', async () => {

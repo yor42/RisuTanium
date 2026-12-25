@@ -38,14 +38,15 @@ class SchedContainmentTest {
   @Test
   fun aThrowingRegistryEntryDoesNotStopTheOthers() {
     val ran = ArrayList<String>()
+    val now: (() -> Unit) -> Boolean = { task -> task(); true }
     val entries = listOf(
-      RearmEntry("one") { ran.add("one") },
-      RearmEntry("bad") { throw IllegalStateException("https://canary.invalid") },
-      RearmEntry("two") { ran.add("two:$it") },
-      RearmEntry("worse") { throw OutOfMemoryError("x") },
-      RearmEntry("three") { ran.add("three") }
+      RearmEntry("one", now) { ran.add("one") },
+      RearmEntry("bad", now) { throw IllegalStateException("https://canary.invalid") },
+      RearmEntry("two", now) { ran.add("two:$it") },
+      RearmEntry("worse", now) { throw OutOfMemoryError("x") },
+      RearmEntry("three", now) { ran.add("three") }
     )
-    RearmRegistry.rearmAll(entries, RearmReason.BOOT, log)
+    RearmRegistry.rearmAll(entries, RearmReason.BOOT, { }, log)
     assertEquals(listOf("one", "two:BOOT", "three"), ran)
     assertEquals(listOf(SCHED_LOG_REGISTRY, SCHED_LOG_REGISTRY), logs.toList())
   }
@@ -55,9 +56,9 @@ class SchedContainmentTest {
   fun aBootRearmOnAnEmptyDirectoryCreatesNoFileAndNoAlarm() {
     val k = RearmKit()
     try {
-      val entries = listOf(RearmEntry("sched") { reason -> k.rearm.rearm(reason) })
-      RearmRegistry.rearmAll(entries, RearmReason.BOOT, log)
-      RearmRegistry.rearmAll(entries, RearmReason.PACKAGE_REPLACED, log)
+      val entries = listOf(RearmEntry("sched", { task -> task(); true }) { reason -> k.rearm.rearm(reason) })
+      RearmRegistry.rearmAll(entries, RearmReason.BOOT, { }, log)
+      RearmRegistry.rearmAll(entries, RearmReason.PACKAGE_REPLACED, { }, log)
       assertFalse(File(k.kit.state.store.dir).exists())
       assertTrue(k.alarm.sets.isEmpty())
       assertTrue(k.jobs.attempts.isEmpty())
