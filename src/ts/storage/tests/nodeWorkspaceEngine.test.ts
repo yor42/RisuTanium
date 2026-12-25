@@ -13,7 +13,9 @@ import * as nodeFs from 'node:fs'
 import * as nodeOs from 'node:os'
 import * as nodePath from 'node:path'
 import { createHash } from 'node:crypto'
-import { afterEach, describe, expect, test } from 'vitest'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 type Reply = { ok: boolean, code?: string } & Record<string, unknown>
 interface Tally { files: number, bytes: number }
@@ -63,6 +65,7 @@ interface EngineOptions {
     caps: { maxBytes: number, maxFiles: number }
     isOn: (id: string) => boolean
     platform?: string
+    path?: nodePath.PlatformPath
     now?: () => number
     log?: (line: string) => void
     tallies?: Map<string, Tally>
@@ -1861,5 +1864,760 @@ describe('W1-T14 faults and the commit', () => {
         expect(reply.ok).toBe(true)
         const dirsOpened = env.log.filter((line) => /^open /.test(line)).map((line) => line.slice(5)).filter((entry) => !entry.includes('m.txt'))
         expect(dirsOpened.sort()).toEqual(['W', 'W/a', 'W/b', 'W/b/c'].sort())
+    })
+})
+
+// ---------------------------------------------------------------------------
+// Folders that do not answer
+//
+// A counting wrapper around the recording `fs` holds chosen calls, so "a call is
+// out" and "the engine has nothing left to do" are conditions a row can wait
+// for. Only the engine's own clock is faked; `advance` moves it.
+// ---------------------------------------------------------------------------
+
+const realSetTimeout = setTimeout
+const A = WS
+const B = OTHER_WS
+const C = THIRD_WS
+const D = LETTER_WS
+const IO: Reply = { ok: false, code: 'io' }
+const lineStalled = (id: string): string => `A file call in workspace ${id} has not answered for 15 s; further work there is refused until it does.`
+const lineAnswered = (id: string): string => `Workspace ${id} answered again.`
+const lineAll = 'Folder work is refused for every workspace until a file call returns.'
+
+interface Hold { match: (op: string, target: string) => boolean, open: Promise<void>, release: () => void, held: number }
+interface Net {
+    live: number
+    held: number
+    max: number
+    opens: number
+    closes: number
+    typed: number
+    calls: string[]
+    holds: Hold[]
+    onCall?: (op: string, target: string) => Promise<void> | void
+}
+interface Switched { ok: boolean, status?: number, body?: Reply }
+interface SwitchState {
+    load(): void
+    isOn(id: string): boolean
+    switchOn(id: string, ensure: () => Promise<Reply>): Promise<Switched>
+    switchOff(id: string): Promise<Switched>
+}
+const stateMod = createRequire(import.meta.url)('../../../../server/node/workspaceState.cjs') as {
+    createWorkspaceState(options: { fs: typeof nodeFs, saveDir: string }): SwitchState
+}
+
+let net: Net
+
+function countingFs(inner: FakeFs, counted: Net): FakeFs {
+    const go = async <T>(op: string, target: string, call: () => Promise<T>): Promise<T> => {
+        counted.live += 1
+        counted.max = Math.max(counted.max, counted.live)
+        counted.calls.push(`${op} ${label(target)}`)
+        const hold = counted.holds.find((entry) => entry.match(op, target))
+        try {
+            if (counted.onCall !== undefined) {
+                await counted.onCall(op, target)
+            }
+            if (hold !== undefined) {
+                hold.held += 1
+                counted.held += 1
+                await hold.open
+                hold.held -= 1
+                counted.held -= 1
+            }
+            return await call()
+        } finally {
+            counted.live -= 1
+        }
+    }
+    const wrap = (handle: FakeHandle, target: string): FakeHandle => ({
+        stat: (options) => go('fh.stat', target, () => handle.stat(options)),
+        read: (buffer, offset, length, position) => go('fh.read', target, () => handle.read(buffer, offset, length, position)),
+        write: (buffer, offset, length, position) => go('fh.write', target, () => handle.write(buffer, offset, length, position)),
+        chmod: (mode) => go('fh.chmod', target, () => handle.chmod(mode)),
+        sync: () => go('fh.sync', target, () => handle.sync()),
+        close: () => go('fh.close', target, () => {
+            counted.closes += 1
+            return handle.close()
+        }),
+    })
+    const p = inner.promises
+    return {
+        ...inner,
+        promises: {
+            lstat: (target, options) => go('lstat', target, () => p.lstat(target, options)),
+            stat: (target, options) => go('stat', target, () => p.stat(target, options)),
+            realpath: (target) => go('realpath', target, () => p.realpath(target)),
+            readdir: (target, options) => {
+                if (options !== undefined) {
+                    counted.typed += 1
+                }
+                return go('readdir', target, () => p.readdir(target, options))
+            },
+            open: (target, flags, mode) => go('open', target, async () => {
+                const handle = await p.open(target, flags, mode)
+                counted.opens += 1
+                return wrap(handle, target)
+            }),
+            mkdir: (target) => go('mkdir', target, () => p.mkdir(target)),
+            rename: (from, to) => go('rename', from, () => p.rename(from, to)),
+            unlink: (target) => go('unlink', target, () => p.unlink(target)),
+            rmdir: (target) => go('rmdir', target, () => p.rmdir(target)),
+        },
+    }
+}
+
+/** Four workspaces, all switched on, and an engine whose calls are counted. */
+function deadEnv(): Env {
+    const built = makeEnv()
+    built.on.add(C).add(D)
+    for (const id of [B, C, D]) {
+        nodeFs.mkdirSync(nodePath.join(built.realRoot, id))
+    }
+    net = { live: 0, held: 0, max: 0, opens: 0, closes: 0, typed: 0, calls: [], holds: [] }
+    built.engine = mod.createWorkspaceEngine({
+        fs: countingFs(buildFs(), net),
+        realRoot: built.realRoot,
+        caps: { maxBytes: 1024 * MIB, maxFiles: 100000 },
+        isOn: (id) => {
+            built.isOnCalls.push(id)
+            return built.on.has(id)
+        },
+        log: (line) => { built.lines.push(line) },
+    })
+    return built
+}
+
+const folderPath = (id: string): string => nodePath.join(env.realRoot, id)
+const under = (id: string) => (_op: string, target: string): boolean => target === folderPath(id) || target.startsWith(folderPath(id) + nodePath.sep)
+const exactly = (op: string, target: string) => (calledOp: string, calledTarget: string): boolean => calledOp === op && calledTarget === target
+const everyCall = (): boolean => true
+
+/** Holds each matching call from now on until `release`. */
+function holdCalls(match: Hold['match']): Hold {
+    let open!: () => void
+    const counted = net
+    const entry: Hold = {
+        match,
+        held: 0,
+        open: new Promise<void>((resolve) => { open = resolve }),
+        release: () => {
+            counted.holds = counted.holds.filter((other) => other !== entry)
+            open()
+        },
+    }
+    counted.holds.push(entry)
+    return entry
+}
+
+async function waitFor(condition: () => boolean, what: string): Promise<void> {
+    const end = Date.now() + 8000
+    while (!condition()) {
+        if (Date.now() > end) {
+            throw new Error(`timed out waiting for ${what}`)
+        }
+        await new Promise((resolve) => realSetTimeout(resolve, 1))
+    }
+}
+
+/** Waits until every call that is out is a held one and the engine asks for no more. */
+async function quiet(): Promise<void> {
+    let same = 0
+    const end = Date.now() + 8000
+    while (same < 5) {
+        await new Promise((resolve) => setImmediate(resolve))
+        if (net.live === net.held) {
+            same += 1
+            continue
+        }
+        same = 0
+        if (Date.now() > end) {
+            throw new Error('the engine did not come to rest')
+        }
+        await new Promise((resolve) => realSetTimeout(resolve, 1))
+    }
+}
+
+async function advance(ms: number): Promise<void> {
+    vi.advanceTimersByTime(ms)
+    await quiet()
+}
+
+function track<T>(promise: Promise<T>): { value?: T } {
+    const seen: { value?: T } = {}
+    void promise.then((value) => { seen.value = value })
+    return seen
+}
+
+/** The result of `promise`, failing the row instead of hanging it. */
+async function answer<T>(promise: Promise<T>): Promise<T> {
+    const seen = track(promise)
+    await waitFor(() => seen.value !== undefined, 'an answer')
+    return seen.value as T
+}
+
+const createIn = (id: string, rel: string, data: string | Buffer = 'x'): Promise<Reply> =>
+    env.engine.write(id, { rel, expectPreHash: 'absent', tmp: nextTmp() }, Buffer.from(data))
+
+interface PageOp {
+    prepare: () => void
+    run: () => Promise<Reply>
+    /** Whether the operation changed what it targets. */
+    changed: () => boolean
+}
+const TEMP_A = '.rt-aaaaaaaaaaaaaaaa.tmp'
+const TEMP_B = '.rt-bbbbbbbbbbbbbbbb.tmp'
+const pageOps: Record<string, PageOp> = {
+    create: {
+        prepare: () => {},
+        run: () => createIn(A, 'd/e/n.txt', 'new'),
+        changed: () => exists(wsPath('d', 'e', 'n.txt')),
+    },
+    replace: {
+        prepare: () => { put('r.txt', 'old') },
+        run: () => replace('r.txt', sha('old'), 'new'),
+        changed: () => read('r.txt') === 'new',
+    },
+    move: {
+        prepare: () => { put('m.txt', 'old') },
+        run: () => env.engine.move(A, { from: 'm.txt', to: 'x/y.txt', expectPreHash: sha('old'), token: token() }),
+        changed: () => exists(wsPath('x', 'y.txt')),
+    },
+    delete: {
+        prepare: () => { put('m.txt', 'old') },
+        run: () => env.engine.delete(A, { rel: 'm.txt', expectPreHash: sha('old'), token: token() }),
+        changed: () => !exists(wsPath('m.txt')),
+    },
+    removeTemp: {
+        prepare: () => { put(TEMP_A, 'old') },
+        run: () => env.engine.removeTemp(A, { dir: '', tmp: TEMP_A, token: token() }),
+        changed: () => !exists(wsPath(TEMP_A)),
+    },
+    removeWorkspace: {
+        prepare: () => {},
+        run: () => env.engine.removeWorkspace(A),
+        changed: () => !exists(folderPath(A)),
+    },
+}
+const hashOp: PageOp = {
+    prepare: () => { put('h.txt', 'hash me') },
+    run: () => env.engine.hash(A, 'h.txt'),
+    changed: () => false,
+}
+
+const tempsUnder = (dir: string): string[] => (nodeFs.readdirSync(dir, { recursive: true }) as string[]).filter((name) => /\.rt-[^\\/]*\.tmp$/.test(name))
+
+/** The calls `op` makes when nothing is held. */
+async function callsOf(op: PageOp): Promise<number> {
+    deadEnv()
+    op.prepare()
+    expect((await answer(op.run())).ok).toBe(true)
+    await quiet()
+    return net.calls.length
+}
+
+describe('folders that do not answer', { timeout: 60000 }, () => {
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    })
+
+    afterEach(async () => {
+        try {
+            for (const hold of [...(net?.holds ?? [])]) {
+                hold.release()
+            }
+            if (net !== undefined) {
+                net.onCall = undefined
+                await quiet()
+            }
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    test('at most two calls are out for all folders, before and after they are overdue', async () => {
+        deadEnv()
+        const hold = holdCalls(everyCall)
+        const replies = [A, B, C, D].map((id) => track(env.engine.check(id)))
+        await quiet()
+        expect(net.live).toBe(2)
+        await advance(15000)
+        track(env.engine.check(D))
+        track(env.engine.scanRoot())
+        await quiet()
+        expect(net.live).toBe(2)
+        hold.release()
+        await quiet()
+        expect(replies.map((reply) => reply.value?.ok)).toEqual([true, true, false, false])
+        expect(net.max).toBe(2)
+    })
+
+    test('a read through an open handle takes a place like any other call', async () => {
+        deadEnv()
+        for (const id of [A, B]) {
+            nodeFs.writeFileSync(nodePath.join(folderPath(id), 'f'), 'x')
+        }
+        const hold = holdCalls((op, target) => op === 'fh.read' || target === folderPath(D))
+        const hashes = [A, B].map((id) => track(env.engine.hash(id, 'f')))
+        await quiet()
+        track(env.engine.check(C))
+        track(env.engine.check(D))
+        await quiet()
+        expect(net.live).toBe(2)
+        hold.release()
+        await quiet()
+        expect(hashes.map((reply) => reply.value?.ok)).toEqual([true, true])
+    })
+
+    test('after 15 s without a return, waiting and new work answers io and takes no call', async () => {
+        deadEnv()
+        const hold = holdCalls(everyCall)
+        const a = track(env.engine.check(A))
+        const b = track(env.engine.check(B))
+        const c = track(env.engine.check(C))
+        const queued = track(createIn(A, 'q'))
+        await quiet()
+        await advance(14999)
+        expect([a.value, b.value, c.value, queued.value]).toEqual([undefined, undefined, undefined, undefined])
+        await advance(1)
+        expect([c.value, queued.value]).toEqual([IO, IO])
+        const before = net.calls.length
+        expect(await answer(env.engine.check(D))).toEqual(IO)
+        expect(await answer(env.engine.scanRoot())).toEqual(IO)
+        expect(await answer(createIn(A, 'r'))).toEqual(IO)
+        expect(net.calls.length).toBe(before)
+        hold.release()
+        await quiet()
+        expect([a.value?.ok, b.value?.ok]).toEqual([true, true])
+        expect(net.calls.length).toBe(before)
+    })
+
+    test('a refused queued write never runs, and the same write succeeds after recovery', async () => {
+        deadEnv()
+        const hold = holdCalls(under(A))
+        const running = track(env.engine.check(A))
+        const queued = track(createIn(A, 'q'))
+        await quiet()
+        await advance(15000)
+        expect(queued.value).toEqual(IO)
+        const calls = net.calls.length
+        const switchReads = env.isOnCalls.length
+        hold.release()
+        await quiet()
+        expect(running.value?.ok).toBe(true)
+        expect(net.calls.length).toBe(calls)
+        expect(env.isOnCalls.length).toBe(switchReads)
+        expect(exists(wsPath('q'))).toBe(false)
+        expect((await answer(createIn(A, 'q'))).ok).toBe(true)
+    })
+
+    test('after a refusal, a new operation still waits for the running one', async () => {
+        deadEnv()
+        put('f', 'x')
+        const reading = holdCalls((op) => op === 'fh.read')
+        const stuck = holdCalls(exactly('lstat', folderPath(A)))
+        const running = track(env.engine.hash(A, 'f'))
+        const queued = track(createIn(A, 'q'))
+        await quiet()
+        await advance(15000)
+        expect(queued.value).toEqual(IO)
+        stuck.release()
+        await quiet()
+        expect(reading.held).toBe(1)
+        const switchReads = env.isOnCalls.length
+        const next = track(createIn(A, 'w'))
+        await quiet()
+        expect(env.isOnCalls.length).toBe(switchReads)
+        expect(next.value).toBeUndefined()
+        reading.release()
+        await quiet()
+        expect(running.value?.ok).toBe(true)
+        expect(next.value?.ok).toBe(true)
+        expect(exists(wsPath('q'))).toBe(false)
+    })
+
+    test('refused queued operations are not kept while the stuck call is out, and none of them runs', async () => {
+        setFlagsFromString('--expose_gc')
+        const collect = runInNewContext('gc') as () => void
+        deadEnv()
+        const hold = holdCalls(under(A))
+        track(env.engine.check(A))
+        const queue = (rel: string): { body: WeakRef<Buffer>, reply: { value?: Reply } } => {
+            const body = Buffer.from(rel)
+            return { body: new WeakRef(body), reply: track(env.engine.write(A, { rel, expectPreHash: 'absent', tmp: nextTmp() }, body)) }
+        }
+        const refused = ['q1', 'q2', 'q3'].map(queue)
+        await quiet()
+        await advance(15000)
+        expect(refused.map((entry) => entry.reply.value)).toEqual([IO, IO, IO])
+        for (let pass = 0; pass < 3; pass += 1) {
+            await quiet()
+            collect()
+        }
+        expect(hold.held).toBe(1)
+        expect(refused.map((entry) => entry.body.deref())).toEqual([undefined, undefined, undefined])
+        hold.release()
+        await quiet()
+        expect((await answer(createIn(A, 'next'))).ok).toBe(true)
+        expect(names(folderPath(A))).toEqual(['next'])
+    })
+
+    test('one dead folder takes one place, stays in the scan and leaves the others working', async () => {
+        deadEnv()
+        const hold = holdCalls(exactly('lstat', folderPath(A)))
+        track(env.engine.check(A))
+        const scan = track(env.engine.scanRoot())
+        await quiet()
+        expect(net.live).toBe(1)
+        await advance(15000)
+        expect(scan.value).toEqual({ ok: true, folders: [A, B, C, D], unknown: [] })
+        expect((await answer(createIn(B, 'w'))).ok).toBe(true)
+        expect(await answer(env.engine.usage(A))).toEqual(IO)
+        hold.release()
+    })
+
+    test('a scan whose own entry check does not return answers and keeps the folder', async () => {
+        deadEnv()
+        const hold = holdCalls(exactly('lstat', folderPath(A)))
+        const scan = track(env.engine.scanRoot())
+        await quiet()
+        expect(hold.held).toBe(1)
+        expect(scan.value).toBeUndefined()
+        await advance(15000)
+        expect(scan.value).toEqual({ ok: true, folders: [A, B, C, D], unknown: [] })
+        expect(hold.held).toBe(1)
+    })
+
+    test('an entry error that is not a refusal still fails the scan', async () => {
+        deadEnv()
+        addRule({ op: 'lstat', match: (target) => target === folderPath(A), fault: 'EIO' })
+        expect(await answer(env.engine.scanRoot())).toEqual(IO)
+    })
+
+    test('a folder that does not answer is io, a missing one stays root-missing', async () => {
+        deadEnv()
+        nodeFs.rmdirSync(folderPath(B))
+        holdCalls(under(A))
+        track(env.engine.check(A))
+        await quiet()
+        await advance(15000)
+        const operations: Array<(id: string) => Promise<Reply>> = [
+            (id) => env.engine.check(id),
+            (id) => env.engine.list(id, '', 9),
+            (id) => createIn(id, 'n'),
+            (id) => env.engine.usage(id),
+        ]
+        for (const operation of operations) {
+            expect(await answer(operation(A))).toEqual(IO)
+            expect(await answer(operation(B))).toEqual({ ok: false, code: 'root-missing' })
+        }
+        expect(await answer(env.engine.removeTemp(A, { dir: '', tmp: TEMP_A, token: token() }))).toEqual(IO)
+        expect(await answer(env.engine.removeWorkspace(A))).toEqual(IO)
+        expect((await answer(env.engine.removeWorkspace(B))).folder).toBe('absent')
+    })
+
+    test('usage whose own count does not return answers io, and counts again later', async () => {
+        deadEnv()
+        put('f', 'xy')
+        const hold = holdCalls(under(A))
+        const usage = track(env.engine.usage(A))
+        await quiet()
+        await advance(14999)
+        expect(usage.value).toBeUndefined()
+        await advance(1)
+        expect(usage.value).toEqual(IO)
+        hold.release()
+        await quiet()
+        expect(await answer(env.engine.usage(A))).toEqual({ ok: true, files: 1, bytes: 2 })
+    })
+
+    test.each(Object.keys(pageOps))('%s answers truthfully when both places are overdue before any of its calls', async (name) => {
+        const op = pageOps[name]
+        const count = await callsOf(op)
+        for (let k = 1; k <= count; k += 1) {
+            const at = `${name} before call ${k}`
+            deadEnv()
+            op.prepare()
+            const hold = holdCalls((o, target) => under(B)(o, target) || under(C)(o, target))
+            const startOthers = (): void => {
+                track(env.engine.check(B))
+                track(env.engine.check(C))
+            }
+            let own = 0
+            net.onCall = async (o, target) => {
+                if (under(B)(o, target) || under(C)(o, target)) {
+                    return
+                }
+                own += 1
+                if (own === k - 1) {
+                    startOthers()
+                    await waitFor(() => hold.held >= 1, 'the first other call')
+                }
+            }
+            if (k === 1) {
+                startOthers()
+                await waitFor(() => hold.held === 2, 'both other calls')
+            }
+            const reply = track(op.run())
+            await waitFor(() => hold.held === 2, `both other calls (${at})`)
+            await quiet()
+            await advance(15000)
+            const early = reply.value
+            expect(early, at).toBeDefined()
+            const changed = op.changed()
+            expect(early?.ok, at).toBe(changed)
+            if (early?.ok === false) {
+                expect(early, at).toEqual(IO)
+            }
+            hold.release()
+            await quiet()
+            expect(op.changed(), at).toBe(changed)
+            expect(net.opens, at).toBe(net.closes)
+            expect(net.max, at).toBeLessThanOrEqual(2)
+            if (name !== 'removeTemp' && tempsUnder(env.realRoot).length > 0) {
+                // Only a temp whose real path was never proved may stay.
+                expect(net.calls.filter((call) => !call.includes(B) && !call.includes(C))[k - 2], at).toMatch(/^open /)
+            }
+            expect((await answer(env.engine.check(B))).ok, at).toBe(true)
+        }
+    })
+
+    test.each([...Object.keys(pageOps).filter((name) => name !== 'removeWorkspace'), 'hash'])('%s finishes when any one of its own calls returns late, and nothing queued behind it runs', async (name) => {
+        const op = name === 'hash' ? hashOp : pageOps[name]
+        const count = await callsOf(op)
+        for (let k = 1; k <= count; k += 1) {
+            const at = `${name} call ${k}`
+            deadEnv()
+            op.prepare()
+            let own = 0
+            let heldOp = ''
+            const hold = holdCalls((o, target) => {
+                if (!under(A)(o, target) || (own += 1) !== k) {
+                    return false
+                }
+                heldOp = o
+                return true
+            })
+            const reply = track(op.run())
+            const queued = track(createIn(A, 'never.txt'))
+            await waitFor(() => hold.held === 1, `its own call (${at})`)
+            await quiet()
+            await advance(15000)
+            expect(queued.value, at).toEqual(IO)
+            const closeBeforeCommit = name !== 'hash' && heldOp === 'fh.close' && !op.changed()
+            expect((await answer(env.engine.check(B))).ok, at).toBe(true)
+            hold.release()
+            await quiet()
+            if (closeBeforeCommit) {
+                expect(reply.value, at).toEqual(IO)
+                expect(op.changed(), at).toBe(false)
+            } else {
+                expect(reply.value?.ok, at).toBe(true)
+                expect(op.changed(), at).toBe(name !== 'hash')
+            }
+            expect(exists(wsPath('never.txt')), at).toBe(false)
+            expect(net.opens, at).toBe(net.closes)
+        }
+    })
+
+    test('the close and temp removal of a stopped write run before later work of that folder', async () => {
+        deadEnv()
+        const others = holdCalls((op, target) => under(B)(op, target) || under(C)(op, target))
+        let started = false
+        net.onCall = async (op) => {
+            if (op === 'fh.write' && !started) {
+                started = true
+                track(env.engine.check(B))
+                track(env.engine.check(C))
+                await waitFor(() => others.held >= 1, 'the first other call')
+            }
+        }
+        const stopped = track(createIn(A, 'a'))
+        await waitFor(() => others.held === 2, 'both other calls')
+        await quiet()
+        await advance(15000)
+        expect(stopped.value).toEqual(IO)
+        expect(net.opens - net.closes).toBe(1)
+        const before = net.calls.length
+        const closing = holdCalls((op) => op === 'fh.close')
+        others.release()
+        await quiet()
+        const later = track(createIn(A, 'a', 'z'))
+        await quiet()
+        expect(later.value).toBeUndefined()
+        expect(net.live).toBe(1)
+        closing.release()
+        await quiet()
+        expect(later.value?.ok).toBe(true)
+        expect(net.calls.slice(before).filter((call) => call.includes('W')).slice(0, 3).map((call) => call.split(' ')[0])).toEqual(['fh.close', 'unlink', 'lstat'])
+        expect(names(folderPath(A))).toEqual(['a'])
+        expect(net.opens).toBe(net.closes)
+    })
+
+    test('a turn-on whose mkdir does not return answers io and lets the next switch change run', async () => {
+        deadEnv()
+        nodeFs.rmdirSync(folderPath(A))
+        const saveDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'w1a-save-'))
+        created.push(saveDir)
+        const state = stateMod.createWorkspaceState({ fs: nodeFs, saveDir })
+        state.load()
+        expect((await answer(state.switchOn(B, () => env.engine.ensureFolder(B)))).ok).toBe(true)
+        const hold = holdCalls((op) => op === 'mkdir')
+        const on = track(state.switchOn(A, () => env.engine.ensureFolder(A)))
+        const off = track(state.switchOff(B))
+        await waitFor(() => hold.held === 1, 'the mkdir')
+        await quiet()
+        expect(on.value).toBeUndefined()
+        await advance(15000)
+        await waitFor(() => off.value !== undefined, 'the turn-off')
+        expect(on.value?.body).toEqual(IO)
+        expect(off.value?.ok).toBe(true)
+        expect(state.isOn(A)).toBe(false)
+        hold.release()
+        await quiet()
+        expect(state.isOn(A)).toBe(false)
+        expect((await answer(state.switchOn(A, () => env.engine.ensureFolder(A)))).ok).toBe(true)
+    })
+
+    test('the start sweep skips a folder that does not answer and sweeps the others', async () => {
+        deadEnv()
+        for (const id of [A, B]) {
+            for (const temp of [TEMP_A, TEMP_B]) {
+                nodeFs.writeFileSync(nodePath.join(folderPath(id), temp), 'x')
+            }
+        }
+        const hold = holdCalls(exactly('lstat', nodePath.join(folderPath(A), TEMP_A)))
+        const sweep = track(env.engine.sweepAtStart())
+        await waitFor(() => hold.held === 1, 'the temp check')
+        await quiet()
+        await advance(15000)
+        await waitFor(() => sweep.value !== undefined, 'the sweep')
+        expect(sweep.value).toEqual({ ok: true, trash: 0, temps: 2 })
+        expect(env.lines.filter((line) => line.includes('skipped'))).toEqual([`Workspace sweep skipped ${A}: io`])
+        hold.release()
+        await quiet()
+        expect(names(folderPath(A))).toEqual([TEMP_A, TEMP_B])
+        expect((await answer(env.engine.check(A))).ok).toBe(true)
+    })
+
+    test('a start sweep whose root listing does not return answers io', async () => {
+        deadEnv()
+        const hold = holdCalls(everyCall)
+        const sweep = track(env.engine.sweepAtStart())
+        await quiet()
+        await advance(15000)
+        expect(sweep.value).toEqual(IO)
+        expect(env.lines).toEqual([])
+        hold.release()
+    })
+
+    test('ordinary names need no typed listing, and write temps are not counted', async () => {
+        deadEnv()
+        put('d/f', 'x')
+        put(TEMP_A, 'x')
+        put('.rt-x.tmp/g', 'yy')
+        expect(await answer(env.engine.usage(A))).toEqual({ ok: true, files: 2, bytes: 3 })
+        expect((await answer(env.engine.list(A, '', 9))).ok).toBe(true)
+        expect((await answer(env.engine.walk(A, '', { maxFiles: 9, maxBytes: 99, ms: 5000 }))).ok).toBe(true)
+        expect((await answer(env.engine.scanRoot())).ok).toBe(true)
+        expect((await answer(env.engine.sweepAtStart())).ok).toBe(true)
+        expect(net.typed).toBe(0)
+    })
+
+    test('the log names an overdue folder, the total refusal and each recovery, and nothing more', async () => {
+        deadEnv()
+        const holdA = holdCalls(under(A))
+        const holdB = holdCalls(under(B))
+        track(env.engine.check(A))
+        await quiet()
+        await advance(15000)
+        expect(env.lines).toEqual([lineStalled(A)])
+        for (let i = 0; i < 5; i += 1) {
+            expect(await answer(env.engine.check(A))).toEqual(IO)
+        }
+        track(env.engine.check(B))
+        await quiet()
+        await advance(15000)
+        for (let i = 0; i < 5; i += 1) {
+            expect(await answer(env.engine.check(C))).toEqual(IO)
+        }
+        expect(env.lines).toEqual([lineStalled(A), lineStalled(B), lineAll])
+        holdB.release()
+        await quiet()
+        holdA.release()
+        await quiet()
+        expect(env.lines).toEqual([lineStalled(A), lineStalled(B), lineAll, lineAnswered(B), lineAnswered(A)])
+        expect((await answer(env.engine.check(A))).ok).toBe(true)
+        expect(env.lines.length).toBe(5)
+    })
+
+    test('the root and a trash folder have no line of their own', async () => {
+        deadEnv()
+        const hold = holdCalls((_op, target) => target === env.realRoot || nodePath.basename(target).startsWith('.trash-'))
+        track(env.engine.scanRoot())
+        const removed = await answer(env.engine.removeWorkspace(A))
+        expect(removed.folder).toBe('removed')
+        await quiet()
+        expect(net.live).toBe(2)
+        await advance(15000)
+        expect(env.lines).toEqual([lineAll])
+        hold.release()
+        await quiet()
+        await answer((removed.cleanup as Promise<void>).then(() => true))
+        expect(env.lines).toEqual([lineAll])
+        expect(names(env.realRoot).filter((name) => name.startsWith('.trash'))).toEqual([])
+    })
+
+    test('a workspace under a drive or file system root is named by its whole id', async () => {
+        deadEnv()
+        const lines: string[] = []
+        let asked = 0
+        const inner = buildFs()
+        const engine = mod.createWorkspaceEngine({
+            fs: {
+                ...inner,
+                promises: {
+                    ...inner.promises,
+                    lstat: () => {
+                        asked += 1
+                        return new Promise<never>(() => {})
+                    },
+                },
+            },
+            realRoot: '/',
+            path: nodePath.posix,
+            caps: { maxBytes: 9, maxFiles: 9 },
+            isOn: () => true,
+            log: (line) => { lines.push(line) },
+        })
+        track(engine.check(A))
+        await waitFor(() => asked === 1, 'the lstat')
+        vi.advanceTimersByTime(15000)
+        expect(lines).toEqual([lineStalled(A)])
+    })
+
+    test('slow calls that return, and many writes at once, are never refused', async () => {
+        deadEnv()
+        nodeFs.writeFileSync(nodePath.join(folderPath(A), 'big'), Buffer.alloc(640 * 1024))
+        net.onCall = () => { vi.advanceTimersByTime(1000) }
+        expect((await answer(env.engine.hash(A, 'big'))).ok).toBe(true)
+        expect(net.calls.length).toBeGreaterThan(15)
+        net.onCall = undefined
+        const writes = [A, B, C, D].flatMap((id) => Array.from({ length: 20 }, (_, i) => createIn(id, `n${i}`)))
+        const replies = await answer(Promise.all(writes))
+        expect(replies.filter((reply) => !reply.ok)).toEqual([])
+        expect(env.lines).toEqual([])
+    })
+
+    test('a call that fails gives its place back', async () => {
+        deadEnv()
+        addRule({ op: 'readdir', match: (target) => target !== env.realRoot, fault: 'EIO' })
+        for (const id of [A, B, C, D]) {
+            expect(await answer(env.engine.usage(id))).toEqual(IO)
+        }
+        env.rules.length = 0
+        expect((await answer(env.engine.usage(D))).ok).toBe(true)
     })
 })

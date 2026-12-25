@@ -5,6 +5,7 @@ import { fetchNative, globalFetch } from "../../globalApi.svelte";
 import { getModelInfo, LLMFlags, LLMFormat, type LLMModel } from "../../model/modellist";
 import { risuChatParser, risuEscape, risuUnescape } from "../../parser/parser.svelte";
 import { pluginProcess, pluginV2 } from "../../plugins/plugins.svelte";
+import { PluginsReloadedError, awaitPluginHook, blockSendForReload, endSendForReload, endedHookCount, sendBlockedByReload, sendEndedByReload, watchPluginReload } from "../../plugins/pluginReload";
 import { getCurrentCharacter, getCurrentChat, getDatabase, type character } from "../../storage/database.svelte";
 import { tokenizeNum } from "../../tokenizer";
 import { sleep } from "../../util";
@@ -39,7 +40,7 @@ import { VaultKeyUnavailableError } from 'src/ts/connections/keyVaultStore.svelt
 import { beginUsageCapture, settleUsage, settleUsageFailure, usageModelKey, type UsageSinkEntry } from '../../usage/usageCapture';
 import type { TokenUsage, UsageMeterState, UsagePurpose } from '../../usage/usageTypes';
 import type { NativeReplyGrant } from '../../nativeReply/grant';
-import { raceAbort } from '../abortRace';
+import { raceAbort, type RaceOutcome } from '../abortRace';
 
 export type ToolCall = {
     name: string;
@@ -283,6 +284,15 @@ function normalizeOllamaStreamResponse(response: Response): Response {
     })
 }
 
+/** A send a plugin reload ended: the turn is over, so it is neither retried nor sent to another model. */
+function reloadEndedResult():requestDataResponse {
+    return {
+        type: 'fail',
+        result: language.pluginsPage.reloadEndedSend,
+        endsTurn: true
+    }
+}
+
 export async function requestChatData(arg:requestDataArgument, model:ModelModeExtended, abortSignal:AbortSignal=null):Promise<requestDataResponse> {
     // Exit net of the main send: a referenced module whose body never loaded must not be left out of the prompt
     // silently. It reads the same deduplicated list the producers read, so a resident first holder never trips it.
@@ -300,7 +310,17 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
     arg.toolLoop ??= newToolLoop(abortSignal)
     let tools = arg.tools
     if(!tools){
-        const listed = await raceAbort(abortSignal, () => getTools(arg.subject), { label: 'The MCP tool list' })
+        let listed:RaceOutcome<Awaited<ReturnType<typeof getTools>>>
+        try{
+            listed = await raceAbort(abortSignal, () => getTools(arg.subject), { label: 'The MCP tool list' })
+        }
+        catch(e){
+            if(e instanceof PluginsReloadedError){
+                endSendForReload(abortSignal)
+                return reloadEndedResult()
+            }
+            throw e
+        }
         if(!listed.settled){
             return {
                 type: 'fail',
@@ -327,6 +347,9 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
     // fallback model are later requests and never own the reply's record.
     let grantOffered = false
 
+    // Set by a reload during an after-request replacer. It also holds for a call without a signal.
+    let reloadedAfterReply = false
+
     for(let fallbackIndex=0;fallbackIndex<fallBackModels.length;fallbackIndex++){
         let trys = 0
         // Each fallback model gets its own pass over the key lines.
@@ -345,17 +368,29 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                     result: 'Aborted'
                 }
             }
+            // A send's requests without a signal are known by the origin object of their subject.
+            if(reloadedAfterReply || sendBlockedByReload(abortSignal, arg.subject?.origin)){
+                return reloadEndedResult()
+            }
     
             if(pluginV2.replacerbeforeRequest.size > 0){
-                for(const replacer of pluginV2.replacerbeforeRequest){
-                    const replaced = await raceAbort(abortSignal, () => replacer(arg.formated, model), { label: 'A before-request replacer' })
-                    if(!replaced.settled){
-                        return {
-                            type: 'fail',
-                            result: 'Aborted'
+                try{
+                    for(const replacer of pluginV2.replacerbeforeRequest){
+                        const replaced = await raceAbort(abortSignal, () => awaitPluginHook(abortSignal, () => replacer(arg.formated, model)), { label: 'A before-request replacer' })
+                        if(!replaced.settled){
+                            return {
+                                type: 'fail',
+                                result: 'Aborted'
+                            }
                         }
+                        arg.formated = replaced.value
                     }
-                    arg.formated = replaced.value
+                }
+                catch(e){
+                    if(e instanceof PluginsReloadedError){
+                        return reloadEndedResult()
+                    }
+                    throw e
                 }
             }
             
@@ -427,7 +462,15 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                     result: 'Aborted'
                 }
             }
+            // The request trigger can wait through a reload, and not every provider asks again before it sends.
+            if(sendBlockedByReload(abortSignal, arg.subject?.origin)){
+                return reloadEndedResult()
+            }
 
+
+            const endedBefore = endedHookCount()
+            // Without a signal the send cannot be remembered, so any hook a reload ended during the attempt counts.
+            const endedByReload = () => abortSignal ? sendEndedByReload(abortSignal) : endedHookCount() !== endedBefore
 
             try{
                 clearLease(keyRotation)
@@ -450,6 +493,9 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                         result: 'Aborted'
                     }
                 }
+                if(e instanceof PluginsReloadedError || endedByReload()){
+                    return reloadEndedResult()
+                }
                 throw e
             }
 
@@ -462,6 +508,12 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
 
             if(da.type === 'fail' && da.endsTurn){
                 return da
+            }
+
+            // A provider may turn the ended step into a failure, or into a success that holds only what came before it.
+            // A stream reports its own error when it is read.
+            if(da.type !== 'streaming' && (da.type === 'fail' ? endedByReload() : sendEndedByReload(abortSignal))){
+                return reloadEndedResult()
             }
 
             if(da.type === 'fail' && da.keyLimited){
@@ -488,17 +540,27 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
             }
     
             if(da.type === 'success' && pluginV2.replacerafterRequest.size > 0){
-                for(const replacer of pluginV2.replacerafterRequest){
-                    const current = da.result
-                    const replaced = await raceAbort(abortSignal, () => replacer(current, model), { label: 'An after-request replacer' })
-                    if(!replaced.settled){
-                        // Never the half-replaced success.
-                        return {
-                            type: 'fail',
-                            result: 'Aborted'
+                const reloaded = watchPluginReload()
+                try{
+                    for(const replacer of pluginV2.replacerafterRequest){
+                        const current = da.result
+                        const replaced = await raceAbort(abortSignal, () => replacer(current, model), { label: 'An after-request replacer' })
+                        if(!replaced.settled){
+                            // Never the half-replaced success.
+                            return {
+                                type: 'fail',
+                                result: 'Aborted'
+                            }
                         }
+                        da.result = replaced.value
                     }
-                    da.result = replaced.value
+                }
+                finally{
+                    // The reply passes through, but nothing more of this send goes out: no retry and no fallback.
+                    if(reloaded()){
+                        reloadedAfterReply = true
+                        blockSendForReload(abortSignal)
+                    }
                 }
             }
     
@@ -1199,6 +1261,12 @@ async function requestPlugin(arg:RequestDataArgumentExtended):Promise<requestDat
     const db = getDatabase()
     const isV3Model = arg.aiModel.startsWith('pluginmodel:::')
     const responseModel = isV3Model ? arg.aiModel : 'custom'
+    const reloaded = watchPluginReload()
+    // A provider that did not succeed because the plugins reloaded ends the send.
+    const endForReload = () => {
+        endSendForReload(arg.abortSignal)
+        return reloadEndedResult()
+    }
     try {
         const formated = arg.formated
         const maxTokens = arg.maxTokens
@@ -1247,6 +1315,10 @@ async function requestPlugin(arg:RequestDataArgumentExtended):Promise<requestDat
         }
         const d = raced.value
 
+        if(!d?.success && reloaded()){
+            return endForReload()
+        }
+
         if(!d){
             return {
                 type: 'fail',
@@ -1289,6 +1361,9 @@ async function requestPlugin(arg:RequestDataArgumentExtended):Promise<requestDat
         }   
     } catch (error) {
         console.error(error)
+        if(reloaded()){
+            return endForReload()
+        }
         return {
             type: 'fail',
             result: fillLang(language.errors.pluginProviderError, { provider: `${db.currentPluginProvider}`, error: JSON.stringify(error) }),

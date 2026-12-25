@@ -51,7 +51,7 @@ vi.mock('../../../mcp/toolAudit', async (importOriginal) => {
 })
 
 import { language } from 'src/lang'
-import { FOLDER_UNDO_BLOB_PREFIX } from '../../../mcp/folder/folderUndoPlan'
+import { FOLDER_UNDO_BLOB_PREFIX, newEntryId } from '../../../mcp/folder/folderUndoPlan'
 import { folderRootKey } from '../../../mcp/folder/folderUndo'
 import type { ScheduleOutcomeReport } from '../scheduleLedger'
 import { schedRunId } from '../schedTools'
@@ -252,5 +252,71 @@ describe('T34 a run that could send no record lists what the approval log let th
         await reportRunServers(failed('timeout'))
         expect(heldServices.runs).toEqual([])
         expect(h.tasks).toBe(0)
+    })
+})
+
+describe('a failed run whose first changes left the history says at least (#2888)', () => {
+    const hex = (n: number) => n.toString(16).padStart(16, '0')
+    const FIRST = newEntryId(SLOT_AT, hex(1))
+    let serial = 1
+
+    /** Changes of this run linked to the one before them; the first link names a change that is not in the journal. */
+    async function seedLinked(rels: string[], over: { keepCopy?: boolean, state?: 'pending' } = {}): Promise<void> {
+        const rootKey = await folderRootKey(CANON)
+        let previous = FIRST
+        for (const rel of rels) {
+            serial++
+            const id = newEntryId(SLOT_AT + serial, hex(serial), previous)
+            previous = id
+            const copyKey = `${FOLDER_UNDO_BLOB_PREFIX}${rel}-copy`
+            if (over.keepCopy !== false) {
+                rig.store.files.set(copyKey, enc('v0'))
+            }
+            putIndex(rig.store, [...(await currentEntries()), entryOf({
+                id, ws: WS, op: 'replace', rel, rootKey, run: RUN, preKey: copyKey, preHash: sha('v0'), postHash: sha('v1'), ...(over.state === undefined ? {} : { state: over.state }),
+            })])
+        }
+    }
+
+    test.each([[1, 'at least 1 file'], [2, 'at least 2 files']])('(RR) R1 %i changed, listed for Undo', async (count, phrase) => {
+        await seedLinked(['a.md', 'b.md'].slice(0, count))
+        expect(await reportRunChanges(failed('timeout'))).toBeNull()
+        expect(h.held).toHaveLength(1)
+        expect(h.held[0].text).toBe(`A scheduled run stopped after changing ${phrase}`)
+    })
+
+    test('(RR) R1 copies removed: the warning toast says at least', async () => {
+        await seedLinked(['a.md'], { keepCopy: false })
+        post(await reportRunChanges(failed('timeout')))
+        expect(h.posted[0].init.text).toBe('A scheduled run stopped after changing at least 1 file')
+    })
+
+    test('(CG) R1 a pending write keeps the may-have text, and nothing left says nothing', async () => {
+        await seedLinked(['a.md'])
+        await seedLinked(['b.md'], { state: 'pending' })
+        expect(await reportRunChanges(failed('timeout'))).toBeNull()
+        expect(h.held[0].text).toBe(language.scheduledRuns.runMayHaveChanged)
+
+        h.held = []
+        putIndex(rig.store, [])
+        expect(await reportRunChanges(failed('timeout'))).toBeNull()
+        expect(h.held).toEqual([])
+        expect(h.posted).toEqual([])
+    })
+
+    test('(CG) R1 older changes gone and every kept change undone says nothing', async () => {
+        await seedLinked(['a.md'])
+        const [kept] = await currentEntries()
+        const rootKey = await folderRootKey(CANON)
+        putIndex(rig.store, [kept, entryOf({ ws: WS, op: 'replace', rel: 'a.md', rootKey, run: 'undo-run', undoOf: [kept.id], preHash: sha('v1'), postHash: sha('v0') })])
+        expect(await reportRunChanges(failed('timeout'))).toBeNull()
+        expect(h.held).toEqual([])
+        expect(h.posted).toEqual([])
+    })
+
+    test('(CG) R1 only pending writes with older changes gone read may have', async () => {
+        await seedLinked(['a.md'], { state: 'pending' })
+        post(await reportRunChanges(failed('timeout')))
+        expect(h.posted[0].init.text).toBe(language.scheduledRuns.runMayHaveChanged)
     })
 })

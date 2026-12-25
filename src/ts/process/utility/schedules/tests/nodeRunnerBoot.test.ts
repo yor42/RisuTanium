@@ -13,7 +13,7 @@ import { createMemoryByteStore } from '../../../files/tests/memoryByteStore'
 import { cleanupTempDirs, createStateRig, writeStateDoc, stateModule, type StateRig } from '../../../../storage/tests/scheduleTestHarness'
 
 const env = vi.hoisted(() => ({ store: null as unknown }))
-const runner = vi.hoisted(() => ({ created: [] as unknown[], start: vi.fn(async () => { }), stop: vi.fn(), trigger: vi.fn(async () => { }) }))
+const runner = vi.hoisted(() => ({ created: [] as unknown[], seams: [] as unknown[], start: vi.fn(async () => { }), stop: vi.fn(), trigger: vi.fn(async () => { }) }))
 const loop = vi.hoisted(() => ({ parked: false, replaced: false, stopped: false }))
 const viewerSpies = vi.hoisted(() => ({
     registerIntake: vi.fn(),
@@ -46,7 +46,7 @@ vi.mock('../scheduleRunEvents', async (importOriginal) => ({ ...(await importOri
 vi.mock('../nodeOutboxDrain', async (importOriginal) => ({ ...(await importOriginal<typeof import('../nodeOutboxDrain')>()), drainDroppedOutbox: viewerSpies.drainDroppedOutbox }))
 vi.mock('../scheduleNoticeViewer', async (importOriginal) => ({ ...(await importOriginal<typeof import('../scheduleNoticeViewer')>()), startNoticeViewer: viewerSpies.startNoticeViewer }))
 vi.mock('../scheduledRun', () => ({
-    createPageScheduledRunner: (port: unknown) => { runner.created.push(port); return { start: runner.start, stop: runner.stop, trigger: runner.trigger } },
+    createPageScheduledRunner: (port: unknown, seams: unknown) => { runner.created.push(port); runner.seams.push(seams); return { start: runner.start, stop: runner.stop, trigger: runner.trigger } },
 }))
 vi.mock('../runnerPage', () => ({
     isRunnerPage: () => page.isRunner,
@@ -76,6 +76,9 @@ import {
 } from '../nodeRunnerTransport'
 import { startRunnerPoll, startSaveObserver, type HeldTicket } from '../nodeRunnerPoll'
 import type { NodeDocRead } from '../scheduleStateNode'
+import type { LoopRun, ScheduledRunSeams } from '../scheduledRun'
+import { nodeCaps, setNodeCapsLimit, setNodeCapsSourceForTests } from '../../../../storage/nodeStorage'
+import { createNodeFolderBackend, setNodeFolderRequestLimit, setNodeFolderSourceForTests } from '../../../mcp/folder/folderBackendNode'
 
 type Doc = Record<string, unknown>
 const net = {
@@ -142,6 +145,7 @@ beforeEach(() => {
     }
     env.store = createMemoryByteStore()
     runner.created.length = 0
+    runner.seams.length = 0
     runner.start.mockClear()
     runner.stop.mockClear()
     runner.trigger.mockClear()
@@ -396,6 +400,60 @@ describe('T3-6: the runner page registers nothing that shows a reply', () => {
         expect(viewerSpies.setReportDrain).toHaveBeenCalledTimes(1)
         expect(viewerSpies.drainDroppedOutbox).toHaveBeenCalled()
         expect(viewerSpies.startNoticeViewer).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('the time limit of the folder and capabilities requests', () => {
+    const ROOT = 'node-workspace:aaaaaaaa-1111-4111-8111-11111111111a'
+    afterEach(() => {
+        setNodeCapsSourceForTests()
+        setNodeCapsLimit(null)
+        setNodeFolderSourceForTests()
+        setNodeFolderRequestLimit(null)
+    })
+
+    /** Whether a folder read and a capabilities read of a silent server have ended after `ms`. */
+    async function endedAfter(ms: number): Promise<{ folder: boolean, caps: boolean }> {
+        const silent = (): Promise<Response> => new Promise<Response>(() => { })
+        setNodeCapsSourceForTests({ fetch: silent, authHeader: async () => 't' })
+        vi.useFakeTimers()
+        const ended = { folder: false, caps: false }
+        void createNodeFolderBackend({ fetch: silent, authHeader: async () => 't' }).hash(ROOT, 'a').then(() => { ended.folder = true })
+        void nodeCaps().then(() => { ended.caps = true })
+        await vi.advanceTimersByTimeAsync(ms)
+        return { ...ended }
+    }
+
+    test('the bound runner ends both after 30 s', async () => {
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        await scheduledRunsAtBoot()
+        await flush()
+        expect(await endedAfter(29_999)).toEqual({ folder: false, caps: false })
+        expect(await endedAfter(30_000)).toEqual({ folder: true, caps: true })
+    })
+
+    test('compatibility guard: an attended Node page ends neither, however long it waits', async () => {
+        page.isRunner = false
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        await scheduledRunsAtBoot()
+        await flush()
+        expect(await endedAfter(60 * 60_000)).toEqual({ folder: false, caps: false })
+    })
+
+    test('a failed capabilities read is asked again as the next tool run starts, and not before', async () => {
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        await scheduledRunsAtBoot()
+        await flush()
+        const seams = runner.seams[0] as ScheduledRunSeams
+        const fetch = vi.fn(async (): Promise<Response> => { throw new TypeError('down') })
+        setNodeCapsSourceForTests({ fetch, authHeader: async () => 't' })
+        expect((await nodeCaps()).workspace).toBe(false)
+        fetch.mockImplementation(async () => json(200, { workspace: 1 }))
+        expect((await nodeCaps()).workspace).toBe(false)
+        // An arm without authority: the run needs no tool module, and the start is all this test is about.
+        expect(await seams.loopFor!({ readAuth: async () => null } as unknown as LoopRun)).toBeNull()
+        expect((await nodeCaps()).workspace).toBe(true)
+        expect(fetch).toHaveBeenCalledTimes(2)
     })
 })
 

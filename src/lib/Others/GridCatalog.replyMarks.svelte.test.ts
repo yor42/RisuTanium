@@ -408,6 +408,17 @@ describe('the Grid tile (T20)', () => {
         expect(reached).toBe(false)
     })
 
+    test('reproducer (#2959): the badge is in the Tab order on the current tile only, as the grid is one Tab stop', () => {
+        DBState.db = buildDb([makeCharacter('x', 'Xan'), makeCharacter('y', 'Yin')])
+        const root = mountComponent()
+        openView(root, language.grid)
+        startWriting('x', 'x-chat-0')
+        startWriting('y', 'y-chat-0')
+
+        expect(stopButtons(root, 'Xan')[0].tabIndex).toBe(0)
+        expect(stopButtons(root, 'Yin')[0].tabIndex).toBe(-1)
+    })
+
     test('reproducer (T20): the tile shows red if any chat is red, else blue if any is blue, and follows a clear', () => {
         DBState.db = buildDb([makeCharacter('a', 'Ann', ['reply', 'error']), makeCharacter('b', 'Bob', ['reply', undefined])])
         const root = mountComponent()

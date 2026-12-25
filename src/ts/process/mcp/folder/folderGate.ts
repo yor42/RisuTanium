@@ -333,33 +333,45 @@ async function previewWrite(
     return { ok: true, card, binding, parsed }
 }
 
-/** `grant-ended` is a grant handle the page no longer holds or whose grant ended or changed: the call is refused as "folder access changed". */
-export type FolderRootCheck = 'ok' | 'no-folder' | 'folder-missing' | 'sync-folder' | 'grant-ended'
+/**
+ * `grant-ended` is a grant handle the page no longer holds or whose grant ended or changed: the call is refused as "folder
+ * access changed". `folder-missing` says the folder is gone; `folder-unopened` says the folder is consented but the check gave
+ * no usable answer. Both refuse the call.
+ */
+export type FolderRootCheck = 'ok' | 'no-folder' | 'folder-missing' | 'folder-unopened' | 'sync-folder' | 'grant-ended'
+
+/** The codes that say the folder itself is gone; any other failure says only that it could not be opened. */
+const FOLDER_GONE_CODES: readonly FolderCode[] = ['root-missing', 'identity-changed']
+
+function unusableRoot(code: FolderCode): FolderRootCheck {
+    return FOLDER_GONE_CODES.includes(code) ? 'folder-missing' : 'folder-unopened'
+}
 
 /**
  * Asks the native side whether the run's root is still consented and present. Only `not-consented` is `no-folder` and only
- * `sync-folder` (a root that is, or is inside, the sync folder) is `sync-folder`; the root missing, any other failure and a
- * reply that is not a plain ok (a rejection, a malformed answer) are `folder-missing`, so an answer this code cannot read
- * never lets a call through.
+ * `sync-folder` (a root that is, or is inside, the sync folder) is `sync-folder`; a gone root is `folder-missing`; any other
+ * failure and a reply that is not a plain ok (a rejection, a malformed answer) are `folder-unopened`, so an answer this code
+ * cannot read never lets a call through.
  */
 export async function folderRootCheck(folder: ToolLoopFolder): Promise<FolderRootCheck> {
     try {
         const { createFolderBackend } = await import('./folderBackend')
         const result = await createFolderBackend().checkRoot(folder.canon)
         if (result.ok === false) {
-            return result.code === 'not-consented' ? 'no-folder' : result.code === 'sync-folder' ? 'sync-folder' : 'folder-missing'
+            return result.code === 'not-consented' ? 'no-folder' : result.code === 'sync-folder' ? 'sync-folder' : unusableRoot(result.code)
         }
         return 'ok'
     } catch {
-        return 'folder-missing'
+        return 'folder-unopened'
     }
 }
 
 /**
  * The root check of the folder a call acts on. A workspace folder is checked as `folderRootCheck` does. A grant is checked by
  * its handle: a handle the page no longer holds and a grant that ended are `grant-ended`, and a consent the device no longer
- * holds is `no-folder`; a grant whose folder is, or is inside, the sync folder is `sync-folder`; every other failure and any
- * reply that is not a plain ok (a rejection, a malformed answer) is `folder-missing`.
+ * holds is `no-folder`; a grant whose folder is, or is inside, the sync folder is `sync-folder`; a gone folder is
+ * `folder-missing`; every other failure and any reply that is not a plain ok (a rejection, a malformed answer) is
+ * `folder-unopened`.
  */
 export async function folderTargetCheck(target: FolderTarget): Promise<FolderRootCheck> {
     if (target.kind === 'root') {
@@ -375,10 +387,10 @@ export async function folderTargetCheck(target: FolderTarget): Promise<FolderRoo
             if (result.code === 'bad-handle' || result.code === 'grant-expired') {
                 return 'grant-ended'
             }
-            return result.code === 'not-consented' ? 'no-folder' : 'folder-missing'
+            return result.code === 'not-consented' ? 'no-folder' : unusableRoot(result.code)
         }
         return 'ok'
     } catch {
-        return 'folder-missing'
+        return 'folder-unopened'
     }
 }

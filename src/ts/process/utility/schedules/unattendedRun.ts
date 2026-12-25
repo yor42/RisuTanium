@@ -13,6 +13,7 @@ import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type To
  * every call through the claim port, so a revoked arm refuses the next call. The tools of the servers picked for the run come
  * from the run's `services`, opened before the scope is assembled. The day's remaining tokens end the run between
  * rounds through `budget`, and `dispatchGate` counts every call handed to its client so a run that dispatched one is never retried.
+ * A run that may use files and got no folder reports it, unless the server says the assistant's switch is off.
  */
 
 type UsageProgress = NonNullable<PresetRequestRest['usageProgress']>
@@ -75,6 +76,13 @@ export async function unattendedLoopFor(run: LoopRun): Promise<RunLoop | null> {
                 overflow += 1
             }
         },
+    }
+    if (folders.assistantState !== null && assistantFolder === null) {
+        const { readBoundWorkspaceIds } = await import('../../mcp/folder/folderBackendNode')
+        const on = await readBoundWorkspaceIds()
+        if (on === null || on.some((id) => id === run.assistantId)) {
+            loop.unattended.onException({ tool: 'folder', cap: null, outcome: run.policy === 'skip' ? 'skipped' : 'denied', reason: 'folder-missing' })
+        }
     }
     loop.budget = async () => {
         if (run.signal.aborted) {

@@ -154,11 +154,15 @@ async function openSaved(list: Conversation[], id: string): Promise<void> {
     expect(await openUtilityConversation(id, async () => true)).toBe('opened')
 }
 
-/** A request that stays open until released, so a send is held with its run live. */
+/**
+ * Requests stay open until released, so a send is held with its run live. A release before the request is sent still counts:
+ * a run has its id some awaits before it sends its request.
+ */
 function holdRequest(): () => void {
     let release: () => void = () => {}
-    h.request.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ type: 'success', result: 'late' }) }))
-    return () => release()
+    const released = new Promise<void>((resolve) => { release = resolve })
+    h.request.mockImplementation(() => released.then(() => ({ type: 'success', result: 'late' })))
+    return release
 }
 
 beforeEach(async () => {
@@ -351,6 +355,7 @@ describe('T11: close, Back and Escape only hide', () => {
         type(root, 'hold me')
         buttonWithText(root, language.utility.send)!.click()
         await vi.waitFor(() => expect(utilityConversation.runId).not.toBeNull())
+        await vi.waitFor(() => expect(h.request).toHaveBeenCalledTimes(1))
         const run = utilityConversation.runId
         const id = utilityConversation.conversationId
 

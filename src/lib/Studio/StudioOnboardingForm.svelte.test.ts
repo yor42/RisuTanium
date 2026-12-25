@@ -11,7 +11,10 @@
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
+import { createOnboardingQuestion } from 'src/ts/onboarding'
 import type { toSaveType } from 'src/ts/storage/risuSave'
+import { describeDbWriteMark, installDbWriteHook, uninstallDbWriteHook } from 'src/ts/storage/dbWriteHook'
+import { buildAddQuestion, buildQuestionText, buildRemoveQuestion } from 'src/ts/studio/edit/onboardingOps'
 import { createSaveAck, type SaveAck, type SaveAckDeps } from 'src/ts/studio/edit/saveAck.svelte'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
 import { createOwnerHistoryService, type OwnerHistoryService } from '../../ts/studio/history/ownerHistory.svelte'
@@ -617,6 +620,111 @@ describe('T17 N: mounting writes and marks nothing', () => {
         expect(questionsOf()[0].type).toBe(type_)
         expect(h.marks).toBe(0)
         expect(steps(rig)).toBe(0)
+    })
+})
+
+describe('a one-text edit is written in place', () => {
+    const questionsWithOptions = (count: number) => Array.from({ length: count }, (_, i) => ({
+        id: `q${i}`, title: `Question ${i}`, description: '', type: 'single', varName: `v${i}`, extra: { deep: [i] },
+        options: [{ label: 'Yes', value: 'y', note: 1 }, { label: 'No', value: 'n' }],
+    }))
+    const titles = () => parts('studio-onboarding-question-title') as HTMLInputElement[]
+
+    test('R: one typed character reads the value of no other field', async () => {
+        await open(form({ questions: questionsWithOptions(6) }))
+        const field = titles()[1]
+        field.value = 'Question 1x'
+        const real = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value') as PropertyDescriptor
+        let others = 0
+        Object.defineProperty(HTMLInputElement.prototype, 'value', {
+            ...real,
+            get(this: HTMLInputElement): unknown {
+                if (this !== field) others += 1
+                return real.get?.call(this)
+            },
+        })
+        try {
+            field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+            await settle()
+        } finally {
+            Object.defineProperty(HTMLInputElement.prototype, 'value', real)
+        }
+        expect(questionsOf()[1].title).toBe('Question 1x')
+        expect(others).toBe(0)
+    })
+
+    test('R: the question objects stay through typing and undo, and the field shows the undone text', async () => {
+        const rig = await open(form({ questions: questionsWithOptions(3) }))
+        const before = [...questionsOf()]
+        await type(titles()[1], 'edited')
+        expect(questionsOf().map((row, i) => row === before[i])).toEqual([true, true, true])
+        expect(rig.service.undo(A).ok).toBe(true)
+        await settle()
+        expect(questionsOf().map((row, i) => row === before[i])).toEqual([true, true, true])
+        expect(titles()[1].value).toBe('Question 1')
+    })
+
+    test('G: typing a variable name removes the not-set note', async () => {
+        await open(form({ questions: [{ id: 'q1', title: '', type: 'single', varName: '', options: [] }] }))
+        expect(part('studio-onboarding-varname-missing')).not.toBeNull()
+        await type(part('studio-onboarding-varname') as HTMLInputElement, 'name')
+        expect(part('studio-onboarding-varname-missing')).toBeNull()
+    })
+
+    test('G: the database write hook marks exactly the character for a text edit', async () => {
+        const rig = await open(form({ questions: questionsWithOptions(3) }))
+        const marks: string[] = []
+        installDbWriteHook(db as unknown as Parameters<typeof installDbWriteHook>[0], {
+            selectedChaId: () => 'A',
+            sink: (mark) => { marks.push(describeDbWriteMark(mark)) },
+        })
+        try {
+            db.db.characters = [...db.db.characters]
+            marks.length = 0
+            expect(rig.service.objEdit(A, buildQuestionText({ index: 1, id: 'q1' }, 'title', 'zz')).ok).toBe(true)
+        } finally {
+            uninstallDbWriteHook()
+        }
+        expect(questionsOf()[1].title).toBe('zz')
+        expect([...new Set(marks)]).toEqual(['char:A'])
+    })
+
+    test('G: a restore line that differs by an id alone replaces the row, and held text does not reach it', async () => {
+        const blank = { ...createOnboardingQuestion(), id: 'old' }
+        const rig = await open(form({ questions: [blank] }))
+        expect(rig.service.objEdit(A, buildAddQuestion()).ok).toBe(true)
+        expect(rig.service.objEdit(A, buildRemoveQuestion({ index: 0, id: 'old' })).ok).toBe(true)
+        await settle()
+        const field = titles()[0]
+        compose(field)
+        await type(field, 'held', true)
+        const row = questionsOf()[0]
+        expect(rig.service.restore(A, new Set(), { lines: ['onboarding'] }).ok).toBe(true)
+        await settle()
+        await composeEnd(field)
+        window.dispatchEvent(new Event('pagehide'))
+        await settle()
+        expect(questionsOf().map((question) => [question.id, question.title])).toEqual([['old', '']])
+        expect(questionsOf()[0] === row).toBe(false)
+    })
+
+    test.each([
+        ['without ids', undefined],
+        ['with one repeated id', 'x'],
+    ])('G: held text reaches no other question when a text write and a removal land before one re-render (%s)', async (_name, id) => {
+        const blank = () => ({ ...(id === undefined ? {} : { id }), title: '', description: '', varName: '', type: 'single', options: [] })
+        const rig = await open(form({ questions: [blank(), blank()] }))
+        const field = titles()[0]
+        compose(field)
+        await type(field, 'held', true)
+        expect(rig.service.objEdit(A, buildQuestionText({ index: 1, id }, 'title', 'other')).ok).toBe(true)
+        questionsOf().splice(0, 1)
+        expect(titles()).toHaveLength(2)
+        await composeEnd(field)
+        window.dispatchEvent(new Event('pagehide'))
+        await settle()
+        expect(questionsOf().map((question) => question.title)).toEqual(['other'])
+        expect(steps(rig)).toBe(1)
     })
 })
 

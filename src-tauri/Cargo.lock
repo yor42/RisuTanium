@@ -3351,7 +3351,7 @@ dependencies = [
 
 [[package]]
 name = "risuai"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "auto-launch",
  "base64 0.21.7",

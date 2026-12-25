@@ -13,7 +13,8 @@ import { buildItems } from '../SideBars/railLayout'
 import { keyboardMove } from '../SideBars/railKeyboard'
 import { moveToGap, refKey, type CharRef, type FolderRef, type Gap, type ItemRef, type OrderEntry } from '../SideBars/sidebarOrder'
 import { buildGridEntries, type GridEntry } from './charListOrder'
-import { directionOfKey, gridKeyMove, gridRailEntries, tileKeyOfRef } from './gridKeyboard'
+import { gridRows, gridSectionRows } from './charListRows'
+import { directionOfKey, gridFocusTarget, gridKeyMove, gridRailEntries, tileKeyOfRef } from './gridKeyboard'
 
 function makeFolder(id: string, name: string, data: string[]): folder {
     return { id, name, data, color: '' }
@@ -214,5 +215,65 @@ describe('gridKeyMove', () => {
         const rail = keyboardMove(ids, items, ch('b'), 'down', visibleOf(ids))
         const grid = gridKeyMove(entries, ids, tileOf(entries, ch('b')), 'down', visibleOf(ids))
         expect(rail?.kind === 'move' && grid.kind === 'move' && grid.order).toEqual(rail?.kind === 'move' ? rail.order : null)
+    })
+})
+
+describe('gridFocusTarget', () => {
+    // Rows of five and a centred last row of two: a b c d e / f g h i j / k l
+    const rows = gridRows([...'abcdefghijkl'], 5)
+    const go = (from: string, key: string, pageRows = 1) => gridFocusTarget(rows, from, key, pageRows)
+
+    test('(R) Left and Right follow the reading order across the row ends and stop at the ends of the grid', () => {
+        expect(go('b', 'ArrowRight')).toBe('c')
+        expect(go('e', 'ArrowRight')).toBe('f')
+        expect(go('f', 'ArrowLeft')).toBe('e')
+        expect(go('a', 'ArrowLeft')).toBe('a')
+        expect(go('l', 'ArrowRight')).toBe('l')
+    })
+
+    test('(R) Up and Down go to the tile nearest in x, not to the same index of a centred partial row', () => {
+        expect(go('b', 'ArrowDown')).toBe('g')
+        // k stands between the second and third column, l between the third and fourth.
+        expect(go('f', 'ArrowDown')).toBe('k')
+        expect(go('i', 'ArrowDown')).toBe('l')
+        expect(go('j', 'ArrowDown')).toBe('l')
+        // Equally near: the earlier one.
+        expect(go('h', 'ArrowDown')).toBe('k')
+        expect(go('k', 'ArrowUp')).toBe('g')
+        expect(go('l', 'ArrowUp')).toBe('h')
+    })
+
+    test('(R) Up in the first row and Down in the last row stay on the tile', () => {
+        expect(go('d', 'ArrowUp')).toBe('d')
+        expect(go('l', 'ArrowDown')).toBe('l')
+    })
+
+    test('(R) PageUp and PageDown go a page of rows and stop at the first and last row; Home and End go to the ends', () => {
+        const tall = gridRows([...'abcdefghijklmnopqr'], 3)
+        expect(gridFocusTarget(tall, 'b', 'PageDown', 3)).toBe('k')
+        expect(gridFocusTarget(tall, 'k', 'PageDown', 3)).toBe('q')
+        expect(gridFocusTarget(tall, 'q', 'PageDown', 3)).toBe('q')
+        expect(gridFocusTarget(tall, 'h', 'PageUp', 3)).toBe('b')
+        expect(gridFocusTarget(tall, 'n', 'Home', 3)).toBe('a')
+        expect(gridFocusTarget(tall, 'b', 'End', 3)).toBe('r')
+    })
+
+    test('(R) an open folder is a section of rows of its own, entered and left like any other row', () => {
+        const ids = ['a', 'b', 'c', 'd', 'e']
+        const entries = tiles(ids, ['a', makeFolder('f1', 'F1', ['b', 'c']), 'd', 'e'], ['f1'])
+        const section = gridSectionRows(entries, 3)
+        const at = (ref: ItemRef) => tileOf(entries, ref)
+        const member = (id: string): ItemRef => ({ kind: 'member', folder: fo('f1'), id, occurrence: 0 })
+        // a / F1 b c / d e
+        expect(gridFocusTarget(section, at(ch('a')), 'ArrowRight', 1)).toBe(at(fo('f1')))
+        expect(gridFocusTarget(section, at(ch('a')), 'ArrowDown', 1)).toBe(at(member('b')))
+        expect(gridFocusTarget(section, at(member('c')), 'ArrowRight', 1)).toBe(at(ch('d')))
+        expect(gridFocusTarget(section, at(member('c')), 'ArrowDown', 1)).toBe(at(ch('e')))
+    })
+
+    test('(R) any other key and a tile that is not listed give none', () => {
+        expect(go('b', 'Enter')).toBeNull()
+        expect(go('b', 'a')).toBeNull()
+        expect(go('zz', 'ArrowRight')).toBeNull()
     })
 })
