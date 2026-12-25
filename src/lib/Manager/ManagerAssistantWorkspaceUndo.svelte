@@ -38,7 +38,7 @@
                 return
             }
             const listing = await loaded.undo.listFolderUndo(ws, canon)
-            next = listing.status === 'ok' ? groupUndoByRun(listing.items) : []
+            next = listing.status === 'ok' ? groupUndoByRun(listing.items, listing.olderGone) : []
         }
         catch (error) {
             console.error(error)
@@ -73,11 +73,11 @@
     const blocked = $derived(address === null || folderUndoBlocked(address.ws))
     const waiting = $derived(blocked && rows.some((row) => row.kind === 'group' ? row.replyable : row.item.undoable === 'yes'))
 
-    function start(scope: FolderUndoScope): void {
+    function start(scope: FolderUndoScope, subject: 'reply' | 'run' = 'reply'): void {
         if (address === null || disabled || folderUndoBlocked(address.ws) || folderUndoBusy()) {
             return
         }
-        void controller.start(address.ws, scope, `node-undo:${address.ws}`)
+        void controller.start(address.ws, scope, `node-undo:${address.ws}`, subject)
     }
 
     const timeFormat = $derived(appDateFormat({ dateStyle: 'short', timeStyle: 'short' }))
@@ -125,7 +125,7 @@
                             {@render scheduledLabel()}
                         {/if}
                         {#if row.replyable}
-                            <button type="button" class="{buttonClass} self-start" disabled={disabled || blocked || folderUndoBusy()} onclick={() => start({ kind: 'reply', run: row.run })} data-testid="manager-node-undo-reply">{scheduled ? manager.nodeUndoThisRun : text.folderUndoThisReply}</button>
+                            <button type="button" class="{buttonClass} self-start" disabled={disabled || blocked || folderUndoBusy()} onclick={() => start({ kind: 'reply', run: row.run }, scheduled ? 'run' : 'reply')} data-testid="manager-node-undo-reply">{scheduled ? manager.nodeUndoThisRun : text.folderUndoThisReply}</button>
                         {/if}
                         <ul class="flex flex-col gap-2">
                             {#each row.items as item (item.id)}

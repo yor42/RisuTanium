@@ -189,9 +189,14 @@ export function ownsEntry(entry: FolderUndoEntry, owner: string | FolderUndoOwne
 
 // ---- ids ----
 
-/** `<creation ms base36>-<hex>`: sortable by creation time, and the time reads back for the sweep. */
-export function newEntryId(now: number, hex: string): string {
-    return `${Math.max(0, Math.floor(now)).toString(36)}-${hex}`
+/**
+ * `<creation ms base36>-<hex>`: sortable by creation time, and the time reads back for the sweep. A change of a reply that had
+ * an earlier change land adds that change's hex as a third part, the previous link (`olderGoneRuns`); `after` is that id.
+ * Everything else compares ids as whole strings, so a longer id needs no other handling.
+ */
+export function newEntryId(now: number, hex: string, after: string | null = null): string {
+    const id = `${Math.max(0, Math.floor(now)).toString(36)}-${hex}`
+    return after === null ? id : `${id}-${linkOf(after)}`
 }
 
 /** The creation time an id carries, or `null` when it does not parse. */
@@ -614,4 +619,50 @@ export function selectSweep(blobKeys: readonly string[], index: FolderUndoIndex,
         const time = idTime(key.slice(FOLDER_UNDO_BLOB_PREFIX.length))
         return time !== null && now - time > FOLDER_UNDO_CAPS.sweepMs
     })
+}
+
+// ---- changes that left the history ----
+
+const LINK = /^[0-9a-f]{16}$/
+/** The hex by which a later id names `id`. */
+const linkOf = (id: string): string => id.split('-')[1] ?? ''
+
+/** The previous link of an id that has one: exactly three parts and two 16-hex links. */
+function previousLink(id: string): string | null {
+    const parts = id.split('-')
+    return parts.length === 3 && LINK.test(parts[1]) && LINK.test(parts[2]) ? parts[2] : null
+}
+
+/**
+ * The runs of `owner` at `rootKey` known to have lost older changes: following the previous links from an entry of the run
+ * reaches a change that is neither in the journal nor named by an Undo still in effect (a mark, or an undo entry with a live
+ * effect). A change that is only named by such an Undo was undone and then removed, so nothing of it is missing. A run whose
+ * ids carry no link is never named.
+ */
+export function olderGoneRuns(entries: readonly FolderUndoEntry[], owner: string | FolderUndoOwner, rootKey: string): Set<string> {
+    const live = liveEffects(entries)
+    const known = new Map<string, string>()
+    for (const entry of entries) {
+        for (const id of [entry.id, ...(entry.op === 'mark' || live.has(entry.id) ? entry.undoOf ?? [] : [])]) {
+            known.set(linkOf(id), id)
+        }
+    }
+    const gone = new Set<string>()
+    const seen = new Set<string>()
+    for (const entry of entries) {
+        if (entry.run === null || entry.rootKey !== rootKey || !ownsEntry(entry, owner)) {
+            continue
+        }
+        let link = previousLink(entry.id)
+        while (link !== null && !seen.has(link)) {
+            seen.add(link)
+            const id = known.get(link)
+            if (id === undefined) {
+                gone.add(entry.run)
+                break
+            }
+            link = previousLink(id)
+        }
+    }
+    return gone
 }
