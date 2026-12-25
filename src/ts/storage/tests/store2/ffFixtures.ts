@@ -21,6 +21,7 @@ import { uninstallDbWriteHook, withQuietCharacterInstall } from 'src/ts/storage/
 import type { DbWriteMark } from 'src/ts/storage/characterSaveMarks'
 import { resetPageStorageModeForTests } from 'src/ts/storage/pageStorageMode'
 import { createMemoryBackend, createNodeBackend, type MemoryBackend, type Store2Backend } from 'src/ts/storage/store2/backend'
+import { COMMIT_KEY } from 'src/ts/storage/store2/format/keys'
 import { resetStore2BootForTest, type Store2BootNotice } from 'src/ts/storage/store2/bootActive'
 import type { Store2BootUi } from 'src/ts/storage/store2/bootDispatch'
 import type { ByteStore } from 'src/ts/storage/store/contract'
@@ -625,6 +626,34 @@ export async function bootPageOver(backend: Store2Backend): Promise<BootedPage> 
         lastHostState.onMark = chaId => world.mark(chaId)
     }
     return { b, world, run: runSpyOf(b) }
+}
+
+/** A copy of every entry of the memory store the world runs over. */
+export function snapshotOf(w: MergeWorld): Map<string, Uint8Array> {
+    if (!('snapshot' in w.memory) || typeof w.memory.snapshot !== 'function') {
+        throw new Error('The world does not run over a memory store.')
+    }
+    return (w.memory as MemoryBackend).snapshot()
+}
+
+/**
+ * The peer page: a page booted at `atTree`, the tree it had committed, then handed this page's later commits. This page's
+ * loop is stopped first, since the booted-page state is page-global.
+ */
+export async function handOver(w: MergeWorld, atTree: Map<string, Uint8Array>): Promise<BootedPage> {
+    const final = snapshotOf(w)
+    w.world.stop()
+    const memory = createMemoryBackend()
+    for (const [key, bytes] of atTree) {
+        memory.poke(key, bytes)
+    }
+    const peer = await bootPageOver(memory)
+    for (const [key, bytes] of final) {
+        if (key === COMMIT_KEY || !atTree.has(key)) {
+            memory.poke(key, bytes)
+        }
+    }
+    return peer
 }
 
 export interface Resolver {

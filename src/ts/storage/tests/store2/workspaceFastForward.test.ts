@@ -46,6 +46,7 @@ import {
 } from 'src/ts/storage/store2/codec'
 import { applyVerified } from 'src/ts/storage/store2/fastForward/apply'
 import { createGuardB } from 'src/ts/storage/store2/fastForward/guard'
+import { createFastForward } from 'src/ts/storage/store2/fastForward'
 import { createMemoryBackend, type MemoryBackend } from 'src/ts/storage/store2/backend'
 import { getActiveStore2Save } from 'src/ts/storage/store2/saveActive'
 import { advancePrevious } from 'src/ts/storage/store2/fastForward/advancePrevious'
@@ -55,8 +56,8 @@ import { bootThroughDispatch, createClock, seedTree, testEnv } from '../store2Sa
 import { previousOfTree, type StoredTree } from 'src/ts/storage/store2/previousOfTree'
 import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
 import { asDatabase, buildSmall, encodeWith, fakeLists, mulberry32, seededEnv, storeOf, type Obj } from './codecFixtures'
-import { ffSetup, ffTeardown, ffWorld, mergeWorld, peerCommits, SCOPE, signal, sleepMs, testHost } from './ffFixtures'
-import { chars, parsedKey, until } from './lineFixtures'
+import { ffSetup, ffTeardown, ffWorld, handOver, mergeWorld, peerCommits, resolver, runSpyOf, SCOPE, signal, sleepMs, snapshotOf, testHost, type MergeWorld } from './ffFixtures'
+import { chaIdOf, chars, parsedKey, until } from './lineFixtures'
 
 /**
  * Utility workspaces under the fast-forward: a workspace list only the peer changed is taken whole, this page's unchanged
@@ -541,5 +542,126 @@ describe('T7c advancePrevious keeps the workspace record extras', () => {
         old.objects = { ...old.objects, workspaces: extras }
         const advanced = advancePrevious(old, changedOnly(second))
         expect(advanced.objects?.workspaces).toEqual(extras)
+    })
+})
+describe('the real loop over workspaces both pages changed (WL1, WL9)', () => {
+    beforeEach(() => { ffSetup() })
+    afterEach(() => { ffTeardown() })
+
+    const workspaceWorld = (): Promise<MergeWorld> => mergeWorld({
+        before: async (page) => { await page.commitEdit((db) => { (db as unknown as Obj).utilityWorkspaces = workspaces() }) },
+    })
+
+    /** What a write of the file tools leaves in an entry: the text, its size and a later `mtime`. */
+    function write(db: Obj | Database, index: number, text: string): void {
+        const entry = workspaceList(db)[0].files[index]
+        entry.text = text
+        entry.size = new TextEncoder().encode(text).length
+        entry.mtime = (entry.mtime as number) + 1
+    }
+
+    const filesOf = (db: Obj | Database): unknown[][] => workspaceList(db)[0].files.map(entry => [entry.path, entry.text])
+    const listOfStore = async (w: MergeWorld): Promise<unknown> => clone(workspaceList((await w.page.freeze()).db))
+    const storeIs = async (w: MergeWorld, expected: unknown[][]): Promise<boolean> => JSON.stringify(filesOf((await w.page.freeze()).db)) === JSON.stringify(expected)
+
+    test('R: WL1 two files, then a rename against an edit: applied, one own commit holds both changes, and nothing is asked', async () => {
+        const w = await workspaceWorld()
+        const held = resolver(w)
+
+        write(w.b.db, 1, 'mine note')
+        expect(await peerCommits(w, (db) => { write(db, 0, 'peer rules') })).toEqual({ kind: 'applied' })
+        const first = [['AGENTS.md', 'peer rules'], ['notes/a.md', 'mine note']]
+        expect(filesOf(w.b.db)).toEqual(first)
+        await until(() => storeIs(w, first), 'the own commit', 8000)
+        await sleepMs(300)
+        expect(w.world.state.saved).toBe(1)
+
+        workspaceList(w.b.db)[0].files[0].path = 'rules.md'
+        expect(await peerCommits(w, (db) => { write(db, 0, 'peer rules 2') })).toEqual({ kind: 'applied' })
+        const second = [['rules.md', 'peer rules 2'], ['notes/a.md', 'mine note']]
+        expect(filesOf(w.b.db)).toEqual(second)
+        await until(() => storeIs(w, second), 'the second own commit', 8000)
+        await sleepMs(300)
+        expect(w.world.state.saved).toBe(2)
+
+        expect(held.calls).toEqual([])
+        expect(w.b.peer.asked).toEqual([])
+        expect(w.b.peer.clean).toEqual([])
+        expect(w.world.crashed).toEqual([])
+    })
+
+    test('R: WL9 this page only rewrote a file the peer\'s list also covers: applied, no own commit, the list is byte-equal to the peer\'s', async () => {
+        const w = await workspaceWorld()
+        resolver(w)
+
+        write(w.b.db, 1, 'note')
+        expect(await peerCommits(w, (db) => { write(db, 0, 'peer rules') })).toEqual({ kind: 'applied' })
+        const key = (await parsedKey(w.memory)).current?.key
+
+        await sleepMs(400)
+        expect(w.world.state.saved).toBe(0)
+        expect((await parsedKey(w.memory)).current?.key).toBe(key)
+        expect(JSON.stringify(workspaceList(w.b.db))).toBe(JSON.stringify(await listOfStore(w)))
+        expect(w.b.peer.asked).toEqual([])
+        expect(w.world.crashed).toEqual([])
+    })
+
+    test('R: WL9 the peer page takes a commit of this page while it rewrote a file itself: no commit back', async () => {
+        const w = await workspaceWorld()
+        resolver(w)
+        const atTree = snapshotOf(w)
+
+        write(w.b.db, 1, 'mine note')
+        w.world.mark(chaIdOf(w.b.db, 0))
+        await until(() => storeIs(w, [['AGENTS.md', 'rules'], ['notes/a.md', 'mine note']]), 'the own commit', 8000)
+        const committed = clone(workspaceList(w.b.db))
+        const peer = await handOver(w, atTree)
+        peer.b.peer.resolve = async () => { throw new Error('Nothing is asked.') }
+        write(peer.b.db, 0, 'rules')
+        const before = peer.run.mock.calls.length
+        signal(peer.world)
+        await until(() => peer.run.mock.calls.length > before, 'the peer page\'s fast-forward run', 8000)
+
+        expect(await peer.run.mock.results[before].value).toEqual({ kind: 'applied' })
+        await sleepMs(400)
+        expect(peer.world.state.saved).toBe(0)
+        expect(JSON.stringify(workspaceList(peer.b.db))).toBe(JSON.stringify(committed))
+        expect(peer.b.peer.asked).toEqual([])
+        expect(peer.world.crashed).toEqual([])
+    })
+})
+
+describe('a merge undone by a failing last step (WL6)', () => {
+    beforeEach(() => { ffSetup() })
+    afterEach(() => { ffTeardown() })
+
+    test('N: WL6 the list is the same object with the same content, the store keeps the peer\'s tree, and today\'s prompt is asked', async () => {
+        const w = await mergeWorld({ before: async (page) => { await page.commitEdit((db) => { (db as unknown as Obj).utilityWorkspaces = workspaces() }) } })
+        const env = w.b.context.env
+        if (env === undefined) {
+            throw new Error('No key environment.')
+        }
+        w.b.context.fastForward = createFastForward({
+            backend: w.memory, kind: 'node', lists: fakeLists, env,
+            apply: steps => applyVerified([...steps, { apply: () => () => { }, verify: () => false }]),
+        })
+        w.run = runSpyOf(w.b)
+        const manifest = w.b.context.encoder.manifestKey
+        workspaceList(w.b.db)[0].files[1].text = 'mine note'
+        const list = (w.b.db as unknown as { utilityWorkspaces: unknown[] }).utilityWorkspaces
+        const before = JSON.stringify(list)
+
+        const committed = await w.page.commitEdit((db) => { workspaceList(db)[0].files[0].text = 'peer edit' })
+        w.world.mark(chaIdOf(w.b.db, 0))
+        signal(w.world)
+        await until(() => w.run.mock.calls.length > 0, 'the fast-forward run', 8000)
+
+        expect(await w.run.mock.results[0].value).toEqual({ kind: 'park', reason: 'check-a' })
+        await until(() => w.b.peer.asked.length > 0, 'the prompt', 8000)
+        expect((w.b.db as unknown as { utilityWorkspaces: unknown[] }).utilityWorkspaces).toBe(list)
+        expect(JSON.stringify(list)).toBe(before)
+        expect(w.b.peer.asked[0].reason).toBe('peer-commit')
+        expect((await parsedKey(w.memory)).current?.key).toBe(committed.current?.key)
+        expect(w.b.context.encoder.manifestKey).toBe(manifest)
     })
 })

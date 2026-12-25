@@ -789,7 +789,7 @@ describe('WM10 a file this page could not read at boot', () => {
     test('R: theirs has a new text where base knows the unread unit\'s digest: taken with no row', async () => {
         const run = await scenario({
             ...UNREAD, mine: write('b.md', 'B'), theirs: write('a.md', 'healed'),
-            old: (old) => { old.units.set('wsf:w1:f2', { ...old.units.get('wsf:w1:f2')!, digest: 'digest of a unit that did not read' }) },
+            old: (old) => { old.units = new Map(old.units).set('wsf:w1:f2', { ...old.units.get('wsf:w1:f2')!, digest: 'digest of a unit that did not read' }) },
         })
         expect(run.rows()).toEqual([])
         run.apply(run.decide())

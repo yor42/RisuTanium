@@ -37,8 +37,10 @@ vi.mock(import('src/ts/storage/dbChangeEffects.svelte'), () => ({
 vi.mock(import('src/ts/characters'), () => ({
     characterFormatUpdate: vi.fn(),
 }) as unknown as typeof import('src/ts/characters'))
+/** The byte store a row puts behind the app store; unset, the app store is empty. */
+const appStore = vi.hoisted(() => ({ bytes: null as unknown }))
 vi.mock(import('src/ts/storage/store/appStore'), () => ({
-    getAppStore: vi.fn(async () => ({
+    getAppStore: vi.fn(async () => appStore.bytes ?? ({
         read: async () => ({ bytes: null, version: null }),
         has: async () => false,
     })),
@@ -61,7 +63,10 @@ import { copyForgetMarks } from 'src/ts/process/utility/assistants/memoryStore'
 import { beginRunServerClients, createRunServerClient, endRunServerClients, getRunServerClient, readServerStamp, serverChangedInRun } from 'src/ts/process/mcp/runServerClients'
 import type { LibraryTransport } from 'src/ts/process/mcp/libraryTransport'
 import { newToolLoop } from 'src/ts/process/request/toolLoop'
-import { commitWorkspaceChange } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
+import { commitWorkspaceChange, deleteWorkspace } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
+import { createMemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
+import { approveScript, lookupScriptApproval, removeWorkspaceScriptApprovals, resetScriptApprovalsForTests, SCRIPT_APPROVALS_KEY } from 'src/ts/process/mcp/scriptApprovals'
+import { scriptHash } from 'src/ts/process/utility/workspace/scriptRecords'
 import { getWorkspacePolicyView } from 'src/ts/process/utility/workspace/workspacePolicy'
 import type { Database } from 'src/ts/storage/database.svelte'
 import type { ConflictChoice } from 'src/ts/storage/store2/fastForward'
@@ -98,6 +103,8 @@ afterEach(async () => {
     await newUtilityConversation(async () => true)
     resetConversationWriter()
     ffTeardown()
+    appStore.bytes = null
+    resetScriptApprovalsForTests()
 })
 
 async function world(): Promise<Awaited<ReturnType<typeof mergeWorld>>> {
@@ -566,5 +573,107 @@ describe('a workspace change the peer made, in the real loop', () => {
             && listOf(w.b.db).length === (choice === 'both' ? 3 : 2), 'the answer applied', 8000)
         expect(held.calls).toHaveLength(1)
         expect(w.world.crashed).toEqual([])
+    })
+
+    test.each([['another file', 'log.md'], ['the row\'s file', 'notes.md']] as const)(
+        'R: WL4 a row open while a reply writes %s: the write is kept, and only the row\'s own file asks again', async (_name, path) => {
+            const w = await workspaceWorld()
+            const held = resolver(w, () => 'mine', { held: true })
+            const run = startUtilityRun('A')
+            expect(commitWorkspaceChange('w1', [{ kind: 'write', path: 'notes.md', text: 'reply note' }]).ok).toBe(true)
+
+            const outcome = await peerCommits(w, (db) => { workspaceOf(db).files[1].text = 'peer note' })
+
+            expect(outcome.kind).toBe('conflict')
+            await until(() => held.calls.length === 1, 'the dialog', 8000)
+            expect(commitWorkspaceChange('w1', [{ kind: 'write', path, text: 'reply later' }]).ok).toBe(true)
+            w.world.mark(String((w.b.db.characters[0] as unknown as { chaId: string }).chaId))
+            held.release()
+
+            const fileAt = (db: Database, name: string): string | undefined => (workspaceOf(db).files as unknown as Array<{ path: string, text: string }>).find(file => file.path === name)?.text
+            const expected = path === 'notes.md' ? 'reply later' : 'reply note'
+            await until(async () => {
+                const saved = (await w.page.freeze()).db
+                return fileAt(saved, 'notes.md') === expected && (path === 'notes.md' || fileAt(saved, path) === 'reply later')
+            }, 'the commit', 8000)
+            expect(held.calls).toHaveLength(path === 'notes.md' ? 2 : 1)
+            expect(w.world.crashed).toEqual([])
+            run?.end()
+        })
+
+    test('R: WL4 with a reply live, a silent merge applies without a wait, and the reply\'s later write is saved with both changes', async () => {
+        const w = await workspaceWorld()
+        const run = startUtilityRun('A')
+        expect(commitWorkspaceChange('w1', [{ kind: 'write', path: 'AGENTS.md', text: 'reply rules' }]).ok).toBe(true)
+
+        const outcome = await peerCommits(w, (db) => { workspaceOf(db).files[1].text = 'peer note' })
+
+        expect(outcome.kind).toBe('applied')
+        expect(commitWorkspaceChange('w1', [{ kind: 'write', path: 'log.md', text: 'reply log' }]).ok).toBe(true)
+        w.world.mark(String((w.b.db.characters[0] as unknown as { chaId: string }).chaId))
+        const texts = async (): Promise<string> => JSON.stringify(workspaceOf((await w.page.freeze()).db).files.map(file => file.text))
+        await until(async () => await texts() === JSON.stringify(['reply rules', 'peer note', 'reply log']), 'the commit', 8000)
+        expect(w.world.crashed).toEqual([])
+        run?.end()
+    })
+
+    const SCRIPT_ID = 'abcdefgh'
+    const scriptOf = (source: string) => ({ id: SCRIPT_ID, name: 'run', description: 'd', input: { type: 'object' as const, properties: {} }, source, at: 1 })
+    const scriptIn = (db: Database) => (workspaceOf(db).config as unknown as { scripts: Array<ReturnType<typeof scriptOf>> }).scripts[0]
+
+    /** A workspace holding script `S`, over a byte store that holds the approvals file. */
+    async function scriptWorld(): Promise<{ w: Awaited<ReturnType<typeof mergeWorld>>, store: ReturnType<typeof createMemoryByteStore> }> {
+        setFastForwardHostForTest(null)
+        const w = await mergeWorld({
+            before: async (page) => {
+                await page.commitEdit((db) => {
+                    listOf(db).push(conv('A'), conv('B'))
+                    ;(db as unknown as Record<string, unknown>).utilityWorkspaces = [{
+                        id: 'w1', name: 'First', createdAt: 1, config: { v: 1, scripts: [scriptOf('base')] }, files: [wsFile('f1', 'notes.md', 'note')],
+                    }]
+                })
+            },
+        })
+        ;(DBState as unknown as { db: unknown }).db = w.b.db
+        const store = createMemoryByteStore()
+        appStore.bytes = store
+        return { w, store }
+    }
+
+    test.each(['mine', 'theirs', 'both'] as const)('R: WL8 keep %s: no approval is written, and the script runs approved only when the result holds the approved version', async (choice) => {
+        const { w, store } = await scriptWorld()
+        const approved = await scriptHash(scriptOf('theirs'))
+        expect((await approveScript('w1', SCRIPT_ID, approved, 1)).ok).toBe(true)
+        const before = Array.from(store.files.get(SCRIPT_APPROVALS_KEY)!)
+        const held = resolver(w, () => choice, { held: true })
+        ;(workspaceOf(w.b.db).config as Record<string, unknown>).scripts = [scriptOf('mine')]
+
+        const outcome = await peerCommits(w, (db) => { workspaceOf(db).config = { v: 1, scripts: [scriptOf('theirs')] } })
+
+        expect(outcome.kind).toBe('conflict')
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        held.release()
+        const source = choice === 'theirs' ? 'theirs' : 'mine'
+        await until(() => w.run.mock.calls.length > 1, 'the run over the answer', 8000)
+        expect(await w.run.mock.results[1].value).toMatchObject({ kind: 'applied' })
+        expect(scriptIn(w.b.db).source).toBe(source)
+        await removeWorkspaceScriptApprovals('zz')
+        expect(Array.from(store.files.get(SCRIPT_APPROVALS_KEY)!)).toEqual(before)
+        expect(await lookupScriptApproval('w1', SCRIPT_ID, await scriptHash(scriptIn(w.b.db)))).toBe(choice === 'theirs')
+    })
+
+    test('R: WL8 a workspace that returns after its deletion here has no approval', async () => {
+        const { w } = await scriptWorld()
+        const approved = await scriptHash(scriptOf('base'))
+        expect((await approveScript('w1', SCRIPT_ID, approved, 1)).ok).toBe(true)
+        expect(await lookupScriptApproval('w1', SCRIPT_ID, approved)).toBe(true)
+        deleteWorkspace('w1')
+        await removeWorkspaceScriptApprovals('zz')
+
+        const outcome = await peerCommits(w, (db) => { (workspaceOf(db).files[0] as unknown as { text: string }).text = 'peer note' })
+
+        expect(outcome.kind).toBe('applied')
+        expect(scriptIn(w.b.db).source).toBe('base')
+        expect(await lookupScriptApproval('w1', SCRIPT_ID, approved)).toBe(false)
     })
 })

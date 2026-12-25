@@ -376,7 +376,8 @@ describe('the workspace map of an encoding is the same whichever way the encodin
         if (record.status !== 'ok') {
             throw new Error('The record does not read.')
         }
-        const bytes = encodeUnit(UNIT_TYPE.workspace, { note: 'record extra', ...record.value.body } as WorkspaceRecord)
+        const extra: object = { note: 'record extra' }
+        const bytes = encodeUnit(UNIT_TYPE.workspace, { ...extra, ...record.value.body } as WorkspaceRecord)
         const manifest: Manifest = JSON.parse(JSON.stringify(world.stored.manifest))
         manifest.fixed.workspaces = (manifest.fixed.workspaces ?? []).map(ref => keyOfRef(ref) === key ? refOfFrame(key, bytes) : ref)
         const stored = { ...world.stored, manifest, source: { get: (name: string) => name === key ? bytes : world.stored.source.get(name) } }
