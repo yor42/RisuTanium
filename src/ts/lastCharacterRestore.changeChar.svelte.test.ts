@@ -220,7 +220,7 @@ vi.mock(import('src/ts/caughtErrors'), () => ({
 
 import { flushSync } from 'svelte'
 import { DBState, selectedCharID, settingsOpen, OpenRealmStore, PlaygroundStore, CustomGUISettingMenuStore, botMakerMode } from 'src/ts/stores.svelte'
-import { alertError } from 'src/ts/alert'
+import { alertError, alertSelect } from 'src/ts/alert'
 import { coldUnitCharacter } from 'src/ts/process/coldCharacter'
 import { buildColdStub } from 'src/ts/process/tests/coldStubFixture'
 import { resetRetainedForTest } from 'src/ts/process/coldRetained'
@@ -534,5 +534,54 @@ describe('the memory of a chat the restore opened, with the real sources', () =>
         chat.message = [{ role: 'user', data: 'Hi', time: 1 }]
         await checks()
         expect(remembered()).toBe('{"chaId":"zero"}')
+    })
+})
+
+describe('a launch whose last chat did not finish opening', () => {
+    const KEY = 'risutanium.chat.opening'
+
+    /** A group over the archived character, whose own chat is the marked one. */
+    function installGroup(): void {
+        installArchive()
+        DBState.db.characters.push(fullCharacter('grp', { type: 'group', characters: ['alpha'] }))
+    }
+
+    const cases: Array<[string, () => void, string, number, boolean]> = [
+        ['a warm character', installArchive, 'zero', 0, false],
+        ['an archived character', installArchive, 'alpha', 1, true],
+        ['a group with an archived member', installGroup, 'grp', 2, true],
+    ]
+
+    test.each(cases)('R T16: %s leaves the app on Home without a question, at every start', async (_name, install, chaId, index, readsUnit) => {
+        localStorage.setItem(KEY, JSON.stringify([{ chaId, chatId: `${chaId}-chat` }]))
+        writeLastChaId(chaId)
+        for (let start = 0; start < 2; start++) {
+            resetRetainedForTest()
+            install()
+            holdReads()
+            vi.mocked(alertSelect).mockClear()
+
+            const end = startLastCharacterRestore()
+            await drain()
+            if (readsUnit) {
+                await landAlpha()
+            }
+
+            expect(await end, `start ${start}`).toBe('superseded')
+            expect(alertSelect).not.toHaveBeenCalled()
+            expect(get(selectedCharID)).toBe(-1)
+            expect(slot(index).lastInteraction).toBe(LONG_AGO)
+            expect(remembered()).toBe(`{"chaId":"${chaId}"}`)
+        }
+    })
+
+    test('R T16: once the chat has opened normally, the next start reopens the character', async () => {
+        localStorage.setItem(KEY, JSON.stringify([{ chaId: 'zero', chatId: 'zero-chat' }]))
+        writeLastChaId('zero')
+        await startLastCharacterRestore()
+        localStorage.removeItem(KEY)
+
+        expect(await startLastCharacterRestore()).toBe('selected')
+        expect(get(selectedCharID)).toBe(0)
     })
 })

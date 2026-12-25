@@ -539,9 +539,21 @@ describe('ui-prefs (T12, R)', () => {
     test('the allowlist holds both motion keys and none of the excluded classes', () => {
         expect(UI_PREFS_KEYS).toContain('risuChatShell.reducedMotion')
         expect(UI_PREFS_KEYS).toContain('risuChatShell.reduceCardEffects')
-        for (const key of ['risuChatShell.lowPower', 'risuauth', 'accountst', 'upstreamServicesAgreement', 'risu-asset-read-token', 'risutanium.character.last']) {
+        for (const key of ['risuChatShell.lowPower', 'risuauth', 'accountst', 'upstreamServicesAgreement', 'risu-asset-read-token', 'risutanium.character.last', 'risutanium.chat.opening']) {
             expect(UI_PREFS_KEYS).not.toContain(key)
         }
+    })
+
+    test('the chat-opening mark is in no side store of an export', async () => {
+        const fakes = makeFakes()
+        fakes.storage.data.set('risutanium.chat.opening', '[{"chaId":"a","chatId":"a1"}]')
+        fakes.storage.data.set('risutanium.grid.sort', 'name')
+        const keys: string[] = []
+        for (const side of Object.values(await readSideStores(fakes.backends))) {
+            keys.push(...(await collect(side)).map((record) => record.key))
+        }
+        expect(keys).toContain('risutanium.grid.sort')
+        expect(keys).not.toContain('risutanium.chat.opening')
     })
 })
 

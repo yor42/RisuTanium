@@ -30,7 +30,7 @@ import { createUsageMeter } from '../../usage/usageMeter'
 import { encodeReplyBlob, type ReplyBlobBase } from '../blob'
 import { configurePageState, resetPageStateForTests, setReconcileTrigger } from '../pageState'
 import { createReconciler, type ApplyOutcome, type ReconcileDeps } from '../reconcile'
-import { installReplyCanceller, retireDeletedReplies } from '../retireOnDelete'
+import { installReplyCanceller, retireDeletedReplies, stopRunningRepliesIn } from '../retireOnDelete'
 import { addRunningReplies, isNativeReplyRunning, resetRunningRepliesForTests, runningReplyInChat } from '../runningReplies.svelte'
 import type { CancelOutcome, ReplyListing } from '../store'
 
@@ -389,5 +389,51 @@ describe('the retired outcome of an apply', () => {
         expect(r.applyStream).not.toHaveBeenCalled()
         expect(r.notices).toEqual([])
         expect(isNativeReplyRunning(K1)).toBe(false)
+    })
+})
+
+describe('the Stop of a chat\'s running replies', () => {
+    const KEY = { chaId: 'cha', chatId: 'chat' }
+
+    it('cancels each running key of the chat once and no other chat\'s, and leaves the message', async () => {
+        const cancel = vi.fn(async (_key: string): Promise<CancelOutcome> => ({ cancelled: true, result: 'removed', flushed: true }))
+        installReplyCanceller({ cancel })
+        const { chat } = setup([user('hi'), reply(K1)])
+        addRunningReplies([{ key: K1, target: TARGET }, { key: K2, target: TARGET }, { key: K3, target: { ...TARGET, chatId: 'other' } }])
+
+        stopRunningRepliesIn(KEY)
+        stopRunningRepliesIn(KEY)
+
+        expect(cancel.mock.calls).toEqual([[K1], [K2]])
+        expect(isNativeReplyRunning(K3)).toBe(true)
+        expect(chat.message.map((m) => m.data)).toEqual(['hi', 'Hel'])
+    })
+
+    it('a later reconcile does not bring the stopped reply back', async () => {
+        const { chat } = setup([user('hi'), reply(K1)])
+        addRunningReplies([{ key: K1, target: TARGET }])
+        stopRunningRepliesIn(KEY)
+        const r = rig(listOf(stopped(K1)))
+
+        await pass(r)
+
+        expect(r.applyStream).not.toHaveBeenCalled()
+        expect(r.discard.mock.calls).toEqual([[K1]])
+        expect(r.notices).toEqual([])
+        expect(chat.message.map((m) => m.data)).toEqual(['hi', 'Hel'])
+        expect(isNativeReplyRunning(K1)).toBe(false)
+    })
+
+    it('a rejected cancel is logged and asks for one reconcile pass', async () => {
+        const trigger = vi.fn()
+        setReconcileTrigger(trigger)
+        installReplyCanceller({ cancel: vi.fn(async () => { throw new Error('ipc') }) })
+        addRunningReplies([{ key: K1, target: TARGET }])
+
+        stopRunningRepliesIn(KEY)
+        await flush()
+
+        expect(trigger).toHaveBeenCalledTimes(1)
+        expect(console.error).toHaveBeenCalled()
     })
 })

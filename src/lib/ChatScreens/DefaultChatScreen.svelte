@@ -31,6 +31,8 @@
     import { stopTTS } from "src/ts/process/tts";
     import { canChatSpeak } from "src/ts/process/ttsModes";
     import HomeShell from '../UI/Home/HomeShell.svelte';
+    import PlainChatView from './PlainChatView.svelte';
+    import { plainChatTarget } from '../../ts/chatOpeningState.svelte';
     import AssetInput from './AssetInput.svelte';
     import { aiLawApplies, chatFoldedState, chatFoldedStateMessageIndex, downloadFile } from 'src/ts/globalApi.svelte';
     import { v4 } from 'uuid';
@@ -677,7 +679,12 @@
     {/if}
     {#if $selectedCharID < 0}
         {#if $PlaygroundStore === 0}
-            {#if utilityScreenMounts({ selectedCharID: $selectedCharID, playground: $PlaygroundStore, utilityOpen: $utilityOpen, pageMode: $pageStorageModeStore })}
+            {@const plain = plainChatTarget()}
+            {#if plain}
+                {#key `${plain.chaId}/${plain.chatId}`}
+                    <PlainChatView chaId={plain.chaId} chatId={plain.chatId} />
+                {/key}
+            {:else if utilityScreenMounts({ selectedCharID: $selectedCharID, playground: $PlaygroundStore, utilityOpen: $utilityOpen, pageMode: $pageStorageModeStore })}
                 {#await loadUtilityScreen() then UtilityScreen}
                     <UtilityScreen />
                 {:catch}

@@ -40,6 +40,7 @@ import { CbsScanCursor } from './cbsScanCursor'
 import { isCbsIdentityText } from './cbsIdentity'
 import { ensureRenderer, loadedRenderer, rendererFailure, rendererVersion, RendererNotReadyError, type RendererModule } from './rendererChunk.svelte'
 import { isRapidCBSReady, refuseNestedParse, tryRapidCBS } from './rapidcbs'
+import { noteChatParse } from '../chatOpeningState.svelte'
 
 /** The loaded renderer stack. Throws before any markup is built when the stack is not loaded. */
 function requireRenderer(): RendererModule {
@@ -918,6 +919,8 @@ export async function ParseMarkdown(
     // the asset and script passes before it keep their side effects.
     { forTranslation = false, isCurrent }: { forTranslation?: boolean, isCurrent?: () => boolean } = {},
 ) {
+    // First, before any asset, script or trigger pass: a chat that dies in one of them must already be marked.
+    noteChatParse()
     // A failed load is final for this page life: no script pass runs for a row that can never render.
     const unavailable = rendererFailure()
     if(unavailable !== null){
@@ -2027,7 +2030,10 @@ export function risuChatParser(da:string, arg:RisuChatParserArg = {}):string{
     return forkChatParser(da, arg)
 }
 
+// This is the only CBS evaluator and must stay the only one: the call at its start marks a chat as opening before card
+// code runs, so an evaluator written elsewhere would run with no mark.
 function forkChatParser(da:string, arg:RisuChatParserArg = {}):string{
+    noteChatParse()
     const chatID = arg.chatID ?? arg.promptView?.at ?? -1
     const db = arg.db ?? DBState.db
     const chara = resolveParseChara(arg)

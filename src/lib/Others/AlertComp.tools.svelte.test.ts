@@ -351,13 +351,13 @@ describe('the choosers are made of the pinned parts', () => {
         expect(rows.every((row) => row.getAttribute('type') === 'button')).toBe(true)
     })
 
-    test('chatOptions: two rows and a Cancel in the footer', async () => {
+    test('chatOptions: three rows and a Cancel in the footer', async () => {
         vi.useFakeTimers()
         const target = await openChooser(() => alertChatOptions())
 
         expect(partsOf(target)).toEqual(CHOOSER_PARTS.chatOptions)
         const rows = Array.from(target.querySelectorAll('[data-part="pattern-alert-row-title"]')).map((el) => el.textContent)
-        expect(rows).toEqual([language.createCopy, language.bindPersona])
+        expect(rows).toEqual([language.createCopy, language.bindPersona, language.plainChatOpen])
         const footer = target.querySelector('[data-part="pattern-warn-actions"]')
         expect(Array.from(footer?.querySelectorAll('button') ?? []).map((b) => b.textContent?.trim())).toEqual([language.cancel])
     })

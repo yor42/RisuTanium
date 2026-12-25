@@ -14,7 +14,7 @@
  * Fixtures: the delete tests keep the expected landing chat away from index 0 after the splice and away from the chat
  * that slides into the unchanged `chatPage`, so a "land at 0" or "keep the old index" mutant cannot pass by accident.
  */
-import { writable } from 'svelte/store'
+import { get, writable } from 'svelte/store'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 
@@ -47,6 +47,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
         CharEmotion: writable({}),
         MobileGUIStack: writable([]),
         OpenRealmStore: writable(null),
+        hypaV3ModalOpen: writable(false),
+        bookmarkListOpen: writable(false),
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
@@ -135,6 +137,7 @@ vi.mock('src/ts/storage/characterSaveMarks', async (importOriginal) => ({
 
 import { DBState, selectedCharID, selIdState } from 'src/ts/stores.svelte'
 import { removeChatConfirmed } from 'src/ts/characters'
+import { changeChatTo } from 'src/ts/globalApi.svelte'
 import type { Chat } from 'src/ts/storage/database.svelte'
 
 type OwnerFixture = Parameters<typeof removeChatConfirmed>[0]
@@ -154,6 +157,7 @@ function install(...owners: { chaId: string, chats: Chat[], chatPage: number }[]
 const keepCurrent = { keepCurrent: true }
 
 beforeEach(() => {
+    localStorage.clear()
     h.stopped.length = 0
     h.marked.length = 0
     h.changed.length = 0
@@ -287,5 +291,126 @@ describe('removeChatConfirmed with keepCurrent: stop, splice, mark', () => {
         expect(h.stopped).toEqual([])
         expect(h.marked).toEqual([])
         expect(h.changed).toEqual([])
+    })
+})
+
+describe('removeChatConfirmed where the landing would be a chat that did not finish opening', () => {
+    const mark = (chaId: string, ...chatIds: string[]) =>
+        localStorage.setItem('risutanium.chat.opening', JSON.stringify(chatIds.map((chatId) => ({ chaId, chatId }))))
+    const three = (chatPage: number) => ({ chaId: 'A', chats: [chat('x', 10), chat('y', 20), chat('z', 30)], chatPage })
+    const pageId = (owner: OwnerFixture) => owner.chats[owner.chatPage]?.id
+
+    test('R classic: chat 0 is marked, so the first unmarked chat is opened after the removal and chat 0 never is', async () => {
+        const [A] = install(three(2))
+        selectedCharID.set(0)
+        mark('A', 'x')
+
+        expect(await removeChatConfirmed(A, A.chats[2], async () => true)).toBe(true)
+
+        expect(A.chats.map((c) => c.id)).toEqual(['x', 'y'])
+        expect(h.changed).toEqual([1])
+        expect(pageId(A)).toBe('y')
+    })
+
+    test('R classic: the marked chat 0 is the one deleted', async () => {
+        const [A] = install(three(2))
+        selectedCharID.set(0)
+        mark('A', 'x')
+
+        await removeChatConfirmed(A, A.chats[0], async () => true)
+
+        expect(h.changed).toEqual([0])
+        expect(pageId(A)).toBe('y')
+        expect(get(selectedCharID)).toBe(0)
+    })
+
+    test.each([
+        ['before', 0, ['y', 'z']],
+        ['after', 2, ['x', 'y']],
+    ])('R classic: all remaining marked with the deleted chat %s the first of them: Home, and the page names it', async (_side, at, remaining) => {
+        const [A] = install(three(at))
+        selectedCharID.set(0)
+        mark('A', ...remaining)
+
+        await removeChatConfirmed(A, A.chats[at], async () => true)
+
+        expect(h.changed).toEqual([])
+        expect(get(selectedCharID)).toBe(-1)
+        expect(pageId(A)).toBe(remaining[0])
+        expect(h.marked.map((m) => m.chaId)).toEqual(['A'])
+    })
+
+    test('R shell: the landing is the most recent chat that is not marked', async () => {
+        const [A] = install(three(0))
+        selectedCharID.set(0)
+        mark('A', 'z')
+
+        await removeChatConfirmed(A, A.chats[0], async () => true, keepCurrent)
+
+        expect(h.changed).toEqual([0])
+        expect(pageId(A)).toBe('y')
+    })
+
+    test('R shell: all remaining marked: Home, with the page on the most recent', async () => {
+        const [A] = install(three(0))
+        selectedCharID.set(0)
+        mark('A', 'y', 'z')
+
+        await removeChatConfirmed(A, A.chats[0], async () => true, keepCurrent)
+
+        expect(h.changed).toEqual([])
+        expect(get(selectedCharID)).toBe(-1)
+        expect(pageId(A)).toBe('z')
+    })
+
+    test.each([
+        ['classic', undefined, 'y'],
+        ['shell', keepCurrent, 'z'],
+    ])('R %s: the selection moved to another character: only the owner\'s page moves', async (_path, options, expected) => {
+        const [A, B] = install(three(0), { chaId: 'B', chats: [chat('b0', 10), chat('b1', 20)], chatPage: 1 })
+        selectedCharID.set(0)
+        mark('B', 'b0')
+
+        await removeChatConfirmed(A, A.chats[0], async () => {
+            selectedCharID.set(1)
+            return true
+        }, options)
+
+        expect(h.changed).toEqual([])
+        expect(get(selectedCharID)).toBe(1)
+        expect(B.chatPage).toBe(1)
+        expect(pageId(A)).toBe(expected)
+    })
+
+    test.each([['classic', undefined], ['shell', keepCurrent]])('R %s: the owner lost the selection and every remaining chat is marked: nothing is selected away', async (_path, options) => {
+        const [A] = install(three(0), { chaId: 'B', chats: [chat('b0', 10)], chatPage: 0 })
+        selectedCharID.set(0)
+        mark('A', 'y', 'z')
+
+        await removeChatConfirmed(A, A.chats[0], async () => {
+            selectedCharID.set(1)
+            return true
+        }, options)
+
+        expect(get(selectedCharID)).toBe(1)
+        expect(h.changed).toEqual([])
+    })
+
+    test('G classic: nothing marked: chat 0 is opened while the chat is still in the list', async () => {
+        const [A] = install(three(2))
+        selectedCharID.set(0)
+        const lengths: number[] = []
+        vi.mocked(changeChatTo).mockImplementationOnce((index) => {
+            h.changed.push(index as number)
+            lengths.push(A.chats.length)
+            A.chatPage = index as number
+            return 'switched'
+        })
+
+        await removeChatConfirmed(A, A.chats[1], async () => true)
+
+        expect(h.changed).toEqual([0])
+        expect(lengths).toEqual([3])
+        expect(pageId(A)).toBe('x')
     })
 })
