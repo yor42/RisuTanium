@@ -5,6 +5,7 @@ import { isPlainResult, isPrivateCopy } from "./pluginCopy.svelte";
 import { pluginWriteYield, type CallGate } from "../pluginWriteTurns";
 import { v4 } from "uuid";
 import { createHeartbeat, estimatePayloadBytes, RPC_PAYLOAD_LIMIT, type Heartbeat, type HeartbeatEvent } from "./pluginWatchdog";
+import { stoppedAnswer } from "./callbackStopAnswers";
 
 type MsgType =
     | 'CALL_ROOT'
@@ -1354,7 +1355,11 @@ export class SandboxHost {
     private messageHandlerRef: ((event: MessageEvent) => void) | null = null;
     private callbackWrapperCache = new Map<string, Function>();
 
-    private pendingCallbacks = new Map<string, { resolve: Function, reject: Function }>();
+    private pendingCallbacks = new Map<string, { resolve: Function, reject: Function, settleStopped: () => void }>();
+
+    /** Every callback wrapper this host made. `terminate` keeps it, so a registration can be traced to its host. */
+    private ownWrappers = new WeakSet<Function>();
+    private terminated = false;
 
     // Teardown hooks for streams bridged over MessagePort. MessagePort has no
     // 'close' event in stable browsers, so without these the other side of an
@@ -1382,6 +1387,11 @@ export class SandboxHost {
         this.callGate = callGate;
         this.onHealth = onHealth;
         this.isHealthOn = isHealthOn;
+    }
+
+    /** True for a callback this host made, also after `terminate`. */
+    public ownsCallback(callback: Function): boolean {
+        return this.ownWrappers.has(callback);
     }
 
     public executeInIframe(code: string): Promise<any> {
@@ -1489,8 +1499,20 @@ export class SandboxHost {
 
                 const wrapper = async (...innerArgs: any[]) => {
                     return new Promise((resolve, reject) => {
+                        // A stopped host never answers, so its callbacks are answered here and nothing is posted.
+                        const settleStopped = () => {
+                            try {
+                                resolve(stoppedAnswer(wrapper, innerArgs));
+                            } catch (error) {
+                                reject(error);
+                            }
+                        };
+                        if (this.terminated) {
+                            settleStopped();
+                            return;
+                        }
                         const reqId = 'cb_req_' + Math.random().toString(36).substring(2);
-                        this.pendingCallbacks.set(reqId, { resolve, reject });
+                        this.pendingCallbacks.set(reqId, { resolve, reject, settleStopped });
 
                         // AbortSignal cannot be structured-cloned for postMessage.
                         // Convert to a serializable ref and forward abort events
@@ -1529,6 +1551,7 @@ export class SandboxHost {
                     });
                 };
                 this.callbackWrapperCache.set(cbRef.id, wrapper);
+                this.ownWrappers.add(wrapper);
                 return wrapper;
             }
             if (arg && arg.__type === 'REMOTE_REF') {
@@ -2059,6 +2082,7 @@ export class SandboxHost {
         this.iframe.sandbox.add('allow-downloads')
 
         this.iframe.setAttribute('csp', this.csp);
+        this.terminated = false;
 
         const messageHandler = async (event: MessageEvent) => {
             if (event.source !== this.iframe.contentWindow) return;
@@ -2206,6 +2230,7 @@ export class SandboxHost {
     }
 
     public terminate() {
+        this.terminated = true;
         this.removeResumeListeners?.();
         this.removeResumeListeners = null;
         this.heartbeat?.stop();
@@ -2222,8 +2247,11 @@ export class SandboxHost {
         }
         this.closeActiveStreams();
         this.instanceRegistry.clear();
+        const pending = [...this.pendingCallbacks.values()];
         this.pendingCallbacks.clear();
         this.abortControllers.clear();
         this.callbackWrapperCache.clear();
+        // The page is gone, so no answer will arrive: every waiting caller is answered here.
+        for (const callback of pending) callback.settleStopped();
     }
 }

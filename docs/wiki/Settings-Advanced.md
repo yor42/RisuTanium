@@ -9,8 +9,7 @@ The page is built from one data table (`advancedSettingsItems`). It is not writt
 These points apply across the whole page:
 
 - **Help (?) icons** open a text popup with more detail. Not every setting has one.
-- Some fields have no help-key entry in the English strings. They fall back to their own hard-coded label. Those labels are **not translated**. They appear in English even when the language of the app is set to something else. The tables below mark them.
-- A flask icon marks a setting as experimental. The icon itself does not hide anything. The checkboxes **Use Experimental** and **Show Unrecommended**, described below, control separately whether the page shows a setting. A few settings with a flask are always visible, whatever the **Use Experimental** checkbox says: **OpenAI Flex Processing**, **Claude Batching**, and **Persona Note**. For these, only the icon appears.
+- A flask icon marks a setting as experimental. The icon itself does not hide anything. The checkboxes **Use Experimental** and **Show Unrecommended**, described below, control separately whether the page shows a setting. A few settings with a flask are always visible, whatever the **Use Experimental** checkbox says: **OpenAI Flex Processing** and **Claude Batching**. For these, only the icon appears.
 - The tables below group settings by what they affect. On the actual page, the settings appear in one continuous list, in the order that the underlying data table defines. They do not appear in these groups.
 
 ---
@@ -31,7 +30,6 @@ These points apply across the whole page:
 | **Remove Incomplete Sentences** | `removeIncompleteResponse` | Strips a response that an aborted or failed generation left incomplete. | not set (off) | none | always |
 | **Memory Punctuation Removal** | `removePunctuationHypa` | Strips punctuation from the text of the SupaMemory summary before the app stores it. | true | none | always |
 | **Remember tool usage** | `rememberToolUsage` | The app passes it through to the options of the main generation pipeline. It affects the handling of tool calls during a chat turn. | true | none | always |
-| **Persona Note** | `personaNote` | Shows or hides the **Note** field on [[Settings Persona]]. | not set (off) | none | always (flask icon, not controlled by **Use Experimental**) |
 | **Disable Separate Parameter Change on Preset Change** | `disableSeperateParameterChangeOnPresetChange` | When it is on, a switch of presets no longer overwrites the "separate parameters" of each model. It is also one of the checks that Easy Panel uses before it shows its tabs for models and parameters. | not set (off) | none | always |
 
 <!-- src/ts/setting/advancedSettingsData.ts:11-22,26-43,121,143-144,186,212,211,167; src/lang/en.ts:143,151-282,776-1697 -->
@@ -46,8 +44,8 @@ These points apply across the whole page:
 | **Generation Choices** | `genTime` | The number of responses to generate on models that support it. The app treats every response after the first as a cached reroll. This can lower the cost. But it can also raise the cost if you use it without rerolling. | 1 | 0–4096 | always |
 | **Vision Quality** | `gptVisionQuality` | The quality of the model that detects images. Higher quality is more accurate, but it uses more tokens. | Low | Low, High | always |
 | **Autofill Request URL** | `autofillRequestUrl` | Fills in the request URL automatically to match the current model, when the model is set to reverse proxy. | true | none | always |
-| **Local Network Mode (Experimental)** (not translated, fallback label) | `localNetworkMode` | Routes private or LAN model URLs through the local runtime path instead of the direct fetch of the browser. This avoids the private-network and CORS restrictions of the browser. It controls the timeout field below. | false | none | always |
-| **Local Network Timeout (sec)** (not translated, fallback label) | `localNetworkTimeoutSec` | The timeout that applies to local-network requests. | 600 | 30–3600 | only when **Local Network Mode** is on |
+| **Local network mode (experimental)** | `localNetworkMode` | Routes private or LAN model URLs through the local runtime path instead of the direct fetch of the browser. This avoids the private-network and CORS restrictions of the browser. It controls the timeout field below. | false | none | always |
+| **Local network timeout (sec)** | `localNetworkTimeoutSec` | The timeout that applies to local-network requests. | 600 | 30–3600 | only when **Local network mode (experimental)** is on |
 | **New OpenAI Handling** | `newOAIHandle` | Changes how the app formats messages with the name `example_` and messages with the `NewChat` memo for requests in the OpenAI format. | true | none | always |
 | **Dynamic Model Registry** | `dynamicModelRegistry` | Lets the list of models refresh and extend itself dynamically, instead of staying static. | off on a new profile until first-run setup picks a provider; on for a profile that finished setup without the key | none | always |
 | **Anti-Server Overload** | `antiServerOverloads` | If an Anthropic "overload" error happens in the middle of a stream, the app retries with the same prompt. This makes it less likely that the error recurs. The app also checks this setting in the Gemini fallback path. | not set (off) | none | always |
@@ -66,20 +64,19 @@ These points apply across the whole page:
 | Setting | Field | What it does | Default | Range/options | Shown when |
 |---|---|---|---|---|---|
 | **Asset Max Difference** | `assetMaxDifference` | The threshold for the fuzzy matcher of names of dynamic assets. If the distance of the closest match is above this value, the app discards the match. | 4 | no min/max set | always |
-| **Keep Session Alive** | `keepSessionAlive` | Keeps the browser tab active, so that the session does not expire from inactivity. You can need a refresh for it to take effect. Off, or Via Sound (plays near-silent audio periodically. This is the method that works in the most browsers). | Off | Off, Via Sound | always |
+| **Keep Session Alive** | `keepSessionAlive` | Keeps the browser tab active, so that the session does not expire from inactivity. You can need a refresh for it to take effect. Off, or Via sound (plays near-silent audio periodically. This is the method that works in the most browsers). | Off | Off, Via sound | everywhere except the Android app |
 | **Height Mode** | `heightMode` | Sets which CSS height unit the layout of the app uses (`--risu-height-size`): Normal, Percent, VH, DVH, SVH, or LVH. | Normal | Normal, Percent, VH, DVH, SVH, LVH | always |
 | **Initial Chat Load Count** | `chatLoadInitialPages` | The number of recent chat messages that the app renders when a chat screen opens. A higher value shows more history at once. But it can make the opening of a long chat heavier. | 30 | min 1 | always |
 | **Additional Chat Load Count** | `chatLoadAdditionalPages` | The number of older messages that the app renders each time you scroll to the top. A higher value reduces repeated loading, but it makes each load heavier. | 15 | min 1 | always |
 | **Image Compression** | `imageCompression` | Compresses images when you export a character. If an animated image stops working after the export, try to turn this off. | true | none | always |
 | **Legacy Media Findings** | `legacyMediaFindings` | Uses the old method to find media assets, without the newer search algorithm. | not set (off, uses the new method) | none | always |
-| **Allow all in file select** (not translated, fallback label) | `allowAllExtentionFiles` | Widens the native file picker, so it no longer restricts by extension. | not set (off) | none | always |
+| **Allow all in file select** | `allowAllExtentionFiles` | Widens the native file picker, so it no longer restricts by extension. | not set (off) | none | always |
 | **Don't wait between DeepLX translation requests** | `noWaitForTranslate` | When it is on, the app skips the pause it otherwise leaves between DeepLX translation requests. | not set (off) | none | always |
 | **Enable Scroll to Active Character** | `enableScrollToActiveChar` | The hotkey, or Ctrl held while you drag a character, scrolls the sidebar to the active character. The sidebar opens closed folders automatically. | true | none | always |
 | **Return CSS Error** | `returnCSSError` | If the custom CSS of a character fails to apply, the app shows a "CSS ERROR: ..." message instead of failing silently. | true | none | always |
 | **Directly open character in RisuRealm** | `realmDirectOpen` | A click on the preview of a character in the RisuRealm browser opens the character directly, instead of only opening the Realm view. | false | none | always |
 | **Bookmark** | `enableBookmark` | Shows or hides the bookmark button in the row of icons of a message. | not set (off) | none | always |
 | **Tokenizer Caching** | `useTokenizerCaching` | Caches tokenizer results in memory, keyed by a hash of the input. The app then does not tokenize the same text again and again. | not set (off) | none | always |
-| **Show Separate Aux Models in Model Settings** | `auxModelUnderModelSettings` | Shows a selector block for the auxiliary model inside Bot Settings. | not set (off) | none | always |
 | **Dynamic Assets** | `dynamicAssets` | If the app does not find an asset name while it processes data, it looks up the closest asset name by vector search and uses that name instead. It controls the setting below. | not set (off) | none | always |
 | **Use Dynamic Assets in Modify Display** | `dynamicAssetsEditDisplay` | Applies the lookup of dynamic assets to the "Modify Display" script stage too. The help text warns that this can cause performance issues. | not set (off) | none | only when **Dynamic Assets** is on |
 
@@ -93,8 +90,7 @@ Fork difference: Upstream has three more rows in this group: **Kei Server URL**,
 
 | Setting | Field | What it does | Default | Range/options | Shown when |
 |---|---|---|---|---|---|
-| **Cold Storage** | `coldstorage` | Turns the automatic cold-storage feature for characters on or off. When it is off, the app does not move the chat data of inactive characters to cold storage. | On if no plugins were installed when a build with this setting first loaded the save. Otherwise off. | none | always |
-| **Enable Remote Saving** | `enableRemoteSaving` | Controls whether the app writes "remote" character blocks through the remote-save path. Only the Tauri desktop build bypasses it. That build writes the primary database directly. | not set (off) | none | always |
+| **Archive characters and modules at startup** | `archiveCharacters` | When it is on, the app stores the full data of each character separately at startup and loads it only when you open that character. Modules that no setting uses are also left unloaded until a character or chat needs them. When it is off, the app archives nothing new and loads every module at startup. Characters that are already archived still open normally. | On (only an explicit off keeps it off) | none | always |
 
 <!-- src/ts/setting/advancedSettingsData.ts:200-201; src/lang/en.ts:1685 -->
 
@@ -109,7 +105,7 @@ Fork difference: Upstream has three more rows in this group: **Kei Server URL**,
 | **Streaming Display Optimization** | `streamingDisplayOptimizationMode` | Reduces display lag when long responses stream in with heavy post-processing, for example regex scripts. This can help on mobile or low-end devices. **Off** runs post-processing on every token (this can add real overhead). **Balanced** runs it only at intervals of about 0.125 seconds. **Strong** skips post-processing during the stream and runs it one time after the stream finishes. The help text calls this experimental and warns that some features can behave unexpectedly. | Off | Off, Balanced, Strong | **Use Experimental** on |
 | **Google Cloud Tokenization** | `googleClaudeTokenizing` | Uses the own tokenizer of Google Cloud, instead of the generic one, for models whose tokenizer is the one of Google Cloud. The cache key of the tokenizer includes it. | not set (off) | none | **Use Experimental** on |
 | **Automatic Cache Point** | `automaticCachePoint` | Creates an Anthropic prompt-cache breakpoint automatically after the chat ends, if one does not exist yet. | not set (off) | none | **Use Experimental** on |
-| **New Google Translate Experimental** (not translated, fallback label) | `useExperimentalGoogleTranslator` | Switches to an alternate Google Translate code path of higher quality in the translator. Its help text points to the generic text "this is an unrecommended setting". | false | none | **Use Experimental** on |
+| **New Google Translate Experimental** | `useExperimentalGoogleTranslator` | Switches to an alternate Google Translate code path of higher quality in the translator. Its help text points to the generic text "this is an unrecommended setting". | false | none | **Use Experimental** on |
 | **Claude Caching Retrival** | `claudeRetrivalCaching` | Registers a response observer against the replacer or proxy URL for the retrieval of Claude caching. Its help text also points to the generic text "unrecommended setting". | not set (off) | none | **Use Experimental** on |
 
 <!-- src/ts/setting/advancedSettingsData.ts:124,145-161,172-177,220-227; src/lang/en.ts:145-150,152,223,261,900,1373,1499-1500 -->
@@ -118,7 +114,7 @@ Fork difference: Upstream has three more rows in this group: **Kei Server URL**,
 
 ## Unrecommended (shown with **Show Unrecommended**)
 
-**Show Unrecommended Settings** (`showUnrecommended`, unchecked by default) reveals the three settings below. Its own help text says: "it will show unrecommended, deprecated settings. It is NOT RECOMMENDED to use these settings."
+**Show Unrecommended Settings** (`showUnrecommended`, unchecked by default) reveals the two settings below. Its own help text says: "it will show unrecommended, deprecated settings. It is NOT RECOMMENDED to use these settings."
 
 | Setting | Field | What it does | Default | Range/options | Shown when |
 |---|---|---|---|---|---|
@@ -185,7 +181,7 @@ These are three buttons. None of them changes a stored setting:
 - data that plugins stored
 - server addresses and the account email of Google Vertex AI
 
-**After 0.1.4**, the report contains only fields from a fixed list of what may stay:
+**From 0.1.5**, the report contains only fields from a fixed list of what may stay:
 
 - Switches, numbers and choices from a menu keep their value.
 - A model name is shown only if the model is in the app's built-in list. Any other name appears as `(custom)`.

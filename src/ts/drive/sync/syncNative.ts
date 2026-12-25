@@ -976,9 +976,9 @@ export function fromBase64(text: string): Uint8Array {
 }
 
 export const tauriSyncNative: SyncNative = {
-    slotsList: () => invoke<SlotsListReply>('sync_folder_slots_list'),
-    initBegin: () => invoke<InitBeginReply>('sync_folder_init_begin'),
-    initCommit: (slot, folderId, slotId) => invoke<{ state: InitCommitState }>('sync_folder_init_commit', { slot: toBase64(slot), folderId, slotId }),
-    slotPublish: slot => invoke<{ flushed: boolean }>('sync_folder_slot_publish', { slot: toBase64(slot) }),
-    slotsPrune: keep => invoke<PruneReply>('sync_folder_slots_prune', { keep }),
+    slotsList: () => command(() => invoke<SlotsListReply>('sync_folder_slots_list')),
+    initBegin: () => command(() => invoke<InitBeginReply>('sync_folder_init_begin')),
+    initCommit: (slot, folderId, slotId) => command(() => invoke<{ state: InitCommitState }>('sync_folder_init_commit', { slot: toBase64(slot), folderId, slotId })),
+    slotPublish: slot => command(() => invoke<{ flushed: boolean }>('sync_folder_slot_publish', { slot: toBase64(slot) })),
+    slotsPrune: keep => command(() => invoke<PruneReply>('sync_folder_slots_prune', { keep })),
 }

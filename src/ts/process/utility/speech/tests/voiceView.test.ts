@@ -127,7 +127,7 @@ describe('sectionView (T-V2)', () => {
         const device = sectionView(getVoiceSnapshot(), 'a1')
         expect(device).toMatchObject({ selection: 'profile', profileId: 'pdev', showLanguage: true, language: 'en-US', showRate: true, rate: 1.5, readReplies: 'manual', quickChat: 'off', broken: false })
         const server = sectionView(getVoiceSnapshot(), 'a2')
-        expect(server).toMatchObject({ profileId: 'psrv', showLanguage: false, language: 'ko-KR', showRate: false, readReplies: 'kept', quickChat: 'manual' })
+        expect(server).toMatchObject({ profileId: 'psrv', showLanguage: false, language: 'ko-KR', showRate: false, readReplies: 'streaming', quickChat: 'manual' })
     })
 
     it('follows the device default and names the other assistants that share the profile', async () => {
@@ -153,18 +153,18 @@ describe('sectionView (T-V2)', () => {
 })
 
 describe('readRepliesChoice (T17)', () => {
-    it('maps each level for the Read replies select: After reply is its own choice, streaming stays kept', () => {
+    it('maps each level for the Read replies select: every level is its own choice', () => {
         expect(readRepliesChoice('off')).toBe('off')
         expect(readRepliesChoice('manual')).toBe('manual')
         expect(readRepliesChoice('after-reply')).toBe('after-reply')
-        expect(readRepliesChoice('streaming')).toBe('kept')
+        expect(readRepliesChoice('streaming')).toBe('streaming')
     })
 
     it('the section view shows After reply under Read replies, and Quick Chat keeps it as a level it does not offer', async () => {
         await setBinding('a1', { selection: 'profile', profileId: 'pdev', mode: 'after-reply', quickChat: 'after-reply', content: 'conversation' })
         await setBinding('a2', { selection: 'profile', profileId: 'pdev', mode: 'streaming', quickChat: 'streaming', content: 'conversation' })
         expect(sectionView(getVoiceSnapshot(), 'a1')).toMatchObject({ readReplies: 'after-reply', quickChat: 'kept' })
-        expect(sectionView(getVoiceSnapshot(), 'a2')).toMatchObject({ readReplies: 'kept', quickChat: 'kept' })
+        expect(sectionView(getVoiceSnapshot(), 'a2')).toMatchObject({ readReplies: 'streaming', quickChat: 'kept' })
     })
 })
 

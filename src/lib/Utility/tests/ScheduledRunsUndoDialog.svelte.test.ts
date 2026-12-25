@@ -437,3 +437,49 @@ describe('closing from the store', () => {
         expect(vi.mocked(cancelFolderUndo)).toHaveBeenCalledTimes(1)
     })
 })
+
+describe('older changes gone in the dialog (#2888)', () => {
+    async function trimmed(): Promise<void> {
+        for (let index = 0; index < 51; index++) {
+            await edit(`f${index}.md`, RUN_A)
+        }
+        hold(RUN_A)
+        await openDialog()
+        await untilUndoButtons(1)
+    }
+    const undo = () => byId(rows()[0], 'scheduled-reply-undo-button') as HTMLButtonElement
+
+    test('(NR) U5 the notice says run', async () => {
+        await trimmed()
+        undo().click()
+        await until(() => expect(byId(document, 'folder-undo-older-gone')).not.toBeNull())
+
+        expect(byId(document, 'folder-undo-older-gone')?.textContent).toBe('Older changes of this run are no longer kept, so they can\'t be undone. Some files may not return to how they were before the run.')
+        expect(fileText('f50.md')).toBe('f50.md-1')
+    })
+
+    test('(NR) U11 a panel takes focus from a shell that caught it', async () => {
+        const scroll = vi.fn()
+        Element.prototype.scrollIntoView = scroll as unknown as Element['scrollIntoView']
+        try {
+            await trimmed()
+            const gate = deferred()
+            h.gate.pre = gate.promise
+            undo().focus()
+            undo().click()
+            flushSync()
+            const shell = byId(document, 'scheduled-runs-undo-dialog') as HTMLElement
+            shell.tabIndex = -1
+            shell.focus()
+            expect(document.activeElement).toBe(shell)
+
+            gate.open()
+            await until(() => expect(byId(document, 'folder-undo-rest')).not.toBeNull())
+            await until(() => expect(document.activeElement).toBe(byId(document, 'folder-undo-panel')))
+            expect(scroll).toHaveBeenCalled()
+        }
+        finally {
+            Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+        }
+    })
+})

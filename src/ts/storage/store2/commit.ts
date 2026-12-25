@@ -346,7 +346,9 @@ export type TreeCheck =
  * Whether every unit the manifest names exists. The manifest, its shards, the
  * module index and the plugin-storage buckets are read and checked against the
  * size and checksum their referrer holds; every other named unit (chat chunks,
- * cores, lists, modules, presets, plugins) must be present in one listing.
+ * cores, lists, modules, presets, plugins) must be present in one listing. A key
+ * may be named from several positions: it is read once, every position is held
+ * to its own size and checksum, and a bad key is reported once.
  */
 export async function checkTree(backend: Store2Backend, manifestKey: string): Promise<TreeCheck> {
     const listed = new Set(await backend.listStore2())
@@ -372,7 +374,7 @@ export async function checkTree(backend: Store2Backend, manifestKey: string): Pr
             descents.push({ key, type, bytes: target.bytes, crc: target.crc })
         }
     }
-    const read = await backend.readUnits(descents.map(entry => entry.key))
+    const read = await backend.readUnits([...new Set(descents.map(entry => entry.key))])
     const seen = new Set<string>()
     for (const entry of descents) {
         const bytes = read.get(entry.key) ?? null
@@ -397,7 +399,7 @@ export async function checkTree(backend: Store2Backend, manifestKey: string): Pr
             }
         }
     }
-    return missing.length === 0 ? { status: 'complete', manifest } : { status: 'incomplete', missing }
+    return missing.length === 0 ? { status: 'complete', manifest } : { status: 'incomplete', missing: [...new Set(missing)] }
 }
 
 type Cas =

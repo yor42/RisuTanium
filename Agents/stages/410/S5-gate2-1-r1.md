@@ -119,4 +119,4 @@ The binary was built at 01:02, after the last change to the Rust test sources (0
 
 ## Artifacts
 
-All mine, under `C:\Users\yoonc\AppData\Local\Temp\risu-b715\sync5\probe-g2p1`: `vitest.probe.config.mjs`, `lenient.probe.test.ts`, `out.json`, `tv.diff`, `tp.diff`, `.vite\`. I changed no repository file.
+All mine, under `%TEMP%\risu-b715\sync5\probe-g2p1`: `vitest.probe.config.mjs`, `lenient.probe.test.ts`, `out.json`, `tv.diff`, `tp.diff`, `.vite\`. I changed no repository file.

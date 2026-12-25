@@ -331,7 +331,7 @@ describe('the subject run probe (MC-13512, T21)', () => {
     })
 
     test('folderUndoPanelBlocked follows the panel owner: the workspace reply for a workspace, the subject probe for a grant', () => {
-        const base = { origin: 'o', ticket: TICKET, view: { choices: true, title: null, body: null, rows: [] } satisfies FolderUndoPanel['view'], executing: false }
+        const base = { origin: 'o', ask: { ticket: TICKET, view: { choices: true, title: null, body: null, rows: [] } }, notice: null, executing: false }
         const workspace: FolderUndoPanel = { ...base, ws: 'ws1', owner: { kind: 'workspace', ws: 'ws1' } }
         const grant: FolderUndoPanel = { ...base, ws: null, owner: { kind: 'grant', sub: SUB, grantId: GRANT } }
 
@@ -436,5 +436,48 @@ describe('the subject run probe (MC-13512, T21)', () => {
         expect(opens()).toHaveLength(1)
         expect(h.execute).not.toHaveBeenCalled()
         expect(controller.panel).not.toBeNull()
+    })
+})
+
+describe('a kept grant panel is not a new panel (#2888)', () => {
+    test('(NR) U8 it comes back, also after a Cancel during the execution, without a second scroll or focus', async () => {
+        const scroll = vi.fn()
+        Element.prototype.scrollIntoView = scroll as unknown as Element['scrollIntoView']
+        h.precheck.mockResolvedValue(CHOOSE)
+        let running = false
+        setFolderGrantRunProbe(() => running)
+        const controller = createFolderUndoController(() => { })
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const view = mount(FolderUndoPanelView, { target, props: { controller } })
+        try {
+            await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
+            flushSync()
+            expect(scroll).toHaveBeenCalledTimes(1)
+            replies.folder_run_open = () => {
+                running = true
+                return { run: 'r8', handles: [{ grant: GRANT, handle: 'H8', rights: ['read'] }], refused: [] }
+            }
+
+            await controller.choose('restore-anyway')
+            flushSync()
+            expect(controller.panel).not.toBeNull()
+            expect(scroll).toHaveBeenCalledTimes(1)
+
+            running = false
+            const going = controller.choose('restore-anyway')
+            flushSync()
+            controller.cancel()
+            flushSync()
+            await going
+            flushSync()
+            expect(controller.panel).not.toBeNull()
+            expect(scroll).toHaveBeenCalledTimes(1)
+        }
+        finally {
+            unmount(view)
+            target.remove()
+            Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+        }
     })
 })

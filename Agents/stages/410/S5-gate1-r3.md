@@ -151,4 +151,4 @@ H1 has no common cause with G1 to G3. Those came from deciding before the run ha
 
 ## Artifacts
 
-In `C:\Users\yoonc\AppData\Local\Temp\risu-b715\sync5\probe-g1r3\`: `repair.probe.test.ts`, `finish.probe.test.ts`, `vitest.probe.config.mjs`, `out.txt`. Nothing in the repository was changed.
+In `%TEMP%\risu-b715\sync5\probe-g1r3\`: `repair.probe.test.ts`, `finish.probe.test.ts`, `vitest.probe.config.mjs`, `out.txt`. Nothing in the repository was changed.

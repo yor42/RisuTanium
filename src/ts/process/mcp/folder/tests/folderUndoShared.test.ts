@@ -1165,3 +1165,66 @@ describe('the Undo limits of the server', () => {
         })
     }, LONG)
 })
+
+describe('older changes lost to another page (#2888)', () => {
+    async function write(page: Page, rel: string, run: string) {
+        fake.file(rel, 'old')
+        expect(await page.run(() => page.undo.journaledWrite(replaceInput(rel, 'old', 'new', run)))).toMatchObject({ ok: true })
+    }
+    const reply = (page: Page, run: string) => page.run(() => page.undo.precheckFolderUndo('ws1', CANON, { kind: 'reply', run }))
+
+    async function boundPage(): Promise<Page> {
+        const page = await newPage()
+        expect((await page.run(() => page.consent.bindFolder('ws1', CANON))).ok).toBe(true)
+        return page
+    }
+
+    test('(RR) N1 a change another page evicted is known', async () => {
+        const pageA = await boundPage()
+        const pageB = await newPage()
+        await write(pageA, 'a.md', 'rA')
+        const now = await serverNow()
+        await plantEntries(pageA.store, Array.from({ length: 49 }, (_, n) => planted('ws1', `seed${n}.md`, now + n)))
+        await write(pageB, 'b.md', 'rB')
+        expect(entryOn(await indexOf(pageA.store), 'a.md')).toBeUndefined()
+        await write(pageA, 'c.md', 'rA')
+        expect((await reply(pageA, 'rA')).kind).toBe('older-gone')
+    }, LONG)
+
+    test('(RR) N2 a limit the operator lowered is known', async () => {
+        await withServerLimits({ RISU_WORKSPACE_UNDO_MAX_CHANGES: '2' }, async () => {
+            const page = await boundPage()
+            for (const rel of ['a.md', 'b.md', 'c.md']) {
+                await write(page, rel, 'r1')
+            }
+            expect((await indexOf(page.store)).entries).toHaveLength(2)
+            expect((await reply(page, 'r1')).kind).toBe('older-gone')
+        })
+    }, LONG)
+
+    test('(RR, CG) N3 an index rewritten in the 0.1.4 encoder\'s shape: new links are read, two-part ids are silent', async () => {
+        const page = await boundPage()
+        for (const rel of ['a.md', 'b.md', 'c.md']) {
+            await write(page, rel, 'r1')
+        }
+        const held = (await indexOf(page.store)).entries
+        // The producer's shape: `JSON.stringify({ v, entries })`, ids kept as they are, and an old tab's own two-part entry.
+        const rootKey = held[0].rootKey
+        const oldTab: FolderUndoEntry = { ...planted('ws1', 'd.md', Date.now()), run: 'r-old', rootKey }
+        fake.file('d.md', 'new')
+        await page.store.write(INDEX, enc(JSON.stringify({ v: 1, entries: [...held.slice(1), oldTab] })), 'unconditional')
+        expect((await reply(page, 'r1')).kind).toBe('older-gone')
+        expect((await reply(page, 'r-old')).kind).not.toBe('older-gone')
+    }, LONG)
+
+    test('(CG) N4 forced index conflicts during an append leave one entry whose copy key matches its id', async () => {
+        const page = await boundPage()
+        await write(page, 'a.md', 'r1')
+        page.conflictWrites(INDEX, 2)
+        await write(page, 'b.md', 'r1')
+        const entries = (await indexOf(page.store)).entries.filter((entry) => entry.rel === 'b.md')
+        expect(entries).toHaveLength(1)
+        expect(entries[0].preKey).toBe(blobKeyOf(entries[0].id))
+        expect((await reply(page, 'r1')).kind).toBe('done')
+    }, LONG)
+})

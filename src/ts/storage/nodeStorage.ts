@@ -4,6 +4,7 @@ import { base64url, getKeypairStore, saveKeypairStore } from "../util"
 import { createAssetTokenSource } from "./nodeAssetToken"
 import { getPageSoftwareNodeKey, webCryptoAvailable, webCryptoNodeKey, type NodeKey } from "./nodeKey"
 import { retryTransientRequest } from "./store/nodeHttpStore"
+import { withinLimit } from "./requestLimit"
 import { awaitRunnerEnrolment, isRunnerPage, markRunnerBooting, setRunnerKeySource } from "../process/utility/schedules/runnerPage"
 
 /**
@@ -516,7 +517,9 @@ function parseWorkspaceUndo(value: unknown): NodeUndoLimits | 'default' | null {
 }
 
 let capsSource: NodeCapsSource = {}
-let capsMemo: Promise<NodeCaps> | null = null
+/** The read this page answers from; `settled` is null until it has ended. */
+let capsMemo: { answer: Promise<NodeCaps>, settled: NodeCaps | null } | null = null
+let capsLimitMs: number | null = null
 
 /** Test seam: replaces the source of `nodeCaps` and drops its memo. */
 export function setNodeCapsSourceForTests(source?: NodeCapsSource): void {
@@ -524,12 +527,12 @@ export function setNodeCapsSourceForTests(source?: NodeCapsSource): void {
     capsMemo = null
 }
 
-async function readNodeCaps(): Promise<NodeCaps> {
+async function readNodeCaps(signal: AbortSignal | undefined): Promise<NodeCaps> {
     try {
         const doFetch = capsSource.fetch ?? ((url, init) => globalThis.fetch(url, init))
         const auth = await (capsSource.authHeader ?? nodeServerAuthHeader)()
         const before = Date.now()
-        const response = await doFetch(capsSource.url ?? '/api/caps', { headers: { 'risu-auth': auth }, cache: 'no-store' })
+        const response = await doFetch(capsSource.url ?? '/api/caps', { headers: { 'risu-auth': auth }, cache: 'no-store', ...(signal === undefined ? {} : { signal }) })
         const after = Date.now()
         if (!response.ok) {
             return NO_CAPS
@@ -557,11 +560,38 @@ async function readNodeCaps(): Promise<NodeCaps> {
 
 /**
  * The server's capabilities, read once per page life; the answer is memoized, a failed one included, and the promise
- * never rejects.
+ * never rejects. Only the runner page asks again, between two runs (`forgetUnusableNodeCaps`).
  */
 export function nodeCaps(): Promise<NodeCaps> {
-    capsMemo ??= readNodeCaps()
-    return capsMemo
+    if (capsMemo === null) {
+        const memo: NonNullable<typeof capsMemo> = { answer: withinLimit(capsLimitMs, readNodeCaps).catch(() => NO_CAPS), settled: null }
+        void memo.answer.then((caps) => { memo.settled = caps })
+        capsMemo = memo
+    }
+    return capsMemo.answer
+}
+
+/**
+ * The longest a `nodeCaps` read may take from now on, the reading of its answer included; null is no limit, and a read that
+ * passes it is a failed one. Set only by the start-up of the runner page. A read begun before is dropped, because it could
+ * wait without end.
+ */
+export function setNodeCapsLimit(ms: number | null): void {
+    capsLimitMs = ms
+    capsMemo = null
+}
+
+/**
+ * Drops a remembered failure, or a remembered answer without a workspace, so that the next `nodeCaps` asks again. The runner
+ * page calls it as a run starts and never within one: all readers of one run (the folder tools, the server tools, the Undo
+ * limits and the journal's clock) must see one answer. An answer with a workspace stays for the page life, and a read still
+ * under way is kept.
+ */
+export function forgetUnusableNodeCaps(): void {
+    const caps = capsMemo?.settled ?? null
+    if (caps !== null && !(caps.ok && caps.workspace)) {
+        capsMemo = null
+    }
 }
 
 /** What `serverExportAvailable` reads and waits through; the defaults are the page's own. */

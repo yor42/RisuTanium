@@ -271,6 +271,8 @@ async function bootNodeViewer(): Promise<void> {
 }
 
 const RUNNER_HEARTBEAT_MS = 30_000
+/** The longest one folder or capabilities request of the runner page may take (MC-16418). */
+const RUNNER_REQUEST_LIMIT_MS = 30_000
 
 function randomHex(): string {
     const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -321,6 +323,9 @@ async function stopNodeRunner(): Promise<void> {
  *
  * While running it keeps a heartbeat every 30 s (a 403 ``replaced`` stops the runner and leaves the page ``unpaired``), polls the
  * doc every 2 s while a ticket is held, and maps the page's save loop to the runner state.
+ *
+ * It is the only page whose folder and capabilities requests have a time limit: a request that never answers would keep its run
+ * from ending, and with it every other schedule.
  */
 async function bootNodeRunner(): Promise<void> {
     setStatus('no-host')
@@ -357,6 +362,9 @@ async function bootNodeRunner(): Promise<void> {
         return
     }
     runnerStopped = false
+    const caps = await import('src/ts/storage/nodeStorage')
+    caps.setNodeCapsLimit(RUNNER_REQUEST_LIMIT_MS)
+    ;(await import('../../mcp/folder/folderBackendNode')).setNodeFolderRequestLimit(RUNNER_REQUEST_LIMIT_MS)
     const owner: ScheduleOwner = { host: 'node-runner', incarnation: randomHex(), instance: randomHex() }
     const tickets = new Map<string, ScheduleClaimTicket>()
     const held = (): ScheduleClaimTicket[] => {
@@ -401,7 +409,11 @@ async function bootNodeRunner(): Promise<void> {
         // The runner shows no outcome: viewers read the ledger and the server's notices.
         outcomes: async () => { },
         // Loaded when a tool run starts, so a runner with no tool item never pulls the tool modules into its boot.
-        loopFor: async (run) => (await import('./unattendedRun')).unattendedLoopFor(run),
+        loopFor: async (run) => {
+            // Here and nowhere later in the run, so that every reader of the run sees one answer.
+            caps.forgetUnusableNodeCaps()
+            return (await import('./unattendedRun')).unattendedLoopFor(run)
+        },
         nodeRunner: {
             append: async (headerLine, body64) => {
                 const answer = await transport.outboxAppend(headerLine, body64)

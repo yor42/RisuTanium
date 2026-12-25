@@ -98,8 +98,9 @@ Inside the body, the parser replaces `{{slot::varName}}` in each iteration with 
 By default, the block trims its outer whitespace and left-trims each line, the same as `{{#if}}`. `{{#each::keep ...}}` keeps everything. `{{#each}}` works correctly inside `{{#when}}` and `{{:else}}`, and the reverse also works.
 
 ```
-{{#each [1, 2, 3] as n}}{{slot::n}} {{/each}}    → "1 2 3 "
-{{#each [] as n}}{{slot::n}}{{/each}}            → ""
+{{#each [1, 2, 3] as n}}{{slot::n}} {{/each}}          → "123"
+{{#each::keep [1, 2, 3] as n}}{{slot::n}} {{/each}}    → "1 2 3 "
+{{#each [] as n}}{{slot::n}}{{/each}}                  → ""
 ```
 
 ## `{{#func}}` / `{{call::}}`: reusable snippets

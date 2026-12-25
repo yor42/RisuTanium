@@ -1680,7 +1680,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             return dateTimeFormat(args[0], secondsArgToMillis(args[1]))
         },
         alias: ['datetimeformat'],
-        description: 'Formats the date with a format string. With no arguments it returns the local date as YYYY-M-D. The optional second argument is a unix timestamp in seconds, as {{unixtime}} returns; 0 or a value that is not a number means now. Tokens: YYYY YY MMMM MMM MM DDDD DD dddd ddd HH hh mm ss X (unix seconds) x (unix milliseconds) A (AM or PM). Each token is read once, so the text a token produces, such as the A in April, is never read as another token.\n\nUsage:: {{date::YYYY-MM-DD}} or {{date::YYYY-MM-DD::1640995200}}',
+        description: 'Formats the date with a format string. With no arguments it returns the local date as YYYY-M-D. The optional second argument is a unix timestamp in milliseconds ({{unixtime}} returns seconds, so multiply by 1000); 0 or a value that is not a number means now. With "Use legacy CBS parser" on, it is in seconds. Tokens: YYYY YY MMMM MMM MM DDDD DD dddd ddd HH hh mm ss X (unix seconds) x (unix milliseconds) A (AM or PM). With "Use legacy CBS parser" on, each token is read once. The default engine also reads the A in April and August as a token, so MMMM and MMM print AM or PM in place of that letter, as in AMpril.\n\nUsage:: {{date::YYYY-MM-DD}} or {{date::YYYY-MM-DD::1640995200000}}',
     });
 
     registerFunction({
@@ -1694,7 +1694,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             return dateTimeFormat(args[0], secondsArgToMillis(args[1]))
         },
         alias: [],
-        description: 'Formats date/time using custom format string. With no arguments it returns the local time as H:M:S, not zero-padded. The optional second argument is a unix timestamp in seconds; 0 or a value that is not a number means now. Takes the same tokens as {{date}}.\n\nUsage:: {{time}} or {{time::HH:mm:ss::1640995200}}',
+        description: 'Formats date/time using custom format string. With no arguments it returns the local time as H:M:S, not zero-padded. The optional second argument is a unix timestamp in milliseconds; 0 or a value that is not a number means now. With "Use legacy CBS parser" on, it is in seconds. Takes the same tokens as {{date}}.\n\nUsage:: {{time}} or {{time::HH:mm:ss::1640995200000}}',
     });
 
     registerFunction({
@@ -2161,7 +2161,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             return total.toString()
         },
         alias: [],
-        description: 'Simulates rolling dice using standard RPG notation (XdY = X dice with Y sides each). Returns sum of all dice rolls. If no arguments, defaults to 1d6.\n\nUsage:: {{roll::2d6}} → random number 2-12, {{roll::20}} → random number 1-20',
+        description: 'Simulates rolling dice using standard RPG notation (XdY = X dice with Y sides each). Returns sum of all dice rolls. With no arguments, returns 1.\n\nUsage:: {{roll::2d6}} → random number 2-12, {{roll::20}} → random number 1-20',
     })
 
     registerFunction({
@@ -2194,7 +2194,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             return total.toString()
         },
         alias: ['rollpick'],
-        description: 'Simulates rolling dice using standard RPG notation (XdY = X dice with Y sides each). Returns sum of all dice rolls. If no arguments, defaults to 1d6. Unlike {{roll}}, uses a hash-based randomization based on chat ID and character ID for consistent results across messages.\n\nUsage:: {{rollp::2d6}} → random number 2-12, {{rollp::20}} → random number 1-20',
+        description: 'Simulates rolling dice using standard RPG notation (XdY = X dice with Y sides each). Returns sum of all dice rolls. With no arguments, returns 1. Unlike {{roll}}, uses a hash-based randomization based on chat ID and character ID for consistent results across messages.\n\nUsage:: {{rollp::2d6}} → random number 2-12, {{rollp::20}} → random number 1-20',
     })
 
     registerFunction({
@@ -2347,7 +2347,7 @@ export function registerCBS(arg:CBSRegisterArg) {
         name: '//',
         callback: 'doc_only',
         alias: [],
-        description: 'A comment. The engine removes {{// text}} from the output, in chat and in the text sent to the model, and a lorebook key scan strips it before matching. Inside a block that keeps its text unparsed, such as {{#escape}}, it stays as written. For a note that is shown in chat but not sent to the model, use {{comment::text}}.\n\nUsage:: {{// this is a comment}}',
+        description: 'A comment. {{// text}} stays in the output, in chat and in the text sent to the model; with "Use legacy CBS parser" on, it is removed. A lorebook key scan strips it before matching. For a note that is shown in chat but not sent to the model, use {{comment::text}}.\n\nUsage:: {{// this is a comment}}',
     })
 
     registerFunction({
@@ -2532,7 +2532,7 @@ Usage:: {{#when condition}}...{{/when}} or {{#when::not::condition}}...{{/when}}
         name:':else',
         callback: 'doc_only',
         alias: [],
-        description: 'Else statement for CBS. Must be used inside {{#when}}. if {{#when}} is multiline, :else must be on line without additional string. if {{#when}} is used with operator \'legacy\', it will not work.\n\nUsage:: {{#when condition}}...{{:else}}...{{/when}} or {{#when::not::condition}}...{{:else}}...{{/when}}',
+        description: 'Else statement for CBS. Must be used inside {{#when}}. With "Use legacy CBS parser" on, :else in a multiline {{#when}} must be on a line without other text. if {{#when}} is used with operator \'legacy\', it will not work.\n\nUsage:: {{#when condition}}...{{:else}}...{{/when}} or {{#when::not::condition}}...{{:else}}...{{/when}}',
     })
 
     registerFunction({

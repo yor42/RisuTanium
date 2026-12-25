@@ -24,7 +24,7 @@ import type { HeartbeatEvent } from './pluginWatchdog'
 //#region module mocks
 
 const alertConfirmMock = vi.hoisted(() => vi.fn(async (_message: string) => true))
-const alertToastMock = vi.hoisted(() => vi.fn())
+const slowToastMock = vi.hoisted(() => vi.fn())
 const hasherMock = vi.hoisted(() => vi.fn(async (data: Uint8Array) => `hash:${new TextDecoder().decode(data)}`))
 const replacers = vi.hoisted(() => ({
     beforeRequest: new Set<unknown>(),
@@ -150,6 +150,11 @@ vi.mock(import('../../stores.svelte'), () => {
     } as unknown as typeof import('../../stores.svelte')
 })
 
+vi.mock(import('../../toast/toastHost.svelte'), () => ({
+    postUndoToast: slowToastMock,
+    dismissUndo: vi.fn(),
+}) as unknown as typeof import('../../toast/toastHost.svelte'))
+
 vi.mock(import('../../util'), () => ({
     sleep: vi.fn(async () => {}),
 }) as unknown as typeof import('../../util'))
@@ -158,7 +163,7 @@ vi.mock(import('../../alert'), () => ({
     alertConfirm: alertConfirmMock,
     alertError: vi.fn(),
     alertNormal: vi.fn(),
-    alertToast: alertToastMock,
+    alertToast: vi.fn(),
 }) as unknown as typeof import('../../alert'))
 
 vi.mock(import('../../globalApi.svelte'), () => ({
@@ -1066,7 +1071,7 @@ describe('slow-plugin warning switch', () => {
 
     beforeEach(() => {
         clock = 1000
-        alertToastMock.mockReset()
+        slowToastMock.mockReset()
         vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
         vi.spyOn(performance, 'now').mockImplementation(() => clock)
         vi.spyOn(Date, 'now').mockImplementation(() => clock)
@@ -1113,31 +1118,31 @@ describe('slow-plugin warning switch', () => {
         const rig = await hungPlugin(db)
         await elapse(90000)
         expect(rig.pings()).toBe(0)
-        expect(alertToastMock).not.toHaveBeenCalled()
+        expect(slowToastMock).not.toHaveBeenCalled()
     })
 
     // compatibility guard: passes before and after
     test('with the switch on, a hung plugin is named in one toast', async () => {
         const rig = await hungPlugin({ pluginSlowNotice: true })
         await elapse(90000)
-        expect(alertToastMock).toHaveBeenCalledTimes(1)
-        expect(String(alertToastMock.mock.calls[0][0])).toContain(rig.plugin.name)
+        expect(slowToastMock).toHaveBeenCalledTimes(1)
+        expect(String(slowToastMock.mock.calls[0][0].text)).toContain(rig.plugin.name)
     })
 
     // reproducer: red when the switch is read once, or ignored
     test('a running plugin follows the switch: off, on, off and on again', async () => {
         await hungPlugin({})
         await elapse(20000)
-        expect(alertToastMock).toHaveBeenCalledTimes(0)
+        expect(slowToastMock).toHaveBeenCalledTimes(0)
         DBState.db.pluginSlowNotice = true
         await elapse(10000)
-        expect(alertToastMock).toHaveBeenCalledTimes(1)
+        expect(slowToastMock).toHaveBeenCalledTimes(1)
         DBState.db.pluginSlowNotice = false
         await elapse(70000)
-        expect(alertToastMock).toHaveBeenCalledTimes(1)
+        expect(slowToastMock).toHaveBeenCalledTimes(1)
         DBState.db.pluginSlowNotice = true
         await elapse(10000)
-        expect(alertToastMock).toHaveBeenCalledTimes(2)
+        expect(slowToastMock).toHaveBeenCalledTimes(2)
     })
 })
 

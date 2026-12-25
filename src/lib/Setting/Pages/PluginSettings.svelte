@@ -18,6 +18,7 @@
     import { downloadPluginStarter } from "src/ts/setting/pluginStarterDownload";
 
     import { pluginAliasIndex, pluginLabel } from "src/ts/plugins/pluginMeta";
+    import { isPluginStopped } from "src/ts/plugins/pluginSessionStop";
 
     let showParams = $state([])
     // The list shows the display name; the real name is not repeated on this page and prompts keep their own wording.
@@ -200,6 +201,9 @@
                 <TrashIcon aria-hidden="true" />
             </button>
         </div>
+        {#if plugin.enabled && isPluginStopped(plugin)}
+            <span class="text-textcolor2 text-xs">{language.pluginsPage.stoppedRow}</span>
+        {/if}
         {#if plugin.version === 1 || plugin.version === '2.1'}
             <span class="text-draculared text-xs">
                 {language.pluginVersionWarn
