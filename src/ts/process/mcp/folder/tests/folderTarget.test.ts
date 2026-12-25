@@ -11,6 +11,8 @@ import {
 } from '../folderApproval'
 import type { FolderRight } from '../folderRights'
 import { FOLDER_GRANT_TOOLS, FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS } from '../../folderclient'
+import { folderTargetCheck } from '../folderGate'
+import { installFolderWire, RejectWith } from './folderWire'
 
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: 0 } }))
 
@@ -154,6 +156,47 @@ describe('the grant undo rule', () => {
         expect(folderGrantUndoMode('once', 'no-copy')).toBe('off')
         expect(folderGrantUndoMode('session', 'keep')).toBe('keep')
         expect(folderGrantUndoMode('remembered', 'no-copy')).toBe('no-copy')
+    })
+})
+
+describe('the root check of a grant folder', () => {
+    async function checkWith(code: string) {
+        const fw = installFolderWire('windows')
+        try {
+            fw.reply = () => new RejectWith(code)
+            const answer = await folderTargetCheck({ kind: 'grant', entry: entry('docs') })
+            expect(fw.callsOf('folder_check_root')).toHaveLength(1)
+            return answer
+        } finally {
+            fw.uninstall()
+        }
+    }
+
+    test.each(['io', 'root-revoked'])('(NR) %s reads as a folder that cannot be opened', async (code) => {
+        expect(await checkWith(code)).toBe('folder-unopened')
+    })
+
+    test.each([
+        ['root-missing', 'folder-missing'],
+        ['identity-changed', 'folder-missing'],
+        ['grant-expired', 'grant-ended'],
+        ['bad-handle', 'grant-ended'],
+        ['not-consented', 'no-folder'],
+        ['sync-folder', 'sync-folder'],
+    ])('(CG) %s answers %s', async (code, expected) => {
+        expect(await checkWith(code)).toBe(expected)
+    })
+
+    test('(NR) a check that throws reads as a folder that cannot be opened, for a grant and for a workspace folder', async () => {
+        const backend = await import('../folderBackend')
+        const broken = vi.spyOn(backend, 'createFolderBackend').mockImplementation(() => { throw new Error('no backend') })
+        try {
+            expect(await folderTargetCheck({ kind: 'grant', entry: entry('docs') })).toBe('folder-unopened')
+            expect(await folderTargetCheck({ kind: 'root', folder: { workspaceId: 'ws1', canon: 'C:\\work' } })).toBe('folder-unopened')
+            expect(broken).toHaveBeenCalledTimes(2)
+        } finally {
+            broken.mockRestore()
+        }
     })
 })
 

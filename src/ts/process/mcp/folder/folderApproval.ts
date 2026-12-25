@@ -316,7 +316,8 @@ export function folderChangedContent(name: string): RPCToolCallContent[] {
 
 /**
  * The answer to the codes the read and the write path tell the model alike: a missing name and a name that differs only in
- * case or form read alike, a link, floor or invalid name reads like a deny rule, a missing root is a missing folder, and a
+ * case or form read alike, a link, floor or invalid name reads like a deny rule, a missing root is a missing folder, a root
+ * whose access was removed is a folder that can't be opened right now (its files still exist), and a
  * consent the device no longer holds is no folder. A handle the page no longer holds, or whose grant ended, is told as folder
  * access that changed (`folderChangedContent`); a right the access lacks or a once-use already spent is told as not allowed; a
  * grant whose folder was replaced is a missing folder. `null` for every other code, which each path words for itself.
@@ -331,9 +332,10 @@ export function folderSharedCodeContent(name: string, code: FolderCode): RPCTool
         case 'invalid':
             return denyListedToolContent(name)
         case 'root-missing':
-        case 'root-revoked':
         case 'identity-changed':
             return folderMissingToolContent(name)
+        case 'root-revoked':
+            return folderMissingToolContent(name, 'folder-unopened')
         case 'not-consented':
         case 'folder-unsupported':
             return refusedToolContent(name)
