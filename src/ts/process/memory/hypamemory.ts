@@ -46,8 +46,9 @@ export const localModels = {
 }
 
 /**
- * Masks a key the caller supplied in every request log line. The log finds stored keys by itself; a key that was only
- * typed for a trial is not stored, and a server may repeat it in an error. A reference is masked when it is resolved.
+ * Masks a key the caller supplied wherever the request log would show it, from 8 characters on (`registerSensitive`).
+ * The log finds stored keys by itself; a key that was only typed for a trial is not stored, and a server may repeat it
+ * in an error. A reference is masked when it is resolved.
  */
 function maskSuppliedKey(key:string) {
     if(!isSecretRef(key)){
