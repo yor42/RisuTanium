@@ -1001,7 +1001,7 @@ describe('the encoding the page adopts of a merge, in the real loop', () => {
 
         expect((await peerCommits(w, (db) => { (db as unknown as Record<string, unknown>).utilityWorkspaces = [] })).kind).toBe('applied')
 
-        await storeHolds(w, db => workspacesOf(db).length === 1 && fileAt(db, 'f1').text === 'mine note')
+        await storeHolds(w, db => workspacesOf(db)?.length === 1 && fileAt(db, 'f1').text === 'mine note')
         await sleepMs(300)
         expect(w.b.context.encoder.acknowledged().objects!.workspaces!.get('w1')!.future).toBe('one')
         expect(w.b.peer.asked).toEqual([])
