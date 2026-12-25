@@ -4477,6 +4477,7 @@ export const languageGerman = {
     "charOnboardingQuestion": "Frage",
     "charOnboardingAddQuestion": "Frage hinzufügen",
     "charOnboardingAddOption": "Option hinzufügen",
+    "charOnboardingOptionN": (n: number) => `Option ${n}`,
     "charOnboardingMoveUp": "Frage nach oben",
     "charOnboardingMoveDown": "Frage nach unten",
     "charOnboardingRemoveQuestion": "Frage entfernen",

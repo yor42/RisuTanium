@@ -4518,6 +4518,7 @@ export const languageChineseTraditional = {
     "charOnboardingQuestion": "問題",
     "charOnboardingAddQuestion": "新增問題",
     "charOnboardingAddOption": "新增選項",
+    "charOnboardingOptionN": (n: number) => `選項 ${n}`,
     "charOnboardingMoveUp": "上移問題",
     "charOnboardingMoveDown": "下移問題",
     "charOnboardingRemoveQuestion": "移除問題",

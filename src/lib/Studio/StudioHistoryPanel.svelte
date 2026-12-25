@@ -6,7 +6,7 @@
     import { language } from '../../lang'
     import { askRiskyTurnOn, type RiskyAsk } from '../../ts/studio/edit/riskyConfirm.svelte'
     import { pinnedDesc, withRiskyConfirm } from '../../ts/studio/edit/riskyReplay'
-    import { loreStepText, memberStepText, objItemPreview, objRefusalText, onboardingStepText, regexStepText, triggerStepText } from '../../ts/studio/edit/objListCopy'
+    import { loreStepText, memberStepText, objItemPreview, objRefusalText, onboardingStepText, regexStepText, removedOnboardingPreview, triggerStepText } from '../../ts/studio/edit/objListCopy'
     import { uniqueChatById } from '../../ts/studio/edit/studioSetters'
     import { createStudioToasts, goneFileText, listReasonText, refusalTextOf, runDismissingConsumed } from '../../ts/studio/edit/studioToasts'
     import { fieldLabelText } from '../../ts/studio/history/fieldAccess'
@@ -14,6 +14,7 @@
     import type { OwnerHistoryService, ReplayDesc, StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import { boundCharacterHides } from '../../ts/studio/history/ownerKindRules'
     import { parseOwnerKey, type OwnerKey } from '../../ts/studio/history/ownerPhase'
+    import { removedOnboardingOf, type RemovedOnboarding } from '../../ts/studio/history/removedOnboarding'
     import { beginOwnerVisit, ensureStudioHistory, getStudioHistoryService, historyBannerText, studioHistoryLoadFailed } from '../../ts/studio/history/studioHistoryService.svelte'
     import { closeStudioHistory } from '../../ts/studio/studioBack.svelte'
     import { focusLost, placeFocusAfterHistory } from '../../ts/studio/historyFocus'
@@ -239,8 +240,27 @@
 
     const DELETED_PREVIEW = 80
 
+    type DeletedRow = DeletedItem | RemovedOnboarding
+
+    // The stored deleted items and the onboarding items the steps removed, newest first. Each removed item goes before
+    // the first stored item newer than it; the stored items keep their order.
+    const deletedRows = $derived.by((): DeletedRow[] => {
+        if (!view) return []
+        const live = (): readonly unknown[] => {
+            const questions: unknown = bound !== undefined && bound.type !== 'group' ? bound.onboarding?.questions : undefined
+            return Array.isArray(questions) ? questions : []
+        }
+        const items: DeletedRow[] = [...view.deleted]
+        for (const removed of removedOnboardingOf(view.done, live)) {
+            const at = items.findIndex((item) => item.at > removed.at)
+            items.splice(at < 0 ? items.length : at, 0, removed)
+        }
+        return items.reverse()
+    })
+
     // An obj item holds rows of a list, not one text: it shows the list's name.
-    function itemPreview(item: DeletedItem): string {
+    function itemPreview(item: DeletedRow): string {
+        if ('question' in item) return removedOnboardingPreview(item, previewOf)
         return 'value' in item ? previewOf(item.value) : objItemPreview(item)
     }
 
@@ -316,11 +336,11 @@
             </section>
             <section class="flex flex-col gap-2" aria-label={language.studioHistoryDeleted}>
                 <h3 class="font-bold">{language.studioHistoryDeleted}</h3>
-                {#if view.deleted.length === 0}
+                {#if deletedRows.length === 0}
                     <p data-part="studio-history-deleted-empty" class="text-sm text-textcolor2">{language.studioHistoryDeletedEmpty}</p>
                 {:else}
                     <ul class="flex flex-col gap-1" data-part="studio-history-deleted">
-                        {#each [...view.deleted].reverse() as item (item.id)}
+                        {#each deletedRows as item (item.id)}
                             <li data-part="studio-history-deleted-item" data-deleted-id={item.id} class="flex items-center justify-between gap-2 rounded-md border border-darkborderc px-2 py-1">
                                 <span class="min-w-0 break-words">{itemPreview(item)}</span>
                                 <button type="button" class={buttonClass} data-part="studio-history-restore-item" aria-label="{language.studioHistoryRestoreItem}: {itemPreview(item)}" disabled={!view.editable} onclick={() => run((svc, key) => svc.restoreDeleted(key, item.id))}>{language.studioHistoryRestoreItem}</button>
