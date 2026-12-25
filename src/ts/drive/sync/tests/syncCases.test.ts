@@ -923,6 +923,10 @@ describe('S5-SHOWN: what an answer replaces was shown by its ask (guard; generat
                 }
                 for (const asked of asks) {
                     seen.add(asked.case)
+                    if (asked !== followed) {
+                        const shown = (one: SyncAsk) => JSON.stringify([one.fingerprint, one.tips, one.target, one.own, one.stores])
+                        check(shown(asked) === shown(followed), 'the second question shows what the first did', asked, '-')
+                    }
                     check(asked.tips.map(tip => tip.snapId).sort().join() === [...tips].sort().join(), 'tips is every current tip', asked, '-')
                     check(asked.options.use.every(tip => asked.tips.some(held => held.snapId === tip.snapId)), 'use is part of tips', asked, '-')
                     const candidates: SyncAnswer[] = [

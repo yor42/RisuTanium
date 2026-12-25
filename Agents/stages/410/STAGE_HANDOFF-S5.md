@@ -1,38 +1,75 @@
-# #410 stage handoff: S5 (sync folder cases and choices), after PR 1
+# #410 stage handoff: S5 (sync folder cases and choices)
 
-Written 2026-12-25 for the orchestrator of PR 2 of #2585 (MC-3621). Read this file, `PLAN-S5.md` (r4), `S5-dispositions.md` (checklist C1 to C9), `Agents/mc/sync5.md` and `DESIGN.md` by section, not earlier transcripts.
+Written 2026-12-25 for the orchestrator of S6 (#2586), and after it S7 (#2587) (MC-3621). Read this file, `DESIGN.md` by section (its S5 amendments win over the older text around them), `Agents/mc/sync5.md` and, for details, `PLAN-S5.md` with `S5-dispositions.md`. Do not read earlier transcripts.
 
 ## State
 
-- PR 1 (MC-16038, `Refs #2585`): the native half, with no caller of the new commands. Rust N25 to N35, the wrappers, the shared classifiers, the fake, and the vector sections `rust.s5` and `ts.s5`.
-- PR 2 (`Closes #2585`) is open work: commits 2a, 2b and 2c of `PLAN-S5.md`, each with its own Gate 2. S6 (#2586) waits for PR 2, then S7 (#2587).
-- No UI, no `en.ts` keys. The folder format, `.bin`, `.rtb` and store2 are untouched.
+- PR 1 (#2907, merged): the native half. PR 2 (#2953, `Closes #2585`): the cases, the choices and the questions.
+- `syncRun` (`src/ts/drive/sync/syncRun.ts`) is the one entry of a Sync. It returns `done`, a stop, or an ask; an answer goes in with the next call. Nothing in the app calls it yet: only the development sandbox does (`devSyncSandbox.ts`).
+- The folder format, `.bin`, `.rtb` and the store2 format are unchanged. No release has the sync folder.
 
 ## Decisions
 
-- Rulings MC-16030 to MC-16039; the block is used up, so a further ruling needs a new block from lane A.
-- A replaced pending is always one durable write (`over` on both begins). A restore is recognised by the store's commit-key stamp against one recorded `mark`. S's pending names no packs.
-- An answer runs the ordinary classification again and acts only when it arrives at the same ask. What an answer supersedes must be shown by its ask (S5-I9, S5-SHOWN).
+- Rulings MC-16030 to MC-16039 and MC-16270.
+- A replaced pending is always one durable write (`over` on both begins). A restore is recognised by the store's commit-key stamp against one recorded `mark`.
+- An answer runs the ordinary classification again and acts only when it arrives at the same ask. What an answer supersedes must be shown by its ask (S5-I9, test S5-SHOWN).
+- A side store that a pull left half written is held (`heldSides`): a push publishes the whole copy it stands for.
+
+## Where things are
+
+| File in `src/ts/drive/sync` | Holds |
+|---|---|
+| `syncRun.ts` | the order of a run: unfinished pull, recorded choice, tables, answer |
+| `syncCases.ts` | the pure decisions: Table T, `askOf`, `choiceFor`, `answerStands` |
+| `syncAsk.ts` | the types and the fingerprint of an ask and an answer |
+| `pullRecovery.ts`, `pullCommit.ts` | an interrupted pull, and what may run under a landed hold |
+| `syncSupersede.ts`, `syncPush.ts` | the superseding root S; the repair of this PC's own sync |
+| `heldSides.ts` | half-written side stores |
+| `syncDiff.ts` | the list of differences and the counts of the second confirmation |
+| `tests/syncNativeFake.ts` | the test double of the native side; the vectors bind it to Rust |
+
+## Obligations
+
+**S6 (#2586)**
+- #2908: a damaged index of this PC's own unfinished push stops its later publishes (DESIGN table G2, row G-t).
+- PC row D15, the retention half.
+
+**S7 (#2587)**
+- `restored-pull`, `neutral`, `mixed` and `worn` say which other syncs Keep mine replaces, by device and time (`tips` without `target`), and on the first three which of them the interrupted sync already settles (`target.settles`).
+- `competing` and `rolled-back` say when this PC's own last sync is no longer in the folder (`own`). `neutral` and `mixed` need a form without a device name.
+- `mixed`: "Use" is also offered when the interrupted sync has left the folder; it is named by `namedUse`, so an empty `options.use` does not mean that there is no such answer.
+- `empty-publish` is answered with `act: 'mine'`, `confirmedEmpty: true` and the same fingerprint; the store decisions of the first answer are sent again. A count of null means "could not be read", and `counts` is empty when the folder holds damaged syncs only.
+- `SyncAsk.diff` is keyed by snapId. `strict` is off in this repository: narrow with `unlisted === true`. The list can hold the hidden Playground character, which needs a name of its own. `settings` often differs on a first join, because each PC gives its characters random order ids; do not word it as a changed setting.
+- "Restored" can also appear after an interrupted answer to `neutral`: word it with care.
+- Slot codes other than `io`, `busy`, `not-bound` and `marker-not-ok` still end as `internal`. Decide which of them need a message of their own.
+- A write-back of a held store that wrote but reported a failure does not reload the page.
+- Input is blocked from the tab hold until the reload, on every pull (found by #2855).
+
+## Known limitations
+
+- A restore at `baseSeq` + 2 over an unfinished pull is not named when the record has no `mark`. No released build writes such a record.
+- Two characters with the same id in one tree (the app repairs these at start) are compared as one in the list of differences.
+- A side store that cannot be read at the decision and again later is asked about as `mixed`. Nothing is overwritten unasked.
+
+## PC rows owed, not run
+
+D4, D4b, D10, D15 (the choice half), D16, D17 and D18 of DESIGN's "PC sandbox rows". Drive them with `sync(password, answer?)` of the sandbox.
+
+## Commands
+
+- Sync tests: `src/ts/drive/sync/tests` plus `src/ts/storage/store2/tests/restoreSharedKeys.test.ts`.
+- Rust: compile once (`cargo test --lib --locked --no-run`, a heavy job), then run the test binary with the filter `sync_folder`.
+- Vectors: `SYNC_VECTORS_WRITE=1` on the producer `sync_folder::tests_vectors::s2_vec_rust_producer`, then on `syncVectors.test.ts -t "ts section"`; CRLF after each.
+- Type check: `pnpm check` needs `NODE_OPTIONS=--max-old-space-size=8192`, or use the PR's CI.
 
 ## Gate record
 
 | Gate | Reports | Result |
 |---|---|---|
 | Gate 1 r1 to r4 | `S5-gate1-r{1,2,3,4}.md`, `S5-advisor-r3.md` | REJECT, REJECT, REJECT (advisor: patch, no rewrite), EDITORIAL |
-| PR 1 Gate 2 r1 to r3 | `S5-gate2-1-r{1,2,3}.md` | REJECT (test gap), REJECT (fake), EDITORIAL. No production defect in any round |
-| PR 1 mutants | `S5-mutants-1.md`, `S5-impl-fix1.md` | 77 run: 53 killed, 21 survived, 3 equivalent. The 20 TypeScript survivors were run again and are killed; the Rust one has a row, argued and not run |
-
-Coder reports, not evidence: `S5-impl-1a.md`, `-1b.md`, `-1c.md`, `-fix1.md`, `-fix2.md`.
-
-## Commands
-
-- Rust: compile once (`cargo test --lib --locked --no-run`, a heavy job), then run the test binary directly with the filter `sync_folder`. `s4a_vec_the_consumer_takes_a_section_in_the_documented_shape` fails on Windows on main too.
-- Vectors: `SYNC_VECTORS_WRITE=1` on the producer `sync_folder::tests_vectors::s2_vec_rust_producer`, then on `syncVectors.test.ts -t "ts section"`; CRLF after each.
-- Type check: `pnpm check` needs `NODE_OPTIONS=--max-old-space-size=8192`.
-
-## Obligations
-
-- S7: the four asks `restored-pull`, `neutral`, `mixed` and `worn` say which other syncs Keep mine replaces; wording for a source PC whose sync has left the folder; input is blocked from the tab hold until the reload, on every pull (found by #2855).
-- S6: a damaged index of this PC's own unfinished push (row G-t of DESIGN's table G2), as its own issue.
-- PC rows D4, D4b, D10, D15, D16 and D17 belong to PR 2: PR 1 has nothing a person can run.
-- `update-decision-index.ps1 -Check` stops on the heading shape of `Agents/mc/iriui1.md` (already on main), so the shape of `sync5.md` was not validated by it.
+| PR 1, Gate 2 r1 to r3 | `S5-gate2-1-r{1,2,3}.md` | REJECT (test gap), REJECT (fake), EDITORIAL |
+| 2a, Gate 2 r1, r2 | `S5-gate2-2a-r{1,2}.md` | REJECT, EDITORIAL |
+| 2b and the restore fix, Gate 2 r1 | `S5-gate2-2b-r1.md` | EDITORIAL; restore fix APPROVE |
+| 2c, Gate 2 r1 | `S5-gate2-2c-r1.md` | REJECT (hidden character counted as data; trash not listed) |
+| 2c, Gate 2 r2 | `S5-gate2-2c-r2.md` | EDITORIAL |
+| Mutants | `S5-mutants-1.md`, `-2a.md`, `-2b.md`, `-2c.md` | 2c: 82 run, 81 killed, 1 equivalent |

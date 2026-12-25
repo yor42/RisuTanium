@@ -27,7 +27,7 @@ import type { PushDeps, PushInput, PushResult } from '../syncPush'
 import type { PullDeps, PullResult, PullStore } from '../syncPull'
 import type { RecoverResult } from '../pullRecovery'
 import type { Committer, CommitResult } from 'src/ts/storage/store2/commit'
-import type { Manifest } from 'src/ts/storage/store2/format'
+import type { Manifest, Ref, ShardEntry } from 'src/ts/storage/store2/format'
 
 /**
  * A recording fake of the whole native surface of the sync folder (#410 S3b): the slot commands and the key session, over an
@@ -2944,3 +2944,71 @@ export function storeCopy(world: PullWorld): () => void {
 }
 
 export const finishAnswer = (ask: SyncAsk): SyncAnswer => ({ act: 'finish', fingerprint: ask.fingerprint })
+
+// ---------------------------------------------------------------- characters and chats
+
+/** The current manifest of a profile and the entries of all its shards, in shard order. */
+async function shardsOf(backend: MemoryBackend): Promise<{ from: string, body: Manifest, entries: ShardEntry[] }> {
+    const { classifyCommitRead } = await import('src/ts/storage/store2/commitKey')
+    const { keyOfTail, readUnit, UNIT_TYPE } = await import('src/ts/storage/store2/format')
+    const classified = classifyCommitRead(await backend.readCommit())
+    if (classified.status !== 'parsed' || classified.value.current === null) {
+        throw new Error('The commit key names no current manifest.')
+    }
+    const from = classified.value.current.key
+    const read = async <T>(key: string, type: Parameters<typeof readUnit>[1]): Promise<T> => {
+        const parsed = readUnit((await backend.readUnits([key])).get(key) as Uint8Array, type)
+        if (parsed.status !== 'ok') {
+            throw new Error(`The unit ${key} does not parse.`)
+        }
+        return parsed.value.body as unknown as T
+    }
+    const body = await read<Manifest>(from, UNIT_TYPE.manifest)
+    const entries: ShardEntry[] = []
+    for (const ref of body.shards) {
+        entries.push(...(await read<{ entries: ShardEntry[] }>(keyOfTail(ref[0]), UNIT_TYPE.shard)).entries)
+    }
+    return { from, body, entries }
+}
+
+export async function shardEntriesOf(backend: MemoryBackend): Promise<ShardEntry[]> {
+    return (await shardsOf(backend)).entries
+}
+
+/** Writes a new chat core holding `name` and answers its ref. */
+export type AddChatCore = (name: string) => Ref
+
+/**
+ * Commits the characters of a profile as `change` leaves them: every entry goes into the first shard, the others are written
+ * empty, and `addCore` mints a chat core. `restore` commits it as a tree-replacing write does.
+ */
+export async function editShards(
+    backend: MemoryBackend, change: (entries: ShardEntry[], addCore: AddChatCore) => ShardEntry[], how: 'save' | 'restore' = 'save',
+): Promise<void> {
+    const { encodeUnit, refOfFrame, UNIT_TYPE } = await import('src/ts/storage/store2/format')
+    const { committerOf, createClock } = await import('src/ts/storage/tests/store2/commitFixtures')
+    const { from, body, entries } = await shardsOf(backend)
+    const committer = committerOf(backend, createClock(), ++editSeed)
+    const read = await committer.readCommit()
+    // The build must hold exactly the declared number of units, so the change is run once first to count its chat cores.
+    let cores = 0
+    change(structuredClone(entries), () => (cores++, ['', 0, 0]))
+    const result = await committer.commit(read, {
+        newUnits: cores + body.shards.length + 1, ...(how === 'restore' ? { label: 'import', force: true } : {}), carry: { from, units: 0 },
+        build: context => {
+            const units: { key: string, bytes: Uint8Array }[] = []
+            const add = (type: Parameters<typeof encodeUnit>[0], unit: object): Ref => {
+                const key = context.mint.unit()
+                const bytes = encodeUnit(type, unit as never)
+                units.push({ key, bytes })
+                return refOfFrame(key, bytes)
+            }
+            const next = change(structuredClone(entries), name => add(UNIT_TYPE.chatCore, { v: 1, f: { name } }))
+            const shards = body.shards.map((_, index) => add(UNIT_TYPE.shard, { v: 1, entries: index === 0 ? next : [] }))
+            return { units, manifest: { key: context.mint.manifest(), body: { ...body, shards, seq: context.seq, createdAt: context.now } } }
+        },
+    })
+    if (result.status !== 'committed') {
+        throw new Error(`The edit ended ${result.status}.`)
+    }
+}

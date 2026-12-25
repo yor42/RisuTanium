@@ -74,10 +74,36 @@ export interface UnreadableSync {
     readonly arriving: boolean
 }
 
-/** What one sync differs in from this PC. A side that cannot be read has no list, and the ask is still returned. */
-export interface SyncDiff {
-    readonly unlisted: true
+/** With the base readable a difference has a direction (`here`, `there`, `both`), else it `differs`. */
+export type DiffChange = 'here' | 'there' | 'both' | 'differs' | 'onlyHere' | 'onlyThere'
+
+export interface ChatDiff {
+    readonly cid: string
+    /** Empty when the chat's name cannot be read. */
+    readonly name: string
+    readonly change: DiffChange
 }
+
+export interface CharacterDiff {
+    readonly chaId: string
+    readonly name: string
+    readonly change: DiffChange
+    /** The chats that differ, the first 50 named. */
+    readonly chats: readonly ChatDiff[]
+    readonly totalChats: number
+}
+
+/** What one sync differs in from this PC. A side that cannot be read has no list, and the ask is still returned. */
+export type SyncDiff =
+    | { readonly unlisted: true }
+    | {
+        readonly unlisted: false
+        /** The characters that differ, the first 500 named. */
+        readonly characters: readonly CharacterDiff[]
+        readonly total: number
+        /** The other parts that differ, by name: settings, modules, presets, plugins and the like, and side ids. */
+        readonly other: readonly string[]
+    }
 
 /** The characters and chats one sync of the folder holds; null where they cannot be read. */
 export interface SyncCount {

@@ -22,7 +22,7 @@ import { withSyncSession } from '../syncSession'
 import { tipsOf } from '../tips'
 import type { SyncAsk, SyncAnswer } from '../syncAsk'
 import type { SyncResult, SyncDid, SyncStop } from '../syncRun'
-import type { PullPre, PullReplacing } from '../syncNative'
+import { SyncNativeError, type PullPre, type PullReplacing } from '../syncNative'
 import {
     addInlay, bytesOfText, CrashError, editPreset, forgeRoot, NAMED_KEY, peerCommit, PULL_INLAY_ID, PUSH_PASSWORD, rootOf, runWorld,
     snapIdOf, syncedWorld, useAnswer, type RunWorld,
@@ -860,5 +860,17 @@ describe('S5-LIN256: a root names at most 256 ancestors (compat)', () => {
         expect(root.lineage.slice(0, 2)).toEqual([world.snapId, ancestors[0]])
         // The two id lists are the part of a root that grows with history.
         expect(JSON.stringify([root.lineage, root.supersedes]).length).toBeLessThan(16 * 1024)
+    })
+})
+
+describe('S5-MAP: a folder that cannot be opened ends the run itself (guard)', () => {
+    test.each([
+        ['not-bound', 'slotsList'], ['marker-not-ok', 'sessionOpen'],
+    ] as const)('%s from %s is the stop of the run', async (code, command) => {
+        const world = await syncedWorld()
+        await editPreset(world.a.backend, 'mine')
+        const refused = vi.spyOn(world.native, command).mockRejectedValue(new SyncNativeError(code))
+        expect(await world.sync()).toMatchObject({ kind: 'stopped', stop: { code } })
+        expect(refused).toHaveBeenCalled()
     })
 })

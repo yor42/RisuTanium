@@ -140,3 +140,24 @@ Gate 2 of PR 1, round 3: [EDITORIAL] (`S5-gate2-1-r3.md`). E1: the test now take
 - To commit 2c: one row each where `syncRun` itself ends in `not-bound` and `marker-not-ok`.
 - To S7 (#2587), in the handoff: the other slot codes still end as `internal`; "Restored" after an interrupted answer to `neutral` needs careful wording; a write-back that wrote but reported a failure does not reload the page.
 - Known limitation: a side store unreadable at the decision and again later ends as `mixed`; nothing is overwritten unasked.
+
+## Commit 2c (`S5-impl-2c1.md`, `S5-mutants-2c.md`)
+
+- C1, C3, C7 implemented. C4: `target`, `own` and `stores` travel on the `empty-publish` ask; the key stays that of the ask it follows. Whether `target` and `own` must also be compared goes to Gate 2.
+- `sandbox.sync()` and the view before the sandbox's `recover()` have no test of behaviour; the owed PC rows run them.
+- Mutants: 82 run, 81 killed (39 only by new rows, now in), 1 equivalent. No product defect.
+- A type error in `syncDiff.test.ts` is fixed: `strict` is off in this repository, so `unlisted` narrows only by comparison (`=== true`). S7 meets the same when it reads a `SyncDiff`.
+
+## Gate 2 of commit 2c, round 1 ([REJECT], `S5-gate2-2c-r1.md`)
+
+- **F1 accepted.** The purpose of MC-16036 is the accidental Publish of an empty PC, and every character list hides the Playground's character. The effect is one more question, so no new ruling is asked.
+- **F2 accepted**, in the form that compares the whole entry.
+- F3 items 1 to 4 applied to the records; 5 and 6 go with the fix.
+- C4 closed: `target` and `own` need no comparison.
+- Improvements 1 (names read in batches and chat cores not kept; no name is dropped), 2 and 3 accepted.
+- Known limitations accepted: a repeated `chaId`; a recorded Keep mine of a PC emptied by ordinary edits resumes without the second question (MC-16032).
+- 8970f14aa (C19): [APPROVE] by reading. Not run on a Windows host yet.
+
+## Gate 2 of commit 2c, round 2 ([EDITORIAL], `S5-gate2-2c-r2.md`)
+
+- F1 and F2 closed. E1 applied: two DESIGN bullets narrowed to Table T. No code line changed after the review.

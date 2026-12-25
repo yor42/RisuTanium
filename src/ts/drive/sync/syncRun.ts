@@ -9,9 +9,10 @@ import {
     type SyncWarnings,
 } from './syncAsk'
 import {
-    answerStands, askOf, choiceFor, choiceValid, judgeChoice, overOf, phaseOf, restoredSince, tableT, unreadableOf, warningsOf,
-    type AskFacts, type ChoiceFacts, type PullFacts,
+    answerStands, askOf, choiceFor, choiceValid, emptyPublishAsk, judgeChoice, overOf, phaseOf, restoredSince, tableT, unreadableOf,
+    warningsOf, type AskFacts, type ChoiceFacts, type PullFacts,
 } from './syncCases'
+import { countsOf, diffsOf, holdsNothing } from './syncDiff'
 import type { NotOpened, SlotOptions } from './syncKeys'
 import type { HeldSides, PullItem, SyncNative, SyncSessionNative } from './syncNative'
 import { pullPrepare, PullAbort, stopFromError, type PullDeps, type PullPrepareOptions, type PullStop, type PullStopCode } from './syncPull'
@@ -41,6 +42,9 @@ import { readView, type SyncView } from './syncView'
  *
  * A side store that a landed pull left half written is held: it is published as the whole copy it stands for, a change to it
  * since is asked about, and a run that ends without a pull writes it back (`heldSides`).
+ *
+ * A Publish from a PC that has no base and holds no character is asked a second time, with the characters and chats of each
+ * sync it would replace; that ask carries the fingerprint of the ask it follows.
  *
  * An answer is matched against the ask the run itself arrives at, is acted on once, and is void when the run finds something
  * else to do. A pull that broke (`missing`, `damaged`, `record-full`) drops what it began and the tables run again with that
@@ -442,11 +446,15 @@ class Run {
         })
         const answer = this.answer
         if (answer === null || !answerStands(answer, asked)) {
-            return { kind: 'ask', ask: asked }
+            return await this.listed(standing, asked)
         }
         this.answer = null
         if (answer.act === 'stores') {
             return stopped('internal', { message: 'This answer cannot be acted on yet.' })
+        }
+        const again = await this.secondConfirm(standing, asked, answer)
+        if (again !== null) {
+            return again
         }
         const facts: ChoiceFacts = {
             case: kind, base, kept: view.kept, pull, recorded, warnings, newSnapId: () => this.deps.newSnapId(),
@@ -688,9 +696,13 @@ class Run {
         })
         const answer = this.answer
         if (answer === null || !answerStands(answer, asked)) {
-            return { kind: 'ask', ask: asked }
+            return await this.listed(standing, asked)
         }
         this.answer = null
+        const again = await this.secondConfirm(standing, asked, answer)
+        if (again !== null) {
+            return again
+        }
         if (answer.act === 'finish') {
             return stopped('internal', { message: 'No pull is pending to finish.' })
         }
@@ -714,6 +726,29 @@ class Run {
         }
         const held = decidedEntries(standing.held, standing.values, decisions)
         return await this.publishChoice(await this.rebuilt(standing, held), decided.choice, false, held)
+    }
+
+    /** The ask as it is returned: with what each sync it lists differs in, which is shown and never compared. */
+    private async listed(standing: Standing, asked: SyncAsk): Promise<SyncResult> {
+        const { build, view, base } = standing
+        const diff = await diffsOf(runOf(this.session, this.deps), build, view.kept, base?.snapId ?? null, asked)
+        return { kind: 'ask', ask: { ...asked, diff } }
+    }
+
+    /**
+     * The second question of a Publish from a PC without a base and without a character of the user's, or null when the answer may act. An
+     * empty folder holds nothing to lose.
+     */
+    private async secondConfirm(standing: Standing, asked: SyncAsk, answer: SyncAnswer): Promise<SyncResult | null> {
+        const { base, build, view } = standing
+        if (answer.act !== 'mine' || answer.confirmedEmpty === true || base !== null || view.kept.length === 0) {
+            return null
+        }
+        const run = runOf(this.session, this.deps)
+        if (!await holdsNothing(run, build)) {
+            return null
+        }
+        return { kind: 'ask', ask: emptyPublishAsk(asked, await countsOf(run, view.kept, asked.tips)) }
     }
 
     /** The answer to the store question alone: each decision is one durable write of its entry. */
