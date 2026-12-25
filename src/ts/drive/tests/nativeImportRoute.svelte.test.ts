@@ -2284,11 +2284,19 @@ describe('the interrupted-restore marker over a .bin import', () => {
     // Regression reproducer (RB2): the native copy is the one in flight, then the process dies with the slot empty.
     test('RB2: a native import abandoned while Rust copies shows the interrupted text once at the next start with an empty slot', async () => {
         arrangeVectors()
-        // The page's wait between status polls never ends: the process dies while Rust is still copying.
         nativeFake.ctl.copyingPolls = 5
-        overrideNativePollSleepForTests(() => new Promise<void>(() => { }))
+        // The page's wait between status polls never ends: the process dies while Rust is still copying. The restore loads its
+        // router lazily, so after an earlier `nextBoot` it runs in the current module graph, not in this file's static imports:
+        // the wait is replaced there. A wait left real would wake during the next boot, find no job and clear the marker.
+        const { overrideNativePollSleepForTests: overrideSleep } = await import('src/ts/drive/nativeImport')
+        let waiting = false
+        overrideSleep(() => {
+            waiting = true
+            return new Promise<void>(() => { })
+        })
         void restoreOpenedBackup({ name: 'backup.bin', path: URI })
-        await vi.waitFor(() => { expect(commandsCalled()).toContain('native_import_copy') })
+        await vi.waitFor(() => { expect(waiting, 'the run is held in the replaced wait').toBe(true) })
+        expect(commandsCalled()).toContain('native_import_copy')
         expect(hasMarker()).toBe(true)
         nativeFake.reset()
 
