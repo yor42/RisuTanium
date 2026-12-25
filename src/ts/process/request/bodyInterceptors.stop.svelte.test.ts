@@ -14,7 +14,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'
 import type { Database } from '../../storage/database.svelte'
-import type { requestDataArgument, requestDataResponse } from './request'
+import type { requestDataResponse } from './request'
 import '../../polyfill'
 //#region module mocks
 
@@ -220,7 +220,7 @@ const interceptor = (id: string, callback: Callback) => h.interceptors.push({ id
 
 const ended: requestDataResponse = { type: 'fail', result: language.pluginsPage.reloadEndedSend, endsTurn: true }
 
-const send = (signal: AbortSignal, extra: Partial<requestDataArgument> = {}) =>
+const send = (signal: AbortSignal, extra: Partial<Parameters<typeof requestChatData>[0]> = {}) =>
     requestChatData({ formated: [{ role: 'user', content: 'hello' }], bias: {}, tools: [], ...extra }, 'model', signal)
 
 describe('a body interceptor that is being awaited', () => {
@@ -455,7 +455,7 @@ describe('a reload while a request waits on a plugin hook', () => {
         const page = await plugin(['i'])
         interceptor('i', page.kept[0])
         DBState.db.aiModel = 'gemini-1.5-pro-latest'
-        DBState.db.google = { accessToken: 'test-key', projectId: '' }
+        DBState.db.google = { accessToken: 'test-key', projectId: '' } as Database['google']
 
         const result = send(new AbortController().signal)
         await page.waiting()
@@ -530,7 +530,7 @@ describe('a reload while a request waits on a plugin hook', () => {
 
     test('R19: a request that fails with its own error after the send was ended is reported as ended', async () => {
         DBState.db.aiModel = 'gemini-1.5-pro-latest'
-        DBState.db.google = { accessToken: 'test-key', projectId: '' }
+        DBState.db.google = { accessToken: 'test-key', projectId: '' } as Database['google']
         const controller = new AbortController()
         const unreadable = vi.fn(async () => {
             // Stands for a hook of this attempt that a reload cut, followed by a failure of the provider's own.
