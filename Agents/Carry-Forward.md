@@ -1,6 +1,6 @@
 # Carry-Forward
 
-> **Frozen 2026-09-30.** Not maintained since; check the code and GitHub issues before acting on an item.
+> **No longer maintained (2026-12-25).** The last content change was on 2026-12-06; check the code and GitHub issues before acting on an item.
 
 Historical (governance v2, 2026-11-20): current rules are AGENTS.md and docs/workflow; current state is Agents/Live-State.md. Workflow resumption as of 2026-11-03 (MC-1036): [Workflow-State](Workflow-State.json), the final PAUSE section of lane A's untracked 2026-11-02 handoff (not in the repository), and the then-current [resume prompt](../docs/workflow/resume-main-campaign.md). Preserve SR2 PC acceptance and its pending S4 native gate. The workflow cutover grants no application/device acceptance; paid fallback and Antigravity remain unavailable until their specific verification prerequisites in the [cutover record](../docs/workflow/2026-11-03-workflow-cutover.md) are met.
 

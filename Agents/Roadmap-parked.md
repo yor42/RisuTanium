@@ -15,7 +15,7 @@ Parked sub-items of tickets that stay open are not moved; they carry a "PARKED" 
 | CHORE-109 | the web stage (service worker over the stored files) | `MC-501` group F |
 | CHORE-129 | the web/Node residual (size check before export) | `MC-501` group F |
 | CHORE-200 | the Node boot-pass strike for an oversize cold unit | `MC-501` group A |
-| Character list rework | S4-6 (arrow-key focus; issue #2959, 2026-12-25) and list windowing, parked to the UI overhaul | `MC-504` |
+| Character list rework | S4-6 (arrow-key focus) is built (#2959, PR #2968, 2026-12-25); list windowing is parked to the UI overhaul | `MC-504` |
 | A-lite storage rewrite | stage 5b (clean-up UI, quota path, prompt wording, orphan counter), parked behind CHORE-205's L3 and per-chat work | `MC-504` |
 
 Parked entries follow, in the Roadmap's file order.

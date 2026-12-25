@@ -819,7 +819,7 @@ One action that permanently deletes everything in the trash, behind one confirma
 
 ## QOL-07 — Gesture-driven reroll candidates and sidebar, with following animation
 
-**Status (2026-12-25): sidebar part built** (edge swipe and finger-following, `panelGesture.ts`; commit `bd4ef45b9` added the swipe). Part (a), swiping sideways through reroll answers, is still an idea: no issue, not approved.
+**Status (2026-12-25): built.** The edge swipe for the sidebar came with commit `bd4ef45b9` (`panelGesture.ts`). The panel following the finger, and swiping sideways through reroll answers (`swipeGesture.ts`, commit `b8a1b94d2`), work in the new chat screen, which is a preview and off by default. The text below predates this.
 
 **Status:** idea. Partially built already. The arrow buttons and an animated sidebar exist; the
 gestures and the finger-following animation do not.
