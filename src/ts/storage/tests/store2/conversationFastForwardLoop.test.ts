@@ -662,6 +662,26 @@ describe('a workspace change the peer made, in the real loop', () => {
         expect(await lookupScriptApproval('w1', SCRIPT_ID, await scriptHash(scriptIn(w.b.db)))).toBe(choice === 'theirs')
     })
 
+    test('R: WL8 the page\'s own host asks before a changed text under a deny rule moves to a name the rule does not cover', async () => {
+        const { w } = await scriptWorld()
+        const held = resolver(w, () => 'both', { held: true })
+        const pathAndText = () => (workspaceOf(w.b.db).files as unknown as Array<{ path: string, text: string }>).map(file => [file.path, file.text])
+        ;(workspaceOf(w.b.db).files[0] as unknown as { path: string }).path = 'open/notes.md'
+
+        const outcome = await peerCommits(w, (db) => {
+            workspaceOf(db).config = { v: 1, scripts: [scriptOf('base')], denyPaths: ['notes.md'] }
+            workspaceOf(db).files[0].text = 'new secret'
+        })
+
+        expect(outcome.kind).toBe('conflict')
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        expect(held.calls[0]).toMatchObject([{ keepBoth: 'restore-point' }])
+        held.release()
+        await until(() => w.run.mock.calls.length > 1, 'the run over the answer', 8000)
+        expect(await w.run.mock.results[1].value).toMatchObject({ kind: 'applied' })
+        expect(pathAndText()).toEqual([['open/notes.md', 'note']])
+    })
+
     test('R: WL8 a workspace that returns after its deletion here has no approval', async () => {
         const { w } = await scriptWorld()
         const approved = await scriptHash(scriptOf('base'))

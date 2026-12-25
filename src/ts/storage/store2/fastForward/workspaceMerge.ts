@@ -18,7 +18,7 @@ import { answerFor, valueFingerprint, type ConflictAnswers, type ConflictChoice,
  * (base), the live list (mine) and the peer's tree (theirs). A workspace only one side changed is that side's. A workspace
  * both changed is merged: its settings (`ws`) are one value, and each file has a path, a text and unknown fields that are
  * decided apart. What does not overlap merges without a question; the rest is rows of a `conflict` result. A delete loses
- * to a change. A text that a deny rule covers is never moved without a question to a path the rule does not cover.
+ * to a change. A changed text that a deny rule covers is never moved without a question to a path the rule does not cover.
  *
  * Nothing here writes. The result is the apply step, the check that the applied list can be saved over the peer's tree,
  * the guard entries and the encoding the page adopts, or a need, a conflict or a park that leaves the database as it was.

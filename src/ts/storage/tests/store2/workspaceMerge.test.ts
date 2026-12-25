@@ -395,7 +395,8 @@ describe.each(ORDERS)('WM1 changes that do not overlap merge silently%s', (_name
         const adopted = run.apply(found)
         check(run.mine)
         expect(workspaceOf(run.mine, 'w3')).toBe(beforeThird)
-        // Each file carries the peer's mtime where its content is the peer's, else the later of the two.
+        // Each file carries the peer's mtime where its content is the peer's, else the later of the two (a file
+        // mixed from both has its own test below).
         for (const workspace of listOf(run.mine)) {
             for (const item of workspace.files as Obj[]) {
                 const theirs = listOf(run.theirsDb).find(other => other.id === workspace.id)?.files as Obj[] | undefined
@@ -424,6 +425,18 @@ describe.each(ORDERS)('WM1 changes that do not overlap merge silently%s', (_name
         const run = await both(write('n2.md', 'two'), write('n1.md', 'one'), swapped)
         run.apply(run.decide())
         expect(filesOf(run.mine).map(item => item.path)).toEqual(['AGENTS.md', 'a.md', 'b.md', 'keys.txt', ...swapped ? ['n1.md', 'n2.md'] : ['n2.md', 'n1.md']])
+    })
+
+    test('R: a file renamed on one page and written on the other has the size of its text and the later mtime', async () => {
+        for (const mineIsLater of [false, true]) {
+            const run = await both(move('a.md', 'c.md'), write('a.md', 'a longer text'), swapped)
+            if (mineIsLater) {
+                fileAt(run.mine, swapped ? 'a.md' : 'c.md').mtime = 10_000
+            }
+            const later = Math.max(...[...filesOf(run.mine), ...filesOf(run.theirsDb)].filter(item => item.id === 'f2').map(item => Number(item.mtime)))
+            run.apply(run.decide())
+            expect(fileAt(run.mine, 'c.md')).toMatchObject({ text: 'a longer text', size: 13, mtime: later })
+        }
     })
 })
 
@@ -486,6 +499,13 @@ describe.each(ORDERS)('WM3 a change wins over a deletion without a question%s', 
         expect(listOf(run.mine).map(item => item.id)).toEqual(['w1', 'w2', 'w3'])
         await run.follow(adopted)
     })
+})
+
+test('R: a workspace deleted on one page stays when the other changed only a record field this build does not know', async () => {
+    const run = await scenario({ mine: dropWorkspace('w1'), extras: { w1: { future: 'one' } }, theirsExtras: { w1: { future: 'peer' } } })
+    const adopted = run.apply(run.decide())
+    expect(listOf(run.mine).map(item => item.id)).toContain('w1')
+    expect(adopted.objects?.workspaces?.get('w1')?.future).toBe('peer')
 })
 
 // ---- WM4: the same text or name changed differently ----
@@ -712,6 +732,26 @@ describe('WM7 an answer is asked again when the row changed, and holds when it d
         config(rule('a.md'))(run.mine)
         const asked = run.rows({ answers })
         expect(asked.map(record => record.keepBoth)).toEqual(['restore-point'])
+    })
+
+    test('R: the peer changes the settings again', async () => {
+        const run = await scenario({ mine: config({ v: 1, denyTools: ['m'] }), theirs: config(rule('q')) })
+        const asked = run.rows()
+        expect(asked.map(record => record.id)).toEqual(['workspace:w1:settings'])
+        await run.commitTheirs(config({ v: 1 }))
+        askedAgain(run, answersOf(asked, 'theirs'))
+    })
+
+    test('R: the peer renames a file of the row', async () => {
+        const { run, answers } = await asking()
+        await run.commitTheirs(move('a.md', 'z.md'))
+        askedAgain(run, answers)
+    })
+
+    test('R: the peer sets a field this build does not know', async () => {
+        const { run, answers } = await asking()
+        await run.commitTheirs(setField('a.md', 'future', 'x'))
+        askedAgain(run, answers)
     })
 
     test('R: a rule that arrives after a silent plan turns a rename against an edit into a row', async () => {
@@ -955,6 +995,21 @@ describe('WM11 the guard entries of a merge', () => {
         expect(await hits(run, merged.adopted, merged.found)).toBe(false)
     })
 
+    test('R: keep theirs of a file renamed here, then its old text typed under the peer\'s name: hit', async () => {
+        const run = await scenario({ mine: move('a.md', 'c.md'), theirs: all(write('a.md', 'peer'), move('a.md', 'd.md')) })
+        const { found, adopted } = run.merge(() => 'theirs')
+        if (found.prepared.kind !== 'ready') {
+            throw new Error(`The prepare came to ${found.prepared.kind}.`)
+        }
+        // Armed, then disarmed of what the result keeps, as the fast-forward does.
+        const guard = createGuardB(() => 0)
+        guard.arm(found.prepared.guard)
+        const kept = guard.check(found.prepared.disarm ?? new Map(), () => undefined)
+        guard.disarm(kept?.entries.filter(entry => entry.kind === 'unit') ?? [])
+        write('d.md', 'aaa')(run.mine)
+        expect(guard.check(await run.written(adopted), () => undefined)).not.toBeNull()
+    })
+
     test('R: the base text of a file the peer edited put back: hit', async () => {
         const run = await scenario({ mine: write('b.md', 'B'), theirs: write('a.md', 'peer') })
         const found = run.decide()
@@ -974,6 +1029,15 @@ describe('WM12 the page is told what each workspace now runs', () => {
         const run = await scenario({ mine: config(mine), theirs: config(theirs) })
         const merged = run.merge(() => choice)
         expect(merged.found.calls).toEqual([{ id: 'w1', before: mine, after }])
+    })
+
+    test('R: a workspace the peer removed is reported with no config left', async () => {
+        const base = baseList()
+        base[0].config = mine
+        const run = await scenario({ base, theirs: dropWorkspace('w1') })
+        const found = run.decide()
+        run.apply(found)
+        expect(found.calls).toEqual([{ id: 'w1', before: mine, after: undefined }])
     })
 })
 
@@ -1414,7 +1478,7 @@ describe.each(ORDERS)('WM19 a changed text is never moved out of a deny rule wit
         ['a config that cannot be read on one page', all(config({ v: 2 }), write('keys.txt', 'new secret')), moving],
     ]
 
-    test.each(silent)('G: (f) %s asks nothing', async (_case, a, b) => {
+    test.each(silent)('R: (f) %s asks nothing', async (_case, a, b) => {
         const run = await both(a, b, swapped)
         expect(run.rows()).toEqual([])
         run.apply(run.decide())

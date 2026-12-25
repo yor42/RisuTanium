@@ -61,8 +61,8 @@ import { chaIdOf, chars, parsedKey, until } from './lineFixtures'
 
 /**
  * Utility workspaces under the fast-forward: a workspace list only the peer changed is taken whole, this page's unchanged
- * objects are kept, and the advanced encoding equals the peer tree's own; a list this page changed too parks. Labels: R
- * reproducer (fails on a base without the feature), G guard, N new-rule test (scratch mutants).
+ * objects are kept, and the advanced encoding equals the peer tree's own; a list this page changed too is merged.
+ * Labels: R reproducer (fails on a base without the feature), G guard, N new-rule test (scratch mutants).
  */
 
 const NOW = 1_700_000_000_000
@@ -544,6 +544,7 @@ describe('T7c advancePrevious keeps the workspace record extras', () => {
         expect(advanced.objects?.workspaces).toEqual(extras)
     })
 })
+
 describe('the real loop over workspaces both pages changed (WL1, WL9)', () => {
     beforeEach(() => { ffSetup() })
     afterEach(() => { ffTeardown() })

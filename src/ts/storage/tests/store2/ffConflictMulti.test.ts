@@ -991,3 +991,37 @@ describe('a text put back over an earlier take, then answered or merged (WL10)',
         expect(fileAt((await w.page.freeze()).db, 'f1').text).toBe('peer note')
     })
 })
+
+describe('the encoding the page adopts of a merge, in the real loop', () => {
+    test('R: a workspace kept against a deletion keeps the record fields of a newer build through the own commit', async () => {
+        const w = await workspaceWorld()
+        const acknowledged = w.b.context.encoder.acknowledged()
+        ;(acknowledged.objects!.workspaces!.get('w1') as Record<string, unknown>).future = 'one'
+        write(w.b.db, 'f1', 'mine note')
+
+        expect((await peerCommits(w, (db) => { (db as unknown as Record<string, unknown>).utilityWorkspaces = [] })).kind).toBe('applied')
+
+        await storeHolds(w, db => workspacesOf(db).length === 1 && fileAt(db, 'f1').text === 'mine note')
+        await sleepMs(300)
+        expect(w.b.context.encoder.acknowledged().objects!.workspaces!.get('w1')!.future).toBe('one')
+        expect(w.b.peer.asked).toEqual([])
+    })
+
+    test('R: an unread file renamed here and deleted by the peer is saved under its old unit', async () => {
+        const w = await workspaceWorld()
+        // A file this page could not read: no text, and no digest for its unit.
+        const unit = w.b.context.encoder.acknowledged().units.get('wsf:w1:f1') as { key: string, digest?: string }
+        delete unit.digest
+        delete (fileAt(w.b.db, 'f1') as { text?: string }).text
+        fileAt(w.b.db, 'f1').path = 'renamed.md'
+
+        const outcome = await peerCommits(w, (db) => { workspacesOf(db)[0].files = workspacesOf(db)[0].files.filter(file => file.id !== 'f1') })
+
+        expect(outcome.kind).toBe('applied')
+        expect(fileAt(w.b.db, 'f1').path).toBe('renamed.md')
+        await storeHolds(w, db => fileAt(db, 'f1')?.path === 'renamed.md')
+        expect(w.b.context.encoder.acknowledged().units.get('wsf:w1:f1')?.key).toBe(unit.key)
+        expect([...w.b.peer.asked, ...w.b.peer.clean]).toEqual([])
+        expect(w.world.crashed).toEqual([])
+    })
+})
