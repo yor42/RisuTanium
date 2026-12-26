@@ -24,22 +24,26 @@ vi.mock('src/ts/platform', () => ({
 vi.mock('src/ts/storage/tauriByteTransport', () => ({ transportKind: () => rig.transport }))
 vi.mock('src/ts/storage/store2/saveLoop', () => ({ isSaveLoopTreeReplaced: () => rig.tree }))
 
+import { finishRemindRound, resetRemindHostForTests } from 'src/ts/android/remindHost'
 import { activateStore2Save, resetStore2SaveForTest, type Store2SaveContext } from 'src/ts/storage/store2/saveActive'
 import {
-    LISTED_REASON_TEXT, WINDOWS_PC4_PASSED, canNotify, canNotifyFrom, markNotificationThrew, resetCanNotifyForTests,
+    LISTED_REASON_TEXT, WINDOWS_PC4_PASSED, canNotify, canNotifyFrom, markNotificationThrew, pagePostsHere, resetCanNotifyForTests,
     type CanNotifyFacts,
 } from '../pageCanNotify'
 
 const BASE: CanNotifyFacts = {
-    kind: 'none', bridge: false, windows: false, status: 'granted', threw: false, secure: true, mobile: false,
+    kind: 'none', phase: 'none', allowed: true, windows: false, status: 'granted', threw: false, secure: true, mobile: false,
     baselineKnown: true, treeReplaced: false,
 }
 const facts = (change: Partial<CanNotifyFacts>): CanNotifyFacts => ({ ...BASE, ...change })
 
 describe('canNotifyFrom', () => {
-    test('Android: only the reminder bridge counts, never the notification status', () => {
-        expect(canNotifyFrom(facts({ kind: 'android', bridge: false, status: 'granted' }))).toEqual({ ok: false, reason: 'later-update' })
-        expect(canNotifyFrom(facts({ kind: 'android', bridge: true, status: 'unsupported' }))).toEqual({ ok: true })
+    test('Android: only the last round with the host counts, never the notification status', () => {
+        expect(canNotifyFrom(facts({ kind: 'android', phase: 'none', status: 'granted' }))).toEqual({ ok: false, reason: 'app' })
+        expect(canNotifyFrom(facts({ kind: 'android', phase: 'failed', status: 'granted' }))).toEqual({ ok: false, reason: 'app' })
+        expect(canNotifyFrom(facts({ kind: 'android', phase: 'starting', allowed: false, status: 'unsupported' }))).toEqual({ ok: true })
+        expect(canNotifyFrom(facts({ kind: 'android', phase: 'ok', status: 'unsupported' }))).toEqual({ ok: true })
+        expect(canNotifyFrom(facts({ kind: 'android', phase: 'ok', allowed: false }))).toEqual({ ok: true, denied: true })
     })
 
     test('desktop Tauri: unsupported is false with the app reason; default and granted are true', () => {
@@ -87,7 +91,6 @@ describe('canNotifyFrom', () => {
         expect(LISTED_REASON_TEXT).toEqual({
             host: 'this host can\'t notify',
             app: 'this app can\'t show notifications here',
-            'later-update': 'notifications arrive in a later update',
         })
     })
 })
@@ -120,11 +123,34 @@ describe('canNotify on the real wiring', () => {
         vi.unstubAllGlobals()
     })
 
-    test('an Android page has no bridge yet, whatever the permission', () => {
+    test('an Android page without the message channel only lists, whatever the permission; with one it follows the rounds', () => {
         rig.transport = 'android'
         setStatus('granted')
 
-        expect(canNotify()).toEqual({ ok: false, reason: 'later-update' })
+        expect(canNotify()).toEqual({ ok: false, reason: 'app' })
+        window.__risuTaniumHost = { postMessage: () => {}, addEventListener: () => {} }
+        expect(canNotify()).toEqual({ ok: true })
+        finishRemindRound('failed')
+        expect(canNotify()).toEqual({ ok: false, reason: 'app' })
+        finishRemindRound('ok', { covered: new Set(), pending: new Set(), outcomes: new Map(), allowed: false })
+        expect(canNotify()).toEqual({ ok: true, denied: true })
+        delete window.__risuTaniumHost
+        resetRemindHostForTests()
+    })
+
+    test('the page posts itself only where it can notify and is not the Android app', () => {
+        rig.transport = 'desktop'
+        setStatus('granted')
+        expect(pagePostsHere()).toBe(true)
+        setStatus(undefined)
+        expect(pagePostsHere()).toBe(false)
+        rig.transport = 'android'
+        setStatus('granted')
+        window.__risuTaniumHost = { postMessage: () => {}, addEventListener: () => {} }
+        expect(canNotify()).toEqual({ ok: true })
+        expect(pagePostsHere()).toBe(false)
+        delete window.__risuTaniumHost
+        resetRemindHostForTests()
     })
 
     test('a Linux desktop page follows the status, denied included, and a throw ends it for the page life', () => {

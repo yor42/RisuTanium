@@ -4,7 +4,8 @@
  * `advertisedFor`. A call reads only through the run's registration (`registerAppDataRun`): a loop
  * with none, or one that does not skip plugin interceptors, or a call with no loop (the Playground), or one whose run
  * was revoked, is refused before any argument is read. A private character's content, its chat and its attached modules
- * are read only after the user confirmed that character in the run. Every character, module and preset field reaches the model through `partText`, which takes only an
+ * are read only after the user confirmed that character in the run. The remembered permissions are read afresh before each
+ * call. Every character, module and preset field reaches the model through `partText`, which takes only an
  * admitted source. A module is readable only when the open character holds it; every module and preset with its own id is listed.
  */
 import { MCPClientLike } from '../internalmcp'
@@ -28,8 +29,8 @@ import {
 import { resolveCharacter, resolveModule, resolvePersona, resolvePreset } from './appDataResolve'
 import {
     APPDATA_URL, CHAT_NOT_LOADED, FAILED, MODULE_PRIVATE, MODULE_SCOPE, NOT_LOADED, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE,
-    askerOf, auditAppData, auditRefusalOnce, finishResult, grantForConversation, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, privateGrantsOf, refusal, scopeOf, stillAllowed,
-    targetChaIdOf, type AppDataQuestion,
+    askerOf, auditAppData, auditRefusalOnce, canRemember, finishResult, grantForConversation, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, noteRememberedRead, privateGrantsOf, refreshReadGrants,
+    refusal, rememberReadGrant, scopeOf, stillAllowed, targetChaIdOf, type AppDataQuestion,
 } from './appDataRun'
 
 export { APPDATA_URL }
@@ -149,6 +150,11 @@ function kindOf(value: unknown): AppDataKind | null {
     return value === 'character' || value === 'module' || value === 'preset' || value === 'persona' ? value : null
 }
 
+/** Whether the reply was stopped; asked anew after every wait. */
+function stopped(loop: ToolLoopState): boolean {
+    return loop.signal?.aborted === true
+}
+
 function loadFailure(status: Exclude<LoadResult['status'], 'ok'>): RPCToolCallContent[] {
     switch (status) {
         case 'private': return refusal(PRIVATE)
@@ -195,7 +201,7 @@ export class AppDataClient extends MCPClientLike {
             return refusal(UNAVAILABLE)
         }
         // Step 3: a run whose switch was turned off, or whose assistant is gone, reads nothing more.
-        if (!stillAllowed(loop)) {
+        if (!stillAllowed(loop) || !await refreshReadGrants(loop)) {
             return refusal(UNAVAILABLE)
         }
         const given = isRecord(args) ? args : {}
@@ -227,6 +233,7 @@ export class AppDataClient extends MCPClientLike {
             case 'none':
                 return { answer: refusal(REFUSAL) }
             case 'in-scope':
+                noteRememberedRead(loop, tool, resolved.item.chaId)
                 return { item: resolved.item }
             case 'ambiguous':
             case 'ambiguous-listed':
@@ -238,11 +245,16 @@ export class AppDataClient extends MCPClientLike {
                     auditRefusalOnce(loop, tool, { kind: 'character', id: listed.chaId })
                     return { answer: refusal(SCOPE) }
                 }
-                const granted = await this.ask(loop, tool, asker, { kind: 'character', id: listed.chaId, name: listed.name })
+                // A character loaded and marked private is never offered "always"; a stub carries no licence to check.
+                const rememberable = canRemember(loop) && listed.slot.license !== 'private'
+                const granted = await this.ask(loop, tool, asker, { kind: 'character', id: listed.chaId, name: listed.name, ...(rememberable ? { rememberable: true } : {}) })
                 if (granted === false) {
                     return { answer: refusal(SCOPE) }
                 }
-                grantOnce(loop, listed.chaId)
+                // A saved "always" is read from the file alone, so a removal anywhere ends it from the next call.
+                if (granted !== 'always') {
+                    grantOnce(loop, listed.chaId)
+                }
                 const admitted = admitItem(listed.slot, this.slots(), scopeOf(loop))
                 return admitted ? { item: admitted } : { answer: refusal(REFUSAL) }
             }
@@ -252,22 +264,26 @@ export class AppDataClient extends MCPClientLike {
     /**
      * Puts one question to the run's asker and audits the decision. An answer that arrives after the run was aborted or
      * revoked is a refusal, audited as such, whatever it says. `'conversation'` counts only on a `character` question; the
-     * grant is recorded here, in the step after the answer, and audited `session` only when it was recorded.
+     * grant is recorded here, in the step after the answer, and audited `session` only when it was recorded. `'always'`
+     * counts only on a rememberable question; it is saved first, and abort and revocation are checked again after the save,
+     * before anything is read. A save that fails gives this run only, says so, and is audited `once`.
      */
-    private async ask(loop: ToolLoopState, tool: string, asker: NonNullable<ReturnType<typeof askerOf>>, question: AppDataQuestion): Promise<false | 'run' | 'conversation'> {
-        let answer: false | 'run' | 'conversation' = false
+    private async ask(loop: ToolLoopState, tool: string, asker: NonNullable<ReturnType<typeof askerOf>>, question: AppDataQuestion): Promise<false | 'run' | 'conversation' | 'always'> {
+        let answer: false | 'run' | 'conversation' | 'always' = false
         try {
             const given = await asker(question)
             if (given === true) {
                 answer = 'run'
             } else if (given === 'conversation' && question.kind === 'character') {
                 answer = 'conversation'
+            } else if (given === 'always' && question.kind === 'character' && question.rememberable === true) {
+                answer = 'always'
             }
         } catch {
             answer = false
         }
         const target = { kind: 'character' as const, id: question.id }
-        if (loop.signal?.aborted === true || !stillAllowed(loop)) {
+        if (stopped(loop) || !stillAllowed(loop)) {
             auditAppData(loop, tool, target, { dec: 'refused', src: 'run' })
             return false
         }
@@ -275,6 +291,21 @@ export class AppDataClient extends MCPClientLike {
             const recorded = grantForConversation(loop, question.id)
             auditAppData(loop, tool, target, { dec: recorded ? 'session' : 'once', src: 'dialog' })
             return recorded ? 'conversation' : 'run'
+        }
+        if (answer === 'always') {
+            const saved = await rememberReadGrant(loop, question.id)
+            const stands = !stopped(loop) && stillAllowed(loop)
+            if (saved) {
+                auditAppData(loop, tool, target, { dec: 'always', src: 'dialog' })
+                return stands ? 'always' : false
+            }
+            auditAppData(loop, tool, target, stands ? { dec: 'once', src: 'dialog' } : { dec: 'refused', src: 'run' })
+            if (!stands) {
+                return false
+            }
+            const [{ alertToast }, { language }] = await Promise.all([import('../../../alert'), import('../../../../lang')])
+            alertToast(language.utility.appDataAskNotSaved)
+            return 'run'
         }
         auditAppData(loop, tool, target, answer === 'run' ? { dec: 'once', src: 'dialog' } : { dec: 'deny', src: 'dialog' })
         return answer
@@ -464,6 +495,7 @@ export class AppDataClient extends MCPClientLike {
                 emit({ kind: 'character', id, notLoaded: true })
                 continue
             }
+            noteRememberedRead(loop, APPDATA_SEARCH_TOOL, item.chaId)
             const source = loaded.source
             for (const part of SEARCH_PARTS) {
                 const count = entryCount(source, part)

@@ -384,7 +384,7 @@ describe('non-stream finish reasons', () => {
                 if (u.endsWith('/batches')) { return new Response(JSON.stringify({ id: 'b1' }), { status: 200 }) }
                 return new Response(JSON.stringify({ processing_status: 'ended' }), { status: 200 })
             })
-            const result = await requestClaude(claudeArg())
+            const result = await requestClaude(claudeArg({ claudeBatched: true }))
             expect(result.type).toBe('streaming')
             if (result.type !== 'streaming') { throw new Error('not streaming') }
             const read = result.result.getReader().read()
@@ -393,6 +393,24 @@ describe('non-stream finish reasons', () => {
         }
         beforeEach(() => { vi.useFakeTimers() })
         afterEach(() => { vi.useRealTimers() })
+
+        test('T49: a batch without tools reports its usage once', async () => {
+            h.db.claudeBatching = true
+            const reply = JSON.stringify({ custom_id: 'x', result: { type: 'succeeded', message: { content: [{ type: 'text', text: '0' }], stop_reason: 'end_turn', usage: { input_tokens: 9, output_tokens: 3 } } } })
+            fetchNativeMock.mockImplementation(async (url: unknown) => {
+                const u = String(url)
+                if (u.endsWith('/results')) { return new Response(reply, { status: 200 }) }
+                if (u.endsWith('/batches')) { return new Response(JSON.stringify({ id: 'b1' }), { status: 200 }) }
+                return new Response(JSON.stringify({ processing_status: 'ended' }), { status: 200 })
+            })
+            const meter = createUsageMeter()
+            const result = await requestClaude(claudeArg({ claudeBatched: true, usageMeter: meter }))
+            if (result.type !== 'streaming') { throw new Error('not streaming') }
+            const read = result.result.getReader().read()
+            await vi.advanceTimersByTimeAsync(3000)
+            await read
+            expect(meter.reported()).toEqual({ input: 9, output: 3, cacheRead: 0, cacheWrite: 0 })
+        })
 
         test('a succeeded batch with stop_reason max_tokens enqueues that finish reason', async () => {
             expect(await readBatchChunk('max_tokens')).toEqual({ '0': '0', [FINISH_REASON_KEY]: 'max_tokens' })

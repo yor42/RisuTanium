@@ -14,6 +14,13 @@ import type { Database } from 'src/ts/storage/database.svelte'
 
 const h = vi.hoisted(() => ({
     request: vi.fn(),
+    confirm: vi.fn(async (_message: string) => true),
+    copied: [] as string[],
+}))
+
+vi.mock('src/ts/chatCopy', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/chatCopy')>()),
+    copyPlainText: (value: string) => { h.copied.push(value) },
 }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
@@ -49,7 +56,7 @@ vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
     isDesktopTransport: () => true,
 }))
 vi.mock('src/ts/process/request/request', () => ({ requestChatDataMain: h.request }))
-vi.mock('src/ts/alert', () => ({ alertConfirm: vi.fn(async () => true) }))
+vi.mock('src/ts/alert', () => ({ alertConfirm: h.confirm }))
 vi.mock('src/ts/model/modellist', async () => {
     const types = await import('src/ts/model/types')
     return {
@@ -60,6 +67,10 @@ vi.mock('src/ts/model/modellist', async () => {
 })
 
 import { language } from 'src/lang'
+import { toolCallStartOf } from 'src/ts/process/request/toolLoop'
+import { TOOL_ROUND_KEY } from 'src/ts/process/request/finishReason'
+import { assistantStatusLabel } from 'src/ts/manager/assistantImageText'
+import { getSavedConversation } from 'src/ts/process/utility/conversations/conversationStore'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { capResult, reportToolStep, type ToolLoopState } from 'src/ts/process/request/toolLoop'
 import { newUtilityConversation, setUtilityWorkspace, stopUtility, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
@@ -349,5 +360,167 @@ describe('Continue', () => {
         flushSync()
 
         expect(root.querySelector('[data-testid="utility-continue"]')).toBeNull()
+    })
+})
+
+/** A streamed reply the test writes itself; `loop` is the request's tool loop. A marked chunk says a tool round is running. */
+function writtenReply() {
+    let controller!: ReadableStreamDefaultController<Record<string, string>>
+    let loop: ToolLoopState | undefined
+    const stream = new ReadableStream<Record<string, string>>({ start(c) { controller = c } })
+    h.request.mockImplementation(async (arg: { toolLoop?: ToolLoopState }) => {
+        loop = arg.toolLoop
+        return { type: 'streaming', result: stream }
+    })
+    return {
+        push: (content: string, marked = false) => controller.enqueue(marked ? { '0': content, [TOOL_ROUND_KEY]: '1' } : { '0': content }),
+        close: () => controller.close(),
+        loop: () => loop,
+    }
+}
+
+describe('the tool line', () => {
+    test('T34 (RR) the Utility screen: the line stands below the text while a tool is used and while the model is waited for', async () => {
+        const reply = writtenReply()
+        const root = open()
+        send(root, 'go')
+        const card = () => Array.from(root.querySelectorAll('[data-testid="utility-turn-text"]')).at(-1)!.parentElement!.textContent ?? ''
+        reply.push('Answer.')
+        await vi.waitFor(() => expect(utilityConversation.turns.at(-1)?.content).toBe('Answer.'))
+        flushSync()
+        expect(card()).not.toContain(assistantStatusLabel('working'))
+        expect(card()).not.toContain(language.utility.waiting)
+
+        const endCall = toolCallStartOf(reply.loop())
+        flushSync()
+        expect(card()).toContain(assistantStatusLabel('working'))
+        expect(card().indexOf(assistantStatusLabel('working'))).toBeGreaterThan(card().indexOf('Answer.'))
+
+        endCall()
+        reply.push('Answer.', true)
+        await vi.waitFor(() => { flushSync(); expect(card()).toContain(language.utility.waiting) })
+        expect(card()).not.toContain(assistantStatusLabel('working'))
+
+        reply.push('Answer. More.')
+        await vi.waitFor(() => { flushSync(); expect(card()).toContain('More.') })
+        expect(card()).not.toContain(language.utility.waiting)
+        expect(card()).not.toContain(assistantStatusLabel('working'))
+
+        reply.close()
+        await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
+    })
+})
+
+describe('the tool line on the Utility screen', () => {
+    const card = (root: HTMLElement) => Array.from(root.querySelectorAll('[data-testid="utility-turn-text"]')).at(-1)!.parentElement!.textContent ?? ''
+    const tools = () => assistantStatusLabel('working')
+
+    async function streaming() {
+        const reply = writtenReply()
+        const root = open()
+        send(root, 'go')
+        reply.push('Answer.')
+        await vi.waitFor(() => expect(utilityConversation.turns.at(-1)?.content).toBe('Answer.'))
+        flushSync()
+        return { reply, root }
+    }
+
+    async function finish(reply: ReturnType<typeof writtenReply>): Promise<void> {
+        reply.close()
+        await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
+        flushSync()
+    }
+
+    test('T40 an approval removes the line, and it is back after the answer', async () => {
+        const { reply, root } = await streaming()
+        const endCall = toolCallStartOf(reply.loop())
+        flushSync()
+        expect(card(root)).toContain(tools())
+
+        const answered = reply.loop()!.onUserWait!()
+        flushSync()
+        expect(card(root)).not.toContain(tools())
+        expect(card(root)).not.toContain(language.utility.waiting)
+
+        answered()
+        flushSync()
+        expect(card(root)).toContain(tools())
+        endCall()
+        await finish(reply)
+    })
+
+    test('T40 the token question inside a reply removes the line, and it is back after the answer', async () => {
+        let answer!: (value: boolean) => void
+        h.confirm.mockImplementation(() => new Promise<boolean>((resolve) => { answer = resolve }))
+        const { reply, root } = await streaming()
+        const endCall = toolCallStartOf(reply.loop())
+        flushSync()
+        utilityConversation.cap = { tokens: 1 }
+        const arg = h.request.mock.calls[0][0] as { usageProgress: (soFar: Record<string, number>) => void }
+        arg.usageProgress({ input: 5, output: 0, cacheRead: 0, cacheWrite: 0 })
+
+        const asked = reply.loop()!.budget!()
+        await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+        flushSync()
+        expect(card(root)).not.toContain(tools())
+
+        answer(true)
+        expect(await asked).toBe('go')
+        flushSync()
+        expect(card(root)).toContain(tools())
+        h.confirm.mockImplementation(async () => true)
+        endCall()
+        await finish(reply)
+    })
+
+    test('T41 guard: an unstreamed reply with a tool call shows the waiting line from start to end', async () => {
+        let loop: ToolLoopState | undefined
+        const held = heldRequest((arg) => { loop = arg.toolLoop })
+        const root = open()
+        send(root, 'go')
+        await vi.waitFor(() => expect(h.request).toHaveBeenCalled())
+        flushSync()
+        expect(card(root)).toContain(language.utility.waiting)
+
+        const endCall = toolCallStartOf(loop)
+        flushSync()
+        expect(card(root)).toContain(language.utility.waiting)
+        expect(card(root)).not.toContain(tools())
+        endCall()
+        flushSync()
+        expect(card(root)).toContain(language.utility.waiting)
+
+        held.release({ type: 'success', result: 'all fixed' })
+        await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
+        flushSync()
+        expect(card(root)).not.toContain(language.utility.waiting)
+    })
+
+    test('T42 guard: the line is in no text that is kept, copied or announced', async () => {
+        h.copied.length = 0
+        const { reply, root } = await streaming()
+        const spoken = live(root)
+        const endCall = toolCallStartOf(reply.loop())
+        flushSync()
+
+        const line = byId(root, 'reply-line')
+        expect(line.textContent).toBe(tools())
+        expect(line.getAttribute('role')).toBeNull()
+        expect(line.getAttribute('aria-live')).toBeNull()
+        expect(line.closest('[aria-live]')).toBeNull()
+        expect(live(root)).toBe(spoken)
+        expect(utilityConversation.turns.at(-1)?.content).toBe('Answer.')
+        Array.from(root.querySelectorAll('button')).find((button) => button.textContent?.trim() === language.utility.copyMarkdown)!.click()
+        expect(h.copied).toHaveLength(1)
+        expect(h.copied[0]).toContain('Answer.')
+        expect(h.copied[0]).not.toContain(tools())
+
+        endCall()
+        reply.push('Answer.', true)
+        await vi.waitFor(() => { flushSync(); expect(card(root)).toContain(language.utility.waiting) })
+        expect(live(root)).toBe(spoken)
+
+        await finish(reply)
+        expect(getSavedConversation(utilityConversation.conversationId)!.turns.at(-1)!.content).toBe('Answer.')
     })
 })

@@ -16,6 +16,33 @@ export interface OpenAIChatStreamIo {
     subject?: RunSubject
     /** Called once at flush with the last non-null usage object of the stream, when it parses. */
     onUsage?: (usage: TokenUsage) => void
+    /**
+     * Called once when a payload carries a server error. The stream then delivers the text it holds, reports usage and
+     * ends, and later bytes are ignored. Without this member an error payload is read like any other.
+     */
+    onServerError?: (message: string) => void
+}
+
+/**
+ * The server error a parsed payload carries, or null. A non-empty string or a non-empty `message` counts, also beside
+ * `choices`; any other non-empty object counts only where there is no `choices` array.
+ */
+export function serverErrorMessage(payload: unknown): string | null {
+    if(typeof payload !== 'object' || payload === null){
+        return null
+    }
+    const { error, choices } = payload as { error?: unknown, choices?: unknown }
+    if(typeof error === 'string'){
+        return error === '' ? null : error
+    }
+    if(typeof error !== 'object' || error === null || Array.isArray(error)){
+        return null
+    }
+    const message = (error as { message?: unknown }).message
+    if(typeof message === 'string' && message !== ''){
+        return message
+    }
+    return Object.keys(error).length > 0 && !Array.isArray(choices) ? JSON.stringify(error) : null
 }
 
 /**
@@ -50,6 +77,8 @@ export function openAIChatStreamTransform(
     let doneSnap:OpenAIStreamState|null = null
     let pendingSnap:OpenAIStreamState|null = null
     let reasoningFromStructured = false
+    // Set by the line that carries a server error, when the caller asked to hear of one.
+    let serverError:string|null = null
 
     const appendStreamingFragment = (current:string, incoming?:string) => {
         if(!incoming){
@@ -119,10 +148,27 @@ export function openAIChatStreamTransform(
         return 'done'
     }
 
-    // Folds one line into `state` and `pending` (the held payloads) without emitting. Returns 'done' for a `[DONE]` line,
+    // Delivers the text of `state`, reports its usage (no flush follows) and the error, and ends the stream.
+    const endOnServerError = (state:OpenAIStreamState, control:TransformStreamDefaultController<StreamResponseChunk>) => {
+        try {
+            emit(state, control)
+        } catch (error) {}
+        try {
+            // A tail copy carries only its own usage; the lines before it are committed.
+            const usage = parseOpenAIChatUsage(state.usage ?? committed.usage)
+            if(usage){
+                io.onUsage?.(usage)
+            }
+        } catch (error) {}
+        io.onServerError?.(serverError as string)
+        control.terminate()
+    }
+
+    // Folds one line into `state` and `pending` (the held payloads) without emitting. Returns 'error' for a line that
+    // carries a server error, after its own choices and usage are applied. Returns 'done' for a `[DONE]` line,
     // which drops the held lines; the caller emits. A line takes one optional space after `data:` and loses one trailing CR
     // (the held CR of a tail); a blank line drops the held lines.
-    const applyLine = (rawLine:string, state:OpenAIStreamState, pending:HeldData):'done'|'line' => {
+    const applyLine = (rawLine:string, state:OpenAIStreamState, pending:HeldData):'done'|'error'|'line' => {
         const data = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
         if(data === ''){
             pending.lines.length = 0
@@ -236,6 +282,12 @@ export function openAIChatStreamTransform(
                     }
                 }
             } catch (error) {}
+            if(io.onServerError){
+                serverError = serverErrorMessage(parsedChunk)
+                if(serverError !== null){
+                    return 'error'
+                }
+            }
         }
         return 'line'
     }
@@ -267,7 +319,12 @@ export function openAIChatStreamTransform(
                     const datas = Buffer.from(combined.subarray(0, lineEnd.termStart)).toString().split(LINE_END)
                     carry = combined.slice(lineEnd.end)
                     for(const data of datas){
-                        if(applyLine(data, committed, held) === 'done'){
+                        const applied = applyLine(data, committed, held)
+                        if(applied === 'error'){
+                            endOnServerError(committed, control)
+                            return
+                        }
+                        if(applied === 'done'){
                             const outcome = emitDone(committed, control)
                             if(outcome === 'done'){
                                 doneSnap = committed
@@ -286,7 +343,12 @@ export function openAIChatStreamTransform(
                 let current = committed
                 if(carry.length > 0){
                     current = copyState(committed)
-                    if(applyLine(Buffer.from(carry).toString(), current, {lines: [...held.lines], size: held.size}) === 'done'){
+                    const applied = applyLine(Buffer.from(carry).toString(), current, {lines: [...held.lines], size: held.size})
+                    if(applied === 'error'){
+                        endOnServerError(current, control)
+                        return
+                    }
+                    if(applied === 'done'){
                         if(emitDone(current, control) === 'done'){
                             return
                         }
@@ -297,14 +359,17 @@ export function openAIChatStreamTransform(
 
             }
         },
-        flush() {
+        flush(control) {
             // Only complete lines are committed, so the tail copy never contributes usage. A carry that is a line plus the
             // held-back CR is a complete line now that no byte can follow; committing it never emits. After a completed
             // `[DONE]` nothing is committed. One report per stream; a stream without parsable usage reports nothing.
             try {
                 const lineEnd = doneSnap === null ? lastLineEnd(carry, true) : null
                 if(lineEnd){
-                    applyLine(Buffer.from(carry.subarray(0, lineEnd.termStart)).toString(), committed, held)
+                    if(applyLine(Buffer.from(carry.subarray(0, lineEnd.termStart)).toString(), committed, held) === 'error'){
+                        endOnServerError(committed, control)
+                        return
+                    }
                 }
                 const usage = parseOpenAIChatUsage(committed.usage)
                 if(usage){

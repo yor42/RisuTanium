@@ -59,6 +59,9 @@ vi.mock('src/ts/model/modellist', async () => {
 })
 
 import { language } from 'src/lang'
+import { toolCallStartOf, type ToolLoopState } from 'src/ts/process/request/toolLoop'
+import { TOOL_ROUND_KEY } from 'src/ts/process/request/finishReason'
+import { assistantStatusLabel } from 'src/ts/manager/assistantImageText'
 import { dispatchBack, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { CHAT_PARTS, SIDE_CHAT_PARTS } from 'src/ts/themePack/areaParts'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
@@ -876,5 +879,79 @@ describe('the toast stack over the layer (#2789)', () => {
         release()
         flushSync()
         expect(root.hasAttribute('data-paused')).toBe(false)
+    })
+})
+
+/** A streamed reply the test writes itself; `loop` is the request's tool loop. A marked chunk says a tool round is running. */
+function writtenReply() {
+    let controller!: ReadableStreamDefaultController<Record<string, string>>
+    let loop: ToolLoopState | undefined
+    const stream = new ReadableStream<Record<string, string>>({ start(c) { controller = c } })
+    h.request.mockImplementation(async (arg: { toolLoop?: ToolLoopState }) => {
+        loop = arg.toolLoop
+        return { type: 'streaming', result: stream }
+    })
+    return {
+        push: (content: string, marked = false) => controller.enqueue(marked ? { '0': content, [TOOL_ROUND_KEY]: '1' } : { '0': content }),
+        close: () => controller.close(),
+        loop: () => loop,
+    }
+}
+
+describe('the tool line', () => {
+    test('T34 (RR) the side chat: the line stands below the text while a tool is used and while the model is waited for', async () => {
+        const reply = writtenReply()
+        await openSideChat(X, 'a1', async () => true)
+        const root = show()
+        type(root, 'go')
+        buttonWithText(root, language.utility.send)!.click()
+        const card = () => Array.from(root.querySelectorAll('[data-testid="side-chat-turn-text"]')).at(-1)!.parentElement!.textContent ?? ''
+        reply.push('Answer.')
+        await vi.waitFor(() => expect(utilityConversation.turns.at(-1)?.content).toBe('Answer.'))
+        flushSync()
+        expect(card()).not.toContain(assistantStatusLabel('working'))
+        expect(card()).not.toContain(language.utility.waiting)
+
+        const endCall = toolCallStartOf(reply.loop())
+        flushSync()
+        expect(card()).toContain(assistantStatusLabel('working'))
+        expect(card().indexOf(assistantStatusLabel('working'))).toBeGreaterThan(card().indexOf('Answer.'))
+
+        endCall()
+        reply.push('Answer.', true)
+        await vi.waitFor(() => { flushSync(); expect(card()).toContain(language.utility.waiting) })
+        expect(card()).not.toContain(assistantStatusLabel('working'))
+
+        reply.push('Answer. More.')
+        await vi.waitFor(() => { flushSync(); expect(card()).toContain('More.') })
+        expect(card()).not.toContain(language.utility.waiting)
+        expect(card()).not.toContain(assistantStatusLabel('working'))
+
+        reply.close()
+        await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
+    })
+})
+
+describe('the tool line scrolls into view', () => {
+    test('T43 (RR) a call that starts without new text keeps the list at its end', async () => {
+        const reply = writtenReply()
+        await openSideChat(X, 'a1', async () => true)
+        const root = show()
+        type(root, 'go')
+        buttonWithText(root, language.utility.send)!.click()
+        reply.push('Answer.')
+        await vi.waitFor(() => expect(utilityConversation.turns.at(-1)?.content).toBe('Answer.'))
+        flushSync()
+        const list = root.querySelector<HTMLElement>('[data-testid="side-chat-turns"]')!
+        Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => 500 })
+        Object.defineProperty(list, 'scrollTop', { configurable: true, writable: true, value: 0 })
+
+        const endCall = toolCallStartOf(reply.loop())
+        flushSync()
+        expect(list.scrollTop).toBe(500)
+
+        endCall()
+        reply.close()
+        await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
     })
 })

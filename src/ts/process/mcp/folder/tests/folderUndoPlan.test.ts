@@ -349,6 +349,86 @@ describe('classification and planning', () => {
         const plan = planFolderUndo(classifyFolderUndo([edit('s1', 'H0', 'H2', 'b1')], observed, blobOk, 'all'), observed, [{ path: 'a.md', id: 's2' }])
         expect(plan.actions[0].undoOf).toEqual(['s1', 's2'])
     })
+
+    describe('a file with a change that can\'t be restored (MC-16636)', () => {
+        const move = (id: string, from: string, to: string, hash: string, blobKey: string | null): PlanStep => ({
+            id, effects: [{ id, path: from, before: hash, after: 'absent', blobKey, mode: null }, { id, path: to, before: 'absent', after: hash, blobKey: null, mode: null }],
+        })
+        const made = (id: string, path: string, after: string): PlanStep => ({ id, effects: [{ id, path, before: 'absent', after, blobKey: null, mode: null }] })
+        const plan = (steps: PlanStep[], observed: Map<string, Observed>, decision: 'restore-anyway' | 'skip') => {
+            const classified = classifyFolderUndo(steps, observed, blobOk, decision)
+            return { statuses: classified.map((item) => [item.step.id, item.status, item.executes]), ...planFolderUndo(classified, observed) }
+        }
+
+        test('(RR) T32 the oldest copy is gone: neither choice carries out a newer change of that file', () => {
+            const steps = [edit('s2', 'H1', 'H2', 'b2'), edit('s1', 'H0', 'H1', 'gone')]
+            for (const [seen, decision] of [['H3', 'restore-anyway'], ['H3', 'skip'], ['H2', 'restore-anyway'], ['H2', 'skip']] as const) {
+                const result = plan(steps, new Map([['a.md', file(seen)]]), decision)
+                expect(result.actions, `${seen} ${decision}`).toEqual([])
+                expect(result.marks).toEqual([])
+                expect(result.total).toBe(0)
+                expect(result.skipped).toEqual([{ rel: 'a.md', reason: 'unrestorable' }])
+            }
+        })
+
+        test('(RR) T33 the files a move ties to it are left alone in both directions, and a file apart is restored', () => {
+            const steps = [edit('s6', 'D0', 'D1', 'b3', 'd.md'), edit('s5', 'H2', 'H3', 'b2', 'c.md'), move('s4', 'b.md', 'c.md', 'H2', 'b3'), edit('s3', 'H1', 'H2', 'b2', 'b.md'), move('s2', 'a.md', 'b.md', 'H1', 'b1'), edit('s1', 'H0', 'H1', 'gone')]
+            const observed = new Map<string, Observed>([['a.md', { kind: 'absent' }], ['b.md', { kind: 'absent' }], ['c.md', file('H3')], ['d.md', file('mine')]])
+            const result = plan(steps, observed, 'restore-anyway')
+            expect(result.statuses).toEqual([['s6', 'conflict', true], ['s5', 'chained', false], ['s4', 'chained', false], ['s3', 'chained', false], ['s2', 'chained', false], ['s1', 'unrestorable', false]])
+            expect(result.actions.map((action) => [action.kind, action.rel, action.target])).toEqual([['replace', 'd.md', 'D0']])
+            expect([...result.skipped].sort((a, b) => a.rel < b.rel ? -1 : 1)).toEqual([{ rel: 'a.md', reason: 'unrestorable' }, { rel: 'b.md', reason: 'chained' }, { rel: 'c.md', reason: 'chained' }])
+        })
+
+        test.each([
+            ['blocked', { kind: 'blocked' } as Observed],
+            ['too-large', file('mine', FOLDER_UNDO_BLOB_MAX + 1)],
+        ])('(RR) T34 a moved file whose new place is %s keeps the file made at its old place', (reason, seen) => {
+            const steps = [made('s2', 'a.md', 'N'), move('s1', 'a.md', 'b.md', 'H0', 'b1')]
+            const observed = new Map<string, Observed>([['a.md', file('N')], ['b.md', seen]])
+            for (const decision of ['restore-anyway', 'skip'] as const) {
+                const result = plan(steps, observed, decision)
+                expect(result.actions).toEqual([])
+                expect([...result.skipped].sort((a, b) => a.rel < b.rel ? -1 : 1)).toEqual([{ rel: 'a.md', reason: 'chained' }, { rel: 'b.md', reason }])
+            }
+        })
+
+        test('(RR) T35 a file is named once, with its own reason', () => {
+            const steps = [edit('s2', 'H1', 'H2', 'gone'), edit('s1', 'H0', 'H1', 'b1')]
+            expect(plan(steps, new Map([['a.md', file('H2')]]), 'skip').skipped).toEqual([{ rel: 'a.md', reason: 'unrestorable' }])
+        })
+
+        test.each([
+            ['the letter case of a folder', 'docs/readme.md', 'Docs/readme.md'],
+            ['composed and decomposed accents', 'r\u00e9sum\u00e9.md', 're\u0301sume\u0301.md'],
+            ['a letter with two lower-case forms', '\u03bf\u03b4\u03b7\u03b3\u03cc\u03c2.md', '\u039f\u0394\u0397\u0393\u038c\u03a3.md'],
+        ])('(RR) T67 two names that differ in %s count as one file, and each keeps its own row', (_what, old, made2) => {
+            const steps = [edit('s3', 'B0', 'B1', 'b1', 'b.md'), made('s2', made2, 'N'), edit('s1', 'H0', 'absent', 'gone', old)]
+            const observed = new Map<string, Observed>([['b.md', file('B1')], [made2, file('N')], [old, { kind: 'absent' }]])
+            for (const decision of ['restore-anyway', 'skip'] as const) {
+                const result = plan(steps, observed, decision)
+                expect(result.actions.map((action) => [action.kind, action.rel])).toEqual([['replace', 'b.md']])
+                expect(result.skipped).toEqual([{ rel: made2, reason: 'chained' }, { rel: old, reason: 'unrestorable' }])
+            }
+        })
+
+        test('(RR) T68 a move ties two spellings of a name: the files behind that move stay too', () => {
+            const steps = [edit('s4', 'B0', 'B1', 'b1', 'b.md'), made('s3', 'x.md', 'N'), move('s2', 'x.md', 'README.md', 'X', 'b2'), edit('s1', 'H0', 'absent', 'b1', 'readme.md')]
+            const observed = new Map<string, Observed>([['b.md', file('B1')], ['x.md', file('N')], ['README.md', file('X')], ['readme.md', { kind: 'blocked' }]])
+            for (const decision of ['restore-anyway', 'skip'] as const) {
+                const result = plan(steps, observed, decision)
+                expect(result.actions.map((action) => [action.kind, action.rel])).toEqual([['replace', 'b.md']])
+                expect(result.skipped).toEqual([{ rel: 'x.md', reason: 'chained' }, { rel: 'README.md', reason: 'chained' }, { rel: 'readme.md', reason: 'blocked' }])
+            }
+        })
+
+        test('(CG) T36 a skipped changed file keeps the rule per change: only older changes go with it', () => {
+            const steps = [made('s2', 'a.md', 'N'), move('s1', 'a.md', 'b.md', 'H0', 'b1')]
+            const observed = new Map<string, Observed>([['a.md', file('N')], ['b.md', file('mine')]])
+            const result = plan(steps, observed, 'skip')
+            expect(result.statuses).toEqual([['s2', 'ok', true], ['s1', 'conflict', false]])
+        })
+    })
 })
 
 describe('caps, trim and sweep', () => {
@@ -391,7 +471,7 @@ describe('caps, trim and sweep', () => {
     test('an undo entry stays while a step it reverses remains, and goes once they are gone', () => {
         const entries = [
             entry({ id: 'u', op: 'replace', rel: 'a.md', undoOf: ['e5'], at: 1, run: 'u-1' }),
-            ...many(50, { at: 100 }),
+            ...many(51, { at: 100 }),
         ]
         expect(selectCaps({ v: 1, entries }, new Set(['e0', 'e1']))).toEqual(['e2'])
         expect(selectCaps({ v: 1, entries: [entries[0], ...many(50, { at: 100 }).slice(10)] }, new Set())).toEqual([])
@@ -456,6 +536,36 @@ describe('the limits a selector is given', () => {
     })
 })
 
+describe('an Undo takes no room in the limits', () => {
+    const change = (id: string, size = 0) => entry({ id, op: 'create', rel: `${id}.md`, size })
+    const undone = (id: string, of: string[], size = 0) => entry({ id, op: 'delete', rel: `${of[0]}.md`, undoOf: of, size })
+    const select = (entries: FolderUndoEntry[], entriesCap: number, bytes: number) =>
+        selectCaps({ v: 1, entries }, new Set(), { entries: entriesCap, bytes, days: 30 })
+
+    test('the copy of an Undo does not count against the byte limit while its change is kept', () => {
+        expect(select([change('c0'), change('c1'), undone('u0', ['c0'], 4), undone('u1', ['c1'], 4)], 9, 5)).toEqual([])
+        expect(select([change('d0', 3), change('c0', 2), undone('u0', ['c0'], 4)], 9, 5)).toEqual([])
+        expect(select([change('d0', 3), change('c0', 3)], 9, 5)).toEqual(['d0'])
+    })
+
+    test('all copies together stay within twice the byte limit', () => {
+        const entries = [change('c0'), change('c1'), change('c2'), undone('u0', ['c0'], 4), undone('u1', ['c1'], 4), undone('u2', ['c2'], 4)]
+        expect(select(entries, 9, 5)).toEqual(['c0', 'c1', 'c2', 'u0', 'u1'])
+    })
+
+    test('the two undo entries of a move that has left share one slot', () => {
+        const pair = () => [undone('ua', ['m']), undone('ub', ['m'])]
+        expect(select([...pair(), change('d0'), change('d1')], 3, 5)).toEqual([])
+        expect(select([...pair(), change('d0'), change('d1'), change('d2')], 3, 5)).toEqual(['ua', 'ub'])
+    })
+
+    test('an Undo of an Undo takes a slot', () => {
+        const entries = [change('c0'), undone('u0', ['c0']), undone('r0', ['u0']), change('c1')]
+        expect(select(entries, 3, 5)).toEqual([])
+        expect(select(entries, 2, 5)).toEqual(['c0', 'u0'])
+    })
+})
+
 describe('caps per workspace', () => {
     /** `count` done creates of workspace `ws`, ids `<prefix><n>`. */
     function group(prefix: string, ws: string, count: number, over: Partial<Omit<FolderUndoEntry, 'ws' | 'owner'>> = {}): FolderUndoEntry[] {
@@ -476,9 +586,9 @@ describe('caps per workspace', () => {
         const y = group('y', 'wsY', 51)
         const dead = entry({ id: 'm1', op: 'mark', rel: 'y0.md', ws: 'wsY', undoOf: ['y0'] })
         const kept = entry({ id: 'm2', op: 'mark', rel: 'y50.md', ws: 'wsY', undoOf: ['y50'] })
-        // wsX counts 52 done (the undo entry and 51 steps): the undo entry at the head and the protected x0 stay.
+        // wsX counts 51 done (its 51 steps; the undo of a kept step takes no slot): that undo entry and the protected x0 stay.
         const entries = [pending[0], undo, ...x, pending[1], ...y, dead, kept]
-        expect(selectWorkspaceCaps({ v: 1, entries }, new Set(['x0']))).toEqual(['x1', 'x2', 'y0', 'm1'])
+        expect(selectWorkspaceCaps({ v: 1, entries }, new Set(['x0']))).toEqual(['x1', 'y0', 'm1'])
     })
 
     test('the grant entries of all subjects are one group, apart from every workspace', () => {

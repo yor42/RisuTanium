@@ -218,9 +218,39 @@ describe('Bedrock streaming request', () => {
         expect(await finalText(bytes, size)).toBe('<Thoughts>\nplan</Thoughts>\n\nHello 가😀')
     })
 
-    test('an in-band exception ends the text with its message', async () => {
+    test('an in-band exception fails the stream and keeps the text', async () => {
         const bytes = join([start(), textDelta('a'), exception('throttlingException', 'Too many requests')])
-        expect(await finalText(bytes, 50)).toBe('aError:Too many requests')
+        fetchNativeMock.mockResolvedValueOnce(chunkedResponse(bytes, 50))
+        const response = await ask()
+        const reader = (response as { result: ReadableStream<Record<string, string>> }).result.getReader()
+        let last: string | undefined
+        let message: string | undefined
+        try {
+            for (;;) {
+                const { done, value } = await reader.read()
+                if (done) { break }
+                last = value['0']
+            }
+        }
+        catch (error) {
+            message = (error as Error).message
+        }
+        expect(last).toBe('a')
+        expect(message).toBe('throttlingException: Too many requests')
+    })
+
+    test('guard: a tool_use block makes no second request', async () => {
+        const call = [
+            chunk({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 't1', name: 'lookup', input: {} } }),
+            chunk({ type: 'content_block_stop', index: 0 }),
+            chunk({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } }),
+            chunk({ type: 'message_stop' }),
+        ]
+        fetchNativeMock.mockResolvedValueOnce(chunkedResponse(join([start(), ...call]), 1000))
+        const response = await ask()
+        // A second request has no answer here and fails the read; the count is the assertion.
+        await collect((response as { result: ReadableStream<unknown> }).result).catch(() => {})
+        expect(fetchNativeMock).toHaveBeenCalledTimes(1)
     })
 
     test('a corrupt frame errors the stream instead of yielding text', async () => {

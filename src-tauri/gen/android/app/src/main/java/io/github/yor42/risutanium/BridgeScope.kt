@@ -168,6 +168,14 @@ sealed class BridgeCommand {
   // A known method with a wrong argument list and an id: answered with an `other` error.
   data class SchedMalformed(val id: Int, val method: String) : SchedCommand()
 
+  // The reminders. A call with an id is always answered; sync, ack and clear without one are dropped.
+  sealed class RemindCommand : BridgeCommand()
+  data class RemindSync(val id: Int, val json: String) : RemindCommand()
+  data class RemindAck(val id: Int, val json: String) : RemindCommand()
+  data class RemindClear(val id: Int) : RemindCommand()
+  data class RemindAskPermission(val id: Int?) : RemindCommand()
+  data class RemindMalformed(val id: Int, val method: String) : RemindCommand()
+
   // The device-voice bridge. Every command carries the page nonce first; a request without an integer id
   // has nobody to answer and is dropped, and so is any command with a wrong argument list.
   sealed class TtsCommand : BridgeCommand() {
@@ -222,6 +230,7 @@ fun toCommand(bridge: String, method: String, args: List<Any?>, id: Any?): Bridg
   "keyVault" -> keyVaultCommand(method, args, id)
   "appUpdate" -> appUpdateCommand(method, args, id)
   "sched" -> schedCommand(method, args, id)
+  "remind" -> remindCommand(method, args, id)
   "tts" -> ttsCommand(method, args, id)
   else -> null
 }
@@ -442,6 +451,25 @@ private fun schedOpCommand(method: String, args: List<Any?>, requestId: Int): Br
     "outboxConsume" -> if (args.size == 1) text(0)?.let { BridgeCommand.SchedOutboxConsume(requestId, it) } else null
     else -> null
   }
+}
+
+// The longest reminder JSON text a request may carry.
+const val REMIND_ARG_MAX = SCHED_JSON_ARG_MAX
+
+// askPermission is fire and forget, and works with or without an id. A method with wrong arguments and an
+// id is answered as malformed.
+private fun remindCommand(method: String, args: List<Any?>, id: Any?): BridgeCommand? {
+  val requestId = intArg(id)
+  if (method == "askPermission") {
+    if (args.isEmpty()) return BridgeCommand.RemindAskPermission(requestId)
+    return requestId?.let { BridgeCommand.RemindMalformed(it, method) }
+  }
+  if (method != "sync" && method != "ack" && method != "clear") return null
+  if (requestId == null) return null
+  val malformed = BridgeCommand.RemindMalformed(requestId, method)
+  if (method == "clear") return if (args.isEmpty()) BridgeCommand.RemindClear(requestId) else malformed
+  val json = (args.singleOrNull() as? String)?.takeIf { it.length <= REMIND_ARG_MAX } ?: return malformed
+  return if (method == "sync") BridgeCommand.RemindSync(requestId, json) else BridgeCommand.RemindAck(requestId, json)
 }
 
 // The url is a bounded string (native re-validates it against the release pattern); size and

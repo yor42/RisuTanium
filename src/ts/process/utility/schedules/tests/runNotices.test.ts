@@ -191,6 +191,19 @@ describe('a visible page', () => {
         expect(t.posts.map((post) => post.text)).toEqual([text.outcomeFailed, text.outcomeSkipped, text.outcomeMissed, text.outcomeSkipped])
     })
 
+    test('a run that stopped to ask posts no failure toast, and the files it changed earlier are still reported', async () => {
+        const t = rig({ a: 'Alpha' })
+        installRunNotices(t.deps)
+        const post = vi.fn()
+        changes.next = post
+        emitScheduleRunEvent(outcome('a', 'failed', 'paused'))
+        // The carrier's closure is held a few ticks later, and holding it is what arms the timer.
+        await vi.waitFor(() => { expect(t.timers.some((timer) => timer.live && timer.ms === 400)).toBe(true) })
+        t.fire(400)
+        expect(t.posts).toEqual([])
+        expect(post).toHaveBeenCalledTimes(1)
+    })
+
     test('T15 done and claimed outcomes are never told', () => {
         const t = rig()
         installRunNotices(t.deps)

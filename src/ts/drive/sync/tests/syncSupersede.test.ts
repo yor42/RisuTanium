@@ -10,6 +10,7 @@ import { assetOidFromName } from '../buckets'
 import { id32ToText } from '../objectIds'
 import { clearLandedPageForTests } from '../pullCommit'
 import { buildPortable } from '../portable'
+import { encodeRoot } from '../snapshotRoot'
 import { decodeSyncTable } from '../syncTable'
 import {
     askOfResult, cutSync, didOf, editPreset, forgeRoot, LITERAL_KEY, mineAnswer, NAMED_KEY, profileWith, rootOf, sideFakes,
@@ -411,5 +412,31 @@ describe('S5-THEIRS2: S inherits what the used sync had superseded (guard)', () 
         expect(didOf(await world.sync(useAnswer(asked, u)))).toMatchObject({ action: 'pulled', superseding: 'published' })
 
         expect(rootOf(world.b, baseOf(world)).supersedes).toEqual(expect.arrayContaining([v, old]))
+    })
+})
+
+describe('S6-RULES-TS: S carries the delete-rules number of the sync it goes on top of (guard; mutant: the number lowered or dropped)', () => {
+    test.each<readonly [string, unknown, unknown]>([
+        ['missing', undefined, 1],
+        ['lower', 0, 1],
+        ['higher', 2, 2],
+        ['malformed', 'x', 'x'],
+    ])('a %s number', async (_name, rules, expected) => {
+        const held = await targetWorld()
+        const made = rootOf(held.world.b, held.target)
+        const max: Record<string, unknown> = { ...made.max }
+        if (rules === undefined) {
+            delete max.deleteRules
+        } else {
+            max.deleteRules = rules
+        }
+        held.world.native.plantRoot(held.target, encodeRoot({ ...made, max: max as unknown as typeof made.max }))
+        forgeRoot(held.world, held.like, forged('v'), { lineage: [held.world.snapId] })
+        const asked = askOfResult(await held.world.sync())
+
+        expect(didOf(await held.world.sync(useAnswer(asked, held.target)))).toMatchObject({ superseding: 'published' })
+
+        const published = rootOf(held.world.b, baseOf(held.world)).max as unknown as Record<string, unknown>
+        expect(published.deleteRules).toBe(expected)
     })
 })

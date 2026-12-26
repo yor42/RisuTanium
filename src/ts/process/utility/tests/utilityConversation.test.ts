@@ -39,7 +39,9 @@ import { DBState } from '../../../stores.svelte'
 import { setBuiltinToolsEnabled } from '../builtinToolsPref.svelte'
 import { addServerConversationGrant, hasServerConversationGrant, noteActiveConversation } from '../../mcp/serverChatGrants.svelte'
 import { inFlightKinds, subscribeInFlight } from '../../inFlightWork'
-import { advertisedToolKey, capResult, type ToolLoopState } from '../../request/toolLoop'
+import { advertisedToolKey, capResult, reportToolStep, toolCallStartOf, type ToolLoopState } from '../../request/toolLoop'
+import { TOOL_ROUND_KEY } from '../../request/finishReason'
+import { replyLineOf } from '../runActivity'
 import { reminderSinkOf } from '../../mcp/reminderSink'
 import { createAssistant } from '../assistants/assistantStore'
 import { getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
@@ -757,6 +759,63 @@ describe('final reply delivery', () => {
         })
     })
 
+    describe('a stopped stream records what it was doing before the turn is stored (C15)', () => {
+        /** A stream that stays open; `cancel` runs when the reader is cancelled. */
+        function openStream(cancel: () => Promise<void>): ReadableStream<Record<string, string>> {
+            let sent = false
+            return new ReadableStream({
+                pull(controller) {
+                    if (!sent) {
+                        sent = true
+                        controller.enqueue({ '0': 'par' })
+                        return
+                    }
+                    return new Promise<void>(() => {})
+                },
+                cancel,
+            })
+        }
+
+        test('the stored turn holds the step the cancel recorded', async () => {
+            h.request.mockImplementation(async (arg: { toolLoop: ToolLoopState }) => ({
+                type: 'streaming',
+                result: openStream(async () => {
+                    await new Promise((resolve) => setTimeout(resolve, 30))
+                    arg.toolLoop.onStep?.({ name: 'current_time', summary: '', redacted: 'STOPPED-STEP', outcome: 'stopped' })
+                }),
+            }))
+
+            const sending = sendUtility('p1', 'broken', HYBRID)
+            await vi.waitFor(() => expect(lastTurn().content).toBe('par'))
+            stopUtility()
+            await sending
+
+            const stored = getSavedConversation(utilityConversation.conversationId)?.turns.at(-1)
+            expect(stored?.state).toBe('stopped')
+            expect(stored?.steps?.map((step) => step.summary)).toEqual(['STOPPED-STEP'])
+        })
+
+        test('a cancel that never settles is waited for at most 1 s', async () => {
+            h.request.mockImplementation(async () => ({ type: 'streaming', result: openStream(() => new Promise<void>(() => {})) }))
+            const sending = sendUtility('p1', 'broken', HYBRID)
+            await vi.waitFor(() => expect(lastTurn().content).toBe('par'))
+            vi.useFakeTimers()
+            try {
+                let done = false
+                const settled = sending.then(() => { done = true })
+                stopUtility()
+                await vi.advanceTimersByTimeAsync(999)
+                expect(done).toBe(false)
+                await vi.advanceTimersByTimeAsync(2)
+                expect(done).toBe(true)
+                await settled
+                expect(lastTurn().state).toBe('stopped')
+            } finally {
+                vi.useRealTimers()
+            }
+        })
+    })
+
     describe('a listener cannot change the outcome (T8)', () => {
         test('the outcome is the same with no listener, a throwing one on final or cancel, and one that never settles', async () => {
             const baseline = await sendWith()
@@ -1111,6 +1170,33 @@ describe('final reply delivery', () => {
 
         afterEach(() => setBuiltinToolsEnabled(true))
 
+        test('T30 (RR) a reply of an OpenAI model that offers tools streams: early reading starts before the tool and grows across the follow-up', async () => {
+            setBuiltinToolsEnabled(true)
+            const reply = held()
+            let loop: ToolLoopState | undefined
+            h.request.mockImplementation(async (arg: { useStreaming: boolean, toolLoop: ToolLoopState }) => {
+                loop = arg.toolLoop
+                return arg.useStreaming ? { type: 'streaming', result: reply.stream } : { type: 'success', result: 'One. Two.' }
+            })
+            const events = record()
+
+            const sending = sendUtility('p1', 'go', HYBRID)
+            reply.push('One.')
+            await shownText('One.')
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming'])
+            const [streaming] = streamingOf(events)
+            const endCall = toolCallStartOf(loop)
+            expect(streaming.read()).toBe('One.')
+            endCall()
+            reply.push('One.\n\nTwo.')
+            await shownText('One.\n\nTwo.')
+            expect(streaming.read()).toBe('One.\n\nTwo.')
+            reply.close()
+            await sending
+
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'final'])
+        })
+
         test('an eligible stream is announced once, its text is readable while it is written, and only a final follows', async () => {
             const { reply, seen } = answerHeld()
             const events = record()
@@ -1367,5 +1453,105 @@ describe('final reply delivery', () => {
 
             expect(names(next)).toEqual(['cancel:new-send', 'streaming', terminal])
         })
+    })
+})
+
+describe('Stop in a streamed reply', () => {
+    beforeEach(() => {
+        resetConversationWriter()
+        setConversationHooks({ requestSaveNow: () => {}, fetchLogRedactor: () => (_field, text) => text })
+    })
+
+    afterEach(() => {
+        vi.useRealTimers()
+        setConversationHooks(null)
+        resetConversationWriter()
+    })
+
+    const stored = () => getSavedConversation(utilityConversation.conversationId)!.turns.at(-1)!
+    /** A cancel that reports the stopped step of the running call a little after it is asked to. */
+    async function reportLater(loop: ToolLoopState | undefined): Promise<void> {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        reportToolStep(loop, 'calculate', {}, 'stopped')
+    }
+
+    test('T6a (RR) a Stop during the read stores the step the stream reports while it cancels', async () => {
+        let loop: ToolLoopState | undefined
+        h.request.mockImplementation(async (arg: { toolLoop: ToolLoopState }) => {
+            loop = arg.toolLoop
+            return { type: 'streaming', result: new ReadableStream<Record<string, string>>({ start(c) { c.enqueue({ '0': 'par' }) }, cancel: () => reportLater(loop) }) }
+        })
+
+        const sending = sendUtility('p1', 'go')
+        await vi.waitFor(() => expect(lastTurn().content).toBe('par'))
+        stopUtility()
+        await sending
+
+        expect(stored()).toMatchObject({ state: 'stopped', content: 'par' })
+        expect(stored().steps).toEqual([expect.objectContaining({ outcome: 'stopped' })])
+    })
+
+    test('T6b (RR) a stream that arrives after the Stop is cancelled and waited for', async () => {
+        const cancelled = vi.fn()
+        h.request.mockImplementation(async (arg: { toolLoop: ToolLoopState }) => {
+            stopUtility()
+            return { type: 'streaming', result: new ReadableStream<Record<string, string>>({ cancel: () => { cancelled(); return reportLater(arg.toolLoop) } }) }
+        })
+
+        await sendUtility('p1', 'go')
+
+        expect(cancelled).toHaveBeenCalledTimes(1)
+        expect(stored().state).toBe('stopped')
+        expect(stored().steps).toEqual([expect.objectContaining({ outcome: 'stopped' })])
+    })
+
+    test('a stream that had already failed when the Stop landed still ends as stopped', async () => {
+        h.request.mockImplementation(async () => {
+            stopUtility()
+            return { type: 'streaming', result: new ReadableStream<Record<string, string>>({ start(c) { c.error(new Error('broke')) } }) }
+        })
+
+        await sendUtility('p1', 'go')
+
+        expect(lastTurn().state).toBe('stopped')
+        expect(lastTurn().error).toBeUndefined()
+    })
+
+    test('T7 a cancel that never settles holds the run for one second, not longer', async () => {
+        h.request.mockResolvedValue({ type: 'streaming', result: new ReadableStream<Record<string, string>>({ start(c) { c.enqueue({ '0': 'par' }) }, cancel: () => new Promise<void>(() => {}) }) })
+        const sending = sendUtility('p1', 'go')
+        await vi.waitFor(() => expect(lastTurn().content).toBe('par'))
+
+        vi.useFakeTimers()
+        stopUtility()
+        await vi.advanceTimersByTimeAsync(999)
+        expect(utilityConversation.runId).not.toBeNull()
+        await vi.advanceTimersByTimeAsync(2)
+        expect(utilityConversation.runId).toBeNull()
+        await sending
+        expect(lastTurn().state).toBe('stopped')
+    })
+
+    test('T38 the tool line is gone at once after a Stop, while the run still waits, and a late end of the call changes nothing', async () => {
+        let endCall: () => void = () => {}
+        h.request.mockImplementation(async (arg: { toolLoop: ToolLoopState }) => {
+            endCall = toolCallStartOf(arg.toolLoop)
+            return { type: 'streaming', result: new ReadableStream<Record<string, string>>({ start(c) { c.enqueue({ '0': 'par', [TOOL_ROUND_KEY]: '1' }) }, cancel: () => new Promise<void>(() => {}) }) }
+        })
+        const sending = sendUtility('p1', 'go')
+        await vi.waitFor(() => expect(lastTurn().content).toBe('par'))
+        expect(replyLineOf(lastTurn(), utilityConversation.activity)).toBe('tools')
+
+        vi.useFakeTimers()
+        stopUtility()
+        expect(lastTurn().state).toBe('streaming')
+        expect(replyLineOf(lastTurn(), utilityConversation.activity)).toBeNull()
+        await vi.advanceTimersByTimeAsync(500)
+        expect(utilityConversation.runId).not.toBeNull()
+        endCall()
+        expect(utilityConversation.activity).toBeNull()
+        await vi.advanceTimersByTimeAsync(600)
+        await sending
+        expect(replyLineOf(lastTurn(), utilityConversation.activity)).toBeNull()
     })
 })

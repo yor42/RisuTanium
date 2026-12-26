@@ -422,6 +422,15 @@ describe('the read-only grant listing twins (G)', () => {
         expect(journalSnapshot(rig.store)).toEqual(before)
     })
 
+    test('(RR) the grant list shows every kept change, more than the entries limit', async () => {
+        await seed()
+        listGrants(liveGrants())
+        const one = index().entries[0]
+        putIndex(rig.store, Array.from({ length: 60 }, (_, n) => ({ ...one, id: `g-${n}`, op: 'create' as const, rel: `g${n}.md`, preKey: null })))
+
+        expect((await listGrantFolderUndo(SUB, rootKey)).items).toHaveLength(60)
+    })
+
     test('an unreadable index answers disabled', async () => {
         listGrants(liveGrants())
         rig.store.files.set(FOLDER_UNDO_INDEX_KEY, enc('not json'))
@@ -538,6 +547,22 @@ describe('the grant undo engine (A5)', () => {
         expect(writesWith(OTHER_UNDO_HANDLE)).toHaveLength(1)
         expect(writesWith(UNDO_HANDLE)).toHaveLength(0)
         expect(index().entries.find((entry) => entry.undoOf !== undefined)).toMatchObject({ ws: null, owner: { kind: 'grant', sub: SUB } })
+    })
+
+    test('(RR) T48 a grant reply leaves a file with a missing first copy alone and restores the other file (MC-16636)', async () => {
+        rig.fake.file('a.md', 'v0').file('b.md', 'w0')
+        const first = await mustWrite(replaceOp('a.md', 'v0', 'v1'))
+        await mustWrite(replaceOp('a.md', 'v1', 'v2'))
+        await mustWrite(replaceOp('b.md', 'w0', 'w1'))
+        rig.store.files.delete(index().entries.find((entry) => entry.id === first)!.preKey as string)
+        rig.fake.file('b.md', 'edited by the user')
+        const pre = await precheck({ kind: 'reply', run: 'r1' })
+        if (pre.kind !== 'choose') {
+            throw new Error(`expected choose, got ${JSON.stringify(pre)}`)
+        }
+        expect(await executeGrantFolderUndo(pre.ticket, 'restore-anyway', grantAt(OTHER_UNDO_HANDLE))).toMatchObject({ restored: 1, total: 1, stop: null, skipped: [{ rel: 'a.md', reason: 'unrestorable' }] })
+        expect([text('a.md'), text('b.md')]).toEqual(['v2', 'w0'])
+        expect(pre).toMatchObject({ conflicts: [{ rel: 'b.md', reason: 'conflict' }, { rel: 'a.md', reason: 'unrestorable' }], offer: 'restore-or-skip' })
     })
 
     test('another grant id or subject is refused as not-consented with no native call, and the ticket stays usable', async () => {

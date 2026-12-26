@@ -21,7 +21,7 @@ vi.mock(import('../../stores.svelte'), () => {
 })
 
 import { DBState } from '../../stores.svelte'
-import { removeAssistantRecord, clearDefaultAssistant, clearSideChatAssistant, createAssistant, duplicateAssistant, renameAssistant, setAssistantIcon, setAssistantPreset, setAssistantStateImage, setDefaultAssistant, setSideChatAssistant } from '../../process/utility/assistants/assistantStore'
+import { removeAssistantRecord, clearDefaultAssistant, clearSideChatAssistant, createAssistant, duplicateAssistant, renameAssistant, setAssistantEmotionMethod, setAssistantIcon, setAssistantPreset, setAssistantStateImage, setDefaultAssistant, setSideChatAssistant } from '../../process/utility/assistants/assistantStore'
 
 function makeTracker(): toSaveType {
     return { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }
@@ -75,6 +75,15 @@ describe('T10: the assistant writers mark the page dirty', () => {
         expect(marks(markChanged, () => { removeAssistantRecord(id) })).toBe(true)
         expect(DBState.db.utilityAssistants).toHaveLength(1)
         expect(Object.hasOwn(DBState.db, 'defaultUtilityAssistantId')).toBe(false)
+    })
+
+    test('T7 (#2385): choosing, changing and turning off the emotion method mark the page dirty (guard: the generic effect covers root keys)', () => {
+        const markChanged = startEffects()
+        const id = (createAssistant({ presetId: 'p-1' }) as { id: string }).id
+
+        expect(marks(markChanged, () => { setAssistantEmotionMethod(id, 'model') })).toBe(true)
+        expect(marks(markChanged, () => { setAssistantEmotionMethod(id, 'device') })).toBe(true)
+        expect(marks(markChanged, () => { setAssistantEmotionMethod(id, 'off') })).toBe(true)
     })
 
     test('T18: setting and clearing an icon and a state image mark the page dirty', () => {

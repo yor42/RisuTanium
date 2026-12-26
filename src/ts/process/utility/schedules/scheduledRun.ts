@@ -45,7 +45,7 @@ import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './sc
 import { createRunServices, type RunServices } from './runServices'
 import { ARM_AUTH_OFF, scheduleStateSealed, type ScheduleArmAuth } from './scheduleState'
 import { scheduledRequestRest } from './scheduledRequestRest'
-import { schedRecordKey } from './scheduleRecordKey'
+import { PAUSE_ATTEMPT, schedRecordKey } from './scheduleRecordKey'
 import {
     buildPauseEntry, createPauseApprover, createResumeApprover, landingHeader, newResumeFacts, readFullPause, readPauseListing, resumeOutcome, triedRead,
     type FullRead, type ListedPause, type LivePause, type PauseCreateBody, type PauseEntry, type PausedCallOutcome, type ResumeFacts,
@@ -91,8 +91,6 @@ export { SCHEDULE_GRACE_MS }
 const PASS_TIMER_MS = 60 * 1000
 const RETRY_DELAYS_MS: readonly number[] = [20_000, 60_000]
 const MAX_ATTEMPTS = 3
-/** The attempt of a waiting call's key: runs use 1 to 3 and pages know 1 to 8, so it never equals a run record's key. */
-const PAUSE_ATTEMPT = 6
 
 export interface ScheduledRunSeams {
     now: () => number
@@ -1270,7 +1268,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
             const maxTokens = Math.min(copy.maxTokens ?? Number.POSITIVE_INFINITY, caps.replyTokens)
             const rest = scheduledRequestRest({
-                formated: promptMessages(copy, saved, null),
+                // On the runner page no turn holds the schedule's message, so the request adds it.
+                formated: promptMessages(copy, saved, seams.nodeRunner === undefined ? null : item.text),
                 maxTokens,
                 temperature: copy.temperature,
                 toolLoop,

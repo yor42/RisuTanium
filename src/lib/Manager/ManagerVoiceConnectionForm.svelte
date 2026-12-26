@@ -3,7 +3,7 @@
     import { v4 as uuidv4 } from 'uuid'
     import { language } from 'src/lang'
     import { confirmLines, connectionEditConfirms, storedSettings, type VoiceApi } from 'src/ts/manager/voiceEdits'
-    import { isTauri } from 'src/ts/platform'
+    import { isNodeServer, isTauri } from 'src/ts/platform'
     import type { ConnectionEntry, ConnectionPatch, VoiceStoreSnapshot, VoiceWriteResult } from 'src/ts/process/utility/speech/voiceUiEntry'
     import ManagerVoiceConfirm from './ManagerVoiceConfirm.svelte'
 
@@ -22,7 +22,13 @@
 
     const uid = $props.id()
     const text = $derived(language.utility.voice)
+    // Only a page served by the Node server can send through it; elsewhere the stored route is neither shown nor written.
+    const nodePage = isNodeServer && !isTauri
     const initial = untrack(() => ({
+        // A new speech server, and a device connection turned into one, start with the server.
+        route: connection === null || connection.kind !== 'server'
+            ? 'server' as const
+            : api.connectionRoute(storedSettings(snapshot, 'connections', connection.id)),
         kind: connection === null ? 'device' : connection.kind === 'server' ? 'server' : 'device',
         label: connection === null || connection.label === connection.id ? '' : connection.label,
         url: connection?.server?.baseUrl ?? '',
@@ -37,6 +43,7 @@
     let model = $state(initial.model)
     let format = $state<string>(initial.format)
     let allowPrivate = $state(initial.allowPrivate)
+    let route = $state<'server' | 'browser'>(initial.route)
     let error = $state('')
     let busy = $state(false)
     let pending = $state.raw<{ lines: string[], patch: ConnectionPatch } | null>(null)
@@ -79,6 +86,13 @@
         pending = null
         const previous = connection === null ? undefined : storedSettings(snapshot, 'connections', connection.id)
         let patch: ConnectionPatch
+        const adapter = kind === 'server' ? api.SPEECH_SERVER_ADAPTER : api.DEVICE_SPEECH_ADAPTER
+        const changedKind = connection !== null && connection.adapter !== adapter
+        // The patch names the route only when it is being decided here; otherwise the stored value, known or not, is kept.
+        const routeChanged = kind === 'server' && route !== initial.route
+        const routePatch: Record<string, string | null> = nodePage && (connection === null || changedKind || routeChanged)
+            ? { route: kind === 'server' && route === 'server' ? 'server' : null }
+            : {}
         if (kind === 'server') {
             const address = url.trim()
             const origin = originOf(address)
@@ -92,21 +106,22 @@
                 return
             }
             patch = {
-                adapter: api.SPEECH_SERVER_ADAPTER,
+                adapter,
                 label: label.trim() === '' ? null : label.trim(),
-                settings: api.mergeSettings(previous, { baseUrl: address, model: model.trim(), format, allowPrivate }),
+                settings: api.mergeSettings(previous, { baseUrl: address, model: model.trim(), format, allowPrivate, ...routePatch }),
             }
         } else {
             patch = {
-                adapter: api.DEVICE_SPEECH_ADAPTER,
+                adapter,
                 label: label.trim() === '' ? null : label.trim(),
-                settings: api.mergeSettings(previous, { baseUrl: null, model: null, format: null, allowPrivate: null }),
+                settings: api.mergeSettings(previous, { baseUrl: null, model: null, format: null, allowPrivate: null, ...routePatch }),
             }
         }
-        // Only a change of kind or address can move speech somewhere else; other edits write at once.
-        const moved = connection !== null && (connection.adapter !== patch.adapter || originOf(connection.server?.baseUrl) !== (kind === 'server' ? originOf(url) : null))
+        // Only a change of kind, address or route can move speech somewhere else; other edits write at once.
+        const moved = connection !== null && (changedKind || (nodePage && routeChanged)
+            || originOf(connection.server?.baseUrl) !== (kind === 'server' ? originOf(url) : null))
         if (connection !== null && moved) {
-            const confirms = connectionEditConfirms(api, snapshot, connection.id, { ...patch }, { inApp: isTauri })
+            const confirms = connectionEditConfirms(api, snapshot, connection.id, { ...patch }, { inApp: isTauri, nodePage: isNodeServer })
             if (confirms.length > 0) {
                 pending = { lines: confirmLines(confirms, 'adapter'), patch }
                 return
@@ -141,6 +156,15 @@
         <input id="{uid}-url" bind:this={urlInput} class={fieldClass} type="url" bind:value={url} aria-describedby="{uid}-url-help" data-testid="manager-voices-conn-url" data-part="manager-field" />
         <p id="{uid}-url-help" class="text-sm text-textcolor2 [overflow-wrap:anywhere]">{text.serverAddressHelp}</p>
 
+        {#if nodePage}
+            <label class="mt-2 text-textcolor2" for="{uid}-route" data-part="manager-field-label">{text.routeLabel}</label>
+            <select id="{uid}-route" class={fieldClass} bind:value={route} aria-describedby="{uid}-route-help" data-testid="manager-voices-conn-route" data-part="manager-field">
+                <option value="server">{text.routeServer}</option>
+                <option value="browser">{text.routeBrowser}</option>
+            </select>
+            <p id="{uid}-route-help" class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="manager-voices-conn-route-help">{route === 'server' ? text.loopbackServer : text.loopbackBrowser}</p>
+        {/if}
+
         <label class="mt-2 text-textcolor2" for="{uid}-model" data-part="manager-field-label">{text.model}</label>
         <input id="{uid}-model" class={fieldClass} type="text" bind:value={model} data-testid="manager-voices-conn-model" data-part="manager-field" />
 
@@ -166,7 +190,7 @@
                 <span class="h-5 w-5 rounded-full bg-textcolor" data-part="manager-switch-thumb"></span>
             </span>
         </button>
-        <p id="{uid}-private-help" class="text-sm text-textcolor2 [overflow-wrap:anywhere]">{text.allowPrivateHelp} {text.allowPrivateLiteral}</p>
+        <p id="{uid}-private-help" class="text-sm text-textcolor2 [overflow-wrap:anywhere]">{nodePage && route === 'server' ? text.allowPrivateHelpServer : text.allowPrivateHelp} {text.allowPrivateLiteral}</p>
     {/if}
 
     {#if error !== ''}

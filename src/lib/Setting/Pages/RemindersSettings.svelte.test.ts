@@ -41,7 +41,12 @@ const mocks = vi.hoisted(() => ({
     platform: { isNodeServer: false, isMobile: false },
     saved: new Map<string, { record: { title: string } }>(),
     changeListeners: [] as Array<() => void>,
+    android: false,
+    openSettings: vi.fn(),
 }))
+
+vi.mock('../../../ts/android/remindHost', () => ({ isAndroidPage: () => mocks.android }))
+vi.mock('../../../ts/android/replyNotifications.svelte', () => ({ openNotificationSettings: mocks.openSettings }))
 
 vi.mock('../../../ts/alert', () => ({ alertConfirm: mocks.alertConfirm, alertToast: mocks.alertToast }))
 vi.mock('../../../ts/process/utility/schedules/remindCommands', () => ({
@@ -247,8 +252,8 @@ describe('the Reminders page list', () => {
 
 describe('the notes of the page', () => {
     test('a host that cannot notify gives the listed-only note', async () => {
-        const root = await render([], {}, { ok: false, reason: 'later-update' })
-        expect(root.querySelector('[data-testid="reminders-cannot-notify"]')?.textContent).toBe(text.listedLater)
+        const root = await render([], {}, { ok: false, reason: 'app' })
+        expect(root.querySelector('[data-testid="reminders-cannot-notify"]')?.textContent).toBe(text.listedApp)
     })
 
     test('notifications turned off in the app give their note', async () => {
@@ -273,6 +278,40 @@ describe('the notes of the page', () => {
         DBState.db = { utilitySchedules: 'broken' } as unknown as Database
         const root = await render([])
         expect(root.querySelector('[data-testid="reminders-list-banner"]')?.textContent).toBe(text.listUnreadableBanner)
+    })
+})
+
+describe('Open notification settings', () => {
+    afterEach(() => {
+        mocks.android = false
+    })
+
+    const off = missed(REMIND_MISSED_REASONS.notificationsOff)
+    const other = missed(REMIND_MISSED_REASONS.notDelivered)
+    const opens = (root: ParentNode) => buttons(root).filter((button) => button.textContent?.trim() === text.openNotificationSettings)
+
+    test('shows in the Android app beside the notifications-off note and on each item missed for it, and opens the settings', async () => {
+        mocks.android = true
+        mocks.openSettings.mockClear()
+        const root = await render([item('m1', off), item('m2', other)], {}, { ok: true, denied: true })
+
+        expect(opens(root)).toHaveLength(2)
+        opens(root)[0].click()
+        opens(root)[1].click()
+        expect(mocks.openSettings).toHaveBeenCalledTimes(2)
+    })
+
+    test('shows nowhere for other misses when notifications are allowed', async () => {
+        mocks.android = true
+        const root = await render([item('m2', other)])
+
+        expect(opens(root)).toHaveLength(0)
+    })
+
+    test('never shows outside the Android app', async () => {
+        const root = await render([item('m1', off)], {}, { ok: true, denied: true })
+
+        expect(opens(root)).toHaveLength(0)
     })
 })
 

@@ -12,7 +12,7 @@ import { request as httpRequest } from 'node:http'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import {
-    cleanupTempDirs, createOutboxRig, createRandom, createStateRig, errorWithCode, writeStateDoc, type StateRig,
+    change, cleanupTempDirs, createOutboxRig, createRandom, createStateRig, errorWithCode, writeStateDoc, type StateRig,
 } from '../../../../storage/tests/scheduleTestHarness'
 import { startNodeServer, type NodeServerFixture } from '../../../../storage/tests/nodeServerFixture'
 import { FAST_RUNNER_POLL, authedFetch, createKeyPair, loginAndPair, type TestKeyPair } from '../../../../storage/tests/nodeScheduleKeys'
@@ -680,6 +680,57 @@ describe('dropped entries (P8)', () => {
         expect((await m.pauses.claim(key, { claim: 'c1' })).body.code).toBe('pause-state')
         expect(m.pauses.remove(key).body.code).toBe('pause-state')
         expect(bytesOf(m.rig.dir, key)).toBe(before)
+    })
+})
+
+describe('a create under the key of an outbox record', () => {
+    const recordFile = (saveDir: string, key: string) => join(saveDir, '__schedule-outbox', `${key}.rec`)
+    const restore = (m: ModuleRig) => expect(m.rig.state.put(change(1, { restoreGen: 1 }, 'restore-clear')).status).toBe(200)
+
+    test('a record that a restore dropped is not a landed one: the create is refused and writes no entry', () => {
+        const m = moduleRig()
+        const key = keyOf(1)
+        expect(m.outbox.append({ header: landingHeader(key, { header: { needs: undefined } }), body64: '' }).status).toBe(200)
+        restore(m)
+        const record = readFileSync(recordFile(m.rig.dir, key))
+
+        const answer = m.pauses.create(createBody(key, { restoreGen: 1 }))
+
+        expect(answer).toMatchObject({ status: 409, body: { code: 'schedule-pause-conflict' } })
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
+        expect(readFileSync(recordFile(m.rig.dir, key))).toEqual(record)
+    })
+
+    test('an entry left beside a dropped record keeps its bytes, as does the record', () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        m.rig.rec.fail('unlinkSync', `${key}.json`, { code: 'EPERM' })
+        expect(m.pauses.finish(key, { claim: null, header: landingHeader(key) }).body).toMatchObject({ stored: true })
+        m.rig.rec.clearFaults()
+        restore(m)
+        const record = readFileSync(recordFile(m.rig.dir, key))
+        const entry = bytesOf(m.rig.dir, key)
+
+        const answer = m.pauses.create(createBody(key, { restoreGen: 1 }))
+
+        expect(answer).toMatchObject({ status: 409, body: { code: 'schedule-pause-conflict' } })
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(true)
+        expect(bytesOf(m.rig.dir, key)).toBe(entry)
+        expect(readFileSync(recordFile(m.rig.dir, key))).toEqual(record)
+    })
+
+    test('a record that can still be delivered answers exists and removes the entry it landed from', () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        m.rig.rec.fail('unlinkSync', `${key}.json`, { code: 'EPERM' })
+        expect(m.pauses.finish(key, { claim: null, header: landingHeader(key) }).body).toMatchObject({ stored: true })
+        m.rig.rec.clearFaults()
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(true)
+
+        const answer = m.pauses.create(createBody(key))
+
+        expect(answer).toEqual({ status: 200, body: { exists: true } })
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
     })
 })
 

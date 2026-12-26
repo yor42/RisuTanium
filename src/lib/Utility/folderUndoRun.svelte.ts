@@ -222,7 +222,7 @@ export function createFolderUndoController(onChange: () => void) {
                 return
             }
             if (answer.kind === 'choose') {
-                openPanel({ ws, owner, origin: from, ask: { ticket: answer.ticket, view: conflictView(answer.conflicts, answer.restoreAnyway) }, notice, executing: false })
+                openPanel({ ws, owner, origin: from, ask: { ticket: answer.ticket, view: conflictView(answer.conflicts, answer.offer) }, notice, executing: false })
                 return
             }
             showLines(from, answer.kind === 'refused' ? [refusalLine(answer.reason)] : undoResultLines(answer.result, notice), rest)
@@ -291,7 +291,7 @@ export function createFolderUndoController(onChange: () => void) {
                 return
             }
             if (answer.kind === 'choose') {
-                openPanel({ ws: null, owner, origin: from, ask: { ticket: answer.ticket, view: conflictView(answer.conflicts, answer.restoreAnyway) }, notice, executing: false })
+                openPanel({ ws: null, owner, origin: from, ask: { ticket: answer.ticket, view: conflictView(answer.conflicts, answer.offer) }, notice, executing: false })
                 return
             }
             showLines(from, answer.kind === 'refused' ? [grantRefusalLine(answer.reason)] : undoResultLines(answer.result, notice), rest)
@@ -368,7 +368,7 @@ export function createFolderUndoController(onChange: () => void) {
         }
     }
 
-    /** Cancel or Close: a conflict panel's pins are released and the panel goes. Always allowed. */
+    /** Cancel or Close: a conflict panel's ticket is dropped and the panel goes. Always allowed. */
     function cancel(): void {
         dropPanel()
     }

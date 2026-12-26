@@ -2203,7 +2203,13 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
                         setVar(risuChatParser(effect.outputVar, {chara:char, subject}), 'null')
                     }
                     else if(result.type === 'streaming'){
-                        const text = await collectStreamingText(result.result)
+                        let text = 'null'
+                        try {
+                            text = await collectStreamingText(result.result)
+                        } catch (error) {
+                            // A failed stream leaves the variable 'null', as a refused request does.
+                            console.error(error)
+                        }
                         if(!refreshSubject()){
                             break triggerLoop
                         }

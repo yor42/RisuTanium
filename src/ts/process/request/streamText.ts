@@ -1,5 +1,20 @@
 import type { StreamResponseChunk } from './request'
 
+/** A reply stream that gives `text` as its one chunk and fails with `message` on the read after it. */
+export function failedReplyStream(text: string, message: string): ReadableStream<StreamResponseChunk> {
+    let given = false
+    return new ReadableStream<StreamResponseChunk>({
+        pull(controller) {
+            if (!given) {
+                given = true
+                controller.enqueue({ '0': text })
+                return
+            }
+            controller.error(new Error(message))
+        },
+    }, { highWaterMark: 0 })
+}
+
 /**
  * Reads a reply stream to its end and returns its text. Chunks are cumulative (each `"0"` holds the whole text so far, as the
  * plugin stream adapter builds them), so the last chunk is the reply. Null when the stream closes with no chunk or the last

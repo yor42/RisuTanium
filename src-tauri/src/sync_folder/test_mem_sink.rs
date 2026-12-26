@@ -3,23 +3,34 @@
 //! replace, `read_range` answers `past-eof` and `too-large`, a failed `append` poisons
 //! the temp until a `truncate`, and a listing fills the same buckets as the real one:
 //! the marker, its copies, valid objects (temps included, as `tmp/` entries match a
-//! pattern) and strays, each sorted like `classify`. Blocked own directories are not
-//! modelled. Synthetic data only.
+//! pattern) and strays, each sorted like `classify`. An own directory is blocked when a
+//! test names it, and a file a test names leaves the folder right after it was listed. A test
+//! can lock a file against reads and make the listing fail.
+//! Synthetic data only.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::sync::Mutex;
 
 use super::sink::{
-    Capability, Deleted, EntryKind, Id26, Listing, ObjName, OwnDir, Published, SinkCode, SinkError, StrayRef, SyncSink,
-    Tag8, READ_RANGE_CAP,
+    Capability, Deleted, EntryKind, Id26, Listing, ObjName, OwnDir, Published, SetAside, SinkCode, SinkError, StrayRef,
+    SyncSink, Tag8, READ_RANGE_CAP,
 };
 
 #[derive(Default)]
 struct State {
     files: BTreeMap<ObjName, Vec<u8>>,
+    /// The set-aside folder, which no listing names.
+    aside: BTreeMap<String, Vec<u8>>,
     /// Entries of own directories that match no pattern, and top-level marker copies.
     strays: Vec<(StrayRef, Vec<u8>)>,
+    blocked: Vec<OwnDir>,
+    /// Files removed by the next listing, after it named them.
+    vanishing: Vec<ObjName>,
+    /// Files whose every read answers `io`, as a sync client holding them open does.
+    locked: Vec<ObjName>,
+    /// Every listing answers `io`.
+    unlistable: bool,
     next_temp: u64,
     appends: usize,
     /// The 1-based append call that fails, once.
@@ -86,6 +97,25 @@ impl MemSink {
         self.state.lock().unwrap().strays.push((stray, bytes.to_vec()));
     }
 
+    /// Makes an own directory name that exists but is not a directory.
+    pub(super) fn put_blocked(&self, dir: OwnDir) {
+        self.state.lock().unwrap().blocked.push(dir);
+    }
+
+    /// The next listing still names `name`; the file is gone right after it.
+    pub(super) fn vanish_after_list(&self, name: ObjName) {
+        self.state.lock().unwrap().vanishing.push(name);
+    }
+
+    /// Every later read of `name` answers `io`.
+    pub(super) fn lock_file(&self, name: ObjName) {
+        self.state.lock().unwrap().locked.push(name);
+    }
+
+    pub(super) fn refuse_list(&self, refuse: bool) {
+        self.state.lock().unwrap().unlistable = refuse;
+    }
+
     pub(super) fn stray_count(&self) -> usize {
         self.state.lock().unwrap().strays.len()
     }
@@ -140,8 +170,11 @@ impl SyncSink for MemSink {
     type Synced = MemSynced;
 
     fn list(&self) -> Result<Listing, SinkError> {
-        let st = self.state.lock().unwrap();
-        let mut out = Listing::default();
+        let mut st = self.state.lock().unwrap();
+        if st.unlistable {
+            return Err(code(SinkCode::Io));
+        }
+        let mut out = Listing { blocked: st.blocked.clone(), ..Listing::default() };
         for (name, bytes) in &st.files {
             match name {
                 ObjName::Marker => out.marker = Some(bytes.len() as u64),
@@ -157,6 +190,9 @@ impl SyncSink for MemSink {
         }
         out.strays.sort_by(|a, b| (&a.dir, &a.name).cmp(&(&b.dir, &b.name)));
         out.marker_copies.sort_by(|a, b| a.name.cmp(&b.name));
+        for name in std::mem::take(&mut st.vanishing) {
+            st.files.remove(&name);
+        }
         Ok(out)
     }
 
@@ -245,6 +281,9 @@ impl SyncSink for MemSink {
         let mut st = self.state.lock().unwrap();
         st.reads.push((name.clone(), len));
         st.ranges.push((name.clone(), off, len));
+        if st.locked.contains(name) {
+            return Err(code(SinkCode::Io));
+        }
         let file = st.files.get(name).ok_or(code(SinkCode::NotFound))?;
         if len > READ_RANGE_CAP {
             return Err(code(SinkCode::TooLarge));
@@ -284,6 +323,27 @@ impl SyncSink for MemSink {
                 Ok(Deleted::Deleted)
             }
         }
+    }
+
+    fn set_aside(&self, name: &ObjName, size: u64) -> Result<SetAside, SinkError> {
+        if !matches!(name, ObjName::Root(_) | ObjName::PackIndex(_)) {
+            return Err(code(SinkCode::Io));
+        }
+        let mut st = self.state.lock().unwrap();
+        st.log.push("set_aside".to_owned());
+        match st.files.get(name) {
+            None => return Ok(SetAside::Absent),
+            Some(bytes) if bytes.len() as u64 != size => return Ok(SetAside::SizeChanged),
+            Some(_) => {}
+        }
+        let file = name.file_name();
+        let taken = (1..=9)
+            .map(|n| if n == 1 { file.clone() } else { format!("{file}.{n}") })
+            .find(|taken| !st.aside.contains_key(taken))
+            .ok_or(code(SinkCode::Exists))?;
+        let bytes = st.files.remove(name).expect("the file to move");
+        st.aside.insert(taken, bytes);
+        Ok(SetAside::Moved)
     }
 
     fn sync_dir(&self, _dir: &OwnDir) -> Result<(), SinkError> {

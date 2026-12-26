@@ -25,6 +25,7 @@ import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from
 import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
 import { clearGrantHistoryForRestore } from '../process/mcp/folder/folderGrantHistory'
 import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
+import { clearReadGrantsForRestore } from '../process/mcp/appdata/appDataReadGrants'
 import { auditRestore } from '../process/mcp/toolAudit'
 import { disarmSchedulesForRestore } from '../process/utility/schedules/scheduleRestoreClear'
 import { realVerifyDeps, verifyAndConfirm, type PickedRtb, type RtbVerifyDeps, type RtbVerifyEnd, type VerifiedRtb } from './rtbRestorePlan'
@@ -44,8 +45,8 @@ import { realVerifyDeps, verifyAndConfirm, type PickedRtb, type RtbVerifyDeps, t
  * - Nothing is written to the profile before every question is answered. The busy re-check is the gate (`beforeFirstWrite`),
  *   the last check before the installer call; it never runs inside `build`, where a throw would leave the marker standing.
  *   The gate then disarms the reminders and scheduled runs, then clears the saved tool approvals (MC-3415), the workspace
- *   stdio approvals, the folder links and the script
- *   approvals, in that order (a failed clear keeps its own text and the gate returns `false`, so nothing is installed and
+ *   stdio approvals, the folder links, the script
+ *   approvals and the remembered read permissions, in that order (a failed clear keeps its own text and the gate returns `false`, so nothing is installed and
  *   neither the plugin grants nor the staging ran), then the plugin grants, and stages `side.connection-keys` (add-only), so every staging record is durable
  *   before the profile commit can land; every other side section runs after the install landed, and the finish never applies a
  *   connection-keys `restore`. A staging that fails is named in the notice and does not stop the install.
@@ -92,6 +93,8 @@ export interface RtbBootDeps {
     clearGrantHistory(): Promise<ToolGrantsClear>
     /** Clears the script approvals and seals them, right after the grant history clear; never rejects. */
     clearScriptApprovals(): Promise<ToolGrantsClear>
+    /** Clears the remembered read permissions and seals them, right after the script approvals clear; never rejects. */
+    clearReadGrants(): Promise<ToolGrantsClear>
     /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
     auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
     clearGrants(plan: RtbBootPlan): Promise<void>
@@ -167,6 +170,7 @@ function realBootDeps(box: CardBox): RtbBootDeps {
         clearFolderConsent: clearFolderConsentForRestore,
         clearGrantHistory: clearGrantHistoryForRestore,
         clearScriptApprovals: clearScriptApprovalsForRestore,
+        clearReadGrants: clearReadGrantsForRestore,
         auditRestore,
         clearGrants: (plan) => clearPluginGrants(plan, defaultSideBackends),
         stageKeys: (plan) => stageConnectionKeys(plan, realSideDeps()),
@@ -250,6 +254,8 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
     let historySeal: (() => void) | null = null
     // The seal of the script approvals clear.
     let scriptSeal: (() => void) | null = null
+    // The seal of the remembered read permissions clear.
+    let readSeal: (() => void) | null = null
     // The approval log's entry of this restore: set once the restore is known to have landed (or may have), and the label a
     // stop after the approvals clear gets when it is still unset. A failure of the entry is logged and never changes an end.
     let auditLabel: 'restore' | 'restore-stopped' | null = null
@@ -396,6 +402,13 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
                     return false
                 }
                 scriptSeal = scripts.release
+                const reads = await deps.clearReadGrants()
+                if (reads.ok === false) {
+                    console.error(reads.detail)
+                    grantsText = language.restoreReadGrantsClearFailed(reads.detail)
+                    return false
+                }
+                readSeal = reads.release
                 await deps.clearGrants(plan)
                 staged = await deps.stageKeys(plan)
                 gatePassed = true
@@ -524,6 +537,11 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
             }
             try {
                 scriptSeal?.()
+            } catch (error) {
+                console.error(error)
+            }
+            try {
+                readSeal?.()
             } catch (error) {
                 console.error(error)
             }

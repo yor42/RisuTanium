@@ -12,16 +12,16 @@ import { language } from "src/lang"
 import { interceptorsSuppressed } from "./interceptorSuppression"
 import type { MultiModal } from "../index.svelte"
 import { extractJSON } from "../templates/jsonSchema"
-import { callTool, decodeToolCall, encodeToolCall } from "../mcp/mcp"
-import type { RPCToolCallContent } from "../mcp/mcplib"
-import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from './request'
-import { abortedResult, beginToolRound, gateResult, refusedToolContent, runAborted, toolBlockGate } from './toolLoop'
+import { decodeToolCall } from "../mcp/mcp"
+import type { RequestDataArgumentExtended, requestDataResponse } from './request'
+import { abortedResult, beginToolRound, gateResult, runAborted, toolBlockGate } from './toolLoop'
 import { applyAdditionalParameters, applyParameters, requestAdditionalParameters } from './shared'
-import { limitedField, sendArgKey, sendKeyLine, sendPinnedOr } from './secretKey'
+import { limitedField, sendArgKey, sendKeyLine, sendPinnedOr, type KeyFieldId } from './secretKey'
 import { inPageKey, isSecretRef } from 'src/ts/secretRef'
 import { parseAnthropicUsage } from '../../usage/usageParse'
-import { createAnthropicStreamReader } from './anthropicStreamRead'
-import { FINISH_REASON_KEY, finishReasonOf } from './finishReason'
+import { claudeTurnVerdict, createAnthropicStreamReader, type ClaudeContentBlock, type ClaudeTurn } from './anthropicStreamRead'
+import { answerToolTurn, claudeRoundStream, unlessCancelled, type ClaudeOpened, type ClaudeRoundSource } from './claudeRounds'
+import { finishReasonOf } from './finishReason'
 import { midSystemPlacement } from './claudeMidSystem'
 import { bindOwnedStream, endOwnedRead, retireFailedHead, retireOwnedStream } from 'src/ts/nativeReply/ownedStream'
 import { takeAnnounced } from 'src/ts/nativeReply/pageState'
@@ -59,24 +59,25 @@ interface Claude3ToolUseBlock {
     }
 }
 
-interface Claude3ToolResponseBlock {
+export interface Claude3ToolResponseBlock {
     type: "tool_result",
     tool_use_id: string
     content: Claude3ContentBlock[]
+    is_error?: boolean
     cache_control?: {
         "type": "ephemeral"
         "ttl"?: "5m" | "1h"
     }
 }
 
-type Claude3ContentBlock = Claude3TextBlock|Claude3ImageBlock|Claude3ToolUseBlock|Claude3ToolResponseBlock
+export type Claude3ContentBlock = Claude3TextBlock|Claude3ImageBlock|Claude3ToolUseBlock|Claude3ToolResponseBlock
 
-interface Claude3Chat {
+export interface Claude3Chat {
     role: 'user'|'assistant'|'system'
     content: Claude3ContentBlock[]
 }
 
-interface Claude3ExtendedChat {
+export interface Claude3ExtendedChat {
     role: 'user'|'assistant'|'system'
     content: Claude3ContentBlock[]|string
 }
@@ -314,7 +315,10 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
         for(let i=0;i<chat.content.length;i++){
             let content = chat.content[i]
             if(content.type === 'text'){
+                let tookMark = false
+                let lastResult = null as Claude3ToolResponseBlock | null
                 content.text = await replaceAsync(content.text,/<tool_call>(.*?)<\/tool_call>/g, async (match:string, p1:string) => {
+                    tookMark = true
                     try {
                         const parsed = await decodeToolCall(p1)
                         if(parsed?.call && parsed?.response){
@@ -361,6 +365,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
                             })
                             j+=2
                             chat = claudeChat[j]
+                            lastResult = toolResponse
                             return ''
                         }
                     } catch (error) {
@@ -369,7 +374,28 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
 
                     return ''
                 })
+                // The API refuses a text block without text, so one that held only calls is not sent.
+                if(tookMark && content.text.trim() === ''){
+                    const cacheControl = content.cache_control
+                    chat.content.splice(i, 1)
+                    i--
+                    if(cacheControl){
+                        // The cache point stays: on the result of the block's last call, else on the block before it.
+                        let before = j - 1
+                        while(before >= 0 && claudeChat[before].role === 'system'){
+                            before--
+                        }
+                        const holder = lastResult ?? chat.content[i] ?? claudeChat[before]?.content[claudeChat[before].content.length - 1]
+                        if(holder){
+                            holder.cache_control = cacheControl
+                        }
+                    }
+                }
             }
+        }
+        if(chat.content.length === 0){
+            claudeChat.splice(j, 1)
+            j--
         }
     }
 
@@ -383,6 +409,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
                     content: v.content[0].text
                 }
             }
+            return v
         })
     }
 
@@ -670,15 +697,128 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
         }
     }
 
-    if(db.claudeBatching && !ollamaCloudAnthropic && arg.claudeMidSystem !== true){
+    if(arg.claudeBatched === true && !ollamaCloudAnthropic){
         if(body.stream !== undefined){
             delete body.stream
         }
-        const id = v4()
-        const batchRequestUrl = replacerURL + '/batches'
+        return requestClaudeBatch(replacerURL, headers, body, arg)
+    }
+    
+    
+    if(db.claudeRetrivalCaching){
+        registerClaudeObserver({
+            url: replacerURL,
+            body: body,
+            headers: headers
+        })
+    }
+
+    return requestClaudeHTTP(replacerURL, headers, body, arg)
+}
+
+/** The body of a Messages request. Each tool round appends to `messages` and sends the same object again. */
+type ClaudeRequestBody = Record<string, unknown>
+
+interface ClaudeBatchResultMessage {
+    content?: ClaudeContentBlock[]
+    stop_reason?: string | null
+    usage?: unknown
+}
+
+type ClaudeBatchOutcome =
+    | { type: 'succeeded', message: ClaudeBatchResultMessage }
+    | { type: 'canceled' }
+    | { type: 'failed', error: Error }
+
+interface ClaudeBatch {
+    id: string
+    startedAt: number
+    request: unknown
+    /** Sends the cancel request of this batch, once. */
+    cancel: () => void
+    /** Stops watching the run's signal, once the batch has its outcome. */
+    release: () => void
+}
+
+/** The text of the content blocks of a whole message or a batch result. */
+function claudeContentText(contents: ClaudeContentBlock[]): string {
+    let resText = ''
+    let thinking = false
+    for(const content of contents){
+        if(content.type === 'text'){
+            if(thinking){
+                resText += "</Thoughts>\n\n"
+                thinking = false
+            }
+            resText += content.text
+        }
+        if(content.type === 'thinking'){
+            if(!thinking){
+                resText += "<Thoughts>\n"
+                thinking = true
+            }
+            resText += content.thinking ?? ''
+        }
+        if(content.type === 'redacted_thinking'){
+            if(!thinking){
+                resText += "<Thoughts>\n"
+                thinking = true
+            }
+            resText += '\n{{redacted_thinking}}\n'
+        }
+    }
+
+    if(thinking){
+        resText += "</Thoughts>\n\n"
+    }
+    return resText
+}
+
+/** Sends a batched request. The result is a stream, and each tool round of it is a batch of its own. */
+async function requestClaudeBatch(replacerURL:string, headers:{[key:string]:string}, body:ClaudeRequestBody, arg:RequestDataArgumentExtended):Promise<requestDataResponse> {
+    const abortSignal = arg.abortSignal
+    const batchRequestUrl = replacerURL + '/batches'
+    // The batch whose outcome is not known yet.
+    let current: ClaudeBatch | null = null
+
+    const watchBatch = (id: string, request: unknown): ClaudeBatch => {
+        let cancelSent = false
+        const sendCancel = async () => {
+            try {
+                const cancelInit = {
+                    "body": "{}",
+                    "method": "POST" as const,
+                    "headers": headers,
+                    logFetch: false
+                }
+                // The cancel carries no signal so that it outlives the Stop; a suppressed run's
+                // cancel must still reach no interceptor, so it is sent without the kind.
+                await fetchNative(replacerURL + `/batches/${id}/cancel`, interceptorsSuppressed(abortSignal)
+                    ? cancelInit
+                    : { ...cancelInit, "interceptor": 'anthropic_batching_cancel' })
+            } catch(e) {
+                // ignore cancel request errors
+            }
+        }
+        const cancel = () => {
+            if(!cancelSent){
+                cancelSent = true
+                void sendCancel()
+            }
+        }
+        if(abortSignal?.aborted){
+            cancel()
+        }
+        else{
+            abortSignal?.addEventListener('abort', cancel, { once: true })
+        }
+        return { id, startedAt: Date.now(), request, cancel, release: () => abortSignal?.removeEventListener('abort', cancel) }
+    }
+
+    const create = async (): Promise<ClaudeOpened & { status?: number }> => {
         const batchRequestBody = {
             "requests": [{
-                "custom_id": id,
+                "custom_id": v4(),
                 "params": body,
             }]
         }
@@ -703,10 +843,12 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
                 chatId: arg.chatId,
                 status: resp.status
             })
+            // After a timeout status a batch may exist already, and a repeat could be paid twice.
             return {
-                type: 'fail',
+                type: 'refused',
                 result: responseText,
-                keyLimited: limitedField(arg, resp.status)
+                repeatable: ![408, 504, 524].includes(resp.status),
+                status: resp.status
             }
         }
 
@@ -723,8 +865,9 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
                 status: resp.status
             })
             return {
-                type: 'fail',
-                result: language.errors.claudeBatchNoResultsUrl
+                type: 'refused',
+                result: language.errors.claudeBatchNoResultsUrl,
+                repeatable: false
             }
         }
 
@@ -738,229 +881,270 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
             status: resp.status
         })
 
-        const statusUrl = replacerURL + `/batches/${r.id}`
-        const resultsUrl = replacerURL + `/batches/${r.id}/results`
-        const cancelUrl = replacerURL + `/batches/${r.id}/cancel`
-        const abortSignal = arg.abortSignal
+        current = watchBatch(r.id, batchRequestBody)
+        return { type: 'opened' }
+    }
 
-        // Streaming is used in batch API to apply successful response even after abortSignal is fired
-        // In order to do otherwise, `request.ts` and `index.svelte.ts` should be edited to bypass abort signal check
-        const stream = new ReadableStream<StreamResponseChunk>({
-            async start(controller){
-                const batchStartTime = Date.now()
-                const BATCH_TIMEOUT = 24 * 60 * 60 * 1000 + 600 * 1000 // 24 hours + 10 minutes
-                let cancelRequested = false
+    // Waits for the outcome of a batch. It only asks and reads: it runs no tool and touches no stream. It returns
+    // undefined once `cancelled` aborts.
+    const poll = async (batch: ClaudeBatch, cancelled: AbortSignal): Promise<ClaudeBatchOutcome | undefined> => {
+        const statusUrl = replacerURL + `/batches/${batch.id}`
+        const resultsUrl = replacerURL + `/batches/${batch.id}/results`
+        const BATCH_TIMEOUT = 24 * 60 * 60 * 1000 + 600 * 1000 // 24 hours + 10 minutes
+        const log = (url: string, response: unknown, success: boolean, status: number) => {
+            addFetchLog({
+                body: batch.request,
+                headers: headers,
+                response: response,
+                success: success,
+                url: url,
+                chatId: arg.chatId,
+                status: status
+            })
+        }
 
-                while(true){
+        while(!cancelled.aborted){
+            try {
+                await unlessCancelled(sleep(3000), cancelled)
+                if(cancelled.aborted){
+                    break
+                }
+                if(Date.now() - batch.startedAt > BATCH_TIMEOUT){
+                    return { type: 'failed', error: new Error(language.errors.claudeBatchTimeout) }
+                }
+
+                const statusRes = await fetchNative(statusUrl, {
+                    "method": "GET",
+                    "headers": headers,
+                    "signal": abortSignal?.aborted ? undefined : abortSignal,
+                    "interceptor": 'anthropic_batching_status',
+                    logFetch: false
+                })
+                if(cancelled.aborted){
+                    break
+                }
+
+                if(statusRes.status !== 200){
+                    const statusResponseText = await textifyReadableStream(statusRes.body)
+                    log(statusUrl, statusResponseText, false, statusRes.status)
+                    return { type: 'failed', error: new Error(statusResponseText) }
+                }
+
+                const statusData = await statusRes.json()
+
+                if(statusData.processing_status !== 'ended'){
+                    continue
+                }
+
+                const batchRes = await fetchNative(resultsUrl, {
+                    "method": "GET",
+                    "headers": headers,
+                    "signal": abortSignal?.aborted ? undefined : abortSignal,
+                    "interceptor": 'anthropic_batching_results',
+                    logFetch: false
+                })
+
+                if(batchRes.status !== 200){
+                    const resultResponseText = await textifyReadableStream(batchRes.body)
+                    log(resultsUrl, resultResponseText, false, batchRes.status)
+                    return { type: 'failed', error: new Error(resultResponseText) }
+                }
+
+                //since jsonl
+                const batchResultRawText = await batchRes.text()
+                const batchTextData = batchResultRawText.split('\n').filter((v) => v.trim() !== ''). map((v) => {
                     try {
-                        await sleep(3000)
-                        if(abortSignal?.aborted && !cancelRequested){
-                            cancelRequested = true
-                            try {
-                                const cancelInit = {
-                                    "body": "{}",
-                                    "method": "POST" as const,
-                                    "headers": headers,
-                                    logFetch: false
-                                }
-                                // The cancel carries no signal so that it outlives the Stop; a suppressed run's
-                                // cancel must still reach no interceptor, so it is sent without the kind.
-                                await fetchNative(cancelUrl, interceptorsSuppressed(abortSignal)
-                                    ? cancelInit
-                                    : { ...cancelInit, "interceptor": 'anthropic_batching_cancel' })
-                            } catch(e) {
-                                // ignore cancel request errors
-                            }
-                        }
-                        if(Date.now() - batchStartTime > BATCH_TIMEOUT){
-                            controller.error(new Error(language.errors.claudeBatchTimeout))
-                            return
-                        }
-
-                        const statusRes = await fetchNative(statusUrl, {
-                            "method": "GET",
-                            "headers": headers,
-                            "signal": cancelRequested ? undefined : abortSignal,
-                            "interceptor": 'anthropic_batching_status',
-                            logFetch: false
-                        })
-
-                        if(statusRes.status !== 200){
-                            const statusResponseText = await textifyReadableStream(statusRes.body)
-                            addFetchLog({
-                                body: batchRequestBody,
-                                headers: headers,
-                                response: statusResponseText,
-                                success: false,
-                                url: statusUrl,
-                                chatId: arg.chatId,
-                                status: statusRes.status
-                            })
-                            controller.error(new Error(statusResponseText))
-                            return
-                        }
-
-                        const statusData = await statusRes.json()
-
-                        if(statusData.processing_status !== 'ended'){
-                            continue
-                        }
-
-                        const batchRes = await fetchNative(resultsUrl, {
-                            "method": "GET",
-                            "headers": headers,
-                            "signal": cancelRequested ? undefined : abortSignal,
-                            "interceptor": 'anthropic_batching_results',
-                            logFetch: false
-                        })
-
-                        if(batchRes.status !== 200){
-                            const resultResponseText = await textifyReadableStream(batchRes.body)
-                            addFetchLog({
-                                body: batchRequestBody,
-                                headers: headers,
-                                response: resultResponseText,
-                                success: false,
-                                url: resultsUrl,
-                                chatId: arg.chatId,
-                                status: batchRes.status
-                            })
-                            controller.error(new Error(resultResponseText))
-                            return
-                        }
-
-                        //since jsonl
-                        const batchResultRawText = await batchRes.text()
-                        const batchTextData = batchResultRawText.split('\n').filter((v) => v.trim() !== ''). map((v) => {
-                            try {
-                                return JSON.parse(v)
-                            } catch (error) {
-                                return null
-                            }
-                        }).filter((v) => v !== null)
-                        
-                        for(const batchData of batchTextData){
-                            const type = batchData?.result?.type
-                            console.log('Claude batch result type:', type)
-                            if(batchData?.result?.type === 'succeeded'){
-                                const contents = batchData.result.message.content ?? []
-                                let resText = ''
-                                let thinking = false
-                                for(const content of contents){
-                                    if(content.type === 'text'){
-                                        if(thinking){
-                                            resText += "</Thoughts>\n\n"
-                                            thinking = false
-                                        }
-                                        resText += content.text
-                                    }
-                                    if(content.type === 'thinking'){
-                                        if(!thinking){
-                                            resText += "<Thoughts>\n"
-                                            thinking = true
-                                        }
-                                        resText += content.thinking ?? ''
-                                    }
-                                    if(content.type === 'redacted_thinking'){
-                                        if(!thinking){
-                                            resText += "<Thoughts>\n"
-                                            thinking = true
-                                        }
-                                        resText += '\n{{redacted_thinking}}\n'
-                                    }
-                                }
-
-                                if(thinking){
-                                    resText += "</Thoughts>\n\n"
-                                    thinking = false
-                                }
-
-                                const batchReason = finishReasonOf(batchData.result.message.stop_reason)
-                                controller.enqueue(batchReason === undefined ? { "0": resText } : { "0": resText, [FINISH_REASON_KEY]: batchReason })
-                                addFetchLog({
-                                    body: batchRequestBody,
-                                    headers: headers,
-                                    response: batchData,
-                                    success: true,
-                                    url: resultsUrl,
-                                    chatId: arg.chatId,
-                                    status: batchRes.status
-                                })
-                                controller.close()
-                                return
-                            }
-                            if(batchData?.result?.type === 'errored'){
-                                const batchError = batchData.result.error
-
-                                const message = batchError?.error?.message ? 
-                                `${batchError.error.type}: ${batchError.error.message}` : 
-                                JSON.stringify(batchError)
-
-                                addFetchLog({
-                                    body: batchRequestBody,
-                                    headers: headers,
-                                    response: batchData,
-                                    success: false,
-                                    url: resultsUrl,
-                                    chatId: arg.chatId,
-                                    status: batchRes.status
-                                })
-                                controller.error(new Error(message))
-                                return
-                            }
-                            if(batchData?.result?.type === 'canceled'){
-                                addFetchLog({
-                                    body: batchRequestBody,
-                                    headers: headers,
-                                    response: batchData,
-                                    success: false,
-                                    url: resultsUrl,
-                                    chatId: arg.chatId,
-                                    status: batchRes.status
-                                })
-                                controller.close()
-                                return
-                            }
-                            if(batchData?.result?.type === 'expired'){
-                                addFetchLog({
-                                    body: batchRequestBody,
-                                    headers: headers,
-                                    response: batchData,
-                                    success: false,
-                                    url: resultsUrl,
-                                    chatId: arg.chatId,
-                                    status: batchRes.status
-                                })
-                                controller.error(new Error(language.errors.claudeBatchExpired))
-                                return
-                            }
-                        }
+                        return JSON.parse(v)
                     } catch (error) {
-                        console.error('Error while waiting for Claude batch results:', error)
+                        return null
+                    }
+                }).filter((v) => v !== null)
+
+                for(const batchData of batchTextData){
+                    const type = batchData?.result?.type
+                    console.log('Claude batch result type:', type)
+                    if(batchData?.result?.type === 'succeeded'){
+                        log(resultsUrl, batchData, true, batchRes.status)
+                        return { type: 'succeeded', message: batchData.result.message }
+                    }
+                    if(batchData?.result?.type === 'errored'){
+                        const batchError = batchData.result.error
+
+                        const message = batchError?.error?.message ?
+                        `${batchError.error.type}: ${batchError.error.message}` :
+                        JSON.stringify(batchError)
+
+                        log(resultsUrl, batchData, false, batchRes.status)
+                        return { type: 'failed', error: new Error(message) }
+                    }
+                    if(batchData?.result?.type === 'canceled'){
+                        log(resultsUrl, batchData, false, batchRes.status)
+                        return { type: 'canceled' }
+                    }
+                    if(batchData?.result?.type === 'expired'){
+                        log(resultsUrl, batchData, false, batchRes.status)
+                        return { type: 'failed', error: new Error(language.errors.claudeBatchExpired) }
                     }
                 }
+            } catch (error) {
+                console.error('Error while waiting for Claude batch results:', error)
             }
-        })
+        }
+        return undefined
+    }
 
+    const source: ClaudeRoundSource = {
+        open: create,
+        async read(io){
+            const batch = current
+            if(!batch){
+                return { type: 'stopped' }
+            }
+            const outcome = await unlessCancelled(poll(batch, io.cancelled), io.cancelled)
+            if(!outcome || io.cancelled.aborted){
+                return { type: 'stopped' }
+            }
+            batch.release()
+            current = null
+            if(outcome.type === 'canceled'){
+                return { type: 'canceled' }
+            }
+            if(outcome.type === 'failed'){
+                return { type: 'failed', error: outcome.error, text: '' }
+            }
+            const blocks = outcome.message.content ?? []
+            const text = claudeContentText(blocks)
+            reportMessageUsage(arg, outcome.message.usage)
+            const stopReason = finishReasonOf(outcome.message.stop_reason)
+            io.report(text, stopReason)
+            const turn: ClaudeTurn = { blocks, invalidInputs: new Map(), ended: true, openToolUse: false }
+            return { type: 'done', text, turn, stopReason, verdict: claudeTurnVerdict(turn, stopReason) }
+        },
+        async retire(){},
+        cancel(){
+            current?.cancel()
+        },
+    }
+
+    const first = await create()
+    if(first.type === 'refused'){
         return {
-            type: 'streaming',
-            result: stream
+            type: 'fail',
+            result: first.result,
+            ...(first.status === undefined ? {} : { keyLimited: limitedField(arg, first.status) })
         }
     }
-    
-    
-    if(db.claudeRetrivalCaching){
-        registerClaudeObserver({
-            url: replacerURL,
-            body: body,
-            headers: headers
-        })
-    }
 
-    return requestClaudeHTTP(replacerURL, headers, body, arg)
+    // A batch result is a stream so that a finished reply can still be delivered after the signal aborted, while the
+    // reader stays open. A reader that is cancelled gets nothing.
+    return {
+        type: 'streaming',
+        result: claudeRoundStream({ arg, source, messages: body.messages as Claude3ExtendedChat[], runTools: true })
+    }
 }
 
-// One report per non-stream HTTP response that carries usage.
+/**
+ * The rounds of a streamed reply. `first` is the response to the request that was sent already, which `owned` names when
+ * a native record holds it.
+ */
+function claudeStreamSource(options: {
+    url: string
+    headers: {[key:string]:string}
+    body: ClaudeRequestBody
+    arg: RequestDataArgumentExtended
+    first: Response
+    owned: ReturnType<typeof bindOwnedStream>
+    eventStreamFrames: boolean
+}): ClaudeRoundSource {
+    const { url, headers, body, arg, owned } = options
+    let reader: ReadableStreamDefaultReader<Uint8Array> = options.first.body.getReader()
+    let retired = false
+    let retryOverload = () => false
+    const parser = createAnthropicStreamReader({
+        eventStreamFrames: options.eventStreamFrames,
+        raiseErrors: true,
+        onUsage: (usage) => arg.usageMeter?.report(usage),
+        retryOverload: () => retryOverload(),
+    })
+
+    return {
+        async open(cause){
+            const init = {
+                body: JSON.stringify(body),
+                headers: headers,
+                method: "POST" as const,
+                chatId: arg.chatId,
+                signal: arg.abortSignal,
+            }
+            const res = cause === 'follow_up'
+                ? await fetchNative(url, { ...init, interceptor: 'anthropic_tool' })
+                : await fetchNative(url, { ...init, interceptor: 'anthropic_streaming_retry' })
+            if(res.status !== 200){
+                return { type: 'refused', result: await textifyReadableStream(res.body), repeatable: true }
+            }
+            reader = res.body.getReader()
+            return { type: 'opened' }
+        },
+        async read(io){
+            retryOverload = io.retryOverload
+            parser.reset()
+            const current = reader
+            try {
+                while(!io.stopped()){
+                    const {done, value} = await current.read()
+                    if(done){
+                        break
+                    }
+                    const fed = parser.feed(value)
+                    if(fed === 'overload'){
+                        current.cancel().catch(() => {})
+                        return { type: 'overload', text: parser.finish() }
+                    }
+                    if(fed === 'error'){
+                        parser.reportUsage()
+                        return {
+                            type: 'failed',
+                            error: new Error(parser.error()),
+                            text: parser.finish(),
+                            unread: { reader: current, held: owned !== null && !retired },
+                        }
+                    }
+                    io.report(parser.text(), parser.stopReason())
+                }
+            } catch (error) {
+                // A source that errored rejects every later read.
+                if(!io.stopped()){
+                    parser.reportUsage()
+                    return { type: 'failed', error, text: parser.finish() }
+                }
+            }
+            const beforeFinish = parser.text()
+            const text = parser.finish()
+            if(text !== beforeFinish){
+                io.report(text, parser.stopReason())
+            }
+            parser.reportUsage()
+            const turn = parser.turn()
+            const stopReason = parser.stopReason()
+            return { type: 'done', text, turn, stopReason, verdict: claudeTurnVerdict(turn, stopReason) }
+        },
+        async retire(){
+            if(owned && !retired && !arg.abortSignal?.aborted){
+                // The superseded first attempt must not stay `inflight` for a reconcile to place its text over the
+                // reply. Later requests are unowned, and the key's announced fact is dropped so the page posts its own
+                // notice when the reply really ends.
+                await retireOwnedStream(owned.owner.key)
+                takeAnnounced([owned.owner.key])
+                retired = true
+            }
+        },
+        cancel(){
+            reader.cancel().catch(() => {})
+        },
+    }
+}
+
+// One report per response that carries usage outside a stream: a non-stream reply or a batch result.
 function reportMessageUsage(arg:RequestDataArgumentExtended, rawUsage:unknown):void{
     try {
         const usage = parseAnthropicUsage(rawUsage)
@@ -998,105 +1182,9 @@ async function requestClaudeHTTP(replacerURL:string, headers:{[key:string]:strin
                 }
                 return { type: 'fail', result, keyLimited }
             }
-            let breakError = ''
-
-            const stream = new ReadableStream<StreamResponseChunk>({
-                async start(controller){
-                    let reader = res.body.getReader()
-                    let retries = 0
-                    const parser = createAnthropicStreamReader({
-                        eventStreamFrames,
-                        onUsage: (usage) => arg.usageMeter?.report(usage),
-                        onFailed: () => arg.usageMeter?.markFailed(),
-                        retryOverload: () => Boolean(db.antiServerOverloads) && retries < (db.requestRetrys ?? 0),
-                    })
-                    // A text chunk carries the stop reason of the stream being read once its `message_delta` arrived.
-                    const chunkOf = (text: string): StreamResponseChunk => {
-                        const reason = parser.stopReason()
-                        return reason === undefined ? { "0": text } : { "0": text, [FINISH_REASON_KEY]: reason }
-                    }
-                    let breakWhile = false
-                    let retired = false
-                    while(true){
-                        try {
-                            if(arg?.abortSignal?.aborted || breakWhile){
-                                break
-                            }
-                            const {done, value} = await reader.read() 
-                            if(done){
-                                break
-                            }
-                            let emit = true
-                            if(parser.feed(value) === 'overload'){
-                                // console.log('Overload detected, retrying...')
-                                controller.enqueue({
-                                    "0": "Overload detected, retrying..."
-                                })
-                                // The retried reply starts from nothing: no text, no open thinking block, no partial line.
-                                retries++
-                                parser.reset()
-                                reader.cancel().catch(() => {})
-                                await sleep(1000)
-                                if(owned && !retired && !arg?.abortSignal?.aborted){
-                                    // The superseded first attempt must not stay `inflight` for a reconcile to place its error text
-                                    // over the retry. The retry is unowned, and the key's announced fact is dropped so the page posts
-                                    // its own notice when the retry really ends.
-                                    await retireOwnedStream(owned.owner.key)
-                                    takeAnnounced([owned.owner.key])
-                                    retired = true
-                                }
-                                if(arg?.abortSignal?.aborted){
-                                    breakWhile = true
-                                    emit = false
-                                }
-                                else{
-                                    const retryRes = await fetchNative(replacerURL, {
-                                        body: JSON.stringify(body),
-                                        headers: headers,
-                                        method: "POST",
-                                        chatId: arg.chatId,
-                                        signal: arg.abortSignal,
-                                        interceptor: 'anthropic_streaming_retry'
-                                    })
-                                    if(retryRes.status !== 200){
-                                        arg.usageMeter?.markFailed()
-                                        controller.enqueue({
-                                            "0": await textifyReadableStream(retryRes.body)
-                                        })
-                                        breakWhile = true
-                                        emit = false
-                                    }
-                                    else{
-                                        reader = retryRes.body.getReader()
-                                    }
-                                }
-                            }
-
-                            if(emit){
-                                controller.enqueue(chunkOf(parser.text()))
-                            }
-
-                        } catch (error) {
-                            if(!arg?.abortSignal?.aborted){
-                                // A source that errored rejects every later read, so retrying would never end.
-                                parser.reportUsage()
-                                controller.error(error)
-                                return
-                            }
-                            await sleep(1)
-                        }
-                    }
-                    const beforeFinish = parser.text()
-                    const finished = parser.finish()
-                    if(finished !== beforeFinish){
-                        controller.enqueue(chunkOf(finished))
-                    }
-                    parser.reportUsage()
-                    controller.close()
-                },
-                cancel(){
-                }
-            })
+            const source = claudeStreamSource({ url: replacerURL, headers, body, arg, first: res, owned, eventStreamFrames })
+            // Bedrock is never offered tools and signs each body, so it runs no round after the first.
+            const stream = claudeRoundStream({ arg, source, messages: body.messages, runTools: !eventStreamFrames })
 
             return {
                 type: 'streaming',
@@ -1111,189 +1199,135 @@ async function requestClaudeHTTP(replacerURL:string, headers:{[key:string]:strin
 
     }
 
-    const res = await globalFetch(replacerURL, {
-        body: body,
-        headers: headers,
-        method: "POST",
-        chatId: arg.chatId,
-        interceptor: 'anthropic_http',
-        deliverWhileFrozen: true,
-        abortSignal: arg.abortSignal
-    })
+    return requestClaudeUnstreamed(replacerURL, headers, body, arg)
+}
 
-    if(runAborted(arg)){
-        return abortedResult()
-    }
-    if(res.ok){
-        reportMessageUsage(arg, res.data?.usage)
-    }
-    if(!res.ok){
-        const stringlified = JSON.stringify(res.data)
-        return {
-            type: 'fail',
-            result: stringlified,
-            failByServerError: stringlified?.toLocaleLowerCase()?.includes('overload'),
-            keyLimited: limitedField(arg, res.status)
-        }
-    }
-    if(res.data.error){
-        const stringlified = JSON.stringify(res.data.error)
-        return {
-            type: 'fail',
-            result: stringlified,
-            failByServerError: stringlified?.toLocaleLowerCase()?.includes('overload')
-        }
-    }
-    const contents = res?.data?.content
-    if(!contents || contents.length === 0){
-        return {
-            type: 'fail',
-            result: JSON.stringify(res.data)
-        }
-    }
-    let resText = ''
-    let thinking = false
+/** A reply a chat shows keeps the text written before each tool; any other caller gets only the marks and the last answer. */
+function keepsRoundText(arg:RequestDataArgumentExtended):boolean {
+    return arg.mainSend === true || arg.shownReply === true || arg.keepToolText === true
+}
 
-    const hasToolUse = (contents as any[]).some((v) => v.type === 'tool_use')
+interface ClaudeRefusal {
+    result: string
+    failByServerError?: boolean
+    keyLimited?: KeyFieldId
+}
 
-    if(hasToolUse){
+/**
+ * The tool loop of a reply that arrives whole. A refused follow-up is sent again, `requestRetrys` times per round, and
+ * one that stays refused fails with `keptText`. A tool runs once: a repeated follow-up sends the same body.
+ */
+async function requestClaudeUnstreamed(replacerURL:string, headers:{[key:string]:string}, body:ClaudeRequestBody, arg:RequestDataArgumentExtended):Promise<requestDataResponse> {
+    const db = getDatabase()
+    // The text and remembered calls of the finished tool rounds.
+    let kept = ''
+    let toolRan = false
+    let retries = 0
+    // A spent budget keeps the text of the rounds that ran; a Stop keeps none.
+    const ended = (gate: 'aborted' | 'cap'):requestDataResponse => {
+        const result = gateResult(gate)
+        return gate === 'cap' && toolRan && result.type === 'fail' ? { ...result, keptText: kept } : result
+    }
 
-        const round = beginToolRound(arg)
-        if(round !== 'go'){
-            return gateResult(round)
+    for(;;){
+        const res = await globalFetch(replacerURL, {
+            body: body,
+            headers: headers,
+            method: "POST",
+            chatId: arg.chatId,
+            interceptor: 'anthropic_http',
+            deliverWhileFrozen: true,
+            abortSignal: arg.abortSignal
+        })
+
+        if(runAborted(arg)){
+            return abortedResult()
         }
-
-        const messages:Claude3ExtendedChat[] = body.messages
-        const response:Claude3Chat = {
-            role: 'user',
-            content: []
+        if(res.ok){
+            reportMessageUsage(arg, res.data?.usage)
         }
-        
-        for(const content of (contents as Claude3ContentBlock[])){
-            if(messages[messages.length-1].role !== 'assistant'){
-                messages.push({
-                    role: 'assistant',
-                    content: []
-                })
+        const contents = res.ok ? res.data?.content : undefined
+        let refusal:ClaudeRefusal | null = null
+        if(!res.ok){
+            const stringlified = JSON.stringify(res.data)
+            refusal = {
+                result: stringlified,
+                failByServerError: stringlified?.toLocaleLowerCase()?.includes('overload'),
+                keyLimited: limitedField(arg, res.status)
             }
-            if(typeof messages[messages.length-1].content === 'string'){
-                messages[messages.length-1].content = [{
-                    type: 'text',
-                    text: messages[messages.length-1].content as string
-                }]
+        }
+        else if(res.data.error){
+            const stringlified = JSON.stringify(res.data.error)
+            refusal = {
+                result: stringlified,
+                failByServerError: stringlified?.toLocaleLowerCase()?.includes('overload')
             }
+        }
+        // After a tool ran, an answer with no content blocks is a blank reply, as it is for a streamed one.
+        else if(!contents || (contents.length === 0 && !toolRan)){
+            refusal = { result: JSON.stringify(res.data) }
+        }
 
-            if(content.type === 'tool_use'){
-                const blockGate = toolBlockGate(arg)
-                if(blockGate !== 'go'){
-                    return gateResult(blockGate)
-                }
-                const listed = arg.tools?.find((t) => t.name === content.name)
-                // A name the request did not advertise is answered, not routed: routing could start a client for it.
-                const used:RPCToolCallContent[] = listed
-                    ? await callTool(content.name, content.input, {subject: arg.subject, mcpURL: listed.mcpURL, toolLoop: arg.toolLoop})
-                    : refusedToolContent(content.name)
-                const r:Claude3ToolResponseBlock = {
-                    type: 'tool_result',
-                    tool_use_id: content.id,
-                    content: used.map((v) => {
-                        switch(v.type){
-                            case 'text':{
-                                return {
-                                    type: 'text',
-                                    text: v.text,
-                                }
-                            }
-                            case 'image':{
-                                return {
-                                    type: 'image',
-                                    source: {
-                                        type: 'base64',
-                                        media_type: v.mimeType,
-                                        data: v.data
-                                    }
-                                }
-                            }
-                            default:{
-                                return {
-                                    type: 'text',
-                                    text: `Unsupported tool response type: ${v.type}`
-                                }
-                            }
-                        }
-                    })
-                }
-                response.content.push(r)
-                if(listed && arg.rememberToolUsage){
-                    arg.additionalOutput ??= ''
-                    arg.additionalOutput += await encodeToolCall({
-                        call: {
-                            id: content.id,
-                            name: content.name,
-                            arg: content.input
-                        },
-                        response: used
-                    })
-                }
+        if(refusal !== null){
+            if(!toolRan){
+                return { type: 'fail', ...refusal }
+            }
+            if(retries >= (db.requestRetrys ?? 0)){
+                return { type: 'fail', ...refusal, keptText: kept }
+            }
+            retries++
+            await (arg.abortSignal ? unlessCancelled(sleep(1000), arg.abortSignal) : sleep(1000))
+            const gate = toolBlockGate(arg)
+            if(gate !== 'go'){
+                return ended(gate)
+            }
+            continue
+        }
+
+        if((contents as ClaudeContentBlock[]).some((v) => v.type === 'tool_use')){
+            const round = beginToolRound(arg)
+            if(round !== 'go'){
+                return ended(round)
+            }
+            toolRan = true
+
+            // Joined as the streamed loop joins its rounds: the round's text, a blank line, then its marks.
+            const roundText = claudeContentText(contents)
+            kept += roundText
+            if(roundText !== '' && !roundText.endsWith('\n\n')){
+                kept += '\n\n'
             }
 
-            (messages[messages.length-1] as Claude3Chat).content.push(content)
-        }
-
-        const followUpGate = toolBlockGate(arg)
-        if(followUpGate !== 'go'){
-            return gateResult(followUpGate)
-        }
-
-        messages.push(response)
-
-        body.messages = messages
-        body.stream = false
-
-        return requestClaudeHTTP(replacerURL, headers, body, arg)
-    }
-    for(const content of contents){
-        if(content.type === 'text'){
-            if(thinking){
-                resText += "</Thoughts>\n\n"
-                thinking = false
+            const messages = body.messages as Claude3ExtendedChat[]
+            const answered = await answerToolTurn(arg, messages, contents as ClaudeContentBlock[], {
+                remember: (mark) => {
+                    kept += mark
+                    arg.additionalOutput = (arg.additionalOutput ?? '') + mark
+                },
+            })
+            if(answered !== 'go'){
+                return ended(answered)
             }
-            resText += content.text
+
+            body.messages = messages
+            body.stream = false
+            retries = 0
+            continue
         }
-        if(content.type === 'thinking'){
-            if(!thinking){
-                resText += "<Thoughts>\n"
-                thinking = true
+
+        const resText = claudeContentText(contents)
+        arg.additionalOutput ??= ""
+        if(arg.extractJson && db.jsonSchemaEnabled){
+            return {
+                type: 'success',
+                result: arg.additionalOutput + extractJSON(resText, arg.extractJson, {subject: arg.subject}),
+                finishReason: finishReasonOf(res.data.stop_reason)
             }
-            resText += content.thinking ?? ''
         }
-        if(content.type === 'redacted_thinking'){
-            if(!thinking){
-                resText += "<Thoughts>\n"
-                thinking = true
-            }
-            resText += '\n{{redacted_thinking}}\n'
-        }
-        if(content.type === 'tool_use'){
-
-        }
-    }
-
-    if(thinking){
-        resText += "</Thoughts>\n\n"
-    }
-
-    arg.additionalOutput ??= ""
-    if(arg.extractJson && db.jsonSchemaEnabled){
         return {
             type: 'success',
-            result: arg.additionalOutput + extractJSON(resText, arg.extractJson, {subject: arg.subject}),
+            result: (keepsRoundText(arg) ? kept : arg.additionalOutput) + resText,
             finishReason: finishReasonOf(res.data.stop_reason)
         }
-    }
-    return {
-        type: 'success',
-        result: arg.additionalOutput + resText,
-        finishReason: finishReasonOf(res.data.stop_reason)
     }
 }

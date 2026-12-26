@@ -31,6 +31,12 @@ vi.mock('../../../alert', async (importOriginal) => ({ ...(await importOriginal<
 vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 vi.mock('src/ts/connections/keyVaultStore.svelte', () => ({ vaultKnownPlaintexts: () => [] }))
+// The permission file of the runs lives in memory.
+vi.mock('../../../storage/store/appStore', async () => {
+    const { createMemoryByteStore } = await import('../../files/tests/memoryByteStore')
+    const store = createMemoryByteStore()
+    return { getAppStore: async () => store }
+})
 
 import { openHybridEntry } from '../../../../lib/Utility/hybridEntry'
 import { utilityOpen } from '../../../../lib/Utility/utilityGate'
@@ -42,6 +48,8 @@ import { isAppDataRun, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE } from '../../mcp/ap
 import { makeCharacter } from '../../mcp/appdata/tests/fixtures'
 import { makePreset } from '../../mcp/appdata/tests/moduleFixtures'
 import { conversationGrantsOf } from '../../mcp/appdata/appDataSessionGrants'
+import { notePeerReads, peerReadsSettled, resetPeerReadsForTests } from '../../mcp/appdata/appDataPeerReads'
+import { resetReadGrantsForTests } from '../../mcp/appdata/appDataReadGrants'
 import { resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import type { ToolLoopState } from '../../request/toolLoop'
 import { createAssistant, removeAssistantRecord, setAssistantReadsAppData } from '../assistants/assistantStore'
@@ -77,6 +85,8 @@ beforeEach(async () => {
     h.onListing = null
     saveNow.mockReset()
     resetServerChatGrantsForTests()
+    resetReadGrantsForTests()
+    resetPeerReadsForTests()
     h.request.mockImplementation(async () => ({ type: 'success', result: 'reply' }))
     h.limit.mockReturnValue(undefined)
     resetConversationWriter()
@@ -943,5 +953,35 @@ describe('E9 conversation-long grants through the real engine, store and client'
         })
         expect(shownAtTurn).toBe(1)
         expect([...conversationGrantsOf(conversation, id, '')]).toEqual([])
+    })
+})
+
+describe('H1 (NR) "Always allow" holds in every conversation of the assistant', () => {
+    test('a reply in another conversation reads Bob unasked, and another assistant asks', async () => {
+        h.confirm.mockImplementation(async (_text: string, options: { always?: { label: string } }) => (options.always === undefined ? false : 'always'))
+        const id = makeAssistant(true)
+        const other = makeAssistant(true)
+        const reads: string[] = []
+        await send(id, async (loop) => { reads.push(await call(loop, 'app_read', { kind: 'character', id: bob.chaId, part: 'info' })) })
+        await send(id, async (loop) => { reads.push(await call(loop, 'app_read', { kind: 'character', id: bob.chaId, part: 'info' })) })
+        expect(reads[0]).toContain('BOB-DESC')
+        expect(reads[1]).toContain('BOB-DESC')
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+        h.confirm.mockResolvedValue(false)
+        await send(other, async (loop) => { reads.push(await call(loop, 'app_read', { kind: 'character', id: bob.chaId, part: 'info' })) })
+        expect(reads[2]).toBe(SCOPE)
+        expect(h.confirm).toHaveBeenCalledTimes(2)
+    })
+})
+
+describe('H3 (NR) a peer\'s off that waits here', () => {
+    test('gives a new reply no app data until the pair is settled', async () => {
+        const id = makeAssistant(true)
+        const base = structuredClone(db().utilityAssistants)
+        const peer = base.map((record) => (record.id === id ? { ...record, readsAppData: false } : record))
+        notePeerReads(base, peer)
+        expect((await send(id)).run).toBe(false)
+        peerReadsSettled()
+        expect((await send(id)).run).toBe(true)
     })
 })

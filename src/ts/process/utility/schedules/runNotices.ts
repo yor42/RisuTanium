@@ -209,8 +209,9 @@ export function installRunNotices(overrides: Partial<RunNoticeDeps> = {}): () =>
                         .then(() => deps.serversOf(event.report))
                         .catch((error: unknown) => { console.error('Schedules: A scheduled-run server report failed:', error) })
                 }
-                // A run the person stopped (or deleted while it ran) needs no word.
-                if (state === 'failed' && reason === 'stopped') {
+                // A run the person stopped (or deleted while it ran) needs no word, and neither does one that stopped to ask:
+                // the question is shown on its own.
+                if (state === 'failed' && (reason === 'stopped' || reason === 'paused')) {
                     return
                 }
                 hold(held.outcome, outcomeHeadlineFor(state, reason), id)

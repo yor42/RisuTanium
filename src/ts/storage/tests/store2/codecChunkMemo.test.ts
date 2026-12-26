@@ -288,3 +288,22 @@ describe('the memo in the save encoder', () => {
         expect(charged).toBeLessThanOrEqual(64 * 1024 * 1024)
     })
 })
+
+describe('rule test: the alternatives stay out of the chunk memo', () => {
+    test('a type 25 unit is neither remembered nor taken by memory, while a message chunk still is', () => {
+        const memo = new ChunkMemo()
+        const remember = vi.spyOn(memo, 'remember')
+        const digestOf = vi.spyOn(memo, 'digestOf')
+        const body = { v: 1, recs: [{ m: {}, p: null, a: 1 }] }
+        const first = new UnitSink(seededEnv(1), null, undefined, { chunkMemo: memo })
+        first.putReusing('chat:u:c:alt:0', UNIT_TYPE.chatAlt, body, 'chat:u:c:alt:')
+        first.putReusing(`${FAMILY}0`, CHUNK, bodyOf('hello'), FAMILY)
+        const next = new UnitSink(seededEnv(2), previousOf(first.units), undefined, { chunkMemo: memo })
+        const alt = next.putReusing('chat:u:c:alt:0', UNIT_TYPE.chatAlt, body, 'chat:u:c:alt:')
+        const chunk = next.putReusing(`${FAMILY}0`, CHUNK, bodyOf('hello'), FAMILY)
+        expect([alt.reused, chunk.reused]).toEqual([true, true])
+        expect(remember.mock.calls.map(call => call[1])).toEqual([CHUNK])
+        expect(digestOf.mock.calls.every(call => call[1] === CHUNK)).toBe(true)
+        expect(digestOf).toHaveBeenCalled()
+    })
+})

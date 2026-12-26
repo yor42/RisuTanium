@@ -18,6 +18,7 @@ import { noteLoreUse, renameLoreUseReply } from "./loreUse";
 import { memberName } from "./groupMembers";
 import { findCharacterbyId, getUserName, getAuthorNoteDefaultText, getPersonaPrompt, isLastCharPunctuation, trimUntilPunctuation, parseToggleSyntax, prebuiltAssetCommand, pickHashRand } from "../util";
 import { requestChatData } from "./request/request";
+import { failedReplyStream } from "./request/streamText";
 import { stableDiff } from "./stableDiff";
 import { processScript, processScriptFull, risuChatParser, type MessageLocator, type MessageRef, type PromptModuleScripts } from "./scripts";
 import { keepOnCbsError, refusesCbsResult } from "./cbsLimits";
@@ -33,7 +34,7 @@ import { providerTranslatesItself } from "./ttsSpeechText";
 import { translateForSpeech } from "./ttsTranslate";
 import { buildDisplayParseOptions } from "./displayParseOptions";
 import { supaMemory } from "./memory/supaMemory";
-import { writeSupaMemoryData } from "./memory/supaResume";
+import { withSupaRepoint, writeSupaMemoryData } from "./memory/supaResume";
 import { v4 } from "uuid";
 import { groupOrder } from "./group";
 import { placeReverseDepth, type ReverseDepthEntry } from "./depthPlacement";
@@ -79,7 +80,7 @@ import { ensureModulesOrAlert } from "./moduleEnsure";
 import { hasModuleStubs } from "./moduleRefList";
 import { getSaveMarkCount, globalFetch, readImage } from "../globalApi.svelte";
 import { issueNativeReplyGrant, nativeReplyEligible } from "../nativeReply/grant";
-import { holdRecoveredReply, noteReplyPushed, ownsPushedReply, requestReconcile, settleNativeReplyInflight, takeAnnounced } from "../nativeReply/pageState";
+import { consumeReply, heldReply, holdRecoveredReply, noteReplyPushed, ownsPushedReply, requestReconcile, settleNativeReplyInflight, takeAnnounced } from "../nativeReply/pageState";
 import { isRetiredReply, noteWaitingForUnit } from "../nativeReply/runningReplies.svelte";
 import { endOwnedRead, forgetOwnedStream, settleOwnedStreamEnd } from "../nativeReply/ownedStream";
 import type { ApplyOutcome, RecoveredReplyInput, RecoveredStreamInput } from "../nativeReply/reconcile";
@@ -1191,6 +1192,48 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
             return data.trim()
         }
         return data.trim()
+    }
+
+    // True when a failed stream's last chunk holds nothing: no text, or an empty thought block. Text or a remembered
+    // call makes it not blank.
+    function isBlankStreamText(text:string):boolean{
+        return /^\s*(?:<Thoughts>\s*(?:<\/Thoughts>\s*)?)?$/.test(text)
+    }
+
+    // Removes the emptied reply of a failed stream, only while it is still empty. As the chat's only message it stays
+    // when the chat holds alternatives or summary memory, which emptying the chat would delete. A reply whose record
+    // the native side holds goes only once that record is gone, so a restart cannot bring the error back as a reply.
+    // After a Stop, a refused consume or a slow one the message stays.
+    async function removeBlankFailedReply():Promise<void>{
+        const removable = () => {
+            const target = resolveReply()
+            if(!target || target.ctx.chat.message[target.index].data !== ''){
+                return null
+            }
+            const { message, alt, supaMemoryData } = target.ctx.chat
+            const clearsChat = message.length === 1 && ((alt?.length ?? 0) > 0 || Boolean(supaMemoryData))
+            return clearsChat ? null : target
+        }
+        const key = removable()?.replyId
+        if(key === undefined){
+            return
+        }
+        const state = heldReply(key)?.state
+        if(state === 'awaiting-save' || state === 'release'){
+            const consumed = await raceAbort(abortSignal, consumeReply(key), { label: 'The record of a failed reply', timeoutMs: 1000 })
+            if(!consumed.settled || consumed.value !== 'removed' || abortSignal.aborted){
+                return
+            }
+        }
+        const target = removable()
+        if(!target){
+            return
+        }
+        withSupaRepoint(target.ctx.chat, () => {
+            target.ctx.chat.message.splice(target.index, 1)
+        })
+        markCharacterForSave(origin.chaId, target.ctx.chat)
+        target.ctx.owner.reloadKeys += 1
     }
 
     function throwError(error:string, link?:{label:string, open:() => void}){
@@ -3166,7 +3209,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         }
     }
 
-    const req = await requestChatData({
+    let req = await requestChatData({
         formated: formated,
         biasString: biases,
         currentChar: currentChar,
@@ -3190,6 +3233,10 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     }
 
     console.log(req)
+    // A reply that failed after a tool ran is handled as a stream that fails after its text.
+    if(req.type === 'fail' && req.keptText){
+        req = { type: 'streaming', result: failedReplyStream(req.keptText, req.result), model: req.model }
+    }
     if(req.model){
         generationInfo.model = getGenerationModelString(req.model)
         console.log(generationInfo.model, req.model)
@@ -3223,7 +3270,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         const reader = req.result.getReader()
         const streamCtx = subject.resolve()
         if(!streamCtx){
-            // The reader's cancel never reaches the native request, so it is ended here.
+            // A provider stream's cancel need not reach the native request, so it is ended here.
             if(nativeReplyGrant){
                 endOwnedRead(generationId)
             }
@@ -3275,6 +3322,10 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         streamCtx.chat.activeStreamingDisplayOptimizationMode = performanceMode
         streamCtx.owner.reloadKeys += 1
         let lastResponseChunk:{[key:string]:string} = {}
+        // The last chunk's text as the provider sent it, before any trim or script pass.
+        let lastChunkText = ''
+        // A read that failed. It is shown after the text is settled below, not thrown.
+        let streamFailure:{error:unknown}|null = null
         let streamAborted:boolean = abortSignal.aborted
         let receivedStreamingResult = false
         const deferStreamingPostProcessing = performanceMode === 'strong'
@@ -3409,7 +3460,8 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                         streamAborted = true
                         break
                     }
-                    throw error
+                    streamFailure = { error }
+                    break
                 }
                 if('value' in readed){
                     receivedStreamingResult = true
@@ -3419,6 +3471,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                     if(!result){
                         result = ''
                     }
+                    lastChunkText = result
                     if(DBState.db.removeIncompleteResponse){
                         result = trimUntilPunctuation(result)
                     }
@@ -3502,6 +3555,24 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         }
 
         if(streamAborted || abortSignal.aborted){
+            return false
+        }
+
+        // A failed read ends the reply as a refused request does. Nothing waits up to `throwError`, so no save can run
+        // between the settled reply and an error that joins it.
+        if(streamFailure !== null){
+            const { error } = streamFailure
+            console.error(error)
+            // A continued message is never emptied or removed.
+            const blank = !arg.continue && isBlankStreamText(lastChunkText)
+            const failedReply = blank ? resolveReply() : null
+            if(failedReply){
+                failedReply.ctx.chat.message[failedReply.index].data = ''
+            }
+            throwError(error instanceof Error ? error.message : String(error))
+            if(blank){
+                await removeBlankFailedReply()
+            }
             return false
         }
 

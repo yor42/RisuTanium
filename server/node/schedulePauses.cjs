@@ -7,10 +7,11 @@
 // `flushed:false`).
 //
 // An entry whose key is in the outbox has landed: every route treats it as
-// absent and removes it, only after the outbox directory has synced. An entry a
-// restore or a replaced schedule file left behind is `dropped` and stays until a
-// viewer deletes it. One this build cannot read whole is `unreadable`: it is
-// kept byte for byte and never acted on.
+// absent and removes it, only after the outbox directory has synced. When that
+// record was dropped by a restore or cannot be read, `create` refuses instead
+// and touches neither file. An entry a restore or a replaced schedule file left
+// behind is `dropped` and stays until a viewer deletes it. One this build cannot
+// read whole is `unreadable`: it is kept byte for byte and never acted on.
 //
 // An approval counts only while the permissions of the moment it was given still
 // hold: the grants file's revision and the folder-switch epoch of the assistant.
@@ -486,11 +487,17 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
             if (view.mode === 'absent' || restoreGen !== view.g) {
                 return staleRefusal();
             }
-            if (outbox.has(key)) {
+            const recorded = outbox.classOf(key);
+            if (recorded === 'deliver') {
                 if (releaseLanded(key) === 'sync-failed') {
                     return flushRefusal();
                 }
                 return { status: 200, body: { exists: true } };
+            }
+            // A record that a restore dropped, or that cannot be read, is not a
+            // landed one: no call may wait under its key.
+            if (recorded !== null) {
+                return conflict();
             }
             const read = load(key);
             if (read.kind !== 'absent') {

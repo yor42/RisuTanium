@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     fetchNative: vi.fn(),
     globalFetch: vi.fn(),
     isTauri: { value: false },
+    isNodeServer: { value: false },
 }))
 vi.mock('src/ts/globalApi.svelte', () => ({ fetchNative: mocks.fetchNative, globalFetch: mocks.globalFetch }))
 vi.mock('src/ts/network/privateNetworkConsent', () => ({ getAllowPrivate: vi.fn(async () => false) }))
@@ -19,10 +20,14 @@ vi.mock('src/ts/platform', () => ({
     get isTauri() {
         return mocks.isTauri.value
     },
+    get isNodeServer() {
+        return mocks.isNodeServer.value
+    },
 }))
 
 import { createBrowserSpeechTransport, createNativeSpeechTransport, selectTransport, SpeechTransportError } from '../transport'
 import { createOpenAIClipAdapter } from '../adapters/openaiClip'
+import { buildVoiceAdapter } from '../voiceAdapters'
 
 interface Hit {
     method: string
@@ -81,6 +86,7 @@ beforeEach(() => {
     mocks.fetchNative.mockReset()
     mocks.globalFetch.mockReset()
     mocks.isTauri.value = false
+    mocks.isNodeServer.value = false
 })
 
 afterEach(() => {
@@ -313,5 +319,54 @@ describe('selectTransport', () => {
         const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit]
         expect(url).not.toContain('proxy2')
         expect(init.redirect).toBe('manual')
+    })
+})
+
+describe('the server route outside a Node page (T11)', () => {
+    const viaServer = { allowPrivate: false, keyed: false, viaServer: true }
+
+    it('T11a: the app sends a server-route connection with the same native arguments', async () => {
+        vi.stubGlobal('window', {})
+        mocks.isTauri.value = true
+        mocks.fetchNative.mockResolvedValue(new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
+        const built = buildVoiceAdapter(
+            { connectionId: 'c', voice: 'v' },
+            { adapter: 'openai-speech', settings: { baseUrl: 'https://x.example.com/v1', model: 'm', format: 'mp3', allowPrivate: false, route: 'server' } },
+            { inApp: true, nodePage: false },
+        )
+        if (!built.ok) throw new Error('adapter refused')
+        expect((await built.adapter.start({ text: 'Hi.' }, new AbortController().signal)).ok).toBe(true)
+        expect(mocks.fetchNative).toHaveBeenCalledTimes(1)
+        expect(mocks.fetchNative.mock.calls[0][2]).toEqual({ nativePolicy: { allowPrivate: false, sameOriginRedirects: true } })
+        expect(mocks.fetchNative.mock.calls[0][1]).toMatchObject({ method: 'POST', logFetch: false })
+    })
+
+    it('T11c: in the app a server-route selection still takes the native path', async () => {
+        vi.stubGlobal('window', {})
+        mocks.isTauri.value = true
+        mocks.fetchNative.mockResolvedValue(new Response(new Uint8Array([1]), { status: 200 }))
+        const selection = await selectTransport(viaServer)
+        if (!selection.ok) throw new Error('expected a transport')
+        expect((await selection.transport('http://10.0.0.7/audio/speech', request())).status).toBe(200)
+        expect(mocks.fetchNative).toHaveBeenCalledTimes(1)
+    })
+
+    it('T11d: on a plain web page a refused fetch stays a plain network failure', async () => {
+        vi.stubGlobal('window', {})
+        vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+        const built = createOpenAIClipAdapter({ baseUrl: 'https://x.example.com/v1', model: 'm', voice: 'v', format: 'mp3', key: null, allowPrivate: false })
+        if (!built.ok) throw new Error('adapter refused')
+        const result = await built.adapter.start({ text: 'Hi.' }, new AbortController().signal)
+        expect(!result.ok && result.failure.kind).toBe('network')
+    })
+
+    it('T11e: on a plain web page a server-route selection is unavailable and sends nothing', async () => {
+        vi.stubGlobal('window', {})
+        const fetchSpy = vi.fn()
+        vi.stubGlobal('fetch', fetchSpy)
+        const selection = await selectTransport(viaServer)
+        expect(!selection.ok && selection.failure.kind).toBe('unavailable')
+        expect(fetchSpy).not.toHaveBeenCalled()
+        expect(mocks.fetchNative).not.toHaveBeenCalled()
     })
 })

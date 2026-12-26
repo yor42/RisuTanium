@@ -78,9 +78,19 @@ export type LibraryNativeFetchArgs = {
     signal: AbortSignal,
 };
 
+/** A refusal the Node server marked that is neither a private destination nor a cross-origin redirect. */
+export class NodeProxyRefusal extends Error {
+    readonly mark: string;
+
+    constructor(mark: string) {
+        super(`MCP proxy refused the request: ${mark}`);
+        this.mark = mark;
+    }
+}
+
 /**
  * Native fetch for the workspace-server transport and the speech clip transport (libraryTransport.ts and
- * speech/transport.ts are its callers). The caller names the private-network decision; on the desktop and
+ * speech/transport.ts are its callers; on a Node page the speech transport reaches it only for the server route). The caller names the private-network decision; on the desktop and
  * Android apps the native side refuses a redirect that changes scheme, host or port. On a Node-served page the
  * request goes to the page's own server (`nodeLibraryFetch`), which enforces the destination and redirect rules
  * itself; `allowPrivate` is not read there.
@@ -332,7 +342,7 @@ export async function nodeLibraryFetch(
             if (mark === 'PROXY_REDIRECT_CROSS_ORIGIN') {
                 throw new NativeDestinationError('redirect-refused', hostOf(target), mark);
             }
-            throw new Error(`MCP proxy refused the request: ${mark}`);
+            throw new NodeProxyRefusal(mark);
         }
         const out = counted ? releasingBody(response, release) : response;
         return logEntry === undefined ? out : attachFetchLogResponse(logEntry, out, fetchLogRedactor());

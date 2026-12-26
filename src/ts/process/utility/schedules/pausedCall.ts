@@ -255,6 +255,77 @@ export function readFullPause(answer: RunnerAnswer): FullRead | null {
     }
 }
 
+/** The values of one read that an approval must send back. `epoch` is null while the assistant's folder is off. */
+export type PauseAuth = { epoch: string | null, grants: number }
+
+/** The body of an answer: the server's route takes exactly these members. */
+export type PauseAnswerBody =
+    | { question: number, d: 'deny' }
+    | { question: number, d: 'once', auth: { epoch: string, grants: number } }
+
+/** A clear answer to the read of one waiting call by the page a person answers it on. */
+export type Question =
+    | { kind: 'gone' }
+    | {
+        kind: 'entry'
+        state: LivePause['state']
+        answer: LivePause['answer']
+        question: number
+        expired: boolean
+        expires: number
+        auth: PauseAuth
+        pause: PauseEntry
+    }
+
+function readAnswer(value: unknown): LivePause['answer'] {
+    return isObject(value) && (value.d === 'once' || value.d === 'deny') && typeof value.at === 'number' ? { d: value.d, at: value.at } : null
+}
+
+/** Whether the card view holds the members the window draws the change from. */
+function isDrawableView(view: PauseView): boolean {
+    const { action, folder }: { action: unknown, folder?: unknown } = view
+    if (!Array.isArray(action)) {
+        return false
+    }
+    return folder === undefined || (isObject(folder) && isObject(folder.action)
+        && (folder.diff === null || (isObject(folder.diff) && Array.isArray(folder.diff.lines))))
+}
+
+/**
+ * One waiting call for the person who answers it: `gone` when it is no longer open (removed, or dropped by a restore), and
+ * null when the server did not answer clearly or this page cannot read the entry, so that nothing is shown or sent.
+ */
+export function readQuestion(answer: RunnerAnswer): Question | null {
+    if (answer.status === 404) {
+        return { kind: 'gone' }
+    }
+    const body = answer.body
+    if (answer.status !== 200 || !isObject(body)) {
+        return null
+    }
+    if (body.class === 'dropped') {
+        return { kind: 'gone' }
+    }
+    const { state, question, expired, expires, auth } = body
+    if (body.class !== 'live' || (state !== 'waiting' && state !== 'answered' && state !== 'resuming')
+        || typeof question !== 'number' || typeof expired !== 'boolean' || typeof expires !== 'number'
+        || !isObject(auth) || typeof auth.grants !== 'number') {
+        return null
+    }
+    const epoch = auth.epoch === null ? null : typeof auth.epoch === 'string' ? auth.epoch : undefined
+    if (epoch === undefined) {
+        return null
+    }
+    const pause = readStoredEntry(body.pause)
+    if (pause === null || !isDrawableView(pause.ask.view)) {
+        return null
+    }
+    return {
+        kind: 'entry', state, answer: readAnswer(body.answer), question, expired, expires,
+        auth: { epoch, grants: auth.grants }, pause,
+    }
+}
+
 /** The waits before the second and the third try of a read a resume needs an answer to. */
 const RESUME_RETRY_MS: readonly number[] = [2_000, 4_000]
 

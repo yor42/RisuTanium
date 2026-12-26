@@ -9,9 +9,16 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use serde_json::{json, Map, Value};
 
-use super::base::{decode_base, is_token, BaseState, ASSET_REF_CAP, REF_CAP};
+use super::base::{decode_base, is_token, BaseFile, BaseInfo, BaseState, ASSET_REF_CAP, REF_CAP};
+use super::check::{CheckBeginReply, CheckStepReply};
+use super::clean::{ApplyReply, Chosen, Held, Item, ListReply};
+use super::gc::{
+    index_key, AgeEntry, Ages, Gap, NamedSync, RetentionReply, SweepReply, Tally, Waiting, GRACE_MS,
+};
 use super::envelope::{Entry, IdSpec, SealSpec, Sealer, KIND_ROOT};
 use super::ids::{index_id32, oid_of, root_id32};
 use super::keys::{derive_key, KeyLabel};
@@ -146,6 +153,7 @@ pub(super) fn rust_section() -> Value {
         "s4a": s4a_section().clone(),
         "s4b": s4b_section().clone(),
         "s5": s5_section().clone(),
+        "s6": s6_section().clone(),
     }))
 }
 
@@ -168,6 +176,64 @@ fn write_section(name: &str, section: &Value) {
 
 fn writing() -> bool {
     std::env::var("SYNC_VECTORS_WRITE").as_deref() == Ok("1")
+}
+
+/// The longest JSON part of one printed line.
+const PRINTED_PART_CHARS: usize = 59_900;
+/// The most differing paths a failure names.
+const NAMED_PATHS: usize = 20;
+
+/// Compares a built `rust` section with the committed one. A difference prints the built section,
+/// so the file can be regenerated from a log, and fails naming where they differ.
+fn assert_committed(section: &str, committed: Option<&Value>, built: &Value) {
+    if committed == Some(built) {
+        return;
+    }
+    let chars: Vec<char> = serde_json::to_string(built).expect("json").chars().collect();
+    let parts: Vec<String> = chars.chunks(PRINTED_PART_CHARS).map(|part| part.iter().collect()).collect();
+    for (i, part) in parts.iter().enumerate() {
+        if parts.len() == 1 {
+            println!("SYNC_VECTORS_RUST {section} {part}");
+        } else {
+            println!("SYNC_VECTORS_RUST {section} {}/{} {part}", i + 1, parts.len());
+        }
+    }
+    let mut paths = Vec::new();
+    match committed {
+        Some(committed) => differing_paths(section, committed, built, &mut paths),
+        None => paths.push(section.to_owned()),
+    }
+    panic!(
+        "section {section} differs from syncVectors.json at {}; regenerate with SYNC_VECTORS_WRITE=1 and review the diff",
+        paths.join(", ")
+    );
+}
+
+fn differing_paths(path: &str, old: &Value, new: &Value, out: &mut Vec<String>) {
+    if old == new || out.len() >= NAMED_PATHS {
+        return;
+    }
+    match (old, new) {
+        (Value::Object(a), Value::Object(b)) => {
+            let mut keys: Vec<&String> = a.keys().chain(b.keys()).collect();
+            keys.sort();
+            keys.dedup();
+            for key in keys {
+                let child = format!("{path}.{key}");
+                match (a.get(key), b.get(key)) {
+                    (Some(x), Some(y)) => differing_paths(&child, x, y, out),
+                    _ if out.len() < NAMED_PATHS => out.push(child),
+                    _ => {}
+                }
+            }
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+            for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                differing_paths(&format!("{path}[{i}]"), x, y, out);
+            }
+        }
+        _ => out.push(path.to_owned()),
+    }
 }
 
 /// A `ts.s4a` section with every family but the ones the caller changes.
@@ -216,7 +282,7 @@ fn s2_vec_rust_producer_regenerates_the_committed_section() {
         write_section("rust", &built);
     }
     let committed = read_file().expect("syncVectors.json exists and parses");
-    assert_eq!(committed.get("rust"), Some(&built), "regenerate with SYNC_VECTORS_WRITE=1 and review the diff");
+    assert_committed("rust", committed.get("rust"), &built);
 }
 
 #[test]
@@ -530,8 +596,9 @@ fn s3_vec_rust_checks_the_portable_parent_the_table_and_the_root() {
 // ---------------------------------------------------------------- S4a-VEC, the Rust half
 
 use super::push::{
-    asset_path, parse_push_begin, run_advance, run_base_read, run_begin, run_flush_pack, run_hash_assets, run_prepare, run_publish_root, run_push_begin,
-    run_recover, run_verify, AssetEnv, PushBeginBody, KEY_CAP,
+    asset_path, check_root_body, parse_push_begin, run_advance, run_base_read, run_begin, run_flush_pack, run_hash_assets, run_prepare, run_publish_root,
+    run_push_begin, run_recover, run_repair_begin, run_verify, AssetEnv, BodyCheck, PushBeginBody, KEY_CAP, KNOWN_UNIT_TYPES, MAX_CODEC, MAX_FRAME_FMT,
+    MAX_SIDE_VERSION,
 };
 use super::pull::{
     flush_plan, free_pair, probe_asset_keys, run_pull_add_replacing, run_pull_advance, run_pull_begin, run_pull_committing, run_pull_drop,
@@ -540,7 +607,7 @@ use super::pull::{
     PROBE_FILE, PROBE_FOLDER,
 };
 use super::session::{Lease, SessionCode};
-use super::test_util::Scratch;
+use super::test_util::{filler_list, full_root_body, Scratch};
 use super::tests_pull::{
     begin_body, committing_body, ds, env_of, failed_body, over_cap_body, plant_pack, probe_body, read_body, replacing_body, side_body, stage_body,
     stage_dirs, statuses, table_bytes, viewed, write_key, adopt_first, advance_marked, closure_bytes, damage, file_of, flip_file, held_body, landed_with,
@@ -580,7 +647,52 @@ fn record_hex(rig: &Rig) -> String {
     hex(&whole)
 }
 
-/// The roots of the view as `snapId:state:plain`, the plain as hex or `-`, sorted by snapId.
+/// What the vector file holds in place of each bucket list of a `full_root_body`. The page's vector
+/// test expands them; neither can occur in hex or in such a body.
+const STORED_ASSETS: &str = "~A256~";
+const STORED_INLAYS: &str = "~I64~";
+const STORED_FILLERS: [(&str, usize, &str); 2] = [("assets", 256, STORED_ASSETS), ("inlays", 64, STORED_INLAYS)];
+
+/// The JSON text of a bucket list as a root plaintext holds it.
+fn filler_text(len: usize) -> Vec<u8> {
+    serde_json::to_vec(&filler_list(len)).expect("json")
+}
+
+/// A root plaintext as the vector file holds it: its hex, each filler list replaced by its marker.
+fn stored_root_hex(plain: &[u8]) -> String {
+    STORED_FILLERS.iter().fold(hex(plain), |out, (_, len, marker)| out.replace(&hex(&filler_text(*len)), marker))
+}
+
+/// A root body as the vector file holds it, each filler list replaced by its marker.
+fn stored_root_body(mut body: Value) -> Value {
+    for (key, len, marker) in STORED_FILLERS {
+        if body.get(key) == Some(&json!(filler_list(len))) {
+            body[key] = json!(marker);
+        }
+    }
+    body
+}
+
+#[test]
+fn vec_a_stored_root_expands_to_the_body_it_came_from() {
+    let body = full_root_body(id('a').as_str(), folder().as_str(), None, &[], &[], &"0".repeat(52));
+    let plain = serde_json::to_vec(&body).unwrap();
+    let stored = stored_root_hex(&plain);
+    assert!(stored.len() < plain.len() / 4, "the lists are not stored");
+    let expanded = STORED_FILLERS.iter().fold(stored, |out, (_, len, marker)| {
+        assert_eq!(out.matches(marker).count(), 1, "{marker}");
+        out.replace(marker, &hex(&filler_text(*len)))
+    });
+    assert_eq!(unhex(&expanded), plain);
+    let mut back = stored_root_body(body.clone());
+    for (key, len, marker) in STORED_FILLERS {
+        assert_eq!(back[key], json!(marker), "{key}");
+        back[key] = json!(filler_list(len));
+    }
+    assert_eq!(back, body);
+}
+
+/// The roots of the view as `snapId:state:plain`, the plain as stored hex or `-`, sorted by snapId.
 fn roots_case(rig: &Rig) -> (Vec<String>, bool) {
     let lease = viewed(rig);
     let view = lease.session().run_view().data().expect("a view");
@@ -589,7 +701,7 @@ fn roots_case(rig: &Rig) -> (Vec<String>, bool) {
         .iter()
         .map(|root| {
             let (state, plain) = match &root.state {
-                super::view::RootState::Ok(plain) => ("ok", hex(plain)),
+                super::view::RootState::Ok(plain) => ("ok", stored_root_hex(plain)),
                 super::view::RootState::Damaged(_) => ("damaged", "-".to_owned()),
                 super::view::RootState::Newer(_) => ("newer", "-".to_owned()),
             };
@@ -855,9 +967,9 @@ fn probe_replies() -> Value {
 }
 
 fn free_replies() -> Value {
-    let known = serde_json::to_value(FreeReply { app_data: Some(4_096), stage: Some(9_007_199_254_740_991) }).unwrap();
-    let unknown = serde_json::to_value(FreeReply { app_data: None, stage: Some(0) }).unwrap();
-    let live = free_pair(std::env::temp_dir().as_path(), std::env::temp_dir().as_path());
+    let known = serde_json::to_value(FreeReply { app_data: Some(4_096), stage: Some(9_007_199_254_740_991), folder: Some(8_192) }).unwrap();
+    let unknown = serde_json::to_value(FreeReply { app_data: None, stage: Some(0), folder: None }).unwrap();
+    let live = free_pair(std::env::temp_dir().as_path(), std::env::temp_dir().as_path(), None);
     assert!(live.app_data.is_some_and(|n| n <= 9_007_199_254_740_991));
     json!([{ "name": "both known", "reply": known }, { "name": "one unknown", "reply": unknown }])
 }
@@ -1001,7 +1113,7 @@ fn s4a_vec_rust_producer_regenerates_the_committed_section_and_carries_every_cas
         return;
     }
     let committed = read_file().expect("syncVectors.json exists and parses");
-    assert_eq!(committed["rust"].get("s4a"), Some(built), "regenerate with SYNC_VECTORS_WRITE=1 and review the diff");
+    assert_committed("s4a", committed["rust"].get("s4a"), built);
 }
 
 #[test]
@@ -1426,7 +1538,7 @@ fn s4b_vec_rust_producer_regenerates_the_committed_section_and_carries_every_cas
         return;
     }
     let committed = read_file().expect("syncVectors.json exists and parses");
-    assert_eq!(committed["rust"].get("s4b"), Some(built), "regenerate with SYNC_VECTORS_WRITE=1 and review the diff");
+    assert_committed("s4b", committed["rust"].get("s4b"), built);
 }
 
 #[test]
@@ -1959,7 +2071,7 @@ fn s5_case(name: &str, table: &mut RecordTable) -> Value {
             }
             let mut run = json!({ "command": command, "outcome": delta(table, &rig, &state, answer, extra) });
             if let Some(body) = body {
-                run["body"] = body;
+                run["body"] = if command == "publishRoot" { stored_root_body(body) } else { body };
             }
             run
         })
@@ -1994,7 +2106,15 @@ fn s5_view_reply() -> Value {
     }
     let mut lease = viewed(&rig);
     let reply = run_view(&mut lease, &RealOps, 7).expect("a view");
-    serde_json::to_value(reply).expect("json")
+    let mut reply = serde_json::to_value(reply).expect("json");
+    // The reply carries base64, which has no fixed text for a filler list, so the file holds stored hex.
+    for root in reply["roots"].as_array_mut().expect("roots") {
+        let decoded = root["plain"].as_str().map(|plain| STANDARD.decode(plain).expect("base64"));
+        if let Some(plain) = decoded {
+            root["plain"] = json!(stored_root_hex(&plain));
+        }
+    }
+    reply
 }
 
 /// `pull_flush` with a held side and no pull pending, and after the entry is removed.
@@ -2112,7 +2232,7 @@ fn s5n_vec_rust_producer_regenerates_the_committed_section_and_carries_every_cas
         return;
     }
     let committed = read_file().expect("syncVectors.json exists and parses");
-    assert_eq!(committed["rust"].get("s5"), Some(built), "regenerate with SYNC_VECTORS_WRITE=1 and review the diff");
+    assert_committed("s5", committed["rust"].get("s5"), built);
 }
 
 #[test]
@@ -2299,5 +2419,291 @@ fn s5n_bodies_an_unknown_member_is_bad_request_and_writes_nothing() {
         drop(lease);
         assert_eq!(answer, "bad-request", "{family}");
         assert_eq!(fs::read(rig.base_path()).unwrap(), before, "{family}");
+    }
+}
+
+// ---------------------------------------------------------------- S6, the Rust half of ts.s6
+
+fn ts_s6() -> Value {
+    let whole = read_file().expect("syncVectors.json exists and parses");
+    whole["ts"].get("s6").expect("a ts.s6 section: run the TS producer with SYNC_VECTORS_WRITE=1").clone()
+}
+
+/// The committed `ts.s6.tree` section, the folder id it was built for and the keys its oids were made with.
+pub(super) fn ts_s6_tree() -> (Value, Id26, super::tests_envelope::Keys) {
+    let whole = read_file().expect("syncVectors.json exists and parses");
+    let ts = &whole["ts"];
+    let fk: [u8; 32] = unhex(ts["fk"].as_str().expect("an fk")).try_into().expect("32 bytes");
+    let folder = Id26::parse(ts["folderId"].as_str().expect("a folder id")).expect("a valid id");
+    let keys = super::tests_envelope::Keys::derive(&fk, &folder);
+    (ts_s6()["tree"].clone(), folder, keys)
+}
+
+/// Sets or removes the member a dotted path names.
+fn s6_member<'a>(body: &'a mut Value, path: &str) -> (&'a mut serde_json::Map<String, Value>, String) {
+    match path.split_once('.') {
+        Some((holder, key)) => (body[holder].as_object_mut().expect("a holder"), key.to_owned()),
+        None => (body.as_object_mut().expect("a body"), path.to_owned()),
+    }
+}
+
+/// The plaintext of one case over `base`, whose bucket lists hold one oid that is repeated over every bucket.
+fn s6_plain(base: &Value, case: &Value) -> Vec<u8> {
+    if let Some(raw) = case.get("raw").and_then(Value::as_str) {
+        return raw.as_bytes().to_vec();
+    }
+    let mut body = base.clone();
+    body["assets"] = json!(vec![base["assets"][0].clone(); 256]);
+    body["inlays"] = json!(vec![base["inlays"][0].clone(); 64]);
+    if let Some(patch) = case["patch"].as_object() {
+        for (path, value) in patch {
+            let (holder, key) = s6_member(&mut body, path);
+            holder.insert(key, value.clone());
+        }
+    }
+    for path in case.get("drop").and_then(Value::as_array).into_iter().flatten() {
+        let (holder, key) = s6_member(&mut body, path.as_str().expect("a path"));
+        holder.remove(&key);
+    }
+    serde_json::to_vec(&body).unwrap()
+}
+
+#[test]
+fn s6_body_vec_rust_classifies_every_root_body_as_the_page_does() {
+    let table = &ts_s6()["rootBodies"];
+    let snap = Id26::parse(table["snapId"].as_str().unwrap()).unwrap();
+    let folder = Id26::parse(table["folderId"].as_str().unwrap()).unwrap();
+    let cases = table["cases"].as_array().unwrap();
+    assert!(cases.len() > 40);
+    for case in cases {
+        let got = check_root_body(&s6_plain(&table["base"], case), Some((&snap, &folder)));
+        let want = match case["expect"].as_str().unwrap() {
+            "ok" => BodyCheck::Ok,
+            "newer" => BodyCheck::Newer,
+            "damaged" => BodyCheck::Rejected,
+            other => panic!("no class {other}"),
+        };
+        assert_eq!(got, want, "{}", case["name"]);
+    }
+}
+
+#[test]
+fn s6_max_rust_knows_the_same_values_as_the_page() {
+    let max = &ts_s6()["max"];
+    assert_eq!(max["frameFmt"], json!(MAX_FRAME_FMT));
+    assert_eq!(max["codec"], json!(MAX_CODEC));
+    assert_eq!(max["sideVersion"], json!(MAX_SIDE_VERSION));
+    assert_eq!(max["unitTypes"], json!(KNOWN_UNIT_TYPES.collect::<Vec<u64>>()));
+}
+
+#[test]
+fn s6_max_a_root_above_this_build_stops_the_repair_and_a_recorded_choice() {
+    let s6 = ts_s6();
+    let higher = s6["max"]["higher"].as_array().unwrap();
+    assert_eq!(higher.len(), 4);
+    for case in higher {
+        let rig = Rig::new();
+        adopt_first(&rig, 'a', 1, "st-a");
+        let mut body = s6["rootBodies"]["base"].clone();
+        body["snapId"] = json!(snap('n').as_str());
+        body["folderId"] = json!(folder().as_str());
+        let plain = s6_plain(&body, case);
+        plant_root(&rig, &viewed(&rig), 'n', &plain);
+        let stopped = run_repair_begin(&mut viewed(&rig), &RealOps);
+        assert_eq!(stopped, Err(SessionCode::Newer), "{}", case["name"]);
+        let begun = run_push_begin(&mut viewed(&rig), &RealOps, &push_body('c', json!({ "choice": s5_choice() })), 5);
+        assert_eq!(begun.map(|reply| reply.carried), Err(SessionCode::Newer), "{}", case["name"]);
+    }
+}
+
+// ---------------------------------------------------------------- S6, the Rust section
+
+/// The codes a sweep, its retention and a clean-up can answer, in the order the page's unions list them.
+const S6_SWEEP_STOPS: [&str; 14] = [
+    "newer", "set-up-twice", "delete-rules", "clock", "io", "blocked", "vanished", "no-head", "absence",
+    "damaged-root", "damaged-index", "arriving", "incomplete", "not-verified",
+];
+const S6_RETENTION_STOPS: [&str; 9] =
+    ["newer", "set-up-twice", "delete-rules", "io", "blocked", "vanished", "damaged-root", "no-head", "not-verified"];
+const S6_CLEAN_STOPS: [&str; 14] = [
+    "newer", "set-up-twice", "delete-rules", "clock", "io", "blocked", "vanished", "no-head", "absence",
+    "damaged-root", "damaged-index", "arriving", "incomplete", "record",
+];
+const S6_CHECK_STOPS: [&str; 2] = ["newer", "set-up-twice"];
+
+fn s6_named(c: char, device: &str, created_at: u64) -> NamedSync {
+    NamedSync { snap_id: id(c).as_str().to_owned(), device: device.to_owned(), created_at }
+}
+
+fn s6_gap(c: char) -> Gap {
+    Gap { snap_id: id(c).as_str().to_owned(), device: "Laptop".to_owned(), created_at: 14, count: 15 }
+}
+
+fn s6_item(kind: &'static str, name: &str, why: Option<&'static str>) -> Item {
+    Item { kind, name: name.to_owned(), size: 1, bytes: 2, first_seen: 3, why }
+}
+
+/// The reply values of the commands of S6, `pull_free` among them: every member filled once and
+/// every optional one null once.
+fn s6_replies() -> Value {
+    let sweep_full = SweepReply {
+        stop: Some("clock"),
+        retention: RetentionReply { stop: Some("no-head"), deleted: 1, failed: 2 },
+        packs: Tally { deleted: 3, failed: 4 },
+        halves: Tally { deleted: 5, failed: 6 },
+        temps: Tally { deleted: 7, failed: 8 },
+        freed_bytes: 9,
+        dead_bytes: 10,
+        waiting: Waiting { count: 11, bytes: 12 },
+        by: Some(s6_named('s', "Test PC", 13)),
+        gaps: vec![s6_gap('g')],
+        logged: true,
+    };
+    let list_full = ListReply {
+        stop: Some("damaged-root"),
+        by: Some(s6_named('s', "Test PC", 13)),
+        items: vec![
+            s6_item("root", "rrrrrrrrrrrrrrrrrrrrrrrrrr.rts", Some("bytes")),
+            s6_item("root", "ssssssssssssssssssssssssss.rts", Some("body")),
+            s6_item("index", "iiiiiiiiiiiiiiiiiiiiiiiiii.rti", None),
+            s6_item("pack", "pppppppppppppppppppppppppp.rtp", None),
+            s6_item("half", "hhhhhhhhhhhhhhhhhhhhhhhhhh.rtp", None),
+            s6_item("temp", "abcdefgh-tttttttttttttttttttttttttt.tmp", None),
+            s6_item("stray", "a copy.rtp", None),
+        ],
+        held: vec![Held { name: "a root copy.rts".to_owned(), size: 4 }],
+        waiting: Some(Waiting { count: 11, bytes: 12 }),
+        gaps: vec![s6_gap('g')],
+    };
+    let apply_full = ApplyReply {
+        stop: Some("arriving"),
+        by: Some(s6_named('s', "Test PC", 13)),
+        moved: 1,
+        deleted: 2,
+        failed: 3,
+        skipped: 4,
+        freed_bytes: 5,
+        logged: true,
+    };
+    let begin_full = CheckBeginReply { stop: Some("set-up-twice"), objects: 1, bytes: 2, incomplete: true };
+    let step_full = CheckStepReply {
+        done: true,
+        bytes: 1,
+        checked: 2,
+        damaged: vec!["d".repeat(51) + "0"],
+        missing: vec!["m".repeat(51) + "0"],
+        unchecked: vec!["u".repeat(51) + "0"],
+    };
+    let free_full = FreeReply { app_data: Some(1), stage: Some(2), folder: Some(3) };
+    json!({
+        "sweep": [sweep_full, SweepReply::default()],
+        "cleanList": [list_full, ListReply::default()],
+        "cleanApply": [apply_full, ApplyReply::default()],
+        "checkBegin": [begin_full, CheckBeginReply::default()],
+        "checkStep": [step_full, CheckStepReply::default()],
+        "pullFree": [free_full, FreeReply { app_data: None, stage: None, folder: None }],
+    })
+}
+
+/// A record that holds every kind of age, with and without `ripeAt`, and a `seen` entry of each kind.
+fn s6_record() -> BaseFile {
+    let entry = |ripe_at, sizes| AgeEntry { first_seen: 1_700_000_000_000, ripe_at, sizes };
+    let ripe = Some(1_700_600_000_000);
+    let mut ages = Ages { last_count: Some(1_700_700_000_000), ..Ages::default() };
+    ages.entries.insert(format!("pack:{}", id('a').as_str()), entry(ripe, [Some(200), Some(50)]));
+    ages.entries.insert(format!("tmp:abcdefgh-{}", id('b').as_str()), entry(None, [Some(30), None]));
+    ages.entries.insert("stray:0123456789abcdef0123456789abcdef".to_owned(), entry(None, [Some(5), None]));
+    ages.entries.insert(format!("rts:{}", id('c').as_str()), entry(ripe, [Some(400), None]));
+    ages.entries.insert(index_key(&id('d')), entry(None, [Some(90), None]));
+    let seen = json!({
+        "rti:dddddddddddddddddddddddddd": { "firstSeen": 1_700_000_000_000u64, "sightings": 2 },
+        "rts:cccccccccccccccccccccccccc": { "firstSeen": 1_700_000_000_000u64, "sightings": 2 },
+    });
+    let mut file = BaseFile::fresh(&folder());
+    file.base = Some(BaseInfo {
+        snap_id: id('e').as_str().to_owned(),
+        state: "st-a".to_owned(),
+        manifest_oid: "m-a".to_owned(),
+        lineage: Vec::new(),
+        table_gen: 1,
+        table_check: "c-a".to_owned(),
+        supersedes: Vec::new(),
+    });
+    file.seen = seen.as_object().expect("an object").clone();
+    file.gc = ages.to_map();
+    file
+}
+
+/// The record and what `base_read` answers over it.
+fn s6_record_json() -> Value {
+    let rig = Rig::new();
+    let file = s6_record();
+    fs::write(rig.base_path(), serde_json::to_vec(&file).expect("json")).expect("the record");
+    let mut lease = viewed(&rig);
+    let bytes = run_base_read(&mut lease, &RealOps).expect("base_read");
+    let len = u32::from_le_bytes(bytes[1..5].try_into().unwrap()) as usize;
+    let summary: Value = serde_json::from_slice(&bytes[5..5 + len]).expect("a summary");
+    json!({ "record": file, "reply": { "status": bytes[0], "summary": summary } })
+}
+
+fn s6_section() -> &'static Value {
+    static SECTION: OnceLock<Value> = OnceLock::new();
+    SECTION.get_or_init(|| {
+        sorted(&json!({
+            "graceMs": GRACE_MS,
+            "record": s6_record_json(),
+            "replies": s6_replies(),
+            "stops": { "sweep": S6_SWEEP_STOPS, "retention": S6_RETENTION_STOPS, "clean": S6_CLEAN_STOPS, "check": S6_CHECK_STOPS },
+        }))
+    })
+}
+
+#[test]
+fn s6_wire_rust_producer_regenerates_the_committed_section() {
+    let built = s6_section();
+    if writing() {
+        // `rust_section` carries the `s6` member, so the S2 producer test writes it.
+        return;
+    }
+    let committed = read_file().expect("syncVectors.json exists and parses");
+    assert_committed("s6", committed["rust"].get("s6"), built);
+}
+
+#[test]
+fn s6_wire_the_listed_items_read_back_as_the_items_an_apply_takes() {
+    let listed = &s6_section()["replies"]["cleanList"][0]["items"];
+    let chosen: Vec<Chosen> = serde_json::from_value(listed.clone()).expect("items");
+    let listed = listed.as_array().expect("items");
+    assert_eq!(chosen.len(), listed.len());
+    for (chosen, item) in chosen.iter().zip(listed) {
+        assert_eq!(json!([chosen.kind, chosen.name, chosen.size]), json!([item["kind"], item["name"], item["size"]]));
+    }
+}
+
+/// An S5 build denies an unknown member of the record, so the ages add none.
+#[test]
+fn s6_record_reads_writes_back_equal_and_has_no_member_an_s5_record_lacks() {
+    let committed = read_file().expect("syncVectors.json exists and parses");
+    let record = &committed["rust"]["s6"]["record"]["record"];
+    let BaseState::Ok(file) = decode_base(&serde_json::to_vec(record).expect("json"), &folder()) else {
+        panic!("the committed record reads");
+    };
+    assert_eq!(&serde_json::to_value(&file).expect("json"), record);
+    assert_eq!(Ages::from_map(&file.gc).to_map(), file.gc);
+    assert_eq!(Ages::from_map(&file.gc).entries.len(), 5);
+    let earlier: std::collections::BTreeSet<String> = committed["rust"]["s5"]["replies"]["baseRead"]
+        .as_array()
+        .expect("records")
+        .iter()
+        .flat_map(|case| {
+            let text = case["record"].as_str().expect("a record text");
+            let value: Value = serde_json::from_str(text).expect("json");
+            value.as_object().expect("a record").keys().cloned().collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(!earlier.is_empty());
+    let built = serde_json::to_value(s6_record()).expect("json");
+    for key in built.as_object().expect("a record").keys() {
+        assert!(earlier.contains(key), "{key}");
     }
 }

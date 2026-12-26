@@ -86,6 +86,64 @@ class ChatTargetTest {
   @Test
   fun noTargetIsTheLiteralNull() {
     assertEquals("null", encodeChatTarget(null))
+    assertEquals("null", encodeLaunchTap(null))
+  }
+
+  private fun tap(action: String?, extras: Map<String, String?>) = launchTapFromIntent({ action }, { extras[it] })
+
+  private val conversation = ACTION_OPEN_CONVERSATION
+  private val bothKinds = mapOf(EXTRA_TARGET_CHA_ID to "g1", EXTRA_TARGET_CHAT_ID to "c1", EXTRA_CONVERSATION_ID to "v1")
+
+  @Test
+  fun aConversationTapNeedsItsActionAndOneFittingString() {
+    assertEquals(LaunchTap.Conversation("v1"), tap(conversation, mapOf(EXTRA_CONVERSATION_ID to "v1")))
+    assertEquals(LaunchTap.Conversation("a".repeat(200)), tap(conversation, mapOf(EXTRA_CONVERSATION_ID to "a".repeat(200))))
+    assertNull(tap(conversation, mapOf(EXTRA_CONVERSATION_ID to "a".repeat(201))))
+    assertNull(tap(conversation, mapOf(EXTRA_CONVERSATION_ID to "")))
+    assertNull(tap(conversation, emptyMap()))
+    for (control in listOf("\u0000", "\n", "\u007f", "\u0085", "\u009f")) {
+      assertNull(tap(conversation, mapOf(EXTRA_CONVERSATION_ID to "v${control}1")))
+    }
+    for (action in listOf(null, "android.intent.action.VIEW", "$conversation ")) {
+      assertNull(action, tap(action, mapOf(EXTRA_CONVERSATION_ID to "v1")))
+    }
+  }
+
+  @Test
+  fun theActionDecidesWhichExtrasCount() {
+    assertEquals(LaunchTap.Conversation("v1"), tap(conversation, bothKinds))
+    assertEquals(LaunchTap.Chat(NoticeTarget("g1", "c1")), tap(open, bothKinds))
+    assertNull(tap(open, mapOf(EXTRA_CONVERSATION_ID to "v1")))
+    assertNull(tap(conversation, mapOf(EXTRA_TARGET_CHA_ID to "g1", EXTRA_TARGET_CHAT_ID to "c1")))
+  }
+
+  @Test
+  fun aConversationReadThatThrowsIsNoTap() {
+    assertNull(launchTapFromIntent({ throw IllegalStateException("action") }, { "v1" }))
+    assertNull(launchTapFromIntent({ conversation }, { throw RuntimeException("bad parcel") }))
+    assertNull(launchTapFromIntent({ open }, { throw RuntimeException("bad parcel") }))
+  }
+
+  @Test
+  fun theTapLiteralKeepsTheChatBytesAndEscapesAConversation() {
+    val target = NoticeTarget("g 1", "c\"1")
+    assertEquals(encodeChatTarget(target), encodeLaunchTap(LaunchTap.Chat(target)))
+    assertEquals("{\"conversationId\":\"v-1_a\"}", encodeLaunchTap(LaunchTap.Conversation("v-1_a")))
+    val hostile = "\"</script> ');x//  \\"
+    val literal = encodeLaunchTap(LaunchTap.Conversation(hostile))
+    val safe = Regex("^\\{\"conversationId\":\"(\\\\u[0-9a-f]{4}|[A-Za-z0-9_-])*\"\\}$")
+    assertTrue(literal, safe.matches(literal))
+    val raw = literal.substringAfter(":\"").substringBeforeLast("\"")
+    assertEquals(hostile, Regex("\\\\u([0-9a-f]{4})").replace(raw) { it.groupValues[1].toInt(16).toChar().toString() })
+  }
+
+  @Test
+  fun eachConversationHasADataUriOfItsOwnApartFromTheChats() {
+    assertEquals(conversationDataUri("v1"), conversationDataUri("v1"))
+    assertNotEquals(conversationDataUri("v1"), conversationDataUri("v2"))
+    assertNotEquals(conversationDataUri("a/b"), conversationDataUri("a%2Fb"))
+    assertTrue(conversationDataUri("a b/?#").startsWith("risutanium-notice://conversation/a%20b%2F%3F%23"))
+    assertNotEquals(conversationDataUri("g1/c1"), targetDataUri(NoticeTarget("g1", "c1")))
   }
 
   @Test

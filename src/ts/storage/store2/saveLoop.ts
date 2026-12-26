@@ -1041,9 +1041,12 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
 
     /**
      * Replaces the descent baseline whole from a commit key. Called only for a judged `ok` and, in the same synchronous
-     * step as `acknowledge`, for an own landed commit, so the baseline and the encoder's manifest never diverge.
+     * step as `acknowledge`, for an own landed commit, so the baseline and the encoder's manifest never diverge. A judged
+     * `ok` also follows a taken fast-forward, before this page's own commit of its answers, so the peer's reads that waited
+     * are settled here.
      */
     function seedBaseline(key: CommitKey): void {
+        context.fastForward?.settled()
         if (context.lineage !== undefined) {
             context.lineage.base = { line: lineIdOf(key), stamp: replacedStamp(key), seq: key.seq }
         }
@@ -2632,8 +2635,16 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     async function checkPeer(): Promise<void> {
         peerSignal = false
         try {
-            const read = await port.withWriteLock(() => committer.readCommit())
-            const judged = judge(read)
+            const judged = await port.withWriteLock(async () => {
+                const read = await committer.readCommit()
+                const judged = judge(read)
+                // While a deferral stands no pass runs, so the peer's commit is read here for its app-data switches only.
+                const fastForward = context.fastForward
+                if (deferral !== null && fastForward !== undefined && judged.kind === 'stop' && descendsStop(judged) && judged.key !== null) {
+                    await fastForward.noticeReads({ key: judged.key, baseKey: encoder.manifestKey, encoder })
+                }
+                return judged
+            })
             // The epoch the person agreed to overwrite is not a new peer commit: a deferral that gates the pass must not
             // make this check clear the consent and ask again.
             if (descendsStop(judged)) {

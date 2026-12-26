@@ -10,12 +10,12 @@
      * The long parts (the call, an edit's replacement) show their first 400 code points until expanded and scroll inside
      * half the screen, so the buttons stay in view. Allow once answers `once`, the this-reply button (only when offered,
      * and shown in place of the server button) answers `run`, the always button (only when offered) answers `always`,
-     * Deny answers `deny`: at most three action buttons and Deny. With `stopLabel`, a Stop button answers `stop` (the run owner stops the reply; the call is denied). A press inside the prompt's answer guard is discarded by the prompt queue.
+     * Deny answers `deny`: at most three action buttons and Deny. With `stopLabel`, a Stop button answers `stop` (the run owner stops the reply; the call is denied). With `laterLabel`, a last button answers `later`; with `onceBlocked`, there is no Allow once. A press inside the prompt's answer guard is discarded by the prompt queue.
      */
     interface Props {
         view: ToolApprovalView
         messageId: string
-        onanswer: (message: 'once' | 'always' | 'server' | 'run' | 'deny' | 'stop') => void
+        onanswer: (message: 'once' | 'always' | 'server' | 'run' | 'deny' | 'stop' | 'later') => void
     }
 
     const PREVIEW_CODE_POINTS = 400
@@ -149,8 +149,13 @@
             <div class="text-sm text-textcolor2" role="note" data-tool-approval-in-place-tier>{language.toolApprovalFileChangesInPlaceNote}</div>
         {/if}
     {/if}
+    {#each view.notes ?? [] as note}
+        <div class="min-w-0 text-sm text-textcolor [overflow-wrap:anywhere]" role="note" data-tool-approval-note><bdi>{note}</bdi></div>
+    {/each}
     <div class="flex flex-col gap-2" data-tool-approval-actions>
-        <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="confirm" data-tool-approval-once onclick={() => onanswer('once')}>{language.toolApprovalAllowOnce}</button>
+        {#if view.onceBlocked !== true}
+            <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="confirm" data-tool-approval-once onclick={() => onanswer('once')}>{language.toolApprovalAllowOnce}</button>
+        {/if}
         {#if view.offerRun}
             <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-allow-run onclick={() => onanswer('run')}>{runLabel}</button>
         {:else if view.offerServer}
@@ -162,6 +167,9 @@
         <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="secondary" data-tool-approval-deny onclick={() => onanswer('deny')}>{language.toolApprovalDeny}</button>
         {#if view.stopLabel !== undefined}
             <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="secondary" data-tool-approval-stop onclick={() => onanswer('stop')}>{view.stopLabel}</button>
+        {/if}
+        {#if view.laterLabel !== undefined}
+            <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="secondary" data-tool-approval-later onclick={() => onanswer('later')}>{view.laterLabel}</button>
         {/if}
     </div>
 </div>

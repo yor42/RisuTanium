@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { linuxDisk } from './linuxDiskFs'
 
 type Reply = { ok: boolean, code?: string } & Record<string, unknown>
 interface Tally { files: number, bytes: number }
@@ -182,8 +183,7 @@ function wrapHandle(handle: nodeFs.promises.FileHandle, target: string): FakeHan
     }
 }
 
-function buildFs(): FakeFs {
-    const real = nodeFs.promises
+function buildFs(real = nodeFs.promises): FakeFs {
     const forbidden = (name: string) => (): never => {
         env.violations.push(name)
         throw new Error(`${name} must not be called`)
@@ -213,6 +213,8 @@ interface EnvOptions {
     now?: () => number
     tallies?: Map<string, Tally>
     platform?: string
+    /** The engine runs as on Linux, over a disk that ignores or respects letter case. */
+    disk?: 'folds' | 'respects'
 }
 
 function makeEnv(options: EnvOptions = {}): Env {
@@ -237,14 +239,14 @@ function makeEnv(options: EnvOptions = {}): Env {
     }
     env = built
     built.engine = mod.createWorkspaceEngine({
-        fs: buildFs(),
+        fs: buildFs(options.disk === undefined ? undefined : linuxDisk(realRoot, options.disk)),
         realRoot,
         caps: options.caps ?? { maxBytes: 1024 * MIB, maxFiles: 100000 },
         isOn: (id) => {
             built.isOnCalls.push(id)
             return built.on.has(id)
         },
-        platform: options.platform,
+        platform: options.disk === undefined ? options.platform : 'linux',
         now: options.now,
         log: (line) => {
             built.lines.push(line)
@@ -1147,6 +1149,97 @@ describe('W1-T3 exact spelling', () => {
         expect(await answer('a.txt', (real) => real)).toMatchObject({ ok: true })
         expect(await answer('a.txt', (real) => real.replace(/a\.txt$/, 'A.txt'))).toEqual({ ok: false, code: 'not-exact' })
     })
+
+    const notExact: Reply = { ok: false, code: 'not-exact' }
+    const caps = { maxFiles: 99, maxBytes: 9999, ms: 5000 }
+    const budget = { perFile: 99, total: 9999 }
+    const codesOf = async (rels: string[]): Promise<Array<string | undefined>> =>
+        decodeFrame(fieldsOf<Buffer>(await env.engine.readMany(WS, rels, budget), 'frame')).header.files.map((file) => file.code)
+
+    test('(RR) S1 Linux, a disk that ignores case: no call opens, changes or removes a file by another spelling', async () => {
+        makeEnv({ disk: 'folds' })
+        put('README.md', 'x')
+        expect(await env.engine.hash(WS, 'readme.md')).toEqual(notExact)
+        expect(await codesOf(['readme.md', 'README.md'])).toEqual(['not-exact', undefined])
+        expect(await replace('readme.md', sha('x'), 'y')).toEqual(notExact)
+        expect(await env.engine.move(WS, { from: 'readme.md', to: 'new.md', expectPreHash: sha('x'), token: token() })).toEqual(notExact)
+        expect(await env.engine.delete(WS, { rel: 'readme.md', expectPreHash: sha('x'), token: token() })).toEqual(notExact)
+        expect(names(wsPath())).toEqual(['README.md'])
+        expect(read('README.md')).toBe('x')
+        expect((await replace('README.md', sha('x'), 'y')).ok).toBe(true)
+        expect((await env.engine.delete(WS, { rel: 'README.md', expectPreHash: sha('y'), token: token() })).ok).toBe(true)
+    })
+
+    test('(RR) S2 Linux, a disk that ignores case: a folder of the path in another spelling is not-exact for every call', async () => {
+        makeEnv({ disk: 'folds' })
+        put('Docs/sub/a.md', 'x')
+        put('b.md', 'b')
+        for (const dir of ['docs/sub', 'Docs/Sub']) {
+            expect(await env.engine.hash(WS, `${dir}/a.md`), dir).toEqual(notExact)
+            expect(await codesOf([`${dir}/a.md`]), dir).toEqual(['not-exact'])
+            expect(await env.engine.list(WS, dir, 9), dir).toEqual(notExact)
+            expect(await env.engine.walk(WS, dir, caps), dir).toEqual(notExact)
+            expect(await create(`${dir}/new.md`, 'n'), dir).toEqual(notExact)
+            expect(await create(`${dir}/deep/new.md`, 'n'), dir).toEqual(notExact)
+            expect(await env.engine.move(WS, { from: 'b.md', to: `${dir}/b.md`, expectPreHash: sha('b'), token: token() }), dir).toEqual(notExact)
+            expect(await env.engine.delete(WS, { rel: `${dir}/a.md`, expectPreHash: sha('x'), token: token() }), dir).toEqual(notExact)
+            const tmp = nextTmp()
+            put(`Docs/sub/${tmp}`, 'half')
+            expect(await env.engine.removeTemp(WS, { dir, tmp, token: token() }), dir).toEqual(notExact)
+            expect((await env.engine.removeTemp(WS, { dir: 'Docs/sub', tmp, token: token() })).removed, dir).toBe(true)
+        }
+        expect(names(wsPath('Docs', 'sub'))).toEqual(['a.md'])
+        expect(await env.engine.walk(WS, 'Docs/sub', caps)).toMatchObject({ ok: true, files: [{ rel: 'Docs/sub/a.md' }] })
+    })
+
+    test('(CG) S3 Linux, a disk that ignores case: a create or a move beside another spelling changes nothing', async () => {
+        makeEnv({ disk: 'folds' })
+        put('README.md', 'x')
+        put('b.md', 'b')
+        expect(await create('readme.md', 'new')).toEqual({ ok: false, code: 'changed' })
+        for (const from of ['README.md', 'b.md']) {
+            expect(await env.engine.move(WS, { from, to: 'readme.md', expectPreHash: sha(read(from)), token: token() })).toEqual({ ok: false, code: 'changed' })
+        }
+        expect(names(wsPath())).toEqual(['README.md', 'b.md'])
+        expect(read('README.md')).toBe('x')
+    })
+
+    test('(RR) S4 Linux, a disk that ignores case: names without an ASCII letter are checked too, and exact ones open', async () => {
+        makeEnv({ disk: 'folds' })
+        put('ДОМ/1', 'x')
+        put('소설/2024/제1장', 'y')
+        expect(await env.engine.hash(WS, 'дом/1')).toEqual(notExact)
+        expect(await env.engine.hash(WS, 'ДОМ/1')).toMatchObject({ hash: sha('x') })
+        expect(await env.engine.hash(WS, '소설/2024/제1장')).toMatchObject({ hash: sha('y') })
+    })
+
+    test('(CG) S5 Linux, a disk that also ignores composition: a decomposed name still opens by its composed form', async () => {
+        makeEnv({ disk: 'folds' })
+        put('Café.txt'.normalize('NFD'), 'x')
+        put('소설.txt'.normalize('NFD'), 'y')
+        expect(await codesOf(['Café.txt', '소설.txt'])).toEqual([undefined, undefined])
+        expect(await env.engine.hash(WS, 'Café.txt')).toMatchObject({ hash: sha('x') })
+    })
+
+    test('(CG) S6 Linux, a disk that respects case: an exact name costs one more lstat per level and no listing', async () => {
+        makeEnv({ disk: 'respects' })
+        put('docs/a.md', 'x')
+        expect(await env.engine.hash(WS, 'docs/a.md')).toMatchObject({ ok: true })
+        expect(await env.engine.hash(WS, 'Docs/a.md')).toEqual({ ok: false, code: 'not-found' })
+        expect(env.log.filter((line) => line.startsWith('readdir '))).toEqual([])
+        expect(env.log.filter((line) => line.startsWith('lstat ')).length).toBeLessThanOrEqual(5 + 2)
+    })
+
+    test('S7 Linux, a disk that ignores case: one read of many files lists each folder once, and later calls list anew', async () => {
+        makeEnv({ disk: 'folds' })
+        const rels = Array.from({ length: 20 }, (_, i) => `docs/f${i}.md`)
+        rels.forEach((rel) => put(rel, 'x'))
+        expect(await codesOf(rels)).toEqual(rels.map(() => undefined))
+        expect(env.log.filter((line) => line.startsWith('readdir '))).toEqual(['readdir W', 'readdir W/docs'])
+        expect((await create('new/a.md', 'a')).ok).toBe(true)
+        expect((await create('more/a.md', 'a')).ok).toBe(true)
+        expect(await codesOf(['new/a.md', 'more/a.md'])).toEqual([undefined, undefined])
+    })
 })
 
 // ---------------------------------------------------------------------------
@@ -1157,7 +1250,7 @@ describe('W1-T4 create and replace order', () => {
     const upToRename = (): string[] => env.log.slice(0, env.log.findIndex((line) => line.startsWith('rename ')) + 1)
 
     test('create order: levels proved, cap checked before mkdir, temp proved, target absent again, rename last', async () => {
-        makeEnv()
+        makeEnv({ disk: 'respects' })
         await env.engine.usage(WS)
         env.log.length = 0
         const reply = await create('d/x.txt', 'bytes')
@@ -1169,6 +1262,7 @@ describe('W1-T4 create and replace order', () => {
             'mkdir W/d',
             'lstat W/d',
             'realpath W/d',
+            'lstat W/D',
             'lstat W/d/TMP',
             'open W/d/TMP',
             'realpath W/d/TMP',
@@ -1184,12 +1278,12 @@ describe('W1-T4 create and replace order', () => {
     })
 
     test('create into an existing directory: the target is looked at before the cap and before any temp', async () => {
-        makeEnv()
+        makeEnv({ disk: 'respects' })
         put('d/keep.txt', 'k')
         await env.engine.usage(WS)
         env.log.length = 0
         expect((await create('d/x.txt', 'bytes')).ok).toBe(true)
-        expect(upToRename().slice(0, 6)).toEqual(['lstat W', 'lstat W/d', 'realpath W/d', 'lstat W/d/x.txt', 'realpath W/d', 'lstat W/d/TMP'])
+        expect(upToRename().slice(0, 8)).toEqual(['lstat W', 'lstat W/d', 'realpath W/d', 'lstat W/D', 'lstat W/d/x.txt', 'realpath W/d', 'lstat W/D', 'lstat W/d/TMP'])
         env.log.length = 0
         expect(await create('d/x.txt', 'again')).toEqual({ ok: false, code: 'changed' })
         expect(env.log.some((line) => line.startsWith('open ') && line.includes('TMP'))).toBe(false)
@@ -1969,7 +2063,10 @@ function countingFs(inner: FakeFs, counted: Net): FakeFs {
     }
 }
 
-/** Four workspaces, all switched on, and an engine whose calls are counted. */
+/**
+ * Four workspaces, all switched on, and an engine whose calls are counted. It runs as on Linux over a disk that ignores
+ * letter case, so the folder listings of the name check are calls too.
+ */
 function deadEnv(): Env {
     const built = makeEnv()
     built.on.add(C).add(D)
@@ -1978,7 +2075,8 @@ function deadEnv(): Env {
     }
     net = { live: 0, held: 0, max: 0, opens: 0, closes: 0, typed: 0, calls: [], holds: [] }
     built.engine = mod.createWorkspaceEngine({
-        fs: countingFs(buildFs(), net),
+        fs: countingFs(buildFs(linuxDisk(built.realRoot, 'folds')), net),
+        platform: 'linux',
         realRoot: built.realRoot,
         caps: { maxBytes: 1024 * MIB, maxFiles: 100000 },
         isOn: (id) => {

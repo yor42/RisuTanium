@@ -1,16 +1,17 @@
 import { type as osType } from '@tauri-apps/plugin-os'
+import { isAndroidPage, remindPhase, remindReply } from 'src/ts/android/remindHost'
 import { readNotificationStatus, type NotificationStatus } from 'src/ts/gui/notificationPermission'
 import { isMobile, isNodeServer } from 'src/ts/platform'
 import { currentBaselineStamp } from 'src/ts/storage/store2/baselineStamp'
 import { isSaveLoopTreeReplaced } from 'src/ts/storage/store2/saveLoop'
 import { transportKind } from 'src/ts/storage/tauriByteTransport'
-import type { RemindCanNotify, RemindListedReason } from './remindDue'
+import type { RemindCanNotify, RemindListedReason, RemindPhase } from './remindDue'
 
 /**
  * Whether this page can show a reminder notification now, and when it cannot, why the reminder is only listed. It gates the
  * tool, the page timer, the derived states and the can't-notify note: where it answers `ok:false` no timer runs and nothing is
  * posted. `denied` rides `ok:true`: the reminder is Upcoming with the notifications-off reason, and a page that is hidden at
- * the due time records a miss.
+ * the due time records a miss. In the Android app the host posts, and the answer rests on the last finished round with it.
  *
  * Windows desktop stays `app` until the desktop toast check passes on a Windows build: a notification the OS swallows must
  * never read as delivered. Flipping the one constant below is the whole change.
@@ -21,14 +22,15 @@ export const WINDOWS_PC4_PASSED = false
 export const LISTED_REASON_TEXT: Readonly<Record<RemindListedReason, string>> = {
     host: 'this host can\'t notify',
     app: 'this app can\'t show notifications here',
-    'later-update': 'notifications arrive in a later update',
 }
 
 /** What the answer rests on, so a test supplies each fact instead of a global. */
 export type CanNotifyFacts = {
     kind: 'android' | 'tauri' | 'node' | 'none'
-    /** The native reminder bridge answers (Android). */
-    bridge: boolean
+    /** The last finished round with the host (Android). */
+    phase: RemindPhase
+    /** Whether the host's last good reply allowed notifications (Android). */
+    allowed: boolean
     windows: boolean
     status: NotificationStatus
     /** A notification constructor threw earlier in this page life. */
@@ -42,7 +44,10 @@ export type CanNotifyFacts = {
 export function canNotifyFrom(facts: CanNotifyFacts): RemindCanNotify {
     switch (facts.kind) {
         case 'android':
-            return facts.bridge ? { ok: true } : { ok: false, reason: 'later-update' }
+            if (facts.phase === 'none' || facts.phase === 'failed') {
+                return { ok: false, reason: 'app' }
+            }
+            return facts.phase === 'ok' && !facts.allowed ? { ok: true, denied: true } : { ok: true }
         case 'tauri':
             if (facts.status === 'unsupported' || facts.threw || (facts.windows && !WINDOWS_PC4_PASSED)) {
                 return { ok: false, reason: 'app' }
@@ -69,11 +74,6 @@ export function resetCanNotifyForTests(): void {
     constructorThrew = false
 }
 
-/** The native reminder bridge; none exists until the Android alarm lands. */
-function reminderBridgePresent(): boolean {
-    return false
-}
-
 function onWindows(): boolean {
     try {
         return osType() === 'windows'
@@ -93,12 +93,18 @@ function pageKind(): CanNotifyFacts['kind'] {
     return isNodeServer ? 'node' : 'none'
 }
 
+/** Whether this page posts reminders and tool notices itself: it can notify and is not the Android app. */
+export function pagePostsHere(): boolean {
+    return !isAndroidPage() && canNotify().ok
+}
+
 /** The page's answer now, read from the real platform. Synchronous; never throws. */
 export function canNotify(): RemindCanNotify {
     try {
         return canNotifyFrom({
             kind: pageKind(),
-            bridge: reminderBridgePresent(),
+            phase: remindPhase(),
+            allowed: remindReply()?.allowed ?? true,
             windows: onWindows(),
             status: readNotificationStatus(),
             threw: constructorThrew,

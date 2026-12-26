@@ -16,11 +16,12 @@ use super::envelope::{Entry, IdSpec, ObjKeys, SealSpec, Sealer, HEADER_LEN, KIND
 use super::ids::{oid_of, root_id32, Id32};
 use super::pack::{PackWriter, Done};
 use super::session::SessionCode;
-use super::sink::{Id26, ObjName, SyncSink, Tag8};
+use super::sink::{Id26, ObjName, OwnDir, SyncSink, Tag8};
 use super::sink_desktop::DesktopSink;
 use super::test_mem_sink::MemSink;
+use super::test_util::full_root_body;
 use super::tests_envelope::{folder_id, keys, plain_of, seal_self};
-use super::tests_session::{id, is_zero, raw_keys, Rig};
+use super::tests_session::{folder, id, is_zero, raw_keys, Rig};
 use super::view::{
     build_view, encode_locates, encode_reads, index_seen_key, leaf_head, locate, need, plan_ranges, read_objects, root_seen_key,
     run_leaf_head, run_locate, run_need, run_read_objects, run_view, BadSet, Located, NeedItem, ObjRead, RangePlan, RootState, RunView,
@@ -51,6 +52,11 @@ fn write_pack(sink: &MemSink, k: &ObjKeys, pack: &Id26, objects: &[(u8, Vec<u8>)
 
 fn put_root(sink: &MemSink, k: &ObjKeys, snap: &Id26, plain: &[u8]) {
     sink.put_raw(ObjName::Root(snap.clone()), &seal_self(k, KIND_ROOT, plain, 64, 5, root_id32(k.id, snap)));
+}
+
+/// A root body of `snap` in `folder` that the page reads as ok.
+fn ok_body(snap: &Id26, folder: &Id26) -> Vec<u8> {
+    serde_json::to_vec(&full_root_body(snap.as_str(), folder.as_str(), None, &[], &[], &"0".repeat(52))).unwrap()
 }
 
 fn view_of(sink: &MemSink, k: &ObjKeys, cache: &mut ViewCache) -> ViewData {
@@ -227,7 +233,8 @@ fn roots_are_ok_damaged_or_newer_and_an_ok_root_returns_its_plaintext() {
     let k = ks.obj();
     let sink = MemSink::new();
     let (ok, flipped, renamed, cut, newer) = (id('a'), id('b'), id('c'), id('d'), id('e'));
-    put_root(&sink, &k, &ok, b"{\"rts\":1}");
+    let good = ok_body(&ok, &folder_id());
+    put_root(&sink, &k, &ok, &good);
     put_root(&sink, &k, &flipped, b"{\"rts\":1}");
     flip(&sink, &ObjName::Root(flipped.clone()), 90);
     // Sealed for one snapId, filed under another.
@@ -240,7 +247,7 @@ fn roots_are_ok_damaged_or_newer_and_an_ok_root_returns_its_plaintext() {
     sink.put_raw(ObjName::Root(newer.clone()), &future);
     let view = view_of(&sink, &k, &mut ViewCache::default());
     let state = |snap: &Id26| view.roots.iter().find(|r| r.snap == *snap).map(|r| r.state.clone()).expect("listed");
-    assert_eq!(state(&ok), RootState::Ok(b"{\"rts\":1}".to_vec()));
+    assert_eq!(state(&ok), RootState::Ok(good));
     assert_eq!(state(&flipped), RootState::Damaged("auth"));
     assert_eq!(state(&renamed), RootState::Damaged("id"));
     assert_eq!(state(&cut), RootState::Damaged("length"));
@@ -495,7 +502,8 @@ fn need_body(items: &[(Id32, u8)]) -> Vec<u8> {
 fn a_session_view_offers_the_packs_and_roots_of_the_folder_and_writes_no_record() {
     let rig = Rig::new();
     let oids = plant_pack(&rig, &pid('a'), &[object(2, 1, 40)]);
-    plant_root(&rig, &id('r'), b"{\"rts\":1}", false);
+    let body = ok_body(&id('r'), &folder());
+    plant_root(&rig, &id('r'), &body, false);
     let reply = rig.open().unwrap();
     {
         let mut lease = rig.sessions.lease(reply.token).unwrap();
@@ -503,7 +511,7 @@ fn a_session_view_offers_the_packs_and_roots_of_the_folder_and_writes_no_record(
         assert_eq!((view.complete_packs, view.objects, view.newer), (1, 1, false));
         assert_eq!(view.roots.len(), 1);
         assert_eq!(view.roots[0].state, "ok");
-        assert_eq!(STANDARD.decode(view.roots[0].plain.as_ref().unwrap()).unwrap(), b"{\"rts\":1}");
+        assert_eq!(STANDARD.decode(view.roots[0].plain.as_ref().unwrap()).unwrap(), ok_body(&id('r'), &folder()));
         let body = run_read_objects(&mut lease, &RealOps, oids[0].as_bytes()).unwrap();
         assert_eq!(body[0], STATUS_OK);
         assert_eq!(&body[body.len() - 40..], &plain_of(40, 1)[..]);
@@ -997,8 +1005,8 @@ fn s5n_view_answers_when_a_damaged_root_or_index_was_first_seen_and_counts_stray
     let rig = Rig::new();
     plant_pack(&rig, &pid('a'), &[object(2, 1, 40)]);
     flip_file(&pack_path(&rig, &pid('a'), "rti"), 100);
-    plant_root(&rig, &id('r'), b"{\"rts\":1}", false);
-    plant_root(&rig, &id('d'), b"{\"rts\":1}", false);
+    plant_root(&rig, &id('r'), &ok_body(&id('r'), &folder()), false);
+    plant_root(&rig, &id('d'), &ok_body(&id('d'), &folder()), false);
     flip_file(&rig.folder_dir.join("snapshots").join(format!("{}.rts", id('d').as_str())), HEADER_LEN);
     for copy in ["risutanium-sync (1).json", "risutanium-sync (2).json"] {
         fs::write(rig.folder_dir.join(copy), b"{}").unwrap();
@@ -1016,4 +1024,112 @@ fn s5n_view_answers_when_a_damaged_root_or_index_was_first_seen_and_counts_stray
         }
         rig.sessions.close(&RealOps, reply.token).unwrap();
     }
+}
+
+#[test]
+fn s6_body_a_root_with_a_rejected_body_is_seen_and_keeps_its_first_time() {
+    let rig = Rig::new();
+    plant_root(&rig, &id('r'), b"{\"rts\":1}", false);
+    plant_root(&rig, &id('s'), b"not json", false);
+    plant_root(&rig, &id('t'), &ok_body(&id('u'), &folder()), false);
+    for (now, expected) in [(5u64, 1u64), (500, 2)] {
+        let reply = rig.open().unwrap();
+        {
+            let mut lease = rig.sessions.lease(reply.token).unwrap();
+            let view = run_view(&mut lease, &RealOps, now).unwrap();
+            for snap in [id('r'), id('s'), id('t')] {
+                let root = view.roots.iter().find(|root| root.snap_id == snap.as_str()).unwrap();
+                assert_eq!((root.state, root.sightings, root.first_seen), ("ok", Some(expected), Some(5)));
+            }
+        }
+        rig.sessions.close(&RealOps, reply.token).unwrap();
+    }
+}
+
+#[test]
+fn s6_seen_an_entry_from_a_time_to_come_starts_anew() {
+    let rig = Rig::new();
+    plant_root(&rig, &id('d'), &ok_body(&id('d'), &folder()), false);
+    flip_file(&rig.folder_dir.join("snapshots").join(format!("{}.rts", id('d').as_str())), HEADER_LEN);
+    let mut file = BaseFile::fresh(&folder());
+    file.seen.insert(root_seen_key(&id('d')), json!({ "firstSeen": 10_000, "sightings": 9 }));
+    rig.base_store().write(&RealOps, &file).unwrap();
+    let reply = rig.open().unwrap();
+    {
+        let mut lease = rig.sessions.lease(reply.token).unwrap();
+        let view = run_view(&mut lease, &RealOps, 5).unwrap();
+        assert_eq!((view.roots[0].first_seen, view.roots[0].sightings), (Some(5), Some(1)));
+    }
+}
+
+#[test]
+fn s6_view_keeps_every_half_pair_temp_stray_blocked_directory_vanished_file_and_rejected_root() {
+    let ks = keys();
+    let k = ks.obj();
+    let sink = MemSink::new();
+    for (letter, seed) in [('a', 1u8), ('b', 2), ('c', 3), ('d', 4), ('e', 5), ('f', 6)] {
+        write_pack(&sink, &k, &pid(letter), &[object(2, seed, 40)]);
+    }
+    let size = |name: &ObjName| sink.get(name).unwrap().len() as u64;
+    let gone = |name: ObjName| {
+        sink.delete_if_size(&name, size(&name)).unwrap();
+    };
+    gone(ObjName::PackIndex(pid('b')));
+    gone(ObjName::Pack(pid('c')));
+    let mut long = sink.get(&ObjName::Pack(pid('d'))).unwrap();
+    long.push(0);
+    sink.put_raw(ObjName::Pack(pid('d')), &long);
+    let index = sink.get(&ObjName::PackIndex(pid('e'))).unwrap();
+    sink.put_raw(ObjName::PackIndex(pid('e')), &index[..index.len() - 5]);
+    let temp = ObjName::Temp(Tag8::parse("0123abcd").unwrap(), pid('t'));
+    sink.put_raw(temp.clone(), b"xy");
+    sink.put_stray(OwnDir::Snapshots, "junk.txt", b"abc");
+    sink.put_blocked(OwnDir::Keys);
+    let body = |snap: &Id26, created: u64, label: &str| {
+        let mut body = full_root_body(snap.as_str(), folder_id().as_str(), None, &[], &[], &"0".repeat(52));
+        body["createdAt"] = json!(created);
+        body["device"]["label"] = json!(label);
+        serde_json::to_vec(&body).unwrap()
+    };
+    put_root(&sink, &k, &id('p'), &body(&id('p'), 10, "old"));
+    put_root(&sink, &k, &id('q'), &body(&id('q'), 20, "new"));
+    // Its ids are another root's, so its body is rejected although it is the latest.
+    put_root(&sink, &k, &id('r'), &body(&id('u'), 30, "other"));
+    put_root(&sink, &k, &id('v'), &body(&id('v'), 40, "gone"));
+    sink.vanish_after_list(ObjName::PackIndex(pid('f')));
+    sink.vanish_after_list(ObjName::Root(id('v')));
+
+    let view = view_of(&sink, &k, &mut ViewCache::default());
+
+    let halves: Vec<(Id26, bool, bool)> = view.halves.iter().map(|h| (h.pack.clone(), h.rtp.is_some(), h.rti.is_some())).collect();
+    assert_eq!(halves, vec![(pid('b'), true, false), (pid('c'), false, true), (pid('d'), true, true), (pid('e'), true, true)]);
+    assert_eq!(view.short_indexes, vec![pid('e')]);
+    assert_eq!(view.temps, vec![(temp, 2)]);
+    assert_eq!(view.strays.len(), 1);
+    assert_eq!(view.strays[0].name_lossy, "junk.txt");
+    assert_eq!(view.blocked, vec![OwnDir::Keys]);
+    assert_eq!(view.vanished, vec![ObjName::PackIndex(pid('f')), ObjName::Root(id('v'))]);
+    assert_eq!(view.rejected, vec![id('r')]);
+    assert!(view.damaged_indexes.is_empty() && view.newer_indexes.is_empty());
+    let newest = view.newest().expect("an ok root");
+    assert_eq!((newest.snap, newest.device.as_str(), newest.created_at), (id('q'), "new", 20));
+}
+
+#[test]
+fn s6_view_the_reply_to_the_page_has_the_members_it_had() {
+    let rig = Rig::new();
+    plant_pack(&rig, &pid('a'), &[object(2, 1, 40)]);
+    fs::remove_file(pack_path(&rig, &pid('a'), "rti")).unwrap();
+    let reply = rig.open().unwrap();
+    let mut lease = rig.sessions.lease(reply.token).unwrap();
+    let view = run_view(&mut lease, &RealOps, 5).unwrap();
+    let value = serde_json::to_value(&view).unwrap();
+    let members: BTreeSet<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
+    let expected: BTreeSet<&str> = [
+        "roots", "damagedIndexes", "newerIndexes", "shortIndexes", "completePacks", "objects", "blocked", "newer", "markerCopies",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(members, expected);
+    assert_eq!(view.blocked, 0);
 }

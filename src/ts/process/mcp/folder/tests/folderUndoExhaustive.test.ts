@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from 'vitest'
 import {
-    classifyFolderUndo, FOLDER_UNDO_BLOB_MAX, planFolderUndo, replyScope, type FolderUndoEntry, type Observed, type PlanStep,
+    classifyFolderUndo, folderUndoOffer, FOLDER_UNDO_BLOB_MAX, planFolderUndo, replyScope, type FolderUndoEntry, type Observed, type PlanStep,
 } from '../folderUndoPlan'
 
 type Choice = 'all' | 'restore-anyway' | 'skip'
@@ -83,6 +83,10 @@ function oracle(one: PathCase, choice: Choice): { kind: 'none' } | { kind: 'mark
     if (state === 'blocked') {
         return { kind: 'none' }
     }
+    // One change whose copy is gone leaves the whole file alone (MC-16636).
+    if (one.blobMissing !== null && one.chain[one.blobMissing] !== 'absent') {
+        return { kind: 'none' }
+    }
     // Newest to oldest: the step i (1-based, i = length first) matches when the state equals its after.
     let executed = 0
     let expectState = state
@@ -90,14 +94,8 @@ function oracle(one: PathCase, choice: Choice): { kind: 'none' } | { kind: 'mark
     for (let index = length; index >= 1; index--) {
         const after = one.chain[index]
         const before = one.chain[index - 1]
-        const copyOk = before === 'absent' || one.blobMissing !== index - 1
         const matches = expectState === after
         if (tainted) {
-            break
-        }
-        if (!copyOk) {
-            // An unrestorable step is never executed and stops every older step on the path.
-            tainted = true
             break
         }
         const big = one.observed.kind === 'file' && one.observed.size > FOLDER_UNDO_BLOB_MAX
@@ -347,10 +345,10 @@ describe('the planner over every reply of up to four steps (J37, enumerated)', (
         }
     }
 
-    function walk(pre: Disk, disk: Disk, entries: FolderUndoEntry[], blobs: Map<string, string>, depth: number, label: string) {
+    function walk(pre: Disk, disk: Disk, entries: FolderUndoEntry[], blobs: Map<string, string>, depth: number, label: string, visit = undoOnce) {
         if (entries.length > 0) {
             counts.replies++
-            undoOnce(pre, entries, blobs, disk, label)
+            visit(pre, entries, blobs, disk, label)
         }
         if (depth === MAX_STEPS) {
             return
@@ -388,7 +386,62 @@ describe('the planner over every reply of up to four steps (J37, enumerated)', (
             if (step.to !== undefined) {
                 entry.to = step.to
             }
-            walk(pre, after, [...entries, entry], kept, depth + 1, `${label} ${step.op} ${step.rel}${step.to === undefined ? '' : `>${step.to}`}`)
+            walk(pre, after, [...entries, entry], kept, depth + 1, `${label} ${step.op} ${step.rel}${step.to === undefined ? '' : `>${step.to}`}`, visit)
+        }
+    }
+
+    /** The names each name of the reply is tied to by moves, itself included; found from the entries, not from the planner. */
+    function groupOf(entries: FolderUndoEntry[], name: string): Set<string> {
+        const group = new Set([name])
+        for (let round = 0; round < NAMES.length; round++) {
+            for (const entry of entries) {
+                if (entry.to !== undefined && (group.has(entry.rel) || group.has(entry.to))) {
+                    group.add(entry.rel).add(entry.to)
+                }
+            }
+        }
+        return group
+    }
+
+    const broken = { cases: 0, leftAlone: 0, restored: 0 }
+
+    /** The reply with one copy gone, or one name blocked or over the copy limit: each file ends as before the reply or untouched. */
+    function undoBroken(pre: Disk, entries: FolderUndoEntry[], blobs: Map<string, string>, post: Disk, label: string) {
+        const faults: { copy?: string, name?: string, seen?: Observed }[] = [...blobs.keys()].map((copy) => ({ copy }))
+        for (const name of NAMES) {
+            faults.push({ name, seen: { kind: 'blocked' } }, { name, seen: { kind: 'file', hash: 'X', size: BIG, mode: null } })
+        }
+        const touched = new Set(entries.flatMap((entry) => entry.to === undefined ? [entry.rel] : [entry.rel, entry.to]))
+        for (const fault of faults) {
+            for (const outside of ['', ...NAMES]) {
+                const scope = replyScope(entries, 'w', 'r', 'R')
+                const observed = new Map<string, Observed>([...touched].map((name) => [name, name === fault.name && fault.seen !== undefined ? fault.seen : observe(name === outside ? 'X' : post[name])]))
+                const bad = new Set(entries.filter((entry) => entry.preKey === fault.copy || touched.has(fault.name ?? '') && (entry.rel === fault.name || entry.to === fault.name)).flatMap((entry) => [...groupOf(entries, entry.rel)]))
+                const blobOk = (key: string) => blobs.has(key) && key !== fault.copy
+                const where = `${label} | fault=${fault.copy ?? `${fault.name} ${fault.seen?.kind}`} outside=${outside}`
+                if (bad.size > 0 && classifyFolderUndo(scope.steps, observed, blobOk, 'all').every((item) => item.status === 'ok')) {
+                    fail(where, 'the undo would run without a panel')
+                }
+                for (const decision of ['restore-anyway', 'skip'] as const) {
+                    broken.cases++
+                    const plan = planFolderUndo(classifyFolderUndo(scope.steps, observed, blobOk, decision), observed)
+                    for (const name of touched) {
+                        const target = plan.actions.find((action) => action.rel === name)?.target ?? plan.marks.find((mark) => mark.rel === name)?.hash
+                        const rows = plan.skipped.filter((item) => item.rel === name)
+                        if (bad.has(name)) {
+                            broken.leftAlone++
+                            if (target !== undefined || rows.length !== 1) {
+                                fail(`${where} | ${decision}`, `${name} is not left alone with one row`)
+                            }
+                        } else if (decision === 'restore-anyway') {
+                            broken.restored++
+                            if (target !== pre[name] || rows.length !== 0) {
+                                fail(`${where} | ${decision}`, `${name} is not restored`)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -406,5 +459,68 @@ describe('the planner over every reply of up to four steps (J37, enumerated)', (
         expect(counts.replies).toBeGreaterThan(5000)
         expect(counts.cases).toBeGreaterThan(100_000)
         expect(elapsed).toBeLessThan(60_000)
+    })
+
+    test('(RR) T37 one change that can\'t be restored: every file ends as before the reply or is left alone', () => {
+        const started = Date.now()
+        failures.length = 0
+        for (let mask = 0; mask < 8; mask++) {
+            const pre: Disk = {}
+            NAMES.forEach((name, index) => { pre[name] = (mask >> index) & 1 ? `I${name}` : 'absent' })
+            walk(pre, { ...pre }, [], new Map(), MAX_STEPS - 3, `start ${JSON.stringify(pre)}:`, undoBroken)
+        }
+        process.stderr.write(`J37 broken: ${JSON.stringify(broken)} in ${Date.now() - started} ms\n`)
+        expect(failures).toEqual([])
+        expect(broken.leftAlone).toBeGreaterThan(10_000)
+        expect(broken.restored).toBeGreaterThan(10_000)
+    })
+
+    const offers = { 'restore-or-skip': 0, skip: 0, rest: 0, close: 0 }
+
+    /** The offer, against a rule that asks only which names are broken and which one was changed. */
+    function offerOnce(_pre: Disk, entries: FolderUndoEntry[], blobs: Map<string, string>, post: Disk, label: string) {
+        const touched = [...new Set(entries.flatMap((entry) => entry.to === undefined ? [entry.rel] : [entry.rel, entry.to]))]
+        const faults: { copy?: string, name?: string, seen?: Observed }[] = [...blobs.keys()].map((copy) => ({ copy }))
+        for (const name of touched) {
+            faults.push({ name, seen: { kind: 'blocked' } }, { name, seen: { kind: 'file', hash: 'X', size: BIG, mode: null } })
+        }
+        for (const fault of faults) {
+            for (const outside of ['', ...touched]) {
+                const scope = replyScope(entries, 'w', 'r', 'R')
+                const observed = new Map<string, Observed>(touched.map((name) => [name, name === fault.name && fault.seen !== undefined ? fault.seen : observe(name === outside ? 'X' : post[name])]))
+                const bad = new Set(entries.filter((entry) => entry.preKey === fault.copy || fault.name !== undefined && (entry.rel === fault.name || entry.to === fault.name)).flatMap((entry) => [...groupOf(entries, entry.rel)]))
+                const blobOk = (key: string) => blobs.has(key) && key !== fault.copy
+                const offered = classifyFolderUndo(scope.steps, observed, blobOk, 'restore-anyway')
+                const plan = planFolderUndo(offered, observed)
+                const offer = folderUndoOffer(offered, plan)
+                offers[offer]++
+                const changed = fault.seen?.kind === 'file' || outside !== '' && outside !== fault.name
+                const want = outside !== '' && !bad.has(outside) ? 'restore-or-skip'
+                    : touched.every((name) => bad.has(name)) ? 'close'
+                        : changed ? 'skip' : 'rest'
+                const where = `${label} | fault=${fault.copy ?? `${fault.name} ${fault.seen?.kind}`} outside=${outside}`
+                if (offer !== want) {
+                    fail(where, `offers ${offer}, not ${want}`)
+                }
+                if (offer !== 'restore-or-skip' && JSON.stringify(planFolderUndo(classifyFolderUndo(scope.steps, observed, blobOk, 'skip'), observed)) !== JSON.stringify(plan)) {
+                    fail(where, 'the answer would not carry out what the panel lists')
+                }
+            }
+        }
+    }
+
+    test('(NR) T53 what the panel offers, for every reply of up to three changes with one change that can\'t be restored', () => {
+        const started = Date.now()
+        failures.length = 0
+        for (let mask = 0; mask < 8; mask++) {
+            const pre: Disk = {}
+            NAMES.forEach((name, index) => { pre[name] = (mask >> index) & 1 ? `I${name}` : 'absent' })
+            walk(pre, { ...pre }, [], new Map(), MAX_STEPS - 3, `start ${JSON.stringify(pre)}:`, offerOnce)
+        }
+        process.stderr.write(`J37 offers: ${JSON.stringify(offers)} in ${Date.now() - started} ms\n`)
+        expect(failures).toEqual([])
+        for (const count of Object.values(offers)) {
+            expect(count).toBeGreaterThan(1_000)
+        }
     })
 })

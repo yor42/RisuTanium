@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({ audit: vi.fn() }))
 
 vi.mock(import('src/ts/stores.svelte'), () => ({ DBState: { db: {} }, selIdState: { selId: 0 } }) as unknown as typeof import('src/ts/stores.svelte'))
 vi.mock('src/ts/connections/keyVaultStore.svelte', () => ({ vaultKnownPlaintexts: () => [] }))
+// A run with a grant key reads the permission file: an empty store.
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => ({ capabilities: { conditionalWrites: false }, read: async () => ({ bytes: null, version: null }) }) }))
 vi.mock('../../toolAudit', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../toolAudit')>()), appendAudit: h.audit }))
 
 import { DBState } from 'src/ts/stores.svelte'
@@ -451,5 +453,22 @@ describe('T-AUD2 refusals are audited once per run and character', () => {
         install([a])
         await client.callTool('app_read', { kind: 'character', id: 'Alice', part: 'info' }, startRun(a))
         expect(h.audit).not.toHaveBeenCalled()
+    })
+})
+
+describe('R12 (CG) a target opened under a permission stays readable while it stands', () => {
+    test.each([
+        ['for this reply', true as const],
+        ['for this conversation', 'conversation' as const],
+    ])('opened %s, then read and read again with no further question', async (_name, answer) => {
+        const a = makeCharacter({ name: 'Alice' })
+        const b = makeCharacter({ name: 'Bob', desc: 'BOB-DESC' })
+        install([a, b])
+        const asker = vi.fn(async () => answer)
+        const run = startRun(a, { asker, grantKey: { conversationId: `c-r12-${answer}`, assistantId: 'as-r12', readsEpoch: '' } })
+        await client.callTool('app_open_character', { id: 'Bob' }, run)
+        expect(resultOf(await client.callTool('app_read_chat', {}, run)).total).toBe(1)
+        expect(textOf(await client.callTool('app_read', { kind: 'character', id: b.chaId, part: 'info' }, run))).toContain('BOB-DESC')
+        expect(asker).toHaveBeenCalledTimes(1)
     })
 })

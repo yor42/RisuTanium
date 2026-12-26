@@ -3,7 +3,11 @@
 //! - `build_view` lists the folder anew on every call, classifies each pack id with
 //!   `classify_pair` and opens every root. A `Pair::Short` is a file still arriving: it is
 //!   neither a location nor damaged. A complete pair adds one `Location` per entry, so an
-//!   oid keeps every complete location it has.
+//!   oid keeps every complete location it has. Every half pair, temp, stray, blocked
+//!   directory, file that vanished between the listing and its read, and authenticated root
+//!   whose body the page refuses is kept in the view too; the page's reply does not carry
+//!   them. The first view of a run reads the indexes of the record's own pending packs from
+//!   disk, never from memory.
 //! - `ViewCache` keeps the indexes read so far in memory, keyed by (packId, `.rti` size,
 //!   `.rtp` size). An entry is dropped as soon as either file leaves the listing or changes
 //!   size, so a pack the folder no longer holds is never offered from memory.
@@ -13,7 +17,8 @@
 //!   size that is not in `bad`.
 //! - `seen` and `bad` are device state of the base record; this module defines their shape
 //!   (`{"rts:<snapId>"|"rti:<packId>": {firstSeen, sightings}}` and `{"<packId>":
-//!   ["<oid>"]}`) and nothing else reads it.
+//!   ["<oid>"]}`) and nothing else reads it. `bad` is bounded: past `BAD_PLACES_CAP` single
+//!   places, every pack with an entry is held as wholly bad, written `["*"]`.
 //!
 //! Format code reaches storage only through `SyncSink`. Every error is a static code; a
 //! reload that revokes the session ends a call at its next object boundary.
@@ -39,9 +44,9 @@ use super::envelope::{
 use super::ids::{root_id32, Id32, OidHasher, ID32_LEN};
 use super::keys::hkdf32;
 use super::pack::{classify_pair, read_object, PackIndex, Pair, ReadErr};
-use super::push::{parse_root_body, RootBody};
+use super::push::{check_root_body, BodyCheck};
 use super::session::{Lease, SessionCode, SessionState};
-use super::sink::{Id26, ObjName, SinkCode, SinkError, SyncSink, READ_RANGE_CAP};
+use super::sink::{Id26, ObjName, OwnDir, SinkCode, SinkError, StrayRef, SyncSink, READ_RANGE_CAP};
 use super::stage::StageErr;
 use crate::durable_write::FileOps;
 
@@ -79,18 +84,79 @@ fn read_all<S: SyncSink>(sink: &S, name: &ObjName, len: u64) -> Result<Vec<u8>, 
 
 // ---------------------------------------------------------------- bad and seen
 
-/// The locations this PC found failing to open: pack by pack, the oids that failed there.
+/// The most single places `BadSet` names before it holds whole packs instead.
+pub(super) const BAD_PLACES_CAP: usize = 2048;
+/// The entry of a wholly bad pack in the record; it is no oid text.
+const WHOLLY_BAD: &str = "*";
+
+/// What is known to fail in one pack.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Places {
+    Single(HashSet<Id32>),
+    /// Every place of the pack.
+    Whole,
+}
+
+/// The locations this PC found failing to open: pack by pack, the oids that failed there, or the
+/// whole pack. Nothing is forgotten to stay small: past the bound, more is called bad. A push
+/// then uploads it again, a read tries it last, and a walk counts it as missing, so deletes wait.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct BadSet(BTreeMap<Id26, HashSet<Id32>>);
+pub(crate) struct BadSet(BTreeMap<Id26, Places>);
 
 impl BadSet {
     pub(crate) fn contains(&self, pack: &Id26, oid: &Id32) -> bool {
-        self.0.get(pack).is_some_and(|oids| oids.contains(oid))
+        match self.0.get(pack) {
+            Some(Places::Single(oids)) => oids.contains(oid),
+            Some(Places::Whole) => true,
+            None => false,
+        }
     }
 
-    /// Whether the location is new to the set.
+    fn singles(&self) -> usize {
+        self.0
+            .values()
+            .map(|places| match places {
+                Places::Single(oids) => oids.len(),
+                Places::Whole => 0,
+            })
+            .sum()
+    }
+
+    /// Whether the location is new to the set. The add that passes the bound turns every pack
+    /// with an entry into a wholly bad one, and the count of single places starts again.
     pub(crate) fn add(&mut self, pack: &Id26, oid: Id32) -> bool {
-        self.0.entry(pack.clone()).or_default().insert(oid)
+        let new = match self.0.entry(pack.clone()).or_insert_with(|| Places::Single(HashSet::new())) {
+            Places::Single(oids) => oids.insert(oid),
+            Places::Whole => false,
+        };
+        if new && self.singles() > BAD_PLACES_CAP {
+            for places in self.0.values_mut() {
+                *places = Places::Whole;
+            }
+        }
+        new
+    }
+
+    /// The outcome of a Check of one pack: `good` read well and `failed` did not. `every` says
+    /// that each place of the pack's index was among them, which alone lifts a whole-pack mark:
+    /// a place that was not checked keeps what it had.
+    pub(crate) fn checked(&mut self, pack: &Id26, good: &[Id32], failed: &[Id32], every: bool) {
+        let empty = match self.0.get_mut(pack) {
+            Some(Places::Whole) => every,
+            Some(Places::Single(oids)) => {
+                for oid in good {
+                    oids.remove(oid);
+                }
+                oids.is_empty()
+            }
+            None => false,
+        };
+        if empty {
+            self.0.remove(pack);
+        }
+        for oid in failed {
+            self.add(pack, *oid);
+        }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -102,14 +168,21 @@ impl BadSet {
         self.0.retain(|pack, _| listed(pack));
     }
 
+    /// Reads the record's map as it stands: a record with more single places than the bound
+    /// keeps them, and the next add applies the bound.
     pub(crate) fn from_map(map: &Map<String, Value>) -> BadSet {
         let mut out = BadSet::default();
-        for (pack, oids) in map {
-            let (Some(pack), Some(oids)) = (Id26::parse(pack), oids.as_array()) else {
+        for (pack, listed) in map {
+            let (Some(pack), Some(listed)) = (Id26::parse(pack), listed.as_array()) else {
                 continue;
             };
-            for oid in oids.iter().filter_map(Value::as_str).filter_map(Id32::parse) {
-                out.add(&pack, oid);
+            if listed.iter().any(|place| place.as_str() == Some(WHOLLY_BAD)) {
+                out.0.insert(pack, Places::Whole);
+                continue;
+            }
+            let oids: HashSet<Id32> = listed.iter().filter_map(Value::as_str).filter_map(Id32::parse).collect();
+            if !oids.is_empty() {
+                out.0.insert(pack, Places::Single(oids));
             }
         }
         out
@@ -117,9 +190,15 @@ impl BadSet {
 
     pub(crate) fn to_map(&self) -> Map<String, Value> {
         let mut out = Map::new();
-        for (pack, oids) in &self.0 {
-            let mut texts: Vec<String> = oids.iter().map(|oid| oid.to_text()).collect();
-            texts.sort_unstable();
+        for (pack, places) in &self.0 {
+            let texts: Vec<String> = match places {
+                Places::Single(oids) => {
+                    let mut texts: Vec<String> = oids.iter().map(|oid| oid.to_text()).collect();
+                    texts.sort_unstable();
+                    texts
+                }
+                Places::Whole => vec![WHOLLY_BAD.to_owned()],
+            };
             out.insert(pack.as_str().to_owned(), json!(texts));
         }
         out
@@ -170,18 +249,19 @@ impl SeenMap {
         self.0.is_empty()
     }
 
-    /// Entries of files that are no longer damaged go; a damaged file new to the map is
-    /// first seen `now`; `count` adds one sighting to each that stays.
+    /// Entries of files that are no longer damaged go; a damaged file new to the map, or one
+    /// whose entry is from a time still to come, is first seen `now`; `count` adds one sighting
+    /// to each that stays.
     fn update(&mut self, damaged: &BTreeSet<String>, now: u64, count: bool) {
         self.0.retain(|key, _| damaged.contains(key));
         for key in damaged {
             match self.0.get_mut(key) {
-                Some(entry) => {
+                Some(entry) if entry.first_seen <= now => {
                     if count {
                         entry.sightings = entry.sightings.saturating_add(1);
                     }
                 }
-                None => {
+                _ => {
                     self.0.insert(key.clone(), SeenEntry { first_seen: now, sightings: 1 });
                 }
             }
@@ -228,6 +308,22 @@ pub(crate) struct Location {
     pub(crate) pack_len: u64,
 }
 
+/// A pack id that is not a pair to read: one file alone, sizes that disagree or a short index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HalfPair {
+    pub(crate) pack: Id26,
+    pub(crate) rtp: Option<u64>,
+    pub(crate) rti: Option<u64>,
+}
+
+/// The present ok root with the latest `createdAt`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Newest {
+    pub(crate) snap: Id26,
+    pub(crate) device: String,
+    pub(crate) created_at: u64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ViewData {
     pub(crate) roots: Vec<RootView>,
@@ -239,9 +335,19 @@ pub(crate) struct ViewData {
     pub(crate) complete_packs: usize,
     /// Every pack id with an `.rtp` in the listing.
     pub(crate) listed_packs: BTreeSet<Id26>,
-    pub(crate) blocked: usize,
+    pub(crate) blocked: Vec<OwnDir>,
     /// Stray copies of the marker in the folder's top level.
     pub(crate) marker_copies: usize,
+    pub(crate) halves: Vec<HalfPair>,
+    pub(crate) temps: Vec<(ObjName, u64)>,
+    /// Entries of own directories that match no name pattern.
+    pub(crate) strays: Vec<StrayRef>,
+    /// Roots and indexes that were listed and gone at the read.
+    pub(crate) vanished: Vec<ObjName>,
+    /// Authenticated roots whose body the page refuses as damaged. Their `state` stays `Ok`.
+    pub(crate) rejected: Vec<Id26>,
+    /// The listed (`.rtp`, `.rti`) sizes of every pack id, whatever its class.
+    pub(crate) pairs: BTreeMap<Id26, (Option<u64>, Option<u64>)>,
 }
 
 impl ViewData {
@@ -251,16 +357,34 @@ impl ViewData {
         !self.newer_indexes.is_empty()
             || self.roots.iter().any(|r| match &r.state {
                 RootState::Newer(_) => true,
-                RootState::Ok(plain) => parse_root_body(plain) == RootBody::Newer,
+                RootState::Ok(plain) => check_root_body(plain, None) == BodyCheck::Newer,
                 RootState::Damaged(_) => false,
             })
     }
 
-    /// The `seen` keys of every damaged root and index.
+    /// The ok root written last, with its device. A rejected body names no time to trust.
+    pub(crate) fn newest(&self) -> Option<Newest> {
+        self.roots
+            .iter()
+            .filter(|root| !self.rejected.contains(&root.snap))
+            .filter_map(|root| {
+                let RootState::Ok(plain) = &root.state else {
+                    return None;
+                };
+                let body: Value = serde_json::from_slice(plain).ok()?;
+                let created_at = body.get("createdAt")?.as_f64()? as u64;
+                let device = body.get("device")?.get("label")?.as_str()?.to_owned();
+                Some(Newest { snap: root.snap.clone(), device, created_at })
+            })
+            .max_by_key(|newest| newest.created_at)
+    }
+
+    /// The `seen` keys of every damaged or rejected root and every damaged index.
     fn damaged_keys(&self) -> BTreeSet<String> {
         let roots = self.roots.iter().filter(|r| matches!(r.state, RootState::Damaged(_))).map(|r| root_seen_key(&r.snap));
+        let rejected = self.rejected.iter().map(root_seen_key);
         let indexes = self.damaged_indexes.iter().map(|(pack, _)| index_seen_key(pack));
-        roots.chain(indexes).collect()
+        roots.chain(rejected).chain(indexes).collect()
     }
 }
 
@@ -286,6 +410,11 @@ impl ViewCache {
         }
     }
 
+    /// Drops what is remembered of these packs, so the next view reads their indexes from disk.
+    fn forget(&mut self, packs: &BTreeSet<Id26>) {
+        self.packs.retain(|id, _| !packs.contains(id));
+    }
+
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.packs.len()
@@ -300,7 +429,12 @@ fn state_of(err: EnvErr) -> RootState {
 }
 
 /// Reads and opens one root. A file that vanished mid-read is `None`.
-fn open_root<S: SyncSink>(sink: &S, keys: &ObjKeys, snap: &Id26, size: u64) -> Result<Option<RootState>, SinkError> {
+pub(super) fn open_root<S: SyncSink>(
+    sink: &S,
+    keys: &ObjKeys,
+    snap: &Id26,
+    size: u64,
+) -> Result<Option<RootState>, SinkError> {
     let name = ObjName::Root(snap.clone());
     let read = |len: u64| match read_all(sink, &name, len) {
         Ok(bytes) => Ok(Ok(bytes)),
@@ -343,17 +477,25 @@ pub(crate) fn build_view<S: SyncSink>(
     cache.bind(folder);
     let mut packs: BTreeMap<Id26, (Option<u64>, Option<u64>)> = BTreeMap::new();
     let mut roots: Vec<(Id26, u64)> = Vec::new();
+    let mut temps: Vec<(ObjName, u64)> = Vec::new();
     for (name, size) in &listing.valid {
         match name {
             ObjName::Pack(id) => packs.entry(id.clone()).or_default().0 = Some(*size),
             ObjName::PackIndex(id) => packs.entry(id.clone()).or_default().1 = Some(*size),
             ObjName::Root(id) => roots.push((id.clone(), *size)),
+            ObjName::Temp(..) => temps.push((name.clone(), *size)),
             _ => {}
         }
     }
     // An entry stays only while both of its files are listed at the sizes it was read at.
     cache.packs.retain(|id, cached| packs.get(id) == Some(&(Some(cached.rtp), Some(cached.rti))));
-    let mut view = ViewData { blocked: listing.blocked.len(), marker_copies: listing.marker_copies.len(), ..ViewData::default() };
+    let mut view = ViewData {
+        blocked: listing.blocked.clone(),
+        marker_copies: listing.marker_copies.len(),
+        temps,
+        strays: listing.strays.clone(),
+        ..ViewData::default()
+    };
     for (id, (rtp, rti)) in &packs {
         if revoked() {
             return Err(SessionCode::SessionGone);
@@ -362,6 +504,7 @@ pub(crate) fn build_view<S: SyncSink>(
             view.listed_packs.insert(id.clone());
         }
         let (Some(rtp_size), Some(rti_size)) = (*rtp, *rti) else {
+            view.halves.push(HalfPair { pack: id.clone(), rtp: *rtp, rti: *rti });
             continue;
         };
         if !cache.packs.contains_key(id) {
@@ -369,10 +512,15 @@ pub(crate) fn build_view<S: SyncSink>(
                 Pair::Complete(index) => {
                     cache.packs.insert(id.clone(), CachedPack { rtp: rtp_size, rti: rti_size, index });
                 }
-                Pair::Short => view.short_indexes.push(id.clone()),
+                Pair::Short => {
+                    view.short_indexes.push(id.clone());
+                    view.halves.push(HalfPair { pack: id.clone(), rtp: *rtp, rti: *rti });
+                }
                 Pair::Damaged(row) => view.damaged_indexes.push((id.clone(), row)),
                 Pair::Newer(row) => view.newer_indexes.push((id.clone(), row)),
-                Pair::Absent | Pair::Invisible => {}
+                Pair::Absent => view.halves.push(HalfPair { pack: id.clone(), rtp: *rtp, rti: *rti }),
+                Pair::Vanished => view.vanished.push(ObjName::PackIndex(id.clone())),
+                Pair::Invisible => {}
             }
         }
         if let Some(cached) = cache.packs.get(id) {
@@ -391,10 +539,16 @@ pub(crate) fn build_view<S: SyncSink>(
         if revoked() {
             return Err(SessionCode::SessionGone);
         }
-        if let Some(state) = open_root(sink, keys, &snap, size).map_err(|_| SessionCode::Io)? {
-            view.roots.push(RootView { snap, size, state });
+        let Some(state) = open_root(sink, keys, &snap, size).map_err(|_| SessionCode::Io)? else {
+            view.vanished.push(ObjName::Root(snap));
+            continue;
+        };
+        if matches!(&state, RootState::Ok(plain) if check_root_body(plain, Some((&snap, folder))) == BodyCheck::Rejected) {
+            view.rejected.push(snap.clone());
         }
+        view.roots.push(RootView { snap, size, state });
     }
+    view.pairs = packs;
     Ok(view)
 }
 
@@ -447,6 +601,11 @@ impl RunView {
     /// Whether the view this run took holds a newer root or index.
     pub(crate) fn newer(&self) -> bool {
         self.data.as_ref().is_some_and(ViewData::newer)
+    }
+
+    /// Whether this run has taken a view.
+    pub(crate) fn viewed(&self) -> bool {
+        self.counted
     }
 
     /// Takes a view: `bad` loses the packs that left the listing and `seen` follows the
@@ -806,7 +965,7 @@ fn read_whole_range<S: SyncSink>(sink: &S, name: &ObjName, off: u64, len: u64) -
 /// Opens every chunk of the envelope `entry` of `pack`, one sealed chunk in memory at a time,
 /// hashes the plaintext against `entry.oid` and answers its first `FRAME_HEADER_BYTES` bytes
 /// only when the whole object matched.
-fn verified_head<S: SyncSink>(
+pub(super) fn verified_head<S: SyncSink>(
     sink: &S,
     keys: &ObjKeys,
     pack: &Id26,
@@ -1017,7 +1176,7 @@ fn reply_of(view: &ViewData, seen: &SeenMap) -> ViewReply {
         short_indexes: view.short_indexes.iter().map(|p| p.as_str().to_owned()).collect(),
         complete_packs: view.complete_packs,
         objects: view.locations.len(),
-        blocked: view.blocked,
+        blocked: view.blocked.len(),
         newer: view.newer(),
         marker_copies: view.marker_copies,
     }
@@ -1030,8 +1189,12 @@ pub(crate) fn run_view<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now_ms: u64) 
     lease.session_mut().load_view_state(ops);
     let flag = lease.revoked_flag();
     let revoked = move || flag.load(Ordering::SeqCst);
+    // Memory would serve an own pack whose index was damaged at the same size, and the run would
+    // count its objects as present.
+    let own = if lease.session().run_view().viewed() { BTreeSet::new() } else { lease.session_mut().recorded_packs(ops) };
     let built = {
         let mut cache = lease.cache();
+        cache.forget(&own);
         let session = lease.session();
         session
             .obj_keys()

@@ -17,14 +17,15 @@
 //!   the app data directory, and answers per key whether they are durable. It writes no record.
 //! - `stage_objects` copies verified envelopes into the stage of one snapshot and
 //!   `stage_read` answers one authenticated chunk of a staged copy.
-//! - `pull_free` answers the free bytes of the two file systems a pull writes to.
+//! - `pull_free` answers the free bytes of the two file systems a pull writes to and of the one
+//!   that holds the sync folder.
 //! - `pull_probe_keys` answers, per asset key, whether this PC's app data holds a folder, any
 //!   other entry, nothing, or no name this PC can store at the key. The page never sees a path.
 //!
 //! Every error is a static code from `SessionCode`; no reply carries a path or a file system
 //! message. The run lock and the session lease are the caller's, as for every sync command.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -154,6 +155,8 @@ pub(super) fn parse_pull_begin(body: &[u8]) -> Result<(BeginBody, Id26, Option<O
 /// The body's `snapId` is not looked up in the view: the page sends only a target it found.
 pub(crate) fn run_pull_begin<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8], now: u64) -> Result<PullBeginReply, SessionCode> {
     lease.checkpoint()?;
+    // Every begin ends the right of a sweep to delete.
+    lease.session_mut().set_published(None);
     let (body, snap, over) = parse_pull_begin(body)?;
     let found = match &over {
         None => stop_stale(lease, ops)?.map_or(BaseState::Missing, BaseState::Ok),
@@ -646,13 +649,15 @@ pub(crate) fn run_stage_read(lease: &mut Lease<'_>, body: &[u8]) -> Result<Vec<u
 
 // ---------------------------------------------------------------- free space
 
-/// The free bytes of the file system under the app data directory (asset and inlay writes)
-/// and under the app local data directory (the stage); `None` for one that cannot be read.
+/// The free bytes of the file system under the app data directory (asset and inlay writes),
+/// under the app local data directory (the stage) and of the sync folder; `None` for one that
+/// cannot be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FreeReply {
     pub(crate) app_data: Option<u64>,
     pub(crate) stage: Option<u64>,
+    pub(crate) folder: Option<u64>,
 }
 
 /// The free bytes under `dir`, read at its nearest existing ancestor when `dir` itself is not
@@ -668,8 +673,9 @@ fn free_under(dir: &Path) -> Option<u64> {
     None
 }
 
-pub(crate) fn free_pair(app_data: &Path, app_local: &Path) -> FreeReply {
-    FreeReply { app_data: free_under(app_data), stage: free_under(app_local) }
+/// `folder` is what the sink of the folder answers, clamped like the other two.
+pub(crate) fn free_pair(app_data: &Path, app_local: &Path, folder: Option<u64>) -> FreeReply {
+    FreeReply { app_data: free_under(app_data), stage: free_under(app_local), folder: folder.map(|free| free.min(MAX_JS_SAFE_BYTES)) }
 }
 
 // ---------------------------------------------------------------- the probe of asset keys
@@ -966,18 +972,21 @@ fn list_tree(base: &Path) -> io::Result<TreeWorld> {
     Ok(world)
 }
 
-/// Makes the steps of one entry; `false` at the first that fails. A directory is synced once per call and a failed one
-/// stays failed for every entry under it.
-fn run_steps<O: FileOps>(ops: &O, base: &Path, steps: &[SyncStep], done: &mut HashMap<String, bool>) -> bool {
+/// Makes the steps of one entry; `false` at the first that fails. A file step reads the result of the call's file flush
+/// (`files`; a file with none counts as failed). A directory is synced once per call and a failed one stays failed for
+/// every entry under it.
+fn run_steps<O: FileOps>(ops: &O, base: &Path, steps: &[SyncStep], files: &HashMap<String, bool>, done: &mut HashMap<String, bool>) -> bool {
     steps.iter().all(|step| match step {
-        SyncStep::File(key) => ops.sync_file(&key_path(base, key)).is_ok(),
+        SyncStep::File(key) => files.get(key).copied().unwrap_or(false),
         SyncStep::Dir(key) => *done.entry(key.clone()).or_insert_with(|| ops.sync_dir(&key_path(base, key)).is_ok()),
     })
 }
 
 /// N24: one status per entry in request order. A file key is `absent` when nothing is at it (nothing is synced), `failed`
-/// when what is there is not a regular file; the tree is `failed` when it cannot be listed. The rest are flushed as
-/// `flush_plan` orders; an entry whose flush fails is `failed`, never `flushed`.
+/// when what is there is not a regular file; the tree is `failed` when it cannot be listed. The files of the rest are
+/// flushed first, each once, by one `sync_files` call; then each entry's folders, as `flush_plan` orders. An entry whose
+/// flush fails is `failed`, never `flushed`. Where `sync_files` shares a drive flush between files, no key is answered as
+/// flushed before a successful drive flush that began after every file of the call was handed to the drive.
 fn pull_flush<O: FileOps>(ops: &O, base: &Path, entries: &[(FlushKey, Option<PathBuf>)]) -> Vec<u8> {
     let mut replies = vec![FLUSH_FAILED; entries.len()];
     let mut planned: Vec<FlushKey> = Vec::new();
@@ -1001,9 +1010,21 @@ fn pull_flush<O: FileOps>(ops: &O, base: &Path, entries: &[(FlushKey, Option<Pat
         }
     }
     let world = world.flatten().unwrap_or_default();
+    let plans = flush_plan(&planned, &world);
+    let mut seen = HashSet::new();
+    let keys: Vec<&String> = plans
+        .iter()
+        .flatten()
+        .filter_map(|step| match step {
+            SyncStep::File(key) if seen.insert(key) => Some(key),
+            _ => None,
+        })
+        .collect();
+    let paths: Vec<PathBuf> = keys.iter().map(|key| key_path(base, key)).collect();
+    let files: HashMap<String, bool> = keys.into_iter().cloned().zip(ops.sync_files(&paths).iter().map(|result| result.is_ok())).collect();
     let mut done: HashMap<String, bool> = HashMap::new();
-    for (steps, i) in flush_plan(&planned, &world).iter().zip(at) {
-        if run_steps(ops, base, steps, &mut done) {
+    for (steps, i) in plans.iter().zip(at) {
+        if run_steps(ops, base, steps, &files, &mut done) {
             replies[i] = FLUSH_FLUSHED;
         }
     }
@@ -1271,7 +1292,7 @@ pub(crate) async fn sync_folder_stage_read(app: AppHandle, request: tauri::ipc::
     .map_err(failed)
 }
 
-/// The free bytes under the app data and app local data directories.
+/// The free bytes under the app data and app local data directories and of the sync folder.
 #[tauri::command]
 pub(crate) async fn sync_folder_pull_free(app: AppHandle, token: u64) -> Result<FreeReply, String> {
     use tauri::Manager;
@@ -1283,7 +1304,8 @@ pub(crate) async fn sync_folder_pull_free(app: AppHandle, token: u64) -> Result<
         let sessions = app.state::<SessionState>();
         let mut lease = sessions.lease(token)?;
         lease.checkpoint()?;
-        Ok::<FreeReply, SessionCode>(free_pair(&app_data, &app_local))
+        let folder = lease.session().sink().free_bytes();
+        Ok::<FreeReply, SessionCode>(free_pair(&app_data, &app_local, folder))
     })
     .await
     .map_err(|_| failed(SessionCode::Io))?

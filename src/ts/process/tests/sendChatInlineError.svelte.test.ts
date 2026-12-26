@@ -690,3 +690,138 @@ describe('an inline error goes into the reply the generation is producing or con
         expect(chat.message[1].data.endsWith(errorBlock('emotion failed'))).toBe(true)
     })
 })
+
+/** A stream that delivers `chunks` and then fails. */
+function streamThenFail(...chunks: string[]): ReadableStream<{ data: string }> {
+    let i = 0
+    return new ReadableStream<{ data: string }>({
+        pull(controller) {
+            if (i < chunks.length) {
+                controller.enqueue({ data: chunks[i] })
+                i++
+            } else {
+                controller.error(new Error('Overloaded'))
+            }
+        },
+    }, { highWaterMark: 0 })
+}
+
+const queueFailingStream = (...chunks: string[]): void => { requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: streamThenFail(...chunks) }) }
+
+describe('a failed stream follows the setting that shows errors in the chat (S13)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+        vi.mocked(console.error).mockRestore()
+    })
+
+    test.each([
+        ['no chunk', [] as string[]],
+        ['only an open thought', ['<Thoughts>\n']],
+    ])('C2: %s: one new message, with the reply id, holding only the error, and no alert', async (_name, chunks) => {
+        const chat = installSingleChat([msg('user', 'u0')])
+        queueFailingStream(...chunks)
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', `\n${errorBlock('Overloaded')}`])
+        expect(chat.message[1].chatId).toBe(requestChatDataMock.mock.calls[0][0].chatId)
+        expect(alertErrorMock).not.toHaveBeenCalled()
+    })
+
+    test('C3: with partial text the error joins the text', async () => {
+        const chat = installSingleChat([msg('user', 'u0')])
+        queueFailingStream('Partial')
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', `Partial\n${errorBlock('Overloaded')}`])
+        expect(alertErrorMock).not.toHaveBeenCalled()
+    })
+
+    test('C4: setting off, partial text: the text stays, one alert, and neither the output trigger nor the voice runs', async () => {
+        const chat = installSingleChat([msg('user', 'u0')], {}, { inlayErrorResponse: false, ttsAutoSpeech: true })
+        queueFailingStream('Partial')
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', 'Partial'])
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+        expect(runTriggerMock.mock.calls.filter((call) => call[1] === 'output')).toEqual([])
+        expect(sayTTSMock).not.toHaveBeenCalled()
+    })
+
+    test('C5: a Continue with no chunk leaves the message byte-identical with the setting off', async () => {
+        const chat = installSingleChat([msg('user', 'u0'), msg('char', 'c0')], {}, { inlayErrorResponse: false })
+        queueFailingStream()
+
+        expect(await settled(() => sendChat(-1, { continue: true }))).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', 'c0'])
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('C5: a Continue with no chunk joins the error to the continued message with the setting on', async () => {
+        const chat = installSingleChat([msg('user', 'u0'), msg('char', 'c0')])
+        queueFailingStream()
+
+        expect(await settled(() => sendChat(-1, { continue: true }))).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', `c0\n${errorBlock('Overloaded')}`])
+    })
+
+    test('C5: a Continue of a reply that is empty is never removed', async () => {
+        const chat = installSingleChat([msg('user', 'u0'), msg('char', '')], {}, { inlayErrorResponse: false })
+        queueFailingStream()
+
+        expect(await settled(() => sendChat(-1, { continue: true }))).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', ''])
+    })
+})
+
+describe('a reply that failed after a tool ran keeps its text', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+        vi.mocked(console.error).mockRestore()
+    })
+
+    const queueFailedAfterTool = (): void => { requestChatDataMock.mockResolvedValueOnce({ type: 'fail', result: 'Overloaded', keptText: 'Before the tool' }) }
+
+    test('T18: with the setting off the text is stored, one alert shows the message, and neither the output trigger nor the voice runs', async () => {
+        const chat = installSingleChat([msg('user', 'u0')], {}, { inlayErrorResponse: false, ttsAutoSpeech: true })
+        queueFailedAfterTool()
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', 'Before the tool'])
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+        expect(alertErrorMock.mock.calls[0][0]).toContain('Overloaded')
+        expect(runTriggerMock.mock.calls.filter((call) => call[1] === 'output')).toEqual([])
+        expect(sayTTSMock).not.toHaveBeenCalled()
+    })
+
+    test('T18: with the setting on the error joins the text and no alert shows', async () => {
+        const chat = installSingleChat([msg('user', 'u0')])
+        queueFailedAfterTool()
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', `Before the tool\n${errorBlock('Overloaded')}`])
+        expect(alertErrorMock).not.toHaveBeenCalled()
+    })
+
+    test('T18: a Continue puts the text after the continued reply', async () => {
+        const chat = installSingleChat([msg('user', 'u0'), msg('char', 'c0 ')])
+        queueFailedAfterTool()
+
+        expect(await settled(() => sendChat(-1, { continue: true }))).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', `c0 Before the tool\n${errorBlock('Overloaded')}`])
+    })
+})

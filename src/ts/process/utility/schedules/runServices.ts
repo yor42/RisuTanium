@@ -12,7 +12,7 @@ import type { connectionKey as ConnectionKey } from '../../../connections/keyAcc
 import { linkedAbort, raceAbort, type RaceOutcome } from '../../abortRace'
 import { defHash } from '../../mcp/library/mcpServerHash'
 import { oauthBoundShape, readServerList, type McpServerRecord } from '../../mcp/library/mcpServerRecord'
-import type { LibraryTransport, TransportFailure, TransportSeams, TransportSlot } from '../../mcp/libraryTransport'
+import type { BearerOutcome, BearerSource, LibraryTransport, TransportFailure, TransportSeams, TransportSlot } from '../../mcp/libraryTransport'
 import type { MCPClient, RPCRequestResult, RPCToolCallContent } from '../../mcp/mcplib'
 import { admitTools, SERVER_TOOL_LIMITS } from '../../mcp/serverToolText'
 import { buildWorkspaceServerUrl } from '../../mcp/workspaceServerUrl'
@@ -62,6 +62,8 @@ type Row = Count & {
     transport: LibraryTransport | null
     ownKey: boolean
     latest: Note | null
+    /** Why the latest token asked of the sign-in was not given; null when it was, or when none was asked. */
+    signIn: ExternalWhy | null
     bytes: number
     left: number
     listed: unknown[]
@@ -100,10 +102,7 @@ function recordReason(row: Row): ExternalWhy | null {
     if (record.kind !== 'http') {
         return 'program'
     }
-    if (defHash(record) !== row.hash) {
-        return 'changed'
-    }
-    return oauthBoundShape(record) ? 'sign-in' : null
+    return defHash(record) === row.hash ? null : 'changed'
 }
 
 /** The picks as rows, in library order; a pick the library no longer holds goes last. */
@@ -117,7 +116,7 @@ function rowsOf(picks: readonly ScheduleServicePick[]): Row[] {
     found.sort((a, b) => a.at - b.at)
     return found.map(({ pick, name }): Row => ({
         id: pick.id, hash: pick.hash, name, url: buildWorkspaceServerUrl({ kind: 'http', id: pick.id, hash: pick.hash }),
-        state: 'waiting', why: null, client: null, transport: null, ownKey: false, latest: null,
+        state: 'waiting', why: null, client: null, transport: null, ownKey: false, latest: null, signIn: null,
         calls: 0, failed: 0, bytes: 0, left: 0, listed: [], tools: new Map(),
     }))
 }
@@ -132,6 +131,21 @@ function credentialReason(row: Row, note: Note | null): ExternalWhy | null {
         return row.ownKey ? 'key-rejected' : 'sign-in'
     }
     return note?.status === 403 && row.ownKey ? 'key-rejected' : null
+}
+
+/** Hands the sign-in source on unchanged, noting why its latest outcome gave no token. */
+function notedBearer(row: Row, source: BearerSource): BearerSource {
+    const noted = (outcome: BearerOutcome): BearerOutcome => {
+        row.signIn = 'token' in outcome ? null
+            : outcome.fail === 'secret-unavailable' ? 'key-missing'
+                : outcome.retry === true ? 'unreachable' : 'sign-in'
+        return outcome
+    }
+    return {
+        current: async (signal) => noted(await source.current(signal)),
+        renew: async (stale, signal) => noted(await source.renew(stale, signal)),
+        markProven: (token) => source.markProven(token),
+    }
 }
 
 /** The reason of a request that was not sent or threw. */
@@ -288,6 +302,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
         const [
             { prepareHttpAccess, SERVER_LISTING_BUDGET_MS }, { createLibraryTransport }, { MCPClient }, { libraryNativeFetch, nodeLibraryCaps },
             { assertNoSecretRef }, { connectionKey }, { builtInToolNames },
+            { bearerFor },
         ] = await Promise.all([
             import('../runServerTools'),
             import('../../mcp/libraryTransport'),
@@ -296,6 +311,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
             import('../../../secretRef'),
             import('../../../connections/keyAccess'),
             import('../advertisedFor'),
+            import('../../mcp/library/mcpOAuthStore'),
         ])
         const caps = await nodeLibraryCaps()
         if (stopped()) {
@@ -304,7 +320,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
         // On the runner's page the server alone judges private addresses.
         const privateProxy = caps?.privateProxy === true
 
-        const prepared: Array<{ row: Row, url: string, origin: string, slots: TransportSlot[] }> = []
+        const prepared: Array<{ row: Row, url: string, rawUrl: string, origin: string, slots: TransportSlot[] }> = []
         for (const row of waiting()) {
             if (stopped()) {
                 return []
@@ -340,7 +356,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
                 out(row, 'key-missing')
                 continue
             }
-            prepared.push({ row, url: access.url, origin: access.origin, slots: access.slots })
+            prepared.push({ row, url: access.url, rawUrl: access.rawUrl, origin: access.origin, slots: access.slots })
         }
 
         const first = await freshArm(readAuth)
@@ -354,15 +370,18 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
             return []
         }
 
-        // Nothing awaits between the read above and the first connection.
+        // The connections start from the read above without reading it again. A server with a sign-in may still wait for its
+        // token, up to the listing budget, before its first request is sent.
         const budget = new AbortController()
         const timer = setTimeout(() => budget.abort(), seams.listingBudgetMs ?? SERVER_LISTING_BUDGET_MS)
         try {
             await Promise.all(prepared.filter((entry) => entry.row.state === 'waiting').map(async (entry) => {
                 const { row } = entry
                 row.ownKey = entry.slots.length > 0
+                // Null for a server without a sign-in. The source renews only while the live address is still this one.
+                const signIn = bearerFor(row.id, entry.rawUrl)
                 const transport = createLibraryTransport(
-                    { origin: entry.origin, slots: entry.slots, allowPrivate: async () => privateProxy },
+                    { origin: entry.origin, slots: entry.slots, allowPrivate: async () => privateProxy, ...(signIn === null ? {} : { bearer: notedBearer(row, signIn) }) },
                     { fetch: notedFetch(row, seams.fetch ?? libraryNativeFetch) },
                 )
                 // The transport holds its own copy of the values; none stays here.
@@ -371,6 +390,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
                 row.transport = transport
                 row.client = client
                 row.latest = null
+                row.signIn = null
                 const link = linkedAbort(signal, budget.signal, transport.closedSignal)
                 let raced: RaceOutcome<Listing> | null = null
                 try {
@@ -389,7 +409,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
                 }
                 const listing = raced?.settled === true ? raced.value : null
                 const note = row.latest as Note | null
-                const refused = credentialReason(row, note)
+                const refused = row.signIn ?? credentialReason(row, note)
                 if (refused !== null) {
                     out(row, refused)
                 } else if (note === null || note.threw) {
@@ -474,6 +494,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
         tool.calls += 1
         tool.failed += 1
         row.latest = null
+        row.signIn = null
 
         const limit = new AbortController()
         const timer = setTimeout(() => limit.abort(), seams.callBudgetMs ?? SERVICE_CALL_BUDGET_MS)
@@ -510,7 +531,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
             return answer(unavailable, 'refused', true)
         }
         const note = row.latest as Note | null
-        const refused = credentialReason(row, note)
+        const refused = (row.signIn as ExternalWhy | null) ?? credentialReason(row, note)
         if (refused !== null) {
             out(row, refused)
             return answer(noAnswer, 'refused', notSent)

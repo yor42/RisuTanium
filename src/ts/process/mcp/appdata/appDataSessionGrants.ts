@@ -2,7 +2,8 @@
  * The characters the user let an assistant read for the whole of one conversation, kept in this page's memory only: no
  * persisted member, so a reload empties it. A grant is read only under the assistant and the reads epoch it was made under
  * (the token of the assistant record's last write of its app-data switch); an entry that names another assistant or epoch
- * counts as empty. This module imports nothing, so every store may clear it without widening its graph.
+ * counts as empty. It also counts the removals of one character's remembered permission, so a yes for this reply given
+ * before a removal stops counting. This module imports nothing, so every store may clear it without widening its graph.
  */
 interface ConversationGrants {
     readonly assistantId: string
@@ -29,6 +30,29 @@ export function recordConversationGrant(conversationId: string, assistantId: str
 export function conversationGrantsOf(conversationId: string, assistantId: string, readsEpoch: string): ReadonlySet<string> {
     const held = grants.get(conversationId)
     return held !== undefined && held.assistantId === assistantId && held.readsEpoch === readsEpoch ? new Set(held.chaIds) : new Set()
+}
+
+/** How often a removal ended the pair of assistant and character on this page. */
+const characterEnds = new Map<string, number>()
+
+const pairKey = (assistantId: string, chaId: string): string => JSON.stringify([assistantId, chaId])
+
+/** The count a permission given now for the pair is made under; a later removal raises it. Never lowered. */
+export function characterEndCount(assistantId: string, chaId: string): number {
+    return characterEnds.get(pairKey(assistantId, chaId)) ?? 0
+}
+
+/** Ends the permissions this page holds for one assistant and character: every conversation's, and every yes made before. */
+export function endCharacterGrants(assistantId: string, chaId: string): void {
+    characterEnds.set(pairKey(assistantId, chaId), characterEndCount(assistantId, chaId) + 1)
+    for (const [conversationId, held] of [...grants]) {
+        if (held.assistantId === assistantId) {
+            held.chaIds.delete(chaId)
+            if (held.chaIds.size === 0) {
+                grants.delete(conversationId)
+            }
+        }
+    }
 }
 
 /** Ends the grants of one conversation. */

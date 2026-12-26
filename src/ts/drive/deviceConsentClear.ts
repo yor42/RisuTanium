@@ -5,9 +5,10 @@ import { clearToolGrantsForRestore, type KeptSealedClear } from '../process/mcp/
 import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
 import { clearGrantHistoryForRestore } from '../process/mcp/folder/folderGrantHistory'
 import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
+import { clearReadGrantsForRestore } from '../process/mcp/appdata/appDataReadGrants'
 
 /**
- * The device-local consent a `.bin` import clears (D-06): the five stores a `.rtb` restore also clears. A `.bin` carries none
+ * The device-local consent a `.bin` import clears (D-06): the six stores a `.rtb` restore also clears. A `.bin` carries none
  * of them, so an import that replaces the profile must not leave approvals made for the profile it replaces. The clear runs
  * after every question the import asks and before its commit; this file never touches a restore point (D-19).
  *
@@ -18,7 +19,7 @@ import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
  * - an end that cannot be told (unconfirmed, a throw) keeps every seal.
  */
 
-export type ConsentStore = 'tool-approvals' | 'program-approvals' | 'folder-links' | 'grant-history' | 'script-approvals'
+export type ConsentStore = 'tool-approvals' | 'program-approvals' | 'folder-links' | 'grant-history' | 'script-approvals' | 'read-permissions'
 
 export type StoreClear =
     | { store: ConsentStore, state: 'cleared', release: () => void, removed: boolean, kept: string | null }
@@ -32,13 +33,14 @@ export type ImportConsentClear = {
 
 export type ImportClearStep = { store: ConsentStore, clear: () => Promise<KeptSealedClear> }
 
-/** The `.rtb` order: tool grants, workspace stdio, folder links, grant history, script approvals. Each keeps its seal on failure. */
+/** The `.rtb` order: tool grants, workspace stdio, folder links, grant history, script approvals, read permissions. Each keeps its seal on failure. */
 export const DEFAULT_IMPORT_CLEARS: readonly ImportClearStep[] = [
     { store: 'tool-approvals', clear: () => clearToolGrantsForRestore({ onFailure: 'keep-sealed' }) },
     { store: 'program-approvals', clear: () => clearWorkspaceStdioApprovalsForRestore({ onFailure: 'keep-sealed' }) },
     { store: 'folder-links', clear: () => clearFolderConsentForRestore({ onFailure: 'keep-sealed' }) },
     { store: 'grant-history', clear: () => clearGrantHistoryForRestore({ onFailure: 'keep-sealed' }) },
     { store: 'script-approvals', clear: () => clearScriptApprovalsForRestore({ onFailure: 'keep-sealed' }) },
+    { store: 'read-permissions', clear: () => clearReadGrantsForRestore({ onFailure: 'keep-sealed' }) },
 ]
 
 /**
@@ -83,6 +85,8 @@ function nameOf(store: ConsentStore): string {
             return language.binImportConsent.grantHistory
         case 'script-approvals':
             return language.binImportConsent.scriptApprovals
+        case 'read-permissions':
+            return language.binImportConsent.readPermissions
     }
 }
 

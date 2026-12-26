@@ -7,8 +7,9 @@
  * blocked page still boots", "the poll reads with no ticket held", "a Stop mark of another slot aborts", "the restore generation
  * is not compared" and "the observer does not map stopped" turn these red.
  *
- * The `pauses` rows also run the real runner over the seams the boot built (FAKE: the model request): an entry that says
- * `pause` is a `deny` there. "The boot supplies the seam" and "`pause` is read without it" turn them red.
+ * The `pauses` rows also run the real runner over the seams the boot built (FAKE: the model request and its one tool call, put
+ * to the run's approver): a call of an entry that says `pause` is stored on a server with the capability, and the entry runs as
+ * `deny` without it. "The boot leaves out the seam" and "the seam ignores the capability" turn them red.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
@@ -100,9 +101,13 @@ import {
 import { startRunnerPoll, startSaveObserver, type HeldTicket } from '../nodeRunnerPoll'
 import type { NodeDocRead } from '../scheduleStateNode'
 import { createScheduledRunner, type LoopRun, type ScheduledRunSeams } from '../scheduledRun'
+import { newToolLoop } from '../../../request/toolLoop'
+import { DBState } from '../../../../stores.svelte'
 import { setup } from './scheduledRunHarness'
 import { nodeCaps, setNodeCapsLimit, setNodeCapsSourceForTests } from '../../../../storage/nodeStorage'
 import { createNodeFolderBackend, setNodeFolderRequestLimit, setNodeFolderSourceForTests } from '../../../mcp/folder/folderBackendNode'
+
+const ASSISTANT = '11111111-2222-4333-8444-555555555555'
 
 type Doc = Record<string, unknown>
 const net = {
@@ -708,38 +713,74 @@ describe('the pauses seam of the booted runner', () => {
         return runner.seams[0] as Partial<ScheduledRunSeams>
     }
 
-    test('the boot supplies no pauses member', async () => {
+    test('the boot supplies the pauses member', async () => {
         const booted = await bootedSeams()
-        expect(Object.keys(booted.nodeRunner!).sort()).toEqual(['append', 'baselineStamp', 'outboxFull', 'restoreGen'])
+        expect(Object.keys(booted.nodeRunner!).sort()).toEqual(['append', 'baselineStamp', 'outboxFull', 'pauses', 'restoreGen'])
     })
 
-    test('an entry that says pause runs through these seams as deny, with no approver and no pause request', async () => {
+    /**
+     * One pass of the real runner over the booted seams, for an entry that says `pause`. The request plays a file write no saved
+     * permission covers: it is put to the run's approver when the run has one.
+     */
+    async function runPausingEntry(capable: boolean) {
         const booted = await bootedSeams()
-        net.pauseCaps = true
-        const harness = await setup({ itemExtra: { tools: true, onException: 'pause', pauseHours: 5 } })
+        net.pauseCaps = capable
+        const harness = await setup({
+            itemExtra: { tools: true, onException: 'pause', pauseHours: 5 }, auth: { tools: true, files: true },
+            conversationExtra: { assistantId: ASSISTANT },
+        })
+        ;(DBState.db as unknown as { utilityAssistants: unknown[] }).utilityAssistants = [{ v: 1, id: ASSISTANT, presetId: 'p1', name: 'Fixer' }]
         // The claim and the ledger are the harness's own, in its store; the boot's seams keep talking to the server.
         env.store = harness.store
         env.kind = 'tauri'
         const runs: LoopRun[] = []
-        const request = vi.fn(async (_copy: unknown, rest: { previewBody?: boolean }) => rest.previewBody === true
-            ? { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
-            : { type: 'success', result: 'Good morning!' })
+        const request = vi.fn(async (_copy: unknown, rest: { previewBody?: boolean }) => {
+            if (rest.previewBody === true) {
+                return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            }
+            await runs[0].approve?.({
+                kind: 'tool',
+                call: { name: 'folder_write', url: 'internal:folder', cap: 'folder-write', args: { path: 'a.txt', text: 'new' }, pre: 'absent' },
+                request: {
+                    tool: 'folder_write', url: 'internal:folder', summary: 'write a.txt', kind: 'mutating',
+                    view: { action: [], instructionTarget: false, replacement: null, offerAlways: false },
+                },
+            }, { signal: null })
+            return { type: 'success', result: 'Good morning!' }
+        })
         const scheduled = createScheduledRunner({
             ...harness.seams,
             ...booted,
             storeKind: async () => 'node',
             request: request as unknown as ScheduledRunSeams['request'],
-            loopFor: (run) => { runs.push(run); return booted.loopFor!(run) },
+            loopFor: (run) => {
+                runs.push(run)
+                return Promise.resolve({ state: newToolLoop(run.signal), executedTool: () => false })
+            },
             // The stamp is the page load's, which no boot of a store recorded here.
             nodeRunner: { ...booted.nodeRunner!, baselineStamp: () => ({ known: true, stamp: 'stamp-1' }) },
         })
-
         await scheduled.trigger()
+        scheduled.stop()
+        return { runs, harness }
+    }
+
+    const pauseRequests = (): string[] => net.urls.filter((line) => line.includes('/api/schedule/pauses'))
+
+    test('a file write of an entry that says pause is stored on the server', async () => {
+        const { runs, harness } = await runPausingEntry(true)
+
+        expect(runs.map((run) => [run.policy, typeof run.approve])).toEqual([['deny', 'function']])
+        expect(pauseRequests()).toContain('POST /api/schedule/pauses')
+        expect(harness.ledger()).toMatchObject({ state: 'failed', reason: 'paused' })
+    })
+
+    test('without the capability the entry runs as deny, with no approver and no pause request', async () => {
+        const { runs, harness } = await runPausingEntry(false)
 
         expect(runs.map((run) => [run.policy, run.approve])).toEqual([['deny', undefined]])
         expect(harness.ledger()).toMatchObject({ state: 'done' })
-        expect(net.urls.filter((line) => line.includes('/api/schedule/pauses'))).toEqual([])
+        expect(pauseRequests()).toEqual([])
         expect(net.urls).toContain('POST /api/schedule/outbox')
-        scheduled.stop()
     })
 })

@@ -13,7 +13,7 @@ import { FakeLockManagerCore, FakeTabLockManagerView } from '../../../../storage
 const rig = vi.hoisted(() => ({
     kind: 'tauri' as 'tauri' | 'node' | 'none',
     store: null as unknown,
-    can: { ok: true } as { ok: true, denied?: boolean } | { ok: false, reason: 'host' | 'app' | 'later-update' },
+    can: { ok: true } as { ok: true, denied?: boolean } | { ok: false, reason: 'host' | 'app' },
     editThrows: false,
 }))
 
@@ -189,7 +189,7 @@ describe('createRemind', () => {
     })
 
     test('the arm is written wherever an arm store exists, whether or not this page can notify now', async () => {
-        rig.can = { ok: false, reason: 'later-update' }
+        rig.can = { ok: false, reason: 'app' }
 
         expect(await createRemind(INPUT, deps())).toMatchObject({ ok: true, armed: true })
         expect(Object.keys(arms())).toEqual(['id1'])

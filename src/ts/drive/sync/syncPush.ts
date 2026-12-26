@@ -101,9 +101,7 @@ export interface PushDeps {
     readonly writer: string
     now(): number
     newSnapId(): string
-    /** Free bytes where the folder lives, when known. */
-    freeSpace?(): Promise<number | null>
-    /** Asked when the planned upload would leave less than two pack caps free (G-p); Cancel writes nothing. */
+    /** Asked when the planned upload would leave less than two pack caps free where the folder lives (G-p); Cancel writes nothing. */
     onLowSpace?(plannedBytes: number, freeBytes: number): Promise<'continue' | 'cancel'>
 }
 
@@ -1122,6 +1120,23 @@ function unique(entries: readonly HeldObject[]): HeldObject[] {
     return [...new Map(entries.map(entry => [text(entry.oid), entry])).values()]
 }
 
+/** The plaintext bytes an upload of `objects` sends: one object per oid. */
+export function plannedBytesOf(objects: readonly HeldObject[]): number {
+    return sizeOf(unique(objects))
+}
+
+/**
+ * Asks the low-space question (G-p) when an upload of `plannedBytes` would leave less than two pack caps free on the file
+ * system of the sync folder; true when the person cancels. A free size that cannot be read asks nothing.
+ */
+export async function declinesLowSpace(run: Run, plannedBytes: number): Promise<boolean> {
+    const free = (await run.native.pullFree(run.token)).folder
+    if (free === null || free >= plannedBytes + 2 * PACK_CAP_BYTES) {
+        return false
+    }
+    return run.deps.onLowSpace !== undefined && await run.deps.onLowSpace(plannedBytes, free) === 'cancel'
+}
+
 /**
  * What a publish puts into the folder and the record. `plain` is an ordinary push; without a `mark` none is recorded or
  * compared. `choice` is a publish that was answered: `over` is the pending the first begin replaces, `held` the half-written
@@ -1182,12 +1197,9 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
     const firstPhase = [...build.held.values(), ...build.refs]
     const distinct = unique(firstPhase)
     const needed = await neededOf(run, view, distinct)
-    const plannedBytes = sizeOf(distinct.filter(object => needed.has(text(object.oid))))
-    const free = deps.freeSpace === undefined ? null : await deps.freeSpace()
-    if (free !== null && free < plannedBytes + 2 * PACK_CAP_BYTES) {
-        if (deps.onLowSpace !== undefined && await deps.onLowSpace(plannedBytes, free) === 'cancel') {
-            return { kind: 'declined' }
-        }
+    const plannedBytes = plannedBytesOf(distinct.filter(object => needed.has(text(object.oid))))
+    if (await declinesLowSpace(run, plannedBytes)) {
+        return { kind: 'declined' }
     }
 
     // The data built may be published only while the store is still the one the question or the row was judged on.
@@ -1475,6 +1487,45 @@ function holdableOf(run: Run, build: PushBuild): Map<string, HeldObject[]> {
     return found
 }
 
+/** What `build` can seal again for `oids`: one object per source, none for an oid this PC does not hold. */
+export function repairableOf(run: Run, build: PushBuild, oids: readonly string[]): HeldObject[] {
+    const holdable = holdableOf(run, build)
+    return uniqueRefs(oids.flatMap(oidText => holdable.get(oidText) ?? []))
+}
+
+/** The oids of a repair that are sealed again, and the tails of the trusted local leaves that no longer seal under their hash. */
+export interface Repaired {
+    readonly sealed: readonly string[]
+    readonly rotted: readonly string[]
+}
+
+/**
+ * Seals what `build` holds of `oids` into new packs (repair mode: no pending push, no root). With nothing held it writes
+ * nothing. `table` says what happens to the rotted tails: `commit` writes the build's table without them over the base's
+ * table, `keep` leaves the record as it is.
+ */
+export async function repairObjects(run: Run, build: PushBuild, oids: readonly string[], table: 'commit' | 'keep'): Promise<Repaired> {
+    const repairable = repairableOf(run, build, oids)
+    if (repairable.length === 0) {
+        return { sealed: [], rotted: [] }
+    }
+    await run.native.repairBegin(run.token)
+    const rotted = new Set<string>()
+    const sealer = new Sealer(run, rotted)
+    const ofKind = (kind: number): HeldObject[] => repairable.filter(object => object.kind === kind)
+    await sealer.memory(ofKind(KIND_LEAF))
+    await sealer.memory(ofKind(KIND_SIDE))
+    await sealer.assets(ofKind(KIND_ASSET))
+    await sealer.memory(ofKind(KIND_INLAY))
+    await sealer.drain()
+    await sealer.memory(repairable.filter(object => object.kind !== KIND_LEAF && TREE_KINDS.includes(object.kind)))
+    const bytes = rotted.size === 0 || table === 'keep'
+        ? new Uint8Array(0)
+        : encodeSyncTable(new Map([...build.portable.table].filter(([tail]) => !rotted.has(tail))))
+    await run.native.repairEnd(run.token, bytes)
+    return { sealed: oids.filter(oidText => sealer.holds(oidText)), rotted: [...rotted] }
+}
+
 /**
  * D4.13. Every oid of the closure of this PC's base root needs a complete location that is not bad. What is missing or
  * damaged and this run's build still holds is sealed into new packs (repair mode: no pending push, no root); the rest is
@@ -1506,26 +1557,7 @@ export async function repairOwnTip(common: PushCommon): Promise<RepairReport> {
     if (missing.length === 0) {
         return nothing
     }
-    const holdable = holdableOf(run, build)
-    const repairable = uniqueRefs(missing.flatMap(oidText => holdable.get(oidText) ?? []))
-    if (repairable.length === 0) {
-        return { repaired: 0, gone: missing.length, rotted: [] }
-    }
-    await run.native.repairBegin(run.token)
-    const rotted = new Set<string>()
-    const sealer = new Sealer(run, rotted)
-    const ofKind = (kind: number): HeldObject[] => repairable.filter(object => object.kind === kind)
-    await sealer.memory(ofKind(KIND_LEAF))
-    await sealer.memory(ofKind(KIND_SIDE))
-    await sealer.assets(ofKind(KIND_ASSET))
-    await sealer.memory(ofKind(KIND_INLAY))
-    await sealer.drain()
-    await sealer.memory(repairable.filter(object => object.kind !== KIND_LEAF && TREE_KINDS.includes(object.kind)))
-    const table = rotted.size === 0
-        ? new Uint8Array(0)
-        : encodeSyncTable(new Map([...build.portable.table].filter(([tail]) => !rotted.has(tail))))
-    await run.native.repairEnd(run.token, table)
+    const { sealed, rotted } = await repairObjects(run, build, missing, 'commit')
     // Repaired means an object under the missing oid itself is sealed again; a ref re-sealed under another oid repaired nothing.
-    const repaired = missing.filter(oidText => sealer.holds(oidText)).length
-    return { repaired, gone: missing.length - repaired, rotted: [...rotted] }
+    return { repaired: sealed.length, gone: missing.length - sealed.length, rotted: [...rotted] }
 }

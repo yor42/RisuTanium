@@ -268,6 +268,15 @@ async function bootNodeViewer(): Promise<void> {
         markIntakeUndecided()
     }
     stopViewer = viewer.startNoticeViewer({ ...(onRevision === undefined ? {} : { onRevision }) })
+    // Loaded only for a server that holds waiting calls; a load that fails leaves the rest of the boot as it is.
+    if (await transport.schedulePauseCapable()) {
+        try {
+            const { startPauseWatch } = await import('./pauseWatch')
+            stopNodeTriggers.push(startPauseWatch())
+        } catch (error) {
+            console.error('Schedules: The watcher of waiting questions did not start:', error)
+        }
+    }
 }
 
 const RUNNER_HEARTBEAT_MS = 30_000
@@ -403,6 +412,7 @@ async function bootNodeRunner(): Promise<void> {
     }))
     const stamps = await import('src/ts/storage/store2/baselineStamp')
     const state = await import('./scheduleState')
+    const { createNodePauseSeams } = await import('./nodePauses')
     runnerSeams = {
         isVisible: () => true,
         notify: await state.createNodeNoticeNotifier(),
@@ -437,6 +447,8 @@ async function bootNodeRunner(): Promise<void> {
                 return typeof gen === 'number' && Number.isSafeInteger(gen) && gen >= 0 ? gen : 0
             },
             baselineStamp: stamps.bootBaselineStamp,
+            // Null on a server that holds no waiting calls, and such a run then behaves as `deny`.
+            pauses: () => createNodePauseSeams(tickets),
         },
     }
     const zone = runnerZone()

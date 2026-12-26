@@ -136,7 +136,7 @@
     async function requestDefault(nextId: string | null, restore: () => void): Promise<void> {
         if (api === null) return
         const loaded = api
-        const env = { inApp: isTauri }
+        const env = { inApp: isTauri, nodePage: isNodeServer }
         pending = null
         const outcome = await changeDefault(loaded, nextId, env, false)
         if (outcome.kind === 'confirm') {

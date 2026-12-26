@@ -96,6 +96,12 @@ export interface ToolApprovalView {
     autoReason?: 'exists' | 'runnable' | 'no-undo' | 'spent'
     /** Display only. Set with `autoReason` `spent`: the allowance per reply that is used up. */
     autoLimit?: number
+    /** Set by a card that may be left unanswered: a last button of this label answers `later`. */
+    laterLabel?: string
+    /** Lines shown above the buttons. */
+    notes?: readonly string[]
+    /** Allow once is not offered. */
+    onceBlocked?: boolean
 }
 
 /**
@@ -134,7 +140,7 @@ export interface alertData{
     parkedReply?: { name: string, text: string },
     /** The update of an `updateOffer` prompt: the installed version, the offered version and the release notes. All three come from a remote file and render as text only. Its answer is `install` or `later`. */
     updateOffer?: UpdateOffer,
-    /** The call a `toolApproval` prompt asks about. Its cancel answer is `deny`. */
+    /** The call a `toolApproval` prompt asks about. Its cancel answer is `deny`, and `later` for a waiting call of a scheduled run. */
     toolApproval?: ToolApprovalView,
     /** The program a `stdioConsent` prompt asks about. Its cancel answer is `decline`. */
     stdioConsent?: StdioConsentView,
@@ -156,6 +162,8 @@ export interface alertData{
     stopLabel?: string
     /** Set on an `ask` prompt that offers a wider yes: its label. The button answers `wider` only when activated; Back still answers `no` and the global Enter `yes`. */
     widerLabel?: string
+    /** Set on an `ask` prompt that offers to remember the yes: its label. The button answers `always` only when activated; Back still answers `no` and the global Enter `yes`. */
+    alwaysLabel?: string
 }
 
 type AlertGenerationInfoStoreData = {
@@ -463,6 +471,27 @@ export async function alertToolApproval(view: ToolApprovalView, options?: { sign
 }
 
 /**
+ * Asks about the change of a waiting call of a scheduled run, which stays open unless the person decides: only the Deny
+ * button answers `deny`. Any answer other than an offered `once`, an offered `always` or `deny`, including Escape, Back
+ * and a withdrawn prompt, is `later`.
+ */
+export async function alertPausedCall(view: ToolApprovalView): Promise<'once' | 'always' | 'deny' | 'later'>{
+    const answer = await askPrompt({
+        type: 'toolApproval',
+        msg: '',
+        toolApproval: view,
+        cancelAnswer: 'later',
+    })
+    if(answer === 'once'){
+        return view.onceBlocked === true ? 'later' : 'once'
+    }
+    if(answer === 'always'){
+        return view.offerAlways ? 'always' : 'later'
+    }
+    return answer === 'deny' ? 'deny' : 'later'
+}
+
+/**
  * Asks whether a program may start for MCP tools. Any answer other than `remember`, `session` or `once`, including
  * Escape, Back and a withdrawn prompt, is `decline`.
  */
@@ -567,21 +596,27 @@ export async function alertSelectChar(){
 /**
  * Asks yes or no. With `stop`, the prompt also offers a third button: answering it runs `onStop` once and resolves false,
  * so a stop never reads as a yes. Only that button calls `onStop`; Back, Escape, a withdrawn prompt and a dropped one never do.
- * With `wider`, the prompt also offers a button that resolves `'wider'`; without it the answer is only ever a boolean.
+ * With `wider`, the prompt also offers a button that resolves `'wider'`, and with `always` one that resolves `'always'`;
+ * without them the answer is only ever a boolean.
  */
-export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider?:undefined}):Promise<boolean>
-export async function alertConfirm(msg:string, options:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider:{label:string}}):Promise<boolean|'wider'>
-export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider?:{label:string}}):Promise<boolean|'wider'>{
+export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider?:undefined, always?:undefined}):Promise<boolean>
+export async function alertConfirm(msg:string, options:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider:{label:string}, always?:undefined}):Promise<boolean|'wider'>
+export async function alertConfirm(msg:string, options:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider?:{label:string}, always:{label:string}}):Promise<boolean|'wider'|'always'>
+export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider?:{label:string}, always?:{label:string}}):Promise<boolean|'wider'|'always'>{
 
     const answer = await askPrompt({
         'type': 'ask',
         'msg': msg,
         ...(options?.ownScheme !== undefined ? { 'ownScheme': options.ownScheme } : {}),
         ...(options?.stop !== undefined ? { 'stopLabel': options.stop.label } : {}),
-        ...(options?.wider !== undefined ? { 'widerLabel': options.wider.label } : {})
+        ...(options?.wider !== undefined ? { 'widerLabel': options.wider.label } : {}),
+        ...(options?.always !== undefined ? { 'alwaysLabel': options.always.label } : {})
     }, options)
     if(answer === 'wider' && options?.wider !== undefined){
         return 'wider'
+    }
+    if(answer === 'always' && options?.always !== undefined){
+        return 'always'
     }
     if(answer === 'stop' && options?.stop !== undefined){
         try{

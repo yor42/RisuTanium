@@ -32,18 +32,18 @@ const stringProp = (description: string) => ({ type: 'string', description });
 
 /**
  * The read tools of the folder client. They are not advertised by this client or by any module: the client lists none, and a
- * run advertises them only when the run owns a consented folder. "Real folder on this computer": names are exact, so a
+ * run advertises them only when the run owns a consented folder. "Real folder you work in": names are exact, so a
  * model lists first and then uses the names exactly as listed.
  */
 export const FOLDER_READ_TOOLS: readonly MCPTool[] = [
     {
         name: 'folder_list',
-        description: 'List a directory of the real folder on this computer. Names are exact: list first, then use the names exactly as listed.',
+        description: 'List a directory of the real folder you work in. Names are exact: list first, then use the names exactly as listed.',
         inputSchema: { type: 'object', properties: { dir: stringProp('Directory to list, e.g. "notes". Omit for the top of the folder.') } },
     },
     {
         name: 'folder_read',
-        description: 'Read a text file of the real folder on this computer, by line range. Names are exact: list first. At most 64 KiB of text come back per call.',
+        description: 'Read a text file of the real folder you work in, by line range. Names are exact: list first. At most 64 KiB of text come back per call.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -56,7 +56,7 @@ export const FOLDER_READ_TOOLS: readonly MCPTool[] = [
     },
     {
         name: 'folder_search',
-        description: 'Find lines containing a piece of text (plain substring, not a pattern) in the text files of the real folder on this computer. Names are exact: list first.',
+        description: 'Find lines containing a piece of text (plain substring, not a pattern) in the text files of the real folder you work in. Names are exact: list first.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -71,17 +71,17 @@ export const FOLDER_READ_TOOLS: readonly MCPTool[] = [
 
 /**
  * The write tools of the folder client. A run advertises them with the read tools, and each one acts only through the
- * approval the gate recorded for the very arguments it was called with. "Real folder on this computer": names are exact.
+ * approval the gate recorded for the very arguments it was called with. "Real folder you work in": names are exact.
  */
 export const FOLDER_WRITE_TOOLS: readonly MCPTool[] = [
     {
         name: 'folder_write',
-        description: 'Create a file in the real folder on this computer, or replace the whole text of an existing one. Names are exact: list first.',
+        description: 'Create a file in the real folder you work in, or replace the whole text of an existing one. Names are exact: list first.',
         inputSchema: { type: 'object', properties: { path: stringProp('Path of the file.'), text: stringProp('The new text of the file.') }, required: ['path', 'text'] },
     },
     {
         name: 'folder_edit',
-        description: 'Replace text in an existing text file of the real folder on this computer. old_text must match exactly once unless replace_all is true. Names are exact: list first.',
+        description: 'Replace text in an existing text file of the real folder you work in. old_text must match exactly once unless replace_all is true. Names are exact: list first.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -95,7 +95,7 @@ export const FOLDER_WRITE_TOOLS: readonly MCPTool[] = [
     },
     {
         name: 'folder_move',
-        description: 'Move or rename a file of the real folder on this computer. It keeps its content and never replaces an existing file. Names are exact: list first.',
+        description: 'Move or rename a file of the real folder you work in. It keeps its content and never replaces an existing file. Names are exact: list first.',
         inputSchema: {
             type: 'object',
             properties: { from: stringProp('Current path, exactly as listed.'), to: stringProp('New path.') },
@@ -104,7 +104,7 @@ export const FOLDER_WRITE_TOOLS: readonly MCPTool[] = [
     },
     {
         name: 'folder_delete',
-        description: 'Delete a file of the real folder on this computer. A copy is kept for Undo when the file is 5 MiB or smaller. Names are exact: list first.',
+        description: 'Delete a file of the real folder you work in. A copy is kept for Undo when the file is 5 MiB or smaller. Names are exact: list first.',
         inputSchema: { type: 'object', properties: { path: stringProp('Path of the file, exactly as listed.') }, required: ['path'] },
     },
 ];

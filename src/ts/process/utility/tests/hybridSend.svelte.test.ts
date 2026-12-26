@@ -187,7 +187,7 @@ describe('T1 (CG): a Utility send is the same with a persona preset, with and wi
         expect(arg.formated).toEqual([{ role: 'system', content: 'Fix it.' }, { role: 'user', content: 'hello' }])
         const pure = advertisedFor({ mode: 'utility', workspace: null, pure: true, checklist: true })
         expect(toolNames(arg)).toEqual(OFFERED_NAMES)
-        expect(arg.useStreaming).toBe(false)
+        expect(arg.useStreaming).toBe(true)
         expect(arg.usagePurpose).toBe('utility')
         expect(arg.blockPlugins).toBeUndefined()
         expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility', label: expect.any(Function) })
@@ -218,7 +218,7 @@ describe('T1 (CG): a Utility send is the same with a persona preset, with and wi
         const expected = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, skills: [], checklist: true })
         expect(toolNames(arg)).toEqual(expected.tools.map((tool) => tool.name))
         expect([...arg.toolLoop!.advertised!]).toEqual([...expected.advertised])
-        expect(arg.useStreaming).toBe(false)
+        expect(arg.useStreaming).toBe(true)
         expect(arg.usagePurpose).toBe('utility')
         expect(arg.blockPlugins).toBeUndefined()
         expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility', label: expect.any(Function) })
@@ -302,11 +302,11 @@ describe('PT-1: the pure built-in tools of a workspace-free run', () => {
         reloadBuiltinToolsPref()
     })
 
-    test.each(['utility', 'hybrid'] as const)('a %s send on an allowed model offers exactly the four pure tools and the checklist tool and is not streamed', async (mode) => {
+    test.each(['utility', 'hybrid'] as const)('a %s send on an allowed model offers exactly the four pure tools and the checklist tool and is streamed', async (mode) => {
         const arg = await sendOn('gpt4o', mode)
 
         expect(toolNames(arg)).toEqual(OFFERED_NAMES)
-        expect(arg.useStreaming).toBe(false)
+        expect(arg.useStreaming).toBe(true)
     })
 
     test.each(['utility', 'hybrid'] as const)('guard: a %s send with the switch off offers no tool and streams', async (mode) => {
@@ -371,7 +371,7 @@ describe('PT-1: the pure built-in tools of a workspace-free run', () => {
         const arg = argOf(h.request.mock.calls[0])
         expect(toolNames(arg)).toEqual(advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, skills: [], checklist: true }).tools.map((tool) => tool.name))
         expect(toolNames(arg)).not.toContain('calculate')
-        expect(arg.useStreaming).toBe(false)
+        expect(arg.useStreaming).toBe(true)
     })
 })
 
@@ -389,7 +389,7 @@ describe('T5 (RR + CG): persona text sets no workspace, tool, grant, key or mode
         expect(toolNames(arg)).toEqual(OFFERED_NAMES)
         expect([...arg.toolLoop!.advertised!]).toEqual([...advertisedFor({ mode: 'hybrid', workspace: null, pure: true, checklist: true }).advertised])
         expect(arg.toolLoop!.workspace).toBeUndefined()
-        expect(arg.useStreaming).toBe(false)
+        expect(arg.useStreaming).toBe(true)
     })
 
     test('CG: w1 bound -> workspace w1 and the Utility workspace tool set', async () => {
@@ -1032,5 +1032,58 @@ describe('U8: a Hybrid run bound to an assistant that reads app data, on a plugi
 
         expect(arg.tools).toEqual([])
         expect(utilityConversation.serverNotices).toEqual([])
+    })
+})
+
+describe('T3: a send that offers tools streams only on the listed route', () => {
+    async function streamingOf(presetId: string): Promise<boolean> {
+        utilityConversation.mode = 'hybrid'
+        await sendUtility(presetId, 'hi')
+        const arg = argOf(h.request.mock.calls[0])
+        expect(toolNames(arg)).toEqual(OFFERED_NAMES)
+        return arg.useStreaming
+    }
+
+    test('(RR) an OpenAI model on OpenAI\'s own service streams', async () => {
+        expect(await streamingOf('p1')).toBe(true)
+    })
+
+    test('guard: with Simplified tool usage on it does not', async () => {
+        seedDb({ simplifiedToolUse: true })
+
+        expect(await streamingOf('p1')).toBe(false)
+        // The shared scope check does not read settings, so this request is kept from it.
+        h.request.mockClear()
+    })
+
+    test('guard: a Claude model does not', async () => {
+        db().taskPresets.push({ id: 'p6', name: 'Claude', instructions: 'I.', model: 'claude-3-5-sonnet-latest' })
+
+        expect(await streamingOf('p6')).toBe(false)
+    })
+
+    test('guard: the Custom API does not, also in a workspace that offers tools', async () => {
+        db().taskPresets.push({ id: 'p8', name: 'Custom', instructions: 'I.', model: 'reverse_proxy' })
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p8', 'hi')
+
+        const arg = argOf(h.request.mock.calls[0])
+        expect(arg.tools.length).toBeGreaterThan(0)
+        expect(arg.useStreaming).toBe(false)
+    })
+
+    test('guard: a pinned preset does not', async () => {
+        // A pin is accepted only for the Custom API and custom models, which offer tools only in a workspace.
+        seedDb({ connections: [{ id: 'conn-1', name: 'Mine', provider: 'reverse_proxy', url: 'https://other.test/v1', key: 'k' }] })
+        db().taskPresets.push({ id: 'p7', name: 'Pinned', instructions: 'I.', model: 'reverse_proxy', connectionId: 'conn-1', proxyRequestModel: 'm', proxyFormat: LLMFormat.OpenAICompatible })
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p7', 'hi')
+
+        const arg = argOf(h.request.mock.calls[0]) as Arg & { connectionPin?: unknown }
+        expect(arg.tools.length).toBeGreaterThan(0)
+        expect(arg.connectionPin).toBeDefined()
+        expect(arg.useStreaming).toBe(false)
     })
 })

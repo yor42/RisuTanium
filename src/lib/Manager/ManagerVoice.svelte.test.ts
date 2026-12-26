@@ -9,7 +9,7 @@
  *
  * REAL: the manager screens, the voice store writers over a memory byte store (the fixtures are written by the real writers),
  * the voice view model, the adapter registry, the manual reader, the real transport selection and the browser transport.
- * MOCKED: `stores.svelte` (a `$state` `DBState`), the byte store module, `fetch`, the speech globals and the node-server flag.
+ * MOCKED: `stores.svelte` (a `$state` `DBState`), the byte store module, `fetch`, the speech globals, the node-server flag and the app flag.
  */
 import { flushSync, mount, unmount } from 'svelte'
 import { writable } from 'svelte/store'
@@ -21,6 +21,7 @@ import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/file
 const rig = vi.hoisted(() => ({
     store: null as unknown,
     node: false,
+    app: false,
     refuseProfile: null as ((id: string) => boolean) | null,
     channel: false,
     openSpeechSettings: vi.fn(async () => true),
@@ -47,7 +48,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
 })
 vi.mock('src/ts/platform', async (importOriginal) => {
     const original = await importOriginal<typeof import('src/ts/platform')>()
-    return { ...original, get isNodeServer() { return rig.node } }
+    return { ...original, get isNodeServer() { return rig.node }, get isTauri() { return rig.app } }
 })
 vi.mock('src/ts/android/ttsBridge', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/android/ttsBridge')>()),
@@ -83,6 +84,7 @@ import { studioOpen } from 'src/ts/studio/studioOpen'
 import { utilityOpen } from '../Utility/utilityGate'
 import ManagerCover from './ManagerCover.svelte'
 
+const { setNodeLibrarySourceForTests } = await import('src/ts/network/untrustedFetch')
 const t = language.utility.voice
 const KEY = VOICE_STORE_KEY
 const ORIGIN_B = 'http://192.168.1.20:8880'
@@ -215,6 +217,7 @@ beforeEach(async () => {
     store = createMemoryByteStore()
     rig.store = store
     rig.node = false
+    rig.app = false
     rig.refuseProfile = null
     rig.channel = false
     rig.openSpeechSettings.mockClear()
@@ -1010,5 +1013,542 @@ describe('Remediation r1: display integrity of the Voice section', () => {
         expect(add.getAttribute('aria-describedby')).toBe(hint.id)
         await click(add)
         expect(byId(root, 'manager-voices-prof-save')).toBeNull()
+    })
+})
+
+describe('speech route on a Node-served page', () => {
+    const LOOP = 'http://127.0.0.1:8880'
+    const PUBLIC = 'https://tts.example.com'
+
+    const lines = (root: HTMLElement): string[] => Array.from(byId(root, 'manager-voice-confirm')!.querySelectorAll('p'), (line) => line.textContent ?? '')
+
+    async function connectionDialog(): Promise<HTMLElement> {
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id)
+        await openDialog(root)
+        return root
+    }
+
+    async function editConnection(root: HTMLElement, id: string): Promise<void> {
+        await click(byId(row(root, 'manager-voices-connection', 'connection-id', id), 'manager-voices-connection-edit'))
+    }
+
+    /** A speech server connection as the writers store it, with a named voice that uses it. */
+    async function seedRoute(address: string, route?: string): Promise<void> {
+        await upsertConnection('r', {
+            adapter: 'openai-speech',
+            label: 'Route server',
+            settings: { baseUrl: `${address}/v1`, model: 'tts-1', format: 'mp3', allowPrivate: true, ...(route === undefined ? {} : { route }) },
+        })
+        await upsertProfile('R', { connectionId: 'r', label: 'Route voice', voice: 'nova' })
+    }
+
+    const stored = (id = 'r') => fileJson().connections[id].settings
+
+    async function added(root: HTMLElement, address: string): Promise<Entry | undefined> {
+        const before = Object.keys(fileJson().connections)
+        const base = voiceWrites()
+        await click(byId(root, 'manager-voices-add-connection'))
+        await setValue(byId(root, 'manager-voices-conn-kind'), 'server')
+        await setValue(byId(root, 'manager-voices-conn-url'), address)
+        await click(byId(root, 'manager-voices-conn-save'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        const id = Object.keys(fileJson().connections).find((key) => !before.includes(key))!
+        return fileJson().connections[id].settings
+    }
+
+    test('T12a: a new speech server saved on a Node page goes through the server', async () => {
+        rig.node = true
+        await seedVoices()
+        const root = await connectionDialog()
+        expect(await added(root, `${PUBLIC}/v1`)).toMatchObject({ route: 'server' })
+    })
+
+    test('T12b and T12c: an edit that does not change the route names no route member', async () => {
+        rig.node = true
+        await seedRoute(PUBLIC)
+        const root = await connectionDialog()
+        await editConnection(root, 'r')
+        await setValue(byId(root, 'manager-voices-conn-name'), 'Renamed')
+        await click(byId(root, 'manager-voices-conn-save'))
+        await vi.waitFor(() => expect(fileJson().connections.r.label).toBe('Renamed'))
+        expect(stored()).not.toHaveProperty('route')
+    })
+
+    test('T12c: an unknown stored route shows "This browser" and survives a label and an address edit', async () => {
+        rig.node = true
+        await seedRoute(PUBLIC, 'someday')
+        const root = await connectionDialog()
+        await editConnection(root, 'r')
+        expect((byId(root, 'manager-voices-conn-route') as HTMLSelectElement).value).toBe('browser')
+        await setValue(byId(root, 'manager-voices-conn-name'), 'Renamed')
+        await click(byId(root, 'manager-voices-conn-save'))
+        await vi.waitFor(() => expect(fileJson().connections.r.label).toBe('Renamed'))
+        expect(stored()).toMatchObject({ route: 'someday' })
+
+        await editConnection(root, 'r')
+        await setValue(byId(root, 'manager-voices-conn-url'), 'https://other.example.com/v1')
+        await click(byId(root, 'manager-voices-conn-save'))
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(stored()).toMatchObject({ baseUrl: 'https://other.example.com/v1' }))
+        expect(stored()).toMatchObject({ route: 'someday' })
+    })
+
+    test('T12d and T12e: the select writes the route and its removal, and a change to device removes it', async () => {
+        rig.node = true
+        await seedRoute(PUBLIC)
+        const root = await connectionDialog()
+
+        await editConnection(root, 'r')
+        await setValue(byId(root, 'manager-voices-conn-route'), 'server')
+        await click(byId(root, 'manager-voices-conn-save'))
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(stored()).toMatchObject({ route: 'server' }))
+
+        await editConnection(root, 'r')
+        await setValue(byId(root, 'manager-voices-conn-route'), 'browser')
+        await click(byId(root, 'manager-voices-conn-save'))
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(stored()).not.toHaveProperty('route'))
+
+        await editConnection(root, 'r')
+        await setValue(byId(root, 'manager-voices-conn-route'), 'server')
+        await click(byId(root, 'manager-voices-conn-save'))
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(stored()).toMatchObject({ route: 'server' }))
+
+        await editConnection(root, 'r')
+        await setValue(byId(root, 'manager-voices-conn-kind'), 'device')
+        await click(byId(root, 'manager-voices-conn-save'))
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(fileJson().connections.r.adapter).toBe('device-speech'))
+        expect(stored() ?? {}).not.toHaveProperty('route')
+    })
+
+    test('T12: a new device connection stores no route', async () => {
+        rig.node = true
+        await seedVoices()
+        const root = await connectionDialog()
+        const before = Object.keys(fileJson().connections)
+        await click(byId(root, 'manager-voices-add-connection'))
+        await click(byId(root, 'manager-voices-conn-save'))
+        await vi.waitFor(() => expect(Object.keys(fileJson().connections).length).toBe(before.length + 1))
+        const id = Object.keys(fileJson().connections).find((key) => !before.includes(key))!
+        expect(fileJson().connections[id].settings ?? {}).not.toHaveProperty('route')
+    })
+
+    test('T12f and T15: in an app there is no route control, a stored route is kept, and the confirm keeps its exact lines', async () => {
+        await seedRoute(PUBLIC, 'server')
+        const root = await connectionDialog()
+        await editConnection(root, 'r')
+        expect(byId(root, 'manager-voices-conn-route')).toBeNull()
+        await setValue(byId(root, 'manager-voices-conn-url'), 'https://other.example.com/v1')
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(lines(root)).toEqual([
+            t.confirmNetwork('https://other.example.com'),
+            t.confirmDestination(PUBLIC, 'https://other.example.com'),
+            t.confirmVoiceReset,
+        ])
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(stored()).toMatchObject({ baseUrl: 'https://other.example.com/v1' }))
+        expect(stored()).toMatchObject({ route: 'server' })
+
+        const fresh = await added(root, `${PUBLIC}/v1`)
+        expect(fresh).not.toHaveProperty('route')
+    })
+
+    test('T14: the select asks in both directions, Cancel writes nothing, and the lines name the sender and the machine', async () => {
+        rig.node = true
+        await seedRoute(LOOP)
+        const root = await connectionDialog()
+        await editConnection(root, 'r')
+        const select = byId(root, 'manager-voices-conn-route') as HTMLSelectElement
+        const help = () => byId(root, 'manager-voices-conn-route-help')!.textContent
+        expect(help()).toBe(t.loopbackBrowser)
+        expect(select.getAttribute('aria-describedby')).toBe(byId(root, 'manager-voices-conn-route-help')!.id)
+        await setValue(select, 'server')
+        expect(help()).toBe(t.loopbackServer)
+        expect(byId(root, 'manager-voices-conn-form')!.textContent).toContain(t.allowPrivateHelpServer)
+
+        const base = voiceWrites()
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(lines(root)).toContain(t.confirmViaServer(LOOP))
+        expect(lines(root)).toContain(t.loopbackServer)
+        expect(lines(root)).toContain(t.confirmOffDevice)
+        await click(byId(root, 'manager-voice-confirm-cancel'))
+        expect(voiceWrites()).toBe(base)
+
+        await click(byId(root, 'manager-voices-conn-save'))
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        expect(stored()).toMatchObject({ route: 'server' })
+
+        await editConnection(root, 'r')
+        await setValue(byId(root, 'manager-voices-conn-route'), 'browser')
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(lines(root)).toContain(t.confirmViaBrowser(LOOP))
+        expect(lines(root)).toContain(t.loopbackBrowser)
+        await click(byId(root, 'manager-voice-confirm-cancel'))
+        expect(voiceWrites()).toBe(base + 1)
+    })
+
+    test('T14: a route change of a connection no voice uses saves at once', async () => {
+        rig.node = true
+        await upsertConnection('r', { adapter: 'openai-speech', settings: { baseUrl: `${PUBLIC}/v1`, model: 'tts-1', format: 'mp3', allowPrivate: false } })
+        const root = await connectionDialog()
+        await editConnection(root, 'r')
+        const base = voiceWrites()
+        await setValue(byId(root, 'manager-voices-conn-route'), 'server')
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        expect(stored()).toMatchObject({ route: 'server' })
+    })
+
+    test('T14b: turning a device connection in use into a speech server asks first; naming the voice afterwards does not', async () => {
+        rig.node = true
+        await upsertConnection('d', { adapter: 'device-speech', label: 'Dev' })
+        await upsertProfile('N', { connectionId: 'd', label: 'Nameless' })
+        const root = await connectionDialog()
+
+        await editConnection(root, 'd')
+        await setValue(byId(root, 'manager-voices-conn-kind'), 'server')
+        await setValue(byId(root, 'manager-voices-conn-url'), `${LOOP}/v1`)
+        const base = voiceWrites()
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(byId(root, 'manager-voice-confirm')).not.toBeNull()
+        expect(lines(root)).toContain(t.confirmViaServer(LOOP))
+        expect(lines(root)).toContain(t.loopbackServer)
+        await click(byId(root, 'manager-voice-confirm-cancel'))
+        expect(voiceWrites()).toBe(base)
+        await click(byId(root, 'manager-voices-conn-save'))
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+
+        await editConnection(root, 'd')
+        await setValue(byId(root, 'manager-voices-conn-route'), 'browser')
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(lines(root)).toContain(t.confirmViaBrowser(LOOP))
+        expect(lines(root)).toContain(t.loopbackBrowser)
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 2))
+
+        await click(byId(row(root, 'manager-voices-profile', 'profile-id', 'N'), 'manager-voices-profile-edit'))
+        await setValue(byId(root, 'manager-voices-prof-voice'), 'alloy')
+        await click(byId(root, 'manager-voices-prof-save'))
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 3))
+    })
+})
+
+describe('the screens pass the page kind on a Node-served page', () => {
+    const PUBLIC = 'https://tts.example.com'
+    const lines = (root: HTMLElement): string[] => Array.from(byId(root, 'manager-voice-confirm')?.querySelectorAll('p') ?? [], (line) => line.textContent ?? '')
+
+    async function seedSenders(): Promise<void> {
+        const settings = { baseUrl: `${PUBLIC}/v1`, model: 'm', format: 'mp3', allowPrivate: false }
+        await upsertConnection('b', { adapter: 'openai-speech', label: 'B', settings })
+        await upsertConnection('s', { adapter: 'openai-speech', label: 'S', settings: { ...settings, route: 'server' } })
+        await upsertProfile('bare', { connectionId: 's', label: 'Bare' })
+        await upsertProfile('pb', { connectionId: 'b', label: 'PB', voice: 'nova' })
+        await upsertProfile('ps', { connectionId: 's', label: 'PS', voice: 'nova' })
+    }
+
+    afterEach(() => setNodeLibrarySourceForTests())
+
+    test("an assistant's pick asks about the server", async () => {
+        rig.node = true
+        await seedSenders()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'pb' })
+        const root = await openDetail(id)
+        await setValue(byId(root, 'manager-voice-select'), 'profile:ps')
+        expect(lines(root)).toEqual([t.confirmViaServer(PUBLIC)])
+    })
+
+    test('the device default asks about the server', async () => {
+        rig.node = true
+        await seedSenders()
+        const root = await openDialog(await openDetail(makeAssistant('Xena')))
+        await setValue(byId(root, 'manager-voices-default'), 'bare')
+        expect(lines(root)).toContain(t.confirmViaServer(PUBLIC))
+    })
+
+    test('a voice moved to another connection asks about the server', async () => {
+        rig.node = true
+        await seedSenders()
+        const root = await openDialog(await openDetail(makeAssistant('Xena')))
+        await click(byId(row(root, 'manager-voices-profile', 'profile-id', 'pb'), 'manager-voices-profile-edit'))
+        await setValue(byId(root, 'manager-voices-prof-connection'), 's')
+        await click(byId(root, 'manager-voices-prof-save'))
+        expect(lines(root)).toContain(t.confirmViaServer(PUBLIC))
+    })
+
+    test('Test voice of a server-route connection goes only through the server', async () => {
+        rig.node = true
+        await seedSenders()
+        const urls: string[] = []
+        const direct: string[] = []
+        setNodeLibrarySourceForTests({ origin: 'http://page', authHeader: async () => 'x', fetch: async (url) => { urls.push(url); return new Response('no', { status: 404 }) } })
+        vi.stubGlobal('fetch', async (url: string) => { direct.push(String(url)); throw new TypeError('x') })
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'ps' })
+        const root = await openDetail(id)
+        direct.length = 0
+        await click(byId(root, 'manager-voice-test-play'))
+        await vi.waitFor(() => expect(urls.length + direct.length).toBeGreaterThan(0))
+        expect(urls).toEqual(['http://page/proxy-library'])
+        expect(direct).toEqual([])
+    })
+})
+
+describe('online browser voices on a Node-served page (MC-16698)', () => {
+    function installMixed(): void {
+        const voices = [{ name: 'Sam', lang: 'en-US', localService: true }, { name: 'Cloud', lang: 'en-US', localService: false }]
+        vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} })
+        vi.stubGlobal('speechSynthesis', { getVoices: () => voices, speak: () => {}, cancel: vi.fn() })
+    }
+
+    async function profileVoices(): Promise<string[]> {
+        await upsertConnection('dev', { adapter: 'device-speech', label: 'This device' })
+        await upsertProfile('G', { connectionId: 'dev', label: 'Plain device voice' })
+        const root = await openDialog(await openDetail(makeAssistant('Xena')))
+        await click(byId(row(root, 'manager-voices-profile', 'profile-id', 'G'), 'manager-voices-profile-edit'))
+        const select = byId(root, 'manager-voices-prof-voice') as HTMLSelectElement
+        await vi.waitFor(() => expect(select.querySelector('option[value="Sam"]')).not.toBeNull())
+        return Array.from(select.options, (option) => option.value)
+    }
+
+    test('R: the voice form offers no online voice', async () => {
+        rig.node = true
+        installMixed()
+        expect(await profileVoices()).toEqual(['', 'Sam'])
+    })
+
+    test('G: off a Node page the voice form offers it', async () => {
+        installMixed()
+        expect(await profileVoices()).toEqual(['', 'Cloud', 'Sam'])
+    })
+
+    test('R: the Voice section counts a saved online voice as missing and offers only installed ones', async () => {
+        rig.node = true
+        installMixed()
+        await upsertConnection('dev', { adapter: 'device-speech', label: 'This device' })
+        await upsertProfile('G', { connectionId: 'dev', label: 'Online', voice: 'Cloud' })
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'G' })
+        const root = await openDetail(id)
+        await vi.waitFor(() => expect(byId(root, 'browser-voice-select')?.querySelector('option[value="voice:Sam"]')).not.toBeNull())
+        expect(byId(root, 'browser-voice-select')!.querySelector('option[value="voice:Cloud"]')).toBeNull()
+    })
+})
+
+describe('a voice for this browser in the Voice section (T27)', () => {
+    const KEY_BROWSER = 'risutanium.speech.browserVoices.v1'
+    const NAMES = ['Amy', 'Zed']
+
+    function installVoices(names: string[]): { spoken: string[] } {
+        const spoken: string[] = []
+        class Utterance {
+            voice = null
+            lang = ''
+            rate = 1
+            pitch = 1
+            onend = null
+            onerror = null
+            constructor(public text: string) {}
+        }
+        vi.stubGlobal('SpeechSynthesisUtterance', Utterance)
+        vi.stubGlobal('speechSynthesis', { getVoices: () => names.map((name) => ({ name, lang: 'en-US' })), speak: (utterance: { text: string }) => { spoken.push(utterance.text) }, cancel: vi.fn() })
+        return { spoken }
+    }
+
+    async function section(voice: string | null, profileId = 'G'): Promise<HTMLElement> {
+        await seedVoices()
+        await upsertProfile('G', { connectionId: 'dev', label: 'Gone', ...(voice === null ? {} : { voice }) })
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId })
+        return openDetail(id)
+    }
+
+    const stored = (voice: string, use: string | null) => localStorage.setItem(KEY_BROWSER, JSON.stringify({ v: 1, voices: [{ for: voice, use }] }))
+    const select = (root: HTMLElement) => byId(root, 'browser-voice-select') as HTMLSelectElement
+    const use = (root: HTMLElement) => byId(root, 'browser-voice-use') as HTMLButtonElement
+    const idle = (root: HTMLElement) => use(root).getAttribute('aria-disabled')
+    const listed = (root: HTMLElement) => vi.waitFor(() => expect(select(root)?.querySelector('option[value="voice:Zed"]')).not.toBeNull())
+    const textAbove = (root: HTMLElement) => byId(root, 'manager-voice-browser')!.querySelector('p')!
+
+    /** Replaces the page's storage with one whose writes go to `setItem`: in jsdom a spy on the real object only stores an item named after the method. */
+    function writesThrough(setItem: (real: Storage, key: string, value: string) => void) {
+        const real = localStorage
+        const spy = vi.fn((key: string, value: string) => setItem(real, key, value))
+        vi.stubGlobal('localStorage', {
+            getItem: (key: string) => real.getItem(key),
+            setItem: spy,
+            removeItem: (key: string) => real.removeItem(key),
+            clear: () => real.clear(),
+        })
+        return spy
+    }
+
+    test('an absent device voice shows the picker with the stored choice; the button stores and speaks nothing', async () => {
+        rig.node = true
+        const speech = installVoices(NAMES)
+        stored('Gone voice', 'Amy')
+        const root = await section('Gone voice')
+        await vi.waitFor(() => expect(select(root)).not.toBeNull())
+        await listed(root)
+        await tick()
+        expect(select(root).value).toBe('voice:Amy')
+        expect(byId(root, 'manager-voice-browser')!.textContent).toContain(t.browserVoice)
+        expect(byId(root, 'manager-voice-browser')!.textContent).toContain(t.browserVoiceHelp)
+        expect(select(root).getAttribute('data-part')).toBe('manager-field')
+        expect(idle(root)).toBe('true')
+        const missing = textAbove(root)
+        expect(missing.textContent).toBe(t.deviceVoiceMissing('Gone voice'))
+        expect(missing.compareDocumentPosition(select(root)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(select(root).getAttribute('aria-describedby')!.split(' ')).toContain(missing.id)
+
+        const writes = voiceWrites()
+        await setValue(select(root), 'voice:Zed')
+        expect(idle(root)).toBe('false')
+        use(root).focus()
+        await click(use(root))
+        await tick()
+        expect(JSON.parse(localStorage.getItem(KEY_BROWSER)!).voices).toEqual([{ for: 'Gone voice', use: 'Zed' }])
+        expect(select(root).value).toBe('voice:Zed')
+        expect(idle(root)).toBe('true')
+        // A disabled button drops keyboard focus in a browser, so the idle button stays focusable and ignores the press.
+        expect(use(root).disabled).toBe(false)
+        expect(document.activeElement).toBe(use(root))
+        const stores = writesThrough((real, key, value) => real.setItem(key, value))
+        await click(use(root))
+        expect(stores).not.toHaveBeenCalled()
+        expect(speech.spoken).toEqual([])
+        expect(voiceWrites()).toBe(writes)
+        expect(byId(root, 'manager-voice-browser-unsaved')).toBeNull()
+    })
+
+    test('the text above the picker asks for a voice until one is chosen, then only names the missing one', async () => {
+        rig.node = true
+        installVoices(NAMES)
+        const root = await section('Gone voice')
+        await vi.waitFor(() => expect(select(root)).not.toBeNull())
+        await listed(root)
+        await tick()
+        expect(textAbove(root).textContent).toBe(t.failVoiceNotHere)
+        expect(select(root).getAttribute('aria-describedby')!.split(' ')).toContain(textAbove(root).id)
+        await setValue(select(root), 'voice:Zed')
+        expect(textAbove(root).textContent).toBe(t.failVoiceNotHere)
+        await click(use(root))
+        await tick()
+        expect(textAbove(root).textContent).toBe(t.deviceVoiceMissing('Gone voice'))
+        expect(select(root).getAttribute('aria-describedby')!.split(' ')).toContain(textAbove(root).id)
+    })
+
+    test('a stored voice that is gone too is shown as missing and cannot be used again', async () => {
+        rig.node = true
+        installVoices(NAMES)
+        stored('Gone voice', 'Lost')
+        const root = await section('Gone voice')
+        await vi.waitFor(() => expect(select(root)).not.toBeNull())
+        await listed(root)
+        await tick()
+        expect(select(root).value).toBe('voice:Lost')
+        expect(select(root).selectedOptions[0].textContent).toBe(t.deviceVoiceMissing('Lost'))
+        expect(idle(root)).toBe('true')
+        await setValue(select(root), 'default')
+        expect(idle(root)).toBe('false')
+    })
+
+    test.each([
+        ['a device voice this browser has', true, 'Amy', 'G'],
+        ['the device default voice', true, null, 'G'],
+        ['a server voice', true, 'Gone voice', 'SA'],
+        ['a page that is not served by the Node server', false, 'Gone voice', 'G'],
+    ])('%s shows no picker', async (_name, node, voice, profileId) => {
+        rig.node = node
+        installVoices(NAMES)
+        const root = await section(voice, profileId)
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        await tick()
+        expect(byId(root, 'manager-voice-browser')).toBeNull()
+    })
+
+    test('a storage that refuses the choice is reported', async () => {
+        rig.node = true
+        installVoices(NAMES)
+        const root = await section('Refused voice')
+        await vi.waitFor(() => expect(select(root)).not.toBeNull())
+        await listed(root)
+        const refused = writesThrough(() => { throw new Error('quota') })
+        await setValue(select(root), 'voice:Zed')
+        await click(use(root))
+        await tick()
+        expect(refused).toHaveBeenCalled()
+        expect(byId(root, 'manager-voice-browser-unsaved')!.textContent).toBe(t.statusSessionOnly)
+        expect(idle(root)).toBe('true')
+    })
+})
+
+describe('a server voice without a voice name in the app', () => {
+    const PUBLIC = 'https://tts.example.com'
+    const OTHER = 'https://other.example.com'
+    const settings = { baseUrl: `${PUBLIC}/v1`, model: 'tts-1', format: 'mp3', allowPrivate: false }
+    const lines = (root: HTMLElement): string[] => Array.from(byId(root, 'manager-voice-confirm')?.querySelectorAll('p') ?? [], (line) => line.textContent ?? '')
+    beforeEach(() => { rig.app = true })
+
+    test('the connection form asks before a device connection becomes a speech server and before its address changes; naming the voice asks nothing', async () => {
+        await upsertConnection('d', { adapter: 'device-speech', label: 'Dev' })
+        await upsertProfile('N', { connectionId: 'd', label: 'Nameless' })
+        const root = await openDetail(makeAssistant('Xena'))
+        await openDialog(root)
+        const editConn = () => click(byId(row(root, 'manager-voices-connection', 'connection-id', 'd'), 'manager-voices-connection-edit'))
+        await editConn()
+        await setValue(byId(root, 'manager-voices-conn-kind'), 'server')
+        await setValue(byId(root, 'manager-voices-conn-url'), `${PUBLIC}/v1`)
+        const base = voiceWrites()
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(lines(root)).toEqual([t.confirmNetwork(PUBLIC)])
+        await click(byId(root, 'manager-voice-confirm-cancel'))
+        expect(voiceWrites()).toBe(base)
+        await click(byId(root, 'manager-voices-conn-save'))
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        await editConn()
+        await setValue(byId(root, 'manager-voices-conn-url'), `${OTHER}/v1`)
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(lines(root)).toEqual([t.confirmNetwork(OTHER)])
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 2))
+        await click(byId(row(root, 'manager-voices-profile', 'profile-id', 'N'), 'manager-voices-profile-edit'))
+        await setValue(byId(root, 'manager-voices-prof-voice'), 'alloy')
+        await click(byId(root, 'manager-voices-prof-save'))
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 3))
+    })
+    test("an assistant's pick asks before it is stored", async () => {
+        await upsertConnection('s', { adapter: 'openai-speech', label: 'S', settings })
+        await upsertProfile('bare', { connectionId: 's', label: 'Bare' })
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id)
+        const base = voiceWrites()
+        await setValue(byId(root, 'manager-voice-select'), 'profile:bare')
+        expect(lines(root)).toEqual([t.confirmNetwork(PUBLIC)])
+        expect(voiceWrites()).toBe(base)
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        expect(fileJson().bindings[id]).toMatchObject({ selection: 'profile', profileId: 'bare' })
+    })
+    test('the device default asks before it is stored', async () => {
+        await upsertConnection('s', { adapter: 'openai-speech', label: 'S', settings })
+        await upsertProfile('bare', { connectionId: 's', label: 'Bare' })
+        const root = await openDialog(await openDetail(makeAssistant('Xena')))
+        const base = voiceWrites()
+        await setValue(byId(root, 'manager-voices-default'), 'bare')
+        expect(lines(root)).toEqual([t.confirmNetwork(PUBLIC)])
+        expect(voiceWrites()).toBe(base)
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(fileJson().defaultProfileId).toBe('bare'))
     })
 })

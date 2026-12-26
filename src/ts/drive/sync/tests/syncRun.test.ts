@@ -238,6 +238,17 @@ describe('S5-CASES: a PC further behind than a lineage reaches, its own root sti
     })
 })
 
+describe('S6-LABEL: a root whose body this page refuses is unreadable and not arriving (regression; mutant G-T3)', () => {
+    test.each([['ok', false], ['damaged', true]] as const)('the file read %s by Rust: arriving %s', async (state, arriving) => {
+        const world = await syncedWorld()
+        // `ok`: the file opened and the page refuses what is in it. `damaged`: the file did not open.
+        world.native.roots.set(world.snapId, { snapId: world.snapId, state, plain: state === 'ok' ? bytesOfText('not a root') : null })
+        const asked = askOfResult(await world.sync())
+        expect(asked.case).toBe('own-unreadable')
+        expect(asked.unreadable.map(held => [held.snapId, held.arriving])).toEqual([[world.snapId, arriving]])
+    })
+})
+
 describe('S5-MAP: another sync folder at this path leaves the run as itself (guard)', () => {
     test('the session does not open: folder-changed, nothing written', async () => {
         const world = await syncedWorld()
@@ -714,9 +725,37 @@ describe('S5-MAP: each status has its own arm (guard; mutant MS24)', () => {
         const world = await syncedWorld()
         await editPreset(world.a.backend, 'mine')
         const begin = vi.spyOn(world.native, 'pushBegin')
-        const result = await world.sync(undefined, { freeSpace: async () => 0, onLowSpace: async () => 'cancel' })
+        world.native.freeBytes = { appDir: null, stage: null, folder: 0 }
+        const asks: number[][] = []
+        const before = frozen(world)
+        const result = await world.sync(undefined, { onLowSpace: async (planned, free) => { asks.push([planned, free]); return 'cancel' } })
         expect(result).toEqual({ kind: 'declined' })
+        expect(asks).toEqual([[expect.any(Number), 0]])
+        expect(asks[0][0]).toBeGreaterThan(0)
         expect(begin).not.toHaveBeenCalled()
+        expect(frozen(world)).toEqual(before)
+    })
+
+    test('low space is the folder\'s: full app volumes ask nothing of a push, and an unknown folder asks nothing (mutant G-T4)', async () => {
+        for (const free of [{ appDir: 0, stage: 0, folder: null }, { appDir: 0, stage: 0, folder: Number.MAX_SAFE_INTEGER }]) {
+            const world = await syncedWorld()
+            await editPreset(world.a.backend, 'mine')
+            world.native.freeBytes = free
+            const asks: number[] = []
+            const result = await world.sync(undefined, { onLowSpace: async (_planned, bytes) => { asks.push(bytes); return 'cancel' } })
+            expect(didOf(result).action).toBe('pushed')
+            expect(asks).toEqual([])
+        }
+    })
+
+    test('Continue at the low-space question publishes', async () => {
+        const world = await syncedWorld()
+        await editPreset(world.a.backend, 'mine')
+        world.native.freeBytes = { appDir: null, stage: null, folder: 0 }
+        let asks = 0
+        const result = await world.sync(undefined, { onLowSpace: async () => { asks++; return 'continue' } })
+        expect(didOf(result).action).toBe('pushed')
+        expect(asks).toBe(1)
     })
 
     test('a declined low-space question on a pull records nothing and discards', async () => {
@@ -725,7 +764,7 @@ describe('S5-MAP: each status has its own arm (guard; mutant MS24)', () => {
             await addInlay(b, PULL_INLAY_ID, 'another inlay body')
             await editPreset(b.backend, 'one')
         })
-        world.native.freeBytes = { appDir: 0, stage: null }
+        world.native.freeBytes = { appDir: 0, stage: null, folder: null }
         const begin = vi.spyOn(world.native, 'pullBegin')
         expect(await world.sync(undefined, { onLowSpace: async () => 'cancel' })).toEqual({ kind: 'declined' })
         expect(begin).not.toHaveBeenCalled()

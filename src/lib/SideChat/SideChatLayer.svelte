@@ -32,6 +32,7 @@
     } from 'src/ts/process/utility/utilityConversation.svelte'
     import { alertStore, DBState } from 'src/ts/stores.svelte'
     import { assistantStatusLabel } from 'src/ts/manager/assistantImageText'
+    import { replyLineOf } from 'src/ts/process/utility/runActivity'
     import { v4 } from 'uuid'
     import { registerShell } from '../Nexus/pattern/patternFocus'
     import Button from '../UI/GUI/Button.svelte'
@@ -39,6 +40,7 @@
     import AssistantImage from '../Utility/AssistantImage.svelte'
     import IrisTurnCards from '../Utility/IrisTurnCards.svelte'
     import ReminderCard from '../Utility/ReminderCard.svelte'
+    import ReplyLine from '../Utility/ReplyLine.svelte'
     import { holdUtilityQuestions } from '../Utility/utilityQuestions.svelte'
     import SideChatNovel from './SideChatNovel.svelte'
     import SideChatReadingChip from './SideChatReadingChip.svelte'
@@ -157,10 +159,16 @@
         composerElement?.focus()
     })
 
-    // Keeps the newest text in view while a reply streams.
+    const lastLine = $derived.by(() => {
+        const last = utilityConversation.turns[utilityConversation.turns.length - 1]
+        return last === undefined ? null : replyLineOf(last, utilityConversation.activity)
+    })
+
+    // Keeps the newest text, and the line below it, in view while a reply streams.
     $effect(() => {
         void utilityConversation.turns.length
         void utilityConversation.turns[utilityConversation.turns.length - 1]?.content
+        void lastLine
         if (turnsElement) {
             turnsElement.scrollTop = turnsElement.scrollHeight
         }
@@ -370,8 +378,8 @@
                         <ReminderCard conversationId={conversationId} turnId={turnId} refreshKey={utilityConversation.runId ?? ''} />
                         <IrisTurnCards conversationId={conversationId} turnId={turnId} refreshKey={utilityConversation.runId ?? ''} running={running} />
                     {/if}
-                    {#if turn.state === 'streaming' && turn.content === ''}
-                        <div class="text-textcolor2">{language.utility.waiting}</div>
+                    {#if turn.state === 'streaming'}
+                        <ReplyLine {turn} activity={utilityConversation.activity} />
                     {:else if turn.state === 'stopped'}
                         <div class="text-textcolor2" data-testid="side-chat-turn-stopped">{language.utility.stopped}</div>
                     {:else if turn.state === 'failed'}
