@@ -171,7 +171,7 @@ describe('the .bin import', () => {
         const cleared = await page.device.clearDeviceConsentForImport()
 
         expect(cleared.stores.find((entry) => entry.store === 'folder-links')).toMatchObject({ state: 'failed', detail: 'workspace_restore_clear: 500' })
-        expect(cleared.stores.map((entry) => entry.state)).toEqual(['cleared', 'cleared', 'failed', 'cleared', 'cleared'])
+        expect(cleared.stores.map((entry) => entry.state)).toEqual(['cleared', 'cleared', 'failed', 'cleared', 'cleared', 'cleared'])
     })
 })
 

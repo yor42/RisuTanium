@@ -19,6 +19,7 @@ import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from
 import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
 import { clearGrantHistoryForRestore } from '../process/mcp/folder/folderGrantHistory'
 import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
+import { clearReadGrantsForRestore } from '../process/mcp/appdata/appDataReadGrants'
 import { auditRestore } from '../process/mcp/toolAudit'
 import { disarmSchedulesForRestore } from '../process/utility/schedules/scheduleRestoreClear'
 import type { RestorePlan } from './rtbRestorePlan'
@@ -51,8 +52,8 @@ import type { Store2ImportRefusal } from './storeImport'
  *   and stays on after `landed` or `unconfirmed` until the page reloads.
  * - The saved tool approvals are cleared after the plan and the disarm, and before anything is staged or cleared. A clear that fails stops the
  *   restore with nothing replaced, before the plugin grants and the commit. The workspace stdio approvals, then the folder
- *   links, then the undo and log history of the assistant folder grants and then the script approvals are cleared right after,
- *   with the same stop. The history clear has no seal of its own; the folder clear before it already sealed the grants, so a write
+ *   links, then the undo and log history of the assistant folder grants, then the script approvals and then the remembered
+ *   read permissions are cleared right after, with the same stop. The history clear has no seal of its own; the folder clear before it already sealed the grants, so a write
  *   already past its last barrier check may still complete, and the history clear then removes its entry.
  *   Each seal is released on every `stopped` end and stays on after
  *   `landed` or `unconfirmed` until the page reloads.
@@ -71,6 +72,7 @@ export type RtbInstallCause =
     | 'folder-consent-unwritable'
     | 'grant-history-unwritable'
     | 'script-approvals-unwritable'
+    | 'read-grants-unwritable'
     | 'schedule-arms-unwritable'
 
 export type RtbInstallEnd =
@@ -108,6 +110,8 @@ export interface RtbInstallDeps {
     clearGrantHistory(): Promise<ToolGrantsClear>
     /** Clears the script approvals and seals them, right after the grant history clear; never rejects. */
     clearScriptApprovals(): Promise<ToolGrantsClear>
+    /** Clears the remembered read permissions and seals them, right after the script approvals clear; never rejects. */
+    clearReadGrants(): Promise<ToolGrantsClear>
     /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
     auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
     error(text: string): void
@@ -126,6 +130,7 @@ function realInstallDeps(): Omit<RtbInstallDeps, 'copy'> {
         clearFolderConsent: clearFolderConsentForRestore,
         clearGrantHistory: clearGrantHistoryForRestore,
         clearScriptApprovals: clearScriptApprovalsForRestore,
+        clearReadGrants: clearReadGrantsForRestore,
         auditRestore,
         error: alertError,
         wait: alertWait,
@@ -240,6 +245,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
     let folderSeal: (() => void) | null = null
     let historySeal: (() => void) | null = null
     let scriptSeal: (() => void) | null = null
+    let readSeal: (() => void) | null = null
     let stdioKept: string | null = null
     const decided: Decided = { end: null, message: null }
     const stop = (outcome: 'nothing-replaced' | 'failed', cause: RtbInstallCause, text: string | null): RtbInstallEnd => {
@@ -398,6 +404,15 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
         }
         scriptSeal = scripts.release
 
+        // The remembered read permissions go last, for the same reason: an entry that survived would match the restored
+        // assistants again after the reload. A failed clear stops the restore here, with nothing replaced.
+        const reads = await deps.clearReadGrants()
+        if (reads.ok === false) {
+            console.error(reads.detail)
+            return keptStop('nothing-replaced', 'read-grants-unwritable', language.restoreReadGrantsClearFailed(reads.detail))
+        }
+        readSeal = reads.release
+
         // The installing wait shows first so the staging time reads as part of the load.
         if (deps.installing !== undefined) {
             deps.installing()
@@ -449,6 +464,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
                 folderSeal?.()
                 historySeal?.()
                 scriptSeal?.()
+                readSeal?.()
                 await hold.release(false)
             } else if (end.kind === 'unconfirmed') {
                 await hold.release(true)

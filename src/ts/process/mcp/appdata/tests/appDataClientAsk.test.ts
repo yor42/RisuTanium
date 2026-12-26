@@ -6,15 +6,19 @@
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ audit: vi.fn() }))
+const h = vi.hoisted(() => ({ audit: vi.fn(), toast: vi.fn(), store: null as import('src/ts/storage/store/contract').ByteStore | null }))
 
 vi.mock(import('src/ts/stores.svelte'), () => ({ DBState: { db: {} }, selIdState: { selId: 0 } }) as unknown as typeof import('src/ts/stores.svelte'))
 vi.mock('src/ts/connections/keyVaultStore.svelte', () => ({ vaultKnownPlaintexts: () => [] }))
 vi.mock('../../toolAudit', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../toolAudit')>()), appendAudit: h.audit }))
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
+vi.mock('src/ts/alert', () => ({ alertToast: h.toast }))
 
 import { AppDataClient } from '../appDataClient'
 import { PRIVATE, SCOPE, UNAVAILABLE, type AppDataQuestion } from '../appDataRun'
-import { clearConversationGrants, conversationGrantsOf } from '../appDataSessionGrants'
+import { clearConversationGrants, conversationGrantsOf, recordConversationGrant } from '../appDataSessionGrants'
+import { addReadGrant, APPDATA_READ_GRANTS_KEY, forgetAssistantReadGrants, readGrantsOf, removeReadGrant, resetReadGrantsForTests } from '../appDataReadGrants'
+import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
 import { CONNECTION_KEY, coldReader, makeCharacter, stubOf } from './fixtures'
 import { install, resultOf, startRun, textOf } from './clientFixtures'
 import { makeModule } from './moduleFixtures'
@@ -22,8 +26,14 @@ import { makeModule } from './moduleFixtures'
 const client = new AppDataClient()
 const readInfo = (run: ReturnType<typeof startRun>, id: string, kind = 'character') => client.callTool('app_read', { kind, id, part: 'info' }, run)
 
+let store: MemoryByteStore
+
 beforeEach(() => {
     h.audit.mockReset()
+    h.toast.mockReset()
+    store = createMemoryByteStore()
+    h.store = store
+    resetReadGrantsForTests()
 })
 
 describe('T-ASK1 a private character is read after its own confirm', () => {
@@ -237,5 +247,242 @@ describe('E9-T12 the audit names the width of the grant', () => {
         expect(textOf(await readInfo(run, b.chaId))).toContain('BOB-DESC')
         expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ dec: 'once', src: 'dialog' }))
         expect(h.audit).not.toHaveBeenCalledWith(expect.objectContaining({ dec: 'session' }))
+    })
+})
+
+/*
+ * The remembered permissions, over the real store module and a memory byte store. (NR) = new rule with no base behavior
+ * to reproduce; the permission is read afresh from the file before every call.
+ */
+const KEY_A = { conversationId: 'c-mem', assistantId: 'as-mem', readsEpoch: 'e1' }
+
+/** Writes the file as another page of the server does: no count is raised on this page. */
+const writeFileAsAnotherPage = (assistants: Record<string, unknown>): void => {
+    store.files.set(APPDATA_READ_GRANTS_KEY, new TextEncoder().encode(JSON.stringify({ v: 1, assistants })))
+}
+
+const savedIds = async (): Promise<string[]> => [...(await readGrantsOf(KEY_A.assistantId, KEY_A.readsEpoch)).entries.keys()]
+
+const rowsOf = (dec: string): unknown[] => h.audit.mock.calls.map((call) => call[0] as { dec: string }).filter((row) => row.dec === dec)
+
+function world(bob: Partial<Parameters<typeof makeCharacter>[0]> = {}) {
+    const alice = makeCharacter({ name: 'Alice' })
+    const bobby = makeCharacter({ name: 'Bob', desc: 'BOB-DESC', ...bob })
+    install([alice, bobby])
+    return { alice, bob: bobby }
+}
+
+/** An asker that gives the next of `answers`, then no. */
+function scripted(answers: Array<boolean | 'conversation' | 'always'>) {
+    const questions: AppDataQuestion[] = []
+    return { questions, asker: async (question: AppDataQuestion) => { questions.push(question); return answers.shift() ?? false } }
+}
+
+describe('R1 (NR) always saves the permission, and a removal ends it in the run that saved it', () => {
+    test('removed through the list, and removed by a write of another page', async () => {
+        const { alice, bob } = world()
+        const { questions, asker } = scripted(['always', 'always'])
+        const run = startRun(alice, { grantKey: KEY_A, asker })
+        expect(textOf(await readInfo(run, bob.chaId))).toContain('BOB-DESC')
+        expect(await savedIds()).toEqual([bob.chaId])
+        expect(textOf(await readInfo(run, bob.chaId))).toContain('BOB-DESC')
+        expect(questions).toHaveLength(1)
+        expect(questions[0]).toMatchObject({ kind: 'character', rememberable: true })
+
+        await removeReadGrant(KEY_A.assistantId, bob.chaId)
+        expect(textOf(await readInfo(run, bob.chaId))).toContain('BOB-DESC')
+        expect(questions).toHaveLength(2)
+
+        writeFileAsAnotherPage({})
+        expect(textOf(await readInfo(run, bob.chaId))).toBe(SCOPE)
+        expect(questions).toHaveLength(3)
+    })
+
+    test('a second conversation of the same assistant reads unasked, another assistant asks', async () => {
+        const { alice, bob } = world()
+        await addReadGrant(KEY_A.assistantId, bob.chaId, KEY_A.readsEpoch)
+        const other = startRun(alice, { grantKey: { ...KEY_A, conversationId: 'c-other' }, asker: async () => false })
+        expect(textOf(await readInfo(other, bob.chaId))).toContain('BOB-DESC')
+        const stranger = startRun(alice, { grantKey: { ...KEY_A, assistantId: 'as-other' }, asker: async () => false })
+        expect(textOf(await readInfo(stranger, bob.chaId))).toBe(SCOPE)
+    })
+})
+
+describe('R2 (NR) a save that fails gives this run only', () => {
+    test('the character is read once, audited once, a toast says so and a second run asks', async () => {
+        const { alice, bob } = world()
+        store.failWrite = () => new Error('full')
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        const run = startRun(alice, { grantKey: KEY_A, asker: async () => 'always' })
+        expect(textOf(await readInfo(run, bob.chaId))).toContain('BOB-DESC')
+        expect(h.toast).toHaveBeenCalledTimes(1)
+        expect(rowsOf('once')).toHaveLength(1)
+        expect(rowsOf('always')).toHaveLength(0)
+        const second = scripted([false])
+        expect(textOf(await readInfo(startRun(alice, { grantKey: KEY_A, asker: second.asker }), bob.chaId))).toBe(SCOPE)
+        expect(second.questions).toHaveLength(1)
+    })
+})
+
+describe('R3 and R9 (NR) a remembered entry is never the private yes', () => {
+    test('R3 a private character with an entry asks the private question in each of two runs', async () => {
+        const { alice, bob } = world({ license: 'private' })
+        await addReadGrant(KEY_A.assistantId, bob.chaId, KEY_A.readsEpoch)
+        for (let at = 0; at < 2; at++) {
+            const { questions, asker } = scripted([true])
+            expect(textOf(await readInfo(startRun(alice, { grantKey: KEY_A, asker }), bob.chaId))).toContain('BOB-DESC')
+            expect(questions.map((question) => question.kind)).toEqual(['private-character'])
+        }
+    })
+
+    test('R9 an entry made while Bob was not private: once marked private a no leaves him unread and search gives no hit', async () => {
+        const { alice, bob } = world({ desc: 'needle-bob' })
+        await addReadGrant(KEY_A.assistantId, bob.chaId, KEY_A.readsEpoch)
+        bob.license = 'private'
+        const { questions, asker } = scripted([false])
+        const run = startRun(alice, { grantKey: KEY_A, asker })
+        expect(textOf(await readInfo(run, bob.chaId))).toBe(PRIVATE)
+        expect(questions.map((question) => question.kind)).toEqual(['private-character'])
+        expect(textOf(await client.callTool('app_search', { query: 'needle' }, run))).not.toContain('needle-bob')
+    })
+})
+
+describe('R4 (NR) abort and switch-off around the save', () => {
+    test('an abort or a switch off before the answer saves nothing', async () => {
+        const { alice, bob } = world()
+        const controller = new AbortController()
+        const aborted = startRun(alice, { grantKey: KEY_A, controller, asker: async () => { controller.abort(); return 'always' } })
+        expect(textOf(await readInfo(aborted, bob.chaId))).toBe(SCOPE)
+        let on = true
+        const off = startRun(alice, { grantKey: KEY_A, allowed: () => on, asker: async () => { on = false; return 'always' } })
+        expect(textOf(await readInfo(off, bob.chaId))).toBe(SCOPE)
+        expect(await savedIds()).toEqual([])
+    })
+
+    test('a switch off while the save runs is refused and leaves no entry', async () => {
+        const { alice, bob } = world()
+        let on = true
+        const inner = store.write.bind(store)
+        let release = (): void => { }
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        let arrived = (): void => { }
+        const writing = new Promise<void>((resolve) => { arrived = resolve })
+        let held = false
+        store.write = async (key, bytes, condition) => {
+            if (!held) {
+                held = true
+                arrived()
+                await gate
+            }
+            return await inner(key, bytes, condition)
+        }
+        const run = startRun(alice, { grantKey: KEY_A, allowed: () => on, asker: async () => 'always' })
+        const reading = readInfo(run, bob.chaId)
+        await writing
+        on = false
+        const forgetting = forgetAssistantReadGrants(KEY_A.assistantId)
+        release()
+        expect(textOf(await reading)).toBe(SCOPE)
+        await forgetting
+        expect(await savedIds()).toEqual([])
+    })
+})
+
+describe('R5 (NR) the audit of a remembered permission', () => {
+    test('always once when saved, covered once per run and character, revoked when removed', async () => {
+        const { alice, bob } = world()
+        const saving = startRun(alice, { grantKey: KEY_A, asker: async () => 'always' })
+        await readInfo(saving, bob.chaId)
+        await readInfo(saving, bob.chaId)
+        expect(rowsOf('always')).toEqual([expect.objectContaining({ src: 'dialog', target: { kind: 'character', id: bob.chaId } })])
+        expect(rowsOf('covered')).toHaveLength(0)
+        const later = startRun(alice, { grantKey: KEY_A, asker: async () => false })
+        await readInfo(later, bob.chaId)
+        await readInfo(later, bob.chaId)
+        expect(rowsOf('covered')).toEqual([expect.objectContaining({ src: 'grant', target: { kind: 'character', id: bob.chaId } })])
+        await removeReadGrant(KEY_A.assistantId, bob.chaId)
+        expect(rowsOf('revoked')).toEqual([expect.objectContaining({ src: 'settings', target: { kind: 'character', id: bob.chaId } })])
+    })
+})
+
+describe('R8 (NR) a loaded private character is not rememberable', () => {
+    test('an always answer to its question saves nothing', async () => {
+        const { alice, bob } = world({ license: 'private' })
+        const { questions, asker } = scripted(['always', true])
+        const run = startRun(alice, { grantKey: KEY_A, asker })
+        expect(textOf(await readInfo(run, bob.chaId))).toBe(SCOPE)
+        expect(questions[0]).not.toHaveProperty('rememberable')
+        expect(await savedIds()).toEqual([])
+    })
+
+    test('a stub that is not loaded is rememberable, and its private question follows', async () => {
+        const alice = makeCharacter({ name: 'Alice' })
+        const full = makeCharacter({ name: 'Bob', license: 'private', desc: 'PRIVATE-COLD' })
+        install([alice, stubOf(full)])
+        const cold = new AppDataClient({ readCold: coldReader([full]).read })
+        const { questions, asker } = scripted(['always', true])
+        const run = startRun(alice, { grantKey: KEY_A, asker })
+        expect(textOf(await cold.callTool('app_read', { kind: 'character', id: full.chaId, part: 'info' }, run))).toContain('PRIVATE-COLD')
+        expect(questions.map((question) => [question.kind, question.rememberable])).toEqual([['character', true], ['private-character', undefined]])
+        expect(await savedIds()).toEqual([full.chaId])
+    })
+})
+
+describe('R10 (NR) a target opened only through a permission ends with it', () => {
+    test.each([
+        ['removed through the list', async (chaId: string) => { await removeReadGrant(KEY_A.assistantId, chaId) }],
+        ['removed by a write of another page', async () => { writeFileAsAnotherPage({}) }],
+    ])('%s: Bob, his modules and his chat are asked or refused, and the open character still reads', async (_name, remove) => {
+        const alice = makeCharacter({ name: 'Alice', desc: 'ALICE-DESC' })
+        const bob = makeCharacter({ name: 'Bob', desc: 'BOB-DESC', modules: ['m-b'] })
+        install([alice, bob], { modules: [makeModule({ id: 'm-b', name: 'Beta' })] })
+        await addReadGrant(KEY_A.assistantId, bob.chaId, KEY_A.readsEpoch)
+        const { questions, asker } = scripted([])
+        const run = startRun(alice, { grantKey: KEY_A, asker })
+        await client.callTool('app_open_character', { id: bob.chaId }, run)
+        expect(textOf(await readInfo(run, 'm-b', 'module'))).toContain('name: Beta')
+        expect(resultOf(await client.callTool('app_read_chat', {}, run)).total).toBe(1)
+        expect(questions).toHaveLength(0)
+
+        await remove(bob.chaId)
+        expect(textOf(await readInfo(run, 'm-b', 'module'))).not.toContain('name: Beta')
+        expect(textOf(await client.callTool('app_read_chat', {}, run))).not.toContain('total')
+        expect(textOf(await readInfo(run, bob.chaId))).toBe(SCOPE)
+        expect(questions).toHaveLength(1)
+        expect(textOf(await readInfo(run, alice.chaId))).toContain('ALICE-DESC')
+    })
+})
+
+describe('R11 (NR) a removal ends the permissions for this reply and for a conversation too', () => {
+    test.each([['the write lands', false], ['the write fails', true]])('%s: both end at the next call, and Carol and another assistant keep theirs', async (_name, fails) => {
+        const alice = makeCharacter({ name: 'Alice' })
+        const bob = makeCharacter({ name: 'Bob', desc: 'BOB-DESC' })
+        const carol = makeCharacter({ name: 'Carol', desc: 'CAROL-DESC' })
+        install([alice, bob, carol])
+        clearConversationGrants('c-r11')
+        clearConversationGrants('c-r11-other')
+        const reply = startRun(alice, { grantKey: KEY_A, asker: scripted([true, true]).asker })
+        await readInfo(reply, bob.chaId)
+        await readInfo(reply, carol.chaId)
+        const conversation = startRun(alice, { grantKey: { ...KEY_A, conversationId: 'c-r11' }, asker: scripted(['conversation']).asker })
+        await readInfo(conversation, bob.chaId)
+        recordConversationGrant('c-r11', KEY_A.assistantId, carol.chaId, KEY_A.readsEpoch)
+        recordConversationGrant('c-r11-other', 'as-other', bob.chaId, KEY_A.readsEpoch)
+
+        if (fails) {
+            await addReadGrant(KEY_A.assistantId, bob.chaId, KEY_A.readsEpoch)
+            vi.spyOn(console, 'error').mockImplementation(() => { })
+            store.failWrite = () => new Error('full')
+            expect(await removeReadGrant(KEY_A.assistantId, bob.chaId)).toBe(false)
+            // The entry that could not be removed is left out of this check: only the permissions of the page are.
+            writeFileAsAnotherPage({})
+        } else {
+            await removeReadGrant(KEY_A.assistantId, bob.chaId)
+        }
+        expect(textOf(await readInfo(reply, bob.chaId))).toBe(SCOPE)
+        expect(textOf(await readInfo(conversation, bob.chaId))).toBe(SCOPE)
+        expect(textOf(await readInfo(reply, carol.chaId))).toContain('CAROL-DESC')
+        expect(textOf(await readInfo(conversation, carol.chaId))).toContain('CAROL-DESC')
+        expect([...conversationGrantsOf('c-r11-other', 'as-other', KEY_A.readsEpoch)]).toEqual([bob.chaId])
     })
 })

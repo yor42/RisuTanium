@@ -135,6 +135,7 @@ describe('the page restore (installRtbRestore)', () => {
             clearFolderConsent: okClear('clear-folder'),
             clearGrantHistory: okClear('clear-history'),
             clearScriptApprovals: okClear('clear-scripts'),
+            clearReadGrants: okClear('clear-reads'),
             auditRestore: async () => true,
             error: (text) => { errors.push(text) },
             wait: () => { },
@@ -150,7 +151,7 @@ describe('the page restore (installRtbRestore)', () => {
         const end = await installRtbRestore(r.plan, r.hold, r.deps)
 
         expect(end.kind).toBe('landed')
-        expect(h.log).toEqual(['copy', 'plan', 'clear-schedules', 'schedule-write', 'clear-grants', 'clear-stdio', 'clear-folder', 'clear-history', 'clear-scripts', 'plugin-clear', 'commit'])
+        expect(h.log).toEqual(['copy', 'plan', 'clear-schedules', 'schedule-write', 'clear-grants', 'clear-stdio', 'clear-folder', 'clear-history', 'clear-scripts', 'clear-reads', 'plugin-clear', 'commit'])
         expect(JSON.parse(stateText())).toEqual({ v: 1, arms: {}, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
         expect(scheduleStateSealed()).toBe(true)
     })
@@ -264,6 +265,7 @@ describe('the start-up restore (runRtbBootRestore)', () => {
             clearFolderConsent: okClear('clear-folder'),
             clearGrantHistory: okClear('clear-history'),
             clearScriptApprovals: okClear('clear-scripts'),
+            clearReadGrants: okClear('clear-reads'),
             auditRestore: async () => true,
             clearGrants: async () => { h.log.push('plugin-clear') },
             stageKeys: async () => { h.log.push('stage-keys'); return null },
@@ -287,7 +289,7 @@ describe('the start-up restore (runRtbBootRestore)', () => {
 
         expect(await r.run()).toEqual({ kind: 'finished', result: INSTALLED })
 
-        expect(h.log).toEqual(['clear-schedules', 'schedule-write', 'clear-grants', 'clear-stdio', 'clear-folder', 'clear-history', 'clear-scripts', 'plugin-clear', 'stage-keys'])
+        expect(h.log).toEqual(['clear-schedules', 'schedule-write', 'clear-grants', 'clear-stdio', 'clear-folder', 'clear-history', 'clear-scripts', 'clear-reads', 'plugin-clear', 'stage-keys'])
         expect(JSON.parse(stateText())).toEqual({ v: 1, arms: {}, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
     })
 

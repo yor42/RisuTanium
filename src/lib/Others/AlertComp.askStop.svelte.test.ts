@@ -249,7 +249,7 @@ describe('the stop button on the app-data question, through the real queue and t
         vi.useFakeTimers()
         const run = startUtilityRun('conversation-1')!
         const ask = createAppDataAsker({ signal: run.signal, onStop: () => { abortUtilityRun(run.id) } })
-        const answers: Array<boolean | 'conversation'> = []
+        const answers: Array<boolean | 'conversation' | 'always'> = []
         void ask({ kind: 'character', id: 'bob', name: 'Bob' }).then((answer) => { answers.push(answer) })
         const target = mountAlertComp()
         await settle()
@@ -266,7 +266,7 @@ describe('the stop button on the app-data question, through the real queue and t
         vi.useFakeTimers()
         const run = startUtilityRun('conversation-2')!
         const ask = createAppDataAsker({ signal: run.signal, onStop: () => { abortUtilityRun(run.id) } })
-        const answers: Record<string, boolean | 'conversation'> = {}
+        const answers: Record<string, boolean | 'conversation' | 'always'> = {}
         void ask({ kind: 'character', id: 'bob', name: 'Bob' }).then((answer) => { answers.bob = answer })
         void ask({ kind: 'character', id: 'cy', name: 'Cy' }).then((answer) => { answers.cy = answer })
         const target = mountAlertComp()
@@ -329,7 +329,7 @@ describe('E9 the wider button of the ask dialog', () => {
     test('E9: through the real asker the wider button answers conversation, and the private card shows no wider button', async () => {
         vi.useFakeTimers()
         const ask = createAppDataAsker({ signal: new AbortController().signal, offerConversation: true })
-        const answers: Array<boolean | 'conversation'> = []
+        const answers: Array<boolean | 'conversation' | 'always'> = []
         void ask({ kind: 'character', id: 'bob', name: 'Bob' }).then((answer) => { answers.push(answer) })
         const target = mountAlertComp()
         await settle()
@@ -342,5 +342,39 @@ describe('E9 the wider button of the ask dialog', () => {
         await settle()
         expect(target.textContent).toContain(language.utility.appDataAskPrivate('Bob'))
         expect(target.textContent).not.toContain(language.utility.appDataAskConversation)
+    })
+})
+
+describe('the Always allow button of the ask dialog', () => {
+    test('Q2 (NR) five buttons in order in a row of five; the Always button resolves always', async () => {
+        vi.useFakeTimers()
+        const answers: Array<boolean | 'wider' | 'always'> = []
+        void alertConfirm('Read Bob?', {
+            stop: { label: 'Stop reply', onStop: vi.fn() }, wider: { label: 'Allow for this conversation' }, always: { label: 'Always allow' },
+        }).then((answer) => { answers.push(answer) })
+        const target = mountAlertComp()
+        await settle()
+        expect(actions(target).getAttribute('data-count')).toBe('5')
+        expect(Array.from(actions(target).querySelectorAll('button')).map((button) => button.textContent?.trim()))
+            .toEqual([language.alertComp.no, 'Stop reply', 'Allow for this conversation', 'Always allow', language.alertComp.yes])
+        expect(buttonNamed(target, 'Always allow').getAttribute('data-variant')).toBeNull()
+        await vi.advanceTimersByTimeAsync(GUARD_MS)
+        buttonNamed(target, 'Always allow').click()
+        await settle()
+        expect(answers).toEqual(['always'])
+    })
+
+    test('Q2 (NR) a confirm that did not offer always shows no such button and never resolves always, whatever the store says', async () => {
+        vi.useFakeTimers()
+        const answers: Array<boolean | 'wider'> = []
+        void alertConfirm('Read Bob?', { wider: { label: 'Allow for this conversation' } }).then((answer) => { answers.push(answer) })
+        const target = mountAlertComp()
+        await settle()
+        expect(actions(target).getAttribute('data-count')).toBe('3')
+        expect(target.textContent).not.toContain(language.utility.appDataAskAlways)
+        await vi.advanceTimersByTimeAsync(GUARD_MS)
+        alertStore.set({ type: 'none', msg: 'always' } as never)
+        await settle()
+        expect(answers).toEqual([false])
     })
 })
