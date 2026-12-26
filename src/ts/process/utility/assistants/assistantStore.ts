@@ -10,6 +10,7 @@ import {
     type UtilityAssistantRecord,
 } from './assistantModel'
 import { clearAssistantConversationGrants } from '../../mcp/appdata/appDataSessionGrants'
+import { forgetAssistantReadGrants } from '../../mcp/appdata/appDataReadGrants'
 import { BUILTIN_IRIS_ID, BUILTIN_IRIS_NAME, BUILTIN_IRIS_PERSONA, BUILTIN_IRIS_PRESET_ID, isBuiltinIris } from './builtinIris'
 import { mintReadsEpoch, withReadsSwitch } from './readsEpoch'
 
@@ -344,6 +345,8 @@ export function setAssistantReadsAppData(id: string, on: boolean): AssistantWrit
     if (!on) {
         clearAssistantConversationGrants(id)
     }
+    // Either way the write mints a new epoch, so every remembered permission is spent; turning on also drops what an older build left.
+    void forgetAssistantReadGrants(id)
     const list = liveList()
     if (list === null) {
         return { ok: false, reason: 'container' }
@@ -414,6 +417,7 @@ export function removeAssistantRecord(id: string): void {
         delete DBState.db.sideChatAssistantId
     }
     clearAssistantConversationGrants(id)
+    void forgetAssistantReadGrants(id)
 }
 
 function carriesId(entry: unknown, id: string): boolean {

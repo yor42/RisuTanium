@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+const grantsFile = vi.hoisted(() => ({ store: null as import('src/ts/storage/store/contract').ByteStore | null }))
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => grantsFile.store }))
 vi.mock('../../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
 vi.mock('../../../../alert', () => ({ alertToast: h.toast, alertConfirm: vi.fn(async () => true), alertError: vi.fn(), alertNormal: vi.fn() }))
 vi.mock('../../../../alertPrompts', () => ({ queueNotice: h.notice }))
@@ -22,6 +24,8 @@ vi.mock('../../../../iris/irisImport', () => ({ irisImportAfterSeed: h.importAft
 
 import type { Database } from 'src/ts/storage/database.svelte'
 import { language } from 'src/lang'
+import { addReadGrant, readGrantsOf } from '../../../mcp/appdata/appDataReadGrants'
+import { createMemoryByteStore } from '../../../files/tests/memoryByteStore'
 import { beginRestoreRun } from '../../../../drive/restoreInProgress'
 import { BUILTIN_IRIS_VOICE } from '../builtinIrisVoice'
 import { addSeededPreset, taskPresetCarriesId } from '../../../../manager/presetActions'
@@ -54,11 +58,14 @@ function builtinRows(): Rows {
     return assistants().filter((entry) => entry.id === ID)
 }
 
-beforeEach(() => {
+// The toggle leaves permission writes running; each test starts after the ones before it have finished.
+beforeEach(async () => {
     h.toast.mockReset()
     h.notice.mockReset()
     h.bootWrite.mockReset()
     h.importAfterSeed.mockClear()
+    grantsFile.store = createMemoryByteStore()
+    await readGrantsOf(ID, 'e1')
     setPageStorageMode({ kind: 'store2' })
     page()
 })
@@ -289,6 +296,16 @@ describe('E2-T16 (library level): the toggle off', () => {
         expect(reconcileBuiltinIris('toggle').kind).toBe('present')
         expect(builtinRows()[0].readsAppData).toBe(false)
         expect(presets()).toHaveLength(1)
+    })
+})
+
+describe('the Iris toggle and remembered read permissions', () => {
+    test('H2 turning Iris off forgets the built-in assistant\'s permissions', async () => {
+        irisToggled(true)
+        expect(await addReadGrant(ID, 'bob', 'e1')).toBe(true)
+        DBState.db.irisEnabled = false
+        irisToggled(false)
+        expect([...(await readGrantsOf(ID, 'e1')).entries.keys()]).toEqual([])
     })
 })
 

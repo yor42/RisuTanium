@@ -8,7 +8,15 @@ import { language } from 'src/lang'
 import { consentLabelText } from '../mcp/consentLabel'
 import type { AppDataAsker, AppDataQuestion } from '../mcp/appdata/appDataRun'
 
-export type AppDataConfirm = (text: string, options: { signal: AbortSignal, stillWanted?: () => boolean, stop?: { label: string, onStop: () => void }, wider?: { label: string } }) => Promise<boolean | 'wider'>
+interface AppDataConfirmOptions {
+    signal: AbortSignal
+    stillWanted?: () => boolean
+    stop?: { label: string, onStop: () => void }
+    wider?: { label: string }
+    always?: { label: string }
+}
+
+export type AppDataConfirm = (text: string, options: AppDataConfirmOptions) => Promise<boolean | 'wider' | 'always'>
 
 export interface AppDataAskerInput {
     readonly signal: AbortSignal
@@ -18,16 +26,16 @@ export interface AppDataAskerInput {
     readonly onUserWait?: () => () => void
     /** A card still queued is never shown once this says false. */
     readonly stillWanted?: () => boolean
-    /** Offers 'Allow for this conversation' on a character question; never on a private one. */
+    /** Offers 'Allow for this conversation' on a character question, and 'Always allow' on a rememberable one; never on a private one. */
     readonly offerConversation?: boolean
     /** Defaults to the page's confirm dialog, loaded when the first question is asked. */
     readonly confirm?: AppDataConfirm
 }
 
-async function pageConfirm(text: string, options: { signal: AbortSignal, stillWanted?: () => boolean, stop?: { label: string, onStop: () => void }, wider?: { label: string } }): Promise<boolean | 'wider'> {
+async function pageConfirm(text: string, options: AppDataConfirmOptions): Promise<boolean | 'wider' | 'always'> {
     const { alertConfirm } = await import('../../alert')
-    const { wider, ...plain } = options
-    return wider === undefined ? await alertConfirm(text, plain) : await alertConfirm(text, { ...plain, wider })
+    const { wider, always, ...plain } = options
+    return wider === undefined ? await alertConfirm(text, plain) : await alertConfirm(text, { ...plain, wider, ...(always === undefined ? {} : { always }) })
 }
 
 function messageOf(question: AppDataQuestion): string {
@@ -37,14 +45,14 @@ function messageOf(question: AppDataQuestion): string {
 
 export function createAppDataAsker(input: AppDataAskerInput): AppDataAsker {
     const confirm = input.confirm ?? pageConfirm
-    const open = new Map<string, Promise<boolean | 'conversation'>>()
+    const open = new Map<string, Promise<boolean | 'conversation' | 'always'>>()
     return (question) => {
         const key = `${question.kind}:${question.id}`
         const shared = open.get(key)
         if (shared !== undefined) {
             return shared
         }
-        const asked = (async (): Promise<boolean | 'conversation'> => {
+        const asked = (async (): Promise<boolean | 'conversation' | 'always'> => {
             let endWait: (() => void) | undefined
             try {
                 endWait = input.onUserWait?.()
@@ -53,14 +61,19 @@ export function createAppDataAsker(input: AppDataAskerInput): AppDataAsker {
             }
             try {
                 const offered = input.offerConversation === true && question.kind === 'character'
+                const offeredAlways = offered && question.rememberable === true
                 const answer = await confirm(messageOf(question), {
                     signal: input.signal,
                     ...(input.stillWanted === undefined ? {} : { stillWanted: input.stillWanted }),
                     ...(input.onStop === undefined ? {} : { stop: { label: language.utility.appDataAskStop, onStop: input.onStop } }),
                     ...(offered ? { wider: { label: language.utility.appDataAskConversation } } : {}),
+                    ...(offeredAlways ? { always: { label: language.utility.appDataAskAlways } } : {}),
                 })
                 if (input.signal.aborted) {
                     return false
+                }
+                if (answer === 'always') {
+                    return offeredAlways ? 'always' : false
                 }
                 return answer === 'wider' && offered ? 'conversation' : answer === true
             } finally {

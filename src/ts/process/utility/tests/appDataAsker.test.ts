@@ -166,3 +166,32 @@ describe('E9 the conversation choice of the card', () => {
         expect(seen).not.toHaveProperty('wider')
     })
 })
+
+describe('Q1 (NR) Always allow is offered only for a rememberable character question', () => {
+    const rememberable = { ...question, rememberable: true }
+
+    test('offered beside the conversation choice on a rememberable question, and its answer is always', async () => {
+        let seen: Parameters<AppDataConfirm>[1] | undefined
+        const ask = createAppDataAsker({ signal: new AbortController().signal, offerConversation: true, confirm: async (_text, options) => { seen = options; return 'always' } })
+        expect(await ask(rememberable)).toBe('always')
+        expect(seen?.always?.label).toBe(language.utility.appDataAskAlways)
+        expect(seen?.wider?.label).toBe(language.utility.appDataAskConversation)
+    })
+
+    test.each([
+        ['a private question, rememberable or not', { kind: 'private-character' as const, id: 'c2', name: 'Bob', rememberable: true }, true],
+        ['a character question that is not rememberable', question, true],
+        ['a run that offers no conversation choice', rememberable, false],
+    ])('%s carries no always, and an always answer is a no', async (_name, asked, offerConversation) => {
+        let seen: Parameters<AppDataConfirm>[1] | undefined
+        const ask = createAppDataAsker({ signal: new AbortController().signal, offerConversation, confirm: async (_text, options) => { seen = options; return 'always' } })
+        expect(await ask(asked)).toBe(false)
+        expect(seen).not.toHaveProperty('always')
+    })
+
+    test('an always answer after an abort is a no', async () => {
+        const controller = new AbortController()
+        const ask = createAppDataAsker({ signal: controller.signal, offerConversation: true, confirm: async () => { controller.abort(); return 'always' } })
+        expect(await ask(rememberable)).toBe(false)
+    })
+})
