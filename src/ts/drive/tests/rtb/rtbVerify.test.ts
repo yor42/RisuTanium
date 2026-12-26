@@ -15,7 +15,8 @@ import { verifyRtb, type RtbVerdict, type VerifiedRtb, type VerifyOptions } from
 import { encodeBlock } from 'src/ts/drive/rtb/unitBlocks'
 import { readDirectory } from 'src/ts/drive/rtb/zip64Reader'
 import { encodeUnit, readUnit, refOfFrame, tailOfKey, UNIT_TYPE, type Manifest, type Shard, type UnitType } from 'src/ts/storage/store2/format'
-import { damagedFrame, newerTypeFrame, nonCanonicalFrame, rtbWorld, type RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
+import { captureExport, damagedFrame, newerTypeFrame, nonCanonicalFrame, rtbWorld, sharedRtbWorld, type RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
+import { memoryRecords, sharedUnits } from 'src/ts/storage/tests/store2/sharedAltFixture'
 import {
     dataRangeOf, inlayFixture, loggedSource, reframedPayload, repackRtb, withBrokenCrc, withBrokenDeflate, writeRtbFile,
     type Amend,
@@ -433,5 +434,28 @@ describe('a file that is not an .rtb (T18)', () => {
         expect(verdict).toEqual({ kind: 'not-an-rtb' })
         expect(logged.reduce((sum, item) => sum + item.length, 0)).toBeLessThanOrEqual(SNIFF_BYTES)
         expect(decoder.decode(golden.subarray(0, 8))).not.toBe('')
+    })
+})
+
+describe('a pool unit with an item the app could not have written', () => {
+    const HOSTILE: [string, string][] = [
+        ['a number that is not finite', '{"pool":[{"x":1e999}],"recs":[],"v":2}'],
+        ['a list nested 1,001 deep', `{"pool":[${'['.repeat(1001)}${']'.repeat(1001)}],"recs":[],"v":2}`],
+        ['a list nested 20,000 deep', `{"pool":[${'['.repeat(20000)}${']'.repeat(20000)}],"recs":[],"v":2}`],
+    ]
+
+    test('a file with good record and pool units verifies (guard)', async () => {
+        const { world: shared } = await sharedRtbWorld()
+        const file = await writeRtbFile({ world: shared })
+        expect((await verify(file.bytes)).kind).toBe('ok')
+    })
+
+    test.each(HOSTILE)('%s: the file is refused as damaged and the export leaves the unit out (new rule)', async (_name, payload) => {
+        const built = sharedUnits(memoryRecords())
+        const { world: shared, keys } = await sharedRtbWorld([...built.records, { payload, count: 0 }])
+        const file = await writeRtbFile({ world: shared })
+        expect(await verify(file.bytes)).toMatchObject({ kind: 'damaged' })
+        const captured = await captureExport(await shared.open())
+        expect(captured.omitted.map(entry => entry.name)).toEqual([tailOfKey(keys[1])])
     })
 })
