@@ -6,6 +6,8 @@
     import { registerDraft, unregisterDraft } from 'src/ts/localDrafts';
     import { v4 } from 'uuid';
     import { chatSurface } from './chatSurface.svelte';
+    import { backCloseHandler, registerBackHandler } from 'src/ts/backHandlers';
+    import { sidebarCoversChat } from 'src/ts/sidebarCover';
     import { 
         findAllOriginalRangesFromHtml,
         findAllOriginalRangesFromText,
@@ -433,6 +435,23 @@
         isConfirmingDelete = false;
         resetMatchingState();
     }
+
+    // Back does what each layer's own Cancel does. This component mounts once per message, so it registers only
+    // while one of its layers is open, and declines while the sidebar covers the chat.
+    const layerOpen = $derived(isEditing || isConfirmingDelete || showMatchFailedModal || matchingState.mode !== null);
+    $effect(() => {
+        if (!layerOpen) return;
+        return registerBackHandler(backCloseHandler({
+            isOpen: () => layerOpen && !sidebarCoversChat(),
+            snapshot: () => `${isEditing}:${isConfirmingDelete}:${showMatchFailedModal}:${matchingState.mode}`,
+            close: () => {
+                if (isEditing) handleCancel();
+                else if (isConfirmingDelete) handleCancelDelete();
+                else if (showMatchFailedModal) showMatchFailedModal = false;
+                else cancelMatchSelection();
+            },
+        }));
+    });
 
     // Opening Settings cancels an open partial edit and hides the buttons. The button
     // wrappers live on document.body, outside the hidden chat surface, so they would

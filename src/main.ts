@@ -11,6 +11,8 @@ import { startKeepAliveService } from "./ts/android/keepAliveService";
 import { flushPageBeforeLeaving, startSaveOnHide } from "./ts/process/saveOnHide";
 import { mount } from "svelte";
 import { installBackGuard } from "./ts/backHandlers";
+import { installBrowserBack, shouldInstallBrowserBack } from "./ts/browserBack";
+import { isIOS, isMobile, isNodeServer, isTauri } from "./ts/platform";
 import QuitPill from "./lib/Nexus/pattern/QuitPill.svelte";
 import { hideQuitPill, showQuitPill } from "./ts/quitPill.svelte";
 import { registerStore2Boot } from "./ts/storage/store2/bootActive";
@@ -47,6 +49,8 @@ installBackGuard({
     hideToast: hideQuitPill,
     flush: flushPageBeforeLeaving,
 })
+// A phone browser has no Back hook, so the page's history entries stand in for it.
+if (shouldInstallBrowserBack({ isNodeServer, isTauri, isMobile, isIOS: isIOS(), isRunner: isRunnerPage() })) installBrowserBack()
 // The import flow is loaded on first use: a boot that never imports does not load the backup code.
 registerStore2Boot((env) => dispatchStore2Boot(env, isRunnerPage() ? runnerDispatchDeps() : {
     ui: createProductionBootUi(),

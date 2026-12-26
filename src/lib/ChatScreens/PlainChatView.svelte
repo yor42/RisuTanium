@@ -24,6 +24,7 @@
     import { markCharacterForSave } from '../../ts/storage/characterSaveMarks'
     import { DBState, DynamicGUI, selectedCharID, sideBarClosing, sideBarStore } from '../../ts/stores.svelte'
     import { findCharacterbyId, getUserName } from '../../ts/util'
+    import { sidebarCoversChat } from '../../ts/sidebarCover'
     import type { Chat, Message } from '../../ts/storage/database.svelte'
     import PlainChatList from './PlainChatList.svelte'
     import PlainChatMessage from './PlainChatMessage.svelte'
@@ -147,11 +148,18 @@
     })
 
     // This handler is newer than the sidebar's own, so it declines while the sidebar covers the view: Back closes the
-    // sidebar first. A docked sidebar on a wide screen covers nothing.
+    // sidebar first. The chat list closes before the view.
     $effect(() => registerBackHandler(backCloseHandler({
-        isOpen: () => plainChatTarget() !== null && get(selectedCharID) < 0 && !(get(DynamicGUI) && get(sideBarStore)),
-        snapshot: () => plainChatTarget() !== null,
-        close: closePlainChat,
+        isOpen: () => plainChatTarget() !== null && get(selectedCharID) < 0 && !sidebarCoversChat(),
+        snapshot: () => `${plainChatTarget() !== null}:${listOpen}`,
+        close: () => {
+            if (listOpen) {
+                listOpen = false
+                heading?.focus({ preventScroll: true })
+            } else {
+                closePlainChat()
+            }
+        },
     })))
 </script>
 

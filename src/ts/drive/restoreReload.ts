@@ -16,6 +16,6 @@ export async function reloadAfterRestore(): Promise<void> {
     }
     // replaceState drops any query string and keeps the fragment;
     // location.reload() always performs a full reload.
-    history.replaceState(null, '', location.pathname + location.hash)
+    history.replaceState(history.state, '', location.pathname + location.hash)
     location.reload()
 }
