@@ -271,6 +271,8 @@ pub(crate) struct ViewData {
     pub(crate) vanished: Vec<ObjName>,
     /// Authenticated roots whose body the page refuses as damaged. Their `state` stays `Ok`.
     pub(crate) rejected: Vec<Id26>,
+    /// The listed (`.rtp`, `.rti`) sizes of every pack id, whatever its class.
+    pub(crate) pairs: BTreeMap<Id26, (Option<u64>, Option<u64>)>,
 }
 
 impl ViewData {
@@ -466,6 +468,7 @@ pub(crate) fn build_view<S: SyncSink>(
         }
         view.roots.push(RootView { snap, size, state });
     }
+    view.pairs = packs;
     Ok(view)
 }
 

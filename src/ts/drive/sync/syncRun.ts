@@ -171,7 +171,7 @@ export async function syncRun(input: SyncRunInput): Promise<SyncResult> {
                     }
                     result = stop
                 }
-                // Neither stop writes anything, the close included.
+                // No later write follows either stop, the close included.
                 if (result.kind === 'stopped' && (result.stop.code === 'newer' || result.stop.code === 'set-up-twice')) {
                     session.discardOnClose()
                 }

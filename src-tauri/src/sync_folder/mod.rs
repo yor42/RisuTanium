@@ -13,7 +13,9 @@
 //! - `keys`: the key schedule and the wiped holder of the folder's derived keys.
 //! - `session`: the key session of a push, its run lock and its reload revoke.
 //! - `base`: the device's base record and table files.
-//! - `gc`: the evidence about unused files and the ages, with the walk of the trees below it.
+//! - `gc`: the evidence about unused files and the ages, with the walk of the trees below it,
+//!   and the sweep.
+//! - `retention`: which roots the sweep lets go.
 //! - `view`: the fresh view of the folder, the index cache, locations, `read_objects`
 //!   and `need`.
 //! - `push`: the state machine of a push and the commands that put objects into packs.
@@ -41,6 +43,7 @@ pub(crate) mod policy;
 pub(crate) mod pull;
 pub(crate) mod push;
 pub(crate) mod record;
+mod retention;
 pub(crate) mod session;
 pub(crate) mod sink;
 pub(crate) mod sink_desktop;
@@ -70,6 +73,8 @@ mod tests_pull;
 mod tests_push;
 #[cfg(test)]
 mod tests_record;
+#[cfg(test)]
+mod tests_retention;
 #[cfg(test)]
 mod tests_keys;
 #[cfg(test)]

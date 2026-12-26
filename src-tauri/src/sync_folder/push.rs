@@ -41,6 +41,7 @@ use tauri::AppHandle;
 
 use super::base::{cleanup_own_temps, held_valid, is_token, BaseFile, BaseState, BaseStore, HeldSides, Over, TableState, LINEAGE_CAP, SUPERSEDES_CAP};
 use super::envelope::{chunk_count, damaged, obj_len, open_pack_chunk, pack_chunk_span, Entry, IdSpec, SALT_LEN, ObjKeys, SealErr, SealSpec, Sealer, KIND_ROOT, OBJ_LEN_CAP, ROOT_PLAIN_CAP, WRITE_CHUNK};
+use super::gc::first_look;
 use super::ids::{root_id32, Id32, OidHasher, ID32_LEN};
 use super::pack::{classify_pair, read_object, AddErr, Cause, Done, FinishErr, PackWriter, Pair, ReadErr, MAX_ENTRIES};
 use super::policy::{plan, Item, PackClass, PlanErr, PACK_CAP};
@@ -1249,6 +1250,7 @@ fn begin_checked<O: FileOps>(lease: &mut Lease<'_>, ops: &O, snap: Id26, mut spe
         Some(Over::Pull { snap, .. }) => Some(snap.clone()),
         _ => None,
     };
+    lease.session_mut().set_published(None);
     let reply = with_push(lease, ops, |machine, cx| machine.begin_with(cx, snap, spec, now).map(|carried| BeginReply { carried }))?;
     if let Some(replaced) = replaced {
         let session = lease.session();
@@ -1794,6 +1796,7 @@ pub(crate) fn run_verify_with<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: 
             Ok(())
         }),
         None => {
+            lease.session_mut().set_published(None);
             lease.session_mut().persist_view_state(ops);
             with_push(lease, ops, |machine, cx| {
                 machine.fail();
@@ -1828,7 +1831,12 @@ pub(crate) fn run_publish_root<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body:
 }
 
 pub(crate) fn run_advance<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<(), SessionCode> {
-    with_push(lease, ops, |machine, cx| machine.advance(cx))
+    let snap = with_push(lease, ops, |machine, cx| {
+        machine.advance(cx)?;
+        Ok(machine.snap().cloned())
+    })?;
+    lease.session_mut().set_published(snap);
+    Ok(())
 }
 
 // ---------------------------------------------------------------- recovery and repair
@@ -1855,6 +1863,12 @@ pub(crate) struct RecoverReply {
 /// pending push is classified. A pull pending is not a
 /// push: it answers `none` and is neither verified nor resumed here.
 pub(crate) fn run_recover<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<RecoverReply, SessionCode> {
+    run_recover_at(lease, ops, now_ms())
+}
+
+/// `run_recover` with the time the ages are judged by. The look at unused files comes directly
+/// after the stops and before the cleanups, whose listing can fail and end the call.
+pub(crate) fn run_recover_at<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) -> Result<RecoverReply, SessionCode> {
     lease.checkpoint()?;
     let state = lease.session_mut().load_base(ops).clone();
     let checked = {
@@ -1871,6 +1885,7 @@ pub(crate) fn run_recover<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<
     if let Err(code) = checked {
         return Err(stopped_by(lease, code));
     }
+    first_look(lease, ops, now)?;
     let (tables_removed, temps_removed, stages_removed) = {
         let session = lease.session();
         let tables = session.store().cleanup_tables(ops, &state);
@@ -1980,6 +1995,7 @@ pub(crate) fn run_repair_begin<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Re
     if let Err(code) = checked {
         return Err(stopped_by(lease, code));
     }
+    lease.session_mut().set_published(None);
     with_push(lease, ops, |machine, _| machine.repair_begin())
 }
 

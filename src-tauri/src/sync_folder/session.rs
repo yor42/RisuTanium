@@ -16,6 +16,7 @@
 // The run lock is held for its drop; the push stages that read the other members come later.
 #![allow(dead_code)]
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -171,6 +172,51 @@ pub(crate) struct Session {
     stopped: bool,
     run_view: RunView,
     push: PushMachine<DesktopSink<RealSinkOs>>,
+    /// The root this session's last push verified and advanced to, cleared by every begin of a
+    /// push and by a failed verify. Only a sweep over this root may delete.
+    published: Option<Id26>,
+    /// The age keys that were due at this Sync's first look. A sweep deletes nothing else.
+    due: BTreeSet<String>,
+    /// Whether this session has added to the ages.
+    gave: bool,
+    /// The bytes of the files the first look found unused.
+    dead_bytes: u64,
+}
+
+/// What a look at the folder and a sweep borrow together.
+pub(crate) struct GcParts<'a> {
+    pub(crate) keys: &'a SyncKeys,
+    pub(crate) sink: &'a DesktopSink<RealSinkOs>,
+    pub(crate) run_view: &'a mut RunView,
+    pub(crate) store: &'a BaseStore,
+    pub(crate) base: &'a mut Option<BaseState>,
+    pub(crate) dirty: &'a mut bool,
+    pub(crate) stopped: bool,
+    pub(crate) tag: &'a Tag8,
+    /// The packs the push of this session published.
+    pub(crate) pushed: &'a [Id26],
+    pub(crate) due: &'a mut BTreeSet<String>,
+    pub(crate) gave: &'a mut bool,
+    pub(crate) dead_bytes: &'a mut u64,
+}
+
+/// The one write of a dirty record, shared by the close and by a look that lost an age. The
+/// record stays dirty until a write succeeds.
+pub(crate) fn flush_record<O: FileOps>(
+    store: &BaseStore,
+    ops: &O,
+    base: &Option<BaseState>,
+    dirty: &mut bool,
+    stopped: bool,
+) -> Result<(), SessionCode> {
+    if !*dirty || stopped {
+        return Ok(());
+    }
+    if let Some(BaseState::Ok(file)) = base {
+        store.write(ops, file).map_err(SessionCode::from)?;
+    }
+    *dirty = false;
+    Ok(())
 }
 
 /// The members a push call borrows together: the keys, the sink handle, the machine and the
@@ -216,6 +262,31 @@ impl Session {
             base: &mut self.base,
             dirty: &mut self.base_dirty,
         }
+    }
+
+    pub(crate) fn gc_parts(&mut self) -> GcParts<'_> {
+        GcParts {
+            keys: &self.keys,
+            sink: &self.sink,
+            run_view: &mut self.run_view,
+            store: &self.store,
+            base: &mut self.base,
+            dirty: &mut self.base_dirty,
+            stopped: self.stopped,
+            tag: &self.tag,
+            pushed: self.push.published(),
+            due: &mut self.due,
+            gave: &mut self.gave,
+            dead_bytes: &mut self.dead_bytes,
+        }
+    }
+
+    pub(crate) fn published(&self) -> Option<&Id26> {
+        self.published.as_ref()
+    }
+
+    pub(crate) fn set_published(&mut self, snap: Option<Id26>) {
+        self.published = snap;
     }
 
     pub(crate) fn push_phase(&self) -> Phase {
@@ -349,14 +420,7 @@ impl Session {
     /// record is never written. The record stays dirty until a write succeeds, so a write that
     /// failed is carried by the next record write or by the close.
     pub(crate) fn flush_base<O: FileOps>(&mut self, ops: &O) -> Result<(), SessionCode> {
-        if !self.base_dirty || self.stopped {
-            return Ok(());
-        }
-        if let Some(BaseState::Ok(file)) = &self.base {
-            self.store.write(ops, file).map_err(SessionCode::from)?;
-        }
-        self.base_dirty = false;
-        Ok(())
+        flush_record(&self.store, ops, &self.base, &mut self.base_dirty, self.stopped)
     }
 }
 
@@ -506,6 +570,10 @@ impl SessionState {
             stopped: false,
             run_view: RunView::default(),
             push: PushMachine::new(),
+            published: None,
+            due: BTreeSet::new(),
+            gave: false,
+            dead_bytes: 0,
         };
         let mut slot = lock(&self.slot);
         if self.epoch.load(Ordering::SeqCst) != epoch {
@@ -545,8 +613,9 @@ impl SessionState {
     }
 
     /// `close`, and with `discard` the page's stop that Rust cannot see (a snapshot or a
-    /// local unit newer than this build): no record is written or created. A Rust `newer`
-    /// stop discards the same way without the page saying so.
+    /// local unit newer than this build): the close writes and creates no record. A write made
+    /// earlier in the session, such as the loss of an age at its first look, stands. A Rust
+    /// `newer` stop discards the same way without the page saying so.
     pub(crate) fn close_with<O: FileOps>(&self, ops: &O, token: u64, discard: bool) -> Result<(), SessionCode> {
         let mut session = {
             let mut slot = lock(&self.slot);

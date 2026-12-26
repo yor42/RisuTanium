@@ -19,9 +19,6 @@
 //! writers allow: a later build can give an existing unit type a reference row, and then what
 //! the unread child names would look unused.
 
-// The first non-test caller is the next stage, through `look_and_take`.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use serde_json::Value;
