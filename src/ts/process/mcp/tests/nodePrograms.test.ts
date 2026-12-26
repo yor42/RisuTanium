@@ -121,6 +121,23 @@ describe('N3: when the page asks', () => {
     })
 })
 
+describe('N3: a repeated answer', () => {
+    test('a message the server sends again is passed on once', async () => {
+        const { child, seen } = await started()
+        const messages = [answer('a'), { n: 2, text: JSON.stringify({ jsonrpc: '2.0', id: 'b', result: {} }) }]
+        let asked = 0
+        rig.answer.set('follow', () => reply({ messages: messages.slice(0, ++asked) }))
+
+        await child.write(request('a'))
+        await vi.advanceTimersByTimeAsync(1000)
+        await child.write(request('b'))
+        await vi.advanceTimersByTimeAsync(1000)
+
+        expect(asked).toBe(2)
+        expect(seen).toEqual(messages.map((message) => message.text))
+    })
+})
+
 describe('N3: sending', () => {
     test('a request the server refuses is not waited for', async () => {
         const { child } = await started()
