@@ -318,7 +318,7 @@ describe('a streamed reply with tools', () => {
 
         await sendUtility('p1', 'go')
 
-        const loop = newToolLoop()
+        const loop = newToolLoop(null)
         loop.maxRounds = 4
         expect(last()).toMatchObject({ state: 'failed', capped: 'rounds', error: capTextFor(loop) })
         expect(last().content).toContain('R')
