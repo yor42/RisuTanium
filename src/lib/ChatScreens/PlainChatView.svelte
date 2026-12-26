@@ -97,7 +97,8 @@
     }
 
     // Back and Close return to the chat that was open normally before the view, or else to Home. The return never
-    // asks and never opens a chat whose opening did not finish.
+    // asks and never opens a chat whose opening did not finish. An archived character holds a placeholder chat, so
+    // only `changeChar`, after it restores the character, can apply `chatId` and `unfinished` to its chats.
     function leave(): void {
         const origin = plainChatOrigin()
         closePlainChat()
@@ -105,7 +106,11 @@
             return
         }
         const index = DBState.db.characters.findIndex((cha) => cha?.chaId === origin.chaId)
-        if (index === -1 || !DBState.db.characters[index].chats?.some((item) => item?.id === origin.chatId)) {
+        if (index === -1) {
+            return
+        }
+        const character = DBState.db.characters[index]
+        if (!character.coldstorage && !character.chats?.some((item) => item?.id === origin.chatId)) {
             return
         }
         void changeCharOrAlert('plain.back', index, { chatId: origin.chatId, unfinished: 'stop', keepInteraction: true })

@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
     selId: (): number => 0,
     pick: null as null | ((index: number) => void),
     coldRead: 'error',
+    coldUnit: { status: 'missing' } as import('src/ts/process/coldstorage.svelte').ColdStorageReadResult,
     parserWork: 0,
     calls: [] as string[],
     throwOn: null as string | null,
@@ -185,6 +186,7 @@ vi.mock(import('src/ts/process/coldstorage.svelte'), async () => {
     return {
         coldStorageHeader: cold.coldStorageHeader,
         getColdStorageItem: vi.fn(),
+        readColdStorageItem: vi.fn(async () => h.coldUnit),
         preLoadChat: vi.fn(async () => h.coldRead),
         retryLegacyColdChatLoad: vi.fn(async () => 'ok'),
     } as unknown as typeof import('src/ts/process/coldstorage.svelte')
@@ -500,6 +502,7 @@ beforeEach(() => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     localStorage.clear()
     h.coldRead = 'error'
+    h.coldUnit = { status: 'missing' }
     h.parserWork = 0
     h.calls.length = 0
     h.throwOn = null
@@ -1293,6 +1296,57 @@ describe('R: Back and Close return to where the user came from', () => {
         await settle()
 
         expectHome()
+    })
+
+    /** Character A leaves memory: its slot holds a placeholder with one chat under an id of its own. */
+    async function archiveOrigin(): Promise<void> {
+        DBState.db.characters[0] = person('A', {
+            chats: [chat('A-placeholder', [])],
+            coldstorage: 'unit-A',
+            coldVersion: 3,
+            lastInteraction: 5,
+        }) as unknown as Database['characters'][number]
+        await settle()
+        expect(view()).not.toBeNull()
+    }
+
+    /** The unit holds A with its page on the first chat, so A-2 is opened only if it is named. */
+    const storedUnit = () => ({ status: 'ok' as const, value: { character: { ...origin(), chatPage: 0 } } })
+
+    test.each(BOTH)('%s screen, %s: an origin archived meanwhile is restored on the chat that was open', async (kind, _name, exit) => {
+        await fromChat(kind, [origin(), person('B')], 'B', 'B-2')
+        await archiveOrigin()
+        h.coldUnit = storedUnit()
+
+        exit()
+        await settle()
+
+        expectReturned()
+    })
+
+    test.each(EXITS)('%s: an archived origin that did not finish opening goes Home without a question', async (_name, exit) => {
+        await fromChat('classic', [origin(), person('B')], 'B', 'B-2')
+        await archiveOrigin()
+        h.coldUnit = storedUnit()
+        localStorage.setItem(KEY, mark('A', 'A-2'))
+
+        exit()
+        await settle()
+
+        expectHome()
+        expect(live().chats.map((c) => c.id)).toEqual(['A-1', 'A-2', 'A-3'])
+    })
+
+    test.each(EXITS)('%s: an archived origin that cannot be restored goes Home', async (_name, exit) => {
+        await fromChat('classic', [origin(), person('B')], 'B', 'B-2')
+        await archiveOrigin()
+
+        exit()
+        await settle()
+
+        expectHome()
+        expect(alertError).toHaveBeenCalledTimes(1)
+        expect(live().chats.map((c) => c.id)).toEqual(['A-placeholder'])
     })
 })
 

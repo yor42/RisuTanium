@@ -15,6 +15,7 @@ Tier 1 (contained UI; no saved format, no critical contract). Base: `d62b8090d`.
 ## Invariants
 - Nothing here parses, runs card code or selects a character, except the return to the origin, which the user asks for with Back or Close.
 - The return never opens a chat whose opening did not finish, and never asks.
+- An origin whose character was archived while the view was open is restored first; its placeholder chat list is not evidence that the origin chat is gone.
 - Home routes (rail, hotkey, tray) still go Home, never to the origin.
 
 ## Required tests

@@ -76,7 +76,9 @@
         {#each groups as group (group.folder)}
             <section class="flex flex-col gap-1">
                 <h3 class="text-sm font-semibold text-textcolor2 wrap-break-word">{group.folder.name || language.settingsPage.unnamed}</h3>
-                {@render rows(group.chats)}
+                <div class="ps-4">
+                    {@render rows(group.chats)}
+                </div>
             </section>
         {/each}
         {@render rows(loose)}
