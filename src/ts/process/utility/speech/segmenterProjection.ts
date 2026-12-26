@@ -117,6 +117,35 @@ function leavesOpen(text: string): boolean {
     return false
 }
 
+export interface ThoughtRegion {
+    /** Where the first thought or tool marker starts and ends. */
+    markerStart: number
+    markerEnd: number
+    /** The span of a final text that rule T silences. */
+    start: number
+    end: number
+}
+
+/**
+ * Rule T on a final text: the span from the first thought or tool marker to the end of the last closing marker. It starts at 0
+ * when the first marker is a closer and runs to the end of the text when the last marker is an opener. Null with no marker.
+ */
+export function thoughtRegion(raw: string): ThoughtRegion | null {
+    let first: RegExpExecArray | null = null
+    let last: RegExpExecArray | null = null
+    for (const m of raw.matchAll(MARKER)) {
+        first ??= m
+        last = m
+    }
+    if (!first || !last) return null
+    let end = raw.length
+    if (last[1] === '/') {
+        const gt = raw.indexOf('>', last.index + last[0].length)
+        end = gt < 0 ? raw.length : gt + 1
+    }
+    return { markerStart: first.index, markerEnd: first.index + first[0].length, start: first[1] === '/' ? 0 : first.index, end }
+}
+
 /**
  * Projects `raw` (the visible assistant answer so far) to the pieces that may be spoken.
  * With `final` false, text that may still change meaning (an unfinished link, code pair, URL or tag, or anything from the
@@ -322,30 +351,20 @@ export function projectSpeech(raw: string, final: boolean, options: ProjectionOp
         return { stopAt: b, poisoned, inFence, cut: cutNow, remStart: remNow }
     }
 
-    // Rule T: the region from the first thought or tool marker to the end of the last closing marker. A marker word that runs to
-    // the end of a snapshot may still grow into another word (`<thinker>`), so it is only held.
-    let first: RegExpExecArray | null = null
-    let last: RegExpExecArray | null = null
-    for (const m of raw.matchAll(MARKER)) {
-        first ??= m
-        last = m
-    }
-    if (!first || !last) {
+    // Rule T (`thoughtRegion`). A marker word that runs to the end of a snapshot may still grow into another word
+    // (`<thinker>`), so it is only held.
+    const region = thoughtRegion(raw)
+    if (!region) {
         const { stopAt, poisoned } = scan(0, raw.length, final)
         return { pieces, safeEnd: poisoned ? raw.length : stopAt, holdIsBlock: false }
     }
     if (!final) {
         // A marker word that reaches the end of the snapshot may still grow into another word: the text before it is not complete.
-        const pending = first.index + first[0].length >= raw.length
-        scan(0, first.index, !pending)
-        return { pieces, safeEnd: first.index, holdIsBlock: !pending }
+        const pending = region.markerEnd >= raw.length
+        scan(0, region.markerStart, !pending)
+        return { pieces, safeEnd: region.markerStart, holdIsBlock: !pending }
     }
-    const regionStart = first[1] === '/' ? 0 : first.index
-    let regionEnd = raw.length
-    if (last[1] === '/') {
-        const gt = raw.indexOf('>', last.index + last[0].length)
-        regionEnd = gt < 0 ? raw.length : gt + 1
-    }
+    const { start: regionStart, end: regionEnd } = region
     const before = scan(0, regionStart, true)
     pendingBreak = true
     if (!before.poisoned && !leavesOpen(raw.slice(regionStart, regionEnd))) {

@@ -1,3 +1,4 @@
+import { shownModuleIcon } from '../process/moduleIcon'
 import localforage from 'localforage'
 import { readImage } from '../globalApi.svelte'
 import { classifyImage, type ImageClass } from './imageClass'
@@ -1477,7 +1478,8 @@ let currentGenerator: FullGenerator = realGenerate
 // ---------------------------------------------------------------------------
 
 /** Full `loc` keys worth keeping: every character/group image, plus folder
- *  images from `characterOrder`. Cold-storage stubs and trashed characters
+ *  images from `characterOrder`, and every icon the module lists draw (a module
+ *  stub holds its icon too). Cold-storage stubs and trashed characters
  *  both keep their `image` field, so no cold read is needed here. */
 export function buildThumbKeepSet(db: Database): Set<string> {
     const keep = new Set<string>()
@@ -1494,6 +1496,12 @@ export function buildThumbKeepSet(db: Database): Set<string> {
             if (imgFile) {
                 keep.add(imgFile)
             }
+        }
+    }
+    for (const m of db?.modules ?? []) {
+        const icon = m ? shownModuleIcon(m) : null
+        if (icon !== null) {
+            keep.add(icon)
         }
     }
     collectCharMetaAssetRefs(db?.risutaniumCharMeta, (path) => keep.add(path))

@@ -7,6 +7,7 @@ import { get } from 'svelte/store'
 import { Store2CommitRefusedError, Store2NotFlushedError, type ParkCheck, type PeerLiveState, type PeerOffer, type PeerParkPrompt, type Store2PeerHandler } from '../saveLoop'
 import { CodecInputError, StubRefusedError } from '../codec'
 import type { ConflictChoice, ConflictLabel, ConflictRecord } from '../fastForward'
+import type { WorkspaceSettingsPart } from '../fastForward/records'
 import type { Staging } from '../owner'
 import { foreignMarkerScreen } from './bootText'
 import type { SaveFailureClass } from '../saveFailure'
@@ -203,6 +204,43 @@ function conversationLabelText(label: Extract<ConflictLabel, { kind: 'conversati
     return text.peerRecordSideChat.replace(/\{character\}|\{title\}/g, placeholder => placeholder === '{character}' ? character : title)
 }
 
+const SHOWN_PATHS_MAX = 3
+
+/** The line of a workspace file row: the workspace and the paths of its files, this tab's first, the rest counted. */
+function workspaceFileLabelText(label: Extract<ConflictLabel, { kind: 'workspaceFile' }>): string {
+    const workspace = shownName(label.workspace)
+    const hidden = label.paths.length - SHOWN_PATHS_MAX
+    const listed = label.paths.slice(0, SHOWN_PATHS_MAX).map(shownName).join(', ')
+    const paths = hidden > 0 ? `${listed} (+${hidden})` : listed
+    // One pass: a name or path that holds a placeholder stays as written.
+    return language.store2Boot.peerRecordWorkspaceFile.replace(/\{workspace\}|\{path\}/g, placeholder => placeholder === '{workspace}' ? workspace : paths)
+}
+
+/** The name of a part of a workspace's settings, as the page that edits it heads it. */
+function settingsPartText(part: WorkspaceSettingsPart): string {
+    const utility = language.utility
+    switch (part) {
+        case 'name': return utility.workspaces.nameLabel
+        case 'skills': return utility.library.skills.heading
+        case 'servers': return utility.servers.workspace.heading
+        case 'denyTools': return utility.library.deny.toolsHeading
+        case 'denyPaths': return utility.library.deny.pathsHeading
+        case 'hooks': return utility.hooks.heading
+        case 'scripts': return utility.scripts.heading
+        case 'memory': return utility.workspaces.memoryHeading
+        case 'preset': return utility.library.preset.heading
+        case 'other': return language.settingsShellOtherSettings
+    }
+}
+
+/** The line of a workspace settings row: the workspace and the parts in which the two tabs differ. */
+function workspaceSettingsLabelText(label: Extract<ConflictLabel, { kind: 'workspaceSettings' }>): string {
+    const workspace = shownName(label.workspace)
+    const parts = label.parts.map(settingsPartText).join(', ')
+    // One pass: a name that holds a placeholder stays as written.
+    return language.store2Boot.peerRecordWorkspaceSettings.replace(/\{workspace\}|\{parts\}/g, placeholder => placeholder === '{workspace}' ? workspace : parts)
+}
+
 /** The line a conflict row shows for its record (`peerRecord*`). */
 export function conflictLabelText(label: ConflictLabel): string {
     const text = language.store2Boot
@@ -221,18 +259,31 @@ export function conflictLabelText(label: ConflictLabel): string {
         case 'chatDeletedThere': return text.peerRecordChatDeletedThere.replace('{character}', () => shownName(label.character)).replace('{chat}', () => shownName(label.chat))
         case 'chatDeletedHere': return text.peerRecordChatDeletedHere.replace('{character}', () => shownName(label.character)).replace('{chat}', () => shownName(label.chat))
         case 'conversation': return conversationLabelText(label)
+        case 'workspaceFile': return workspaceFileLabelText(label)
+        case 'workspaceSettings': return workspaceSettingsLabelText(label)
+    }
+}
+
+/** What keep both does for a row, in words; null where it is not offered. */
+function noteOf(record: ConflictRecord): string | null {
+    const text = language.store2Boot
+    switch (record.label.kind) {
+        case 'conversation': return text.peerKeepBothConversation
+        // A file row's keep both is a second file or a restore point; a settings row's is always a restore point.
+        case 'workspaceFile': return record.keepBoth === 'copy' ? text.peerKeepBothWorkspaceFile : text.peerKeepBothWorkspaceRestore
+        case 'workspaceSettings': return text.peerKeepBothWorkspaceRestore
+        default:
+            return record.keepBoth === 'copy' ? text.peerKeepBothCopy : record.keepBoth === 'restore-point' ? text.peerKeepBothRestorePoint : null
     }
 }
 
 function rowOf(record: ConflictRecord): PeerConflictRowView {
-    const text = language.store2Boot
     return {
         id: record.id,
         label: conflictLabelText(record.label),
         choices: [...record.choices],
         preselect: record.preselect,
-        note: record.label.kind === 'conversation' ? text.peerKeepBothConversation
-            : record.keepBoth === 'copy' ? text.peerKeepBothCopy : record.keepBoth === 'restore-point' ? text.peerKeepBothRestorePoint : null,
+        note: noteOf(record),
     }
 }
 

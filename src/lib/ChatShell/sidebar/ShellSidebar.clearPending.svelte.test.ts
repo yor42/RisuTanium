@@ -37,7 +37,7 @@ const mocks = vi.hoisted(() => ({
     importChat: vi.fn(),
     alertNormal: vi.fn(),
     // Outcomes the handlers cannot reach by themselves: openChatOf answers with `forced`, duplicateChat refuses.
-    forced: { value: null as null | 'not-selected' | 'missing', duplicateRefuses: false },
+    forced: { value: null as null | 'asked' | 'not-selected' | 'missing', duplicateRefuses: false },
 }))
 
 vi.mock('../../../ts/chatShell/chatOpen', async (original) => {
@@ -272,6 +272,15 @@ describe.each(['failed', 'loading'] as const)('a pending switch in phase %s and 
         expect(a.chats.length).toBe(3)
         expect(mocks.changeChat).toHaveBeenCalledWith(0)
         expectDropped()
+    })
+
+    test('a row whose chat is being asked about drops the pending switch and closes the drawer', () => {
+        setup()
+        DynamicGUI.set(true)
+        mocks.forced.value = 'asked'
+        row('a1').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+        expectDropped()
+        expect(get(sideBarClosing)).toBe(true)
     })
 
     // Compatibility guards: an open that did not happen leaves the pending switch to its own endings.

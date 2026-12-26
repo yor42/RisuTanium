@@ -929,6 +929,8 @@ export const languageChinese = {
             `暂时无法加载已归档的角色 ${characterName}。未做任何更改。请重试。`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `${characterName} 的以下聊天的备选回复无法读取，已被略过：${chatNames}。对话本身已完整加载。`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `${characterName} 的以下聊天中随备选回复保存的长期记忆无法读取，已被略过：${chatNames}。如果显示其中某条回复，该聊天会保留当前的长期记忆。`,
         "chatAltUnreadable": "无法读取此对话的备选回复，因此无法重新生成回复或创建分支。",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `无法在此页面打开已归档的角色 ${characterName}：此浏览器在此处不提供用于存放已归档角色的存储空间。未做任何更改。`,
@@ -2059,6 +2061,10 @@ export const languageChinese = {
     "value": "值",
     "reroll": "重新生成",
     "chatList": "聊天列表",
+    "plainChatQuestion": "此聊天没有完全打开。",
+    "plainChatOpen": "以纯文本打开",
+    "plainChatOpenNormally": "正常打开",
+    "plainChatLabel": "纯文本",
     "removeChat": "确定要移除此消息吗？",
     "loreBook": "世界书",
     "character": "角色",
@@ -2666,6 +2672,7 @@ export const languageChinese = {
     "studioModuleListDeleted": (name: string) => `已移除"${name}"。`,
     "studioModuleListCreatePrompt": "新模块的名称",
     "studioModuleListNameNeeded": "请为模块命名后再创建。",
+    "moduleRisumNoIcon": (name: string) => `RisuM 文件无法包含"${name}"的图标。要保留图标，请改为以 CharX 格式导出。要不带图标导出吗？`,
     "studioModuleListConvertLowLevel": (name: string) => `"${name}"已开启低层级访问，新角色也会开启。它可以直接使用 AI 模型和您的存储空间。要创建角色吗？`,
     "studioPluginRetired": (version: string) => `已停用（${version}）`,
     "studioKindBasic": "基本信息",
@@ -4476,6 +4483,7 @@ export const languageChinese = {
     "charOnboardingQuestion": "问题",
     "charOnboardingAddQuestion": "添加问题",
     "charOnboardingAddOption": "添加选项",
+    "charOnboardingOptionN": (n: number) => `选项 ${n}`,
     "charOnboardingMoveUp": "上移问题",
     "charOnboardingMoveDown": "下移问题",
     "charOnboardingRemoveQuestion": "删除问题",
@@ -5428,7 +5436,7 @@ export const languageChinese = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `您的最新更改无法先行保存，因此不在此备份中。备份内容为 ${savedAt} 时已保存的数据。`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        `有 ${count} 个已保存项目（任务预设或备选回复）已损坏且无法读取，因此不在备份中。`,
+        `有 ${count} 个已保存项目（任务预设、备选回复或随备选回复保存的长期记忆）已损坏且无法读取，因此不在备份中。`,
     "rtbExportConversationsLeftOut": (count: number) =>
         `有 ${count} 个已保存的工具和混合对话已损坏且无法读取，因此不在备份中。`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -7198,6 +7206,8 @@ export const languageChinese = {
             "levelOff": "关闭",
             "levelManual": "按需",
             "levelAfterReply": "每次回复后",
+            "levelStreaming": "回复生成时",
+            "levelStreamingHelp": "直接使用 OpenAI、Anthropic 和 Google 的模型时，如果响应流式传输已开启、聊天未提供工具且回复不含思考内容，回复会提前开始朗读。对于 Google 模型，还需关闭\"流式传输 Gemini 思考内容\"。其他回复在生成完成后朗读。",
             "levelKept": "其他设置 (更改前保持不变)",
             "quickChat": "快速聊天",
             "quickChatHelp": "快速聊天朗读的内容不会超出此助手允许的范围。",
@@ -7278,6 +7288,7 @@ export const languageChinese = {
             "readCut": "仅朗读了开头部分。其余内容对此语音来说过长。",
             "readSkipped": "已跳过代码块和链接。",
             "nothingToRead": "没有可朗读的内容。此回复只有代码或链接。",
+            "replyChanged": "回复已更改，朗读已停止。",
             "silentSetUp": "此助手尚未设置语音。",
             "silentRepair": "此助手的语音缺失或已损坏。",
             "silentOff": "此助手的语音已关闭。",
@@ -8283,6 +8294,7 @@ export const languageChinese = {
         "flaggedChatId": (id: string) => `聊天（ID ${id}）`,
         "flaggedChatLine": (chat: string, state: string, parts: number) => parts > 1 ? `${chat}：${state}（${parts} 个部分）` : `${chat}：${state}`,
         "flaggedChatAltLine": (chat: string, state: string) => `${chat}：其备选回复${state}；对话本身完好`,
+        "flaggedChatAltMemoryLine": (chat: string, state: string) => `${chat}：随其备选回复保存的长期记忆${state}；对话本身完好`,
         "flaggedTaskPresetsHeading": "任务预设",
         "flaggedTaskPresetLine": (position: number, state: string) => `任务预设 ${position}：${state}；它会从打开的用户资料中排除`,
         "flaggedWorkspaceHeading": (name: string) => `工作区“${name}”`,
@@ -8427,6 +8439,8 @@ export const languageChinese = {
         "peerKeepBothCopy": "另一个标签页的版本保留在此处，此标签页的版本将作为聊天副本保留。",
         "peerKeepBothRestorePoint": "此标签页的版本保留，另一个标签页的版本将作为还原点保留。还原到该还原点会撤销其后保存的所有内容。",
         "peerKeepBothConversation": "另一个标签页的版本保留在此处，此标签页的版本将作为对话副本保留。",
+        "peerKeepBothWorkspaceFile": "另一个标签页的版本保留原名称，此标签页的版本将作为名称中带有 \"(Copy)\" 的第二个文件添加。",
+        "peerKeepBothWorkspaceRestore": "此标签页的版本保留，另一个标签页保存的内容将作为还原点保留。还原点是临时的：较新的还原点会替换它。还原到该还原点会撤销其后保存的所有内容。",
         "peerRecordSetting": "设置：{name}",
         "peerRecordPresets": "预设",
         "peerRecordPersonas": "人设",
@@ -8443,6 +8457,8 @@ export const languageChinese = {
         "peerRecordChatDeletedHere": "{character}：聊天 {chat} 已在此标签页中被删除，但另一个标签页更改过它。选择“保留对方的”会将其恢复。",
         "peerRecordConversation": "对话：{title}",
         "peerRecordSideChat": "与{character}的侧边聊天：{title}",
+        "peerRecordWorkspaceFile": "工作区 {workspace}：{path}",
+        "peerRecordWorkspaceSettings": "工作区 {workspace}，存在差异的设置：{parts}",
         "moduleEditedTitle": "模块“{name}”在此标签页中被更改，且无法保存。角色和聊天仍会继续保存，但在重新加载之前，对模块的更改不会被保存，并且如果关闭应用，这些更改将丢失。重新加载将丢弃这些更改以及此标签页中其他尚未保存的内容；也可以继续工作。",
         "moduleEditedKeep": "继续工作（重新加载之前不会保存模块更改）",
         "moduleNotSaved": "无法保存模块“{name}”。角色和聊天仍会继续保存，但在删除或替换“{name}”之前，对模块的更改不会被保存，并且如果关闭或重新加载应用，这些更改将丢失。"

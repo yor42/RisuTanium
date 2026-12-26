@@ -215,6 +215,7 @@ vi.mock(import('../ttsHooks'), () => ({
 import { makeRisuaiAPIV3 } from '../../plugins/apiV3/v3.svelte'
 import { DBState, selectedCharID } from '../../stores.svelte'
 import { coldStorageHeader } from '../coldstorageData'
+import { setPlainChatTarget } from '../../chatOpeningState.svelte'
 
 function makePlugin(name: string, script: string): RisuPlugin {
     return {
@@ -305,5 +306,28 @@ describe('CHORE-07: risuai.sendChat refuses a cold chat before the permission pr
             data: 'a control message',
             role: 'user',
         })
+    })
+})
+
+describe('G T33: risuai.sendChat with nothing selected', () => {
+    test('a plugin cannot send while a chat is shown as plain text, as nothing is selected', async () => {
+        alertConfirmMock.mockClear()
+        processSendChatMock.mockClear()
+        const db = makeNormalChatDb()
+        db.characters[0].chats[0].id = 'plain-chat'
+        DBState.db = db
+        selectedCharID.set(-1)
+        setPlainChatTarget({ chaId: 'plugin-control-char', chatId: 'plain-chat' })
+        const api = makeRisuaiAPIV3({} as HTMLIFrameElement, makePlugin('plain-test-plugin', 'plain-script'))
+        const before = JSON.parse(JSON.stringify(DBState.db.characters[0].chats[0].message))
+
+        try {
+            await expect(api.sendChat('hello')).rejects.toThrow()
+        } finally {
+            setPlainChatTarget(null)
+        }
+
+        expect(DBState.db.characters[0].chats[0].message).toEqual(before)
+        expect(processSendChatMock).not.toHaveBeenCalled()
     })
 })

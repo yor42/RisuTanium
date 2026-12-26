@@ -88,8 +88,9 @@ function onKeydown(event: KeyboardEvent): void {
     }
     event.preventDefault()
     // Opening a chat of the character that is still selected drops a loading or failed switch to another one for good:
-    // the restore still running is superseded, so it cannot move the selection later.
-    if (openChatOf(owner, next) === 'opened') {
+    // the restore still running is superseded, so it cannot move the selection later. A chat being asked about counts.
+    const outcome = openChatOf(owner, next)
+    if (outcome === 'opened' || outcome === 'asked') {
         abandonPendingSwitch()
     }
 }

@@ -13,6 +13,7 @@
     import TextInput from "../UI/GUI/TextInput.svelte";
 
     import { exportChat, importChat, exportAllChats, createNewChat, removeChatConfirmed } from "src/ts/characters";
+    import { openPlainChat } from "../../ts/plainChat";
     import { alertChatOptions, alertConfirm, alertNormal, alertSelect, alertStore } from "src/ts/alert";
     import { ALERT_SELECT_CANCEL } from "src/ts/alertCancel";
     import { sleep, sortableOptions } from "src/ts/util";
@@ -293,7 +294,9 @@
                                     e.preventDefault()
                                     e.currentTarget.click()
                                 }
-                            }} class="text-textcolor2 hover:text-textcolor mr-1 cursor-pointer" onclick={async () => {
+                            }} class="text-textcolor2 hover:text-textcolor mr-1 cursor-pointer" onclick={async (e) => {
+                                // The row behind the button must not open its chat: the chat may be one that cannot be opened.
+                                e.stopPropagation()
                                 // The clicked chat is fixed before the dialog: a chat inserted meanwhile must not change which one acts.
                                 const target = chat
                                 const owner = chara
@@ -330,6 +333,13 @@
                                                 console.log(DBState.db.personas[DBState.db.selectedPersona])
                                                 alertNormal(language.personaBindedSuccess)
                                             }
+                                        }
+                                        break
+                                    }
+                                    case 2:{
+                                        // Another character or a deleted chat shows nothing.
+                                        if(chara === owner && owner.chats.includes(target) && target.id){
+                                            openPlainChat(owner.chaId, target.id)
                                         }
                                         break
                                     }
@@ -414,7 +424,9 @@
                             e.preventDefault()
                             e.currentTarget.click()
                         }
-                    }} class="text-textcolor2 hover:text-textcolor mr-1 cursor-pointer" onclick={async () => {
+                    }} class="text-textcolor2 hover:text-textcolor mr-1 cursor-pointer" onclick={async (e) => {
+                        // The row behind the button must not open its chat: the chat may be one that cannot be opened.
+                        e.stopPropagation()
                         // The clicked chat is fixed before the dialog: a chat inserted meanwhile must not change which one acts.
                         const target = chat
                         const owner = chara
@@ -452,6 +464,13 @@
                                         console.log(DBState.db.personas[DBState.db.selectedPersona])
                                         alertNormal(language.personaBindedSuccess)
                                     }
+                                }
+                                break
+                            }
+                            case 2:{
+                                // Another character or a deleted chat shows nothing.
+                                if(chara === owner && owner.chats.includes(target) && target.id){
+                                    openPlainChat(owner.chaId, target.id)
                                 }
                                 break
                             }

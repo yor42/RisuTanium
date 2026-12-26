@@ -1,6 +1,7 @@
 /**
  * T3b-38 (ii) the approval-log signal behind the imported scheduled reply's "no longer available" line: `auditShowsRunWrite`
- * is true only for a `covered` or `auto-create` folder-write entry of exactly that run. Entries come from the real
+ * is true only for a `covered`, `auto-create` or `once` folder-write entry of exactly that run that no
+ * `revoked` entry of its tool took back. Entries come from the real
  * `appendAuditAwaited` on loops bound with `bindAuditRunId`; the store is in memory.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -60,6 +61,32 @@ describe('auditShowsRunWrite', () => {
     test('an entry with no run id (an attended run) never matches a scheduled run id', async () => {
         await log(null, {})
         expect(await auditShowsRunWrite(RUN)).toBe(false)
+    })
+
+    test('a once folder write of the run is a let-through write', async () => {
+        await log(RUN, { dec: 'once', src: 'dialog' })
+        expect(await auditShowsRunWrite(RUN)).toBe(true)
+    })
+
+    test('a revoked folder-write entry takes the write back', async () => {
+        await log(RUN, { dec: 'once', src: 'dialog' })
+        await log(RUN, { dec: 'revoked', src: 'dialog' })
+        expect(await auditShowsRunWrite(RUN)).toBe(false)
+    })
+
+    test('a revoked entry takes back one write, so an earlier one still counts', async () => {
+        await log(RUN, {})
+        await log(RUN, { dec: 'once', src: 'dialog' })
+        await log(RUN, { dec: 'revoked', src: 'dialog' })
+        expect(await auditShowsRunWrite(RUN)).toBe(true)
+    })
+
+    test('a revoked entry of another tool, or of no tool, or of another run takes nothing back', async () => {
+        await log(RUN, { dec: 'once', src: 'dialog' })
+        await log(RUN, { dec: 'revoked', src: 'dialog', tool: 'folder_edit' })
+        await log(RUN, { dec: 'revoked', src: 'run', tool: null })
+        await log(OTHER, { dec: 'revoked', src: 'dialog' })
+        expect(await auditShowsRunWrite(RUN)).toBe(true)
     })
 
     test('an empty log shows nothing', async () => {

@@ -335,6 +335,7 @@ describe('the row menu', () => {
         ['row-menu-move', 'move', 'menuitem', () => language.chatShellMoveToFolder],
         ['row-menu-duplicate', 'duplicate', 'menuitem', () => language.chatShellDuplicate],
         ['row-menu-export', 'export', 'menuitem', () => language.chatShellExportChat],
+        ['row-menu-plain', 'plain', 'menuitem', () => language.plainChatOpen],
         ['row-menu-delete', 'delete', 'menuitem', () => language.chatShellDeleteChat],
     ]
     const MOVE_MENU: ReadonlyArray<readonly [part: string, action: string, role: string, text: () => string]> = [
@@ -359,7 +360,7 @@ describe('the row menu', () => {
             inside(part, 'row-menu')
         }
         expect(one('row-menu-delete').hasAttribute('data-destructive')).toBe(true)
-        for (const part of ['row-menu-rename', 'row-menu-move', 'row-menu-duplicate', 'row-menu-export']) {
+        for (const part of ['row-menu-rename', 'row-menu-move', 'row-menu-duplicate', 'row-menu-export', 'row-menu-plain']) {
             expect(one(part).hasAttribute('data-destructive'), part).toBe(false)
         }
     })
@@ -423,5 +424,5 @@ const CLAIMED: readonly string[] = [
     'chat-row-name-line', 'chat-row-meta', 'chat-row-actions', 'chat-folder-count', 'chat-folder-actions', 'chat-folder-editing',
     'chat-search-character-name', 'chat-search-chat-name', 'chat-search-chat-preview',
     'row-menu-rename', 'row-menu-move', 'row-menu-no-folder', 'row-menu-folder-option', 'row-menu-new-folder', 'row-menu-duplicate',
-    'row-menu-export', 'row-menu-delete', 'row-menu-folder-rename', 'row-menu-folder-colour', 'row-menu-colour-option', 'row-menu-folder-delete',
+    'row-menu-export', 'row-menu-plain', 'row-menu-delete', 'row-menu-folder-rename', 'row-menu-folder-colour', 'row-menu-colour-option', 'row-menu-folder-delete',
 ]

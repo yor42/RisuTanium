@@ -121,14 +121,15 @@ export type ToolLoopState = {
     folderChanged?: Map<string, number>
     /**
      * Asked before each cover and each offer of the file-changes tier of a workspace folder (`folderTier.ts`); it can only take
-     * a cover or an offer away: false, or a throw, is a no and true adds nothing. No run sets it yet, so every run is judged
-     * as if it said yes.
+     * a cover or an offer away: false, or a throw, is a no and true adds nothing. A run that must use no saved permission
+     * sets it to answer no; unset, the run is judged as if it said yes.
      */
     authorityCeiling?: (request: { cap: CapabilityClass, url: string, ws: string }) => boolean
     /**
      * The unattended-run owner's authority and report seam. Set only on a root, by a run nobody watches; read only through
-     * `unattendedOf`. Its presence means no call of the run asks the user or auto-approves: every call is judged by the gate
-     * of `mcp/unattended.ts` and each refusal in its domain takes `policy` once, reported through `onException`.
+     * `unattendedOf`. Its presence means no call of the run opens the page dialog or auto-approves: every call is judged by the
+     * gate of `mcp/unattended.ts` and each refusal in its domain takes `policy` once, reported through `onException`. Only when
+     * the root also has `approve` can a folder write no saved permission covers be put to it instead of refused.
      */
     unattended?: UnattendedRun
 }
@@ -178,12 +179,13 @@ export type UnattendedRun = {
 
 /**
  * What the run owner's approver is asked: one kind per ask, `tool` only for now. `call.args` is the very value the gate
- * received, not a copy; `call.cap` is the call's classified class and `call.url` the client it is routed to.
+ * received, not a copy; `call.cap` is the call's classified class and `call.url` the client it is routed to. `call.pre` is set
+ * only for an unattended run's folder write: the preview's hash of the file before the change, `absent` for a new file.
  */
 export type LoopAsk = {
     kind: 'tool'
     request: ToolApprovalRequest
-    call: { name: string, url: string, cap: CapabilityClass, args: unknown }
+    call: { name: string, url: string, cap: CapabilityClass, args: unknown, pre?: string }
 }
 
 /**

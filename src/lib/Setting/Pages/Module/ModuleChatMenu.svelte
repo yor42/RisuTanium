@@ -3,6 +3,8 @@
     import { language } from "src/lang";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
+    import ModuleIcon from "src/lib/Setting/Pages/Module/ModuleIcon.svelte";
+    import { shownModuleIcon } from "src/ts/process/moduleIcon";
     import type { RisuModule } from "src/ts/process/modules";
     
     import { DBState } from 'src/ts/stores.svelte';
@@ -62,12 +64,16 @@
                 {#snippet item(key, i)}
                 {@const rmodule = moduleByKey.get(key)}
                 {#if rmodule}
+                    {@const shownIcon = shownModuleIcon(rmodule)}
                     {#if i !== 0}
                         <div class="border-t-1 border-selected"></div>
                     {/if}
                     <div class="pl-3 py-3 text-left flex items-center">
                         {#if rmodule.mcp}
                             <Waypoints size={18} class="mr-2" aria-hidden="true" />
+                        {/if}
+                        {#if shownIcon}
+                            <ModuleIcon icon={shownIcon} size={24} class="mr-2" />
                         {/if}
                         {#if !alertMode && DBState.db.enabledModules.includes(rmodule.id)}
                             <span class="text-textcolor2">{rmodule.name}</span>

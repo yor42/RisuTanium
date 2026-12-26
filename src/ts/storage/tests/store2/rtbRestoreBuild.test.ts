@@ -15,13 +15,16 @@ import {
 } from 'src/ts/storage/store2/format'
 import { createLeafFallback } from 'src/ts/storage/store2/leafFallback'
 import { RefElementError, withReplacedRefs } from 'src/ts/storage/store2/recoveryPick'
+import { exportClosure } from 'src/ts/storage/store2/rtb/exportClosure'
+import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
 import {
     omittedTailsOf, planRestore, RtbRestoreError, type RestorePlanInput, type RestoreRequest,
 } from 'src/ts/storage/store2/rtb/restoreBuild'
 import { buildSmall, type Obj } from './codecFixtures'
 import { createClock, testEnv } from './commitFixtures'
 import {
-    assembleStore, captureExport, commitRestore, damagedFrame, FIXTURE_WALK_ROW_IDS, FIXTURE_WALK_TABLE, nonCanonicalFrame, rowsOf, rtbWorld, walkRefsOf,
+    assembleStore, captureExport, commitRestore, damagedFrame, FIXTURE_WALK_ROW_IDS, FIXTURE_WALK_TABLE, nonCanonicalFrame, rowsOf, rtbWorld, sharedRtbWorld,
+    SHARED_CHAT, walkRefsOf,
     type Captured, type RtbWorld,
 } from './rtbFixtures'
 
@@ -541,5 +544,59 @@ describe('the plan and the mint (T4-9, T4-10, guard)', () => {
         })
         const typedError = restoreFailure(() => planRestore(inputOf(typed)))
         expect(typedError.kind, typedError.message).toBe('conflict')
+    })
+})
+
+describe('a pool unit left out of an export: restore, open, export again', () => {
+    /** Marks the inlay list of the shared chat's character overflowed, re-framing its shard and the manifest. */
+    function overflowInlays(world: RtbWorld): void {
+        const manifest = bodyOf<Manifest>(world.store.get(world.manifestKey) as Uint8Array, UNIT_TYPE.manifest)
+        for (const [position, shardRef] of manifest.shards.entries()) {
+            const shardKey = keyOfTail(shardRef[0])
+            const shard = bodyOf<Shard>(world.store.get(shardKey) as Uint8Array, UNIT_TYPE.shard)
+            const entry = shard.entries.find(candidate => candidate.chats.some(chat => chat.cid === SHARED_CHAT))
+            if (entry === undefined || entry.il === null) {
+                continue
+            }
+            const listKey = keyOfTail(entry.il[0])
+            const list = encodeUnit(UNIT_TYPE.inlayList, { v: 1, u: [], h: '', o: [], x: true })
+            world.store.set(listKey, list)
+            const listRef = refOfFrame(listKey, list)
+            entry.il = [listRef[0], listRef[1], listRef[2], 1]
+            const bytes = encodeUnit(UNIT_TYPE.shard, shard)
+            world.store.set(shardKey, bytes)
+            manifest.shards[position] = refOfFrame(shardKey, bytes)
+            world.store.set(world.manifestKey, encodeUnit(UNIT_TYPE.manifest, manifest))
+            return
+        }
+        throw new Error('No character holds the shared chat with an inlay list.')
+    }
+
+    test.each([false, true])('each step succeeds, and the restored store opens with the flag (inlay list overflowed: %s)', async (overflowed) => {
+        const { world, keys } = await sharedRtbWorld()
+        if (overflowed) {
+            overflowInlays(world)
+        }
+        const captured = await captureExport(await world.open(new Map([[keys[1], damagedFrame(world.store.get(keys[1]) as Uint8Array)]])))
+        expect(captured.omitted.map(entry => entry.name)).toEqual([keys[1].slice('store2/'.length)])
+
+        const restored = await commitRestore(planRestore(inputOf(captured)))
+        const read = await readTreeBytes(restored.backend, restored.manifestKey)
+        if (read.status !== 'ok') {
+            throw new Error(`The restored store read ${read.status}.`)
+        }
+        expect(read.flagged).toMatchObject([{ kind: 'chat', chatId: SHARED_CHAT, part: 'altMemory', why: 'missing' }])
+        const fallback = createLeafFallback(read.flagged, () => 0)
+        const database = assembleStore(restored.units, restored.manifestKey, { character: fallback.character }) as { characters: Obj[] }
+        const chat = (database.characters.find(character => (character.chats as Obj[]).some(one => one.id === SHARED_CHAT))?.chats as Obj[])
+            .find(one => one.id === SHARED_CHAT) as Obj
+        expect((chat.alt as Obj[])).toHaveLength(3)
+        expect((chat.alt as Obj[])[0].mem).not.toHaveProperty('hypaV3Data')
+
+        const second = await exportClosure(restored.backend, { onUnits: async () => {} })
+        expect(second.omitted).toEqual([])
+        expect(second.referenced.assets.mode).toBe('filter')
+        expect(second.referenced.inlays.mode).toBe(overflowed ? 'all' : 'filter')
+        expect(second.referenced.notices.filter(notice => notice.level === 'all').map(notice => notice.list)).toEqual(overflowed ? ['inlay'] : [])
     })
 })

@@ -20,6 +20,9 @@ import type { RisuModule } from 'src/ts/process/modules'
 
 const reload = vi.hoisted(() => ({ pointer: undefined as unknown as import('svelte/store').Writable<number> }))
 
+// No module here has an icon; the component's image lookups need more of the app than this rig mocks.
+vi.mock('src/lib/Setting/Pages/Module/ModuleIcon.svelte', () => ({ default: () => {} }))
+
 vi.mock(import('src/ts/alert'), () => {
     const stub: Record<string, unknown> = {
         alertStore: writable({ type: 'none', msg: '' }),

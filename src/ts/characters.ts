@@ -37,6 +37,10 @@ import { safeStructuredClone } from "./polyfill";
 import { migrateLoreEntryToV2 } from "./process/loreEntryMigration";
 import { escapeHtmlText } from "./htmlEscape";
 import { keepChatPageOf, openChatOf } from "./chatShell/chatOpen";
+import { openingUnfinished } from "./chatOpening";
+import { withdrawChatQuestion } from "./chatOpeningState.svelte";
+import { askUnfinished } from "./chatOpeningQuestion";
+import { openPlainChat, selectNothing } from "./plainChat";
 import { chatRecency } from "./chatShell/chatListModel";
 import { isHiddenSystemCharacter } from "./hiddenCharacters";
 import { findOrigin, placeRestored, recordTrashOrigins, releaseTrashOrigin } from "./trashOrigin";
@@ -941,6 +945,9 @@ export async function importChat(){
                     chat.id = v4()
                 })
                 DBState.db.characters[selectedID].chats.unshift(...chats)
+                if(chats.length > 0){
+                    changeChatTo(0)
+                }
                 alertNormal(language.successImport)
                 return
             }
@@ -955,6 +962,7 @@ export async function importChat(){
                         v.fmIndex ??= -1
                         return v
                     })))
+                    changeChatTo(0)
                     alertNormal(language.successImport)
                     return
                 } else {
@@ -968,6 +976,7 @@ export async function importChat(){
                     das.fmIndex ??= -1
                     das.id = v4()
                     DBState.db.characters[selectedID].chats.unshift(das)
+                    changeChatTo(0)
                     alertNormal(language.successImport)
                     return
                 }
@@ -1017,6 +1026,7 @@ export async function importChat(){
             if(json.message && json.note && json.name && json.localLore){
                 json.id = v4()
                 DBState.db.characters[selectedID].chats.unshift(json)
+                changeChatTo(0)
                 alertNormal(language.successImport)
             }
             else{
@@ -1817,11 +1827,12 @@ export type ChatRemovalOptions = { keepCurrent?: boolean }
  * the confirmation may stay open while the list changes.
  *
  * `options.keepCurrent` is for a list that must not disturb the chat on screen. Without it the removal opens the first
- * chat on the selected character, which is the old lists' behaviour. With it the removal never calls `changeChatTo`
- * for a chat that stays open: deleting another chat only moves `chatPage` to the open chat's new index (no reload),
- * and deleting the open chat (or a `chatPage` that points past the end) opens the most recent remaining chat. Where
- * `owner` is no longer the selected character the page is moved on `owner` alone and nothing is opened. All of it
- * happens in the same synchronous stretch as the splice.
+ * chat that is not marked as unfinished, which is the old lists' behaviour where none is. With it the removal never
+ * calls `changeChatTo` for a chat that stays open: deleting another chat only moves `chatPage` to the open chat's new
+ * index (no reload), and deleting the open chat (or a `chatPage` that points past the end) opens the most recent
+ * remaining chat that is not marked. Where every remaining chat is marked, none is opened and no character is
+ * selected. Where `owner` is no longer the selected character the page is moved on `owner` alone and nothing is opened.
+ * A delete never asks. All of it happens in the same synchronous stretch as the splice.
  */
 export async function removeChatConfirmed(owner: character | groupChat, chat: Chat, confirm?: ChatRemovalConfirm, options?: ChatRemovalOptions): Promise<boolean> {
     if(owner.chats.length === 1){
@@ -1839,11 +1850,20 @@ export async function removeChatConfirmed(owner: character | groupChat, chat: Ch
     if(options?.keepCurrent){
         return removeKeepingCurrent(owner, chat)
     }
-    changeChatTo(0)
-    const index = owner.chats.indexOf(chat)
-    if(index === -1){
-        return false
-    }
+    return removeOpeningFirst(owner, chat)
+}
+
+/** Whether a delete must not land on `candidate`: it did not finish opening and is not on screen. */
+function markedChat(owner: character | groupChat, candidate: Chat): boolean {
+    return !!owner.chaId && !!candidate.id && openingUnfinished(owner.chaId, candidate.id)
+}
+
+function isSelectedOwner(owner: character | groupChat): boolean {
+    return owner === DBState.db.characters?.[get(selectedCharID)]
+}
+
+/** The removal itself, with everything that follows from it. The caller moves the page and the selection. */
+function spliceChat(owner: character | groupChat, chat: Chat, index: number): void {
     if(owner.chaId && chat.id){
         stopWorkIn({ chaId: owner.chaId, chatId: chat.id })
     }
@@ -1855,6 +1875,44 @@ export async function removeChatConfirmed(owner: character | groupChat, chat: Ch
     queueInlayCleanupForChat(chat)
     if(owner.chaId && chat.id){
         forgetChatDrafts(owner.chaId, chat.id)
+    }
+}
+
+/**
+ * The removal of `removeChatConfirmed` without `keepCurrent`: the first remaining chat that is not marked is shown.
+ * The landing is chosen from the list before anything moves, and nothing flushes between the removal and the switch.
+ */
+function removeOpeningFirst(owner: character | groupChat, chat: Chat): boolean {
+    const index = owner.chats.indexOf(chat)
+    if(index === -1){
+        return false
+    }
+    const remaining = owner.chats.filter((candidate) => candidate !== chat)
+    const landing = remaining.find((candidate) => !markedChat(owner, candidate))
+    // Moved by identity when the owner is not on screen: a switch would act on the selected character.
+    if(!isSelectedOwner(owner)){
+        const open: Chat | undefined = owner.chats[owner.chatPage]
+        const next = open && open !== chat ? open : landing ?? remaining[0]
+        spliceChat(owner, chat, index)
+        keepChatPageOf(owner, next)
+        return true
+    }
+    if(!markedChat(owner, owner.chats[0]) && !markedChat(owner, remaining[0])){
+        changeChatTo(0)
+        const at = owner.chats.indexOf(chat)
+        if(at === -1){
+            return false
+        }
+        spliceChat(owner, chat, at)
+        return true
+    }
+    spliceChat(owner, chat, index)
+    if(landing){
+        // Chosen as unmarked before the removal, which has moved the page since: it must not ask now.
+        changeChatTo(owner.chats.indexOf(landing), { unfinished: 'open' })
+    } else {
+        keepChatPageOf(owner, remaining[0])
+        selectNothing()
     }
     return true
 }
@@ -1873,37 +1931,39 @@ function removeKeepingCurrent(owner: character | groupChat, chat: Chat): boolean
     const open: Chat | undefined = owner.chats[owner.chatPage]
     const openGone = open === undefined || open === chat
     let landing: Chat | undefined = open
+    let allMarked = false
     if(openGone){
-        landing = undefined
-        let best = -Infinity
-        for(const candidate of owner.chats){
-            if(candidate === chat){
-                continue
+        const mostRecent = (candidates: Chat[]): Chat | undefined => {
+            let found: Chat | undefined
+            let best = -Infinity
+            for(const candidate of candidates){
+                const recency = chatRecency(candidate)
+                if(found === undefined || recency > best){
+                    found = candidate
+                    best = recency
+                }
             }
-            const recency = chatRecency(candidate)
-            if(landing === undefined || recency > best){
-                landing = candidate
-                best = recency
-            }
+            return found
+        }
+        const remaining = owner.chats.filter((candidate) => candidate !== chat)
+        landing = mostRecent(remaining.filter((candidate) => !markedChat(owner, candidate)))
+        if(landing === undefined){
+            allMarked = true
+            landing = mostRecent(remaining)
         }
     }
     if(landing === undefined){
         return false
     }
-    if(owner.chaId && chat.id){
-        stopWorkIn({ chaId: owner.chaId, chatId: chat.id })
-    }
-    const chats = owner.chats
-    chats.splice(index, 1)
-    owner.chats = chats
-    // The removal reaches the save only through this mark when the owner is not the selected character.
-    markCharacterForSave(owner.chaId)
-    queueInlayCleanupForChat(chat)
-    if(owner.chaId && chat.id){
-        forgetChatDrafts(owner.chaId, chat.id)
-    }
+    spliceChat(owner, chat, index)
     if(!openGone){
         keepChatPageOf(owner, landing)
+    }else if(allMarked){
+        const selected = isSelectedOwner(owner)
+        keepChatPageOf(owner, landing)
+        if(selected){
+            selectNothing()
+        }
     }else if(openChatOf(owner, landing) === 'not-selected'){
         keepChatPageOf(owner, landing)
     }
@@ -2057,10 +2117,13 @@ let latestChangeChar = 0
 /**
  * Supersedes any `changeChar` still waiting on a restore: when it lands it
  * ends as `superseded` and selects nothing. The restored character stays in
- * memory and its last interaction is unchanged.
+ * memory and its last interaction is unchanged. A question a `changeChar`
+ * asked goes too; one asked for a chat switch stays, because a row tap calls
+ * this right after asking it.
  */
 export function supersedeChangeChar(): void {
     latestChangeChar++
+    withdrawChatQuestion('character')
 }
 
 /** The count a caller can record to tell whether a `changeChar` call or `supersedeChangeChar()` ran since. */
@@ -2073,9 +2136,49 @@ export function changeCharGeneration(): number {
  * A reply being written never refuses a switch. `superseded`: a later call
  * started. `gone`: the character was no longer in the list when it was due to
  * be selected. `failed`: an archived character could not be restored; with
- * `quiet` the caller reports it from `reason`.
+ * `quiet` the caller reports it from `reason`. A question about an unfinished
+ * chat that ends without "open normally" is `superseded` too.
  */
 export type ChangeCharOutcome = 'selected' | 'superseded' | 'gone' | { failed: ColdRestoreFailure }
+
+/**
+ * Ends a `changeChar` whose character's current chat did not finish opening, or returns null where it did and the
+ * call goes on. `'stop'` ends it without asking. Otherwise the user is asked: "open normally" runs `select` on the
+ * slot the character holds then, "open as plain text" shows it without selecting. The action runs while the question
+ * is stored, so the character stays in memory until it is done.
+ */
+function askBeforeOpening(
+    character: character | groupChat | undefined,
+    unfinished: 'open' | 'stop' | undefined,
+    callId: number,
+    select: (index: number) => ChangeCharOutcome,
+): Promise<ChangeCharOutcome> | null {
+    const chaId = character?.chaId
+    const chatId = character?.chats?.[character.chatPage]?.id
+    if(unfinished === 'open' || !chaId || !chatId || !openingUnfinished(chaId, chatId)){
+        return null
+    }
+    if(unfinished === 'stop'){
+        return Promise.resolve('superseded')
+    }
+    return askUnfinished({ chaId, chatId, askedBy: 'character' }, (answer): ChangeCharOutcome => {
+        if(callId !== latestChangeChar || answer === 'cancel'){
+            return 'superseded'
+        }
+        let index = DBState.db.characters.indexOf(character)
+        if(index === -1){
+            index = DBState.db.characters.findIndex((c) => c?.chaId === chaId && !c.coldstorage)
+        }
+        if(index === -1){
+            return 'gone'
+        }
+        if(answer === 'plain'){
+            openPlainChat(chaId, chatId)
+            return 'superseded'
+        }
+        return select(index)
+    })
+}
 
 export async function changeChar(index: number, arg:{
     reseter?:()=>any,
@@ -2085,10 +2188,16 @@ export async function changeChar(index: number, arg:{
     quiet?: boolean,
     /** The caller has already restored this group's archived members (and told the user of any it could not load), so the group is selected without waiting. */
     membersHandled?: boolean,
+    /**
+     * What to do when the character's current chat did not finish opening: `'open'` selects without asking,
+     * `'stop'` ends as `superseded` without asking. Without it the user is asked.
+     */
+    unfinished?: 'open' | 'stop',
 } = {}): Promise<ChangeCharOutcome> {
     const reseter = arg.reseter ?? (() => {})
     const updateInteraction = !arg.keepInteraction
     const callId = ++latestChangeChar
+    withdrawChatQuestion()
     reseter();
     const clicked = DBState.db.characters?.[index]
     if(clicked?.coldstorage){
@@ -2125,11 +2234,14 @@ export async function changeChar(index: number, arg:{
             return 'gone'
         }
         alertGroupMembersNotLoaded(failedMembers)
-        if(updateInteraction){
-            DBState.db.characters[selectedIndex].lastInteraction = Date.now()
+        const select = (at: number): ChangeCharOutcome => {
+            if(updateInteraction){
+                DBState.db.characters[at].lastInteraction = Date.now()
+            }
+            selectedCharID.set(at);
+            return 'selected'
         }
-        selectedCharID.set(selectedIndex);
-        return 'selected'
+        return askBeforeOpening(outcome.character, arg.unfinished, callId, select) ?? select(selectedIndex)
     }
     if(clicked?.type === 'group' && !arg.membersHandled && archivedMemberIds(clicked).length > 0){
         // Members are restored before the group is selected; the group is
@@ -2143,15 +2255,22 @@ export async function changeChar(index: number, arg:{
             return 'gone'
         }
         alertGroupMembersNotLoaded(failedMembers)
-        characterFormatUpdate(groupIndex, {
+        const select = (at: number): ChangeCharOutcome => {
+            characterFormatUpdate(at, {
+              updateInteraction,
+            });
+            selectedCharID.set(at);
+            return 'selected'
+        }
+        return askBeforeOpening(clicked, arg.unfinished, callId, select) ?? select(groupIndex)
+    }
+    const select = (at: number): ChangeCharOutcome => {
+        characterFormatUpdate(at, {
           updateInteraction,
         });
-        selectedCharID.set(groupIndex);
+        selectedCharID.set(at);
         return 'selected'
     }
-    characterFormatUpdate(index, {
-      updateInteraction,
-    });
-    selectedCharID.set(index);
-    return 'selected'
+    // Asked before the format update and the selection, so a question left unanswered changes nothing.
+    return askBeforeOpening(clicked, arg.unfinished, callId, select) ?? select(index)
 }

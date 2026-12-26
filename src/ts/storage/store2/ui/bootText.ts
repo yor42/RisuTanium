@@ -217,10 +217,29 @@ function flaggedChatLabel(chatId: string): string {
 interface FlaggedGroup {
     name: string
     parts: Map<CharacterPart, Set<FlaggedState>>
-    chats: Map<string, { count: number, states: Set<FlaggedState>, parts: Set<ChatPart> }>
+    chats: Map<string, { count: number, states: Set<FlaggedState>, parts: Map<ChatPart, Set<FlaggedState>> }>
 }
 
-/** The damaged or missing parts, one list per character: its own parts by name, then its chats, several parts of one chat as one row. */
+/**
+ * The rows of one chat. The conversation is stated intact only when every flag of the chat is on its alternative replies or
+ * on their memory; the two then have a row each, with their own state. A flag on the chat core or a message chunk gives the
+ * one plain row for all of the chat's parts.
+ */
+function chatLines(chatId: string, row: { count: number, states: Set<FlaggedState>, parts: Map<ChatPart, Set<FlaggedState>> }): string[] {
+    const text = language.store2Boot
+    const label = flaggedChatLabel(chatId)
+    if (row.parts.has('core') || row.parts.has('chunk')) {
+        return [text.flaggedChatLine(label, flaggedStateText(row.states), row.count)]
+    }
+    const alt = row.parts.get('alt')
+    const memory = row.parts.get('altMemory')
+    return [
+        ...(alt === undefined ? [] : [text.flaggedChatAltLine(label, flaggedStateText(alt))]),
+        ...(memory === undefined ? [] : [text.flaggedChatAltMemoryLine(label, flaggedStateText(memory))]),
+    ]
+}
+
+/** The damaged or missing parts, one list per character: its own parts by name, then its chats, several parts of one chat as the rows of `chatLines`. */
 export function flaggedLists(items: readonly FlaggedItem[]): BootList[] {
     const groups = new Map<string, FlaggedGroup>()
     // A task preset belongs to no character and has no readable name: it is named by its position in the saved list.
@@ -254,10 +273,12 @@ export function flaggedLists(items: readonly FlaggedItem[]): BootList[] {
             states.add(item.why)
             group.parts.set(item.part, states)
         } else {
-            const row = group.chats.get(item.chatId) ?? { count: 0, states: new Set<FlaggedState>(), parts: new Set<ChatPart>() }
+            const row = group.chats.get(item.chatId) ?? { count: 0, states: new Set<FlaggedState>(), parts: new Map<ChatPart, Set<FlaggedState>>() }
             row.count += 1
             row.states.add(item.why)
-            row.parts.add(item.part)
+            const partStates = row.parts.get(item.part) ?? new Set<FlaggedState>()
+            partStates.add(item.why)
+            row.parts.set(item.part, partStates)
             group.chats.set(item.chatId, row)
         }
     }
@@ -266,10 +287,7 @@ export function flaggedLists(items: readonly FlaggedItem[]): BootList[] {
         heading: displayName(group.name, chaId),
         items: [
             ...[...group.parts].map(([part, states]) => text.flaggedPartLine(flaggedPartName(part), flaggedStateText(states))),
-            // The conversation is stated intact only when every flag of the chat is an alternatives unit.
-            ...[...group.chats].map(([chatId, row]) => row.parts.size === 1 && row.parts.has('alt')
-                ? text.flaggedChatAltLine(flaggedChatLabel(chatId), flaggedStateText(row.states))
-                : text.flaggedChatLine(flaggedChatLabel(chatId), flaggedStateText(row.states), row.count)),
+            ...[...group.chats].flatMap(([chatId, row]) => chatLines(chatId, row)),
         ],
     }))
     if (taskPresets.size > 0) {

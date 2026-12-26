@@ -39,6 +39,8 @@ const SAFE_READERS: readonly RegExp[] = [
     /^ts\/process\/utility\/schedules\/schedulePrepare\.ts$/,
     // The bug-report settings export has a rule for every settings key and reads the values when its button is pressed; it never runs in row creation (the render-path import check still guards it).
     /^ts\/settingsReport\.ts$/,
+    // Hybrid reads streamGeminiThoughts while a reply is sent, to judge whether it may be read aloud early; neither file runs in row creation (the render-path import check still guards them).
+    /^ts\/process\/utility\/(typedThoughts|utilityConversation\.svelte)\.ts$/,
 ]
 // Declarations, defaults, migrations and serialisation; the save-effect file is not exempt.
 const DECLARATION_ONLY: readonly RegExp[] = [/^ts\/storage\/(?!.*dbChangeEffects)/]

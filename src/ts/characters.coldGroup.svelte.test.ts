@@ -179,7 +179,7 @@ vi.mock(import('src/ts/storage/characterSaveMarks'), () => ({
 
 import { DBState, selectedCharID } from 'src/ts/stores.svelte'
 import { doingChat as doingChatStore } from 'src/ts/process/index.svelte'
-import { alertError, alertNormal, alertToast, alertMd } from 'src/ts/alert'
+import { alertError, alertNormal, alertToast, alertMd, alertSelect } from 'src/ts/alert'
 import { buildColdStub } from 'src/ts/process/tests/coldStubFixture'
 import { changeChar, createNewChat } from './characters'
 import type { Writable } from 'svelte/store'
@@ -596,5 +596,30 @@ describe('changeChar on a stored group or member that lacks default fields', () 
         expect(slot(1).globalLore).toEqual([])
         expect(get(selectedCharID)).toBe(0)
         expect(shownAlerts()).toEqual([])
+    })
+})
+
+describe('R T12: a group with an archived member whose current chat did not finish opening', () => {
+    afterEach(() => {
+        localStorage.clear()
+    })
+
+    test.each([['1', 'selected', 0], ['2', 'superseded', -1]] as const)('is asked about after its members are restored and before the selection; answer %s', async (choice, outcome, selected) => {
+        const member = fullCharacter('a')
+        installDb([asSlot(fullGroup('grp', ['a'])), stubOf(member, 'unit-a')])
+        serveUnits(new Map([['unit-a', ok(member)]]))
+        localStorage.setItem('risutanium.chat.opening', JSON.stringify([{ chaId: 'grp', chatId: 'grp-chat' }]))
+        const seen: Array<{ selected: number, restored: boolean }> = []
+        vi.mocked(alertSelect).mockReset()
+        vi.mocked(alertSelect).mockImplementation(async () => {
+            seen.push({ selected: get(selectedCharID), restored: !slot(1).coldstorage })
+            return choice
+        })
+
+        const result = await changeChar(0)
+
+        expect(seen).toEqual([{ selected: -1, restored: true }])
+        expect(result).toBe(outcome)
+        expect(get(selectedCharID)).toBe(selected)
     })
 })

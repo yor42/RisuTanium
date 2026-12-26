@@ -1,4 +1,5 @@
 import { retryOnRateLimit } from 'src/ts/storage/store/nodeHttpStore'
+import type { PauseCreateBody } from './pausedCall'
 
 /**
  * The runner page's calls to the Node server's runner and outbox routes. One request per call, with its own timeout and the
@@ -10,6 +11,7 @@ import { retryOnRateLimit } from 'src/ts/storage/store/nodeHttpStore'
 const REQUEST_TIMEOUT_MS = 15000
 const RUNNER_PATH = '/api/schedule/runner'
 const OUTBOX_PATH = '/api/schedule/outbox'
+const PAUSES_PATH = '/api/schedule/pauses'
 
 export type RunnerAnswer = { status: number, body: unknown }
 
@@ -31,6 +33,7 @@ let transportOverride: Partial<NodeRunnerTransport> | null = null
 export function setNodeRunnerTransportForTests(transport: Partial<NodeRunnerTransport> | null): void {
     transportOverride = transport
     outboxCaps = null
+    pauseCaps = null
 }
 
 /** What the capabilities say about the outbox; `unknown` is a read that failed, never a statement about the server. */
@@ -57,6 +60,59 @@ export async function outboxCapable(): Promise<OutboxCaps> {
     }
     outboxCaps = answer.body.scheduleOutbox === 1 ? 'capable' : 'not-capable'
     return outboxCaps
+}
+
+let pauseCaps: boolean | null = null
+
+/**
+ * Whether the server holds waiting calls (`schedulePause` in the capabilities). A readable answer stands for the page life; a
+ * failed read answers false and is asked again next time.
+ */
+export async function schedulePauseCapable(): Promise<boolean> {
+    if (pauseCaps !== null) {
+        return pauseCaps
+    }
+    let answer: RunnerAnswer
+    try {
+        answer = await call('GET', '/api/caps')
+    } catch {
+        return false
+    }
+    if (answer.status < 200 || answer.status >= 300 || !isRecord(answer.body)) {
+        return false
+    }
+    pauseCaps = answer.body.schedulePause === 1
+    return pauseCaps
+}
+
+/** Stores one waiting call. Rejects on a transport failure. */
+export function pauseCreate(body: PauseCreateBody): Promise<RunnerAnswer> {
+    return call('POST', PAUSES_PATH, body)
+}
+
+/** Ends one waiting call with its landing record; `claim` is the id of the entry's claim, or null. Rejects on a transport failure. */
+export function pauseFinish(key: string, claim: string | null, header: string): Promise<RunnerAnswer> {
+    return call('POST', `${PAUSES_PATH}/${encodeURIComponent(key)}/finish`, { claim, header })
+}
+
+/** Lists the waiting calls. Rejects on a transport failure. */
+export function pauseList(): Promise<RunnerAnswer> {
+    return call('GET', PAUSES_PATH)
+}
+
+/** Reads one waiting call in full. Rejects on a transport failure. */
+export function pauseRead(key: string): Promise<RunnerAnswer> {
+    return call('GET', `${PAUSES_PATH}/${encodeURIComponent(key)}`)
+}
+
+/** Claims one answered waiting call under `claim`, the id this runner holds it with. Rejects on a transport failure. */
+export function pauseClaim(key: string, claim: string): Promise<RunnerAnswer> {
+    return call('POST', `${PAUSES_PATH}/${encodeURIComponent(key)}/claim`, { claim })
+}
+
+/** Deletes one waiting call a restore dropped, after its notice; the server refuses any other. Rejects on a transport failure. */
+export function pauseRemove(key: string): Promise<RunnerAnswer> {
+    return call('DELETE', `${PAUSES_PATH}/${encodeURIComponent(key)}`)
 }
 
 function transport(): NodeRunnerTransport {

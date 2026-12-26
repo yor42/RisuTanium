@@ -9,7 +9,8 @@
  *  - at most one audible item and one slot at any time;
  *  - a `start` effect comes only from a fill of an empty slot or from a retry of a failed slot;
  *  - Skip never aborts a loading job;
- *  - after `done` or `stopped` the model never changes and `finish` has been emitted exactly once.
+ *  - after `done` or `stopped` the model never changes and `finish` has been emitted exactly once;
+ *  - an open list is never `done`; `append`, `close` and `withdraw` change nothing on a list that is not open.
  */
 
 import type { SpeechFailure, SpeechOutputType, SpeechPlayResult } from './types'
@@ -43,6 +44,8 @@ export interface PlayerModel {
     readonly intent: PlayerIntent
     readonly audible: AudibleItem | null
     readonly slot: PlayerSlot
+    /** Set while more items may be appended: running out of items then waits instead of ending the session. */
+    readonly open?: true
 }
 
 export type PlayerEvent =
@@ -56,6 +59,9 @@ export type PlayerEvent =
     | { type: 'playing', job: number }
     | { type: 'audibleEnded', job: number }
     | { type: 'audibleFailed', job: number, failure: SpeechFailure, keep: boolean }
+    | { type: 'append', count: number }
+    | { type: 'close' }
+    | { type: 'withdraw' }
 
 export type PlayerEffect =
     | { type: 'start', job: number, index: number }
@@ -65,8 +71,11 @@ export type PlayerEffect =
     | { type: 'discard', job: number }
     | { type: 'finish' }
 
-/** `resume` and `retry` answer a `SpeechPlayResult`, `skip` a boolean, every other event nothing. */
-export type PlayerReply = SpeechPlayResult | boolean | undefined
+/**
+ * `resume` and `retry` answer a `SpeechPlayResult`, `skip` a boolean, `withdraw` the number of items it kept (null when
+ * it changed nothing), every other event nothing.
+ */
+export type PlayerReply = SpeechPlayResult | boolean | number | null | undefined
 
 export interface PlayerTransition {
     model: PlayerModel
@@ -134,7 +143,7 @@ function settle(draft: Draft, effects: PlayerEffect[]): void {
             draft.nextIndex += 1
             continue
         }
-        if (!draft.audible && slot.kind === 'none' && !remaining(draft)) {
+        if (!draft.audible && slot.kind === 'none' && !remaining(draft) && draft.open !== true) {
             draft.phase = 'done'
             effects.push({ type: 'finish' })
         }
@@ -147,8 +156,9 @@ function accept(draft: Draft, effects: PlayerEffect[], reply: PlayerReply): Play
     return { model: draft, effects, reply }
 }
 
-export function initial(output: SpeechOutputType, count: number): { model: PlayerModel, effects: PlayerEffect[] } {
+export function initial(output: SpeechOutputType, count: number, open?: true): { model: PlayerModel, effects: PlayerEffect[] } {
     const draft: Draft = { output, count, nextIndex: 0, jobSeq: 0, phase: 'active', intent: 'play', audible: null, slot: NO_SLOT }
+    if (open) draft.open = true
     const effects: PlayerEffect[] = []
     if (output === 'stream' && count > 0) {
         draft.phase = 'failed'
@@ -204,6 +214,22 @@ function skip(model: PlayerModel): PlayerTransition {
     return unchanged(model, false)
 }
 
+/**
+ * Removes every item that has not begun to play, including one handed to playback that is still waiting to start. The
+ * list then ends at the last kept item, so later appends follow it.
+ */
+function withdraw(model: PlayerModel): PlayerTransition {
+    if (model.open !== true || model.phase !== 'active') return unchanged(model, null)
+    const slot = model.slot
+    const unbegun = model.audible && !model.audible.started ? model.audible : null
+    const kept = unbegun ? unbegun.index : slot.kind === 'none' ? model.nextIndex : slot.index
+    const effects: PlayerEffect[] = []
+    if (unbegun) effects.push({ type: 'halt', job: unbegun.job })
+    if (slot.kind === 'loading') effects.push({ type: 'abortJob', job: slot.job })
+    if (slot.kind === 'ready') effects.push({ type: 'discard', job: slot.job })
+    return accept({ ...model, count: kept, nextIndex: kept, audible: unbegun ? null : model.audible, slot: NO_SLOT }, effects, kept)
+}
+
 function completion(model: PlayerModel, event: PlayerEvent): PlayerTransition {
     const slot = model.slot
     const audible = model.audible
@@ -242,6 +268,7 @@ export function transition(model: PlayerModel, event: PlayerEvent): PlayerTransi
         switch (event.type) {
             case 'loaded': return { model, effects: [{ type: 'discard', job: event.job }], reply: undefined }
             case 'skip': return unchanged(model, false)
+            case 'withdraw': return unchanged(model, null)
             case 'resume':
             case 'retry': return unchanged(model, refusal(model))
             default: return unchanged(model)
@@ -260,6 +287,14 @@ export function transition(model: PlayerModel, event: PlayerEvent): PlayerTransi
             return retry(model)
         case 'skip':
             return skip(model)
+        case 'append':
+            if (model.open !== true) return unchanged(model)
+            return accept({ ...model, count: model.count + event.count }, [], undefined)
+        case 'close':
+            if (model.open !== true) return unchanged(model)
+            return accept({ ...model, open: undefined }, [], undefined)
+        case 'withdraw':
+            return withdraw(model)
         default:
             return completion(model, event)
     }

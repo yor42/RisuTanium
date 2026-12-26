@@ -32,7 +32,7 @@ vi.mock('../../../model/modellist', async () => {
 })
 
 import { language } from '../../../../lang'
-import { LLMFormat } from '../../../model/types'
+import { LLMFormat, LLMProvider } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { resetNodeRunnerGateForTests, setNodeRunnerGateForTests } from '../schedules/nodeRunnerGate'
 import { DBState } from '../../../stores.svelte'
@@ -1066,6 +1066,306 @@ describe('final reply delivery', () => {
             expect(final.isCurrent()).toBe(true)
             utilityConversation.assistantId = null
             expect(final.isCurrent()).toBe(false)
+        })
+    })
+
+    describe('streamed replies (T8 to T11)', () => {
+        const eligibleModel = () => ({ id: 'gpt4o', format: LLMFormat.OpenAICompatible, provider: LLMProvider.OpenAI })
+        const googleModel = () => ({ id: 'gem', format: LLMFormat.GoogleCloud, provider: LLMProvider.GoogleCloud })
+        const names = (events: FinalReplyEvent[]): string[] => events.map((event) => event.kind === 'cancel' ? `cancel:${event.reason}` : event.kind)
+        type StreamingEvent = Extract<FinalReplyEvent, { kind: 'streaming' }>
+        const streamingOf = (events: FinalReplyEvent[]): StreamingEvent[] => events.filter((event): event is StreamingEvent => event.kind === 'streaming')
+        const thoughtsSetting = (on: boolean) => { (db() as Record<string, unknown>).streamGeminiThoughts = on }
+
+        /** A reply stream the test writes, ends or fails itself. */
+        function held() {
+            let controller!: ReadableStreamDefaultController<Record<string, string>>
+            const stream = new ReadableStream<Record<string, string>>({ start(c) { controller = c } })
+            return {
+                stream,
+                push: (text: string) => controller.enqueue({ '0': text }),
+                close: () => controller.close(),
+                fail: (error: Error) => controller.error(error),
+            }
+        }
+
+        /** Answers the next request with a held stream and keeps the request argument. */
+        function answerHeld() {
+            const reply = held()
+            const seen: { arg?: { tools: unknown[], useStreaming: boolean, toolLoop: ToolLoopState } } = {}
+            h.request.mockImplementation(async (arg: { tools: unknown[], useStreaming: boolean, toolLoop: ToolLoopState }) => {
+                seen.arg = arg
+                return { type: 'streaming', result: reply.stream }
+            })
+            return { reply, seen }
+        }
+
+        async function shownText(text: string): Promise<void> {
+            await vi.waitFor(() => expect(lastTurn().content).toBe(text))
+        }
+
+        beforeEach(() => {
+            setBuiltinToolsEnabled(false)
+            h.models['gpt4o'] = eligibleModel()
+        })
+
+        afterEach(() => setBuiltinToolsEnabled(true))
+
+        test('an eligible stream is announced once, its text is readable while it is written, and only a final follows', async () => {
+            const { reply, seen } = answerHeld()
+            const events = record()
+
+            const sending = sendUtility('p1', 'go', HYBRID)
+            reply.push('One.')
+            await shownText('One.')
+            const [streaming] = streamingOf(events)
+            expect(seen.arg).toMatchObject({ tools: [], useStreaming: true })
+            expect(streaming.read()).toBe('One.')
+            expect(streaming.isCurrent()).toBe(true)
+            reply.push('One. Two.')
+            await shownText('One. Two.')
+            expect(streaming.read()).toBe('One. Two.')
+            reply.close()
+            await sending
+
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'final'])
+            expect(streaming.owner).toEqual(finalsOf(events)[0].owner)
+            expect(streaming.read()).toBeNull()
+        })
+
+        test.each([
+            ['an ineligible model', async () => { delete h.models['gpt4o'] }, HYBRID],
+            ['a Quick Chat send', async () => { }, { surface: 'quick-chat' } as const],
+            ['a send with no surface', async () => { }, undefined],
+            ['an unbound Hybrid chat', async () => { await startHybrid(false) }, HYBRID],
+            ['a Utility-mode send', async () => { await startHybrid(); utilityConversation.mode = 'utility' }, HYBRID],
+        ])('%s gets no streaming and no ended', async (_name, arrange, options) => {
+            await arrange()
+            h.request.mockImplementation(async () => ({ type: 'streaming', result: streamOf([{ '0': 'text' }]) }))
+            const events = record()
+
+            await sendUtility('p1', 'go', options)
+
+            expect(lastTurn()).toMatchObject({ state: 'done', content: 'text' })
+            expect(names(events).filter((name) => name === 'streaming' || name === 'ended')).toEqual([])
+        })
+
+        test('an eligible stream that is stopped or fails after a quick chat send stays silent too', async () => {
+            h.request.mockImplementation(async () => ({ type: 'fail', result: 'boom' }))
+            const events = record()
+
+            await sendUtility('p1', 'go', { surface: 'quick-chat' })
+
+            expect(names(events)).toEqual(['cancel:new-send'])
+        })
+
+        test('a reply that did not stream, a throw before the request answers and a refusal give the events of before', async () => {
+            const events = record()
+            h.request.mockResolvedValue({ type: 'success', result: 'whole' })
+            await sendUtility('p1', 'go', HYBRID)
+            expect(names(events)).toEqual(['cancel:new-send', 'final'])
+
+            events.length = 0
+            h.request.mockRejectedValue(new Error('boom'))
+            await sendUtility('p1', 'go', HYBRID)
+            expect(names(events)).toEqual(['cancel:new-send'])
+
+            events.length = 0
+            db().taskPresets = []
+            await sendUtility('p1', 'go', HYBRID)
+            expect(events).toEqual([])
+        })
+
+        test('Stop makes the text unreadable in the same tick, and ends the announced stream', async () => {
+            const { reply } = answerHeld()
+            const events = record()
+
+            const sending = sendUtility('p1', 'go', HYBRID)
+            reply.push('par')
+            await shownText('par')
+            const [streaming] = streamingOf(events)
+            stopUtility()
+            expect(lastTurn().state).toBe('streaming')
+            expect(streaming.read()).toBeNull()
+            await sending
+
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'ended'])
+        })
+
+        test.each([
+            ['a stream error', async (reply: ReturnType<typeof held>) => { reply.fail(new Error('broken')) }, { state: 'failed' }],
+            ['the round cap', async (reply: ReturnType<typeof held>, loop: ToolLoopState) => { loop.capped = true; reply.fail(new Error('cap')) }, { state: 'failed', capped: 'rounds' }],
+            ['the error cap', async (reply: ReturnType<typeof held>, loop: ToolLoopState) => { loop.capped = true; loop.errorCapped = true; reply.fail(new Error('cap')) }, { state: 'failed', capped: 'errors' }],
+            ['the save stop, called as a tool gate would', async (_reply: ReturnType<typeof held>, loop: ToolLoopState) => { h.saveStopped = true; expect(await loop.budget?.()).toBe('stop') }, { state: 'failed', error: language.utility.failureCannotSave }],
+        ])('%s ends the announced stream with one ended and no final', async (_name, end, expected) => {
+            const { reply, seen } = answerHeld()
+            const events = record()
+
+            const sending = sendUtility('p1', 'go', HYBRID)
+            reply.push('par')
+            await shownText('par')
+            await end(reply, seen.arg!.toolLoop)
+            await sending
+
+            expect(lastTurn()).toMatchObject(expected)
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'ended'])
+        })
+
+        test('a settled write that throws after the announcement ends the stream and still rejects the send', async () => {
+            const { reply } = answerHeld()
+            const events = record((event) => {
+                if (event.kind === 'streaming') {
+                    saveNow.mockImplementation(() => { throw new Error('write boom') })
+                }
+            })
+
+            const sending = sendUtility('p1', 'go', HYBRID)
+            reply.push('par')
+            reply.close()
+            try {
+                await expect(sending).rejects.toThrow('write boom')
+            }
+            finally {
+                saveNow.mockReset()
+            }
+
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'ended'])
+        })
+
+        test('a blank reply that is done ends the stream without a final', async () => {
+            h.request.mockImplementation(async () => ({ type: 'streaming', result: streamOf([{ '0': '   ' }]) }))
+            const events = record()
+
+            await sendUtility('p1', 'go', HYBRID)
+
+            expect(lastTurn().state).toBe('done')
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'ended'])
+        })
+
+        test('a reply that is no longer current when done ends the stream without a final', async () => {
+            const { reply } = answerHeld()
+            const events = record()
+
+            const sending = sendUtility('p1', 'go', HYBRID)
+            reply.push('text')
+            await shownText('text')
+            const [streaming] = streamingOf(events)
+            utilityConversation.mode = 'utility'
+            expect(streaming.read()).toBeNull()
+            reply.close()
+            await sending
+
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'ended'])
+        })
+
+        test('New during the stream cancels, makes the text unreadable and is followed by ended', async () => {
+            const { reply } = answerHeld()
+            const events = record()
+
+            const sending = sendUtility('p1', 'go', HYBRID)
+            reply.push('text')
+            await shownText('text')
+            const [streaming] = streamingOf(events)
+            await newUtilityConversation(async () => true)
+            expect(streaming.read()).toBeNull()
+            await sending
+
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'cancel:cleared', 'ended'])
+        })
+
+        test.each([
+            ['off at both ends', false, false, ['cancel:new-send', 'streaming', 'final']],
+            ['switched off while the request was in flight', true, false, ['cancel:new-send', 'final']],
+            ['switched on while the request was in flight', false, true, ['cancel:new-send', 'final']],
+        ])('"Stream Gemini thoughts" %s', async (_name, atRequest, atResponse, expected) => {
+            h.models['gem'] = googleModel()
+            db().taskPresets = [preset({ persona: 'VOICE', model: 'gem' })]
+            thoughtsSetting(atRequest)
+            h.request.mockImplementation(async () => {
+                thoughtsSetting(atResponse)
+                return { type: 'streaming', result: streamOf([{ '0': 'text' }]) }
+            })
+            const events = record()
+
+            await sendUtility('p1', 'go', HYBRID)
+
+            expect(names(events)).toEqual(expected)
+        })
+
+        test('a model entry whose endpoint cannot be read leaves the send as it was, with no announcement', async () => {
+            h.models['gpt4o'] = Object.defineProperty(eligibleModel(), 'endpoint', { get: () => { throw new Error('endpoint boom') } })
+            h.request.mockImplementation(async () => ({ type: 'streaming', result: streamOf([{ '0': 'text' }]) }))
+            const events = record()
+
+            const result = await sendUtility('p1', 'go', HYBRID)
+
+            expect(result).toEqual({ status: 'sent', saved: true })
+            expect(lastTurn()).toMatchObject({ state: 'done', content: 'text' })
+            expect(names(events)).toEqual(['cancel:new-send', 'final'])
+            expect(errors).toHaveBeenCalled()
+        })
+
+        /** One hybrid send of a streamed reply that ends as `ending`, with `listener` subscribed first. */
+        async function streamedOutcome(ending: 'done' | 'stopped' | 'failed' | 'capped', listener?: Listener) {
+            resetSpeechEventsForTests()
+            if (listener !== undefined) {
+                subscribeFinalReplies(listener)
+            }
+            await startHybrid()
+            const { reply, seen } = answerHeld()
+            const sending = sendUtility('p1', 'go', HYBRID)
+            reply.push('par')
+            await shownText('par')
+            if (ending === 'done') reply.close()
+            else if (ending === 'stopped') stopUtility()
+            else {
+                if (ending === 'capped') seen.arg!.toolLoop.capped = true
+                reply.fail(new Error('broken'))
+            }
+            const outcome = outcomeOf(await sending)
+            return { ...outcome, request: { tools: seen.arg!.tools, useStreaming: seen.arg!.useStreaming } }
+        }
+
+        test.each(['done', 'stopped', 'failed', 'capped'] as const)('a %s stream leaves the same turn, storage and usage with a listener and for both kinds of model (compatibility guard)', async (ending) => {
+            const ignores: Listener = (event) => { if (event.kind === 'final') { return } }
+            const baseline = await streamedOutcome(ending)
+            expect(baseline.request).toEqual({ tools: [], useStreaming: true })
+            expect(await streamedOutcome(ending, ignores)).toEqual(baseline)
+
+            delete h.models['gpt4o']
+            expect(await streamedOutcome(ending, ignores)).toEqual(baseline)
+        })
+
+        test.each(['done', 'stopped', 'failed', 'capped'] as const)('a %s stream has the same outcome with a throwing, a never settling and a reading listener', async (ending) => {
+            const baseline = await streamedOutcome(ending)
+            const never: Listener = () => new Promise<void>(() => { }) as unknown as void
+            const reads: Listener = (event) => { if (event.kind === 'streaming') { event.read(); event.read(); event.read() } }
+            const readsThenThrows: Listener = (event) => { if (event.kind === 'streaming') { event.read(); throw new Error('read boom') } }
+
+            expect(await streamedOutcome(ending, () => { throw new Error('boom') })).toEqual(baseline)
+            expect(await streamedOutcome(ending, never)).toEqual(baseline)
+            expect(await streamedOutcome(ending, reads)).toEqual(baseline)
+            expect(await streamedOutcome(ending, readsThenThrows)).toEqual(baseline)
+        })
+
+        test.each([
+            ['done', 'final'],
+            ['stopped', 'ended'],
+        ] as const)('a listener that throws on every kind does not keep the next one from any event of a %s stream', async (ending, terminal) => {
+            let next: FinalReplyEvent[] = []
+            resetSpeechEventsForTests()
+            subscribeFinalReplies(() => { throw new Error('boom') })
+            next = record()
+            const { reply } = answerHeld()
+
+            const sending = sendUtility('p1', 'go', HYBRID)
+            reply.push('par')
+            await shownText('par')
+            if (ending === 'done') reply.close()
+            else stopUtility()
+            await sending
+
+            expect(names(next)).toEqual(['cancel:new-send', 'streaming', terminal])
         })
     })
 })

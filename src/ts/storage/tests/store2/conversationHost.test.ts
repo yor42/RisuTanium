@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { conversationHostOf, type ConversationHostModules } from 'src/ts/storage/store2/fastForward/conversationHost'
 
 /**
- * The conversation seam of the real fast-forward host (#2571 S3): the four members map to the page's own functions, and a
+ * The conversation seam of the real fast-forward host (#2571 S3): the members map to the page's own functions, and a
  * page module that fails to load leaves the host without the seam, so a peer change to a conversation parks.
  */
 
@@ -11,6 +11,7 @@ function modules(over: Partial<ConversationHostModules> = {}): ConversationHostM
     return {
         conversationBusyHere: vi.fn(() => false),
         conversationUnwindingHere: vi.fn(() => false),
+        replyRunningHere: vi.fn(() => false),
         forgetConversationDeletedElsewhere: vi.fn(),
         reloadOpenConversation: vi.fn(() => true),
         isConversationTombstoned: vi.fn(() => false),
@@ -45,6 +46,15 @@ describe('conversationHostOf', () => {
         expect(seen.forgetConversationDeletedElsewhere).toHaveBeenCalledExactlyOnceWith('B')
         expect(seen.reloadOpenConversation).not.toHaveBeenCalledWith('B')
         expect(seen.forgetConversationDeletedElsewhere).not.toHaveBeenCalledWith('A')
+    })
+
+    test('RW9 replying reads whether a reply runs or is prepared on the page, each time it is asked', async () => {
+        let running = false
+        const host = await conversationHostOf(async () => modules({ replyRunningHere: () => running }))
+
+        expect(host?.replying()).toBe(false)
+        running = true
+        expect(host?.replying()).toBe(true)
     })
 
     test('C-M2 copied gives the copy the original\'s forget marks', async () => {

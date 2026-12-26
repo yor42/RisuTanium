@@ -62,6 +62,17 @@ export function nativeReplyRunsInNow(key: { chaId: string, chatId: string }): bo
     return false
 }
 
+/** The keys of the running replies that target this chat (both ids equal). Not reactive: a Stop reads it. */
+export function runningReplyKeysIn(key: { chaId: string, chatId: string }): string[] {
+    const keys: string[] = []
+    for (const [replyKey, target] of running) {
+        if (targetsChat(target, key)) {
+            keys.push(replyKey)
+        }
+    }
+    return keys
+}
+
 /**
  * The first running reply targeting this chat that has no message in it yet; null when there is none. A key whose message
  * exists is shown on that message instead, never here.

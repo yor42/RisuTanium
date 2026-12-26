@@ -149,7 +149,7 @@ describe('capabilities', () => {
     test('/api/caps answers the three capabilities with the marker, no-store and an authenticated caller', async () => {
         const reply = await send('/api/caps', 'GET', {})
         expect(reply.status).toBe(200)
-        expect(reply.json).toEqual({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: false, libraryProxy: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: false, scheduleOutbox: 1, workspace: 1, workspaceUndo: { changes: 50, bytes: 52428800, days: 30 }, exportStream: true, exportStreamVersion: 1, now: expect.any(Number) })
+        expect(reply.json).toEqual({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: false, libraryProxy: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: false, scheduleOutbox: 1, schedulePause: 1, workspace: 1, workspaceUndo: { changes: 50, bytes: 52428800, days: 30 }, exportStream: true, exportStreamVersion: 1, now: expect.any(Number) })
         expect(reply.headers.get('risu-storage-guarded')).toBe('1')
         expect(reply.headers.get('cache-control')).toMatch(/no-store/)
     })

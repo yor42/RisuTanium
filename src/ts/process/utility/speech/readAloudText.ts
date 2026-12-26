@@ -1,7 +1,10 @@
 /**
- * The interim text of a manual Read aloud: the reply without fenced code and web addresses, cut to the voice's input limit at a
- * sentence boundary. It is a seam: the segmenter and the ordered player replace it. A pure module with no import.
+ * The interim text of a manual Read aloud: the reply without thoughts, fenced code and web addresses, cut to the voice's input
+ * limit at a sentence boundary. It is a seam: the segmenter and the ordered player replace it. A pure module: its one import is
+ * the pure thought rule of the speech projection, so both kinds of reading leave out the same thoughts, not the same text.
  */
+
+import { thoughtRegion } from './segmenterProjection'
 
 export interface ReadAloudLimit {
     value: number
@@ -23,6 +26,15 @@ const BARE_URL = /(?<![A-Za-z0-9])(?:(?:https?|ftp):\/\/|www\.)[^\s<>()"]*/gi
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/
 const SENTENCE_END = /[.!?…。！？]+["'”’)\]」』]*(?=\s|$)/g
 const BLANK_LINE = /\n\n/g
+
+/**
+ * Replaces the thought and tool region of a finished reply by a paragraph break. It runs before the fences are read, so a fence
+ * inside the region cannot pair with one of the answer's.
+ */
+function withoutThoughts(text: string): string {
+    const region = thoughtRegion(text)
+    return region === null ? text : `${text.slice(0, region.start)}\n\n${text.slice(region.end)}`
+}
 
 /** Replaces each fenced block (an unclosed one runs to the end) by a paragraph break. */
 function withoutFences(text: string): { text: string, removed: boolean } {
@@ -128,7 +140,7 @@ export function limitText(text: string, limit: ReadAloudLimit | undefined): { te
 
 export function projectReadAloudText(content: string, limit?: ReadAloudLimit): ProjectedText {
     const unified = content.replace(/\r\n?/g, '\n')
-    const fenced = withoutFences(unified)
+    const fenced = withoutFences(withoutThoughts(unified))
     const links = withoutUrls(fenced.text)
     const flat = collapse(links.text)
     const skipped = fenced.removed || links.removed

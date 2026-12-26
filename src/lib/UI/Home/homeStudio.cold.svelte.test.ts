@@ -414,7 +414,7 @@ describe('the open of an archived character', () => {
         expect(slot(1).lastInteraction).toBe(LONG_AGO)
         expect(alertError).not.toHaveBeenCalled()
         expect(vi.mocked(changeChar)).toHaveBeenCalledTimes(1)
-        expect(vi.mocked(changeChar)).toHaveBeenCalledWith(1, { keepInteraction: true, quiet: true, membersHandled: false })
+        expect(vi.mocked(changeChar)).toHaveBeenCalledWith(1, { keepInteraction: true, quiet: true, membersHandled: false, unfinished: 'open' })
     })
 
     test('F T34 (I2): no flush falls between the select and the open, under the natural flushes', async () => {
@@ -908,7 +908,7 @@ describe('the open of a group with an archived member', () => {
         expect(alertError).toHaveBeenCalledTimes(1)
         expect(vi.mocked(alertError).mock.calls[0][0]).toContain('alpha name')
         expect(vi.mocked(changeChar)).toHaveBeenCalledTimes(1)
-        expect(vi.mocked(changeChar)).toHaveBeenCalledWith(1, { keepInteraction: true, quiet: true, membersHandled: true })
+        expect(vi.mocked(changeChar)).toHaveBeenCalledWith(1, { keepInteraction: true, quiet: true, membersHandled: true, unfinished: 'open' })
     })
 
     test('F G5: an archived group loads, then its archived member loads and Studio opens on the group', async () => {

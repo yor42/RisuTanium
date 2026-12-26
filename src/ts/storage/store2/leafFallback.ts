@@ -4,7 +4,7 @@ import {
     assembleChat, bodyCountMismatch, CodecAssembleError, defineOwn, ENTRY_MOVED_FIELDS, movedValueOf, readAbsentList,
     readCheckedUnit, readObjectField, type UnitSource,
 } from './codec'
-import { keyOfRef, UNIT_TYPE, type ChatAltUnit, type ChatChunk, type ChatCore, type ContentBody, type ShardEntry } from './format'
+import { isAltPoolRef, keyOfRef, UNIT_TYPE, type ChatAltBody, type ChatChunk, type ChatCore, type ContentBody, type ShardEntry } from './format'
 import type { FlaggedLeaf } from './treeBytes'
 
 /**
@@ -19,6 +19,8 @@ import type { FlaggedLeaf } from './treeBytes'
  *   chat core       empty core fields and one load-error message ahead of the first message
  *   chat chunk      one load-error message in the chunk's position; a damaged tail also loses the per-send state it held
  *   chat alt        no records: the chat keeps every message and gets the alternatives of the units that checked
+ *   alt memory      a damaged pool unit is left out; a chat with such a flag is assembled tolerantly, so each record that
+ *                   named an item it cannot resolve loses that memory store under `mem` and nothing else
  *   task preset     the preset is left out of the list; the units that checked keep their order
  *   workspace file  the entry stays in its workspace without `text`; the encoder carries the earlier unit
  * Only units named by a flag are replaced. Any other unit that fails the check still throws `CodecAssembleError`, because
@@ -93,6 +95,11 @@ function identityOf(entry: ShardEntry): JsonObject {
  */
 export function createLeafFallback(flagged: readonly FlaggedLeaf[], now: () => number): LeafFallback {
     const damaged = new Set(flagged.map(leaf => leaf.key))
+    const memory = new Set<string>()
+    const unusable = new Set<string>()
+    for (const leaf of flagged) {
+        (leaf.kind === 'chat' && leaf.part === 'altMemory' ? memory : unusable).add(leaf.key)
+    }
     const names = new Map<string, string>()
 
     function loadError(key: string): JsonObject {
@@ -153,19 +160,23 @@ export function createLeafFallback(flagged: readonly FlaggedLeaf[], now: () => n
             if (coreDamaged && chunks.length > 0) {
                 chunks[0] = { ...chunks[0], msgs: [loadError(chatCoreKey), ...chunks[0].msgs] }
             }
-            // A damaged alternatives unit contributes no records: the conversation itself is intact without them.
-            const alt: ChatAltUnit[] = []
+            // A damaged alternatives unit contributes no records: the conversation itself is intact without them. A record
+            // unit flagged only for its memory is read; its chat is assembled tolerantly.
+            const alt: ChatAltBody[] = []
+            let tolerant = false
             for (const [altIndex, ref] of (chatEntry.alt ?? []).entries()) {
-                if (damaged.has(keyOfRef(ref))) {
+                const key = keyOfRef(ref)
+                tolerant ||= memory.has(key)
+                if (unusable.has(key) || (memory.has(key) && isAltPoolRef(ref))) {
                     continue
                 }
-                const unit = readCheckedUnit(source, ref, UNIT_TYPE.chatAlt, `${chatWhere} alternatives ${altIndex}`) as ChatAltUnit
+                const unit = readCheckedUnit(source, ref, UNIT_TYPE.chatAlt, `${chatWhere} alternatives ${altIndex}`) as ChatAltBody
                 if (bodyCountMismatch(UNIT_TYPE.chatAlt, unit, ref)) {
                     throw new CodecAssembleError(`${chatWhere} alternatives ${altIndex} holds ${unit.recs.length} records, its Ref says ${ref[3]}.`)
                 }
                 alt.push(unit)
             }
-            return assembleChat(core, chunks, chatWhere, alt)
+            return assembleChat(core, chunks, chatWhere, alt, tolerant)
         })
         defineOwn(result, 'chats', chats)
         return result

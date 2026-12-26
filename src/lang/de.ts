@@ -957,6 +957,8 @@ export const languageGerman = {
             `Der archivierte Charakter ${characterName} konnte gerade nicht geladen werden. Es wurde nichts verändert. Versuchen Sie es erneut.`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `Die alternativen Antworten der folgenden Chats von ${characterName} konnten nicht gelesen werden und wurden ausgelassen: ${chatNames}. Die Unterhaltungen selbst wurden unversehrt geladen.`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `Das mit den alternativen Antworten gespeicherte Langzeitgedächtnis der folgenden Chats von ${characterName} konnte nicht gelesen werden und wurde ausgelassen: ${chatNames}. Wenn eine dieser Antworten angezeigt wird, behält der Chat sein aktuelles Langzeitgedächtnis.`,
         "chatAltUnreadable": "Die alternativen Antworten in diesem Chat sind nicht lesbar. Antworten können deshalb nicht neu generiert und der Chat nicht verzweigt werden.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `Der archivierte Charakter ${characterName} kann auf dieser Seite nicht geöffnet werden: Dieser Browser bietet hier keinen Speicher für archivierte Charaktere. Es wurde nichts verändert.`,
@@ -2087,6 +2089,10 @@ export const languageGerman = {
     "value": "Wert",
     "reroll": "Regenerieren",
     "chatList": "Chatliste",
+    "plainChatQuestion": "Dieser Chat wurde nicht vollständig geöffnet.",
+    "plainChatOpen": "Als reinen Text öffnen",
+    "plainChatOpenNormally": "Normal öffnen",
+    "plainChatLabel": "Reiner Text",
     "removeChat": "Diese Nachricht entfernen?",
     "loreBook": "Lore-Buch",
     "character": "Charakter",
@@ -2696,6 +2702,7 @@ export const languageGerman = {
     "studioModuleListDeleted": (name: string) => `„${name}“ wurde entfernt.`,
     "studioModuleListCreatePrompt": "Name des neuen Moduls",
     "studioModuleListNameNeeded": "Geben Sie dem Modul einen Namen, um es zu erstellen.",
+    "moduleRisumNoIcon": (name: string) => `RisuM-Dateien können das Symbol von „${name}“ nicht enthalten. Um es zu behalten, exportieren Sie stattdessen als CharX. Ohne das Symbol exportieren?`,
     "studioModuleListConvertLowLevel": (name: string) => `„${name}“ hat Low-Level-Zugriff aktiviert, und der neue Charakter erhält ihn ebenfalls. Er kann KI-Modelle und Ihren Speicher direkt nutzen. Charakter erstellen?`,
     "studioPluginRetired": (version: string) => `Eingestellt (${version})`,
     "studioKindBasic": "Basisinfo",
@@ -4482,6 +4489,7 @@ export const languageGerman = {
     "charOnboardingQuestion": "Frage",
     "charOnboardingAddQuestion": "Frage hinzufügen",
     "charOnboardingAddOption": "Option hinzufügen",
+    "charOnboardingOptionN": (n: number) => `Option ${n}`,
     "charOnboardingMoveUp": "Frage nach oben",
     "charOnboardingMoveDown": "Frage nach unten",
     "charOnboardingRemoveQuestion": "Frage entfernen",
@@ -5451,7 +5459,7 @@ export const languageGerman = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `Ihre neuesten Änderungen konnten nicht vorher gespeichert werden und sind daher nicht in diesem Backup enthalten. Es enthält den Stand von ${savedAt}.`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        count === 1 ? '1 gespeichertes Element (eine Aufgaben-Voreinstellung oder eine alternative Antwort) ist beschädigt und konnte nicht gelesen werden, daher ist es nicht im Backup enthalten.' : `${count} gespeicherte Elemente (Aufgaben-Voreinstellungen oder alternative Antworten) sind beschädigt und konnten nicht gelesen werden, daher sind sie nicht im Backup enthalten.`,
+        count === 1 ? '1 gespeichertes Element (eine Aufgaben-Voreinstellung, eine alternative Antwort oder das mit alternativen Antworten gespeicherte Langzeitgedächtnis) ist beschädigt und konnte nicht gelesen werden, daher ist es nicht im Backup enthalten.' : `${count} gespeicherte Elemente (Aufgaben-Voreinstellungen, alternative Antworten oder das mit alternativen Antworten gespeicherte Langzeitgedächtnis) sind beschädigt und konnten nicht gelesen werden, daher sind sie nicht im Backup enthalten.`,
     "rtbExportConversationsLeftOut": (count: number) =>
         count === 1 ? '1 gespeicherte Dienstprogramm- oder Hybrid-Unterhaltung ist beschädigt und konnte nicht gelesen werden, daher ist sie nicht im Backup enthalten.' : `${count} gespeicherte Dienstprogramm- und Hybrid-Unterhaltungen sind beschädigt und konnten nicht gelesen werden, daher sind sie nicht im Backup enthalten.`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -7231,6 +7239,8 @@ export const languageGerman = {
             "levelOff": "Aus",
             "levelManual": "Auf Abruf",
             "levelAfterReply": "Nach jeder Antwort",
+            "levelStreaming": "Während die Antwort entsteht",
+            "levelStreamingHelp": "Bei direkt genutzten Modellen von OpenAI, Anthropic und Google beginnt das Vorlesen früher, wenn Antwort-Streaming aktiviert ist, die Unterhaltung keine Tools anbietet und die Antwort keine Gedanken enthält. Bei Google-Modellen muss außerdem \"Gemini-Gedanken streamen\" deaktiviert sein. Andere Antworten werden vorgelesen, sobald sie fertig sind.",
             "levelKept": "Andere Einstellung (bleibt bis zur Änderung erhalten)",
             "quickChat": "Schnellchat",
             "quickChatHelp": "Der Schnellchat liest nie mehr vor, als dieser Assistent erlaubt.",
@@ -7311,6 +7321,7 @@ export const languageGerman = {
             "readCut": "Nur der erste Teil wurde vorgelesen. Der Rest ist für diese Stimme zu lang.",
             "readSkipped": "Codeblöcke und Links wurden übersprungen.",
             "nothingToRead": "Nichts zum Vorlesen. Diese Antwort besteht nur aus Code oder Links.",
+            "replyChanged": "Vorlesen beendet, weil sich die Antwort geändert hat.",
             "silentSetUp": "Für diesen Assistenten ist keine Stimme eingerichtet.",
             "silentRepair": "Die Stimme dieses Assistenten fehlt oder ist defekt.",
             "silentOff": "Die Stimme ist für diesen Assistenten ausgeschaltet.",
@@ -8315,7 +8326,8 @@ export const languageGerman = {
         "flaggedChatPosition": (position: number) => `Chat ${position}`,
         "flaggedChatId": (id: string) => `Chat (ID ${id})`,
         "flaggedChatLine": (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts} Teile)` : `${chat}: ${state}`,
-        "flaggedChatAltLine": (chat: string, state: string) => `${chat}: Die alternativen Antworten sind ${state}; die Unterhaltung selbst ist unversehrt`,
+        "flaggedChatAltLine": (chat: string, state: string) => `${chat}: Alternative Antworten: ${state}; die Unterhaltung selbst ist unversehrt`,
+        "flaggedChatAltMemoryLine": (chat: string, state: string) => `${chat}: Mit den alternativen Antworten gespeichertes Langzeitgedächtnis: ${state}; die Unterhaltung selbst ist unversehrt`,
         "flaggedTaskPresetsHeading": "Aufgaben-Voreinstellungen",
         "flaggedTaskPresetLine": (position: number, state: string) => `Aufgaben-Voreinstellung ${position}: ${state}; sie wird aus dem geöffneten Profil ausgelassen`,
         "flaggedWorkspaceHeading": (name: string) => `Arbeitsbereich „${name}“`,
@@ -8460,6 +8472,8 @@ export const languageGerman = {
         "peerKeepBothCopy": "Die Version des anderen Tabs bleibt hier, und die Version dieses Tabs wird als Kopie des Chats behalten.",
         "peerKeepBothRestorePoint": "Die Version dieses Tabs bleibt bestehen, und die Version des anderen Tabs wird als Wiederherstellungspunkt behalten. Das Wiederherstellen dieses Punkts setzt alles zurück, was danach gespeichert wurde.",
         "peerKeepBothConversation": "Die Version des anderen Tabs bleibt hier, und die Version dieses Tabs wird als Kopie der Unterhaltung behalten.",
+        "peerKeepBothWorkspaceFile": "Die Version des anderen Tabs behält den Namen, und die Version dieses Tabs wird als zweite Datei mit \"(Copy)\" im Namen hinzugefügt.",
+        "peerKeepBothWorkspaceRestore": "Die Version dieses Tabs bleibt bestehen, und der gespeicherte Stand des anderen Tabs wird als Wiederherstellungspunkt behalten. Ein Wiederherstellungspunkt ist nur vorübergehend: Neuere ersetzen ihn. Das Wiederherstellen dieses Punkts setzt alles zurück, was danach gespeichert wurde.",
         "peerRecordSetting": "Einstellung: {name}",
         "peerRecordPresets": "Presets",
         "peerRecordPersonas": "Personas",
@@ -8476,6 +8490,8 @@ export const languageGerman = {
         "peerRecordChatDeletedHere": "{character}: Chat {chat} wurde in diesem Tab gelöscht, aber der andere Tab hat ihn geändert. „Deren behalten“ stellt ihn wieder her.",
         "peerRecordConversation": "Unterhaltung: {title}",
         "peerRecordSideChat": "Nebenchat mit {character}: {title}",
+        "peerRecordWorkspaceFile": "Arbeitsbereich {workspace}: {path}",
+        "peerRecordWorkspaceSettings": "Arbeitsbereich {workspace}, abweichende Einstellungen: {parts}",
         "moduleEditedTitle": "Das Modul \"{name}\" wurde in diesem Tab so geändert, dass es nicht gespeichert werden kann. Charaktere und Chats werden weiterhin gespeichert, Änderungen an Modulen jedoch nicht, bis neu geladen wird, und sie gehen verloren, wenn die App geschlossen wird. Neu laden verwirft sie zusammen mit allem anderen, was in diesem Tab noch nicht gespeichert ist; alternativ kann weitergearbeitet werden.",
         "moduleEditedKeep": "Weiterarbeiten (Änderungen an Modulen werden nicht gespeichert, bis neu geladen wird)",
         "moduleNotSaved": "Das Modul \"{name}\" kann nicht gespeichert werden. Charaktere und Chats werden weiterhin gespeichert, Änderungen an Modulen jedoch nicht, bis \"{name}\" gelöscht oder ersetzt wird, und sie gehen verloren, wenn die App geschlossen oder neu geladen wird."
