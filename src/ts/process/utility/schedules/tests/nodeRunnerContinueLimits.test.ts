@@ -109,7 +109,7 @@ import { folderCoversUsed, seedFolderCovers } from '../../../mcp/folder/folderTi
 import { appendUserTurn } from '../../conversations/conversationStore'
 import { abortScheduledRuns } from '../scheduleClaimRegistry'
 import { unattendedLoopFor } from '../unattendedRun'
-import { CONVERSATION_ID, NOW } from './scheduledRunHarness'
+import { CONVERSATION_ID, NOW, streamOf } from './scheduledRunHarness'
 import { createPauseRig, reply, write, type ProviderRest } from './nodeRunnerPauseRig'
 
 const rig = createPauseRig(h, folders)
@@ -177,6 +177,8 @@ describe('T16: a run that goes on and has no reply says why', () => {
     test.each<Row>([
         ['the provider fails three times', 'provider-error', 4, later(serverError)],
         ['the request throws three times', 'request-failed', 4, later(() => { throw new TypeError('down') })],
+        ['the provider breaks off a reply with a server error, its text dropped', 'provider-error', 4, later(() => ({ ...serverError(), keptText: 'HALF-REPLY' }))],
+        ['the stream breaks off after some text', 'request-failed', 2, later(() => streamOf(['HALF-REPLY'], new Error('cut')))],
         ['the tool rounds are used up', 'rounds', 2, later((rest) => { rest.toolLoop.capped = true; return { type: 'fail', result: 'x' } })],
         ['the tool calls keep failing', 'tool-errors', 2, later((rest) => { rest.toolLoop.capped = true; rest.toolLoop.errorCapped = true; return { type: 'fail', result: 'x' } })],
         ['the reply is empty', 'empty-reply', 2, later(() => ok(' '))],
@@ -189,6 +191,7 @@ describe('T16: a run that goes on and has no reply says why', () => {
         await rig.runner!.trigger()
 
         expect(rig.providerRequests()).toBe(requests)
+        expect(JSON.stringify(await rig.records())).not.toContain('HALF-REPLY')
         await expectNoReply(noReply)
     })
 

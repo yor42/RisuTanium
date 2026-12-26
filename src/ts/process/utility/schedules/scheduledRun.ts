@@ -50,7 +50,8 @@ import { scheduledRequestRest } from './scheduledRequestRest'
 import { PAUSE_ATTEMPT, schedRecordKey } from './scheduleRecordKey'
 import {
     buildPauseEntry, createPauseApprover, createResumeApprover, landingHeader, newResumeFacts, postPause, readFullPause, readPauseListing, resumeOutcome, triedRead,
-    type FullRead, type ListedPause, type LivePause, type NoReply, type PauseCreateBody, type PauseEntry, type PausedCallOutcome, type ResumeFacts,
+    type FullRead, type ListedPause, type LivePause, type NoReply, type PauseAsk, type PauseCreateBody, type PauseEntry, type PausedCallOutcome,
+    type ResumeFacts,
 } from './pausedCall'
 import type { NodePauseSeams } from './nodePauses'
 import type { RunnerAnswer } from './nodeRunnerTransport'
@@ -91,7 +92,8 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  *
  * When that call ran and the entry, the server and the request format allow it, the run goes on: a new loop, built like a run's
  * own and with no approval of the recorded call, sends the schedule's message with a note of what was done, and the reply (or
- * why there is none) lands with the change.
+ * why there is none) lands with the change. A Deny in time goes on the same way with no change made, and the claim alone says so.
+ * A run that went on is never started twice: an entry met `continuing` at the start of a step lands as cut off.
  */
 
 export { SCHEDULE_GRACE_MS }
@@ -320,7 +322,7 @@ type ResumeRead = { input: string | null, armHash: string | null, view: Schedule
 /** A waiting call as one pass sees it: its key, the claim id the listing shows and its members. */
 type Waiting = { key: string, claim: string | null, live: LivePause }
 
-/** A claimed call that ran and whose run goes on: what `continueRun` starts from. */
+/** A claimed call that ran, or a claimed Deny, whose run goes on: what `continueRun` starts from. */
 type Continuation = {
     node: NodeRunnerSeams
     pauses: NodePauseSeams
@@ -328,8 +330,9 @@ type Continuation = {
     live: LivePause
     entry: PauseEntry
     stored: StoredRun
-    /** The changes the recorded call made. */
-    made: FileRow[]
+    answer: 'once' | 'deny'
+    /** The change the person was asked about: what the recorded call made, or what was not allowed. */
+    asked: FileRow[]
     /** The covers of the per-run change limit the recorded call used. */
     covers: number
     item: Item
@@ -389,6 +392,20 @@ function withUsage(blob: Record<string, unknown>, usage: TokenUsage | null): Rec
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** The row of a change the person did not allow, with the paths the gate judges; null when they cannot be read. */
+async function deniedRowOf(ask: PauseAsk): Promise<FileRow | null> {
+    const [{ WORKSPACE_DENY_PATH_ARGS }, { folderPathArg }] = await Promise.all([import('../../mcp/toolPathArgs'), import('../../mcp/folder/folderApproval')])
+    if (!Object.hasOwn(WORKSPACE_DENY_PATH_ARGS, ask.tool)) {
+        return null
+    }
+    const args: unknown = JSON.parse(ask.args)
+    const [path, to] = WORKSPACE_DENY_PATH_ARGS[ask.tool].keys.map((key) => folderPathArg(args, key, false))
+    if (typeof path !== 'string' || to === null) {
+        return null
+    }
+    return { tool: ask.tool, path, ...(typeof to === 'string' ? { to } : {}), outcome: 'denied', byAnswer: true }
 }
 
 function waitKey(id: string, slotAt: number): string {
@@ -621,9 +638,12 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         return { kind: 'ok', item }
     }
 
-    /** Ends an entry that was not claimed. Nothing is kept: nothing ran, so a later pass decides again. */
+    /**
+     * Ends an entry this step does not claim. Nothing is kept: a later pass decides again from what the server holds. `ran` is
+     * only of a run that was cut off after its change was made, which the record then counts as dispatched.
+     */
     async function endWaiting(
-        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, outcome: PausedCallOutcome, reason: string,
+        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, outcome: PausedCallOutcome, reason?: string, noReply?: NoReply,
     ): Promise<void> {
         const full = await pauses.read(waiting.key).then(readFullPause, () => null)
         if (full === null || full.kind !== 'entry' || full.pause === null) {
@@ -633,7 +653,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (!stamp.known) {
             return
         }
-        const header = landingHeader({ key: waiting.key, restoreGen: full.restoreGen, at: seams.now(), stamp: stamp.stamp, entry: full.pause, outcome, reason })
+        const entry = outcome === 'ran' ? { ...full.pause, tools: { ...full.pause.tools, ran: full.pause.tools.ran + 1 } } : full.pause
+        const header = landingHeader({
+            key: waiting.key, restoreGen: full.restoreGen, at: seams.now(), stamp: stamp.stamp, entry, outcome,
+            ...(reason === undefined ? {} : { reason }), ...(noReply === undefined ? {} : { noReply }),
+        })
         await pauses.finish(waiting.key, waiting.claim, header).catch(() => { })
     }
 
@@ -653,6 +677,32 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
     }
 
+    /** The run's time limit, which ends it as `timeout`; answers what stops the timer. */
+    function startMinutes(ctx: RunContext, run: UtilityRun, caps: ScheduleCaps): () => void {
+        let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+            ctx.cause ??= 'timeout'
+            abortUtilityRun(run.id)
+        }, caps.minutes * 60_000)
+        return () => {
+            if (timer !== null) {
+                clearTimeout(timer)
+                timer = null
+            }
+        }
+    }
+
+    /** `continueRun` to its end, then everything the run held is let go. */
+    async function goOn(on: Continuation): Promise<void> {
+        try {
+            await continueRun(on)
+        } finally {
+            on.ctx.services?.close()
+            on.run.end()
+            on.clearMinutes()
+            on.keepAlive.finish()
+        }
+    }
+
     /**
      * The one try of a claimed call. Every way out, a throw included, ends the entry: the landing record is built once, kept
      * until the server answers it, and nothing here claims. A run that goes on keeps its run slot, hold and minutes timer and is
@@ -668,7 +718,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const recorded = entry.ask
         let missing = false
         let run: UtilityRun | null = null
-        let minutesTimer: ReturnType<typeof setTimeout> | null = null
+        let clearMinutes: () => void = () => { }
         let keepAlive: RunKeepAlive | null = null
         /** What the call ran on and what it did, from which a run that goes on starts. */
         let target: { item: Item, copy: PresetCopy, preset: TaskPreset } | null = null
@@ -769,10 +819,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                         ctx.run = started
                         keepAlive = createPageRunKeepAlive()
                         keepAlive.start()
-                        minutesTimer = setTimeout(() => {
-                            ctx.cause ??= 'timeout'
-                            abortUtilityRun(started.id)
-                        }, caps.minutes * 60_000)
+                        clearMinutes = startMinutes(ctx, started, caps)
                         if (now.item.preset !== null) {
                             target = { item: now.item, copy: now.item.copy, preset: now.item.preset }
                         }
@@ -786,26 +833,13 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             facts.unavailable = true
         }
         facts.aborted = facts.aborted || aborted()
-        const clearMinutes = (): void => {
-            if (minutesTimer !== null) {
-                clearTimeout(minutesTimer)
-                minutesTimer = null
-            }
-        }
         const stored = readStoredRun(entry.run)
         if (resumeOutcome(facts).outcome === 'ran' && pauses.goesOn && stored !== null && did.changes !== null && target !== null && run !== null
             && keepAlive !== null && runFormatGoesOn(DBState.db, target.preset)) {
-            try {
-                await continueRun({
-                    node, pauses, key, live, entry, stored, made: did.changes.made, covers: did.changes.covers, item: target.item, copy: target.copy,
-                    claim, restoreGen, startedAt, caps, ctx, run, keepAlive, clearMinutes,
-                })
-            } finally {
-                ctx.services?.close()
-                run.end()
-                clearMinutes()
-                keepAlive.finish()
-            }
+            await goOn({
+                node, pauses, key, live, entry, stored, answer: 'once', asked: did.changes.made.map((row) => ({ ...row, byAnswer: true as const })),
+                covers: did.changes.covers, item: target.item, copy: target.copy, claim, restoreGen, startedAt, caps, ctx, run, keepAlive, clearMinutes,
+            })
             return
         }
         clearMinutes()
@@ -835,17 +869,64 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     }
 
     /**
-     * The part of a run that goes on after an allowed change ran. The server is told before any model request; then the
-     * ordinary request path sends the schedule's message with a note of what the run did, and the reply, or why there is none,
+     * A claimed Deny, whose entry is `continuing` with the claim: the run goes on without the change. What keeps it from going on
+     * lands the Deny as it is, with why there is no reply unless the schedule itself changed.
+     */
+    async function runDenied(
+        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, entry: PauseEntry, restoreGen: number, claim: string,
+        read: ResumeRead, stamp: string, ctx: RunContext, caps: ScheduleCaps,
+    ): Promise<void> {
+        const { key, live } = waiting
+        const startedAt = seams.now()
+        const land = async (noReply: NoReply | null): Promise<void> => {
+            const current = node.baselineStamp()
+            const header = landingHeader({
+                key, restoreGen, at: seams.now(), stamp: current.known ? current.stamp : live.stamp, entry, outcome: 'denied', reason: 'user',
+                ...(noReply === null ? {} : { noReply }),
+            })
+            pendingFinishes.set(key, { claim, header })
+            await deliverLanding(pauses, key, startedAt, caps.minutes, ctx)
+        }
+        const stored = readStoredRun(entry.run)
+        const denied = await deniedRowOf(entry.ask)
+        // The synchronous stretch: nothing here awaits, so no other code runs between the re-checks and the run slot.
+        if (ctx.cause === 'restore') {
+            return
+        }
+        const stoppedAs = ctx.cause === null ? null : 'stopped'
+        const now = resumeCheck(live, read, stamp)
+        if (now.kind === 'refused') {
+            await land(stoppedAs)
+            return
+        }
+        const item = now.kind === 'ok' ? now.item : null
+        const run = stored === null || denied === null || item === null || item.copy === null || busyOn(item.conversationId)
+            ? null : startUtilityRun(item.conversationId)
+        if (run === null || item === null || item.copy === null || stored === null || denied === null) {
+            await land(stoppedAs ?? 'interrupted')
+            return
+        }
+        ctx.run = run
+        const keepAlive = createPageRunKeepAlive()
+        keepAlive.start()
+        const clearMinutes = startMinutes(ctx, run, caps)
+        await goOn({
+            node, pauses, key, live, entry, stored, answer: 'deny', asked: [denied], covers: 0, item, copy: item.copy, claim, restoreGen,
+            startedAt, caps, ctx, run, keepAlive, clearMinutes,
+        })
+    }
+
+    /**
+     * The part of a run that goes on after an allowed change ran, or after a Deny. The server is told of a change before any model
+     * request (a Deny's claim has told it); then the ordinary request path sends the schedule's message with a note of what the run did, and the reply, or why there is none,
      * lands with the change. The day is charged with what the part spent; after a restore nothing is sent or charged.
      */
     async function continueRun(on: Continuation): Promise<void> {
-        const { node, pauses, key, live, entry, stored, item, copy, claim, ctx, run, keepAlive, clearMinutes } = on
+        const { node, pauses, key, live, entry, stored, answer, item, copy, claim, ctx, run, keepAlive, clearMinutes } = on
         const ticket = { id: live.id, slot: live.slot, slotAt: live.slotAt }
         const firstUsage = usageOf(entry.blob)
-        // The recorded call is the one the person was asked about.
-        const rows: RunRow[] = groupRows([...stored.rows, ...on.made.map((row) => ({ ...row, byAnswer: true as const }))])
-        const tools: ToolsMember = { ...entry.tools, ran: entry.tools.ran + 1 }
+        const rows: RunRow[] = groupRows([...stored.rows, ...on.asked])
+        const tools: ToolsMember = answer === 'once' ? { ...entry.tools, ran: entry.tools.ran + 1 } : entry.tools
         /** The tokens of this part the day does not hold yet. */
         let unpaid = 0
         let recorded = false
@@ -856,7 +937,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             const external = mergeExternalMembers(entry.external ?? null, ctx.services?.report() ?? null)
             const current = node.baselineStamp()
             const header = landingHeader({
-                key, restoreGen: on.restoreGen, at: seams.now(), stamp: current.known ? current.stamp : live.stamp, outcome: 'ran',
+                key, restoreGen: on.restoreGen, at: seams.now(), stamp: current.known ? current.stamp : live.stamp,
+                ...(answer === 'once' ? { outcome: 'ran' as const } : { outcome: 'denied' as const, reason: 'user' }),
                 entry: {
                     ...entry,
                     blob: withUsage(entry.blob, usage),
@@ -871,7 +953,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             recorded = true
             return await deliverLanding(pauses, key, on.startedAt, on.caps.minutes, ctx)
         }
-        /** Frees the run slot, then lands the change with the reason there is no reply. */
+        /** Frees the run slot, then lands what was answered with the reason there is no reply. */
         const landWithout = async (noReply: NoReply): Promise<void> => {
             run.end()
             keepAlive.settled()
@@ -937,7 +1019,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return
             }
             // Never aborted: the tries go on after the run was stopped, and the record then says so.
-            const told = await postPause(() => pauses.proceed(key, claim), () => ctx.cause === 'restore', (ms) => seams.sleep(ms, new AbortController().signal))
+            const told = answer === 'deny'
+                ? 'stored'
+                : await postPause(() => pauses.proceed(key, claim), () => ctx.cause === 'restore', (ms) => seams.sleep(ms, new AbortController().signal))
             if (told === 'restored') {
                 ctx.cause = 'restore'
             }
@@ -973,6 +1057,83 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     }
 
     /**
+     * Claims an answered entry and hands it to `run`. The hold keeps the page's reload back and lets a Stop, the minutes limit
+     * and a restore reach the one context of the step. True when the claim was stored.
+     */
+    async function underClaim(
+        pauses: NodePauseSeams, waiting: Waiting, restoreGen: number, run: (claim: string, ctx: RunContext) => Promise<void>,
+    ): Promise<boolean> {
+        const { key, live } = waiting
+        const claim = openClaims.get(key) ?? randomUuid()
+        const ticket = { id: live.id, slot: live.slot, slotAt: live.slotAt }
+        // One context for the whole step, so a Stop, the minutes limit and a restore reach a request made after the change.
+        const ctx: RunContext = {
+            cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen, armHash: live.arm.hash,
+            armAt: live.arm.at, tokensLeft: null, attempt: 1, reachedDelivery: false, report: null, services: null, pausePosted: false,
+            pauseWork: null, loop: null, usage: null,
+        }
+        // Held before the claim is sent, so no reload comes between a stored claim and its answer.
+        pauses.hold(ticket, (cause) => {
+            ctx.cause = cause === 'restore' ? 'restore' : (ctx.cause ?? cause)
+            ctx.settleWait.abort()
+            if (ctx.run !== null) {
+                abortUtilityRun(ctx.run.id)
+            }
+        })
+        try {
+            openClaims.set(key, claim)
+            const answer = await pauses.claim(key, claim).catch(() => null)
+            const body = answer?.body
+            if (answer?.status !== 200 || !isObject(body) || (body.stored !== true && body.exists !== true)) {
+                return false
+            }
+            openClaims.delete(key)
+            await run(claim, ctx)
+            return true
+        } finally {
+            pauses.release(ticket)
+        }
+    }
+
+    /**
+     * A Deny. It goes on when the deadline has not passed, the server and the request format can go on, the schedule is still
+     * the one that asked and the entry says what the run did; else it lands as a Deny. While saving or the conversation keeps
+     * the run from going on, or the outbox is full, it is left for a later pass.
+     */
+    async function stepDenied(
+        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, read: ResumeRead, stamp: string, caps: ScheduleCaps,
+        outboxFull: () => Promise<boolean | null>,
+    ): Promise<boolean> {
+        const { key, live } = waiting
+        const check = resumeCheck(live, read, stamp)
+        if (live.expired || !pauses.goesOn || check.kind === 'refused') {
+            await endWaiting(node, pauses, waiting, 'denied', 'user')
+            return false
+        }
+        if (check.kind === 'later') {
+            return false
+        }
+        const { preset } = check.item
+        if (preset === null || !runFormatGoesOn(DBState.db, preset)) {
+            await endWaiting(node, pauses, waiting, 'denied', 'user')
+            return false
+        }
+        const full = await pauses.read(key).then(readFullPause, () => null)
+        if (full === null || full.kind !== 'entry' || full.pause === null) {
+            return false
+        }
+        const { pause, restoreGen } = full
+        if (readStoredRun(pause.run) === null) {
+            await endWaiting(node, pauses, waiting, 'denied', 'user')
+            return false
+        }
+        if (busyOn(live.conversationId) || await outboxFull() === true) {
+            return false
+        }
+        return await underClaim(pauses, waiting, restoreGen, (claim, ctx) => runDenied(node, pauses, waiting, pause, restoreGen, claim, read, stamp, ctx, caps))
+    }
+
+    /**
      * One live entry, taking the first step that applies. True when it was claimed, so it was tried and the pass claims no
      * other.
      */
@@ -981,13 +1142,20 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         outboxFull: () => Promise<boolean | null>,
     ): Promise<boolean> {
         const { key, live } = waiting
+        // Cut off, before every other test: passes are serial and a kept landing record keeps its entry out of the step, so no
+        // part of this page is on such a run. Its change is made, or its Deny was in time, whatever the deadline says now.
+        if (live.state === 'continuing') {
+            await (live.answer?.d === 'deny'
+                ? endWaiting(node, pauses, waiting, 'denied', 'user', 'interrupted')
+                : endWaiting(node, pauses, waiting, 'ran', undefined, 'interrupted'))
+            return false
+        }
         if (live.state === 'resuming' && waiting.claim !== openClaims.get(key)) {
             await endWaiting(node, pauses, waiting, 'error', 'interrupted')
             return false
         }
         if (live.answer?.d === 'deny') {
-            await endWaiting(node, pauses, waiting, 'denied', 'user')
-            return false
+            return await stepDenied(node, pauses, waiting, read, stamp, caps, outboxFull)
         }
         if (live.expired) {
             await endWaiting(node, pauses, waiting, 'denied', 'expired')
@@ -1009,35 +1177,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (full === null || full.kind !== 'entry' || full.pause === null) {
             return false
         }
-        const claim = openClaims.get(key) ?? randomUuid()
-        const ticket = { id: live.id, slot: live.slot, slotAt: live.slotAt }
-        // One context for the whole step, so a Stop, the minutes limit and a restore reach a request made after the change.
-        const ctx: RunContext = {
-            cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen: full.restoreGen, armHash: live.arm.hash,
-            armAt: live.arm.at, tokensLeft: null, attempt: 1, reachedDelivery: false, report: null, services: null, pausePosted: false,
-            pauseWork: null, loop: null, usage: null,
-        }
-        // Held before the claim is sent, so no reload comes between a stored claim and its answer.
-        pauses.hold(ticket, (cause) => {
-            ctx.cause = cause === 'restore' ? 'restore' : (ctx.cause ?? cause)
-            ctx.settleWait.abort()
-            if (ctx.run !== null) {
-                abortUtilityRun(ctx.run.id)
-            }
-        })
-        try {
-            openClaims.set(key, claim)
-            const answer = await pauses.claim(key, claim).catch(() => null)
-            const body = answer?.body
-            if (answer?.status !== 200 || !isObject(body) || (body.stored !== true && body.exists !== true)) {
-                return false
-            }
-            openClaims.delete(key)
-            await runResume(node, pauses, waiting, full.pause, full.restoreGen, claim, read, stamp, ctx, caps)
-            return true
-        } finally {
-            pauses.release(ticket)
-        }
+        const { pause, restoreGen } = full
+        return await underClaim(pauses, waiting, restoreGen, (claim, ctx) => runResume(node, pauses, waiting, pause, restoreGen, claim, read, stamp, ctx, caps))
     }
 
     /**

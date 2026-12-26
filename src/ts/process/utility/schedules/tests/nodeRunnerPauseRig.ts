@@ -354,8 +354,14 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
             return listed.items.map((item) => ({ header: typeof item.header === 'string' ? JSON.parse(item.header) : item.header }))
         },
         /** Imports the landing records into the page's conversation with the real intake, as the attended page does. */
-        async importRecords(): Promise<void> {
-            setNodeRunnerTransportForTests({ fetch: (url, init) => fetch(`${server.baseUrl}${url}`, { ...init, signal: undefined }), authHeader: () => server.authHeader() })
+        /** `lost` names requests of this import that get no answer, as for a page that was cut off there. */
+        async importRecords(lost?: (url: string, init: RequestInit) => boolean): Promise<void> {
+            setNodeRunnerTransportForTests({
+                fetch: (url, init) => (lost?.(url, init) === true
+                    ? Promise.reject(new TypeError('lost'))
+                    : fetch(`${server.baseUrl}${url}`, { ...init, signal: undefined })),
+                authHeader: () => server.authHeader(),
+            })
             let marks = 0
             let committed = 0
             const commit = {

@@ -242,6 +242,17 @@ describe('T26 the record of a run that went on', () => {
         expect(events).toMatchObject([{ kind: 'intake-held', reason: 'parse' }])
     })
 
+    test('imports a reply whose text reads like a server error: a landing record is never taken as a failed reply', async () => {
+        const text = 'Error: 500 {"type":"error","error":{"type":"server_error","message":"Overloaded"}}'
+        records = [record([row('notes/one.txt')], {}, text)]
+
+        await pass()
+
+        expect(events).toEqual([])
+        expect(turns[1].content).toBe(text)
+        expect(records).toEqual([])
+    })
+
     test('a denied change with no reply and no reason imports', async () => {
         records = [record([row('notes/one.txt')], { outcome: 'denied', reason: 'expired' })]
         await pass()
