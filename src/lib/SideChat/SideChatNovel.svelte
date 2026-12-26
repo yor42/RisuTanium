@@ -8,6 +8,7 @@
     import AssistantImage from '../Utility/AssistantImage.svelte'
     import IrisTurnCards from '../Utility/IrisTurnCards.svelte'
     import ReminderCard from '../Utility/ReminderCard.svelte'
+    import ReplyLine from '../Utility/ReplyLine.svelte'
     import { attachSideChatEmotion, sideChatEmotionFor } from './sideChatEmotion.svelte'
 
     /**
@@ -103,6 +104,7 @@
                 <span class="text-draculared">{language.utility.failedPrefix} {latest.error}</span>
             {:else}
                 <span data-testid="side-chat-novel-line">{line}</span>
+                <ReplyLine turn={latest} activity={utilityConversation.activity} />
                 {#if latest.state === 'stopped'}
                     <span class="mt-1 block text-sm text-textcolor2">{language.utility.stopped}</span>
                 {/if}

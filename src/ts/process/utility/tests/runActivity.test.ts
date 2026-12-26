@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { beginRunActivity, countWaits, type ActivityHolder } from '../runActivity'
+import { beginRunActivity, countWaits, replyLineOf, type ActivityHolder, type RunActivity } from '../runActivity'
 import type { RunKeepAlive } from '../runKeepAlive'
 
 const holder = (): ActivityHolder => ({ activity: null })
@@ -135,5 +135,60 @@ describe('countWaits', () => {
         const { keepAlive } = fakeKeepAlive()
         keepAlive.wait = () => { throw new Error('keep broke') }
         expect(() => countWaits(keepAlive, beginRunActivity(holder(), 'a')).wait()).toThrow('keep broke')
+    })
+})
+
+describe('the tool round flag', () => {
+    test('it is set and cleared, and is not written while it never changes', () => {
+        const h = holder()
+        const handle = beginRunActivity(h, 'a')
+        handle.round(false)
+        expect(h.activity).toEqual({ owner: 'a', waiting: 0, tools: 0 })
+        expect(Object.keys(h.activity!)).not.toContain('round')
+        handle.round(true)
+        expect(h.activity?.round).toBe(true)
+        handle.round(false)
+        expect(h.activity?.round).toBe(false)
+    })
+
+    test('an old run\'s handle does not change a newer activity', () => {
+        const h = holder()
+        const old = beginRunActivity(h, 'old')
+        const fresh = beginRunActivity(h, 'new')
+        old.round(true)
+        expect(h.activity?.round).toBeUndefined()
+        fresh.round(true)
+        old.round(false)
+        expect(h.activity?.round).toBe(true)
+        fresh.end()
+        old.round(true)
+        expect(h.activity).toBeNull()
+    })
+})
+
+describe('T35: replyLineOf', () => {
+    const activity = (over: Partial<RunActivity> = {}): RunActivity => ({ owner: 'a', waiting: 0, tools: 0, ...over })
+    const streaming = { state: 'streaming', content: 'text' }
+
+    test.each<[string, string, RunActivity | null, 'waiting' | 'tools' | null]>([
+        ['no text', '', activity(), 'waiting'],
+        ['no text while a tool runs', '', activity({ tools: 1 }), 'waiting'],
+        ['no text while a question waits', '', activity({ waiting: 1, tools: 1 }), 'waiting'],
+        ['no text and no activity, as before', '', null, 'waiting'],
+        ['a question with text', 'text', activity({ waiting: 1, tools: 1, round: true }), null],
+        ['a tool call open', 'text', activity({ tools: 1 }), 'tools'],
+        ['a tool call open in a marked round', 'text', activity({ tools: 1, round: true }), 'tools'],
+        ['the round mark', 'text', activity({ round: true }), 'waiting'],
+        ['text arriving', 'text', activity({ round: false }), null],
+        ['text and no activity', 'text', null, null],
+    ])('%s', (_name, content, at, expected) => {
+        expect(replyLineOf({ state: 'streaming', content }, at)).toBe(expected)
+    })
+
+    test.each(['done', 'stopped', 'failed', undefined])('a turn in state %s has none, also with counts and the flag left on', (state) => {
+        for (const content of ['', 'text']) {
+            expect(replyLineOf({ state, content }, activity({ tools: 1, round: true }))).toBeNull()
+        }
+        expect(replyLineOf(streaming, activity({ tools: 1 }))).toBe('tools')
     })
 })

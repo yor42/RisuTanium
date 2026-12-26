@@ -13,15 +13,15 @@ import { getOpenAIJSONSchema } from "../../templates/jsonSchema"
 import { applyChatTemplate } from "../../templates/chatTemplate"
 import { supportsInlayImage } from "../../files/inlays"
 import { callTool, decodeToolCall, encodeToolCall } from "../../mcp/mcp"
-import { beginToolRound, endStreamForGate, gateResult, toolBlockGate } from '../toolLoop'
+import { beginToolRound, capError, endStreamForGate, gateResult, toolBlockGate } from '../toolLoop'
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from '../request'
 import { applyAdditionalParameters, applyParameters, getAdditionalParameters, requestAdditionalParameters } from '../shared'
 
 import { buildUserContents } from './chatContents'
 import type { OpenAIChatExtra, OpenAIChatFull, ToolCall } from './types'
 import { openAIParseContextOf, parseOpenAIChatBody, processOpenAIChatText, type OpenAIChatBody } from './chatBodyParse'
-import { openAIChatStreamTransform } from './chatStreamTransform'
-import { FINISH_REASON_KEY } from '../finishReason'
+import { openAIChatStreamTransform, serverErrorMessage } from './chatStreamTransform'
+import { FINISH_REASON_KEY, TOOL_ROUND_KEY } from '../finishReason'
 import { bindGrant, bindStreamGrant } from 'src/ts/nativeReply/grant'
 import { isAnnouncedFailure, knowledgeOfStamp } from 'src/ts/nativeReply/ownedBody'
 import { createStreamProbe, endOwnedRead, retireOwnedStream } from 'src/ts/nativeReply/ownedStream'
@@ -696,7 +696,8 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
             })
 
             const failedHead = async (extra: { keyLimited?: ReturnType<typeof limitedField> }): Promise<requestDataResponse> => {
-                const result = await textifyReadableStream(da.body)
+                const text = await textifyReadableStream(da.body)
+                const result = reportsServerAnswers(arg, replacerURL) ? serverAnswerText(text, da.status) : text
                 if(!owner){
                     return { type: "fail", result, ...extra }
                 }
@@ -725,16 +726,13 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
                 status: da.status,
             })
 
-            const transtream = openAIChatStreamTransform(rule, {
-                subject: arg.subject,
-                onUsage: (usage) => arg.usageMeter?.report(usage),
-            })
+            const first = readRound(rule, arg)
 
-            da.body.pipeTo(transtream.writable).catch(() => {})
+            da.body.pipeTo(first.transtream.writable).catch(() => {})
 
             return {
                 type: 'streaming',
-                result: wrapToolStream(transtream.readable, body, headers, replacerURL, arg, streamingLocalNetworkOptions, owner?.key)
+                result: wrapToolStream(first.transtream.readable, body, headers, replacerURL, arg, first.serverError, streamingLocalNetworkOptions, owner?.key)
             }
         } catch (error) {
             if(owner){
@@ -1040,233 +1038,387 @@ export async function requestOpenAILegacyInstruct(arg:RequestDataArgumentExtende
     
 }
 
+// Whether this request's server answers are read for their message: a live run on OpenAI's own host.
+function reportsServerAnswers(arg:RequestDataArgumentExtended, url:string):boolean {
+    return arg.liveRunStream === true && isOfficialOpenAIURL(url)
+}
+
+// The text of a refused answer: the server error of a JSON body, else the raw body, else the status.
+function serverAnswerText(body:string, status:number):string {
+    let message:string|null = null
+    try {
+        message = serverErrorMessage(JSON.parse(body))
+    } catch (error) {}
+    return language.errors.httpError + (message ?? (body || `HTTP ${status}`))
+}
+
+// The read of one round: the transform and the server error it met, if any. Only a live run is told of server errors.
+function readRound(rule:Parameters<typeof openAIChatStreamTransform>[0], arg:RequestDataArgumentExtended){
+    let serverError:string|null = null
+    const transtream = openAIChatStreamTransform(rule, {
+        subject: arg.subject,
+        onUsage: (usage) => arg.usageMeter?.report(usage),
+        onServerError: arg.liveRunStream ? (message) => { serverError = message } : undefined,
+    })
+    return { transtream, serverError: () => serverError }
+}
+
 // The live read of a stream: the shared transform with the rule and the io this request holds. A replay of a recovered
 // record calls `openAIChatStreamTransform` with the rule stored in its blob instead.
 function getTranStream(arg:RequestDataArgumentExtended):TransformStream<Uint8Array, StreamResponseChunk> {
-    return openAIChatStreamTransform(openAIParseContextOf(arg, getDatabase()), {
-        subject: arg.subject,
-        onUsage: (usage) => arg.usageMeter?.report(usage),
-    })
+    return readRound(openAIParseContextOf(arg, getDatabase()), arg).transtream
 }
 
 export const __testOpenAIChatStream = { getTranStream }
 
+/**
+ * The reply of a streamed request, with the tool rounds it asks for. The loop runs without waiting for a reader.
+ * `cancel()` ends it: nothing more is emitted, no further tool or request starts, and the returned promise settles
+ * after the running call has ended, without rejecting. An owned stream only stops emitting; its source is left to the
+ * owned read. A failure is raised only once the queued text has been taken, so the text is never lost.
+ */
 function wrapToolStream(
     stream: ReadableStream<StreamResponseChunk>,
     body:any,
     headers:Record<string,string>,
     replacerURL:string,
     arg:RequestDataArgumentExtended,
+    firstServerError:() => string|null,
     networkOptions: LocalNetworkRequestOptions = {},
     ownedKey?: string
 ):ReadableStream<StreamResponseChunk> {
-    return new ReadableStream<StreamResponseChunk>({
-        async start(controller) {
+    let cancelled = false
+    let reader = stream.getReader()
+    // What a cancel ends: the stream being read, or a refused follow-up's body.
+    let source:{ cancel():Promise<void> } = reader
+    let wake = () => {}
+    let running:Promise<void> = Promise.resolve()
 
-            const db = getDatabase()
-            let reader = stream.getReader()
-            let prefix = ''
-            let lastValue
+    const fail = async (controller:ReadableStreamDefaultController<StreamResponseChunk>, error:unknown) => {
+        // An error drops every queued chunk, so it waits until the reader has taken them all.
+        while(!cancelled && (controller.desiredSize ?? 1) <= 0){
+            await new Promise<void>((resolve) => { wake = resolve })
+        }
+        if(!cancelled){
+            controller.error(error)
+        }
+    }
 
-            const extractThoughts = (text:string) => {
-                let reasoningContent = ''
-                const content = replaceThoughtsBlocks(text, (inner) => {
-                    reasoningContent += (reasoningContent ? '\n' : '') + inner.replace(/^\n/, '').replace(/\n$/, '')
-                    return ''
-                }, { stripTrailingNewlines: true })
-                return {
-                    content,
-                    reasoningContent
+    const run = async (controller:ReadableStreamDefaultController<StreamResponseChunk>) => {
+        const db = getDatabase()
+        let serverError = firstServerError
+        let prefix = ''
+        let lastValue:StreamResponseChunk|undefined
+        // A tool round is running or its next text has not come: chunks carry the round mark. Only a live run sets it.
+        let marked = false
+
+        const extractThoughts = (text:string) => {
+            let reasoningContent = ''
+            const content = replaceThoughtsBlocks(text, (inner) => {
+                reasoningContent += (reasoningContent ? '\n' : '') + inner.replace(/^\n/, '').replace(/\n$/, '')
+                return ''
+            }, { stripTrailingNewlines: true })
+            return {
+                content,
+                reasoningContent
+            }
+        }
+
+        const endForGate = (gate:'aborted'|'cap') => gate === 'cap' ? fail(controller, capError()) : endStreamForGate(controller, gate)
+
+        const readRefused = async (response:Response) => {
+            const bodyReader = response.body?.getReader()
+            if(!bodyReader){
+                return ''
+            }
+            source = bodyReader
+            const decoder = new TextDecoder()
+            let text = ''
+            try {
+                // A reader loop, not Response.text(): it goes on while the page is hidden and frozen.
+                while(!cancelled){
+                    const { done, value } = await bodyReader.read()
+                    if(done){
+                        break
+                    }
+                    text += decoder.decode(value, { stream: true })
                 }
+            } catch (error) {}
+            return text + decoder.decode()
+        }
+
+        while(true){
+            let {done, value} = await reader.read()
+            if(cancelled){
+                return
             }
 
-            while(true){
-                let {done, value} = await reader.read()
+            let content = value?.['0'] || ''
+            if(done){
+                const failure = serverError()
+                if(failure !== null){
+                    return fail(controller, new Error(language.errors.httpError + failure))
+                }
+                value = lastValue ?? {'0': ''}
+                content = value?.['0'] || ''
 
-                let content = value?.['0'] || ''
-                if(done){
-                    value = lastValue ?? {'0': ''}
-                    content = value?.['0'] || ''
-                    
-                    const toolCalls = Object.values(JSON.parse(value?.['__tool_calls'] || '{}') || {}) as ToolCall[]; 
-                    if(toolCalls && toolCalls.length > 0){
-                        if(ownedKey !== undefined){
-                            // Round 1's request has ended and its record is not the reply: it is removed before the follow-up.
-                            await retireOwnedStream(ownedKey)
+                // A call without a name is not sent back, so it gets no answer either.
+                const toolCalls = (Object.values(JSON.parse(value?.['__tool_calls'] || '{}') || {}) as ToolCall[]).filter(call => call.function?.name)
+                if(toolCalls.length > 0){
+                    if(ownedKey !== undefined){
+                        // Round 1's request has ended and its record is not the reply: it is removed before the follow-up.
+                        await retireOwnedStream(ownedKey)
+                        if(cancelled){
+                            return
                         }
-                        const round = beginToolRound(arg)
-                        if(round !== 'go'){
-                            return endStreamForGate(controller, round)
-                        }
-                        const messages = body.messages as OpenAIChatExtra[]
-                        let assistantContent = content
-                        let assistantReasoningContent = ''
-                        const shouldPassReasoning = arg.modelInfo.flags.includes(LLMFlags.kimiK3PreservedThinking) ||
-                            arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingInput) ||
-                            (arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingToggle) && db.deepseekThinkingType === 'enabled')
+                    }
+                    const round = beginToolRound(arg)
+                    if(round !== 'go'){
+                        return endForGate(round)
+                    }
+                    if(arg.liveRunStream){
+                        marked = true
+                        controller.enqueue({"0": prefix + content, [TOOL_ROUND_KEY]: '1'})
+                    }
+                    const messages = body.messages as OpenAIChatExtra[]
+                    let assistantContent = content
+                    let assistantReasoningContent = ''
+                    const shouldPassReasoning = arg.modelInfo.flags.includes(LLMFlags.kimiK3PreservedThinking) ||
+                        arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingInput) ||
+                        (arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingToggle) && db.deepseekThinkingType === 'enabled')
 
-                        if(shouldPassReasoning){
-                            const extracted = extractThoughts(content)
-                            assistantContent = extracted.content
-                            assistantReasoningContent = extracted.reasoningContent
-                        }
+                    if(shouldPassReasoning){
+                        const extracted = extractThoughts(content)
+                        assistantContent = extracted.content
+                        assistantReasoningContent = extracted.reasoningContent
+                    }
 
-                        const assistantMessage: OpenAIChatExtra = {
-                            role: 'assistant',
-                            content: (db.simplifiedToolUse ? '' : assistantContent),
-                            tool_calls: toolCalls.map(call => ({
-                                id: call.id,
-                                type: 'function',
-                                function: {
-                                    name: call.function.name,
-                                    arguments: call.function.arguments
+                    // The arguments sent back are always valid JSON: empty ones are {}, and broken ones are {} and not run.
+                    const prepared = toolCalls.map(call => {
+                        const received = call.function.arguments ?? ''
+                        const text = received.trim() === '' ? '{}' : received
+                        try {
+                            return { id: call.id, name: call.function.name, args: text, parsed: JSON.parse(text), received, valid: true }
+                        } catch (error) {
+                            return { id: call.id, name: call.function.name, args: '{}', parsed: null, received, valid: false }
+                        }
+                    })
+
+                    const assistantMessage: OpenAIChatExtra = {
+                        role: 'assistant',
+                        content: (db.simplifiedToolUse ? '' : assistantContent),
+                        tool_calls: prepared.map(call => ({
+                            id: call.id,
+                            type: 'function',
+                            function: {
+                                name: call.name,
+                                arguments: call.args
+                            }
+                        }))
+                    }
+                    if(assistantReasoningContent){
+                        assistantMessage.reasoning_content = assistantReasoningContent
+                    }
+
+                    messages.push(assistantMessage)
+
+                    const callCodes: string[] = []
+
+                    for(const call of prepared){
+                        if(cancelled){
+                            return
+                        }
+                        const blockGate = toolBlockGate(arg)
+                        if(blockGate !== 'go'){
+                            return endForGate(blockGate)
+                        }
+                        let answer:string
+                        let response:Awaited<ReturnType<typeof callTool>>|null = null
+                        try {
+                            const tool = arg.tools?.find(t => t.name === call.name)
+                            if(!call.valid){
+                                answer = 'Tool call failed: the arguments are not valid JSON: ' + call.received
+                            }
+                            else if(!tool){
+                                answer = 'No tool found with name: ' + call.name
+                            }
+                            else{
+                                const x = (await callTool(tool.name, call.parsed, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter(m => m.type === 'text')
+                                if(x.length > 0){
+                                    answer = x[0].text
+                                    response = x
                                 }
-                            }))
-                        }
-                        if(assistantReasoningContent){
-                            assistantMessage.reasoning_content = assistantReasoningContent
-                        }
-
-                        messages.push(assistantMessage)
-
-                        const callCodes: string[] = []
-                    
-                        for(const toolCall of toolCalls){
-                            const blockGate = toolBlockGate(arg)
-                            if(blockGate !== 'go'){
-                                return endStreamForGate(controller, blockGate)
+                                else{
+                                    answer = 'Tool call failed with no text response'
+                                }
                             }
-                            if(!toolCall.function || !toolCall.function.name || !toolCall.function.arguments){
-                                continue
-                            }
+                        } catch (error) {
+                            answer = 'Tool call failed with error: ' + error
+                        }
+                        if(cancelled){
+                            return
+                        }
+                        messages.push({
+                            role: 'tool',
+                            content: answer,
+                            tool_call_id: call.id
+                        })
+                        if(response && arg.rememberToolUsage){
                             try {
-                                const functionArgs = JSON.parse(toolCall.function.arguments)
-                                if(arg.tools && arg.tools.length > 0){
-                                    const tool = arg.tools.find(t => t.name === toolCall.function.name)
-                                    if(!tool){
-                                        messages.push({
-                                            role:'tool',
-                                            content: 'No tool found with name: ' + toolCall.function.name,
-                                            tool_call_id: toolCall.id
-                                        })
-                                    }
-                                    else{
-                                        const parsed = functionArgs
-                                        const x = (await callTool(tool.name, parsed, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter(m => m.type === 'text')
-                                        if(x.length > 0){
-                                            messages.push({
-                                                role: 'tool',
-                                                content: x[0].text,
-                                                tool_call_id: toolCall.id
-                                            })
-                                            if(arg.rememberToolUsage){
-                                                callCodes.push(await encodeToolCall({
-                                                    call: {
-                                                        id: toolCall.id,
-                                                        name: toolCall.function.name,
-                                                        arg: toolCall.function.arguments
-                                                    },
-                                                    response: x
-                                                }))
-                                            }
-                                        }
-                                        else{
-                                            messages.push({
-                                                role: 'tool',
-                                                content: 'Tool call failed with no text response',
-                                                tool_call_id: toolCall.id
-                                            })
-                                        }
-                                    }
-                                }
+                                callCodes.push(await encodeToolCall({
+                                    call: {
+                                        id: call.id,
+                                        name: call.name,
+                                        arg: call.args
+                                    },
+                                    response: response
+                                }))
                             } catch (error) {
-                                messages.push({
-                                    role: 'tool',
-                                    content: 'Tool call failed with error: ' + error,
-                                    tool_call_id: toolCall.id
-                                })
+                                // Only the remembered mark is lost: the call already has its answer.
+                                console.error(error)
                             }
-                        }    
-                        
-                        body.messages = messages
-                        
-                        let resRec
-                        let attempt = 0
-                        let errorFlag = true
-                        
-                        do {
-                            // The first attempt is also the gate before the follow-up request itself.
-                            if(toolBlockGate(arg) !== 'go'){
-                                break
-                            }
-                            attempt++
-                            resRec = await fetchNative(replacerURL, {
-                                body: JSON.stringify(body),
-                                method: "POST",
-                                headers: headers,
-                                signal: arg.abortSignal,
-                                chatId: arg.chatId,
-                                interceptor: 'openai_tool',
-                                networkRoute: networkOptions.networkRoute,
-                                requestTimeoutMs: networkOptions.requestTimeoutMs
+                        }
+                    }
+                    if(cancelled){
+                        return
+                    }
+
+                    body.messages = messages
+
+                    const reportsRefusal = reportsServerAnswers(arg, replacerURL)
+                    let resRec
+                    let attempt = 0
+                    let errorFlag = true
+                    let refusal = ''
+
+                    do {
+                        // The first attempt is also the gate before the follow-up request itself.
+                        if(cancelled){
+                            return
+                        }
+                        if(toolBlockGate(arg) !== 'go'){
+                            break
+                        }
+                        attempt++
+                        resRec = await fetchNative(replacerURL, {
+                            body: JSON.stringify(body),
+                            method: "POST",
+                            headers: headers,
+                            signal: arg.abortSignal,
+                            chatId: arg.chatId,
+                            interceptor: 'openai_tool',
+                            networkRoute: networkOptions.networkRoute,
+                            requestTimeoutMs: networkOptions.requestTimeoutMs
+                        })
+                        if(cancelled){
+                            resRec.body?.cancel().catch(() => {})
+                            return
+                        }
+
+                        if(resRec.status == 200 && resRec.headers.get('Content-Type').includes('text/event-stream')) {
+                            addFetchLog({
+                                body: body,
+                                response: "Streaming",
+                                success: true,
+                                url: replacerURL,
+                                status: resRec.status,
                             })
-                            
-                            if(resRec.status == 200 && resRec.headers.get('Content-Type').includes('text/event-stream')) {
-                                addFetchLog({
-                                    body: body,
-                                    response: "Streaming",
-                                    success: true,
-                                    url: replacerURL,
-                                    status: resRec.status,
-                                })
 
-                                errorFlag = false
-                                break
-                            }     
-                        } while (attempt <= db.requestRetrys) // Retry up to db.requestRetrys times
-
-                        // A Stop that landed during the last attempt, or a spent budget, must not reach the alert below.
-                        const afterRetries = toolBlockGate(arg)
-                        if(afterRetries !== 'go'){
-                            return endStreamForGate(controller, afterRetries)
+                            errorFlag = false
+                            break
                         }
-
-                        if(errorFlag){
-                            alertError(`Failed to fetch model response after tool execution`)
-                            return controller.close()
+                        if(reportsRefusal){
+                            refusal = await readRefused(resRec)
                         }
+                    } while (attempt <= db.requestRetrys) // Retry up to db.requestRetrys times
 
-                        const transtream = getTranStream(arg)                    
-                        resRec.body.pipeTo(transtream.writable).catch(() => {})
-                        
-                        reader = transtream.readable.getReader()
-                        // A follow-up stream that yields no chunk must end the reply, not replay this round's calls.
-                        lastValue = undefined
-
-                        prefix += (content && !db.simplifiedToolUse ? content + '\n\n' : '') + callCodes.join('\n\n')
-                        controller.enqueue({"0": prefix})
-
-                        continue
+                    if(cancelled){
+                        return
                     }
-                    return controller.close()
-                }
-                
-                lastValue = value
-
-                // Every generation key goes on: the consumer turns each into a reroll candidate. Only
-                // generation 0 carries the tool-round prefix, since tool rounds read generation 0 alone.
-                const chunk:StreamResponseChunk = {"0": (prefix ? prefix + '\n\n' : '') + content}
-                for(const key in value){
-                    if(key !== '0' && /^\d+$/.test(key)){
-                        chunk[key] = value[key]
+                    // A Stop that landed during the last attempt, or a spent budget, must not reach the alert below.
+                    const afterRetries = toolBlockGate(arg)
+                    if(afterRetries !== 'go'){
+                        return endForGate(afterRetries)
                     }
+
+                    if(errorFlag){
+                        if(reportsRefusal){
+                            return fail(controller, new Error(serverAnswerText(refusal, resRec.status)))
+                        }
+                        alertError(`Failed to fetch model response after tool execution`)
+                        return controller.close()
+                    }
+
+                    const next = readRound(openAIParseContextOf(arg, getDatabase()), arg)
+                    resRec.body.pipeTo(next.transtream.writable).catch(() => {})
+
+                    reader = next.transtream.readable.getReader()
+                    source = reader
+                    serverError = next.serverError
+                    // A follow-up stream that yields no chunk must end the reply, not replay this round's calls.
+                    lastValue = undefined
+
+                    const roundText = db.simplifiedToolUse ? '' : content
+                    if(arg.liveRunStream){
+                        // Text already shown stays as it is: each part is followed by one blank line.
+                        for(const part of [roundText, callCodes.join('\n\n')]){
+                            if(part){
+                                prefix += part + '\n\n'
+                            }
+                        }
+                    }
+                    else{
+                        prefix += (roundText ? roundText + '\n\n' : '') + callCodes.join('\n\n')
+                    }
+                    controller.enqueue(marked ? {"0": prefix, [TOOL_ROUND_KEY]: '1'} : {"0": prefix})
+
+                    continue
                 }
-                // The last round's finish reason rides on the rebuilt chunk; it is metadata, not a generation.
-                if(value[FINISH_REASON_KEY]){
-                    chunk[FINISH_REASON_KEY] = value[FINISH_REASON_KEY]
-                }
-                controller.enqueue(chunk)
+                return controller.close()
             }
+
+            lastValue = value
+
+            // Every generation key goes on: the consumer turns each into a reroll candidate. Only
+            // generation 0 carries the tool-round prefix, since tool rounds read generation 0 alone.
+            const chunk:StreamResponseChunk = {"0": arg.liveRunStream ? prefix + content : (prefix ? prefix + '\n\n' : '') + content}
+            for(const key in value){
+                if(key !== '0' && /^\d+$/.test(key)){
+                    chunk[key] = value[key]
+                }
+            }
+            // The last round's finish reason rides on the rebuilt chunk; it is metadata, not a generation.
+            if(value[FINISH_REASON_KEY]){
+                chunk[FINISH_REASON_KEY] = value[FINISH_REASON_KEY]
+            }
+            if(marked){
+                if(content === ''){
+                    chunk[TOOL_ROUND_KEY] = '1'
+                }
+                else{
+                    marked = false
+                }
+            }
+            controller.enqueue(chunk)
+        }
+    }
+
+    return new ReadableStream<StreamResponseChunk>({
+        start(controller) {
+            // Not returned: the stream must be able to call `pull` while the loop runs.
+            running = run(controller).catch((error) => fail(controller, error))
+        },
+        pull() {
+            wake()
+        },
+        cancel() {
+            cancelled = true
+            wake()
+            if(ownedKey !== undefined){
+                return
+            }
+            source.cancel().catch(() => {})
+            return running
         }
     })
 }

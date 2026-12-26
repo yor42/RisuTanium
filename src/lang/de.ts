@@ -6520,7 +6520,7 @@ export const languageGerman = {
         "continue": "Fortsetzen",
         "errorCapped": "Die Tool-Aufrufe des Modells sind {errors} Mal hintereinander fehlgeschlagen, daher wurde die Antwort gestoppt.",
         builtinTools: "Integrierte Tools im Chat verwenden",
-        builtinToolsHelp: "Ermöglicht dem Modell, eine Checkliste zu führen und in Unterhaltungen ohne Arbeitsbereich die Uhrzeit zu prüfen, zu rechnen, zu würfeln und Einheiten umzurechnen. Antworten kommen auf einmal an, statt gestreamt zu werden. Wird mit der Custom API und mit benutzerdefinierten Modellen nicht verwendet. Schalte dies aus, wenn dein Modell keine Tools unterstützt.",
+        builtinToolsHelp: "Ermöglicht dem Modell, eine Checkliste zu führen und in Unterhaltungen ohne Arbeitsbereich die Uhrzeit zu prüfen, zu rechnen, zu würfeln und Einheiten umzurechnen. Antworten kommen auf einmal an, außer bei direkt genutzten OpenAI-Modellen, wenn Antwort-Streaming aktiviert und \"Vereinfachte Tool-Nutzung\" deaktiviert ist. Wird mit der Custom API und mit benutzerdefinierten Modellen nicht verwendet. Schalte dies aus, wenn dein Modell keine Tools unterstützt.",
         subTasks: "Unteraufgaben zulassen",
         subTasksHelp: "In Unterhaltungen ohne Arbeitsbereich kann das Modell einen Teil einer Aufgabe an einen Helfer übergeben. Erfordert integrierte Tools.",
         toolRounds: {
@@ -7092,7 +7092,7 @@ export const languageGerman = {
             "folders": {
                 "heading": "Ordnerzugriff",
                 "helpSession": "Der Sitzungszugriff endet, wenn das App-Fenster neu geladen wird.",
-                "helpStreaming": "Antworten in Unterhaltungen mit Ordnerzugriff erscheinen auf einmal statt als Stream.",
+                "helpStreaming": "Antworten in Unterhaltungen mit Ordnerzugriff erscheinen auf einmal, außer bei direkt genutzten OpenAI-Modellen, wenn Antwort-Streaming aktiviert und \"Vereinfachte Tool-Nutzung\" deaktiviert ist.",
                 "helpChatsOnly": "Der Ordnerzugriff funktioniert nur in Unterhaltungen.",
                 "listFailed": "Der Ordnerzugriff kann derzeit nicht angezeigt werden.",
                 "retry": "Erneut versuchen",
@@ -7269,7 +7269,7 @@ export const languageGerman = {
             "levelManual": "Auf Abruf",
             "levelAfterReply": "Nach jeder Antwort",
             "levelStreaming": "Während die Antwort entsteht",
-            "levelStreamingHelp": "Bei direkt genutzten Modellen von OpenAI, Anthropic und Google beginnt das Vorlesen früher, wenn Antwort-Streaming aktiviert ist, die Unterhaltung keine Tools anbietet und die Antwort keine Gedanken enthält. Bei Google-Modellen muss außerdem \"Gemini-Gedanken streamen\" deaktiviert sein. Andere Antworten werden vorgelesen, sobald sie fertig sind.",
+            "levelStreamingHelp": "Bei direkt genutzten Modellen von OpenAI, Anthropic und Google beginnt das Vorlesen früher, wenn Antwort-Streaming aktiviert ist und die Antwort keine Gedanken enthält. In Unterhaltungen, die Tools anbieten, funktioniert dies nur mit OpenAI-Modellen, und \"Vereinfachte Tool-Nutzung\" muss deaktiviert sein. Bei Google-Modellen muss außerdem \"Gemini-Gedanken streamen\" deaktiviert sein. Andere Antworten werden vorgelesen, sobald sie fertig sind.",
             "levelKept": "Andere Einstellung (bleibt bis zur Änderung erhalten)",
             "quickChat": "Schnellchat",
             "quickChatHelp": "Der Schnellchat liest nie mehr vor, als dieser Assistent erlaubt.",

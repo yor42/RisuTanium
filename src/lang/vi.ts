@@ -6490,7 +6490,7 @@ export const languageVietnamese = {
         continue: "Tiếp tục",
         errorCapped: "Các lệnh gọi công cụ của mô hình đã thất bại {errors} lần liên tiếp nên phản hồi đã bị dừng.",
         builtinTools: "Dùng công cụ tích hợp trong trò chuyện",
-        builtinToolsHelp: "Cho phép mô hình giữ một danh sách kiểm tra và, trong các cuộc trò chuyện không có không gian làm việc, xem giờ, tính toán, tung xúc xắc và quy đổi đơn vị. Phản hồi được gửi đến cùng một lúc thay vì phát trực tuyến. Không dùng với Custom API hoặc mô hình tùy chỉnh. Hãy tắt tùy chọn này nếu mô hình của bạn không hỗ trợ công cụ.",
+        builtinToolsHelp: "Cho phép mô hình giữ một danh sách kiểm tra và, trong các cuộc trò chuyện không có không gian làm việc, xem giờ, tính toán, tung xúc xắc và quy đổi đơn vị. Phản hồi được gửi đến cùng một lúc, trừ khi dùng trực tiếp các mô hình của OpenAI trong lúc bật truyền phát phản hồi và tắt \"Sử dụng công cụ đơn giản hóa\". Không dùng với Custom API hoặc mô hình tùy chỉnh. Hãy tắt tùy chọn này nếu mô hình của bạn không hỗ trợ công cụ.",
         subTasks: "Cho phép tác vụ con",
         subTasksHelp: "Trong các cuộc trò chuyện không có không gian làm việc, mô hình có thể giao một phần tác vụ cho một trợ lý phụ. Yêu cầu công cụ tích hợp.",
         toolRounds: {
@@ -7058,7 +7058,7 @@ export const languageVietnamese = {
             folders: {
                 heading: "Quyền truy cập thư mục",
                 helpSession: "Quyền truy cập theo phiên kết thúc khi cửa sổ ứng dụng được tải lại.",
-                helpStreaming: "Phản hồi trong các cuộc trò chuyện có quyền truy cập thư mục hiện ra cùng lúc thay vì phát trực tiếp.",
+                helpStreaming: "Phản hồi trong các cuộc trò chuyện có quyền truy cập thư mục hiện ra cùng lúc, trừ khi dùng trực tiếp các mô hình của OpenAI trong lúc bật truyền phát phản hồi và tắt \"Sử dụng công cụ đơn giản hóa\".",
                 helpChatsOnly: "Quyền truy cập thư mục chỉ hoạt động trong cuộc trò chuyện.",
                 listFailed: "Hiện không thể hiển thị quyền truy cập thư mục.",
                 retry: "Thử lại",
@@ -7235,7 +7235,7 @@ export const languageVietnamese = {
             levelManual: "Theo yêu cầu",
             levelAfterReply: "Sau mỗi phản hồi",
             levelStreaming: "Trong khi phản hồi được viết",
-            levelStreamingHelp: "Việc đọc bắt đầu sớm với các mô hình của OpenAI, Anthropic và Google được dùng trực tiếp, khi bật truyền phát phản hồi, cuộc trò chuyện không cung cấp công cụ và phản hồi không có phần suy nghĩ. Với các mô hình của Google, \"Phát trực tuyến suy nghĩ của Gemini\" cũng phải tắt. Các phản hồi khác được đọc khi đã hoàn tất.",
+            levelStreamingHelp: "Việc đọc bắt đầu sớm với các mô hình của OpenAI, Anthropic và Google được dùng trực tiếp, khi bật truyền phát phản hồi và phản hồi không có phần suy nghĩ. Trong các cuộc trò chuyện có cung cấp công cụ, tính năng này chỉ hoạt động với các mô hình của OpenAI và phải tắt \"Sử dụng công cụ đơn giản hóa\". Với các mô hình của Google, \"Phát trực tuyến suy nghĩ của Gemini\" cũng phải tắt. Các phản hồi khác được đọc khi đã hoàn tất.",
             levelKept: "Cài đặt khác (giữ nguyên đến khi bạn thay đổi)",
             quickChat: "Trò chuyện nhanh",
             quickChatHelp: "Trò chuyện nhanh không bao giờ đọc nhiều hơn mức trợ lý này cho phép.",

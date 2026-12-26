@@ -137,12 +137,12 @@ describe('a run with a workspace', () => {
         })
     })
 
-    test('is not streamed', async () => {
+    test('is streamed on an OpenAI model', async () => {
         setUtilityWorkspace('w1')
 
         await sendUtility('p1', 'go')
 
-        expect(sent().useStreaming).toBe(false)
+        expect(sent().useStreaming).toBe(true)
     })
 
     test('the instruction text follows the preset instructions in the system message and the skill body is not sent', async () => {
@@ -195,7 +195,7 @@ describe('a run with a workspace', () => {
 })
 
 describe('a conversation without a workspace', () => {
-    test('sends only the pure built-in tools, an advertised set of exactly them, a request that is not streamed and only the preset instructions', async () => {
+    test('sends only the pure built-in tools, an advertised set of exactly them, a streamed request and only the preset instructions', async () => {
         await sendUtility('p1', 'go')
 
         const request = sent()
@@ -204,7 +204,7 @@ describe('a conversation without a workspace', () => {
         // The loop state exists with no workspace: the gate holds every call to the advertised pure tools.
         expect(request.toolLoop?.workspace).toBeUndefined()
         expect([...request.toolLoop!.advertised!]).toEqual([...pure.advertised])
-        expect(request.useStreaming).toBe(false)
+        expect(request.useStreaming).toBe(true)
         expect(request.formated[0]).toEqual({ role: 'system', content: 'Fix it.' })
     })
 })
