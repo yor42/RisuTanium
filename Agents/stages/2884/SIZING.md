@@ -11,7 +11,7 @@ Rulings: MC-15734 (scope cut, background only), MC-16770 to MC-16773 (what may b
 
 ## Measured (this PC, NVMe SSD, NTFS, 4 KiB synthetic files, other sessions running)
 
-Release build of the crate, the real `run_pull_flush` (`gc/tests_timing.rs`, uncommitted):
+Release build of the crate, the real `run_pull_flush` (`gc/tests_timing.rs`):
 
 | Assets | flush right after creation | repeated, nothing left to write |
 |---|---|---|
@@ -19,12 +19,13 @@ Release build of the crate, the real `run_pull_flush` (`gc/tests_timing.rs`, unc
 | 30,000 | 36.2 s | 72.6 s, 52.2 s |
 | 450,000 | 525.4 s | not run (the run was stopped after the first round) |
 
-After the change, the same test and PC (the 450,000 row is in STAGE_HANDOFF.md):
+After the change, the same test and PC:
 
 | Assets | flush right after creation | repeated |
 |---|---|---|
 | 5,000 | 0.55 s | 0.44 s, 0.43 s |
 | 30,000 | 2.9 s | 2.4 s, 2.3 s |
+| 450,000 | 43.0 s | 44.1 s, 43.3 s |
 
 Standalone program, the same per-file steps (`symlink_metadata`, open for write, flush), files with nothing left to write:
 

@@ -1,5 +1,7 @@
 STATUS: PLAN READY
 
+> Changed by Gate 1 E1 (a) (`gate1-r1.md`): a failed drive flush fails every key of the request, in every folder. This replaces step 3, A2, I5, the failure table, T3, T7 and M8 below. `impl-1.md` describes what was built.
+
 # #2884 plan r1: one drive flush per folder and request, instead of one per file
 
 Base `c9abd7891`, branch `claude/syncflush`, Tier 2. Contract: durability and commit order. Nothing was built or run for this plan.

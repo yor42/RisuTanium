@@ -1,5 +1,7 @@
 STATUS: NONE REQUIRING A MAINTAINER ANSWER
 
+> Written before Gate 1: a failed drive flush now fails every key of the request, not only those of its folder.
+
 # #2884: product and error-behaviour ambiguities (MC-778 step)
 
 ## Summary
