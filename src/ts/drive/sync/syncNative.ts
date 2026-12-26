@@ -287,6 +287,36 @@ export interface CleanApplyReply {
     readonly logged: boolean
 }
 
+// ---------------------------------------------------------------- Check and repair (#410 S6)
+
+/** Why a Check did not start. A walk that ended early is the code `io`, as any command's failure. */
+export type CheckStop = 'newer' | 'set-up-twice'
+
+export interface CheckBeginReply {
+    readonly stop: CheckStop | null
+    /** The oids to check, those with no place in the folder included. */
+    readonly objects: number
+    /** The bytes the steps will read. */
+    readonly bytes: number
+    /** Not everything in use could be named, so the lists may miss something. */
+    readonly incomplete: boolean
+}
+
+/** One step of a Check. The three lists, of oid texts, are empty until `done`. */
+export interface CheckStepReply {
+    readonly done: boolean
+    /** The bytes this step dealt with. */
+    readonly bytes: number
+    /** The oids whose every place was read, or that have none, over the steps so far. */
+    readonly checked: number
+    /** Oids with a place that failed to open and none that read well. */
+    readonly damaged: readonly string[]
+    /** Oids with no place at all. */
+    readonly missing: readonly string[]
+    /** Oids with a place that could not be read now; they are in neither list above. */
+    readonly unchecked: readonly string[]
+}
+
 // ---------------------------------------------------------------- the pull's commands (#410 S4a)
 
 /** What a ref of a pull names: a store asset key, an inlay id or a side id. */
@@ -411,10 +441,12 @@ export type ProbeAnswer = 'absent' | 'file' | 'folder' | 'cannot-hold'
  */
 export type FlushAnswer = 'flushed' | 'absent' | 'failed'
 
-/** The free bytes of the two file systems a pull writes to; `null` for one that cannot be read. */
+/** The free bytes of the two file systems a pull writes to and of the sync folder's; `null` for one that cannot be read. */
 export interface PullFree {
     readonly appDir: number | null
     readonly stage: number | null
+    /** Absent reads as `null`. */
+    readonly folder?: number | null
 }
 
 /** Oids per request of `locate`, `leaf_head` and `stage_objects` and of the pull's own `read_objects` calls; at most Rust's `MAX_REQUEST_OIDS` (N15). */
@@ -442,6 +474,10 @@ export interface SyncSessionNative {
     cleanList(token: number): Promise<CleanListReply>
     /** `items` are the listed items unchanged; Rust lists anew and acts on those it still finds. */
     cleanApply(token: number, items: readonly CleanItem[]): Promise<CleanApplyReply>
+    /** Lists what a Check will read. Any begin of a push, pull or repair drops the list. */
+    checkBegin(token: number): Promise<CheckBeginReply>
+    /** Reads the next part of the list; `order` without one. */
+    checkStep(token: number): Promise<CheckStepReply>
     /** `over` needs a `choice`; `held` replaces the record's held sides and `mark` is what the advance adopts. */
     pushBegin(token: number, snapId: string, choice?: JsonValue, over?: PushOver, held?: HeldSides, mark?: string): Promise<{ readonly carried: number }>
     putObjects(token: number, frames: readonly ObjFrame[]): Promise<PutResult[]>
@@ -890,7 +926,8 @@ function freeOf(value: unknown): number | null {
 
 export function pullFreeOf(value: unknown): PullFree {
     const record = value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
-    return { appDir: freeOf(record.appData), stage: freeOf(record.stage) }
+    const free = { appDir: freeOf(record.appData), stage: freeOf(record.stage) }
+    return record.folder === undefined ? free : { ...free, folder: freeOf(record.folder) }
 }
 
 /**
@@ -993,6 +1030,8 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     sweep: token => command(() => invoke<SweepReply>('sync_folder_sweep', { token })),
     cleanList: token => command(() => invoke<CleanListReply>('sync_folder_clean_list', { token })),
     cleanApply: (token, items) => command(() => invoke<CleanApplyReply>('sync_folder_clean_apply', { token, items })),
+    checkBegin: token => command(() => invoke<CheckBeginReply>('sync_folder_check_begin', { token })),
+    checkStep: token => command(() => invoke<CheckStepReply>('sync_folder_check_step', { token })),
     pushBegin: (token, snapId, choice, over, held, mark) => command(() => invoke<{ carried: number }>(
         'sync_folder_push_begin', encodePushBegin(snapId, choice, over, held, mark), { headers: { [TOKEN_HEADER]: String(token) } },
     )),

@@ -17,7 +17,8 @@
 //!   size that is not in `bad`.
 //! - `seen` and `bad` are device state of the base record; this module defines their shape
 //!   (`{"rts:<snapId>"|"rti:<packId>": {firstSeen, sightings}}` and `{"<packId>":
-//!   ["<oid>"]}`) and nothing else reads it.
+//!   ["<oid>"]}`) and nothing else reads it. `bad` is bounded: past `BAD_PLACES_CAP` single
+//!   places, every pack with an entry is held as wholly bad, written `["*"]`.
 //!
 //! Format code reaches storage only through `SyncSink`. Every error is a static code; a
 //! reload that revokes the session ends a call at its next object boundary.
@@ -83,18 +84,79 @@ fn read_all<S: SyncSink>(sink: &S, name: &ObjName, len: u64) -> Result<Vec<u8>, 
 
 // ---------------------------------------------------------------- bad and seen
 
-/// The locations this PC found failing to open: pack by pack, the oids that failed there.
+/// The most single places `BadSet` names before it holds whole packs instead.
+pub(super) const BAD_PLACES_CAP: usize = 2048;
+/// The entry of a wholly bad pack in the record; it is no oid text.
+const WHOLLY_BAD: &str = "*";
+
+/// What is known to fail in one pack.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Places {
+    Single(HashSet<Id32>),
+    /// Every place of the pack.
+    Whole,
+}
+
+/// The locations this PC found failing to open: pack by pack, the oids that failed there, or the
+/// whole pack. Nothing is forgotten to stay small: past the bound, more is called bad, which only
+/// makes a push upload it again and a read try it last.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct BadSet(BTreeMap<Id26, HashSet<Id32>>);
+pub(crate) struct BadSet(BTreeMap<Id26, Places>);
 
 impl BadSet {
     pub(crate) fn contains(&self, pack: &Id26, oid: &Id32) -> bool {
-        self.0.get(pack).is_some_and(|oids| oids.contains(oid))
+        match self.0.get(pack) {
+            Some(Places::Single(oids)) => oids.contains(oid),
+            Some(Places::Whole) => true,
+            None => false,
+        }
     }
 
-    /// Whether the location is new to the set.
+    fn singles(&self) -> usize {
+        self.0
+            .values()
+            .map(|places| match places {
+                Places::Single(oids) => oids.len(),
+                Places::Whole => 0,
+            })
+            .sum()
+    }
+
+    /// Whether the location is new to the set. The add that passes the bound turns every pack
+    /// with an entry into a wholly bad one, and the count of single places starts again.
     pub(crate) fn add(&mut self, pack: &Id26, oid: Id32) -> bool {
-        self.0.entry(pack.clone()).or_default().insert(oid)
+        let new = match self.0.entry(pack.clone()).or_insert_with(|| Places::Single(HashSet::new())) {
+            Places::Single(oids) => oids.insert(oid),
+            Places::Whole => false,
+        };
+        if new && self.singles() > BAD_PLACES_CAP {
+            for places in self.0.values_mut() {
+                *places = Places::Whole;
+            }
+        }
+        new
+    }
+
+    /// The outcome of a Check of one pack: `good` read well and `failed` did not. `every` says
+    /// that each place of the pack's index was among them, which alone lifts a whole-pack mark:
+    /// a place that was not checked keeps what it had.
+    pub(crate) fn checked(&mut self, pack: &Id26, good: &[Id32], failed: &[Id32], every: bool) {
+        let empty = match self.0.get_mut(pack) {
+            Some(Places::Whole) => every,
+            Some(Places::Single(oids)) => {
+                for oid in good {
+                    oids.remove(oid);
+                }
+                oids.is_empty()
+            }
+            None => false,
+        };
+        if empty {
+            self.0.remove(pack);
+        }
+        for oid in failed {
+            self.add(pack, *oid);
+        }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -106,14 +168,21 @@ impl BadSet {
         self.0.retain(|pack, _| listed(pack));
     }
 
+    /// Reads the record's map as it stands: a record with more single places than the bound
+    /// keeps them, and the next add applies the bound.
     pub(crate) fn from_map(map: &Map<String, Value>) -> BadSet {
         let mut out = BadSet::default();
-        for (pack, oids) in map {
-            let (Some(pack), Some(oids)) = (Id26::parse(pack), oids.as_array()) else {
+        for (pack, listed) in map {
+            let (Some(pack), Some(listed)) = (Id26::parse(pack), listed.as_array()) else {
                 continue;
             };
-            for oid in oids.iter().filter_map(Value::as_str).filter_map(Id32::parse) {
-                out.add(&pack, oid);
+            if listed.iter().any(|place| place.as_str() == Some(WHOLLY_BAD)) {
+                out.0.insert(pack, Places::Whole);
+                continue;
+            }
+            let oids: HashSet<Id32> = listed.iter().filter_map(Value::as_str).filter_map(Id32::parse).collect();
+            if !oids.is_empty() {
+                out.0.insert(pack, Places::Single(oids));
             }
         }
         out
@@ -121,9 +190,15 @@ impl BadSet {
 
     pub(crate) fn to_map(&self) -> Map<String, Value> {
         let mut out = Map::new();
-        for (pack, oids) in &self.0 {
-            let mut texts: Vec<String> = oids.iter().map(|oid| oid.to_text()).collect();
-            texts.sort_unstable();
+        for (pack, places) in &self.0 {
+            let texts: Vec<String> = match places {
+                Places::Single(oids) => {
+                    let mut texts: Vec<String> = oids.iter().map(|oid| oid.to_text()).collect();
+                    texts.sort_unstable();
+                    texts
+                }
+                Places::Whole => vec![WHOLLY_BAD.to_owned()],
+            };
             out.insert(pack.as_str().to_owned(), json!(texts));
         }
         out
@@ -890,7 +965,7 @@ fn read_whole_range<S: SyncSink>(sink: &S, name: &ObjName, off: u64, len: u64) -
 /// Opens every chunk of the envelope `entry` of `pack`, one sealed chunk in memory at a time,
 /// hashes the plaintext against `entry.oid` and answers its first `FRAME_HEADER_BYTES` bytes
 /// only when the whole object matched.
-fn verified_head<S: SyncSink>(
+pub(super) fn verified_head<S: SyncSink>(
     sink: &S,
     keys: &ObjKeys,
     pack: &Id26,

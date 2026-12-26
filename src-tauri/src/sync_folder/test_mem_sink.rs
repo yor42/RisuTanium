@@ -4,7 +4,8 @@
 //! the temp until a `truncate`, and a listing fills the same buckets as the real one:
 //! the marker, its copies, valid objects (temps included, as `tmp/` entries match a
 //! pattern) and strays, each sorted like `classify`. An own directory is blocked when a
-//! test names it, and a file a test names leaves the folder right after it was listed.
+//! test names it, and a file a test names leaves the folder right after it was listed. A test
+//! can lock a file against reads and make the listing fail.
 //! Synthetic data only.
 
 use std::collections::BTreeMap;
@@ -26,6 +27,10 @@ struct State {
     blocked: Vec<OwnDir>,
     /// Files removed by the next listing, after it named them.
     vanishing: Vec<ObjName>,
+    /// Files whose every read answers `io`, as a sync client holding them open does.
+    locked: Vec<ObjName>,
+    /// Every listing answers `io`.
+    unlistable: bool,
     next_temp: u64,
     appends: usize,
     /// The 1-based append call that fails, once.
@@ -102,6 +107,15 @@ impl MemSink {
         self.state.lock().unwrap().vanishing.push(name);
     }
 
+    /// Every later read of `name` answers `io`.
+    pub(super) fn lock_file(&self, name: ObjName) {
+        self.state.lock().unwrap().locked.push(name);
+    }
+
+    pub(super) fn refuse_list(&self, refuse: bool) {
+        self.state.lock().unwrap().unlistable = refuse;
+    }
+
     pub(super) fn stray_count(&self) -> usize {
         self.state.lock().unwrap().strays.len()
     }
@@ -157,6 +171,9 @@ impl SyncSink for MemSink {
 
     fn list(&self) -> Result<Listing, SinkError> {
         let mut st = self.state.lock().unwrap();
+        if st.unlistable {
+            return Err(code(SinkCode::Io));
+        }
         let mut out = Listing { blocked: st.blocked.clone(), ..Listing::default() };
         for (name, bytes) in &st.files {
             match name {
@@ -264,6 +281,9 @@ impl SyncSink for MemSink {
         let mut st = self.state.lock().unwrap();
         st.reads.push((name.clone(), len));
         st.ranges.push((name.clone(), off, len));
+        if st.locked.contains(name) {
+            return Err(code(SinkCode::Io));
+        }
         let file = st.files.get(name).ok_or(code(SinkCode::NotFound))?;
         if len > READ_RANGE_CAP {
             return Err(code(SinkCode::TooLarge));

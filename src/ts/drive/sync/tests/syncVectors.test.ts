@@ -29,7 +29,7 @@ import {
     decodeBaseRead, decodeFlush, decodeHeads, decodeLocates, decodeProbe, decodeStageLen, decodeStageRead, decodeStaged, encodeOids, encodeProbeKeys, encodePullBegin, encodePullReplacing,
     encodeSnapOids, encodeStageRead, KEY_CAP, STAGE_LEN_CHUNK, probeBatches, probeKeyViolation, PROBE_BODY_CAP, PROBE_MAX_KEYS, pullFreeOf, PULL_OID_BATCH, type PullBeginBody, type PullReplacing,
     encodeHeldSide, encodePullCommitting, encodePullLanded, encodePushBegin, type BeginOver, type HeldSide, type HeldSides, type JsonValue, type PushOver, type PullCommitting,
-    type CleanApplyReply, type CleanListReply, type CleanStop, type NamedSync, type RetentionStop, type SweepReply, type SweepStop, type SyncGap,
+    type CheckBeginReply, type CheckStepReply, type CheckStop, type CleanApplyReply, type CleanListReply, type CleanStop, type NamedSync, type RetentionStop, type SweepReply, type SweepStop, type SyncGap,
 } from '../syncNative'
 import { unreadableOf } from '../syncCases'
 import parityTable from 'src/ts/storage/tests/assetKeyParity.json'
@@ -1358,8 +1358,8 @@ describe('S4a-VEC consumer: the replies and the folder model (guard; MA21, MA86)
 
     test('free: both values read back, an unknown one is null', () => {
         const [known, unknown] = family('free')
-        expect(pullFreeOf(known.reply)).toEqual({ appDir: 4096, stage: Number.MAX_SAFE_INTEGER })
-        expect(pullFreeOf(unknown.reply)).toEqual({ appDir: null, stage: 0 })
+        expect(pullFreeOf(known.reply)).toStrictEqual({ appDir: 4096, stage: Number.MAX_SAFE_INTEGER, folder: 8192 })
+        expect(pullFreeOf(unknown.reply)).toStrictEqual({ appDir: null, stage: 0, folder: null })
     })
 
     test('the folder model answers every operation sequence as Rust did on a real directory (N12)', () => {
@@ -2028,6 +2028,8 @@ const CLEAN_STOPS: Record<CleanStop, true> = {
     'no-head': true, 'absence': true, 'damaged-root': true, 'damaged-index': true, 'arriving': true, 'incomplete': true, 'record': true,
 }
 
+const CHECK_STOPS: Record<CheckStop, true> = { 'newer': true, 'set-up-twice': true }
+
 describe('S6-WIRE: the replies of the sweep and the clean-up are the wrappers\' types (guard; mutant G-W1: a reply field renamed)', () => {
     const replies = (): Obj => asObj(rustS6().replies)
     const named: NamedSync = { snapId: 's'.repeat(26), device: 'Test PC', createdAt: 13 }
@@ -2068,12 +2070,106 @@ describe('S6-WIRE: the replies of the sweep and the clean-up are the wrappers\' 
         expect(replies().cleanApply).toStrictEqual([filled, empty])
     })
 
+    test('check begin and check step: every list filled once and empty once', () => {
+        const stopped: CheckBeginReply = { stop: 'set-up-twice', objects: 1, bytes: 2, incomplete: true }
+        const clear: CheckBeginReply = { stop: null, objects: 0, bytes: 0, incomplete: false }
+        expect(replies().checkBegin).toStrictEqual([stopped, clear])
+        const last: CheckStepReply = {
+            done: true, bytes: 1, checked: 2, damaged: [`${'d'.repeat(51)}0`], missing: [`${'m'.repeat(51)}0`], unchecked: [`${'u'.repeat(51)}0`],
+        }
+        const middle: CheckStepReply = { done: false, bytes: 0, checked: 0, damaged: [], missing: [], unchecked: [] }
+        expect(replies().checkStep).toStrictEqual([last, middle])
+    })
+
+    test('pull free carries the sync folder\'s free bytes', () => {
+        const [known, unknown] = asArr(replies().pullFree)
+        expect(pullFreeOf(known)).toStrictEqual({ appDir: 1, stage: 2, folder: 3 })
+        expect(pullFreeOf(unknown)).toStrictEqual({ appDir: null, stage: null, folder: null })
+    })
+
     test('every stop code Rust answers is in the union, and the unions hold no other', () => {
         const stops = asObj(rustS6().stops)
         const sorted = (list: Json | undefined): string[] => asArr(list).map(str).sort()
         expect(sorted(stops.sweep)).toEqual(Object.keys(SWEEP_STOPS).sort())
         expect(sorted(stops.retention)).toEqual(Object.keys(RETENTION_STOPS).sort())
         expect(sorted(stops.clean)).toEqual(Object.keys(CLEAN_STOPS).sort())
+        expect(sorted(stops.check)).toEqual(Object.keys(CHECK_STOPS).sort())
+    })
+})
+
+describe('S6-CHECK: the fake answers a Check as Rust does', () => {
+    const FOLDER = 'f'.repeat(26)
+    const manifest = `${'1'.repeat(51)}0`
+    const asset = `${'2'.repeat(51)}0`
+    const gone = `${'3'.repeat(51)}0`
+    const stray = `${'4'.repeat(51)}0`
+    const oid = (text: string): Uint8Array => {
+        const out = id32FromText(text)
+        if (out === null) {
+            throw new Error('Not an oid text')
+        }
+        return out
+    }
+    const text = new TextEncoder()
+
+    async function checked(): Promise<{ native: FakeSyncNative, token: number }> {
+        const native = new FakeSyncNative(FOLDER)
+        native.plantObject(oid(manifest), 2, new Uint8Array([...new Uint8Array(16), ...text.encode(`{"a":["${asset}","${gone}"]}`)]))
+        native.plantObject(oid(asset), 1, text.encode('asset'))
+        native.plantObject(oid(stray), 1, text.encode('not in use'))
+        native.plantRoot('s'.repeat(26), text.encode(JSON.stringify({
+            rts: 1, snapId: 's'.repeat(26), folderId: FOLDER, lineage: [], supersedes: [], manifest: { oid: manifest },
+        })))
+        const { token } = await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
+        return { native, token }
+    }
+
+    test('what is damaged, missing and unreadable is listed with the last step, and a place that reads well leaves `bad`', async () => {
+        const { native, token } = await checked()
+        native.damaged.add(asset)
+        native.bad.add(manifest)
+        native.bad.add(stray)
+        const begin = await native.checkBegin(token)
+        // The manifest has no location known good, so the walk could not be sure of what it names.
+        expect(begin).toMatchObject({ stop: null, objects: 4, incomplete: true })
+        native.checkStepBytes = 1
+        const steps: CheckStepReply[] = []
+        do {
+            steps.push(await native.checkStep(token))
+        } while (!steps.at(-1)?.done)
+        expect(steps.length).toBe(3)
+        expect(steps.reduce((sum, step) => sum + step.bytes, 0)).toBe(begin.bytes)
+        expect(steps[0]).toMatchObject({ done: false, damaged: [], missing: [], unchecked: [] })
+        expect(steps[2]).toMatchObject({ done: true, checked: 4, damaged: [asset], missing: [gone], unchecked: [] })
+        expect([...native.bad]).toEqual([asset])
+        await expect(native.checkStep(token)).rejects.toMatchObject({ code: 'order' })
+    })
+
+    test('a place that cannot be read is unchecked and keeps its entry of `bad`', async () => {
+        const { native, token } = await checked()
+        native.bad.add(asset)
+        native.unreadable.add(asset)
+        await native.checkBegin(token)
+        expect(await native.checkStep(token)).toMatchObject({ done: true, checked: 2, damaged: [], missing: [gone], unchecked: [asset] })
+        expect([...native.bad]).toEqual([asset])
+    })
+
+    test('a newer root and a second marker stop the begin, and a new session drops the list', async () => {
+        for (const stop of ['newer', 'set-up-twice'] as const) {
+            const { native, token } = await checked()
+            if (stop === 'newer') {
+                native.newerIndex = true
+            } else {
+                native.markerCopies = 1
+            }
+            expect(await native.checkBegin(token)).toMatchObject({ stop, objects: 0 })
+            await expect(native.checkStep(token)).rejects.toMatchObject({ code: 'order' })
+        }
+        const { native, token } = await checked()
+        await native.checkBegin(token)
+        await native.sessionClose(token)
+        const next = await native.sessionOpen(new Uint8Array(32), new Uint8Array(32), FOLDER)
+        await expect(native.checkStep(next.token)).rejects.toMatchObject({ code: 'order' })
     })
 })
 

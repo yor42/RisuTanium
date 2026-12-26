@@ -1,6 +1,6 @@
 import { toBase64, KEY_CAP, SyncNativeError, HELD_OWNER, PUT_CHANGED, PUT_INTERNAL, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_UNREADABLE } from '../syncNative'
 import type {
-    AssetPutResult, AssetReq, BaseReadReply, BeginOver, CleanApplyReply, CleanItem, CleanListReply, FlushAnswer, HashResult, HeldSide, HeldSides, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer, PushOver,
+    AssetPutResult, AssetReq, BaseReadReply, BeginOver, CheckBeginReply, CheckStepReply, CleanApplyReply, CleanItem, CleanListReply, FlushAnswer, HashResult, HeldSide, HeldSides, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer, PushOver,
     PruneReply, PullBeginBody, PullCommitting, PullFree, PullItem, PullPre, PullReplacing, PullTarget, PutResult, RecoverReply, SlotsListReply, StageLenReply, StageReadReply, StageReply, SyncNative,
     SweepReply, SyncSessionNative, ViewReply,
 } from '../syncNative'
@@ -205,6 +205,29 @@ function rootLinksOf(plain: Uint8Array): { snapId: string, folderId: string, lin
     }
     return { snapId: top.snapId, folderId: top.folderId, lineage: top.lineage, supersedes: top.supersedes, manifestOid: manifest }
 }
+/** An object a fake Check lists, with its one place, or none when `len` is `null`. */
+interface CheckPlace {
+    readonly oid: string
+    readonly len: number | null
+}
+
+/** A Check in hand: what is left to read and what the steps found so far. */
+interface FakeCheck {
+    readonly places: readonly CheckPlace[]
+    next: number
+    checked: number
+    readonly damaged: string[]
+    readonly unchecked: string[]
+}
+
+/** The quoted oid texts of a tree object's bytes. */
+const QUOTED_OID = /"([0-9a-v]{52})(?=")/g
+/** The object kinds whose bytes name other objects: the parent and the bucket. */
+const TREE_KINDS: ReadonlySet<number> = new Set([2, 6])
+/** The bytes before a parent object's body. */
+const PARENT_FRAME = 16
+/** Rust's Check step size. */
+const CHECK_STEP_BYTES = 64 * 1024 * 1024
 /** Rust's `TABLE_READ_CAP`: the largest table `pull_advance` takes. */
 const TABLE_READ_CAP = 256 * 1024 * 1024
 /** The commands whose success writes the base record, and with it what the session's copy holds of `seen`. */
@@ -498,6 +521,8 @@ const FAILABLE: Readonly<Record<string, readonly string[]>> = {
     pullItemFailed: ['io', 'internal'],
     pullAdvance: ['io', 'internal'],
     pullFree: ['io'],
+    checkBegin: ['io', 'base-damaged'],
+    checkStep: ['io', 'order'],
     pullProbeKeys: ['io', 'bad-request'],
     pullFlush: ['io', 'bad-request'],
     readObjects: ['io'],
@@ -546,6 +571,14 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     cleanApplyReply: CleanApplyReply | null = null
     /** Every call of those three, in order. */
     readonly cleanCalls: { command: 'sweep' | 'cleanList' | 'cleanApply', token: number, items?: readonly CleanItem[] }[] = []
+    // ---- the Check
+    /** Oids whose place cannot be read now (a locked file, say): a step leaves them unchecked. */
+    readonly unreadable = new Set<string>()
+    /** The bytes one `checkStep` may read. */
+    checkStepBytes = CHECK_STEP_BYTES
+    private check: FakeCheck | null = null
+    /** Set by a Check begin that met something newer or a second marker: this session writes nothing more. */
+    private checkStopped = false
     /** Stray copies of the marker in the folder's top level. */
     markerCopies = 0
     /** The time, in ms, a view notes a damaged file first. */
@@ -695,6 +728,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         this.phase = 'idle'
         this.viewed = false
         this.sightingCounted = false
+        this.checkStopped = false
         this.resetMachine(null)
         this.crashes.clear()
         this.inFlight = 0
@@ -837,6 +871,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             this.phase = 'idle'
             this.viewed = false
             this.sightingCounted = false
+            this.checkStopped = false
             this.baseSeen = copySeen(this.savedSeen)
             this.resetMachine(null)
             return { token: this.token, newlyBound: false }
@@ -850,7 +885,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 throw new SyncNativeError('session-gone')
             }
             this.running = false
-            if (discard !== true) {
+            this.check = null
+            if (discard !== true && !this.checkStopped) {
                 this.saveRecord()
             } else if (this.unsavedRecord !== null && this.record === this.unsavedRecord) {
                 this.record = null
@@ -922,11 +958,11 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     }
 
     /** Whether every pack that holds the oid has an index the view found damaged; an object no pack holds is not lost. */
-    private lostToDamage(text: string): boolean {
+    private lostToDamage(text: string, damagedIndexes: readonly string[] = this.viewDamaged): boolean {
         let held = false
         for (const [pack, oids] of this.packOids) {
             if (oids.has(text)) {
-                if (!this.viewDamaged.includes(pack)) {
+                if (!damagedIndexes.includes(pack)) {
                     return false
                 }
                 held = true
@@ -1089,6 +1125,133 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             this.cleanCalls.push({ command: 'cleanApply', token, items: structuredClone(items) })
             return scripted(this.cleanApplyReply, 'clean apply')
         }, token)
+    }
+
+    /** A look at the folder as it is now: no view is taken and no damaged file is counted. */
+    checkBegin(token: number): Promise<CheckBeginReply> {
+        return this.call('checkBegin', (): CheckBeginReply => {
+            this.check = null
+            if (this.checkStopped) {
+                throw new SyncNativeError('io')
+            }
+            const rootNewer = [...this.roots.values()].some(root => root.state === 'newer' || (root.plain !== null && rootLinksOf(root.plain) === 'newer'))
+            const stop = this.newerIndex || this.recordNewer || rootNewer ? 'newer' : this.markerCopies > 0 ? 'set-up-twice' : null
+            if (stop !== null) {
+                this.checkStopped = true
+                return { stop, objects: 0, bytes: 0, incomplete: false }
+            }
+            const before = this.bad.size
+            const { live, unknown } = this.walkLive()
+            this.noteBad(before)
+            const places: CheckPlace[] = []
+            for (const [text, held] of this.objects) {
+                if ((live.has(text) || this.bad.has(text)) && !this.lostToDamage(text, this.damagedIndexes)) {
+                    places.push({ oid: text, len: this.envelopeLen(held.plain.length) })
+                }
+            }
+            const placed = new Set(places.map(place => place.oid))
+            for (const text of live) {
+                if (!placed.has(text)) {
+                    places.push({ oid: text, len: null })
+                }
+            }
+            places.sort((a, b) => Number(a.len !== null) - Number(b.len !== null))
+            const first = places.findIndex(place => place.len !== null)
+            const next = first === -1 ? places.length : first
+            this.check = { places, next, checked: next, damaged: [], unchecked: [] }
+            return { stop: null, objects: places.length, bytes: places.reduce((sum, place) => sum + (place.len ?? 0), 0), incomplete: unknown }
+        }, token)
+    }
+
+    /** Reads the next places up to `checkStepBytes`, at least one. The lists come with the last step. */
+    checkStep(token: number): Promise<CheckStepReply> {
+        return this.call('checkStep', (): CheckStepReply => {
+            const check = this.check
+            if (check === null) {
+                this.order()
+            }
+            const before = this.bad.size
+            let cleared = false
+            let bytes = 0
+            const from = check.next
+            for (; check.next < check.places.length; check.next++) {
+                const { oid, len } = check.places[check.next]
+                const size = len ?? 0
+                if (check.next > from && bytes + size > this.checkStepBytes) {
+                    break
+                }
+                bytes += size
+                if (this.unreadable.has(oid)) {
+                    check.unchecked.push(oid)
+                    continue
+                }
+                if (this.failsToOpen(oid)) {
+                    check.damaged.push(oid)
+                } else {
+                    cleared = this.bad.delete(oid) || cleared
+                }
+                check.checked++
+            }
+            if (cleared) {
+                this.persistView()
+            }
+            this.noteBad(before)
+            const done = check.next >= check.places.length
+            if (done) {
+                this.check = null
+            }
+            const sorted = (list: string[]): string[] => done ? [...list].sort() : []
+            return {
+                done,
+                bytes,
+                checked: check.checked,
+                damaged: sorted(check.damaged),
+                missing: sorted(check.places.filter(place => place.len === null).map(place => place.oid)),
+                unchecked: sorted(check.unchecked),
+            }
+        }, token)
+    }
+
+    /** What the roots in the folder use: their positions and every quoted oid of the tree objects under them. */
+    private walkLive(): { live: Set<string>, unknown: boolean } {
+        const live = new Set<string>()
+        let unknown = this.damagedIndexes.length > 0
+        const queue: string[] = []
+        const found = (text: string): void => {
+            if (!live.has(text)) {
+                live.add(text)
+                queue.push(text)
+            }
+        }
+        const good = (text: string): boolean => this.objects.has(text) && !this.lostToDamage(text, this.damagedIndexes) && !this.bad.has(text)
+        for (const root of this.roots.values()) {
+            if (root.state !== 'ok' || root.plain === null || rootLinksOf(root.plain) === null) {
+                unknown = true
+                continue
+            }
+            const body = JSON.parse(new TextDecoder().decode(root.plain)) as Partial<RootBody>
+            const named = [body.manifest?.oid, ...(body.assets ?? []), ...(body.inlays ?? []), body.omitted?.list]
+            for (const text of named) {
+                if (typeof text === 'string') {
+                    unknown ||= !good(text)
+                    found(text)
+                }
+            }
+            for (const text of Object.values(body.side ?? {})) {
+                found(text)
+            }
+        }
+        for (let i = 0; i < queue.length; i++) {
+            const held = this.objects.get(queue[i])
+            if (held === undefined || !TREE_KINDS.has(held.kind) || this.lostToDamage(queue[i], this.damagedIndexes) || this.failsToOpen(queue[i])) {
+                continue
+            }
+            const text = new TextDecoder().decode(held.kind === 2 ? held.plain.subarray(PARENT_FRAME) : held.plain)
+            for (const match of text.matchAll(QUOTED_OID)) {
+                found(match[1])
+            }
+        }
+        return { live, unknown }
     }
 
     recover(token: number): Promise<RecoverReply> {
@@ -1259,6 +1422,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             if (over !== undefined && over !== 'damaged' && over.kind === 'pull' && over.snapId !== body.snapId) {
                 this.stageDirs.delete(over.snapId)
             }
+            this.check = null
             return { packs: carried.length }
         }, token)
     }
@@ -1881,6 +2045,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     /** A machine that starts over on `snap`: no pack, no stream and no verified root. */
     private resetMachine(snap: string | null): void {
+        this.check = null
         this.dropPack()
         this.streamed = null
         this.rank = 0

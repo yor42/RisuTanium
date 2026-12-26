@@ -14,6 +14,7 @@ use base64::Engine;
 use serde_json::{json, Map, Value};
 
 use super::base::{decode_base, is_token, BaseFile, BaseInfo, BaseState, ASSET_REF_CAP, REF_CAP};
+use super::check::{CheckBeginReply, CheckStepReply};
 use super::clean::{ApplyReply, Chosen, Held, Item, ListReply};
 use super::gc::{
     index_key, AgeEntry, Ages, Gap, NamedSync, RetentionReply, SweepReply, Tally, Waiting, GRACE_MS,
@@ -966,9 +967,9 @@ fn probe_replies() -> Value {
 }
 
 fn free_replies() -> Value {
-    let known = serde_json::to_value(FreeReply { app_data: Some(4_096), stage: Some(9_007_199_254_740_991) }).unwrap();
-    let unknown = serde_json::to_value(FreeReply { app_data: None, stage: Some(0) }).unwrap();
-    let live = free_pair(std::env::temp_dir().as_path(), std::env::temp_dir().as_path());
+    let known = serde_json::to_value(FreeReply { app_data: Some(4_096), stage: Some(9_007_199_254_740_991), folder: Some(8_192) }).unwrap();
+    let unknown = serde_json::to_value(FreeReply { app_data: None, stage: Some(0), folder: None }).unwrap();
+    let live = free_pair(std::env::temp_dir().as_path(), std::env::temp_dir().as_path(), None);
     assert!(live.app_data.is_some_and(|n| n <= 9_007_199_254_740_991));
     json!([{ "name": "both known", "reply": known }, { "name": "one unknown", "reply": unknown }])
 }
@@ -2528,6 +2529,7 @@ const S6_CLEAN_STOPS: [&str; 14] = [
     "newer", "set-up-twice", "delete-rules", "clock", "io", "blocked", "vanished", "no-head", "absence",
     "damaged-root", "damaged-index", "arriving", "incomplete", "record",
 ];
+const S6_CHECK_STOPS: [&str; 2] = ["newer", "set-up-twice"];
 
 fn s6_named(c: char, device: &str, created_at: u64) -> NamedSync {
     NamedSync { snap_id: id(c).as_str().to_owned(), device: device.to_owned(), created_at }
@@ -2541,7 +2543,8 @@ fn s6_item(kind: &'static str, name: &str, why: Option<&'static str>) -> Item {
     Item { kind, name: name.to_owned(), size: 1, bytes: 2, first_seen: 3, why }
 }
 
-/// The reply values of the three commands: every member filled once and every optional one null once.
+/// The reply values of the commands of S6, `pull_free` among them: every member filled once and
+/// every optional one null once.
 fn s6_replies() -> Value {
     let sweep_full = SweepReply {
         stop: Some("clock"),
@@ -2582,10 +2585,23 @@ fn s6_replies() -> Value {
         freed_bytes: 5,
         logged: true,
     };
+    let begin_full = CheckBeginReply { stop: Some("set-up-twice"), objects: 1, bytes: 2, incomplete: true };
+    let step_full = CheckStepReply {
+        done: true,
+        bytes: 1,
+        checked: 2,
+        damaged: vec!["d".repeat(51) + "0"],
+        missing: vec!["m".repeat(51) + "0"],
+        unchecked: vec!["u".repeat(51) + "0"],
+    };
+    let free_full = FreeReply { app_data: Some(1), stage: Some(2), folder: Some(3) };
     json!({
         "sweep": [sweep_full, SweepReply::default()],
         "cleanList": [list_full, ListReply::default()],
         "cleanApply": [apply_full, ApplyReply::default()],
+        "checkBegin": [begin_full, CheckBeginReply::default()],
+        "checkStep": [step_full, CheckStepReply::default()],
+        "pullFree": [free_full, FreeReply { app_data: None, stage: None, folder: None }],
     })
 }
 
@@ -2637,7 +2653,7 @@ fn s6_section() -> &'static Value {
             "graceMs": GRACE_MS,
             "record": s6_record_json(),
             "replies": s6_replies(),
-            "stops": { "sweep": S6_SWEEP_STOPS, "retention": S6_RETENTION_STOPS, "clean": S6_CLEAN_STOPS },
+            "stops": { "sweep": S6_SWEEP_STOPS, "retention": S6_RETENTION_STOPS, "clean": S6_CLEAN_STOPS, "check": S6_CHECK_STOPS },
         }))
     })
 }
