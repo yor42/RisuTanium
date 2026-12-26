@@ -70,6 +70,11 @@ export interface ConversationFastForwardHost {
      * question about a conversation both pages changed: a stopped reply can still settle a turn into the version asked about.
      */
     unwinding(id: string): boolean
+    /**
+     * A reply is running or being prepared on this page, in any conversation; a stopped one does not count. A question
+     * about a workspace waits for it, as the asking page is parked and the reply would stop at its next tool step.
+     */
+    replying(): boolean
     /** This page deleted the id and a later send must not re-create it: a peer copy of it replaces the deletion. */
     tombstoned(id: string): boolean
     /** The merge took the peer's copy of a conversation this page deleted: the id's tombstone is lifted. Runs before `taken`. */
@@ -161,12 +166,17 @@ export interface Step {
     after?: () => void
 }
 
-/** The records a send is writing that the peer changed, and the saved conversations busy here that it changed: the whole fast-forward waits until none of them is written or busy. */
+/**
+ * What the whole fast-forward waits for: the records a send is writing that the peer changed, the saved conversations busy
+ * here that it changed, and, for a workspace question, any reply running here. It waits until none of them is left.
+ */
 export interface WaitOn {
     chars: string[]
     chats: Array<[string, string]>
     /** The ids of saved Utility conversations the peer changed and a reply is running or being prepared in. */
     conversations: string[]
+    /** A workspace row is to be asked while a reply runs or is prepared on this page. */
+    replies?: true
 }
 
 export type Prepared =
@@ -1156,11 +1166,13 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     }
 
     // Utility workspaces: merged per workspace and per file (see `workspaceMerge`). What this page did not change is taken
-    // at once, also while a reply here uses one; what both changed differently is asked.
+    // at once, also while a reply here uses one; what both changed differently is asked, and while any reply runs here the
+    // whole run waits instead of asking.
     const oracle: Array<() => boolean> = []
     let adopted: PreviousEncoding | undefined
     let disarm: ReadonlyMap<string, string> | undefined
     const workspaceNeeds: EntityUnit[] = []
+    let workspaceAsked = false
     if (!sameKeyLists(baseObjects.manifest.fixed.workspaces, nextObjects.manifest.fixed.workspaces)) {
         const encodeOptions = (against: PreviousEncoding) => ({ env: input.env, lists: input.lists, seq: 0, createdAt: 0, previous: against })
         const seam = host.workspaces
@@ -1179,6 +1191,7 @@ export function prepareFastForward(input: PrepareInput): Prepared {
             workspaceNeeds.push(...merged.units)
         } else if (merged.kind === 'conflict') {
             conflicts.push(...merged.conflicts)
+            workspaceAsked = true
         } else {
             steps.push(merged.step)
             oracle.push(merged.oracle)
@@ -1330,6 +1343,10 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     const fresh = input.fresh ?? freshEntry
     const writing = host.writingTargets()
     const waits: WaitOn = { chars: [], chats: [], conversations: conversationWaits }
+    // Read in the same synchronous stretch as the decision it gates.
+    if (workspaceAsked && host.conversations?.replying() === true) {
+        waits.replies = true
+    }
     const sendingSet = (chaId: string): boolean => writing.chars.has(chaId) || input.replyOwners.has(chaId)
     const membershipSteps: Step[] = []
     const removedSlots = new Set<Slot>()
@@ -1703,7 +1720,7 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     if (needUnits.length > 0) {
         return { kind: 'need', units: [...new Map(needUnits.map(unit => [keyOfRef(unit.ref), unit])).values()], reason: 'entity-late' }
     }
-    const waitsOrNull = waits.chars.length > 0 || waits.chats.length > 0 || waits.conversations.length > 0 ? waits : null
+    const waitsOrNull = waits.chars.length > 0 || waits.chats.length > 0 || waits.conversations.length > 0 || waits.replies === true ? waits : null
     if (conflicts.length > 0) {
         return { kind: 'conflict', conflicts, waits: waitsOrNull, reason: conflicts[0].legacy }
     }

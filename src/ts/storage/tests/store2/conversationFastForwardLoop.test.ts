@@ -58,7 +58,7 @@ import {
 import {
     conversationBusyHere, conversationUnwindingHere, deleteSavedConversation, forgetConversationDeletedElsewhere, newUtilityConversation, openUtilityConversation, reloadOpenConversation, utilityConversation,
 } from 'src/ts/process/utility/utilityConversation.svelte'
-import { abortConversationRuns, startUtilityRun } from 'src/ts/process/utility/utilityRuns.svelte'
+import { abortAllUtilityRuns, abortConversationRuns, liveUtilityConversationIds, startUtilityRun } from 'src/ts/process/utility/utilityRuns.svelte'
 import { copyForgetMarks } from 'src/ts/process/utility/assistants/memoryStore'
 import { beginRunServerClients, createRunServerClient, endRunServerClients, getRunServerClient, readServerStamp, serverChangedInRun } from 'src/ts/process/mcp/runServerClients'
 import type { LibraryTransport } from 'src/ts/process/mcp/libraryTransport'
@@ -94,12 +94,15 @@ beforeEach(async () => {
         isConversationTombstoned,
         untombstoneConversation,
         copyForgetMarks,
+        replyRunningHere: () => liveUtilityConversationIds().length > 0 || utilityConversation.preparing,
     }))
     // The test host builds `conversations` from its own spy state; the page's own seam replaces it.
     Object.defineProperty(hostHandle.host.host, 'conversations', { get: () => seam, configurable: true })
 })
 
 afterEach(async () => {
+    // A run a failed row left behind would hold the workspace questions of the rows after it.
+    abortAllUtilityRuns()
     await newUtilityConversation(async () => true)
     resetConversationWriter()
     ffTeardown()
@@ -576,10 +579,9 @@ describe('a workspace change the peer made, in the real loop', () => {
     })
 
     test.each([['another file', 'log.md'], ['the row\'s file', 'notes.md']] as const)(
-        'R: WL4 a row open while a reply writes %s: the write is kept, and only the row\'s own file asks again', async (_name, path) => {
+        'R: WL4 a row open while the person writes %s: the write is kept, and only the row\'s own file asks again', async (_name, path) => {
             const w = await workspaceWorld()
             const held = resolver(w, () => 'mine', { held: true })
-            const run = startUtilityRun('A')
             expect(commitWorkspaceChange('w1', [{ kind: 'write', path: 'notes.md', text: 'reply note' }]).ok).toBe(true)
 
             const outcome = await peerCommits(w, (db) => { workspaceOf(db).files[1].text = 'peer note' })
@@ -598,7 +600,6 @@ describe('a workspace change the peer made, in the real loop', () => {
             }, 'the commit', 8000)
             expect(held.calls).toHaveLength(path === 'notes.md' ? 2 : 1)
             expect(w.world.crashed).toEqual([])
-            run?.end()
         })
 
     test('R: WL4 with a reply live, a silent merge applies without a wait, and the reply\'s later write is saved with both changes', async () => {

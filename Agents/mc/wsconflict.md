@@ -15,6 +15,7 @@ Kind: product ruling
 
 - Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Ask; both = second file", recommended). Date: 2026-12-25. Sweep ref: none.
 - Decided: a file both tabs changed, or two files created under the same path, is a row in the existing conflict dialog (keep mine, keep theirs, keep both) that starts on keep both. After keep both the other tab's text stays under the name and this tab's text becomes a second file, "notes (Copy).md" for "notes.md".
+- Extended on 2026-12-26 (maintainer answer via AskUserQuestion: "Ask after the reply", recommended; no free ID was left in the block): when a workspace question (file or settings row) is needed while a Hybrid reply runs in this tab, the question waits until the reply has ended, as conversation conflicts do. Until then the tab saves nothing. Changes that do not overlap still merge at once. Reason: a tab with an open question counts as unable to save (#2235), which stopped the reply at its next tool step. Rejected: asking at once and letting the reply stop; leaving it to a follow-up ticket.
 - Rejected: always keeping both without a dialog.
 - Related: `MC-2028`, `MC-2033`, `MC-2034`, `MC-16342`.
 

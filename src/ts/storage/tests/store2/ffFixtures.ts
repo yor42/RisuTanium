@@ -78,6 +78,8 @@ export interface ConversationHostState {
     busy: Set<string>
     /** Ids with a run that has not ended, aborted or not. */
     unwinding: Set<string>
+    /** A reply runs or is prepared somewhere on the page. */
+    replying: boolean
     tombstoned: Set<string>
     /** Every `taken`, `restored`, `dropped` and `copied` call in order, as `taken:<id>`, `restored:<id>`, `dropped:<id>` and `copied:<from>><to>`. */
     events: string[]
@@ -86,7 +88,7 @@ export interface ConversationHostState {
 }
 
 export function conversationHostState(): ConversationHostState {
-    return { busy: new Set(), unwinding: new Set(), tombstoned: new Set(), events: [], throwOn: new Set() }
+    return { busy: new Set(), unwinding: new Set(), replying: false, tombstoned: new Set(), events: [], throwOn: new Set() }
 }
 
 
@@ -140,6 +142,7 @@ export function testHost(state: HostState = { inUse: new Set(), writing: new Set
             return {
                 busy: id => seam.busy.has(id),
                 unwinding: id => seam.unwinding.has(id),
+                replying: () => seam.replying,
                 tombstoned: id => seam.tombstoned.has(id),
                 restored: (id) => {
                     seam.tombstoned.delete(id)
