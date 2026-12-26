@@ -5,15 +5,17 @@
     import { folderUndoBusy, folderUndoPanelBlocked, type FolderUndoController } from './folderUndoRun.svelte'
 
     /**
-     * The result line and the panel (conflicts, or the older-changes notice) of one undo surface, inline under its list. A file
-     * name is hostile text: it is interpolated as text in its own isolated run. While a reply in the workspace runs (or, for a
-     * grant's panel, any run of its subject), Restore anyway, Skip and Undo the rest are off; Cancel and Close stay on and
-     * release the pre-check's pins. Undo the rest is also off while any Undo runs on the page, where a press would do nothing.
+     * The result line and the panel (the files an undo asks about, or the older-changes notice) of one undo surface, inline under
+     * its list. A file name is hostile text: it is interpolated as text in its own isolated run. While a reply in the
+     * workspace runs (or, for a grant's panel, any run of its subject), Restore anyway, Skip and Undo the rest are off; Cancel
+     * and Close stay on and drop the pre-check's ticket. Undo the rest is also off while any Undo runs on the page, where a
+     * press would do nothing.
      *
      * A new panel, and the lines of an undo confirmed in a panel, are scrolled into view and focused once; closing a panel
      * without a result returns focus to the button that opened it, and after the panel's own Cancel or Close also scrolls that
      * button into view. Focus is never taken from a control outside the panel that the person moved to, and an immediate Undo
-     * moves neither focus nor scroll. The panel is described by its conflict body and its older-changes sentence.
+     * moves neither focus nor scroll. The panel is named by its title and described by its conflict body and its older-changes
+     * sentence.
      */
     let { controller }: { controller: FolderUndoController } = $props()
 
@@ -23,6 +25,8 @@
     const text = $derived(language.utility.workspaces)
     const open = $derived(controller.panel)
     const view = $derived(open !== null && 'view' in open.ask ? open.ask.view : null)
+    /** What the panel offers: a notice panel offers Undo the rest, a conflict panel what its pre-check answered. */
+    const offer = $derived(view?.offer ?? 'rest')
     const blocked = $derived(open !== null && folderUndoPanelBlocked(open))
     const describedBy = $derived([view !== null && view.body !== null ? bodyId : null, open !== null && open.notice !== null ? noticeId : null].filter((id) => id !== null).join(' ') || undefined)
     const buttonClass = 'min-h-[44px] rounded-md border border-darkborderc px-3 text-sm text-textcolor hover:bg-darkbutton disabled:cursor-not-allowed disabled:opacity-50'
@@ -39,6 +43,12 @@
     function dismiss(): void {
         dismissed = true
         controller.cancel()
+    }
+
+    /** Undo the rest: on from the notice, or the answer of a conflict panel, where the files it lists are left out as under Skip. */
+    function undoRest(): void {
+        const ask = open?.ask
+        void (ask !== undefined && 'rest' in ask ? ask.rest() : controller.choose('skip'))
     }
 
     /**
@@ -120,15 +130,18 @@
             <div class="text-draculared" id={noticeId} data-testid="folder-undo-older-gone">{open.notice}</div>
         {/if}
         <div class="flex flex-wrap gap-2">
-            {#if 'rest' in open.ask}
-                <button type="button" class={buttonClass} disabled={blocked || folderUndoBusy()} data-testid="folder-undo-rest" onclick={open.ask.rest}>{text.folderUndoRest}</button>
-                <button type="button" class={buttonClass} data-testid="folder-undo-cancel" onclick={dismiss}>{language.cancel}</button>
-            {:else if open.ask.view.choices}
-                <button type="button" class={buttonClass} disabled={blocked || open.executing} data-testid="folder-undo-restore-anyway" onclick={() => controller.choose('restore-anyway')}>{text.folderUndoRestoreAnyway}</button>
-                <button type="button" class={buttonClass} disabled={blocked || open.executing} data-testid="folder-undo-skip" onclick={() => controller.choose('skip')}>{text.folderUndoSkipConflicting}</button>
-                <button type="button" class={buttonClass} data-testid="folder-undo-cancel" onclick={dismiss}>{language.cancel}</button>
-            {:else}
+            {#if offer === 'close'}
                 <button type="button" class={buttonClass} data-testid="folder-undo-close" onclick={dismiss}>{language.uiCommon.close}</button>
+            {:else}
+                {#if offer === 'rest'}
+                    <button type="button" class={buttonClass} disabled={blocked || folderUndoBusy()} data-testid="folder-undo-rest" onclick={undoRest}>{text.folderUndoRest}</button>
+                {:else}
+                    {#if offer === 'restore-or-skip'}
+                        <button type="button" class={buttonClass} disabled={blocked || open.executing} data-testid="folder-undo-restore-anyway" onclick={() => controller.choose('restore-anyway')}>{text.folderUndoRestoreAnyway}</button>
+                    {/if}
+                    <button type="button" class={buttonClass} disabled={blocked || open.executing} data-testid="folder-undo-skip" onclick={() => controller.choose('skip')}>{text.folderUndoSkipConflicting}</button>
+                {/if}
+                <button type="button" class={buttonClass} data-testid="folder-undo-cancel" onclick={dismiss}>{language.cancel}</button>
             {/if}
         </div>
     </div>

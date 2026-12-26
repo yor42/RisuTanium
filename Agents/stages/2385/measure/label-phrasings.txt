@@ -1,0 +1,20 @@
+current    cap4   | tune 12/23 neu 5/10, hap 5/5, sad 0/5, ang 2/3 | held 11/20 neu 2/8, hap 4/4, sad 1/4, ang 4/4
+current    low5   | tune 15/26 neu 5/10, hap 3/5, sad 5/5, ang 1/3, sur 1/3 | held 17/24 neu 4/8, hap 3/4, sad 3/4, ang 3/4, sur 4/4
+current    ko     | tune 12/26 neu 4/10, hap 3/5, sad 3/5, ang 1/3, sur 1/3 | held 10/24 neu 3/8, hap 2/4, sad 3/4, ang 1/4, sur 1/4
+current    own    | tune 16/26 neu 5/10, hap 4/5, sad 4/5, ang 0/3, sur 3/3 | held 11/24 neu 4/8, hap 3/4, sad 2/4, ang 0/4, sur 2/4
+lower      cap4   | tune 16/23 neu 4/10, hap 5/5, sad 5/5, ang 2/3 | held 15/20 neu 5/8, hap 4/4, sad 3/4, ang 3/4
+lower      low5   | tune 15/26 neu 5/10, hap 3/5, sad 5/5, ang 1/3, sur 1/3 | held 17/24 neu 4/8, hap 3/4, sad 3/4, ang 3/4, sur 4/4
+lower      ko     | tune 12/26 neu 4/10, hap 3/5, sad 3/5, ang 1/3, sur 1/3 | held 10/24 neu 3/8, hap 2/4, sad 3/4, ang 1/4, sur 1/4
+lower      own    | tune 17/26 neu 6/10, hap 5/5, sad 3/5, ang 0/3, sur 3/3 | held 15/24 neu 5/8, hap 4/4, sad 1/4, ang 2/4, sur 3/4
+lowerSpace cap4   | tune 16/23 neu 4/10, hap 5/5, sad 4/5, ang 3/3 | held 15/20 neu 5/8, hap 4/4, sad 3/4, ang 3/4
+lowerSpace low5   | tune 18/26 neu 5/10, hap 5/5, sad 4/5, ang 2/3, sur 2/3 | held 18/24 neu 5/8, hap 4/4, sad 3/4, ang 3/4, sur 3/4
+lowerSpace ko     | tune 10/26 neu 2/10, hap 2/5, sad 3/5, ang 2/3, sur 1/3 | held 9/24 neu 1/8, hap 2/4, sad 2/4, ang 2/4, sur 2/4
+lowerSpace own    | tune 20/26 neu 7/10, hap 5/5, sad 4/5, ang 2/3, sur 2/3 | held 15/24 neu 5/8, hap 4/4, sad 2/4, ang 3/4, sur 1/4
+feels      cap4   | tune 20/23 neu 7/10, hap 5/5, sad 5/5, ang 3/3 | held 17/20 neu 5/8, hap 4/4, sad 4/4, ang 4/4
+feels      low5   | tune 20/26 neu 5/10, hap 5/5, sad 5/5, ang 2/3, sur 3/3 | held 17/24 neu 3/8, hap 4/4, sad 4/4, ang 2/4, sur 4/4
+feels      ko     | tune 13/26 neu 2/10, hap 5/5, sad 4/5, ang 2/3, sur 0/3 | held 10/24 neu 0/8, hap 4/4, sad 3/4, ang 3/4, sur 0/4
+feels      own    | tune 21/26 neu 8/10, hap 5/5, sad 4/5, ang 1/3, sur 3/3 | held 15/24 neu 4/8, hap 4/4, sad 2/4, ang 1/4, sur 4/4
+tone       cap4   | tune 18/23 neu 6/10, hap 5/5, sad 5/5, ang 2/3 | held 15/20 neu 3/8, hap 4/4, sad 4/4, ang 4/4
+tone       low5   | tune 20/26 neu 6/10, hap 5/5, sad 5/5, ang 1/3, sur 3/3 | held 19/24 neu 3/8, hap 4/4, sad 4/4, ang 4/4, sur 4/4
+tone       ko     | tune 13/26 neu 3/10, hap 5/5, sad 5/5, ang 0/3, sur 0/3 | held 11/24 neu 2/8, hap 4/4, sad 4/4, ang 0/4, sur 1/4
+tone       own    | tune 21/26 neu 6/10, hap 5/5, sad 5/5, ang 2/3, sur 3/3 | held 18/24 neu 2/8, hap 4/4, sad 4/4, ang 4/4, sur 4/4

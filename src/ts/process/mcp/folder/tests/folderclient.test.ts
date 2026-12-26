@@ -72,7 +72,7 @@ describe('the client lists nothing and acts only on the run folder', () => {
         expect(await new FolderClient().getToolList()).toEqual([])
         expect(FOLDER_READ_TOOLS.map((tool) => tool.name)).toEqual(['folder_list', 'folder_read', 'folder_search'])
         for (const tool of FOLDER_READ_TOOLS) {
-            expect(tool.description).toContain('real folder on this computer')
+            expect(tool.description).toContain('real folder you work in')
         }
     })
 

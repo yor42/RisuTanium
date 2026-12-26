@@ -123,13 +123,14 @@ describe('T22 workspace_pick_refusal_texts', () => {
 
 describe('the Android pick refusal texts (T-S2l)', () => {
     const literal = {
-        folderStoreUnreadable: 'S', folderStoreReadRetry: 'R', folderPickLinkNotSaved: 'L',
+        folderStoreUnreadable: 'S', folderStoreReadRetry: 'R', folderPickNoAccess: 'A', folderPickLinkNotSaved: 'L',
         folderProviderUnsupported: 'P', folderRefusedPhoneRoot: 'D', folderOverlapWorkspace: 'O',
     }
 
     test('each Android code has its own text, and drive-root reads as the phone root', () => {
         expect(androidPickRefusal('not-saved', literal)).toBe('S')
         expect(androidPickRefusal('io', literal)).toBe('R')
+        expect(androidPickRefusal('unverifiable', literal)).toBe('A')
         expect(androidPickRefusal('store-write-failed', literal)).toBe('L')
         expect(androidPickRefusal('provider-unsupported', literal)).toBe('P')
         expect(androidPickRefusal('drive-root', literal)).toBe('D')
@@ -147,12 +148,13 @@ describe('the Android pick refusal texts (T-S2l)', () => {
         expect(workspacePickRefusal('not-saved', null, words)).toBe(words.folderRefusedUnusable)
         expect(workspacePickRefusal('drive-root', null, words)).toBe(words.folderRefusedDriveRoot)
         expect(workspacePickRefusal('overlap', null, words)).toBe(words.folderRefusedOverlap)
+        expect(workspacePickRefusal('unverifiable', null, words)).toBe("Can't confirm which network folder this is. Check that the network location is reachable, then choose it again.")
     })
 
     test('the English words are distinct texts', () => {
         const english = language.utility.workspaces
-        const texts = [english.folderStoreUnreadable, english.folderStoreReadRetry, english.folderPickLinkNotSaved, english.folderProviderUnsupported, english.folderRefusedPhoneRoot, english.folderOverlapWorkspace]
-        expect(new Set(texts).size).toBe(6)
+        const texts = [english.folderStoreUnreadable, english.folderStoreReadRetry, english.folderPickNoAccess, english.folderPickLinkNotSaved, english.folderProviderUnsupported, english.folderRefusedPhoneRoot, english.folderOverlapWorkspace]
+        expect(new Set(texts).size).toBe(7)
         expect(english.folderStoreUnreadable).toContain(english.folderForgetAll)
     })
 })

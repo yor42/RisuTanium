@@ -3,23 +3,24 @@
     import { splitSentences } from 'src/ts/iris/irisDialogue'
     import { assistantLabel, findAssistant, resolveAssistantImage } from 'src/ts/process/utility/assistants/assistantModel'
     import { assistantRunStatus } from 'src/ts/process/utility/assistants/assistantStatus'
-    import { isUtilityConversationSaved, utilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
+    import { isUtilityConversationSaved, subscribeFinalReplies, utilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
     import { assistantStatusLabel } from 'src/ts/manager/assistantImageText'
     import AssistantImage from '../Utility/AssistantImage.svelte'
     import IrisTurnCards from '../Utility/IrisTurnCards.svelte'
     import ReminderCard from '../Utility/ReminderCard.svelte'
+    import { attachSideChatEmotion, sideChatEmotionFor } from './sideChatEmotion.svelte'
 
     /**
      * The novel view of the side chat: the assistant's status image over the stage and the latest reply in a text box,
-     * one sentence at a time. The image comes from the assistant's status (thinking, done, ...) and nothing here asks a
-     * model for anything: the view only re-reads the open conversation. Reply text is shown by interpolation only.
+     * one sentence at a time. The image comes from the assistant's status (thinking, done, ...). With an emotion method
+     * on, a reply that finishes while this view is mounted is also classified, and its emotion image replaces the done
+     * one. Reply text is shown by interpolation only.
      */
     const SPRITE_SIZE = 320
 
     const assistantId = $derived(utilityConversation.assistantId)
     const assistant = $derived(assistantId === null ? undefined : findAssistant(assistantId))
     const runStatus = $derived(assistantRunStatus(utilityConversation))
-    const spriteKey = $derived(assistant === undefined ? null : resolveAssistantImage(assistant, runStatus))
     const assistantName = $derived(assistant === undefined ? language.utility.titleHybrid : assistantLabel(assistant))
     const saved = $derived(isUtilityConversationSaved())
     const running = $derived(utilityConversation.runId !== null)
@@ -38,6 +39,14 @@
     const latest = $derived(latestIndex === -1 ? undefined : utilityConversation.turns[latestIndex])
     const latestId = $derived(latestIndex === -1 ? '' : (utilityConversation.turnMeta[latestIndex]?.id ?? ''))
     const streaming = $derived(latest?.state === 'streaming')
+    const emotion = $derived(runStatus === 'done' ? sideChatEmotionFor(utilityConversation.conversationId, latestId, assistant) : null)
+    const spriteKey = $derived.by(() => {
+        if (assistant === undefined) {
+            return null
+        }
+        return (emotion === null ? undefined : assistant.states?.get(emotion)) ?? resolveAssistantImage(assistant, runStatus)
+    })
+    $effect(() => attachSideChatEmotion(subscribeFinalReplies))
     // A streaming reply shows live and whole; a settled one is paged by sentence.
     const sentences = $derived(latest === undefined || streaming ? [] : splitSentences(latest.content))
 
@@ -67,7 +76,7 @@
 <div class="relative flex min-h-0 grow flex-col bg-bgcolor" data-part="side-chat-novel" data-testid="side-chat-novel">
     <div class="pointer-events-none flex min-h-0 grow items-end justify-center overflow-hidden px-3 pt-3" data-part="side-chat-novel-sprite" data-testid="side-chat-novel-sprite" class:hidden={spriteKey === null || !spriteAvailable}>
         {#if spriteKey !== null}
-            <AssistantImage imageKey={spriteKey} mode="live" tier={1} fade size={SPRITE_SIZE} alt={assistantStatusLabel(runStatus)} bind:available={spriteAvailable} />
+            <AssistantImage imageKey={spriteKey} mode="live" tier={1} fade size={SPRITE_SIZE} alt={emotion ?? assistantStatusLabel(runStatus)} bind:available={spriteAvailable} />
         {/if}
     </div>
     <div class="flex shrink-0 flex-col gap-2 px-3 pb-3 pt-2">

@@ -8,11 +8,12 @@ import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import {
     cancelFolderUndo, executeFolderUndo, journaledWrite, listFolderUndo, precheckFolderUndo, replyUndoAvailable,
-    settleFolderJournalForTests, type FolderUndoPrecheck, type FolderUndoResult,
+    folderRootKey, settleFolderJournalForTests, type FolderUndoPrecheck, type FolderUndoSkip, type FolderUndoResult,
 } from '../folderUndo'
+import { FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_INDEX_KEY } from '../folderUndoPlan'
 import { refusalLine } from '../folderUndoUi'
 import { RejectWith } from './folderWire'
-import { createRig, journalSnapshot, putIndex, readIndexOf, sentRels, sha, type Rig } from './folderUndoRig'
+import { createRig, entryOf, journalSnapshot, putIndex, readIndexOf, sentRels, sha, type Rig } from './folderUndoRig'
 
 const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
 const audits = vi.hoisted(() => ({ list: [] as Record<string, unknown>[] }))
@@ -179,7 +180,7 @@ describe('conflicts (J4)', () => {
         rig.fake.file('a.md', 'external')
         const writesBefore = rig.sent.filter((call) => call.cmd === 'folder_write').length
         const pre = await stepOf(id)
-        expect(pre).toMatchObject({ kind: 'choose', conflicts: [{ rel: 'a.md', reason: 'conflict' }], restoreAnyway: true })
+        expect(pre).toMatchObject({ kind: 'choose', conflicts: [{ rel: 'a.md', reason: 'conflict' }], offer: 'restore-or-skip' })
         expect(rig.sent.filter((call) => call.cmd === 'folder_write').length).toBe(writesBefore)
         if (pre.kind !== 'choose') {
             return
@@ -209,7 +210,7 @@ describe('conflicts (J4)', () => {
         expect([text('a.md'), text('b.md')]).toEqual(['external', 'b0'])
     })
 
-    test('a used ticket is expired and a cancelled one releases its pins', async () => {
+    test('a used ticket and a cancelled one are expired', async () => {
         rig.fake.file('a.md', 'v0')
         const id = await edit('a.md', 'v0', 'v1')
         rig.fake.file('a.md', 'external')
@@ -225,6 +226,513 @@ describe('conflicts (J4)', () => {
         }
         cancelFolderUndo(again.ticket)
         expect(await executeFolderUndo(again.ticket, 'skip')).toEqual({ refused: 'expired' })
+    })
+})
+
+describe('an answer to a panel whose changes may be gone (#2951)', () => {
+    const ids = () => readIndexOf(rig.store).entries.map((entry) => entry.id)
+    const copyKey = (id: string) => readIndexOf(rig.store).entries.find((entry) => entry.id === id)!.preKey as string
+    const mutations = () => rig.sent.filter((call) => ['folder_write', 'folder_delete', 'folder_move'].includes(call.cmd)).length
+
+    function choose(pre: FolderUndoPrecheck) {
+        if (pre.kind !== 'choose') {
+            throw new Error(`expected choose, got ${JSON.stringify(pre)}`)
+        }
+        return pre
+    }
+
+    /** What another page of a shared journal does when it removes a change: the entry leaves the index, then its copy. */
+    function evictElsewhere(id: string): void {
+        const entries = readIndexOf(rig.store).entries
+        const gone = entries.find((entry) => entry.id === id)!
+        putIndex(rig.store, entries.filter((entry) => entry.id !== id))
+        if (gone.preKey !== null) {
+            rig.store.files.delete(gone.preKey)
+        }
+    }
+
+    /** The reply edits `a.md` twice, the person writes their own text, and the reply's panel is open. */
+    async function chain() {
+        rig.fake.file('a.md', 'v0')
+        const first = await edit('a.md', 'v0', 'v1')
+        const second = await edit('a.md', 'v1', 'v2')
+        rig.fake.file('a.md', 'mine')
+        return { first, second, pre: choose(await reply()) }
+    }
+
+    /** The reply creates `c.md` and edits `a.md`, the person writes their own text, and the reply's panel is open. */
+    async function createdAndEdited() {
+        rig.fake.file('a.md', 'v0')
+        const created = await create('c.md', 'made')
+        const edited = await edit('a.md', 'v0', 'v1')
+        rig.fake.file('a.md', 'mine')
+        return { created, edited, pre: choose(await reply()) }
+    }
+
+    /** 47 changes of another workspace, which fill the history to its count limit beside 3 own changes. */
+    function fillHistory(): void {
+        putIndex(rig.store, [...readIndexOf(rig.store).entries, ...Array.from({ length: 47 }, (_, i) => entryOf({ op: 'create', rel: `z${i}.md`, ws: 'ws2', rootKey: 'other' }))])
+    }
+
+    async function threeEdits(): Promise<string[]> {
+        const own: string[] = []
+        for (const rel of ['a.md', 'b.md', 'c.md']) {
+            rig.fake.file(rel, 'v0')
+            own.push(await edit(rel, 'v0', 'v1'))
+        }
+        fillHistory()
+        rig.fake.file('a.md', 'mine')
+        return own
+    }
+
+    test('(RR) T1 a waiting panel reserves nothing: another reply keeps all its changes, and the answer then restores nothing', async () => {
+        for (let i = 0; i < 50; i++) {
+            await create(`f${i}.md`, `f${i}`)
+        }
+        rig.fake.file('f0.md', 'mine')
+        const pre = choose(await reply())
+        const other: string[] = []
+        for (let i = 0; i < 50; i++) {
+            other.push(await create(`g${i}.md`, `g${i}`, 'r2'))
+        }
+        await settleFolderJournalForTests()
+        expect(other.filter((id) => ids().includes(id))).toHaveLength(50)
+        const before = mutations()
+        expect(await executeFolderUndo(pre.ticket, 'skip')).toEqual({ refused: 'changes-gone' })
+        expect(mutations()).toBe(before)
+        expect(text('f0.md')).toBe('mine')
+    })
+
+    test('(RR) T2 big copies under a waiting panel do not cost another reply its changes', async () => {
+        const rootKey = await folderRootKey(rig.canon)
+        const held = Array.from({ length: 5 }, (_, i) => entryOf({ op: 'replace', rel: `f${i}.md`, rootKey, preKey: `${FOLDER_UNDO_BLOB_PREFIX}big-${i}`, size: 10 * 1024 * 1024 }))
+        for (const entry of held) {
+            rig.store.files.set(entry.preKey as string, enc('old'))
+            rig.fake.file(entry.rel, 'new')
+        }
+        putIndex(rig.store, held)
+        rig.fake.file('f0.md', 'mine')
+        const pre = choose(await reply())
+        const other: string[] = []
+        for (let i = 0; i < 4; i++) {
+            rig.fake.file(`g${i}.md`, 'a')
+            other.push(await edit(`g${i}.md`, 'a', 'b', 'r2'))
+        }
+        await settleFolderJournalForTests()
+        expect(other.filter((id) => ids().includes(id))).toHaveLength(4)
+        cancelFolderUndo(pre.ticket)
+    })
+
+    test('(RR) T3 a change the panel needs was removed: no in-between version is written, and the ticket is used up', async () => {
+        const { first, pre } = await chain()
+        evictElsewhere(first)
+        const before = mutations()
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toEqual({ refused: 'changes-gone' })
+        expect(mutations()).toBe(before)
+        expect(text('a.md')).toBe('mine')
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toEqual({ refused: 'expired' })
+    })
+
+    test('(RR) T4 a created file whose change was removed is not deleted by the answer', async () => {
+        const { created, pre } = await createdAndEdited()
+        evictElsewhere(created)
+        expect(await executeFolderUndo(pre.ticket, 'skip')).toEqual({ refused: 'changes-gone' })
+        expect(text('c.md')).toBe('made')
+    })
+
+    test('(RR) T5 a copy gone with its change still listed restores nothing, and the next Undo names the file', async () => {
+        const { first, pre } = await chain()
+        rig.store.files.delete(copyKey(first))
+        const before = mutations()
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toEqual({ refused: 'copy-unreadable' })
+        expect(mutations()).toBe(before)
+        expect(text('a.md')).toBe('mine')
+        expect(choose(await reply()).conflicts).toEqual([{ rel: 'a.md', reason: 'unrestorable' }])
+    })
+
+    test('(RR) T7 a history that became unreadable is said, and nothing is written', async () => {
+        const { pre } = await chain()
+        rig.store.files.set(FOLDER_UNDO_INDEX_KEY, enc('{"v":9,"entries":[]}'))
+        const before = mutations()
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toEqual({ refused: 'journal-disabled' })
+        expect(mutations()).toBe(before)
+        expect(text('a.md')).toBe('mine')
+    })
+
+    test('(RR) T8 a cancel that arrives while the answer runs leaves its changes protected', async () => {
+        const own = await threeEdits()
+        const pre = choose(await reply())
+        const hold = rig.holdWire('folder_write')
+        const running = executeFolderUndo(pre.ticket, 'restore-anyway')
+        await vi.waitFor(() => expect(ids()).toHaveLength(51))
+        cancelFolderUndo(pre.ticket)
+        hold.release()
+        await running
+        await settleFolderJournalForTests()
+        for (const id of own) {
+            expect(ids()).toContain(id)
+        }
+    })
+
+    test('(CG) T9 a running answer on a full history keeps its own changes and their copies', async () => {
+        const own = await threeEdits()
+        const pre = choose(await reply())
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toMatchObject({ restored: 3, total: 3, stop: null })
+        await settleFolderJournalForTests()
+        for (const id of own) {
+            expect(ids()).toContain(id)
+            expect(rig.store.files.has(copyKey(id))).toBe(true)
+        }
+        expect(ids()).toHaveLength(50)
+    })
+
+    test('(CG) T10 one change can be undone after another change of the reply was removed', async () => {
+        rig.fake.file('a.md', 'v0').file('b.md', 'v0')
+        const other = await edit('b.md', 'v0', 'v1')
+        const id = await edit('a.md', 'v0', 'v1')
+        rig.fake.file('a.md', 'mine')
+        const pre = choose(await stepOf(id))
+        evictElsewhere(other)
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toMatchObject({ restored: 1, total: 1, stop: null })
+        expect(text('a.md')).toBe('v0')
+    })
+
+    test('(CG) T11 a file that changed after the panel opened is still a stop', async () => {
+        rig.fake.file('a.md', 'v0')
+        const id = await edit('a.md', 'v0', 'v1')
+        rig.fake.file('a.md', 'mine')
+        const pre = choose(await stepOf(id))
+        rig.fake.file('a.md', 'mine2')
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toMatchObject({ restored: 0, stop: { kind: 'changed', rel: 'a.md' } })
+        expect(text('a.md')).toBe('mine2')
+    })
+
+    test('(RR) T22 a copy that fails to be read once restores nothing, and the next Undo works', async () => {
+        const { first, pre } = await chain()
+        const key = copyKey(first)
+        rig.store.failRead = (read) => read === key ? new Error('connection lost') : null
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toEqual({ refused: 'copy-unreadable' })
+        expect(text('a.md')).toBe('mine')
+        rig.store.failRead = null
+        const again = choose(await reply())
+        expect(await executeFolderUndo(again.ticket, 'restore-anyway')).toMatchObject({ restored: 1, total: 1, stop: null })
+        expect(text('a.md')).toBe('v0')
+    })
+
+    test('(RR) T23 a damaged copy restores nothing', async () => {
+        const { first, pre } = await chain()
+        rig.store.files.set(copyKey(first), enc('damaged'))
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toEqual({ refused: 'copy-unreadable' })
+        expect(text('a.md')).toBe('mine')
+    })
+
+    test('(RR) T24 a change removed while the copies are read is reported as gone', async () => {
+        const { first, second, pre } = await chain()
+        const key = copyKey(second)
+        rig.store.failRead = (read) => {
+            if (read === key) {
+                rig.store.failRead = null
+                evictElsewhere(first)
+            }
+            return null
+        }
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toEqual({ refused: 'changes-gone' })
+        expect(text('a.md')).toBe('mine')
+    })
+
+    test('(RR) T25 a created file whose change is removed while the copies are read is not deleted', async () => {
+        const { created, edited, pre } = await createdAndEdited()
+        const key = copyKey(edited)
+        rig.store.failRead = (read) => {
+            if (read === key) {
+                rig.store.failRead = null
+                evictElsewhere(created)
+            }
+            return null
+        }
+        expect(await executeFolderUndo(pre.ticket, 'skip')).toEqual({ refused: 'changes-gone' })
+        expect(text('c.md')).toBe('made')
+    })
+
+    test('(RR) T26 a removed change is named before a copy that cannot be read', async () => {
+        const { first, second, pre } = await chain()
+        const key = copyKey(second)
+        evictElsewhere(first)
+        rig.store.failRead = (read) => read === key ? new Error('connection lost') : null
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toEqual({ refused: 'changes-gone' })
+        expect(text('a.md')).toBe('mine')
+    })
+
+    test('(RR) T27 a file the panel listed as unreadable stays skipped when its copy can be read again', async () => {
+        rig.fake.file('a.md', 'v0').file('b.md', 'w0')
+        await edit('a.md', 'v0', 'v1')
+        const b = await edit('b.md', 'w0', 'w1')
+        rig.fake.file('a.md', 'mine')
+        const key = copyKey(b)
+        rig.store.failRead = (read) => read === key ? new Error('connection lost') : null
+        const pre = choose(await reply())
+        expect(pre.conflicts).toEqual(expect.arrayContaining([{ rel: 'b.md', reason: 'unrestorable' }]))
+        rig.store.failRead = null
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toMatchObject({ restored: 1, total: 1, stop: null, skipped: [{ rel: 'b.md', reason: 'unrestorable' }] })
+        expect([text('a.md'), text('b.md')]).toEqual(['v0', 'w1'])
+    })
+
+    test('(CG) T28 a change removed after the check does not change what is written', async () => {
+        const { first, pre } = await chain()
+        const hold = rig.holdWire('folder_write')
+        const running = executeFolderUndo(pre.ticket, 'restore-anyway')
+        await vi.waitFor(() => expect(ids()).toHaveLength(3))
+        evictElsewhere(first)
+        hold.release()
+        expect(await running).toMatchObject({ restored: 1, total: 1, stop: null })
+        expect(text('a.md')).toBe('v0')
+    })
+
+    test('(CG) T31 a copy that was already unreadable when the panel opened does not stop the other files', async () => {
+        rig.fake.file('a.md', 'v0').file('b.md', 'w0').file('c.md', 'x0')
+        await edit('a.md', 'v0', 'v1')
+        const b = await edit('b.md', 'w0', 'w1')
+        await edit('c.md', 'x0', 'x1')
+        rig.fake.file('a.md', 'mine')
+        rig.store.files.delete(copyKey(b))
+        const pre = choose(await reply())
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toMatchObject({ restored: 2, total: 2, stop: null, skipped: [{ rel: 'b.md', reason: 'unrestorable' }] })
+        expect([text('a.md'), text('b.md'), text('c.md')]).toEqual(['v0', 'w1', 'x0'])
+    })
+})
+
+describe('a reply Undo leaves a file alone when one change to it can\'t be restored (MC-16636)', () => {
+    const copyKey = (id: string) => readIndexOf(rig.store).entries.find((entry) => entry.id === id)!.preKey as string
+    const mutations = () => rig.sent.filter((call) => ['folder_write', 'folder_delete', 'folder_move'].includes(call.cmd)).length
+
+    function choose(pre: FolderUndoPrecheck) {
+        if (pre.kind !== 'choose') {
+            throw new Error(`expected choose, got ${JSON.stringify(pre)}`)
+        }
+        return pre
+    }
+
+    /** The reply edits `a.md` twice and the copy of the first edit is gone or damaged. */
+    async function brokenChain(how: 'missing' | 'damaged' = 'missing') {
+        rig.fake.file('a.md', 'v0')
+        const first = await edit('a.md', 'v0', 'v1')
+        const second = await edit('a.md', 'v1', 'v2')
+        if (how === 'missing') {
+            rig.store.files.delete(copyKey(first))
+        } else {
+            rig.store.files.set(copyKey(first), enc('damaged'))
+        }
+        return { first, second }
+    }
+
+    async function edited(rel: string, from: string, to: string, now = to): Promise<void> {
+        rig.fake.file(rel, from)
+        await edit(rel, from, to)
+        rig.fake.file(rel, now)
+    }
+
+    test.each(['missing', 'damaged'] as const)('(RR) T38 the only file has a %s first copy: no choice is offered, and no answer writes the version between the two edits', async (how) => {
+        await brokenChain(how)
+        rig.fake.file('a.md', 'mine')
+        const before = mutations()
+        for (const choice of ['restore-anyway', 'skip'] as const) {
+            const pre = choose(await reply())
+            expect(await executeFolderUndo(pre.ticket, choice)).toEqual({ restored: 0, total: 0, stop: null, skipped: [{ rel: 'a.md', reason: 'unrestorable' }], noCopy: [] })
+            expect(text('a.md')).toBe('mine')
+            expect(pre).toMatchObject({ conflicts: [{ rel: 'a.md', reason: 'unrestorable' }], offer: 'close' })
+        }
+        expect(mutations()).toBe(before)
+    })
+
+    test.each([
+        ['skip', { restored: 1, total: 1 }, ['v2', 'mine', 'x0']],
+        ['restore-anyway', { restored: 2, total: 2 }, ['v2', 'w0', 'x0']],
+    ] as const)('(RR) T39 %s leaves an unchanged file with a missing first copy as it is, and restores the others', async (choice, counts, texts) => {
+        await brokenChain()
+        await edited('b.md', 'w0', 'w1', 'mine')
+        await edited('c.md', 'x0', 'x1')
+        const pre = choose(await reply())
+        expect(await executeFolderUndo(pre.ticket, choice)).toEqual({ ...counts, stop: null, skipped: [{ rel: 'a.md', reason: 'unrestorable' }], noCopy: [] })
+        expect([text('a.md'), text('b.md'), text('c.md')]).toEqual(texts)
+        expect(pre).toMatchObject({ conflicts: [{ rel: 'b.md', reason: 'conflict' }, { rel: 'a.md', reason: 'unrestorable' }], offer: 'restore-or-skip' })
+    })
+
+    test('(NR) T40 the only changed file can\'t be restored: Skip alone is offered and restores the other file; the next Undo offers nothing', async () => {
+        await brokenChain()
+        rig.fake.file('a.md', 'mine')
+        await edited('b.md', 'w0', 'w1')
+        const other = readIndexOf(rig.store).entries.find((entry) => entry.rel === 'b.md')!.id
+        const pre = choose(await reply())
+        expect(pre).toMatchObject({ conflicts: [{ rel: 'a.md', reason: 'unrestorable' }], offer: 'skip' })
+        expect(await executeFolderUndo(pre.ticket, 'skip')).toMatchObject({ restored: 1, total: 1, stop: null, skipped: [{ rel: 'a.md', reason: 'unrestorable' }] })
+        expect([text('a.md'), text('b.md')]).toEqual(['mine', 'w0'])
+        expect(readIndexOf(rig.store).entries.flatMap((entry) => entry.undoOf ?? [])).toEqual([other])
+        expect(choose(await reply())).toMatchObject({ conflicts: [{ rel: 'a.md', reason: 'unrestorable' }], offer: 'close' })
+    })
+
+    test('(RR) T41 a first edit of a file over 5 MiB, which keeps no copy, leaves the file alone', async () => {
+        const big = 'x'.repeat(5 * 1024 * 1024 + 1)
+        rig.fake.file('a.md', big)
+        const written = await journaledWrite({ ...base(), undo: 'no-copy', run: 'r1', op: { op: 'replace', rel: 'a.md', bytes: enc('v1'), preHash: sha(big) } })
+        expect(written.ok).toBe(true)
+        await edit('a.md', 'v1', 'v2')
+        await edited('b.md', 'w0', 'w1', 'mine')
+        const pre = choose(await reply())
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toMatchObject({ restored: 1, total: 1, stop: null, skipped: [{ rel: 'a.md', reason: 'unrestorable' }] })
+        expect([text('a.md'), text('b.md')]).toEqual(['v2', 'w0'])
+    })
+
+    test('(RR) T42 an edit with a missing copy before a move: the moved file stays where it is', async () => {
+        rig.fake.file('a.md', 'v0')
+        const first = await edit('a.md', 'v0', 'v1')
+        await move('a.md', 'b.md', 'v1')
+        await edit('b.md', 'v1', 'v2')
+        rig.store.files.delete(copyKey(first))
+        await edited('c.md', 'x0', 'x1', 'mine')
+        const pre = choose(await reply())
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toMatchObject({ restored: 1, total: 1, stop: null })
+        expect([text('a.md'), text('b.md'), text('c.md')]).toEqual([undefined, 'v2', 'x0'])
+        expect(pre.conflicts).toEqual([{ rel: 'c.md', reason: 'conflict' }, { rel: 'b.md', reason: 'chained' }, { rel: 'a.md', reason: 'unrestorable' }])
+    })
+
+    test.each(['blocked', 'too-large'] as const)('(RR) T43 a moved file whose new place is %s: the file made at its old place is not deleted', async (reason) => {
+        rig.fake.file('a.md', 'v0')
+        await move('a.md', 'b.md', 'v0')
+        await create('a.md', 'new')
+        if (reason === 'blocked') {
+            rig.fake.link('b.md', 'elsewhere')
+        } else {
+            rig.fake.file('b.md', 'x'.repeat(5 * 1024 * 1024 + 1))
+        }
+        await edited('c.md', 'x0', 'x1', 'mine')
+        const pre = choose(await reply())
+        expect(await executeFolderUndo(pre.ticket, 'skip')).toMatchObject({ restored: 0, total: 0, stop: null })
+        expect(text('a.md')).toBe('new')
+        expect(pre.conflicts).toEqual([{ rel: 'c.md', reason: 'conflict' }, { rel: 'a.md', reason: 'chained' }, { rel: 'b.md', reason }])
+    })
+
+    test('(RR) T44 nobody changed a file and one can\'t be restored: Undo the rest restores the other file and leaves this one (MC-16639)', async () => {
+        await brokenChain()
+        await edited('b.md', 'w0', 'w1')
+        const before = mutations()
+        const pre = choose(await reply())
+        expect(mutations()).toBe(before)
+        expect(await executeFolderUndo(pre.ticket, 'skip')).toEqual({ restored: 1, total: 1, stop: null, skipped: [{ rel: 'a.md', reason: 'unrestorable' }], noCopy: [] })
+        expect([text('a.md'), text('b.md')]).toEqual(['v2', 'w0'])
+        expect(pre).toMatchObject({ conflicts: [{ rel: 'a.md', reason: 'unrestorable' }], offer: 'rest' })
+        expect(choose(await reply())).toMatchObject({ conflicts: [{ rel: 'a.md', reason: 'unrestorable' }], offer: 'close' })
+    })
+
+    /** `ignoring`: a disk that ignores letter case, where README.md hides readme.md. Otherwise readme.md is absent and its copy is gone. */
+    test.each([
+        ['ignoring', 'skip'], ['ignoring', 'restore-anyway'], ['copy gone', 'skip'], ['copy gone', 'restore-anyway'],
+    ] as const)('(RR) T66 the AI deleted readme.md and made README.md (%s, %s): README.md is not deleted while readme.md stays gone', async (disk, choice) => {
+        rig.dispose()
+        rig = createRig(h, { fake: { insensitive: disk === 'ignoring' } })
+        await rig.bind()
+        rig.fake.file('readme.md', 'v0')
+        const deleted = await remove('readme.md', 'v0')
+        await create('README.md', 'v1')
+        if (disk === 'copy gone') {
+            rig.store.files.delete(copyKey(deleted))
+        }
+        await edited('b.md', 'w0', 'w1')
+        if (choice === 'restore-anyway') {
+            rig.fake.file('b.md', 'mine')
+        }
+        const skipped = [{ rel: 'README.md', reason: 'chained' }, { rel: 'readme.md', reason: disk === 'ignoring' ? 'blocked' : 'unrestorable' }]
+        const pre = choose(await reply())
+        const result = await executeFolderUndo(pre.ticket, choice)
+        expect([text('README.md'), text('readme.md'), text('b.md')]).toEqual(['v1', undefined, 'w0'])
+        expect(result).toEqual({ restored: 1, total: 1, stop: null, skipped, noCopy: [] })
+        expect(pre).toMatchObject(choice === 'skip'
+            ? { conflicts: skipped, offer: 'rest' }
+            : { conflicts: [{ rel: 'b.md', reason: 'conflict' }, ...skipped], offer: 'restore-or-skip' })
+        const next = choose(await reply())
+        expect(next).toMatchObject({ conflicts: skipped, offer: 'close' })
+        expect(await executeFolderUndo(next.ticket, choice)).toMatchObject({ restored: 0, total: 0 })
+        expect(text('README.md')).toBe('v1')
+    })
+
+    /** Each cause for `a.md` beside the unchanged `b.md`, with the reason of its row and the offer. */
+    const causes: [string, FolderUndoSkip['reason'], 'skip' | 'rest', () => Promise<void>][] = [
+        ['one edit, copy gone', 'unrestorable', 'rest', async () => { rig.store.files.delete(copyKey(await edit('a.md', 'v0', 'v1'))) }],
+        ['one edit, copy gone, changed by the person', 'unrestorable', 'skip', async () => { rig.store.files.delete(copyKey(await edit('a.md', 'v0', 'v1'))); rig.fake.file('a.md', 'mine') }],
+        ['a file removed by the AI, copy gone', 'unrestorable', 'rest', async () => { rig.store.files.delete(copyKey(await remove('a.md', 'v0'))) }],
+        ['a file over 5 MiB removed by the AI, so no copy was kept', 'unrestorable', 'rest', async () => {
+            const big = 'x'.repeat(5 * 1024 * 1024 + 1)
+            rig.fake.file('a.md', big)
+            expect((await journaledWrite({ ...base(), undo: 'no-copy', run: 'r1', op: { op: 'delete', rel: 'a.md', preHash: sha(big) } })).ok).toBe(true)
+        }],
+        ['now a link', 'blocked', 'rest', async () => { await edit('a.md', 'v0', 'v1'); rig.fake.link('a.md', 'elsewhere') }],
+        ['changed by the person to over 5 MiB', 'too-large', 'skip', async () => { await edit('a.md', 'v0', 'v1'); rig.fake.file('a.md', 'x'.repeat(5 * 1024 * 1024 + 1)) }],
+    ]
+    test.each(causes)('(NR) T54 %s: the offer names the change only when there is one, and restores b.md alone', async (_what, reason, offer, make) => {
+        rig.fake.file('a.md', 'v0')
+        await make()
+        await edited('b.md', 'w0', 'w1')
+        const seen = text('a.md')
+        const pre = choose(await reply())
+        expect(pre).toMatchObject({ conflicts: [{ rel: 'a.md', reason }], offer })
+        expect(await executeFolderUndo(pre.ticket, 'skip')).toMatchObject({ restored: 1, total: 1, stop: null, skipped: [{ rel: 'a.md', reason }] })
+        expect([text('a.md'), text('b.md')]).toEqual([seen, 'w0'])
+    })
+
+    test.each(['copy gone', 'new place is a link'] as const)('(NR) T55 one move that can\'t be restored (%s): both files are named, nothing is offered and nothing is written', async (how) => {
+        rig.fake.file('a.md', 'v0')
+        const id = await move('a.md', 'b.md', 'v0')
+        if (how === 'copy gone') {
+            rig.store.files.delete(copyKey(id))
+        } else {
+            rig.fake.link('b.md', 'elsewhere')
+        }
+        const conflicts = how === 'copy gone'
+            ? [{ rel: 'a.md', reason: 'unrestorable' }, { rel: 'b.md', reason: 'chained' }]
+            : [{ rel: 'a.md', reason: 'chained' }, { rel: 'b.md', reason: 'blocked' }]
+        const before = mutations()
+        for (const ask of [() => stepOf(id), () => reply()]) {
+            const pre = choose(await ask())
+            expect(pre).toMatchObject({ conflicts, offer: 'close' })
+            expect(await executeFolderUndo(pre.ticket, 'skip')).toMatchObject({ restored: 0, total: 0, stop: null, skipped: conflicts })
+        }
+        expect(mutations()).toBe(before)
+    })
+
+    test('(NR) T56 a move that can\'t be restored beside another file: the panel names both files, as the result does', async () => {
+        rig.fake.file('a.md', 'v0')
+        rig.store.files.delete(copyKey(await move('a.md', 'b.md', 'v0')))
+        await edited('c.md', 'x0', 'x1')
+        const pre = choose(await reply())
+        const left = [{ rel: 'a.md', reason: 'unrestorable' }, { rel: 'b.md', reason: 'chained' }]
+        expect(pre).toMatchObject({ conflicts: left, offer: 'rest' })
+        expect(await executeFolderUndo(pre.ticket, 'skip')).toMatchObject({ restored: 1, total: 1, skipped: left })
+        expect([text('a.md'), text('b.md'), text('c.md')]).toEqual([undefined, 'v0', 'x0'])
+    })
+
+    test('(CG) T45 one change is still undone on its own, and the reply then offers nothing', async () => {
+        const { second } = await brokenChain()
+        expect(done(await stepOf(second))).toMatchObject({ restored: 1, total: 1, stop: null, skipped: [] })
+        expect(text('a.md')).toBe('v1')
+        const pre = choose(await reply())
+        expect(pre.conflicts).toEqual([{ rel: 'a.md', reason: 'unrestorable' }])
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toMatchObject({ restored: 0, total: 0 })
+    })
+
+    test('(CG) T46 one change over a changed file is still restored on its own', async () => {
+        const { second } = await brokenChain()
+        rig.fake.file('a.md', 'mine')
+        const pre = choose(await stepOf(second))
+        expect(pre.conflicts).toEqual([{ rel: 'a.md', reason: 'conflict' }])
+        expect(await executeFolderUndo(pre.ticket, 'restore-anyway')).toMatchObject({ restored: 1, total: 1, stop: null })
+        expect(text('a.md')).toBe('v1')
+    })
+
+    test('(CG) T47 Undo the rest of a reply whose first change left the history still goes back to the oldest kept version (MC-16310)', async () => {
+        const { first } = await brokenChain()
+        putIndex(rig.store, readIndexOf(rig.store).entries.filter((entry) => entry.id !== first))
+        expect((await reply()).kind).toBe('older-gone')
+        expect(done(await precheckFolderUndo('ws1', rig.canon, { kind: 'reply', run: 'r1', rest: true }))).toMatchObject({ restored: 1, total: 1, stop: null })
+        expect(text('a.md')).toBe('v1')
     })
 })
 
@@ -302,7 +810,7 @@ describe('refusals (J5)', () => {
         rig.fake.dump()
         rig.fake.link('a.md', 'x')
         const pre = await stepOf(id)
-        expect(pre).toMatchObject({ kind: 'choose', restoreAnyway: false, conflicts: [{ rel: 'a.md', reason: 'blocked' }] })
+        expect(pre).toMatchObject({ kind: 'choose', offer: 'close', conflicts: [{ rel: 'a.md', reason: 'blocked' }] })
     })
 })
 
@@ -340,7 +848,7 @@ describe('listing (J10, J14, J19)', () => {
         rig.store.files.set(entry.preKey as string, enc('tampered'))
         expect((await listFolderUndo('ws1', rig.canon)).items[0].undoable).toBe('copy-unreadable')
         const writes = rig.sent.filter((call) => call.cmd === 'folder_write').length
-        expect(await stepOf(id)).toMatchObject({ kind: 'choose', restoreAnyway: false, conflicts: [{ rel: 'a.md', reason: 'unrestorable' }] })
+        expect(await stepOf(id)).toMatchObject({ kind: 'choose', offer: 'close', conflicts: [{ rel: 'a.md', reason: 'unrestorable' }] })
         expect(rig.sent.filter((call) => call.cmd === 'folder_write').length).toBe(writes)
         expect(text('a.md')).toBe('v1')
     })
@@ -421,7 +929,7 @@ describe('chains', () => {
         // The journaled edit's own result is `v1`; a matching big content cannot arise from it, so the over-limit case is a conflict.
         rig.fake.file('a.md', big)
         const pre = await stepOf(id)
-        expect(pre).toMatchObject({ kind: 'choose', restoreAnyway: false, conflicts: [{ rel: 'a.md', reason: 'too-large' }] })
+        expect(pre).toMatchObject({ kind: 'choose', offer: 'close', conflicts: [{ rel: 'a.md', reason: 'too-large' }] })
         expect(bigSha).toHaveLength(64)
     })
 })

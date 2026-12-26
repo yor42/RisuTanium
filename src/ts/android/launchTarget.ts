@@ -157,8 +157,9 @@ async function openConversationTarget(conversationId: string): Promise<void> {
 /**
  * Opens the target: a conversation through `openConversationTarget`, a chat as an ordinary, non-quiet pick.
  * For a chat, an archived character is restored first, and a failed restore shows the usual alert and
- * leaves the app where it was. Only a selected character opens its chat, and `readAt` runs nothing for a chat
- * that is gone or held twice, or a character id held twice, so the character then stays on its current chat.
+ * leaves the app where it was. The pick is given the chat, so a question about an unfinished chat is about that one
+ * and the character is selected on it; `openChatOf` then switches a character that was already selected. A chat that
+ * is gone or held twice, or a character id held twice, names nothing, so the character stays on its current chat.
  * A chat target closes and opens nothing else.
  */
 async function openResolved(target: ResolvedTarget): Promise<void> {
@@ -167,7 +168,7 @@ async function openResolved(target: ResolvedTarget): Promise<void> {
         return
     }
     try {
-        const outcome = await changeCharOrAlert('notification.openChat', target.index)
+        const outcome = await changeCharOrAlert('notification.openChat', target.index, { chatId: target.chatId })
         if (outcome !== 'selected') {
             return
         }

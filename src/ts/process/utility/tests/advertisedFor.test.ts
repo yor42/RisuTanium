@@ -100,6 +100,19 @@ describe('advertisedFor', () => {
     const FOLDER_ALL = [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS]
     const FOLDER_KEYS = FOLDER_ALL.map(tool => advertisedToolKey(tool.name, 'internal:folder'))
 
+    const NODE_FOLDER = { workspaceId: 'assistant:0b6f4f3e-1c1d-4f6e-9d51-3c8d2f6a7b10', canon: 'node-workspace:0b6f4f3e-1c1d-4f6e-9d51-3c8d2f6a7b10', policyWorkspaceId: null }
+
+    test.each([
+        ['an Android folder', { mode: 'utility' as const, workspace: { id: 'w1' }, folder: { workspaceId: 'w1', canon: 'saf:' + 'ab'.repeat(16) } }],
+        ['a desktop folder', { mode: 'utility' as const, workspace: { id: 'w1' }, folder: FOLDER }],
+        ['a Node server folder', { mode: 'utility' as const, workspace: null, assistantFolder: NODE_FOLDER }],
+    ])('(RR) T16 no folder tool text names where %s is', (_label, input) => {
+        const folderTools = advertisedFor(input).tools.filter(tool => tool.mcpURL === 'internal:folder')
+
+        expect(folderTools).toHaveLength(7)
+        expect(folderTools.filter(tool => /computer|device|phone|server|\bPC\b/i.test(tool.description)).map(tool => tool.name)).toEqual([])
+    })
+
     test('F31 a utility run with its own folder is offered the read tools then the write tools under the folder client, before the server tools', () => {
         const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: FOLDER, servers: [SERVER_TOOL] })
 

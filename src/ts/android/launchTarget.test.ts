@@ -278,8 +278,7 @@ describe('the target a tap opens', () => {
         await startLaunchNavigation()
         await vi.waitFor(() => expect(openChatMock).toHaveBeenCalledTimes(1))
 
-        expect(pickMock).toHaveBeenCalledWith('notification.openChat', 1)
-        expect(pickMock.mock.calls[0]).toHaveLength(2)
+        expect(pickMock.mock.calls[0]).toEqual(['notification.openChat', 1, { chatId: 'alpha-chat2' }])
         const [owner, openedChat] = openChatMock.mock.calls[0] as [unknown, { id: string }]
         expect(owner).toBe(characterAt(1))
         expect(openedChat.id).toBe('alpha-chat2')
