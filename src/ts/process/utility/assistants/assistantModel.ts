@@ -1,7 +1,7 @@
 /**
  * Hybrid assistants: stored as data in `DBState.db.utilityAssistants`, never as code.
  *
- * Format v1. The field is an array of open-JSON records `{v: 1, id, presetId, name?, memory?, readsAppData?, readsEpoch?, persona?, icon?, states?}` and the default is the
+ * Format v1. The field is an array of open-JSON records `{v: 1, id, presetId, name?, memory?, readsAppData?, readsEpoch?, persona?, icon?, states?, emotionMethod?}` and the default is the
  * separate string `DBState.db.defaultUtilityAssistantId`:
  * - `id`: a UUID v4 made once at creation and never reissued. Every lookup is by this exact id; a name, a preset or a
  *   position never stands in for it.
@@ -22,6 +22,9 @@
  * - `states`: optional object from a state name to an asset key. Absent reads as an empty map and a value that is not a plain
  *   object reads as null (unreadable, never rewritten); inside a plain object an entry with an invalid name or a value that
  *   is not a key is skipped on read and kept as stored by every writer.
+ * - `emotionMethod`: optional, how the novel view picks an emotion image after a reply: `'device'`, `'model'` or `'decision'`.
+ *   Absent or any other value reads as off, and an unknown value is kept until the user chooses a method. The emotion images
+ *   are the `states` entries other than `default` and the status names.
  *
  * Nothing here throws on stored data of any shape, and nothing here writes while reading. A record this version cannot
  * read, a record's unknown keys, a container that is not an array and a default id that is not a known id are kept as
@@ -33,10 +36,18 @@
  */
 import { DBState } from '../../../stores.svelte'
 import { BUILTIN_IRIS_ID } from './builtinIris'
-import { isAssistantImageKey, isAssistantStateName, readAssistants, type AssistantView } from './assistantRead'
+import {
+    ASSISTANT_DEFAULT_STATE,
+    ASSISTANT_STATUS_NAMES,
+    isAssistantImageKey,
+    isAssistantStateName,
+    readAssistants,
+    type AssistantEmotionMethod,
+    type AssistantView,
+} from './assistantRead'
 
 // The reader lives in a leaf that imports no page store (the storage library reads the format in node); the old exports stay here.
-export { isAssistantImageKey, isAssistantStateName, readAssistants, type AssistantView }
+export { ASSISTANT_DEFAULT_STATE, ASSISTANT_STATUS_NAMES, isAssistantImageKey, isAssistantStateName, readAssistants, type AssistantEmotionMethod, type AssistantView }
 
 export interface UtilityAssistantRecord {
     v: 1
@@ -49,16 +60,11 @@ export interface UtilityAssistantRecord {
     persona?: string
     icon?: string
     states?: Record<string, string>
+    emotionMethod?: string
     [extra: string]: unknown
 }
 
 export const MAX_ASSISTANTS = 100
-
-/** The state names a status display uses; `states` is open-keyed, so a later name needs no format change. */
-export const ASSISTANT_STATUS_NAMES = ['idle', 'thinking', 'working', 'waiting-approval', 'error', 'done'] as const
-
-/** The state whose image stands in for a state that has none of its own. */
-export const ASSISTANT_DEFAULT_STATE = 'default'
 
 /** How many distinct state names one assistant may carry. */
 export const MAX_ASSISTANT_STATE_IMAGES = 16

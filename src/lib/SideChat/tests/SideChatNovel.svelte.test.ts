@@ -2,7 +2,8 @@
 
 /**
  * The side chat's novel view (#2647 stage B): the toggle, the status image, the paged text box, the card strip and the
- * rule that the view asks no model for anything. R = regression reproducer (the new component has no base: each row is
+ * rule that the view asks no model for anything while the emotion method is off, and the emotion image with a method on
+ * (#2385). R = regression reproducer (the new component has no base: each row is
  * proven by a scratch mutant that removes its rule), C = compatibility guard.
  *
  * REAL: the layer, the novel view, the cards, the conversation engine and writer, the assistant store, the entries and the
@@ -80,6 +81,7 @@ import { parseProposalArgs, snapshotProposal } from 'src/ts/iris/irisProposal'
 import type { character } from 'src/ts/storage/database.svelte'
 import { hideSideChatLayer, showSideChatLayer, sideChatLayer } from '../sideChatLayerState.svelte'
 import SideChatLayer from '../SideChatLayer.svelte'
+import { resetSideChatEmotionForTests } from '../sideChatEmotion.svelte'
 
 type Db = Record<string, unknown> & { characters: Array<Record<string, unknown>>, utilityAssistants: Array<Record<string, unknown>>, utilityConversations?: Conversation[] }
 const db = () => DBState.db as unknown as Db
@@ -188,6 +190,7 @@ beforeEach(async () => {
     hideSideChatLayer()
     sideChatLayer.theme = 'chat'
     evictIrisCards('c1')
+    resetSideChatEmotionForTests()
 })
 
 afterEach(async () => {
@@ -389,5 +392,242 @@ describe('T30: the text box and the card strip', () => {
         const strip = byTestId(root, 'side-chat-novel-cards')!
         expect(strip).not.toBeNull()
         expect(strip.querySelector('[data-part="iris-proposal"]')).not.toBeNull()
+    })
+})
+
+const JOY = `assets/${'c'.repeat(64)}.jpg`
+const CALM = `assets/${'d'.repeat(64)}.jpg`
+const DONE_SRC = 'data:image/png;base64,bbbb'
+const JOY_SRC = 'data:image/png;base64,cccc'
+const CALM_SRC = 'data:image/png;base64,dddd'
+
+const spriteAlt = (root: ParentNode) => byTestId(root, 'side-chat-novel-sprite')?.querySelector('[role="img"]')?.getAttribute('aria-label') ?? null
+const emotionRequests = () => h.request.mock.calls.filter((call) => call[1] === 'emotion').length
+
+function withEmotions(): void {
+    db().utilityAssistants[0].emotionMethod = 'model'
+    db().utilityAssistants[0].states = { thinking: THINKING, done: DONE, joy: JOY, calm: CALM }
+}
+
+/** Replies answer at once with `reply`; each emotion request waits until the test answers it. */
+function holdPicks(reply: () => { type: string, result: string } = () => ({ type: 'success', result: 'Hello there.' })): Array<(label: string) => void> {
+    const picks: Array<(label: string) => void> = []
+    h.request.mockImplementation((_arg: unknown, mode: string) => mode === 'emotion'
+        ? new Promise((resolve) => { picks.push((label) => resolve({ type: 'success', result: label })) })
+        : Promise.resolve(reply()))
+    return picks
+}
+
+async function send(root: ParentNode, value: string): Promise<void> {
+    type(root, value)
+    buttonWithText(root, language.utility.send)!.click()
+    await settle()
+}
+
+function toChat(root: ParentNode): void {
+    byTestId(root, 'side-chat-view-chat')!.click()
+    flushSync()
+}
+
+async function novel(): Promise<HTMLElement> {
+    await openSideChat(X, 'a1', async () => true)
+    const root = show()
+    toNovel(root)
+    return root
+}
+
+describe('T16: the emotion image after a reply', () => {
+    test('done, then the emotion under its name; the next send shows thinking and the next reply done before its own pick', async () => {
+        withEmotions()
+        const picks = holdPicks()
+        const root = await novel()
+
+        await send(root, 'one')
+        await vi.waitFor(() => expect(picks).toHaveLength(1))
+        expect(spriteSrc(root)).toBe(DONE_SRC)
+        expect(spriteAlt(root)).toBe(language.utility.manager.images.status.done)
+
+        picks[0]('joy')
+        await settle()
+        expect(spriteSrc(root)).toBe(JOY_SRC)
+        expect(spriteAlt(root)).toBe('joy')
+
+        const release = holdRequest()
+        type(root, 'two')
+        buttonWithText(root, language.utility.send)!.click()
+        await vi.waitFor(() => expect(utilityConversation.runId).not.toBeNull())
+        await settle()
+        expect(spriteSrc(root)).toBe('data:image/png;base64,aaaa')
+
+        const next = holdPicks()
+        release()
+        await settle()
+        await vi.waitFor(() => expect(next).toHaveLength(1))
+        expect(spriteSrc(root)).toBe(DONE_SRC)
+    })
+
+    test('a second reply shows done before its own pick, then its own emotion', async () => {
+        withEmotions()
+        const picks = holdPicks()
+        const root = await novel()
+
+        await send(root, 'one')
+        await vi.waitFor(() => expect(picks).toHaveLength(1))
+        picks[0]('joy')
+        await settle()
+        await send(root, 'two')
+        await vi.waitFor(() => expect(picks).toHaveLength(2))
+        expect(spriteSrc(root)).toBe(DONE_SRC)
+
+        picks[1]('calm')
+        await settle()
+        expect(spriteSrc(root)).toBe(CALM_SRC)
+    })
+})
+
+describe('T17: the pick across the two views', () => {
+    test('a reply that ended in the chat view is not classified', async () => {
+        withEmotions()
+        holdPicks()
+        await openSideChat(X, 'a1', async () => true)
+        const root = show()
+
+        await send(root, 'one')
+        toNovel(root)
+        await settle()
+
+        expect(emotionRequests()).toBe(0)
+        expect(spriteSrc(root)).toBe(DONE_SRC)
+    })
+
+    test('a pick stays over the chat view and back, with no new request', async () => {
+        withEmotions()
+        const picks = holdPicks()
+        const root = await novel()
+        await send(root, 'one')
+        await vi.waitFor(() => expect(picks).toHaveLength(1))
+        picks[0]('joy')
+        await settle()
+
+        toChat(root)
+        toNovel(root)
+        await settle()
+
+        expect(spriteSrc(root)).toBe(JOY_SRC)
+        expect(emotionRequests()).toBe(1)
+    })
+
+    test('a pick that lands while the chat view shows is there on return', async () => {
+        withEmotions()
+        const picks = holdPicks()
+        const root = await novel()
+        await send(root, 'one')
+        await vi.waitFor(() => expect(picks).toHaveLength(1))
+
+        toChat(root)
+        picks[0]('joy')
+        await settle()
+        toNovel(root)
+        await settle()
+
+        expect(spriteSrc(root)).toBe(JOY_SRC)
+        expect(emotionRequests()).toBe(1)
+    })
+
+    test('a send being prepared shows thinking over the pick, and the emotion returns when it is refused', async () => {
+        withEmotions()
+        const picks = holdPicks()
+        const root = await novel()
+        await send(root, 'one')
+        await vi.waitFor(() => expect(picks).toHaveLength(1))
+        picks[0]('joy')
+        await settle()
+
+        utilityConversation.preparing = true
+        await settle()
+        expect(spriteSrc(root)).toBe('data:image/png;base64,aaaa')
+
+        utilityConversation.preparing = false
+        await settle()
+        expect(spriteSrc(root)).toBe(JOY_SRC)
+    })
+
+    test('a failed reply and a stopped one ask for no emotion', async () => {
+        withEmotions()
+        holdPicks(() => ({ type: 'fail', result: 'boom' }))
+        const root = await novel()
+        await send(root, 'one')
+        expect(utilityConversation.turns.at(-1)?.state).toBe('failed')
+
+        const release = holdRequest()
+        type(root, 'two')
+        buttonWithText(root, language.utility.send)!.click()
+        await vi.waitFor(() => expect(utilityConversation.runId).not.toBeNull())
+        await settle()
+        stopUtility()
+        release()
+        await settle()
+
+        expect(utilityConversation.turns.at(-1)?.state).toBe('stopped')
+        expect(emotionRequests()).toBe(0)
+    })
+
+    test('turning the method off, or removing the image, returns the status image', async () => {
+        withEmotions()
+        const picks = holdPicks()
+        const root = await novel()
+        await send(root, 'one')
+        await vi.waitFor(() => expect(picks).toHaveLength(1))
+        picks[0]('joy')
+        await settle()
+        expect(spriteSrc(root)).toBe(JOY_SRC)
+
+        db().utilityAssistants[0].emotionMethod = 'off'
+        await settle()
+        expect(spriteSrc(root)).toBe(DONE_SRC)
+
+        db().utilityAssistants[0].emotionMethod = 'model'
+        await settle()
+        expect(spriteSrc(root)).toBe(JOY_SRC)
+
+        db().utilityAssistants[0].states = { thinking: THINKING, done: DONE, calm: CALM }
+        await settle()
+        expect(spriteSrc(root)).toBe(DONE_SRC)
+    })
+})
+
+describe('T23: one pick per conversation', () => {
+    test('the pick of one side chat shows again after a pick in another, and its next send replaces it', async () => {
+        withEmotions()
+        db().characters.push(fresh('B', { name: 'Bob' }))
+        const picks = holdPicks()
+        const root = await novel()
+        const first = utilityConversation.conversationId
+        await send(root, 'one')
+        await vi.waitFor(() => expect(picks).toHaveLength(1))
+        picks[0]('joy')
+        await settle()
+
+        await openSideChat({ k: 'character', id: 'B' }, 'a1', async () => true)
+        await settle()
+        expect(utilityConversation.conversationId).not.toBe(first)
+        await send(root, 'two')
+        await vi.waitFor(() => expect(picks).toHaveLength(2))
+        picks[1]('calm')
+        await settle()
+        expect(spriteSrc(root)).toBe(CALM_SRC)
+
+        await openSideChat(X, 'a1', async () => true)
+        await settle()
+        expect(utilityConversation.conversationId).toBe(first)
+        expect(spriteSrc(root)).toBe(JOY_SRC)
+        expect(emotionRequests()).toBe(2)
+
+        await send(root, 'three')
+        await vi.waitFor(() => expect(picks).toHaveLength(3))
+        expect(spriteSrc(root)).toBe(DONE_SRC)
+        picks[2]('calm')
+        await settle()
+        expect(spriteSrc(root)).toBe(CALM_SRC)
     })
 })

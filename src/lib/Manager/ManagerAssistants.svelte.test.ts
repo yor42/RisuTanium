@@ -41,7 +41,7 @@ import { createAssistantNav } from 'src/ts/manager/assistantNav.svelte'
 import { closeManager, managerOpen, openManager } from 'src/ts/manager/managerOpen'
 import { clearAssistantDeleting, findAssistant, liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
 import { registerAssistantDeleteStep, resetAssistantDeleteSteps } from 'src/ts/process/utility/assistants/assistantLifecycle'
-import { clearDefaultAssistant, createAssistant, setAssistantPersona, setDefaultAssistant } from 'src/ts/process/utility/assistants/assistantStore'
+import { clearDefaultAssistant, createAssistant, setAssistantEmotionMethod, setAssistantPersona, setDefaultAssistant } from 'src/ts/process/utility/assistants/assistantStore'
 import { createNote } from 'src/ts/process/utility/assistants/memoryStore'
 import { resetConversationWriter, setConversationHooks } from 'src/ts/process/utility/conversations/conversationStore'
 import { newUtilityConversation, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
@@ -456,6 +456,21 @@ describe('duplicate', () => {
         click(button(byId(root, 'manager-duplicate-dialog')!, language.utility.manager.duplicateConfirm))
 
         expect(liveAssistants().map((view) => view.persona)).toEqual(['Alpha speaks.', 'Alpha speaks.'])
+    })
+
+    test('T22 (#2385): the dialog lists the emotion method only when one is on', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+
+        click(button(root, language.utility.manager.duplicate))
+        expect(byId(root, 'manager-duplicate-keeps')?.textContent).not.toContain(language.utility.manager.duplicateKeepsEmotion)
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+
+        expect(setAssistantEmotionMethod(id, 'model').ok).toBe(true)
+        flushSync()
+        click(button(root, language.utility.manager.duplicate))
+        expect(byId(root, 'manager-duplicate-keeps')?.textContent).toContain(language.utility.manager.duplicateKeepsEmotion)
     })
 })
 
