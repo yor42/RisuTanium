@@ -5,7 +5,7 @@ import {
     assembleDatabase, encodeDatabase, isUnchanged, shardOfU, unitMapSource, UnitNotReusedError, UnitSink, unitsToWrite,
     type EncodedTree, type ListDerivation, type PreviousEncoding, type ReusableUnit,
 } from '../../store2/codec'
-import { UNIT_TYPE, type ShardEntry } from '../../store2/format'
+import { canonicalJson, UNIT_TYPE, type ShardEntry } from '../../store2/format'
 import type { Database } from '../../database.svelte'
 import {
     asDatabase, bodyOf, buildSmall, buildT4, bytesOf, encodeWith, fakeLists, previousFrom, seededEnv, unitOf, type Obj,
@@ -414,5 +414,67 @@ describe('new behaviour: a reuse-only sink checks reuse and mints nothing', () =
         const unit = sink.put('loadouts', UNIT_TYPE.loadouts, { ...loadoutsBody, items: ['changed'] })
         expect(unit.reused).toBe(false)
         expect(unit.key).not.toBe(loadouts.key)
+    })
+})
+
+describe('rule test: a family is taken whole or not at all (reuseAll)', () => {
+    const FAMILY = 'chat:u:c:alt:'
+    const bodies = [{ v: 1, recs: [{ n: 1 }] }, { v: 1, recs: [{ n: 2, text: 'x'.repeat(40) }] }]
+    const texts = bodies.map(body => ({ text: canonicalJson(body) }))
+    const earlier = (): { previous: PreviousEncoding, keys: string[] } => {
+        const sink = new UnitSink(seededEnv(1), null)
+        bodies.forEach((body, k) => sink.put(`${FAMILY}${k}`, UNIT_TYPE.chatAlt, body))
+        const previous = previousFrom({ units: sink.units, index: { units: new Map(), entities: new Map() } } as unknown as EncodedTree)
+        return { previous, keys: sink.units.map(unit => unit.key) }
+    }
+    const reuseOn = (previous: PreviousEncoding, options: { collect?: boolean, reuseOnly?: boolean } = {}): UnitSink =>
+        new UnitSink(seededEnv(2), previous, undefined, options)
+
+    test('the same units are all reused under their keys', () => {
+        const { previous, keys } = earlier()
+        for (const options of [{}, { collect: true }, { reuseOnly: true }]) {
+            const sink = reuseOn(previous, options)
+            const reused = sink.reuseAll(FAMILY, UNIT_TYPE.chatAlt, texts)
+            expect(reused?.map(unit => [unit.identity, unit.key, unit.reused])).toEqual(keys.map((key, k) => [`${FAMILY}${k}`, key, true]))
+            expect(sink.units).toHaveLength(2)
+        }
+    })
+
+    test.each([
+        ['a unit of another length', [texts[0], { text: canonicalJson({ v: 1, recs: [{ n: 3 }] }) }]],
+        ['a unit of the same length but other bytes', [{ text: canonicalJson({ v: 1, recs: [{ n: 9 }] }) }, texts[1]]],
+        ['fewer units than before', [texts[0]]],
+        ['more units than before', [...texts, texts[0]]],
+    ])('%s is a miss that records, claims and lists nothing', (_name, units) => {
+        const { previous } = earlier()
+        const sink = reuseOn(previous, { collect: true })
+        expect(sink.reuseAll(FAMILY, UNIT_TYPE.chatAlt, units)).toBeNull()
+        expect(sink.units).toEqual([])
+        expect(sink.reused).toBe(0)
+        expect([...sink.diverged]).toEqual([])
+        // The identities and keys stay free: the units can still be put, the first taking its own key.
+        const first = sink.putReusing(`${FAMILY}0`, UNIT_TYPE.chatAlt, bodies[0], FAMILY)
+        const second = sink.putReusing(`${FAMILY}1`, UNIT_TYPE.chatAlt, bodies[1], FAMILY)
+        expect([first.reused, second.reused]).toEqual([true, true])
+    })
+
+    test('a sink without a previous encoding pulls nothing', () => {
+        let pulled = 0
+        const sink = new UnitSink(seededEnv(2), null)
+        expect(sink.reuseAll(FAMILY, UNIT_TYPE.chatAlt, (function* () { pulled++; yield texts[0] })())).toBeNull()
+        expect(pulled).toBe(0)
+    })
+
+    test('the sequence is read up to the first difference only', () => {
+        const { previous } = earlier()
+        let pulled = 0
+        const units = (function* () {
+            pulled++
+            yield { text: canonicalJson({ v: 1, recs: [{ n: 9 }] }) }
+            pulled++
+            yield texts[1]
+        })()
+        expect(reuseOn(previous).reuseAll(FAMILY, UNIT_TYPE.chatAlt, units)).toBeNull()
+        expect(pulled).toBe(1)
     })
 })

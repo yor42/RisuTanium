@@ -20,6 +20,11 @@ import { markLiveKeys, type MarkResult } from 'src/ts/storage/store2/gc/mark'
 import { planTree, readTree, type TreePlan } from 'src/ts/storage/store2/tree'
 import { createClock, hooked, testEnv } from './commitFixtures'
 import { plantTree, type PlantOptions, type Planted } from './recoveryFixtures'
+import { encodeDatabase, isWrittenUnit } from 'src/ts/storage/store2/codec'
+import { createListDerivation } from 'src/ts/storage/store2/lists/derive'
+import type { Database } from 'src/ts/storage/database.svelte'
+import { bootToday, chatOf } from './altSharedWorld'
+import { memoryRecords } from './sharedAltFixture'
 
 interface Fx {
     backend: Store2Backend
@@ -731,5 +736,32 @@ describe('scan yields', () => {
         const budget = createYieldBudget({ now: () => (t += 10), yieldFn: async () => { if (yields++ === 0) { throw new Error('the yield was aborted') } } })
 
         await expect(markLiveKeys(world.fx.backend, world.read, budget)).rejects.toThrow('the yield was aborted')
+    })
+})
+
+describe('a restore point keeps the alternatives units of the form it was made with', () => {
+    test('after a chat converts to the shared form, the units of both manifests are live', async () => {
+        const world = await bootToday([chatOf('c-gc', memoryRecords())])
+        const before = world.previous
+        const db = JSON.parse(JSON.stringify(world.db)) as Database
+        ;(db.characters[0] as unknown as { chats: { alt: unknown[] }[] }).chats[0].alt.pop()
+        const env = testEnv(createClock(), 77)
+        const tree = encodeDatabase(db, { env, lists: createListDerivation(), seq: 2, createdAt: 2, previous: before })
+        for (const unit of tree.units) {
+            if (isWrittenUnit(unit)) {
+                await world.memory.putUnit(unit.key, unit.bytes)
+            }
+        }
+        const read = await publish({ backend: world.memory, env }, { current: tree.manifestKey, retained: [world.manifestKey] })
+        const { live } = marked(await markLiveKeys(world.memory, read))
+        const altKeys = (units: Iterable<readonly [string, { key: string, type: number }]>): string[] =>
+            [...units].filter(([, unit]) => unit.type === UNIT_TYPE.chatAlt).map(([, unit]) => unit.key)
+        const old = altKeys(before.units)
+        const made = altKeys(tree.index.units)
+        expect(old.length).toBeGreaterThan(0)
+        expect(made.length).toBeGreaterThan(old.length)
+        for (const key of [...old, ...made]) {
+            expect(live.has(key), key).toBe(true)
+        }
     })
 })

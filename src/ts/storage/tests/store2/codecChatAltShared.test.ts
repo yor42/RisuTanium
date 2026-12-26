@@ -9,18 +9,19 @@ import type { Chat, Database } from '../../database.svelte'
 import { createMemoryBackend, type MemoryBackend } from '../../store2/backend'
 import {
     assembleChat, assembleChatEntry, assembleDatabase, CodecAssembleError, encodeDatabase, firstUnresolved, idOfItem, poolOf, resolveAlt,
-    unitMapSource, type EncodedTree, type UnitSource,
+    todayAltUnits, unitMapSource, type EncodedTree, type UnitSource,
 } from '../../store2/codec'
 import {
-    KNOWN_REQ, parseChatAlt, readUnit, UNIT_TYPE,
+    encodeUnit, KNOWN_REQ, parseChatAlt, readUnit, UNIT_TYPE,
     type AltRecord, type ChatAltBody, type ChatEntry, type Shard, type ShardEntry, type StoredAltRecord,
 } from '../../store2/format'
 import { createLeafFallback } from '../../store2/leafFallback'
 import { previousOfTree } from '../../store2/previousOfTree'
+import { bootToday, chatOf } from './altSharedWorld'
 import { readTreeBytes } from '../../store2/treeBytes'
 import { createClock, seedTree, testEnv } from '../store2SaveKit'
 import {
-    bodyOf, buildLegacyCases, buildSmall, buildT3, buildT4, buildT5Chat, bytesOf, chat, dbWithCharacters, encodeWith, fakeLists, message,
+    bodyOf, buildLegacyCases, buildSmall, buildT3, buildT4, buildT5Chat, chat, dbWithCharacters, encodeWith, fakeLists, message,
     mulberry32, profileWithChats, prosePool, sparseCharacter, type Obj,
 } from './codecFixtures'
 import { GOLDEN_VECTORS, hexToBytes } from './goldenVectors'
@@ -31,8 +32,8 @@ import {
 
 /**
  * The reader of the shared-memory form of the alternatives (type 25, `v: 2`): record units that name memory items by
- * content id and pool units that hold them. No build writes the form, so every unit of these tests is built by the
- * independent `sharedAltFixture` or is a golden vector. Labels: new rule, except the last block of the today-form guard.
+ * content id and pool units that hold them. The units read here are built by the independent `sharedAltFixture` or are
+ * golden vectors, not by the writer. Labels: new rule, except the last block of the today-form guard.
  */
 
 const CHAT_ID = 'chat-shared-1'
@@ -452,8 +453,8 @@ describe('R11: the core and the live memory are never consulted', () => {
     })
 })
 
-describe('R12: a store in the shared form, changed and saved by this build', () => {
-    test('is written in the form of today with the full memory, and keeps the token', async () => {
+describe('R12: a store in the shared form, changed and saved', () => {
+    test('stays in the shared form, decodes to the plain records, and keeps the token', async () => {
         const w = await world(units(sharedUnits(records())))
         const read = await readTreeBytes(w.memory, w.manifestKey)
         if (read.status !== 'ok') {
@@ -465,15 +466,18 @@ describe('R12: a store in the shared form, changed and saved by this build', () 
             env: testEnv(createClock(), 99), lists: fakeLists, seq: 2, createdAt: 1_700_000_000_001, previous: previousOfTree(read.tree),
         })
         expect(tree.manifest.req).toContain(SHARED_TOKEN)
-        const written = tree.units.filter(unit => unit.type === UNIT_TYPE.chatAlt)
-        expect(written.length).toBeGreaterThan(0)
-        for (const unit of written) {
-            expect(unit.reused).not.toBe(true)
-            const body = bodyOf(unit)
-            expect(body.v).toBe(1)
-            expect(Object.hasOwn(body, 'refs') || Object.hasOwn(body, 'pool')).toBe(false)
-        }
-        expect(JSON.stringify(written.flatMap(unit => bodyOf(unit).recs as JsonValue[]))).toBe(storedText(records()))
+        const named = tree.units.filter(unit => unit.type === UNIT_TYPE.chatAlt)
+        expect(named.length).toBeGreaterThan(0)
+        const bodies = named.map((unit) => {
+            const read = readUnit(unit.reused === true ? w.memory.snapshot().get(unit.key) as Uint8Array : unit.bytes, UNIT_TYPE.chatAlt)
+            if (read.status !== 'ok') {
+                throw new Error(`The unit did not parse: ${read.status}`)
+            }
+            return read.value.body as ChatAltBody
+        })
+        expect(bodies.map(body => body.v)).toEqual(bodies.map(() => 2))
+        expect(bodies.some(body => 'pool' in body)).toBe(true)
+        expect(JSON.stringify(assembleBodies(bodies).alt)).toBe(storedText(records()))
     })
 })
 
@@ -529,7 +533,7 @@ describe('R17: two different items under one id', () => {
     })
 })
 
-// ---- R14: no stored byte changes, and nothing writes the form ----
+// ---- R14: the stored bytes of today's form, and which chats get the shared form ----
 
 interface TodayForm {
     small: { alt: Obj[], units: { suffix: string, frame: string }[] }
@@ -550,42 +554,65 @@ function todayLargeAlt(): Obj[] {
     }))
 }
 
-function altUnitsOf(alt: Obj[]): { suffix: string, bytes: Uint8Array }[] {
-    const rng = mulberry32(31)
-    const pool = prosePool(rng, 6, 20, 60)
-    const one = chat(rng, 0, Array.from({ length: 3 }, (_, i) => ({ ...message(rng, pool, i, 40), chatId: `msg-${i}` })))
-    one.id = 'chat-today'
-    one.alt = alt
-    const tree = encodeWith(dbWithCharacters([sparseCharacter(rng, pool, 'holder', 'Holder', [one], [])]))
-    return tree.units.filter(unit => unit.type === UNIT_TYPE.chatAlt).map(unit => ({ suffix: unit.identity.slice(unit.identity.indexOf(':alt:')), bytes: bytesOf(unit) }))
+/** The units of today's form for `alt`, framed as the store frames them. */
+function todayFrames(alt: Obj[]): { suffix: string, bytes: Uint8Array }[] {
+    return [...todayAltUnits(alt as unknown as AltRecord[])].map(({ body }, k) => ({ suffix: `:alt:${k}`, bytes: encodeUnit(UNIT_TYPE.chatAlt, body) }))
 }
 
-describe('R14: the encoder writes the form of today (guard)', () => {
-    test('a chat with shared memory gives the captured unit frames', () => {
-        expect(altUnitsOf(TODAY.small.alt).map(unit => ({ suffix: unit.suffix, frame: Buffer.from(unit.bytes).toString('hex') }))).toEqual(TODAY.small.units)
+/**
+ * A store whose chat is held in exactly the units of today's form for `alt`, opened and encoded again: every type 25 unit
+ * named is the stored one, none is written, and no token appears.
+ */
+async function expectKept(alt: Obj[]): Promise<Uint8Array[]> {
+    const booted = await bootToday([chatOf(CHAT_ID, alt)])
+    const tree = encodeDatabase(booted.db, {
+        env: testEnv(createClock(), 99), lists: fakeLists, seq: 2, createdAt: 1_700_000_000_001, previous: booted.previous,
+    })
+    const named = tree.units.filter(unit => unit.type === UNIT_TYPE.chatAlt)
+    expect(named.length).toBeGreaterThan(0)
+    expect(named.map(unit => unit.reused)).toEqual(named.map(() => true))
+    expect(tree.manifest.req).not.toContain(SHARED_TOKEN)
+    return named.map(unit => booted.memory.snapshot().get(unit.key) as Uint8Array)
+}
+
+function altRefsOf(tree: EncodedTree) {
+    return tree.units.filter(unit => unit.type === UNIT_TYPE.shard)
+        .flatMap(unit => (bodyOf(unit) as unknown as Shard).entries)
+        .flatMap(entry => entry.chats.flatMap(one => one.alt ?? []))
+}
+
+describe('R14: the units of today\'s form (guard)', () => {
+    test('a chat with shared memory: its units of today\'s form are the captured frames, and a chat stored in them keeps them', async () => {
+        expect(todayFrames(TODAY.small.alt).map(unit => ({ suffix: unit.suffix, frame: Buffer.from(unit.bytes).toString('hex') }))).toEqual(TODAY.small.units)
+        const stored = await expectKept(TODAY.small.alt)
+        expect(stored.map(bytes => Buffer.from(bytes).toString('hex'))).toEqual(TODAY.small.units.map(unit => unit.frame))
     })
 
-    test('a chat whose records fill several units gives the captured units', () => {
-        const built = altUnitsOf(todayLargeAlt())
-        expect(built.map(unit => ({ suffix: unit.suffix, bytes: unit.bytes.length, sha256: createHash('sha256').update(unit.bytes).digest('hex') }))).toEqual(TODAY.large.units)
+    test('records that fill several units: the units of today\'s form are the captured ones, and a chat stored in them keeps them', async () => {
+        const summaryOf = (bytes: Uint8Array) => ({ bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })
+        expect(todayFrames(todayLargeAlt()).map(unit => ({ suffix: unit.suffix, ...summaryOf(unit.bytes) }))).toEqual(TODAY.large.units)
+        const stored = await expectKept(todayLargeAlt())
+        expect(stored.map(summaryOf)).toEqual(TODAY.large.units.map(unit => ({ bytes: unit.bytes, sha256: unit.sha256 })))
     })
 
-    test('no tree of the codec fixtures names a pool Ref or carries the token', () => {
+    test('no tree of the codec fixtures without shareable memory names a pool Ref or carries the token', () => {
         const profiles: [string, Database][] = [
             ['small', buildSmall()],
             ['t3', buildT3().db],
             ['t4', buildT4().db],
             ['t5', profileWithChats([buildT5Chat(300)])],
             ...buildLegacyCases().map((entry): [string, Database] => [entry.label, dbWithCharacters([entry.character])]),
-            ['shared memory', holder(chatWith(records()))],
         ]
         for (const [name, database] of profiles) {
             const tree = encodeWith(database)
             expect(tree.manifest.req, name).not.toContain(SHARED_TOKEN)
-            const alt = tree.units.filter(unit => unit.type === UNIT_TYPE.shard)
-                .flatMap(unit => (bodyOf(unit) as unknown as Shard).entries)
-                .flatMap(entry => entry.chats.flatMap(one => one.alt ?? []))
-            expect(alt.filter(ref => ref[3] === 0), name).toEqual([])
+            expect(altRefsOf(tree).filter(ref => ref[3] === 0), name).toEqual([])
         }
+    })
+
+    test('a chat with shareable memory and no earlier units names a pool Ref and carries the token', () => {
+        const tree = encodeWith(holder(chatWith(records())))
+        expect(altRefsOf(tree).filter(ref => ref[3] === 0).length).toBeGreaterThan(0)
+        expect(tree.manifest.req).toContain(SHARED_TOKEN)
     })
 })

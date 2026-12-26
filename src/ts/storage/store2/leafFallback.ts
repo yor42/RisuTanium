@@ -167,7 +167,9 @@ export function createLeafFallback(flagged: readonly FlaggedLeaf[], now: () => n
             for (const [altIndex, ref] of (chatEntry.alt ?? []).entries()) {
                 const key = keyOfRef(ref)
                 tolerant ||= memory.has(key)
-                if (unusable.has(key) || (memory.has(key) && isAltPoolRef(ref))) {
+                // A unit flagged for its memory whose bytes the source does not hold (the count check withheld them) has
+                // nothing to read either.
+                if (unusable.has(key) || (memory.has(key) && (isAltPoolRef(ref) || source.get(key) === undefined))) {
                     continue
                 }
                 const unit = readCheckedUnit(source, ref, UNIT_TYPE.chatAlt, `${chatWhere} alternatives ${altIndex}`) as ChatAltBody
