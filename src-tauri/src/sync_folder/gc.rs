@@ -47,6 +47,8 @@ mod tests_age_seq;
 mod tests_mark;
 #[cfg(test)]
 mod tests_sweep;
+#[cfg(test)]
+mod tests_sweep_age;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// How long a file has to be seen unused before a Sync finds it so.
@@ -439,9 +441,11 @@ impl<O: FileOps> AgeRecord<'_, O> {
         }
     }
 
-    /// Writes the record now. A failed write leaves it dirty for the next one and the close.
+    /// Writes the record now, and answers whether the ages are on disk. A failed write leaves it
+    /// dirty for the next one and the close. A session whose writes are stopped writes nothing,
+    /// so it answers false.
     fn flush(&mut self) -> bool {
-        flush_record(self.store, self.ops, &*self.base, &mut *self.dirty, self.stopped).is_ok()
+        !self.stopped && flush_record(self.store, self.ops, &*self.base, &mut *self.dirty, self.stopped).is_ok()
     }
 }
 
@@ -576,6 +580,13 @@ thread_local! {
     pub(super) static UNLINK_HOOK: std::cell::RefCell<Option<UnlinkHook>> = std::cell::RefCell::new(None);
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Runs after each fresh view of the sweep and before anything is read from it, so a test can
+    /// change the folder between the listing and the reads.
+    pub(super) static VIEW_HOOK: std::cell::RefCell<Option<Box<dyn FnMut()>>> = std::cell::RefCell::new(None);
+}
+
 /// The one unlink of this module.
 fn unlink<S: SyncSink>(sink: &S, name: &ObjName, size: u64) -> Result<Deleted, SinkError> {
     #[cfg(test)]
@@ -659,8 +670,17 @@ fn fresh_view(lease: &mut Lease<'_>) -> Result<ViewData, SessionCode> {
             .obj_keys()
             .and_then(|keys| build_view(session.sink(), &keys, &mut ViewCache::default(), session.folder_id(), &revoked))
     };
-    if matches!(built, Err(SessionCode::SessionGone)) {
-        let _ = lease.checkpoint();
+    if built.is_err() {
+        // A revoked session answers as such, whatever the read said.
+        lease.checkpoint()?;
+    }
+    #[cfg(test)]
+    if built.is_ok() {
+        VIEW_HOOK.with(|hook| {
+            if let Some(hook) = hook.borrow_mut().as_mut() {
+                hook();
+            }
+        });
     }
     built
 }
@@ -858,6 +878,10 @@ fn delete_due(lease: &mut Lease<'_>, look: &Look, reply: &mut SweepReply) -> Res
 /// losses, before its first unlink.
 pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) -> Result<SweepReply, SessionCode> {
     lease.checkpoint()?;
+    // A loss could not be stored any more, so no file may go.
+    if lease.session().writes_stopped() {
+        return Ok(SweepReply::stopped("io"));
+    }
     let session = lease.session_mut();
     let published = session.published().cloned();
     let recorded = match session.load_base(ops) {
@@ -872,11 +896,17 @@ pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) ->
         return Ok(SweepReply::stopped("not-verified"));
     };
 
-    let mut view = fresh_view(lease)?;
+    // A folder that cannot be read now is the gate row `io`, not a failure of the call. A
+    // revoked session stays an error.
+    let mut view = match fresh_view(lease) {
+        Ok(view) => view,
+        Err(SessionCode::Io) => return Ok(SweepReply::stopped("io")),
+        Err(code) => return Err(code),
+    };
     let mut look = match look_again(lease, ops, &view, now)? {
         Looked::Walked(look) => look,
-        Looked::Newer => return Ok(stop_all(lease, "newer", SweepReply::default())),
-        Looked::SetUpTwice => return Ok(stop_all(lease, "set-up-twice", SweepReply::default())),
+        Looked::Newer => return Ok(stop_all(lease, "newer", SweepReply::stopped("newer"))),
+        Looked::SetUpTwice => return Ok(stop_all(lease, "set-up-twice", SweepReply::stopped("set-up-twice"))),
     };
     let mut reply = SweepReply::default();
 
@@ -904,7 +934,16 @@ pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) ->
 
     let objects = !lease.session_mut().gc_parts().due.is_empty();
     if objects {
-        view = fresh_view(lease)?;
+        view = match fresh_view(lease) {
+            Ok(view) => view,
+            // What retention did stays in the reply.
+            Err(SessionCode::Io) => {
+                reply.stop = Some("io");
+                reply.dead_bytes = *lease.session_mut().gc_parts().dead_bytes;
+                return Ok(reply);
+            }
+            Err(code) => return Err(code),
+        };
         look = match look_again(lease, ops, &view, now)? {
             Looked::Walked(look) => look,
             Looked::Newer => return Ok(stop_all(lease, "newer", reply)),
@@ -947,11 +986,10 @@ pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) ->
 }
 
 /// A sweep that met something newer or a second marker: nothing more is written, the close
-/// included. What retention did before stays in the reply.
+/// included. `reply` holds what retention did; a retention that ran gets no stop.
 fn stop_all(lease: &mut Lease<'_>, stop: &'static str, mut reply: SweepReply) -> SweepReply {
     lease.session_mut().stop_writes();
     reply.stop = Some(stop);
-    reply.retention.stop.get_or_insert(stop);
     reply
 }
 

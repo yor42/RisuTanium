@@ -172,8 +172,8 @@ pub(crate) struct Session {
     stopped: bool,
     run_view: RunView,
     push: PushMachine<DesktopSink<RealSinkOs>>,
-    /// The root this session's last push verified and advanced to, cleared by every begin of a
-    /// push and by a failed verify. Only a sweep over this root may delete.
+    /// The root this session's last push verified and advanced to, cleared by every begin (push,
+    /// pull and repair) and by a failed verify. Only a sweep over this root may delete.
     published: Option<Id26>,
     /// The age keys that were due at this Sync's first look. A sweep deletes nothing else.
     due: BTreeSet<String>,
@@ -410,8 +410,8 @@ impl Session {
         self.stopped = true;
     }
 
-    /// Whether a `newer` stop ended this session's writes.
-    #[cfg(test)]
+    /// Whether a `newer` stop ended this session's writes. Nothing can be stored after one, so
+    /// nothing may be unlinked either.
     pub(crate) fn writes_stopped(&self) -> bool {
         self.stopped
     }

@@ -1,6 +1,7 @@
 //! The first look and the sweep over a real folder: S6-AGE (one giving a session), S6-GC,
 //! S6-PINS, S6-GATE, S6-LOSS, S6-USED, S6-SKIP, S6-RULES-AGE, S6-WAIT, S6-PRESENT, S6-FLAG,
-//! S6-FRESH and the sweep half of S6-LATE-NEWER. Packs and roots are written by the real writers
+//! S6-FRESH and the sweep half of S6-LATE-NEWER; the other rows are in `tests_sweep_age`, which
+//! shares this world. Packs and roots are written by the real writers
 //! on the real desktop sink; the clock is an argument. Synthetic data only.
 //! `cargo test --lib sync_folder::gc::tests_sweep` selects them.
 //!
@@ -12,11 +13,10 @@ use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
-use super::{run_sweep, SweepReply, UNLINK_HOOK};
+use super::{run_sweep, SweepReply, UNLINK_HOOK, VIEW_HOOK};
 use crate::durable_write::RealOps;
 use crate::sync_folder::base::{BaseFile, BaseInfo, BaseState, HeldSide, PullPre, PullTarget};
 use crate::sync_folder::envelope::{ObjKeys, KIND_ROOT};
@@ -24,40 +24,42 @@ use crate::sync_folder::ids::{oid_of, root_id32, Id32};
 use crate::sync_folder::pack::PackWriter;
 use crate::sync_folder::push::{run_begin, run_recover_at, run_verify};
 use crate::sync_folder::session::Lease;
-use crate::sync_folder::sink::ObjName;
+use crate::sync_folder::sink::{Id26, ObjName};
 use crate::sync_folder::tests_envelope::seal_self;
-use crate::sync_folder::tests_pull::{closure_bytes, push_to_root};
+use crate::sync_folder::pull::run_pull_begin;
+use crate::sync_folder::tests_pull::{begin_body, closure_bytes, push_to_root};
 use crate::sync_folder::tests_session::{folder, id, Rig};
-use crate::sync_folder::test_util::{full_root_body, FaultOps};
+use crate::sync_folder::test_util::full_root_body;
 use crate::sync_folder::view::run_view;
 
-const NOW: u64 = 1_700_000_000_000;
-const DAY: u64 = 24 * 60 * 60 * 1000;
-const HOUR: u64 = 60 * 60 * 1000;
+pub(super) const NOW: u64 = 1_700_000_000_000;
+pub(super) const DAY: u64 = 24 * 60 * 60 * 1000;
+pub(super) const HOUR: u64 = 60 * 60 * 1000;
 
 /// A unit frame around `body`.
-fn frame(body: &str) -> Vec<u8> {
+pub(super) fn frame(body: &str) -> Vec<u8> {
     let mut out = b"RSAL\x01\x00\x00\x00".to_vec();
     out.extend_from_slice(&[0u8; 8]);
     out.extend_from_slice(body.as_bytes());
     out
 }
 
-struct World {
-    rig: Rig,
+pub(super) struct World {
+    pub(super) rig: Rig,
     kid: [u8; 32],
     kenc: [u8; 32],
     bucket: Id32,
-    tree: Id32,
+    pub(super) tree: Id32,
     /// Another PC's tree, which names the leaf of pack `p`.
-    tree_p: Id32,
+    pub(super) tree_p: Id32,
     leaf_p: Id32,
 }
 
 impl World {
     /// The head `h` and its packs, the unused leaves of `p` and `e`, the tree of `s`.
-    fn new() -> World {
+    pub(super) fn new() -> World {
         UNLINK_HOOK.with(|hook| *hook.borrow_mut() = None);
+        VIEW_HOOK.with(|hook| *hook.borrow_mut() = None);
         let rig = Rig::new();
         let token = rig.open().expect("open").token;
         let lease = rig.sessions.lease(token).unwrap();
@@ -83,8 +85,21 @@ impl World {
         world
     }
 
+    /// A new pack `c` that holds one object, written by the real writer.
+    pub(super) fn add_pack(&self, c: char, kind: u8, plain: &[u8]) -> Id32 {
+        self.rig.sessions.revoke_on_reload();
+        let token = self.rig.open().expect("open").token;
+        let lease = self.rig.sessions.lease(token).unwrap();
+        let k = lease.session().obj_keys().unwrap();
+        let oid = oid_of(k.id, kind, plain);
+        let mut writer = PackWriter::new(lease.session().sink()).unwrap();
+        writer.add_object(&k, kind, oid, plain, 64).unwrap();
+        writer.finish(&k, &id(c)).unwrap();
+        oid
+    }
+
     /// A complete root body; `supersedes` and `lineage` are given as root letters.
-    fn body(&self, c: char, lineage: &[char], supersedes: &[char], manifest: Id32) -> Value {
+    pub(super) fn body(&self, c: char, lineage: &[char], supersedes: &[char], manifest: Id32) -> Value {
         let texts = |ids: &[char]| ids.iter().map(|c| id(*c).as_str().to_owned()).collect::<Vec<_>>();
         let (lineage, supersedes) = (texts(lineage), texts(supersedes));
         fn refs(ids: &[String]) -> Box<[&str]> {
@@ -103,46 +118,46 @@ impl World {
         body
     }
 
-    fn sealed(&self, c: char, body: &Value) -> Vec<u8> {
+    pub(super) fn sealed(&self, c: char, body: &Value) -> Vec<u8> {
         let k = ObjKeys { id: &self.kid, enc: &self.kenc };
         seal_self(&k, KIND_ROOT, &serde_json::to_vec(body).unwrap(), 64, 5, root_id32(k.id, &id(c)))
     }
 
-    fn put_root(&self, c: char, body: &Value) {
+    pub(super) fn put_root(&self, c: char, body: &Value) {
         let bytes = self.sealed(c, body);
         fs::create_dir_all(self.rig.folder_dir.join("snapshots")).unwrap();
         fs::write(self.path(&ObjName::Root(id(c))), bytes).unwrap();
     }
 
-    fn root(&self, c: char, lineage: &[char], supersedes: &[char], manifest: Id32) {
+    pub(super) fn root(&self, c: char, lineage: &[char], supersedes: &[char], manifest: Id32) {
         self.put_root(c, &self.body(c, lineage, supersedes, manifest));
     }
 
-    fn path(&self, name: &ObjName) -> PathBuf {
+    pub(super) fn path(&self, name: &ObjName) -> PathBuf {
         name.components().iter().fold(self.rig.folder_dir.clone(), |path, part| path.join(part))
     }
 
-    fn pack_there(&self, c: char) -> (bool, bool) {
+    pub(super) fn pack_there(&self, c: char) -> (bool, bool) {
         (self.path(&ObjName::Pack(id(c))).exists(), self.path(&ObjName::PackIndex(id(c))).exists())
     }
 
-    fn sizes(&self, c: char) -> [u64; 2] {
+    pub(super) fn sizes(&self, c: char) -> [u64; 2] {
         [ObjName::Pack(id(c)), ObjName::PackIndex(id(c))].map(|name| fs::metadata(self.path(&name)).unwrap().len())
     }
 
-    fn record(&self) -> BaseFile {
+    pub(super) fn record(&self) -> BaseFile {
         match self.rig.base_store().read(&RealOps) {
             BaseState::Ok(file) => file,
             other => panic!("{other:?}"),
         }
     }
 
-    fn ages(&self) -> Map<String, Value> {
+    pub(super) fn ages(&self) -> Map<String, Value> {
         self.record().gc
     }
 
     /// Writes the record with the head as its base, keeping the ages it has.
-    fn plant_record(&self, edit: impl FnOnce(&mut BaseFile)) {
+    pub(super) fn plant_record(&self, edit: impl FnOnce(&mut BaseFile)) {
         let mut file = match self.rig.base_store().read(&RealOps) {
             BaseState::Ok(file) => file,
             _ => BaseFile::fresh(&folder()),
@@ -161,7 +176,7 @@ impl World {
     }
 
     /// Ages whose finding was made a day before `now`, for the packs named.
-    fn ripen(&self, now: u64, packs: &[char]) {
+    pub(super) fn ripen(&self, now: u64, packs: &[char]) {
         let entries: Vec<(String, Value)> = packs
             .iter()
             .map(|c| {
@@ -176,7 +191,7 @@ impl World {
     }
 
     /// A new session with its view taken at `now`.
-    fn viewed(&self, now: u64) -> Lease<'_> {
+    pub(super) fn viewed(&self, now: u64) -> Lease<'_> {
         self.rig.sessions.revoke_on_reload();
         let token = self.rig.open().expect("open").token;
         let mut lease = self.rig.sessions.lease(token).unwrap();
@@ -184,22 +199,24 @@ impl World {
         lease
     }
 
-    /// A Sync up to its verified push: the first look, then the flag the advance sets.
-    fn looked(&self, now: u64) -> Lease<'_> {
+    /// A Sync up to its verified push: the first look, then the flag the advance sets, for the
+    /// root the record names as its base.
+    pub(super) fn looked(&self, now: u64) -> Lease<'_> {
         let mut lease = self.viewed(now);
         run_recover_at(&mut lease, &RealOps, now).expect("recover");
-        lease.session_mut().set_published(Some(id('h')));
+        let head = self.record().base.expect("a base").snap_id;
+        lease.session_mut().set_published(Id26::parse(&head));
         lease
     }
 
-    fn close(&self, lease: Lease<'_>) {
+    pub(super) fn close(&self, lease: Lease<'_>) {
         let token = lease.session().token();
         drop(lease);
         self.rig.sessions.close(&RealOps, token).expect("close");
     }
 
     /// A whole publishing Sync at `now`.
-    fn sync(&self, now: u64) -> SweepReply {
+    pub(super) fn sync(&self, now: u64) -> SweepReply {
         let mut lease = self.looked(now);
         let reply = run_sweep(&mut lease, &RealOps, now).expect("sweep");
         self.close(lease);
@@ -207,16 +224,16 @@ impl World {
     }
 }
 
-fn key(c: char) -> String {
+pub(super) fn key(c: char) -> String {
     format!("pack:{}", id(c).as_str())
 }
 
-fn sweep(lease: &mut Lease<'_>, now: u64) -> SweepReply {
+pub(super) fn sweep(lease: &mut Lease<'_>, now: u64) -> SweepReply {
     run_sweep(lease, &RealOps, now).expect("sweep")
 }
 
 /// Records every unlink and refuses those of `refused`.
-fn watch(refused: Vec<ObjName>) -> Rc<RefCell<Vec<ObjName>>> {
+pub(super) fn watch(refused: Vec<ObjName>) -> Rc<RefCell<Vec<ObjName>>> {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let log = Rc::clone(&seen);
     UNLINK_HOOK.with(|hook| {
@@ -337,55 +354,97 @@ fn s6_pins_pending_packs_and_held_targets_stay() {
 
 // ---------------------------------------------------------------- S6-GATE, S6-LATE-NEWER
 
+/// Changes the folder before the reads of the sweep's second view.
+fn at_the_second_view(change: impl FnOnce() + 'static) {
+    let mut views = 0;
+    let mut change = Some(change);
+    VIEW_HOOK.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            views += 1;
+            if views == 2 {
+                if let Some(change) = change.take() {
+                    change();
+                }
+            }
+        }));
+    });
+}
+
 #[test]
 fn s6_gate_each_stop_keeps_the_files_and_is_reported() {
-    let rows: [(&str, fn(&World)); 8] = [
-        ("delete-rules", |w| {
+    // The stop, the time of the sweep, and what changes after the first look of the session.
+    let rows: [(&str, u64, fn(&World)); 12] = [
+        ("delete-rules", NOW, |w| {
             let mut body = w.body('o', &['h'], &[], w.tree);
             body["max"]["deleteRules"] = json!(2);
             w.put_root('o', &body);
         }),
-        ("clock", |w| {
+        ("clock", NOW, |w| {
             let mut body = w.body('o', &['h'], &[], w.tree);
             body["createdAt"] = json!(NOW + DAY);
             w.put_root('o', &body);
         }),
-        ("damaged-root", |w| fs::write(w.path(&ObjName::Root(id('o'))), b"not a root").unwrap()),
-        ("blocked", |w| {
+        // The folder listed the bucket pack and it is gone at the read.
+        ("vanished", NOW, |w| {
+            let bucket = w.path(&ObjName::Pack(id('b')));
+            at_the_second_view(move || fs::remove_file(bucket).unwrap());
+        }),
+        ("io", NOW, |w| {
+            let bucket = w.path(&ObjName::Pack(id('b')));
+            at_the_second_view(move || {
+                fs::remove_file(&bucket).unwrap();
+                fs::create_dir(&bucket).unwrap();
+            });
+        }),
+        // The sweep comes more than eight days after the first look.
+        ("absence", NOW + 9 * DAY, |_| {}),
+        ("damaged-root", NOW, |w| fs::write(w.path(&ObjName::Root(id('o'))), b"not a root").unwrap()),
+        ("blocked", NOW, |w| {
             let tmp = w.rig.folder_dir.join("tmp");
             let _ = fs::remove_dir_all(&tmp);
             fs::write(tmp, b"a file").unwrap();
         }),
-        ("no-head", |w| fs::remove_file(w.path(&ObjName::Root(id('h')))).unwrap()),
-        ("damaged-index", |w| {
+        // An empty `snapshots/`, and a missing one.
+        ("no-head", NOW, |w| fs::remove_file(w.path(&ObjName::Root(id('h')))).unwrap()),
+        ("no-head", NOW, |w| fs::remove_dir_all(w.rig.folder_dir.join("snapshots")).unwrap()),
+        ("damaged-index", NOW, |w| {
             for (from, to) in [(ObjName::Pack(id('k')), ObjName::Pack(id('r'))), (ObjName::PackIndex(id('k')), ObjName::PackIndex(id('r')))] {
                 fs::create_dir_all(w.path(&to).parent().unwrap()).unwrap();
                 fs::copy(w.path(&from), w.path(&to)).unwrap();
             }
         }),
-        ("arriving", |w| {
+        ("arriving", NOW, |w| {
             let name = ObjName::PackIndex(id('r'));
             fs::create_dir_all(w.path(&name).parent().unwrap()).unwrap();
             fs::write(w.path(&name), b"part of an index").unwrap();
         }),
-        ("incomplete", |w| w.root('o', &['h'], &[], oid_of(&[7u8; 32], 2, b"not here"))),
+        ("incomplete", NOW, |w| w.root('o', &['h'], &[], oid_of(&[7u8; 32], 2, b"not here"))),
     ];
-    for (stop, change) in rows {
+    for (row, (stop, at, change)) in rows.into_iter().enumerate() {
         let world = World::new();
         world.ripen(NOW, &['p']);
         let mut lease = world.looked(NOW);
-        // The change arrives after the first look of this session.
         change(&world);
         let unlinks = watch(Vec::new());
-        let reply = sweep(&mut lease, NOW);
-        assert_eq!(reply.stop, Some(stop), "{stop}");
-        assert!(unlinks.borrow().iter().all(|name| !matches!(name, ObjName::Pack(_) | ObjName::PackIndex(_))), "{stop}");
-        assert_eq!(world.pack_there('p'), (true, true), "{stop}");
+        let reply = sweep(&mut lease, at);
+        assert_eq!(reply.stop, Some(stop), "row {row}: {stop}");
+        assert!(unlinks.borrow().iter().all(|name| !matches!(name, ObjName::Pack(_) | ObjName::PackIndex(_))), "row {row}");
+        assert_eq!(world.pack_there('p'), (true, true), "row {row}");
         if stop == "clock" || stop == "delete-rules" {
             let by = reply.by.expect("the sync behind the stop");
-            assert_eq!((by.snap_id.as_str(), by.device.as_str()), (id('o').as_str(), "PC"), "{stop}");
+            let at = if stop == "clock" { NOW + DAY } else { 1 };
+            assert_eq!((by.snap_id.as_str(), by.device.as_str(), by.created_at), (id('o').as_str(), "PC", at), "{stop}");
         }
     }
+}
+
+#[test]
+fn s6_gate_stays_open_for_an_id_text_that_is_no_reference() {
+    // The head's tree holds the text of an id that no pack has.
+    let world = World::new();
+    world.ripen(NOW, &['p']);
+    let reply = world.sync(NOW);
+    assert_eq!((reply.stop, reply.packs.deleted), (None, 1));
 }
 
 #[test]
@@ -429,6 +488,110 @@ fn s6_flag_only_a_verified_push_of_this_session_sweeps() {
     run_view(&mut lease, &RealOps, NOW).unwrap();
     run_begin(&mut lease, &RealOps, id('c').as_str(), None, NOW).expect("a begin");
     assert_eq!(sweep(&mut lease, NOW).stop, Some("not-verified"), "after a later begin");
+}
+
+#[test]
+fn s6_flag_a_pull_begin_ends_the_right_to_delete() {
+    let world = two_due();
+    let mut lease = world.looked(NOW);
+    run_pull_begin(&mut lease, &RealOps, &begin_body('t'), NOW).expect("a pull begins");
+    let unlinks = watch(Vec::new());
+    let reply = sweep(&mut lease, NOW);
+    assert_eq!((reply.stop, reply.retention.stop), (Some("not-verified"), Some("not-verified")));
+    assert!(unlinks.borrow().is_empty());
+}
+
+#[test]
+fn s6_late_newer_a_later_sweep_of_the_stopped_session_touches_nothing() {
+    let world = two_due();
+    let mut lease = world.looked(NOW);
+    let mut body = world.body('o', &['h'], &[], world.tree);
+    body["max"]["frameFmt"] = json!(9);
+    world.put_root('o', &body);
+    assert_eq!(sweep(&mut lease, NOW).stop, Some("newer"));
+    fs::remove_file(world.path(&ObjName::Root(id('o')))).unwrap();
+    let unlinks = watch(Vec::new());
+    let reply = sweep(&mut lease, NOW);
+    assert_eq!((reply.stop, reply.retention.stop), (Some("io"), Some("io")));
+    assert!(unlinks.borrow().is_empty());
+    assert!(world.path(&ObjName::Root(id('a'))).exists());
+    assert_eq!(world.pack_there('p'), (true, true));
+}
+
+#[test]
+fn s6_late_newer_after_retention_ran_only_the_files_report_the_stop() {
+    let world = two_due();
+    let mut body = world.body('o', &['h'], &[], world.tree);
+    body["max"]["frameFmt"] = json!(9);
+    let bytes = world.sealed('o', &body);
+    let mut lease = world.looked(NOW);
+    let late = world.path(&ObjName::Root(id('o')));
+    UNLINK_HOOK.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move |_: &ObjName| {
+            fs::write(&late, &bytes).unwrap();
+            true
+        }));
+    });
+    let reply = sweep(&mut lease, NOW);
+    assert_eq!((reply.stop, reply.retention.stop, reply.retention.deleted), (Some("newer"), None, 1));
+    assert_eq!(world.pack_there('p'), (true, true));
+}
+
+#[cfg(unix)]
+fn set_mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// A directory that cannot be listed is a real read error of the folder.
+#[cfg(unix)]
+#[test]
+fn s6_gate_a_folder_that_cannot_be_listed_is_the_io_row() {
+    // The first view of the sweep: both stops.
+    let world = two_due();
+    let mut lease = world.looked(NOW);
+    let packs = world.rig.folder_dir.join("packs");
+    set_mode(&packs, 0o000);
+    let unlinks = watch(Vec::new());
+    let reply = run_sweep(&mut lease, &RealOps, NOW);
+    set_mode(&packs, 0o755);
+    let reply = reply.expect("a reply, not an error");
+    assert_eq!((reply.stop, reply.retention.stop), (Some("io"), Some("io")));
+    assert!(unlinks.borrow().is_empty());
+
+    // The second view: what retention reached stays in the reply.
+    let world = two_due();
+    let mut lease = world.looked(NOW);
+    let tmp = world.rig.folder_dir.join("tmp");
+    let locked = tmp.clone();
+    UNLINK_HOOK.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move |_: &ObjName| {
+            set_mode(&locked, 0o000);
+            true
+        }));
+    });
+    let reply = run_sweep(&mut lease, &RealOps, NOW);
+    set_mode(&tmp, 0o755);
+    let reply = reply.expect("a reply, not an error");
+    assert_eq!((reply.stop, reply.retention.stop, reply.retention.deleted), (Some("io"), None, 1));
+    assert_eq!((reply.packs.deleted, world.pack_there('p')), (0, (true, true)));
+
+    // A reload during the same read: the call fails.
+    let world = two_due();
+    let mut lease = world.looked(NOW);
+    let tmp = world.rig.folder_dir.join("tmp");
+    let locked = tmp.clone();
+    let sessions = std::sync::Arc::clone(&world.rig.sessions);
+    UNLINK_HOOK.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move |_: &ObjName| {
+            set_mode(&locked, 0o000);
+            sessions.revoke_on_reload();
+            true
+        }));
+    });
+    let reply = run_sweep(&mut lease, &RealOps, NOW);
+    set_mode(&tmp, 0o755);
+    assert_eq!(reply, Err(crate::sync_folder::session::SessionCode::SessionGone));
 }
 
 #[test]
@@ -482,7 +645,8 @@ enum Reason {
 }
 
 /// Runs the first look of a Sync under `reason` and closes. `before` changes the folder first.
-fn skipped(reason: Reason, before: impl FnOnce(&World)) -> World {
+/// Also answers the ages as they stood before the look.
+fn skipped(reason: Reason, before: impl FnOnce(&World)) -> (World, Map<String, Value>) {
     let world = World::new();
     world.ripen(NOW, &['p']);
     before(&world);
@@ -495,6 +659,7 @@ fn skipped(reason: Reason, before: impl FnOnce(&World)) -> World {
         Reason::NoHead => world.plant_record(|file| file.base.as_mut().unwrap().snap_id = id('m').as_str().to_owned()),
         Reason::Vanished | Reason::Io => {}
     }
+    let ages = world.ages();
     let mut lease = world.viewed(NOW);
     let bucket = world.path(&ObjName::Pack(id('b')));
     match reason {
@@ -507,7 +672,7 @@ fn skipped(reason: Reason, before: impl FnOnce(&World)) -> World {
     }
     run_recover_at(&mut lease, &RealOps, NOW).expect("recover");
     world.close(lease);
-    world
+    (world, ages)
 }
 
 const REASONS: [Reason; 4] = [Reason::Clock, Reason::NoHead, Reason::Vanished, Reason::Io];
@@ -515,8 +680,8 @@ const REASONS: [Reason; 4] = [Reason::Clock, Reason::NoHead, Reason::Vanished, R
 #[test]
 fn s6_skip_nothing_is_given_and_last_count_stays() {
     for reason in REASONS {
-        let world = skipped(reason, |_| {});
-        assert_eq!(world.ages().len(), 2, "{reason:?}: nothing gained");
+        let (world, before) = skipped(reason, |_| {});
+        assert_eq!(world.ages(), before, "{reason:?}: nothing gained, nothing lost");
         assert_eq!(world.ages()["lastCount"], json!(NOW - DAY), "{reason:?}");
         assert_eq!(world.ages()[&key('p')]["ripeAt"], json!(NOW - DAY), "{reason:?}");
     }
@@ -526,13 +691,26 @@ fn s6_skip_nothing_is_given_and_last_count_stays() {
 fn s6_skip_a_pack_in_use_and_a_pack_of_other_sizes_lose_their_age_all_the_same() {
     for reason in REASONS {
         // The head's tree names the leaf of `p`; it is read before the read that fails.
-        let world = skipped(reason, |w| w.root('h', &[], &[], w.tree_p));
+        let (world, _) = skipped(reason, |w| w.root('h', &[], &[], w.tree_p));
         assert!(!world.ages().contains_key(&key('p')), "{reason:?}: in use");
 
-        let world = skipped(reason, |w| {
+        let (world, _) = skipped(reason, |w| {
             w.plant_record(|file| file.gc.get_mut(&key('p')).unwrap()["sizes"] = json!([1, 1]));
         });
         assert!(!world.ages().contains_key(&key('p')), "{reason:?}: other sizes");
+
+        // A tree nobody can read: whole packs lose their age, a half file keeps it.
+        let (world, _) = skipped(reason, |w| {
+            let half = w.path(&ObjName::Pack(id('r')));
+            fs::create_dir_all(half.parent().unwrap()).unwrap();
+            fs::write(half, b"half").unwrap();
+            w.plant_record(|file| {
+                file.gc.insert(key('r'), json!({ "firstSeen": NOW - DAY, "sizes": [4, null] }));
+            });
+            w.root('n', &['h'], &[], oid_of(&[7u8; 32], 2, b"not here"));
+        });
+        assert!(!world.ages().contains_key(&key('p')), "{reason:?}: unknown");
+        assert!(world.ages().contains_key(&key('r')), "{reason:?}: a half file");
     }
 }
 
@@ -584,22 +762,47 @@ fn s6_skip_after_a_week_of_skips_the_first_counting_sync_has_a_gap() {
 
 // ---------------------------------------------------------------- S6-USED
 
-#[test]
-fn s6_used_a_root_seen_under_a_wrong_clock_takes_the_age_before_it_leaves() {
-    let world = World::new();
-    world.ripen(NOW, &['p']);
-    let mut body = world.body('o', &['h'], &[], world.tree_p);
-    body["createdAt"] = json!(NOW + 30 * DAY);
-    world.put_root('o', &body);
-    assert_eq!(world.sync(NOW).packs.deleted, 0);
-    assert!(!world.ages().contains_key(&key('p')));
-    fs::remove_file(world.path(&ObjName::Root(id('o')))).unwrap();
+/// This PC's Keep mine over `o`: a new head that supersedes it, adopted by the run.
+fn keep_mine_over_o(world: &World, lease: &mut Lease<'_>) {
+    world.root('j', &['h'], &['o'], world.tree);
+    let head = id('j');
+    assert!(lease.session_mut().edit_base(&RealOps, |file| file.base.as_mut().unwrap().snap_id = head.as_str().to_owned()));
+    lease.session_mut().set_published(Some(head));
+}
+
+/// The Syncs after the age of `p` was taken on day 8: it goes on day 18 at the earliest.
+fn the_wait_starts_anew(world: &World) {
     for day in [2, 9] {
         world.sync(NOW + day * DAY);
         assert_eq!(world.pack_there('p'), (true, true), "day {day}");
     }
     world.sync(NOW + 10 * DAY);
     assert_eq!(world.pack_there('p'), (false, false));
+}
+
+#[test]
+fn s6_used_a_root_seen_while_nothing_counts_takes_the_age_before_keep_mine_removes_it() {
+    for no_head in [false, true] {
+        let world = World::new();
+        world.ripen(NOW, &['p']);
+        let mut body = world.body('o', &['h'], &[], world.tree_p);
+        if no_head {
+            // This PC's last sync is not in the folder, and no root names it.
+            world.plant_record(|file| file.base.as_mut().unwrap().snap_id = id('m').as_str().to_owned());
+        } else {
+            body["createdAt"] = json!(NOW + 30 * DAY);
+        }
+        world.put_root('o', &body);
+        let mut lease = world.viewed(NOW);
+        run_recover_at(&mut lease, &RealOps, NOW).expect("recover");
+        keep_mine_over_o(&world, &mut lease);
+        let reply = sweep(&mut lease, NOW);
+        assert_eq!((reply.retention.deleted, reply.packs.deleted), (1, 0), "no head: {no_head}");
+        world.close(lease);
+        assert!(!world.path(&ObjName::Root(id('o'))).exists());
+        assert!(!world.ages().contains_key(&key('p')), "no head: {no_head}");
+        the_wait_starts_anew(&world);
+    }
 }
 
 #[test]
@@ -620,8 +823,7 @@ fn s6_used_the_first_view_of_the_sweep_takes_before_retention_removes_the_root()
     assert_eq!(reply.retention.deleted, 1);
     assert!(!world.ages().contains_key(&key('p')));
     world.close(lease);
-    assert_eq!(world.sync(NOW + DAY).packs.deleted, 0);
-    assert_eq!(world.pack_there('p'), (true, true));
+    the_wait_starts_anew(&world);
 }
 
 #[test]
@@ -657,44 +859,39 @@ fn s6_used_a_root_that_arrives_between_the_looks_takes_the_age() {
     assert_eq!(world.pack_there('p'), (true, true));
 }
 
-// ---------------------------------------------------------------- S6-RULES-AGE
+// ---------------------------------------------------------------- S6-USED, continued
 
 #[test]
-fn s6_rules_age_a_sync_under_newer_delete_rules_empties_the_ages_for_good() {
-    for (label, number, rejected) in [("higher", json!(2), false), ("malformed", json!("two"), false), ("rejected", json!(2), true)] {
-        let world = World::new();
-        world.ripen(NOW, &['p']);
-        let mut body = world.body('o', &['h'], &[], world.tree);
-        body["max"]["deleteRules"] = number;
-        if rejected {
-            body.as_object_mut().unwrap().remove("writer");
-        }
-        world.put_root('o', &body);
-        // Killed directly after the first look: the loss is on disk already.
-        drop(world.looked(NOW));
-        assert!(world.ages().is_empty(), "{label}");
-        fs::remove_file(world.path(&ObjName::Root(id('o')))).unwrap();
-        assert_eq!(world.sync(NOW + DAY).packs.deleted, 0, "{label}");
-        assert_eq!(world.pack_there('p'), (true, true), "{label}");
-    }
-
-    // The root arrives after the first look, ahead of this PC's clock too.
+fn s6_used_a_root_that_arrives_without_its_tree_pack_takes_the_age() {
     let world = World::new();
     world.ripen(NOW, &['p']);
-    let mut body = world.body('o', &['h'], &[], world.tree);
-    body["max"]["deleteRules"] = json!(2);
-    body["createdAt"] = json!(NOW + DAY);
-    let bytes = world.sealed('o', &body);
+    let bytes = world.sealed('o', &world.body('o', &['h'], &[], world.tree_p));
     let mut lease = world.looked(NOW);
+    remove_pack(&world, 's');
     fs::write(world.path(&ObjName::Root(id('o'))), bytes).unwrap();
-    assert_eq!(sweep(&mut lease, NOW).stop, Some("delete-rules"));
-    assert!(world.ages().is_empty(), "lastCount is gone too");
+    assert_eq!(sweep(&mut lease, NOW).packs.deleted, 0);
+    assert!(!world.ages().contains_key(&key('p')));
+    assert_eq!(world.pack_there('p'), (true, true));
 }
 
-// ---------------------------------------------------------------- S6-LOSS
+/// The listing of the cleanups of `recover` fails after the look: the loss is on disk already.
+#[cfg(unix)]
+#[test]
+fn s6_used_the_look_of_recover_comes_before_its_cleanups() {
+    let world = World::new();
+    world.ripen(NOW, &['p']);
+    world.root('o', &['h'], &[], world.tree_p);
+    let mut lease = world.viewed(NOW);
+    let tmp = world.rig.folder_dir.join("tmp");
+    set_mode(&tmp, 0o000);
+    let reply = run_recover_at(&mut lease, &RealOps, NOW);
+    set_mode(&tmp, 0o755);
+    assert_eq!(reply, Err(crate::sync_folder::session::SessionCode::Io));
+    assert!(!world.ages().contains_key(&key('p')));
+}
 
 /// Two ripe unused packs, `p` and `e`, and an old root `a` that retention would delete.
-fn two_due() -> World {
+pub(super) fn two_due() -> World {
     let world = World::new();
     world.root('a', &[], &[], world.tree);
     world.root('h', &[], &['a'], world.tree);
@@ -703,75 +900,7 @@ fn two_due() -> World {
 }
 
 /// Takes the pack out of the folder, so the next look takes its age.
-fn remove_pack(world: &World, c: char) {
+pub(super) fn remove_pack(world: &World, c: char) {
     fs::remove_file(world.path(&ObjName::Pack(id(c)))).unwrap();
     fs::remove_file(world.path(&ObjName::PackIndex(id(c)))).unwrap();
-}
-
-#[test]
-fn s6_loss_is_on_disk_before_the_first_unlink() {
-    let world = two_due();
-    let mut lease = world.looked(NOW);
-    remove_pack(&world, 'e');
-    let record = world.rig.base_path();
-    let lost = key('e');
-    UNLINK_HOOK.with(|hook| {
-        *hook.borrow_mut() = Some(Box::new(move |_: &ObjName| {
-            let file: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
-            assert!(file["gc"].get(&lost).is_none(), "the age is still on disk");
-            true
-        }));
-    });
-    let reply = sweep(&mut lease, NOW);
-    assert_eq!((reply.retention.deleted, reply.packs.deleted), (1, 1));
-}
-
-#[test]
-fn s6_loss_after_a_failed_write_in_the_first_look_nothing_is_unlinked() {
-    let world = two_due();
-    let ops = FaultOps::new();
-    remove_pack(&world, 'e');
-    let mut lease = world.viewed(NOW);
-    ops.fail_writes();
-    run_recover_at(&mut lease, &ops, NOW).expect("the Sync goes on");
-    ops.heal();
-    lease.session_mut().set_published(Some(id('h')));
-    let unlinks = watch(Vec::new());
-    let reply = run_sweep(&mut lease, &ops, NOW).expect("sweep");
-    assert_eq!((reply.stop, reply.retention.stop), (Some("io"), Some("io")), "a later success does not lift it");
-    assert!(unlinks.borrow().is_empty());
-    world.close(lease);
-    assert!(!world.ages().contains_key(&key('e')), "the close wrote the loss");
-}
-
-#[test]
-fn s6_loss_a_failed_write_in_either_view_of_the_sweep_stops_every_later_unlink() {
-    // View 1.
-    let world = two_due();
-    let ops = FaultOps::new();
-    let mut lease = world.looked(NOW);
-    remove_pack(&world, 'e');
-    ops.fail_writes();
-    let unlinks = watch(Vec::new());
-    let reply = run_sweep(&mut lease, &ops, NOW).expect("sweep");
-    assert_eq!((reply.stop, reply.retention.stop), (Some("io"), Some("io")));
-    assert!(unlinks.borrow().is_empty());
-
-    // View 2: the change and the failure come with the unlink of the old root.
-    let world = two_due();
-    let ops = Arc::new(FaultOps::new());
-    let mut lease = world.looked(NOW);
-    let failing = Arc::clone(&ops);
-    let gone = [world.path(&ObjName::Pack(id('e'))), world.path(&ObjName::PackIndex(id('e')))];
-    UNLINK_HOOK.with(|hook| {
-        *hook.borrow_mut() = Some(Box::new(move |name: &ObjName| {
-            assert!(matches!(name, ObjName::Root(_)), "no file may go after the failed write");
-            gone.iter().for_each(|path| fs::remove_file(path).unwrap());
-            failing.fail_writes();
-            true
-        }));
-    });
-    let reply = run_sweep(&mut lease, &*ops, NOW).expect("sweep");
-    assert_eq!((reply.stop, reply.retention.deleted), (Some("io"), 1));
-    assert_eq!(world.pack_there('p'), (true, true));
 }
