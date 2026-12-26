@@ -44,9 +44,11 @@ The list is a comment on #2601. The first step is `pauses: () => createNodePause
 - Ticket tests on the final code: 14 files, 514 passed before the Gate 2 remediation; after it, the four pause files 158 passed and the five outbox, drain and intake files 249 passed (`g2-r2.md`).
 - Mutants: 152 of 152 killed before the remediation, 14 of 14 for the remediation.
 - Gate 2: round 1 [REJECT] (`g2-r1.md`, two substantive findings), round 2 [APPROVE] (`g2-r2.md`).
-- Types, build and the full suite run in the PR's CI. The PR text holds that result and the result of the manual try on a local Node server.
+- Types, build and the full suite run in the PR's CI (#3003). Its first run found seven type errors, which were fixed without a change in behaviour.
+- Manual try on a local Node server, passed (2026-12-26; dev server, invented data, fake model, pause feature switched on in a scratch copy): the run paused and wrote nothing; answers naming another question or other permissions got 409; after the right answer the file was written once, without another model request; the result was imported after a reload and offers Undo. Not tried by hand: pressing Undo, a deny, an expired question, a restore, a production build.
 
 ## Unresolved
 
+- For #2601: the imported reply has no text and shows only "Undo this reply"; the conversation does not show the step, so the user cannot see what was changed.
 - Known limitations: the list in the PR text and "Risks and trade-offs" in `DESIGN.md`.
 - `server.cjs` passes `landing` to the outbox release without a test row of its own.

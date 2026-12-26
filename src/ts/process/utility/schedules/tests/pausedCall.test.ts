@@ -178,7 +178,7 @@ describe('the approver of a resume', () => {
     const ARGS = { path: 'notes/a.txt', text: LONG }
     const recorded = (undo?: 'available' | 'unavailable'): PauseAsk => ({
         tool: 'folder_write', url: 'internal:folder', args: snapshotArgs(ARGS)!, pre: 'absent', summary: 'the stored summary',
-        kind: 'mutating', view: { action: ['stored text'], instructionTarget: false, replacement: null, offerAlways: false, ...(undo === undefined ? {} : { folder: { undo } }) },
+        kind: 'mutating', view: { action: [{ text: 'stored text' }], instructionTarget: false, replacement: null, offerAlways: false, ...(undo === undefined ? {} : { folder: { undo } }) },
     } as PauseAsk)
     const stands: FullRead = { kind: 'entry', live: true, state: 'resuming', claim: 'mine', voided: false, restoreGen: 1, pause: null }
 
@@ -188,11 +188,11 @@ describe('the approver of a resume', () => {
         const answered = await approve({
             kind: 'tool',
             request: {
-                summary: 'a summary made today', kind: 'mutating',
-                view: { action: ['text made today'], instructionTarget: false, replacement: null, offerAlways: false, ...(change.undo === undefined ? {} : { folder: { undo: change.undo } }) },
+                tool: 'folder_write', url: 'internal:folder', summary: 'a summary made today', kind: 'mutating',
+                view: { action: [{ text: 'text made today' }], instructionTarget: false, replacement: null, offerAlways: false, ...(change.undo === undefined ? {} : { folder: { undo: change.undo } }) },
             },
             call: { name: 'folder_write', url: 'internal:folder', cap: 'write', args: change.args ?? ARGS, pre: change.pre ?? 'absent' },
-        } as LoopAsk)
+        } as LoopAsk, { signal: null })
         return { decision: answered.decision, refusals }
     }
 

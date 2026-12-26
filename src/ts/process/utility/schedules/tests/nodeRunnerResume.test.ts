@@ -731,7 +731,7 @@ describe('R15: exits before and after the claim', () => {
 
 describe('R16: a run cut off, and the hold', () => {
     const poll = (): (() => void) => startRunnerPoll({
-        held: rig.held, abort: abortScheduledRuns, intervalMs: 10, read: async () => ({ kind: 'doc', doc: rig.harness.file() }),
+        held: rig.held, abort: abortScheduledRuns, intervalMs: 10, read: async () => ({ kind: 'doc', doc: rig.harness.file(), rev: 1 }),
     })
     const switchOff = () => { rig.harness.put({ ...rig.harness.file(), runs: { on: false } }) }
     const settled = () => new Promise<void>((resolve) => { setTimeout(resolve, 80) })

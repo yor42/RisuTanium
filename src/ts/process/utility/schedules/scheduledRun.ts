@@ -48,7 +48,7 @@ import { scheduledRequestRest } from './scheduledRequestRest'
 import { schedRecordKey } from './scheduleRecordKey'
 import {
     buildPauseEntry, createPauseApprover, createResumeApprover, landingHeader, newResumeFacts, readFullPause, readPauseListing, resumeOutcome, triedRead,
-    type FullRead, type LivePause, type PauseCreateBody, type PauseEntry, type PausedCallOutcome, type ResumeFacts,
+    type FullRead, type ListedPause, type LivePause, type PauseCreateBody, type PauseEntry, type PausedCallOutcome, type ResumeFacts,
 } from './pausedCall'
 import type { NodePauseSeams } from './nodePauses'
 import type { RunnerAnswer } from './nodeRunnerTransport'
@@ -765,7 +765,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (listing === null) {
             return
         }
-        const listed = new Map(listing.map((entry) => [entry.key, entry]))
+        const listed = new Map<string, ListedPause>(listing.map((entry) => [entry.key, entry]))
         for (const key of [...openClaims.keys()]) {
             if (!listed.has(key)) {
                 openClaims.delete(key)

@@ -219,7 +219,7 @@ function readCall(value: unknown): PausedCallMember | null {
     if (shown === '') {
         return null
     }
-    return { name: shown, summary: escapeBidiControls(summary.replace(/[\u0000-\u001F]/g, '')), outcome, ...(reason === undefined ? {} : { reason }) }
+    return { name: shown, summary: escapeBidiControls(summary.replace(/[\u0000-\u001F]/g, '')), outcome, ...(typeof reason === 'string' ? { reason } : {}) }
 }
 
 type SchedBlob = IntakeBlob

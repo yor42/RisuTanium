@@ -697,7 +697,7 @@ function pausedEntry(name = 'folder_write', path = 'notes/a.txt'): PauseEntry {
         itemAt: 20,
         assistant: '11111111-2222-4333-8444-555555555555',
         call: { name, url: 'internal:folder', args: { path, content: MARK }, pre: 'absent' },
-        request: { summary: `write ${MARK}`, kind: 'mutating', view: { action: [MARK], instructionTarget: false, replacement: null, offerAlways: false } },
+        request: { summary: `write ${MARK}`, kind: 'mutating', view: { action: [{ text: MARK }], instructionTarget: false, replacement: null, offerAlways: false } },
         report: { ran: 0, policy: 'deny', rows: [], overflow: 0, undo: null },
         external: null,
     })
