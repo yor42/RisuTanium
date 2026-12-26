@@ -2215,7 +2215,7 @@ describe('S6-RECORD: a record with every kind of age reads on the page and adds 
 describe('S6: the page calls a damaged sync "still arriving" for exactly as long as Rust waits (guard; mutant: another time on one side)', () => {
     test('arriving until graceMs after it was first seen', () => {
         const graceMs = num(rustS6().graceMs)
-        const arriving = (age: number): boolean => unreadableOf([{ snapId: 's'.repeat(26), sightings: 2, firstSeen: 1_000 }], 1_000 + age)[0].arriving
+        const arriving = (age: number): boolean => unreadableOf([{ snapId: 's'.repeat(26), state: 'damaged', sightings: 2, firstSeen: 1_000 }], 1_000 + age)[0].arriving
         expect(arriving(graceMs - 1)).toBe(true)
         expect(arriving(graceMs)).toBe(false)
     })
