@@ -58,9 +58,15 @@ class FaultFsOps(private val inner: FsOps) : FsOps {
   var failRename: ((String) -> Boolean)? = null
   var failSyncDir: ((String) -> Boolean)? = null
 
+  // Asked once per read, so a predicate can fail a single read or every one.
+  var failRead: ((String) -> Boolean)? = null
+
   private fun name(path: String) = path.substringAfterLast('/')
 
-  override fun read(path: String): ByteArray? = inner.read(path)
+  override fun read(path: String): ByteArray? {
+    if (failRead?.invoke(path) == true) throw IOException("read")
+    return inner.read(path)
+  }
 
   override fun writeSynced(path: String, bytes: ByteArray) {
     log.add("write:" + name(path))

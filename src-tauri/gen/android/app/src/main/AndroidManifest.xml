@@ -147,6 +147,11 @@
             android:name=".SchedAlarmReceiver"
             android:exported="false" />
 
+        <!-- The reminder alarm lands here; the explicit immutable PendingIntent is the only sender. -->
+        <receiver
+            android:name=".RemindAlarmReceiver"
+            android:exported="false" />
+
         <!-- Re-arms after a reboot and after an app update. Exported because the system sends both broadcasts to it; the receiver checks the action and reads no extras. -->
         <receiver
             android:name=".BootRearmReceiver"

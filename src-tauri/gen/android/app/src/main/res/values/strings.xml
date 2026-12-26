@@ -6,6 +6,8 @@
     <string name="reply_channel_description">A reply finished in a chat you were not looking at.</string>
     <string name="sched_channel_name">Scheduled replies</string>
     <string name="sched_channel_description">A scheduled reply finished while the app was in the background.</string>
+    <string name="remind_channel_name">Reminders</string>
+    <string name="remind_channel_description">Reminders you have set.</string>
     <string name="shortcut_no_pack_short">No theme pack</string>
     <string name="shortcut_no_pack_long">Start without theme pack</string>
     <string name="shortcut_exit_record_short">Crash record</string>

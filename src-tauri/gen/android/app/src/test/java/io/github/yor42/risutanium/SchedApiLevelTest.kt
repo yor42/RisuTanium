@@ -10,14 +10,16 @@ class SchedApiLevelTest {
   private val banned = listOf("java.time", "java.util.Base64", "LocalDate", "ZonedDateTime", "ZoneId", "java.util.stream")
 
   private fun schedSources() = schedMainDir().listFiles { file ->
-    file.name.endsWith(".kt") && (file.name.startsWith("Sched") || file.name == "BootRearmReceiver.kt")
+    file.name.endsWith(".kt") &&
+      (file.name.startsWith("Sched") || file.name.startsWith("Remind") || file.name == "BootRearmReceiver.kt")
   }!!.toList()
 
   @Test
   fun theGuardSeesTheSchedSources() {
     val names = schedSources().map { it.name }
     for (name in listOf("SchedJson.kt", "SchedFiles.kt", "SchedDue.kt", "SchedClaims.kt", "SchedState.kt", "SchedRearm.kt",
-      "SchedPlatform.kt", "SchedExecutor.kt", "SchedJobService.kt", "SchedAlarmReceiver.kt", "BootRearmReceiver.kt")) {
+      "SchedPlatform.kt", "SchedExecutor.kt", "SchedJobService.kt", "SchedAlarmReceiver.kt", "BootRearmReceiver.kt",
+      "RemindCore.kt", "RemindStore.kt", "RemindVerdict.kt", "RemindAndroid.kt", "RemindAlarmReceiver.kt", "RemindBridge.kt")) {
       assertTrue("missing $name", names.contains(name))
     }
   }
