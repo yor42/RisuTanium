@@ -2,14 +2,15 @@
 // Onboarding in Studio history, through the real service with a fake clock and the memory store: the conflict rule per
 // top-level key, the journal and restore line, revert, the size behaviour of html and the planner's working hash.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { flushSync } from 'svelte'
 import { DBState, selIdState } from 'src/ts/stores.svelte'
 import { createOnboarding, createOnboardingQuestion } from 'src/ts/onboarding'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
-import { buildMoveQuestion, buildOptionText, buildQuestionText, buildQuestionType } from 'src/ts/studio/edit/onboardingOps'
+import { buildMoveQuestion, buildOnboardingEnable, buildOnboardingText, buildOptionText, buildQuestionText, buildQuestionType } from 'src/ts/studio/edit/onboardingOps'
 import { COALESCE_MS, type LiveReader, type OwnerRecord } from '../historyModel'
-import { createOwnerHistoryService, type ObjBuildResult, type OwnerHistoryService } from '../ownerHistory.svelte'
+import { createOwnerHistoryService, type ObjBuildResult, type OwnerHistoryService, type OwnerView } from '../ownerHistory.svelte'
 import { planObjStep, type ObjEntry, type ObjFamilyOp } from '../objectListOps'
 import { fingerprintElement } from '../listFingerprint'
 import { propFieldChangeBetween, type PropFieldValue } from '../propFieldChange'
@@ -530,5 +531,108 @@ describe('a field step over the stored record', () => {
         expect(reloaded.undo(A).ok).toBe(true)
         expect(ob().html).toBe('<p></p>')
         expect(DBState.db.characters).toHaveLength(1)
+    })
+})
+
+describe('a restore line that comes to nothing', () => {
+    let stop: (() => void) | null = null
+    afterEach(() => {
+        stop?.()
+        stop = null
+    })
+
+    // The restore lines an open History panel shows: derived from the view, so they change only when the view does.
+    function watchLines(): () => OwnerView['restoreLines'] {
+        let seen: OwnerView['restoreLines'] = []
+        stop = $effect.root(() => {
+            const lines = $derived(service.view(A).restoreLines)
+            $effect(() => {
+                seen = lines
+            })
+        })
+        return () => {
+            flushSync()
+            return seen
+        }
+    }
+
+    // The first visit turns onboarding on and titles it "a". The second titles it "b", reverts to before onboarding
+    // existed and then to the "a" title, so its journal holds a title change and a whole-value change that cancel.
+    async function toTheStart(): Promise<void> {
+        await start()
+        expect(service.editText(A, 'desc', 'd1').ok).toBe(true)
+        const beforeOnboarding = service.view(A).done[0].id
+        later()
+        expect(service.objEdit(A, buildOnboardingEnable(true)).ok).toBe(true)
+        later()
+        expect(service.objEdit(A, buildOnboardingText('title', 'a')).ok).toBe(true)
+        const titledA = service.view(A).done.at(-1)!.id
+        later()
+        visit = 'v2'
+        expect(service.objEdit(A, buildOnboardingText('title', 'b')).ok).toBe(true)
+        later()
+        expect(service.revertTo(A, beforeOnboarding).ok).toBe(true)
+        expect(live().onboarding).toBeUndefined()
+        later()
+        expect(service.revertTo(A, titledA).ok).toBe(true)
+        expect(ob().title).toBe('a')
+        later()
+    }
+
+    const onboardingLine = expect.objectContaining({ list: 'onboarding' })
+    const restoreLine = () => service.restore(A, new Set(), { lines: ['onboarding'] })
+
+    test('the restore answers unchanged, records and saves nothing, and the line leaves the open panel', async () => {
+        await toTheStart()
+        const lines = watchLines()
+        expect(lines()).toContainEqual(onboardingLine)
+        await saved()
+        const saves = store.saves.length
+        const marks = h.marks
+        const steps = service.view(A).done
+        const before = snapshot()
+
+        expect(restoreLine()).toMatchObject({ ok: true, unchanged: true })
+
+        expect(service.view(A).done).toEqual(steps)
+        expect(h.marks).toBe(marks)
+        expect(snapshot()).toBe(before)
+        expect(lines()).toEqual([])
+        await saved()
+        expect(store.saves).toHaveLength(saves)
+
+        later()
+        expect(service.objEdit(A, buildOnboardingText('title', 'c')).ok).toBe(true)
+        expect(lines()).toEqual([{ list: 'onboarding', n: 1 }])
+    })
+
+    test('a step that can be redone stays redoable', async () => {
+        await toTheStart()
+        expect(service.editText(A, 'desc', 'd9').ok).toBe(true)
+        expect(service.undo(A).ok).toBe(true)
+        const undone = service.view(A).undone
+        expect(undone).toHaveLength(1)
+        const lines = watchLines()
+        expect(lines()).toContainEqual(onboardingLine)
+
+        expect(restoreLine()).toMatchObject({ ok: true, unchanged: true })
+
+        expect(service.view(A).undone).toEqual(undone)
+        expect(lines()).toEqual([])
+    })
+
+    test('with a field to restore, the step holds only the field and the line is gone', async () => {
+        await toTheStart()
+        expect(service.editText(A, 'desc', 'd9').ok).toBe(true)
+        later()
+        const lines = watchLines()
+        expect(lines()).toContainEqual(onboardingLine)
+
+        expect(restoreLine()).toMatchObject({ ok: true })
+
+        expect(service.view(A).done.at(-1)?.ops.map((op) => op.op)).toEqual(['set'])
+        expect(live().desc).toBe('d1')
+        expect(ob().title).toBe('a')
+        expect(lines()).toEqual([])
     })
 })

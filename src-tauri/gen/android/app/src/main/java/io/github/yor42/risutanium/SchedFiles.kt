@@ -87,9 +87,10 @@ fun randomInstallId(): String {
 class SchedStore(
   private val fs: FsOps,
   private val noBackupDir: String,
-  val lock: ReentrantLock = ReentrantLock()
+  val lock: ReentrantLock = ReentrantLock(),
+  dirName: String = SCHED_DIR_NAME
 ) {
-  val dir: String = noBackupDir.trimEnd('/') + "/" + SCHED_DIR_NAME
+  val dir: String = noBackupDir.trimEnd('/') + "/" + dirName
 
   fun path(name: String): String = "$dir/$name"
 

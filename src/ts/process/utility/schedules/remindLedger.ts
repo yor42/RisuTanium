@@ -18,6 +18,7 @@ export const REMIND_MISSED_REASONS = {
     remindersOff: 'reminders off',
     cannotShow: 'this browser can\'t show notifications',
     notificationsOff: 'notifications off',
+    notDelivered: 'not delivered',
 } as const
 export type RemindMissedReason = typeof REMIND_MISSED_REASONS[keyof typeof REMIND_MISSED_REASONS]
 

@@ -17,6 +17,7 @@ import type { ChangeCharOutcome } from 'src/ts/characters'
 const world = vi.hoisted(() => ({ generation: 0, restoring: false, busy: [] as string[] }))
 const pickMock = vi.hoisted(() => vi.fn())
 const openChatMock = vi.hoisted(() => vi.fn())
+const entry = vi.hoisted(() => ({ open: vi.fn(async () => true), leave: vi.fn(async () => undefined) }))
 const resume = vi.hoisted(() => ({
     loads: 0,
     importFails: false,
@@ -118,8 +119,13 @@ vi.mock(import('src/ts/studio/studioOpen'), async () => {
 
 vi.mock(import('src/lib/Utility/utilityGate'), async () => {
     const { writable: makeWritable } = await import('svelte/store')
-    return { utilityOpen: makeWritable(false) } as unknown as typeof import('src/lib/Utility/utilityGate')
+    return { utilityOpen: makeWritable(false), utilityVisible: () => true } as unknown as typeof import('src/lib/Utility/utilityGate')
 })
+
+vi.mock(import('src/lib/Utility/hybridEntry'), () => ({
+    openHomeConversation: entry.open,
+    openWaitingQuestions: entry.leave,
+}) as unknown as typeof import('src/lib/Utility/hybridEntry'))
 
 vi.mock(import('src/lib/UI/Home/homeView.svelte'), () => ({
     homeView: { libraryEngaged: false, libraryRequest: 0 },
@@ -359,6 +365,21 @@ describe('precedence: target, then resume, then restore', () => {
         await vi.waitFor(() => expect(openChatMock).toHaveBeenCalledTimes(1))
 
         expect(openPicks()).toEqual([1])
+        expect(restorePicks()).toEqual([])
+        expect(resume.plan).not.toHaveBeenCalled()
+        expect(resume.apply).not.toHaveBeenCalled()
+    })
+
+    test('a tapped reminder conversation opens and the resume is neither planned nor applied', async () => {
+        writeLastChaId('zero')
+        prefOn()
+        resume.plan.mockReturnValue(OPEN_PLAN)
+        installLaunchTarget(hostWith(vi.fn()))
+        answer({ conversationId: 'conv-9' })
+
+        await startLaunchNavigation()
+        await vi.waitFor(() => expect(entry.open).toHaveBeenCalledWith('conv-9'))
+
         expect(restorePicks()).toEqual([])
         expect(resume.plan).not.toHaveBeenCalled()
         expect(resume.apply).not.toHaveBeenCalled()
