@@ -784,7 +784,9 @@ describe('a send that fails or is stopped while its chat is not on screen (T19b,
         expect(firstChat().unseenReply).toBe('error')
     })
 
-    test('reproducer (T19b): a reader error after partial text gives the red mark', async () => {
+    test('reproducer (T19b, C11): a reader error after partial text raises the dialog, posts no failure toast and gives the red mark', async () => {
+        vi.mocked(alertError).mockClear()
+        resetToastHostForTests()
         installWorld()
         installPage()
         requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: failingStream('partial text') })
@@ -792,9 +794,27 @@ describe('a send that fails or is stopped while its chat is not on screen (T19b,
 
         const result = await sendThenLeave(toB)
 
-        expect(result).toBeInstanceOf(Error)
+        expect(result).toBe(false)
+        expect(vi.mocked(alertError)).toHaveBeenCalledTimes(1)
+        expect(toastHost.visible).toEqual([])
         expect(firstChat().unseenReply).toBe('error')
         expect(get(doingChat)).toBe(false)
+    })
+
+    test('reproducer (C11): the same with errors shown in the chat: the toast and no dialog, and the red mark', async () => {
+        vi.mocked(alertError).mockClear()
+        resetToastHostForTests()
+        installWorld({ inlayErrorResponse: true })
+        installPage()
+        requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: failingStream('partial text') })
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+
+        const result = await sendThenLeave(toB)
+
+        expect(result).toBe(false)
+        expect(vi.mocked(alertError)).not.toHaveBeenCalled()
+        expect(toastHost.visible.map((toast) => toast.kind)).toEqual(['error'])
+        expect(firstChat().unseenReply).toBe('error')
     })
 
     test('reproducer (T19b): an error raised before the request, a context that cannot hold the prompt, gives the red mark', async () => {

@@ -874,13 +874,27 @@ describe('a send that fails or is stopped while its chat is not on screen (T19b,
         expect(hasSilencedFor(triggered.signal)).toBe(false)
     })
 
-    test('reproducer (T19b): a reader error after partial text posts an error chip', async () => {
+    test('reproducer (T19b, C11): a reader error after partial text raises the dialog and posts no chip', async () => {
         readyWorld()
         requestChatDataMock.mockReset()
         requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: failingStream('partial text') })
         vi.spyOn(console, 'error').mockImplementation(() => {})
 
-        expect(await sendThenLeave(toB)).toBeInstanceOf(Error)
+        expect(await sendThenLeave(toB)).toBe(false)
+
+        expect(toasts()).toEqual([])
+        expect(audioPlays.count).toBe(0)
+        expect(notifications).toEqual([])
+        expect(notifyCalls()).toEqual([])
+    })
+
+    test('reproducer (C11): the same with errors shown in the chat posts an error chip', async () => {
+        readyWorld({ inlayErrorResponse: true })
+        requestChatDataMock.mockReset()
+        requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: failingStream('partial text') })
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+
+        expect(await sendThenLeave(toB)).toBe(false)
 
         expectOnlyTheChip('error', 'char-0\'s reply failed')
     })
