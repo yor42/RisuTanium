@@ -43,3 +43,21 @@
 - Ruling: "Two PRs, reader first": "Each part gets its own strict review at about half the size, and the reading side is settled before anything writes the new form. The second part starts after #2939 merges." Both are merged before the next release.
 - Rejected: one PR; "Stop here", not building it given these two facts.
 - Accepted-risk record for fact (1). Invariants: the profile and the chat open, every message and the chat's current memory stay, the person is told, and a kept reroll never gets a wrong, shortened or empty memory. Reopen trigger: a damaged shared block costs anything beyond the saved memory of the kept rerolls that use it.
+
+### MC-16685 — #2961: the larger first write of HypaV2 chats is accepted, 2026-12-26
+
+- Kind: product ruling
+- Source: the maintainer's answer to an AskUserQuestion of the #2961 part 2 session, 2026-12-26, with the numbers of `Agents/stages/2961/PR2-MEASURE.md`.
+- Question: the save that first moves a chat to the new form writes 1.6 MB (heavy) and 9.2 MB (extreme) of kept-reroll data in HypaV2 chats, because HypaV2 stores each summary's text twice. The maintainer had been given about 1 MB and 6 MB, which HypaV3 chats match (1.0 and 5.8 MB).
+- Ruling: "Accept it": "No code change. The PR text states the HypaV2 numbers. The write happens once per chat, at its next reroll, swipe or branch."
+- Rejected: leaving HypaV2 out for now, to be built later; stopping to design a smaller first write.
+- Amends: MC-16683, whose sizes were those of HypaV3 chats.
+
+### MC-16686 — #2961: the measured save time is good enough, 2026-12-26
+
+- Kind: product ruling
+- Source: the maintainer's answer to an AskUserQuestion of the #2961 part 2 session, 2026-12-26.
+- Question: saving the extreme test chat after a reply falls to 40 % of the time before (1.87 s to 0.75 s on a busy PC), which would be about 0.6 s on the scale of MC-16684, where about 0.5 s was named. No phone was measured.
+- Ruling: "Good enough": "No code change. The PR text states the measured numbers. A chat that has not moved to the new form yet saves about as fast as today."
+- Rejected: speeding the writer up before the merge.
+- Amends: MC-16684, fact (2).
