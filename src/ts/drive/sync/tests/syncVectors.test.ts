@@ -9,17 +9,19 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { Kdf } from '../../rtb/sealed/kdf'
 import { encodeFrame, UNIT_TYPE } from 'src/ts/storage/store2/format'
+import { FRAME_CODEC, FRAME_FMT, UNIT_TYPE_IDS } from 'src/ts/storage/store2/format/versions'
+import { WALK_TABLE, rowId } from 'src/ts/storage/store2/rtb/rows'
 import { encodeSideLine } from '../../rtb/sideLines'
 import { ASSET_BUCKET_COUNT, INLAY_BUCKET_COUNT, KIND_ASSET, KIND_BUCKET, assetBucketOf, assetOidFromName, bucketOids, buildBuckets, inlayBucketOf } from '../buckets'
 import { encodeInlayPlain, inlayOid, KIND_INLAY } from '../inlayPlain'
 import { id32FromText, id32ToText, indexId32, oidOf, rootId32 } from '../objectIds'
-import { buildOmitted, encodeRoot, KIND_OMITTED_LIST, type RootBody } from '../snapshotRoot'
+import { buildOmitted, classifyRoot, encodeRoot, KIND_OMITTED_LIST, LINEAGE_CAP, SUPERSEDES_CAP, type RootBody } from '../snapshotRoot'
 import { stateDigest, stateText } from '../stateDigest'
-import { KIND_SIDE, unreadableSideOid } from '../syncSides'
+import { KIND_SIDE, SIDE_VERSION, unreadableSideOid } from '../syncSides'
 import { encodeSyncTable } from '../syncTable'
 import { buildSlotWith, classifySlot, deriveSyncKeys, mayDelete, wipeSyncKeys, type ParsedSlot, type Rng } from '../syncKeys'
 import { baseReadOf, pullBeginRefusal, pushBeginRefusal, type BaseRead } from '../baseRecord'
@@ -27,7 +29,9 @@ import {
     decodeBaseRead, decodeFlush, decodeHeads, decodeLocates, decodeProbe, decodeStageLen, decodeStageRead, decodeStaged, encodeOids, encodeProbeKeys, encodePullBegin, encodePullReplacing,
     encodeSnapOids, encodeStageRead, KEY_CAP, STAGE_LEN_CHUNK, probeBatches, probeKeyViolation, PROBE_BODY_CAP, PROBE_MAX_KEYS, pullFreeOf, PULL_OID_BATCH, type PullBeginBody, type PullReplacing,
     encodeHeldSide, encodePullCommitting, encodePullLanded, encodePushBegin, type BeginOver, type HeldSide, type HeldSides, type JsonValue, type PushOver, type PullCommitting,
+    type CleanApplyReply, type CleanListReply, type CleanStop, type NamedSync, type RetentionStop, type SweepReply, type SweepStop, type SyncGap,
 } from '../syncNative'
+import { unreadableOf } from '../syncCases'
 import parityTable from 'src/ts/storage/tests/assetKeyParity.json'
 import { FakeSyncNative, flushPlanOf, FolderModel, type FakePending, type FakeRecord, type FakeReplacing } from './syncNativeFake'
 import {
@@ -44,6 +48,11 @@ import {
     openSelf,
     type Entry,
 } from './envelopeOpen'
+import { buildTree, pageClosure, rowsFilled, type Tree, type TreeExtra } from './syncTreeFixture'
+
+/** The writer layout of a module index, set per tree by `rtbWorld`. */
+const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 2 }))
+vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 type Obj = { [key: string]: Json }
@@ -95,6 +104,32 @@ const num = (value: Json | undefined): number => {
         throw new Error('a number was expected')
     }
     return value
+}
+
+/** The markers the Rust producer stores in place of a root body's bucket lists, and how many buckets each stands for. */
+const STORED_FILLERS: ReadonlyMap<string, number> = new Map([['~A256~', 256], ['~I64~', 64]])
+
+function fillerList(marker: string): string[] {
+    const count = STORED_FILLERS.get(marker)
+    if (count === undefined) {
+        throw new Error(`unknown stored marker ${marker}`)
+    }
+    return Array<string>(count).fill('0'.repeat(52))
+}
+
+/**
+ * A root plaintext as `rust` stores it (hex) or a stored `publishRoot` body, with every marker expanded
+ * to the list it stands for. A value without a marker is answered as it is.
+ */
+function expandStored(value: Json): Json {
+    if (typeof value === 'string') {
+        return value.replace(/~[^~]*~?/g, marker => hex(new TextEncoder().encode(JSON.stringify(fillerList(marker)))))
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        return value
+    }
+    return Object.fromEntries(Object.entries(value).map(([key, member]) =>
+        [key, typeof member === 'string' && member.startsWith('~') ? fillerList(member) : member]))
 }
 
 function entryOf(json: Json | undefined): Entry {
@@ -416,6 +451,197 @@ function buildS5Section(): Obj {
 }
 
 /** The inputs and results the Rust side reproduces. */
+const S6_SNAP = 'a'.repeat(26)
+const S6_FOLDER = 'c'.repeat(26)
+const S6_OID = id32ToText(new Uint8Array(32).fill(1))
+const S6_PARENT = 'b'.repeat(26)
+
+/** A root body; `assets` and `inlays` hold one oid here, and both consumers repeat it over every bucket. */
+function s6Base(): Obj {
+    return {
+        rts: 1,
+        snapId: S6_SNAP,
+        folderId: S6_FOLDER,
+        parent: S6_PARENT,
+        lineage: [S6_PARENT],
+        supersedes: [],
+        device: { label: 'Desk', platform: 'windows', tag: 'abcd1234' },
+        writer: 'risutanium-1',
+        createdAt: 1_700_000_000_000,
+        committedAt: 1_700_000_000_500,
+        state: S6_OID,
+        manifest: { oid: S6_OID, req: ['chat-alt'] },
+        max: { frameFmt: FRAME_FMT, codec: FRAME_CODEC, unitTypes: [UNIT_TYPE.manifest], sideV: { 'side.iris': SIDE_VERSION } },
+        assets: [S6_OID],
+        inlays: [S6_OID],
+        side: { 'side.iris': S6_OID },
+        omitted: { counts: [{ kind: 'asset', reason: 'changed', count: 1 }], list: null },
+        counts: { objects: 4, bytes: 1234 },
+    }
+}
+
+/** The `max` members this build reads, and one patch over each that only a later build would write. */
+function s6MaxSection(): Obj {
+    return {
+        frameFmt: FRAME_FMT,
+        codec: FRAME_CODEC,
+        unitTypes: [...UNIT_TYPE_IDS].sort((a, b) => a - b),
+        sideVersion: SIDE_VERSION,
+        higher: [
+            { name: 'frame format', patch: { 'max.frameFmt': FRAME_FMT + 1 } },
+            { name: 'codec', patch: { 'max.codec': FRAME_CODEC + 1 } },
+            { name: 'unit type', patch: { 'max.unitTypes': [UNIT_TYPE.manifest, 99] } },
+            { name: 'side version', patch: { 'max.sideV': { 'side.iris': SIDE_VERSION + 1 } } },
+        ],
+    }
+}
+
+function s6RootBodies(): Obj {
+    const id = (letter: string): string => letter.repeat(26)
+    const many = (count: number): Json[] => Array.from({ length: count }, () => id('d'))
+    const patched = (name: string, expected: string, patch: Obj = {}, drop: string[] = []): Obj => ({ name, expect: expected, patch, drop })
+    const raw = (name: string, text: string): Obj => ({ name, expect: 'damaged', raw: text })
+    const damaged = (name: string, patch: Obj, drop: string[] = []): Obj => patched(name, 'damaged', patch, drop)
+    const cases: Obj[] = [
+        patched('the base', 'ok'),
+        raw('not JSON', 'nonsense'),
+        raw('an array', '[1]'),
+        raw('no members', '{}'),
+        patched('a later root version', 'newer', { rts: 2 }),
+        damaged('version 0', { rts: 0 }),
+        damaged('no version', {}, ['rts']),
+        damaged('another snapshot', { snapId: id('e') }),
+        damaged('another folder', { folderId: id('e') }),
+        damaged('a lineage id', { lineage: [S6_PARENT, 'x'] }),
+        damaged('a lineage over its cap', { lineage: [S6_PARENT, ...many(LINEAGE_CAP)] }),
+        damaged('supersedes over its cap', { supersedes: many(SUPERSEDES_CAP + 1) }),
+        patched('supersedes at its cap', 'ok', { supersedes: many(SUPERSEDES_CAP) }),
+        damaged('no parent but a lineage', { parent: null }),
+        damaged('another parent', { parent: id('e') }),
+        damaged('no parent member', {}, ['parent']),
+        patched('a first root', 'ok', { parent: null, lineage: [] }),
+        damaged('no device label', {}, ['device.label']),
+        damaged('a device tag that is a number', { 'device.tag': 1 }),
+        damaged('a writer that is a number', { writer: 1 }),
+        damaged('a negative time', { createdAt: -1 }),
+        damaged('a broken time', { createdAt: 1.5 }),
+        damaged('a text time', { committedAt: '1' }),
+        damaged('a state that is no oid', { state: 'x' }),
+        damaged('a manifest oid that is no oid', { 'manifest.oid': 'm-1' }),
+        damaged('a manifest token that is a number', { 'manifest.req': [1] }),
+        damaged('no max', {}, ['max']),
+        damaged('a text frame format', { 'max.frameFmt': '1' }),
+        damaged('a negative unit type', { 'max.unitTypes': [-1] }),
+        damaged('no side versions', { 'max.sideV': null }),
+        damaged('a short asset bucket list', { assets: [S6_OID] }),
+        damaged('a short inlay bucket list', { inlays: [S6_OID] }),
+        damaged('a side oid', { side: { 'side.iris': 'x' } }),
+        damaged('no omitted list', {}, ['omitted.list']),
+        damaged('an omitted list that is a number', { 'omitted.list': 5 }),
+        damaged('an omitted kind', { 'omitted.counts': [{ kind: 'x', reason: 'changed', count: 1 }] }),
+        damaged('an omitted reason', { 'omitted.counts': [{ kind: 'asset', reason: 'x', count: 1 }] }),
+        damaged('a negative omitted count', { 'omitted.counts': [{ kind: 'asset', reason: 'changed', count: -1 }] }),
+        damaged('no object count', {}, ['counts.objects']),
+        patched('a higher delete-rules number', 'ok', { 'max.deleteRules': 2 }),
+        patched('a malformed delete-rules number', 'ok', { 'max.deleteRules': 'x' }),
+        patched('a higher frame format', 'newer', { 'max.frameFmt': FRAME_FMT + 1 }),
+        patched('a higher codec', 'newer', { 'max.codec': FRAME_CODEC + 1 }),
+        patched('a unit type this build does not know', 'newer', { 'max.unitTypes': [UNIT_TYPE.manifest, 99] }),
+        patched('a higher side version', 'newer', { 'max.sideV': { 'side.iris': SIDE_VERSION + 1 } }),
+        patched('a higher frame format and another shape', 'newer', { 'max.frameFmt': FRAME_FMT + 1, lineage: 'x' }),
+        patched('a higher codec and an unknown omitted reason', 'newer', {
+            'max.codec': FRAME_CODEC + 1, 'omitted.counts': [{ kind: 'asset', reason: 'x', count: 1 }],
+        }),
+        patched('a higher side version and no max list', 'newer', { 'max.sideV': { 'side.iris': SIDE_VERSION + 1 } }, ['max.unitTypes']),
+    ]
+    return { snapId: S6_SNAP, folderId: S6_FOLDER, base: s6Base(), cases }
+}
+
+/** The plaintext of one `rootBodies` case, built as the Rust consumer builds it. */
+/** A bucket list of a root as its commonest oid and the positions that differ. */
+function filledList(list: readonly string[]): Obj {
+    const counts = new Map<string, number>()
+    for (const oid of list) {
+        counts.set(oid, (counts.get(oid) ?? 0) + 1)
+    }
+    const fill = [...counts].sort((a, b) => b[1] - a[1])[0][0]
+    return { fill, len: list.length, set: Object.fromEntries(list.flatMap((oid, at) => oid === fill ? [] : [[String(at), oid]])) }
+}
+
+/** The unit bodies and buckets of a tree the page's walk reaches, by oid text. */
+function treeObjects(tree: Tree, closure: ReadonlySet<string>): [string, { kind: number, plain: Uint8Array }][] {
+    return [...tree.objects].filter(([oid, object]) => (object.kind === 2 || object.kind === KIND_BUCKET) && closure.has(oid))
+        .sort(([a], [b]) => a < b ? -1 : 1)
+}
+
+const vectorObject = ([oid, object]: [string, { kind: number, plain: Uint8Array }]): Json => [object.kind, oid, Buffer.from(object.plain).toString('base64')]
+
+/**
+ * `ts.s6.tree`: a tree per module layout from the real writers, under user text that imitates the walk's spellings.
+ * `objects` are the unit bodies and buckets the page's own walk reaches in any of the trees, and `closure` of a tree every
+ * oid it reaches there, separated by spaces. `workspaceExtra` is the root of the second tree with an unknown workspace field
+ * that spells a Ref tuple; it reaches the same leaves.
+ */
+async function s6TreeSection(kId: Uint8Array, folderId: string): Promise<Obj> {
+    const names = { kId, folderId, snapId: 'tssnapshot0000000000000000' }
+    const tag = id32ToText(new Uint8Array(32).fill(0x5a))
+    const hostile = `\ud800\ud83d\n\udc00 ${tag} ["${tag}",1,2]`
+    const objects = new Map<string, Json>()
+    const build = async (moduleLayout: 1 | 2, extra: TreeExtra): Promise<{ entry: Obj, leaves: string[] }> => {
+        const tree = await buildTree(names, moduleLayout, hostile, { tag, ...extra })
+        const closure = await pageClosure(tree, names)
+        const held = treeObjects(tree, closure)
+        for (const item of held) {
+            objects.set(item[0], vectorObject(item))
+        }
+        const root: Obj = {
+            ...(tree.root as unknown as Obj),
+            assets: filledList(tree.root.assets),
+            inlays: filledList(tree.root.inlays),
+        }
+        const heldOids = new Set(held.map(([oid]) => oid))
+        return {
+            entry: { layout: moduleLayout, root, closure: [...closure].sort().join(' ') },
+            leaves: [...closure].filter(oid => !heldOids.has(oid)).sort(),
+        }
+    }
+    const one = await build(1, {})
+    const two = await build(2, {})
+    const extra = await build(2, { wsFields: { pluginData: [tag, 1, 2] } })
+    expect(extra.leaves).toEqual(two.leaves)
+    return {
+        snapId: names.snapId,
+        named: tag,
+        objects: [...objects].sort(([a], [b]) => a < b ? -1 : 1).map(([, object]) => object),
+        trees: [one.entry, two.entry],
+        workspaceExtra: extra.entry.root,
+    }
+}
+
+function s6Plain(base: Obj, one: Obj): string {
+    if (one.raw !== undefined) {
+        return str(one.raw)
+    }
+    const body = structuredClone(base)
+    body.assets = Array.from({ length: ASSET_BUCKET_COUNT }, () => asArr(base.assets)[0])
+    body.inlays = Array.from({ length: INLAY_BUCKET_COUNT }, () => asArr(base.inlays)[0])
+    const parentOf = (path: string): { holder: Obj, key: string } => {
+        const parts = path.split('.')
+        const key = parts.pop() as string
+        const holder = parts.length === 0 ? body : asObj(body[parts[0]])
+        return { holder, key }
+    }
+    for (const [path, value] of Object.entries(asObj(one.patch))) {
+        const { holder, key } = parentOf(path)
+        holder[key] = structuredClone(value)
+    }
+    for (const path of asArr(one.drop)) {
+        const { holder, key } = parentOf(str(path))
+        delete holder[key]
+    }
+    return JSON.stringify(body)
+}
+
 async function buildTsSection(): Promise<Obj> {
     const fk = Uint8Array.from({ length: 32 }, (_, i) => 0x40 + i)
     const folderId = 'tsvectorfolder0000000000ab'
@@ -442,6 +668,7 @@ async function buildTsSection(): Promise<Obj> {
         s3: buildS3Section(keys.id),
         s4a: buildS4aSection(),
         s5: buildS5Section(),
+        s6: { max: s6MaxSection(), rootBodies: s6RootBodies(), tree: await s6TreeSection(keys.id, folderId) },
     }
     wipeSyncKeys(keys)
     return section
@@ -773,7 +1000,7 @@ function loadDecision(item: Obj, section: Obj = rustS4a()): FakeSyncNative {
     const fake = new FakeSyncNative(record.summary !== null ? str(record.summary.folderId) : 'f'.repeat(26))
     for (const root of state.roots) {
         const [snapId, rootState, plain] = root.split(':')
-        fake.plantRoot(snapId, plain === '-' ? null : fromHex(plain), rootState as 'ok' | 'damaged' | 'newer')
+        fake.plantRoot(snapId, plain === '-' ? null : fromHex(str(expandStored(plain))), rootState as 'ok' | 'damaged' | 'newer')
     }
     // Rust's `newer` is its envelope-level judgement (a root sealed by a later root version still opens); the fake names that a newer index.
     fake.newerIndex = state.newer
@@ -1559,7 +1786,7 @@ async function s5Command(fake: FakeSyncNative, token: number, command: string, b
         case 'pullAdvance':
             return fake.pullAdvance(token, TABLE_V2)
         case 'publishRoot':
-            return fake.pushPublishRoot(token, new TextEncoder().encode(JSON.stringify(body)))
+            return fake.pushPublishRoot(token, new TextEncoder().encode(JSON.stringify(expandStored(body ?? null))))
         case 'pushAdvance':
             return fake.pushAdvance(token)
         case 'hashAssets': {
@@ -1721,5 +1948,179 @@ describe('S5-VEC consumer: rust.s5.replies (guard; MS68, MS72)', () => {
                 expect(await recordAfter(fake, await opened(fake)), name).toEqual({ status: 'ok', summary: record.summary })
             }
         }
+    })
+})
+
+// ---------------------------------------------------------------- S6-BODY-VEC, the page half of ts.s6
+
+describe('S6-BODY-VEC: a stored root body expands to one classifyRoot reads as ok (guard; mutant: a marker expanded to another list)', () => {
+    const table = (): Obj => asObj(asObj(asObj(readVectors().ts).s6).rootBodies)
+    const zeros = (count: number): string[] => Array<string>(count).fill('0'.repeat(52))
+    const utf8Hex = (value: Json): string => hex(new TextEncoder().encode(JSON.stringify(value)))
+    const full = (): Obj => ({ ...asObj(table().base), assets: zeros(256), inlays: zeros(64) })
+    const status = (bytes: Uint8Array): string => classifyRoot(bytes, { snapId: str(table().snapId), folderId: str(table().folderId) }).status
+
+    test('the stored hex and the stored body expand to the full body', () => {
+        const storedHex = utf8Hex(full()).replace(utf8Hex(zeros(256)), '~A256~').replace(utf8Hex(zeros(64)), '~I64~')
+        expect(storedHex).toContain('~A256~')
+        expect(storedHex).toContain('~I64~')
+        expect(expandStored(storedHex)).toBe(utf8Hex(full()))
+        expect(status(fromHex(str(expandStored(storedHex))))).toBe('ok')
+        const storedBody = { ...full(), assets: '~A256~', inlays: '~I64~' }
+        expect(expandStored(storedBody)).toEqual(full())
+        expect(status(new TextEncoder().encode(JSON.stringify(expandStored(storedBody))))).toBe('ok')
+    })
+
+    test('an unknown marker throws in both forms, and a value without one is unchanged', () => {
+        expect(() => expandStored('00~A255~11')).toThrow('unknown stored marker')
+        expect(() => expandStored({ assets: '~A255~' })).toThrow('unknown stored marker')
+        expect(expandStored('00ff')).toBe('00ff')
+        expect(expandStored({ rts: 2 })).toEqual({ rts: 2 })
+    })
+})
+
+describe('S6-BODY-VEC: every root body of the table classifies as recorded (guard; mutant: a rule of classifyRoot skipped)', () => {
+    test('classifyRoot answers ok, newer and damaged as the Rust half must', () => {
+        const table = asObj(asObj(asObj(readVectors().ts).s6).rootBodies)
+        const expected = { snapId: str(table.snapId), folderId: str(table.folderId) }
+        const cases = asArr(table.cases)
+        expect(cases.length).toBeGreaterThan(40)
+        for (const raw of cases) {
+            const one = asObj(raw)
+            const plain = new TextEncoder().encode(s6Plain(asObj(table.base), one))
+            expect(classifyRoot(plain, expected).status, str(one.name)).toBe(str(one.expect))
+        }
+    })
+})
+
+// ---------------------------------------------------------------- S6-MARK, the page half of ts.s6.tree
+
+describe('S6-MARK: the two committed trees give every WALK_TABLE row a target (guard; mutant: a tree left out)', () => {
+    test('the rows filled by both trees together are all of them', () => {
+        const section = asObj(asObj(asObj(readVectors().ts).s6).tree)
+        const trees = asArr(section.trees).map(asObj)
+        expect(trees.map(tree => tree.layout)).toEqual([1, 2])
+        const objects = new Map(asArr(section.objects).map(asArr).map(([kind, oid, plain]) => [str(oid), { kind: Number(kind), plain: new Uint8Array(Buffer.from(str(plain), 'base64')) }]))
+        const filled = trees.flatMap(tree => {
+            const reached = str(tree.closure).split(' ')
+            return [...rowsFilled({ objects: new Map([...objects].filter(([oid]) => reached.includes(oid))) })]
+        })
+        const all = WALK_TABLE.map(rowId)
+        expect(all.filter(id => !filled.includes(id))).toEqual([])
+    })
+})
+
+// ---------------------------------------------------------------- S6-WIRE and S6-RECORD, the page half of rust.s6
+
+const rustS6 = (): Obj => asObj(asObj(readVectors().rust).s6)
+
+/** The closed unions of the wrappers, as a key each: a code added or dropped here fails to type or to compare. */
+const SWEEP_STOPS: Record<SweepStop, true> = {
+    'newer': true, 'set-up-twice': true, 'delete-rules': true, 'clock': true, 'io': true, 'blocked': true, 'vanished': true,
+    'no-head': true, 'absence': true, 'damaged-root': true, 'damaged-index': true, 'arriving': true, 'incomplete': true, 'not-verified': true,
+}
+const RETENTION_STOPS: Record<RetentionStop, true> = {
+    'newer': true, 'set-up-twice': true, 'delete-rules': true, 'io': true, 'blocked': true, 'vanished': true, 'damaged-root': true,
+    'no-head': true, 'not-verified': true,
+}
+const CLEAN_STOPS: Record<CleanStop, true> = {
+    'newer': true, 'set-up-twice': true, 'delete-rules': true, 'clock': true, 'io': true, 'blocked': true, 'vanished': true,
+    'no-head': true, 'absence': true, 'damaged-root': true, 'damaged-index': true, 'arriving': true, 'incomplete': true, 'record': true,
+}
+
+describe('S6-WIRE: the replies of the sweep and the clean-up are the wrappers\' types (guard; mutant G-W1: a reply field renamed)', () => {
+    const replies = (): Obj => asObj(rustS6().replies)
+    const named: NamedSync = { snapId: 's'.repeat(26), device: 'Test PC', createdAt: 13 }
+    const gap: SyncGap = { snapId: 'g'.repeat(26), device: 'Laptop', createdAt: 14, count: 15 }
+    const none = { deleted: 0, failed: 0 }
+
+    test('sweep: every member filled once, every optional one null once', () => {
+        const filled: SweepReply = {
+            stop: 'clock', retention: { stop: 'no-head', deleted: 1, failed: 2 }, packs: { deleted: 3, failed: 4 }, halves: { deleted: 5, failed: 6 },
+            temps: { deleted: 7, failed: 8 }, freedBytes: 9, deadBytes: 10, waiting: { count: 11, bytes: 12 }, by: named, gaps: [gap], logged: true,
+        }
+        const empty: SweepReply = {
+            stop: null, retention: { stop: null, ...none }, packs: none, halves: none, temps: none, freedBytes: 0, deadBytes: 0,
+            waiting: { count: 0, bytes: 0 }, by: null, gaps: [], logged: false,
+        }
+        expect(replies().sweep).toStrictEqual([filled, empty])
+    })
+
+    test('clean list: every item kind, both reasons of a root, and the stop for everything', () => {
+        const item = (kind: CleanListReply['items'][number]['kind'], name: string, why: 'bytes' | 'body' | null = null): CleanListReply['items'][number] =>
+            ({ kind, name, size: 1, bytes: 2, firstSeen: 3, why })
+        const filled: CleanListReply = {
+            stop: 'damaged-root', by: named,
+            items: [
+                item('root', `${'r'.repeat(26)}.rts`, 'bytes'), item('root', `${'s'.repeat(26)}.rts`, 'body'), item('index', `${'i'.repeat(26)}.rti`),
+                item('pack', `${'p'.repeat(26)}.rtp`), item('half', `${'h'.repeat(26)}.rtp`), item('temp', `abcdefgh-${'t'.repeat(26)}.tmp`),
+                item('stray', 'a copy.rtp'),
+            ],
+            held: [{ name: 'a root copy.rts', size: 4 }], waiting: { count: 11, bytes: 12 }, gaps: [gap],
+        }
+        const empty: CleanListReply = { stop: null, by: null, items: [], held: [], waiting: null, gaps: [] }
+        expect(replies().cleanList).toStrictEqual([filled, empty])
+    })
+
+    test('clean apply', () => {
+        const filled: CleanApplyReply = { stop: 'arriving', by: named, moved: 1, deleted: 2, failed: 3, skipped: 4, freedBytes: 5, logged: true }
+        const empty: CleanApplyReply = { stop: null, by: null, moved: 0, deleted: 0, failed: 0, skipped: 0, freedBytes: 0, logged: false }
+        expect(replies().cleanApply).toStrictEqual([filled, empty])
+    })
+
+    test('every stop code Rust answers is in the union, and the unions hold no other', () => {
+        const stops = asObj(rustS6().stops)
+        const sorted = (list: Json | undefined): string[] => asArr(list).map(str).sort()
+        expect(sorted(stops.sweep)).toEqual(Object.keys(SWEEP_STOPS).sort())
+        expect(sorted(stops.retention)).toEqual(Object.keys(RETENTION_STOPS).sort())
+        expect(sorted(stops.clean)).toEqual(Object.keys(CLEAN_STOPS).sort())
+    })
+})
+
+describe('S6-RECORD: a record with every kind of age reads on the page and adds no member an S5 record lacks (guard; mutant G-A5)', () => {
+    const section = (): Obj => asObj(rustS6().record)
+
+    function replyBytes(): Uint8Array {
+        const reply = asObj(section().reply)
+        const text = new TextEncoder().encode(JSON.stringify(reply.summary))
+        const out = new Uint8Array(5 + text.length)
+        out[0] = num(reply.status)
+        new DataView(out.buffer).setUint32(1, text.length, true)
+        out.set(text, 5)
+        return out
+    }
+
+    test('the page\'s reader takes the summary and the fake shows the same record back', async () => {
+        const record = asObj(section().record)
+        const gc = asObj(record.gc)
+        expect(Object.keys(gc).map(key => key.split(':')[0]).sort()).toEqual(['lastCount', 'pack', 'rti', 'rts', 'stray', 'tmp'])
+        expect(Object.values(gc).filter(entry => typeof entry === 'object' && entry !== null && 'ripeAt' in entry)).toHaveLength(2)
+        expect(Object.keys(asObj(record.seen))).toHaveLength(2)
+
+        const read = baseReadOf(decodeBaseRead(replyBytes()))
+        if (read.kind !== 'ok') {
+            throw new Error(`The record read as ${read.kind}.`)
+        }
+        expect(read.record.base?.snapId).toBe(asObj(record.base).snapId)
+        const shown = recordOfHex(hex(replyBytes()))
+        const summary = asObj(shown.summary ?? undefined)
+        const fake = new FakeSyncNative(str(summary.folderId))
+        fake.record = recordOfSummary(summary)
+        expect(await recordAfter(fake, await opened(fake))).toEqual({ status: 'ok', summary })
+    })
+
+    test('no top-level member is new against the S5 records', () => {
+        const earlier = new Set(asArr(asObj(rustS5().replies).baseRead).flatMap(item => Object.keys(JSON.parse(str(asObj(item).record)) as Obj)))
+        expect(earlier.size).toBeGreaterThan(0)
+        expect(Object.keys(asObj(section().record)).filter(key => !earlier.has(key))).toEqual([])
+    })
+})
+
+describe('S6: the page calls a damaged sync "still arriving" for exactly as long as Rust waits (guard; mutant: another time on one side)', () => {
+    test('arriving until graceMs after it was first seen', () => {
+        const graceMs = num(rustS6().graceMs)
+        const arriving = (age: number): boolean => unreadableOf([{ snapId: 's'.repeat(26), sightings: 2, firstSeen: 1_000 }], 1_000 + age)[0].arriving
+        expect(arriving(graceMs - 1)).toBe(true)
+        expect(arriving(graceMs)).toBe(false)
     })
 })
