@@ -816,10 +816,10 @@ export async function applyRecoveredReply(input: RecoveredReplyInput): Promise<A
 
 /**
  * Places a stream reply the native side received while this page could not see it (the reconcile's stream path), read
- * from the recorded bytes. A whole body (`complete`) is written like the stream branch writes its own reply: the text is
+ * from the recorded bytes. A whole body that did not end with a server error (`complete`) is written like the stream branch writes its own reply: the text is
  * trimmed before the output scripts, with no escape and no replacers, and the same post-write chain as `applyRecoveredReply`
- * follows. A prefix of a body (a partial) gets the output scripts and the unseen mark only, and its message keeps
- * `interrupted`.
+ * follows. A prefix of a reply (a partial, or a body that ended with a server error) gets the output scripts and the unseen
+ * mark only, and its message keeps `interrupted`.
  *
  * Three cases, decided inside the unit exclusion (a running send or Continue in this chat is never written into; one in
  * another chat does not defer it):

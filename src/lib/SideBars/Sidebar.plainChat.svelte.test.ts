@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 
 /**
+ * The chat list the panel shows beside the plain view of a chat, and the Home buttons.
+ *
  * The three Home buttons of `Sidebar.svelte` end the plain view of a chat. With the view up nothing is
  * selected, so their store writes change nothing and the view has to be ended by the button itself.
  *
@@ -114,7 +116,7 @@ vi.mock('../Utility/hybridEntry', () => ({ openWaitingQuestions: vi.fn(async () 
 // The chat panel's list is not under test; a selected character would otherwise mount its full toggle tree.
 vi.mock('./SideChatList.svelte', () => ({ default: () => {} }))
 
-import { DBState, DynamicGUI, PlaygroundStore, selectedCharID, sideBarStore } from '../../ts/stores.svelte'
+import { DBState, DynamicGUI, PlaygroundStore, selectedCharID, settingsOpen, sideBarStore } from '../../ts/stores.svelte'
 import { plainChatTarget } from '../../ts/chatOpeningState.svelte'
 import { closePlainChat, openPlainChat } from '../../ts/plainChat'
 import { language } from '../../lang'
@@ -174,6 +176,87 @@ afterEach(async () => {
         mounted = null
     }
     selectedCharID.set(-1)
+    settingsOpen.set(false)
+})
+
+const listed = (chaId: string, extra: Record<string, unknown> = {}) => ({
+    chaId,
+    type: 'character',
+    name: 'Ada <b>',
+    image: '',
+    chatPage: 0,
+    chatFolders: [{ id: 'f1', name: 'Work', folded: true }, { id: 'f2', name: 'Empty', folded: false }, { id: 'f3', folded: false }],
+    chats: [
+        { id: 'c1', name: 'loose one', message: [] },
+        { id: 'c2', name: 'in work', folderId: 'f1', message: [] },
+        { id: 'c3', name: 'stale folder', folderId: 'gone', message: [] },
+        { id: 'c4', name: '', folderId: 'f3', message: [] },
+    ],
+    ...extra,
+})
+
+const panelList = (target: HTMLElement) => target.querySelector<HTMLElement>('[data-part="plain-chat-list"]')
+const rows = (root: ParentNode) => Array.from(root.querySelectorAll('button')).map((b) => b.textContent?.trim())
+
+describe.each([false, true])('the chat list in the panel (menuSideBar %s)', (menuSideBar) => {
+    test('R: the character, New Chat, each folder that holds a chat, then the rest, with the shown chat current', () => {
+        const target = mountSidebar({ menuSideBar, characters: [listed('a')] })
+        expect(panelList(target)).toBeNull()
+        expect(target.textContent).toContain(language.sidebarWelcome)
+
+        openPlainChat('a', 'c3')
+        flushSync()
+
+        const list = panelList(target)!
+        expect(list.getAttribute('aria-label')).toBe(language.chatList)
+        expect(list.querySelector('h2')!.textContent).toBe('Ada <b>')
+        expect(list.querySelector('b')).toBeNull()
+        expect(Array.from(list.querySelectorAll('h3')).map((h) => h.textContent)).toEqual(['Work', language.settingsPage.unnamed])
+        expect(rows(list)).toEqual([language.newChat, 'in work', language.settingsPage.unnamed, 'loose one', 'stale folder'])
+        expect(Array.from(list.querySelectorAll('[aria-current="true"]')).map((b) => b.textContent?.trim())).toEqual(['stale folder'])
+        expect(target.textContent).not.toContain(language.sidebarWelcome)
+    })
+
+    test('R: choosing another chat moves the view, selects nothing and writes nothing', () => {
+        const target = mountSidebar({ menuSideBar, characters: [listed('a')] })
+        openPlainChat('a', 'c3')
+        flushSync()
+        const before = JSON.stringify($state.snapshot(DBState.db))
+
+        Array.from(panelList(target)!.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'in work')!.click()
+        flushSync()
+
+        expect(plainChatTarget()).toEqual({ chaId: 'a', chatId: 'c2' })
+        expect(get(selectedCharID)).toBe(-1)
+        expect(JSON.stringify($state.snapshot(DBState.db))).toBe(before)
+    })
+
+    test.each([
+        ['no plain view', () => {}, {}],
+        ['an archived character', () => openPlainChat('a', 'c1'), { coldstorage: 'unit' }],
+        ['a character that is gone', () => openPlainChat('zz', 'c1'), {}],
+        ['settings open', () => { openPlainChat('a', 'c1'); settingsOpen.set(true) }, {}],
+    ])('G: the welcome text stays with %s', (_name, act, extra) => {
+        const target = mountSidebar({ menuSideBar, characters: [listed('a', extra)] })
+
+        act()
+        flushSync()
+
+        expect(panelList(target)).toBeNull()
+        expect(target.textContent).toContain(language.sidebarWelcome)
+    })
+
+    test('G: ending the view brings the welcome text back', () => {
+        const target = mountSidebar({ menuSideBar, characters: [listed('a')] })
+        openPlainChat('a', 'c1')
+        flushSync()
+
+        closePlainChat()
+        flushSync()
+
+        expect(panelList(target)).toBeNull()
+        expect(target.textContent).toContain(language.sidebarWelcome)
+    })
 })
 
 describe.each(routes)('%s', (_name, button) => {

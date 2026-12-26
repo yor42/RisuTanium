@@ -35,10 +35,12 @@ export interface OpenAIChatStreamReplayInput {
 export async function replayOpenAIChatStream(
     input: OpenAIChatStreamReplayInput,
     meter: UsageMeterState,
-): Promise<{ modelText: string, stopReason?: string }> {
+): Promise<{ modelText: string, stopReason?: string, failed: boolean }> {
+    let failed = false
     const transform = openAIChatStreamTransform(input.rule, {
         subject: input.subject,
         onUsage: (usage) => meter.report(usage),
+        onServerError: () => { failed = true },
     })
     const bytes = input.bytes
     const source = new ReadableStream<Uint8Array>({
@@ -50,8 +52,13 @@ export async function replayOpenAIChatStream(
         },
     })
     // The readable is drained while the source is piped in, as the live request does; writing and closing before reading
-    // would wait on a full queue.
-    const piping = source.pipeTo(transform.writable)
+    // would wait on a full queue. A server error ends the transform while the pipe still feeds it, so that rejection is
+    // expected; a failure of the transform itself reaches the reader.
+    const piping = source.pipeTo(transform.writable).catch((error: unknown) => {
+        if (!failed) {
+            throw error
+        }
+    })
     const reader = transform.readable.getReader()
     let last: StreamResponseChunk | undefined
     for (;;) {
@@ -65,7 +72,7 @@ export async function replayOpenAIChatStream(
     }
     await piping
     // Numeric keys other than "0" are further candidates; only the first one is recovered.
-    return { modelText: last?.['0'] || '', stopReason: last ? stopReasonOf(last) : undefined }
+    return { modelText: last?.['0'] || '', stopReason: last ? stopReasonOf(last) : undefined, failed }
 }
 
 /** The bytes of a recorded Responses API stream and the rule the request read it with. */
@@ -78,16 +85,18 @@ export interface ResponsesStreamReplayInput {
 
 /**
  * Reads the bytes through the live Responses transform and returns the last text it emitted, which is the reply as the
- * stream's consumer ends with it (an error event makes that text the error JSON, as the live page shows it). The usage the
- * stream reported goes to `meter` once, at the end.
+ * stream's consumer ends with it; `failed` says the stream carried a server error, which is never part of the text. The
+ * usage the stream reported goes to `meter` once, at the end.
  */
 export async function replayResponsesStream(
     input: ResponsesStreamReplayInput,
     meter: UsageMeterState,
-): Promise<{ modelText: string, stopReason?: string }> {
+): Promise<{ modelText: string, stopReason?: string, failed: boolean }> {
+    let failed = false
     const transform = responsesStreamTransform(input.rule, {
         subject: input.subject,
         onUsage: (usage) => meter.report(usage),
+        onServerError: () => { failed = true },
     })
     const bytes = input.bytes
     const source = new ReadableStream<Uint8Array>({
@@ -99,8 +108,12 @@ export async function replayResponsesStream(
         },
     })
     // The readable is drained while the source is piped in, as the live request does; writing and closing before reading
-    // would wait on a full queue.
-    const piping = source.pipeTo(transform.writable)
+    // would wait on a full queue. A server error ends the transform while the pipe still feeds it, as in the chat replay.
+    const piping = source.pipeTo(transform.writable).catch((error: unknown) => {
+        if (!failed) {
+            throw error
+        }
+    })
     const reader = transform.readable.getReader()
     let last: StreamResponseChunk | undefined
     for (;;) {
@@ -113,7 +126,7 @@ export async function replayResponsesStream(
         }
     }
     await piping
-    return { modelText: last?.['0'] || '', stopReason: last ? stopReasonOf(last) : undefined }
+    return { modelText: last?.['0'] || '', stopReason: last ? stopReasonOf(last) : undefined, failed }
 }
 
 /** The bytes of a recorded Anthropic stream; the stream is read with no rule. */
@@ -125,21 +138,22 @@ export interface AnthropicStreamReplayInput {
 /**
  * Reads the bytes through the live Anthropic reader and returns the reply text. The replay never retries: an overload
  * error reads as an ordinary in-band error, and an unterminated last line is dropped as the live read drops it. An open
- * thinking block is closed for a prefix too, as a stopped live stream closes it. The usage goes to `meter`, which an
- * in-band error also marks failed.
+ * thinking block is closed for a prefix too, as a stopped live stream closes it. An in-band error adds no text and answers
+ * `failed`. The usage goes to `meter`, which such an error also marks failed.
  */
 export async function replayAnthropicStream(
     input: AnthropicStreamReplayInput,
     meter: UsageMeterState,
-): Promise<{ modelText: string, stopReason?: string }> {
+): Promise<{ modelText: string, stopReason?: string, failed: boolean }> {
     const reader = createAnthropicStreamReader({
         onUsage: (usage) => meter.report(usage),
         onFailed: () => meter.markFailed(),
+        raiseErrors: true,
     })
-    reader.feed(input.bytes)
+    const failed = reader.feed(input.bytes) === 'error'
     reader.reportUsage()
     const modelText = reader.finish()
-    return { modelText, stopReason: reader.stopReason() }
+    return { modelText, stopReason: reader.stopReason(), failed }
 }
 
 export type { GeminiSignatureRecord }
@@ -213,7 +227,7 @@ export async function replayGeminiStream(
 /**
  * The one kind switch of a stream replay: the bytes go to the reader of the blob's own parse kind. Only a Gemini replay
  * returns signatures. `stopReason` is the one the live reader of the kind records for the same bytes, undefined when the
- * bytes carry none.
+ * bytes carry none. `failed` says the bytes carry a server error; a Gemini replay does not look for one.
  */
 export async function replayStreamRecord(
     blob: StreamReplyBlob,
@@ -221,11 +235,11 @@ export async function replayStreamRecord(
     complete: boolean,
     subject: RunSubject,
     meter: UsageMeterState,
-): Promise<{ modelText: string, signatures: GeminiSignatureRecord[], stopReason?: string }> {
+): Promise<{ modelText: string, signatures: GeminiSignatureRecord[], stopReason?: string, failed: boolean }> {
     const parse = blob.parse
     switch (parse.kind) {
         case 'openai-chat-stream': {
-            const { modelText, stopReason } = await replayOpenAIChatStream({
+            const { modelText, stopReason, failed } = await replayOpenAIChatStream({
                 bytes,
                 complete,
                 rule: {
@@ -236,23 +250,23 @@ export async function replayStreamRecord(
                 },
                 subject,
             }, meter)
-            return { modelText, signatures: [], stopReason }
+            return { modelText, signatures: [], stopReason, failed }
         }
         case 'openai-responses-stream': {
-            const { modelText, stopReason } = await replayResponsesStream({
+            const { modelText, stopReason, failed } = await replayResponsesStream({
                 bytes,
                 complete,
                 rule: { extractJson: parse.extractJson, jsonSchema: parse.jsonSchema },
                 subject,
             }, meter)
-            return { modelText, signatures: [], stopReason }
+            return { modelText, signatures: [], stopReason, failed }
         }
         case 'anthropic-stream': {
-            const { modelText, stopReason } = await replayAnthropicStream({ bytes, complete }, meter)
-            return { modelText, signatures: [], stopReason }
+            const { modelText, stopReason, failed } = await replayAnthropicStream({ bytes, complete }, meter)
+            return { modelText, signatures: [], stopReason, failed }
         }
-        case 'gemini-stream':
-            return await replayGeminiStream({
+        case 'gemini-stream': {
+            const replayed = await replayGeminiStream({
                 bytes,
                 complete,
                 rule: {
@@ -265,5 +279,7 @@ export async function replayStreamRecord(
                 },
                 subject,
             }, meter)
+            return { ...replayed, failed: false }
+        }
     }
 }

@@ -5,6 +5,7 @@ import type { TokenUsage } from '../../../usage/usageTypes'
 import type { StreamResponseChunk } from '../request'
 import { FINISH_REASON_KEY, finishReasonOf } from '../finishReason'
 import { takeSseEvents } from '../../mcp/sseEvents'
+import { serverErrorMessage } from './chatStreamTransform'
 import type { ResponseFunctionCallItem, ResponseItem } from './types'
 
 /** What a Responses API stream is read with besides its bytes: the JSON extraction the request was built with. */
@@ -27,6 +28,32 @@ export interface ResponsesStreamIo {
     subject?: RunSubject
     /** Called once at flush with the usage of the completed response, when it parses. */
     onUsage?: (usage: TokenUsage) => void
+    /**
+     * Called once when an event carries a server error. The stream then delivers the text it holds, reports usage and
+     * ends, and later bytes are ignored. Without this member an error event adds nothing and the read goes on.
+     */
+    onServerError?: (message: string) => void
+}
+
+/**
+ * The server error a parsed event carries, or null. An event of type `error`, `response.error` or `response.failed` is one
+ * whatever its fields hold; a payload without a type follows the chat rule; no other typed event is one.
+ */
+function responsesErrorMessage(payload: unknown): string | null {
+    if(typeof payload !== 'object' || payload === null){
+        return null
+    }
+    const event = payload as { type?: unknown, error?: unknown, message?: unknown, response?: { error?: unknown } | null }
+    if(typeof event.type !== 'string'){
+        return serverErrorMessage(payload)
+    }
+    if(event.type !== 'error' && event.type !== 'response.error' && event.type !== 'response.failed'){
+        return null
+    }
+    const messageOf = (value: unknown) => typeof value === 'object' && value !== null ? (value as { message?: unknown }).message : value
+    const found = [messageOf(event.error), messageOf(event.response?.error), event.message]
+        .find((message): message is string => typeof message === 'string' && message !== '')
+    return found ?? JSON.stringify(event.error ?? event.response?.error ?? event)
 }
 
 /** The rule a request reads its Responses reply with, taken from the request argument and the database. */
@@ -173,7 +200,9 @@ export function responsesStreamTransform(rule:ResponsesReadRule, io:ResponsesStr
     let buffer = ''
     let text = ''
     let reasoning = ''
-    let error = ''
+    // Set by the event that carries a server error.
+    let serverError:string|null = null
+    let ended = false
     let completedUsage:unknown = null
     // The provider's end state of the response: the completed status, or the reason an incomplete response stopped.
     let stopReason = ''
@@ -200,7 +229,7 @@ export function responsesStreamTransform(rule:ResponsesReadRule, io:ResponsesStr
         if(rule.extractJson !== null && rule.jsonSchema){
             result = extractJSON(result, rule.extractJson, {subject: io.subject})
         }
-        const chunk:Record<string,string> = { "0": error || result }
+        const chunk:Record<string,string> = { "0": result }
         if(Object.keys(calls).length > 0){
             chunk["__tool_calls"] = JSON.stringify(calls)
         }
@@ -243,9 +272,6 @@ export function responsesStreamTransform(rule:ResponsesReadRule, io:ResponsesStr
                 status: event.item.status
             }
         }
-        else if(type === 'response.failed' || type === 'response.error' || type === 'error'){
-            error = JSON.stringify(event.error ?? event)
-        }
         else if(type === 'response.incomplete'){
             stopReason = finishReasonOf(event.response?.incomplete_details?.reason) ?? 'incomplete'
         }
@@ -263,6 +289,18 @@ export function responsesStreamTransform(rule:ResponsesReadRule, io:ResponsesStr
                 calls[call.call_id] = call
             }
         }
+    }
+
+    // Delivers the text held, reports usage and the error, and ends the stream; no flush follows.
+    const endOnServerError = (message:string, controller:TransformStreamDefaultController<StreamResponseChunk>) => {
+        try{
+            emit(controller)
+        }
+        catch{}
+        reportUsage()
+        io.onServerError?.(message)
+        ended = true
+        controller.terminate()
     }
 
     const processBufferedEvents = (controller:TransformStreamDefaultController<StreamResponseChunk>, final = false) => {
@@ -283,9 +321,22 @@ export function responsesStreamTransform(rule:ResponsesReadRule, io:ResponsesStr
                 continue
             }
             try{
-                applyEvent(JSON.parse(data))
+                const event = JSON.parse(data)
+                if(io.onServerError){
+                    serverError = responsesErrorMessage(event)
+                }
+                if(serverError === null){
+                    applyEvent(event)
+                }
+                else if(event?.type === 'response.failed'){
+                    completedUsage = event.response?.usage
+                }
             }
             catch{}
+            if(serverError !== null){
+                endOnServerError(serverError, controller)
+                return true
+            }
             emit(controller)
             emitted = true
         }
@@ -311,6 +362,9 @@ export function responsesStreamTransform(rule:ResponsesReadRule, io:ResponsesStr
         flush(controller) {
             buffer += decoder.decode()
             const emitted = processBufferedEvents(controller, true)
+            if(ended){
+                return
+            }
             reportUsage()
             if(!emitted){
                 emit(controller)

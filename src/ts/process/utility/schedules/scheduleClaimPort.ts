@@ -50,6 +50,10 @@ export type ResolveAbandonedResult = { ok: true, reports: ScheduleOutcomeReport[
 export type ResolveByYouArgs = { id: string, slot: string, slotAt: number, state: 'missed' | 'skipped', reason: string | null }
 export type ResolveByYouRefusal = ScheduleStateRefusal | 'not-offered' | 'absent' | 'resolved' | 'changed' | 'busy' | 'foreign'
 export type ResolveByYouResult = { ok: true, already: boolean } | { ok: false, reason: ResolveByYouRefusal }
+/** A run the host stored as done whose reply turned out to have failed; `at` is the instant of the host's row. */
+export type HostFailedRun = { id: string, slot: string, slotAt: number, at: number }
+/** `wrote` is true when the ledger changed; `reports` are the ones the ledger does not hold, to be told best effort. */
+export type HostFailureResult = { ok: true, wrote: boolean, reports: ScheduleOutcomeReport[] } | { ok: false, reason: ScheduleStateRefusal }
 export type ScheduleCapsRead = { ok: true, caps: ScheduleCaps } | { ok: false, reason: ScheduleStateRefusal }
 export type DayChargeResult =
     | { ok: true, tokensLeft: number }
@@ -284,6 +288,53 @@ export async function chargeScheduleDay(
     }, stateRefusals((reason) => ({ ok: false, reason })), (result, sealedAfterWrite) => {
         return result.ok && sealedAfterWrite ? { ok: false, reason: 'sealed' } : result
     })
+}
+
+/**
+ * Records that a run the host stored as done has failed, in one step of the state chain, because the host has no operation that
+ * changes its row. An outcome already stored, in the entry or its `prior`, is left with its shown mark. A newer slot, or the
+ * same slot with another state or time, is never overwritten: the report is handed back instead. An older claim is kept as an
+ * interrupted `prior`. It reads neither the switch nor the arm and writes no `day` counter: the run has already happened.
+ */
+export async function recordHostFailureInStateFile(run: HostFailedRun): Promise<HostFailureResult> {
+    const { id, slot, slotAt, at } = run
+    const report: ScheduleOutcomeReport = { id, slot, slotAt, state: 'failed', reason: 'request failed', at }
+    const same = (stored: unknown): boolean => {
+        const read = readRunEntry(stored)
+        return read.kind === 'run' && read.entry.slot === slot && read.entry.slotAt === slotAt && read.entry.state === 'failed' && read.entry.at === at
+    }
+    const refuse = (reason: ScheduleStateRefusal): { next: null, result: HostFailureResult } => ({ next: null, result: { ok: false, reason } })
+    return await updateScheduleState<HostFailureResult>((view, sealedNow) => {
+        if (sealedNow) {
+            return refuse('sealed')
+        }
+        const ledger = ledgerOf(view)
+        if (ledger === null) {
+            return refuse('unreadable')
+        }
+        const raw = ledger === undefined ? undefined : ownMember(ledger, id)
+        let stranded: Stranded | null = null
+        if (raw !== undefined) {
+            const read = readRunEntry(raw)
+            if (read.kind === 'opaque' || !isRecord(raw)) {
+                return refuse('unreadable')
+            }
+            if (same(raw) || same(ownMember(raw, 'prior'))) {
+                return { next: null, result: { ok: true, wrote: false, reports: [] } }
+            }
+            if (read.entry.slotAt >= slotAt) {
+                return { next: null, result: { ok: true, wrote: false, reports: [report] } }
+            }
+            if (read.entry.state === 'claimed') {
+                stranded = { key: claimKey(id, read.entry.slot, read.entry.slotAt), raw, entry: read.entry }
+            }
+        }
+        const reports: ScheduleOutcomeReport[] = []
+        const look = { ok: true as const, ledger, raw: isRecord(raw) ? raw : undefined, stranded }
+        const entry = newEntry(id, look, at, { slot, slotAt, state: 'failed', reason: 'request failed', at }, ['owner', 'attempts'], reports)
+        withLedgerEntry(view, ledger, id, entry)
+        return { next: view, result: { ok: true, wrote: true, reports } }
+    }, stateRefusals((reason) => ({ ok: false, reason })))
 }
 
 export function createStateFileClaimPort(options: ScheduleClaimPortOptions): ScheduleClaimPort {

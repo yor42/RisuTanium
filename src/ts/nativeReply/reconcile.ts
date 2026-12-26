@@ -34,8 +34,8 @@ export interface RecoveredReplyInput {
 }
 
 /**
- * What a replayed stream record hands the apply. `complete` is a whole body; otherwise `modelText` is the text of a prefix
- * of one. `modelText` is untrimmed and unscripted, as the stream's consumer holds it. `meter` carries the usage the replay
+ * What a replayed stream record hands the apply. `complete` is a whole body that did not end with a server error; otherwise
+ * `modelText` is the text of a prefix of a reply. `modelText` is untrimmed and unscripted, as the stream's consumer holds it. `meter` carries the usage the replay
  * found, and `how` is how the usage settles when the reply is written.
  */
 export interface RecoveredStreamInput {
@@ -71,7 +71,7 @@ export interface ReconcileDeps {
     recoverText(listing: ReplyListing, blob: ReplyBlob, bodyText: string): Promise<string | RecoveredBody | null>
     apply(input: RecoveredReplyInput): Promise<ApplyOutcome>
     /** Reads the bytes of a recorded stream through the transform the live request used; `modelText` is empty when they hold no reply. */
-    replayStream(blob: StreamReplyBlob, bytes: Uint8Array, complete: boolean): Promise<{ modelText: string, meter: UsageMeterState, signatures: GeminiSignatureRecord[], stopReason?: string }>
+    replayStream(blob: StreamReplyBlob, bytes: Uint8Array, complete: boolean): Promise<{ modelText: string, meter: UsageMeterState, signatures: GeminiSignatureRecord[], stopReason?: string, failed?: boolean }>
     /** Applies a replayed stream record: upgrades an interrupted message, appends an absent one, or holds a present one. */
     applyStream(input: RecoveredStreamInput): Promise<ApplyOutcome>
     /** Settles the usage of a reply that is parked instead of applied; the apply settles its own. */
@@ -385,13 +385,14 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
      * A stream record: a finished one (`terminal` and `done`) is read from its body, one that did not finish from the raw
      * bytes kept beside it (`partialBytes`). The bytes are replayed through the live transform and the apply decides what
      * the chat does with the text. A record whose message exists is consumed only through the save waiter the apply sets
-     * up; these rows consume at once: no text, no body, and a partial whose chat is gone.
+     * up; these rows consume at once: no text, no body, and a partial whose chat is gone. A record whose bytes carry a
+     * server error is a failed reply: it is applied as incomplete and its note is the failed one.
      */
     async function handleStream(listing: ReplyListing, blob: StreamReplyBlob, items: ParkedReply[]): Promise<void> {
         const key = listing.key
         const complete = listing.state === 'terminal' && listing.outcome === 'done'
         const partial = !complete && (listing.partialBytes ?? 0) > 0
-        const note = endNote(listing, blob)
+        let note = endNote(listing, blob)
         if (!complete && !partial) {
             if (note !== null) {
                 noteOnce(key, note)
@@ -409,7 +410,7 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
         }
         // The live request keeps a stream only for status 200, not any 2xx; a partial implies it.
         const readable = !complete || listing.status === undefined || listing.status === 200
-        let replayed: { modelText: string, meter: UsageMeterState, signatures: GeminiSignatureRecord[], stopReason?: string } | null = null
+        let replayed: Awaited<ReturnType<ReconcileDeps['replayStream']>> | null = null
         if (readable) {
             try {
                 replayed = await deps.replayStream(blob, bytes, complete)
@@ -429,10 +430,24 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
             await dropRetired(key)
             return
         }
+        const failed = replayed?.failed === true
+        if (failed) {
+            note = deps.notes.failedElsewhere(blob.targetName)
+        }
         const text = replayed === null ? '' : replayed.modelText.trim()
         if (replayed === null || text === '') {
             if (listing.parked) {
-                reportUnreadable(key, 'the parked reply no longer reads as text')
+                if (!failed) {
+                    reportUnreadable(key, 'the parked reply no longer reads as text')
+                    return
+                }
+                // There is no text to offer, and a parked record cannot be consumed.
+                noteOnce(key, deps.notes.failedElsewhere(blob.targetName))
+                try {
+                    await deps.store.discard(key)
+                } catch (error) {
+                    console.error(error)
+                }
                 return
             }
             if (note !== null) {
@@ -445,7 +460,7 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
             await queueParked(listing, blob, text, items)
             return
         }
-        const how = listing.outcome === 'failed' ? 'failed' : 'finished'
+        const how = failed || listing.outcome === 'failed' ? 'failed' : 'finished'
         const state = await settleTarget(blob, key)
         switch (state.kind) {
             case 'gone':
@@ -465,6 +480,9 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
                     return
                 }
                 await queueParked(listing, blob, text, items)
+                if (failed) {
+                    noteOnce(key, deps.notes.failedElsewhere(blob.targetName))
+                }
                 // Once, right after the park: the parked record is never replayed for usage again.
                 deps.settleUsage(blob, replayed.meter, how, replayed.modelText)
                 return
@@ -474,7 +492,7 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
                     key,
                     blob,
                     modelText: replayed.modelText,
-                    complete,
+                    complete: complete && !failed,
                     outcome: listing.outcome ?? listing.state,
                     meter: replayed.meter,
                     how,
@@ -484,7 +502,9 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
                 if (outcome === 'retired') {
                     await dropRetired(key)
                 } else if (outcome === 'applied' || outcome === 'present') {
-                    if (!complete && note !== null) {
+                    // A failed reply whose message is already settled was reported by the page that settled it.
+                    const tell = failed ? outcome === 'applied' : !complete
+                    if (tell && note !== null) {
                         noteOnce(key, note)
                     }
                 } else if (outcome === 'failed' && note !== null) {
