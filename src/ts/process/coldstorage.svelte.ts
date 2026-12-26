@@ -13,6 +13,7 @@ import type { Database } from "../storage/database.svelte"
 import { isPluginStorageIndex, largeIdsOfIndex } from "./pluginStorageIndex"
 import { classifyColdDecodeFailure, classifyColdDecompressFailure, coldStorageHeader, getColdStorageAffectedCharacters, getColdStorageBackupName, isColdStorageBackupData, isRestorableColdStorageKey, listColdBackupRoots, listInnerColdStorageKeys, matchColdStorageLoadErrorKey, mergeRetriedColdChatSideFields, type ColdBackupRoot, type ColdReadErrorKind, type PreLoadChatResult, type RetryLegacyColdChatLoadResult } from "./coldstorageData"
 import { isWriting } from "./chatOrigin"
+import { markCharacterForSave } from "../storage/characterSaveMarks"
 import { isSafeColdStorageKey } from "./coldStorageKey"
 import { withoutColdValueForkOnly, type ForkOnlyChatLabel } from "../drive/exportAlternatives"
 import { coldUnitStoreKey, coldUnitStoreRefusal } from "./coldUnitLocation"
@@ -737,8 +738,12 @@ export async function confirmIncompleteColdStorageOperation(
  * `'damaged'` resolves that value, a decoded value that is not a chat resolves
  * `'damaged'`, and any other failed read resolves `'error'`. None of them
  * mutates `chat.message` or rejects the returned promise (CHORE-07).
+ *
+ * A restore onto a character that is not selected is refused. `unselected` is for a caller that shows such a
+ * chat: the owner and the chat are found again by id after the read, and the restored character is marked for
+ * save in the same synchronous stretch.
  */
-export async function preLoadChat(characterIndex:number, chatIndex:number): Promise<PreLoadChatResult> {
+export async function preLoadChat(characterIndex:number, chatIndex:number, options?: { unselected?: boolean }): Promise<PreLoadChatResult> {
     const chat = DBState.db?.characters?.[characterIndex]?.chats?.[chatIndex]
 
     if(!chat){
@@ -786,10 +791,22 @@ export async function preLoadChat(characterIndex:number, chatIndex:number): Prom
         return 'damaged'
     }
 
+    let target = chat
+    if(options?.unselected){
+        const owner = DBState.db?.characters?.find((c) => c?.chaId === chaId)
+        const live = owner && !owner.coldstorage
+            ? owner.chats.find((c) => c === chat || (!!chat.id && c.id === chat.id))
+            : undefined
+        if(!live){
+            return 'none'
+        }
+        target = live
+    }
+
     // The chat may have moved on entirely while we were awaiting the read
     // (the user switched chats, or something else replaced message[0]) --
     // only apply the restored data if it is still the same live pointer.
-    if(chat.message?.[0]?.data !== pointer){
+    if(target.message?.[0]?.data !== pointer){
         return 'none'
     }
 
@@ -801,15 +818,15 @@ export async function preLoadChat(characterIndex:number, chatIndex:number): Prom
     // Compared by chaId, not by index alone, since the character array can
     // reorder between the capture above and this point.
     const selectedIndex = get(selectedCharID)
-    if(DBState.db?.characters?.[selectedIndex]?.chaId !== chaId){
+    if(!options?.unselected && DBState.db?.characters?.[selectedIndex]?.chaId !== chaId){
         return 'none'
     }
 
     // Keep anything appended to the chat while the read was in flight.
-    const tail = chat.message.slice(1)
+    const tail = target.message.slice(1)
 
     if(isLegacyArray){
-        chat.message = [...(coldData as typeof chat.message), ...tail]
+        target.message = [...(coldData as typeof chat.message), ...tail]
     }
     else{
         const blob = coldData as {
@@ -819,14 +836,17 @@ export async function preLoadChat(characterIndex:number, chatIndex:number): Prom
             scriptstate?: typeof chat.scriptstate
             localLore?: typeof chat.localLore
         }
-        chat.message = [...blob.message, ...tail]
-        chat.hypaV2Data = blob.hypaV2Data
-        chat.hypaV3Data = blob.hypaV3Data
-        chat.scriptstate = blob.scriptstate
-        chat.localLore = blob.localLore
+        target.message = [...blob.message, ...tail]
+        target.hypaV2Data = blob.hypaV2Data
+        target.hypaV3Data = blob.hypaV3Data
+        target.scriptstate = blob.scriptstate
+        target.localLore = blob.localLore
     }
-    chat.lastDate = Date.now()
+    target.lastDate = Date.now()
     noteRestoredBytes(chaId, readSizeOf(result))
+    if(options?.unselected){
+        markCharacterForSave(chaId, target)
+    }
 
     return 'ok'
 }

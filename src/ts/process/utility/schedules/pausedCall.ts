@@ -1,0 +1,478 @@
+import { snapshotArgs } from '../../mcp/approvalSlot'
+import type { ToolApprovalRequest } from '../../mcp/toolApproval'
+import { redactedStepSummary, type LoopAnswer, type LoopAsk, type ToolLoopState, type ToolStepOutcome } from '../../request/toolLoop'
+import type { RunnerAnswer } from './nodeRunnerTransport'
+import { fitExternalHeader, type ExternalMember } from './schedExternal'
+import { clipToolName, fitHeader, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
+
+/**
+ * The `pause` member of a waiting call: what the paused run leaves on the server for the person to answer and for a later run
+ * to repeat exactly. It imports no platform module, so the runner page loads it.
+ */
+
+/** The server's limits of a waiting call, so a call that cannot be stored is refused before it is sent. */
+const PAUSE_ARGS_BYTES = 128 * 1024
+const PAUSE_VIEW_BYTES = 64 * 1024
+/** The bytes kept free for the landing record's `call` member, so that the landing header always fits its line. */
+const CALL_PLACEHOLDER_BYTES = 4096
+
+export type PauseView = NonNullable<ToolApprovalRequest['view']>
+
+export type PauseAsk = {
+    tool: string
+    url: 'internal:folder'
+    /** The canonical text of the arguments (`snapshotArgs`); it parses back to an equal value. */
+    args: string
+    /** The preview's hash of the file before the change: `absent` for a new file. */
+    pre: string
+    /** For display only; it holds part of the content and is never landed. */
+    summary: string
+    kind: ToolApprovalRequest['kind']
+    view: PauseView
+}
+
+export type PauseEntry = {
+    /** The `sched` blob of the run, with the usage so far. */
+    blob: Record<string, unknown>
+    arm: { hash: string, at: number }
+    /** The `updatedAt` of the schedule item the run was made from. */
+    itemAt: number
+    assistant: string
+    ask: PauseAsk
+    tools: ToolsMember
+    external?: ExternalMember
+}
+
+export type PauseEntryInput = {
+    blob: Record<string, unknown>
+    arm: { hash: string, at: number }
+    itemAt: number
+    assistant: string
+    call: { name: string, url: string, args: unknown, pre: string }
+    request: Pick<ToolApprovalRequest, 'summary' | 'kind' | 'view'>
+    /** What the run reports so far; stored even when the run made no call. */
+    report: ToolsReport
+    external: ExternalMember | null
+}
+
+function byteLength(text: string): number {
+    return new TextEncoder().encode(text).length
+}
+
+/** The `tools` and `external` members of a landing header that fits the line, or null when the blob leaves no room for them. */
+function fitMembers(
+    blob: Record<string, unknown>, tools: ToolsMember, external: ExternalMember | null,
+): { tools: ToolsMember, external?: ExternalMember } | null {
+    let fitted: { tools: ToolsMember, external?: ExternalMember } | null = null
+    const build = (member: ToolsMember | null, servers?: ExternalMember): string => {
+        if (member !== null) {
+            fitted = { tools: member, ...(servers === undefined ? {} : { external: servers }) }
+        }
+        return JSON.stringify({
+            v: 1, kind: 'reply', key: '00000000-0000-0000-0000-000000000000', restoreGen: Number.MAX_SAFE_INTEGER, at: Number.MAX_SAFE_INTEGER,
+            needs: recordNeeds(member, servers !== undefined, true), bodyBytes: 0,
+            blob: { ...blob, tools: member, external: servers, call: 'x'.repeat(CALL_PLACEHOLDER_BYTES) },
+        })
+    }
+    const line = (external === null ? null : fitExternalHeader(build, tools, external))
+        ?? fitHeader((member) => build(member), tools, false)
+    return line === null ? null : fitted
+}
+
+/** The entry of a paused call, or null when the call cannot wait: arguments that are not plain data, or a member over its limit. */
+export function buildPauseEntry(input: PauseEntryInput): PauseEntry | null {
+    const { blob, arm, itemAt, assistant, call, request } = input
+    const args = snapshotArgs(call.args)
+    if (args === null || call.url !== 'internal:folder' || request.view === undefined
+        || byteLength(args) > PAUSE_ARGS_BYTES || byteLength(JSON.stringify(request.view)) > PAUSE_VIEW_BYTES) {
+        return null
+    }
+    const members = fitMembers(blob, toolsMember(input.report), input.external)
+    if (members === null) {
+        return null
+    }
+    return {
+        blob,
+        arm: { hash: arm.hash, at: arm.at },
+        itemAt,
+        assistant,
+        ask: { tool: call.name, url: 'internal:folder', args, pre: call.pre, summary: request.summary, kind: request.kind, view: request.view },
+        ...members,
+    }
+}
+
+/** The body of a create request: the server's route takes exactly these members. */
+export type PauseCreateBody = { key: string, restoreGen: number, hours: number, pause: PauseEntry }
+
+/** How a waiting call ended, as the landing record says it. */
+export type PausedCallOutcome = 'ran' | 'denied' | 'refused' | 'stopped' | 'error'
+
+export type LandingInput = {
+    key: string
+    restoreGen: number
+    at: number
+    /** The baseline stamp the runner reads now: the intake holds a record with another one. */
+    stamp: string
+    entry: PauseEntry
+    outcome: PausedCallOutcome
+    reason?: string
+}
+
+/**
+ * The header line of the landing record of a waiting call: the record the entry ends with, with no body. Its `call` names the
+ * tool and, for a folder call, the file path only; the arguments, the card summary and the card view never leave the entry.
+ */
+export function landingHeader(input: LandingInput): string {
+    const { key, restoreGen, at, stamp, entry, outcome, reason } = input
+    const { ask, blob } = entry
+    const args: unknown = JSON.parse(ask.args)
+    const call = {
+        name: clipToolName(ask.tool), summary: redactedStepSummary(ask.url, ask.tool, args), outcome, ...(reason === undefined ? {} : { reason }),
+    }
+    const report = entry.tools.ran > 0 || entry.tools.exceptions.length > 0 || (entry.tools.more ?? 0) > 0 ? entry.tools : null
+    const external = entry.external ?? null
+    const line = (member: ToolsMember | null, servers?: ExternalMember): string => JSON.stringify({
+        v: 1, kind: 'reply', key, restoreGen, at, needs: recordNeeds(member, servers !== undefined, true), bodyBytes: 0,
+        blob: { ...blob, stamp, ...(member === null ? {} : { tools: member }), ...(servers === undefined ? {} : { external: servers }), call },
+    })
+    return (external === null ? null : fitExternalHeader(line, report, external)) ?? fitHeader((member) => line(member), report)
+}
+
+/** A live waiting call as the listing gives it, without its arguments and card view. */
+export type LivePause = {
+    state: 'waiting' | 'answered' | 'resuming'
+    answer: { d: 'once' | 'deny', at: number } | null
+    /** By the server's clock. */
+    expired: boolean
+    /** Whether the approval of a `resuming` entry no longer holds. */
+    voided: boolean
+    id: string
+    slot: string
+    slotAt: number
+    conversationId: string
+    stamp: string
+    arm: { hash: string, at: number }
+    itemAt: number
+    assistant: string
+}
+
+/** One entry of the listing: its claim id, and its members when the class is `live` and this page can read them. */
+export type ListedPause = { key: string, claim: string | null, live: LivePause | null }
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function claimOf(value: unknown): string | null {
+    return isObject(value) && typeof value.id === 'string' ? value.id : null
+}
+
+function readLivePause(item: Record<string, unknown>): LivePause | null {
+    const { state, answer, expired, voided, pause } = item
+    if (item.class !== 'live' || (state !== 'waiting' && state !== 'answered' && state !== 'resuming')
+        || typeof expired !== 'boolean' || !isObject(pause)) {
+        return null
+    }
+    const { blob, arm, itemAt, assistant } = pause
+    if (!isObject(blob) || !isObject(arm) || typeof arm.hash !== 'string' || typeof arm.at !== 'number' || typeof itemAt !== 'number'
+        || typeof assistant !== 'string' || typeof blob.id !== 'string' || typeof blob.slot !== 'string' || typeof blob.slotAt !== 'number'
+        || typeof blob.conversationId !== 'string' || typeof blob.stamp !== 'string') {
+        return null
+    }
+    return {
+        state,
+        answer: isObject(answer) && (answer.d === 'once' || answer.d === 'deny') && typeof answer.at === 'number' ? { d: answer.d, at: answer.at } : null,
+        expired, voided: voided === true,
+        id: blob.id, slot: blob.slot, slotAt: blob.slotAt, conversationId: blob.conversationId, stamp: blob.stamp,
+        arm: { hash: arm.hash, at: arm.at }, itemAt, assistant,
+    }
+}
+
+/** The listing of the waiting calls, or null when the server did not answer with one. */
+export function readPauseListing(answer: RunnerAnswer): ListedPause[] | null {
+    const body = answer.body
+    if (answer.status !== 200 || !isObject(body) || !Array.isArray(body.items)) {
+        return null
+    }
+    const items: unknown[] = body.items
+    return items.flatMap((item) => (isObject(item) && typeof item.key === 'string'
+        ? [{ key: item.key, claim: claimOf(item.claim), live: readLivePause(item) }]
+        : []))
+}
+
+function isToolsMember(value: unknown): value is ToolsMember {
+    return isObject(value) && typeof value.ran === 'number' && Array.isArray(value.exceptions)
+}
+
+function isExternalMember(value: unknown): value is ExternalMember {
+    return isObject(value)
+}
+
+function isPauseView(value: unknown): value is PauseView {
+    return isObject(value)
+}
+
+function readStoredEntry(value: unknown): PauseEntry | null {
+    if (!isObject(value)) {
+        return null
+    }
+    const { blob, arm, itemAt, assistant, ask, tools, external } = value
+    if (!isObject(blob) || !isObject(arm) || typeof arm.hash !== 'string' || typeof arm.at !== 'number' || typeof itemAt !== 'number'
+        || typeof assistant !== 'string' || !isObject(ask) || !isToolsMember(tools)) {
+        return null
+    }
+    const { tool, args, pre, summary, kind, view } = ask
+    if (typeof tool !== 'string' || ask.url !== 'internal:folder' || typeof args !== 'string' || typeof pre !== 'string'
+        || typeof summary !== 'string' || (kind !== 'mutating' && kind !== 'third-party') || !isPauseView(view)) {
+        return null
+    }
+    return {
+        blob, arm: { hash: arm.hash, at: arm.at }, itemAt, assistant,
+        ask: { tool, url: 'internal:folder', args, pre, summary, kind, view },
+        tools, ...(isExternalMember(external) ? { external } : {}),
+    }
+}
+
+/** A clear answer to the full read of one waiting call. `pause` is set only for a `live` entry this page can read whole. */
+export type FullRead =
+    | { kind: 'gone' }
+    | { kind: 'entry', live: boolean, state: unknown, claim: string | null, voided: boolean, restoreGen: number, pause: PauseEntry | null }
+
+/** What the server said of one entry, or null when it did not answer clearly. */
+export function readFullPause(answer: RunnerAnswer): FullRead | null {
+    if (answer.status === 404) {
+        return { kind: 'gone' }
+    }
+    const body = answer.body
+    if (answer.status !== 200 || !isObject(body)) {
+        return null
+    }
+    const live = body.class === 'live' && typeof body.restoreGen === 'number'
+    return {
+        kind: 'entry', live, state: body.state, claim: claimOf(body.claim), voided: body.voided === true,
+        restoreGen: typeof body.restoreGen === 'number' ? body.restoreGen : 0,
+        pause: live ? readStoredEntry(body.pause) : null,
+    }
+}
+
+/** The waits before the second and the third try of a read a resume needs an answer to. */
+const RESUME_RETRY_MS: readonly number[] = [2_000, 4_000]
+
+/**
+ * At most three tries of a read that answers null for no clear answer. No try follows an abort; what a resume needs is then
+ * missing and the call does not run.
+ */
+export async function triedRead<T>(read: () => Promise<T | null>, aborted: () => boolean, sleep: (ms: number) => Promise<void>): Promise<T | null> {
+    for (let step = 0; ; step++) {
+        let got: T | null
+        try {
+            got = await read()
+        } catch {
+            got = null
+        }
+        const wait = RESUME_RETRY_MS[step]
+        if (got !== null || wait === undefined || aborted()) {
+            return got
+        }
+        await sleep(wait)
+        if (aborted()) {
+            return null
+        }
+    }
+}
+
+/** Why the resume approver did not let the call go. */
+export type ResumeRefusal = 'mismatch' | 'revoked' | 'unavailable'
+
+/**
+ * The approver of a resume. It says `once` only for the recorded tool on the recorded arguments and file hash, with the Undo
+ * that was offered, while a fresh read still shows this runner's claim on a live entry whose approval holds.
+ */
+export function createResumeApprover(host: {
+    recorded: PauseAsk
+    claim: string
+    /** The fresh read of the entry, or null when there is no clear answer. */
+    read: () => Promise<FullRead | null>
+    refuse: (why: ResumeRefusal) => void
+}): NonNullable<ToolLoopState['approve']> {
+    const { recorded } = host
+    const deny = (why: ResumeRefusal): LoopAnswer => {
+        host.refuse(why)
+        return { decision: 'deny', by: 'policy' }
+    }
+    return async (ask) => {
+        if (ask.call.name !== recorded.tool || ask.call.url !== recorded.url || snapshotArgs(ask.call.args) !== recorded.args
+            || ask.call.pre !== recorded.pre
+            || (recorded.view.folder?.undo === 'available' && ask.request.view?.folder?.undo !== 'available')) {
+            return deny('mismatch')
+        }
+        const found = await host.read()
+        if (found === null) {
+            return deny('unavailable')
+        }
+        if (found.kind !== 'entry' || !found.live || found.state !== 'resuming' || found.claim !== host.claim || found.voided) {
+            return deny('revoked')
+        }
+        return { decision: 'once', by: 'user' }
+    }
+}
+
+/** What one resume saw, from which its record is decided. */
+export type ResumeFacts = {
+    /** Whether the recorded call was handed to its client. */
+    dispatched: boolean
+    step: ToolStepOutcome | null
+    /** The run or the hold was stopped. */
+    aborted: boolean
+    /** A readable state document said that the global switch is off. */
+    switchOff: boolean
+    /** The schedule, or its tool authority, is not what the call was recorded under. */
+    changed: boolean
+    approver: ResumeRefusal | null
+    /** Something the call needs gave no answer or was not there. */
+    unavailable: boolean
+    /** The reason the gate gave for refusing. */
+    gate: string | null
+}
+
+export function newResumeFacts(): ResumeFacts {
+    return { dispatched: false, step: null, aborted: false, switchOff: false, changed: false, approver: null, unavailable: false, gate: null }
+}
+
+/** The outcome of a claimed call, from the first row that applies: what a dispatched call said, else why it was not sent. */
+export function resumeOutcome(facts: ResumeFacts): { outcome: PausedCallOutcome, reason?: string } {
+    const { dispatched, step, gate } = facts
+    if (dispatched) {
+        if (step === 'ran' || step === 'error') {
+            return { outcome: step }
+        }
+        if (step === 'refused') {
+            return { outcome: step, ...(gate === null ? {} : { reason: gate }) }
+        }
+        // The call may have run, so it is never reported as stopped.
+        return { outcome: 'error', reason: 'interrupted' }
+    }
+    if (facts.aborted || facts.switchOff) {
+        return { outcome: 'stopped' }
+    }
+    if (facts.changed) {
+        return { outcome: 'refused', reason: 'schedule' }
+    }
+    if (facts.approver !== null) {
+        return { outcome: 'refused', reason: facts.approver }
+    }
+    return { outcome: 'refused', reason: facts.unavailable ? 'unavailable' : (gate ?? 'unavailable') }
+}
+
+/** The waits before the second and the third try of a create. No Stop of the run cuts them short. */
+const CREATE_RETRY_MS: readonly number[] = [2_000, 4_000]
+
+/**
+ * How a create ended: `stored` (the server holds the entry), `refused` (nothing was stored, and no earlier try could have
+ * stored it), `restored` (the data was restored), `unclear` (no clear answer, so the entry may or may not be stored).
+ */
+export type CreateResult = 'stored' | 'refused' | 'restored' | 'unclear'
+
+function codeOf(body: unknown): unknown {
+    return typeof body === 'object' && body !== null && 'code' in body ? body.code : null
+}
+
+/**
+ * Posts one create with at most three tries of the same bytes. A transport failure, a 5xx, a locked server and a moved
+ * schedule file are tried again. No try follows a restore.
+ */
+export async function postPause(create: () => Promise<RunnerAnswer>, restored: () => boolean, sleep: (ms: number) => Promise<void>): Promise<CreateResult> {
+    let maybeStored = false
+    for (let step = 0; ; step++) {
+        if (restored()) {
+            return 'restored'
+        }
+        let answer: RunnerAnswer | null
+        try {
+            answer = await create()
+        } catch {
+            answer = null
+        }
+        if (answer === null) {
+            maybeStored = true
+        } else {
+            const body = answer.body
+            if (answer.status === 200 && typeof body === 'object' && body !== null
+                && (('stored' in body && body.stored === true) || ('exists' in body && body.exists === true))) {
+                return 'stored'
+            }
+            const code = codeOf(body)
+            if (answer.status === 409 && code === 'schedule-outbox-stale') {
+                return 'restored'
+            }
+            const again = answer.status === 423 || answer.status >= 500 || (answer.status === 409 && code === 'schedule-rev')
+            if (!again) {
+                return !maybeStored && answer.status >= 400 ? 'refused' : 'unclear'
+            }
+            maybeStored ||= answer.status >= 500
+        }
+        const wait = CREATE_RETRY_MS[step]
+        if (wait === undefined) {
+            return 'unclear'
+        }
+        await sleep(wait)
+    }
+}
+
+/** What the pause approver of one run asks of its owner. */
+export type PauseHost = {
+    /** Whether a call of this run is being stored or is stored; at most one is. */
+    posted: () => boolean
+    setPosted: (posted: boolean) => void
+    /** What has ended the run so far; a restore wins over a Stop, the minutes limit and a switch-off. */
+    cut: () => 'restore' | 'stopped' | null
+    /** The create request for this call, from the run's state at this moment; null when the call cannot wait. */
+    build: (ask: LoopAsk) => PauseCreateBody | null
+    create: (body: PauseCreateBody) => Promise<RunnerAnswer>
+    sleep: (ms: number) => Promise<void>
+    /** Ends the run: stored (`paused`), not clearly stored (`unclear`) or overtaken by a restore. */
+    end: (cause: 'paused' | 'pause-unclear' | 'restore') => void
+    /** Ends the stored question of a run that was stopped meanwhile. */
+    endStopped: (body: PauseCreateBody) => Promise<void>
+    /** Given the whole work of one create before anything is awaited, so the run can wait for it after its request ended. */
+    track: (work: Promise<void>) => void
+}
+
+/**
+ * The approver of an unattended run that may hold one call: it never approves. It stores the call as a waiting call and ends
+ * the run; every other call, and a call that cannot wait, is refused as the run's policy says. A run goes on as if the call
+ * had been refused only when nothing can have been stored.
+ */
+export function createPauseApprover(host: PauseHost): NonNullable<ToolLoopState['approve']> {
+    const refused: LoopAnswer = { decision: 'deny', by: 'policy' }
+    const store = async (body: PauseCreateBody): Promise<void> => {
+        const result = await postPause(() => host.create(body), () => host.cut() === 'restore', host.sleep)
+        const cut = host.cut()
+        if (result === 'restored' || cut === 'restore') {
+            host.end('restore')
+        } else if (result === 'refused') {
+            host.setPosted(false)
+        } else if (cut === 'stopped') {
+            await host.endStopped(body)
+        } else {
+            host.end(result === 'stored' ? 'paused' : 'pause-unclear')
+        }
+    }
+    return async (ask) => {
+        if (host.posted()) {
+            return refused
+        }
+        const body = host.build(ask)
+        if (body === null) {
+            return refused
+        }
+        host.setPosted(true)
+        const work = store(body).catch((error: unknown) => {
+            console.error('Schedules: A waiting call was not stored:', error)
+            host.end('pause-unclear')
+        })
+        host.track(work)
+        await work
+        return refused
+    }
+}

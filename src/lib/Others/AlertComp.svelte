@@ -1226,6 +1226,15 @@
                         <span data-part="pattern-alert-row-title">{language.bindPersona}</span>
                         <span aria-hidden="true"><ChevronRightIcon /></span>
                     </button>
+                    <button type="button" data-part="pattern-alert-row" onclick={() => {
+                        alertStore.set({
+                            type: 'none',
+                            msg: '2'
+                        })
+                    }}>
+                        <span data-part="pattern-alert-row-title">{language.plainChatOpen}</span>
+                        <span aria-hidden="true"><ChevronRightIcon /></span>
+                    </button>
                 </div>
                 <div data-part="pattern-warn-actions" data-count="1">
                     <button type="button" class="pattern-button" onclick={() => {

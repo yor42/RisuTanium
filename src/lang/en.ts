@@ -939,6 +939,8 @@ export const languageEnglish = {
             `The archived character ${characterName} could not be loaded right now. Nothing was changed. Try again.`,
         coldStorageAltRepliesDropped: (characterName: string, chatNames: string) =>
             `The alternative replies of these chats of ${characterName} could not be read and were left out: ${chatNames}. The conversations themselves were loaded intact.`,
+        coldStorageAltMemoryDropped: (characterName: string, chatNames: string) =>
+            `The memory saved with the alternative replies of these chats of ${characterName} could not be read and was left out: ${chatNames}. If you show one of these replies, the chat keeps its current memory.`,
         chatAltUnreadable: "Can't regenerate a reply or branch this chat because its alternative replies couldn't be loaded.",
         coldStorageNamedRestoreUnavailable: (characterName: string) =>
             `The archived character ${characterName} can't be opened on this page: this browser offers no storage for archived characters here. Nothing was changed.`,
@@ -2210,6 +2212,10 @@ export const languageEnglish = {
     value: "Value",
     reroll: "Regenerate",
     chatList: "Chat List",
+    plainChatQuestion: "This chat didn't finish opening.",
+    plainChatOpen: "Open as plain text",
+    plainChatOpenNormally: "Open normally",
+    plainChatLabel: "Plain text",
     removeChat: "Remove this message?",
     loreBook: "Lorebook",
     character: "Character",
@@ -2819,6 +2825,7 @@ export const languageEnglish = {
     studioModuleListDeleted: (name: string) => `Removed "${name}".`,
     studioModuleListCreatePrompt: "Name of the new module",
     studioModuleListNameNeeded: "Give the module a name to create it.",
+    moduleRisumNoIcon: (name: string) => `RisuM files can't include the icon of "${name}". To keep it, export as CharX instead. Export without the icon?`,
     studioModuleListConvertLowLevel: (name: string) => `"${name}" has Low Level Access on, and the new character will too. It can use AI models and your storage directly. Make the character?`,
     studioPluginRetired: (version: string) => `Retired (${version})`,
     studioKindBasic: "Basic info",
@@ -4633,6 +4640,7 @@ export const languageEnglish = {
     charOnboardingQuestion: "Question",
     charOnboardingAddQuestion: "Add question",
     charOnboardingAddOption: "Add option",
+    charOnboardingOptionN: (n: number) => `Option ${n}`,
     charOnboardingMoveUp: "Move question up",
     charOnboardingMoveDown: "Move question down",
     charOnboardingRemoveQuestion: "Remove question",
@@ -5585,7 +5593,7 @@ export const languageEnglish = {
     rtbExportUnsavedExcluded: (savedAt: string) =>
         `Your latest changes could not be saved first, so they are not in this backup. It holds what was saved at ${savedAt}.`,
     rtbExportUnitsLeftOut: (count: number) =>
-        count === 1 ? '1 saved item (a task preset or alternative reply) is damaged and could not be read, so it is not in the backup.' : `${count} saved items (task presets or alternative replies) are damaged and could not be read, so they are not in the backup.`,
+        count === 1 ? '1 saved item (a task preset, an alternative reply or the memory saved with alternative replies) is damaged and could not be read, so it is not in the backup.' : `${count} saved items (task presets, alternative replies or the memory saved with alternative replies) are damaged and could not be read, so they are not in the backup.`,
     rtbExportConversationsLeftOut: (count: number) =>
         count === 1 ? '1 saved Utility or Hybrid conversation is damaged and could not be read, so it is not in the backup.' : `${count} saved Utility and Hybrid conversations are damaged and could not be read, so they are not in the backup.`,
     rtbExportConversationsConfirm: (count: number, names: string[]) =>
@@ -8465,6 +8473,7 @@ export const languageEnglish = {
         flaggedChatId: (id: string) => `chat (id ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts} parts)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: its alternative replies are ${state}; the conversation itself is intact`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: the memory saved with its alternative replies is ${state}; the conversation itself is intact`,
         flaggedTaskPresetsHeading: "Task presets",
         flaggedTaskPresetLine: (position: number, state: string) => `task preset ${position}: ${state}; it is left out of the opened profile`,
         flaggedWorkspaceHeading: (name: string) => `Workspace "${name}"`,
@@ -8609,6 +8618,8 @@ export const languageEnglish = {
         peerKeepBothCopy: "The other tab's version stays here, and this tab's version is kept as a copy of the chat.",
         peerKeepBothRestorePoint: "This tab's version stays, and the other tab's version is kept as a restore point. Restoring that point reverts everything saved after it.",
         peerKeepBothConversation: "The other tab's version stays here, and this tab's version is kept as a copy of the conversation.",
+        peerKeepBothWorkspaceFile: "The other tab's version keeps the name, and this tab's version is added as a second file with \"(Copy)\" in its name.",
+        peerKeepBothWorkspaceRestore: "This tab's version stays, and the other tab's save is kept as a restore point. A restore point is temporary: newer ones replace it. Restoring it reverts everything saved after it.",
         peerRecordSetting: "Setting: {name}",
         peerRecordPresets: "Presets",
         peerRecordPersonas: "Personas",
@@ -8625,6 +8636,8 @@ export const languageEnglish = {
         peerRecordChatDeletedHere: "{character}: chat {chat} was deleted in this tab, but the other tab changed it. Keep theirs restores it.",
         peerRecordConversation: "Conversation: {title}",
         peerRecordSideChat: "Side chat with {character}: {title}",
+        peerRecordWorkspaceFile: "Workspace {workspace}: {path}",
+        peerRecordWorkspaceSettings: "Workspace {workspace}, settings that differ: {parts}",
         moduleEditedTitle: "The module \"{name}\" was changed in this tab in a way that cannot be saved. Your characters and chats are still being saved, but changes to modules are not saved until you reload, and they are lost if the app is closed. Reload to discard them, along with anything else not yet saved in this tab, or keep working.",
         moduleEditedKeep: "Keep working (module changes are not saved until you reload)",
         moduleNotSaved: "The module \"{name}\" cannot be saved. Your characters and chats are still being saved, but changes to modules are not saved until \"{name}\" is deleted or replaced, and they are lost if the app is closed or reloaded.",

@@ -1,0 +1,16 @@
+info home after ms 18079
+info calibration {"dpr":2.625,"dx":-0.00002288818359375,"dy":268.9999885559082,"pd":[205.71429443359375,430.8571472167969]}
+PASS home, nothing open {"home":true,"chat":false,"drawer":false,"menu":false,"side":false,"mark":0,"len":1}
+PASS R1 drawer open {"home":true,"chat":false,"drawer":true,"menu":true,"side":false,"mark":3,"len":4}
+PASS R1 Back closes the drawer {"home":true,"chat":false,"drawer":false,"menu":false,"side":false,"mark":0,"len":4}
+PASS R2 chat with its menu open {"home":false,"chat":true,"drawer":false,"menu":true,"side":false,"mark":4,"len":5}
+PASS R2 Back 1 closes the menu only {"home":false,"chat":true,"drawer":false,"menu":false,"side":false,"mark":3,"len":5}
+PASS R2 Back 2 goes home {"home":true,"chat":false,"drawer":false,"menu":false,"side":false,"mark":0,"len":5}
+PASS R3 sidebar opened by a swipe {"home":false,"chat":true,"drawer":false,"menu":false,"side":true,"mark":4,"len":5}
+PASS R3 Back closes it, chat stays {"home":false,"chat":true,"drawer":false,"menu":false,"side":false,"mark":3,"len":5}
+PASS R3 next Back goes home {"home":true,"chat":false,"drawer":false,"menu":false,"side":false,"mark":0,"len":5}
+PASS R4 drawer closed by its X, entries gone {"home":true,"chat":false,"drawer":false,"menu":false,"side":false,"mark":0,"len":4}
+PASS R4 one tap opens it again {"home":true,"chat":false,"drawer":true,"menu":true,"side":false,"mark":3,"len":4}
+PASS R4 Back closes it {"home":true,"chat":false,"drawer":false,"menu":false,"side":false,"mark":0,"len":4}
+info own service workers and caches removed [0,0]
+PASS R5 nothing open: one Back leaves hidden event true

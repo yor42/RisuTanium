@@ -104,7 +104,7 @@ export function openLineCount(): number {
 /** What `settleRun` needs from the rest of the app; `command.ts` registers it, so this module imports no UI or storage. */
 export interface SettlePort {
     selectedOwner(): Owner | undefined
-    openChatOf(owner: Owner, chat: Chat): 'opened' | 'not-selected' | 'missing'
+    openChatOf(owner: Owner, chat: Chat): 'opened' | 'asked' | 'not-selected' | 'missing'
     isShown(target: ChatTarget): boolean
     skipped(chatName: string): void
     release(target: ChatTarget): void
@@ -124,9 +124,12 @@ function applySwitch(shared: RunShared, target: SwitchTarget, settle: SettlePort
     }
     if (openLines === 0
         && target.owner === settle.selectedOwner()
-        && settle.isShown(shared.origin)
-        && settle.openChatOf(target.owner, target.chat) === 'opened') {
-        return
+        && settle.isShown(shared.origin)) {
+        const outcome = settle.openChatOf(target.owner, target.chat)
+        // An asked switch is not skipped: the user is deciding it.
+        if (outcome === 'opened' || outcome === 'asked') {
+            return
+        }
     }
     settle.skipped(target.chat.name)
 }

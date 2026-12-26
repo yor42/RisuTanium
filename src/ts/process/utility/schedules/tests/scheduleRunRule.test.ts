@@ -11,7 +11,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import type { JsonObject } from 'src/ts/storage/blockFrame'
 import { DBState } from '../../../../stores.svelte'
 import { SCHEDULE_ACTIONS } from '../scheduleActions'
-import { runOnExceptionOf, runToolsOf } from '../scheduleRunRule'
+import { runOnExceptionOf, runPauseOf, runToolsOf } from '../scheduleRunRule'
 import { readSchedule, readSchedules, schedulesLeftOut } from '../scheduleList'
 import { createSchedule, setSchedulePaused, updateSchedule } from '../scheduleStore'
 
@@ -122,6 +122,32 @@ describe('T3b-2 the tools and onException members', () => {
     })
 })
 
+describe('the pause choice (C1)', () => {
+    test('C1. the card reader answers deny for pause, which keeps the entry readable', () => {
+        const raw = run({ onException: 'pause' })
+        expect(status(raw)).toBe('readable')
+        expect(runOnExceptionOf(raw)).toBe('deny')
+    })
+
+    test.each<[string, Record<string, unknown>, number]>([
+        ['no hours', {}, 24],
+        ['1 hour', { pauseHours: 1 }, 1],
+        ['168 hours', { pauseHours: 168 }, 168],
+        ['0 hours', { pauseHours: 0 }, 24],
+        ['169 hours', { pauseHours: 169 }, 24],
+        ['a fraction', { pauseHours: 1.5 }, 24],
+        ['a string', { pauseHours: '5' }, 24],
+    ])('C1. a pause entry with %s waits that long, else 24', (_name, extra, hours) => {
+        expect(runPauseOf(run({ onException: 'pause', ...extra }))).toEqual({ hours })
+    })
+
+    test.each<[string, Record<string, unknown>]>([
+        ['absent', {}], ['deny', { onException: 'deny' }], ['notify', { onException: 'notify', pauseHours: 5 }], ['unknown', { onException: 'later' }],
+    ])('C1. onException %s reads no pause', (_name, extra) => {
+        expect(runPauseOf(run(extra))).toBeNull()
+    })
+})
+
 describe('the real list writer with a run item', () => {
     const stored = () => (DBState.db as unknown as { utilitySchedules?: JsonObject[] }).utilitySchedules ?? []
 
@@ -132,7 +158,7 @@ describe('the real list writer with a run item', () => {
         if (state.kind !== 'list') {
             return
         }
-        expect(setSchedulePaused(state.items[0], true)).toEqual({ ok: true })
+        expect(setSchedulePaused(state.items[0], true, undefined, 100)).toEqual({ ok: true })
         const paused = readSchedules(stored())
         if (paused.kind !== 'list') {
             throw new Error('no list')

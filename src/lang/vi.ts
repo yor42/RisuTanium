@@ -929,6 +929,8 @@ export const languageVietnamese = {
             `Hiện không thể tải nhân vật đã lưu trữ ${characterName}. Không có gì bị thay đổi. Hãy thử lại.`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `Không thể đọc các phản hồi thay thế của những cuộc trò chuyện sau của ${characterName} nên đã bỏ qua chúng: ${chatNames}. Bản thân các cuộc trò chuyện đã được tải nguyên vẹn.`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `Không thể đọc bộ nhớ dài hạn được lưu cùng các phản hồi thay thế của những cuộc trò chuyện sau của ${characterName} nên đã bỏ qua: ${chatNames}. Nếu bạn hiển thị một trong các phản hồi này, cuộc trò chuyện vẫn giữ bộ nhớ dài hạn hiện tại.`,
         "chatAltUnreadable": "Không đọc được các câu trả lời thay thế trong cuộc trò chuyện này nên không thể tạo lại câu trả lời hoặc tạo nhánh.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `Không thể mở nhân vật đã lưu trữ ${characterName} trên trang này: trình duyệt này không cung cấp bộ nhớ cho các nhân vật đã lưu trữ ở đây. Không có gì bị thay đổi.`,
@@ -2059,6 +2061,10 @@ export const languageVietnamese = {
     "value": "Giá trị",
     "reroll": "Tạo lại",
     "chatList": "Danh sách trò chuyện",
+    "plainChatQuestion": "Cuộc trò chuyện này chưa mở xong.",
+    "plainChatOpen": "Mở dưới dạng văn bản thuần",
+    "plainChatOpenNormally": "Mở bình thường",
+    "plainChatLabel": "Văn bản thuần",
     "removeChat": "Xóa tin nhắn này?",
     "loreBook": "Lorebook",
     "character": "Nhân vật",
@@ -2666,6 +2672,7 @@ export const languageVietnamese = {
     "studioModuleListDeleted": (name: string) => `Đã xóa "${name}".`,
     "studioModuleListCreatePrompt": "Tên của mô-đun mới",
     "studioModuleListNameNeeded": "Hãy đặt tên cho mô-đun để tạo.",
+    "moduleRisumNoIcon": (name: string) => `Tệp RisuM không thể chứa biểu tượng của "${name}". Để giữ biểu tượng, hãy xuất dưới dạng CharX. Xuất mà không có biểu tượng?`,
     "studioModuleListConvertLowLevel": (name: string) => `"${name}" đang bật Truy cập cấp thấp và nhân vật mới cũng sẽ bật. Nhân vật có thể dùng trực tiếp các mô hình AI và bộ nhớ của bạn. Tạo nhân vật?`,
     "studioPluginRetired": (version: string) => `Đã ngừng hỗ trợ (${version})`,
     "studioKindBasic": "Thông tin cơ bản",
@@ -4476,6 +4483,7 @@ export const languageVietnamese = {
     "charOnboardingQuestion": "Câu hỏi",
     "charOnboardingAddQuestion": "Thêm câu hỏi",
     "charOnboardingAddOption": "Thêm tùy chọn",
+    "charOnboardingOptionN": (n: number) => `Tùy chọn ${n}`,
     "charOnboardingMoveUp": "Di chuyển câu hỏi lên",
     "charOnboardingMoveDown": "Di chuyển câu hỏi xuống",
     "charOnboardingRemoveQuestion": "Xóa câu hỏi",
@@ -5427,7 +5435,7 @@ export const languageVietnamese = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `Không thể lưu trước các thay đổi mới nhất của bạn nên chúng không có trong bản sao lưu này. Bản sao lưu chứa những gì đã được lưu lúc ${savedAt}.`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        `${count} mục đã lưu (cài đặt trước tác vụ hoặc phản hồi thay thế) bị hỏng và không thể đọc được nên không có trong bản sao lưu.`,
+        `${count} mục đã lưu (cài đặt trước tác vụ, phản hồi thay thế hoặc bộ nhớ dài hạn được lưu cùng phản hồi thay thế) bị hỏng và không thể đọc được nên không có trong bản sao lưu.`,
     "rtbExportConversationsLeftOut": (count: number) =>
         `${count} cuộc trò chuyện tiện ích và kết hợp đã lưu bị hỏng và không thể đọc được nên không có trong bản sao lưu.`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -8282,6 +8290,7 @@ export const languageVietnamese = {
         flaggedChatId: (id: string) => `cuộc trò chuyện (id ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts} phần)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: các phản hồi thay thế ${state}; bản thân cuộc trò chuyện vẫn nguyên vẹn`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: bộ nhớ dài hạn được lưu cùng các phản hồi thay thế ${state}; bản thân cuộc trò chuyện vẫn nguyên vẹn`,
         flaggedTaskPresetsHeading: "Cài đặt trước tác vụ",
         flaggedTaskPresetLine: (position: number, state: string) => `cài đặt trước tác vụ ${position}: ${state}; nó bị loại khỏi hồ sơ đã mở`,
         flaggedWorkspaceHeading: (name: string) => `Không gian làm việc "${name}"`,
@@ -8426,6 +8435,8 @@ export const languageVietnamese = {
         peerKeepBothCopy: "Phiên bản của tab kia được giữ ở đây, còn phiên bản của tab này được giữ lại dưới dạng một bản sao của cuộc trò chuyện.",
         peerKeepBothRestorePoint: "Phiên bản của tab này được giữ nguyên, còn phiên bản của tab kia được giữ lại làm điểm khôi phục. Khôi phục điểm đó sẽ hoàn tác mọi thứ đã lưu sau nó.",
         peerKeepBothConversation: "Phiên bản của tab kia được giữ ở đây, còn phiên bản của tab này được giữ lại dưới dạng một bản sao của cuộc trò chuyện.",
+        peerKeepBothWorkspaceFile: "Phiên bản của tab kia giữ nguyên tên, còn phiên bản của tab này được thêm thành tệp thứ hai có \"(Copy)\" trong tên.",
+        peerKeepBothWorkspaceRestore: "Phiên bản của tab này được giữ nguyên, còn bản lưu của tab kia được giữ lại làm điểm khôi phục. Điểm khôi phục chỉ là tạm thời: các điểm mới hơn sẽ thay thế nó. Khôi phục điểm đó sẽ hoàn tác mọi thứ đã lưu sau nó.",
         peerRecordSetting: "Cài đặt: {name}",
         peerRecordPresets: "Preset",
         peerRecordPersonas: "Persona",
@@ -8442,6 +8453,8 @@ export const languageVietnamese = {
         peerRecordChatDeletedHere: "{character}: cuộc trò chuyện {chat} đã bị xóa ở tab này, nhưng tab kia đã thay đổi nó. Giữ bản của họ sẽ khôi phục nó.",
         peerRecordConversation: "Cuộc trò chuyện: {title}",
         peerRecordSideChat: "Trò chuyện bên lề với {character}: {title}",
+        peerRecordWorkspaceFile: "Không gian làm việc {workspace}: {path}",
+        peerRecordWorkspaceSettings: "Không gian làm việc {workspace}, các cài đặt khác nhau: {parts}",
         moduleEditedTitle: "Mô-đun \"{name}\" đã bị thay đổi trong tab này theo cách không thể lưu. Nhân vật và cuộc trò chuyện của bạn vẫn đang được lưu, nhưng các thay đổi đối với mô-đun sẽ không được lưu cho đến khi bạn tải lại, và sẽ bị mất nếu ứng dụng bị đóng. Hãy tải lại để loại bỏ chúng, cùng với mọi thứ khác chưa được lưu trong tab này, hoặc tiếp tục làm việc.",
         moduleEditedKeep: "Tiếp tục làm việc (các thay đổi đối với mô-đun không được lưu cho đến khi bạn tải lại)",
         moduleNotSaved: "Không thể lưu mô-đun \"{name}\". Nhân vật và cuộc trò chuyện của bạn vẫn đang được lưu, nhưng các thay đổi đối với mô-đun sẽ không được lưu cho đến khi \"{name}\" bị xóa hoặc được thay thế, và sẽ bị mất nếu ứng dụng bị đóng hoặc được tải lại.",

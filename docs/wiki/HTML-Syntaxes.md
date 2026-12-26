@@ -14,7 +14,7 @@ DOMPurify runs with its normal safe allow-list. It always removes `<script>`, `o
 
 - **Links (`href`)**: The app keeps only `http://` and `https://` links. It forces them to open in a new tab (`target="_blank"`). For any other scheme, for example `javascript:` or `data:`, the app removes the `href` completely.
   <!-- src/ts/parser/parser.svelte.ts:102-109 -->
-- **`<iframe>`**: The app allows an iframe only if its `src` starts with `https://www.youtube.com/embed/`. The app removes every other iframe. This is the only way to embed external content.
+- **`<iframe>`**: The app allows an iframe only if its `src` starts with `https://www.youtube.com/embed/`. The app removes every other iframe. This is the only way to embed an external page. Images, fonts, video, audio and stylesheets can also load from other servers.
   <!-- src/ts/parser/parser.svelte.ts:46-52 -->
 - **`class` attributes**: The app adds the prefix `x-risu-` to every class name that you write. For example, `class="box"` becomes `class="x-risu-box"`. The classes `hljs*` of highlight.js are the exception. The prefix stops the classes of cards and messages from colliding with the UI classes of the app or overriding them. The app adds the same prefix to your own `<style>` rules (see below). So the prefix is invisible to you if you style only with a `<style>` block in the same message.
   <!-- src/ts/parser/parser.svelte.ts:88-101,969-987 -->
@@ -49,8 +49,8 @@ The app puts the prefix `.chattext` before every selector. Every class inside th
 - Because every selector gets the `.chattext` prefix, `:root`, `html`, and `body` never match the page. They would only match elements inside the chat text. Style your own elements with a class instead.
 - The app scopes `@media`, `@supports`, `@document`, `@host`, and `@container` blocks the same way, recursively.
   <!-- src/ts/parser/parser.svelte.ts:989-993 -->
-- The app neutralizes `@import url("data:...")`. It rewrites the import to an empty data URI. A style block cannot smuggle in a data-URI import.
-  <!-- src/ts/parser/parser.svelte.ts:994-998 -->
+- The app keeps `@import` rules, so a style block can load a stylesheet from another server. This includes `@import url("data:...")`.
+  <!-- decodeStyleRule in src/ts/parser/parserRender.ts; Agents/stages/2957/SIZING.md -->
 - The app drops CSS that does not parse. A CSS string can hide markup or text that closes the `<style>` tag, for example `content: "</style><img onerror=...>"`. This text cannot re-enter the page as HTML. It stays inert text.
   <!-- src/ts/parser/parser.svelte.ts:807-859; src/ts/parser/tests/trimMarkdownStyle.test.ts:101-157 -->
 - **"Return CSS Error" setting**: If your CSS does not parse, the app normally drops it without a message. When this setting is on, the app shows `CSS ERROR: ...` in place of the style. This helps while you debug a card.

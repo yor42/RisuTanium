@@ -1,5 +1,6 @@
 import { crc32, type JsonObject, type JsonValue } from '../../blockFrame'
-import { canonicalJson, isAltRecord, type AltRecord, type ChatAltUnit, type ChatChunk, type ChatCore } from '../format'
+import { canonicalJson, isAltRecord, type AltRecord, type ChatAltBody, type ChatAltUnit, type ChatChunk, type ChatCore } from '../format'
+import { resolveAlt } from './altMemory'
 import { MESSAGE_CHUNKING } from './chunkParams'
 import { defineOwn, isJsonObject, listOrEmpty, omitFields, pickFields, utf8Length } from './normalize'
 import { CodecAssembleError, CodecInputError } from './types'
@@ -202,10 +203,12 @@ function splitAlt(chat: JsonObject, cap: number): ChatAltUnit[] {
 
 /**
  * The chat the core, its chunks (oldest first) and its alternatives units describe:
- * `{ ...core.f, ...tail.st, message, alt }`. `alt` is defined only when there are units; a core that also holds an
- * `alt` field is inconsistent, because the writer takes a well-formed one out of the core.
+ * `{ ...core.f, ...tail.st, message, alt }`. `alt` is defined only when the units hold at least one record (pool units
+ * hold none); a core that also holds an `alt` field is inconsistent, because the writer takes a well-formed one out of the
+ * core. A record that names a memory item no pool unit holds throws `CodecAssembleError`; with `tolerant` it instead loses
+ * the key of that memory store under `mem`, and keeps everything else (see `resolveAlt`).
  */
-export function assembleChat(core: ChatCore, chunks: readonly ChatChunk[], where: string, alt: readonly ChatAltUnit[] = []): JsonObject {
+export function assembleChat(core: ChatCore, chunks: readonly ChatChunk[], where: string, alt: readonly ChatAltBody[] = [], tolerant = false): JsonObject {
     if (chunks.length === 0) {
         throw new CodecAssembleError(`${where} has no chunk.`)
     }
@@ -232,8 +235,13 @@ export function assembleChat(core: ChatCore, chunks: readonly ChatChunk[], where
         }
     }
     defineOwn(chat, 'message', message)
-    if (alt.length > 0) {
-        defineOwn(chat, 'alt', alt.flatMap(unit => unit.recs))
+    const records = resolveAlt(alt, (store) => {
+        if (!tolerant) {
+            throw new CodecAssembleError(`${where}: an alternative record names memory in mem.${store} that no pool unit holds.`)
+        }
+    })
+    if (records.length > 0) {
+        defineOwn(chat, 'alt', records)
     }
     return chat
 }

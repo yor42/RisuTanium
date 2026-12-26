@@ -929,6 +929,8 @@ export const languageKorean = {
             `보관된 캐릭터 ${characterName}을(를) 지금은 불러올 수 없습니다. 변경된 내용은 없습니다. 다시 시도하세요.`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `${characterName}의 다음 채팅에 있는 다른 답변을 읽을 수 없어 제외했습니다: ${chatNames}. 대화 자체는 온전히 불러왔습니다.`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `${characterName}의 다음 채팅에 있는 다른 답변과 함께 저장된 장기 기억을 읽을 수 없어 제외했습니다: ${chatNames}. 이 답변 중 하나를 표시해도 채팅의 현재 장기 기억은 그대로 유지됩니다.`,
         "chatAltUnreadable": "이 채팅의 다른 답변을 읽을 수 없어 답변 재생성과 채팅 분기를 사용할 수 없습니다.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `보관된 캐릭터 ${characterName}을(를) 이 페이지에서는 열 수 없습니다. 이 브라우저는 여기서 보관된 캐릭터를 위한 저장소를 제공하지 않습니다. 변경된 내용은 없습니다.`,
@@ -2059,6 +2061,10 @@ export const languageKorean = {
     "value": "값",
     "reroll": "재생성",
     "chatList": "채팅 리스트",
+    "plainChatQuestion": "이 채팅이 끝까지 열리지 않았습니다.",
+    "plainChatOpen": "일반 텍스트로 열기",
+    "plainChatOpenNormally": "평소대로 열기",
+    "plainChatLabel": "일반 텍스트",
     "removeChat": "이 메시지를 삭제하시겠습니까?",
     "loreBook": "로어북",
     "character": "캐릭터",
@@ -2666,6 +2672,7 @@ export const languageKorean = {
     "studioModuleListDeleted": (name: string) => `"${name}"을(를) 제거했습니다.`,
     "studioModuleListCreatePrompt": "새 모듈의 이름",
     "studioModuleListNameNeeded": "모듈을 만들려면 이름을 입력하세요.",
+    "moduleRisumNoIcon": (name: string) => `RisuM 파일에는 "${name}"의 아이콘을 포함할 수 없습니다. 아이콘을 유지하려면 대신 CharX로 내보내세요. 아이콘 없이 내보낼까요?`,
     "studioModuleListConvertLowLevel": (name: string) => `"${name}"에는 저수준 접근이 켜져 있으며, 새 캐릭터에도 켜집니다. AI 모델과 저장소를 직접 사용할 수 있습니다. 캐릭터를 만들까요?`,
     "studioPluginRetired": (version: string) => `지원 종료 (${version})`,
     "studioKindBasic": "기본 정보",
@@ -4477,6 +4484,7 @@ export const languageKorean = {
     "charOnboardingQuestion": "질문",
     "charOnboardingAddQuestion": "질문 추가",
     "charOnboardingAddOption": "선택지 추가",
+    "charOnboardingOptionN": (n: number) => `선택지 ${n}`,
     "charOnboardingMoveUp": "질문 위로 이동",
     "charOnboardingMoveDown": "질문 아래로 이동",
     "charOnboardingRemoveQuestion": "질문 삭제",
@@ -5427,7 +5435,7 @@ export const languageKorean = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `최신 변경 사항을 먼저 저장할 수 없어 이 백업에 포함되지 않았습니다. ${savedAt}에 저장된 내용이 들어 있습니다.`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        `저장된 항목 ${count}개(작업 프리셋 또는 다른 답변)가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
+        `저장된 항목 ${count}개(작업 프리셋, 다른 답변 또는 다른 답변과 함께 저장된 장기 기억)가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
     "rtbExportConversationsLeftOut": (count: number) =>
         `저장된 유틸리티 및 하이브리드 대화 ${count}개가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -8283,6 +8291,7 @@ export const languageKorean = {
         flaggedChatId: (id: string) => `채팅 (ID ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts}개 부분)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: 다른 답변 ${state}, 대화 자체는 온전합니다`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: 다른 답변과 함께 저장된 장기 기억 ${state}, 대화 자체는 온전합니다`,
         flaggedTaskPresetsHeading: "작업 프리셋",
         flaggedTaskPresetLine: (position: number, state: string) => `작업 프리셋 ${position}: ${state}; 열린 프로필에서 제외됩니다`,
         flaggedWorkspaceHeading: (name: string) => `워크스페이스 "${name}"`,
@@ -8427,6 +8436,8 @@ export const languageKorean = {
         peerKeepBothCopy: "다른 탭의 버전은 여기에 그대로 남고, 이 탭의 버전은 채팅 사본으로 보관됩니다.",
         peerKeepBothRestorePoint: "이 탭의 버전은 그대로 남고, 다른 탭의 버전은 복원 지점으로 보관됩니다. 그 지점으로 복원하면 그 이후에 저장된 모든 내용이 되돌려집니다.",
         peerKeepBothConversation: "다른 탭의 버전은 여기에 그대로 남고, 이 탭의 버전은 대화 사본으로 보관됩니다.",
+        peerKeepBothWorkspaceFile: "다른 탭의 버전이 원래 이름을 유지하고, 이 탭의 버전은 이름에 \"(Copy)\"가 붙은 두 번째 파일로 추가됩니다.",
+        peerKeepBothWorkspaceRestore: "이 탭의 버전은 그대로 남고, 다른 탭에서 저장한 내용은 복원 지점으로 보관됩니다. 복원 지점은 임시이며 더 새로운 복원 지점으로 대체됩니다. 그 지점으로 복원하면 그 이후에 저장된 모든 내용이 되돌려집니다.",
         peerRecordSetting: "설정: {name}",
         peerRecordPresets: "프리셋",
         peerRecordPersonas: "페르소나",
@@ -8443,6 +8454,8 @@ export const languageKorean = {
         peerRecordChatDeletedHere: "{character}: 채팅 {chat}이(가) 이 탭에서 삭제되었지만 다른 탭에서 변경했습니다. 상대 것 유지를 선택하면 복원됩니다.",
         peerRecordConversation: "대화: {title}",
         peerRecordSideChat: "{character}와(과)의 사이드 채팅: {title}",
+        peerRecordWorkspaceFile: "워크스페이스 {workspace}: {path}",
+        peerRecordWorkspaceSettings: "워크스페이스 {workspace}, 서로 다른 설정: {parts}",
         moduleEditedTitle: "모듈 \"{name}\"이(가) 이 탭에서 저장할 수 없는 방식으로 변경되었습니다. 캐릭터와 채팅은 계속 저장되지만, 새로고침하기 전까지 모듈 변경 사항은 저장되지 않으며, 앱을 닫으면 사라집니다. 새로고침하면 변경 사항이 이 탭에서 아직 저장되지 않은 다른 내용과 함께 버려집니다. 또는 계속 작업할 수 있습니다.",
         moduleEditedKeep: "계속 작업 (새로고침하기 전까지 모듈 변경 사항은 저장되지 않습니다)",
         moduleNotSaved: "모듈 \"{name}\"을(를) 저장할 수 없습니다. 캐릭터와 채팅은 계속 저장되지만, \"{name}\"을(를) 삭제하거나 교체하기 전까지 모듈 변경 사항은 저장되지 않으며, 앱을 닫거나 새로고침하면 사라집니다.",

@@ -25,7 +25,7 @@ const NEW_PARTS: ReadonlyArray<readonly [name: string, file: string]> = [
     ['more-branches', 'SidebarMoreMenu.svelte'], ['more-dev-tool', 'SidebarMoreMenu.svelte'], ['more-plugin-item', 'SidebarMoreMenu.svelte'],
     ['row-menu-rename', 'ShellRowMenu.svelte'], ['row-menu-move', 'ShellRowMenu.svelte'], ['row-menu-no-folder', 'ShellRowMenu.svelte'],
     ['row-menu-folder-option', 'ShellRowMenu.svelte'], ['row-menu-new-folder', 'ShellRowMenu.svelte'], ['row-menu-duplicate', 'ShellRowMenu.svelte'],
-    ['row-menu-export', 'ShellRowMenu.svelte'], ['row-menu-delete', 'ShellRowMenu.svelte'], ['row-menu-folder-rename', 'ShellRowMenu.svelte'],
+    ['row-menu-export', 'ShellRowMenu.svelte'], ['row-menu-plain', 'ShellRowMenu.svelte'], ['row-menu-delete', 'ShellRowMenu.svelte'], ['row-menu-folder-rename', 'ShellRowMenu.svelte'],
     ['row-menu-folder-colour', 'ShellRowMenu.svelte'], ['row-menu-colour-option', 'ShellRowMenu.svelte'], ['row-menu-folder-delete', 'ShellRowMenu.svelte'],
     ['chat-row-name-line', 'ShellChatRow.svelte'], ['chat-row-meta', 'ShellChatRow.svelte'], ['chat-row-actions', 'ShellChatRow.svelte'],
     ['chat-folder-actions', 'ShellChatList.svelte'], ['chat-folder-count', 'ShellChatList.svelte'], ['chat-folder-editing', 'ShellChatList.svelte'],
@@ -36,9 +36,9 @@ const NEW_PARTS: ReadonlyArray<readonly [name: string, file: string]> = [
 const lint = (area: ThemeArea, css: string) => lintAreaPack(area, css, 'probe')
 
 describe('the chat sidebar parts that were unmarked', () => {
-    it('lists 40 names, each once', () => {
-        expect(NEW_PARTS).toHaveLength(40)
-        expect(new Set(NEW_PARTS.map(([name]) => name)).size).toBe(40)
+    it('lists 41 names, each once', () => {
+        expect(NEW_PARTS).toHaveLength(41)
+        expect(new Set(NEW_PARTS.map(([name]) => name)).size).toBe(41)
     })
 
     it.each(NEW_PARTS)('%s is a chat part', (name) => {

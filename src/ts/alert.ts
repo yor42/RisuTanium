@@ -402,7 +402,7 @@ export function alertStaleAccountNotice(): Promise<void> {
     })
 }
 
-export async function alertSelect(msg:string[], display?:string, options?:PromptCancel & { ownScheme?: alertData['ownScheme'] }){
+export async function alertSelect(msg:string[], display?:string, options?:PromptCancel & { ownScheme?: alertData['ownScheme'], signal?: AbortSignal }){
     const message = display !== undefined ? `__DISPLAY__${display}||${msg.join('||')}` : msg.join('||')
     const data: alertData = {
         'type': 'select',
@@ -414,7 +414,7 @@ export async function alertSelect(msg:string[], display?:string, options?:Prompt
     if(options?.ownScheme !== undefined){
         data.ownScheme = options.ownScheme
     }
-    return await askPrompt(data)
+    return await (options?.signal ? askPrompt(data, { signal: options.signal }) : askPrompt(data))
 }
 
 /**

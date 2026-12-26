@@ -57,6 +57,7 @@ import {
     convertModuleRow, createModule, exportModuleRow, giveModuleCopyOwnId, moduleCopyIdState, moduleIntegrationState, removeModuleRow, setModuleGlobal,
 } from 'src/ts/process/moduleListOps'
 import { moduleListOf } from 'src/ts/process/moduleRefList'
+import { STAND_IN_ICON_KEY } from 'src/ts/process/moduleIcon'
 
 type Db = { modules: RisuModule[], enabledModules: string[], moduleIntergration: string, characters: unknown[] }
 
@@ -464,5 +465,39 @@ describe('T9-CONVERT (unit, L3): the low-level ask', () => {
         installDb([row])
         expect(await convertModuleRow(row)).not.toBeNull()
         expect(h.alertConfirm).not.toHaveBeenCalled()
+    })
+})
+
+describe('a .risum export of a module with an icon asks first', () => {
+    const ICON = 'assets/icon.png'
+
+    test('Cancel writes no file and still releases the acquired module', async () => {
+        const stub = stubModule('S1')
+        installDb([stub])
+        h.acquire.mockResolvedValue({ module: mod('S1', { name: 'Loaded', icon: ICON }), release: h.release })
+        h.alertConfirm.mockResolvedValue(false)
+        await exportModuleRow(stub, 'risum')
+        expect(h.alertConfirm).toHaveBeenCalledWith(language.moduleRisumNoIcon('Loaded'))
+        expect(h.exportModuleLegacy).not.toHaveBeenCalled()
+        expect(h.release).toHaveBeenCalledTimes(1)
+    })
+
+    test('confirming exports the module', async () => {
+        const row = mod('a', { icon: ICON })
+        installDb([row])
+        h.alertConfirm.mockResolvedValue(true)
+        await exportModuleRow(row, 'risum')
+        expect(h.exportModuleLegacy).toHaveBeenCalledWith(row)
+    })
+
+    test('no question for CharX, for a module without an icon, or for the stand-in picture', async () => {
+        const rows = [mod('a', { icon: ICON }), mod('b'), mod('c', { icon: STAND_IN_ICON_KEY })]
+        installDb(rows)
+        await exportModuleRow(rows[0], 'charx')
+        await exportModuleRow(rows[1], 'risum')
+        await exportModuleRow(rows[2], 'risum')
+        expect(h.alertConfirm).not.toHaveBeenCalled()
+        expect(h.exportModule).toHaveBeenCalledTimes(1)
+        expect(h.exportModuleLegacy).toHaveBeenCalledTimes(2)
     })
 })

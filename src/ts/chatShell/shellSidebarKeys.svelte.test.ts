@@ -37,7 +37,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 
 const changeChatToMock = vi.hoisted(() => vi.fn())
 // When set, openChatOf answers with it instead of opening: the outcomes the key handler cannot reach by itself.
-const forcedOutcome = vi.hoisted(() => ({ value: null as null | 'not-selected' | 'missing' }))
+const forcedOutcome = vi.hoisted(() => ({ value: null as null | 'asked' | 'not-selected' | 'missing' }))
 
 vi.mock('./chatOpen', async (original) => {
     const actual = await original<typeof import('./chatOpen')>()
@@ -494,5 +494,22 @@ describe('Ctrl+K', () => {
         teardown = undefined
         ctrlK()
         expect(get(sideBarStore)).toBe(false)
+    })
+})
+
+describe('an arrow key onto a chat that is asked about', () => {
+    test('drops a failed switch to another character, like an open', () => {
+        const [a, b] = install([owner('a', [chat('one', 1), chat('two', 2)], 0), owner('b', [chat('b1', 1)], 0)])
+        localStorage.setItem('risuChatShell.chatSort', 'manual')
+        selectedCharID.set(0)
+        switchTarget.target = b
+        switchTarget.phase = 'failed'
+        forcedOutcome.value = 'asked'
+
+        press('ArrowDown')
+
+        expect(switchTarget.phase).toBe('idle')
+        expect(supersedeMock).toHaveBeenCalledTimes(1)
+        expect(a.chatPage).toBe(0)
     })
 })

@@ -582,7 +582,7 @@ export function installPanelGesture(options: PanelGestureOptions = {}): () => vo
         sideBarClosing.set(true)
         return true
     }
-    const unregisterBack = registerBackHandler(backHook)
+    const unregisterBack = registerBackHandler(backHook, () => get(sideBarStore))
 
     document.addEventListener('touchstart', onTouchStart, { passive: true })
 
