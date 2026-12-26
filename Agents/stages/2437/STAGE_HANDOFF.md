@@ -15,7 +15,7 @@
 - `CLAUDE.md` rule 2 (lane A's wording for MC-16441), `docs/workflow/live-checks.md`, `Agents/Tools/device-guard/README.md`, `Agents/mc/tabwifi.md`, this file. No code.
 
 ## Tests
-- None needed: Markdown only, and CI skips it. No device was used and no lease was taken.
+- Markdown only, so no local runs. CI runs in full because the guard README is under `Agents/Tools`. No device was used and no lease was taken.
 
 ## Leftovers
 - DV-16 on Android 16 stays owed in #2305 and #2555. It needs the maintainer's yes (MC-2776), normal Wi-Fi and a mock server reached through `reverse`. Not tested: whether the tablet's restricted scope is enough to set it up.
