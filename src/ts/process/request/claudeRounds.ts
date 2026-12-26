@@ -5,7 +5,7 @@ import { callTool, encodeToolCall } from '../mcp/mcp'
 import type { RPCToolCallContent } from '../mcp/mcplib'
 import type { Claude3Chat, Claude3ContentBlock, Claude3ExtendedChat, Claude3ToolResponseBlock } from './anthropic'
 import type { ClaudeContentBlock, ClaudeTurn, ClaudeTurnVerdict } from './anthropicStreamRead'
-import { FINISH_REASON_KEY } from './finishReason'
+import { FINISH_REASON_KEY, TOOL_ROUND_KEY } from './finishReason'
 import type { RequestDataArgumentExtended, StreamResponseChunk } from './request'
 import { beginToolRound, capError, refusedToolContent, runAborted, toolBlockGate, type ToolLoopGate } from './toolLoop'
 
@@ -242,7 +242,11 @@ export async function answerToolTurn(
 
 /**
  * The reply of one Claude request whose first round `source` has already opened. Invariants:
- *  - Every chunk starts with the earlier rounds' text and remembered calls; only the overload notice follows them instead.
+ *  - Every chunk starts with the earlier rounds' text and remembered calls; without `arg.liveRunStream` only the overload
+ *    notice follows them instead.
+ *  - With `arg.liveRunStream` (a Utility or Hybrid reply) each chunk extends the one before it, except after an overload
+ *    that had shown text: the unfinished part leaves at once. A chunk from a tool round to the next text carries
+ *    `TOOL_ROUND_KEY`, and the overload notice is never sent.
  *  - A tool runs at most once per call: a retried or repeated request sends the body again and runs nothing.
  *  - A failure keeps the text shown and is raised only once the caller has taken every chunk.
  *  - The loop starts on the first read, so an ignored stream polls nothing and runs no tool.
@@ -269,13 +273,22 @@ export function claudeRoundStream(options: {
         let round = 1
         // Overload refetches and repeats of a refused request, of one round together.
         let retries = 0
+        // Set from a tool round or a dropped attempt until the next text; only with `arg.liveRunStream`.
+        let marked = false
 
         const emit = (text: string, reason?: string) => {
             if(cancelled.signal.aborted){
                 return
             }
             lastSent = text
-            controller.enqueue(reason === undefined ? { "0": text } : { "0": text, [FINISH_REASON_KEY]: reason })
+            const chunk: StreamResponseChunk = { "0": text }
+            if(reason !== undefined){
+                chunk[FINISH_REASON_KEY] = reason
+            }
+            if(marked){
+                chunk[TOOL_ROUND_KEY] = '1'
+            }
+            controller.enqueue(chunk)
         }
         const fail = async (error: unknown, after?: () => Promise<void>) => {
             arg.usageMeter?.markFailed()
@@ -313,6 +326,10 @@ export function claudeRoundStream(options: {
                 const read = await source.read({
                     report: (text, reason) => {
                         partial = text
+                        // A read without text, such as a message opening or a ping, keeps the mark.
+                        if(text !== ''){
+                            marked = false
+                        }
                         emit(prefix + text, reason)
                     },
                     stopped,
@@ -328,7 +345,14 @@ export function claudeRoundStream(options: {
                     if(partial !== ''){
                         partial = read.text
                     }
-                    emit(prefix + 'Overload detected, retrying...')
+                    if(arg.liveRunStream){
+                        // The unfinished part leaves before the wait. `partial` keeps it, so a refused refetch still fails with it.
+                        marked = true
+                        emit(prefix)
+                    }
+                    else{
+                        emit(prefix + 'Overload detected, retrying...')
+                    }
                     retries++
                     await pause()
                     if(stopped()){
@@ -338,7 +362,7 @@ export function claudeRoundStream(options: {
                     if(!await open('overload_retry')){
                         break
                     }
-                    // The retried reply starts from nothing, which also takes the notice away.
+                    // The retried reply starts from nothing, which also takes away what the dropped attempt left on screen.
                     partial = ''
                     emit(prefix)
                     continue
@@ -378,6 +402,11 @@ export function claudeRoundStream(options: {
                         await fail(capError())
                     }
                     break
+                }
+                if(arg.liveRunStream){
+                    // A marked chunk leaves before the first tool starts, without the blank line a Stop would keep.
+                    marked = true
+                    emit(prefix + read.text)
                 }
                 prefix += read.text
                 if(read.text !== '' && !read.text.endsWith('\n\n')){

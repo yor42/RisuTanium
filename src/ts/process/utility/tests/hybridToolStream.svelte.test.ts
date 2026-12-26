@@ -2,11 +2,12 @@
 
 /**
  * A Utility or Hybrid send whose reply streams while it runs tools. Test ids are the plan's (T1, T4, T5, T19, T28, T29,
- * T37, T39). (RR) reproduces a fault of the engine that sends such a reply unstreamed; NEW checks a rule that has no base;
+ * T37, T39; A-T2 to A-T4, A-T11 and A-T12 for an Anthropic reply). (RR) reproduces a fault of the engine that sends such a reply unstreamed; NEW checks a rule that has no base;
  * `guard:` passes with or without the change.
  *
- * REAL: the conversation engine and writer, the Utility screen, the request code with its OpenAI tool loop, `callTool` and
- * the gate. MOCKED: the network (`fetchNative`, with bodies in the shape of OpenAI's stream), the pure tool client's
+ * REAL: the conversation engine and writer, the Utility screen, the request code with its OpenAI and Claude tool loops,
+ * `callTool` and the gate. MOCKED: the network (`fetchNative`, with bodies in the shape of OpenAI's or Anthropic's stream;
+ * `globalFetch`, which answers a request for a whole reply with the same round as one JSON answer), the pure tool client's
  * `callTool`, the tokenizer, the model context limit, alerts, platform packages and `DBState` (a `$state` object).
  */
 import { flushSync, mount, unmount } from 'svelte'
@@ -76,6 +77,30 @@ vi.mock('../../../globalApi.svelte', () => ({
         const index = h.bodies.length
         h.bodies.push(JSON.stringify(options.body))
         h.urls.push(url)
+        if (url.includes('anthropic.com')) {
+            const scripted = h.script[Math.min(index, h.script.length - 1)] as string
+            if (scripted === '') {
+                return { ok: false, status: 500, headers: {}, data: { error: { message: 'refused' } } }
+            }
+            const blocks: Array<{ type: string, id?: string, name?: string, text?: string, input?: unknown, json?: string }> = []
+            let stopReason: string | null = null
+            for (const part of scripted.split('\n\n').filter((value) => value.includes('\ndata: '))) {
+                const event = JSON.parse(part.slice(part.indexOf('data: ') + 6)) as { type: string, index?: number, content_block?: { type: string, id?: string, name?: string }, delta?: { text?: string, partial_json?: string, stop_reason?: string } }
+                if (event.type === 'content_block_start') {
+                    blocks[event.index!] = event.content_block!.type === 'text' ? { type: 'text', text: '' } : { ...event.content_block!, json: '' }
+                }
+                else if (event.type === 'content_block_delta') {
+                    const block = blocks[event.index!]
+                    if (block.type === 'text') { block.text += event.delta!.text ?? '' }
+                    else { block.json += event.delta!.partial_json ?? '' }
+                }
+                else if (event.type === 'message_delta') {
+                    stopReason = event.delta!.stop_reason ?? null
+                }
+            }
+            const content = blocks.map(({ json, ...block }) => json === undefined ? block : { ...block, input: JSON.parse(json || '{}') as unknown })
+            return { ok: true, status: 200, headers: {}, data: { id: 'msg_1', type: 'message', role: 'assistant', content, stop_reason: stopReason, usage: { input_tokens: 7, output_tokens: 3 } } }
+        }
         const reply = h.script[Math.min(index, h.script.length - 1)] as string
         const choice = { content: '', tool_calls: [] as Array<{ id: string, type: string, function: { name: string, arguments: string } }> }
         for (const part of reply.split('\n\n').filter((value) => value.startsWith('data: {'))) {
@@ -131,6 +156,7 @@ import { language } from '../../../../lang'
 import { fillLang } from '../../../../lang/fill'
 import { assistantStatusLabel } from '../../../manager/assistantImageText'
 import { getModelInfo, LLMModels } from '../../../model/modellist'
+import { LLMProvider } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS } from '../../request/toolLoop'
@@ -159,6 +185,18 @@ function calls(id: string, args: string): string {
 let callIds = 0
 const toolRound = (said = '', args = '{"expression":"1+1"}') => role + (said ? text(said) : '') + calls(`call-${++callIds}`, args) + finish('tool_calls') + usage + DONE
 const textRound = (said: string) => role + text(said) + finish('stop') + usage + DONE
+
+// Anthropic's stream events, in the order its API sends them.
+const event = (name: string, data: Record<string, unknown>) => `event: ${name}\ndata: ${JSON.stringify({ type: name, ...data })}\n\n`
+const claudeStart = () => event('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', content: [], model: 'claude-3-5-sonnet-20241022', usage: { input_tokens: 7, output_tokens: 1 } } })
+const claudePing = () => event('ping', {})
+const claudeText = (index: number, said: string) => event('content_block_start', { index, content_block: { type: 'text', text: '' } })
+    + event('content_block_delta', { index, delta: { type: 'text_delta', text: said } }) + event('content_block_stop', { index })
+const claudeCall = (index: number, id: string) => event('content_block_start', { index, content_block: { type: 'tool_use', id, name: 'calculate', input: {} } })
+    + event('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: '{"expression":"1+1"}' } }) + event('content_block_stop', { index })
+const claudeEnd = (stop_reason: string) => event('message_delta', { delta: { stop_reason, stop_sequence: null }, usage: { output_tokens: 3 } }) + event('message_stop', {})
+const claudeToolRound = (said: string) => claudeStart() + claudeText(0, said) + claudeCall(1, `toolu_${++callIds}`) + claudeEnd('tool_use')
+const claudeTextRound = (said: string) => claudeStart() + claudeText(0, said) + claudeEnd('end_turn')
 
 const encoder = new TextEncoder()
 const sse = (body: string) => ({
@@ -199,6 +237,7 @@ const toolOutput = [{ type: 'text', text: '2' }]
 const PRESETS = [
     { id: 'p1', name: 'OpenAI', instructions: 'Fix it.', model: 'gpt4o' },
     { id: 'p2', name: 'Custom', instructions: 'Fix it.', model: 'reverse_proxy' },
+    { id: 'p3', name: 'Claude', instructions: 'Fix it.', model: 'claude-3-5-sonnet-latest' },
 ]
 function seed(extra: Record<string, unknown> = {}): void {
     DBState.db = {
@@ -208,7 +247,7 @@ function seed(extra: Record<string, unknown> = {}): void {
         personas: [{ id: 'p', name: 'Persona', personaPrompt: '', icon: '' }], selectedPersona: 0,
         seperateModelsForAxModels: false, seperateModels: {}, globalChatVariables: {}, additionalParams: [],
         customModels: [],
-        cipherChat: false, newOAIHandle: false, useStreaming: true, openAIKey: 'k', useInstructPrompt: false, customAPIFormat: 0,
+        cipherChat: false, newOAIHandle: false, useStreaming: true, openAIKey: 'k', claudeAPIKey: 'k', thinkingType: 'off', useInstructPrompt: false, customAPIFormat: 0,
         taskPresets: PRESETS, utilityWorkspaces: [], hideAllImages: false,
         ...extra,
     } as unknown as Database
@@ -352,16 +391,18 @@ describe('a streamed reply with tools', () => {
         expect(mains.map((arg) => arg.liveRunStream)).toEqual([true])
     })
 
-    test('T4 guard: every listed model the rule lets stream with tools calls api.openai.com', async () => {
+    test('T4 and A-T11 guard: every listed model the rule lets stream with tools calls its provider\'s own host', async () => {
         const allowed = LLMModels.filter((model) => streamsWithTools({ pin: null, model }))
         expect(allowed.map((model) => model.id)).toContain('gpt4o')
+        expect(allowed.map((model) => model.id)).toContain('claude-3-5-sonnet-latest')
+        const hosts: Partial<Record<LLMProvider, string>> = { [LLMProvider.OpenAI]: 'api.openai.com', [LLMProvider.Anthropic]: 'api.anthropic.com' }
 
         for (const model of allowed) {
             expect(getModelInfo(model.id).id).toBe(model.id)
             const result = await requestChatDataMain({ formated: [{ role: 'user', content: 'hi' }], bias: {}, useStreaming: true, noMultiGen: true, previewBody: true, staticModel: model.id }, 'model', null)
             expect(result.type).toBe('success')
             const url = (JSON.parse(result.result as string) as { url: string }).url
-            expect(new URL(url).host, model.id).toBe('api.openai.com')
+            expect(new URL(url).host, model.id).toBe(hosts[model.provider])
         }
     })
 })
@@ -427,5 +468,92 @@ describe('the tool line', () => {
         held.send(finish('stop') + DONE)
         held.close()
         await next
+    })
+})
+
+describe('a streamed Anthropic reply with tools', () => {
+    test('A-T2 (RR) the text is on screen while the tool runs, and the reply goes on in the same text', async () => {
+        const held = gate<unknown>()
+        h.tool = () => held.promise
+        answer(claudeToolRound('A'), claudeTextRound('B'))
+
+        const sending = sendUtility('p3', 'go')
+        await vi.waitFor(() => expect(h.toolCalls).toHaveLength(1))
+        await vi.waitFor(() => expect(last().content).toBe('A'))
+        expect(last().state).toBe('streaming')
+        expect(h.bodies).toHaveLength(1)
+
+        held.release(toolOutput)
+        await sending
+
+        expect(last()).toMatchObject({ state: 'done', content: 'A\n\nB' })
+        expect(h.bodies).toHaveLength(2)
+        expect(h.bodies.map((body) => (JSON.parse(body) as { stream?: boolean }).stream)).toEqual([true, true])
+        expect(h.toolCalls).toHaveLength(1)
+        expect(stored()).toMatchObject({ state: 'done', content: 'A\n\nB' })
+    })
+
+    test('A-T3 (RR) Stop while the tool runs stores the text and the stopped step', async () => {
+        h.tool = () => new Promise(() => {})
+        answer(claudeToolRound('A'), claudeTextRound('B'))
+
+        const sending = sendUtility('p3', 'go')
+        await vi.waitFor(() => expect(h.toolCalls).toHaveLength(1))
+        await vi.waitFor(() => expect(last().content).toBe('A'))
+        stopUtility()
+        await sending
+
+        expect(stored()).toMatchObject({ state: 'stopped', content: 'A' })
+        expect(stored().steps).toEqual([expect.objectContaining({ outcome: 'stopped' })])
+        expect(h.bodies).toHaveLength(1)
+    })
+
+    test('A-T4 (RR) Using tools, then Waiting for a reply through textless events, then none at the next text', async () => {
+        const held = gate<unknown>()
+        const followUp = gate<unknown>()
+        const second = written()
+        h.tool = () => held.promise
+        answer(claudeToolRound('A'), () => followUp.promise.then(() => second.response))
+        const root = openScreen()
+
+        const sending = sendUtility('p3', 'go')
+        await vi.waitFor(() => expect(h.toolCalls).toHaveLength(1))
+        await vi.waitFor(() => expect(cardText(root)).toContain(toolsLine()))
+        expect(cardText(root).indexOf(toolsLine())).toBeGreaterThan(cardText(root).indexOf('A'))
+        expect(cardText(root)).not.toContain(language.utility.waiting)
+
+        held.release(toolOutput)
+        await vi.waitFor(() => expect(h.bodies).toHaveLength(2))
+        await vi.waitFor(() => expect(cardText(root)).toContain(language.utility.waiting))
+        expect(cardText(root)).not.toContain(toolsLine())
+
+        followUp.release(null)
+        second.send(claudeStart())
+        second.send(claudePing())
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        flushSync()
+        expect(cardText(root)).toContain(language.utility.waiting)
+
+        second.send(claudeText(0, 'B'))
+        await vi.waitFor(() => expect(last().content).toBe('A\n\nB'))
+        await vi.waitFor(() => expect(cardText(root)).not.toContain(language.utility.waiting))
+        expect(cardText(root)).not.toContain(toolsLine())
+        expect(last().state).toBe('streaming')
+
+        second.send(claudeEnd('end_turn'))
+        second.close()
+        await sending
+    })
+
+    test('A-T12 guard: a refused follow-up fails the reply with its text and the server message, and the tool ran once', async () => {
+        seed({ requestRetrys: 0 })
+        answer(claudeToolRound('A'), refused)
+
+        await sendUtility('p3', 'go')
+
+        expect(last().state).toBe('failed')
+        expect(last().content).toContain('A')
+        expect(last().error).toContain('refused')
+        expect(h.toolCalls).toHaveLength(1)
     })
 })

@@ -58,6 +58,7 @@ import { callTool, decodeToolCall, encodeToolCall } from '../mcp/mcp'
 import { LLMFlags, LLMFormat, LLMProvider, LLMTokenizer } from '../../model/types'
 import type { TokenUsage, UsageMeterState } from '../../usage/usageTypes'
 import { requestClaude } from './anthropic'
+import { TOOL_ROUND_KEY } from './finishReason'
 
 /**
  * Claude's tool loop for a streamed reply. Fixtures follow the event order of Anthropic's streaming docs: `message_start`,
@@ -765,5 +766,152 @@ describe('what is sent for a chat with a remembered call, and without streaming'
             { role: 'assistant', content: turn },
             { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text: 'tool-out' }] }] },
         ])
+    })
+})
+
+// ---- a reply the caller shows while it streams (`liveRunStream`) ----
+
+/** One part per read, so that each event is a report of its own. */
+const inParts = (...parts: string[]): Make => () => {
+    let at = 0
+    return new Response(new ReadableStream<Uint8Array>({
+        pull(controller) {
+            if (at >= parts.length) { controller.close(); return }
+            controller.enqueue(encoder.encode(parts[at++]))
+        },
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+/** Reads in the background, so that the test can look at what has left while the loop waits. */
+function watch(stream: ReadableStream<Record<string, string>>) {
+    const reader = stream.getReader()
+    const chunks: Record<string, string>[] = []
+    const done = (async () => {
+        for (;;) {
+            const next = await reader.read()
+            if (next.done) { return }
+            chunks.push(next.value)
+        }
+    })()
+    return { chunks, done }
+}
+
+const NOTICE = 'Overload detected, retrying...'
+const marked = (text: string) => ({ '0': text, [TOOL_ROUND_KEY]: '1' })
+
+/** Each text holds the one before it. */
+function expectGrowing(texts: string[]) {
+    for (let i = 1; i < texts.length; i++) {
+        expect(texts[i].startsWith(texts[i - 1]), JSON.stringify(texts)).toBe(true)
+    }
+}
+
+/** Round 1 says `A` and calls a tool; round 2 sends its opening, a ping and `B`, one event at a time. */
+const twoRounds = () => respondWith(
+    reply(toolReply('A', 'toolu_1')),
+    inParts(messageStart(), ping(), blockStart(0, { type: 'text', text: '' }), delta(0, { type: 'text_delta', text: 'B' }), blockStop(0) + messageEnd()),
+)
+
+describe('a reply shown while it streams', () => {
+    test('A-T5 (RR) a marked chunk leaves before the tool ends, textless reads stay marked, the next text does not', async () => {
+        let release: (value: { type: 'text', text: string }[]) => void = () => {}
+        callToolMock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+        twoRounds()
+        const seen = watch(await streamOf({ liveRunStream: true }))
+
+        await vi.waitFor(() => expect(callToolMock).toHaveBeenCalledTimes(1))
+        await vi.waitFor(() => expect(seen.chunks.at(-1)).toEqual(marked('A')))
+        expect(seen.chunks.filter((chunk) => TOOL_ROUND_KEY in chunk)).toHaveLength(1)
+        const before = seen.chunks.length
+
+        release([{ type: 'text', text: 'tool-out' }])
+        await seen.done
+
+        const later = seen.chunks.slice(before)
+        const textAt = later.findIndex((chunk) => chunk['0'] !== 'A\n\n')
+        expect(textAt).toBeGreaterThan(0)
+        expect(later.slice(0, textAt)).toEqual(later.slice(0, textAt).map(() => marked('A\n\n')))
+        expect(later.slice(textAt).every((chunk) => !(TOOL_ROUND_KEY in chunk))).toBe(true)
+        expect(later.at(-1)!['0']).toBe('A\n\nB')
+        expect(callToolMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('A-T6 guard: the same reply without the option has the same chunks as before, none marked', async () => {
+        twoRounds()
+
+        const outcome = await run()
+
+        expect(outcome.chunks).toEqual([
+            { '0': 'A', '__finish_reason': 'tool_use' },
+            { '0': 'A\n\n' },
+            { '0': 'A\n\n' },
+            { '0': 'A\n\n' },
+            { '0': 'A\n\nB' },
+            { '0': 'A\n\nB', '__finish_reason': 'end_turn' },
+        ])
+    })
+
+    test('A-T7 (RR) an overload before any text of round 2 shows no notice, and each chunk holds the one before', async () => {
+        Object.assign(h.db, { antiServerOverloads: true, requestRetrys: 1 })
+        respondWith(reply(toolReply('A', 'toolu_1')), reply(messageStart() + OVERLOAD), reply(textReply('done')))
+
+        const outcome = await run({ liveRunStream: true })
+
+        expect(outcome.error).toBeNull()
+        expect(outcome.texts.some((text) => text.includes(NOTICE))).toBe(false)
+        expectGrowing(outcome.texts)
+        expect(last(outcome)).toBe('A\n\ndone')
+        expect(callToolMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('A-T8 (RR) an overload after text takes the unfinished part away before the wait, marked', async () => {
+        Object.assign(h.db, { antiServerOverloads: true, requestRetrys: 1 })
+        let wake = () => {}
+        let waiting = false
+        h.sleepGate = () => new Promise<void>((resolve) => { waiting = true; wake = resolve })
+        respondWith(reply(toolReply('A', 'toolu_1')), inParts(messageStart() + textBlock(0, 'lost'), OVERLOAD), reply(textReply('done')))
+        const seen = watch(await streamOf({ liveRunStream: true }))
+
+        await vi.waitFor(() => expect(waiting).toBe(true))
+        await vi.waitFor(() => expect(seen.chunks.at(-1)).toEqual(marked('A\n\n')))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(seen.chunks.at(-1)).toEqual(marked('A\n\n'))
+        expect(seen.chunks.some((chunk) => chunk['0'] === 'A\n\nlost')).toBe(true)
+        expect(fetchNativeMock).toHaveBeenCalledTimes(2)
+
+        wake()
+        await seen.done
+
+        expect(seen.chunks.some((chunk) => chunk['0'].includes(NOTICE))).toBe(false)
+        expect(seen.chunks.at(-1)!['0']).toBe('A\n\ndone')
+        expect(callToolMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('A-T9 (RR) without tools, the unfinished part goes at once and the reply is written again', async () => {
+        Object.assign(h.db, { antiServerOverloads: true, requestRetrys: 1 })
+        let wake = () => {}
+        let waiting = false
+        h.sleepGate = () => new Promise<void>((resolve) => { waiting = true; wake = resolve })
+        respondWith(inParts(messageStart() + textBlock(0, 'lost'), OVERLOAD), reply(textReply('done')))
+        const seen = watch(await streamOf({ liveRunStream: true, tools: [] }))
+
+        await vi.waitFor(() => expect(waiting).toBe(true))
+        await vi.waitFor(() => expect(seen.chunks.at(-1)?.['0']).toBe(''))
+        wake()
+        await seen.done
+
+        expect(seen.chunks.some((chunk) => chunk['0'].includes(NOTICE))).toBe(false)
+        expect(seen.chunks.at(-1)!['0']).toBe('done')
+    })
+
+    test('A-T9 (RR) a refused retry fails with the text that was shown', async () => {
+        Object.assign(h.db, { antiServerOverloads: true, requestRetrys: 1 })
+        respondWith(inParts(messageStart() + textBlock(0, 'lost'), OVERLOAD), reply('', 529))
+
+        const outcome = await run({ liveRunStream: true, tools: [] })
+
+        expect(outcome.texts.some((text) => text.includes(NOTICE))).toBe(false)
+        expect(outcome.error?.message).toBe('FAILBODY')
+        expect(last(outcome)).toBe('lost')
     })
 })
