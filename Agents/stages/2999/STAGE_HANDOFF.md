@@ -3,8 +3,9 @@
 ## State
 
 - PR #3017, branch `claude/hybstream`, closes #2999. Gate 1 (`GATE1.md`) and Gate 2 (`GATE2.md`) gave `[EDITORIAL]`, nothing blocking.
-- Gate 2 read 4ea42e400. CI passed on that commit. Later commits change only files under `Agents/`.
-- The Note 9 row passed: `PHONE.md`.
+- Gate 2 read 4ea42e400, and CI passed on that commit.
+- 445432a26 then merged main e83f831b7. #2998 (PR #3010) had changed `readStream` too; this ticket's copy of the wait after a Stop was kept. A second short review of that merge gave `[EDITORIAL]`, no code change (`GATE2-MERGE.md`). Later commits change only files under `Agents/`.
+- The Note 9 row passed on 4ea42e400, before the merge: `PHONE.md`.
 
 ## Decisions
 
@@ -31,9 +32,8 @@
 
 ## Instructions
 
-1. #2998 changes `readStream` in the same way. Whichever PR merges second merges main and keeps one copy, including this ticket's check of the signal before the first read.
-2. #3000 (Claude) and #3001 (other services) have a comment with what a route must provide.
-3. #3005 holds the error handling of the normal chat and of scheduled replies.
+1. #3000 (Claude) and #3001 (other services) have a comment with what a route must provide.
+2. #3005 holds the error handling of the normal chat and of scheduled replies.
 
 ## Leftovers
 
