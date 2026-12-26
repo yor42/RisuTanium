@@ -11,11 +11,17 @@ import { flushSync, mount, unmount } from 'svelte'
 import { writable } from 'svelte/store'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
+import type { ByteStore } from 'src/ts/storage/store/contract'
+import { createMemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
+import { resetReadGrantsForTests } from 'src/ts/process/mcp/appdata/appDataReadGrants'
 
 const h = vi.hoisted(() => ({
     confirm: vi.fn(async (_message: string) => true),
     request: vi.fn(),
+    store: null as ByteStore | null,
 }))
+
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
@@ -99,6 +105,8 @@ beforeEach(async () => {
         taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o', persona: 'Voice.' }],
     } as never
     localStorage.clear()
+    h.store = createMemoryByteStore()
+    resetReadGrantsForTests()
     h.confirm.mockReset()
     h.confirm.mockResolvedValue(true)
     resetAssistantDeleteSteps()
@@ -150,6 +158,23 @@ describe('T-UI1 the Read app data row', () => {
         click(byId(root, 'manager-reads-app-data-switch'))
         expect(findAssistant(id)?.readsAppData).toBe(false)
         expect(byId(root, 'manager-reads-app-data-switch')?.getAttribute('aria-checked')).toBe('false')
+    })
+})
+
+describe('U1 the list of always allowed characters', () => {
+    test('(NR) it stands under the switch only while reading is on', async () => {
+        const id = makeAssistant('Alpha')
+        const root = await openDetail(id)
+        expect(byId(root, 'manager-read-grants')).toBeNull()
+
+        click(byId(root, 'manager-reads-app-data-switch'))
+        const list = byId(root, 'manager-read-grants')!
+        expect(list).not.toBeNull()
+        expect(byId(root, 'manager-assistant-reads-app-data')?.contains(list)).toBe(true)
+        await vi.waitFor(() => expect(byId(list, 'manager-read-grants-empty')?.textContent).toBe(language.utility.manager.readGrants.empty))
+
+        click(byId(root, 'manager-reads-app-data-switch'))
+        expect(byId(root, 'manager-read-grants')).toBeNull()
     })
 })
 

@@ -22,6 +22,7 @@ export const MANAGER_REACH: string[] = ['manager-assistant-actions', 'manager-as
     'manager-node-files', 'manager-node-files-list', 'manager-node-files-path', 'manager-node-files-retry', 'manager-node-files-row', 'manager-node-undo', 'manager-node-undo-row', 'manager-node-undo-run',
     'manager-pin', 'manager-pin-proxy',
     'manager-preset-actions', 'manager-preset-editor', 'manager-preset-item', 'manager-preset-items', 'manager-preset-list', 'manager-preset-new', 'manager-preset-row',
+    'manager-read-grant-row', 'manager-read-grants', 'manager-read-grants-heading',
     'manager-sampler', 'manager-sampler-head', 'manager-samplers',
     'manager-screen', 'manager-section', 'manager-start', 'manager-start-mode', 'manager-startup-resume', 'manager-switch',
     'manager-voice', 'manager-voice-confirm', 'manager-voice-shared', 'manager-voice-test', 'manager-voices-dialog', 'manager-voices-form', 'manager-voices-list', 'manager-voices-row',

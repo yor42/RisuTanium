@@ -192,6 +192,101 @@ export interface RecoverReply {
     readonly stagesRemoved: number
 }
 
+// ---------------------------------------------------------------- the sweep and the clean-up (#410 S6)
+
+/** Why a sweep left the files: the first reason that holds. */
+export type SweepStop =
+    | 'newer' | 'set-up-twice' | 'delete-rules' | 'clock' | 'io' | 'blocked' | 'vanished' | 'no-head' | 'absence'
+    | 'damaged-root' | 'damaged-index' | 'arriving' | 'incomplete' | 'not-verified'
+/** Why the roots stayed. */
+export type RetentionStop =
+    | 'newer' | 'set-up-twice' | 'delete-rules' | 'io' | 'blocked' | 'vanished' | 'damaged-root' | 'no-head' | 'not-verified'
+/** Why a clean-up offers or does nothing. With items in the list, a stop closes only the deletes. */
+export type CleanStop = Exclude<SweepStop, 'not-verified'> | 'record'
+
+/** A sync a reply names, as its root body says. */
+export interface NamedSync {
+    readonly snapId: string
+    readonly device: string
+    readonly createdAt: number
+}
+
+/** A sync with something it names missing. */
+export interface SyncGap extends NamedSync {
+    readonly count: number
+}
+
+export interface Tally {
+    readonly deleted: number
+    readonly failed: number
+}
+
+/** The files that have an age and stayed. */
+export interface Waiting {
+    readonly count: number
+    readonly bytes: number
+}
+
+export interface SweepReply {
+    readonly stop: SweepStop | null
+    readonly retention: Tally & { readonly stop: RetentionStop | null }
+    readonly packs: Tally
+    readonly halves: Tally
+    readonly temps: Tally
+    readonly freedBytes: number
+    readonly deadBytes: number
+    readonly waiting: Waiting
+    /** The sync behind a `clock` or `delete-rules` stop. */
+    readonly by: NamedSync | null
+    readonly gaps: readonly SyncGap[]
+    /** Whether the local list took a line for every delete, or none was needed. */
+    readonly logged: boolean
+}
+
+export type CleanKind = 'root' | 'index' | 'pack' | 'half' | 'temp' | 'stray'
+
+/** One file, or one pack pair, the user may choose. */
+export interface CleanItem {
+    readonly kind: CleanKind
+    /** The file name without a path; for a pair the `.rtp`. */
+    readonly name: string
+    /** The size of the file, for a pair of its first file. */
+    readonly size: number
+    /** The bytes of every file of the item. */
+    readonly bytes: number
+    readonly firstSeen: number
+    /** For a root: `bytes` when it does not open, `body` when this build refuses what is in it. */
+    readonly why: 'bytes' | 'body' | null
+}
+
+/** A copy of a root that is not here: it is never offered. */
+export interface HeldFile {
+    readonly name: string
+    readonly size: number
+}
+
+export interface CleanListReply {
+    readonly stop: CleanStop | null
+    readonly by: NamedSync | null
+    readonly items: readonly CleanItem[]
+    readonly held: readonly HeldFile[]
+    /** Null on a stop for everything: nothing is offered as waiting before a Sync has looked. */
+    readonly waiting: Waiting | null
+    readonly gaps: readonly SyncGap[]
+}
+
+export interface CleanApplyReply {
+    readonly stop: CleanStop | null
+    readonly by: NamedSync | null
+    readonly moved: number
+    readonly deleted: number
+    readonly failed: number
+    /** Chosen items that were not done because they are no longer what was shown. */
+    readonly skipped: number
+    readonly freedBytes: number
+    readonly logged: boolean
+}
+
 // ---------------------------------------------------------------- the pull's commands (#410 S4a)
 
 /** What a ref of a pull names: a store asset key, an inlay id or a side id. */
@@ -342,6 +437,11 @@ export interface SyncSessionNative {
     need(token: number, items: readonly NeedItem[]): Promise<boolean[]>
     baseRead(token: number): Promise<BaseReadReply>
     recover(token: number): Promise<RecoverReply>
+    /** Cleans the folder after this session's verified push; `not-verified` otherwise. */
+    sweep(token: number): Promise<SweepReply>
+    cleanList(token: number): Promise<CleanListReply>
+    /** `items` are the listed items unchanged; Rust lists anew and acts on those it still finds. */
+    cleanApply(token: number, items: readonly CleanItem[]): Promise<CleanApplyReply>
     /** `over` needs a `choice`; `held` replaces the record's held sides and `mark` is what the advance adopts. */
     pushBegin(token: number, snapId: string, choice?: JsonValue, over?: PushOver, held?: HeldSides, mark?: string): Promise<{ readonly carried: number }>
     putObjects(token: number, frames: readonly ObjFrame[]): Promise<PutResult[]>
@@ -890,6 +990,9 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     need: async (token, items) => Array.from(await raw('sync_folder_need', token, encodeNeedItems(items)), byte => byte === 1),
     baseRead: async token => decodeBaseRead(new Uint8Array(await command(() => invoke<ArrayBuffer>('sync_folder_base_read', { token })))),
     recover: token => command(() => invoke<RecoverReply>('sync_folder_recover', { token })),
+    sweep: token => command(() => invoke<SweepReply>('sync_folder_sweep', { token })),
+    cleanList: token => command(() => invoke<CleanListReply>('sync_folder_clean_list', { token })),
+    cleanApply: (token, items) => command(() => invoke<CleanApplyReply>('sync_folder_clean_apply', { token, items })),
     pushBegin: (token, snapId, choice, over, held, mark) => command(() => invoke<{ carried: number }>(
         'sync_folder_push_begin', encodePushBegin(snapId, choice, over, held, mark), { headers: { [TOKEN_HEADER]: String(token) } },
     )),

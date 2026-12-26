@@ -11,7 +11,7 @@ import type { DeletableLookup } from '../../../iris/irisLifecycleTools'
 import { isHiddenSystemCharacter } from '../../../hiddenCharacters'
 import { admitItem, listable, type Slot } from './appDataAdmit'
 import { buildRedactor, type Redactor } from './appDataRedact'
-import { scopeOf } from './appDataRun'
+import { noteRememberedRead, scopeOf } from './appDataRun'
 
 /**
  * Resolves a chaId for `loop` at call time: a listable character (not a group, not trashed, the only holder of its id) inside
@@ -45,7 +45,7 @@ export function deletableSlot(slot: Slot | null | undefined, slots: readonly Slo
  * Which characters a delete suggestion of `loop` may name: `byId` finds a character inside the run's scope by its chaId, and
  * `owner` says whether the run's own character may be named (it is in scope by being the run's target).
  */
-export function deletableLookup(loop: ToolLoopState): DeletableLookup {
+export function deletableLookup(loop: ToolLoopState, tool: string): DeletableLookup {
     return {
         byId: (chaId) => {
             const slots = DBState.db.characters ?? []
@@ -53,6 +53,7 @@ export function deletableLookup(loop: ToolLoopState): DeletableLookup {
             if (slot === undefined || admitItem(slot, slots, scopeOf(loop)) === null || !deletableSlot(slot, slots)) {
                 return null
             }
+            noteRememberedRead(loop, tool, chaId)
             return slot
         },
         owner: (slot) => deletableSlot(slot, DBState.db.characters ?? []),

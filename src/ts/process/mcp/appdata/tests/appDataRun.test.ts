@@ -71,6 +71,8 @@ describe('scope', () => {
         expect(scopeOf(run.toolLoop)).toEqual(new Set([a.chaId]))
         grantOnce(run.toolLoop, b.chaId)
         expect(scopeOf(run.toolLoop)).toEqual(new Set([a.chaId, b.chaId]))
+        // A moved target counts only with the permission opening it would have needed.
+        grantOnce(run.toolLoop, c.chaId)
         registerIrisTarget(run.toolLoop, Object.freeze({ kind: 'character-id' as const, chaId: c.chaId }))
         expect(scopeOf(run.toolLoop)).toEqual(new Set([a.chaId, b.chaId, c.chaId]))
         const other = startRun(a)

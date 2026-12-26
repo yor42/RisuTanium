@@ -7,6 +7,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+const grantsFile = vi.hoisted(() => ({ store: null as import('src/ts/storage/store/contract').ByteStore | null }))
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => grantsFile.store }))
 
 import type { Database } from 'src/ts/storage/database.svelte'
 import { BUILTIN_IRIS_VOICE } from '../builtinIrisVoice'
@@ -17,6 +19,8 @@ import {
     clearDefaultAssistant, clearSideChatAssistant, createAssistant, duplicateAssistant, removeAssistantRecord, renameAssistant, seedBuiltinIris,
     setAssistantMemory, setAssistantPersona, setAssistantPreset, setAssistantReadsAppData, setDefaultAssistant, setSideChatAssistant,
 } from '../assistantStore'
+import { addReadGrant, readGrantsOf } from '../../../mcp/appdata/appDataReadGrants'
+import { createMemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
 import { conversationGrantsOf, recordConversationGrant } from '../../../mcp/appdata/appDataSessionGrants'
 
 const PRESETS = [{ id: 'p-1', name: 'One' }, { id: 'p-2', name: 'Two' }]
@@ -34,7 +38,12 @@ function idOf(result: { ok: boolean, id?: string }): string {
     return result.id as string
 }
 
-beforeEach(() => page())
+// The writers above leave permission writes running; each test starts after the ones before it have finished.
+beforeEach(async () => {
+    grantsFile.store = createMemoryByteStore()
+    await readGrantsOf('a-1', 'e1')
+    page()
+})
 afterEach(() => {
     DBState.db = {} as unknown as Database
 })
@@ -301,6 +310,40 @@ describe('E9 conversation grants follow the assistant record', () => {
         recordConversationGrant('c-3', 'gone', 'bob', '')
         expect(setAssistantReadsAppData('gone', false)).toEqual({ ok: false, reason: 'absent' })
         expect([...conversationGrantsOf('c-3', 'gone', '')]).toEqual([])
+    })
+})
+
+describe('remembered read permissions follow the assistant record', () => {
+    const seed = () => page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', readsAppData: true }, { v: 1, id: 'a-2', presetId: 'p-1', readsAppData: true }] })
+    const allowed = async (id: string) => [...(await readGrantsOf(id, 'e1')).entries.keys()]
+    async function remember(): Promise<void> {
+        expect(await addReadGrant('a-1', 'bob', 'e1')).toBe(true)
+        expect(await addReadGrant('a-2', 'bob', 'e1')).toBe(true)
+    }
+
+    test('H2 turning the switch off and on again forgets that assistant\'s permissions and no other\'s', async () => {
+        seed()
+        await remember()
+        expect(setAssistantReadsAppData('a-1', false).ok).toBe(true)
+        expect(await allowed('a-1')).toEqual([])
+        expect(setAssistantReadsAppData('a-1', true).ok).toBe(true)
+        expect(await allowed('a-1')).toEqual([])
+        expect(await allowed('a-2')).toEqual(['bob'])
+    })
+
+    test('H2 turning the switch on alone forgets what was stored before', async () => {
+        seed()
+        await remember()
+        expect(setAssistantReadsAppData('a-1', true).ok).toBe(true)
+        expect(await allowed('a-1')).toEqual([])
+    })
+
+    test('H2 removing the record forgets its permissions', async () => {
+        seed()
+        await remember()
+        removeAssistantRecord('a-1')
+        expect(await allowed('a-1')).toEqual([])
+        expect(await allowed('a-2')).toEqual(['bob'])
     })
 })
 
