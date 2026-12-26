@@ -180,6 +180,18 @@ describe('P2 the runner page', () => {
         expect(snapshot()).toBe(before)
     })
 
+    test('a sign-out that arrives with the save during the request ends it without a token', async () => {
+        signedIn()
+        box.runner = true
+        server.handler = () => {
+            // A peer's save changes the record and aborts nothing.
+            delete records()[0].oauth
+            return tokenAnswer()
+        }
+        expect(await source().current(live())).toEqual({ fail: 'auth-required' })
+        expect(calls('token')).toHaveLength(1)
+    })
+
     test('without the route it sends nothing at all and marks the failure as a retry', async () => {
         signedIn()
         box.runner = true

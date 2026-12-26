@@ -17,7 +17,7 @@ export interface ProviderHit {
 export interface ProviderAnswer {
     status: number
     headers?: Record<string, string>
-    body: string
+    body: string | Buffer
 }
 
 export interface FakeProvider {

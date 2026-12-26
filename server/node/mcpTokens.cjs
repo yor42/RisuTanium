@@ -1,6 +1,6 @@
 // The newest refresh token of each MCP sign-in, for the `/api/mcp-oauth/*` routes
 // of server.cjs. `save/__mcp-tokens.json`:
-// `{"v":1,"entries":[{id,url,clientId,tokenUrl,at,refresh,t,dead?}],...unknown members}`.
+// `{"v":1,"entries":[{id,url,clientId,tokenUrl,at,refresh,t,dead?,known?}],...unknown members}`.
 //
 // An entry belongs to one sign-in: `id`, `url`, `clientId`, `tokenUrl` and `at`
 // all match, so a stale page or a restored backup never overwrites a newer
@@ -8,10 +8,17 @@
 // last refused, and an empty `refresh`. The client secret is never stored and
 // access tokens stay in memory.
 //
-// A renewed token is in the file before it is answered. If the file cannot be
-// written, memory keeps the token and every later call writes again. `token`
-// and `forget` run one at a time per id, and a renewal does not stop because
-// its caller went away.
+// `known` holds the SHA-256 of up to 32 refresh tokens that a saved copy may
+// hold: those a caller sent and those a page was handed. A token only this
+// server has seen is not listed. A page's token that is neither the stored one
+// nor listed is foreign, possibly newer than the stored one: `sync` leaves it,
+// and `token` tries it first and ignores the cached access token. It is listed
+// only once it has renewed or been refused.
+//
+// A renewed token, and the hash of a token handed to a page, are in the file
+// before the answer. If the file cannot be written, memory keeps them and
+// every later call writes again. `token` and `forget` run one at a time per
+// id, and a renewal does not stop because its caller went away.
 //
 // A file that cannot be parsed, has another version or a wrong shape is
 // `unreadable` and kept as it is; a new sign-in renames it aside and starts a
@@ -23,6 +30,7 @@
 
 const nodeCrypto = require('crypto');
 const path = require('path');
+const zlib = require('zlib');
 
 const FILE_NAME = '__mcp-tokens.json';
 const UNREADABLE_NAME = `${FILE_NAME}.unreadable`;
@@ -38,6 +46,8 @@ const SYNC_ITEM_LIMIT = 64;
 const URL_LIMIT = 2048;
 const CLIENT_ID_LIMIT = 1024;
 const TEXT_LIMIT = 8192;
+const KNOWN_LIMIT = 32;
+const DECODERS = new Map([['gzip', zlib.gunzipSync], ['deflate', zlib.inflateSync], ['br', zlib.brotliDecompressSync]]);
 
 const ERRORS = {
     'mcp-oauth-bad-request': [400, 'The request is not valid.'],
@@ -85,11 +95,32 @@ function isStoredEntry(entry) {
         && Number.isFinite(entry.at)
         && typeof entry.refresh === 'string'
         && Number.isFinite(entry.t)
-        && (entry.dead === undefined || typeof entry.dead === 'string');
+        && (entry.dead === undefined || typeof entry.dead === 'string')
+        && (entry.known === undefined || (Array.isArray(entry.known) && entry.known.every((hash) => typeof hash === 'string')));
 }
 
 function hashOf(token) {
     return nodeCrypto.createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+// Lists the token in `known`, oldest dropped first. True when the list changed.
+function remember(entry, token) {
+    if (token === '') {
+        return false;
+    }
+    const hash = hashOf(token);
+    const known = entry.known ?? [];
+    if (known.includes(hash)) {
+        return false;
+    }
+    entry.known = [...known, hash].slice(-KNOWN_LIMIT);
+    return true;
+}
+
+// A token this sign-in's live entry has not seen.
+function isForeign(entry, token) {
+    return entry !== undefined && entry.refresh !== '' && token !== '' && token !== entry.refresh
+        && !(entry.known ?? []).includes(hashOf(token));
 }
 
 function parseJsonObject(text) {
@@ -290,7 +321,8 @@ function createMcpTokens(deps) {
         return state.entries.find((entry) => identityOf(entry) === identity);
     }
 
-    function store(item, refresh, dead) {
+    // `tokens`: those a saved copy may hold, listed in the same write.
+    function store(item, refresh, dead, tokens = []) {
         let entry = entryFor(identityOf(item));
         if (entry === undefined) {
             entry = { id: item.id, url: item.url, clientId: item.clientId, tokenUrl: item.tokenUrl, at: item.at };
@@ -303,13 +335,25 @@ function createMcpTokens(deps) {
         } else {
             entry.dead = dead;
         }
+        for (const token of tokens) {
+            remember(entry, token);
+        }
         flush();
     }
 
-    // The provider's answer, read up to the limit.
+    // Writes only when a token was new to the list.
+    function listTokens(entry, tokens) {
+        if (tokens.filter((token) => remember(entry, token)).length > 0) {
+            flush();
+        }
+    }
+
+    // The provider's answer. Neither the bytes received nor the decoded text may
+    // pass the limit.
     async function readAnswer(response) {
-        const encoding = response.headers['content-encoding'];
-        if (encoding !== undefined && String(encoding).toLowerCase() !== 'identity') {
+        const encoding = String(response.headers['content-encoding'] ?? 'identity').toLowerCase();
+        const decode = DECODERS.get(encoding);
+        if (decode === undefined && encoding !== 'identity') {
             response.body.destroy();
             throw Object.assign(new Error('encoded answer'), { code: 'ENCODED_ANSWER' });
         }
@@ -323,7 +367,9 @@ function createMcpTokens(deps) {
             }
             chunks.push(chunk);
         }
-        return Buffer.concat(chunks).toString('utf8');
+        const received = Buffer.concat(chunks);
+        const plain = decode === undefined ? received : decode(received, { maxOutputLength: ANSWER_LIMIT_BYTES });
+        return plain.toString('utf8');
     }
 
     // One refresh request: the fields of the page's `refreshForm`, the destination
@@ -389,8 +435,13 @@ function createMcpTokens(deps) {
         if (entry?.dead !== undefined && entry.dead === hashOf(item.refresh)) {
             return failure('mcp-oauth-dead');
         }
+        const foreign = isForeign(entry, item.refresh);
         const cached = cache.get(identity);
-        if (cached !== undefined && entry !== undefined && cached.token !== stale && isFresh(cached)) {
+        const reuse = cached !== undefined && entry !== undefined && !foreign && cached.token !== stale && isFresh(cached);
+        if (entry !== undefined && entry.refresh !== '' && !foreign) {
+            listTokens(entry, reuse && withRefresh ? [item.refresh, entry.refresh] : [item.refresh]);
+        }
+        if (reuse) {
             return answerFor(cached, false, entry.refresh, withRefresh);
         }
 
@@ -399,7 +450,11 @@ function createMcpTokens(deps) {
             candidates.push(entry.refresh);
         }
         if (!candidates.includes(item.refresh)) {
-            candidates.push(item.refresh);
+            if (foreign) {
+                candidates.unshift(item.refresh);
+            } else {
+                candidates.push(item.refresh);
+            }
         }
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(Object.assign(new Error('timed out'), { name: 'AbortError' })), timeoutMs);
@@ -408,7 +463,7 @@ function createMcpTokens(deps) {
                 const { status, parsed } = await spend(item, secret, candidate, controller.signal);
                 if (parsed.ok) {
                     const refresh = parsed.refreshToken ?? candidate;
-                    store(item, refresh, undefined);
+                    store(item, refresh, undefined, withRefresh ? [item.refresh, refresh] : [item.refresh]);
                     const lifetimeMs = (parsed.expiresIn ?? 0) * 1000;
                     const fresh = {
                         id: item.id,
@@ -423,6 +478,9 @@ function createMcpTokens(deps) {
                 if (parsed.error !== 'invalid_grant') {
                     log(`A renewal failed: the provider answered ${status}.`);
                     return failure(parsed.error === 'invalid_client' ? 'mcp-oauth-refused' : 'mcp-oauth-unavailable');
+                }
+                if (foreign && candidate === item.refresh) {
+                    listTokens(entry, [item.refresh]);
                 }
             }
         } catch (error) {
@@ -449,9 +507,10 @@ function createMcpTokens(deps) {
         return queued(item.id, () => renew(item, body.secret, body.stale, withRefresh));
     }
 
-    // Answers only where the page must change something: a different live token,
-    // or that the token it sent is dead. `sweep` also drops the entries the page
-    // did not name that are older than a day.
+    // Answers only where the page must change something: a different live token
+    // where the one it sent is empty or listed, or that the token it sent is
+    // dead. `sweep` also drops the entries the page did not name that are older
+    // than a day.
     function sync(body) {
         if (!isPlainObject(body) || !Array.isArray(body.entries) || body.entries.length > SYNC_ITEM_LIMIT
             || !body.entries.every(isSignIn) || typeof body.sweep !== 'boolean') {
@@ -466,6 +525,7 @@ function createMcpTokens(deps) {
         retryWrite();
         const changes = [];
         const named = new Set();
+        let listed = false;
         for (const item of body.entries) {
             const identity = identityOf(item);
             named.add(identity);
@@ -477,8 +537,12 @@ function createMcpTokens(deps) {
                 if (item.refresh !== '' && entry.dead === hashOf(item.refresh)) {
                     changes.push({ id: item.id, dead: true });
                 }
-            } else if (entry.refresh !== '' && entry.refresh !== item.refresh) {
-                changes.push({ id: item.id, refresh: entry.refresh });
+            } else if (entry.refresh !== '' && !isForeign(entry, item.refresh)) {
+                listed = remember(entry, item.refresh) || listed;
+                if (entry.refresh !== item.refresh) {
+                    listed = remember(entry, entry.refresh) || listed;
+                    changes.push({ id: item.id, refresh: entry.refresh });
+                }
             }
         }
         if (body.sweep) {
@@ -491,8 +555,11 @@ function createMcpTokens(deps) {
                     }
                 }
                 state.entries = kept;
-                flush();
+                listed = true;
             }
+        }
+        if (listed) {
+            flush();
         }
         return { status: 200, body: { entries: changes } };
     }

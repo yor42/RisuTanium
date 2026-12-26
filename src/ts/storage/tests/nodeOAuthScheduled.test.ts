@@ -240,6 +240,40 @@ describe('E1 a scheduled run uses the sign-in and renews it through the server',
     })
 })
 
+describe('a saved token that is newer than the server\'s', { timeout: 60_000 }, () => {
+    test.each([
+        ['no cached access token', 1],
+        ['a cached access token', 3600],
+    ])('with %s on the server, the copy at load leaves it and the next use renews it once', async (_name, expiresIn) => {
+        const url = `${provider.url}/mcp`
+        provider.expiresIn = expiresIn
+        openPage(savedData(url, provider.tokenUrl))
+        expect(await bearerFor(ID, url)!.current(live())).toEqual({ token: 'ACCESS-2' })
+        await vi.waitFor(() => expect(refreshSlot().key).toBe('REFRESH-2'))
+
+        // Renewed away from this server, and brought back in the saved data.
+        const away = await fetch(provider.tokenUrl, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: 'REFRESH-2' }),
+        })
+        expect(away.status).toBe(200)
+        refreshSlot().key = 'REFRESH-3'
+        const elsewhere = JSON.stringify(DBState.db)
+        if (expiresIn === 1) {
+            await expire()
+        }
+
+        openPage(elsewhere)
+        await copyNodeTokens(10_000, false)
+        expect(refreshSlot().key).toBe('REFRESH-3')
+
+        expect(await bearerFor(ID, url)!.current(live())).toEqual({ token: 'ACCESS-4' })
+        await vi.waitFor(() => expect(refreshSlot().key).toBe('REFRESH-4'))
+        expect(renewed()).toEqual(['REFRESH-1', 'REFRESH-2', 'REFRESH-3'])
+    })
+})
+
 describe('E3 the page copies what a run renewed', { timeout: 60_000 }, () => {
     test('the slot takes a token the provider accepts', async () => {
         provider.override = mcpAnswer

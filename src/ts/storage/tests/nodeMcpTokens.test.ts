@@ -5,6 +5,7 @@
  * route rows run the real `server/node/server.cjs` (a child process with the `nodeNetGuard.cjs` preload). Every host is
  * 127.0.0.1 or a synthetic name and every token a synthetic string; a pass says nothing about a real provider.
  */
+import { createHash } from 'node:crypto'
 import * as realFs from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createServer, request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http'
@@ -13,6 +14,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { parseTokenResponse, refreshForm } from '../../process/mcp/library/mcpOAuthFlow'
 import { hexOfKey, startNodeServer, type NodeServerFixture } from './nodeServerFixture'
@@ -142,7 +144,7 @@ describe('token', () => {
         expect(onDisk).toContain('REFRESH-2')
         expect(onDisk).not.toContain('SECRET-synthetic')
         expect(onDisk).not.toContain('ACCESS-2')
-        expect(stored()).toEqual([{ id: 'srv-1', url: 'http://mcp.test/mcp', clientId: 'client-1', tokenUrl: provider.tokenUrl, at: 1000, refresh: 'REFRESH-2', t: clock }])
+        expect(stored()).toEqual([{ id: 'srv-1', url: 'http://mcp.test/mcp', clientId: 'client-1', tokenUrl: provider.tokenUrl, at: 1000, refresh: 'REFRESH-2', t: clock, known: ['REFRESH-1', 'REFRESH-2'].map((token) => createHash('sha256').update(token).digest('hex')) }])
         expect((await readdir(dir)).sort()).toEqual([FILE])
     })
 
@@ -178,7 +180,7 @@ describe('token', () => {
         expect(stored()[0]).toEqual(first)
     })
 
-    test('S5 a forget sent during a renewal leaves no entry and no cached token', async () => {
+    test('S5 a forget sent during a renewal leaves no entry', async () => {
         const tokens = make()
         const held = provider.hold()
         const renewal = read(tokens)
@@ -210,7 +212,8 @@ describe('token', () => {
     })
 
     test('S7 a dead stored token falls back to the saved one once; when both are dead nothing is sent again', async () => {
-        await writeFile(join(dir, FILE), JSON.stringify({ v: 1, entries: [{ ...item({ refresh: 'REFRESH-stale' }), t: clock }] }))
+        const saved = createHash('sha256').update('REFRESH-1').digest('hex')
+        await writeFile(join(dir, FILE), JSON.stringify({ v: 1, entries: [{ ...item({ refresh: 'REFRESH-stale' }), t: clock, known: [saved] }] }))
         const tokens = make()
         expect((await read(tokens)).body).toMatchObject({ minted: true, refresh: 'REFRESH-2' })
         expect(spent()).toEqual(['REFRESH-stale', 'REFRESH-1'])
@@ -219,7 +222,8 @@ describe('token', () => {
         provider.override = () => ({ status: 400, headers: { 'content-type': 'application/json' }, body: '{"error":"invalid_grant"}' })
         const dead = await read(tokens, { refresh: 'REFRESH-saved' })
         expect(dead).toMatchObject({ status: 409, body: { code: 'mcp-oauth-dead' } })
-        expect(spent().slice(2)).toEqual(['REFRESH-2', 'REFRESH-saved'])
+        // A token this sign-in has not listed is tried before the stored one.
+        expect(spent().slice(2)).toEqual(['REFRESH-saved', 'REFRESH-2'])
         expect(stored()[0]).toMatchObject({ refresh: '' })
         expect(typeof stored()[0].dead).toBe('string')
         expect(fileText()).not.toContain('REFRESH-saved')
@@ -245,7 +249,8 @@ describe('token', () => {
         ['429', { status: 429, body: '{}' }, 'mcp-oauth-unavailable', 502],
         ['200 with HTML', { status: 200, headers: { 'content-type': 'text/html' }, body: '<p>no</p>' }, 'mcp-oauth-unavailable', 502],
         ['400 other', { status: 400, headers: { 'content-type': 'application/json' }, body: '{"error":"server_error"}' }, 'mcp-oauth-unavailable', 502],
-        ['a compressed answer', { status: 200, headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' }, body: '{"access_token":"a"}' }, 'mcp-oauth-unavailable', 502],
+        ['broken compressed data', { status: 200, headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' }, body: '{"access_token":"a"}' }, 'mcp-oauth-unavailable', 502],
+        ['an unknown encoding', { status: 200, headers: { 'content-type': 'application/json', 'content-encoding': 'compress' }, body: '{"access_token":"a"}' }, 'mcp-oauth-unavailable', 502],
         ['an answer over 64 KiB', { status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ access_token: 'a', pad: 'x'.repeat(70_000) }) }, 'mcp-oauth-unavailable', 502],
         ['invalid_client', { status: 401, headers: { 'content-type': 'application/json' }, body: '{"error":"invalid_client"}' }, 'mcp-oauth-refused', 409],
     ])('S8 %s changes nothing', async (_name, answer, code, status) => {
@@ -342,6 +347,8 @@ describe('token', () => {
         ['bad JSON', '{"v":1,"entries":['],
         ['another version', '{"v":2,"entries":[]}'],
         ['a wrong shape', '{"v":1,"entries":[{"id":"srv-1"}]}'],
+        ['a list of tokens that is none', '{"v":1,"entries":[{"id":"a","url":"u","clientId":"c","tokenUrl":"t","at":1,"refresh":"r","t":1,"known":"x"}]}'],
+        ['a listed token that is not text', '{"v":1,"entries":[{"id":"a","url":"u","clientId":"c","tokenUrl":"t","at":1,"refresh":"r","t":1,"known":[1]}]}'],
     ])('S10 a file with %s is kept, and a new sign-in replaces it', async (_name, content) => {
         await writeFile(join(dir, FILE), content)
         const tokens = make()
@@ -496,6 +503,162 @@ describe('sync', () => {
         expect((await read(tokens, { refresh: 'REFRESH-back' })).body.minted).toBe(true)
         expect(provider.hits).toHaveLength(sent + 1)
     })
+
+    test('S14 the sweep tells two sign-ins of one server apart', async () => {
+        const tokens = make()
+        provider.issue('REFRESH-newer')
+        await read(tokens)
+        await read(tokens, { at: 2000, refresh: 'REFRESH-newer' })
+        clock += 25 * 3_600_000
+        tokens.sync({ entries: [item({ at: 2000 })], sweep: true })
+        expect(stored().map((entry) => entry.at)).toEqual([2000])
+    })
+})
+
+describe('known tokens', () => {
+    const hash = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex')
+    const known = () => stored()[0].known as string[]
+    /** The runner: its answer holds no refresh token. */
+    const run = (tokens: Tokens, stale?: string) => tokens.token(signIn({ stale }), { withRefresh: false })
+    const copy = (tokens: Tokens, refresh: string) => tokens.sync({ entries: [item({ refresh })], sweep: false }).body.entries
+    const newest = (refresh: string) => [{ id: 'srv-1', refresh }]
+
+    test('a sent token is listed by the renewal it starts, and a token only the server saw is not', async () => {
+        const tokens = make()
+        let previous = (await run(tokens)).body.token
+        expect(known()).toEqual([hash('REFRESH-1')])
+        for (let n = 0; n < 3; n++) {
+            previous = (await run(tokens, previous)).body.token
+        }
+        expect(known()).toEqual([hash('REFRESH-1')])
+        expect(copy(make(), 'REFRESH-1')).toEqual(newest('REFRESH-5'))
+    })
+
+    test.each([
+        ['a copy', async (tokens: Tokens) => {
+            await run(tokens)
+            expect(copy(tokens, 'REFRESH-1')).toEqual(newest('REFRESH-2'))
+        }],
+        ['a cached token', async (tokens: Tokens) => {
+            await run(tokens)
+            expect((await read(tokens)).body).toMatchObject({ minted: false, refresh: 'REFRESH-2' })
+        }],
+        ['a renewal', async (tokens: Tokens) => {
+            expect((await read(tokens)).body).toMatchObject({ minted: true, refresh: 'REFRESH-2' })
+        }],
+    ])('a token handed to a page by %s is in the file at once and stays the page\'s after later renewals', async (_name, hand) => {
+        const tokens = make()
+        await hand(tokens)
+        expect(known()).toContain(hash('REFRESH-2'))
+        await run(tokens, 'ACCESS-2')
+        expect(copy(make(), 'REFRESH-2')).toEqual(newest('REFRESH-3'))
+    })
+
+    test('a token sent for a copy is listed when it is the stored one', async () => {
+        await writeFile(join(dir, FILE), JSON.stringify({ v: 1, entries: [{ ...item(), t: clock }] }))
+        const tokens = make()
+        expect(copy(tokens, 'REFRESH-1')).toEqual([])
+        expect(known()).toEqual([hash('REFRESH-1')])
+    })
+
+    test('the list holds 32 and drops the oldest first', async () => {
+        const tokens = make()
+        // The page saves each token it is handed and sends it with the next request.
+        let previous: string | undefined
+        let saved = 'REFRESH-1'
+        for (let n = 0; n < 40; n++) {
+            const body = (await read(tokens, { stale: previous, refresh: saved })).body
+            previous = body.token
+            saved = body.refresh!
+        }
+        // REFRESH-1 to REFRESH-41 were listed in order.
+        expect(known()).toEqual(Array.from({ length: 32 }, (_value, n) => hash(`REFRESH-${n + 10}`)))
+    })
+
+    test('nothing is written when nothing changed', async () => {
+        let writes = 0
+        const tokens = make({
+            fs: {
+                ...realFs,
+                renameSync: (from: string, to: string) => {
+                    writes += 1
+                    realFs.renameSync(from, to)
+                },
+            },
+        })
+        await read(tokens)
+        writes = 0
+        await read(tokens)
+        await run(tokens)
+        copy(tokens, 'REFRESH-1')
+        copy(tokens, 'REFRESH-2')
+        copy(tokens, '')
+        copy(tokens, 'REFRESH-elsewhere')
+        tokens.sync({ entries: [item()], sweep: true })
+        expect(writes).toBe(0)
+    })
+
+    test('a foreign token the provider refuses gives way to the stored one, and the next copy corrects the page', async () => {
+        const tokens = make()
+        await read(tokens)
+        expect(copy(tokens, 'REFRESH-elsewhere')).toEqual([])
+        expect((await read(tokens, { refresh: 'REFRESH-elsewhere' })).body).toMatchObject({ minted: true, refresh: 'REFRESH-3' })
+        expect(spent()).toEqual(['REFRESH-1', 'REFRESH-elsewhere', 'REFRESH-2'])
+        expect(copy(tokens, 'REFRESH-elsewhere')).toEqual(newest('REFRESH-3'))
+    })
+
+    test('a refused foreign token is listed even when the stored one cannot be tried out', async () => {
+        const tokens = make()
+        await read(tokens)
+        const refused = { status: 400, headers: { 'content-type': 'application/json' }, body: '{"error":"invalid_grant"}' }
+        provider.override = (hit) => hit.form.refresh_token === 'REFRESH-elsewhere' ? refused : { status: 500, body: '{}' }
+        expect((await read(tokens, { refresh: 'REFRESH-elsewhere' })).body.code).toBe('mcp-oauth-unavailable')
+        expect(copy(make(), 'REFRESH-elsewhere')).toEqual(newest('REFRESH-2'))
+    })
+
+    test.each([
+        ['is down', { status: 500, body: '{}' }],
+        ['refuses the client', { status: 401, headers: { 'content-type': 'application/json' }, body: '{"error":"invalid_client"}' }],
+    ])('with a foreign token and a provider that %s nothing changes', async (_name, answer) => {
+        const tokens = make()
+        await read(tokens)
+        const before = fileText()
+        provider.override = () => answer
+        expect((await read(tokens, { refresh: 'REFRESH-elsewhere' })).status).not.toBe(200)
+        expect(spent()).toEqual(['REFRESH-1', 'REFRESH-elsewhere'])
+        expect(fileText()).toBe(before)
+        expect(copy(tokens, 'REFRESH-elsewhere')).toEqual([])
+    })
+
+    test('a sign-in that ended drops its cached access token', async () => {
+        const tokens = make()
+        await read(tokens)
+        provider.override = () => ({ status: 400, headers: { 'content-type': 'application/json' }, body: '{"error":"invalid_grant"}' })
+        expect((await read(tokens, { stale: 'ACCESS-2' })).body.code).toBe('mcp-oauth-dead')
+        provider.override = undefined
+        provider.issue('REFRESH-other')
+        expect((await read(tokens, { refresh: 'REFRESH-other' })).body).toMatchObject({ token: 'ACCESS-3', minted: true })
+    })
+})
+
+describe('encoded answers', () => {
+    const encoders: Array<[string, (data: string) => Buffer]> = [['gzip', gzipSync], ['deflate', deflateSync], ['br', brotliCompressSync]]
+    const answer = (encoding: string, body: Buffer) => () => ({ status: 200, headers: { 'content-type': 'application/json', 'content-encoding': encoding }, body })
+
+    test.each(encoders)('a %s answer is decoded', async (encoding, encode) => {
+        provider.override = answer(encoding, encode('{"access_token":"a","refresh_token":"REFRESH-decoded"}'))
+        const tokens = make()
+        expect((await read(tokens)).body).toMatchObject({ token: 'a', refresh: 'REFRESH-decoded' })
+    })
+
+    test.each(encoders)('a small %s answer that expands over 64 KiB is refused', async (encoding, encode) => {
+        const body = encode(JSON.stringify({ access_token: 'a', pad: 'x'.repeat(70_000) }))
+        expect(body.length).toBeLessThan(1000)
+        provider.override = answer(encoding, body)
+        const tokens = make()
+        expect((await read(tokens)).body.code).toBe('mcp-oauth-unavailable')
+        expect(realFs.existsSync(join(dir, FILE))).toBe(false)
+    })
 })
 
 describe('routes', () => {
@@ -554,6 +717,34 @@ describe('routes', () => {
         const answer = await post('token', signIn({ id }))
         expect(answer).toMatchObject({ status: 200, body: { token: 'ACCESS-3', minted: true, refresh: 'REFRESH-3' } })
         expect(spent()).toEqual(['REFRESH-1', 'REFRESH-2'])
+    }, 60_000)
+
+    test('40 renewals by the runner leave the token a page saved able to take the newest one', async () => {
+        const id = 'known-runner'
+        let previous: string | undefined
+        for (let n = 0; n < 40; n++) {
+            const answer = await post('token', signIn({ id, stale: previous }), 'runner')
+            expect(answer.status).toBe(200)
+            previous = answer.body.token
+        }
+        expect(provider.hits).toHaveLength(40)
+        expect(new Set(spent()).size).toBe(40)
+        expect((await post('sync', { entries: [item({ id })], sweep: false })).body.entries).toEqual([{ id, refresh: 'REFRESH-41' }])
+        const entry = (JSON.parse(diskText()) as { entries: Array<{ id: string, known: string[] }> }).entries.find((other) => other.id === id)!
+        // What the runner sent and what the copy handed out; nothing only the server saw.
+        expect(entry.known).toEqual(['REFRESH-1', 'REFRESH-41'].map((token) => createHash('sha256').update(token).digest('hex')))
+    }, 60_000)
+
+    test('a token handed out before a restart is still the page\'s after it, and a foreign one is still left alone', async () => {
+        const id = 'known-restart'
+        const first = await post('token', signIn({ id }), 'runner')
+        const copy = async (refresh: string) => (await post('sync', { entries: [item({ id, refresh })], sweep: false })).body.entries
+        expect(await copy('REFRESH-1')).toEqual([{ id, refresh: 'REFRESH-2' }])
+        await fx.halt('hard')
+        await fx.restart()
+        expect((await post('token', signIn({ id, stale: first.body.token }), 'runner')).status).toBe(200)
+        expect(await copy('REFRESH-2')).toEqual([{ id, refresh: 'REFRESH-3' }])
+        expect(await copy('REFRESH-elsewhere')).toEqual([])
     }, 60_000)
 
     test('S12 a cross-origin redirect, a private name and an over-large answer are refused', async () => {

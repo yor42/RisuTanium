@@ -370,7 +370,8 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
             return []
         }
 
-        // Nothing awaits between the read above and the first connection.
+        // The connections start from the read above without reading it again. A server with a sign-in may still wait for its
+        // token, up to the listing budget, before its first request is sent.
         const budget = new AbortController()
         const timer = setTimeout(() => budget.abort(), seams.listingBudgetMs ?? SERVER_LISTING_BUDGET_MS)
         try {
