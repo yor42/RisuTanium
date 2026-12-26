@@ -9,6 +9,7 @@ if (trustProxy !== undefined) {
     app.set('trust proxy', trustProxy);
 }
 const http = require('http');
+const childProcess = require('child_process');
 const path = require('path');
 const net = require('net');
 const { injectNodeFlag } = require('./indexPage.cjs');
@@ -32,6 +33,7 @@ const { BindingIoError, createRunnerBinding } = require('./scheduleRunnerBinding
 const { createRunnerWriteGuard, RUNNER_TOOL_KEYS } = require('./runnerWriteGuard.cjs');
 const { createLibraryProxy } = require('./libraryProxy.cjs');
 const { createMcpTokens, failure: mcpTokensFailure } = require('./mcpTokens.cjs');
+const { createMcpPrograms } = require('./mcpPrograms.cjs');
 const { createWorkspaceEngine, isWorkspaceId, parseWriteArgs } = require('./workspaceFs.cjs');
 const { createWorkspaceState, prepareWorkspaceRoot } = require('./workspaceState.cjs');
 const { resolveUndoLimits } = require('./undoLimits.cjs');
@@ -1878,6 +1880,74 @@ app.post('/api/mcp-oauth/forget', authenticatedRouteLimiter, noStore, authBefore
     const answer = await mcpTokens.forget(req.body);
     res.status(answer.status).send(answer.body);
 }));
+// Local MCP programs (see mcpPrograms.cjs). Only the exact value `1` turns them
+// on. Every route is for a signed-in page: the schedule runner's key is refused.
+const MCP_PROGRAMS_ENABLED = process.env.RISU_MCP_PROGRAMS === '1'
+const mcpPrograms = createMcpPrograms({
+    enabled: MCP_PROGRAMS_ENABLED,
+    saveDir: savePath,
+    fs: require('fs'),
+    spawn: childProcess.spawn,
+    spawnSync: childProcess.spawnSync,
+    kill: (pid, signal) => process.kill(pid, signal),
+    env: process.env,
+    platform: process.platform,
+    execPath: process.execPath,
+    homedir: os.homedir(),
+    tmpdir: os.tmpdir(),
+    now: Date.now,
+    setInterval,
+    clearInterval,
+    randomBytes: crypto.randomBytes,
+    // For tests only.
+    goneMs: positiveIntegerFromEnv('RISU_MCP_PROGRAMS_GONE_MS', 2 * 60 * 1000),
+    log: (message) => console.error(`[MCP programs] ${message}`)
+});
+mcpPrograms.load();
+// Signals and an uncaught exception end in this event too.
+process.on('exit', () => mcpPrograms.stopAll());
+if (MCP_PROGRAMS_ENABLED) {
+    console.log("[MCP programs] On: signed-in pages may start node, npm, npx, uvx and docker with this server's rights. Programs of modules work on every page; programs of the Utility server library need a paired schedule runner.");
+} else if ((process.env.RISU_MCP_PROGRAMS ?? '') !== '') {
+    console.log('[MCP programs] RISU_MCP_PROGRAMS is not 1, so MCP programs stay off.');
+}
+const mcpProgramsRouteLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 6000,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please retry shortly.' }
+});
+// A body parser's error message can quote the request body, which holds
+// arguments and environment values: it is answered here and never logged.
+function refuseMcpProgramsBody(error, req, res, next) {
+    if (typeof error?.type !== 'string') {
+        next(error);
+        return;
+    }
+    const tooLarge = error.status === 413;
+    res.status(tooLarge ? 413 : 400).send({ ok: false, code: tooLarge ? 'too-large' : 'bad-request' });
+}
+function mcpProgramsRoute(name, handler, limit = 2 * 1024 * 1024) {
+    app.post(`/api/mcp-programs/${name}`, mcpProgramsRouteLimiter, noStore, authBeforeBody(checkViewerKey), express.json({ limit }), refuseMcpProgramsBody, asyncRoute(async (req, res) => {
+        try {
+            const answer = await handler(req.body);
+            res.status(answer.status).send(answer.body);
+        } catch (error) {
+            console.error(`[MCP programs] ${name} failed (${typeof error?.code === 'string' ? error.code : 'unknown'}).`);
+            res.status(500).send({ ok: false, code: 'io' });
+        }
+    }));
+}
+mcpProgramsRoute('approved', mcpPrograms.approved);
+mcpProgramsRoute('approve', mcpPrograms.approve);
+mcpProgramsRoute('start', mcpPrograms.start);
+mcpProgramsRoute('send', mcpPrograms.send, 16 * 1024 * 1024);
+mcpProgramsRoute('follow', mcpPrograms.follow);
+mcpProgramsRoute('stop', mcpPrograms.stop);
+mcpProgramsRoute('list', mcpPrograms.list);
+mcpProgramsRoute('revoke', mcpPrograms.revoke);
+mcpProgramsRoute('restore-clear', mcpPrograms.restoreClear);
 app.post('/hub-proxy/*', authenticatedRouteLimiter, hubProxyFunc);
 app.post('/proxy-stream-jobs', authenticatedRouteLimiter, authBeforeBody(checkAuth), authenticatedBodyParsers, asyncRoute(async (req, res) => {
     if (!await checkAuth(req, res)) {
@@ -2523,7 +2593,7 @@ app.get('/api/caps', storageRouteLimiter, asyncRoute(async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, mcpTokens: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, schedulePause: 1, ...(workspaceEngine ? { workspace: 1, workspaceUndo: WORKSPACE_UNDO_LIMITS } : {}), ...exportJobs.caps(), now: Date.now() });
+    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, mcpTokens: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, schedulePause: 1, mcpPrograms: MCP_PROGRAMS_ENABLED && runnerWriteGuard.callerRole(req) === 'other' ? 1 : 0, ...(workspaceEngine ? { workspace: 1, workspaceUndo: WORKSPACE_UNDO_LIMITS } : {}), ...exportJobs.caps(), now: Date.now() });
 }));
 
 // The server-owned schedule file. The module calls are synchronous and never

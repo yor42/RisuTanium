@@ -146,7 +146,7 @@ jobs:
         shell: bash
         run: |
           cat > "$RUNNER_TEMP/rows-lib.sh" <<'LIB'
-          # Rows R-1 to R-9 of the Docker runner check. Sourced by each step; the caller sets the names it needs.
+          # Rows R-1 to R-10 of the Docker runner check. Sourced by each step; the caller sets the names it needs.
           export MSYS_NO_PATHCONV=1
           C="${C:-risutanium}"
           IMG="${RUNNER_IMG:-risutanium-runner:local}"
@@ -439,6 +439,30 @@ jobs:
             say "R-9: 8 natural cycles and one planted cycle all started"
           }
 
+          # With the read-only root, npx runs a local package and keeps its cache on the cache volume. The package lies in
+          # the save folder: /tmp is mounted without exec. No download from the registry is checked.
+          row_10() {
+            local out
+            out=$(docker exec -i "$C" sh -s 2>&1 <<'SH'
+          set -e
+          dir=/app/save/r10-pkg
+          mkdir -p "$dir"
+          printf '{"name":"risu-r10","version":"1.0.0","bin":{"risu-r10":"cli.js"}}' > "$dir/package.json"
+          printf '#!/usr/bin/env node\nconsole.log("risu-r10-marker")\n' > "$dir/cli.js"
+          chmod +x "$dir/cli.js"
+          cd /root
+          npx -y --offline "$dir"
+          test -d /root/.npm/_npx
+          rm -rf "$dir"
+          SH
+            ) || { say "R-10 FAIL: $out"; return 1; }
+            case "$out" in
+              *risu-r10-marker*) ;;
+              *) say "R-10 FAIL: no marker: $out"; return 1 ;;
+            esac
+            say "R-10: npx ran under the read-only root and cached in /root/.npm"
+          }
+
           row_4() {
             local t0 t1 rc ms gone=1
             t0=$(date +%s%N)
@@ -537,6 +561,15 @@ jobs:
           source "$RUNNER_TEMP/rows-lib.sh"
           set -e
           row_8
+
+      # R-10: npx works in the read-only container. It runs while the container of R-2 is up.
+      - name: R-10 npx in the read-only container
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/rows-lib.sh"
+          set -e
+          row_10
 
       # R-4 runs before R-9: R-9's hard kills leave a dead holder's schedule lease, which a restarted server only takes
       # over after the stale period, so a stop after them has no lease to release.

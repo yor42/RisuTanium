@@ -200,14 +200,16 @@ describe('TD-6: docker-compose.runner.yml', () => {
 
     test('the save volume is the plain file\'s, and the profile has its own named volume', () => {
         const { compose, service, plain } = load()
-        expect(service.volumes).toEqual([...plain.services.risutanium.volumes, 'risutanium-runner-profile:/app/runner-profile'])
-        expect(Object.keys(compose.volumes).sort()).toEqual(['risutanium-runner-profile', 'risutanium-save'])
+        expect(service.volumes).toEqual([...plain.services.risutanium.volumes, 'risutanium-runner-profile:/app/runner-profile', 'risutanium-npm-cache:/root/.npm'])
+        expect(Object.keys(compose.volumes).sort()).toEqual(['risutanium-npm-cache', 'risutanium-runner-profile', 'risutanium-save'])
         expect(compose.volumes['risutanium-runner-profile'] ?? null).toBeNull()
+        expect(compose.volumes['risutanium-npm-cache'] ?? null).toBeNull()
     })
 
-    test('the only setting passed in is the time zone', () => {
-        const { service } = load()
-        expect(Object.keys(service.environment)).toEqual(['RISU_RUNNER_TZ'])
+    test('the settings passed in are the time zone and the MCP programs switch, empty unless set', () => {
+        const { service, plain } = load()
+        expect(service.environment).toEqual({ RISU_RUNNER_TZ: '${RISU_RUNNER_TZ-}', RISU_MCP_PROGRAMS: '${RISU_MCP_PROGRAMS-}' })
+        expect(plain.services.risutanium.environment).toEqual({ RISU_MCP_PROGRAMS: '${RISU_MCP_PROGRAMS-}' })
     })
 })
 
