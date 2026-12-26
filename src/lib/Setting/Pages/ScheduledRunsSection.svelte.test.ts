@@ -94,6 +94,8 @@ import { capsOf } from '../../../ts/process/utility/schedules/scheduleLedger'
 import { resetRunnerStatusForTests, setRunnerStatus } from '../../../ts/process/utility/schedules/scheduleRunnerStatus'
 import { resetPageStorageModeForTests, setPageStorageMode } from '../../../ts/storage/pageStorageMode'
 import { DBState } from '../../../ts/stores.svelte'
+import { bindPauseWatcher, resetPausedQuestionsForTests, showPausedQuestions, type PausedQuestion } from '../../../ts/process/utility/schedules/pausedQuestions.svelte'
+import { resetToastHostForTests } from '../../../ts/toast/toastHost.svelte'
 import ScheduledRunsSection from './ScheduledRunsSection.svelte'
 
 const text = language.scheduledRuns
@@ -1039,5 +1041,70 @@ describe('T4-22 T4-28 T4-31 T4-32 T4-34 a Node page', () => {
             const root = await render(listing([]))
             expect(byId(root, 'scheduled-runs-node-zone')?.textContent).toBe(text.nodeZoneUnsupported('Not/AZone', localZone()))
         })
+    })
+})
+
+describe('T23 the waiting questions of a schedule', () => {
+    const EXPIRES = Date.UTC(2027, 0, 6, 12, 0)
+    const reads = vi.fn()
+    const answers = vi.fn()
+    const question = (key: string, extra: Partial<PausedQuestion> = {}): PausedQuestion => ({
+        key, id: 'a1', name: 'text a1', state: 'waiting', answer: null, question: 1, expired: false, expires: EXPIRES, ...extra,
+    })
+    const once = { d: 'once', at: 1 } as const
+    const deny = { d: 'deny', at: 1 } as const
+    let unbind = (): void => {}
+
+    beforeEach(() => {
+        resetToastHostForTests()
+        resetPausedQuestionsForTests()
+        unbind = bindPauseWatcher({ read: reads, answer: answers })
+    })
+
+    afterEach(() => {
+        unbind()
+        resetPausedQuestionsForTests()
+        resetToastHostForTests()
+    })
+
+    const itemsOf = (root: ParentNode): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('[data-testid="scheduled-run-item"]')]
+    const linesOf = (item: ParentNode): Array<[string, boolean]> => [...item.querySelectorAll('[data-testid="scheduled-run-question"]')]
+        .map((line) => [line.querySelector('p')?.textContent ?? '', line.querySelector('[data-testid="scheduled-run-answer"]') !== null])
+
+    test.each([
+        ['waiting', {}, () => text.pauseWaitingUntil(formatRunWhen(EXPIRES)), true],
+        ['denied', { state: 'answered', answer: deny }, () => text.pauseDenied, false],
+        ['allowed', { state: 'answered', answer: once }, () => text.pauseAllowed, false],
+        ['running past the time limit', { state: 'resuming', answer: once, expired: true }, () => text.pauseAllowed, false],
+        ['never answered in time', { expired: true }, () => text.pauseExpired, false],
+        ['allowed but not started in time', { state: 'answered', answer: once, expired: true }, () => text.pauseExpired, false],
+    ] as const)('%s: its words, and Answer only while it waits', async (_name, extra, words, offers) => {
+        showPausedQuestions([question('k1', extra)])
+        const root = await render(listing([row('a1', 'active')]))
+        expect(linesOf(itemsOf(root)[0])).toEqual([[words(), offers]])
+    })
+
+    test('a schedule shows its own questions only, and Answer opens the one of its row', async () => {
+        showPausedQuestions([question('k1'), question('k2', { id: 'a2', state: 'answered', answer: deny })])
+        const root = await render(listing([row('a1', 'active'), row('a2', 'active'), row('a3', 'active')]))
+        expect(itemsOf(root).map(linesOf)).toEqual([
+            [[text.pauseWaitingUntil(formatRunWhen(EXPIRES)), true]],
+            [[text.pauseDenied, false]],
+            [],
+        ])
+        press(itemsOf(root)[0], text.pauseAnswer)
+        expect(answers).toHaveBeenCalledExactlyOnceWith('k1')
+    })
+
+    test('opening the section asks for one read, and a row follows the rows as they change', async () => {
+        const root = await render(listing([row('a1', 'active')]))
+        expect(reads).toHaveBeenCalledTimes(1)
+        expect(linesOf(itemsOf(root)[0])).toEqual([])
+        showPausedQuestions([question('k1')])
+        await settle()
+        expect(linesOf(itemsOf(root)[0])).toHaveLength(1)
+        showPausedQuestions([])
+        await settle()
+        expect(linesOf(itemsOf(root)[0])).toEqual([])
     })
 })

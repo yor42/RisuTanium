@@ -6,7 +6,8 @@
         deleteRun, listRuns, setRunPaused, setScheduleSwitch, stopRun,
         type RunDone, type RunFields, type RunGroup, type RunListEntry, type RunListing,
     } from 'src/ts/process/utility/schedules/runCommands'
-    import { failureText, formatRunTime, groupTitle, nextLine, nodeRunnerLines, repeatSummary, runnerStatusText } from 'src/ts/process/utility/schedules/runCopy'
+    import { failureText, formatRunTime, groupTitle, nextLine, nodeRunnerLines, pauseStateText, repeatSummary, runnerStatusText } from 'src/ts/process/utility/schedules/runCopy'
+    import { answerPausedQuestion, pausedQuestions, requestPauseRead } from 'src/ts/process/utility/schedules/pausedQuestions.svelte'
     import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote, type NodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
     import { runnerUnpair } from 'src/ts/process/utility/schedules/nodeRunnerTransport'
     import { onNodeStateRevision } from 'src/ts/process/utility/schedules/nodeStateRevision'
@@ -109,6 +110,7 @@
         })
         // A change between the first read and the subscription is not lost.
         runner = currentRunnerStatus()
+        requestPauseRead()
         return () => {
             clearInterval(tick)
             stop()
@@ -162,6 +164,11 @@
 
     function canPause(entry: RunListEntry): boolean {
         return !offApp && entry.fields !== null && entry.group !== 'newer'
+    }
+
+    /** The waiting calls of this schedule, the first to end first. */
+    function questionsOf(id: string) {
+        return pausedQuestions.rows.filter((row) => row.id === id).sort((a, b) => a.expires - b.expires)
     }
 
     function canRunNow(entry: RunListEntry): boolean {
@@ -390,6 +397,14 @@
                                         <p class="text-sm text-textcolor2" data-testid="scheduled-run-last">{lastRunLine(entry.last, nodeZone ?? undefined)}</p>
                                     {/if}
                                 {/if}
+                                {#each questionsOf(fields.id) as row (row.key)}
+                                    <div class="mt-1 flex flex-wrap items-center gap-2" data-testid="scheduled-run-question">
+                                        <p class="text-sm text-textcolor">{pauseStateText(row, nodeZone ?? undefined)}</p>
+                                        {#if row.state === 'waiting' && !row.expired}
+                                            <span class="contents" data-testid="scheduled-run-answer"><Button className="min-h-11" styled="outlined" onclick={() => { answerPausedQuestion(row.key) }}>{language.scheduledRuns.pauseAnswer}</Button></span>
+                                        {/if}
+                                    </div>
+                                {/each}
                             {/if}
                             {#if entry.group === 'needs-confirmation'}
                                 <p class="text-sm text-textcolor2" data-testid="scheduled-run-note">{language.scheduledRuns.needsConfirmationNote}</p>

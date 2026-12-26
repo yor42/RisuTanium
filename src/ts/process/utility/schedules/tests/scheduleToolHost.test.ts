@@ -38,8 +38,20 @@ vi.mock('../../../../network/untrustedFetch', () => ({
     },
 }))
 
+const waiting = vi.hoisted(() => ({ capable: false, fail: false, asked: 0 }))
+
+vi.mock('../nodeRunnerTransport', () => ({
+    schedulePauseCapable: async (): Promise<boolean> => {
+        waiting.asked += 1
+        if (waiting.fail) {
+            throw new Error('caps')
+        }
+        return waiting.capable
+    },
+}))
+
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
-import { fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, scheduleToolHost } from '../scheduleToolHost'
+import { fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleToolHost } from '../scheduleToolHost'
 import { resetNodeRunnerGateForTests, setNodeRunnerGateForTests } from '../nodeRunnerGate'
 import { resetNodeScheduleForTests, setNodeCommandsOpenForTests } from '../scheduleStateNode'
 
@@ -50,6 +62,9 @@ beforeEach(() => {
     workspace.fail = false
     library.caps = null
     library.fail = false
+    waiting.capable = false
+    waiting.fail = false
+    waiting.asked = 0
     setPageStorageMode({ kind: 'store2' })
     setNodeCommandsOpenForTests(true)
 })
@@ -96,6 +111,23 @@ describe('scheduleToolHost', () => {
         expect(await fileOperationsAvailable()).toBe(false)
         workspace.fail = true
         expect(await fileOperationsAvailable()).toBe(false)
+    })
+
+    test('the pause check follows the server capability on a Node page and asks nothing on any other', async () => {
+        waiting.capable = true
+        expect(await pauseAvailable()).toBe(true)
+        waiting.capable = false
+        expect(await pauseAvailable()).toBe(false)
+        waiting.fail = true
+        expect(await pauseAvailable()).toBe(false)
+        waiting.fail = false
+        waiting.capable = true
+        waiting.asked = 0
+        store.kind = 'tauri'
+        expect(await pauseAvailable()).toBe(false)
+        store.fail = true
+        expect(await pauseAvailable()).toBe(false)
+        expect(waiting.asked).toBe(0)
     })
 
     test('the library route check is true when the capability read answers, false when it does not or fails', async () => {

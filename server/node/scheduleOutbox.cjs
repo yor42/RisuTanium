@@ -255,6 +255,13 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
         }
     }
 
+    // Null when no record of `key` is there, else the class of the record for
+    // the current state view. A real read failure throws, as `has` does.
+    function classOf(key) {
+        const head = readHead(key);
+        return head === null ? null : classifyRecord(head, contextOf(state.outboxView()), key, limits).class;
+    }
+
     // Record names in the outbox directory; a missing directory means no
     // records, any other error is an I/O error.
     function recordNames() {
@@ -778,6 +785,7 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
         readBody,
         consume,
         has,
+        classOf,
         // Throws on a real failure; false where the platform cannot do it.
         syncDir: () => syncDirectory(dir),
         full,

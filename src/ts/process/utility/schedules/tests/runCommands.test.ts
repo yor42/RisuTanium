@@ -583,6 +583,78 @@ describe('editRun and Turn on again (A5, MC-13677)', () => {
     })
 })
 
+describe('what a save writes of the pause choice (T25, T26)', () => {
+    const allowed = { tools: true, files: true }
+    const storedRun = (id: string, extra: JsonObject): void => {
+        expect(createSchedule({ ...runRaw(id, 'c1'), ...extra })).toEqual({ ok: true })
+    }
+    const memberOf = (id: string) => {
+        const item = itemOf(id)
+        return { tools: item.tools, onException: item.onException, pauseHours: item.pauseHours }
+    }
+
+    test.each([5, 500])('T25 an edit of the time leaves a stored pause and its %s hours as they are', async (hours) => {
+        storedRun('r1', { tools: true, onException: 'pause', pauseHours: hours })
+        const fields = readRunFields(itemOf('r1'))!
+
+        const result = await editRun(viewOf('r1'), { ...FIELDS, h: 14, authority: { ...allowed, onException: fields.onException! } }, deps())
+
+        expect(result).toEqual({ ok: true, armed: true })
+        expect(itemOf('r1').trigger).toMatchObject({ time: { h: 14, m: 0 } })
+        expect(memberOf('r1')).toEqual({ tools: true, onException: 'pause', pauseHours: hours })
+    })
+
+    test('the fields of a stored pause carry the hours the runner reads', () => {
+        const raw = runRaw('r1', 'c1')
+        expect(readRunFields({ ...raw, tools: true, onException: 'pause', pauseHours: 5 })).toMatchObject({ onException: 'pause', pauseHours: 5 })
+        expect(readRunFields({ ...raw, tools: true, onException: 'pause', pauseHours: 500 })).toMatchObject({ onException: 'pause', pauseHours: 24 })
+        expect(readRunFields({ ...raw, tools: true, onException: 'deny', pauseHours: 5 })).not.toHaveProperty('pauseHours')
+    })
+
+    test('T26 a new pause writes the shown hours, on a create and on an edit', async () => {
+        const created = await createRun({ ...INPUT, conversationId: 'c3', authority: { ...allowed, onException: 'pause', pauseHours: 6 } }, deps())
+        expect(created.ok).toBe(true)
+        expect(memberOf('run1')).toEqual({ tools: true, onException: 'pause', pauseHours: 6 })
+
+        storedRun('r1', { tools: true, onException: 'deny', pauseHours: 99 })
+        expect((await editRun(viewOf('r1'), { ...FIELDS, authority: { ...allowed, onException: 'pause', pauseHours: 24 } }, deps())).ok).toBe(true)
+        expect(memberOf('r1')).toEqual({ tools: true, onException: 'pause', pauseHours: 24 })
+    })
+
+    test('T26 changed hours replace the stored ones', async () => {
+        storedRun('r1', { tools: true, onException: 'pause', pauseHours: 5 })
+        expect((await editRun(viewOf('r1'), { ...FIELDS, authority: { ...allowed, onException: 'pause', pauseHours: 72 } }, deps())).ok).toBe(true)
+        expect(memberOf('r1')).toEqual({ tools: true, onException: 'pause', pauseHours: 72 })
+    })
+
+    test.each(['deny', 'skip', 'notify'] as const)('T26 picking %s removes the hours', async (onException) => {
+        storedRun('r1', { tools: true, onException: 'pause', pauseHours: 5 })
+        expect((await editRun(viewOf('r1'), { ...FIELDS, authority: { ...allowed, onException } }, deps())).ok).toBe(true)
+        expect(memberOf('r1')).toEqual({ tools: true, onException, pauseHours: undefined })
+        expect(itemOf('r1')).not.toHaveProperty('pauseHours')
+    })
+
+    test('T26 tools turned off removes the choice and the hours', async () => {
+        storedRun('r1', { tools: true, onException: 'pause', pauseHours: 5 })
+        expect((await editRun(viewOf('r1'), { ...FIELDS, authority: { tools: false, files: false, onException: 'deny' } }, deps())).ok).toBe(true)
+        expect(itemOf('r1')).not.toHaveProperty('tools')
+        expect(itemOf('r1')).not.toHaveProperty('onException')
+        expect(itemOf('r1')).not.toHaveProperty('pauseHours')
+    })
+
+    test('T26 a page that sets no authority touches neither member', async () => {
+        storedRun('r1', { tools: true, onException: 'pause', pauseHours: 500 })
+        expect((await editRun(viewOf('r1'), { ...FIELDS, text: 'Water the plants' }, deps())).ok).toBe(true)
+        expect(memberOf('r1')).toEqual({ tools: true, onException: 'pause', pauseHours: 500 })
+    })
+
+    test('T26 a new run with another choice has no hours', async () => {
+        const created = await createRun({ ...INPUT, conversationId: 'c3', authority: { ...allowed, onException: 'skip', pauseHours: 6 } }, deps())
+        expect(created.ok).toBe(true)
+        expect(itemOf('run1')).not.toHaveProperty('pauseHours')
+    })
+})
+
 describe('pause and delete (A6)', () => {
     test('T-D1 pause and resume keep the arm; delete removes the item and the arm and leaves the ledger entry', async () => {
         await createRun(INPUT, deps())

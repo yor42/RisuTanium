@@ -13,7 +13,7 @@
  */
 import { flushSync, mount, tick, unmount } from 'svelte'
 import { writable } from 'svelte/store'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi, type Mock } from 'vitest'
 import type { Database } from '../../ts/storage/database.svelte'
 import type { RunFailureReason, RunFields } from '../../ts/process/utility/schedules/runCommands'
 import type { ScheduleView } from '../../ts/process/utility/schedules/scheduleList'
@@ -22,7 +22,8 @@ import type { ScheduleArmAuth } from '../../ts/process/utility/schedules/schedul
 const mocks = vi.hoisted(() => ({
     alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(),
     scheduleToolHost: vi.fn(), fileOperationsAvailable: vi.fn(), fileOperationLimits: vi.fn(),
-    libraryServersAvailable: vi.fn(), libraryPrivateAllowed: vi.fn(),
+    libraryServersAvailable: vi.fn(), libraryPrivateAllowed: vi.fn(), pauseAvailable: vi.fn(),
+    page: { isMobile: false },
     readNote: vi.fn(), lastNote: vi.fn(), lastZone: vi.fn(),
 }))
 // The runner's zone is a scripted answer, and the page's own zone is pinned, so no row reads the host's zone.
@@ -43,12 +44,17 @@ vi.mock(import('../../ts/stores.svelte'), () => {
 vi.mock('../../ts/storage/pageStorageMode', () => ({ getPageStorageMode: () => ({ kind: 'store2' }) }))
 vi.mock('../../ts/globalApi.svelte', () => ({
     fetchNative: vi.fn(), globalFetch: vi.fn(), openURL: vi.fn(), addFetchLog: vi.fn(), fetchLogRedactor: () => (_field: string, value: string) => value,
+    // Read only by the real command module, which one row loads for its reading of a stored item.
+    readImage: vi.fn(), saveAsset: vi.fn(), loadAsset: vi.fn(), getFileSrc: vi.fn(), downloadFile: vi.fn(),
 }))
-vi.mock('../../ts/platform', () => ({ isTauri: false, isNodeServer: true }))
-vi.mock('../../ts/storage/tauriByteTransport', () => ({ isAndroidTransport: () => false }))
+vi.mock('../../ts/platform', () => ({ isTauri: false, isNodeServer: true, get isMobile() { return mocks.page.isMobile } }))
+vi.mock('../../ts/process/utility/schedules/pageCanNotify', () => ({ pagePostsHere: () => false, markNotificationThrew: vi.fn() }))
+vi.mock('../../ts/storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../ts/storage/tauriByteTransport')>()), isAndroidTransport: () => false,
+}))
 vi.mock('../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: mocks.scheduleToolHost, fileOperationsAvailable: mocks.fileOperationsAvailable, fileOperationLimits: mocks.fileOperationLimits,
-    libraryServersAvailable: mocks.libraryServersAvailable, libraryPrivateAllowed: mocks.libraryPrivateAllowed,
+    libraryServersAvailable: mocks.libraryServersAvailable, libraryPrivateAllowed: mocks.libraryPrivateAllowed, pauseAvailable: mocks.pauseAvailable,
 }))
 vi.mock('../../ts/process/utility/schedules/runCommands', () => ({ createRun: mocks.createRun, editRun: mocks.editRun, prepareRun: mocks.prepareRun }))
 
@@ -117,6 +123,8 @@ beforeEach(() => {
     mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
     mocks.libraryServersAvailable.mockResolvedValue(false)
     mocks.libraryPrivateAllowed.mockResolvedValue(false)
+    mocks.pauseAvailable.mockResolvedValue(false)
+    mocks.page.isMobile = false
     resetVaultStoreForTest()
     DBState.db = {} as unknown as Database
     mocks.readNote.mockResolvedValue({ kind: 'not-node' })
@@ -127,6 +135,7 @@ beforeEach(() => {
 afterEach(() => {
     for (const component of mounted.splice(0)) unmount(component)
     document.body.replaceChildren()
+    vi.unstubAllGlobals()
 })
 
 describe('creating', () => {
@@ -1099,5 +1108,259 @@ describe('T35 the External services switch', () => {
 
         expect(names(root)).toEqual(['<img src=x onerror=alert(1)>', 'abc\\u202edef'])
         expect(byId(root, 'schedule-run-services')!.querySelector('img')).toBeNull()
+    })
+})
+
+describe('the pause choice (T27 to T29)', () => {
+    const view = { status: 'readable', raw: {}, index: 4, envelope: {} } as unknown as ScheduleView
+    const fields: RunFields = { id: 'r9', conversationId: 'conv-1', presetId: 'p1', text: 'Old text', h: 7, m: 0, repeat: { kind: 'daily' }, tools: true, onException: 'deny' }
+    const paused = (hours: number): RunFields => ({ ...fields, onException: 'pause', pauseHours: hours })
+
+    const byId = (root: HTMLElement, testid: string): HTMLElement | null => root.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
+    const box = (root: HTMLElement, testid: string): HTMLInputElement => root.querySelector<HTMLInputElement>(`[data-testid="${testid}"] input[type="checkbox"]`)!
+    const radio = (root: HTMLElement, value: string): HTMLInputElement | null => root.querySelector<HTMLInputElement>(`[data-testid="schedule-run-exception-${value}"]`)
+    const hoursSelect = (root: HTMLElement): HTMLSelectElement => root.querySelector<HTMLSelectElement>('[data-testid="schedule-run-pause-hours"]')!
+    const limitsLine = (root: HTMLElement): string | undefined => byId(root, 'schedule-run-files-limits')?.textContent ?? undefined
+    const savedAuthority = async (root: HTMLElement): Promise<unknown> => {
+        await save(root)
+        const edited = mocks.editRun.mock.calls.at(-1)
+        return edited === undefined ? mocks.createRun.mock.calls.at(-1)![0].authority : edited[1].authority
+    }
+    const click = async (input: HTMLInputElement): Promise<void> => {
+        input.click()
+        await settle()
+    }
+    async function choose(root: HTMLElement, hours: string): Promise<void> {
+        const select = hoursSelect(root)
+        select.value = [...select.options].find((option) => option.textContent === hours)!.value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        await settle()
+    }
+
+    /** A page whose host has tools and File operations; `pause` says whether the server holds waiting calls. */
+    function host(pause = true, files = true): void {
+        mocks.scheduleToolHost.mockResolvedValue(true)
+        mocks.fileOperationsAvailable.mockResolvedValue(files)
+        mocks.pauseAvailable.mockResolvedValue(pause)
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada' })
+    }
+
+    const editing = (stored: RunFields, files = true) => ({ view, fields: stored, auth: { tools: true as const, files } })
+
+    /** The browser's notification permission, and whether the page is secure. */
+    function browser(permission: NotificationPermission, secure = true): { requestPermission: Mock<() => Promise<NotificationPermission>>, answer: (next: NotificationPermission) => Promise<void> } {
+        let release: (next: NotificationPermission) => void = () => {}
+        const stub = {
+            permission,
+            requestPermission: vi.fn<() => Promise<NotificationPermission>>(() => new Promise((resolve) => { release = resolve })),
+        }
+        vi.stubGlobal('Notification', stub)
+        vi.stubGlobal('isSecureContext', secure)
+        return {
+            requestPermission: stub.requestPermission,
+            answer: async (next) => {
+                stub.permission = next
+                release(next)
+                await settle()
+            },
+        }
+    }
+
+    test('T27 offered: disabled while tools is off, disabled with the reason while File operations is off, then pickable', async () => {
+        browser('granted')
+        host()
+        const { root } = await open()
+
+        expect(radio(root, 'pause')!.disabled).toBe(true)
+        expect(byId(root, 'schedule-run-pause-files-off')).toBeNull()
+        await click(box(root, 'schedule-run-tools'))
+        expect(radio(root, 'pause')!.disabled).toBe(true)
+        expect(byId(root, 'schedule-run-pause-files-off')!.textContent).toBe(text.cardPauseFilesOff)
+        await click(box(root, 'schedule-run-files'))
+        expect(radio(root, 'pause')!.disabled).toBe(false)
+        expect(byId(root, 'schedule-run-pause-files-off')).toBeNull()
+        expect(byId(root, 'schedule-run-pause-note')).toBeNull()
+        expect(byId(root, 'schedule-run-pause-hours')).toBeNull()
+    })
+
+    test('T27 the note, the hours and the limits line appear with the pause and go with every other choice', async () => {
+        browser('granted')
+        host()
+        const { root } = await open()
+        await click(box(root, 'schedule-run-tools'))
+        await click(box(root, 'schedule-run-files'))
+
+        for (const other of ['deny', 'skip', 'notify']) {
+            await click(radio(root, other)!)
+            expect(limitsLine(root)).toBe(text.cardFilesLimits(20, 5))
+            await click(radio(root, 'pause')!)
+            expect(byId(root, 'schedule-run-pause-note')!.textContent).toBe(text.cardPauseNote)
+            expect(limitsLine(root)).toBe(text.cardFilesLimitsPause(20, 5))
+            expect(limitsLine(root)).not.toContain('refused')
+            expect([...hoursSelect(root).options].map((option) => option.textContent)).toEqual(['1 hour', '6 hours', '1 day', '3 days', '7 days'])
+            expect(hoursSelect(root).selectedOptions[0].textContent).toBe('1 day')
+            await click(radio(root, other)!)
+            expect(byId(root, 'schedule-run-pause-note')).toBeNull()
+            expect(byId(root, 'schedule-run-pause-hours')).toBeNull()
+            expect(limitsLine(root)).toBe(text.cardFilesLimits(20, 5))
+        }
+    })
+
+    test('T27 a limit of one change reads "after the first in a run"', async () => {
+        browser('granted')
+        host()
+        mocks.fileOperationLimits.mockResolvedValue({ changes: 1, megabytes: 5 })
+        const { root } = await open({ editing: editing(paused(24)) })
+        expect(limitsLine(root)).toContain('after the first in a run')
+        expect(limitsLine(root)).toBe(text.cardFilesLimitsPause(1, 5))
+    })
+
+    test('T27 File operations turned off keeps the chosen pause selected, disabled, and saves it', async () => {
+        browser('granted')
+        host()
+        const { root } = await open({ editing: editing(paused(5)) })
+        expect(byId(root, 'schedule-run-pause-note')).not.toBeNull()
+
+        await click(box(root, 'schedule-run-files'))
+
+        expect(radio(root, 'pause')!.checked).toBe(true)
+        expect(radio(root, 'pause')!.disabled).toBe(true)
+        expect(byId(root, 'schedule-run-pause-note')).toBeNull()
+        expect(byId(root, 'schedule-run-pause-hours')).toBeNull()
+        expect(await savedAuthority(root)).toEqual({ tools: true, files: false, onException: 'pause' })
+    })
+
+    test.each([
+        ['the server holds no waiting calls', false, true],
+        ['the server has no File operations', true, false],
+    ])('T27 not offered when %s', async (_label, pause, files) => {
+        host(pause, files)
+        const { root } = await open()
+        expect(radio(root, 'deny')).not.toBeNull()
+        expect(radio(root, 'pause')).toBeNull()
+    })
+
+    test('T27 a stored pause on a server without the feature is shown selected and disabled, with the words of a run that cannot pause', async () => {
+        browser('granted')
+        host(false)
+        const { root } = await open({ editing: editing(paused(24)) })
+
+        expect(radio(root, 'pause')!.checked).toBe(true)
+        expect(radio(root, 'pause')!.disabled).toBe(true)
+        expect(limitsLine(root)).toBe(text.cardFilesLimits(20, 5))
+        expect(byId(root, 'schedule-run-pause-note')).toBeNull()
+        expect(byId(root, 'schedule-run-pause-hours')).toBeNull()
+        expect(byId(root, 'schedule-run-pause-files-off')).toBeNull()
+        expect(byId(root, 'schedule-run-pause-in-app')).toBeNull()
+    })
+
+    test('T27 a stored time that is not one of the five is a sixth choice and stays selected', async () => {
+        browser('granted')
+        host()
+        const { root } = await open({ editing: editing(paused(5)) })
+        expect([...hoursSelect(root).options].map((option) => option.textContent)).toEqual(['1 hour', '5 hours', '6 hours', '1 day', '3 days', '7 days'])
+        expect(hoursSelect(root).selectedOptions[0].textContent).toBe('5 hours')
+    })
+
+    test('a save writes the hours only when the pause is new here or the hours were chosen', async () => {
+        browser('granted')
+        host()
+        const untouched = (await open({ editing: editing(paused(5)) })).root
+        expect(await savedAuthority(untouched)).toEqual({ tools: true, files: true, onException: 'pause' })
+
+        await choose(untouched, '6 hours')
+        expect(await savedAuthority(untouched)).toEqual({ tools: true, files: true, onException: 'pause', pauseHours: 6 })
+
+        const fresh = (await open({ editing: editing(fields) })).root
+        await click(radio(fresh, 'pause')!)
+        expect(await savedAuthority(fresh)).toEqual({ tools: true, files: true, onException: 'pause', pauseHours: 24 })
+    })
+
+    let readRunFields: typeof import('../../ts/process/utility/schedules/runCommands').readRunFields
+    // The real module loads slowly on a busy machine, so its load has a limit of its own.
+    beforeAll(async () => {
+        ({ readRunFields } = await vi.importActual<typeof import('../../ts/process/utility/schedules/runCommands')>('../../ts/process/utility/schedules/runCommands'))
+    }, 60_000)
+
+    test('T28 a stored pause on a page that cannot offer it is saved as it was', async () => {
+        const stored = readRunFields({
+            v: 1, id: 'r9', action: 'run', target: { kind: 'utility', conversationId: 'conv-1' },
+            trigger: { kind: 'wall', time: { h: 7, m: 0 }, repeat: { kind: 'daily' } }, run: { presetId: 'p1' }, text: 'Old text',
+            tools: true, onException: 'pause', pauseHours: 500,
+        })!
+        host(false)
+        const { root } = await open({ editing: editing(stored) })
+
+        expect(await savedAuthority(root)).toEqual({ tools: true, files: true, onException: 'pause' })
+        expect(radio(root, 'pause')!.checked).toBe(true)
+        expect(radio(root, 'pause')!.disabled).toBe(true)
+    })
+
+    test('T29 picking the pause asks for the permission once, inside the press, and not again when picked twice', async () => {
+        const notifications = browser('default')
+        host()
+        const { root } = await open({ editing: editing(fields) })
+        expect(notifications.requestPermission).not.toHaveBeenCalled()
+
+        radio(root, 'pause')!.click()
+        // Before anything is awaited: browsers answer only a request made by the press itself.
+        expect(notifications.requestPermission).toHaveBeenCalledTimes(1)
+        await settle()
+        expect(byId(root, 'schedule-run-pause-in-app')).toBeNull()
+
+        await notifications.answer('default')
+        expect(byId(root, 'schedule-run-pause-in-app')!.textContent).toBe(text.cardPauseInAppOnly)
+        await click(radio(root, 'deny')!)
+        await click(radio(root, 'pause')!)
+        expect(notifications.requestPermission).toHaveBeenCalledTimes(1)
+    })
+
+    test.each<[NotificationPermission, boolean]>([['granted', false], ['denied', true]])('T29 after the answer %s the in-app line is shown: %s', async (answer, shown) => {
+        const notifications = browser('default')
+        host()
+        const { root } = await open({ editing: editing(fields) })
+        await click(radio(root, 'pause')!)
+        await notifications.answer(answer)
+        expect(byId(root, 'schedule-run-pause-in-app') !== null).toBe(shown)
+    })
+
+    test('T29 opening a stored pause asks nothing, and says where questions are seen when the permission is blocked', async () => {
+        const notifications = browser('denied')
+        host()
+        const { root } = await open({ editing: editing(paused(24)) })
+        expect(notifications.requestPermission).not.toHaveBeenCalled()
+        expect(byId(root, 'schedule-run-pause-in-app')!.textContent).toBe(text.cardPauseInAppOnly)
+    })
+
+    test('T29 opening a stored pause with an undecided permission asks nothing', async () => {
+        const notifications = browser('default')
+        host()
+        await open({ editing: editing(paused(24)) })
+        expect(notifications.requestPermission).not.toHaveBeenCalled()
+    })
+
+    test.each([
+        ['an insecure page', false, false],
+        ['a phone', true, true],
+    ])('T29 %s is never asked and shows the in-app line', async (_label, secure, phone) => {
+        const notifications = browser('default', secure)
+        mocks.page.isMobile = phone
+        host()
+        const { root } = await open({ editing: editing(fields) })
+        await click(radio(root, 'pause')!)
+        expect(notifications.requestPermission).not.toHaveBeenCalled()
+        expect(byId(root, 'schedule-run-pause-in-app')!.textContent).toBe(text.cardPauseInAppOnly)
+    })
+
+    test('Save waits for the answer whether the server holds waiting calls', async () => {
+        host()
+        let answer: (value: boolean) => void = () => {}
+        mocks.pauseAvailable.mockReturnValue(new Promise<boolean>((resolve) => { answer = resolve }))
+        const { root } = await open({ editing: editing(fields) })
+        expect(saveButton(root).disabled).toBe(true)
+        answer(true)
+        await settle()
+        expect(saveButton(root).disabled).toBe(false)
+        expect(radio(root, 'pause')).not.toBeNull()
     })
 })

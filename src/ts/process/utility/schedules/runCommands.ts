@@ -26,7 +26,7 @@ import { SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedules, runIdsOfConversation, typ
 import { beginCommand, revoke } from './scheduleRevoke'
 import type { RunNowRefusal, RunNowResult, RunNowTarget } from './scheduleRunNow'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
-import { runOnExceptionOf, runToolsOf, type ScheduleOnException } from './scheduleRunRule'
+import { runOnExceptionOf, runPauseOf, runToolsOf, type ScheduleOnException } from './scheduleRunRule'
 import {
     ARM_AUTH_OFF, armAuthOf, markScheduleStop, patchScheduleState, writeScheduleArm, type ScheduleArmAuth, type ScheduleArmWrite, type ScheduleServicePick,
 } from './scheduleState'
@@ -77,7 +77,14 @@ export type RunRepeatInput =
  * What the person allowed a run to do with tools. `undefined` on an input means this page sets no authority: a create writes no
  * member, an edit keeps the item's members as they are. `files` counts only with `tools` on.
  */
-export type RunAuthorityInput = { tools: boolean, files: boolean, onException: ScheduleOnException, services?: readonly ScheduleServicePick[] }
+export type RunAuthorityInput = {
+    tools: boolean
+    files: boolean
+    onException: ScheduleOnException | 'pause'
+    /** How long a paused call waits, with `pause` only. Absent, an edit keeps whatever the item stores. */
+    pauseHours?: number
+    services?: readonly ScheduleServicePick[]
+}
 export type RunInput = { text: string, h: number, m: number, repeat: RunRepeatInput, authority?: RunAuthorityInput }
 export type CreateRunInput = RunInput & { conversationId: string }
 
@@ -115,7 +122,9 @@ export type RunFields = {
     repeat: WallRepeat
     /** Present on every field set `readRunFields` returns; optional so a hand-built set (a host that never sets tools) types. */
     tools?: boolean
-    onException?: ScheduleOnException
+    onException?: ScheduleOnException | 'pause'
+    /** With `pause` only: how long the runner lets the question wait. */
+    pauseHours?: number
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -138,9 +147,11 @@ export function readRunFields(raw: JsonObject): RunFields | null {
         || typeof raw.text !== 'string' || raw.text === '') {
         return null
     }
+    const pause = runPauseOf(raw)
     return {
         id: raw.id, conversationId: target.conversationId, presetId: run.presetId, text: raw.text, h: trigger.time.h, m: trigger.time.m,
-        repeat: trigger.repeat, tools: runToolsOf(raw), onException: runOnExceptionOf(raw),
+        repeat: trigger.repeat, tools: runToolsOf(raw), onException: pause === null ? runOnExceptionOf(raw) : 'pause',
+        ...(pause === null ? {} : { pauseHours: pause.hours }),
     }
 }
 
@@ -378,7 +389,8 @@ export type RunEditValues = { text: string, h: number, m: number, repeat: RunRep
 
 /**
  * The assignments of an Edit, on a deep plain copy of the stored entry: text, time, repeat, preset and, when the page sets an
- * authority, the `tools`/`onException` members (tools off removes both). The repeat is edited in place: its kind is set, the
+ * authority, the `tools`/`onException`/`pauseHours` members (tools off removes all; a choice other than `pause` removes
+ * `pauseHours`; `pause` without hours keeps what is stored). The repeat is edited in place: its kind is set, the
  * member of the old kind (`date` or `days`) goes when the kind changes, and every other member stays. `files` is never written
  * into the item: it lives only in the arm.
  */
@@ -406,9 +418,15 @@ export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
         if (values.authority.tools) {
             copy.tools = true
             copy.onException = values.authority.onException
+            if (values.authority.onException !== 'pause') {
+                delete copy.pauseHours
+            } else if (values.authority.pauseHours !== undefined) {
+                copy.pauseHours = values.authority.pauseHours
+            }
         } else {
             delete copy.tools
             delete copy.onException
+            delete copy.pauseHours
         }
     }
 }
@@ -437,6 +455,9 @@ function buildRunItem(id: string, conversationId: string, values: RunEditValues,
     if (values.authority?.tools === true) {
         item.tools = true
         item.onException = values.authority.onException
+        if (values.authority.onException === 'pause' && values.authority.pauseHours !== undefined) {
+            item.pauseHours = values.authority.pauseHours
+        }
     }
     return item
 }

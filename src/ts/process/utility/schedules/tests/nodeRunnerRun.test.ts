@@ -198,6 +198,18 @@ describe('T3-15: append, then settle', () => {
         expect(h.loop.marks).toBe(0)
     })
 
+    test('every request of a Node run ends with the schedule\'s message, once, although no turn holds it', async () => {
+        const r = await nodeRig({}, { failFirst: 1 })
+        await r.runner.trigger()
+        const sent = r.request.mock.calls
+            .map((call) => call[1] as { previewBody?: boolean, formated: Array<{ content: string }> })
+            .filter((rest) => rest.previewBody !== true)
+        expect(sent).toHaveLength(2)
+        for (const { formated } of sent) {
+            expect(formated.slice(1).map((message) => message.content)).toEqual(['earlier question', 'earlier answer', 'good morning'])
+        }
+    })
+
     test('an append that fails leaves the claim and not done; a later 200 with the same bytes ends done', async () => {
         const r = await nodeRig()
         r.answers.push('throw', { status: 503, code: null }, { status: 409, code: 'schedule-rev' }, { status: 423, code: null })

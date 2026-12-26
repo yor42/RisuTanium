@@ -94,6 +94,7 @@
     import ConversationLimits from './ConversationLimits.svelte'
     import ReminderCard from './ReminderCard.svelte'
     import IrisTurnCards from './IrisTurnCards.svelte'
+    import PausedCallStep, { pausedStepsOf } from './PausedCallStep.svelte'
     import ScheduledReplyServices from './ScheduledReplyServices.svelte'
     import ScheduledReplyUndo from './ScheduledReplyUndo.svelte'
     import UsedMemory from './memory/UsedMemory.svelte'
@@ -768,8 +769,11 @@
                     <div class="mb-1 text-sm text-textcolor2">
                         {turn.role === 'user' ? language.utility.roleYou : language.utility.roleAssistant}
                     </div>
-                    <!-- Reply text is shown as plain text only; it is never parsed as markup. -->
-                    <div class="whitespace-pre-wrap break-words" data-testid="utility-turn-text">{turn.content}</div>
+                    <!-- Reply text is shown as plain text only; it is never parsed as markup. The reply of a paused run may
+                         have no text, and then only its step is shown. -->
+                    {#if !(turn.role === 'assistant' && turn.state !== 'streaming' && saved && turn.content === '' && pausedStepsOf(conversationId, utilityConversation.turnMeta[index]?.id ?? '') !== null)}
+                        <div class="whitespace-pre-wrap break-words" data-testid="utility-turn-text">{turn.content}</div>
+                    {/if}
                     {#if hybrid && boundAssistantId !== null && turn.role === 'assistant' && turn.state === 'done' && turn.content.trim() !== ''}
                         <UtilityReadAloud
                             turn={`${conversationId}:${utilityConversation.turnMeta[index]?.id || index}`}
@@ -782,6 +786,7 @@
                         <ReminderCard conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />
                         <IrisTurnCards conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} running={utilityConversation.runId !== null} />
                         <ScheduledReplyServices conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />
+                        <PausedCallStep conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />
                         <ScheduledReplyUndo conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} assistantId={boundAssistantId} refreshKey={utilityConversation.runId ?? ''} />
                     {/if}
                     {#if turn.role === 'assistant' && turn.state !== 'streaming' && utilityConversation.turnMeta[index]?.usedMemory !== undefined}

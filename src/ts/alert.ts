@@ -96,6 +96,12 @@ export interface ToolApprovalView {
     autoReason?: 'exists' | 'runnable' | 'no-undo' | 'spent'
     /** Display only. Set with `autoReason` `spent`: the allowance per reply that is used up. */
     autoLimit?: number
+    /** Set by a card that may be left unanswered: a last button of this label answers `later`. */
+    laterLabel?: string
+    /** Lines shown above the buttons. */
+    notes?: readonly string[]
+    /** Allow once is not offered. */
+    onceBlocked?: boolean
 }
 
 /**
@@ -134,7 +140,7 @@ export interface alertData{
     parkedReply?: { name: string, text: string },
     /** The update of an `updateOffer` prompt: the installed version, the offered version and the release notes. All three come from a remote file and render as text only. Its answer is `install` or `later`. */
     updateOffer?: UpdateOffer,
-    /** The call a `toolApproval` prompt asks about. Its cancel answer is `deny`. */
+    /** The call a `toolApproval` prompt asks about. Its cancel answer is `deny`, and `later` for a waiting call of a scheduled run. */
     toolApproval?: ToolApprovalView,
     /** The program a `stdioConsent` prompt asks about. Its cancel answer is `decline`. */
     stdioConsent?: StdioConsentView,
@@ -462,6 +468,27 @@ export async function alertToolApproval(view: ToolApprovalView, options?: { sign
         return view.offerServer === true && view.offerRun !== true ? 'server' : 'deny'
     }
     return answer === 'always' && view.offerAlways ? 'always' : 'deny'
+}
+
+/**
+ * Asks about the change of a waiting call of a scheduled run, which stays open unless the person decides: only the Deny
+ * button answers `deny`. Any answer other than an offered `once`, an offered `always` or `deny`, including Escape, Back
+ * and a withdrawn prompt, is `later`.
+ */
+export async function alertPausedCall(view: ToolApprovalView): Promise<'once' | 'always' | 'deny' | 'later'>{
+    const answer = await askPrompt({
+        type: 'toolApproval',
+        msg: '',
+        toolApproval: view,
+        cancelAnswer: 'later',
+    })
+    if(answer === 'once'){
+        return view.onceBlocked === true ? 'later' : 'once'
+    }
+    if(answer === 'always'){
+        return view.offerAlways ? 'always' : 'later'
+    }
+    return answer === 'deny' ? 'deny' : 'later'
 }
 
 /**

@@ -12,7 +12,7 @@
  * a plain `deny`.
  */
 import { createHash } from 'node:crypto'
-import { rm } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
@@ -713,6 +713,28 @@ describe('R8: a Stop while the question is being stored', () => {
         expect(found[0].header.blob.tools).toMatchObject({ exceptions: [{ tool: 'folder_write', reason: 'no-row', n: 1 }] })
         expect(writes()).toEqual([])
         expect((await decisions()).filter((dec) => dec === 'refused')).toHaveLength(1)
+    })
+})
+
+describe('a key that a restore left a record under', () => {
+    test('the create is refused, so the run goes on as deny and reports the step instead of ending paused', async () => {
+        const header = JSON.stringify({ v: 1, kind: 'reply', key: PAUSE_KEY, restoreGen: 0, at: NOW - 1, needs: ['paused-call'], bodyBytes: 0, blob: {} })
+        const r = await start()
+        // The server keeps what it made: a directory an earlier row removed is not made again by it.
+        await mkdir(join(server.saveDir, '__schedule-outbox'), { recursive: true })
+        expect((await outboxAppend(header, '')).status).toBe(200)
+        const state = JSON.parse(await readFile(join(server.saveDir, '__schedule-state.json'), 'utf8')) as { rev: number }
+        // A restore that clears the state under the same restore generation: the record is dropped by its epoch.
+        expect((await viewer('PUT', '/api/schedule/state', { kind: 'restore-clear', ifRev: state.rev, writeId: 'b'.repeat(32), doc: {} })).status).toBe(200)
+
+        await r.runner.trigger()
+
+        expect(harness.ledger()).toMatchObject({ state: 'done' })
+        const reply = (await records()).find((record) => record.header.key !== PAUSE_KEY)
+        expect(reply?.header.kind).toBe('reply')
+        expect(reply?.header.blob.tools).toMatchObject({ exceptions: [{ tool: 'folder_write', reason: 'no-row', n: 1 }] })
+        expect(await entries()).toEqual([])
+        expect(writes()).toEqual([])
     })
 })
 

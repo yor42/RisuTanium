@@ -1,5 +1,5 @@
 import { retryOnRateLimit } from 'src/ts/storage/store/nodeHttpStore'
-import type { PauseCreateBody } from './pausedCall'
+import type { PauseAnswerBody, PauseCreateBody } from './pausedCall'
 
 /**
  * The runner page's calls to the Node server's runner and outbox routes. One request per call, with its own timeout and the
@@ -103,6 +103,11 @@ export function pauseList(): Promise<RunnerAnswer> {
 /** Reads one waiting call in full. Rejects on a transport failure. */
 export function pauseRead(key: string): Promise<RunnerAnswer> {
     return call('GET', `${PAUSES_PATH}/${encodeURIComponent(key)}`)
+}
+
+/** Sends the person's answer to one waiting call. Rejects on a transport failure. */
+export function pauseAnswer(key: string, body: PauseAnswerBody): Promise<RunnerAnswer> {
+    return call('POST', `${PAUSES_PATH}/${encodeURIComponent(key)}/answer`, body)
 }
 
 /** Claims one answered waiting call under `claim`, the id this runner holds it with. Rejects on a transport failure. */
