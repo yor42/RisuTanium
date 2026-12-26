@@ -5,7 +5,9 @@
  * caps (the start-up restore runs before store2), and a failed clear stops the restore like a failed consent write. The entry
  * functions are the real ones with injected collaborators; the folder clear is their default dependency over the real
  * consent store on an in-memory byte store; the server is the fetch seam. The server's own clear is pinned in
- * `nodeWorkspaceRoutes.test.ts`. (NR) = new-rule regression: the base never sends `restore-clear`.
+ * `nodeWorkspaceRoutes.test.ts`. The same entries also send one `restore-clear` of the server's MCP programs, through a
+ * stubbed global `fetch`. (NR) = new-rule regression: the base never sends `restore-clear`; (RR) = fails there on the
+ * missing clear of the programs.
  */
 import { beforeEach, afterEach, describe, expect, test, vi } from 'vitest'
 import { language } from 'src/lang'
@@ -24,6 +26,11 @@ import type { RtbBootDeps } from 'src/ts/drive/rtbBootRestore'
 
 const h = vi.hoisted(() => ({
     store: null as ByteStore | null,
+}))
+
+vi.mock('src/ts/storage/nodeStorage', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/storage/nodeStorage')>()),
+    nodeServerAuthHeader: async () => 'page-sig',
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
@@ -79,6 +86,10 @@ type Loaded = {
 let clears: string[] = []
 let restoreAnswer: () => Response = () => json({ ok: true, off: 0 })
 
+/** One entry per `restore-clear` of the MCP programs. */
+let programClears: string[] = []
+let programAnswer: () => Response = () => json({ ok: true, removed: 0 })
+
 function json(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body), { status })
 }
@@ -104,6 +115,13 @@ async function load(mode: 'store2' | 'unset', caps: 'workspace' | 'failing'): Pr
     if (mode === 'store2') {
         pageMode.setPageStorageMode({ kind: 'store2' })
     }
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        if (url === '/api/mcp-programs/restore-clear') {
+            programClears.push(String((init.headers as Record<string, string>)['risu-auth']))
+            return programAnswer()
+        }
+        throw new TypeError(`no server for ${url}`)
+    })
     nodeStorage.setNodeCapsSourceForTests({
         fetch: async () => {
             if (caps === 'failing') {
@@ -132,12 +150,15 @@ beforeEach(() => {
     h.store = store
     clears = []
     restoreAnswer = () => json({ ok: true, off: 0 })
+    programClears = []
+    programAnswer = () => json({ ok: true, removed: 0 })
     vi.spyOn(console, 'error').mockImplementation(() => { })
     vi.spyOn(console, 'warn').mockImplementation(() => { })
 })
 
 afterEach(() => {
     Reflect.deleteProperty(globalThis, '__NODE__')
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
 })
 
@@ -149,6 +170,7 @@ describe('the .bin import', () => {
         let page = await load(mode, caps)
         restoreAnswer = () => json({ ok: true, off: 2 })
         const cleared = await page.device.clearDeviceConsentForImport()
+        expect(programClears).toEqual(['page-sig'])
         expect(clears).toEqual(['sig-1'])
         const folderStore = cleared.stores.find((entry) => entry.store === 'folder-links')
         expect(folderStore).toMatchObject({ state: 'cleared', removed: true })
@@ -208,6 +230,30 @@ describe('the .rtb page restore (installRtbRestore)', () => {
         expect((await page.install.installRtbRestore(r.plan, r.hold, r.deps)).kind).toBe('landed')
 
         expect(clears).toEqual(['sig-1'])
+    })
+
+    test('(RR) the restore sends one restore-clear of the MCP programs', async () => {
+        const page = await load('store2', 'workspace')
+        const r = rig(page)
+
+        expect((await page.install.installRtbRestore(r.plan, r.hold, r.deps)).kind).toBe('landed')
+
+        expect(programClears).toEqual(['page-sig'])
+    })
+
+    test('(NR) a failing clear of the MCP programs stops with nothing replaced; an older server passes', async () => {
+        let page = await load('store2', 'workspace')
+        programAnswer = () => json({}, 500)
+        let r = rig(page)
+
+        expect(await page.install.installRtbRestore(r.plan, r.hold, r.deps)).toMatchObject({ kind: 'stopped', outcome: 'nothing-replaced' })
+        expect(r.errors).toEqual([withCopiedKept(language.mcpStdioApprovalsClearFailed('mcp-programs restore-clear: 500'))])
+        expect(r.commit).not.toHaveBeenCalled()
+
+        page = await load('store2', 'workspace')
+        programAnswer = () => new Response('Not Found', { status: 404 })
+        r = rig(page)
+        expect((await page.install.installRtbRestore(r.plan, r.hold, r.deps)).kind).toBe('landed')
     })
 
     test('(NR) a failing restore-clear stops with nothing replaced and names the clear', async () => {
@@ -282,6 +328,7 @@ describe('the .rtb start-up restore (runRtbBootRestore)', () => {
 
         expect(await r.run()).toEqual({ kind: 'finished', result: INSTALLED })
 
+        expect(programClears).toEqual(['page-sig'])
         expect(clears).toEqual(['sig-1'])
         expect(r.installerStarted()).toBe(true)
     })

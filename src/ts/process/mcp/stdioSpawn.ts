@@ -16,7 +16,21 @@ export function stdioSpawnRefusal():string|null {
     return isAndroidTransport() ? 'stdio MCPs are only supported in the desktop app' : null;
 }
 
-export type ShellModule = Pick<typeof import('@tauri-apps/plugin-shell'), 'Command'>;
+/**
+ * The part of the shell plugin that a start uses. The desktop's plugin fits it, and so does the shell that a Node server
+ * page injects (`createNodeProgramLink`).
+ */
+export type ShellModule = {
+    Command: {
+        create(command: string, args: string[], options?: { env?: Record<string, string> }): ShellCommand;
+    };
+};
+
+export type ShellCommand = {
+    stdout: { on(event: 'data', callback: (line: string) => void): unknown };
+    on(event: 'close', callback: () => void): unknown;
+    spawn(): Promise<{ write(data: string): Promise<void>, kill(): Promise<void> }>;
+};
 
 type ClientOptions = NonNullable<ConstructorParameters<typeof MCPClient>[1]>;
 

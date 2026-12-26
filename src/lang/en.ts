@@ -989,6 +989,7 @@ export const languageEnglish = {
         invalidColorScheme: "Invalid color scheme",
         invalidUrl: "Invalid URL",
         mcpModuleNotFound: "MCP module not found or invalid URL",
+        mcpHostProgramsOff: (module: string) => `The module ${module} needs to start a program, but the host doesn't run programs. Its operator can turn this on with RISU_MCP_PROGRAMS=1.`,
         stableDiffusionNotSet: "Stable diffusion is not set in settings.",
         unexpectedResponseType: "Unexpected response type",
         emotionDecisionNoKey: "No OpenRouter key is set, so emotion images cannot use the decision method. Add an OpenRouter connection key in the connection settings.",
@@ -1095,6 +1096,13 @@ export const languageEnglish = {
             `The server ${server} in the workspace ${workspace} wants to start a program on this device to provide MCP tools.`,
         mcpStdioConsentSecretEnvironment: (name: string) => `Environment ${name}: (secret)`,
         mcpWorkspaceStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust this server: a program you start can read and change files on this device. It runs with your own user rights and is not limited to the folders you've granted access to.",
+        mcpHostStdioConsent: (server: string, workspace: string) =>
+            `The MCP server ${server} in the workspace ${workspace} wants to start a program on the computer that hosts RisuTanium.`,
+        mcpHostStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust this MCP server: the program runs with the rights of the RisuTanium server and can read and change its files, including the save folder with your chats and saved keys. It is not limited to the folders you've granted access to.",
+        mcpHostStdioModuleConsent: (moduleName: string) =>
+            `The module ${moduleName} wants to start a program on the computer that hosts RisuTanium to provide MCP tools.`,
+        mcpHostStdioModuleConsentQuestion: "Start this program with these arguments? Only allow it if you trust where this module came from: the program runs with the rights of the RisuTanium server and can read and change its files, including the save folder with your chats and saved keys. It is not limited to the folders you've granted access to.",
+        mcpHostStdioConsentSessionHelp: "Don't ask again until this page reloads or the server restarts.",
         mcpStdioApprovalsUnreadable: (location: string) =>
             `The saved approvals for MCP programs couldn't be read, so they were left untouched. Until the app restarts, Remember lasts only for this session and no approval is saved. Location: ${location}`,
         mcpStdioApprovalsNotCleared: (location: string) =>
@@ -7586,6 +7594,9 @@ export const languageEnglish = {
             keyRejected: (server: string) => `${server} didn't accept the key saved for it. Check the key in ${server}'s settings. Its tools are unavailable in this reply.`,
             serverChanged: (server: string) => `${server} changed while this reply was starting. Its tools are unavailable in this reply.`,
             timedOut: (server: string) => `${server} did not respond within 20 seconds.`,
+            notInstalled: (server: string, program: string) => `${server} needs ${program}, which isn't installed on the computer that hosts RisuTanium.`,
+            notAllowed: (server: string) => `${server} can't start here. The host runs only node, npm, npx, uvx and docker.`,
+            hostBusy: (server: string) => `${server} wasn't started because the host is already running 16 programs. Try again when one has finished.`,
             declinedOnPage: (server: string) => `${server} was not started because you declined it. To be asked again, choose "Ask again" in the workspace's servers.`,
             unavailableEntry: "A server enabled in this workspace is missing or can't be read.",
             skippedTools: (server: string, count: number) => count === 1
@@ -7642,6 +7653,9 @@ export const languageEnglish = {
                 folderDash: "A folder path can't start with \"-\". Enter the folder's full path.",
                 folderRightsNote: "The server runs with your own user rights and is not limited to the folders you've granted access to.",
                 starterAdded: (name: string) => `Added "${name}".`,
+                programsOff: "Program servers are hidden because the host doesn't run programs. Its operator can turn this on with RISU_MCP_PROGRAMS=1.",
+                folderLabelHost: "Folder on the host that the server may access",
+                folderRightsNoteHost: "The program runs with the rights of the RisuTanium server and can read and change its files, including the save folder. It is not limited to the folders you've granted access to.",
             },
             editor: {
                 headingNew: "New server",
@@ -7684,6 +7698,7 @@ export const languageEnglish = {
                 signedOut: (server: string) => `Signed out of ${server}.`,
                 desktopOnlyNote: "Programs run only in the desktop app. On this device the server is listed but offers no tools.",
                 programRightsNote: "The program runs with your own user rights and is not limited to the folders you've granted access to.",
+                programRightsNoteHost: "The program runs with the rights of the RisuTanium server and can read and change its files, including the save folder. It is not limited to the folders you've granted access to.",
                 failed: "The change could not be applied.",
             },
             refusal: {
@@ -8408,6 +8423,7 @@ export const languageEnglish = {
         rememberedPrograms: {
             heading: "Remembered programs",
             help: "Programs you chose to remember when a module or Utility workspace asked to start them. Revoke one and you're asked again the next time it starts. A program that's already running keeps running. These approvals stay on this device.",
+            helpHost: "Programs you chose to remember when a module or Utility workspace asked to start them. Revoke one and you're asked again the next time it starts. A program that's already running keeps running. These approvals are kept on the host and apply on every device you use it from.",
             loading: "Loading remembered programs…",
             empty: "No programs are remembered.",
             unreadable: "The saved list of remembered programs can't be read, so it's kept as it is and can't be changed here.",
