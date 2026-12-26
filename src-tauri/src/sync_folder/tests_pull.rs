@@ -1899,6 +1899,9 @@ struct FlushOps {
     base: PathBuf,
     log: Mutex<Vec<String>>,
     fail: Vec<String>,
+    /// `sync_files` runs `sync_batch`: a `c:` event per commit, an `f:` event per full flush. Otherwise each file is
+    /// flushed in turn.
+    batched: bool,
 }
 
 impl FlushOps {
@@ -1907,7 +1910,11 @@ impl FlushOps {
     }
 
     fn failing(base: &Path, fail: &[&str]) -> FlushOps {
-        FlushOps { base: base.to_path_buf(), log: Mutex::new(Vec::new()), fail: fail.iter().map(|event| (*event).to_owned()).collect() }
+        FlushOps { base: base.to_path_buf(), log: Mutex::new(Vec::new()), fail: fail.iter().map(|event| (*event).to_owned()).collect(), batched: false }
+    }
+
+    fn batched(base: &Path, fail: &[&str]) -> FlushOps {
+        FlushOps { batched: true, ..FlushOps::failing(base, fail) }
     }
 
     fn log(&self) -> Vec<String> {
@@ -1921,11 +1928,19 @@ impl FlushOps {
         if self.fail.contains(&event) {
             return Err(io::Error::new(io::ErrorKind::Other, "refused"));
         }
-        if tag == 'f' {
-            RealOps.sync_file(path)
-        } else {
-            RealOps.sync_dir(path)
+        match tag {
+            'c' => Ok(()),
+            'f' => RealOps.sync_file(path),
+            _ => RealOps.sync_dir(path),
         }
+    }
+
+    /// The log with the commit events, which several workers write, sorted.
+    fn sorted_log(&self) -> Vec<String> {
+        let mut log = self.log();
+        let commits = log.iter().take_while(|event| event.starts_with("c:")).count();
+        log[..commits].sort();
+        log
     }
 }
 
@@ -1941,6 +1956,13 @@ impl FileOps for FlushOps {
     }
     fn sync_file(&self, path: &Path) -> io::Result<()> {
         self.step('f', path)
+    }
+    fn sync_files(&self, paths: &[PathBuf]) -> Vec<io::Result<()>> {
+        if self.batched {
+            crate::writeback::sync_batch(paths, |path| self.step('c', path), |path| self.step('f', path))
+        } else {
+            paths.iter().map(|path| self.sync_file(path)).collect()
+        }
     }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         RealOps.rename(from, to)
@@ -2121,8 +2143,39 @@ fn s4bd_flush_a_file_key_syncs_its_parent_and_every_directory_above_it_once_per_
     assert_eq!(flush_over(&rig, &ops, base, &["assets/p/q/a.png", "assets/p/b.png", "inlays/m-1"]).unwrap(), vec![FLUSH_FLUSHED; 3]);
     assert_eq!(
         ops.log(),
-        ["f:assets/p/q/a.png", "d:assets/p/q", "d:assets/p", "d:assets", "d:", "f:assets/p/b.png", "f:inlays/m-1", "d:inlays"],
-        "a directory already synced in the call is not synced again"
+        ["f:assets/p/q/a.png", "f:assets/p/b.png", "f:inlays/m-1", "d:assets/p/q", "d:assets/p", "d:assets", "d:", "d:inlays"],
+        "every file first, then each folder; a directory already synced in the call is not synced again"
+    );
+}
+
+const BATCH_KEYS: [&str; 4] = ["assets/a.png", "assets/b.png", "assets/c.png", "inlays/m-1"];
+
+#[test]
+fn s4bd_flush_batched_files_take_one_drive_flush_per_folder_after_every_commit() {
+    let app = Scratch::new();
+    let base = app.path();
+    BATCH_KEYS.iter().for_each(|key| put_file(base, key));
+    let rig = ds(4);
+    let ops = FlushOps::batched(base, &[]);
+    assert_eq!(flush_over(&rig, &ops, base, &BATCH_KEYS).unwrap(), vec![FLUSH_FLUSHED; 4]);
+    assert_eq!(
+        ops.sorted_log(),
+        ["c:assets/a.png", "c:assets/b.png", "c:assets/c.png", "c:inlays/m-1", "f:assets/a.png", "f:inlays/m-1", "d:assets", "d:", "d:inlays"]
+    );
+}
+
+#[test]
+fn s4bd_flush_batched_a_failed_drive_flush_fails_every_key_of_the_call() {
+    let app = Scratch::new();
+    let base = app.path();
+    BATCH_KEYS.iter().for_each(|key| put_file(base, key));
+    let rig = ds(4);
+    let ops = FlushOps::batched(base, &["f:assets/a.png"]);
+    assert_eq!(flush_over(&rig, &ops, base, &BATCH_KEYS).unwrap(), vec![FLUSH_FAILED; 4], "the other folder's writes are not vouched for either");
+    assert_eq!(
+        ops.sorted_log(),
+        ["c:assets/a.png", "c:assets/b.png", "c:assets/c.png", "c:inlays/m-1", "f:assets/a.png"],
+        "no second drive flush, and no folder flush for files that failed"
     );
 }
 
@@ -2137,11 +2190,11 @@ fn s4bd_flush_an_error_at_the_parent_or_any_level_above_fails_the_key_and_every_
     let ops = FlushOps::failing(base, &["d:assets/p"]);
     let reply = flush_over(&rig, &ops, base, &["assets/p/a.png", "assets/p/b.png", "assets/c.png"]).unwrap();
     assert_eq!(reply, vec![FLUSH_FAILED, FLUSH_FAILED, FLUSH_FLUSHED], "the parent failed; a key elsewhere is unaffected");
-    assert_eq!(ops.log(), ["f:assets/p/a.png", "d:assets/p", "f:assets/p/b.png", "f:assets/c.png", "d:assets", "d:"], "the failed directory is not tried again");
+    assert_eq!(ops.log(), ["f:assets/p/a.png", "f:assets/p/b.png", "f:assets/c.png", "d:assets/p", "d:assets", "d:"], "the failed directory is not tried again");
     let ops = FlushOps::failing(base, &["d:assets"]);
     let reply = flush_over(&rig, &ops, base, &["assets/p/a.png", "assets/c.png"]).unwrap();
     assert_eq!(reply, vec![FLUSH_FAILED, FLUSH_FAILED], "an error above the parent fails the key, and the next key under it");
-    assert_eq!(ops.log(), ["f:assets/p/a.png", "d:assets/p", "d:assets", "f:assets/c.png"]);
+    assert_eq!(ops.log(), ["f:assets/p/a.png", "f:assets/c.png", "d:assets/p", "d:assets"]);
     let ops = FlushOps::failing(base, &["d:"]);
     assert_eq!(flush_over(&rig, &ops, base, &["assets/c.png"]).unwrap(), vec![FLUSH_FAILED], "the root itself");
 }
