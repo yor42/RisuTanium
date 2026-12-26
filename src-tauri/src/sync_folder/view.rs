@@ -98,8 +98,8 @@ enum Places {
 }
 
 /// The locations this PC found failing to open: pack by pack, the oids that failed there, or the
-/// whole pack. Nothing is forgotten to stay small: past the bound, more is called bad, which only
-/// makes a push upload it again and a read try it last.
+/// whole pack. Nothing is forgotten to stay small: past the bound, more is called bad. A push
+/// then uploads it again, a read tries it last, and a walk counts it as missing, so deletes wait.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BadSet(BTreeMap<Id26, Places>);
 

@@ -201,7 +201,7 @@ export async function syncRun(input: SyncRunInput): Promise<SyncResult> {
 
 /**
  * A run that completed without a pull cleans the folder, whatever it did (Rust refuses a sweep that follows no verified
- * publish of its session). The Sync has published by now, so a failed command is reported in the result and never ends the
+ * publish of its session). What the Sync did stands by now, so a failed command is reported in the result and never ends the
  * run. A command rejection that is no bare code passes the wrapper as a string and is reported the same way; an `Error` of
  * another class is a fault of this code and propagates.
  */

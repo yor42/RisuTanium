@@ -1072,8 +1072,9 @@ pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) ->
     Ok(reply)
 }
 
-/// A sweep that met something newer or a second marker: nothing more is written, the close
-/// included. `reply` holds what retention did; a retention that ran gets no stop.
+/// A sweep that met something newer or a second marker: the sweep and the close write nothing more.
+/// The page may still write a half-written store back, which writes that store's entry. `reply`
+/// holds what retention did; a retention that ran gets no stop.
 fn stop_all(lease: &mut Lease<'_>, stop: &'static str, mut reply: SweepReply) -> SweepReply {
     lease.session_mut().stop_writes();
     reply.stop = Some(stop);
