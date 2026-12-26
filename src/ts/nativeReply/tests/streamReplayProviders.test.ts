@@ -30,7 +30,7 @@ import { replayAnthropicStream, replayGeminiStream, replayResponsesStream, repla
  * Replay readers of the Responses and Anthropic stream kinds and the one kind dispatcher. The bodies are synthetic and use
  * each provider's wire format (`event:` and `data:` lines). T36: each kind's bytes reach their own reader. T10: an
  * in-band error marks the meter failed and an overload error never refetches. T8: the rule is the only input of the
- * Responses read. A1/A4: an error event is the reply text.
+ * Responses read. A server error fails the replay and is never part of the text.
  */
 
 const encoder = new TextEncoder()
@@ -120,6 +120,40 @@ describe('the replay returns the stop reason the live reader recorded', () => {
     })
 })
 
+describe('a replay of a body with a server error', () => {
+    const failure = 'data: ' + JSON.stringify({ error: { code: 'server_error', message: 'boom' }, choices: [{ index: 0, delta: { content: '' }, finish_reason: 'error' }] }) + '\n\n'
+
+    test('of a body with a server error keeps the text and answers failed', async () => {
+        const body = BODIES['openai-chat-stream'].body + failure + 'data: [DONE]\n\n'
+        const result = await replayStreamRecord(BLOBS['openai-chat-stream'], bytesOf(body), true, subject, createUsageMeter())
+        expect(result.modelText).toBe('oa')
+        expect(result.failed).toBe(true)
+    })
+
+    test('of an error-only body gives no text and answers failed', async () => {
+        const result = await replayStreamRecord(BLOBS['openai-chat-stream'], bytesOf(failure), true, subject, createUsageMeter())
+        expect(result.modelText).toBe('')
+        expect(result.failed).toBe(true)
+    })
+
+    const broken: [keyof typeof BLOBS, string][] = [
+        ['openai-chat-stream', failure],
+        ['openai-responses-stream', ev('response.failed', { type: 'response.failed', response: { status: 'failed', error: { code: 'server_error', message: 'boom' } } })],
+        ['anthropic-stream', ev('error', { type: 'error', error: { type: 'api_error', message: 'boom' } })],
+    ]
+
+    test.each(broken)('the dispatcher answers failed for a %s body that breaks off, with the text alone', async (kind, ending) => {
+        const result = await replayStreamRecord(BLOBS[kind], bytesOf(BODIES[kind].body + ending), true, subject, createUsageMeter())
+        expect(result.modelText).toBe(BODIES[kind].text)
+        expect(result.failed).toBe(true)
+    })
+
+    test.each(KINDS)('guard: a %s body without an error answers not failed', async (kind) => {
+        const result = await replayStreamRecord(BLOBS[kind], bytesOf(BODIES[kind].body), true, subject, createUsageMeter())
+        expect(result.failed ?? false).toBe(false)
+    })
+})
+
 describe('Responses replay', () => {
     const rule = { extractJson: null, jsonSchema: false }
 
@@ -134,11 +168,12 @@ describe('Responses replay', () => {
         expect(meter.reported()).not.toBeNull()
     })
 
-    test('A4 (Q4 a): a response.failed event makes the error JSON the text, as the live page shows it', async () => {
+    test('a response.failed event keeps the received text and fails the replay', async () => {
         const body = ev('response.output_text.delta', { type: 'response.output_text.delta', delta: 'partial' })
-            + ev('response.failed', { type: 'response.failed', error: { code: 'server_error', message: 'boom' } })
-        const { modelText } = await replayResponsesStream({ bytes: bytesOf(body), complete: true, rule, subject }, createUsageMeter())
-        expect(modelText).toBe(JSON.stringify({ code: 'server_error', message: 'boom' }))
+            + ev('response.failed', { type: 'response.failed', response: { status: 'failed', error: { code: 'server_error', message: 'boom' } } })
+        const result = await replayResponsesStream({ bytes: bytesOf(body), complete: true, rule, subject }, createUsageMeter())
+        expect(result.modelText).toBe('partial')
+        expect(result.failed).toBe(true)
     })
 
     test('a body that ends in the middle of an event keeps the text of the complete events', async () => {
@@ -170,21 +205,23 @@ describe('Anthropic replay', () => {
         expect(meter.failed()).toBe(false)
     })
 
-    test('A3 (MC-3557): text then an error event applies the text and the error, and marks the meter failed with no usage', async () => {
+    test('text then an error event keeps the text without the error, fails the replay and marks the meter failed with no usage', async () => {
         const meter = createUsageMeter()
         const body = start + delta('abc') + ev('error', { type: 'error', error: { type: 'api_error', message: 'Bad thing' } })
-        const { modelText } = await replayAnthropicStream({ bytes: bytesOf(body), complete: true }, meter)
-        expect(modelText).toBe('abcError:Bad thing')
+        const { modelText, failed } = await replayAnthropicStream({ bytes: bytesOf(body), complete: true }, meter)
+        expect(modelText).toBe('abc')
+        expect(failed).toBe(true)
         expect(meter.failed()).toBe(true)
         expect(meter.reported()).toBeNull()
     })
 
-    test('T10 (Q5 a): an overload error reads as an ordinary in-band error; the replay never fetches or waits', async () => {
+    test('an overload error fails the replay like any other; the replay never fetches or waits', async () => {
         const fetchSpy = vi.spyOn(globalThis, 'fetch')
         const meter = createUsageMeter()
         const body = start + delta('abc') + ev('error', { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })
-        const { modelText } = await replayAnthropicStream({ bytes: bytesOf(body), complete: true }, meter)
-        expect(modelText).toBe('abcError:Overloaded')
+        const { modelText, failed } = await replayAnthropicStream({ bytes: bytesOf(body), complete: true }, meter)
+        expect(modelText).toBe('abc')
+        expect(failed).toBe(true)
         expect(meter.failed()).toBe(true)
         expect(fetchSpy).not.toHaveBeenCalled()
         fetchSpy.mockRestore()

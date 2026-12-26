@@ -451,3 +451,30 @@ describe('resolveByYou', () => {
         expect(store.writes).toEqual([])
     })
 })
+
+describe('the last outcome of a run the host called done and the page found broken off', () => {
+    const seedState = (entry: Record<string, unknown>) => {
+        store.files.set(SCHEDULE_STATE_KEY, new TextEncoder().encode(JSON.stringify({ v: 1, ledger: { r1: entry } })))
+    }
+    const failed = { slot: SLOT, slotAt: SLOT_AT, state: 'failed', reason: 'request failed', at: SLOT_AT + 5 }
+    const done = { slot: SLOT, slotAt: SLOT_AT, state: 'done', at: SLOT_AT + 5 }
+    const entryOf = async (host: Record<string, unknown>) => {
+        handlers.snapshot = () => ({ ok: true, switchOn: true, caps: {}, views: [{ id: 'r1', entry: host }] })
+        const read = await port.snapshot([{ id: 'r1', armHash: null }])
+        return read.ok ? read.views.get('r1')?.entry : null
+    }
+
+    test('T22: at the same slot and time the state file failure wins over the host done', async () => {
+        seedState(failed)
+        expect(await entryOf(done)).toMatchObject({ state: 'failed', reason: 'request failed' })
+    })
+
+    test.each([
+        ['another time', { ...done, at: SLOT_AT + 6 }],
+        ['a newer slot', { ...done, slot: 'newer', slotAt: SLOT_AT + 60_000 }],
+        ['a host outcome that is not done', { ...done, state: 'skipped' }],
+    ])('guard: %s keeps the host entry', async (_name, host) => {
+        seedState(failed)
+        expect(await entryOf(host)).toMatchObject({ slotAt: host.slotAt, state: host.state, at: host.at })
+    })
+})

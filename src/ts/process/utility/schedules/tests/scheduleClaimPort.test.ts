@@ -30,7 +30,10 @@ vi.mock('src/ts/storage/store/appStore', () => {
 })
 
 import { isInFlight, resetScheduleClaimsForTests, setStrandedClaimListener, ticketKey, convertStrandedClaims, type ScheduleClaimTicket } from '../scheduleClaimRegistry'
-import { createStateFileClaimPort, type ScheduleClaimPort, type ScheduleClaimResult, type SettleDecision } from '../scheduleClaimPort'
+import {
+    createStateFileClaimPort, recordHostFailureInStateFile, type ScheduleClaimPort, type ScheduleClaimResult, type SettleDecision,
+} from '../scheduleClaimPort'
+import { createStateFileReportStore } from '../scheduleReportStore'
 import type { ScheduleOutcomeReport, ScheduleOwner } from '../scheduleLedger'
 import { SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, resetScheduleStateForTests, scheduleStateSealed } from '../scheduleState'
 import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
@@ -1091,5 +1094,76 @@ describe('the shown mark and the unshown prior (#2345)', () => {
         put({ ...marked, ledger: { r1: { slot: 'p', slotAt: 5, state: 'done', at: 6 } } })
         expect(seen).toEqual(await port.snapshot(items))
         expect(before.ok).toBe(true)
+    })
+})
+
+describe('recordHostFailureInStateFile: the failure of a run the host called done', () => {
+    const run = { id: 'r1', slot: SLOT, slotAt: SLOT_AT, at: NOW - 5 }
+    const written = { slot: SLOT, slotAt: SLOT_AT, state: 'failed', reason: 'request failed', at: NOW - 5 }
+    const report = { id: 'r1', slot: SLOT, slotAt: SLOT_AT, state: 'failed', reason: 'request failed', at: NOW - 5 }
+    const OLD = { slot: 'old', slotAt: 1, state: 'failed', reason: 'late', at: 3 }
+    const OLDER = { slot: 'older', slotAt: 0, state: 'missed', reason: 'late', at: 2 }
+
+    test('writes a failed entry the report store lists, also with the switch off', async () => {
+        seed({ runs: { on: false } })
+        expect(await recordHostFailureInStateFile(run)).toEqual({ ok: true, wrote: true, reports: [] })
+        expect(file().ledger.r1).toEqual(written)
+        expect(await createStateFileReportStore().unreported(['r1'])).toEqual({ ok: true, reports: [report] })
+    })
+
+    test.each([
+        ['the entry', { ...written, reported: true }],
+        ['its prior', { slot: 'newer', slotAt: SLOT_AT + 1, state: 'done', at: NOW, prior: { ...written, reported: true } }],
+    ])('the same outcome already in %s: nothing written, the shown mark stays', async (_name, stored) => {
+        seed({ ledger: { r1: stored } })
+        const before = text()
+        expect(await recordHostFailureInStateFile(run)).toEqual({ ok: true, wrote: false, reports: [] })
+        expect(text()).toBe(before)
+    })
+
+    test.each([
+        ['a newer slot', { slot: 'newer', slotAt: SLOT_AT + 1, state: 'done', at: NOW }],
+        ['the same slot in another state', { ...written, state: 'done' }],
+        ['the same slot at another time', { ...written, at: NOW - 4 }],
+    ])('%s is stored: nothing written, the report is handed back', async (_name, stored) => {
+        seed({ ledger: { r1: stored } })
+        const before = text()
+        expect(await recordHostFailureInStateFile(run)).toEqual({ ok: true, wrote: false, reports: [report] })
+        expect(text()).toBe(before)
+    })
+
+    test('an unshown entry becomes prior and the unshown prior it pushes out is handed back', async () => {
+        seed({ ledger: { r1: { ...OLD, prior: OLDER } } })
+        expect(await recordHostFailureInStateFile(run)).toEqual({ ok: true, wrote: true, reports: [{ id: 'r1', ...OLDER }] })
+        expect(file().ledger.r1).toEqual({ ...written, prior: OLD })
+    })
+
+    test('an older claim is kept as an interrupted prior, not overwritten silently', async () => {
+        seed({ ledger: { r1: { slot: 'old', slotAt: 1, state: 'claimed', at: 3, attempts: 1, owner: ME } } })
+        const result = await recordHostFailureInStateFile(run)
+        expect(result.ok && result.reports).toEqual([{ id: 'r1', slot: 'old', slotAt: 1, state: 'failed', reason: 'interrupted', at: NOW - 5 }])
+        expect(file().ledger.r1).toMatchObject({ ...written, prior: { slot: 'old', state: 'failed', reason: 'interrupted' } })
+        expect(file().ledger.r1.owner).toBeUndefined()
+    })
+
+    test.each([
+        ['an unreadable file', 'not json'],
+        ['an unreadable ledger', { v: 1, ledger: 5 }],
+        ['an unreadable entry', { v: 1, ledger: { r1: 5 } }],
+    ])('%s is refused and kept', async (_name, stored) => {
+        put(stored)
+        const before = text()
+        expect(await recordHostFailureInStateFile(run)).toEqual({ ok: false, reason: 'unreadable' })
+        expect(text()).toBe(before)
+    })
+
+    test('a seal refuses the write', async () => {
+        seed()
+        const clear = await clearScheduleArmsForRestore()
+        expect(await recordHostFailureInStateFile(run)).toEqual({ ok: false, reason: 'sealed' })
+        expect(file().ledger).toBeUndefined()
+        if (clear.ok) {
+            clear.release()
+        }
     })
 })

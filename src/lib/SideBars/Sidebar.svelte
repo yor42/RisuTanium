@@ -46,6 +46,8 @@
     import { loadSidebarPanel } from "./loadSidebarPanel";
     import { showHomeLanding } from "../UI/Home/homeView.svelte";
     import { closePlainChat } from "../../ts/plainChat";
+    import { plainChatTarget } from "../../ts/chatOpeningState.svelte";
+    import PlainChatList from "../ChatScreens/PlainChatList.svelte";
     import { ownScheme } from "../UI/ownScheme.svelte";
     import { homeChrome } from "../UI/Home/homeChrome.svelte";
   let sideBarMode = $state(0);
@@ -80,6 +82,20 @@
   let { openGrid = () => {}, hidden = false }: Props = $props();
 
   sideBarClosing.set(false)
+
+  // The chat shown as plain text, where the panel shows its character's chats in place of the welcome text. An
+  // archived character holds no chats to list.
+  const plainList = $derived.by(() => {
+    if ($selectedCharID >= 0 || $settingsOpen) {
+      return null;
+    }
+    const target = plainChatTarget();
+    if (!target) {
+      return null;
+    }
+    const owner = DBState.db.characters.find((cha) => cha?.chaId === target.chaId);
+    return owner && !owner.coldstorage ? target : null;
+  });
 
   // Shell mode: the new chat shell is the active surface, so the panel holds the shell sidebar and
   // there is no rail. Its overlay layouts (the window flag) are modal; the docked layout is not.
@@ -570,7 +586,9 @@
       {/await}
     {/if}
   {:else if sideBarMode === 0}
-    {#if $selectedCharID < 0 || $settingsOpen}
+    {#if plainList}
+      <PlainChatList chaId={plainList.chaId} chatId={plainList.chatId} />
+    {:else if $selectedCharID < 0 || $settingsOpen}
       <div>
         <h1 class="text-xl">{language.sidebarWelcome}</h1>
         <span class="text-xs text-textcolor2">{language.sidebarWelcomeHint}</span>
