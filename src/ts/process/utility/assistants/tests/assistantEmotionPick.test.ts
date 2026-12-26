@@ -198,6 +198,17 @@ describe('T11 the device adapter', () => {
         expect(h.embedCalls.flatMap((call) => call.texts)).toEqual(['passage: emotion:sad', 'passage: emotion:very happy', 'query: What a day!'])
         expect(globalFetch).not.toHaveBeenCalled()
     })
+
+    test('a capitalised name is embedded in lower case and picked as it is stored', async () => {
+        h.vectors.set('passage: emotion:sad', [0, 1, 0])
+        h.vectors.set('passage: emotion:very happy', [1, 0, 0])
+        h.vectors.set('query: What a day!', [1, 0.1, 0])
+
+        const outcome = await pickAssistantEmotion(viewOf('device', 'SAD', 'Very Happy'), 'What a day!', new AbortController().signal)
+
+        expect(outcome).toEqual({ kind: 'pick', name: 'Very Happy' })
+        expect(h.embedCalls.flatMap((call) => call.texts)).toEqual(['passage: emotion:sad', 'passage: emotion:very happy', 'query: What a day!'])
+    })
 })
 
 describe('T13 the decision adapter', () => {

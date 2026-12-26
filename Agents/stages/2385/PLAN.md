@@ -94,7 +94,7 @@ Order inside `pickAssistantEmotion`:
 7. Logs carry the cause and status only, never the reply, key or provider text.
 
 **`device`**
-- `new HypaProcesser('multiE5Small')`, always explicit. `addText(labels.map((l) => 'emotion:' + l))`, then `similaritySearchScored(text)`; the top row wins and the prefix is cut by length.
+- `new HypaProcesser('multiE5Small')`, always explicit. `addText(labels.map((l) => 'emotion:' + l))`, then `similaritySearchScored(text)`; the top row wins and the prefix is cut by length. AMENDED after the Note 9 run: the label is embedded in lower case and mapped back to its stored name, because capitalised names scored much worse (`measure/label-phrasings.txt`).
 - `HypaProcesser` adds the E5 prefixes (`passage: `, `query: `). The document text equals roleplay's, so label vectors are shared in the vector cache.
 - **No recent-emotion penalty, in any method.** Roleplay subtracts up to 0.025, which is as large as the usual gap between E5 scores, so it would rotate images rather than read the reply. Without it there is no history to keep.
 - Wait: nothing waits for the pick, since the `done` image is already showing. After 30 s the result is dropped. A first download usually takes longer, so the first replies may show only the `done` image; the download goes on and later replies use it. If it fails after the 30 s, the failure is still reported (step 6).

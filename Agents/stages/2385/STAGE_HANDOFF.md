@@ -1,17 +1,21 @@
-# #2385 stage handoff (in progress; paused for the PC restart of 2026-12-26)
+# #2385 stage handoff
 
 ## Done
-- Rulings MC-16740 to MC-16745 in `Agents/mc/vnemotion.md`. Sizing, grilling and plan r3 in this folder. Gate 1: r1 [REJECT], r2 [EDITORIAL], dispositions at the end of `PLAN.md`.
-- Checklist steps 1 to 4 (engine half) by coder dispatch `vnemotion-c1`: code and tests are on disk, uncommitted. State and evidence: `%TEMP%\risu-b715\vnemotion\impl-c1.md` (temporary, copied to `gate/` once complete).
+- Rulings MC-16740 to MC-16745 in `Agents/mc/vnemotion.md`. Sizing, grilling, plan r3 and Gate 1 (r1 [REJECT], r2 [EDITORIAL]) in this folder.
+- PR #3009: code, tests and seven locales.
+- Gate 2: round 1 [REJECT] (a guard test, red CI), round 2 [APPROVE]; reports `gate/g2-r1.md`, `gate/g2-r2.md`.
+- Note 9 run with the real local model: N1 to N5 passed on the APK of 062ac6d34 (`gate/note9-n1-n5.md`). The phone was reset and its lease released.
+- After round 2: the on-device method embeds emotion names in lower case. Reason and numbers: `measure/`. Its delta review is `gate/g2-r3.md`.
+
+## Decisions in the code
+- `emotionMethod` is an optional key on the assistant record. Absent or unknown reads as off, and an unknown value is kept.
+- The pick starts from the final-reply event and has no path back to the reply, tools or approvals.
+- `transformers.ts` counts uses: a model is disposed only when no call uses it.
+- `utilityCallerScan.test.ts` allows the emotion pick as the one model caller besides `requestWithPreset`.
+
+## Open
+- Nothing is filed as a follow-up. Known limits are in the PR body.
+- Not run: the real OpenRouter decision service.
 
 ## Next
-0. Dispatch `vnemotion-c1` is finished as partial (report `gate/impl-c1.md`); sources verified by checksum, no mutant left.
-1. A new coder dispatch (UI half, steps 5 and 6) first closes the engine leftovers: run the mutants late-ignores-abort, adapter-for-single-label and tail-checked-first, convert six new LF files to CRLF, add `emotionMethod: 'off'` to the AssistantView literal in `src/ts/process/mcp/folder/tests/folderGrants.test.ts` (accepted amendment; tell lane A first if folderfix owns that file), rerun the engine tests.
-2. Then `sideChatEmotion.svelte.ts`, `SideChatNovel.svelte`, English keys, `assistantEmotionName.ts`, Manager components, duplicate dialog, and T7 (`src/ts/storage/tests/assistantsDirty.svelte.test.ts`).
-3. Translator (7 locales), T21, screenshots with synthetic images (phone width too), Gate 2, draft PR and CI, then the one message to lane A.
-
-## Working files
-`%TEMP%\risu-b715\vnemotion\`: `RULES.md` (binding for every subagent), `reg.mjs` (registers a dispatch).
-
-## Leftover policy (lane A relay, 2026-12-26)
-File an issue only for a real bug this PR does not fix, or a left-out part the maintainer wants built when asked. Small polish is fixed here or dropped with a reason in the PR body. The tag route (MC-16744) and an emotion rename control are listed in the PR body, not filed, unless the maintainer asks for them.
+Lane A merges PR #3009 on green CI and removes the worktree.

@@ -18,16 +18,18 @@ export type EmotionAdapter = (ask: EmotionAsk, signal: AbortSignal) => Promise<E
 export const EMOTION_PICK_LIMIT_MS = 30_000
 
 const NONE: EmotionOutcome = { kind: 'none' }
-const DOCUMENT_PREFIX = 'emotion:'
+// Lower case: E5 places a capitalised label by its spelling, and "Sad" then loses to other labels on sad replies.
+const documentOf = (label: string): string => 'emotion:' + label.toLowerCase()
 const MODEL_PROMPT = "Choose the one label that best matches the speaker's emotion at the end of the message. Answer with that label only, exactly as written."
 
 // Always the local E5 model: the user's memory model may be a remote service, and the reply must not leave the device.
 const device: EmotionAdapter = async ({ labels, text }) => {
     const { HypaProcesser } = await import('../../memory/hypamemory')
     const processer = new HypaProcesser('multiE5Small')
-    await processer.addText(labels.map((label) => DOCUMENT_PREFIX + label))
+    await processer.addText(labels.map(documentOf))
     const [top] = await processer.similaritySearchScored(text)
-    return top === undefined ? NONE : { kind: 'pick', name: top[0].slice(DOCUMENT_PREFIX.length) }
+    const name = labels.find((label) => documentOf(label) === top?.[0])
+    return name === undefined ? NONE : { kind: 'pick', name }
 }
 
 // `requestChatDataMain`, not `requestChatData`: the latter runs plugin replacers and the open character's request
