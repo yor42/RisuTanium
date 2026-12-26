@@ -69,7 +69,7 @@ async function syncsPastDamage(held: Interrupted, action: 'pushed' | 'resolved',
     expect(world.native.damagedIndexes).toEqual(packs)
     expect(roots.filter(snapId => !world.native.roots.has(snapId))).toEqual([])
     expect(objects.filter(oid => !world.native.objects.has(oid))).toEqual([])
-    expect(world.native.cleanCalls).toEqual([])
+    expect(world.native.cleanCalls.map(call => call.command)).toEqual(['sweep'])
 }
 
 describe('S6-OWN-TS: a damaged index of an own interrupted push (guard; mutant G-O1 in the fake)', () => {

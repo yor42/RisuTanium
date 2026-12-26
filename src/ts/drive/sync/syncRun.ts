@@ -14,7 +14,7 @@ import {
 } from './syncCases'
 import { countsOf, diffsOf, holdsNothing } from './syncDiff'
 import type { NotOpened, SlotOptions } from './syncKeys'
-import type { HeldSides, PullItem, SyncNative, SyncSessionNative } from './syncNative'
+import { SyncNativeError, type HeldSides, type PullItem, type SweepReply, type SyncNative, type SyncSessionNative } from './syncNative'
 import { pullPrepare, PullAbort, stopFromError, type PullDeps, type PullPrepareOptions, type PullStop, type PullStopCode } from './syncPull'
 import {
     buildLocal, finishPush, publishAs, recoverPending, repairOwnTip, runOf, stopOf, storeMarkOf, type PublishPlan, type PushBuild,
@@ -42,6 +42,8 @@ import { readView, type SyncView } from './syncView'
  *
  * A side store that a landed pull left half written is held: it is published as the whole copy it stands for, a change to it
  * since is asked about, and a run that ends without a pull writes it back (`heldSides`).
+ *
+ * A run that completes without a pull then cleans the folder, once; the cleaning never changes what the Sync ended in.
  *
  * A Publish from a PC that has no base and holds no character is asked a second time, with the characters and chats of each
  * sync it would replace; that ask carries the fingerprint of the ask it follows.
@@ -74,6 +76,12 @@ export interface SyncNotice {
     readonly device: string | null
 }
 
+/** A sweep that failed as a command: nothing is known about what it did. A full reply has `retention`. */
+export interface SweepFailed {
+    readonly stop: 'io'
+    readonly retention?: never
+}
+
 export interface SyncDid {
     /** `resolved`: a recorded choice was finished. */
     readonly action: 'unchanged' | 'pushed' | 'pulled' | 'resolved'
@@ -87,6 +95,8 @@ export interface SyncDid {
     readonly superseding: Superseding
     readonly held: readonly HeldResult[]
     readonly repair: RepairReport | null
+    /** What the cleaning of the folder did; null when the run pulled, which cleans nothing. */
+    readonly sweep: SweepReply | SweepFailed | null
 }
 
 export type SyncResult =
@@ -163,6 +173,7 @@ export async function syncRun(input: SyncRunInput): Promise<SyncResult> {
                 let result: SyncResult
                 try {
                     result = await new Run(session, input, busy).rows()
+                    result = await withSweep(session, result)
                     result = await withWriteBack(session, input.deps, result)
                 } catch (error) {
                     const stop = syncStopOf(error)
@@ -186,6 +197,28 @@ export async function syncRun(input: SyncRunInput): Promise<SyncResult> {
             return stop
         }
     })
+}
+
+/**
+ * A run that completed without a pull cleans the folder, whatever it did (Rust refuses a sweep that follows no verified
+ * publish of its session). What the Sync did stands by now, so a failed command is reported in the result and never ends the
+ * run. A command rejection that is no bare code passes the wrapper as a string and is reported the same way; an `Error` of
+ * another class is a fault of this code and propagates.
+ */
+async function withSweep(session: SyncSession, result: SyncResult): Promise<SyncResult> {
+    if (result.kind !== 'done' || result.did.action === 'pulled') {
+        return result
+    }
+    let sweep: SweepReply | SweepFailed
+    try {
+        sweep = await session.native.sweep(session.token)
+    } catch (error) {
+        if (error instanceof Error && !(error instanceof SyncNativeError)) {
+            throw error
+        }
+        sweep = { stop: 'io' }
+    }
+    return { kind: 'done', did: { ...result.did, sweep } }
 }
 
 /**
@@ -890,6 +923,7 @@ class Run {
                 action: resolved ? 'resolved' : did.action, resumed: resolved || did.resumed,
                 notice: did.notice ?? (this.interrupted ? { kind: 'interrupted', device: null } : null),
                 omitted: did.omitted, omittedUnits: did.omittedUnits, superseding: this.superseding, held: [], repair: did.repair ?? null,
+                sweep: null,
             },
         }
     }

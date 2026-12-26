@@ -1195,6 +1195,8 @@ pub fn run() {
             sync_folder::gc::sync_folder_sweep,
             sync_folder::clean::sync_folder_clean_list,
             sync_folder::clean::sync_folder_clean_apply,
+            sync_folder::check::sync_folder_check_begin,
+            sync_folder::check::sync_folder_check_step,
             sync_folder::pull::sync_folder_pull_begin,
             sync_folder::pull::sync_folder_pull_add_replacing,
             sync_folder::pull::sync_folder_pull_drop,

@@ -4,7 +4,7 @@ import {
     keyOf, parseChoice, type BrokenSync, type KeyedCase, type OwnState, type StoreAnswer, type StoreChoice, type SyncAnswer, type SyncAsk, type SyncCase,
     type SyncChoice, type SyncCount, type SyncTarget, type SyncWarnings, type TipChoice, type TipRelation, type UnreadableSync,
 } from './syncAsk'
-import type { BaseTableState, BeginOver, PullItem, PushOver } from './syncNative'
+import type { BaseTableState, BeginOver, PullItem, PushOver, RootStateName } from './syncNative'
 import { tipsOf, type TipRoot } from './tips'
 
 /**
@@ -81,13 +81,19 @@ export function tipChoices(kept: readonly CaseRoot[], base: BaseLinks | null, br
     }))
 }
 
-/** The damaged roots of the view; one is arriving until it was first seen 7 days ago or more and in 2 runs or more. */
+/**
+ * The damaged roots of the view. One whose file did not open is arriving until it was first seen 7 days ago or more and in
+ * 2 runs or more. One that Rust opened (`state` `ok`) and whose body this page refuses is never arriving: its bytes are
+ * whole, so waiting changes nothing.
+ */
 export function unreadableOf(
-    roots: readonly { readonly snapId: string, readonly sightings: number | null, readonly firstSeen: number | null }[], now: number,
+    roots: readonly {
+        readonly snapId: string, readonly state: RootStateName, readonly sightings: number | null, readonly firstSeen: number | null
+    }[], now: number,
 ): UnreadableSync[] {
-    return roots.map(({ snapId, sightings, firstSeen }) => ({
+    return roots.map(({ snapId, state, sightings, firstSeen }) => ({
         snapId, sightings, firstSeen,
-        arriving: firstSeen === null || sightings === null || sightings < ARRIVING_RUNS || now - firstSeen < ARRIVING_MS,
+        arriving: state !== 'ok' && (firstSeen === null || sightings === null || sightings < ARRIVING_RUNS || now - firstSeen < ARRIVING_MS),
     }))
 }
 

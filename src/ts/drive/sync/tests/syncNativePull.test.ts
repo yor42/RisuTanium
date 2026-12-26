@@ -344,13 +344,13 @@ describe('S4a-REPLY (wrapper half): pull_begin, pull_add_replacing, pull_drop an
 
     test('pull_free keeps a safe non-negative integer and turns anything else into null (guard; MA21)', async () => {
         answer = () => ({ appData: 4096, stage: Number.MAX_SAFE_INTEGER })
-        expect(await tauriSyncSessionNative.pullFree(TOKEN)).toEqual({ appDir: 4096, stage: Number.MAX_SAFE_INTEGER })
+        expect(await tauriSyncSessionNative.pullFree(TOKEN)).toStrictEqual({ appDir: 4096, stage: Number.MAX_SAFE_INTEGER, folder: null })
         for (const odd of [-1, 1.5, Number.NaN, 2 ** 53, '7', null, undefined, {}]) {
             answer = () => ({ appData: odd, stage: odd })
-            expect(await tauriSyncSessionNative.pullFree(TOKEN), String(odd)).toEqual({ appDir: null, stage: null })
+            expect(await tauriSyncSessionNative.pullFree(TOKEN), String(odd)).toStrictEqual({ appDir: null, stage: null, folder: null })
         }
         answer = () => ({ appData: 0, stage: null })
-        expect(await tauriSyncSessionNative.pullFree(TOKEN)).toEqual({ appDir: 0, stage: null })
+        expect(await tauriSyncSessionNative.pullFree(TOKEN)).toStrictEqual({ appDir: 0, stage: null, folder: null })
     })
 })
 

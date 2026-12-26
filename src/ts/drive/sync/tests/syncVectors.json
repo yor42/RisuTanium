@@ -929,6 +929,7 @@
             "name": "both known",
             "reply": {
               "appData": 4096,
+              "folder": 8192,
               "stage": 9007199254740991
             }
           },
@@ -936,6 +937,7 @@
             "name": "one unknown",
             "reply": {
               "appData": null,
+              "folder": null,
               "stage": 0
             }
           }
@@ -4119,6 +4121,44 @@
         }
       },
       "replies": {
+        "checkBegin": [
+          {
+            "bytes": 2,
+            "incomplete": true,
+            "objects": 1,
+            "stop": "set-up-twice"
+          },
+          {
+            "bytes": 0,
+            "incomplete": false,
+            "objects": 0,
+            "stop": null
+          }
+        ],
+        "checkStep": [
+          {
+            "bytes": 1,
+            "checked": 2,
+            "damaged": [
+              "ddddddddddddddddddddddddddddddddddddddddddddddddddd0"
+            ],
+            "done": true,
+            "missing": [
+              "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm0"
+            ],
+            "unchecked": [
+              "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu0"
+            ]
+          },
+          {
+            "bytes": 0,
+            "checked": 0,
+            "damaged": [],
+            "done": false,
+            "missing": [],
+            "unchecked": []
+          }
+        ],
         "cleanApply": [
           {
             "by": {
@@ -4239,6 +4279,18 @@
             "waiting": null
           }
         ],
+        "pullFree": [
+          {
+            "appData": 1,
+            "folder": 3,
+            "stage": 2
+          },
+          {
+            "appData": null,
+            "folder": null,
+            "stage": null
+          }
+        ],
         "sweep": [
           {
             "by": {
@@ -4312,6 +4364,10 @@
         ]
       },
       "stops": {
+        "check": [
+          "newer",
+          "set-up-twice"
+        ],
         "clean": [
           "newer",
           "set-up-twice",

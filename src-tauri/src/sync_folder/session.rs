@@ -27,6 +27,7 @@ use tauri::{AppHandle, Runtime};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::base::{BaseErr, BaseFile, BaseState, BaseStore, PullRefusal};
+use super::check::CheckState;
 use super::envelope::ObjKeys;
 use super::keys::{SyncKeys, RAW_KEYS_LEN};
 use super::push::{Phase, PushMachine};
@@ -182,6 +183,9 @@ pub(crate) struct Session {
     gave: bool,
     /// The bytes of the files the first look found unused.
     dead_bytes: u64,
+    /// The list of the Check in hand. Every begin of a push, pull or repair that clears
+    /// `published` drops it, as the close does.
+    check: Option<CheckState>,
 }
 
 /// What a look at the folder and a sweep borrow together.
@@ -286,8 +290,20 @@ impl Session {
         self.published.as_ref()
     }
 
+    /// Clearing it also drops a Check's list: what is in the folder is about to change.
     pub(crate) fn set_published(&mut self, snap: Option<Id26>) {
+        if snap.is_none() {
+            self.check = None;
+        }
         self.published = snap;
+    }
+
+    pub(crate) fn set_check(&mut self, check: Option<CheckState>) {
+        self.check = check;
+    }
+
+    pub(crate) fn take_check(&mut self) -> Option<CheckState> {
+        self.check.take()
     }
 
     pub(crate) fn push_phase(&self) -> Phase {
@@ -575,6 +591,7 @@ impl SessionState {
             due: BTreeSet::new(),
             gave: false,
             dead_bytes: 0,
+            check: None,
         };
         let mut slot = lock(&self.slot);
         if self.epoch.load(Ordering::SeqCst) != epoch {

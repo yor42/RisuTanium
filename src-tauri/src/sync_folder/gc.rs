@@ -19,9 +19,9 @@
 //! and are still unused in a view taken after it. Every unlink goes through `unlink`, that of
 //! a stray through `unlink_stray`. After a record write of the session failed, nothing is
 //! unlinked: the loss of an age may be missing on disk. The clean-up (`clean`) looks,
-//! gates and unlinks through the same functions.
+//! gates and unlinks through the same functions; a Check (`check`) looks through them too.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::atomic::Ordering;
 
 use ring::digest::{digest, SHA256};
@@ -467,6 +467,11 @@ impl Look {
         self.mark.newer
     }
 
+    /// Every oid the walk found in use.
+    pub(super) fn live(&self) -> &HashSet<Id32> {
+        &self.mark.live
+    }
+
     /// Whether something a present sync names is missing.
     pub(super) fn missing(&self) -> bool {
         self.mark.gaps.values().any(|count| *count > 0)
@@ -778,7 +783,7 @@ fn look_again<O: FileOps>(lease: &mut Lease<'_>, ops: &O, view: &ViewData, now: 
     Ok(looked)
 }
 
-/// The look of the clean-up: ages may go, and nothing else of the record changes.
+/// The look of the clean-up and of a Check: ages may go, and nothing else of the record changes.
 pub(super) fn look_only<O: FileOps>(lease: &mut Lease<'_>, ops: &O, view: &ViewData, now: u64) -> Result<Looked, SessionCode> {
     let mut bad = lease.session().run_view().bad().clone();
     let looked = look_with(lease, ops, view, &mut bad, now)?;
@@ -1067,8 +1072,9 @@ pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) ->
     Ok(reply)
 }
 
-/// A sweep that met something newer or a second marker: nothing more is written, the close
-/// included. `reply` holds what retention did; a retention that ran gets no stop.
+/// A sweep that met something newer or a second marker: the sweep and the close write nothing more.
+/// The page may still write a half-written store back, which writes that store's entry. `reply`
+/// holds what retention did; a retention that ran gets no stop.
 fn stop_all(lease: &mut Lease<'_>, stop: &'static str, mut reply: SweepReply) -> SweepReply {
     lease.session_mut().stop_writes();
     reply.stop = Some(stop);

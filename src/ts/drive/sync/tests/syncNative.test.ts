@@ -39,12 +39,14 @@ describe('C15: a slot command rejects with a sync code', () => {
     })
 })
 
-describe('S6: the sweep and the clean-up commands', () => {
+describe('S6: the sweep, the clean-up and the Check commands', () => {
     const item: CleanItem = { kind: 'pack', name: 'pppppppppppppppppppppppppp.rtp', size: 1, bytes: 2, firstSeen: 3, why: null }
     const commands: readonly (readonly [string, string, Record<string, unknown>, () => Promise<unknown>])[] = [
         ['sweep', 'sync_folder_sweep', { token: 7 }, () => tauriSyncSessionNative.sweep(7)],
         ['cleanList', 'sync_folder_clean_list', { token: 7 }, () => tauriSyncSessionNative.cleanList(7)],
         ['cleanApply', 'sync_folder_clean_apply', { token: 7, items: [item] }, () => tauriSyncSessionNative.cleanApply(7, [item])],
+        ['checkBegin', 'sync_folder_check_begin', { token: 7 }, () => tauriSyncSessionNative.checkBegin(7)],
+        ['checkStep', 'sync_folder_check_step', { token: 7 }, () => tauriSyncSessionNative.checkStep(7)],
     ]
 
     test.each(commands)('%s calls its command with the token and answers what Rust did; a code is a SyncNativeError', async (_name, command, args, run) => {

@@ -19,6 +19,7 @@
 //! - `clean`: the confirmed clean-up: the list of damaged and unused files, and what the user
 //!   chose from it.
 //! - `removed`: the local list of what this PC deleted or moved in the folder.
+//! - `check`: the native half of Check and repair: what to read, and what failed.
 //! - `view`: the fresh view of the folder, the index cache, locations, `read_objects`
 //!   and `need`.
 //! - `push`: the state machine of a push and the commands that put objects into packs.
@@ -36,6 +37,7 @@ use std::fmt;
 use crate::folder_fs::Code;
 
 pub(crate) mod base;
+pub(crate) mod check;
 pub(crate) mod clean;
 pub(crate) mod envelope;
 pub(crate) mod gc;
@@ -62,6 +64,8 @@ mod test_mem_sink;
 mod test_util;
 #[cfg(test)]
 mod tests_base;
+#[cfg(test)]
+mod tests_check;
 #[cfg(test)]
 mod tests_clean;
 #[cfg(test)]

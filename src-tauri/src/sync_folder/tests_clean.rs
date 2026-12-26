@@ -796,6 +796,21 @@ fn s6_mark_fail_a_later_tree_stops_the_clean_up_and_takes_the_age() {
 }
 
 #[test]
+fn s6_clean_a_place_its_walk_found_failing_is_not_recorded() {
+    let world = World::new();
+    let tree = world.add_pack('q', 2, &frame(&format!("{{\"a\":\"{}\"}}", "x".repeat(4_000))));
+    world.root('o', &['h'], &[], tree);
+    let path = world.path(&ObjName::Pack(id('q')));
+    let mut bytes = fs::read(&path).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 1;
+    fs::write(&path, bytes).unwrap();
+    let gaps = list_at(&world, NOW).gaps;
+    assert!(gaps.iter().any(|gap| gap.snap_id == id('o').as_str()), "the walk met the place: {gaps:?}");
+    assert!(world.record().bad.is_empty(), "the clean-up writes no more than the ages that went");
+}
+
+#[test]
 fn s6_fresh_the_clean_list_reads_every_index_from_disk() {
     let world = World::new();
     world.ripen(NOW, &['p']);

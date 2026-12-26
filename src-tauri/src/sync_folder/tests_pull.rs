@@ -855,12 +855,14 @@ fn s4af_stage_all_a_revoked_session_stops_before_the_next_range_is_read() {
 #[test]
 fn s4a_free_answers_numbers_for_both_directories_and_the_nearest_ancestor_of_a_missing_one() {
     let scratch = Scratch::new();
-    let reply = free_pair(scratch.path(), &scratch.path().join("not").join("yet"));
+    let reply = free_pair(scratch.path(), &scratch.path().join("not").join("yet"), Some(u64::MAX));
     // Diagnostic: the values are host-dependent; only their presence is asserted.
     eprintln!("pull_free on this host: {reply:?}");
     assert!(reply.app_data.is_some() && reply.stage.is_some());
     assert!(reply.app_data.unwrap() <= (1u64 << 53) - 1);
-    assert_eq!(free_pair(Path::new(""), Path::new("")).app_data, None, "a path with no existing ancestor is unknown");
+    assert_eq!(reply.folder, Some((1u64 << 53) - 1), "the folder's answer is clamped as the others are");
+    let none = free_pair(Path::new(""), Path::new(""), None);
+    assert_eq!((none.app_data, none.folder), (None, None), "a path with no existing ancestor, and a folder that cannot say, are unknown");
 }
 
 // ---------------------------------------------------------------- S4a-PROBE

@@ -8,14 +8,16 @@ import { pageLegacyInlayIds, pullRun, type PullDeps, type PullResult, type PullS
 import type { SyncAnswer } from './syncAsk'
 import { syncRun, type SyncResult } from './syncRun'
 import { pushSnapshot, randomSnapId, type PushResult } from './syncPush'
-import { tauriSyncNative, tauriSyncSessionNative } from './syncNative'
+import { tauriSyncNative, tauriSyncSessionNative, type CleanApplyReply, type CleanItem, type CleanListReply } from './syncNative'
+import { syncCleanApply, syncCleanList, type CleanResult } from './syncClean'
+import { syncCheck, type CheckResult, type SyncCheckInput } from './syncCheck'
 import { withSyncSession } from './syncSession'
 import { readView } from './syncView'
 
 /**
  * The PC sandbox entry of the sync folder (#410 S4b, rows D2, D3 and D11): `window.__risuSyncSandbox` drives a whole Sync and its
- * answers, a pull, a push and the recovery of an interrupted pull on a developer's PC, so a person or a CDP script can time and
- * break them.
+ * answers, a pull, a push, the recovery of an interrupted pull, the clean-up and Check and repair on a developer's PC, so a
+ * person or a CDP script can time and break them.
  *
  * It exists only for a development build on the desktop app (`import.meta.env.DEV` and Tauri) and has no production caller:
  * nothing imports it statically, and a dev session loads it with `await import('/src/ts/drive/sync/devSyncSandbox.ts')` and
@@ -30,8 +32,14 @@ export interface SyncSandbox {
     pull(password: string, snapId: string): Promise<PullResult>
     recover(password: string): Promise<RecoverResult>
     push(password: string): Promise<PushResult>
-    /** One Sync; `answer` answers the question an earlier run returned, built from its `fingerprint`. */
+    /** One Sync; `answer` answers the question an earlier run returned, built from its `fingerprint`. `did.sweep` says what it cleaned. */
     sync(password: string, answer?: SyncAnswer): Promise<SyncResult>
+    /** What the clean-up offers now. */
+    cleanList(password: string): Promise<CleanResult<CleanListReply>>
+    /** Acts on `items`, listed items unchanged. */
+    cleanApply(password: string, items: readonly CleanItem[]): Promise<CleanResult<CleanApplyReply>>
+    /** Check and repair; `onProgress` answering `cancel` stops it between steps. */
+    check(password: string, onProgress?: SyncCheckInput['onProgress']): Promise<CheckResult>
 }
 
 const DEVICE_LABEL = 'Sandbox PC'
@@ -139,6 +147,18 @@ export const syncSandbox: SyncSandbox = {
         return await syncRun({
             slots: tauriSyncNative, session: tauriSyncSessionNative, password: bytesOf(password), deps: await pageDeps(),
             ...(answer === undefined ? {} : { answer }),
+        })
+    },
+    async cleanList(password) {
+        return await syncCleanList({ slots: tauriSyncNative, session: tauriSyncSessionNative, password: bytesOf(password) })
+    },
+    async cleanApply(password, items) {
+        return await syncCleanApply({ slots: tauriSyncNative, session: tauriSyncSessionNative, password: bytesOf(password) }, items)
+    },
+    async check(password, onProgress) {
+        return await syncCheck({
+            slots: tauriSyncNative, session: tauriSyncSessionNative, password: bytesOf(password), deps: await pageDeps(),
+            ...(onProgress === undefined ? {} : { onProgress }),
         })
     },
 }
