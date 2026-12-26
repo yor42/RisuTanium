@@ -823,10 +823,10 @@ async function listedBlobOk(store: ByteStore, key: string, hash: string): Promis
 }
 
 /**
- * The done entries of the workspace and its current folder, newest first; `mark` and pending entries are never listed.
- * Without `limit` it lists as many as the journal's limit keeps, so every kept change can be undone from the list.
+ * The done entries of the workspace and its current folder, newest first; `mark` and pending entries are never listed. Every
+ * kept change is listed, so each can be undone from the list; the journal can hold more entries than its `entries` limit.
  */
-export async function listFolderUndo(ws: string, canon: string, limit?: number): Promise<FolderUndoListing> {
+export async function listFolderUndo(ws: string, canon: string): Promise<FolderUndoListing> {
     try {
         const store = await getAppStore()
         const read = await journalStep(() => readIndex(store))
@@ -836,9 +836,7 @@ export async function listFolderUndo(ws: string, canon: string, limit?: number):
         if (!(await boundTo(ws, canon))) {
             return { status: 'ok', items: [], hiddenOtherFolder: 0 }
         }
-        // Read after the consent check: an empty answer needs no limits, and a failure to read them must not turn it into `disabled`.
-        const shown = limit ?? (await undoLimitsOf(store))?.entries ?? FOLDER_UNDO_CAPS.entries
-        const listed = await listedItems(store, read.index.entries, (entry) => ownsEntry(entry, ws), await folderRootKey(canon), shown)
+        const listed = await listedItems(store, read.index.entries, (entry) => ownsEntry(entry, ws), await folderRootKey(canon))
         const olderGone = olderGoneRuns(read.index.entries, ws, await folderRootKey(canon))
         return { status: 'ok', items: listed.items, hiddenOtherFolder: listed.hidden, ...(olderGone.size > 0 ? { olderGone } : {}) }
     } catch (error) {
@@ -848,10 +846,10 @@ export async function listFolderUndo(ws: string, canon: string, limit?: number):
 }
 
 /**
- * The done entries `owns` accepts, newest first: the ones at `rootKey` become items (at most `limit`), and the owner's entries
- * at another folder are only counted. `mark` and pending entries are never listed.
+ * The done entries `owns` accepts, newest first: the ones at `rootKey` become items, and the owner's entries at another
+ * folder are only counted. `mark` and pending entries are never listed.
  */
-async function listedItems(store: ByteStore, entries: readonly FolderUndoEntry[], owns: (entry: FolderUndoEntry) => boolean, rootKey: string, limit: number): Promise<{ items: FolderUndoItem[], hidden: number }> {
+async function listedItems(store: ByteStore, entries: readonly FolderUndoEntry[], owns: (entry: FolderUndoEntry) => boolean, rootKey: string): Promise<{ items: FolderUndoItem[], hidden: number }> {
     const live = liveEffects(entries)
     const items: FolderUndoItem[] = []
     let hidden = 0
@@ -862,9 +860,6 @@ async function listedItems(store: ByteStore, entries: readonly FolderUndoEntry[]
         }
         if (entry.rootKey !== rootKey) {
             hidden++
-            continue
-        }
-        if (items.length >= limit) {
             continue
         }
         const effects = live.get(entry.id) ?? []
@@ -896,7 +891,7 @@ async function listedItems(store: ByteStore, entries: readonly FolderUndoEntry[]
  * The done entries of a grant's subject at one folder, newest first. Read only and display only: it answers empty when no live
  * grant of the subject covers the folder, and the undo itself re-checks that grant. `hiddenOtherFolder` is always 0.
  */
-export async function listGrantFolderUndo(sub: GrantSubject, rootKey: string, limit = 50): Promise<FolderUndoListing> {
+export async function listGrantFolderUndo(sub: GrantSubject, rootKey: string): Promise<FolderUndoListing> {
     try {
         const store = await getAppStore()
         const read = await journalStep(() => readIndex(store))
@@ -906,7 +901,7 @@ export async function listGrantFolderUndo(sub: GrantSubject, rootKey: string, li
         if (await findFolderUndoGrant(sub, rootKey) === null) {
             return { status: 'ok', items: [], hiddenOtherFolder: 0 }
         }
-        const listed = await listedItems(store, read.index.entries, (entry) => ownsEntry(entry, { kind: 'grant', sub }), rootKey, limit)
+        const listed = await listedItems(store, read.index.entries, (entry) => ownsEntry(entry, { kind: 'grant', sub }), rootKey)
         return { status: 'ok', items: listed.items, hiddenOtherFolder: 0 }
     } catch (error) {
         console.error('Folder: Failed to list the grant undo journal:', error)

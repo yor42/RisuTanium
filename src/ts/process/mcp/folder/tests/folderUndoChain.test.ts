@@ -631,21 +631,21 @@ describe('eviction pins (J34)', () => {
     }
     const ids = () => readIndexOf(rig.store).entries.map((entry) => entry.id)
 
-    test('(a) a single-step undo at the cap keeps its own entry and copy', async () => {
+    test('(a) a single-step undo at the cap takes no slot and removes nothing', async () => {
         rig.fake.file('a.md', 'v0')
         const id = await ops.edit('a.md', 'v0', 'v1')
         const filler = addFillers(49)
         expect(ops.done(await ops.stepOf(id))).toMatchObject({ restored: 1, total: 1, stop: null })
         await settleFolderJournalForTests()
         expect(ops.text('a.md')).toBe('v0')
-        expect(ids()).toHaveLength(50)
+        expect(ids()).toHaveLength(51)
         expect(ids()).toContain(id)
-        expect(ids()).not.toContain(filler[0].id)
+        expect(ids()).toContain(filler[0].id)
         const entry = readIndexOf(rig.store).entries.find((candidate) => candidate.id === id)
         expect(rig.store.files.has(entry?.preKey as string)).toBe(true)
     })
 
-    test('(b) a reply undo whose appends pass the cap evicts no entry or copy of its scope', async () => {
+    test('(b) a reply undo at the cap evicts no entry or copy of its scope, nor anything else', async () => {
         const scope: string[] = []
         for (const rel of ['a.md', 'b.md', 'c.md']) {
             rig.fake.file(rel, 'v0')
@@ -659,7 +659,7 @@ describe('eviction pins (J34)', () => {
             const entry = readIndexOf(rig.store).entries.find((candidate) => candidate.id === id)
             expect(rig.store.files.has(entry?.preKey as string)).toBe(true)
         }
-        expect(ids()).toHaveLength(50)
+        expect(ids()).toHaveLength(53)
         expect([ops.text('a.md'), ops.text('b.md'), ops.text('c.md')]).toEqual(['v0', 'v0', 'v0'])
     })
 
@@ -691,29 +691,34 @@ describe('eviction pins (J34)', () => {
         expect(ids()).not.toContain(deleted)
         expect(markOf()).toBe(0)
     })
-    test('(d) a partly undone move keeps the undo entry while the move is pinned and drops it only after the move is gone', async () => {
+    test('(d) the undo entries of a partly undone move take no slot while the move is kept, and share one after it', async () => {
         rig.fake.file('a.md', 'A')
         const move = await ops.move('a.md', 'b.md', 'A')
         rig.failNext('folder_delete', 'in-use')
         expect(ops.done(await ops.reply())).toMatchObject({ restored: 1, total: 2, stop: { kind: 'failed', reason: 'in-use' } })
         const partial = readIndexOf(rig.store).entries.find((entry) => entry.undoOf?.includes(move))
         expect(partial?.op).toBe('create')
-        addFillers(48)
+        const filler = addFillers(48)
         expect(ops.done(await ops.reply())).toMatchObject({ restored: 1, total: 1, stop: null })
         await settleFolderJournalForTests()
         expect(ids()).toContain(move)
         expect(ids()).toContain(partial?.id)
-        expect(ids()).toHaveLength(50)
+        expect(ids()).toHaveLength(51)
 
         rig.fake.file('x0.md', 'v0')
         await ops.edit('x0.md', 'v0', 'v1')
         await settleFolderJournalForTests()
-        expect(ids()).not.toContain(move)
+        expect(ids()).toHaveLength(52)
+        expect(ids()).toContain(move)
         expect(ids()).toContain(partial?.id)
         rig.fake.file('x1.md', 'v0')
         await ops.edit('x1.md', 'v0', 'v1')
         await settleFolderJournalForTests()
+        expect(ids()).toHaveLength(50)
+        expect(ids()).not.toContain(move)
         expect(ids()).not.toContain(partial?.id)
+        expect(ids()).not.toContain(filler[0].id)
+        expect(ids()).toContain(filler[1].id)
     })
 })
 
