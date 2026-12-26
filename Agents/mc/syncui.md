@@ -77,3 +77,5 @@ Kind: product ruling
    - Rejected: continuing without a question, with a warning in the dialog.
 2. The result of a pull that removed units the other PC couldn't read. Ruling: "Kind and number": "For example: \"2 task presets, alternative replies or saved conversations couldn't be read on Laptop. They are missing here now.\" No extra engine work." Settles what "names them" in MC-15730 means for the text.
    - Rejected: real names in this PR; the number now and names in a follow-up issue.
+3. Cancel at "Not enough free space." while an unfinished pull is resumed (asked 2026-12-27). Ruling: "Ask again": "Cancel drops the unfinished sync, so the next Sync starts over. This matches your answer for Cancel at \"unsaved changes\". It needs a small engine change, and parts already downloaded may be downloaded again."
+   - Rejected: going on without a question, with a line that says so; leaving it for a later ticket.
