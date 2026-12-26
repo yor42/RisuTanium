@@ -11,7 +11,7 @@ One stage, one PR (#3026, branch `claude/plainlist`). Tier 1. Decisions: MC-1687
 - With no character selected both chat screens show the classic `Sidebar.svelte`, so the list is mounted there once.
 - The list is a separate, simple component. The normal lists' actions act on the selected character, and nothing may be selected while the view is open.
 - The chat to return to is module state in `src/ts/plainChat.ts` (`plainChatOrigin()`). It is not saved and a restart forgets it.
-- A character that is left is archived soon afterwards, so the origin is usually archived when Back is pressed. Its placeholder chat list says nothing about the origin chat; `changeChar` restores the character first.
+- The shown character is never archived while the view is open. When the view shows another character's chat, the origin may be archived before Back is pressed. Its placeholder chat list says nothing about the origin chat; `changeChar` restores the character first.
 
 ## Main files
 `src/ts/plainChat.ts`, `src/lib/ChatScreens/PlainChatList.svelte`, `src/lib/ChatScreens/PlainChatView.svelte`, `src/lib/SideBars/Sidebar.svelte`, and their tests. Eight other sidebar test files stub the list.
