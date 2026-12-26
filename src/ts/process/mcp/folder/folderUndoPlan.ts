@@ -11,7 +11,10 @@ import type { GrantSubject } from './folderGrants'
 
 /** The most bytes of a file the journal keeps as an undo copy. */
 export const FOLDER_UNDO_BLOB_MAX = 5 * 1024 * 1024
-/** `entries` and `bytes` bound the whole journal, or each workspace of a shared journal; `days` bounds each entry. */
+/**
+ * `entries` and `bytes` bound the whole journal, or each workspace of a shared journal, as `roomTaken` counts them; all copies
+ * together stay within twice `bytes`. `days` bounds each entry.
+ */
 export type FolderUndoLimits = { entries: number, bytes: number, days: number }
 
 /** The fixed limits, which are also the defaults of a Node server. `sweepMs`, the age an orphan copy must reach, is not a limit. */
@@ -609,17 +612,49 @@ function orphanMarks(entries: readonly FolderUndoEntry[], gone: Set<string>): vo
 }
 
 /**
- * The ids to evict so the index is within both caps (marks are not counted): the oldest done entries first. Pending entries
+ * What the entries that stay take of the limits. Marks and pending entries take nothing. While a change is kept, the undo
+ * entries that reverse it take no slot and their copies count only toward `all`, so an Undo takes no room. Once everything an
+ * undo entry names has left, it stands for the pair: it counts, and the entries with the same `undoOf` list share one slot. So
+ * the two undo entries of one move take one slot, while moves in a chain have different lists and can take one more. An Undo of
+ * an Undo counts as a change while the Undo it reverses is kept.
+ *
+ * With nothing protected or pending, at most twice `entries` entries plus one for each kept move stay. A redo that ended as a
+ * mark is the exception: it takes no slot and makes the change live again, so the next Undo of it is a second free entry.
+ */
+function roomTaken(entries: readonly FolderUndoEntry[], gone: ReadonlySet<string>): { slots: number, bytes: number, all: number } {
+    const remaining = remainingIds(entries, gone)
+    const kept = entries.filter((entry) => !gone.has(entry.id))
+    const changes = new Set(kept.filter((entry) => entry.op !== 'mark' && entry.undoOf === undefined).map((entry) => entry.id))
+    const slots = new Set<string>()
+    let bytes = 0
+    let all = 0
+    for (const entry of kept) {
+        if (entry.op === 'mark' || entry.state === 'pending') {
+            continue
+        }
+        all += entry.size
+        const undoOf = entry.undoOf ?? []
+        if (undoOf.some((id) => changes.has(id))) {
+            continue
+        }
+        bytes += entry.size
+        slots.add(undoOf.length > 0 && !reversesRemaining(entry, remaining) ? undoOf.join(' ') : entry.id)
+    }
+    return { slots: slots.size, bytes, all }
+}
+
+/**
+ * The ids to evict so the index is within the caps, as `roomTaken` counts them: the oldest done entries first. Pending entries
  * are neither counted nor evicted; with only protected entries left the caps stay exceeded. Never a protected id, and never
- * an undo entry while a step it reverses remains. Marks whose steps are all gone go too.
+ * an undo entry while a step it reverses remains. Marks whose steps are all gone go too. In any one pass, the ids are a prefix
+ * of those that counting every done entry against `entries` and `bytes` would give.
  */
 export function selectCaps(index: FolderUndoIndex, protectedIds: ReadonlySet<string>, limits: FolderUndoLimits = FOLDER_UNDO_CAPS): string[] {
     const { entries } = index
     const gone = new Set<string>()
-    const counted = () => entries.filter((entry) => entry.op !== 'mark' && entry.state !== 'pending' && !gone.has(entry.id))
     const over = () => {
-        const rest = counted()
-        return rest.length > limits.entries || rest.reduce((sum, entry) => sum + entry.size, 0) > limits.bytes
+        const room = roomTaken(entries, gone)
+        return room.slots > limits.entries || room.bytes > limits.bytes || room.all > 2 * limits.bytes
     }
     for (;;) {
         if (!over()) {
