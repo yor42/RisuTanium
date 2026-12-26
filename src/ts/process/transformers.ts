@@ -67,8 +67,59 @@ const runSummarizerUntracked = async (text: string) => {
     return v[0].summary_text
 }
 
-let extractor: FeatureExtractionPipeline = null
-let lastEmbeddingModelQuery: string = ''
+/** A feature-extraction model (model plus device) and the calls that still need it. */
+interface ExtractorRecord { query: string, uses: number, extractor: FeatureExtractionPipeline | null, pipe: Promise<FeatureExtractionPipeline> }
+// The current record and every replaced one still in use. `uses === 0` means loaded and idle: a record is created with its
+// first use and a failed load forgets it.
+const liveExtractors = new Map<string, ExtractorRecord>()
+let currentExtractor: ExtractorRecord | null = null
+
+const forgetExtractor = (record: Omit<ExtractorRecord, 'pipe'>) => {
+    if (liveExtractors.get(record.query) === record) {
+        liveExtractors.delete(record.query)
+    }
+}
+
+const releaseExtractor = async (record: ExtractorRecord) => {
+    forgetExtractor(record)
+    try {
+        await record.extractor?.dispose()
+    } catch (error) {
+        console.warn('extractor dispose failed', error)
+    }
+}
+
+const loadExtractor = async (record: Omit<ExtractorRecord, 'pipe'>, released: Promise<void> | undefined, load: () => Promise<FeatureExtractionPipeline>) => {
+    // An idle model is disposed before the next one loads, so the two never add to the memory peak.
+    await released
+    try {
+        record.extractor = await load()
+        console.log('extractor loaded')
+        return record.extractor
+    } catch (error) {
+        forgetExtractor(record)
+        if (currentExtractor === record) {
+            currentExtractor = null
+        }
+        throw error
+    }
+}
+
+// Synchronous, so calls for one model cannot each start a load. The caller owns one use and must give it back.
+const takeExtractor = (query: string, load: () => Promise<FeatureExtractionPipeline>): ExtractorRecord => {
+    const previous = currentExtractor
+    let record = liveExtractors.get(query)
+    const released = previous && previous !== record && previous.uses === 0 ? releaseExtractor(previous) : undefined
+    if (!record) {
+        const base = { query, uses: 0, extractor: null as FeatureExtractionPipeline | null }
+        record = Object.assign(base, { pipe: loadExtractor(base, released, load) })
+        liveExtractors.set(query, record)
+    }
+    currentExtractor = record
+    record.uses += 1
+    return record
+}
+
 type EmbeddingModel = 'Xenova/all-MiniLM-L6-v2' | 'nomic-ai/nomic-embed-text-v1.5' | 'Xenova/multilingual-e5-small'
 export const runEmbedding = (texts: string[], model: EmbeddingModel = 'Xenova/all-MiniLM-L6-v2', device: 'webgpu' | 'wasm', pooling: EmbeddingPooling): Promise<Float32Array[]> =>
     withInFlight('embed', () => runEmbeddingUntracked(texts, model, device, pooling))
@@ -82,30 +133,30 @@ const runEmbeddingUntracked = async (texts: string[], model: EmbeddingModel, dev
     console.log('running embedding')
     let embeddingModelQuery = model + device
     const { pipeline } = await import('@huggingface/transformers');
-    if (!extractor || embeddingModelQuery !== lastEmbeddingModelQuery) {
-        // Dispose old extractor
-        if (extractor) {
-            await extractor.dispose()
+    const record = takeExtractor(embeddingModelQuery, () => pipeline<"feature-extraction">('feature-extraction', model, {
+        // Default dtype for webgpu is fp32, so we can use q8, which is the default dtype in wasm.
+        dtype: "q8",
+        device: device,
+        progress_callback: (progress) => {
+            console.log(progress)
         }
-        extractor = await pipeline<"feature-extraction">('feature-extraction', model, {
-            // Default dtype for webgpu is fp32, so we can use q8, which is the default dtype in wasm.
-            dtype: "q8",
-            device: device,
-            progress_callback: (progress) => {
-                console.log(progress)
-            }
-        });
-        lastEmbeddingModelQuery = embeddingModelQuery
-        console.log('extractor loaded')
+    }))
+    try {
+        const extractor = await record.pipe
+        let result = await extractor(texts, { pooling, normalize: true });
+        const data = result.data as Float32Array
+        const lenPerText = data.length / texts.length
+        let res: Float32Array[] = []
+        for (let i = 0; i < texts.length; i++) {
+            res.push(data.subarray(i * lenPerText, (i + 1) * lenPerText))
+        }
+        return res ?? [];
+    } finally {
+        record.uses -= 1
+        if (record.uses === 0 && record !== currentExtractor) {
+            void releaseExtractor(record)
+        }
     }
-    let result = await extractor(texts, { pooling, normalize: true });
-    const data = result.data as Float32Array
-    const lenPerText = data.length / texts.length
-    let res: Float32Array[] = []
-    for (let i = 0; i < texts.length; i++) {
-        res.push(data.subarray(i * lenPerText, (i + 1) * lenPerText))
-    }
-    return res ?? [];
 }
 
 export const runImageEmbedding = (dataurl: string) => withInFlight('embed', () => runImageEmbeddingUntracked(dataurl))

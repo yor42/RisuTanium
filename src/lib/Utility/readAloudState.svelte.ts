@@ -7,7 +7,7 @@
  * engine mutates it, and a proxy would break its identity.
  */
 import { defaultIsKeyboardFocused } from 'src/ts/hotkeyYield'
-import { isTauri } from 'src/ts/platform'
+import { isNodeServer, isTauri } from 'src/ts/platform'
 import { nativeRestoreJobActive } from 'src/ts/drive/nativeRestoreFlag'
 import type {
     EarlyReader, ManualReading, ReadAloudResult, ReadingContext, ReadingEnd, ReadingSource,
@@ -22,14 +22,17 @@ type VoiceApi = typeof import('src/ts/process/utility/speech/voiceUiEntry')
 export type NoticeKey = SilentKey | UnusableKey | FailureKey | 'nothingToRead' | 'replyChanged'
 /**
  * What the notice's button does: open the Voice section ('set-up', 'repair', 'settings'), read the reply again ('retry') or open
- * the device's text-to-speech settings ('tts-settings', offered only where the host can open them).
+ * the device's text-to-speech settings ('tts-settings', offered only where the host can open them). 'choose-voice' shows a
+ * voice picker for this browser in place of the button.
  */
-export type NoticeAction = 'set-up' | 'repair' | 'settings' | 'retry' | 'tts-settings' | null
+export type NoticeAction = 'set-up' | 'repair' | 'settings' | 'retry' | 'tts-settings' | 'choose-voice' | null
 
 export interface ReadAloudNotice {
     turn: string
     key: NoticeKey
     action: NoticeAction
+    /** The missing device voice of a 'choose-voice' notice. */
+    voice?: string
 }
 
 export interface ReadAloudUi {
@@ -41,9 +44,14 @@ export interface ReadAloudUi {
     notice: ReadAloudNotice | null
     /** The turn the last start belonged to and what its text projection left out. */
     info: { turn: string, cut: boolean, skipped: boolean } | null
+    /**
+     * A voice picked in a notice and not yet stored, for the missing voice it replaces. It lives here because an automatic
+     * reading removes the notice and its picker while the user may still be choosing.
+     */
+    pick: { voice: string, value: string } | null
 }
 
-export const readAloudUi: ReadAloudUi = $state({ turn: null, phase: 'idle', status: '', notice: null, info: null })
+export const readAloudUi: ReadAloudUi = $state({ turn: null, phase: 'idle', status: '', notice: null, info: null, pick: null })
 
 interface Loaded {
     api: VoiceApi
@@ -82,6 +90,7 @@ interface Early {
 interface HeldNotice {
     key: NoticeKey
     action: NoticeAction
+    voice?: string
 }
 
 /** Why automatic reading ends. */
@@ -196,13 +205,20 @@ async function load(): Promise<Loaded> {
     return loading
 }
 
-function showNotice(turn: string, key: NoticeKey, action: NoticeAction): void {
-    setNotice({ turn, key, action })
+function showNotice(turn: string, key: NoticeKey, action: NoticeAction, voice?: string): void {
+    setNotice(voice === undefined ? { turn, key, action } : { turn, key, action, voice })
 }
+
+/** The failures whose fix is in the voice settings; reading again cannot help them. */
+const SETTINGS_FAILURES: ReadonlySet<FailureKey> = new Set<FailureKey>([
+    'failVoiceMissing', 'failPrivate', 'failNoDeviceSpeech',
+    'failServerPrivate', 'failServerUnreachable', 'failBrowserRoute', 'failRedirect',
+])
 
 function actionOfFailure(api: VoiceApi, key: FailureKey): NoticeAction {
     if (key === 'failLanguageData') return api.canOpenSpeechSettings() ? 'tts-settings' : null
-    return key === 'failVoiceMissing' || key === 'failPrivate' || key === 'failNoDeviceSpeech' ? 'settings' : 'retry'
+    if (key === 'failVoiceNotHere') return 'choose-voice'
+    return SETTINGS_FAILURES.has(key) ? 'settings' : 'retry'
 }
 
 function finish(api: VoiceApi, reading: ManualReading, turn: string, end: ReadingEnd): void {
@@ -216,7 +232,7 @@ function finish(api: VoiceApi, reading: ManualReading, turn: string, end: Readin
     } else if (end.kind === 'failed') {
         goIdle('')
         const key = api.failureCopy(end.failure)
-        showNotice(turn, key, actionOfFailure(api, key))
+        showNotice(turn, key, actionOfFailure(api, key), end.failure.voice)
     } else {
         goIdle('')
     }
@@ -297,6 +313,7 @@ export async function startReadAloud(request: ReadAloudRequest): Promise<void> {
             { assistantId: request.assistantId, content: request.content, context: request.context },
             {
                 inApp: isTauri,
+                nodePage: isNodeServer,
                 refresh: api.refreshVoiceSnapshot,
                 snapshot: api.getVoiceSnapshot,
                 lookup,
@@ -408,8 +425,9 @@ function onAutoChange(api: VoiceApi, entry: AutoLive, snapshot: SpeechSessionSna
         goIdle('')
         const key = snapshot.failure !== undefined ? api.failureCopy(snapshot.failure) : 'failGeneric'
         // A notice needs the finished reply to sit under, so before the final event it is held.
-        if (isEarly) endAuto('failure', { key, action: actionOfFailure(api, key) })
-        else showNotice(entry.turn, key, actionOfFailure(api, key))
+        const voice = snapshot.failure?.voice
+        if (isEarly) endAuto('failure', { key, action: actionOfFailure(api, key), voice })
+        else showNotice(entry.turn, key, actionOfFailure(api, key), voice)
         // The player keeps a failed session pending; the stop releases it, and its later stopped snapshot is not ours any more.
         entry.session?.stop()
     }
@@ -450,7 +468,7 @@ async function startAuto(event: FinalReply): Promise<void> {
         if (stale()) return
         const prepared = await api.prepareAutoReading(
             { assistantId: event.owner.assistantId, text: event.text, isCurrent: () => !stale() },
-            { inApp: isTauri, refresh: api.refreshVoiceSnapshot, snapshot: api.getVoiceSnapshot, lookup },
+            { inApp: isTauri, nodePage: isNodeServer, refresh: api.refreshVoiceSnapshot, snapshot: api.getVoiceSnapshot, lookup },
         )
         if (stale()) return
         if (prepared.kind === 'ready') {
@@ -504,7 +522,7 @@ async function startEarly(event: StreamingReply): Promise<void> {
         if (stale()) return
         const prepared = await api.prepareEarlyReading(
             { assistantId: event.owner.assistantId, isCurrent: () => !stale() },
-            { inApp: isTauri, refresh: api.refreshVoiceSnapshot, snapshot: api.getVoiceSnapshot, lookup },
+            { inApp: isTauri, nodePage: isNodeServer, refresh: api.refreshVoiceSnapshot, snapshot: api.getVoiceSnapshot, lookup },
         )
         if (stale()) return
         if (prepared.kind !== 'ready') {
@@ -561,7 +579,7 @@ function onFinal(event: FinalReply): void {
     if (outcome !== null && outcome.turn === turn) {
         const held = outcome.notice
         outcome = null
-        if (held !== null) showNotice(turn, held.key, held.action)
+        if (held !== null) showNotice(turn, held.key, held.action, held.voice)
         return
     }
     const work = early
@@ -638,4 +656,5 @@ export function resetReadAloudForTests(): void {
     readAloudUi.status = ''
     readAloudUi.notice = null
     readAloudUi.info = null
+    readAloudUi.pick = null
 }

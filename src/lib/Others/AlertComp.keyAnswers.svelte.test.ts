@@ -166,6 +166,7 @@ vi.mock(import('../../ts/process/index.svelte'), () => ({
 import { alertStore, DBState } from '../../ts/stores.svelte'
 import { initHotkey } from '../../ts/hotkey'
 import { noticeShowing, queueNotice, resetAlertPromptsForTests } from '../../ts/alertPrompts'
+import { dispatchBack, resetBackHandlersForTests } from '../../ts/backHandlers'
 import { alertConfirm, alertNormal, type alertData } from '../../ts/alert'
 import AlertComp from './AlertComp.svelte'
 
@@ -338,5 +339,43 @@ describe('AlertComp.svelte with the hotkey listener: Enter while a button of the
         await settle()
         expect.soft(target.textContent, 'the second notice after OK').not.toContain('Second queued')
         expect.soft(noticeShowing(), 'a notice still on screen').toBe(false)
+    })
+})
+
+describe('the ask dialog with five buttons', () => {
+    async function openFivePastPause(): Promise<{ answers: Array<boolean | 'wider' | 'always'> }> {
+        vi.useFakeTimers()
+        resetBackHandlersForTests()
+        DBState.db = { characters: [] } as unknown as Database
+        const answers: Array<boolean | 'wider' | 'always'> = []
+        void alertConfirm('Read Bob?', {
+            stop: { label: 'Stop reply', onStop: vi.fn() }, wider: { label: 'Allow for this conversation' }, always: { label: 'Always allow' },
+        }).then((answer) => { answers.push(answer) })
+        const target = mountAlertComp()
+        await settle()
+        expect(buttonNamed(target, 'Always allow')).toBeTruthy()
+        await vi.advanceTimersByTimeAsync(PAUSE_MS)
+        await settle()
+        return { answers }
+    }
+
+    test('guard: Q3 Enter with no button focused answers yes', async () => {
+        const { answers } = await openFivePastPause()
+
+        pressEnterAsTheBrowserWould()
+        await vi.advanceTimersByTimeAsync(0)
+        await settle()
+
+        expect(answers).toEqual([true])
+    })
+
+    test('guard: Q3 Back answers no', async () => {
+        const { answers } = await openFivePastPause()
+
+        expect(dispatchBack()).toBe(true)
+        await vi.advanceTimersByTimeAsync(0)
+        await settle()
+
+        expect(answers).toEqual([false])
     })
 })

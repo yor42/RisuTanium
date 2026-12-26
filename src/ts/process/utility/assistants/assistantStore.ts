@@ -7,11 +7,14 @@ import {
     isAssistantStateName,
     MAX_ASSISTANT_STATE_IMAGES,
     MAX_ASSISTANTS,
+    type AssistantEmotionMethod,
     type UtilityAssistantRecord,
 } from './assistantModel'
 import { clearAssistantConversationGrants } from '../../mcp/appdata/appDataSessionGrants'
+import { forgetAssistantReadGrants } from '../../mcp/appdata/appDataReadGrants'
 import { BUILTIN_IRIS_ID, BUILTIN_IRIS_NAME, BUILTIN_IRIS_PERSONA, BUILTIN_IRIS_PRESET_ID, isBuiltinIris } from './builtinIris'
 import { mintReadsEpoch, withReadsSwitch } from './readsEpoch'
+import { readEmotionMethod } from './assistantRead'
 
 /**
  * The writer of the Hybrid assistants: every change to `DBState.db.utilityAssistants` and
@@ -124,8 +127,8 @@ export function setAssistantPreset(id: string, presetId: string): AssistantWrite
 }
 
 /**
- * Copies an assistant under a new id. Only `v`, `presetId`, `name`, `memory`, a string `persona`, a non-empty key-form `icon` and
- * the key-form entries of `states` are copied: an unknown key may carry data scoped to the old identity, and the app-data
+ * Copies an assistant under a new id. Only `v`, `presetId`, `name`, `memory`, a string `persona`, a non-empty key-form `icon`,
+ * a known `emotionMethod` and the key-form entries of `states` are copied: an unknown key may carry data scoped to the old identity, and the app-data
  * switch is not copied, so a copy starts with no access to the user's app data. The copy shares the
  * image keys, which name content-addressed assets, so no asset is duplicated. A copy of the built-in Iris that has no own
  * non-blank persona stores the shipped Iris persona as its own, so it keeps the voice once it is an ordinary assistant.
@@ -158,6 +161,10 @@ export function duplicateAssistant(id: string, name?: string): AssistantWrite {
     }
     if (isAssistantImageKey(found.record.icon)) {
         copy.icon = found.record.icon
+    }
+    const method = readEmotionMethod(found.record.emotionMethod)
+    if (method !== 'off') {
+        copy.emotionMethod = method
     }
     const storedStates = found.record.states
     if (typeof storedStates === 'object' && storedStates !== null && !Array.isArray(storedStates)) {
@@ -338,12 +345,42 @@ export function setAssistantMemory(id: string, on: boolean): AssistantWrite {
     return { ok: true, id }
 }
 
+/**
+ * Chooses how the novel view picks an emotion image. `'off'` removes the key and writes nothing when it is absent; a known
+ * method replaces whatever is stored. The identity and every other key stay.
+ */
+export function setAssistantEmotionMethod(id: string, method: AssistantEmotionMethod): AssistantWrite {
+    const list = liveList()
+    if (list === null) {
+        return { ok: false, reason: 'container' }
+    }
+    const found = target(list, id)
+    if ('refusal' in found) {
+        return { ok: false, reason: found.refusal }
+    }
+    const next: Record<string, unknown> = { ...found.record }
+    if (method === 'off') {
+        if (!Object.hasOwn(next, 'emotionMethod')) {
+            return { ok: true, id }
+        }
+        delete next.emotionMethod
+    }
+    else {
+        next.emotionMethod = method
+    }
+    assign(replaceAt(list, found.at, next))
+    return { ok: true, id }
+}
+
 /** Turns the assistant's app-data reading on or off, storing a fresh `readsEpoch` either way. The identity and every other key stay. */
 export function setAssistantReadsAppData(id: string, on: boolean): AssistantWrite {
     // Turning the switch off ends the assistant's conversation-long grants whether or not the write lands: no refusal leaves a readable assistant that could run.
     if (!on) {
         clearAssistantConversationGrants(id)
     }
+    // The remembered permissions go in both directions, whether or not the write lands: a landed write mints a new epoch, which
+    // spends them anyway, and after a refused one the assistant asks again.
+    void forgetAssistantReadGrants(id)
     const list = liveList()
     if (list === null) {
         return { ok: false, reason: 'container' }
@@ -414,6 +451,7 @@ export function removeAssistantRecord(id: string): void {
         delete DBState.db.sideChatAssistantId
     }
     clearAssistantConversationGrants(id)
+    void forgetAssistantReadGrants(id)
 }
 
 function carriesId(entry: unknown, id: string): boolean {

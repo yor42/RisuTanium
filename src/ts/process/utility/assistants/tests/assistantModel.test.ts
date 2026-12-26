@@ -177,3 +177,21 @@ describe('G3 (new field): the reads epoch of a view', () => {
         expect(readAssistants([5, { v: 2, id: 'x', presetId: 'p' }]).map((view) => view.readsEpoch)).toEqual([null, null])
     })
 })
+
+describe('T4 (new API): the emotion method reader', () => {
+    const methodOf = (emotionMethod: unknown) => readAssistants([{ ...BASE, emotionMethod }])[0].emotionMethod
+
+    test('each known method reads as itself', () => {
+        for (const method of ['device', 'model', 'decision']) {
+            expect(methodOf(method)).toBe(method)
+        }
+    })
+
+    test('absent, a later value and every other shape read as off', () => {
+        expect(readAssistants([BASE])[0].emotionMethod).toBe('off')
+        for (const stored of ['later', 'Device', 'off', '', 1, null, true, {}, ['device']]) {
+            expect(methodOf(stored)).toBe('off')
+        }
+        expect(readAssistants([{ v: 2, id: 'x', presetId: 'p', emotionMethod: 'device' }])[0].emotionMethod).toBe('off')
+    })
+})

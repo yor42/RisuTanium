@@ -66,6 +66,12 @@ export type SpeechFailureKind =
     | 'malformed'
     | 'redirect-refused'
     | 'blocked-private'
+    /** The Node server refused the address: private, or a name that resolves to a private one. */
+    | 'server-blocked-private'
+    /** The Node server could not reach the speech server. */
+    | 'server-unreachable'
+    /** On a Node page, the browser's own request to the speech server failed; the browser cannot tell why. */
+    | 'browser-unreachable'
     | 'insecure-transport'
     | 'network'
     | 'credential-unavailable'
@@ -73,6 +79,8 @@ export type SpeechFailureKind =
     | 'input-too-long'
     | 'unavailable'
     | 'voice-unavailable'
+    /** On a Node page, the chosen device voice is not on this device and no usable voice was picked for this browser. */
+    | 'voice-not-here'
     | 'synthesis-error'
     /** The device has no data for the language of the voice or the text. */
     | 'language-unavailable'
@@ -89,6 +97,8 @@ export interface SpeechFailure {
     retryAfterSeconds?: number
     /** Redacted against every secret the adapter held; 200 characters or fewer. */
     detail?: string
+    /** The missing voice id of a `voice-not-here` failure. */
+    voice?: string
 }
 
 // The success members declare `failure?: undefined` so `result.failure` type-checks without strict null checks.

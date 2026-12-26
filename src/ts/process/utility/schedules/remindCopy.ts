@@ -55,8 +55,7 @@ export function cardFailureText(failure: { reason: CardFailureReason }): string 
 export function listedReasonText(reason: RemindListedReason): string {
     switch (reason) {
         case 'host': return language.reminders.listedHost
-        case 'app': return language.reminders.listedApp
-        default: return language.reminders.listedLater
+        default: return language.reminders.listedApp
     }
 }
 
@@ -76,6 +75,7 @@ export function missedReasonText(cause: RemindMissedCause, reason: string | null
         case REMIND_MISSED_REASONS.remindersOff: return language.reminders.missedRemindersOff
         case REMIND_MISSED_REASONS.notificationsOff: return language.reminders.missedNotificationsOff
         case REMIND_MISSED_REASONS.cannotShow: return language.reminders.missedCannotShow
+        case REMIND_MISSED_REASONS.notDelivered: return language.reminders.missedNotDelivered
         default: return null
     }
 }

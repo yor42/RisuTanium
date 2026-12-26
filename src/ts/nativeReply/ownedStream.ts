@@ -48,8 +48,9 @@ export function endOwnedRead(key: string): void {
 /**
  * The stream branch of `key`'s send ended. With the reply still in memory (`reply`) the character is marked and the
  * waiter's target is read after the mark, so the save that covers the mark also covers the settled reply; the record is
- * consumed only after that commit. Without a reply the page's read just ended (`endOwnedRead`). `saveMarkCount` is the
- * page's save-request counter, handed in so this module stays free of the page's save machinery.
+ * consumed only after that commit, except for a failed reply without any text (see `characterSaved.ts`). Without a
+ * reply the page's read just ended (`endOwnedRead`). `saveMarkCount` is the page's save-request counter, handed in so
+ * this module stays free of the page's save machinery.
  */
 export function settleOwnedStreamEnd(key: string, reply: { chaId: string, chat?: object, saveMarkCount: () => number } | null): void {
     if (reply !== null && ownsPushedReply(key)) {

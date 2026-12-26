@@ -20,6 +20,8 @@ import { describe, test, expect, vi, beforeAll, beforeEach } from 'vitest'
 import { writable } from 'svelte/store'
 import type { Database } from '../../storage/database.svelte'
 import '../../polyfill'
+import { raceAbort } from '../abortRace'
+import { newToolLoop, reportToolStep } from '../request/toolLoop'
 
 //#region module mocks
 
@@ -146,7 +148,7 @@ vi.mock('../../storage/database.svelte', async () => {
 type Fixture = Record<string, unknown>
 type Msg = { role: string, content: string }
 type Result = { type: string, result: unknown }
-type Kind = 'A1' | 'O1' | 'O2' | 'R1' | 'R2' | 'G1' | 'G2'
+type Kind = 'A1' | 'O1' | 'O2' | 'R1' | 'R2' | 'G1' | 'G2' | 'A2'
 type Loop = { kind: Kind, model: string, extra: Fixture, streaming: boolean }
 
 let requestChatData: (arg: Record<string, unknown>, model: string, abortSignal?: AbortSignal | null) => Promise<Result>
@@ -180,6 +182,7 @@ const LOOPS: Loop[] = [
     { kind: 'R2', model: 'gpt4o-response-api', extra: { modelTools: [] }, streaming: true },
     { kind: 'G1', model: 'gemini-3.8-flash', extra: { google: { accessToken: 'k' } }, streaming: false },
     { kind: 'G2', model: 'gemini-3.8-flash', extra: { google: { accessToken: 'k' } }, streaming: true },
+    { kind: 'A2', model: 'claude-opus-5', extra: { claudeAPIKey: 'k', thinkingType: 'off' }, streaming: true },
 ]
 const loopOf = (kind: Kind): Loop => LOOPS.find((loop) => loop.kind === kind)!
 
@@ -217,6 +220,13 @@ function sse(events: string[]) {
 const okJson = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) })
 const data = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`
 
+const claudeEvent = (name: string, value: Fixture) => `event: ${name}\ndata: ${JSON.stringify({ type: name, ...value })}\n\n`
+const claudeStart = claudeEvent('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', content: [], usage: { input_tokens: 1, output_tokens: 1 } } })
+const claudeBlockStart = (index: number, content_block: Fixture) => claudeEvent('content_block_start', { index, content_block })
+const claudeBlockStop = (index: number) => claudeEvent('content_block_stop', { index })
+const claudeStop = (stop_reason: string) => claudeEvent('message_delta', { delta: { stop_reason }, usage: { output_tokens: 1 } }) + claudeEvent('message_stop', {})
+const claudeText = (text: string) => claudeBlockStart(0, { type: 'text', text: '' }) + claudeEvent('content_block_delta', { index: 0, delta: { type: 'text_delta', text } }) + claudeBlockStop(0)
+
 /** A reply of loop `kind` that asks for `blocks` calls of `lookup`; `n` keeps the call ids distinct. */
 function toolAnswer(kind: Kind, n: number, blocks = 1): unknown {
     const ids = Array.from({ length: blocks }, (_, i) => `c${n}_${i}`)
@@ -228,6 +238,8 @@ function toolAnswer(kind: Kind, n: number, blocks = 1): unknown {
         case 'O2': return sse([data({ choices: [{ delta: { tool_calls: ids.map((id, index) => ({ index, id, function: { name: 'lookup', arguments: ARGS } })) } }] }), 'data: [DONE]\n\n'])
         case 'R2': return sse([data({ type: 'response.completed', response: { output_text: 'step', output: ids.map((id) => ({ id: `fc_${id}`, type: 'function_call', call_id: id, name: 'lookup', arguments: ARGS, status: 'completed' })) } })])
         case 'G2': return sse([data({ candidates: [{ content: { parts: ids.map(() => ({ functionCall: { name: 'lookup', args: { q: 1 } } })) } }] })])
+        case 'A2': return sse([claudeStart, ...ids.map((id, index) => claudeBlockStart(index, { type: 'tool_use', id, name: 'lookup', input: {} })
+            + claudeEvent('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: ARGS } }) + claudeBlockStop(index)), claudeStop('tool_use')])
     }
 }
 
@@ -241,6 +253,7 @@ function textAnswer(kind: Kind): unknown {
         case 'O2': return sse([data({ choices: [{ delta: { content: 'done' } }] }), 'data: [DONE]\n\n'])
         case 'R2': return sse([data({ type: 'response.completed', response: { output_text: 'final', output: [{ type: 'message', content: [{ type: 'output_text', text: 'final' }] }] } })])
         case 'G2': return sse([data({ candidates: [{ content: { parts: [{ text: 'done' }] } }] })])
+        case 'A2': return sse([claudeStart, claudeText('done'), claudeStop('end_turn')])
     }
 }
 
@@ -291,7 +304,7 @@ const FOLLOW_UP_ALERT = 'Failed to fetch model response after tool execution'
 //#endregion
 
 describe('a turn is bounded to 25 tool rounds in every loop', () => {
-    test.each(LOOPS.map((loop, index) => [`S2-R${index + 1}`, loop.kind] as const))('%s %s stops at exactly 25 rounds and fails the turn naming the cap', async (_id, kind) => {
+    test.each(LOOPS.map((loop, index) => [loop.kind === 'A2' ? 'T7' : `S2-R${index + 1}`, loop.kind] as const))('%s %s stops at exactly 25 rounds and fails the turn naming the cap', async (_id, kind) => {
         const loop = loopOf(kind)
         installDb(loop)
         h.responder = chain(kind, 30)
@@ -372,7 +385,7 @@ describe('a turn is bounded to 25 tool rounds in every loop', () => {
 })
 
 describe('Stop during a round ends every loop at once', () => {
-    test.each(LOOPS.map((loop, index) => [index === 0 ? 'guard: S2-G8' : `S2-R${index + 10}`, loop.kind] as const))('%s %s skips the remaining blocks, the next round and the retries, with no alert', async (_id, kind) => {
+    test.each(LOOPS.map((loop, index) => [loop.kind === 'A2' ? 'T7' : index === 0 ? 'guard: S2-G8' : `S2-R${index + 10}`, loop.kind] as const))('%s %s skips the remaining blocks, the next round and the retries, with no alert', async (_id, kind) => {
         const loop = loopOf(kind)
         installDb(loop)
         const controller = new AbortController()
@@ -448,7 +461,7 @@ describe('Stop during a round ends every loop at once', () => {
         expect(result).toMatchObject({ type: 'fail', result: 'Aborted' })
     })
 
-    test.each([['S2-R22', 'O2'], ['S2-R23', 'R2'], ['S2-R24', 'G2']] as const)('%s %s: a Stop after a failed head arrived ends the stream without the alert', async (_id, kind) => {
+    test.each([['S2-R22', 'O2'], ['S2-R23', 'R2'], ['S2-R24', 'G2'], ['T7', 'A2']] as const)('%s %s: a Stop after a failed head arrived ends the stream without the alert', async (_id, kind) => {
         const loop = loopOf(kind)
         installDb(loop, { requestRetrys: 0 })
         const controller = new AbortController()
@@ -468,8 +481,89 @@ describe('Stop during a round ends every loop at once', () => {
     })
 })
 
+describe('a streamed Claude reply that fails or is stopped', () => {
+    test('T11: text and an in-band error in one read reach the caller, then the stream rejects', async () => {
+        installDb(loopOf('A2'))
+        // Two reads: the second holds text and the error, so its text is still queued when the failure is known.
+        const delta = (text: string) => claudeEvent('content_block_delta', { index: 0, delta: { type: 'text_delta', text } })
+        const reads = [claudeStart + claudeBlockStart(0, { type: 'text', text: '' }) + delta('a'), delta('b') + claudeEvent('error', { error: { type: 'api_error', message: 'Bad thing' } })]
+        h.responder = () => ({
+            status: 200,
+            headers: { get: () => 'text/event-stream' },
+            body: new ReadableStream<Uint8Array>({ start(c) { for (const read of reads) { c.enqueue(new TextEncoder().encode(read)) } c.close() } }),
+        })
+
+        const result = await requestChatDataMain({ formated: prompt(), bias: {}, useStreaming: true, noMultiGen: true }, 'model')
+
+        expect(result.type).toBe('streaming')
+        const reader = (result.result as ReadableStream<Record<string, string>>).getReader()
+        const texts: string[] = []
+        let error: Error | null = null
+        try {
+            for (;;) {
+                const { done, value } = await reader.read()
+                if (done) { break }
+                texts.push(value['0'])
+                // A caller that is slower than the source: the failure is known while text is still queued.
+                await new Promise((resolve) => setTimeout(resolve, 20))
+            }
+        }
+        catch (thrown) {
+            error = thrown as Error
+        }
+        expect(texts.at(-1)).toBe('ab')
+        expect(error?.message).toContain('Bad thing')
+    })
+
+    test('T7: a cap reached by the first call skips the second block and fails the reply', async () => {
+        installDb(loopOf('A2'))
+        h.responder = chain('A2', 1, 2)
+        const toolLoop = newToolLoop(null)
+        toolLoop.maxConsecutiveErrors = 1
+        m.callTool.mockImplementation(async (name: string, args: unknown) => {
+            reportToolStep(toolLoop, name, args, 'error')
+            return [{ type: 'text', text: 'failed' }]
+        })
+
+        const { error } = await run(loopOf('A2'), { arg: { toolLoop } })
+
+        expect(m.callTool.mock.calls, 'tool calls dispatched').toHaveLength(1)
+        expect(error?.message).toContain('25')
+        expect(h.requests, 'provider requests').toHaveLength(1)
+    })
+
+    test('T19: a stopped call has recorded its step when cancel() settles', async () => {
+        installDb(loopOf('A2'))
+        h.responder = chain('A2', 3)
+        const controller = new AbortController()
+        const steps: string[] = []
+        const toolLoop = newToolLoop(controller.signal)
+        toolLoop.onStep = (step) => { steps.push(step.outcome) }
+        m.callTool.mockImplementation(async (name: string, args: unknown) => {
+            await raceAbort(controller.signal, () => new Promise<void>(() => {}), { label: 't19' })
+            // The stopped call takes a moment to record its step.
+            await new Promise((resolve) => setTimeout(resolve, 10))
+            reportToolStep(toolLoop, name, args, 'stopped')
+            return [{ type: 'text', text: 'stopped' }]
+        })
+        const result = await requestChatDataMain({ formated: prompt(), bias: {}, useStreaming: true, noMultiGen: true, tools: TOOLS, toolLoop }, 'model', controller.signal)
+        const reader = (result.result as ReadableStream<Record<string, string>>).getReader()
+        const pump = (async () => {
+            while (!(await reader.read()).done) { /* drain */ }
+        })()
+        await vi.waitFor(() => expect(m.callTool).toHaveBeenCalledTimes(1), { timeout: 5000 })
+
+        controller.abort()
+        await reader.cancel()
+
+        expect(steps).toEqual(['stopped'])
+        await pump
+        expect(h.requests, 'provider requests').toHaveLength(1)
+    })
+})
+
 describe('what is bounded by neither the cap nor Stop is unchanged', () => {
-    test.each(LOOPS.map((loop) => [loop.kind] as const))('guard: S2-G1 %s a 3-round chain completes with its final text', async (kind) => {
+    test.each(LOOPS.map((loop) => [loop.kind] as const))('guard (T7 for A2, which ran no tool before): S2-G1 %s a 3-round chain completes with its final text', async (kind) => {
         const loop = loopOf(kind)
         installDb(loop)
         h.responder = chain(kind, 3)

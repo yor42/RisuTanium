@@ -1,7 +1,53 @@
 import { mergeAnthropicStreamUsage } from '../../usage/usageParse'
 import { bedrockFrameEventJson, createAwsEventStreamDecoder } from './awsEventStream'
 import type { TokenUsage } from '../../usage/usageTypes'
-import { finishReasonOf } from './finishReason'
+import { finishReasonOf, isTruncatedFinishReason } from './finishReason'
+
+/** A content block of a reply, as sent back to the API: every field of its `content_block_start` is kept. */
+export interface ClaudeContentBlock {
+    type: string
+    text?: string
+    thinking?: string
+    signature?: string
+    citations?: unknown[]
+    id?: string
+    name?: string
+    input?: unknown
+    data?: string
+}
+
+/** The content blocks of one reply in their order, with what decides whether its tool calls may run. */
+export interface ClaudeTurn {
+    blocks: ClaudeContentBlock[]
+    /** The raw input text of each call whose input is not a JSON object, by call id; its block has `input: {}`. */
+    invalidInputs: Map<string, string>
+    /** `message_stop` was seen. */
+    ended: boolean
+    /** A `tool_use` block had no `content_block_stop`. */
+    openToolUse: boolean
+}
+
+/** `none` has no call, `run` runs the calls, `skip` closes the reply without running them, `cut` fails it. */
+export type ClaudeTurnVerdict = 'none' | 'run' | 'skip' | 'cut'
+
+/** Stop reasons, besides the token limits, under which a call is withdrawn or unfinished. */
+const SKIPPED_STOP_REASONS = new Set(['refusal', 'pause_turn', 'server_timeout', 'schema_enforcement_failed'])
+
+export function claudeTurnVerdict(turn: ClaudeTurn, stopReason: string | undefined): ClaudeTurnVerdict {
+    if(!turn.blocks.some((block) => block.type === 'tool_use')){
+        return 'none'
+    }
+    if(stopReason === 'tool_use'){
+        return 'run'
+    }
+    if(stopReason === undefined && !turn.ended){
+        return 'cut'
+    }
+    if(isTruncatedFinishReason(stopReason) || SKIPPED_STOP_REASONS.has(stopReason ?? '') || turn.openToolUse){
+        return 'skip'
+    }
+    return turn.ended ? 'run' : 'skip'
+}
 
 /** The parse context of a recorded Anthropic stream. The stream is read with no rule: it extracts nothing. */
 export interface AnthropicStreamParseContext {
@@ -21,14 +67,19 @@ export interface AnthropicStreamIo {
     retryOverload?: () => boolean
     /** The bytes are Bedrock's binary event-stream frames, each carrying one event, not server-sent-event text lines. */
     eventStreamFrames?: boolean
+    /**
+     * Set by the live request only: an error event that is not retried adds no text, makes `feed` answer `'error'` and
+     * gives its message through `error`. Unset, the message joins the text.
+     */
+    raiseErrors?: boolean
 }
 
 export interface AnthropicStreamReader {
     /**
-     * Reads the next bytes of the stream. It stops at the first line that asks for a retry and drops the rest of that
-     * read; the caller then calls `reset` and continues with the retried stream.
+     * Reads the next bytes of the stream. It stops at the first line that asks for a retry, or that raises an error, and
+     * drops the rest of that read; after a retry the caller calls `reset` and continues with the retried stream.
      */
-    feed(bytes: Uint8Array): 'overload' | null
+    feed(bytes: Uint8Array): 'overload' | 'error' | null
     /** The reply text so far. */
     text(): string
     /** Closes an open thinking block and returns the final text. An unterminated last line is never read. */
@@ -37,7 +88,11 @@ export interface AnthropicStreamReader {
     reportUsage(): void
     /** The stop reason the last `message_delta` carried, if any; a retried stream starts with none. */
     stopReason(): string | undefined
-    /** Starts over for a retried stream: no text, no open thinking block, no partial line, no usage, no stop reason. */
+    /** The content blocks read so far; call inputs are parsed now. */
+    turn(): ClaudeTurn
+    /** The error `feed` raised, as `type: message`. */
+    error(): string | undefined
+    /** Starts over for another stream: no text, blocks, open thinking block, partial line, usage, stop reason or error. */
     reset(): void
 }
 
@@ -54,8 +109,36 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
     let deltaUsage: unknown = null
     // The provider's stop reason of the response being read, from the last `message_delta` that carried one.
     let stopReason: string | undefined
+    // The content blocks in order, each with the pieces of its input, kept beside the display text.
+    let blocks: { block: ClaudeContentBlock, json: string, open: boolean }[] = []
+    const blockAt = new Map<number, typeof blocks[number]>()
+    let ended = false
+    let raised: string | undefined
 
-    const parseEvent = (e: string): 'overload' | undefined => {
+    const applyBlockDelta = (entry: typeof blocks[number], delta: { type?: string, text?: string, thinking?: string, signature?: string, citation?: unknown, partial_json?: string }) => {
+        const block = entry.block
+        switch(delta?.type){
+            case 'text':
+            case 'text_delta':
+                block.text = (block.text ?? '') + (delta.text ?? '')
+                break
+            case 'thinking':
+            case 'thinking_delta':
+                block.thinking = (block.thinking ?? '') + (delta.thinking ?? '')
+                break
+            case 'signature_delta':
+                block.signature = delta.signature
+                break
+            case 'citations_delta':
+                (block.citations ??= []).push(delta.citation)
+                break
+            case 'input_json_delta':
+                entry.json += delta.partial_json ?? ''
+                break
+        }
+    }
+
+    const parseEvent = (e: string): 'overload' | 'error' | undefined => {
         try {
             const parsedData = JSON.parse(e)
 
@@ -69,7 +152,26 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
                 stopReason = finishReasonOf(parsedData?.delta?.stop_reason) ?? stopReason
             }
 
+            if(parsedData?.type === 'content_block_start' && parsedData.content_block && typeof parsedData.content_block === 'object'){
+                const entry = { block: { ...parsedData.content_block as ClaudeContentBlock }, json: '', open: true }
+                blocks.push(entry)
+                blockAt.set(parsedData.index, entry)
+            }
+            if(parsedData?.type === 'content_block_stop'){
+                const entry = blockAt.get(parsedData.index)
+                if(entry){
+                    entry.open = false
+                }
+            }
+            if(parsedData?.type === 'message_stop'){
+                ended = true
+            }
+
             if(parsedData?.type === 'content_block_delta'){
+                const entry = blockAt.get(parsedData.index)
+                if(entry){
+                    applyBlockDelta(entry, parsedData.delta)
+                }
                 if(parsedData?.delta?.type === 'text' || parsedData.delta?.type === 'text_delta'){
                     if(thinking){
                         text += "</Thoughts>\n\n"
@@ -102,6 +204,10 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
                 }
                 // An in-band error ends the attempt as a failure: with no reported usage it is not counted.
                 io.onFailed?.()
+                if(io.raiseErrors){
+                    raised = errormsg ? `${parsedData.error.type}: ${errormsg}` : JSON.stringify(parsedData?.error)
+                    return 'error'
+                }
                 text += "Error:" + parsedData?.error?.message
             }
         }
@@ -114,8 +220,9 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
             if(frames){
                 for(const message of frames.feed(bytes)){
                     const json = bedrockFrameEventJson(message)
-                    if(json !== null && parseEvent(json) === 'overload'){
-                        return 'overload'
+                    const stop = json === null ? undefined : parseEvent(json)
+                    if(stop){
+                        return stop
                     }
                 }
                 return null
@@ -130,8 +237,9 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
                 tail += decoded
             }
             for(const line of lines){
-                if(line.startsWith('data: ') && parseEvent(line.slice(6)) === 'overload'){
-                    return 'overload'
+                const stop = line.startsWith('data: ') ? parseEvent(line.slice(6)) : undefined
+                if(stop){
+                    return stop
                 }
             }
             return null
@@ -160,6 +268,31 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
         stopReason() {
             return stopReason
         },
+        turn() {
+            const invalidInputs = new Map<string, string>()
+            const parsedBlocks = blocks.map(({ block, json }): ClaudeContentBlock => {
+                if(json === ''){
+                    return { ...block }
+                }
+                try {
+                    const input: unknown = JSON.parse(json)
+                    if(input !== null && typeof input === 'object' && !Array.isArray(input)){
+                        return { ...block, input }
+                    }
+                } catch (error) {}
+                invalidInputs.set(block.id ?? '', json)
+                return { ...block, input: {} }
+            })
+            return {
+                blocks: parsedBlocks,
+                invalidInputs,
+                ended,
+                openToolUse: blocks.some((entry) => entry.open && entry.block.type === 'tool_use'),
+            }
+        },
+        error() {
+            return raised
+        },
         reset() {
             thinking = false
             stopReason = undefined
@@ -167,6 +300,10 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
             tail = ''
             startUsage = null
             deltaUsage = null
+            blocks = []
+            blockAt.clear()
+            ended = false
+            raised = undefined
             decoder = new TextDecoder()
             frames?.reset()
         },

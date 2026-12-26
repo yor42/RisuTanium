@@ -94,6 +94,11 @@ vi.mock(import('../request/request'), () => ({
     requestChatData: requestChatDataMock,
 }) as unknown as typeof import('../request/request'))
 
+vi.mock(import('../mcp/mcp'), () => ({
+    callTool: vi.fn(),
+    encodeToolCall: vi.fn(),
+}) as unknown as typeof import('../mcp/mcp'))
+
 vi.mock(import('../stableDiff'), () => ({
     stableDiff: vi.fn(),
 }) as unknown as typeof import('../stableDiff'))
@@ -257,6 +262,16 @@ import type { RecoveredReplyInput, RecoveredStreamInput } from '../../nativeRepl
 import { clearRunningSends } from './activeUnits.test-helpers'
 import { activeUnits } from '../activeUnits'
 import { pluginV2 } from '../../plugins/plugins.svelte'
+import { alertError } from '../../alert'
+import { runTrigger } from '../triggers'
+import { getDatabase } from '../../storage/database.svelte'
+import { claudeRoundStream, type ClaudeRoundSource } from '../request/claudeRounds'
+import { createReconciler } from '../../nativeReply/reconcile'
+import { encodeStreamReplyBlob } from '../../nativeReply/blob'
+import { detachTail } from 'src/ts/process/chatTree'
+import { withSupaRepoint } from 'src/ts/process/memory/supaResume'
+import { createUsageMeter } from '../../usage/usageMeter'
+import type { ReplyListing } from '../../nativeReply/store'
 
 const CHAT = 'char-0-chat-0'
 
@@ -590,7 +605,7 @@ describe('sendChat stream branch: end bookkeeping of an owned stream', () => {
         const run = await startOwnedSend()
         run.probe.onStamp!(stamp(run.key, { outcome: 'failed', stored: false }))
         run.source.fail(new Error('network lost'))
-        expect(await run.outcome).toBeInstanceOf(Error)
+        expect(await run.outcome).toBe(false)
         await expectAwaitingTheCommit(run)
     })
 
@@ -846,5 +861,557 @@ describe('sendChat: the unit stays held until the send settles, whatever the rep
 
         expect(get(doingChat)).toBe(false)
         expect(activeUnits.any()).toBe(false)
+    })
+})
+
+/** A commit that lands copies the database as the store would hold it at that moment. */
+function landCommitAndCopy(): Database {
+    const committed = JSON.parse(JSON.stringify(DBState.db)) as Database
+    landCommit()
+    return committed
+}
+
+function deferred(): { promise: Promise<void>, resolve: () => void } {
+    let resolve!: () => void
+    const promise = new Promise<void>((done) => { resolve = done })
+    return { promise, resolve }
+}
+
+/** A consume the test answers by hand; every call made while it is open stays open. */
+function holdConsume(): () => void {
+    const gate = deferred()
+    consume.mockImplementation(async (key: string) => {
+        consumeSeen.push({ key, pageEnded: heldReply(key)?.pageEnded })
+        await gate.promise
+        return { result: 'removed' as const, flushed: true }
+    })
+    return gate.resolve
+}
+
+function refuseConsumeWith(message: string): void {
+    consume.mockImplementationOnce(async () => { throw new Error(message) })
+}
+
+async function waitFor(condition: () => boolean, what: string): Promise<void> {
+    await vi.waitFor(() => { expect(condition(), what).toBe(true) }, { timeout: 8000, interval: 5 })
+}
+
+/** Starts an owned send whose stream fails without any text, with the chat not yet committed. */
+async function failBlankSend(options: StartOptions = {}): Promise<OwnedRun> {
+    const run = await startOwnedSend({ firstChunk: false, ...options })
+    run.source.fail(new Error('Overloaded'))
+    return run
+}
+
+const dataOf = (): string[] => chatMessages().map((message) => message.data)
+
+function setPageHidden(): () => void {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    return () => { Reflect.deleteProperty(document, 'visibilityState') }
+}
+
+type FakeRecordState = 'live' | 'stopped' | 'done' | null
+
+/** The native record of one reply: `live` until its response is cancelled or its server closes; removed by a consume. */
+interface FakeRecord { state: FakeRecordState }
+
+function useRecord(record: FakeRecord): void {
+    consume.mockImplementation(async (key: string) => {
+        consumeSeen.push({ key, pageEnded: heldReply(key)?.pageEnded })
+        if (record.state === 'live') {
+            throw new Error('live: still writing')
+        }
+        record.state = null
+        return { result: 'removed' as const, flushed: true }
+    })
+}
+
+/**
+ * The restart after the app died: the chat as `committed`, nothing held in memory, and the record listed as it stands.
+ * The real reconciler and the real apply run; the replay of the overload body is a stub.
+ */
+async function restartAndReconcile(committed: Database, key: string, record: FakeRecord): Promise<void> {
+    resetPageStateForTests()
+    resetOwnedStreamsForTests()
+    clearRunningSends()
+    DBState.db = JSON.parse(JSON.stringify(committed)) as Database
+    selectedCharID.set(0)
+    configurePageState({
+        store: { consume },
+        waiter: {
+            committedMarkCount: () => 0, markCount: () => world.markCount, verdict: () => 'absent',
+            afterNextCommit: () => {}, markCharacter: () => {}, requestSaveNow: () => {},
+        },
+        onUnreadable: () => {},
+    })
+    await runReconcile(key, record)
+}
+
+/** One reconcile pass over the record as it stands, on the running page. */
+async function runReconcile(key: string, record: FakeRecord): Promise<void> {
+    const blob = encodeStreamReplyBlob(
+        {
+            target: { chaId: 'char-0', chatId: CHAT }, targetName: 'Character Zero', saying: 'char-0',
+            generationInfo: { generationId: key }, promptInfo: {}, escape: false, requestedMs: 1,
+        },
+        { kind: 'anthropic-stream' },
+        { modelKey: 'gpt-4o', inputEstimate: 1 },
+    )
+    const listing: ReplyListing = record.state === 'done'
+        ? { key, state: 'terminal', parked: false, createdMs: 1, pageVersion: 1, blob, outcome: 'done', status: 200, bodyBytes: 20 }
+        : { key, state: 'terminal', parked: false, createdMs: 1, pageVersion: 1, blob, outcome: 'stopped', status: 200, partialBytes: 20 }
+    const reconciler = createReconciler({
+        store: {
+            list: async () => (record.state === null ? [] : [listing]),
+            readBody: async () => '',
+            readBodyBytes: async () => new TextEncoder().encode('overload body'),
+            readPartialBytes: async () => new TextEncoder().encode('partial'),
+            park: async () => {},
+            discard: async () => ({ result: 'removed' as const, flushed: true }),
+        },
+        gate: () => true,
+        notice: () => {},
+        notes: {
+            failedElsewhere: (name) => name, stoppedElsewhere: (name) => name,
+            interrupted: (name) => name, unreadable: (k) => k,
+        },
+        recoverText: async () => null,
+        apply: async () => 'applied',
+        replayStream: async () => ({ modelText: 'Error:Overloaded', meter: createUsageMeter(), signatures: [] }),
+        applyStream: applyRecoveredStreamReply,
+        settleUsage: () => {},
+        restoreCharacter: async () => false,
+        preLoadChat: async () => undefined,
+        showParked: async () => {},
+    })
+    await reconciler.request()
+}
+
+const outputTriggerCalls = () => vi.mocked(runTrigger).mock.calls.filter((call) => call[1] === 'output')
+
+describe('sendChat: a failed stream that left no text removes its record before its message', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        consume.mockReset()
+        consume.mockImplementation(async (key: string) => {
+            consumeSeen.push({ key, pageEnded: heldReply(key)?.pageEnded })
+            return { result: 'removed' as const, flushed: true }
+        })
+        vi.mocked(alertError).mockClear()
+        vi.mocked(runTrigger).mockClear()
+        DBState.db.inlayErrorResponse = false
+    })
+
+    afterEach(() => {
+        vi.mocked(console.error).mockRestore()
+        vi.mocked(console.warn).mockRestore()
+    })
+
+    /** Runs a send to the point where its blank message waits for the consume's answer. */
+    async function untilConsumeIsOpen(): Promise<{ run: OwnedRun, answer: () => void }> {
+        const answer = holdConsume()
+        const run = await failBlankSend()
+        await waitFor(() => consume.mock.calls.length === 1, 'the consume')
+        return { run, answer }
+    }
+
+    test('C10: the error is shown first, the record is consumed once, and the message goes when the consume answers', async () => {
+        const answer = holdConsume()
+        const run = await failBlankSend()
+        await waitFor(() => consume.mock.calls.length === 1, 'the consume')
+
+        expect(alertError).toHaveBeenCalledTimes(1)
+        expect(dataOf()).toEqual(['Hi', ''])
+        expect(consume).toHaveBeenCalledWith(run.key)
+        const marksBefore = world.markCount
+        const keysBefore = DBState.db.characters[0].reloadKeys
+        answer()
+        expect(await run.outcome).toBe(false)
+
+        expect(dataOf()).toEqual(['Hi'])
+        expect(DBState.db.characters[0].reloadKeys).toBeGreaterThan(keysBefore)
+        const removedDelta = world.markCount - marksBefore
+
+        // The commit of the removal makes the waiter consume again; the record is gone and the chat does not change.
+        consume.mockImplementation(async () => ({ result: 'removed' as const, flushed: true }))
+        landCommit()
+        await settle()
+        expect(consume).toHaveBeenCalledTimes(2)
+        expect(dataOf()).toEqual(['Hi'])
+
+        // A send whose message stays marks only what its end marks: the removal is exactly one mark more.
+        const refuse = deferred()
+        consume.mockImplementation(async () => {
+            await refuse.promise
+            throw new Error('live: still writing')
+        })
+        const kept = await failBlankSend()
+        await waitFor(() => consume.mock.calls.length === 3, 'the consume of the kept message')
+        const keptBefore = world.markCount
+        refuse.resolve()
+        expect(await kept.outcome).toBe(false)
+        expect(dataOf()).toEqual(['Hi', ''])
+        expect(removedDelta).toBe(world.markCount - keptBefore + 1)
+    })
+
+    test('C10: a release entry left by an overloaded first attempt is consumed the same way, with no waiter', async () => {
+        const run = await startOwnedSend({ firstChunk: false })
+        refuseConsumeWith('live: still writing')
+        await retireOwnedStream(run.key)
+        expect(heldReply(run.key)?.state).toBe('release')
+        const answer = holdConsume()
+
+        run.source.fail(new Error('Overloaded'))
+        await waitFor(() => consume.mock.calls.length === 2, 'the consume of the removal')
+        expect(dataOf()).toEqual(['Hi', ''])
+        expect(alertError).toHaveBeenCalledTimes(1)
+        answer()
+        expect(await run.outcome).toBe(false)
+
+        expect(dataOf()).toEqual(['Hi'])
+        landCommit()
+        await settle()
+        expect(consume).toHaveBeenCalledTimes(2)
+    })
+
+    test('C16: a commit lands while the consume is open and the app dies: the restart places nothing', async () => {
+        const restore = setPageHidden()
+        try {
+            holdConsume()
+            const run = await failBlankSend()
+            let ended = false
+            void run.outcome.then(() => { ended = true })
+            await waitFor(() => consume.mock.calls.length > 0 || ended, 'the send to reach its end')
+            const committed = landCommitAndCopy()
+            await settle()
+            expect(consume.mock.calls.length).toBeGreaterThanOrEqual(1)
+
+            await restartAndReconcile(committed, run.key, { state: 'done' })
+
+            expect(dataOf()).toEqual(committed.characters[0].chats[0].message.map((message) => message.data))
+            expect(dataOf()).toHaveLength(2)
+            expect(dataOf().join()).not.toContain('Overloaded')
+            expect(outputTriggerCalls()).toEqual([])
+        } finally {
+            restore()
+        }
+    })
+
+    test('C18: while the consume is open, a send and a Continue into this chat are refused', async () => {
+        const { run, answer } = await untilConsumeIsOpen()
+
+        expect(await settled(() => sendChat())).toBe(false)
+        expect(await settled(() => sendChat(-1, { continue: true }))).toBe(false)
+        expect(requestChatDataMock).toHaveBeenCalledTimes(1)
+
+        answer()
+        await run.outcome
+    })
+
+    test('C18: a message the user edits while the consume is open stays', async () => {
+        const { run, answer } = await untilConsumeIsOpen()
+
+        chatMessages()[1].data = 'typed by the user'
+        answer()
+
+        expect(await run.outcome).toBe(false)
+        expect(dataOf()).toEqual(['Hi', 'typed by the user'])
+    })
+
+    test('C18: a message the user deletes while the consume is open: nothing throws', async () => {
+        const { run, answer } = await untilConsumeIsOpen()
+
+        chatMessages().pop()
+        answer()
+
+        expect(await run.outcome).toBe(false)
+        expect(dataOf()).toEqual(['Hi'])
+    })
+
+    test('C18: a chat the user deletes while the consume is open: nothing throws', async () => {
+        const { run, answer } = await untilConsumeIsOpen()
+
+        world.onMark = null // the mark probe reads the chat that is about to go
+        DBState.db.characters[0].chats.splice(0, 1)
+        answer()
+
+        expect(await run.outcome).toBe(false)
+    })
+
+    test('C18: a Stop ends the wait and the message stays', async () => {
+        const { run, answer } = await untilConsumeIsOpen()
+
+        stopAllReplyWork()
+
+        expect(await run.outcome).toBe(false)
+        answer()
+        await settle()
+        expect(dataOf()).toEqual(['Hi', ''])
+    })
+
+    test('C18: a consume that never answers: after 1 s the send ends and the message stays', async () => {
+        const started = Date.now()
+        const { run } = await untilConsumeIsOpen()
+
+        expect(await run.outcome).toBe(false)
+
+        expect(Date.now() - started).toBeGreaterThanOrEqual(1000)
+        expect(dataOf()).toEqual(['Hi', ''])
+    })
+
+    test('C18: a late answer removes nothing: a Continue pressed meanwhile keeps its message', async () => {
+        const { run, answer } = await untilConsumeIsOpen()
+        expect(await run.outcome).toBe(false)
+
+        const source = controlledStream()
+        requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: source.stream })
+        const next = settled(() => sendChat(-1, { continue: true }))
+        await waitFor(() => requestChatDataMock.mock.calls.length === 2, 'the Continue request')
+        answer()
+        await settle()
+        source.push('continued')
+        source.close()
+        expect(await next).toBe(true)
+
+        expect(dataOf()).toEqual(['Hi', 'continued'])
+    })
+
+    const chatOf = () => DBState.db.characters[0].chats[0]
+
+    /** Puts one alternative reply into the chat, as a reroll does. */
+    function addAlternative(): void {
+        chatMessages()[0].chatId = 'user-1'
+        chatMessages().push({ role: 'char', data: 'old reply', chatId: 'old-reply' })
+        detachTail(chatOf(), 1)
+    }
+
+    const deleteUserMessage = () => withSupaRepoint(chatOf(), () => { chatOf().message.splice(0, 1) })
+
+    test('the only message of a chat with alternatives is not consumed before the commit, and stays', async () => {
+        addAlternative()
+        const run = await startOwnedSend({ firstChunk: false })
+        await waitFor(() => chatMessages().length === 2, 'the reply')
+
+        deleteUserMessage()
+        run.source.fail(new Error('Overloaded'))
+        expect(await run.outcome).toBe(false)
+        await settle()
+
+        expect(consume).not.toHaveBeenCalled()
+        expect(dataOf()).toEqual([''])
+        expect(chatOf().alt).toHaveLength(1)
+        landCommit()
+        await settle()
+        expect(consume).toHaveBeenCalledTimes(1)
+    })
+
+    test('a message that becomes the only one while the consume is open stays with the alternatives', async () => {
+        addAlternative()
+        const { run, answer } = await untilConsumeIsOpen()
+
+        deleteUserMessage()
+        answer()
+
+        expect(await run.outcome).toBe(false)
+        expect(dataOf()).toEqual([''])
+        expect(chatOf().alt).toHaveLength(1)
+    })
+
+    test.each([
+        ['live: still writing', 'release'],
+        ['disk is full', 'release'],
+        ['unreadable: damaged', undefined],
+    ])('C21: a consume that fails with "%s" leaves the message, and the next commit consumes once more', async (failure, state) => {
+        refuseConsumeWith(failure)
+        const run = await failBlankSend()
+
+        expect(await run.outcome).toBe(false)
+
+        expect(alertError).toHaveBeenCalledTimes(1)
+        expect(dataOf()).toEqual(['Hi', ''])
+        expect(heldReply(run.key)?.state).toBe(state)
+        landCommit()
+        await settle()
+        expect(consume).toHaveBeenCalledTimes(2)
+        expect(dataOf()).toEqual(['Hi', ''])
+    })
+
+    test.each([
+        ['setting on, no text', true, null, '\n```risuerror\nOverloaded\n```'],
+        ['setting off, text', false, 'Hello', 'Hello'],
+    ])('C19: %s: nothing is consumed before the commit that covers the reply, and the restart adds nothing', async (_name, inlay, chunk, expected) => {
+        DBState.db.inlayErrorResponse = inlay
+        const run = await startOwnedSend({ firstChunk: false })
+        if (chunk !== null) {
+            run.source.push(chunk)
+            await settle()
+        }
+        run.source.fail(new Error('Overloaded'))
+        expect(await run.outcome).toBe(false)
+        await settle()
+
+        expect(consume).not.toHaveBeenCalled()
+        const committed = landCommitAndCopy()
+        expect(committed.characters[0].chats[0].message.at(-1)?.data).toBe(expected)
+        await settle()
+        expect(consume).toHaveBeenCalledTimes(1)
+
+        vi.mocked(runTrigger).mockClear()
+        await restartAndReconcile(committed, run.key, { state: 'done' })
+
+        expect(dataOf()).toEqual(['Hi', expected])
+        expect(outputTriggerCalls()).toEqual([])
+    })
+})
+
+/**
+ * The joined case runs the real round loop over a fake owned response that reports an error event and stays open. The
+ * record is `live` until the response is cancelled (then `stopped`) or its server closes (then `done`).
+ */
+describe('sendChat: an error event on an owned stream that stays open (S17)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        vi.mocked(alertError).mockClear()
+        vi.mocked(runTrigger).mockClear()
+        DBState.db.inlayErrorResponse = false
+    })
+
+    afterEach(() => {
+        vi.mocked(console.error).mockRestore()
+        vi.mocked(console.warn).mockRestore()
+    })
+
+    function openOwnedResponse(record: FakeRecord) {
+        let controller!: ReadableStreamDefaultController<Uint8Array>
+        const cancel = vi.fn(() => { record.state = 'stopped' })
+        const body = new ReadableStream<Uint8Array>({
+            start(c) { controller = c; c.enqueue(new TextEncoder().encode('event: error\n\n')) },
+            cancel,
+        })
+        return {
+            body,
+            cancel,
+            /** The server closes the connection; the end event asks for a reconcile only if the page cancelled. */
+            serverCloses() {
+                if (cancel.mock.calls.length > 0) {
+                    return
+                }
+                record.state = 'done'
+                controller.close()
+            },
+        }
+    }
+
+    test('C17: after 2 s the send ends, and a reroll followed by a restart brings nothing back', { timeout: 20000 }, async () => {
+        const record: FakeRecord = { state: 'live' }
+        useRecord(record)
+        const response = openOwnedResponse(record)
+        const source: ClaudeRoundSource = {
+            open: async () => ({ type: 'opened' }),
+            read: async (io) => {
+                io.report('a', undefined)
+                const reader = response.body.getReader()
+                await reader.read()
+                return { type: 'failed', error: new Error('overloaded_error: Overloaded'), text: 'a', unread: { reader, held: true } }
+            },
+            retire: async () => {},
+            cancel: () => {},
+        }
+        vi.mocked(getDatabase).mockReturnValueOnce(DBState.db)
+        const stream = claudeRoundStream({ arg: { rememberToolUsage: false } as never, source, messages: [], runTools: false })
+        let key = ''
+        requestChatDataMock.mockImplementationOnce(async (args: { chatId: string }) => {
+            key = args.chatId
+            noteBound(key)
+            noteInvoked(key)
+            const probe = createStreamProbe(key)
+            probe.owned = true
+            probe.abandon = vi.fn()
+            return { type: 'streaming', result: stream }
+        })
+        const started = Date.now()
+        let ended = false
+        const outcome = settled(() => sendChat()).then((value) => { ended = true; return value })
+        await waitFor(() => chatMessages().at(-1)?.data === 'a', 'the text')
+        await new Promise<void>((res) => setTimeout(res, 500))
+        expect(ended).toBe(false)
+
+        expect(await outcome).toBe(false)
+        expect(Date.now() - started).toBeGreaterThanOrEqual(2000)
+
+        landCommit()
+        await settle()
+        // The user rerolls: the reply leaves the path and another takes its place.
+        chatMessages().pop()
+        chatMessages().push({ role: 'char', data: 'rerolled', time: 2, chatId: 'reroll-1' })
+        const committed = landCommitAndCopy()
+
+        response.serverCloses()
+        await restartAndReconcile(committed, key, record)
+
+        expect(dataOf()).toEqual(['Hi', 'rerolled'])
+        expect(outputTriggerCalls()).toEqual([])
+    })
+
+    /** A send whose scripted stream fails after its text, with the record already `stopped`. */
+    async function failedSendWithRecord(record: FakeRecord, inlay: boolean, chunk: string | null): Promise<OwnedRun> {
+        DBState.db.inlayErrorResponse = inlay
+        useRecord(record)
+        const run = await startOwnedSend({ firstChunk: false })
+        if (chunk !== null) {
+            run.source.push(chunk)
+            await settle()
+        }
+        run.source.fail(new Error('Overloaded'))
+        expect(await run.outcome).toBe(false)
+        return run
+    }
+
+    test('C17 (delete): a delete after the commit, then a restart, brings nothing back', async () => {
+        const record: FakeRecord = { state: 'stopped' }
+        const run = await failedSendWithRecord(record, false, 'a')
+        landCommit()
+        await settle()
+        chatMessages().pop()
+        const committed = landCommitAndCopy()
+
+        await restartAndReconcile(committed, run.key, record)
+
+        expect(dataOf()).toEqual(['Hi'])
+        expect(outputTriggerCalls()).toEqual([])
+    })
+
+    test('C17 (setting on): the error block is consumed after its commit and the restart adds nothing', async () => {
+        const record: FakeRecord = { state: 'stopped' }
+        const run = await failedSendWithRecord(record, true, null)
+        landCommit()
+        await settle()
+        chatMessages().pop()
+        const committed = landCommitAndCopy()
+
+        await restartAndReconcile(committed, run.key, record)
+
+        expect(dataOf()).toEqual(['Hi'])
+        expect(outputTriggerCalls()).toEqual([])
+    })
+
+    test('C17 (live): the native side stops after the commit, and the reconcile it asks for consumes the record', async () => {
+        const record: FakeRecord = { state: 'live' }
+        const run = await failedSendWithRecord(record, false, 'a')
+        landCommit()
+        await settle()
+        expect(heldReply(run.key)?.state).toBe('release')
+
+        record.state = 'stopped'
+        await runReconcile(run.key, record)
+
+        expect(record.state).toBeNull()
+        chatMessages().pop()
+        const committed = landCommitAndCopy()
+        await restartAndReconcile(committed, run.key, record)
+        expect(dataOf()).toEqual(['Hi'])
+        expect(outputTriggerCalls()).toEqual([])
     })
 })

@@ -7,7 +7,7 @@ import { language } from 'src/lang'
 import { assistantLabel } from 'src/ts/process/utility/assistants/assistantLifecycle'
 import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
 import type { AdapterChangePreview, AdapterSnapshot } from 'src/ts/process/utility/speech/capabilityPreview'
-import type { ProfilePatch, VoiceSnapshot, VoiceWriteReason, VoiceWriteResult } from 'src/ts/process/utility/speech/voiceUiEntry'
+import type { ProfilePatch, SpeechSender, VoiceSnapshot, VoiceWriteReason, VoiceWriteResult } from 'src/ts/process/utility/speech/voiceUiEntry'
 import { VOICE_LIMITS, type VoiceAffected, type VoiceJson } from 'src/ts/process/utility/speech/voiceTypes'
 
 export type VoiceApi = typeof import('src/ts/process/utility/speech/voiceUiEntry')
@@ -15,12 +15,30 @@ export type VoiceApi = typeof import('src/ts/process/utility/speech/voiceUiEntry
 export interface RouteEnv {
     /** True in the app, where the private-network block is enforced natively. */
     inApp: boolean
+    /** True on a page served by the Node server. */
+    nodePage: boolean
 }
 
 /** A switch that needs the user's answer first: the preview and the snapshot the route lands on. */
 export interface RouteConfirm {
     preview: AdapterChangePreview
     to: AdapterSnapshot
+    /** On a Node page, who sends the text after the switch when a speech server is the target. */
+    sender?: SpeechSender
+}
+
+/** A target sender that is new, or differs in machine or address, asks even when no voice can speak yet. */
+function senderChanges(from: SpeechSender | null, to: SpeechSender | null): boolean {
+    return to !== null && (from === null || from.by !== to.by || from.origin !== to.origin)
+}
+
+function confirmFor(
+    api: VoiceApi, from: AdapterSnapshot, to: AdapterSnapshot, kind: 'route' | 'adapter',
+    fromSender: SpeechSender | null, toSender: SpeechSender | null,
+): RouteConfirm | null {
+    const preview = api.previewAdapterChange(from, to)
+    if (!api.needsConfirm(preview, kind) && !senderChanges(fromSender, toSender)) return null
+    return toSender === null ? { preview, to } : { preview, to, sender: toSender }
 }
 
 type Refused = Extract<VoiceWriteResult, { ok: false }>
@@ -89,10 +107,10 @@ export function snapshotAfter(snapshot: VoiceSnapshot, member: 'connections' | '
 
 /** A switch of one route to another (an assistant's pick or the device default): the confirm when it lands on a network or another destination. */
 export function routeConfirm(api: VoiceApi, snapshot: VoiceSnapshot, fromId: string | null, toId: string | null, env: RouteEnv): RouteConfirm | null {
-    const from = api.routeSnapshot(snapshot, fromId, env)
-    const to = api.routeSnapshot(snapshot, toId, env)
-    const preview = api.previewAdapterChange(from, to)
-    return api.needsConfirm(preview, 'route') ? { preview, to } : null
+    return confirmFor(
+        api, api.routeSnapshot(snapshot, fromId, env), api.routeSnapshot(snapshot, toId, env), 'route',
+        api.profileSender(snapshot, fromId, env), api.profileSender(snapshot, toId, env),
+    )
 }
 
 /** One profile before and after an edit that changes its connection. Null for an edit that keeps the connection. */
@@ -100,21 +118,27 @@ export function profileEditConfirm(
     api: VoiceApi, snapshot: VoiceSnapshot, profileId: string, patch: ProfilePatch, env: RouteEnv,
 ): RouteConfirm | null {
     if (patch.connectionId === undefined) return null
-    const from = api.routeSnapshot(snapshot, profileId, env)
-    const to = api.routeSnapshot(snapshotAfter(snapshot, 'profiles', profileId, { ...patch }), profileId, env)
-    const preview = api.previewAdapterChange(from, to)
-    return api.needsConfirm(preview, 'adapter') ? { preview, to } : null
+    const after = snapshotAfter(snapshot, 'profiles', profileId, { ...patch })
+    return confirmFor(
+        api, api.routeSnapshot(snapshot, profileId, env), api.routeSnapshot(after, profileId, env), 'adapter',
+        api.profileSender(snapshot, profileId, env), api.profileSender(after, profileId, env),
+    )
 }
 
-/** Every profile of a connection, before and after an edit of its kind or address, that needs the user's answer. */
+/** Every profile of a connection, before and after an edit of its kind, address or route, that needs the user's answer. */
 export function connectionEditConfirms(
     api: VoiceApi, snapshot: VoiceSnapshot, connectionId: string, patch: Record<string, unknown>, env: RouteEnv,
 ): RouteConfirm[] {
     const after = snapshotAfter(snapshot, 'connections', connectionId, patch)
+    const fromSender = api.connectionSender(snapshot, connectionId, env)
+    const toSender = api.connectionSender(after, connectionId, env)
     const found: RouteConfirm[] = []
     for (const profileId of api.affectedProfiles(connectionId, snapshot)) {
-        const preview = api.previewAdapterChange(api.routeSnapshot(snapshot, profileId, env), api.routeSnapshot(after, profileId, env))
-        if (api.needsConfirm(preview, 'adapter')) found.push({ preview, to: api.routeSnapshot(after, profileId, env) })
+        const confirm = confirmFor(
+            api, api.routeSnapshot(snapshot, profileId, env), api.routeSnapshot(after, profileId, env), 'adapter',
+            fromSender, toSender,
+        )
+        if (confirm !== null) found.push(confirm)
     }
     return found
 }
@@ -137,9 +161,14 @@ export function confirmLines(confirms: readonly RouteConfirm[], kind: 'route' | 
     const add = (line: string): void => {
         if (!lines.includes(line)) lines.push(line)
     }
-    for (const { preview, to } of confirms) {
+    for (const { preview, to, sender } of confirms) {
         const { confirm } = preview
-        if (confirm.network === true && to.destination !== null) add(text.confirmNetwork(to.destination))
+        if (sender !== undefined) {
+            add(sender.by === 'server' ? text.confirmViaServer(sender.origin) : text.confirmViaBrowser(sender.origin))
+            if (sender.loopback) add(sender.by === 'server' ? text.loopbackServer : text.loopbackBrowser)
+        } else if (confirm.network === true && to.destination !== null) {
+            add(text.confirmNetwork(to.destination))
+        }
         if (confirm.destination !== undefined && (kind === 'adapter' || confirm.destination.to !== null)) {
             add(text.confirmDestination(placeName(confirm.destination.from), placeName(confirm.destination.to)))
         }

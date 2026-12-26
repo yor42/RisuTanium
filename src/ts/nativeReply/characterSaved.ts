@@ -6,6 +6,9 @@
  * reply's push, and that either encoded the character or did not list it (it is gone for good). A commit that kept the
  * character's saved copy (`skipped`) or left it out (`absent`: a stub, or a character the pass did not name) says
  * nothing about the reply, so the record stays until the next launch re-applies or consumes it.
+ *
+ * One exception: the new reply of a failed stream that holds no text at all, and whose message is to be removed, is
+ * consumed at once, because there is no text a commit could protect. The message is removed only after that consume.
  */
 
 export type CharacterVerdict = 'saved' | 'skipped' | 'gone' | 'absent'

@@ -759,6 +759,63 @@ describe('final reply delivery', () => {
         })
     })
 
+    describe('a stopped stream records what it was doing before the turn is stored (C15)', () => {
+        /** A stream that stays open; `cancel` runs when the reader is cancelled. */
+        function openStream(cancel: () => Promise<void>): ReadableStream<Record<string, string>> {
+            let sent = false
+            return new ReadableStream({
+                pull(controller) {
+                    if (!sent) {
+                        sent = true
+                        controller.enqueue({ '0': 'par' })
+                        return
+                    }
+                    return new Promise<void>(() => {})
+                },
+                cancel,
+            })
+        }
+
+        test('the stored turn holds the step the cancel recorded', async () => {
+            h.request.mockImplementation(async (arg: { toolLoop: ToolLoopState }) => ({
+                type: 'streaming',
+                result: openStream(async () => {
+                    await new Promise((resolve) => setTimeout(resolve, 30))
+                    arg.toolLoop.onStep?.({ name: 'current_time', summary: '', redacted: 'STOPPED-STEP', outcome: 'stopped' })
+                }),
+            }))
+
+            const sending = sendUtility('p1', 'broken', HYBRID)
+            await vi.waitFor(() => expect(lastTurn().content).toBe('par'))
+            stopUtility()
+            await sending
+
+            const stored = getSavedConversation(utilityConversation.conversationId)?.turns.at(-1)
+            expect(stored?.state).toBe('stopped')
+            expect(stored?.steps?.map((step) => step.summary)).toEqual(['STOPPED-STEP'])
+        })
+
+        test('a cancel that never settles is waited for at most 1 s', async () => {
+            h.request.mockImplementation(async () => ({ type: 'streaming', result: openStream(() => new Promise<void>(() => {})) }))
+            const sending = sendUtility('p1', 'broken', HYBRID)
+            await vi.waitFor(() => expect(lastTurn().content).toBe('par'))
+            vi.useFakeTimers()
+            try {
+                let done = false
+                const settled = sending.then(() => { done = true })
+                stopUtility()
+                await vi.advanceTimersByTimeAsync(999)
+                expect(done).toBe(false)
+                await vi.advanceTimersByTimeAsync(2)
+                expect(done).toBe(true)
+                await settled
+                expect(lastTurn().state).toBe('stopped')
+            } finally {
+                vi.useRealTimers()
+            }
+        })
+    })
+
     describe('a listener cannot change the outcome (T8)', () => {
         test('the outcome is the same with no listener, a throwing one on final or cancel, and one that never settles', async () => {
             const baseline = await sendWith()

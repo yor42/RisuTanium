@@ -42,24 +42,31 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import { DBState } from 'src/ts/stores.svelte'
 import { setAssistantReadsAppData } from 'src/ts/process/utility/assistants/assistantStore'
 import { clearConversationGrants, conversationGrantsOf, recordConversationGrant } from 'src/ts/process/mcp/appdata/appDataSessionGrants'
+import { registerAppDataRun, stillAllowed } from 'src/ts/process/mcp/appdata/appDataRun'
+import type { ToolLoopState } from 'src/ts/process/request/toolLoop'
+import { readsEndedByPeer, resetPeerReadsForTests } from 'src/ts/process/mcp/appdata/appDataPeerReads'
 import { freshEntry, type PreviousEncoding } from 'src/ts/storage/store2/codec'
 import { createFastForward, type FastForwardFrame } from 'src/ts/storage/store2/fastForward'
 import { defaultKeyEnv } from 'src/ts/storage/store2/format'
 import { fakeLists } from './codecFixtures'
 import { chars, parsedKey, until } from './lineFixtures'
-import { bootB, ffSetup, ffTeardown, ffWorld, mergeWorld, peerCommits, resolver, signal, takenBy, useFfHost } from './ffFixtures'
+import { bootB, ffSetup, ffTeardown, ffWorld, mergeWorld, peerCommits, resolver, signal, sleepMs, takenBy, useFfHost } from './ffFixtures'
 
 /**
  * A fast-forward that lands a peer's assistant list ends the conversation-long read grants of every assistant the new list no
  * longer holds as readable and reading. Every row runs the real save loop over a line-seeded store (or `createFastForward().run`
  * with no apply override), with assistant records shaped like the store's own (`v`, `id`, `presetId`, `name`, `readsAppData`).
- * R = regression reproducer (the hook is absent on the base), C = compatibility guard, D = diagnostic.
+ * An "off" that does not land yet (it waits behind a deferral, sits in an open conflict or its pass parks) ends that assistant's
+ * permissions and its running reply's reads too.
+ * R = regression reproducer (the hook is absent on the base), C = compatibility guard, D = diagnostic, F = a peer change that has
+ * not landed, reproducers and guards alike.
  */
 
 let hostHandle: ReturnType<typeof ffSetup>
 
 beforeEach(() => {
     hostHandle = ffSetup()
+    resetPeerReadsForTests()
 })
 
 afterEach(() => {
@@ -84,6 +91,20 @@ async function world() {
     recordConversationGrant('c1', 'X', 'cha-1', '')
     recordConversationGrant('c2', 'Y', 'cha-2', '')
     return w
+}
+
+/** Both lists of the peer turning X off and on again, made by the real setter on a scratch page before this page records any grant. */
+function offThenOnLists(start: Array<Record<string, unknown>>): { off: Array<Record<string, unknown>>, on: Array<Record<string, unknown>> } {
+    const held = DBState.db
+    try {
+        DBState.db = { utilityAssistants: structuredClone(start) } as unknown as Database
+        setAssistantReadsAppData('X', false)
+        const off = structuredClone(assistantsOf(DBState.db))
+        setAssistantReadsAppData('X', true)
+        return { off, on: structuredClone(assistantsOf(DBState.db)) }
+    } finally {
+        DBState.db = held
+    }
 }
 
 describe('a landed fast-forward of the assistant list', () => {
@@ -141,32 +162,8 @@ describe('a landed fast-forward of the assistant list', () => {
         expect(conversationGrantsOf('c1', 'X', '')).toEqual(new Set(['cha-1']))
     })
 
-    test('C2 an answer of mine keeps every grant', async () => {
-        const w = await world()
-        resolver(w, (conflict) => (conflict.id === 'config:utilityAssistants' ? 'mine' : undefined))
-        setAssistants(w.b.db, [record('X'), record('Y'), record('Z')])
-        w.world.state.dirty = true
-        await peerCommits(w, (db) => { setAssistants(db, [record('X', { readsAppData: false }), record('Y')]) })
-        await takenBy(w.b, w.memory)
-        expect(conversationGrantsOf('c1', 'X', '')).toEqual(new Set(['cha-1']))
-    })
-
-    /** Both lists of the peer turning X off and on again, made by the real setter on a scratch page before this page records any grant. */
-    function offThenOn(start: Array<Record<string, unknown>>): { off: Array<Record<string, unknown>>, on: Array<Record<string, unknown>> } {
-        const held = DBState.db
-        try {
-            DBState.db = { utilityAssistants: structuredClone(start) } as unknown as Database
-            setAssistantReadsAppData('X', false)
-            const off = structuredClone(assistantsOf(DBState.db))
-            setAssistantReadsAppData('X', true)
-            return { off, on: structuredClone(assistantsOf(DBState.db)) }
-        } finally {
-            DBState.db = held
-        }
-    }
-
     test('R1 reading turned off and on again before this page hears either ends the grant, and Y keeps its own', async () => {
-        const lists = offThenOn([record('X'), record('Y')])
+        const lists = offThenOnLists([record('X'), record('Y')])
         const w = await world()
         const before = w.run.mock.calls.length
         await w.page.commitEdit((db) => { setAssistants(db, lists.off) })
@@ -180,7 +177,7 @@ describe('a landed fast-forward of the assistant list', () => {
     })
 
     test('R2 the same with another list edit (a rename of Y) in the same pass', async () => {
-        const lists = offThenOn([record('X'), record('Y')])
+        const lists = offThenOnLists([record('X'), record('Y')])
         const w = await world()
         const before = w.run.mock.calls.length
         await w.page.commitEdit((db) => { setAssistants(db, lists.off) })
@@ -235,7 +232,7 @@ describe('a landed fast-forward of the assistant list', () => {
 describe('a fast-forward that does not land', () => {
     useFfHost('state')
 
-    test('C3 an oracle trip parks the pass, restores the list and keeps the grant', async () => {
+    test('F4 an oracle trip parks the pass and restores the list, and the off still ends the permission', async () => {
         const { memory, page } = await ffWorld()
         await page.commitEdit((db) => { setAssistants(db, [record('X')]) })
         const b = await bootB(memory)
@@ -264,7 +261,29 @@ describe('a fast-forward that does not land', () => {
         })
         expect(await fastForward.run(await frame())).toEqual({ kind: 'park', reason: 'oracle' })
         expect(assistantsOf(b.db)[0].readsAppData).toBe(true)
-        expect(conversationGrantsOf('c1', 'X', '')).toEqual(new Set(['cha-1']))
+        expect(conversationGrantsOf('c1', 'X', '').size).toBe(0)
+    })
+
+    test('F4b a plugin storage change in the same commit parks at the prepare, and the off still ends the permission', async () => {
+        const { memory, page } = await ffWorld()
+        await page.commitEdit((db) => { setAssistants(db, [record('X')]) })
+        const b = await bootB(memory)
+        recordConversationGrant('c1', 'X', 'cha-1', '')
+        await page.commitEdit((db) => {
+            setAssistants(db, [record('X', { readsAppData: false })])
+            db.pluginCustomStorage = { added: 'by the peer' }
+        })
+        const fastForward = createFastForward({ backend: memory, kind: 'node', lists: fakeLists, env: defaultKeyEnv })
+        const outcome = await fastForward.run({
+            read: await memory.readCommit(),
+            key: await parsedKey(memory),
+            baseKey: b.context.encoder.manifestKey,
+            encoder: b.context.encoder,
+            port: { getDatabase: () => b.db, now: () => Date.now() },
+            snapshot: null,
+        })
+        expect(outcome).toEqual({ kind: 'park', reason: 'prepare' })
+        expect(conversationGrantsOf('c1', 'X', '').size).toBe(0)
     })
 
     test('R3 the off parks at the oracle, then the on lands in a later pass: the landed epoch differs from the grant\'s, so the grant ends', async () => {
@@ -312,5 +331,148 @@ describe('a fast-forward that does not land', () => {
         expect(outcome.kind).toBe('applied')
         expect(assistantsOf(b.db)[0].readsAppData).toBe(true)
         expect(conversationGrantsOf('c1', 'X', '').size).toBe(0)
+    })
+})
+
+/** A run of assistant X registered as the run owner does it, with a check that never says no of itself. */
+function registerXRun(readsEpoch = ''): ToolLoopState {
+    const loop = {} as ToolLoopState
+    registerAppDataRun(loop, { target: null, allowed: () => true, grantKey: { conversationId: 'c1', assistantId: 'X', readsEpoch } })
+    return loop
+}
+
+const personaSwitch = (db: object): void => {
+    Reflect.set(db, 'personas', [{ name: 'A', note: '' }, { name: 'B', note: '' }])
+    Reflect.set(db, 'selectedPersona', 1)
+}
+
+/** A page whose send runs, so a peer's persona switch waits for it. */
+async function sendingAssistantsWorld() {
+    const w = await world()
+    hostHandle.host.state.sending = true
+    return w
+}
+
+describe('a peer off that still waits here', () => {
+    test('F1 one commit turns X off and switches the persona while a send runs: X\'s permission ends and its run is refused before the send ends', async () => {
+        const w = await sendingAssistantsWorld()
+        const run = registerXRun()
+        await w.page.commitEdit((db) => {
+            setAssistants(db, [record('X', { readsAppData: false }), record('Y')])
+            personaSwitch(db)
+        })
+        signal(w.world)
+        await sleepMs(800)
+        expect(Reflect.get(w.b.db, 'selectedPersona')).not.toBe(1)
+        expect(conversationGrantsOf('c1', 'X', '').size).toBe(0)
+        expect(stillAllowed(run)).toBe(false)
+        expect(conversationGrantsOf('c2', 'Y', '')).toEqual(new Set(['cha-2']))
+    })
+
+    test('F2 the persona switch waits first, then X\'s off is committed: the permission ends while the page still waits', async () => {
+        const w = await sendingAssistantsWorld()
+        const run = registerXRun()
+        await w.page.commitEdit(personaSwitch)
+        signal(w.world)
+        await sleepMs(600)
+        expect(conversationGrantsOf('c1', 'X', '')).toEqual(new Set(['cha-1']))
+        await w.page.commitEdit((db) => { setAssistants(db, [record('X', { readsAppData: false }), record('Y')]) })
+        signal(w.world)
+        await sleepMs(800)
+        expect(Reflect.get(w.b.db, 'selectedPersona')).not.toBe(1)
+        expect(conversationGrantsOf('c1', 'X', '').size).toBe(0)
+        expect(stillAllowed(run)).toBe(false)
+    })
+
+    test('F7 the peer turns reading on again during the wait: still ended, and after it lands the new epoch holds no permission', async () => {
+        const lists = offThenOnLists([record('X'), record('Y')])
+        const w = await sendingAssistantsWorld()
+        const run = registerXRun()
+        await w.page.commitEdit(personaSwitch)
+        signal(w.world)
+        await sleepMs(600)
+        await w.page.commitEdit((db) => { setAssistants(db, lists.off) })
+        await w.page.commitEdit((db) => { setAssistants(db, lists.on) })
+        signal(w.world)
+        await sleepMs(800)
+        expect(Reflect.get(w.b.db, 'selectedPersona')).not.toBe(1)
+        expect(conversationGrantsOf('c1', 'X', '').size).toBe(0)
+        expect(stillAllowed(run)).toBe(false)
+        hostHandle.host.state.sending = false
+        await takenBy(w.b, w.memory)
+        const epoch = String(assistantsOf(w.b.db)[0].readsEpoch)
+        expect(assistantsOf(w.b.db)[0].readsAppData).toBe(true)
+        expect(conversationGrantsOf('c1', 'X', epoch).size).toBe(0)
+    })
+
+    test('F5 during a wait, a peer rename of X and a change of another setting end nothing', async () => {
+        const w = await sendingAssistantsWorld()
+        const run = registerXRun()
+        await w.page.commitEdit(personaSwitch)
+        signal(w.world)
+        await sleepMs(600)
+        await w.page.commitEdit((db) => {
+            setAssistants(db, [record('X', { name: 'Renamed' }), record('Y')])
+            db.zoomsize = 23
+        })
+        signal(w.world)
+        await sleepMs(800)
+        expect(Reflect.get(w.b.db, 'selectedPersona')).not.toBe(1)
+        expect(conversationGrantsOf('c1', 'X', '')).toEqual(new Set(['cha-1']))
+        expect(stillAllowed(run)).toBe(true)
+    })
+
+    test('F6 this page\'s own unsaved "on" of X, with an unrelated peer change that waits, ends nothing', async () => {
+        const w = await sendingAssistantsWorld()
+        const held = DBState.db
+        try {
+            DBState.db = w.b.db
+            setAssistantReadsAppData('X', false)
+            setAssistantReadsAppData('X', true)
+        } finally {
+            DBState.db = held
+        }
+        const epoch = String(assistantsOf(w.b.db)[0].readsEpoch)
+        recordConversationGrant('c1', 'X', 'cha-1', epoch)
+        const run = registerXRun(epoch)
+        await w.page.commitEdit(personaSwitch)
+        signal(w.world)
+        await sleepMs(800)
+        expect(Reflect.get(w.b.db, 'selectedPersona')).not.toBe(1)
+        expect(conversationGrantsOf('c1', 'X', epoch)).toEqual(new Set(['cha-1']))
+        expect(stillAllowed(run)).toBe(true)
+        expect(readsEndedByPeer('X', epoch)).toBe(false)
+    })
+
+    test('F8 after mine is saved, a new permission under the same epoch counts and a new run is allowed', async () => {
+        const w = await world()
+        const answers = resolver(w, (conflict) => (conflict.id === 'config:utilityAssistants' ? 'mine' : undefined))
+        setAssistants(w.b.db, [record('X'), record('Y'), record('Z')])
+        w.world.state.dirty = true
+        await peerCommits(w, (db) => { setAssistants(db, [record('X', { readsAppData: false }), record('Y')]) })
+        await until(() => answers.calls.length >= 1, 'the dialog', 8000)
+        await takenBy(w.b, w.memory)
+        recordConversationGrant('c1', 'X', 'cha-3', '')
+        const run = {} as ToolLoopState
+        registerAppDataRun(run, { target: null, allowed: () => !readsEndedByPeer('X', ''), grantKey: { conversationId: 'c1', assistantId: 'X', readsEpoch: '' } })
+        expect(stillAllowed(run)).toBe(true)
+        expect(conversationGrantsOf('c1', 'X', '')).toEqual(new Set(['cha-3']))
+    })
+
+    test('F3 the off sits in an open conflict: the permission ends before the answer, and mine does not bring it back', async () => {
+        const w = await world()
+        const answers = resolver(w, (conflict) => (conflict.id === 'config:utilityAssistants' ? 'mine' : undefined), { held: true })
+        const run = registerXRun()
+        setAssistants(w.b.db, [record('X'), record('Y'), record('Z')])
+        w.world.state.dirty = true
+        await peerCommits(w, (db) => { setAssistants(db, [record('X', { readsAppData: false }), record('Y')]) })
+        await until(() => answers.calls.length >= 1, 'the dialog', 8000)
+        expect(conversationGrantsOf('c1', 'X', '').size).toBe(0)
+        expect(stillAllowed(run)).toBe(false)
+        answers.release()
+        await takenBy(w.b, w.memory)
+        expect(assistantsOf(w.b.db)[0].readsAppData).toBe(true)
+        expect(conversationGrantsOf('c1', 'X', '').size).toBe(0)
+        expect(stillAllowed(run)).toBe(false)
     })
 })

@@ -7,6 +7,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+const grantsFile = vi.hoisted(() => ({ store: null as import('src/ts/storage/store/contract').ByteStore | null }))
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => grantsFile.store }))
 
 import type { Database } from 'src/ts/storage/database.svelte'
 import { BUILTIN_IRIS_VOICE } from '../builtinIrisVoice'
@@ -15,8 +17,10 @@ import { BUILTIN_IRIS_ID, BUILTIN_IRIS_PRESET_ID } from '../builtinIris'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS, sideChatAssistant } from '../assistantModel'
 import {
     clearDefaultAssistant, clearSideChatAssistant, createAssistant, duplicateAssistant, removeAssistantRecord, renameAssistant, seedBuiltinIris,
-    setAssistantMemory, setAssistantPersona, setAssistantPreset, setAssistantReadsAppData, setDefaultAssistant, setSideChatAssistant,
+    setAssistantEmotionMethod, setAssistantMemory, setAssistantPersona, setAssistantPreset, setAssistantReadsAppData, setDefaultAssistant, setSideChatAssistant,
 } from '../assistantStore'
+import { addReadGrant, readGrantsOf } from '../../../mcp/appdata/appDataReadGrants'
+import { createMemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
 import { conversationGrantsOf, recordConversationGrant } from '../../../mcp/appdata/appDataSessionGrants'
 
 const PRESETS = [{ id: 'p-1', name: 'One' }, { id: 'p-2', name: 'Two' }]
@@ -34,7 +38,12 @@ function idOf(result: { ok: boolean, id?: string }): string {
     return result.id as string
 }
 
-beforeEach(() => page())
+// The writers above leave permission writes running; each test starts after the ones before it have finished.
+beforeEach(async () => {
+    grantsFile.store = createMemoryByteStore()
+    await readGrantsOf('a-1', 'e1')
+    page()
+})
 afterEach(() => {
     DBState.db = {} as unknown as Database
 })
@@ -304,6 +313,40 @@ describe('E9 conversation grants follow the assistant record', () => {
     })
 })
 
+describe('remembered read permissions follow the assistant record', () => {
+    const seed = () => page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', readsAppData: true }, { v: 1, id: 'a-2', presetId: 'p-1', readsAppData: true }] })
+    const allowed = async (id: string) => [...(await readGrantsOf(id, 'e1')).entries.keys()]
+    async function remember(): Promise<void> {
+        expect(await addReadGrant('a-1', 'bob', 'e1')).toBe(true)
+        expect(await addReadGrant('a-2', 'bob', 'e1')).toBe(true)
+    }
+
+    test('H2 turning the switch off and on again forgets that assistant\'s permissions and no other\'s', async () => {
+        seed()
+        await remember()
+        expect(setAssistantReadsAppData('a-1', false).ok).toBe(true)
+        expect(await allowed('a-1')).toEqual([])
+        expect(setAssistantReadsAppData('a-1', true).ok).toBe(true)
+        expect(await allowed('a-1')).toEqual([])
+        expect(await allowed('a-2')).toEqual(['bob'])
+    })
+
+    test('H2 turning the switch on alone forgets what was stored before', async () => {
+        seed()
+        await remember()
+        expect(setAssistantReadsAppData('a-1', true).ok).toBe(true)
+        expect(await allowed('a-1')).toEqual([])
+    })
+
+    test('H2 removing the record forgets its permissions', async () => {
+        seed()
+        await remember()
+        removeAssistantRecord('a-1')
+        expect(await allowed('a-1')).toEqual([])
+        expect(await allowed('a-2')).toEqual(['bob'])
+    })
+})
+
 describe('the reads epoch', () => {
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
     const seed = () => page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', readsAppData: true, futureKey: { n: 1 } }] })
@@ -369,5 +412,62 @@ describe('the reads epoch', () => {
         expect(setAssistantReadsAppData('gone', false)).toEqual({ ok: false, reason: 'absent' })
         expect(DBState.db.utilityAssistants).toBe(list)
         expect(Object.hasOwn(list[0], 'readsEpoch')).toBe(false)
+    })
+})
+
+describe('T5 (new API): the emotion method setter and its copy', () => {
+    const STORED = { v: 1, id: 'a-1', presetId: 'p-1', name: 'Helper', memory: true, future: { deep: [1] } }
+
+    test('set, change and off keep every other key, and off removes the key', () => {
+        page({ utilityAssistants: [{ ...STORED }] })
+        expect(setAssistantEmotionMethod('a-1', 'device')).toEqual({ ok: true, id: 'a-1' })
+        expect(listOf()[0]).toEqual({ ...STORED, emotionMethod: 'device' })
+        expect(setAssistantEmotionMethod('a-1', 'decision').ok).toBe(true)
+        expect(listOf()[0]).toEqual({ ...STORED, emotionMethod: 'decision' })
+        expect(setAssistantEmotionMethod('a-1', 'off').ok).toBe(true)
+        expect(listOf()[0]).toEqual(STORED)
+        expect(Object.hasOwn(listOf()[0], 'emotionMethod')).toBe(false)
+    })
+
+    test('off on an absent key writes nothing, and a known method replaces an unknown stored value', () => {
+        const list = [{ ...STORED }]
+        page({ utilityAssistants: list })
+        expect(setAssistantEmotionMethod('a-1', 'off').ok).toBe(true)
+        expect(DBState.db.utilityAssistants).toBe(list)
+        page({ utilityAssistants: [{ ...STORED, emotionMethod: 'later' }] })
+        expect(setAssistantEmotionMethod('a-1', 'model').ok).toBe(true)
+        expect(listOf()[0].emotionMethod).toBe('model')
+    })
+
+    test('a container, an absent or unreadable record and a delete in progress are refused and change nothing', () => {
+        const container = { v: 9 }
+        page({ utilityAssistants: container })
+        expect(setAssistantEmotionMethod('a-1', 'device')).toEqual({ ok: false, reason: 'container' })
+        expect(DBState.db.utilityAssistants).toBe(container)
+        const list = [{ v: 2, id: 'future', presetId: 'p-1' }, { ...STORED }]
+        page({ utilityAssistants: list })
+        expect(setAssistantEmotionMethod('future', 'device')).toEqual({ ok: false, reason: 'unreadable' })
+        expect(setAssistantEmotionMethod('gone', 'device')).toEqual({ ok: false, reason: 'absent' })
+        markAssistantDeleting('a-1')
+        expect(setAssistantEmotionMethod('a-1', 'device')).toEqual({ ok: false, reason: 'deleting' })
+        clearAssistantDeleting('a-1')
+        expect(DBState.db.utilityAssistants).toBe(list)
+    })
+
+    test('duplicate copies a known method and drops an unknown one', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', emotionMethod: 'decision' }, { v: 1, id: 'a-2', presetId: 'p-1', emotionMethod: 'later' }] })
+        const known = idOf(duplicateAssistant('a-1'))
+        expect(listOf()[2]).toEqual({ v: 1, id: known, presetId: 'p-1', emotionMethod: 'decision' })
+        const unknown = idOf(duplicateAssistant('a-2'))
+        expect(listOf()[3]).toEqual({ v: 1, id: unknown, presetId: 'p-1' })
+    })
+})
+
+describe('T6 guard: other edits keep a method this build does not know', () => {
+    test('rename and the reads switch keep emotionMethod later', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', emotionMethod: 'later' }] })
+        expect(renameAssistant('a-1', 'New').ok).toBe(true)
+        expect(setAssistantReadsAppData('a-1', true).ok).toBe(true)
+        expect(listOf()[0].emotionMethod).toBe('later')
     })
 })

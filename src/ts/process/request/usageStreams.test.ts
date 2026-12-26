@@ -415,7 +415,7 @@ describe('Anthropic stream usage', () => {
     test('an in-band error event marks the attempt failed and reports nothing without a message_delta', async () => {
         const { reports, markFailed, meter } = spyMeter()
         respondWith(() => oneRead(messageStart() + blockStart() + textDelta('a') + errorEvent('api_error', 'Bad thing')))
-        await claudeRun(meter)
+        await expect(claudeRun(meter)).rejects.toThrow('api_error: Bad thing')
         expect(markFailed).toHaveBeenCalledTimes(1)
         expect(reports).toHaveLength(0)
     })
@@ -427,7 +427,7 @@ describe('Anthropic stream usage', () => {
             () => oneRead(messageStart() + blockStart() + textDelta('a') + OVERLOAD),
             () => oneRead('', 529),
         )
-        await claudeRun(meter)
+        await expect(claudeRun(meter)).rejects.toThrow('FAILBODY')
         expect(markFailed).toHaveBeenCalledTimes(1)
         expect(reports).toHaveLength(0)
     })

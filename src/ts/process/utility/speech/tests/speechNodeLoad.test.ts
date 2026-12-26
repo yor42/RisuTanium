@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 const loads = vi.hoisted(() => ({ names: [] as string[] }))
 vi.mock('src/ts/platform', () => {
     loads.names.push('platform')
-    return { isTauri: false }
+    return { isTauri: false, isNodeServer: false }
 })
 vi.mock('src/ts/network/untrustedFetch', () => {
     loads.names.push('untrustedFetch')
@@ -106,24 +106,27 @@ describe('the voice UI modules in a context without a window (T-N1)', () => {
         const reader = await import('../manualReader')
         const readAloud = await import('../readAloud')
         const view = await import('../voiceView')
+        const browserVoice = await import('../browserVoice')
         const entry = await import('../voiceUiEntry')
         expect(adapters.buildVoiceAdapter).toBeTypeOf('function')
         expect(text.projectReadAloudText).toBeTypeOf('function')
         expect(reader.startManualReading).toBeTypeOf('function')
         expect(readAloud.readAloudTurn).toBeTypeOf('function')
         expect(view.sectionView).toBeTypeOf('function')
+        expect(entry.browserVoiceFor).toBe(browserVoice.browserVoiceFor)
+        expect(browserVoice.browserVoiceFor('Alex')).toBeNull()
         expect(entry.upsertProfile).toBeTypeOf('function')
         expect(entry.readAloudTurn).toBe(readAloud.readAloudTurn)
 
         // reading the speech globals happens only inside a method, and a reader with no reading is inert
         expect(reader.currentManualReading()).toBeNull()
         expect(reader.stopReadingIfContextChanged({ conversationId: null, assistantId: null, mode: 'hybrid' })).toBe(false)
-        const built = adapters.buildVoiceAdapter({ connectionId: 'c', voice: 'v' }, { adapter: 'device-speech' }, { inApp: false })
+        const built = adapters.buildVoiceAdapter({ connectionId: 'c', voice: 'v' }, { adapter: 'device-speech' }, { inApp: false, nodePage: false })
         if (!built.ok) throw new Error('adapter refused')
         expect(built.caps.availability).toBe('unavailable')
 
         // the preview path of Test voice and the read-aloud path run end to end without those modules
-        const env = { inApp: false, refresh: async () => {}, snapshot: () => ({ loaded: true, raw: {} }), lookup: { find: () => 'unknown' as const }, currentContext: () => ({ conversationId: 'c', assistantId: 'a', mode: 'hybrid' as const }) }
+        const env = { inApp: false, nodePage: false, refresh: async () => {}, snapshot: () => ({ loaded: true, raw: {} }), lookup: { find: () => 'unknown' as const }, currentContext: () => ({ conversationId: 'c', assistantId: 'a', mode: 'hybrid' as const }) }
         expect((await readAloud.previewVoice({ profileId: 'p', text: 'Hi.' }, env)).kind).toBe('missing')
         expect((await readAloud.readAloudTurn({ assistantId: 'a', content: 'Hi.', context: env.currentContext() }, env)).kind).toBe('silent')
         await vi.dynamicImportSettled()
@@ -144,7 +147,7 @@ describe('the Android bridge modules in a context without a window (T12)', () =>
         expect(bridge.canOpenSpeechSettings()).toBe(false)
         expect(await bridge.openSpeechSettings()).toBe(false)
         expect(adapters.createNativeSpeechAdapter({ voiceId: null }).capabilities().availability).toBe('unavailable')
-        expect(await entry.listDeviceVoices(new AbortController().signal)).toEqual([])
+        expect(await entry.listDeviceVoices(new AbortController().signal, { inApp: false, nodePage: true })).toEqual([])
         expect(hostBridge.hostChannelPresent()).toBe(false)
         expect(draws.mock.calls.length).toBe(afterLoad)
         expect(hostBridge.hostPageNonce()).toMatch(/^[A-Za-z0-9]{16,64}$/)
@@ -166,7 +169,7 @@ describe('the automatic reading module in a context without a window', () => {
         expect(autoRead.prepareAutoReading).toBeTypeOf('function')
         expect(entry.prepareAutoReading).toBe(autoRead.prepareAutoReading)
 
-        const env = { inApp: false, refresh: async () => {}, snapshot: () => ({ loaded: true, raw: {} }), lookup: { find: () => 'ok' as const } }
+        const env = { inApp: false, nodePage: false, refresh: async () => {}, snapshot: () => ({ loaded: true, raw: {} }), lookup: { find: () => 'ok' as const } }
         expect(await autoRead.prepareAutoReading({ assistantId: 'a', text: 'Hi.', isCurrent: () => true }, env)).toEqual({ kind: 'off' })
         await vi.dynamicImportSettled()
         expect(loads.names).toEqual([])

@@ -14,7 +14,7 @@ import type { MergePreview } from 'src/ts/studio/assets/mergePreview'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
 import { stubModule, watchBodyKeys } from 'src/ts/studio/studioFixtures.test-helpers'
 import { createElementHashCache } from '../elementHashCache'
-import { listChangedElsewhere, type Op, type Step } from '../historyModel'
+import { assetPathsReplayMayInsert, COALESCE_MS, listChangedElsewhere, MAX_DONE, type Op, type Step } from '../historyModel'
 import { createOwnerHistoryService, type OwnerHistoryService, type StudioRefusal, type StudioResult } from '../ownerHistory.svelte'
 import { characterOwnerKey, moduleOwnerKey, SAVE_DEBOUNCE_MS, type OwnerKey } from '../ownerPhase'
 import type { SurvivorDeps } from '../../edit/assetSetters'
@@ -1299,5 +1299,46 @@ describe('assetInsertPlaced on a module owner (T6d-N14)', () => {
         expect(harness.service.undo(M1).ok).toBe(true)
         expect(JSON.stringify([liveModule().assets, liveModule()[ASSET_FOLDER_KEY] ?? null])).toBe(before)
         expect(harness.service.view(M1).done).toHaveLength(0)
+    })
+})
+
+// ---------------------------------------------------------------- retention across a revert, with older steps evicted
+
+describe('the retained field names every file a kept step can put back', () => {
+    function expectRetained(): void {
+        const held = new Set(retainedNamesOf(retained(live())))
+        const view = harness.service.view(A)
+        for (const [steps, direction] of [[view.done, 'undo'], [view.undone, 'redo']] as const) {
+            for (const step of steps) {
+                expect(assetPathsReplayMayInsert([step], direction).filter((path) => !held.has(path)), `${direction} of ${step.id}`).toEqual([])
+            }
+        }
+    }
+
+    test('a file added and deleted, reverted across, then older steps evicted one by one', async () => {
+        await ready(A)
+        const file = 'assets/added.png'
+        const rename = (i: number): void => {
+            harness.clock.tick(COALESCE_MS + 1)
+            expect(harness.service.assetRename(A, 'additionalAssets', 0, `name${i}`).ok).toBe(true)
+        }
+        rename(0)
+        const beforeAdd = harness.service.view(A).done[0].id
+        expect(harness.service.assetInsert(A, 'additionalAssets', [['added', file, 'png']]).ok).toBe(true)
+        rename(1)
+        expect(harness.service.assetDelete(A, 'additionalAssets', [live().additionalAssets.length - 1]).ok).toBe(true)
+        expect(retainedNamesOf(retained(live()))).toContain(file)
+        harness.clock.tick(COALESCE_MS + 1)
+        expect(harness.service.revertTo(A, beforeAdd).ok).toBe(true)
+        expectRetained()
+
+        // Past the step cap, so the steps that added and deleted the file leave history while the revert stays.
+        for (let i = 2; i < MAX_DONE + 2; i++) {
+            rename(i)
+            expectRetained()
+        }
+        const done = harness.service.view(A).done
+        expect(done).toHaveLength(MAX_DONE)
+        expect(done.some((step) => step.label.kind === 'assetAdd')).toBe(false)
     })
 })

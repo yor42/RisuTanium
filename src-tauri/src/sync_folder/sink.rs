@@ -18,6 +18,10 @@ use ring::rand::{SecureRandom, SystemRandom};
 
 pub(crate) const MARKER_FILE: &str = "risutanium-sync.json";
 pub(crate) const MARKER_PREFIX: &str = "risutanium-sync";
+/// Where the confirmed clean-up moves a damaged root or index. `classify` drops every unknown
+/// top-level name, and this one does not begin with the marker's, so no build takes it for part
+/// of the folder or for a marker copy.
+pub(crate) const SET_ASIDE_DIR: &str = "risutanium-set-aside";
 /// The largest range one `read_range` returns.
 pub(crate) const READ_RANGE_CAP: u64 = 64 * 1024 * 1024;
 
@@ -445,6 +449,13 @@ pub(crate) enum Deleted {
     SizeChanged,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SetAside {
+    Moved,
+    Absent,
+    SizeChanged,
+}
+
 pub(crate) trait SyncSink {
     /// An open temp file being written.
     type Temp;
@@ -473,6 +484,10 @@ pub(crate) trait SyncSink {
     fn read_range(&self, name: &ObjName, off: u64, len: u64) -> Result<Vec<u8>, SinkError>;
     fn delete_if_size(&self, name: &ObjName, size: u64) -> Result<Deleted, SinkError>;
     fn delete_stray_if_size(&self, stray: &StrayRef, size: u64) -> Result<Deleted, SinkError>;
+    /// Moves a root or an index of `size` bytes into `SET_ASIDE_DIR`, never over another file:
+    /// a taken name takes `<name>.2` to `<name>.9` and then fails. `Moved` means that the old
+    /// name is gone.
+    fn set_aside(&self, name: &ObjName, size: u64) -> Result<SetAside, SinkError>;
     /// A direct call returns the error; composite operations never fail on it.
     fn sync_dir(&self, dir: &OwnDir) -> Result<(), SinkError>;
     fn free_bytes(&self) -> Option<u64>;

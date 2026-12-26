@@ -64,6 +64,7 @@ import {
 import { checklistPromptBlock, readChecklist, type ChecklistItem, type ChecklistState } from './conversations/checklist'
 import { registerChecklistSink } from '../mcp/checklistSink'
 import { registerAppDataRun, stillAllowed, type AppDataRunInput } from '../mcp/appdata/appDataRun'
+import { readsEndedByPeer } from '../mcp/appdata/appDataPeerReads'
 import { createIrisCardSink, type IrisCardSink } from '../../iris/irisCardSink'
 import { registerIrisProposalSink } from '../../iris/irisProposalSink'
 import { readIrisCardLimit, readIrisPendingCreateLimit, readIrisPendingDeleteLimit } from '../../iris/irisLimits'
@@ -1884,7 +1885,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
 
 /** Whether the assistant is still there, accepts work and has the app-data switch on now. */
 function readsAppDataFor(assistantId: string): boolean {
-    return assistantAcceptsWork(assistantId) && findAssistant(assistantId)?.readsAppData === true
+    return assistantAcceptsWork(assistantId) && findAssistant(assistantId)?.readsAppData === true && !readsEndedByPeer(assistantId, findAssistant(assistantId)?.readsEpoch ?? null)
 }
 
 /**

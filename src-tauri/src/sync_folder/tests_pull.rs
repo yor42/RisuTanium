@@ -26,7 +26,7 @@ use super::pull::{
 use super::session::{Lease, SessionCode};
 use super::sink::{Id26, ObjName, SyncSink, Tag8};
 use super::sink_desktop::DesktopSink;
-use super::test_util::{FaultOps, Scratch};
+use super::test_util::{full_root_body, FaultOps, Scratch};
 use super::tests_envelope::{plain_of, seal_self};
 use super::tests_session::{id, raw_keys, Rig};
 use super::view::{build_view, run_view, BadSet, ViewCache, MAX_REQUEST_OIDS, RANGE_GAP, RANGE_MAX, STATUS_DAMAGED, STATUS_MISSING, STATUS_OK};
@@ -42,17 +42,19 @@ pub(super) fn snap(c: char) -> Id26 {
 
 // ---------------------------------------------------------------- fixtures
 
+/// `manifest` when it is an oid text, and otherwise an oid text that stands for it: a root body
+/// whose manifest is no oid is refused as damaged and counted in `seen`.
+fn manifest_oid_text(manifest: &str) -> String {
+    if Id32::parse(manifest).is_some() {
+        return manifest.to_owned();
+    }
+    let hex: String = manifest.bytes().map(|b| format!("{b:02x}")).collect();
+    format!("{hex:0<52}")
+}
+
+/// A root of `snap` that the page reads as ok, when `parent` agrees with `lineage`.
 pub(super) fn rjson(snap: &Id26, parent: Option<&str>, lineage: &[&str], manifest: &str) -> Vec<u8> {
-    serde_json::to_vec(&json!({
-        "rts": 1,
-        "snapId": snap.as_str(),
-        "folderId": id('f').as_str(),
-        "parent": parent,
-        "lineage": lineage,
-        "supersedes": [],
-        "manifest": { "oid": manifest, "req": 1 },
-    }))
-    .unwrap()
+    serde_json::to_vec(&full_root_body(snap.as_str(), id('f').as_str(), parent, lineage, &[], &manifest_oid_text(manifest))).unwrap()
 }
 
 pub(super) fn record(rig: &Rig) -> BaseFile {

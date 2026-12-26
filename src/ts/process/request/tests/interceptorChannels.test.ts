@@ -216,6 +216,11 @@ const claudeStart = event('message_start', { type: 'message_start', message: { i
 const claudeDelta = event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'done' } })
 const claudeEnd = event('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 5 } }) + event('message_stop', { type: 'message_stop' })
 const claudeText = claudeStart + claudeDelta + claudeEnd
+const claudeToolCall = event('message_start', { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', content: [], usage: { input_tokens: 1, output_tokens: 1 } } })
+    + event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_1', name: TOOL, input: {} } })
+    + event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{}' } })
+    + event('content_block_stop', { type: 'content_block_stop', index: 0 })
+    + event('message_delta', { type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 5 } }) + event('message_stop', { type: 'message_stop' })
 const claudeOverload = claudeStart + claudeDelta + event('error', { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })
 
 const OPENAI = 'gpt4o'
@@ -260,6 +265,7 @@ const ROWS: Row[] = [
     { kind: 'anthropic_http', name: 'Anthropic', drive: { model: CLAUDE, streaming: false, replies: [json({ content: [{ type: 'text', text: 'done' }] })] } },
     { kind: 'anthropic_streaming', name: 'Anthropic streamed', drive: { model: CLAUDE, streaming: true, replies: [stream(claudeText)] } },
     { kind: 'anthropic_streaming_retry', name: 'Anthropic streamed overload retry', drive: { model: CLAUDE, streaming: true, db: { antiServerOverloads: true, requestRetrys: 1 }, replies: [stream(claudeOverload), stream(claudeText)] } },
+    { kind: 'anthropic_tool', name: 'Anthropic streamed tool follow-up', drive: { model: CLAUDE, streaming: true, tools: true, replies: [stream(claudeToolCall), stream(claudeText)] } },
     { kind: 'anthropic_batching', name: 'Anthropic batching', drive: { model: CLAUDE, streaming: false, db: { claudeBatching: true }, replies: [json({ id: 'batch-1' })] } },
     { kind: 'gemini_base', name: 'GoogleCloud', drive: { model: GEMINI, streaming: false, replies: [json({ candidates: [{ content: { parts: [{ text: 'done' }] } }] })] } },
     { kind: 'gemini_base_stream', name: 'GoogleCloud streamed', drive: { model: GEMINI, streaming: true, replies: [stream(geminiText('done'))] } },

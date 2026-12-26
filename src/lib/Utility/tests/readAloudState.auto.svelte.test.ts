@@ -246,6 +246,31 @@ describe('the live session', () => {
         expect(state.readAloudUi.status).toBe('')
     })
 
+    test.each([
+        ['redirect-refused', 'failRedirect'],
+        ['server-blocked-private', 'failServerPrivate'],
+        ['server-unreachable', 'failServerUnreachable'],
+        ['browser-unreachable', 'failBrowserRoute'],
+    ] as const)('T16: a failed snapshot of kind %s shows %s with the Voice settings action', async (kind, key) => {
+        const ready = readyResult()
+        h.prepare.mockResolvedValue(ready.result)
+        const { fire } = await attached()
+        fire(finalEvent())
+        await settle()
+        ready.change(snap('failed', { failure: { kind } }))
+        expect(state.readAloudUi.notice).toEqual({ turn: 'c1:t1', key, action: 'settings' })
+    })
+
+    test('T16: a voice that is not on this device shows its notice with the picker action and the missing voice', async () => {
+        const ready = readyResult()
+        h.prepare.mockResolvedValue(ready.result)
+        const { fire } = await attached()
+        fire(finalEvent())
+        await settle()
+        ready.change(snap('failed', { failure: { kind: 'voice-not-here', voice: 'Alex' } }))
+        expect(state.readAloudUi.notice).toEqual({ turn: 'c1:t1', key: 'failVoiceNotHere', action: 'choose-voice', voice: 'Alex' })
+    })
+
     test('T4b: a failed snapshot of kind engine-unavailable shows the no-device-speech notice with the Voice settings action', async () => {
         const { ready } = await playing()
         ready.change(snap('running'))

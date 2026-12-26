@@ -244,7 +244,7 @@ describe('a host that cannot notify', () => {
         for (const component of mounted.splice(0)) unmount(component)
         document.body.replaceChildren()
 
-        mocks.view.mockResolvedValue(view('confirmed', { kind: 'listed', instant: 1, reason: 'later-update' }, true))
+        mocks.view.mockResolvedValue(view('confirmed', { kind: 'listed', instant: 1, reason: 'app' }, true))
         root = await open()
         expect(byId(root, 'reminder-card-state')!.textContent).toContain('Confirmed · Listed only')
         expect(root.textContent).not.toMatch(/notif/i)

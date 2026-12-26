@@ -54,6 +54,9 @@
                     {#if typeof view.persona === 'string' && view.persona.trim() !== ''}
                         <li>{language.utility.manager.duplicateKeepsPersona}</li>
                     {/if}
+                    {#if view.emotionMethod !== 'off'}
+                        <li>{language.utility.manager.duplicateKeepsEmotion}</li>
+                    {/if}
                 </ul>
             </div>
             <div>

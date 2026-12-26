@@ -300,7 +300,6 @@ const ANTHROPIC_ROWS: { name: string, body: string, text: string }[] = [
     { name: 'thinking then text', body: messageStart() + aThinking('t1') + aThinking('t2') + aText('x1', 1) + aEnd(), text: '<Thoughts>\nt1t2</Thoughts>\n\nx1' },
     { name: 'thinking open at the end', body: messageStart() + aThinking('t1'), text: '<Thoughts>\nt1</Thoughts>\n\n' },
     { name: 'redacted thinking', body: messageStart() + aRedacted() + aText('x', 1) + aEnd(), text: '<Thoughts>\n\n{{redacted_thinking}}\n</Thoughts>\n\nx' },
-    { name: 'text then error', body: messageStart() + aText('abc') + aError('api_error', 'Bad thing') + aEnd(), text: 'abcError:Bad thing' },
     { name: 'usage start only', body: messageStart() + aText('a'), text: 'a' },
     { name: 'an unterminated last line', body: messageStart() + aText('kept') + 'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"cut', text: 'kept' },
     { name: 'a partial cut mid-event', body: messageStart() + aText('kept') + 'event: content_block_delta\ndata: {"type":"content_block_de', text: 'kept' },
@@ -339,8 +338,32 @@ describe('Anthropic: the live last emission equals the replay for every partitio
             }
         })
     }
-})
 
+    test('T22: an error event fails the live read after the text; the replay still gives the text and the error', async () => {
+        const body = messageStart() + aText('abc') + aError('api_error', 'Bad thing') + aEnd()
+        for (const [partition, chunks] of partitionsOf(body)) {
+            fetchNativeMock.mockReset()
+            fetchNativeMock.mockImplementation(async () => chunkedResponse(chunks))
+            const reader = (await claudeStreamOf()).getReader()
+            let last = ''
+            let message: string | undefined
+            try {
+                for (;;) {
+                    const { done, value } = await reader.read()
+                    if (done) { break }
+                    last = (value as Record<string, string>)['0']
+                }
+            }
+            catch (error) {
+                message = (error as Error).message
+            }
+            expect(last, `live, ${partition}`).toBe('abc')
+            expect(message, `live, ${partition}`).toBe('api_error: Bad thing')
+            const replayed = await replayAnthropicStream({ bytes: encoder.encode(body), complete: true }, createUsageMeter())
+            expect(replayed.modelText, `replay, ${partition}`).toBe('abcError:Bad thing')
+        }
+    })
+})
 
 // ---- Gemini ----
 

@@ -3,7 +3,7 @@
     import { v4 as uuidv4 } from 'uuid'
     import { language } from 'src/lang'
     import { confirmLines, nameList, profileEditConfirm, saveAsCopy, type VoiceApi } from 'src/ts/manager/voiceEdits'
-    import { isTauri } from 'src/ts/platform'
+    import { isNodeServer, isTauri } from 'src/ts/platform'
     import type { ConnectionEntry, ProfileEntry, ProfilePatch, VoiceStoreSnapshot, VoiceWriteResult } from 'src/ts/process/utility/speech/voiceUiEntry'
     import type { VoiceChoice } from 'src/ts/process/utility/speech/types'
     import ManagerVoiceConfirm from './ManagerVoiceConfirm.svelte'
@@ -70,7 +70,7 @@
         if (kind !== 'device') return
         let alive = true
         const controller = new AbortController()
-        api.listDeviceVoices(controller.signal).then(
+        api.listDeviceVoices(controller.signal, { inApp: isTauri, nodePage: isNodeServer }).then(
             (list) => { if (alive) deviceVoices = list },
             () => { if (alive) deviceVoices = [] },
         )
@@ -111,7 +111,7 @@
 
     /** The connection change of a voice asks first when it moves speech somewhere else or loses a setting; every other edit goes ahead. */
     async function proceed(mode: 'all' | 'copy', patch: ProfilePatch): Promise<void> {
-        const confirm = profile === null ? null : profileEditConfirm(api, snapshot, profile.id, patch, { inApp: isTauri })
+        const confirm = profile === null ? null : profileEditConfirm(api, snapshot, profile.id, patch, { inApp: isTauri, nodePage: isNodeServer })
         if (confirm !== null) {
             pending = { lines: confirmLines([confirm], 'adapter'), run: () => commit(mode, patch) }
             return
