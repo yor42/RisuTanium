@@ -31,6 +31,7 @@ const { REQUEST_LIMIT: PAUSE_REQUEST_LIMIT, createSchedulePauses } = require('./
 const { BindingIoError, createRunnerBinding } = require('./scheduleRunnerBinding.cjs');
 const { createRunnerWriteGuard, RUNNER_TOOL_KEYS } = require('./runnerWriteGuard.cjs');
 const { createLibraryProxy } = require('./libraryProxy.cjs');
+const { createMcpTokens, failure: mcpTokensFailure } = require('./mcpTokens.cjs');
 const { createWorkspaceEngine, isWorkspaceId, parseWriteArgs } = require('./workspaceFs.cjs');
 const { createWorkspaceState, prepareWorkspaceRoot } = require('./workspaceState.cjs');
 const { resolveUndoLimits } = require('./undoLimits.cjs');
@@ -1840,6 +1841,43 @@ const libraryProxy = createLibraryProxy({
 });
 app.get('/proxy-library', authenticatedRouteLimiter, asyncRoute(libraryProxy.get));
 app.post('/proxy-library', authenticatedRouteLimiter, authBeforeBody(checkAuth), express.raw({ type: () => true, limit: NODE_BODY_LIMIT_BYTES }), asyncRoute(libraryProxy.post));
+
+// The newest refresh token of each MCP sign-in (see mcpTokens.cjs). `token` is
+// open to the schedule runner too; `sync` and `forget` are not.
+const mcpTokens = createMcpTokens({
+    fs: require('fs'),
+    saveDir: savePath,
+    requestChecked,
+    policy: PROXY_ROUTE_POLICY,
+    maxRedirects: MAX_PROXY_REDIRECTS,
+    randomBytes: crypto.randomBytes,
+    now: Date.now,
+    log: (message) => console.error(`[MCP sign-in] ${message}`)
+});
+mcpTokens.load();
+// A body parser's error message can quote the request body, which holds tokens:
+// it is answered here and never logged.
+function refuseMcpTokensBody(error, req, res, next) {
+    if (typeof error?.type !== 'string') {
+        next(error);
+        return;
+    }
+    res.status(error.status === 413 ? 413 : 400).send(mcpTokensFailure('mcp-oauth-bad-request').body);
+}
+app.post('/api/mcp-oauth/token', authenticatedRouteLimiter, noStore, authBeforeBody(checkAuth), express.json({ limit: 128 * 1024 }), refuseMcpTokensBody, asyncRoute(async (req, res) => {
+    // The refresh token is for a page, never for the runner, and never for a
+    // caller that cannot be told apart from it.
+    const answer = await mcpTokens.token(req.body, { withRefresh: runnerWriteGuard.callerRole(req) === 'other' });
+    res.status(answer.status).send(answer.body);
+}));
+app.post('/api/mcp-oauth/sync', authenticatedRouteLimiter, noStore, authBeforeBody(checkViewerKey), express.json({ limit: 2 * 1024 * 1024 }), refuseMcpTokensBody, asyncRoute(async (req, res) => {
+    const answer = mcpTokens.sync(req.body);
+    res.status(answer.status).send(answer.body);
+}));
+app.post('/api/mcp-oauth/forget', authenticatedRouteLimiter, noStore, authBeforeBody(checkViewerKey), express.json({ limit: 4 * 1024 }), refuseMcpTokensBody, asyncRoute(async (req, res) => {
+    const answer = await mcpTokens.forget(req.body);
+    res.status(answer.status).send(answer.body);
+}));
 app.post('/hub-proxy/*', authenticatedRouteLimiter, hubProxyFunc);
 app.post('/proxy-stream-jobs', authenticatedRouteLimiter, authBeforeBody(checkAuth), authenticatedBodyParsers, asyncRoute(async (req, res) => {
     if (!await checkAuth(req, res)) {
@@ -2485,7 +2523,7 @@ app.get('/api/caps', storageRouteLimiter, asyncRoute(async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, schedulePause: 1, ...(workspaceEngine ? { workspace: 1, workspaceUndo: WORKSPACE_UNDO_LIMITS } : {}), ...exportJobs.caps(), now: Date.now() });
+    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, mcpTokens: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, schedulePause: 1, ...(workspaceEngine ? { workspace: 1, workspaceUndo: WORKSPACE_UNDO_LIMITS } : {}), ...exportJobs.caps(), now: Date.now() });
 }));
 
 // The server-owned schedule file. The module calls are synchronous and never
