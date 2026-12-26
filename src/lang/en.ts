@@ -6173,6 +6173,18 @@ export const languageEnglish = {
         setup: {
             forgetPassword: "If you forget this password, the sync folder can't be opened. Nobody can recover it. The data on your PCs stays.",
             keepOffline: "Keep this folder available offline in your sync app.",
+            titleNew: "Set up the sync folder",
+            titleJoin: "Join this sync folder",
+            titleName: "Name this PC",
+            joinHint: "This folder already has sync data. Type the password it was set up with.",
+            nameLabel: "Name of this PC",
+            nameRule: "Use 1 to 64 characters.",
+            passwordLabel: "Password",
+            passwordAgainLabel: "Password again",
+            createButton: "Set up",
+            joinButton: "Join",
+            warningTitle: "Check this folder",
+            passwordPrompt: "Type the password of the sync folder.",
         },
         sweep: {
             deleted: (count: number) => count === 1 ? '1 old sync was deleted from the folder.' : `${count} old syncs were deleted from the folder.`,
