@@ -8,7 +8,7 @@ import { createNodePauseSeams } from '../nodePauses'
 import { setNodeRunnerTransportForTests, type RunnerAnswer } from '../nodeRunnerTransport'
 import { buildPauseEntry, createResumeApprover, landingHeader, postPause, type FullRead, type PauseAsk, type PauseEntry, type PauseEntryInput, type ResumeRefusal } from '../pausedCall'
 import { snapshotArgs } from '../../../mcp/approvalSlot'
-import type { LoopAsk } from '../../../request/toolLoop'
+import type { ToolApprovalFolderCard } from 'src/ts/alert'
 
 const answer = (status: number, body: Record<string, unknown> = {}): RunnerAnswer => ({ status, body })
 const STORED = answer(200, { stored: true, flushed: true })
@@ -176,23 +176,25 @@ describe('the pauses seam of the runner', () => {
 describe('the approver of a resume', () => {
     const LONG = `${'x'.repeat(900)}one`
     const ARGS = { path: 'notes/a.txt', text: LONG }
-    const recorded = (undo?: 'available' | 'unavailable'): PauseAsk => ({
+    type Undo = ToolApprovalFolderCard['undo']
+    const card = (undo: Undo): ToolApprovalFolderCard => ({ action: { kind: 'create', path: 'notes/a.txt' }, diff: null, size: null, undo })
+    const recorded = (undo?: Undo): PauseAsk => ({
         tool: 'folder_write', url: 'internal:folder', args: snapshotArgs(ARGS)!, pre: 'absent', summary: 'the stored summary',
-        kind: 'mutating', view: { action: [{ text: 'stored text' }], instructionTarget: false, replacement: null, offerAlways: false, ...(undo === undefined ? {} : { folder: { undo } }) },
-    } as PauseAsk)
+        kind: 'mutating', view: { action: [{ text: 'stored text' }], instructionTarget: false, replacement: null, offerAlways: false, ...(undo === undefined ? {} : { folder: card(undo) }) },
+    })
     const stands: FullRead = { kind: 'entry', live: true, state: 'resuming', claim: 'mine', voided: false, restoreGen: 1, pause: null }
 
-    async function ask(change: { args?: unknown, pre?: string, undo?: 'available' | 'unavailable' }, stored = recorded(), read: FullRead | null = stands) {
+    async function ask(change: { args?: unknown, pre?: string, undo?: Undo }, stored = recorded(), read: FullRead | null = stands) {
         const refusals: ResumeRefusal[] = []
         const approve = createResumeApprover({ recorded: stored, claim: 'mine', read: async () => read, refuse: (why) => refusals.push(why) })
         const answered = await approve({
             kind: 'tool',
             request: {
                 tool: 'folder_write', url: 'internal:folder', summary: 'a summary made today', kind: 'mutating',
-                view: { action: [{ text: 'text made today' }], instructionTarget: false, replacement: null, offerAlways: false, ...(change.undo === undefined ? {} : { folder: { undo: change.undo } }) },
+                view: { action: [{ text: 'text made today' }], instructionTarget: false, replacement: null, offerAlways: false, ...(change.undo === undefined ? {} : { folder: card(change.undo) }) },
             },
-            call: { name: 'folder_write', url: 'internal:folder', cap: 'write', args: change.args ?? ARGS, pre: change.pre ?? 'absent' },
-        } as LoopAsk, { signal: null })
+            call: { name: 'folder_write', url: 'internal:folder', cap: 'folder-write', args: change.args ?? ARGS, pre: change.pre ?? 'absent' },
+        }, { signal: null })
         return { decision: answered.decision, refusals }
     }
 
@@ -209,10 +211,10 @@ describe('the approver of a resume', () => {
     })
 
     test('refuses a change that lost the Undo it was asked with, and allows one that gained it', async () => {
-        expect(await ask({ undo: 'unavailable' }, recorded('available'))).toEqual({ decision: 'deny', refusals: ['mismatch'] })
+        expect(await ask({ undo: 'none' }, recorded('available'))).toEqual({ decision: 'deny', refusals: ['mismatch'] })
         expect(await ask({}, recorded('available'))).toEqual({ decision: 'deny', refusals: ['mismatch'] })
         expect(await ask({ undo: 'available' }, recorded('available'))).toEqual({ decision: 'once', refusals: [] })
-        expect(await ask({ undo: 'available' }, recorded('unavailable'))).toEqual({ decision: 'once', refusals: [] })
+        expect(await ask({ undo: 'available' }, recorded('none'))).toEqual({ decision: 'once', refusals: [] })
     })
 
     test.each<[string, FullRead | null, ResumeRefusal]>([
