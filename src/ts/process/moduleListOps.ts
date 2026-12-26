@@ -8,6 +8,7 @@ import type { character, Database } from '../storage/database.svelte'
 import { DBState } from '../stores.svelte'
 import { isModuleStub } from '../storage/moduleStub'
 import { exportModule, exportModuleLegacy, refreshModules, type RisuModule } from './modules'
+import { shownModuleIcon } from './moduleIcon'
 import { useModuleRow } from './moduleUse'
 import { matchesModuleRef } from './moduleRefs'
 
@@ -105,7 +106,8 @@ export function setModuleGlobal(id: string, on: boolean): void {
 
 /**
  * Exports the module behind `row`. An MCP module is refused here, by the resident body or by the stub's flag: its URL may
- * carry a token and leaves no device. A stub is acquired for the export and released when it ends, however it ends.
+ * carry a token and leaves no device. A stub is acquired for the export and released when it ends, however it ends. A
+ * `.risum` cannot hold the module's icon, so a module that shows one asks first, and Cancel writes no file.
  */
 export async function exportModuleRow(row: RisuModule, format: 'charx' | 'risum'): Promise<void> {
     if (row.mcp) {
@@ -124,6 +126,9 @@ export async function exportModuleRow(row: RisuModule, format: 'charx' | 'risum'
         if (format === 'charx') {
             await exportModule(used.module)
         } else {
+            if (shownModuleIcon(used.module) !== null && !await alertConfirm(language.moduleRisumNoIcon(used.module.name))) {
+                return
+            }
             await exportModuleLegacy(used.module)
         }
     } finally {

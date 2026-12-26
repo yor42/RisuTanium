@@ -19,6 +19,9 @@ const apiMocks = vi.hoisted(() => ({
     selectMultipleFile: vi.fn(async (_exts: string[]) => null as { name: string, data: Uint8Array }[] | null),
 }))
 
+// No module here has an icon; the component's image lookups need more of the app than this rig mocks.
+vi.mock('src/lib/Setting/Pages/Module/ModuleIcon.svelte', () => ({ default: () => {} }))
+
 vi.mock(import('src/ts/platform'), () => ({
     isTauri: false,
     isNodeServer: false,

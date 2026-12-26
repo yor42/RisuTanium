@@ -14,7 +14,7 @@ import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/t
 import { createOnboardingQuestion } from 'src/ts/onboarding'
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { describeDbWriteMark, installDbWriteHook, uninstallDbWriteHook } from 'src/ts/storage/dbWriteHook'
-import { buildAddQuestion, buildQuestionText, buildRemoveQuestion } from 'src/ts/studio/edit/onboardingOps'
+import { buildAddQuestion, buildQuestionText, buildRemoveOption, buildRemoveQuestion } from 'src/ts/studio/edit/onboardingOps'
 import { createSaveAck, type SaveAck, type SaveAckDeps } from 'src/ts/studio/edit/saveAck.svelte'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
 import { createOwnerHistoryService, type OwnerHistoryService } from '../../ts/studio/history/ownerHistory.svelte'
@@ -479,6 +479,23 @@ describe('T16 N: composing input, hide, blur and refusals', () => {
         const options = questionsOf()[0].options as Array<Record<string, unknown>>
         expect(options.map((option) => option[key])).toEqual(['held'])
         expect(steps(rig)).toBe(1)
+    })
+
+    test('G: held option text reaches no option when a removed neighbour is restored before composition ends', async () => {
+        const rig = await open(form({ questions: [{ id: 'q1', title: '', type: 'single', varName: 'v', options: [{ label: 'a', value: '' }, { label: 'b', value: '' }] }] }))
+        expect(rig.service.objEdit(A, buildRemoveOption({ index: 0, id: 'q1' }, 0)).ok).toBe(true)
+        const removal = rig.service.view(A).done[0].id
+        await settle()
+        const field = parts('studio-onboarding-option-label')[0] as HTMLInputElement
+        compose(field)
+        await type(field, 'held', true)
+        expect(rig.service.restoreDeleted(A, removal).ok).toBe(true)
+        flushSync()
+        await composeEnd(field)
+        window.dispatchEvent(new Event('pagehide'))
+        await settle()
+        expect((questionsOf()[0].options as Array<{ label: string }>).map((option) => option.label)).toEqual(['a', 'b'])
+        expect(steps(rig)).toBe(2)
     })
 
     test('G: a removed option of a question without an id drops the held text', async () => {

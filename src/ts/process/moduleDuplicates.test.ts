@@ -24,6 +24,7 @@ vi.mock(import('src/ts/alert'), () => ({
 }) as unknown as typeof import('src/ts/alert'))
 
 import { DuplicateSession, applyModulePlacement, describeReplace, findDuplicateIndex } from 'src/ts/process/moduleDuplicates'
+import { STAND_IN_ICON_KEY } from 'src/ts/process/moduleIcon'
 import { language } from 'src/lang'
 import { ASSET_FOLDER_KEY, ASSET_RETAINED_KEY } from 'src/ts/studio/assets/assetOwnerKeys'
 
@@ -250,5 +251,24 @@ describe('applyModulePlacement keeps the device-side fields of the module it rep
         const list = [mod('t', 'T', { [ASSET_RETAINED_KEY]: KEPT })]
         applyModulePlacement(list, mod('n', 'T'), { choice: 'add' })
         expect(Object.hasOwn(list[1], ASSET_RETAINED_KEY)).toBe(false)
+    })
+})
+
+describe('applyModulePlacement and the icon', () => {
+    const replaced = (installed: string | undefined, incoming: string | undefined) => {
+        const list = [mod('t', 'T', installed === undefined ? {} : { icon: installed })]
+        applyModulePlacement(list, mod('fresh', 'T', incoming === undefined ? {} : { icon: incoming }), { choice: 'replace', targetId: 't' })
+        return list[0].icon
+    }
+
+    test('a file without an icon, or with only the stand-in picture, keeps the installed icon', () => {
+        for (const incoming of [undefined, '', STAND_IN_ICON_KEY]) {
+            expect(replaced('assets/mine.png', incoming)).toBe('assets/mine.png')
+        }
+    })
+
+    test('a file with an icon of its own wins', () => {
+        expect(replaced('assets/mine.png', 'assets/theirs.png')).toBe('assets/theirs.png')
+        expect(replaced(undefined, 'assets/theirs.png')).toBe('assets/theirs.png')
     })
 })
