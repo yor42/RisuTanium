@@ -989,6 +989,7 @@ export const languageEnglish = {
         invalidColorScheme: "Invalid color scheme",
         invalidUrl: "Invalid URL",
         mcpModuleNotFound: "MCP module not found or invalid URL",
+        mcpHostProgramsOff: (module: string) => `The module ${module} needs to start a program, but the host doesn't run programs. Its operator can turn this on with RISU_MCP_PROGRAMS=1.`,
         stableDiffusionNotSet: "Stable diffusion is not set in settings.",
         unexpectedResponseType: "Unexpected response type",
         emotionDecisionNoKey: "No OpenRouter key is set, so emotion images cannot use the decision method. Add an OpenRouter connection key in the connection settings.",
