@@ -257,6 +257,17 @@ describe('P2: a yes is for exactly what runs', () => {
         expect(w.spawned).toHaveLength(0)
     })
 
+    test('a hash that is not a string is refused and leaves the file readable', () => {
+        const w = world()
+        const hash = [hashOf(base)]
+        expect(w.programs.approve({ page: 'p', owner: 'ws:w1', hash, choice: 'remember' })).toEqual({ status: 400, body: { ok: false, code: 'bad-request' } })
+        expect(w.programs.approved({ page: 'p', owners: ['ws:w1'], hash }).status).toBe(400)
+        expect(w.programs.revoke({ owner: 'ws:w1', hash }).status).toBe(400)
+        const next = world({ dir: w.dir })
+        next.programs.load()
+        expect(next.programs.list().body).toEqual({ rows: [], unreadable: false })
+    })
+
     test('the same request starts', async () => {
         const w = world()
         yes(w, base)

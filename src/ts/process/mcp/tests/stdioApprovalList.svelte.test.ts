@@ -468,3 +468,71 @@ describe('workspace rows', () => {
         expect(entry).toMatchObject({ src: 'settings', cap: 'stdio-call', ws: 'w1', srv: `wsmcp:stdio/secret1/${M.hash.defHash(recordOf('secret1'))}` })
     })
 })
+
+describe('on a Node server page', () => {
+    afterEach(() => {
+        Reflect.deleteProperty(globalThis, '__NODE__')
+    })
+
+    /** The server of a Node page: it remembers what is approved with `remember` and lists it. */
+    async function nodeServer() {
+        Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+        const rows: Array<{ owner: string, hash: string, at: number }> = []
+        const programs = await import('../nodePrograms')
+        programs.setNodeProgramsSourceForTests({
+            authHeader: async () => 'auth',
+            fetch: async (url, init) => {
+                const route = url.slice(url.lastIndexOf('/') + 1)
+                const body = JSON.parse(init.body as string) as { owner: string, hash: string, choice: string }
+                const reply = (value: object) => new Response(JSON.stringify(value), { status: 200 })
+                if (route === 'approved') {
+                    return reply({ approved: false })
+                }
+                if (route === 'approve' && body.choice === 'remember') {
+                    rows.push({ owner: body.owner, hash: body.hash, at: rows.length + 1 })
+                }
+                if (route === 'list') {
+                    return reply({ rows, unreadable: false })
+                }
+                return reply({ ok: true })
+            },
+        })
+        return rows
+    }
+
+    test('the server\'s module and workspace rows are named by the current record, and no secret value is shown', async () => {
+        const rows = await nodeServer()
+        setModule('m1', 'Mod One', { url: MODULE_URL })
+        addStdio('secret1', ['w1'], { secret: true })
+        await rememberModule('m1', 'Mod One', MODULE_URL)
+        const { stdioSpecHash } = M.spec
+        const resolved = await M.tools.resolveWorkspaceStdio({
+            workspaceId: 'w1', entryId: 'secret1', hash: M.hash.defHash(recordOf('secret1')), signal: null, readKey: fixtureKey,
+        })
+        if (resolved.kind !== 'ready') {
+            throw new Error('fixture not ready')
+        }
+        const env = Object.fromEntries([...resolved.spec.plainEnv, ...resolved.spec.secretEnv])
+        rows.push({ owner: 'ws:w1', hash: await stdioSpecHash({ command: resolved.spec.command, args: resolved.spec.args, env }), at: 9 })
+
+        const groups = await listing()
+
+        expect(groups.map((group) => [group.ownerKey, group.kind, group.ownerName, group.rows[0].status, group.rows[0].ownerKey])).toEqual([
+            ['m1', 'module', 'Mod One', 'current', 'mod:m1'],
+            ['ws:w1', 'workspace', 'WS One', 'current', 'ws:w1'],
+        ])
+        expect(groups[1].rows[0].serverName).toBe('Server secret1')
+        expect(JSON.stringify(groups)).not.toContain(CANARY)
+    })
+
+    test('a server without the route lists nothing, and any other failure rejects', async () => {
+        Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+        const programs = await import('../nodePrograms')
+        let status = 404
+        programs.setNodeProgramsSourceForTests({ authHeader: async () => 'auth', fetch: async () => new Response('', { status }) })
+
+        expect(await M.list.listRememberedPrograms(setReader())).toEqual({ mode: 'loaded', groups: [] })
+        status = 500
+        await expect(M.list.listRememberedPrograms(setReader())).rejects.toThrow()
+    })
+})

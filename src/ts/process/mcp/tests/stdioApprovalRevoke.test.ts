@@ -417,3 +417,48 @@ describe('auditSpawnRevoked', () => {
         ])
     })
 })
+
+describe('revokeStdioApproval on a Node server page', () => {
+    afterEach(() => {
+        Reflect.deleteProperty(globalThis, '__NODE__')
+    })
+
+    /** A Node page whose server answers `revoke` with `answer`; `sent` holds the bodies. */
+    async function nodePage(answer: () => Response) {
+        const page = await newPage(createMemoryByteStore())
+        Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+        const sent: unknown[] = []
+        const programs = await import('../nodePrograms')
+        programs.setNodeProgramsSourceForTests({
+            authHeader: async () => 'auth',
+            fetch: async (url, init) => {
+                expect(url.endsWith('/revoke')).toBe(true)
+                sent.push(JSON.parse(init.body as string))
+                return answer()
+            },
+        })
+        return { page, sent }
+    }
+    const reply = (body: object, status = 200) => new Response(JSON.stringify(body), { status })
+
+    test('asks the server and logs once it confirmed, with no workspace for a module; the page file is not written', async () => {
+        const { page, sent } = await nodePage(() => reply({ ok: true }))
+
+        expect(await page.approval.revokeStdioApproval('mod:m1', 'h1', { url: URL1 })).toEqual({ ok: true })
+        expect(await page.approval.revokeStdioApproval('ws:w1', 'h2', { url: null })).toEqual({ ok: true })
+
+        expect(sent).toEqual([{ owner: 'mod:m1', hash: 'h1' }, { owner: 'ws:w1', hash: 'h2' }])
+        expect(h.revoked).toEqual([{ url: URL1, ws: null }, { url: null, ws: 'w1' }])
+        expect(page.store.writes).toEqual([])
+    })
+
+    test.each<[string, number, string, 'failed' | 'unwritable']>([
+        ['a failed write', 500, 'io', 'failed'],
+        ['an unreadable file', 409, 'unreadable', 'unwritable'],
+    ])('%s logs nothing', async (_label, status, code, reason) => {
+        const { page } = await nodePage(() => reply({ ok: false, code }, status))
+
+        expect(await page.approval.revokeStdioApproval('mod:m1', 'h1', { url: null })).toEqual({ ok: false, reason })
+        expect(h.revoked).toEqual([])
+    })
+})

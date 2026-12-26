@@ -116,10 +116,13 @@ export function quoteForConsent(text: string): string {
     return out + '"';
 }
 
-/** The consent prompt: the module name, the program, every argument and every environment entry, one per line. */
-export function formatStdioConsent(moduleName: string, spec: StdioSpec): string {
+/**
+ * The consent prompt: the module name, the program, every argument and every environment entry, one per line. With `host`
+ * (a Node server page) the header and the question say that the program runs on the server's computer.
+ */
+export function formatStdioConsent(moduleName: string, spec: StdioSpec, host = false): string {
     const lines = [
-        language.alerts.mcpStdioConsent(quoteForConsent(moduleName)),
+        (host ? language.alerts.mcpHostStdioModuleConsent : language.alerts.mcpStdioConsent)(quoteForConsent(moduleName)),
         '',
         language.alerts.mcpStdioConsentCommand(quoteForConsent(spec.command)),
     ];
@@ -129,7 +132,7 @@ export function formatStdioConsent(moduleName: string, spec: StdioSpec): string 
     for (const [key, value] of Object.entries(spec.env)) {
         lines.push(language.alerts.mcpStdioConsentEnvironment(quoteForConsent(key), quoteForConsent(value)));
     }
-    lines.push('', language.alerts.mcpStdioConsentQuestion);
+    lines.push('', host ? language.alerts.mcpHostStdioModuleConsentQuestion : language.alerts.mcpStdioConsentQuestion);
     return lines.join('\n');
 }
 
@@ -167,11 +170,12 @@ export function programDetailLines(view: WorkspaceStdioConsentView): string[] {
 
 /**
  * The consent prompt of a workspace server: the workspace and the server, the program, every argument, each plain
- * environment entry with its value and each secret entry by name only. It receives no secret value.
+ * environment entry with its value and each secret entry by name only. It receives no secret value. `host` as in
+ * `formatStdioConsent`.
  */
-export function formatWorkspaceStdioConsent(workspaceName: string, serverName: string, spec: WorkspaceStdioConsentView): string {
+export function formatWorkspaceStdioConsent(workspaceName: string, serverName: string, spec: WorkspaceStdioConsentView, host = false): string {
     const lines = [
-        language.alerts.mcpWorkspaceStdioConsent(quoteForConsent(serverName), quoteForConsent(workspaceName)),
+        (host ? language.alerts.mcpHostStdioConsent : language.alerts.mcpWorkspaceStdioConsent)(quoteForConsent(serverName), quoteForConsent(workspaceName)),
         '',
         language.alerts.mcpStdioConsentCommand(quoteForConsent(spec.command)),
     ];
@@ -184,6 +188,6 @@ export function formatWorkspaceStdioConsent(workspaceName: string, serverName: s
     for (const key of spec.secretNames) {
         lines.push(language.alerts.mcpStdioConsentSecretEnvironment(quoteForConsent(key)));
     }
-    lines.push('', language.alerts.mcpWorkspaceStdioConsentQuestion);
+    lines.push('', host ? language.alerts.mcpHostStdioConsentQuestion : language.alerts.mcpWorkspaceStdioConsentQuestion);
     return lines.join('\n');
 }

@@ -11,9 +11,14 @@ const fs = require('fs');
 if (process.env.SYN_MARKER) {
     fs.writeFileSync(process.env.SYN_MARKER, String(process.pid));
 }
+// On Windows the child is detached, so that only a kill of the whole tree ends it with its parent.
 const child = process.env.SYN_NO_CHILD === '1'
     ? null
-    : spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    : spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+        stdio: 'ignore',
+        detached: process.platform === 'win32',
+        windowsHide: true,
+    });
 
 let initialized = false;
 let calls = 0;
@@ -31,6 +36,8 @@ function write(message) {
     }
     send();
 }
+
+child?.unref();
 
 const TOOLS = ['pids', 'args', 'envNames', 'counter', 'serverPing', 'late', 'exit'];
 

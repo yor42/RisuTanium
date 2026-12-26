@@ -82,6 +82,12 @@ function isId(value) {
     return typeof value === 'string' && value !== '' && value.length <= ID_LIMIT;
 }
 
+// A test of the pattern alone would accept a one-element array, and a stored one
+// makes the file unreadable at the next start.
+function isHash(value) {
+    return typeof value === 'string' && HASH_RE.test(value);
+}
+
 function isOwner(value) {
     return isId(value) && OWNER_RE.test(value);
 }
@@ -333,7 +339,7 @@ function createMcpPrograms(deps) {
         if (!enabled) {
             return refusal('off');
         }
-        if (!isPlainObject(body) || !isId(body.page) || !isOwnerList(body.owners) || !HASH_RE.test(body.hash)) {
+        if (!isPlainObject(body) || !isId(body.page) || !isOwnerList(body.owners) || !isHash(body.hash)) {
             return refusal('bad-request');
         }
         return ok({ approved: isStanding(body.page, body.owners, body.hash) });
@@ -343,7 +349,7 @@ function createMcpPrograms(deps) {
         if (!enabled) {
             return refusal('off');
         }
-        if (!isPlainObject(body) || !isId(body.page) || !isOwner(body.owner) || !HASH_RE.test(body.hash)
+        if (!isPlainObject(body) || !isId(body.page) || !isOwner(body.owner) || !isHash(body.hash)
             || !['once', 'session', 'remember'].includes(body.choice)) {
             return refusal('bad-request');
         }
@@ -375,7 +381,7 @@ function createMcpPrograms(deps) {
     }
 
     function revoke(body) {
-        if (!isPlainObject(body) || !isOwner(body.owner) || !HASH_RE.test(body.hash)) {
+        if (!isPlainObject(body) || !isOwner(body.owner) || !isHash(body.hash)) {
             return refusal('bad-request');
         }
         if (!ensureLoaded()) {

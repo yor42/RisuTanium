@@ -1095,6 +1095,12 @@ export const languageEnglish = {
             `The server ${server} in the workspace ${workspace} wants to start a program on this device to provide MCP tools.`,
         mcpStdioConsentSecretEnvironment: (name: string) => `Environment ${name}: (secret)`,
         mcpWorkspaceStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust this server: a program you start can read and change files on this device. It runs with your own user rights and is not limited to the folders you've granted access to.",
+        mcpHostStdioConsent: (server: string, workspace: string) =>
+            `The MCP server ${server} in the workspace ${workspace} wants to start a program on the computer that hosts RisuTanium.`,
+        mcpHostStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust this MCP server: the program runs with the rights of the RisuTanium server and can read and change its files, including the save folder with your chats and saved keys. It is not limited to the folders you've granted access to.",
+        mcpHostStdioModuleConsent: (moduleName: string) =>
+            `The module ${moduleName} wants to start a program on the computer that hosts RisuTanium to provide MCP tools.`,
+        mcpHostStdioModuleConsentQuestion: "Start this program with these arguments? Only allow it if you trust where this module came from: the program runs with the rights of the RisuTanium server and can read and change its files, including the save folder with your chats and saved keys. It is not limited to the folders you've granted access to.",
         mcpStdioApprovalsUnreadable: (location: string) =>
             `The saved approvals for MCP programs couldn't be read, so they were left untouched. Until the app restarts, Remember lasts only for this session and no approval is saved. Location: ${location}`,
         mcpStdioApprovalsNotCleared: (location: string) =>
@@ -7586,6 +7592,9 @@ export const languageEnglish = {
             keyRejected: (server: string) => `${server} didn't accept the key saved for it. Check the key in ${server}'s settings. Its tools are unavailable in this reply.`,
             serverChanged: (server: string) => `${server} changed while this reply was starting. Its tools are unavailable in this reply.`,
             timedOut: (server: string) => `${server} did not respond within 20 seconds.`,
+            notInstalled: (server: string, program: string) => `${server} needs ${program}, which isn't installed on the computer that hosts RisuTanium.`,
+            notAllowed: (server: string) => `${server} can't start here. The host runs only node, npm, npx, uvx and docker.`,
+            hostBusy: (server: string) => `${server} wasn't started because the host is already running 16 programs. Try again when one has finished.`,
             declinedOnPage: (server: string) => `${server} was not started because you declined it. To be asked again, choose "Ask again" in the workspace's servers.`,
             unavailableEntry: "A server enabled in this workspace is missing or can't be read.",
             skippedTools: (server: string, count: number) => count === 1

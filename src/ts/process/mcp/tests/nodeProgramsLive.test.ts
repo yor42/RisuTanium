@@ -1,19 +1,38 @@
 // @vitest-environment node
 /**
  * The `/api/mcp-programs/*` routes of the real `server/node/server.cjs` with the synthetic MCP program of
- * `fixtures/syntheticMcpServer.cjs`, driven with plain requests. They protect: with the setting off nothing starts, and
- * no request without a signed-in page (the schedule runner's key included) is read on any route.
+ * `fixtures/syntheticMcpServer.cjs`. They protect: with the setting off nothing starts, no request without a signed-in
+ * page (the schedule runner's key included) is read on any route, a program and everything it started end with the last
+ * page or with the server, and the page's own code (`spawnStdioClient` with the Node link) reaches it.
+ *
+ * L1 runs the real link, spawn body and `MCPClient`; platform, alert, language and network modules they import are mocked.
  */
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { startNodeServer, type NodeServerFixture } from 'src/ts/storage/tests/nodeServerFixture'
-import { createKeyPair, FAST_RUNNER_POLL, loginAndPair, type TestKeyPair } from 'src/ts/storage/tests/nodeScheduleKeys'
+import { createKeyPair, FAST_RUNNER_POLL, loginAndPair, loginWithKey, type TestKeyPair } from 'src/ts/storage/tests/nodeScheduleKeys'
+import { createNodeProgramLink, nodeApprove, setNodeProgramsSourceForTests } from '../nodePrograms'
+import { spawnStdioClient } from '../stdioSpawn'
+
+vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: true }))
+vi.mock('src/ts/util', () => ({ sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)) }))
+vi.mock('src/ts/globalApi.svelte', () => ({ openURL: vi.fn() }))
+vi.mock('src/ts/alert', () => ({ alertConfirm: vi.fn(), alertInput: vi.fn() }))
+vi.mock('src/ts/network/untrustedFetch', () => ({ untrustedNativeFetch: vi.fn() }))
+vi.mock('src/lang', () => ({ language: {} }))
+
+const requireModule = createRequire(import.meta.url)
+const launch = requireModule(fileURLToPath(new URL('../../../../../server/node/mcpProgramLaunch.cjs', import.meta.url))) as {
+    childEnv(env: NodeJS.ProcessEnv, pairs: [string, string][], options: { platform: string, execPath: string }): Record<string, string>
+    resolveLaunch(command: string, args: string[], options: object): { file: string, args: string[] } | string
+}
 
 const SERVER_PROGRAM = fileURLToPath(new URL('./fixtures/syntheticMcpServer.cjs', import.meta.url))
 const ROUTES = ['approved', 'approve', 'start', 'send', 'follow', 'stop', 'list', 'revoke', 'restore-clear'] as const
@@ -207,4 +226,214 @@ describe('L3: signed-in pages only', () => {
         expect(answer.json.mcpPrograms).toBe(0)
         await rm(binding, { recursive: true })
     })
+})
+
+/** A sign-in of the fixture's key, or the header given. */
+type Caller = () => Promise<string>
+
+async function request(server: NodeServerFixture, route: string, body: unknown, auth: Caller = () => server.authHeader()): Promise<Reply> {
+    const response = await fetch(`${server.baseUrl}/api/mcp-programs/${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'risu-auth': await auth() },
+        body: JSON.stringify(body),
+    })
+    return { status: response.status, json: await response.json() as Reply['json'] }
+}
+
+/** The pids the `pids` tool of the synthetic program reports, asked as follower `follower`. */
+async function pidsOf(server: NodeServerFixture, program: string, follower: string, id: string, n: number): Promise<{ pid: number, childPid: number | null }> {
+    const message = { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'pids' } }
+    expect((await request(server, 'send', { program, follower, n, message })).status).toBe(200)
+    const answer = await request(server, 'follow', { program, follower, after: n - 1, waitMs: 15_000 })
+    const found = JSON.parse(JSON.parse(answer.json.messages![0].text).result.content[0].text) as { pid: number, childPid: number | null }
+    pids.push(found.pid, ...(found.childPid === null ? [] : [found.childPid]))
+    return found
+}
+
+/** One remembered and started program of `owner` on `server`. */
+async function startOn(server: NodeServerFixture, owner: string, follower: string, env: [string, string][] = []): Promise<string> {
+    const args = [SERVER_PROGRAM]
+    const hash = hashOf(args, env)
+    expect((await request(server, 'approve', { page: 'page', owner, hash, choice: 'remember' })).status).toBe(200)
+    const begun = await request(server, 'start', { page: 'page', follower, owners: [owner], command: 'node', args, env })
+    expect(begun.status).toBe(200)
+    return begun.json.program!
+}
+
+const ON = { ...FAST_RUNNER_POLL, RISU_MCP_PROGRAMS: '1' }
+const SHORT = { ...ON, RISU_MCP_PROGRAMS_GONE_MS: '5000' }
+const gone = (...list: (number | null)[]) => until(() => list.every((pid) => pid === null || !alive(pid)))
+
+describe('L1: the page\'s own code', () => {
+    let server: NodeServerFixture
+
+    beforeAll(async () => {
+        server = await startNodeServer({ env: { ...SHORT, RISU_X_KEY: 'server-secret', NODE_OPTIONS: '' } })
+    }, 60_000)
+
+    afterAll(async () => {
+        setNodeProgramsSourceForTests()
+        await server?.stop()
+    })
+
+    test('starts, lists, calls, is joined by a new page with the same process and ends with the last page', async () => {
+        setNodeProgramsSourceForTests({ url: `${server.baseUrl}/api/mcp-programs`, authHeader: () => server.authHeader() })
+        const env = { SYN_MARKER: join(markers, 'l1') }
+        const args = [SERVER_PROGRAM]
+        const hash = hashOf(args, Object.entries(env))
+        await nodeApprove('ws:l1', hash, 'remember')
+
+        const page = async () => {
+            const link = createNodeProgramLink({ owners: ['ws:l1'], endForAll: () => false })
+            return await spawnStdioClient('wsmcp:stdio/l1', 'node', args, env, {
+                client: { oauth: 'off' }, signal: new AbortController().signal, loadShell: link.loadShell, beforeCreate: () => true, onClose: () => {},
+            })
+        }
+        const report = async <T>(client: Awaited<ReturnType<typeof page>>, name: string): Promise<T> => {
+            const content = await client.callTool(name, {})
+            return JSON.parse((content[0] as { text: string }).text) as T
+        }
+
+        const first = await page()
+        expect((await first.getToolList()).map((tool) => tool.name)).toContain('pids')
+        const before = await report<{ pid: number, childPid: number }>(first, 'pids')
+        pids.push(before.pid, before.childPid)
+        // The first page is left without a word, as a closed tab is.
+        const second = await page()
+        const after = await report<{ pid: number, childPid: number }>(second, 'pids')
+        expect(after).toEqual(before)
+
+        const allowed = new Set(Object.keys(launch.childEnv(process.env, [['SYN_MARKER', '']], { platform: process.platform, execPath: process.execPath })).map((name) => name.toLowerCase()))
+        // Node's own spawn on Windows adds the variables a process cannot run without, LOGONSERVER among them.
+        if (process.platform === 'win32') {
+            allowed.add('logonserver')
+        }
+        const names = await report<string[]>(second, 'envNames')
+        expect(names.map((name) => name.toLowerCase()).filter((name) => !allowed.has(name))).toEqual([])
+        expect(names.filter((name) => name.startsWith('RISU_'))).toEqual([])
+
+        await gone(before.pid, before.childPid)
+        first.destroy()
+        second.destroy()
+    }, 60_000)
+})
+
+describe('L4: two signed-in clients', () => {
+    let server: NodeServerFixture
+
+    beforeAll(async () => {
+        server = await startNodeServer({ env: ON })
+    }, 60_000)
+
+    afterAll(async () => {
+        await server?.stop()
+    })
+
+    test('a yes of one admits the other; a restore clear ends the program and both must ask again', async () => {
+        const other = await createKeyPair()
+        expect((await loginWithKey(server.baseUrl, other)).status).toBe(200)
+        const second: Caller = () => other.token()
+        const owners = ['ws:l4']
+        const args = [SERVER_PROGRAM]
+        const program = await startOn(server, owners[0], 'a')
+        const running = await pidsOf(server, program, 'a', 'one', 1)
+        const hash = hashOf(args, [])
+        const start = { page: 'other-page', follower: 'b', owners, command: 'node', args, env: [] }
+
+        expect((await request(server, 'approved', { page: 'other-page', owners, hash }, second)).json.approved).toBe(true)
+        expect((await request(server, 'start', start, second)).json.program).toBe(program)
+
+        expect((await request(server, 'restore-clear', {}, second)).status).toBe(200)
+        await gone(running.pid, running.childPid)
+        for (const [auth, page] of [[second, 'other-page'], [() => server.authHeader(), 'page']] as const) {
+            expect((await request(server, 'approved', { page, owners, hash }, auth)).json.approved).toBe(false)
+            expect((await request(server, 'start', { ...start, page }, auth)).json.code).toBe('approval-needed')
+        }
+    }, 60_000)
+})
+
+describe('L5: the server ends', () => {
+    let server: NodeServerFixture
+
+    afterAll(async () => {
+        await server?.stop()
+    })
+
+    /** A server that ends itself by `process.exit` when `trigger` appears, which runs its exit hooks. */
+    async function exitingServer(trigger: string): Promise<NodeServerFixture> {
+        const preload = join(markers, 'exit-on-file.cjs')
+        await writeFile(preload, `const fs = require('fs'); setInterval(() => { if (fs.existsSync(${JSON.stringify(trigger)})) { process.exit(0) } }, 50).unref()\n`)
+        return await startNodeServer({ env: ON, nodeArgs: ['--require', preload] })
+    }
+
+    test('`process.exit` with two running trees leaves no process', async () => {
+        const trigger = join(markers, 'exit-now')
+        server = await exitingServer(trigger)
+        const one = await pidsOf(server, await startOn(server, 'ws:l5a', 'f'), 'f', 'a', 1)
+        const two = await pidsOf(server, await startOn(server, 'ws:l5b', 'f'), 'f', 'b', 1)
+
+        await writeFile(trigger, '')
+
+        await gone(one.pid, one.childPid, two.pid, two.childPid)
+        await server.stop()
+    }, 60_000)
+
+    test.skipIf(process.platform === 'win32')('SIGTERM leaves no process of the tree', async () => {
+        server = await startNodeServer({ env: ON })
+        const running = await pidsOf(server, await startOn(server, 'ws:l5', 'f'), 'f', 'a', 1)
+
+        await server.halt('SIGTERM')
+
+        await gone(running.pid, running.childPid)
+        await server.stop()
+    }, 60_000)
+
+    test('a hard kill ends a program that ends when its input closes', async () => {
+        server = await startNodeServer({ env: ON })
+        // Without its stdin-ignoring child: after a hard kill nothing of the server runs to end one.
+        const running = await pidsOf(server, await startOn(server, 'ws:l5', 'f', [['SYN_NO_CHILD', '1']]), 'f', 'a', 1)
+
+        await server.halt('hard')
+
+        await gone(running.pid)
+        await server.stop()
+    }, 60_000)
+})
+
+const npx = launch.resolveLaunch('npx', [], { platform: process.platform, execPath: process.execPath, env: process.env, fs: requireModule('node:fs') })
+
+describe('L6: npx with a local package', () => {
+    let server: NodeServerFixture
+
+    afterAll(async () => {
+        await server?.stop()
+    })
+
+    test.skipIf(typeof npx === 'string')(`difficult arguments arrive unchanged and the tree ends${typeof npx === 'string' ? ' (skipped: npm is not installed next to Node)' : ''}`, async () => {
+        server = await startNodeServer({ env: ON })
+        const packageDir = join(markers, 'syn-package')
+        await mkdir(packageDir)
+        await writeFile(join(packageDir, 'package.json'), JSON.stringify({ name: 'risu-syn-mcp', version: '1.0.0', bin: 'bin.js' }))
+        await writeFile(join(packageDir, 'bin.js'), `#!/usr/bin/env node\nrequire(${JSON.stringify(SERVER_PROGRAM)})\n`, { mode: 0o755 })
+        const difficult = ['a b', 'x&calc', '"q"', '%PATH%', '^|>', 'C:\\t\\']
+        const args = ['-y', '--offline', packageDir, ...difficult]
+        const env: [string, string][] = [['npm_config_cache', join(markers, 'npm-cache')], ['SYN_NO_CHILD', '1']]
+        const hash = createHash('sha256').update(JSON.stringify(['risu-mcp-stdio/1', 'npx', args, [...env].sort(([a], [b]) => (a < b ? -1 : 1))])).digest('hex')
+        expect((await request(server, 'approve', { page: 'page', owner: 'ws:l6', hash, choice: 'remember' })).status).toBe(200)
+        const begun = await request(server, 'start', { page: 'page', follower: 'f', owners: ['ws:l6'], command: 'npx', args, env })
+        expect(begun.status).toBe(200)
+        const program = begun.json.program!
+
+        const message = { jsonrpc: '2.0', id: 'args', method: 'tools/call', params: { name: 'args' } }
+        expect((await request(server, 'send', { program, follower: 'f', n: 1, message })).status).toBe(200)
+        let answer = await request(server, 'follow', { program, follower: 'f', after: 0, waitMs: 20_000 })
+        while (answer.json.messages?.length === 0) {
+            answer = await request(server, 'follow', { program, follower: 'f', after: 0, waitMs: 20_000 })
+        }
+        expect(JSON.parse(JSON.parse(answer.json.messages![0].text).result.content[0].text)).toEqual(difficult)
+
+        const running = await pidsOf(server, program, 'f', 'pids', 2)
+        expect((await request(server, 'stop', { program, follower: 'f', now: true })).status).toBe(200)
+        await gone(running.pid)
+    }, 90_000)
 })
