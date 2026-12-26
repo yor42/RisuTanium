@@ -52,7 +52,7 @@ import { readView, type SyncView } from './syncView'
  * else to do. A pull that broke (`missing`, `damaged`, `record-full`) drops what it began and the tables run again with that
  * sync noted, so the next question is formed from facts read after the last write. A pull the person declined, at the question
  * about unsaved edits or about low space, is dropped too, with its recorded choice, so the next Sync starts over instead of
- * resuming it.
+ * resuming it. A canceled upload, at its low-space question too, loses its recorded choice the same way and keeps its packs.
  */
 
 export type SyncDeps = PullDeps
@@ -850,14 +850,16 @@ class Run {
         try {
             outcome = await publishAs(runOf(this.session, this.deps), this.commonOf(standing), plan, standing.table)
         } catch (error) {
-            // A canceled upload takes its choice back, so the next Sync asks again. The push and its packs stay.
             if (plan.kind === 'choice' && error instanceof PushError && error.code === 'canceled') {
-                await this.session.native.choiceDrop(this.session.token)
+                await this.dropPushChoice()
             }
             throw error
         }
         switch (outcome.kind) {
             case 'declined':
+                if (plan.kind === 'choice') {
+                    await this.dropPushChoice()
+                }
                 return { kind: 'declined' }
             case 'stopped':
                 return pushStopped(outcome.stop.code, outcome.stop.message)
@@ -873,6 +875,19 @@ class Run {
             case 'unchanged':
             case 'unlock':
                 return stopped('internal', { message: 'A publish answered what it never does.' })
+        }
+    }
+
+    /**
+     * A canceled upload, at the low-space question too, takes its choice back, so the next Sync asks again. The push and its
+     * packs stay. With no choice recorded (declined before any begin) nothing is written. A drop that fails ends the run in
+     * its own stop.
+     */
+    private async dropPushChoice(): Promise<void> {
+        const read = await this.readRecord()
+        const pending = read.kind === 'ok' ? read.record.pending : null
+        if (pending?.kind === 'push' && pending.choice !== null) {
+            await this.session.native.choiceDrop(this.session.token)
         }
     }
 

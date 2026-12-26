@@ -610,7 +610,7 @@ describe('T1-DECLINE: a pull declined at the question about unsaved edits is tak
     })
 })
 
-describe('T1-LOWSPACE: a pull canceled at the low-space question takes back what was pending (mutants: no drop, drop without the guard, drop at an upload\'s Cancel)', () => {
+describe('T1-LOWSPACE: Cancel at the low-space question takes back what was pending (mutants: no drop, drop without the guard, push dropped with its packs, drop at a plain push)', () => {
     const noRoom = (world: RunWorld): void => { world.native.freeBytes = { appDir: 0, stage: 0, folder: null } }
     const roomAgain = (world: RunWorld): void => { world.native.freeBytes = { appDir: null, stage: null, folder: null } }
     const cancel: Partial<PullDeps> = { onLowSpace: async () => 'cancel' }
@@ -713,15 +713,126 @@ describe('T1-LOWSPACE: a pull canceled at the low-space question takes back what
         expect(pendingOf(world)).toEqual(before)
     })
 
-    test('the upload of "Keep" over an unfinished pull: the pull stays', async () => {
-        const held = await MORE_SCENES['restored-pull that can finish'].make()
+    /** No room for an upload: only the folder's drive is read for it. */
+    const fullFolder = (world: RunWorld): void => { world.native.freeBytes = { appDir: null, stage: null, folder: 0 } }
+
+    /** A "Keep" answered and killed before its root, after its packs were sent: the record holds the choice and the packs. */
+    async function killedKeep(world: RunWorld): Promise<void> {
+        const ask = askOfResult(await world.sync())
+        world.native.packObjects = 1
+        world.native.crashAt('before:pushPrepare')
+        await expect(world.sync(mineAnswer(ask))).rejects.toBeInstanceOf(CrashError)
+        world.native.restart()
+        expect(pendingOf(world)?.choice).not.toBeNull()
+        expect(pendingOf(world)?.packs.length).toBeGreaterThan(0)
+    }
+
+    test('a resumed "Keep": the choice goes, the packs stay and are not sent again, and the next Sync asks', async () => {
+        const world = await diverged()
+        world.native.putLog.length = 0
+        await killedKeep(world)
+        const sent = putOids(world)
+        expect(sent.length).toBeGreaterThan(0)
+        const packs = [...pendingOf(world)?.packs ?? []]
+        const base = structuredClone(world.native.record?.base)
+        fullFolder(world)
+        world.native.log.length = 0
+        expect(await world.sync(undefined, cancel)).toEqual({ kind: 'declined' })
+        expect([logged(world, 'pushBegin'), logged(world, 'choiceDrop')]).toEqual([0, 1])
+        expect(pendingOf(world)).toMatchObject({ kind: 'push', choice: null, packs })
+        expect(world.native.record?.base).toEqual(base)
+        roomAgain(world)
+        world.native.log.length = 0
+        const next = askOfResult(await world.sync())
+        expect(next.case).toBe('diverged')
+        expect(logged(world, 'pushBegin')).toBe(0)
+        world.native.putLog.length = 0
+        didOf(await world.sync(mineAnswer(next)))
+        expect(putOids(world).filter(oid => sent.includes(oid))).toEqual([])
+    })
+
+    test('a resumed publish after a restored backup: publish is asked again, with the restore named', async () => {
+        const world = await syncedWorld()
+        await restore(world)
+        await killedKeep(world)
+        fullFolder(world)
+        expect(await world.sync(undefined, cancel)).toEqual({ kind: 'declined' })
+        expect(pendingOf(world)).toMatchObject({ kind: 'push', choice: null })
+        roomAgain(world)
+        const next = askOfResult(await world.sync())
+        expect([next.case, next.warnings.restored]).toEqual(['publish', 'yes'])
+    })
+
+    test('the second build after a rotten leaf: Cancel at its question drops the choice of the first', async () => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        mismatchFirstLeaf(world)
+        fullFolder(world)
+        world.native.log.length = 0
+        let asked = 0
+        const result = await world.sync(mineAnswer(ask), { onLowSpace: async () => (++asked === 1 ? 'continue' : 'cancel') })
+        expect(result).toEqual({ kind: 'declined' })
+        expect([asked, logged(world, 'pushBegin'), logged(world, 'choiceDrop')]).toEqual([2, 1, 1])
+        expect(pendingOf(world)).toMatchObject({ kind: 'push', choice: null })
+        roomAgain(world)
+        expect(askOfResult(await world.sync()).case).toBe('diverged')
+    })
+
+    test('a drop that fails at an upload ends the run in its own stop, and the choice stays', async () => {
+        const world = await diverged()
+        await killedKeep(world)
+        fullFolder(world)
+        world.native.failAt('choiceDrop', 'io')
+        expect(stopOfResult(await world.sync(undefined, cancel)).code).toBe('io')
+        expect(pendingOf(world)?.choice).not.toBeNull()
+    })
+
+    test('a plain push still pending stays as it was, its packs with it', async () => {
+        const world = await syncedWorld()
+        await edit(world)
+        world.native.packObjects = 1
+        await run(world, { cancel: () => true })
+        await edit(world, 'more')
+        const before = structuredClone(pendingOf(world))
+        expect(before).toMatchObject({ kind: 'push', choice: null })
+        fullFolder(world)
+        world.native.log.length = 0
+        expect(await world.sync(undefined, cancel)).toEqual({ kind: 'declined' })
+        expect([logged(world, 'pushBegin'), logged(world, 'choiceDrop')]).toEqual([0, 0])
+        expect(pendingOf(world)).toEqual(before)
+    })
+
+    test('an answered "Keep" with nothing pending writes nothing', async () => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        const before = structuredClone(world.native.record)
+        fullFolder(world)
+        world.native.log.length = 0
+        expect(await world.sync(mineAnswer(ask), cancel)).toEqual({ kind: 'declined' })
+        expect([logged(world, 'pushBegin'), logged(world, 'choiceDrop')]).toEqual([0, 0])
+        expect(world.native.record).toEqual(before)
+    })
+
+    test.each([
+        ['restored-pull', 'restored-pull that can finish'],
+        ['neutral', 'neutral that can finish'],
+        ['mixed', 'mixed'],
+        ['worn', 'worn'],
+    ] as const)('"Keep" over an unfinished pull, from %s: nothing is begun, the pull stays, and the next Sync asks the same', async (kind, scene) => {
+        const held = await MORE_SCENES[scene].make()
         const ask = askOfResult(await held.world.sync())
-        const before = structuredClone(pendingOf(held.world))
-        held.world.native.freeBytes = { appDir: null, stage: null, folder: 0 }
+        // Each recovery run counts one more failure of an item that cannot be replaced; nothing else of the pull may change.
+        const uncounted = () => JSON.parse(JSON.stringify(pendingOf(held.world), (key, value) => (key === 'failed' ? undefined : value)))
+        const pending = uncounted()
+        expect([ask.case, pending.kind]).toEqual([kind, 'pull'])
+        fullFolder(held.world)
         held.world.native.log.length = 0
         expect(await held.world.sync(mineAnswer(ask), cancel)).toEqual({ kind: 'declined' })
-        expect([logged(held.world, 'pushBegin'), logged(held.world, 'pullDrop')]).toEqual([0, 0])
-        expect(pendingOf(held.world)).toEqual(before)
+        expect(['pushBegin', 'choiceDrop', 'pullDrop'].map(name => logged(held.world, name))).toEqual([0, 0, 0])
+        expect(uncounted()).toEqual(pending)
+        clearLandedPageForTests()
+        roomAgain(held.world)
+        expect(askOfResult(await held.world.sync()).case).toBe(kind)
     })
 })
 
