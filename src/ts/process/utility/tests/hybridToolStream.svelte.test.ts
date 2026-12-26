@@ -391,7 +391,7 @@ describe('a streamed reply with tools', () => {
         expect(mains.map((arg) => arg.liveRunStream)).toEqual([true])
     })
 
-    test('T4 and A-T11 guard: every listed model the rule lets stream with tools calls its provider\'s own host', async () => {
+    test('T4 and A-T11 (RR) every listed model the rule lets stream with tools calls its provider\'s own host', async () => {
         const allowed = LLMModels.filter((model) => streamsWithTools({ pin: null, model }))
         expect(allowed.map((model) => model.id)).toContain('gpt4o')
         expect(allowed.map((model) => model.id)).toContain('claude-3-5-sonnet-latest')

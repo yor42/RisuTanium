@@ -704,6 +704,41 @@ const FINISHED: Array<[string, string, boolean, boolean, string]> = [
     ['Responses', 'off', true, true, `C`],
 ]
 
+describe.each(PROVIDERS)('$name, a later round', (provider) => {
+    test.each([true, false])('Stop during the first call of round 2 keeps the earlier round, marks %s', async (rememberToolUsage) => {
+        install(provider)
+        const controller = new AbortController()
+        script(() => provider.toolAnswer('A', ['c1']), () => provider.toolAnswer('B', ['c2']))
+        tools(done, stopAt(controller))
+
+        const result = await ask(controller.signal, { rememberToolUsage })
+
+        const gap = provider.name === 'Claude' ? '' : '\n\n'
+        expect(result.keptText).toBe(rememberToolUsage ? `A\n\n${mark('c1')}${gap}B` : 'A\n\nB')
+        expect(m.callTool).toHaveBeenCalledTimes(2)
+        expect(h.requests).toHaveLength(2)
+    })
+})
+
+describe.each(STREAMING)('$name streamed, a later round', (provider) => {
+    const stream = provider.stream!
+
+    test('Stop during the second call of round 2 keeps the earlier round and the finished call', async () => {
+        install(provider, { useStreaming: true })
+        const controller = new AbortController()
+        script(() => stream.toolAnswer('A', ['c1']), () => stream.toolAnswer('B', ['c2', 'c3']))
+        tools(done, done, async () => { await settle(); controller.abort(); return [] })
+
+        const seen = watch(await ask(controller.signal, { useStreaming: true }), controller.signal)
+        await seen.ended
+        await settle()
+
+        expect(seen.last.startsWith(`A\n\n${mark('c1')}`)).toBe(true)
+        expect(seen.last.endsWith(`B\n\n${mark('c2')}`)).toBe(true)
+        expect(m.callTool).toHaveBeenCalledTimes(3)
+    })
+})
+
 describe('the text of a finished reply', () => {
     test.each(FINISHED)('guard: S-T3: %s, marks %s, simplified %s, streaming %s', async (name, marks, simplifiedToolUse, useStreaming, expected) => {
         const provider = PROVIDERS.find((row) => row.name === name)!

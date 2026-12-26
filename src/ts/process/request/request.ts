@@ -169,8 +169,8 @@ export type requestDataResponse = {
     model?: string
     // On a failure: the text and remembered tool calls of the rounds finished before it. A chat stores it, any other
     // caller ignores it. A follow-up that stays refused always sets it, also when it is empty (the Responses tool loop
-    // reads its presence); a failure before any tool round never has it. A stopped reply that had written something after
-    // a tool round was charged carries it too.
+    // reads its presence); a failure before any tool round never has it. A reply stopped after a tool round was charged
+    // carries what it had written, unless that is blank.
     keptText?: string
 }|{
     type: "streaming",
