@@ -1164,6 +1164,7 @@ pub fn run() {
             sync_folder::pick::sync_folder_pick,
             sync_folder::pick::sync_folder_forget,
             sync_folder::pick::sync_folder_status,
+            sync_folder::pick::sync_folder_set_name,
             // Registered ahead of the first page caller (S7); desktop only, and only on the bound folder.
             sync_folder::slots::sync_folder_slots_list,
             sync_folder::slots::sync_folder_init_begin,

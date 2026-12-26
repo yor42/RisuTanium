@@ -1,9 +1,17 @@
-//! The pick, forget and status commands of the sync folder.
+//! The pick, forget, status and set-name commands of the sync folder.
 //!
 //! - `sync_folder_pick()` -> `{label, overlap, pageReach, driveRoot}` | `{cancelled: true}`
 //! - `sync_folder_forget()` -> `{}`
 //! - `sync_folder_status()` -> `{state: "none"|"bound"|"unreadable"|"newer", label:
-//!   string|null, driveRoot: boolean, running: boolean}`
+//!   string|null, driveRoot: boolean, running: boolean, paired: boolean, name:
+//!   string|null, hostName: string|null, tag: string|null}`
+//! - `sync_folder_set_name(name)` -> `{saved: boolean}`, or the code `bad-name`
+//!
+//! `paired` says that the record of a bound folder has a folder entry, which the first
+//! session writes. `name` is this PC's name in that entry. `set_name` saves nothing
+//! (`saved: false`) while there is no entry. `tag` is the install tag of a readable
+//! record and null otherwise: status writes nothing, so there is none before the first
+//! pick. `name` and `hostName` follow the rule of `clean_name`.
 //!
 //! A pick is refused inside or around the application data directories, by path and
 //! by identity (`app-data`, or `profile-root` for a spelling of the profile root the
@@ -20,6 +28,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use serde_json::{Map, Value};
 use tauri::path::PathResolver;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -58,6 +67,62 @@ pub(crate) struct StatusReply {
     pub(crate) label: Option<String>,
     pub(crate) drive_root: bool,
     pub(crate) running: bool,
+    pub(crate) paired: bool,
+    pub(crate) name: Option<String>,
+    pub(crate) host_name: Option<String>,
+    pub(crate) tag: Option<String>,
+}
+
+impl StatusReply {
+    /// The reply with the computer name, under the same rule as a typed name. A name
+    /// that could not be read or breaks the rule is null.
+    pub(crate) fn with_host(mut self, raw: Option<String>) -> StatusReply {
+        self.host_name = raw.and_then(|raw| clean_name(&raw).map(str::to_owned));
+        self
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub(crate) struct SetNameReply {
+    pub(crate) saved: bool,
+}
+
+/// Why `sync_folder_set_name` refused. The strings are the wire codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SetNameCode {
+    /// The name breaks the rule of `clean_name`.
+    BadName,
+    Sync(SyncCode),
+}
+
+impl SetNameCode {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            SetNameCode::BadName => "bad-name",
+            SetNameCode::Sync(code) => code.as_str(),
+        }
+    }
+}
+
+/// The longest PC name, in characters. A character is a Unicode scalar value, what
+/// `str::chars` yields, so the page counts `[...name].length` and not `name.length`.
+pub(crate) const NAME_MAX_CHARS: usize = 64;
+
+/// The PC name rule: `raw` without the whitespace around it (`str::trim`), when 1 to
+/// `NAME_MAX_CHARS` characters are left and none is a control character (Unicode
+/// category Cc, `/\p{Cc}/u` on the page). `None` otherwise; a name is never cut.
+pub(crate) fn clean_name(raw: &str) -> Option<&str> {
+    let name = raw.trim();
+    let fits = (1..=NAME_MAX_CHARS).contains(&name.chars().count());
+    (fits && !name.chars().any(char::is_control)).then_some(name)
+}
+
+/// The name in the record's folder entry. `bind` writes only into an empty map, so a
+/// record holds one entry. A value that is no string or is not exactly what
+/// `clean_name` answers for it is no name, and the record stays usable.
+fn stored_name(folders: &Map<String, Value>) -> Option<String> {
+    let name = folders.values().next()?.get("name")?.as_str()?;
+    (clean_name(name) == Some(name)).then(|| name.to_owned())
 }
 
 /// The command bodies over an OS seam, so a test drives them with a fake.
@@ -150,22 +215,63 @@ impl<'a, F: FolderFs, O: FileOps> SyncCtx<'a, F, O> {
         Ok(EmptyReply {})
     }
 
-    /// The label and `driveRoot` come only from an Ok bound record.
+    /// The label, `driveRoot`, `paired` and `name` come only from an Ok bound record,
+    /// `tag` from any Ok record. Writes nothing. `hostName` is left to `with_host`.
     pub(crate) fn status(&self) -> StatusReply {
         let (record, running) = self.state.observe(self.ops, self.record_path);
-        let (state, label, drive_root) = match record {
-            RecordState::Missing => ("none", None, false),
-            RecordState::Ok(record) => match record.root {
-                None => ("none", None, false),
-                Some(root) => {
-                    let (label, drive_root) = self.shape_of(Path::new(&root.canon));
-                    ("bound", Some(label), drive_root)
-                }
-            },
-            RecordState::ReadFailed | RecordState::Unparsable => ("unreadable", None, false),
-            RecordState::Newer | RecordState::UnknownKind => ("newer", None, false),
+        let mut reply = StatusReply {
+            state: "none",
+            label: None,
+            drive_root: false,
+            running,
+            paired: false,
+            name: None,
+            host_name: None,
+            tag: None,
         };
-        StatusReply { state, label, drive_root, running }
+        match record {
+            RecordState::Missing => {}
+            RecordState::Ok(record) => {
+                reply.tag = Some(record.device_tag);
+                if let Some(root) = record.root {
+                    let (label, drive_root) = self.shape_of(Path::new(&root.canon));
+                    reply.state = "bound";
+                    reply.label = Some(label);
+                    reply.drive_root = drive_root;
+                    reply.paired = !record.folders.is_empty();
+                    reply.name = stored_name(&record.folders);
+                }
+            }
+            RecordState::ReadFailed | RecordState::Unparsable => reply.state = "unreadable",
+            RecordState::Newer | RecordState::UnknownKind => reply.state = "newer",
+        }
+        reply
+    }
+
+    /// Names this PC in the folder entry. While there is no entry `saved` is false and
+    /// nothing is written. This never waits on a session: a run is a flag, not a held
+    /// lock, and the record lock is held only for one read and write.
+    pub(crate) fn set_name(&self, name: &str) -> Result<SetNameReply, SetNameCode> {
+        let name = clean_name(name).ok_or(SetNameCode::BadName)?;
+        let unpaired = match self.state.observe(self.ops, self.record_path).0 {
+            RecordState::Missing => true,
+            RecordState::Ok(record) => record.folders.is_empty(),
+            // `update` answers the code of an unreadable or newer record.
+            _ => false,
+        };
+        if unpaired {
+            return Ok(SetNameReply { saved: false });
+        }
+        let mut saved = false;
+        self.state
+            .update(self.ops, self.record_path, |folders| {
+                if let Some(Value::Object(entry)) = folders.values_mut().next() {
+                    entry.insert("name".to_owned(), Value::String(name.to_owned()));
+                    saved = true;
+                }
+            })
+            .map_err(SetNameCode::Sync)?;
+        Ok(SetNameReply { saved })
     }
 }
 
@@ -260,7 +366,20 @@ pub(crate) async fn sync_folder_forget(app: AppHandle) -> Result<EmptyReply, Str
     run(app, |ctx| ctx.forget()).await
 }
 
+/// The computer name of this PC. The read panics when the OS call fails; that is no
+/// name, not a failed status.
+fn read_host() -> Option<String> {
+    std::panic::catch_unwind(tauri_plugin_os::hostname).ok()
+}
+
 #[tauri::command]
 pub(crate) async fn sync_folder_status(app: AppHandle) -> Result<StatusReply, String> {
-    run(app, |ctx| Ok(ctx.status())).await
+    run(app, |ctx| Ok(ctx.status().with_host(read_host()))).await
+}
+
+#[tauri::command]
+pub(crate) async fn sync_folder_set_name(app: AppHandle, name: String) -> Result<SetNameReply, String> {
+    run(app, move |ctx| Ok(ctx.set_name(&name)))
+        .await?
+        .map_err(|code| code.as_str().to_owned())
 }

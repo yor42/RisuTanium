@@ -59,10 +59,12 @@ export type PushStopCode =
     | 'not-bound' | 'marker-not-ok'
     /** This page holds a landed pull: it must reload before another push or pull (D:373). */
     | 'restart'
+    /** The person canceled the upload. The pending push and every finished pack stay. */
+    | 'canceled'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PushStopCode>([
     'busy', 'session-gone', 'order', 'folder-changed', 'newer', 'not-fast-forward', 'needs-choice', 'store-damaged', 'unstable',
-    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart', 'not-bound', 'marker-not-ok',
+    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart', 'not-bound', 'marker-not-ok', 'canceled',
 ])
 
 /** Why a push stopped: a code, and for the asks and the divergence the case that decides what the person is asked. */
@@ -87,7 +89,27 @@ class RebuildSignal extends Error {
     }
 }
 
+/**
+ * Where a run is. `check`: the folder is bound. `upload`: the begin of a push comes next, and no pull follows in this run.
+ * `publish`: every object is put and Cancel is no longer asked. `pull`: this PC's data is about to be read for another PC's.
+ * `replace`: the finish of an old pull is about to write. `store`: a half-written store is about to be written back.
+ */
+export type SyncPhase = 'check' | 'upload' | 'publish' | 'pull' | 'replace' | 'store'
+
+/** The plaintext bytes an upload has handed to the folder out of those it planned to send. */
+export interface UploadProgress {
+    readonly bytes: number
+    readonly totalBytes: number
+}
+
+/** What the page is told about a run; the run waits for `phase`. Answering `cancel` to `upload` ends the upload. */
+export interface SyncWatch {
+    phase(phase: SyncPhase): void | Promise<void>
+    upload(progress: UploadProgress): 'cancel' | void
+}
+
 export interface PushDeps {
+    readonly watch?: SyncWatch
     readonly backend: Store2Backend
     readonly assets: { listSized(): Promise<readonly SizedAssetKey[]> }
     readonly inlays: {
@@ -752,6 +774,29 @@ function uniqueRefs(items: readonly HeldObject[]): HeldObject[] {
     return [...new Map(items.map(item => [refOf(item), item])).values()]
 }
 
+/** The bytes one upload handed over, told to the page after each put. An object sent again is counted once. */
+class UploadMeter {
+    private readonly counted = new Set<string>()
+    private bytes = 0
+
+    constructor(private readonly watch: SyncWatch | undefined, private readonly totalBytes: number) {}
+
+    handed(oidText: string, len: number): void {
+        if (!this.counted.has(oidText)) {
+            this.counted.add(oidText)
+            this.bytes += len
+        }
+    }
+
+    /** Tells the page how far the upload is; its cancel answer ends the upload. */
+    report(): void {
+        const progress = { bytes: Math.min(this.bytes, this.totalBytes), totalBytes: this.totalBytes }
+        if (this.watch?.upload(progress) === 'cancel') {
+            throw new PushError('canceled', 'The upload was canceled.')
+        }
+    }
+}
+
 /**
  * Seals objects through the put commands and keeps one outcome per ref. Objects are deduplicated by oid only at the pack: refs
  * that claim one oid share one object, but each ref's outcome comes from its own source, or from the sealed object of an oid
@@ -766,8 +811,11 @@ class Sealer {
     private readonly assetRetry: HeldObject[] = []
     private readonly memoryRetry: HeldObject[] = []
 
-    /** `rotted` is given in repair mode: a leaf that no longer seals under its hash is noted there, not rebuilt around. */
-    constructor(private readonly run: Run, private readonly rotted: Set<string> | null = null) {}
+    /**
+     * `rotted` is given in repair mode: a leaf that no longer seals under its hash is noted there, not rebuilt around.
+     * `meter` is given by an upload alone, so a repair is never canceled.
+     */
+    constructor(private readonly run: Run, private readonly rotted: Set<string> | null = null, private readonly meter: UploadMeter | null = null) {}
 
     /** True when an object is sealed under the oid in this run and no abandoned pack has handed it back since. */
     holds(oidText: string): boolean {
@@ -812,7 +860,12 @@ class Sealer {
                 groups = []
                 open.clear()
                 bytes = 0
-                await this.settle(sent, await this.run.native.putObjects(this.run.token, sending), next)
+                const results = await this.run.native.putObjects(this.run.token, sending)
+                for (const frame of sending) {
+                    this.meter?.handed(text(frame.oid), frame.plain.length)
+                }
+                await this.settle(sent, results, next)
+                this.meter?.report()
             }
             for (const entry of queue) {
                 const plain = await plainOf(this.run, entry.item)
@@ -990,6 +1043,10 @@ class Sealer {
                 if (answered.size !== batch.length) {
                     throw new PushError('internal', 'A put left an asset unanswered.')
                 }
+                for (const [first] of batch) {
+                    this.meter?.handed(text(first.oid), first.len)
+                }
+                this.meter?.report()
             }
             queue = uniqueRefs(next)
             if (handedBack) {
@@ -1216,6 +1273,7 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
 
     // D4.7 pending, then the packs in class order. A choice that already names its new root keeps that id.
     const snapId = plan.kind === 'choice' && plan.choice.snapId !== null ? plan.choice.snapId : deps.newSnapId()
+    await deps.watch?.phase('upload')
     if (plan.kind === 'choice') {
         await native.pushBegin(token, snapId, { ...plan.choice, snapId }, plan.over, plan.held, plan.mark)
     } else if (plan.mark !== undefined) {
@@ -1223,7 +1281,8 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
     } else {
         await native.pushBegin(token, snapId)
     }
-    const sealer = new Sealer(run)
+    const meter = new UploadMeter(deps.watch, plannedBytes)
+    const sealer = new Sealer(run, null, meter)
     const todo = (kind: number): HeldObject[] => firstPhase.filter(object => object.kind === kind && needed.has(text(object.oid)))
     await sealer.memory(todo(KIND_LEAF))
     await sealer.memory(todo(KIND_SIDE))
@@ -1419,6 +1478,10 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
         omitted: { counts: omittedBuilt.counts, list: omittedBuilt.list === null ? null : text(omittedBuilt.list.oid) },
         counts: { objects: closure.length, bytes },
     }
+
+    // The last look at Cancel: from `publish` on, the upload runs to its root.
+    meter.report()
+    await deps.watch?.phase('publish')
 
     // D4.8: the table, then the record naming it and the state to adopt, then the root.
     await native.pushPrepare(token, encodeSyncTable(portable.table), baseState)
