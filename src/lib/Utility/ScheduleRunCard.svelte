@@ -138,6 +138,8 @@
     let hoursTouched = false
     /** Whether the server holds waiting calls; set before `toolHost`. A pause is offered only with `filesHost` too. */
     let pauseHost = $state(false)
+    /** Whether a run on the preset Save will store goes on and replies after an answer. */
+    let goesOn = $state(false)
     let noticesPossible = $state(false)
     let permissionAsked = false
     let askingPermission = $state(false)
@@ -176,6 +178,7 @@
             runsWith = language.scheduledRuns.runsWith(prepared.presetName)
             limits = language.scheduledRuns.limitsInForce(prepared.caps.replyTokens, prepared.caps.minutes)
             assistantName = prepared.assistantName ?? null
+            goesOn = prepared.goesOn === true
             previewOk = true
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the preset:', caught)
@@ -411,7 +414,7 @@
         {/if}
         {#if pauseInForce}
             <div class="flex flex-col gap-1" data-testid="schedule-run-pause">
-                <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-note">{language.scheduledRuns.cardPauseNote}</span>
+                <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-note">{goesOn ? language.scheduledRuns.cardPauseNote : language.scheduledRuns.cardPauseNoteNoReply}</span>
                 <label class="flex min-w-40 flex-col gap-1">
                     <span class="text-textcolor2">{language.scheduledRuns.cardPauseHours}</span>
                     <select

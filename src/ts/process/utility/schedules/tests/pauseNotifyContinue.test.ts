@@ -29,7 +29,7 @@ class FakeNotification {
 }
 
 const row = (extra: Partial<PausedQuestion> = {}): PausedQuestion => ({
-    key: 'k', id: 'item-1', name: 'Tidy', state: 'waiting', answer: null, question: 1, firstQuestion: 1, expired: false,
+    key: 'k', id: 'item-1', name: 'Tidy', slot: '2026-12-25T10:00', slotAt: 1, state: 'waiting', answer: null, question: 1, firstQuestion: 1, expired: false,
     expires: 1000, ...extra,
 })
 const notify = (...rows: PausedQuestion[]) => notifyPausedQuestions(rows, () => { })

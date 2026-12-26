@@ -14,6 +14,9 @@ export type PausedQuestion = {
     id: string
     /** The name a notice gives the run: from the first line of its message, never a path or content. */
     name: string
+    /** The slot of the run that asks, which a Stop names. */
+    slot: string
+    slotAt: number
     state: 'waiting' | 'answered' | 'resuming' | 'continuing'
     answer: { d: 'once' | 'deny', at: number } | null
     question: number

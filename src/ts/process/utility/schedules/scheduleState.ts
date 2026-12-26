@@ -575,10 +575,10 @@ export type ScheduleStopMark = { ok: true, marked: boolean } | { ok: false, reas
 
 /**
  * Marks `id` for Stop in the Node server's file, only while its ledger entry is `claimed` (`marked:false` otherwise, nothing
- * written). A command: refused as `unsupported` on a Tauri page, which has no such member, and while the Node command gate is
+ * written), or for the slot `named` without asking the ledger. A command: refused as `unsupported` on a Tauri page, which has no such member, and while the Node command gate is
  * closed. A sealed page writes nothing. Never rejects.
  */
-export async function markScheduleStop(id: string): Promise<ScheduleStopMark> {
+export async function markScheduleStop(id: string, named?: { slot: string, slotAt: number }): Promise<ScheduleStopMark> {
     if (sealed) {
         return { ok: false, reason: 'sealed' }
     }
@@ -595,7 +595,7 @@ export async function markScheduleStop(id: string): Promise<ScheduleStopMark> {
         if (open !== 'open') {
             return { ok: false, reason: open === 'unsupported' ? 'unsupported' : 'failed' }
         }
-        const mark: NodeStopMark = await node.nodeMarkStop(nodeKit(), id)
+        const mark: NodeStopMark = await node.nodeMarkStop(nodeKit(), id, named)
         return mark.kind === 'refused' ? { ok: false, reason: mark.reason } : { ok: true, marked: mark.kind === 'marked' }
     }, { ok: false, reason: 'failed' })
 }

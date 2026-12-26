@@ -1049,7 +1049,7 @@ describe('T23 the waiting questions of a schedule', () => {
     const reads = vi.fn()
     const answers = vi.fn()
     const question = (key: string, extra: Partial<PausedQuestion> = {}): PausedQuestion => ({
-        key, id: 'a1', name: 'text a1', state: 'waiting', answer: null, question: 1, firstQuestion: 1, expired: false, expires: EXPIRES, ...extra,
+        key, id: 'a1', name: 'text a1', slot: '2026-12-25T10:00', slotAt: 1, state: 'waiting', answer: null, question: 1, firstQuestion: 1, expired: false, expires: EXPIRES, ...extra,
     })
     const once = { d: 'once', at: 1 } as const
     const deny = { d: 'deny', at: 1 } as const
