@@ -484,7 +484,9 @@ async function requestHTTPResponsesAPI(requestURL:string, body:any, headers:Reco
             }
             attempt++
             resRec = await requestHTTPResponsesAPI(requestURL, body, headers, arg, networkOptions)
-            if(resRec.type !== 'fail' || resRec.endsTurn){
+            // A kept text means the failure belongs to a later round, which has used its own retries: sending this body
+            // again would lose that round's text.
+            if(resRec.type !== 'fail' || resRec.endsTurn || resRec.keptText !== undefined){
                 break
             }
         } while(attempt <= db.requestRetrys)
@@ -497,6 +499,10 @@ async function requestHTTPResponsesAPI(requestURL:string, body:any, headers:Reco
 
         if(resRec.type === 'success'){
             return { type: 'success', result: prefix ? prefix + '\n\n' + resRec.result : resRec.result, finishReason: resRec.finishReason }
+        }
+        if(resRec.type === 'fail' && !resRec.endsTurn){
+            // Each level adds only its own round, in front.
+            return { ...resRec, keptText: [prefix, resRec.keptText].filter(Boolean).join('\n\n') }
         }
         return resRec
     }

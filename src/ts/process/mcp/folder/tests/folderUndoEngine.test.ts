@@ -383,7 +383,7 @@ describe('an answer to a panel whose changes may be gone (#2951)', () => {
             expect(ids()).toContain(id)
             expect(rig.store.files.has(copyKey(id))).toBe(true)
         }
-        expect(ids()).toHaveLength(50)
+        expect(ids()).toHaveLength(53)
     })
 
     test('(CG) T10 one change can be undone after another change of the reply was removed', async () => {
@@ -1032,10 +1032,13 @@ describe('a reply that lost older changes (#2888)', () => {
     })
 
     test('(CG) E7 changes undone first and evicted later give no notice', async () => {
-        const ids = await many(5)
+        const ids = await many(2)
+        await many(1, 'r3', 'h')
+        rig.fake.file('late.md', 'old')
+        ids.push(await edit('late.md', 'old', 'new'))
         done(await stepOf(ids[0]))
         done(await stepOf(ids[1]))
-        await many(45, 'r2', 'g')
+        await many(47, 'r2', 'g')
         const left = readIndexOf(rig.store).entries.map((entry) => entry.id)
         expect(left).not.toContain(ids[0])
         expect(left).not.toContain(ids[1])
@@ -1044,8 +1047,11 @@ describe('a reply that lost older changes (#2888)', () => {
     })
 
     test('(CG) E7 a reply undone with a file skipped, evicted and pressed again gives no notice', async () => {
-        const ids = await many(3)
-        rig.fake.file('f2.md', 'external')
+        const ids = await many(2)
+        await many(1, 'r3', 'h')
+        rig.fake.file('late.md', 'old')
+        ids.push(await edit('late.md', 'old', 'new'))
+        rig.fake.file('late.md', 'external')
         const first = await reply()
         if (first.kind !== 'choose') {
             throw new Error(`expected a choice, got ${first.kind}`)
@@ -1054,6 +1060,7 @@ describe('a reply that lost older changes (#2888)', () => {
         await many(47, 'r2', 'g')
         const left = readIndexOf(rig.store).entries.map((entry) => entry.id)
         expect(left).not.toContain(ids[0])
+        expect(left).not.toContain(ids[1])
         expect(left).toContain(ids[2])
         const again = await reply()
         expect(again.kind).toBe('choose')

@@ -33,7 +33,7 @@ A `<uuid>` folder whose assistant no longer exists is listed in the assistant ma
 
 ### Undo history
 
-Before an assistant changes a file, the page saves a copy of the old content in the `save` folder, so the change can be undone. A file larger than 5 MiB gets no copy, so that change cannot be undone. When a workspace goes over a limit, its oldest changes leave the Undo history first. The workspace files themselves are not touched. The limits count for each assistant; there is no limit for all assistants together.
+Before an assistant changes a file, the page saves a copy of the old content in the `save` folder, so the change can be undone. A file larger than 5 MiB gets no copy, so that change cannot be undone. When a workspace goes over a limit, its oldest changes leave the Undo history first. The workspace files themselves are not touched. The limits count for each assistant; there is no limit for all assistants together. An undone change and its Undo count as one change, so a workspace can keep about twice as many entries and up to twice the bytes.
 
 At every start the server logs the limits in use, for example `[Workspace] Undo limits: 50 changes, 52428800 bytes, 30 days`. After you change a limit, check this line before you open a page. If it does not show your numbers, stop the server and fix the variable first. One difference is normal: a byte limit above `9007199254740991` is shown and used as that number. A misspelled variable name gives no other message. Docker passes a variable on only when you give it to the container, in your compose file or with `docker run -e`.
 
