@@ -201,9 +201,11 @@ export interface PreviousObjects {
      */
     presets?: readonly JsonObject[]
     /**
-     * The top-level fields of each workspace record (type 28) beside `v`, `ws` and `files`, by workspace id, for the
-     * records that have any. In memory only (never written): a field a newer build wrote is put back on the record the
-     * next encode writes for the same workspace id; a workspace the encode no longer writes loses its entry.
+     * Each workspace record (type 28) of the encoding by workspace id, whole (unknown fields included) but without `v`
+     * and without each file's `ref` (see `workspaceBaseOf`); absent only when there is no workspace. In memory only
+     * (never written). The next encode writes the entry beneath `v`, `ws` and `files`, which always win, so a field a
+     * newer build wrote is put back on the record of the same workspace id; a workspace the encode no longer writes
+     * loses its entry.
      */
     workspaces?: ReadonlyMap<string, JsonObject>
 }

@@ -10,6 +10,12 @@ export interface ConversationHostModules {
     conversationBusyHere(id: string): boolean
     /** A run of the conversation has not ended, aborted or not: its late settle may still write. */
     conversationUnwindingHere(id: string): boolean
+    /**
+     * A reply is running or being prepared on this page, in any conversation; a stopped run does not count. A workspace
+     * question waits for it. No run or preparation on this page may await a commit: the wait has no cap, so that would
+     * deadlock the page's saves.
+     */
+    replyRunningHere(): boolean
     /** Tombstones the id, aborts its runs and clears the open view when it shows this conversation. */
     forgetConversationDeletedElsewhere(id: string): void
     /** Re-derives the open view from the saved copy; false when nothing was reloaded. */
@@ -36,6 +42,7 @@ export async function conversationHostOf(load: () => Promise<ConversationHostMod
     return {
         busy: id => modules.conversationBusyHere(id),
         unwinding: id => modules.conversationUnwindingHere(id),
+        replying: () => modules.replyRunningHere(),
         tombstoned: id => modules.isConversationTombstoned(id),
         restored: id => modules.untombstoneConversation(id),
         copied: (from, to) => { modules.copyForgetMarks(from, to) },

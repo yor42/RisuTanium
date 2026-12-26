@@ -338,6 +338,15 @@ export function denyPathMatches(view: WorkspacePolicyView, path: string): boolea
 }
 
 /**
+ * Whether a file's text, moved from `from` to `to`, would leave a deny rule of `config`: `from` is denied and `to` is
+ * not. A config this build cannot read denies every path, so nothing leaves it. Never throws.
+ */
+export function leavesDenyRule(config: unknown, from: string, to: string): boolean {
+    const view = policyViewOf('config', { id: 'config', config })
+    return denyPathMatches(view, from) && !denyPathMatches(view, to)
+}
+
+/**
  * The items whose path is not denied. A view whose state is not ok (missing, unreadable or no workspace) keeps none, a
  * deny-all view keeps none, and any failure answers none, so a listing built from the result never names or reads a
  * denied file.

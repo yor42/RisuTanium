@@ -236,6 +236,70 @@ describe('the fast-forward\'s compare of the workspace list', () => {
     })
 })
 
+describe('the per-file read of the workspace list', () => {
+    test('N: it hashes only changed texts and gives each file its fields, text, key and digest', async () => {
+        const mine = dbWith([WS(TWO(LONG + 'b'))])
+        const theirs = dbWith([WS(TWO(LONG + 'c'))])
+        const encoder = encoderOf(mine)
+        const spy = digestSpy(BIG)
+        await commit(encoder, spy, mine)
+        const ack = encoder.acknowledged()
+        const next = previousFrom(await encodeScoped(theirs, { env: seededEnv(811), lists: fakeLists, seq: 9, createdAt: NOW, previous: ack }, { modules: false, characters: new Set<string>() }))
+
+        spy.reset()
+        const same = encoder.readWorkspaces(mine, ack)
+        expect(spy.count()).toBe(0)
+        expect(same?.map(workspace => [workspace.id, workspace.key])).toEqual([['w1', ack.units.get('ws:w1')?.key]])
+        expect(same?.[0].record.ws).toEqual({ id: 'w1', name: 'W w1', createdAt: 1 })
+        expect(same?.[0].files).toEqual([
+            { fields: { id: 'f1', path: 'AGENTS.md', size: 30_000, mtime: 5 }, text: LONG, key: ack.units.get('wsf:w1:f1')?.key, digest: ack.units.get('wsf:w1:f1')?.digest },
+            { fields: { id: 'f2', path: 'notes/a.md', size: 30_001, mtime: 5 }, text: LONG + 'b', key: ack.units.get('wsf:w1:f2')?.key, digest: ack.units.get('wsf:w1:f2')?.digest },
+        ])
+
+        spy.reset()
+        const changed = encoder.readWorkspaces(theirs, next)
+        expect(spy.count()).toBe(1)
+        expect(changed?.[0].key).toBe(next.units.get('ws:w1')?.key)
+        expect(changed?.[0].files[1].key).toBe(next.units.get('wsf:w1:f2')?.key)
+        expect(changed?.[0].files[1].digest).toBe(next.units.get('wsf:w1:f2')?.digest)
+    })
+
+    test('N: a file without text has the key and digest of the unit it is carried by', async () => {
+        const db = dbWith([WS(TWO())])
+        const encoder = encoderOf(db)
+        await commit(encoder, digestSpy(BIG), db)
+        const ack = encoder.acknowledged()
+        const noText = { ...file('f2', 'notes/a.md', 'note') }
+        delete noText.text
+        const read = encoder.readWorkspaces(dbWith([WS([file('f1', 'AGENTS.md', LONG), noText])]), ack)
+        expect(read?.[0].files[1]).toEqual({
+            fields: { id: 'f2', path: 'notes/a.md', size: 4, mtime: 5 }, text: undefined,
+            key: ack.units.get('wsf:w1:f2')?.key, digest: ack.units.get('wsf:w1:f2')?.digest,
+        })
+        expect(read?.[0].key).toBe(ack.units.get('ws:w1')?.key)
+    })
+
+    test('N: it adopts nothing, and a faulted workspace answers null', async () => {
+        const db = dbWith([WS(TWO())])
+        const encoder = encoderOf(db)
+        await commit(encoder, digestSpy(BIG), db)
+        const pending = await encoder.plan(dbWith([WS(TWO('pending'))]), { marked: new Set(), modules: false, whole: false })
+        pending.commitRequest().build({ mint: mintOf(903), seq: 62, now: NOW })
+        pending.keepAsPending()
+        const before = encoder.acknowledged()
+        const units = [...before.units].map(([identity, unit]) => `${identity} ${unit.key} ${unit.digest}`)
+        const key = encoder.pendingKey
+        expect(encoder.readWorkspaces(dbWith([WS(TWO('other'))]), before)).not.toBeNull()
+        const faulted = dbWith([WS(TWO())])
+        const workspace = (faulted as unknown as { utilityWorkspaces: Obj[] }).utilityWorkspaces[0]
+        workspace.self = workspace
+        expect(encoder.readWorkspaces(faulted, before)).toBeNull()
+        expect(encoder.acknowledged()).toBe(before)
+        expect([...before.units].map(([identity, unit]) => `${identity} ${unit.key} ${unit.digest}`)).toEqual(units)
+        expect(encoder.pendingKey).toBe(key)
+    })
+})
+
 describe('T3c ChunkMemo.retainOnly', () => {
     const at = (workspace: string, file: string): string => `wsf:${workspace}:${file}`
 
