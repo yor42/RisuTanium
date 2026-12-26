@@ -9,13 +9,13 @@ Date: 2026-12-26. Branch `claude/streamerr`, PR #3033 (`Closes #3005`). Reviewed
 ## Architecture
 - `openAIChatStreamTransform` and `responsesStreamTransform` never write a server error into the text. They hand it to `onServerError` and end. A caller that passes no `onServerError` does not learn of the error.
 - The live loops (`wrapToolStream`, `wrapResponsesToolStream`) raise the error after the received text has been taken, and before any tool call of that round runs.
-- Android: the first round is owned by a native record. Its source is left open on an error (`preventCancel`), and `awaitSourceEnd` waits at most 2 s for the record to close before the failure is raised.
+- Android: the first round is owned by a native record. Its source is left open on an error (`preventCancel`), and `awaitSourceEnd` waits at most 2 s for the record to close before the failure is raised. The 2 s count only while the page is visible.
 - `replayStreamRecord` returns `failed`. The reconcile places such a reply as interrupted, with the failed note. The scheduled intake writes the failure to the state file, then consumes the records, then acknowledges.
 - The host's row keeps saying `done`; `newerEntry` lets a state-file `failed` of the same run win.
 - `liveRunStream` no longer decides whether a server error fails the reply.
 
 ## Changed files
-Source: `process/request/openAI/{shared,requests,responses,responsesStreamTransform}.ts`, `nativeReply/{streamReplay,reconcile}.ts`, `bootstrap.ts`, `process/utility/schedules/{scheduleIntake,scheduleClaimPort,nativeClaimPort}.ts`, `lib/Playground/PlaygroundSubtitle.svelte`; comments only in `process/index.svelte.ts`, `process/request/{request,anthropicStreamRead}.ts`. Tests: see the PR.
+Source: `process/request/openAI/{shared,requests,responses,responsesStreamTransform}.ts`, `nativeReply/{streamReplay,reconcile}.ts`, `bootstrap.ts`, `process/utility/schedules/{scheduleIntake,scheduleClaimPort,nativeClaimPort}.ts`, `lib/Playground/PlaygroundSubtitle.svelte`; comments only in `process/index.svelte.ts`, `process/request/{request,anthropicStreamRead}.ts` and `process/utility/schedules/scheduleState.ts`. Tests: see the PR.
 
 ## Tests
 - The reproducers failed on the old code, and every planned mutant fails a test. The ledger function is new, so its rows have no result on the old code.
@@ -28,4 +28,4 @@ Source: `process/request/openAI/{shared,requests,responses,responsesStreamTransf
 - The known limits are listed in the PR text.
 
 ## Next
-#3000 and #3024 change `openAI/requests.ts`, `openAI/responses.ts` and `process/index.svelte.ts` after this PR is merged. Keep the order in both loops: server error first, then the round's calls, then retiring the record.
+#3000 and #3024 change `openAI/requests.ts`, `openAI/responses.ts` and `process/index.svelte.ts` after this PR is merged. Keep the order in both loops: server error first, then check for calls, then retire the record, then run the calls.
