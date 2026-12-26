@@ -18,7 +18,9 @@ import {
     onboardingStepText,
     regexImportBadText,
     regexStepText,
+    removedOnboardingPreview,
 } from '../objListCopy'
+import type { RemovedOnboarding } from '../../history/removedOnboarding'
 
 describe('the message table resolves to language keys', () => {
     test('every key the table names exists in the language', () => {
@@ -170,5 +172,24 @@ describe('loreDecoratorCopy', () => {
         expect(copy.matches(4)).toBe('4 decorators')
         expect(copy.unknown('foo')).toBe('@@foo isn\'t a decorator this app knows. It\'s ignored.')
         expect(copy.listLabel()).toBe(language.studioLoreDecoListLabel)
+    })
+})
+
+describe('removedOnboardingPreview', () => {
+    const cut = (text: string) => (text.length <= 4 ? text : `${text.slice(0, 4)}…`)
+    const question = (row: Record<string, string>): RemovedOnboarding => ({ kind: 'question', id: 's1', at: 0, index: 1, question: row })
+    const option = (row: Record<string, string>, label: Record<string, string>): RemovedOnboarding => ({ kind: 'option', id: 's1', at: 0, index: 2, option: label, questionIndex: 0, question: row })
+
+    test('a question is its number and title, then description, then variable name, then the number alone', () => {
+        expect(removedOnboardingPreview(question({ title: 'T', description: 'D', varName: 'v' }), cut)).toBe('Question 2: T')
+        expect(removedOnboardingPreview(question({ title: ' ', description: 'D', varName: 'v' }), cut)).toBe('Question 2: D')
+        expect(removedOnboardingPreview(question({ title: '', description: '', varName: 'v' }), cut)).toBe('Question 2: v')
+        expect(removedOnboardingPreview(question({}), cut)).toBe('Question 2')
+    })
+
+    test('an option is its question and its own number and label, then value, then the number alone, each name cut on its own', () => {
+        expect(removedOnboardingPreview(option({ title: 'Title one' }, { label: 'Label one', value: 'x' }), cut)).toBe('Question 1: Titl… · Option 3: Labe…')
+        expect(removedOnboardingPreview(option({ title: 'T' }, { label: ' ', value: 'val' }), cut)).toBe('Question 1: T · Option 3: val')
+        expect(removedOnboardingPreview(option({}, { label: '', value: '' }), cut)).toBe('Question 1 · Option 3')
     })
 })

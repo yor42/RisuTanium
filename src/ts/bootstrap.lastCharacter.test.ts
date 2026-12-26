@@ -405,7 +405,7 @@ describe('loadData(): restoring the last character', () => {
         await bootOnce()
 
         expect(pickMock).toHaveBeenCalledTimes(1)
-        expect(pickMock).toHaveBeenCalledWith('boot.restoreLast', 1, { keepInteraction: true, quiet: true })
+        expect(pickMock).toHaveBeenCalledWith('boot.restoreLast', 1, { keepInteraction: true, quiet: true, unfinished: 'stop' })
         expect(get(stores.selectedCharID)).toBe(1)
         expect(localStorage.getItem(LAST_CHARACTER_KEY)).toBeNull()
 

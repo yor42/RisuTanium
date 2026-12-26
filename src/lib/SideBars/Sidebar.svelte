@@ -45,6 +45,7 @@
     import { holdModalLayer } from "../Nexus/pattern/modalLayers.svelte";
     import { loadSidebarPanel } from "./loadSidebarPanel";
     import { showHomeLanding } from "../UI/Home/homeView.svelte";
+    import { closePlainChat } from "../../ts/plainChat";
     import { ownScheme } from "../UI/ownScheme.svelte";
     import { homeChrome } from "../UI/Home/homeChrome.svelte";
   let sideBarMode = $state(0);
@@ -282,6 +283,8 @@
     selectedCharID.set(-1)
     PlaygroundStore.set(0)
     OpenRealmStore.set(false)
+    // With Home's stores already at rest these writes notify nobody, so the plain view of a chat ends here.
+    closePlainChat()
     showHomeLanding()
   }}
 >
@@ -388,6 +391,7 @@
           selectedCharID.set(-1)
           PlaygroundStore.set(0)
           OpenRealmStore.set(false)
+          closePlainChat()
           showHomeLanding()
         }}><HomeIcon aria-hidden="true" /></BarIcon>
       <div class="mt-2"></div>
@@ -454,6 +458,7 @@
           selectedCharID.set(-1)
           PlaygroundStore.set(0)
           OpenRealmStore.set(false)
+          closePlainChat()
           showHomeLanding()
         }}><HomeIcon aria-hidden="true" /></BarIcon>
       <div class="mt-2"></div>

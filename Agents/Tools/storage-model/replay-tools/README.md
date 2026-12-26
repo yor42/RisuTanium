@@ -100,7 +100,7 @@ The `LIVE-REPORT {...}` line is printed only with `--reporter=verbose --silent=f
 ```
 mutant-table.ps1     aee646425417f7d1e12b0d9df32962d642e9338f2a744961daf6eaebab2eeef9
 mutant.config.mjs    1ef5e2daeed47aa1c57dc0deaa52b03d151ae00a44f8c64ca0305ecb70ef2e8e
-mutants.mjs          f64b9493c9453d35f374660da4c1750ba203de7951b7d8723d4be400100862d5
+mutants.mjs          5971e7966b9eb0473a394439338c5678a94e2605d06bd7c520b57d71bc7dd7cc
 pct-driver.mjs       af1b9093c462aa6d91b134cb48659c2077438ad526611479f1b013e4c33e4e5b
 pct-worker.test.mjs  1c552d08a9a7eb5fbd71eccdd576f66e7767c0a1c4dbc04d7f045f5ebbcb2c2b
 pct.config.mjs       084932318389e37ac593c63b72e5f9602fea0885858ca27b7a798032ce15fc2f

@@ -57,6 +57,7 @@ import { beginBusy, beginChokePoint, beginDialogWait, resetBusyActionsForTest } 
 import { noteRestoredBytes, resetRestoredBytesForTest, restoredBytesOf, restoredBytesOutside } from 'src/ts/process/memory/restoredBytes'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import type { Residency } from 'src/ts/storage/store2/residency'
+import { setPendingChatQuestion, clearPendingChatQuestion, setPlainChatTarget, type PendingChatQuestion } from 'src/ts/chatOpeningState.svelte'
 import { registerResidency, resetResidencyForTest } from 'src/ts/storage/store2/residencyActive'
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { characterMatchesAcknowledged, encodeDatabase, previousFrom } from 'src/ts/storage/store2/codec'
@@ -1032,5 +1033,144 @@ describe('a page with no residency', () => {
         expect(retainedRecordOf(slot('A'))).toBeDefined()
         expect(tracker.character).toEqual([])
         expect(getPutBackCounters().clean).toBe(0)
+    })
+})
+
+describe('U T39: the character a question about an unfinished chat is about', () => {
+    let question: PendingChatQuestion | null = null
+
+    function ask(chaId: string): void {
+        question = { chaId, chatId: `${chaId}-chat`, askedBy: 'character', controller: new AbortController() }
+        setPendingChatQuestion(question)
+    }
+
+    afterEach(() => {
+        if (question) {
+            clearPendingChatQuestion(question)
+        }
+        question = null
+    })
+
+    test('stays loaded through a commit, and is put back once the question is gone', () => {
+        archiveAll([fullCharacter('A'), fullCharacter('B'), fullCharacter('C')])
+        begin()
+        open('A')
+        open('B')
+        open('C')
+        ask('A')
+
+        commit()
+        expect(isStub('A')).toBe(false)
+        expect(h.verdictCalls).toEqual([])
+
+        clearPendingChatQuestion(question!)
+        selectedCharID.set(findChaIdHolders('B')[0])
+        selectedCharID.set(findChaIdHolders('C')[0])
+        commit()
+        expect(isStub('A')).toBe(true)
+    })
+
+    test('keeps the members of a group that is asked about', () => {
+        archiveAll([fullCharacter('A'), fullCharacter('B'), fullCharacter('C'), groupCharacter('G', ['A'])])
+        begin()
+        open('A')
+        open('B')
+        open('C')
+        load('G')
+        ask('G')
+
+        commit()
+        commit()
+
+        expect(isStub('A')).toBe(false)
+        expect(isStub('G')).toBe(false)
+    })
+
+    test('stays loaded when the quiet trigger runs', () => {
+        fakeClock()
+        vi.stubGlobal('requestIdleCallback', undefined)
+        setVisibility('visible')
+        archiveAll([fullCharacter('L'), fullCharacter('A'), fullCharacter('B')])
+        begin()
+        open('L', LARGE)
+        selectedCharID.set(findChaIdHolders('A')[0])
+        selectedCharID.set(findChaIdHolders('B')[0])
+        ask('L')
+        commit()
+        h.clean = true
+
+        setVisibility('hidden')
+        vi.advanceTimersByTime(0)
+
+        expect(isStub('L')).toBe(false)
+        expect(h.verdictCalls).not.toContain('L')
+    })
+})
+
+describe('U T35: the character shown as plain text', () => {
+    afterEach(() => {
+        setPlainChatTarget(null)
+    })
+
+    function show(chaId: string): void {
+        setPlainChatTarget({ chaId, chatId: `${chaId}-chat` })
+    }
+
+    test('stays loaded through a commit, and is put back once the view has ended', () => {
+        archiveAll([fullCharacter('A'), fullCharacter('B'), fullCharacter('C')])
+        begin()
+        open('A')
+        open('B')
+        open('C')
+        show('A')
+        selectedCharID.set(-1)
+
+        commit()
+        expect(isStub('A')).toBe(false)
+        expect(h.verdictCalls).not.toContain('A')
+
+        setPlainChatTarget(null)
+        selectedCharID.set(findChaIdHolders('B')[0])
+        selectedCharID.set(findChaIdHolders('C')[0])
+        commit()
+        expect(isStub('A')).toBe(true)
+    })
+
+    test('keeps the members of a group that is shown', () => {
+        archiveAll([fullCharacter('A'), fullCharacter('B'), fullCharacter('C'), groupCharacter('G', ['A'])])
+        begin()
+        open('A')
+        open('B')
+        open('C')
+        load('G')
+        show('G')
+        selectedCharID.set(-1)
+
+        commit()
+        commit()
+
+        expect(isStub('A')).toBe(false)
+        expect(isStub('G')).toBe(false)
+    })
+
+    test('stays loaded when the quiet trigger runs', () => {
+        fakeClock()
+        vi.stubGlobal('requestIdleCallback', undefined)
+        setVisibility('visible')
+        archiveAll([fullCharacter('L'), fullCharacter('A'), fullCharacter('B')])
+        begin()
+        open('L', LARGE)
+        selectedCharID.set(findChaIdHolders('A')[0])
+        selectedCharID.set(findChaIdHolders('B')[0])
+        show('L')
+        selectedCharID.set(-1)
+        commit()
+        h.clean = true
+
+        setVisibility('hidden')
+        vi.advanceTimersByTime(0)
+
+        expect(isStub('L')).toBe(false)
+        expect(h.verdictCalls).not.toContain('L')
     })
 })

@@ -746,3 +746,46 @@ describe('Gate 2 round 8 canaries', () => {
         expect(segmentSpeech(doc).map(s => s.text).join(' ')).not.toContain('SECRET')
     })
 })
+
+describe('rewind', () => {
+    const segmentsOf = (events: SegmentEvent[]) => events.flatMap(e => e.kind === 'segment' ? [e.segment] : [])
+    const spans = (segments: SpeechSegment[]) => segments.map(s => [s.start, s.end, s.text])
+    const OLD = 'One stays. Two goes. Three goes. Four'
+    const NEW = 'One stays. Another two. Another three.'
+
+    it('segments the changed text from that offset like a fresh pass, without repeating what is before it', () => {
+        const t = createSpeechSegmenter()
+        const first = segmentsOf(t.push(OLD))
+        expect(texts(first)).toEqual(['One stays.', 'Two goes.', 'Three goes.'])
+        const end = first[0].end
+        t.rewind(end)
+        expect(t.committedEnd).toBe(end)
+        const rest = [...segmentsOf(t.push(NEW)), ...segmentsOf(t.finish(NEW))]
+        expect(spans(rest)).toEqual(spans(segmentSpeech(NEW).filter(s => s.start >= end)))
+    })
+
+    it('never moves the committed offset forward', () => {
+        const t = createSpeechSegmenter()
+        t.push('One stays. Two')
+        const end = t.committedEnd
+        t.rewind(end + 50)
+        expect(t.committedEnd).toBe(end)
+        expect(texts(segmentsOf(t.finish('One stays. Two')))).toEqual(['Two'])
+    })
+
+    it('unlocks after a revised push', () => {
+        const t = createSpeechSegmenter()
+        t.push(OLD)
+        expect(t.push('One stays. Changed. And')).toEqual([{ kind: 'revised', committedEnd: t.committedEnd }])
+        t.rewind('One stays.'.length)
+        expect(texts(segmentsOf(t.push('One stays. Changed. And')))).toEqual(['Changed.'])
+    })
+
+    it('unlocks after a revised finish', () => {
+        const u = createSpeechSegmenter()
+        u.push(OLD)
+        expect(u.finish(NEW)[0]?.kind).toBe('revised')
+        u.rewind('One stays.'.length)
+        expect(texts(segmentsOf(u.finish(NEW)))).toEqual(['Another two.', 'Another three.'])
+    })
+})

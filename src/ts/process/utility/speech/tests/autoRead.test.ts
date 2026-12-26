@@ -14,7 +14,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
     }
 })
 
-import { prepareAutoReading, type AutoReadEnv, type AutoReadResult } from '../autoRead'
+import { prepareAutoReading, prepareEarlyReading, type AutoReadEnv, type AutoReadResult } from '../autoRead'
 import { buildVoiceAdapter } from '../voiceAdapters'
 import type { NativeHost, NativeUtterance } from '../adapters/nativeSpeech'
 import { resetSpeechPlayerForTest } from '../player'
@@ -261,6 +261,55 @@ describe('prepareAutoReading: currency and failure (T14)', () => {
         await expect(prepareAutoReading({ assistantId: 'a1', text: 'Hello.', isCurrent: always }, broken)).rejects.toThrow('store')
         const first = (): boolean => { throw new Error('page') }
         await expect(prepareAutoReading({ assistantId: 'a1', text: 'Hello.', isCurrent: first }, makeEnv().env)).rejects.toThrow('page')
+    })
+})
+
+describe('prepareEarlyReading (T20)', () => {
+    const input = { assistantId: 'a1', isCurrent: always }
+
+    it('is ready for Streaming only; it speaks a sentence with the profile options and opens a session that takes more', async () => {
+        await seed({ mode: 'streaming' })
+        const { env, spoken } = makeEnv()
+        const result = await prepareEarlyReading(input, env)
+        if (result.kind !== 'ready') throw new Error(`not ready: ${result.kind}`)
+        expect(result.source).toEqual({ assistantId: 'a1', profileId: 'pdev', connectionId: 'dev' })
+        const first = result.requestsOf('One.')
+        expect(first).toEqual([{ text: 'One.', options: { rate: 1.25, locale: 'en-US' } }])
+        const session = result.open(first)
+        session.append(result.requestsOf('Two.'))
+        await vi.waitFor(() => expect(spoken.map((utterance) => utterance.text)).toEqual(['One.']))
+        expect(session.snapshot()).toMatchObject({ state: 'running', count: 2 })
+        session.stop()
+    })
+
+    it.each(['off', 'manual', 'after-reply'] as const)('is off for %s', async (mode) => {
+        await seed({ mode })
+        expect(await prepareEarlyReading(input, makeEnv().env)).toEqual({ kind: 'off' })
+    })
+
+    it('is not ready for any silent, unusable, unavailable, dropped or failing cause', async () => {
+        await refreshVoiceSnapshot()
+        expect(await prepareEarlyReading(input, makeEnv().env)).toEqual({ kind: 'off' })
+        await seed({ mode: 'streaming', content: 'selection' })
+        expect(await prepareEarlyReading(input, makeEnv().env)).toEqual({ kind: 'off' })
+        await setBinding('a1', { content: 'conversation', profileId: 'gone' })
+        expect(await prepareEarlyReading(input, makeEnv().env)).toMatchObject({ kind: 'silent', reason: 'profile-missing', notify: true })
+        await setBinding('a1', { selection: 'off', profileId: null })
+        expect(await prepareEarlyReading(input, makeEnv().env)).toMatchObject({ kind: 'silent', reason: 'voice-off', notify: false })
+        await setBinding('a1', { selection: 'profile', profileId: 'pdev' })
+        const none = makeEnv({ seams: { native: { host: () => null } } }).env
+        expect(await prepareEarlyReading(input, none)).toEqual({ kind: 'unavailable' })
+        expect(await prepareEarlyReading({ assistantId: 'a1', isCurrent: () => false }, makeEnv().env)).toEqual({ kind: 'dropped' })
+        let calls = 0
+        const later = (): boolean => { calls += 1; return calls < 2 }
+        expect(await prepareEarlyReading({ assistantId: 'a1', isCurrent: later }, makeEnv().env)).toEqual({ kind: 'dropped' })
+        let asked = 0
+        const throws = (): boolean => { asked += 1; if (asked > 1) throw new Error('page gone'); return true }
+        expect(await prepareEarlyReading({ assistantId: 'a1', isCurrent: throws }, makeEnv().env)).toEqual({ kind: 'error' })
+        await upsertConnection('odd', { adapter: 'no-such-adapter' })
+        await upsertProfile('podd', { connectionId: 'odd' })
+        await setBinding('a1', { profileId: 'podd' })
+        expect(await prepareEarlyReading(input, makeEnv().env)).toEqual({ kind: 'unusable', reason: 'unknown-adapter' })
     })
 })
 

@@ -31,6 +31,8 @@
     import { stopTTS } from "src/ts/process/tts";
     import { canChatSpeak } from "src/ts/process/ttsModes";
     import HomeShell from '../UI/Home/HomeShell.svelte';
+    import PlainChatView from './PlainChatView.svelte';
+    import { plainChatTarget } from '../../ts/chatOpeningState.svelte';
     import AssetInput from './AssetInput.svelte';
     import { aiLawApplies, chatFoldedState, chatFoldedStateMessageIndex, downloadFile } from 'src/ts/globalApi.svelte';
     import { v4 } from 'uuid';
@@ -79,6 +81,8 @@
     import { streamTextHold } from 'src/ts/chatShell/streamTextHold';
     import { holdRowLayout, releaseRowHoldAfterFrames } from 'src/ts/gui/legacyRowVisibility';
     import { touchInput } from 'src/ts/gui/classicChatLayout';
+    import { backCloseHandler, registerBackHandler } from 'src/ts/backHandlers';
+    import { sidebarCoversChat } from 'src/ts/sidebarCover';
 
     const loadPlaygroundMenu = () => import('../Playground/PlaygroundMenu.svelte').then(m => m.default);
 
@@ -142,6 +146,27 @@
         seenCloseEpoch = epoch
         openMenu = false
         toggleStickers = false
+    })
+    // Registered only while open, so the newest open layer closes first. Each declines while the sidebar covers the chat.
+    $effect(() => {
+        if(!openMenu){
+            return
+        }
+        return registerBackHandler(backCloseHandler({
+            isOpen: () => openMenu && !sidebarCoversChat(),
+            snapshot: () => openMenu,
+            close: () => { openMenu = false },
+        }))
+    })
+    $effect(() => {
+        if(!toggleStickers){
+            return
+        }
+        return registerBackHandler(backCloseHandler({
+            isOpen: () => toggleStickers && !sidebarCoversChat(),
+            snapshot: () => toggleStickers,
+            close: () => { toggleStickers = false },
+        }))
     })
     let currentCharacter = $derived(DBState.db.characters[$selectedCharID])
     // Onboarding entries need the chat's real variables, so none shows while the chat is still a cold-storage pointer.
@@ -677,7 +702,12 @@
     {/if}
     {#if $selectedCharID < 0}
         {#if $PlaygroundStore === 0}
-            {#if utilityScreenMounts({ selectedCharID: $selectedCharID, playground: $PlaygroundStore, utilityOpen: $utilityOpen, pageMode: $pageStorageModeStore })}
+            {@const plain = plainChatTarget()}
+            {#if plain}
+                {#key `${plain.chaId}/${plain.chatId}`}
+                    <PlainChatView chaId={plain.chaId} chatId={plain.chatId} />
+                {/key}
+            {:else if utilityScreenMounts({ selectedCharID: $selectedCharID, playground: $PlaygroundStore, utilityOpen: $utilityOpen, pageMode: $pageStorageModeStore })}
                 {#await loadUtilityScreen() then UtilityScreen}
                     <UtilityScreen />
                 {:catch}

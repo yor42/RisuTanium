@@ -76,6 +76,6 @@ describe('T5.15 the manifest of a profile with custom slash commands', () => {
         for (const value of [[READABLE], [READABLE, NEWER_RECORD], [], { v: 9 }]) {
             expect(encodeWith(withCommands(value)).manifest.req).toEqual(base)
         }
-        expect([...KNOWN_REQ].sort()).toEqual(['chat-alt', 'task-presets', 'module-buckets', 'utility-workspaces', 'chat-drafts', 'utility-conversations', 'skill-library', 'mcp-servers'].sort())
+        expect([...KNOWN_REQ].sort()).toEqual(['chat-alt', 'chat-alt-shared', 'task-presets', 'module-buckets', 'utility-workspaces', 'chat-drafts', 'utility-conversations', 'skill-library', 'mcp-servers'].sort())
     })
 })

@@ -2,6 +2,7 @@ import { alertSelect } from "../alert"
 import { language } from "src/lang"
 import type { RisuModule } from "./modules"
 import { ASSET_FOLDER_KEY, ASSET_RETAINED_KEY } from "../studio/assets/assetOwnerKeys"
+import { shownModuleIcon } from "./moduleIcon"
 
 /**
  * Duplicate handling for the Module button: a module is a duplicate of an installed one when the trimmed, case-sensitive
@@ -42,9 +43,10 @@ export type ModulePlacement =
  * stores the incoming module under that id at the target's position, so the position and the references that key on the
  * id stay; the rest comes from the incoming module. A target that is gone makes it an add.
  *
- * Two device-side fields outlive a replace. The retained paths always stay the target's, whatever shape they have, and a
+ * Three fields of the target can outlive a replace. The retained paths always stay the target's, whatever shape they have, and a
  * file never supplies them. The folder document stays the target's when the incoming module has none; an incoming
- * document wins whatever its shape. Presence is read by own key, so a stub target (which holds neither) is not read as a
+ * document wins whatever its shape. The icon stays the target's when the incoming module shows none, which includes the
+ * stand-in picture of a CharX file. Presence of the first two is read by own key, so a stub target (which holds neither) is not read as a
  * body.
  */
 export function applyModulePlacement(modules:RisuModule[], incoming:RisuModule, decision:DuplicateDecision):ModulePlacement {
@@ -61,6 +63,9 @@ export function applyModulePlacement(modules:RisuModule[], incoming:RisuModule, 
             }
             if(!Object.hasOwn(incoming, ASSET_FOLDER_KEY) && Object.hasOwn(previous, ASSET_FOLDER_KEY)){
                 placed[ASSET_FOLDER_KEY] = previous[ASSET_FOLDER_KEY]
+            }
+            if(shownModuleIcon(incoming) === null && shownModuleIcon(previous) !== null){
+                placed.icon = previous.icon
             }
             modules[index] = placed
             return {kind: 'replaced', previous}

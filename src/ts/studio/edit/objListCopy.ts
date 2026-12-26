@@ -5,6 +5,7 @@ import { language } from '../../../lang'
 import type { ObjRefusal } from '../history/historyModel'
 import { OBJ_LIST_MESSAGES, OBJ_LIST_RULES, type ObjListName } from '../history/objectLists'
 import type { ObjDeletedItem, ObjLabel, PropLabel } from '../history/objectListOps'
+import type { RemovedOnboarding } from '../history/removedOnboarding'
 import type { LoreDecoratorCopy } from '../longText/loreDecorators'
 import { displayNameOf, isFolderRow } from './loreListModel'
 import { classifyRegexRow, type RegexReason, type RegexRowClass } from './regexEntry'
@@ -274,4 +275,19 @@ export function loreDecoratorCopy(): LoreDecoratorCopy {
         matches: (n) => language.studioLoreDecoMatches(n),
         listLabel: () => language.studioLoreDecoListLabel,
     }
+}
+
+const firstText = (...values: unknown[]): string | undefined => values.find((value): value is string => typeof value === 'string' && value.trim() !== '')
+
+/**
+ * The row of a removed onboarding question or option: each is named by its number and its first non-blank name, and each
+ * name is cut on its own. An option shows its question's present number and its own number at removal.
+ */
+export function removedOnboardingPreview(item: RemovedOnboarding, cut: (text: string) => string): string {
+    const named = (place: string, name: string | undefined): string => (name === undefined ? place : `${place}: ${cut(name)}`)
+    const { title, description, varName } = item.question
+    const number = (item.kind === 'question' ? item.index : item.questionIndex) + 1
+    const question = named(`${language.charOnboardingQuestion} ${number}`, firstText(title, description, varName))
+    if (item.kind === 'question') return question
+    return `${question} · ${named(language.charOnboardingOptionN(item.index + 1), firstText(item.option.label, item.option.value))}`
 }

@@ -1,14 +1,16 @@
 /**
  * The page's Read aloud state for the Utility screen: which reply is being read, the phase, the one notice a failed or refused
- * read leaves, and the actions that start, stop and watch a reading. A reading starts only from `startReadAloud`, which the
- * Read aloud button calls on a click. The speech runtime, the assistant lookup and the stop-everything function load on that
- * first click, so the screen's static graph carries none of them. The reading object itself stays outside the reactive state: the
+ * read leaves, and the actions that start, stop and watch a reading. A manual reading starts only from `startReadAloud`, which
+ * the Read aloud button calls on a click; an automatic one starts from the reply events `attachAutoReading` listens to, and
+ * ends only through `endAuto` with a named cause, or through its own player's end. The speech runtime, the assistant lookup
+ * and the stop-everything function load on the first use, so the screen's static graph carries none of them. The reading object itself stays outside the reactive state: the
  * engine mutates it, and a proxy would break its identity.
  */
+import { defaultIsKeyboardFocused } from 'src/ts/hotkeyYield'
 import { isTauri } from 'src/ts/platform'
 import { nativeRestoreJobActive } from 'src/ts/drive/nativeRestoreFlag'
 import type {
-    ManualReading, ReadAloudResult, ReadingContext, ReadingEnd, ReadingSource,
+    EarlyReader, ManualReading, ReadAloudResult, ReadingContext, ReadingEnd, ReadingSource,
 } from 'src/ts/process/utility/speech/voiceUiEntry'
 import type { FailureKey, SilentKey, UnusableKey } from 'src/ts/process/utility/speech/voiceView'
 import type { AssistantLookup } from 'src/ts/process/utility/speech/voiceTypes'
@@ -17,7 +19,7 @@ import type { FinalReplyEvent } from 'src/ts/process/utility/utilityConversation
 
 type VoiceApi = typeof import('src/ts/process/utility/speech/voiceUiEntry')
 
-export type NoticeKey = SilentKey | UnusableKey | FailureKey | 'nothingToRead'
+export type NoticeKey = SilentKey | UnusableKey | FailureKey | 'nothingToRead' | 'replyChanged'
 /**
  * What the notice's button does: open the Voice section ('set-up', 'repair', 'settings'), read the reply again ('retry') or open
  * the device's text-to-speech settings ('tts-settings', offered only where the host can open them).
@@ -56,7 +58,7 @@ interface ManualLive {
     turn: string
 }
 
-/** An After reply reading: the session is null only while `start` has not returned yet; `ended` asks for a stop once it has. */
+/** An automatic reading: the session is null only while `start` has not returned yet; `ended` asks for a stop once it has. */
 interface AutoLive {
     kind: 'auto'
     session: SpeechSession | null
@@ -68,12 +70,32 @@ interface AutoLive {
 
 type Live = ManualLive | AutoLive
 type FinalReply = Extract<FinalReplyEvent, { kind: 'final' }>
+type StreamingReply = Extract<FinalReplyEvent, { kind: 'streaming' }>
+
+/** The work for the announced reply: preparing while `reader` is null, and without a session while `entry` is null. */
+interface Early {
+    turn: string
+    reader: EarlyReader | null
+    entry: AutoLive | null
+}
+
+interface HeldNotice {
+    key: NoticeKey
+    action: NoticeAction
+}
+
+/** Why automatic reading ends. */
+type EndCause =
+    | 'stop' | 'leave' | 'replaced' | 'voice' | 'cancel' | 'ended' | 'final' | 'outside' | 'hidden' | 'failure' | 'revision'
 
 let loaded: Loaded | null = null
 let loading: Promise<Loaded> | null = null
 let unsubscribers: Array<() => void> = []
 let live: Live | null = null
 let starting = false
+let early: Early | null = null
+/** Automatic reading of this reply is settled: its final event reads nothing and shows the held notice. */
+let outcome: { turn: string, notice: HeldNotice | null } | null = null
 /** Bumped by every stop and every new automatic start: an automatic start that began under an older value is dropped. */
 let autoGen = 0
 let autoMounts = 0
@@ -85,13 +107,14 @@ let unsubscribeFinal: (() => void) | null = null
  * cleared or replaced). Each is handled at the write that removes it, synchronously, while the DOM is intact; there is no stored
  * focus target. The elements are recognised by data attributes, never by test ids, and never through a selector built from a key.
  */
-function focusTurnButton(turn: string): void {
+function focusTurnButton(turn: string): boolean {
     for (const button of document.querySelectorAll<HTMLElement>('[data-read-aloud-turn]')) {
         if (button.dataset.readAloudTurn === turn) {
             button.focus({ preventScroll: true })
-            return
+            return true
         }
     }
+    return false
 }
 
 function focusIsIn(selector: string): boolean {
@@ -99,9 +122,16 @@ function focusIsIn(selector: string): boolean {
     return active instanceof HTMLElement && active.closest(selector) !== null
 }
 
-/** The UI is about to go idle: focus inside the bar, which disappears, goes to the button of the reply the UI shows. */
+/**
+ * The UI is about to go idle: focus inside the bar, which disappears, goes to the button of the reply the UI shows. While that
+ * reply, still being written, has none, only keyboard focus goes on to the composer: focus left by a tap stays off it, because
+ * focusing the composer opens a phone's keyboard over the reply.
+ */
 function leaveBarFocus(): void {
-    if (readAloudUi.turn !== null && focusIsIn('[data-reading-bar]')) focusTurnButton(readAloudUi.turn)
+    if (readAloudUi.turn === null || !focusIsIn('[data-reading-bar]') || focusTurnButton(readAloudUi.turn)) return
+    const active = document.activeElement
+    if (active === null || !defaultIsKeyboardFocused(active)) return
+    document.querySelector<HTMLElement>('[data-reading-return]')?.focus({ preventScroll: true })
 }
 
 /** The one write of the notice: focus inside the notice that is cleared or replaced goes to the button of the notice's own reply. */
@@ -149,9 +179,13 @@ async function load(): Promise<Loaded> {
                     }
                 }),
                 api.subscribeVoiceEvents((event) => {
+                    // A status report changes no voice, and the preparation's own refresh can send one.
+                    if (event.type === 'status-changed') return
+                    // Before a session there is no source to compare: any edit drops the work, and the finished reply takes the new setting.
+                    if (early !== null && early.entry === null) endAuto('voice')
                     if (live === null || !api.readingShouldStop(event, live.source)) return
                     if (live.kind === 'manual') api.stopManualReading(live.reading)
-                    else stopAuto()
+                    else endAuto('voice')
                 }),
             ]
             loaded = result
@@ -204,7 +238,7 @@ function settleStart(api: VoiceApi, turn: string, result: ReadAloudResult): void
     if (result.kind === 'reading') {
         const reading = result.reading
         // An automatic reading, pending or playing, yields to the manual start before the manual reading becomes the live one.
-        stopAuto()
+        endAuto('replaced')
         live = { kind: 'manual', reading, source: result.source, turn }
         readAloudUi.turn = turn
         readAloudUi.phase = reading.phase === 'playing' ? 'playing' : 'preparing'
@@ -278,10 +312,20 @@ export async function startReadAloud(request: ReadAloudRequest): Promise<void> {
     }
 }
 
+function stopManualOfPage(): void {
+    if (loaded !== null && live !== null && live.kind === 'manual') loaded.api.stopManualReading(live.reading)
+}
+
 /** Owner Stop: ends this page's reading only. */
 export function stopOwnReading(): void {
-    if (loaded !== null && live !== null && live.kind === 'manual') loaded.api.stopManualReading(live.reading)
-    stopAuto()
+    stopManualOfPage()
+    endAuto('stop')
+}
+
+/** The screen is left: ends this page's reading; an automatic one nothing was heard of is still read when the reply finishes. */
+export function leaveReading(): void {
+    stopManualOfPage()
+    endAuto('leave')
 }
 
 /** Global Stop: the injected stop-everything function, then the reading ends stopped. */
@@ -289,7 +333,7 @@ export function stopAllReading(): void {
     try {
         if (loaded !== null) loaded.api.stopAllSpeech(loaded.stopAll)
     } finally {
-        stopAuto()
+        endAuto('stop')
     }
 }
 
@@ -298,9 +342,40 @@ export function watchReadingContext(now: ReadingContext): void {
     if (loaded !== null && live !== null && live.kind === 'manual') loaded.api.stopReadingIfContextChanged(now)
 }
 
-/** Ends this page's automatic reading, pending or playing; a start still preparing is dropped when it resumes. */
-function stopAuto(): void {
+/** Whether a reply with an open session stays settled, so its final event reads nothing. */
+function settles(cause: EndCause, heard: boolean): boolean {
+    switch (cause) {
+        case 'stop':
+        case 'replaced':
+        case 'outside':
+            return true
+        case 'leave':
+        case 'hidden':
+        case 'voice':
+        case 'failure':
+        case 'revision':
+            return heard
+        case 'ended':
+        case 'cancel':
+        case 'final':
+            return false
+    }
+}
+
+/**
+ * Ends this page's automatic reading, pending or playing; a start still preparing is dropped when it resumes. Early work with
+ * no session is always dropped: nothing of its reply is on the bar yet. A second cause finds no work and changes nothing.
+ */
+function endAuto(cause: EndCause, notice: HeldNotice | null = null): void {
     autoGen++
+    const work = early
+    // Taken off before the session stops: the stopped report arrives at once and is not one from outside.
+    early = null
+    if (cause === 'ended' || cause === 'cancel') outcome = null
+    if (work !== null) {
+        if (work.entry !== null && settles(cause, work.reader?.heard() ?? false)) outcome = { turn: work.turn, notice }
+        work.reader?.stop()
+    }
     if (live === null || live.kind !== 'auto') return
     live.ended = true
     live.session?.stop()
@@ -308,6 +383,7 @@ function stopAuto(): void {
 
 function onAutoChange(api: VoiceApi, entry: AutoLive, snapshot: SpeechSessionSnapshot): void {
     if (live !== entry) return
+    const isEarly = early !== null && early.entry === entry
     if (snapshot.state === 'running') {
         entry.phase = 'playing'
         readAloudUi.phase = 'playing'
@@ -318,21 +394,46 @@ function onAutoChange(api: VoiceApi, entry: AutoLive, snapshot: SpeechSessionSna
     } else if (snapshot.state === 'stopped') {
         live = null
         goIdle('stopped')
+        if (isEarly) endAuto('outside')
     } else if (snapshot.state === 'failed') {
         live = null
         entry.ended = true
         // A hidden page is a stop, not a failure: the reading ends Stopped and leaves no notice.
         if (snapshot.failure?.kind === 'hidden') {
             goIdle('stopped')
+            if (isEarly) endAuto('hidden')
             entry.session?.stop()
             return
         }
         goIdle('')
         const key = snapshot.failure !== undefined ? api.failureCopy(snapshot.failure) : 'failGeneric'
-        showNotice(entry.turn, key, actionOfFailure(api, key))
+        // A notice needs the finished reply to sit under, so before the final event it is held.
+        if (isEarly) endAuto('failure', { key, action: actionOfFailure(api, key) })
+        else showNotice(entry.turn, key, actionOfFailure(api, key))
         // The player keeps a failed session pending; the stop releases it, and its later stopped snapshot is not ours any more.
         entry.session?.stop()
     }
+}
+
+/** Makes an automatic reading of `turn` the page's live one, before its session exists: it may report before its start returns. */
+function takeOver(api: VoiceApi, source: ReadingSource, turn: string): AutoLive {
+    if (live !== null && live.kind === 'manual') {
+        const manual = live
+        live = null
+        api.stopManualReading(manual.reading)
+    }
+    setNotice(null)
+    readAloudUi.info = null
+    const entry: AutoLive = { kind: 'auto', session: null, source, turn, phase: 'preparing', ended: false }
+    live = entry
+    readAloudUi.turn = turn
+    readAloudUi.phase = 'preparing'
+    readAloudUi.status = 'preparing'
+    return entry
+}
+
+function turnKey(owner: FinalReply['owner']): string {
+    return `${owner.conversationId}:${owner.turnId}`
 }
 
 /**
@@ -341,7 +442,7 @@ function onAutoChange(api: VoiceApi, entry: AutoLive, snapshot: SpeechSessionSna
  */
 async function startAuto(event: FinalReply): Promise<void> {
     const gen = ++autoGen
-    const turn = `${event.owner.conversationId}:${event.owner.turnId}`
+    const turn = turnKey(event.owner)
     const stale = (): boolean => gen !== autoGen || !event.isCurrent()
     let entry: AutoLive | null = null
     try {
@@ -353,20 +454,8 @@ async function startAuto(event: FinalReply): Promise<void> {
         )
         if (stale()) return
         if (prepared.kind === 'ready') {
-            if (live !== null && live.kind === 'manual') {
-                const manual = live
-                live = null
-                api.stopManualReading(manual.reading)
-            }
-            setNotice(null)
-            readAloudUi.info = null
-            const started: AutoLive = { kind: 'auto', session: null, source: prepared.source, turn, phase: 'preparing', ended: false }
+            const started = takeOver(api, prepared.source, turn)
             entry = started
-            live = started
-            readAloudUi.turn = turn
-            readAloudUi.phase = 'preparing'
-            readAloudUi.status = 'preparing'
-            // `live` is set first: the session may report a change before `start` returns.
             started.session = prepared.start({ onChange: (snapshot) => onAutoChange(api, started, snapshot) })
             if (started.ended) started.session.stop()
             return
@@ -399,13 +488,118 @@ async function startAuto(event: FinalReply): Promise<void> {
     }
 }
 
+/**
+ * Reads the announced reply while it is written, for the Streaming level. Never rejects. Anything that keeps it from
+ * starting leaves the reply to the reading after it finishes, without a notice.
+ */
+async function startEarly(event: StreamingReply): Promise<void> {
+    endAuto('cancel')
+    const turn = turnKey(event.owner)
+    const work: Early = { turn, reader: null, entry: null }
+    early = work
+    const gen = autoGen
+    const stale = (): boolean => gen !== autoGen || !event.isCurrent()
+    try {
+        const { api, lookup } = await load()
+        if (stale()) return
+        const prepared = await api.prepareEarlyReading(
+            { assistantId: event.owner.assistantId, isCurrent: () => !stale() },
+            { inApp: isTauri, refresh: api.refreshVoiceSnapshot, snapshot: api.getVoiceSnapshot, lookup },
+        )
+        if (stale()) return
+        if (prepared.kind !== 'ready') {
+            early = null
+            return
+        }
+        work.reader = api.startEarlyReader({
+            read: event.read,
+            requestsOf: prepared.requestsOf,
+            open: (items) => {
+                const entry = takeOver(api, prepared.source, turn)
+                work.entry = entry
+                try {
+                    const session = prepared.open(items, { onChange: (snapshot) => onAutoChange(api, entry, snapshot) })
+                    entry.session = session
+                    if (entry.ended) session.stop()
+                    return session
+                } catch (error) {
+                    work.entry = null
+                    if (live === entry) {
+                        live = null
+                        entry.ended = true
+                        goIdle('')
+                    }
+                    throw error
+                }
+            },
+            report: (cause) => endEarlyRead(work, cause),
+        })
+    } catch (error) {
+        console.error('Early reading could not start:', error)
+        if (early === work) endAuto('failure')
+    }
+}
+
+/** The reader ended itself. Before the final event the notice is held; after it the reading has its reply to sit under. */
+function endEarlyRead(work: Early, cause: 'revision' | 'failure'): void {
+    const notice: HeldNotice = { key: cause === 'revision' ? 'replyChanged' : 'failGeneric', action: 'retry' }
+    if (early === work) {
+        endAuto(cause, notice)
+        return
+    }
+    const entry = work.entry
+    if (entry === null || live !== entry) return
+    live = null
+    entry.ended = true
+    goIdle('')
+    showNotice(entry.turn, notice.key, notice.action)
+    entry.session?.stop()
+}
+
+function onFinal(event: FinalReply): void {
+    const turn = turnKey(event.owner)
+    if (outcome !== null && outcome.turn === turn) {
+        const held = outcome.notice
+        outcome = null
+        if (held !== null) showNotice(turn, held.key, held.action)
+        return
+    }
+    const work = early
+    if (work !== null && work.turn === turn && work.entry !== null && work.reader !== null) {
+        // The hand-over: from here the work is an ordinary automatic reading, also for what `finish` reports.
+        early = null
+        work.reader.finish(event.text)
+        return
+    }
+    endAuto('final')
+    void startAuto(event)
+}
+
 function onFinalReply(event: FinalReplyEvent): void {
-    if (event.kind === 'cancel') stopAuto()
-    else void startAuto(event)
+    switch (event.kind) {
+        case 'cancel':
+            endAuto('cancel')
+            return
+        case 'streaming':
+            void startEarly(event)
+            return
+        case 'ended': {
+            const turn = turnKey(event.owner)
+            if (early?.turn === turn || outcome?.turn === turn) endAuto('ended')
+            return
+        }
+        case 'final':
+            onFinal(event)
+            return
+        default: {
+            const unhandled: never = event
+            return unhandled
+        }
+    }
 }
 
 /**
- * Starts listening for the finished Hybrid replies; `subscribe` is injected so this module's graph never holds the conversation
+ * Starts listening for the Hybrid replies; `subscribe` is injected so this module's graph never holds the conversation
  * module. Mounts are counted: the registration is shared and removed with the last detach. The returned detach is once-only and
  * ends this page's automatic reading.
  */
@@ -416,7 +610,7 @@ export function attachAutoReading(subscribe: (listener: (event: FinalReplyEvent)
     return () => {
         if (!attached) return
         attached = false
-        stopAuto()
+        endAuto('leave')
         autoMounts--
         if (autoMounts === 0 && unsubscribeFinal !== null) {
             unsubscribeFinal()
@@ -426,7 +620,9 @@ export function attachAutoReading(subscribe: (listener: (event: FinalReplyEvent)
 }
 
 export function resetReadAloudForTests(): void {
-    stopAuto()
+    endAuto('cancel')
+    early = null
+    outcome = null
     if (unsubscribeFinal !== null) unsubscribeFinal()
     unsubscribeFinal = null
     autoMounts = 0

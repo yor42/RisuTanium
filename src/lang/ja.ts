@@ -935,6 +935,8 @@ export const languageJapanese = {
             `アーカイブされたキャラクター ${characterName} は現在読み込めません。何も変更されていません。もう一度お試しください。`,
         coldStorageAltRepliesDropped: (characterName: string, chatNames: string) =>
             `${characterName}の次のチャットの別の返信を読み込めなかったため、除外しました：${chatNames}。会話自体は問題なく読み込まれています。`,
+        coldStorageAltMemoryDropped: (characterName: string, chatNames: string) =>
+            `${characterName}の次のチャットの別の返信と一緒に保存された長期メモリを読み込めなかったため、除外しました：${chatNames}。これらの返信を表示しても、チャットの現在の長期メモリはそのまま保たれます。`,
         chatAltUnreadable: "このチャットの別の返信を読み込めないため、返信の再生成やブランチの作成はできません。",
         coldStorageNamedRestoreUnavailable: (characterName: string) =>
             `アーカイブされたキャラクター ${characterName} はこのページでは開けません：このブラウザではアーカイブされたキャラクター用のストレージが提供されていません。何も変更されていません。`,
@@ -951,7 +953,7 @@ export const languageJapanese = {
             `${characterNames || "不明なキャラクター"} のコールドストレージデータを復元できませんでした。${unresolvedCount > 0 ? ` ${unresolvedCount} 件の項目をキャラクターに関連付けられませんでした。` : ""}\n\n続行すると、${unavailableCount} 件のコールドストレージ項目が利用できないままとなり、影響を受けるキャラクターまたはチャットのデータが永久に失われる可能性があります。\n\nそれでも不完全な復元を続行しますか？`,
         coldStorageChatStillLoading: "このチャットはまだコールドストレージから読み込まれていません（現在読み込み中であるか、読み込めませんでした — チャット内の通知をご確認ください）。読み込みが完了するまで送信は無効化されます。",
         coldStorageChatLoadFailed: (coldDataKey: string) =>
-            `このチャットの保存データを読み込めませんでした (key: ${coldDataKey})。一時的な問題の可能性があります — チャットを切り替えるか再起動してみてください。失敗が続く場合はデータが失われている可能性があるため、このチャットを削除できます。それまでは「未使用のアーカイブデータとアセットをクリーンアップ」を実行しないでください。`,
+            `このチャットの保存データを読み込めませんでした (key: ${coldDataKey})。一時的な問題の可能性があります — チャットを切り替えるか再起動してみてください。失敗が続く場合はデータが失われている可能性があるため、このチャットを削除できます。`,
         coldStorageChatDataMissing: (coldDataKey: string) =>
             `このチャットの保存データが見つかりませんでした (key: ${coldDataKey})。他の端末からのバックアップがある場合は、先にそれを復元してください。ない場合はデータが失われているため、このチャットを削除できます。`,
         coldStorageLegacyChatRetryNotice: "アップデート前にこのチャットの過去のメッセージの読み込みに失敗しました。もう一度読み込みを試すことができます。",
@@ -2088,7 +2090,6 @@ export const languageJapanese = {
     playground: {
         playground: "プレイグラウンド",
         notSupported: "サポートされていません",
-        embeddingSharedSettingsNote: "「キー/パスワード」と「リクエストモデル」の項目はメモリ設定です。ここで編集すると、チャットのメモリ設定も変更されます。",
         inlayDeleteSelected: "選択項目を削除",
         inlayDeselectAll: "すべて選択解除",
         inlayEmpty: "保存されたインレイアセットはありません",
@@ -2194,6 +2195,10 @@ export const languageJapanese = {
     value: "値",
     reroll: "再生成",
     chatList: "チャット一覧",
+    plainChatQuestion: "このチャットを開く処理が完了しませんでした。",
+    plainChatOpen: "プレーンテキストで開く",
+    plainChatOpenNormally: "通常どおり開く",
+    plainChatLabel: "プレーンテキスト",
     removeChat: "このメッセージを削除しますか？",
     loreBook: "ロアブック",
     character: "キャラクター",
@@ -2803,6 +2808,7 @@ export const languageJapanese = {
     studioModuleListDeleted: (name: string) => `「${name}」を削除しました。`,
     studioModuleListCreatePrompt: "新しいモジュールの名前",
     studioModuleListNameNeeded: "作成するにはモジュールに名前を付けてください。",
+    moduleRisumNoIcon: (name: string) => `RisuMファイルには「${name}」のアイコンを含められません。アイコンを残すには、代わりにCharXとしてエクスポートしてください。アイコンなしでエクスポートしますか？`,
     studioModuleListConvertLowLevel: (name: string) => `「${name}」は低レベルアクセスがオンで、新しいキャラクターもオンになります。AIモデルやストレージを直接使用できます。キャラクターを作成しますか？`,
     studioPluginRetired: (version: string) => `廃止（${version}）`,
     studioKindBasic: "基本情報",
@@ -4616,6 +4622,7 @@ export const languageJapanese = {
     charOnboardingQuestion: "質問",
     charOnboardingAddQuestion: "質問を追加",
     charOnboardingAddOption: "選択肢を追加",
+    charOnboardingOptionN: (n: number) => `選択肢 ${n}`,
     charOnboardingMoveUp: "質問を上へ移動",
     charOnboardingMoveDown: "質問を下へ移動",
     charOnboardingRemoveQuestion: "質問を削除",
@@ -5569,7 +5576,7 @@ export const languageJapanese = {
     rtbExportUnsavedExcluded: (savedAt: string) =>
         `最新の変更を先に保存できなかったため、このバックアップには含まれていません。${savedAt} に保存されていた内容が入っています。`,
     rtbExportUnitsLeftOut: (count: number) =>
-        `保存済みの項目 ${count} 件（タスクプリセットまたは代替の返信）が破損していて読み取れなかったため、バックアップに含まれていません。`,
+        `保存済みの項目 ${count} 件（タスクプリセット、代替の返信、または代替の返信と一緒に保存された長期メモリ）が破損していて読み取れなかったため、バックアップに含まれていません。`,
     rtbExportConversationsLeftOut: (count: number) =>
         `保存済みのユーティリティとハイブリッドの会話 ${count} 件が破損していて読み取れなかったため、バックアップに含まれていません。`,
     rtbExportConversationsConfirm: (count: number, names: string[]) =>
@@ -7353,6 +7360,8 @@ export const languageJapanese = {
             levelOff: "オフ",
             levelManual: "手動",
             levelAfterReply: "返信のたびに",
+            levelStreaming: "返信の生成中",
+            levelStreamingHelp: "OpenAI、Anthropic、Googleのモデルを直接使用していて、応答ストリーミングがオンで、チャットにツールがなく、返信に思考が含まれない場合は、早めに読み上げを始めます。Googleのモデルでは、\"Geminiの思考をストリーミング\"もオフにする必要があります。それ以外の返信は、完了してから読み上げます。",
             levelKept: "その他の設定 (変更するまで保持されます)",
             quickChat: "クイックチャット",
             quickChatHelp: "クイックチャットは、このアシスタントが許可する範囲を超えて読み上げません。",
@@ -7433,6 +7442,7 @@ export const languageJapanese = {
             readCut: "最初の部分のみ読み上げました。残りはこの音声には長すぎます。",
             readSkipped: "コードブロックとリンクはスキップされました。",
             nothingToRead: "読み上げる内容がありません。この返信にはコードまたはリンクしかありません。",
+            replyChanged: "返信が変更されたため、読み上げを停止しました。",
             silentSetUp: "このアシスタントには音声が設定されていません。",
             silentRepair: "このアシスタントの音声が見つからないか、破損しています。",
             silentOff: "このアシスタントでは音声がオフになっています。",
@@ -8435,6 +8445,7 @@ export const languageJapanese = {
         flaggedChatId: (id: string) => `チャット (id ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts}個の部分)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: 代替の返信が${state}しています。会話自体は無事です`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: 代替の返信と一緒に保存された長期メモリが${state}しています。会話自体は無事です`,
         flaggedTaskPresetsHeading: "タスクプリセット",
         flaggedTaskPresetLine: (position: number, state: string) => `タスクプリセット ${position}: ${state}。開いたプロファイルからは除外されます`,
         flaggedWorkspaceHeading: (name: string) => `ワークスペース「${name}」`,
@@ -8579,6 +8590,8 @@ export const languageJapanese = {
         peerKeepBothCopy: "別のタブのバージョンはここに残り、このタブのバージョンはチャットのコピーとして保持されます。",
         peerKeepBothRestorePoint: "このタブのバージョンは残り、別のタブのバージョンは復元ポイントとして保持されます。そのポイントを復元すると、それ以降に保存されたすべてが元に戻ります。",
         peerKeepBothConversation: "別のタブのバージョンはここに残り、このタブのバージョンは会話のコピーとして保持されます。",
+        peerKeepBothWorkspaceFile: "別のタブのバージョンが元の名前を保ち、このタブのバージョンは名前に「(Copy)」が付いた2つ目のファイルとして追加されます。",
+        peerKeepBothWorkspaceRestore: "このタブのバージョンは残り、別のタブで保存した内容は復元ポイントとして保持されます。復元ポイントは一時的なもので、新しい復元ポイントに置き換えられます。そのポイントを復元すると、それ以降に保存されたすべてが元に戻ります。",
         peerRecordSetting: "設定: {name}",
         peerRecordPresets: "プリセット",
         peerRecordPersonas: "ペルソナ",
@@ -8595,6 +8608,8 @@ export const languageJapanese = {
         peerRecordChatDeletedHere: "{character}: チャット {chat} はこのタブで削除されましたが、別のタブで変更されています。「相手のを残す」で復元されます。",
         peerRecordConversation: "会話: {title}",
         peerRecordSideChat: "{character}とのサイドチャット: {title}",
+        peerRecordWorkspaceFile: "ワークスペース {workspace}: {path}",
+        peerRecordWorkspaceSettings: "ワークスペース {workspace}、異なる設定: {parts}",
         moduleEditedTitle: "モジュール「{name}」はこのタブで保存できない方法で変更されました。キャラクターとチャットは引き続き保存されますが、再読み込みするまでモジュールへの変更は保存されず、アプリを閉じると失われます。再読み込みしてこのタブの未保存の内容とともに破棄するか、このまま作業を続けてください。",
         moduleEditedKeep: "作業を続ける（再読み込みするまでモジュールの変更は保存されません）",
         moduleNotSaved: "モジュール「{name}」は保存できません。キャラクターとチャットは引き続き保存されますが、「{name}」を削除または置換するまでモジュールへの変更は保存されず、アプリを閉じるか再読み込みすると失われます。",

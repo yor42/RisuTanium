@@ -21,7 +21,9 @@ export const SHARED_CHAT_PARTS: readonly string[] = [
 ]
 
 /** Parts only the legacy chat screen renders: no shell element carries them, so a rule on them could never match the themed screen. */
-export const LEGACY_CHAT_PARTS: readonly string[] = ['chat-messages']
+export const LEGACY_CHAT_PARTS: readonly string[] = [
+    'chat-messages', 'plain-chat', 'plain-chat-greeting', 'plain-chat-list', 'plain-chat-message', 'plain-chat-text',
+]
 
 const CHAT_PART_NAMES: readonly string[] = [
     'chat-action-group', 'chat-ai-law-notice', 'chat-announcer', 'chat-attaching-chip', 'chat-attaching-text', 'chat-attachment-chip', 'chat-bulk-apply', 'chat-bulk-bar', 'chat-bulk-count', 'chat-bulk-persona', 'chat-bulk-status', 'chat-code-menu', 'chat-code-menu-copy', 'chat-code-menu-download', 'chat-cold-loading', 'chat-cold-notice', 'chat-composer',
@@ -50,7 +52,7 @@ const CHAT_PART_NAMES: readonly string[] = [
     'chat-switch-actions', 'chat-switch-back', 'chat-switch-frame', 'chat-switch-retry', 'chat-switch-skeleton', 'chat-switch-text', 'chat-toast', 'chat-transcript',
     'chat-translate-preview', 'more-back', 'more-bookmarks', 'more-branches', 'more-character-settings', 'more-dev-tool', 'more-header', 'more-list', 'more-playground', 'more-plugin-item', 'more-studio', 'more-subview', 'more-title', 'notifications-off-notice', 'plus-chip', 'plus-chip-label', 'plus-chip-mark', 'plus-chip-more',
     'plus-chip-options', 'plus-chip-options-head', 'plus-chip-row', 'plus-chips', 'plus-chips-head', 'plus-live', 'reply-running-notice', 'row-menu', 'row-menu-colour-option', 'row-menu-delete', 'row-menu-duplicate',
-    'row-menu-export', 'row-menu-folder-colour', 'row-menu-folder-delete', 'row-menu-folder-option', 'row-menu-folder-rename', 'row-menu-group', 'row-menu-move', 'row-menu-new-folder', 'row-menu-no-folder',
+    'row-menu-export', 'row-menu-folder-colour', 'row-menu-folder-delete', 'row-menu-folder-option', 'row-menu-folder-rename', 'row-menu-group', 'row-menu-move', 'row-menu-new-folder', 'row-menu-no-folder', 'row-menu-plain',
     'row-menu-reason', 'row-menu-rename',
     'sidebar-edit-order', 'sidebar-home', 'sidebar-more', 'sidebar-more-panel', 'sidebar-select', 'sidebar-settings', 'sidebar-sort', 'sidebar-sort-help', 'sidebar-sort-label', 'strip-all', 'strip-avatar', 'strip-group-glyph',
     'strip-name', 'this-chat-all-settings', 'this-chat-body', 'this-chat-delete', 'this-chat-delete-reason', 'this-chat-export', 'this-chat-field', 'this-chat-group',

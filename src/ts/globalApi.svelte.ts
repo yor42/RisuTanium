@@ -100,6 +100,10 @@ import { noteChatSelect } from "./process/chatPhaseRing";
 import { draftContentOrphanGate } from "./draftContentOrphanGate";
 import { setConversationHooks } from "./process/utility/conversations/conversationStore";
 import { attachFetchLogResponse } from "./fetchLogResponse";
+import { endIfMoved, openingUnfinished } from "./chatOpening";
+import { withdrawChatQuestion } from "./chatOpeningState.svelte";
+import { askUnfinished } from "./chatOpeningQuestion";
+import { openPlainChat } from "./plainChat";
 
 export const forageStorage = new AutoStorage()
 
@@ -3915,11 +3919,9 @@ $effect.root(() => {
             return
         }
         const char = DBState.db.characters[selIdState.selId]
-        const chat = char.chats[char.chatPage]
-        if(chatFoldedState.data.targetCharacterId !== char.chaId){
-            chatFoldedState.data = null
-        }
-        if(chatFoldedState.data.targetChatId !== chat.id){
+        const chat = char?.chats?.[char.chatPage]
+        // A fold names one chat: it ends when none is shown or another one is.
+        if(!chat || chatFoldedState.data.targetCharacterId !== char.chaId || chatFoldedState.data.targetChatId !== chat.id){
             chatFoldedState.data = null
         }
     })
@@ -3930,7 +3932,11 @@ $effect.root(() => {
             return
         }
         const char = DBState.db.characters[selIdState.selId]
-        const chat = char.chats[char.chatPage]
+        const chat = char?.chats?.[char.chatPage]
+        if(!chat){
+            chatFoldedStateMessageIndex.index = -1
+            return
+        }
         const messageIndex = chat.message.findIndex((v) => {
             return chatFoldedState.data?.targetMessageId === v.chatId
         })
@@ -3963,7 +3969,38 @@ export function foldChatToMessage(targetMessageIdOrIndex: string | number) {
     }
 }
 
-export function changeChatTo(IdOrIndex: string | number) {
+export type ChangeChatOutcome = 'switched' | 'asked' | 'missing'
+
+/** Asks about the marked chat instead of switching to it, and switches only on an answer that still applies. */
+function askBeforeSwitch(chaId: string, chatId: string): void {
+    const owner = DBState.db.characters[selIdState.selId]
+    const shown = owner.chats[owner.chatPage]
+    void askUnfinished({ chaId, chatId, askedBy: 'chat' }, (answer) => {
+        if (answer === 'cancel') {
+            return
+        }
+        const current = DBState.db.characters[selIdState.selId]
+        const chat = current?.chats?.[current.chatPage]
+        if (current?.chaId !== chaId || !(chat === shown || (!!shown?.id && chat?.id === shown.id))) {
+            return
+        }
+        const index = current.chats.findIndex((v) => v?.id === chatId)
+        if (index === -1) {
+            return
+        }
+        if (answer === 'plain') {
+            openPlainChat(chaId, chatId)
+        } else {
+            changeChatTo(index, { unfinished: 'open' })
+        }
+    }).catch((error) => console.error(error))
+}
+
+/**
+ * Switches the selected character to another of its chats. A chat that did not finish opening is not switched
+ * to: the user is asked and `'asked'` is returned. `unfinished: 'open'` switches without asking.
+ */
+export function changeChatTo(IdOrIndex: string | number, options: { unfinished?: 'open' } = {}): ChangeChatOutcome {
     let index = -1
     if (typeof IdOrIndex === 'number') {
         index = IdOrIndex
@@ -3977,13 +4014,22 @@ export function changeChatTo(IdOrIndex: string | number) {
     }
 
     if(index === -1){
-        return
+        return 'missing'
+    }
+
+    withdrawChatQuestion()
+    const owner = DBState.db.characters[selIdState.selId]
+    const targetId = owner?.chats?.[index]?.id
+    if(options.unfinished !== 'open' && owner?.chaId && targetId && openingUnfinished(owner.chaId, targetId)){
+        askBeforeSwitch(owner.chaId, targetId)
+        return 'asked'
     }
 
     if(MEASURE){
         noteChatSelect('start')
     }
     DBState.db.characters[selIdState.selId].chatPage = index
+    endIfMoved()
     // The chat write precedes the bump, so the reload hooks and subscribers
     // see the target chat. The bump precedes the flush, so the chat and the
     // pointer land in one batch and each new row renders once.
@@ -4009,6 +4055,7 @@ export function changeChatTo(IdOrIndex: string | number) {
     if(MEASURE){
         noteChatSelect('flushed')
     }
+    return 'switched'
 }
 
 /**
@@ -4035,7 +4082,8 @@ export function resolveReorderedChatIndex(oldChats: Chat[], newChats: Chat[], cu
 export function reorderChatsKeepingCurrent(chara: character | groupChat, newChats: Chat[], currentPage: number): void {
     const target = resolveReorderedChatIndex(chara.chats, newChats, currentPage)
     chara.chats = newChats
-    changeChatTo(target)
+    // The page points at a neighbour until the switch, so the chat on screen would look unopened and ask.
+    changeChatTo(target, { unfinished: 'open' })
 }
 
 export function createChatCopyName(originalName: string,type:'Copy'|'Branch'): string {

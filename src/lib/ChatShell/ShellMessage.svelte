@@ -86,6 +86,7 @@
     import type { StepRowRunner } from '../../ts/chatShell/stepHold'
     import { ACTION_IDS, type ActionId } from '../../ts/chatShell/actionSlots'
     import { backCloseHandler, registerBackHandler } from '../../ts/backHandlers'
+    import { sidebarCoversChat } from '../../ts/sidebarCover'
     import { gestureInsetLeft } from '../../ts/android/hostBridge'
     import { hasModuleStubs } from '../../ts/process/moduleRefList'
     import { ensureCurrentModulesOrAlert } from '../../ts/process/moduleEnsure'
@@ -525,7 +526,7 @@
         }
     }
     const unregisterEditorBack = registerBackHandler(backCloseHandler({
-        isOpen: () => editor.editMode || editor.editTranslationMode,
+        isOpen: () => (editor.editMode || editor.editTranslationMode) && !sidebarCoversChat(),
         snapshot: () => `${editor.editMode}:${editor.editTranslationMode}:${editor.discardConfirmOpen}`,
         close: () => { if (editor.editTranslationMode) editor.closeTranslationKeep(); else void editor.requestDiscardOriginalEdit() },
     }))
@@ -897,7 +898,7 @@
             {#if editor.editMode || editor.editTranslationMode}<!-- the editors replace the body while open -->
             {:else if message.isComment}
                 {#if msgDisplay.startsWith('{{specialcomment') && msgDisplay.split('::')[1] === 'branchedfrom'}
-                    <button type="button" data-part="chat-message-branch-origin" onclick={() => { const parts = msgDisplay.split('::'); changeChatTo(parts[2] ?? ''); foldChatToMessage(parts[4]) }}>{language.branchedText.replace('{}', msgDisplay.split('::')[3] ?? '')}</button>
+                    <button type="button" data-part="chat-message-branch-origin" onclick={() => { const parts = msgDisplay.split('::'); if (changeChatTo(parts[2] ?? '') === 'switched') foldChatToMessage(parts[4]) }}>{language.branchedText.replace('{}', msgDisplay.split('::')[3] ?? '')}</button>
                 {:else}
                     {msgDisplay}
                 {/if}

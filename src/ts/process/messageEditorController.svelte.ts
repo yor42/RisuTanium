@@ -8,7 +8,7 @@ import { MEASURE } from './memory/measureFlag'
 import { noteEditConfirm } from './chatPhaseRing'
 import { getLLMCache, setLLMCache } from '../translator/translator'
 import { chatSurface } from '../../lib/ChatScreens/chatSurface.svelte'
-import { alertConfirm } from '../alert'
+import { alertConfirm, alertError } from '../alert'
 import { language } from '../../lang'
 import type { Message } from '../storage/database.svelte'
 
@@ -28,6 +28,11 @@ export interface MessageEditorDeps {
     translationOpenCurrent(token: TranslationOpenToken): boolean
     isDestroyed(): boolean
     onTranslationCacheWritten(): void
+    /**
+     * Writes a committed edit itself, for a screen whose character is not the selected one. False: nothing was
+     * written, and the draft is kept.
+     */
+    commitMessage?(text: string): boolean
 }
 let translationLoads = 0
 export function translationEditLoading(): number {
@@ -166,11 +171,20 @@ export function createMessageEditorController(deps: MessageEditorDeps) {
         // whatever chat now sits at the old index instead of the one the
         // user is looking at.
         const newText = editBuffer
-        deps.setMessage(newText)
-        const edited = DBState.db.characters[selIdState.selId].chats[DBState.db.characters[selIdState.selId].chatPage].message[deps.getIdx()]
-        edited.data = newText
-        // Committing is a look at the text, changed or not.
-        delete edited.interrupted
+        if (deps.commitMessage) {
+            if (!deps.commitMessage(newText)) {
+                frozenMessageIdentity = null
+                restoredMessageRecord = null
+                alertError(language.chatShellEditNotSaved)
+                return
+            }
+        } else {
+            deps.setMessage(newText)
+            const edited = DBState.db.characters[selIdState.selId].chats[DBState.db.characters[selIdState.selId].chatPage].message[deps.getIdx()]
+            edited.data = newText
+            // Committing is a look at the text, changed or not.
+            delete edited.interrupted
+        }
         // The draft is committed -- cleared only on a deliberate exit.
         if (frozenMessageIdentity) {
             draftContentOrphanGate.delete(frozenMessageIdentity)

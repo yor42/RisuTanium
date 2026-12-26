@@ -1,5 +1,7 @@
 # Roadmap to 0.1.1, first public release (opened 2026-12-11; tracker #1825)
 
+> **Finished (2026-12-25):** this release plan is complete; history only.
+
 Written by lane A on the maintainer's instruction of 2026-12-11: "we are now slowly moving toward 0.1.0 release. Create roadmap and start staging the ticket accordingly. No hard deadline but sooner the better. Fix as much of the currently open issues as possible before release." Rulings behind it are MC-10711 to MC-10715 in `Agents/mc/laneA-1211.md`. GitHub issues on yor42/RisuTanium stay the ticket authority; this file orders them. `Agents/Roadmap.md` stays scope history.
 
 ## Scope rulings (maintainer, 2026-12-11)

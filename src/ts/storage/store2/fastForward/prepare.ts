@@ -5,13 +5,13 @@ import { readAssistants } from '../../../process/utility/assistants/assistantRea
 import type { JsonObject, JsonValue } from '../../blockFrame'
 import type { Database, character, groupChat, UtilityWorkspace } from '../../database.svelte'
 import {
-    assembleChatEntry, assembleCharacter, assembleWorkspace, CodecAssembleError, characterBodyMatches, chatDraftsBody, configFields, coreBodyIsSplit, DERIVED_COLD_FIELDS, freshEntry, isColdStub, isJsonObject,
+    assembleChatEntry, assembleCharacter, characterBodyMatches, chatDraftsBody, configFields, coreBodyIsSplit, DERIVED_COLD_FIELDS, freshEntry, isColdStub, isJsonObject,
     LORE_FIELDS, overlayStub, pickFields, plainObject, readCheckedUnit, readObjectField, sameJsonValue, SCRIPT_FIELDS, stubFromEntry, toPlainJson,
     unitDigest, VOLATILE_CHARACTER_FIELDS, VOLATILE_CHAT_FIELDS,
-    DEFAULT_CONVERSATION_PARAMS, readWorkspaceFileText, workspacesMatch,
-    type ConversationParams, type FreshEntry, type ListDerivation, type PreviousEncoding, type VerdictOptions,
+    DEFAULT_CONVERSATION_PARAMS, readWorkspaces, workspacesMatch,
+    type ConversationParams, type EncodedWorkspace, type FreshEntry, type ListDerivation, type PreviousEncoding, type VerdictOptions,
 } from '../codec'
-import { encodeUnit, keyOfRef, readUnit, UNIT_TYPE, type ChatEntry, type ContentBody, type KeyEnv, type Ref, type ShardEntry, type UnitType, type WorkspaceRecord } from '../format'
+import { encodeUnit, keyOfRef, readUnit, UNIT_TYPE, type ChatEntry, type ContentBody, type KeyEnv, type Ref, type ShardEntry, type UnitType } from '../format'
 import type { StoredTree } from '../previousOfTree'
 import { checkedBytes, IDENTITY_WORKSPACE_FILE, registerEntityUnits } from '../previousOfTree'
 import { residentSetOf } from '../residencyPolicy'
@@ -24,7 +24,8 @@ import {
 import type { DeferClass } from './defer'
 import type { GuardEntry } from './guard'
 import { mergeConversations } from './conversationMerge'
-import { heldWorkspaceRecords, type EntityUnit } from './read'
+import type { EntityUnit } from './read'
+import { mergeWorkspaces } from './workspaceMerge'
 import { makeChatCopy } from './chatCopy'
 import { PRESET_LOCK_FIELDS } from '../../presetLocks'
 import {
@@ -69,6 +70,11 @@ export interface ConversationFastForwardHost {
      * question about a conversation both pages changed: a stopped reply can still settle a turn into the version asked about.
      */
     unwinding(id: string): boolean
+    /**
+     * A reply is running or being prepared on this page, in any conversation; a stopped one does not count. A question
+     * about a workspace waits for it, as the asking page is parked and the reply would stop at its next tool step.
+     */
+    replying(): boolean
     /** This page deleted the id and a later send must not re-create it: a peer copy of it replaces the deletion. */
     tombstoned(id: string): boolean
     /** The merge took the peer's copy of a conversation this page deleted: the id's tombstone is lifted. Runs before `taken`. */
@@ -88,6 +94,8 @@ export interface WorkspaceFastForwardHost {
      * replies running here.
      */
     replaced(workspaceId: string, configBefore: UtilityWorkspace['config'], configAfter: UtilityWorkspace['config']): void
+    /** Whether a file's text moved from `from` to `to` would leave a deny rule of `config`. */
+    leavesDenyRule(config: unknown, from: string, to: string): boolean
 }
 
 /** What the fast-forward needs from the page, supplied lazily so the boot dispatch imports no page module. */
@@ -146,6 +154,8 @@ export interface PrepareInput {
     newId?: () => string
     /** `workspacesMatch` with the save encoder's memo; absent, the codec's with no memo. */
     workspacesMatch?: (db: Database, against: PreviousEncoding) => boolean
+    /** `readWorkspaces` likewise. */
+    readWorkspaces?: (db: Database, against: PreviousEncoding) => EncodedWorkspace[] | null
 }
 
 /** One write of the apply, with the undo that restores it and the check that its result is what was decided. */
@@ -156,12 +166,17 @@ export interface Step {
     after?: () => void
 }
 
-/** The records a send is writing that the peer changed, and the saved conversations busy here that it changed: the whole fast-forward waits until none of them is written or busy. */
+/**
+ * What the whole fast-forward waits for: the records a send is writing that the peer changed, the saved conversations busy
+ * here that it changed, and, for a workspace question, any reply running here. It waits until none of them is left.
+ */
 export interface WaitOn {
     chars: string[]
     chats: Array<[string, string]>
     /** The ids of saved Utility conversations the peer changed and a reply is running or being prepared in. */
     conversations: string[]
+    /** A workspace row is to be asked while a reply runs or is prepared on this page. */
+    replies?: true
 }
 
 export type Prepared =
@@ -178,6 +193,10 @@ export type Prepared =
         oracle: Array<() => boolean>
         /** An answer kept both versions of a record that is not a chat: the peer's tree enters `retained`. */
         restorePoint: boolean
+        /** Replaces `next` as the encoding the page adopts, where the result keeps something the peer's tree does not name. */
+        next?: PreviousEncoding
+        /** Unit identities the result keeps this page's text under, with its digest: an older guard entry they match is dropped. */
+        disarm?: ReadonlyMap<string, string>
     }
 
 function isSlotObject(value: JsonObject): value is JsonObject & Slot {
@@ -187,74 +206,6 @@ function isSlotObject(value: JsonObject): value is JsonObject & Slot {
 /** The field of `db` as plain JSON. */
 function liveField(db: Database, name: string): Value {
     return toPlainJson(Reflect.get(db, name))
-}
-
-/**
- * Replaces the workspace list with the peer's, in the peer's order. A record the old encoding holds is this page's own
- * object, by reference; a changed or new one is built as the boot builds it, where a file the old encoding holds under
- * the same identity and key takes this page's text and stays without one when this page has none. The page is told of
- * every workspace whose record changed or left the list.
- */
-function workspaceStep(db: Database, old: PreviousEncoding, target: StoredTree, seam: WorkspaceFastForwardHost): Step {
-    const held = heldWorkspaceRecords(old)
-    const live = new Map((db.utilityWorkspaces ?? []).map(workspace => [workspace.id, workspace]))
-    const items: Array<{ kept: UtilityWorkspace } | { built: JsonObject }> = []
-    const replaced: Array<() => void> = []
-    const listed = new Set<string>()
-    for (const ref of target.manifest.fixed.workspaces ?? []) {
-        const keptId = held.get(keyOfRef(ref))
-        if (keptId !== undefined) {
-            const workspace = live.get(keptId)
-            if (workspace === undefined) {
-                throw new CodecAssembleError(`The workspace ${keptId} is not in this page's list.`)
-            }
-            listed.add(keptId)
-            items.push({ kept: workspace })
-            continue
-        }
-        const record = readCheckedUnit(target.source, ref, UNIT_TYPE.workspace, 'workspace') as WorkspaceRecord
-        const id = String(record.ws.id)
-        const mine = live.get(id)
-        const built = assembleWorkspace(record, (entry) => {
-            if (old.units.get(`${IDENTITY_WORKSPACE_FILE}${id}:${entry.id}`)?.key !== keyOfRef(entry.ref)) {
-                return readWorkspaceFileText(target.source, entry.ref, `workspace ${id} file ${entry.id}`)
-            }
-            return mine?.files.find(file => file.id === entry.id)?.text
-        })
-        listed.add(id)
-        items.push({ built })
-        if (mine !== undefined) {
-            const configBefore = mine.config
-            replaced.push(() => seam.replaced(id, configBefore, Reflect.get(built, 'config') as UtilityWorkspace['config']))
-        }
-    }
-    for (const [id, workspace] of live) {
-        if (!listed.has(id)) {
-            const configBefore = workspace.config
-            replaced.push(() => seam.replaced(id, configBefore, undefined))
-        }
-    }
-    return {
-        apply() {
-            const had = Object.hasOwn(db, 'utilityWorkspaces')
-            const before: unknown = Reflect.get(db, 'utilityWorkspaces')
-            Reflect.set(db, 'utilityWorkspaces', items.map(item => 'kept' in item ? item.kept : structuredClone(item.built)))
-            return () => {
-                if (had) {
-                    Reflect.set(db, 'utilityWorkspaces', before)
-                } else {
-                    Reflect.deleteProperty(db, 'utilityWorkspaces')
-                }
-            }
-        },
-        verify() {
-            const now = db.utilityWorkspaces ?? []
-            return now.length === items.length && items.every((item, index) => 'kept' in item
-                ? now[index] === item.kept
-                : sameJsonValue(toPlainJson(now[index]), item.built))
-        },
-        after: () => replaced.forEach(tell => tell()),
-    }
 }
 
 function fieldStep(db: Database, name: string, value: Value): Step {
@@ -1214,26 +1165,40 @@ export function prepareFastForward(input: PrepareInput): Prepared {
         return parked('task-presets')
     }
 
-    // Utility workspaces: the list is taken whole, and only while this page's list still encodes to exactly the
-    // acknowledged units, so nothing changed here is ever replaced. It is taken at once, also while a reply here uses one.
+    // Utility workspaces: merged per workspace and per file (see `workspaceMerge`). What this page did not change is taken
+    // at once, also while a reply here uses one; what both changed differently is asked, and while any reply runs here the
+    // whole run waits instead of asking.
     const oracle: Array<() => boolean> = []
+    let adopted: PreviousEncoding | undefined
+    let disarm: ReadonlyMap<string, string> | undefined
+    const workspaceNeeds: EntityUnit[] = []
+    let workspaceAsked = false
     if (!sameKeyLists(baseObjects.manifest.fixed.workspaces, nextObjects.manifest.fixed.workspaces)) {
-        const match = input.workspacesMatch ?? ((live: Database, against: PreviousEncoding) =>
-            workspacesMatch(live, against, { env: input.env, lists: input.lists, seq: 0, createdAt: 0, previous: against }))
+        const encodeOptions = (against: PreviousEncoding) => ({ env: input.env, lists: input.lists, seq: 0, createdAt: 0, previous: against })
         const seam = host.workspaces
-        if (seam === undefined || !match(db, old)) {
+        if (seam === undefined) {
             return parked('workspaces')
         }
-        steps.push(workspaceStep(db, old, target, seam))
-        oracle.push(() => match(db, next))
-        // A stale writer that puts back the earlier list writes a replaced or deleted file's old text under its identity.
-        // A file without a digest gets no entry (it did not read at the boot, so this page holds no text to write back, and
-        // an entry without a digest matches every save that does not write the file), and a workspace record none: a unit
-        // that names other units is never in a plan's written units, so its entry could not match.
-        for (const [identity, unit] of old.units) {
-            if (identity.startsWith(IDENTITY_WORKSPACE_FILE) && unit.digest !== undefined && next.units.get(identity)?.key !== unit.key) {
-                guard.push({ kind: 'unit', identity, digest: unit.digest })
-            }
+        const merged = mergeWorkspaces({
+            db, old, target, next, seam, collect, answers: input.answers, newId: input.newId ?? v4,
+            read: input.readWorkspaces ?? ((live, against) => readWorkspaces(live, against, encodeOptions(against))),
+            match: input.workspacesMatch ?? ((live, against) => workspacesMatch(live, against, encodeOptions(against))),
+        })
+        if (merged.kind === 'park') {
+            return parked('workspaces')
+        }
+        if (merged.kind === 'need') {
+            workspaceNeeds.push(...merged.units)
+        } else if (merged.kind === 'conflict') {
+            conflicts.push(...merged.conflicts)
+            workspaceAsked = true
+        } else {
+            steps.push(merged.step)
+            oracle.push(merged.oracle)
+            guard.push(...merged.guard)
+            adopted = merged.next
+            disarm = merged.disarm
+            restorePoint ||= merged.restorePoint
         }
     }
 
@@ -1378,11 +1343,15 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     const fresh = input.fresh ?? freshEntry
     const writing = host.writingTargets()
     const waits: WaitOn = { chars: [], chats: [], conversations: conversationWaits }
+    // Read in the same synchronous stretch as the decision it gates.
+    if (workspaceAsked && host.conversations?.replying() === true) {
+        waits.replies = true
+    }
     const sendingSet = (chaId: string): boolean => writing.chars.has(chaId) || input.replyOwners.has(chaId)
     const membershipSteps: Step[] = []
     const removedSlots = new Set<Slot>()
     const replacedBy = new Map<Slot, Placed>()
-    const needUnits: EntityUnit[] = [...conversationNeeds]
+    const needUnits: EntityUnit[] = [...workspaceNeeds, ...conversationNeeds]
     const marked: string[] = []
     /** The characters this page removed whose peer-side change a row already decided (collect mode). */
     const handledHere = new Set<string>()
@@ -1751,7 +1720,7 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     if (needUnits.length > 0) {
         return { kind: 'need', units: [...new Map(needUnits.map(unit => [keyOfRef(unit.ref), unit])).values()], reason: 'entity-late' }
     }
-    const waitsOrNull = waits.chars.length > 0 || waits.chats.length > 0 || waits.conversations.length > 0 ? waits : null
+    const waitsOrNull = waits.chars.length > 0 || waits.chats.length > 0 || waits.conversations.length > 0 || waits.replies === true ? waits : null
     if (conflicts.length > 0) {
         return { kind: 'conflict', conflicts, waits: waitsOrNull, reason: conflicts[0].legacy }
     }
@@ -1794,6 +1763,6 @@ export function prepareFastForward(input: PrepareInput): Prepared {
         })
     }
     return {
-        kind: 'ready', defers, steps, guard, oracle, waits: waitsOrNull, restorePoint,
+        kind: 'ready', defers, steps, guard, oracle, waits: waitsOrNull, restorePoint, next: adopted, disarm,
     }
 }

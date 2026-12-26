@@ -54,9 +54,10 @@
         { "resource": "device:29f3cde9193f7ece", "ports": [6270, 6309] },
         { "resource": "device:2ac80128013f7ece", "ports": [6310, 6329] }
       ] },
-      "android-build": { "members": [ { "resource": "build:%TEMP%/risu-b715/cargo-target-android", "prefix": true } ] }
+      "android-build": { "members": [ { "resource": "build:%TEMP%/risu-b715/cargo-target-android", "prefix": true } ] },
+      "tabs9": { "members": [ { "resource": "device:R54WA00L3WH", "ports": [6400, 6409] } ] }
     },
-    "lockOrder": ["android-build", "note9"],
+    "lockOrder": ["android-build", "note9", "tabs9"],
     "priorityClasses": ["mvp-blocker", "normal"],
     "leaseTtlSeconds": 1800,
     "heartbeatSeconds": 300,

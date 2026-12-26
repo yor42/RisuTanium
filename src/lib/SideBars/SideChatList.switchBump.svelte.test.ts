@@ -5,6 +5,8 @@
  * chat, a main-list chat) calls it and bumps nothing of its own. The folder toggle and the folder delete are not chat
  * switches and keep their bump; a chat copy stays bump-free.
  *
+ * The options button of a chat row and its menu are covered here too, for both lists.
+ *
  * Mounts the REAL `SideChatList.svelte` and the REAL `src/ts/characters.ts`; the pointer is a plain `writable`, so the
  * bump count is its value. Mocks follow `SideChatList.newChat.svelte.test.ts`.
  *
@@ -71,6 +73,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 })
 
 const changeChatToSpy = vi.hoisted(() => vi.fn())
+const openPlainChatSpy = vi.hoisted(() => vi.fn())
 const chatOptionChoice = vi.hoisted(() => ({ value: -1 }))
 
 vi.mock(import('src/ts/globalApi.svelte'), () => ({
@@ -88,6 +91,10 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
         setItem: vi.fn(async () => {}),
     },
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
+
+vi.mock(import('src/ts/plainChat'), () => ({
+    openPlainChat: openPlainChatSpy,
+}) as unknown as typeof import('src/ts/plainChat'))
 
 vi.mock(import('src/ts/alert'), () => ({
     alertAddCharacter: vi.fn(),
@@ -171,6 +178,7 @@ vi.mock('./Toggles.svelte', () => ({
 //#endregion
 
 import { DBState, selectedCharID, ReloadGUIPointer } from 'src/ts/stores.svelte'
+import { alertChatOptions } from 'src/ts/alert'
 import { language } from 'src/lang'
 import SideChatList from './SideChatList.svelte'
 
@@ -233,6 +241,7 @@ afterEach(async () => {
     mountedTargets.splice(0).forEach((t) => t.remove())
     document.body.replaceChildren()
     changeChatToSpy.mockClear()
+    openPlainChatSpy.mockClear()
 })
 
 describe('a chat click calls changeChatTo and bumps nothing itself', () => {
@@ -292,7 +301,7 @@ describe('the bumps that are not chat switches stay', () => {
         expect(get(ReloadGUIPointer)).toBe(1)
     })
 
-    // The options click bubbles to the row's own chat click, so the copy runs after a chat click: both switch, neither bumps. Base: the row click bumps once.
+    // The options click stays on the button, so the only switch is the one to the copy.
     test('a chat copy bumps nothing', async () => {
         chatOptionChoice.value = 0
         const { target, chara } = mountList()
@@ -300,7 +309,56 @@ describe('the bumps that are not chat switches stay', () => {
         await flushAsync()
 
         expect(chara.chats).toHaveLength(3)
-        expect(changeChatToSpy.mock.calls).toEqual([[1], [0]])
+        expect(changeChatToSpy.mock.calls).toEqual([[0]])
         expect(get(ReloadGUIPointer)).toBe(0)
+    })
+})
+
+const optionsButton = (row: HTMLElement) => row.querySelector<HTMLElement>(`[aria-label="${language.chatOptions}"]`)!
+
+const LISTS: Array<[string, (target: HTMLElement) => HTMLElement, string]> = [
+    ['folder list', (target) => folderChatButton(target), 'c1'],
+    ['loose list', (target) => mainButton(target, 1), 'c2'],
+]
+
+const ACTIVATIONS: Array<[string, (el: HTMLElement) => void]> = [
+    ['mouse', (el) => el.click()],
+    ['Enter', (el) => { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) }],
+    ['Space', (el) => { el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })) }],
+]
+
+describe.each(LISTS)('the options button of a chat in the %s', (_list, rowOf, chatId) => {
+    test.each(ACTIVATIONS)('opens the menu and no chat (%s)', async (_how, activate) => {
+        const { target } = mountList()
+
+        activate(optionsButton(rowOf(target)))
+        await flushAsync()
+
+        expect(vi.mocked(alertChatOptions)).toHaveBeenCalled()
+        expect(changeChatToSpy).not.toHaveBeenCalled()
+    })
+
+    test('"Open as plain text" opens the view for that chat', async () => {
+        chatOptionChoice.value = 2
+        const { target } = mountList()
+
+        optionsButton(rowOf(target)).click()
+        await flushAsync()
+
+        expect(openPlainChatSpy.mock.calls).toEqual([['char-1', chatId]])
+        expect(changeChatToSpy).not.toHaveBeenCalled()
+    })
+
+    test('Bind persona lands on the clicked chat', async () => {
+        chatOptionChoice.value = 1
+        DBState.db.personas = [{ id: 'p1', name: 'P' }] as never
+        DBState.db.selectedPersona = 0
+        const { target, chara } = mountList()
+
+        optionsButton(rowOf(target)).click()
+        await flushAsync()
+
+        expect(chara.chats.map((c) => c.bindedPersona ?? '')).toEqual(chara.chats.map((c) => c.id === chatId ? 'p1' : ''))
+        expect(changeChatToSpy).not.toHaveBeenCalled()
     })
 })

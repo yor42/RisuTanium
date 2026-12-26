@@ -20,10 +20,11 @@ function resolveSpec(from: string, spec: string): string | null {
     return null
 }
 
-export function eagerGraph(): { files: Set<string>, packages: Set<string> } {
+/** `entry` is relative to `src`. */
+export function eagerGraph(entry = 'main.ts'): { files: Set<string>, packages: Set<string> } {
     const files = new Set<string>()
     const packages = new Set<string>()
-    const queue = [join(SRC, 'main.ts')]
+    const queue = [join(SRC, entry)]
     while (queue.length) {
         const file = queue.pop()!
         if (files.has(file)) continue

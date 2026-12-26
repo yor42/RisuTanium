@@ -933,6 +933,8 @@ export const languageSpanish = {
             `No se pudo cargar el personaje archivado ${characterName} en este momento. No se cambió nada. Inténtalo de nuevo.`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `No se pudieron leer las respuestas alternativas de estos chats de ${characterName} y se omitieron: ${chatNames}. Las conversaciones en sí se cargaron intactas.`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `No se pudo leer la memoria a largo plazo guardada con las respuestas alternativas de estos chats de ${characterName} y se omitió: ${chatNames}. Al mostrar una de estas respuestas, el chat conserva su memoria a largo plazo actual.`,
         "chatAltUnreadable": "No se pueden leer las respuestas alternativas de este chat. No es posible regenerar la respuesta ni crear una rama.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `No se puede abrir el personaje archivado ${characterName} en esta página: este navegador no ofrece aquí almacenamiento para personajes archivados. No se cambió nada.`,
@@ -949,7 +951,7 @@ export const languageSpanish = {
             `No se pudieron restaurar los datos del almacenamiento frío de ${characterNames || "personajes desconocidos"}.${unresolvedCount > 0 ? ` ${unresolvedCount === 1 ? "No se pudo asociar" : "No se pudieron asociar"} ${unresolvedCount} ${unresolvedCount === 1 ? "elemento" : "elementos"} con un personaje.` : ""}\n\nSi continúas, ${unavailableCount} ${unavailableCount === 1 ? "elemento del almacenamiento frío seguirá sin estar disponible" : "elementos del almacenamiento frío seguirán sin estar disponibles"} y los datos de los personajes o chats afectados podrían perderse permanentemente.\n\n¿Continuar de todos modos con la restauración incompleta?`,
         "coldStorageChatStillLoading": "Este chat aún no se ha cargado desde el almacenamiento frío (todavía está cargando, o no se pudo cargar; consulta el aviso en el chat). El envío está deshabilitado hasta que se cargue.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `Los datos guardados de este chat no se pudieron cargar (clave: ${coldDataKey}). Puede ser un problema temporal: intenta cambiar de chat o reiniciar. Si el problema persiste, es posible que los datos se hayan perdido y puedas eliminar este chat. Hasta entonces, no ejecutes "Limpiar Datos Archivados y Activos No Utilizados".`,
+            `Los datos guardados de este chat no se pudieron cargar (clave: ${coldDataKey}). Puede ser un problema temporal: intenta cambiar de chat o reiniciar. Si el problema persiste, es posible que los datos se hayan perdido y puedas eliminar este chat.`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `No se pudieron encontrar los datos guardados de este chat (clave: ${coldDataKey}). Si tienes una copia de seguridad de otro dispositivo, restáurala primero. De lo contrario, los datos se han perdido y puedes eliminar este chat.`,
         "coldStorageLegacyChatRetryNotice": "Los mensajes anteriores de este chat no se pudieron cargar antes de una actualización. Puedes intentar cargarlos de nuevo.",
@@ -1959,7 +1961,6 @@ export const languageSpanish = {
     "playground": {
         "playground": "Playground",
         "notSupported": "No compatible",
-        "embeddingSharedSettingsNote": "Los campos Clave/Contraseña y Modelo de la solicitud son tu configuración de memoria a largo plazo. Editarlos aquí también cambia la memoria del chat.",
         "inlayDeleteConfirm": "¿Eliminar \"{name}\"?",
         "inlayDeleteMultipleConfirm": "¿Eliminar los {count} recursos seleccionados?",
         "inlayDeleteSelected": "Eliminar seleccionados",
@@ -2064,6 +2065,10 @@ export const languageSpanish = {
     "value": "Valor",
     "reroll": "Regenerar",
     "chatList": "Lista de Chats",
+    "plainChatQuestion": "Este chat no terminó de abrirse.",
+    "plainChatOpen": "Abrir como texto sin formato",
+    "plainChatOpenNormally": "Abrir normalmente",
+    "plainChatLabel": "Texto sin formato",
     "removeChat": "¿Eliminar este mensaje?",
     "loreBook": "Libro de Lore",
     "character": "Personaje",
@@ -2673,6 +2678,7 @@ export const languageSpanish = {
     "studioModuleListDeleted": (name: string) => `Se quitó "${name}".`,
     "studioModuleListCreatePrompt": "Nombre del nuevo módulo",
     "studioModuleListNameNeeded": "Ponle un nombre al módulo para crearlo.",
+    "moduleRisumNoIcon": (name: string) => `Los archivos RisuM no pueden incluir el icono de "${name}". Para conservarlo, expórtalo como CharX. ¿Exportar sin el icono?`,
     "studioModuleListConvertLowLevel": (name: string) => `"${name}" tiene Acceso de Bajo Nivel activado y el nuevo personaje también lo tendrá. Puede usar modelos de IA y tu almacenamiento directamente. ¿Crear el personaje?`,
     "studioPluginRetired": (version: string) => `Retirado (${version})`,
     "studioKindBasic": "Información básica",
@@ -4483,6 +4489,7 @@ export const languageSpanish = {
     "charOnboardingQuestion": "Pregunta",
     "charOnboardingAddQuestion": "Añadir pregunta",
     "charOnboardingAddOption": "Añadir opción",
+    "charOnboardingOptionN": (n: number) => `Opción ${n}`,
     "charOnboardingMoveUp": "Subir pregunta",
     "charOnboardingMoveDown": "Bajar pregunta",
     "charOnboardingRemoveQuestion": "Quitar pregunta",
@@ -5434,7 +5441,7 @@ export const languageSpanish = {
     "rtbExportSaved": "Respaldo guardado en la ubicación que elegiste.",
     "rtbExportUnsavedExcluded": (savedAt: string) => `No se pudieron guardar antes tus últimos cambios, así que no están en este respaldo. Contiene lo que estaba guardado el ${savedAt}.`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        count === 1 ? '1 elemento guardado (un preset de tarea o una respuesta alternativa) está dañado y no se pudo leer, así que no está en el respaldo.' : `${count} elementos guardados (presets de tarea o respuestas alternativas) están dañados y no se pudieron leer, así que no están en el respaldo.`,
+        count === 1 ? '1 elemento guardado (un preset de tarea, una respuesta alternativa o la memoria a largo plazo guardada con respuestas alternativas) está dañado y no se pudo leer, así que no está en el respaldo.' : `${count} elementos guardados (presets de tarea, respuestas alternativas o la memoria a largo plazo guardada con respuestas alternativas) están dañados y no se pudieron leer, así que no están en el respaldo.`,
     "rtbExportConversationsLeftOut": (count: number) =>
         count === 1 ? '1 conversación de utilidad o híbrida guardada está dañada y no se pudo leer, así que no está en el respaldo.' : `${count} conversaciones de utilidad e híbridas guardadas están dañadas y no se pudieron leer, así que no están en el respaldo.`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -7214,6 +7221,8 @@ export const languageSpanish = {
             levelOff: "Desactivado",
             levelManual: "Bajo demanda",
             levelAfterReply: "Después de cada respuesta",
+            levelStreaming: "Mientras se escribe la respuesta",
+            levelStreamingHelp: "La lectura empieza antes con los modelos de OpenAI, Anthropic y Google usados directamente, si el streaming de la respuesta está activado, la conversación no ofrece herramientas y la respuesta no tiene razonamiento. En los modelos de Google, \"Transmitir pensamientos de Gemini\" también debe estar desactivado. Las demás respuestas se leen cuando terminan.",
             levelKept: "Otro ajuste (se conserva hasta que lo cambies)",
             quickChat: "Chat rápido",
             quickChatHelp: "El chat rápido nunca lee más de lo que permite este asistente.",
@@ -7294,6 +7303,7 @@ export const languageSpanish = {
             readCut: "Solo se leyó la primera parte. El resto es demasiado largo para esta voz.",
             readSkipped: "Se omitieron los bloques de código y los enlaces.",
             nothingToRead: "No hay nada que leer en voz alta. Esta respuesta solo contiene código o enlaces.",
+            replyChanged: "La lectura se detuvo porque la respuesta cambió.",
             silentSetUp: "Este asistente no tiene ninguna voz configurada.",
             silentRepair: "Falta la voz de este asistente o está dañada.",
             silentOff: "La voz está desactivada para este asistente.",
@@ -8296,6 +8306,7 @@ export const languageSpanish = {
         flaggedChatId: (id: string) => `chat (id ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts} partes)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: respuestas alternativas: ${state}; la conversación en sí está intacta`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: memoria a largo plazo guardada con las respuestas alternativas: ${state}; la conversación en sí está intacta`,
         flaggedTaskPresetsHeading: "Presets de tarea",
         flaggedTaskPresetLine: (position: number, state: string) => `preset de tarea ${position}: ${state}; se deja fuera del perfil abierto`,
         flaggedWorkspaceHeading: (name: string) => `Espacio de trabajo "${name}"`,
@@ -8440,6 +8451,8 @@ export const languageSpanish = {
         peerKeepBothCopy: "La versión de la otra pestaña se queda aquí, y la versión de esta pestaña se conserva como una copia del chat.",
         peerKeepBothRestorePoint: "La versión de esta pestaña se queda, y la versión de la otra pestaña se conserva como un punto de restauración. Restaurar ese punto revierte todo lo guardado después de él.",
         peerKeepBothConversation: "La versión de la otra pestaña se queda aquí, y la versión de esta pestaña se conserva como una copia de la conversación.",
+        peerKeepBothWorkspaceFile: "La versión de la otra pestaña conserva el nombre, y la versión de esta pestaña se añade como un segundo archivo con \"(Copy)\" en el nombre.",
+        peerKeepBothWorkspaceRestore: "La versión de esta pestaña se queda, y lo guardado por la otra pestaña se conserva como un punto de restauración. Un punto de restauración es temporal: los más recientes lo reemplazan. Restaurar ese punto revierte todo lo guardado después de él.",
         peerRecordSetting: "Ajuste: {name}",
         peerRecordPresets: "Presets",
         peerRecordPersonas: "Personas",
@@ -8456,6 +8469,8 @@ export const languageSpanish = {
         peerRecordChatDeletedHere: "{character}: el chat {chat} se eliminó en esta pestaña, pero la otra pestaña lo cambió. Conservar lo suyo lo restaura.",
         peerRecordConversation: "Conversación: {title}",
         peerRecordSideChat: "Chat lateral con {character}: {title}",
+        peerRecordWorkspaceFile: "Espacio de trabajo {workspace}: {path}",
+        peerRecordWorkspaceSettings: "Espacio de trabajo {workspace}, ajustes que difieren: {parts}",
         moduleEditedTitle: "El módulo \"{name}\" se cambió en esta pestaña de una forma que no se puede guardar. Tus personajes y chats se siguen guardando, pero los cambios en los módulos no se guardan hasta que recargues, y se pierden si se cierra la aplicación. Recarga para descartarlos, junto con todo lo demás que aún no se haya guardado en esta pestaña, o sigue trabajando.",
         moduleEditedKeep: "Seguir trabajando (los cambios en los módulos no se guardan hasta que recargues)",
         moduleNotSaved: "El módulo \"{name}\" no se puede guardar. Tus personajes y chats se siguen guardando, pero los cambios en los módulos no se guardan hasta que se elimine o reemplace \"{name}\", y se pierden si se cierra o recarga la aplicación.",

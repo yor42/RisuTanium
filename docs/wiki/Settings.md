@@ -2,7 +2,7 @@
 
 To open Settings, click the gear or menu icon in the main frame of the app.
 
-On a wide window (700px or more), the sidebar and the page content sit side by side. On a narrower window, Settings first shows the sidebar menu. When you pick an entry, its page replaces the menu. A back arrow or the close button returns you to the menu. This narrow-layout split is separate from **Mobile GUI** mode. **Mobile GUI** mode forces the same choice between side by side and stacked, at any width.
+On a wide window (700px or more), the sidebar and the page content sit side by side. On a narrower window, Settings first shows the sidebar menu. When you pick an entry, its page replaces the menu. The close button or Back returns you to the menu.
 <!-- src/lib/Setting/Settings.svelte:28,35,193 -->
 
 ## Menu, in order
@@ -25,7 +25,7 @@ The sidebar shows these entries from top to bottom. Each entry opens a child pag
 14. **Reminders and scheduled runs**
 15. **Advanced Settings**: [[Settings Advanced]]
 16. Menu entries that loaded plugins registered.
-17. **Easy Panel**: see below. The menu shows it only when **Enable Risuai Pro Tools** is on.
+17. **Easy Panel**: see below. The menu shows it only when **Enable RisuTanium Pro Tools** is on.
 
 <!-- src/lib/Setting/Settings.svelte:41-184 -->
 
@@ -45,7 +45,7 @@ A warning-triangle icon replaces the (?) icon on controls that you are not advis
 
 ### Use Legacy GUI
 
-**Use Legacy GUI** is on the Display & Audio page. It changes how pages with sub-sections show their sections. By default it is off. Then a page such as Chat Bot or Other Bots shows its sections as a row of tabs, and one tab is open at a time. When it is on, the page shows the same sections as stacked accordion panels. You can collapse each panel on its own, and each panel starts collapsed.
+**Use Legacy GUI** is on the Display & Audio page. It changes how pages with sub-sections show their sections. By default it is off. Then Chat Bot, Display & Audio, and Other Bots show their sections as a row of tabs, and one tab is open at a time. When it is on, Chat Bot and Display & Audio show all sections stacked on one page. Other Bots shows its sections as accordion panels. You can collapse each panel on its own, and each panel starts collapsed.
 <!-- src/ts/storage/database.svelte.ts:1076; src/lib/Setting/Pages/BotSettings.svelte:113; src/lib/Setting/Pages/OtherBotSettings.svelte:25 -->
 
 ---
@@ -69,7 +69,7 @@ The Modules page lists your installed modules. For more about what a module cont
 
 ## Easy Panel
 
-Easy Panel is a separate overlay. It is not a page in the content area of the sidebar. It opens on top of Settings when you click its menu entry. The menu shows the entry only when **Enable Risuai Pro Tools** is on.
+Easy Panel is a separate overlay. It is not a page in the content area of the sidebar. It opens on top of Settings when you click its menu entry. The menu shows the entry only when **Enable RisuTanium Pro Tools** is on.
 
 Easy Panel has requirements: separate parameters on, and matching flags for the model and the preset. If the app does not meet these requirements, Easy Panel shows a banner with one **Run** button in place of the **Models** tab. When you click **Run**, the app sets all five required flags at once. The banner replaces only the **Models** tab. The other tabs show their content whether or not the app meets the requirements. Easy Panel has four tabs:
 
@@ -79,14 +79,3 @@ Easy Panel has requirements: separate parameters on, and matching flags for the 
 - **Settings**: One checkbox. It switches the Parameters tab between the per-model mode and the per-category mode.
 
 <!-- src/lib/Others/ProTools/EasyPanel.svelte:21-147 -->
-
----
-
-## Pages that are not in the menu
-
-The code of the app has a few pages that no menu entry opens. You cannot reach these pages through the sidebar now:
-
-- **Global Lorebook**: An editor for a global list of lorebook entries.
-- **Global Regex**: An editor for `db.globalscript`, a list of regex entries. This is not the regex list that the app applies to chats. The list that runs during chat is the **Regex Script** of the preset. You find it at **Chat Bot → Others**. See [[Settings Chat Bot]].
-
-<!-- src/lib/Setting/Settings.svelte:196-234 (no branch reachable from any menu button for these); src/lib/Setting/Pages/GlobalRegex.svelte:11 -->

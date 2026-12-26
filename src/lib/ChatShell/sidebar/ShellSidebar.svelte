@@ -13,6 +13,7 @@
     import { createNewChat, exportAllChats, exportChat, importChat, removeChatConfirmed } from "src/ts/characters";
     import type { Chat, ChatFolder, Database } from "src/ts/storage/database.svelte";
     import { openChatOf, selectedOwner } from "../../../ts/chatShell/chatOpen";
+    import { openPlainChat } from "../../../ts/plainChat";
     import { recentCharacters } from "../../../ts/chatShell/recentCharacters";
     import { abandonPendingSwitch, switchCharacter, switchTarget } from "../../../ts/chatShell/switchTarget.svelte";
     import UtilityWaiting, { waitingLabel } from "../../Utility/UtilityWaiting.svelte";
@@ -476,6 +477,24 @@
         }
     }
 
+    function plainFromMenu(event: MouseEvent) {
+        const current = menu;
+        closeMenu();
+        if (current?.kind !== "chat" || !owner?.chaId || !current.chat.id || !owner.chats.includes(current.chat)) {
+            return;
+        }
+        // The view leaves nothing selected, so a loading or failed switch to another character is dropped for good.
+        abandonPendingSwitch();
+        openPlainChat(owner.chaId, current.chat.id);
+        if (get(DynamicGUI)) {
+            // A click with no pointer detail is a keyboard activation: focus then follows the view.
+            if (event.detail === 0) {
+                setOverlayReturnFocus(() => document.querySelector<HTMLElement>('[data-part="plain-chat"] h1'));
+            }
+            closeOverlay();
+        }
+    }
+
     // The menu steps aside once the confirm is open, so the pending record has to outlive it. An archived chat has no message
     // count to show, so it is confirmed by an alert outside `pending`; a selection change while that alert is open answers it as
     // cancelled, like every other delete confirm, because a switch that was already running can finish under the alert.
@@ -565,7 +584,8 @@
     // activated before the list redraws finds its owner no longer selected and opens nothing.
     function openRow(chat: Chat, event: MouseEvent | KeyboardEvent) {
         const target = owner;
-        if (!target || openChatOf(target, chat) !== 'opened') {
+        const outcome = target ? openChatOf(target, chat) : 'missing';
+        if (outcome !== 'opened' && outcome !== 'asked') {
             return;
         }
         // The row belongs to the selected character, so a loading or failed switch to another one is dropped for good.
@@ -781,6 +801,7 @@
     onnewfolder={newFolderFromMenu}
     onduplicate={duplicateFromMenu}
     onexport={exportFromMenu}
+    onplain={plainFromMenu}
     ondelete={deleteFromMenu}
     onfoldercolor={colourFromMenu}
     onfolderdelete={deleteFolderFromMenu}

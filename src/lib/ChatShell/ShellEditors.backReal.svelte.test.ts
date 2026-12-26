@@ -26,7 +26,7 @@ vi.mock('../../ts/stores.svelte', async () => {
     const selIdState = $state({ selId: 0 })
     return {
         DBState, selIdState, HideIconStore: store(false), alertStore: store({ type: 'none', msg: '' }),
-        CurrentTriggerIdStore: store(null), ReloadChatPointer: store({}),
+        CurrentTriggerIdStore: store(null), ReloadChatPointer: store({}), DynamicGUI: store(false), sideBarStore: store(false),
     }
 })
 vi.mock('../../ts/storage/database.svelte', () => ({ getCurrentCharacter: () => null, getDatabase: () => ({}), getCurrentChat: () => null }))

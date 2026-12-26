@@ -929,6 +929,8 @@ export const languageKorean = {
             `보관된 캐릭터 ${characterName}을(를) 지금은 불러올 수 없습니다. 변경된 내용은 없습니다. 다시 시도하세요.`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `${characterName}의 다음 채팅에 있는 다른 답변을 읽을 수 없어 제외했습니다: ${chatNames}. 대화 자체는 온전히 불러왔습니다.`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `${characterName}의 다음 채팅에 있는 다른 답변과 함께 저장된 장기 기억을 읽을 수 없어 제외했습니다: ${chatNames}. 이 답변 중 하나를 표시해도 채팅의 현재 장기 기억은 그대로 유지됩니다.`,
         "chatAltUnreadable": "이 채팅의 다른 답변을 읽을 수 없어 답변 재생성과 채팅 분기를 사용할 수 없습니다.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `보관된 캐릭터 ${characterName}을(를) 이 페이지에서는 열 수 없습니다. 이 브라우저는 여기서 보관된 캐릭터를 위한 저장소를 제공하지 않습니다. 변경된 내용은 없습니다.`,
@@ -945,7 +947,7 @@ export const languageKorean = {
             `${characterNames || "알 수 없는 캐릭터"}의 콜드 스토리지 데이터를 복원하지 못했습니다.${unresolvedCount > 0 ? ` 캐릭터에 연결할 수 없는 항목이 ${unresolvedCount}개 있습니다.` : ""}\n\n계속하면 콜드 스토리지 항목 ${unavailableCount}개를 사용할 수 없으며, 해당 캐릭터 또는 채팅 데이터가 영구적으로 손실될 수 있습니다.\n\n그래도 불완전한 복원을 계속하시겠습니까?`,
         "coldStorageChatStillLoading": "이 채팅은 아직 콜드 스토리지에서 불러오지 못했습니다 (아직 불러오는 중이거나 불러오기에 실패했습니다 — 채팅 안의 안내를 확인하세요). 불러오기가 완료될 때까지 메시지를 보낼 수 없습니다.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `이 채팅의 저장된 데이터를 불러올 수 없습니다 (키: ${coldDataKey}). 일시적인 문제일 수 있습니다 — 채팅을 전환하거나 앱을 재시작해보세요. 계속 실패한다면 데이터가 손실되었을 수 있으며, 이 채팅을 삭제할 수 있습니다. 그 전까지는 "사용하지 않는 보관 데이터 및 에셋 정리"를 실행하지 마세요.`,
+            `이 채팅의 저장된 데이터를 불러올 수 없습니다 (키: ${coldDataKey}). 일시적인 문제일 수 있습니다 — 채팅을 전환하거나 앱을 재시작해보세요. 계속 실패한다면 데이터가 손실되었을 수 있으며, 이 채팅을 삭제할 수 있습니다.`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `이 채팅의 저장된 데이터를 찾을 수 없습니다 (키: ${coldDataKey}). 다른 기기에서 백업이 있다면 먼저 복원하세요. 그렇지 않다면 데이터가 손실된 것이며, 이 채팅을 삭제할 수 있습니다.`,
         "coldStorageLegacyChatRetryNotice": "이 채팅의 이전 메시지가 업데이트 전에 불러오기에 실패했습니다. 다시 불러오기를 시도할 수 있습니다.",
@@ -1955,7 +1957,6 @@ export const languageKorean = {
     "playground": {
         "playground": "플레이그라운드",
         "notSupported": "지원되지 않음",
-        "embeddingSharedSettingsNote": "키/패스워드와 요청 모델 항목은 장기기억 설정입니다. 여기서 수정하면 채팅의 장기기억 설정도 함께 바뀝니다.",
         "inlayDeleteConfirm": "\"{name}\"을(를) 삭제하시겠습니까?",
         "inlayDeleteMultipleConfirm": "선택한 {count}개의 에셋을 삭제하시겠습니까?",
         "inlayDeleteSelected": "선택 항목 삭제",
@@ -2060,6 +2061,10 @@ export const languageKorean = {
     "value": "값",
     "reroll": "재생성",
     "chatList": "채팅 리스트",
+    "plainChatQuestion": "이 채팅이 끝까지 열리지 않았습니다.",
+    "plainChatOpen": "일반 텍스트로 열기",
+    "plainChatOpenNormally": "평소대로 열기",
+    "plainChatLabel": "일반 텍스트",
     "removeChat": "이 메시지를 삭제하시겠습니까?",
     "loreBook": "로어북",
     "character": "캐릭터",
@@ -2667,6 +2672,7 @@ export const languageKorean = {
     "studioModuleListDeleted": (name: string) => `"${name}"을(를) 제거했습니다.`,
     "studioModuleListCreatePrompt": "새 모듈의 이름",
     "studioModuleListNameNeeded": "모듈을 만들려면 이름을 입력하세요.",
+    "moduleRisumNoIcon": (name: string) => `RisuM 파일에는 "${name}"의 아이콘을 포함할 수 없습니다. 아이콘을 유지하려면 대신 CharX로 내보내세요. 아이콘 없이 내보낼까요?`,
     "studioModuleListConvertLowLevel": (name: string) => `"${name}"에는 저수준 접근이 켜져 있으며, 새 캐릭터에도 켜집니다. AI 모델과 저장소를 직접 사용할 수 있습니다. 캐릭터를 만들까요?`,
     "studioPluginRetired": (version: string) => `지원 종료 (${version})`,
     "studioKindBasic": "기본 정보",
@@ -4478,6 +4484,7 @@ export const languageKorean = {
     "charOnboardingQuestion": "질문",
     "charOnboardingAddQuestion": "질문 추가",
     "charOnboardingAddOption": "선택지 추가",
+    "charOnboardingOptionN": (n: number) => `선택지 ${n}`,
     "charOnboardingMoveUp": "질문 위로 이동",
     "charOnboardingMoveDown": "질문 아래로 이동",
     "charOnboardingRemoveQuestion": "질문 삭제",
@@ -5428,7 +5435,7 @@ export const languageKorean = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `최신 변경 사항을 먼저 저장할 수 없어 이 백업에 포함되지 않았습니다. ${savedAt}에 저장된 내용이 들어 있습니다.`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        `저장된 항목 ${count}개(작업 프리셋 또는 다른 답변)가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
+        `저장된 항목 ${count}개(작업 프리셋, 다른 답변 또는 다른 답변과 함께 저장된 장기 기억)가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
     "rtbExportConversationsLeftOut": (count: number) =>
         `저장된 유틸리티 및 하이브리드 대화 ${count}개가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -7199,6 +7206,8 @@ export const languageKorean = {
             levelOff: "끔",
             levelManual: "요청 시",
             levelAfterReply: "답변이 끝날 때마다",
+            levelStreaming: "답변이 작성되는 동안",
+            levelStreamingHelp: "OpenAI, Anthropic, Google 모델을 직접 사용하고 응답 스트리밍이 켜져 있으며, 대화에서 도구를 제공하지 않고 답변에 생각이 없으면 답변이 끝나기 전에 읽기를 시작합니다. Google 모델은 \"Gemini 사고 과정 스트리밍\"도 꺼져 있어야 합니다. 그 외의 답변은 끝난 뒤에 읽습니다.",
             levelKept: "다른 설정 (변경하기 전까지 유지됨)",
             quickChat: "빠른 채팅",
             quickChatHelp: "빠른 채팅은 이 어시스턴트가 허용하는 범위를 넘어 읽지 않습니다.",
@@ -7279,6 +7288,7 @@ export const languageKorean = {
             readCut: "앞부분만 읽었습니다. 나머지는 이 음성으로 읽기에 너무 깁니다.",
             readSkipped: "코드 블록과 링크는 건너뛰었습니다.",
             nothingToRead: "소리 내어 읽을 내용이 없습니다. 이 답변은 코드나 링크뿐입니다.",
+            replyChanged: "답변이 변경되어 읽기를 중지했습니다.",
             silentSetUp: "이 어시스턴트에는 설정된 음성이 없습니다.",
             silentRepair: "이 어시스턴트의 음성이 없거나 손상되었습니다.",
             silentOff: "이 어시스턴트는 음성이 꺼져 있습니다.",
@@ -8281,6 +8291,7 @@ export const languageKorean = {
         flaggedChatId: (id: string) => `채팅 (ID ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts}개 부분)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: 다른 답변 ${state}, 대화 자체는 온전합니다`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: 다른 답변과 함께 저장된 장기 기억 ${state}, 대화 자체는 온전합니다`,
         flaggedTaskPresetsHeading: "작업 프리셋",
         flaggedTaskPresetLine: (position: number, state: string) => `작업 프리셋 ${position}: ${state}; 열린 프로필에서 제외됩니다`,
         flaggedWorkspaceHeading: (name: string) => `워크스페이스 "${name}"`,
@@ -8425,6 +8436,8 @@ export const languageKorean = {
         peerKeepBothCopy: "다른 탭의 버전은 여기에 그대로 남고, 이 탭의 버전은 채팅 사본으로 보관됩니다.",
         peerKeepBothRestorePoint: "이 탭의 버전은 그대로 남고, 다른 탭의 버전은 복원 지점으로 보관됩니다. 그 지점으로 복원하면 그 이후에 저장된 모든 내용이 되돌려집니다.",
         peerKeepBothConversation: "다른 탭의 버전은 여기에 그대로 남고, 이 탭의 버전은 대화 사본으로 보관됩니다.",
+        peerKeepBothWorkspaceFile: "다른 탭의 버전이 원래 이름을 유지하고, 이 탭의 버전은 이름에 \"(Copy)\"가 붙은 두 번째 파일로 추가됩니다.",
+        peerKeepBothWorkspaceRestore: "이 탭의 버전은 그대로 남고, 다른 탭에서 저장한 내용은 복원 지점으로 보관됩니다. 복원 지점은 임시이며 더 새로운 복원 지점으로 대체됩니다. 그 지점으로 복원하면 그 이후에 저장된 모든 내용이 되돌려집니다.",
         peerRecordSetting: "설정: {name}",
         peerRecordPresets: "프리셋",
         peerRecordPersonas: "페르소나",
@@ -8441,6 +8454,8 @@ export const languageKorean = {
         peerRecordChatDeletedHere: "{character}: 채팅 {chat}이(가) 이 탭에서 삭제되었지만 다른 탭에서 변경했습니다. 상대 것 유지를 선택하면 복원됩니다.",
         peerRecordConversation: "대화: {title}",
         peerRecordSideChat: "{character}와(과)의 사이드 채팅: {title}",
+        peerRecordWorkspaceFile: "워크스페이스 {workspace}: {path}",
+        peerRecordWorkspaceSettings: "워크스페이스 {workspace}, 서로 다른 설정: {parts}",
         moduleEditedTitle: "모듈 \"{name}\"이(가) 이 탭에서 저장할 수 없는 방식으로 변경되었습니다. 캐릭터와 채팅은 계속 저장되지만, 새로고침하기 전까지 모듈 변경 사항은 저장되지 않으며, 앱을 닫으면 사라집니다. 새로고침하면 변경 사항이 이 탭에서 아직 저장되지 않은 다른 내용과 함께 버려집니다. 또는 계속 작업할 수 있습니다.",
         moduleEditedKeep: "계속 작업 (새로고침하기 전까지 모듈 변경 사항은 저장되지 않습니다)",
         moduleNotSaved: "모듈 \"{name}\"을(를) 저장할 수 없습니다. 캐릭터와 채팅은 계속 저장되지만, \"{name}\"을(를) 삭제하거나 교체하기 전까지 모듈 변경 사항은 저장되지 않으며, 앱을 닫거나 새로고침하면 사라집니다.",

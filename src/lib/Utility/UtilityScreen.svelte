@@ -100,7 +100,7 @@
     import type { Place } from 'src/ts/process/utility/memory/memorySources'
     import UtilityReadAloud from './UtilityReadAloud.svelte'
     import UtilityReadingBar from './UtilityReadingBar.svelte'
-    import { attachAutoReading, stopOwnReading, watchReadingContext } from './readAloudState.svelte'
+    import { attachAutoReading, leaveReading, watchReadingContext } from './readAloudState.svelte'
     import type { ReadingContext } from 'src/ts/process/utility/speech/voiceUiEntry'
     import ReminderEditor from './ReminderEditor.svelte'
     import ScheduleRunCard from './ScheduleRunCard.svelte'
@@ -212,8 +212,8 @@
         return { conversationId: getUtilityConversationId(), assistantId: utilityConversation.assistantId, mode: getUtilityMode() }
     }
     $effect(() => { watchReadingContext(readingContext()) })
-    $effect(() => stopOwnReading)
-    // After reply reading belongs to this screen: it listens to the finished Hybrid replies only while mounted and ends with it.
+    $effect(() => leaveReading)
+    // Automatic reading belongs to this screen: it listens to the Hybrid replies only while mounted and ends with it.
     $effect(() => attachAutoReading(subscribeFinalReplies))
     let reminderFor = $state<string | null>(null)
     const reminderOpen = $derived(saved && reminderFor === conversationId)
@@ -925,6 +925,7 @@
                 aria-controls={slashOpen ? 'utility-slash-list' : undefined}
                 aria-activedescendant={slashOpen ? slashActiveId : undefined}
                 data-testid="utility-input"
+                data-reading-return
                 bind:value={utilityDraft.text}
                 onkeydown={(event) => { slash?.handleKey(event) }}
             ></textarea>

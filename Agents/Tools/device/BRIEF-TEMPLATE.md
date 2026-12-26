@@ -11,9 +11,9 @@ Placeholders:
 | `<run>` | the run folder under `%TEMP%` (absolute) |
 | `<request>` | the lease request id |
 | `<token>` | the lease token; it is in the brief only |
-| `<controller>` | `C:\Projects\RisuAI\.claude\scripts\workflow-control.mjs` |
-| `<reset-helper>` | `C:\Projects\RisuAI\.claude\scripts\workflow-device-reset.mjs` |
-| `<adbg>` | `C:\Projects\RisuAI\Agents\Tools\device-guard\adbg.mjs` |
+| `<controller>` | `<repository root>\.claude\scripts\workflow-control.mjs` |
+| `<reset-helper>` | `<repository root>\.claude\scripts\workflow-device-reset.mjs` |
+| `<adbg>` | `<repository root>\Agents\Tools\device-guard\adbg.mjs` (write the absolute path of the main checkout, here and in the two rows above) |
 | `<apk>` | the pinned APK, absolute path, with its SHA-256 |
 | `<result>` | the result file, absolute, under `%TEMP%` |
 

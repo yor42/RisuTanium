@@ -6,11 +6,6 @@
 // Dropped as stale at the flattening (their match text no longer exists at the merged code, or a re-targeted form replaces them):
 // g5rLabelPicked and g5rR14PickPlanted (diagnostic regions.ts edits), the f5s/f5t forms of g5sNoInstCheck, the f5a form of
 // recoveryFreshRead and the g5b form of noRestartExemption (replaced by restartExemptionReadded).
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const ROOT = (process.env.RISU_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')).replace(/\\/g, '/')
-
 const S = 'src/ts/storage/store2/'
 const REPLAY = 'src/ts/storage/tests/store2/replay/'
 const CHECKER = REPLAY + 'checker.ts'
@@ -514,12 +509,6 @@ export const MUTANTS = {
         file: PASS,
         from: '!mark.live.has(key) && !gate.liveKeys.has(key)',
         to: '!gate.liveKeys.has(key)',
-    }],
-    // The earlier server builds are replaced by the current script, so the unpatched-server assertions meet a patched server.
-    oldServersUseCurrent: [{
-        file: 'src/ts/storage/tests/nodeLiveServerFixture.ts',
-        from: "return { script: join(dir, 'server.cjs'), dispose }",
-        to: `return { script: ${JSON.stringify(ROOT + '/server/node/server.cjs')}, dispose }`,
     }],
     // The committer's settle no longer reads the commit key back after an unknown outcome.
     settleNoReadBack: [{

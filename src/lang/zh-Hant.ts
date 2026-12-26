@@ -929,6 +929,8 @@ export const languageChineseTraditional = {
             `暫時無法載入已封存的角色 ${characterName}。未做任何變更。再試一次。`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `${characterName} 的以下聊天的備選回覆無法讀取，已被略過：${chatNames}。對話本身已完整載入。`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `${characterName} 的以下聊天中隨備選回覆儲存的長期記憶無法讀取，已被略過：${chatNames}。如果顯示其中某則回覆，該聊天會保留目前的長期記憶。`,
         "chatAltUnreadable": "無法讀取這段對話的備選回覆，因此無法重新產生回覆或建立分支。",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `無法在此頁面開啟已封存的角色 ${characterName}：此瀏覽器在此處不提供用於存放已封存角色的儲存空間。未做任何變更。`,
@@ -945,7 +947,7 @@ export const languageChineseTraditional = {
             `無法復原 ${characterNames || "未知角色"} 的冷儲存資料。${unresolvedCount > 0 ? `有 ${unresolvedCount} 個項目無法連結到角色。` : ""}\n\n若繼續，${unavailableCount} 個冷儲存項目將無法使用，受影響的角色或對話資料可能永久遺失。\n\n仍要繼續不完整的復原嗎？`,
         "coldStorageChatStillLoading": "此對話尚未從冷儲存載入完成（仍在載入中，或載入失敗——請參閱對話中的提示）。在載入完成前無法傳送訊息。",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `此對話的儲存資料無法載入（金鑰：${coldDataKey}）。這可能是暫時性問題——請嘗試切換對話或重新啟動應用程式。若持續失敗，資料可能已遺失，您可以刪除此對話。在此之前，請勿執行「清理未使用的封存資料與資源」。`,
+            `此對話的儲存資料無法載入（金鑰：${coldDataKey}）。這可能是暫時性問題——請嘗試切換對話或重新啟動應用程式。若持續失敗，資料可能已遺失，您可以刪除此對話。`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `找不到此對話的儲存資料（金鑰：${coldDataKey}）。若您在其他裝置上有備份，請先復原該備份。否則資料已遺失，您可以刪除此對話。`,
         "coldStorageLegacyChatRetryNotice": "此對話較早的訊息在更新前載入失敗。您可以嘗試重新載入它們。",
@@ -2001,7 +2003,6 @@ export const languageChineseTraditional = {
     "playground": {
         "playground": "Playground",
         "notSupported": "不支援",
-        "embeddingSharedSettingsNote": "「金鑰／密碼」和「請求模型」欄位是您的長期記憶設定。在此處修改也會同時變更聊天的長期記憶設定。",
         "inlayDeleteConfirm": "刪除 {name}？",
         "inlayDeleteMultipleConfirm": "刪除已選取的 {count} 個資源？",
         "inlayDeleteSelected": "刪除已選項目",
@@ -2106,6 +2107,10 @@ export const languageChineseTraditional = {
     "value": "值",
     "reroll": "重新產生",
     "chatList": "對話清單",
+    "plainChatQuestion": "此聊天沒有完全開啟。",
+    "plainChatOpen": "以純文字開啟",
+    "plainChatOpenNormally": "正常開啟",
+    "plainChatLabel": "純文字",
     "removeChat": "要移除此訊息嗎？",
     "loreBook": "Lorebook",
     "character": "角色",
@@ -2713,6 +2718,7 @@ export const languageChineseTraditional = {
     "studioModuleListDeleted": (name: string) => `已移除「${name}」。`,
     "studioModuleListCreatePrompt": "新模組的名稱",
     "studioModuleListNameNeeded": "請為模組命名後再建立。",
+    "moduleRisumNoIcon": (name: string) => `RisuM 檔案無法包含「${name}」的圖示。若要保留圖示，請改以 CharX 格式匯出。要不含圖示匯出嗎？`,
     "studioModuleListConvertLowLevel": (name: string) => `「${name}」已開啟低階存取，新角色也會開啟。它可以直接使用 AI 模型和您的儲存空間。要建立角色嗎？`,
     "studioPluginRetired": (version: string) => `已停用（${version}）`,
     "studioKindBasic": "基本資訊",
@@ -4524,6 +4530,7 @@ export const languageChineseTraditional = {
     "charOnboardingQuestion": "問題",
     "charOnboardingAddQuestion": "新增問題",
     "charOnboardingAddOption": "新增選項",
+    "charOnboardingOptionN": (n: number) => `選項 ${n}`,
     "charOnboardingMoveUp": "上移問題",
     "charOnboardingMoveDown": "下移問題",
     "charOnboardingRemoveQuestion": "移除問題",
@@ -5474,7 +5481,7 @@ export const languageChineseTraditional = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `您的最新變更無法先行儲存，因此不在此備份中。備份內容為 ${savedAt} 時已儲存的資料。`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        `有 ${count} 個已儲存項目（任務預設集或備選回覆）已損毀且無法讀取，因此不在備份中。`,
+        `有 ${count} 個已儲存項目（任務預設集、備選回覆或隨備選回覆儲存的長期記憶）已損毀且無法讀取，因此不在備份中。`,
     "rtbExportConversationsLeftOut": (count: number) =>
         `有 ${count} 個已儲存的工具和混合對話已損毀且無法讀取，因此不在備份中。`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -7243,6 +7250,8 @@ export const languageChineseTraditional = {
             "levelOff": "關閉",
             "levelManual": "依需求",
             "levelAfterReply": "每次回覆後",
+            "levelStreaming": "回覆生成時",
+            "levelStreamingHelp": "直接使用 OpenAI、Anthropic 和 Google 的模型時，如果回應串流已開啟、聊天未提供工具且回覆不含思考內容，回覆會提早開始朗讀。對於 Google 模型，還需關閉\"串流傳輸 Gemini 思考內容\"。其他回覆在生成完成後朗讀。",
             "levelKept": "其他設定 (變更前保持不變)",
             "quickChat": "快速聊天",
             "quickChatHelp": "快速聊天朗讀的內容不會超出此助手允許的範圍。",
@@ -7323,6 +7332,7 @@ export const languageChineseTraditional = {
             "readCut": "僅朗讀了開頭部分。其餘內容對此語音來說過長。",
             "readSkipped": "已略過程式碼區塊和連結。",
             "nothingToRead": "沒有可朗讀的內容。此回覆只有程式碼或連結。",
+            "replyChanged": "回覆已變更，朗讀已停止。",
             "silentSetUp": "此助手尚未設定語音。",
             "silentRepair": "此助手的語音遺失或已損毀。",
             "silentOff": "此助手的語音已關閉。",
@@ -8325,6 +8335,7 @@ export const languageChineseTraditional = {
         "flaggedChatId": (id: string) => `對話（ID ${id}）`,
         "flaggedChatLine": (chat: string, state: string, parts: number) => parts > 1 ? `${chat}：${state}（${parts} 個部分）` : `${chat}：${state}`,
         "flaggedChatAltLine": (chat: string, state: string) => `${chat}：其備選回覆${state}；對話本身完好`,
+        "flaggedChatAltMemoryLine": (chat: string, state: string) => `${chat}：隨其備選回覆儲存的長期記憶${state}；對話本身完好`,
         "flaggedTaskPresetsHeading": "任務預設集",
         "flaggedTaskPresetLine": (position: number, state: string) => `任務預設集 ${position}：${state}；它會從開啟的使用者資料中排除`,
         "flaggedWorkspaceHeading": (name: string) => `工作區「${name}」`,
@@ -8469,6 +8480,8 @@ export const languageChineseTraditional = {
         "peerKeepBothCopy": "另一個分頁的版本保留在此處，此分頁的版本將作為聊天副本保留。",
         "peerKeepBothRestorePoint": "此分頁的版本保留，另一個分頁的版本將作為還原點保留。還原到該還原點會復原其後儲存的所有內容。",
         "peerKeepBothConversation": "另一個分頁的版本保留在此處，此分頁的版本將作為對話副本保留。",
+        "peerKeepBothWorkspaceFile": "另一個分頁的版本保留原名稱，此分頁的版本將作為名稱中帶有「(Copy)」的第二個檔案新增。",
+        "peerKeepBothWorkspaceRestore": "此分頁的版本保留，另一個分頁儲存的內容將作為還原點保留。還原點是暫時的：較新的還原點會取代它。還原到該還原點會復原其後儲存的所有內容。",
         "peerRecordSetting": "設定：{name}",
         "peerRecordPresets": "預設集",
         "peerRecordPersonas": "人設",
@@ -8485,6 +8498,8 @@ export const languageChineseTraditional = {
         "peerRecordChatDeletedHere": "{character}：聊天 {chat} 已在此分頁中被刪除，但另一個分頁變更過它。選擇「保留對方的」會將其還原。",
         "peerRecordConversation": "對話：{title}",
         "peerRecordSideChat": "與{character}的側邊聊天：{title}",
+        "peerRecordWorkspaceFile": "工作區 {workspace}：{path}",
+        "peerRecordWorkspaceSettings": "工作區 {workspace}，有差異的設定：{parts}",
         "moduleEditedTitle": "模組「{name}」在此分頁中被變更，且無法儲存。角色和聊天仍會繼續儲存，但在重新載入之前，對模組的變更不會被儲存，並且如果關閉應用程式，這些變更將遺失。重新載入將捨棄這些變更以及此分頁中其他尚未儲存的內容；也可以繼續工作。",
         "moduleEditedKeep": "繼續工作（重新載入之前不會儲存模組變更）",
         "moduleNotSaved": "無法儲存模組「{name}」。角色和聊天仍會繼續儲存，但在刪除或取代「{name}」之前，對模組的變更不會被儲存，並且如果關閉或重新載入應用程式，這些變更將遺失。"
