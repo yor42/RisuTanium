@@ -1,5 +1,5 @@
 name: Follow-up (from a PR)
-description: A leftover from a merged or open PR. At most 2 per PR; search open issues on the same area first and comment there instead when one matches.
+description: A real bug the PR does not fix, or a left-out part the maintainer wants built (MC-16772). Not for polish or rare, recoverable cases. At most 2 per PR; search open issues on the same area first and comment there instead when one matches.
 labels:
   - follow-up
 body:
@@ -47,7 +47,7 @@ body:
       options:
         - 'S1: data loss, security, OS break or softlock found after merge'
         - 'S2: wrong behaviour with a workaround'
-        - 'S3: polish, cleanup or minor gap'
+        - 'S3: a left-out part the maintainer wants built'
     validations:
       required: true
 
@@ -55,7 +55,7 @@ body:
     id: trigger
     attributes:
       label: Trigger
-      description: When this gets picked up, for example "when src/ts/storage/x.ts is next touched" or a date. Issues with no trigger and no activity for 14 days are closed or parked by the weekly sweep.
+      description: When this gets picked up, for example "after #123 is merged" or a date. "When the file is next touched" is not enough (MC-16772). Issues with no trigger and no activity for 14 days are closed or parked by the weekly sweep.
     validations:
       required: true
 
