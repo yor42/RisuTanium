@@ -171,12 +171,14 @@ function refuse(options: ColdRestoreOptions, reason: ColdRestoreFailure, slot: S
 }
 
 /**
- * Tells the person which chats of `restored` lost their alternative replies to a damaged or missing unit, and logs each
- * one. A chat is named by its name, else its id; a positional handle (`~<index>`) is the chat at that position.
+ * Tells the person, in one notice, which chats of `restored` lost their alternative replies and which lost the memory saved
+ * with them to a damaged or missing unit, and logs each one. A chat is named by its name, else its id; a positional handle
+ * (`~<index>`) is the chat at that position.
  */
 function announceDroppedAlt(restored: Slot, dropped: readonly FlaggedLeaf[]): void {
     const chats = restored.chats ?? []
     const names: string[] = []
+    const memoryNames: string[] = []
     for (const leaf of dropped) {
         if (leaf.kind !== 'chat') {
             continue
@@ -184,12 +186,19 @@ function announceDroppedAlt(restored: Slot, dropped: readonly FlaggedLeaf[]): vo
         const position = /^~(\d+)$/.exec(leaf.chatId)
         const chat = position !== null ? chats[Number(position[1])] : chats.find(candidate => candidate.id === leaf.chatId)
         const name = `"${chat?.name || leaf.chatId}"`
-        if (!names.includes(name)) {
-            names.push(name)
+        const memory = leaf.part === 'altMemory'
+        const list = memory ? memoryNames : names
+        if (!list.includes(name)) {
+            list.push(name)
         }
-        console.warn(`The alternative replies of chat ${leaf.chatId} of ${restored.name} (${leaf.key}) are ${leaf.why} and were left out.`)
+        console.warn(memory
+            ? `The memory saved with the alternative replies of chat ${leaf.chatId} of ${restored.name} (${leaf.key}) is ${leaf.why} and was left out.`
+            : `The alternative replies of chat ${leaf.chatId} of ${restored.name} (${leaf.key}) are ${leaf.why} and were left out.`)
     }
-    alertNormal(language.errors.coldStorageAltRepliesDropped(restored.name, names.join(', ')))
+    alertNormal([
+        ...(names.length > 0 ? [language.errors.coldStorageAltRepliesDropped(restored.name, names.join(', '))] : []),
+        ...(memoryNames.length > 0 ? [language.errors.coldStorageAltMemoryDropped(restored.name, memoryNames.join(', '))] : []),
+    ].join('\n\n'))
 }
 
 /** A structural comparison that ignores key order, so an entry parsed from a shard equals the same entry an encoder built. */

@@ -61,6 +61,7 @@ import { BLOCKED_TABLE, blockedScreen } from 'src/ts/storage/store2/ui/bootText'
 import { language } from 'src/lang'
 import { createClock, createPeerDouble, seedTree, testEnv, type PeerDouble } from '../store2SaveKit'
 import { buildSmall, bytesOf, chat, fakeLists, message, mulberry32, prosePool, type Obj } from './codecFixtures'
+import { installAlt, memoryRecords, sharedUnits, type BuiltUnit } from './sharedAltFixture'
 
 /**
  * The store2 boot dispatch (`store2/bootDispatch.ts`), one test per row of the boot table: the action, exactly what it
@@ -2036,5 +2037,52 @@ describe('new behaviour: a page that cannot write the store2 backend', () => {
         const test = unavailableRig('node', { capable: false, mainFile: async () => { throw new Error('cannot tell') } })
         expect(await test.dispatch()).toEqual({ kind: 'stopped' })
         expect(test.ui.blockedWith).toEqual([expect.objectContaining({ reason: 'main-file-unknown' })])
+    })
+})
+
+describe('new behaviour: damage in the memory the alternatives share never stops the start', () => {
+    const SHARED_CHAT = 'chat-shared'
+
+    async function sharedWorld(units: BuiltUnit[]): Promise<{ world: World, keys: string[] }> {
+        const db = JSON.parse(JSON.stringify(buildSmall(2))) as unknown as { characters: { chats: Obj[] }[] }
+        const target = db.characters[0].chats[0]
+        target.id = SHARED_CHAT
+        target.alt = [memoryRecords()[2]]
+        const world = await seedWorld(db as unknown as Database)
+        const { keys } = installAlt(world.memory, world.manifestKey, SHARED_CHAT, units)
+        return { world, keys }
+    }
+
+    async function openShared(world: World): Promise<{ asked: UiDouble['flaggedAsked'], chat: Obj }> {
+        const test = rig({ memory: world.memory })
+        const result = expectStoreResult(await test.dispatch())
+        const database = result.database as unknown as { characters: { chats: Obj[] }[] }
+        return { asked: test.ui.flaggedAsked, chat: database.characters[0].chats[0] }
+    }
+
+    test.each([
+        ['a number that is not finite', '{"pool":[{"x":1e999}],"recs":[],"v":2}'],
+        ['a list nested 1,001 deep', `{"pool":[${'['.repeat(1001)}${']'.repeat(1001)}],"recs":[],"v":2}`],
+        ['a list nested 20,000 deep', `{"pool":[${'['.repeat(20000)}${']'.repeat(20000)}],"recs":[],"v":2}`],
+    ])('a pool item with %s opens the profile with the flag altMemory and the records without that memory', async (_name, payload) => {
+        const units = sharedUnits(memoryRecords())
+        const { world, keys } = await sharedWorld([...units.records, { payload, count: 0 }])
+        const { asked, chat: opened } = await openShared(world)
+        expect(asked).toHaveLength(1)
+        expect(asked[0].items.map(item => [item.kind === 'chat' && item.part, item.key, 'why' in item && item.why])).toEqual([['altMemory', keys[1], 'damaged']])
+        const alt = opened.alt as Obj[]
+        expect(alt.map(record => (record.m as Obj).data)).toEqual(['kept one', 'kept two', 'kept three'])
+        expect(alt[0].mem).not.toHaveProperty('hypaV3Data')
+        expect(alt[0].mem).not.toHaveProperty('hypaV2Data')
+        expect(alt[0].mem).toHaveProperty('lastMemory', 'msg-2')
+    })
+
+    test('a pool Ref that is gone opens the profile with the flag altMemory "missing"', async () => {
+        const units = sharedUnits(memoryRecords())
+        const { world, keys } = await sharedWorld(units.records)
+        const { asked, chat: opened } = await openShared(world)
+        expect(asked[0].items.map(item => [item.kind === 'chat' && item.part, item.key, 'why' in item && item.why])).toEqual([['altMemory', keys[0], 'missing']])
+        expect((opened.alt as Obj[])[1].mem).not.toHaveProperty('hypaV3Data')
+        expect((opened.message as Obj[]).length).toBeGreaterThan(0)
     })
 })

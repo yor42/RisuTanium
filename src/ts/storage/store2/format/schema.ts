@@ -6,13 +6,13 @@ import { isOldDataKey, isSnapshotUnitKey, isStagingPrefix } from './keys'
 import { encodeCanonicalJson } from './canonicalJson'
 import {
     DELETION_SNAPSHOT_KINDS, STAGING_LABELS,
-    type AltRecord, type AssetList, type ChatAltUnit, type ChatChunk, type ChatCore, type ChatEntry, type ChunkRef, type CommitKey, type ContentBody,
+    type AltRecord, type AssetList, type ChatAltBody, type ChatAltRefEntry, type ChatChunk, type ChatCore, type ChatEntry, type ChunkRef, type CommitKey, type ContentBody,
     type DeletionSnapshot, type DeletionSnapshotKind, type FenceRecord, type InlayList, type LegacyKeepFile, type LegacyList, type ListRef, type Manifest, type ModuleEntry,
     type ModuleIndexRoot, type ModuleBucket, type PluginBucket, type Ref, type Shard, type SnapshotPointer, type ShardEntry, type StagingLabel, type SweepRecord,
     type ConversationChunk, type ConversationEntry, type ConversationPage,
-    type UnitBody, type WorkspaceRecord,
+    type StoredAltRecord, type UnitBody, type WorkspaceRecord,
 } from './types'
-import { ASSET_REF_V, BODY_V, FRAME_FMT, IL_REF_V, KNOWN_REQ, MODULE_INDEX_V, UNIT_TYPE, type UnitType } from './versions'
+import { ASSET_REF_V, BODY_V, CHAT_ALT_SHARED_V, FRAME_FMT, IL_REF_V, KNOWN_REQ, MODULE_INDEX_V, UNIT_TYPE, type UnitType } from './versions'
 
 /**
  * Parsers of the unit bodies. Each returns `ok` with a typed value, `damaged`
@@ -242,12 +242,13 @@ function readReq(value: JsonValue | undefined): string[] {
     return req
 }
 
-/** `v` of a plain body: above this build's is too-new, below 1 is damaged. */
-function gateV(raw: JsonObject, where: string): void {
+/** `v` of a plain body: above `max` is too-new, below 1 is damaged. Answers the version. */
+function gateV(raw: JsonObject, where: string, max: number = BODY_V): number {
     const v = int(raw.v, `${where}.v`, 1)
-    if (v > BODY_V) {
+    if (v > max) {
         throw new SchemaError('too-new', `${where} version ${v} is newer than this build.`)
     }
+    return v
 }
 
 function readStems(value: JsonValue | undefined, where: string): string {
@@ -554,21 +555,140 @@ export function isAltRecord(value: JsonValue | undefined): value is AltRecord {
     return isPlainObject(value.m) && (value.p === null || typeof value.p === 'string') && typeof value.a === 'number' && Number.isFinite(value.a)
 }
 
-/** Type 25: a non-empty list of alternative records; every record is checked and keeps its unknown keys. */
-export function parseChatAlt(value: JsonValue): Parsed<ChatAltUnit> {
-    return plain(() => {
-        const raw = obj(value, 'chat alternatives')
-        gateV(raw, 'chat alternatives')
-        const recs = arr(raw.recs, 'recs')
-        if (recs.length === 0) {
-            bad('recs is empty: an alternatives unit holds at least one record.')
-        }
-        recs.forEach((rec, index) => {
-            if (!isAltRecord(rec)) {
-                bad(`recs[${index}] is not an alternative record.`)
+/** The deepest a pool item's lists and objects may nest, the item itself being level 1. Part of the format. */
+export const POOL_ITEM_MAX_DEPTH = 512
+
+/**
+ * Whether `value` may be a pool item: every number in it is finite and its lists and objects nest at most
+ * `POOL_ITEM_MAX_DEPTH` deep. An item that passes can be given an id and copied, so no reader throws on it. It walks with
+ * its own stack, so it cannot overflow on any input.
+ */
+export function isPoolItem(value: JsonValue): boolean {
+    const pending: [JsonValue, number][] = [[value, 1]]
+    while (pending.length > 0) {
+        const [next, depth] = pending.pop()!
+        if (typeof next === 'number') {
+            if (!Number.isFinite(next)) {
+                return false
             }
-        })
-        return { ...extras(raw, ['v', 'recs']), v: 1, recs: recs as AltRecord[] }
+        } else if (typeof next === 'object' && next !== null) {
+            if (depth > POOL_ITEM_MAX_DEPTH) {
+                return false
+            }
+            for (const child of Object.values(next)) {
+                pending.push([child, depth + 1])
+            }
+        }
+    }
+    return true
+}
+
+/** Whether the Ref of a type 25 unit names a pool unit: its count is 0, which a record unit never has. */
+export function isAltPoolRef(ref: Ref): boolean {
+    return ref[3] === 0
+}
+
+const OUTSIDE_BASE64URL = /[^A-Za-z0-9_-]/
+
+/**
+ * Whether `ids` is the ids of one list: one or more of 16 base64url characters each, without separators. A list may be
+ * millions of characters long, so no pattern here repeats a group, which would overflow the stack on such a string.
+ */
+function isPoolIdRun(ids: string): boolean {
+    return ids.length > 0 && ids.length % 16 === 0 && !OUTSIDE_BASE64URL.test(ids)
+}
+
+function readAltRecords(recs: readonly JsonValue[]): void {
+    recs.forEach((rec, index) => {
+        if (!isAltRecord(rec)) {
+            bad(`recs[${index}] is not an alternative record.`)
+        }
+    })
+}
+
+/** One entry of `refs`: every target it names must be a `null` the stored record holds at `mem.<store>.<list>`. */
+function readAltRefEntry(value: JsonValue, record: JsonObject, where: string): ChatAltRefEntry {
+    if (value === null) {
+        return null
+    }
+    const entry = obj(value, where)
+    const storeKeys = Object.keys(entry)
+    if (storeKeys.length === 0) {
+        bad(`${where} names no store.`)
+    }
+    const mem = Object.hasOwn(record, 'mem') ? record.mem : undefined
+    for (const storeKey of storeKeys) {
+        const lists = obj(entry[storeKey], `${where}.${storeKey}`)
+        const listKeys = Object.keys(lists)
+        if (listKeys.length === 0) {
+            bad(`${where}.${storeKey} names no list.`)
+        }
+        const store = isPlainObject(mem) && Object.hasOwn(mem, storeKey) ? mem[storeKey] : undefined
+        if (!isPlainObject(store)) {
+            bad(`${where}: the record has no store "${storeKey}" under mem.`)
+        }
+        for (const listKey of listKeys) {
+            const ids = lists[listKey]
+            if (typeof ids !== 'string' || !isPoolIdRun(ids)) {
+                bad(`${where}.${storeKey}.${listKey} is not a run of 16-character ids.`)
+            }
+            if (!Object.hasOwn(store, listKey) || store[listKey] !== null) {
+                bad(`${where}: the record does not hold null at mem.${storeKey}.${listKey}.`)
+            }
+        }
+    }
+    return entry as ChatAltRefEntry
+}
+
+/**
+ * Type 25. With `v` 1: a non-empty list of alternative records; every record is checked and keeps its unknown keys.
+ * With `v` 2 it is either a record unit of the `refs` form or a pool unit of the `pool` form (see `ChatAltBody`).
+ */
+export function parseChatAlt(value: JsonValue): Parsed<ChatAltBody> {
+    return plain((): ChatAltBody => {
+        const raw = obj(value, 'chat alternatives')
+        const v = gateV(raw, 'chat alternatives', CHAT_ALT_SHARED_V)
+        const recs = arr(raw.recs, 'recs')
+        const hasRefs = Object.hasOwn(raw, 'refs')
+        const hasPool = Object.hasOwn(raw, 'pool')
+        if (v === BODY_V) {
+            if (hasRefs || hasPool) {
+                bad('A unit of version 1 holds refs or pool.')
+            }
+            if (recs.length === 0) {
+                bad('recs is empty: an alternatives unit holds at least one record.')
+            }
+            readAltRecords(recs)
+            return { ...extras(raw, ['v', 'recs']), v: 1, recs: recs as AltRecord[] }
+        }
+        if (hasRefs === hasPool) {
+            bad('A unit of version 2 holds exactly one of refs and pool.')
+        }
+        if (hasPool) {
+            const pool = arr(raw.pool, 'pool')
+            if (pool.length === 0) {
+                bad('pool is empty.')
+            }
+            if (recs.length !== 0) {
+                bad('A pool unit holds records.')
+            }
+            pool.forEach((item, index) => {
+                if (!isPoolItem(item)) {
+                    bad(`pool[${index}] is not a pool item.`)
+                }
+            })
+            return { ...extras(raw, ['v', 'recs', 'pool']), v: 2, recs: [], pool }
+        }
+        const refs = arr(raw.refs, 'refs')
+        if (recs.length === 0 || refs.length !== recs.length) {
+            bad('refs does not hold one entry per record.')
+        }
+        readAltRecords(recs)
+        return {
+            ...extras(raw, ['v', 'recs', 'refs']), v: 2,
+            recs: recs as unknown as StoredAltRecord[],
+            refs: refs.map((entry, index) => readAltRefEntry(entry, recs[index] as JsonObject, `refs[${index}]`)),
+        }
     })
 }
 
