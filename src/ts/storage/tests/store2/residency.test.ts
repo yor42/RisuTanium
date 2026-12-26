@@ -27,6 +27,7 @@ import { createClock, seedTree, testEnv } from '../store2SaveKit'
 import { createListDerivation } from 'src/ts/storage/store2/lists/derive'
 import { moduleStubOf } from 'src/ts/storage/store2/moduleStubMatch'
 import { buildSmall, fakeLists, seededEnv, type Obj } from './codecFixtures'
+import { chunkItem, installAlt, memoryRecords, poolUnit, sharedUnits, summary, type BuiltUnit } from './sharedAltFixture'
 
 /**
  * The residency library (policy, registry, `createResidency`) over a real memory backend and the real boot tree read.
@@ -56,12 +57,16 @@ interface Booted {
 }
 
 /** Boots `source` the way a store2 page will: the policy decides who is resident, the others are stubs of their entries. */
-async function bootOf(source: Database, options: { backend?: (memory: MemoryBackend) => Store2Backend, lists?: ListDerivation } = {}): Promise<Booted> {
+async function bootOf(
+    source: Database,
+    options: { backend?: (memory: MemoryBackend) => Store2Backend, lists?: ListDerivation, install?: (memory: MemoryBackend, manifestKey: string) => void } = {},
+): Promise<Booted> {
     const memory = createMemoryBackend()
     const clock = createClock()
     const env = testEnv(clock, 4242)
     const lists = options.lists ?? fakeLists
     const seeded = await seedTree(memory, JSON.parse(JSON.stringify(source)) as Database, env, lists)
+    options.install?.(memory, seeded.manifestKey)
     let resident: ReadonlySet<string> = new Set()
     const read = await readTreeBytes(memory, seeded.manifestKey, {
         resident: (input) => {
@@ -421,6 +426,154 @@ describe('new behaviour: a damaged alternatives unit does not keep a character f
         expect(read).not.toHaveProperty('kind')
         const hydrated = [...booted.encoder.acknowledged().units].filter(([identity, unit]) => identity.includes(entry.u) && unit.digest !== undefined)
         expect(hydrated).toEqual([])
+    })
+})
+
+describe('new behaviour: the memory the alternatives share, on a character load', () => {
+    const SHARED_CHAT = 'chat-shared'
+    const built = () => sharedUnits(memoryRecords())
+
+    /** Boots with the first chat of the first stub replaced by the shared form; `keys` are the units put, records first. */
+    async function bootShared(units: BuiltUnit[]): Promise<{ booted: Booted, keys: string[] }> {
+        const db = archiving() as unknown as Obj
+        const first = (db.characters as Obj[])[0]
+        const chat = (first.chats as Obj[])[0]
+        chat.id = SHARED_CHAT
+        chat.alt = [memoryRecords()[2]]
+        let keys: string[] = []
+        const booted = await bootOf(db as unknown as Database, {
+            install: (memory, manifestKey) => { keys = installAlt(memory, manifestKey, SHARED_CHAT, units).keys },
+        })
+        return { booted, keys }
+    }
+
+    const stripped = (): Obj[] => memoryRecords().map((record, index) => {
+        const out = JSON.parse(JSON.stringify(record)) as Obj
+        if (index < 2) {
+            delete (out.mem as Obj).hypaV3Data
+        }
+        if (index === 0) {
+            delete (out.mem as Obj).hypaV2Data
+        }
+        return out
+    })
+
+    function damaged(memory: MemoryBackend, key: string): void {
+        const bytes = new Uint8Array(memory.snapshot().get(key) as Uint8Array)
+        bytes[FRAME_HEADER_BYTES + 1] ^= 0xff
+        memory.poke(key, bytes)
+    }
+
+    function entryOfShared(booted: Booted): ShardEntry {
+        return booted.entries.find(entry => entry.chats.some(chat => chat.cid === SHARED_CHAT)) as ShardEntry
+    }
+
+    async function loadOk(booted: Booted) {
+        const read = await booted.residency.readCharacter(entryOfShared(booted).u)
+        expect(read.status).toBe('ok')
+        if (read.status !== 'ok') {
+            throw new Error(`The read was ${read.status}.`)
+        }
+        const chats = (read.value.character as unknown as { chats: Obj[] }).chats
+        return { read, chat: chats[0] }
+    }
+
+    test('an intact shared form loads whole and grants the restore basis', async () => {
+        const { booted } = await bootShared([...built().records, ...built().pools])
+        const grant = vi.spyOn(booted.encoder, 'grantRestoreBasis')
+        const { read, chat } = await loadOk(booted)
+        expect(read.droppedAlt).toEqual([])
+        expect(chat.alt).toEqual(memoryRecords())
+        booted.residency.installed(read)
+        expect(grant).toHaveBeenCalledTimes(1)
+    })
+
+    test.each([
+        ['a damaged pool unit', 'flip', 'damaged'],
+        ['a missing pool unit', 'remove', 'missing'],
+        ['a pool Ref that is gone', 'gone', 'missing'],
+    ] as const)('%s: the character opens, the kept rerolls lose only the memory, and no restore basis is granted', async (_name, how, why) => {
+        const units = built()
+        const { booted, keys } = await bootShared(how === 'gone' ? units.records : [...units.records, ...units.pools])
+        const target = how === 'gone' ? keys[0] : keys[1]
+        if (how === 'flip') {
+            damaged(booted.memory, target)
+        } else if (how === 'remove') {
+            booted.memory.poke(target, null)
+        }
+        const grant = vi.spyOn(booted.encoder, 'grantRestoreBasis')
+        const { read, chat } = await loadOk(booted)
+        expect(read.droppedAlt).toEqual([{ kind: 'chat', chaId: entryOfShared(booted).chaId, chatId: SHARED_CHAT, part: 'altMemory', key: target, why }])
+        expect(chat.alt).toEqual(stripped())
+        booted.residency.installed(read)
+        expect(grant).not.toHaveBeenCalled()
+    })
+
+    test('a damaged record unit is dropped as part alt and a damaged pool unit beside it as altMemory', async () => {
+        const units = sharedUnits(memoryRecords(), { recordsPerUnit: 1 })
+        const { booted, keys } = await bootShared([...units.records, ...units.pools])
+        damaged(booted.memory, keys[2])
+        damaged(booted.memory, keys[3])
+        const { read, chat } = await loadOk(booted)
+        expect(read.droppedAlt.map(leaf => leaf.kind === 'chat' && leaf.part).sort()).toEqual(['alt', 'altMemory'])
+        expect(chat.alt).toEqual(stripped().slice(0, 2))
+    })
+
+    test('a damaged record unit alone is dropped as part alt and the other records keep their memory', async () => {
+        const units = sharedUnits(memoryRecords(), { recordsPerUnit: 1 })
+        const { booted, keys } = await bootShared([...units.records, ...units.pools])
+        damaged(booted.memory, keys[0])
+        const { read, chat } = await loadOk(booted)
+        expect(read.droppedAlt).toEqual([expect.objectContaining({ part: 'alt', key: keys[0], why: 'damaged' })])
+        expect(chat.alt).toEqual(memoryRecords().slice(1))
+    })
+
+    test('when only pool units are left the character loads with no alt field', async () => {
+        const units = built()
+        const { booted, keys } = await bootShared([...units.records, ...units.pools])
+        damaged(booted.memory, keys[0])
+        const grant = vi.spyOn(booted.encoder, 'grantRestoreBasis')
+        const { read, chat } = await loadOk(booted)
+        expect(chat).not.toHaveProperty('alt')
+        booted.residency.installed(read)
+        expect(grant).not.toHaveBeenCalled()
+    })
+
+    // HypaV2 keeps two lists in one store: losing either loses the whole store key.
+    const hypaV2 = () => [{
+        m: { role: 'char', data: 'kept', chatId: 'r-1' }, p: 'msg-1', a: 1,
+        mem: { hypaV2Data: { mainChunks: [chunkItem('m1')], chunks: [chunkItem('c1')], lastMainChunkID: 0 }, hypaV3Data: { summaries: [summary('a')] } },
+    }]
+
+    test.each([['mainChunks', 1], ['chunks', 2]] as const)('a HypaV2 record with only %s unresolved loads without the whole hypaV2Data key', async (_list, poolIndex) => {
+        // One item per pool unit, in first-use order: the summary, the main chunk, the chunk.
+        const units = sharedUnits(hypaV2(), { itemsPerPool: 1 })
+        const { booted, keys } = await bootShared([...units.records, ...units.pools])
+        damaged(booted.memory, keys[units.records.length + poolIndex])
+        const { read, chat } = await loadOk(booted)
+        expect(read.droppedAlt).toEqual([expect.objectContaining({ part: 'altMemory', why: 'damaged' })])
+        expect(chat.alt).toEqual([{ ...hypaV2()[0], mem: { hypaV3Data: { summaries: [summary('a')] } } }])
+    })
+
+    test.each([
+        ['a number that is not finite', '{"pool":[{"x":1e999}],"recs":[],"v":2}'],
+        ['a list nested 1,001 deep', `{"pool":[${'['.repeat(1001)}${']'.repeat(1001)}],"recs":[],"v":2}`],
+        ['a list nested 20,000 deep', `{"pool":[${'['.repeat(20000)}${']'.repeat(20000)}],"recs":[],"v":2}`],
+    ])('a pool item with %s makes its unit damaged and never throws', async (_name, payload) => {
+        const units = built()
+        const { booted, keys } = await bootShared([...units.records, ...units.pools, { payload, count: 0 }])
+        const { read, chat } = await loadOk(booted)
+        expect(read.droppedAlt).toEqual([expect.objectContaining({ part: 'altMemory', key: keys[2], why: 'damaged' })])
+        // The good pool unit is still read, so every record resolves.
+        expect(chat.alt).toEqual(memoryRecords())
+    })
+
+    test('a hostile item in the only pool unit leaves the records without the memory', async () => {
+        const units = built()
+        const { booted, keys } = await bootShared([...units.records, { ...poolUnit([]), payload: '{"pool":[{"x":1e999}],"recs":[],"v":2}' }])
+        const { read, chat } = await loadOk(booted)
+        expect(read.droppedAlt).toEqual([expect.objectContaining({ part: 'altMemory', key: keys[1], why: 'damaged' })])
+        expect(chat.alt).toEqual(stripped())
     })
 })
 

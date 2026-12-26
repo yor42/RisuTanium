@@ -214,7 +214,7 @@ describe('the name rule: the name when there is one, otherwise the id and "(name
 })
 
 describe('flagged items are grouped by character, then chat', () => {
-    function chat(chaId: string, chatId: string, part: 'core' | 'chunk' | 'alt', why: 'missing' | 'damaged', name = 'Ann'): FlaggedItem {
+    function chat(chaId: string, chatId: string, part: 'core' | 'chunk' | 'alt' | 'altMemory', why: 'missing' | 'damaged', name = 'Ann'): FlaggedItem {
         return { kind: 'chat', chaId, chatId, part, key: `${chaId}/${chatId}/${part}`, why, name }
     }
 
@@ -249,6 +249,20 @@ describe('flagged items are grouped by character, then chat', () => {
             { kind: 'character-part', chaId: 'c1', part: 'core', key: 'b', why: 'damaged', name: 'Ann' },
         ])
         expect(mixed.items).toEqual([language.store2Boot.flaggedPartLine(language.store2Boot.flaggedPartCore, language.store2Boot.flaggedBoth)])
+    })
+
+    test('the memory of the alternative replies has a line of its own, with its own state, beside the line of the replies (new-rule guard)', () => {
+        const only = flaggedLists([chat('c1', '~0', 'altMemory', 'missing')])[0]
+        expect(only.items).toEqual([language.store2Boot.flaggedChatAltMemoryLine(language.store2Boot.flaggedChatPosition(1), language.store2Boot.flaggedMissing)])
+
+        const [both] = flaggedLists([chat('c1', '~0', 'alt', 'damaged'), chat('c1', '~0', 'altMemory', 'missing')])
+        expect(both.items).toEqual([
+            language.store2Boot.flaggedChatAltLine(language.store2Boot.flaggedChatPosition(1), language.store2Boot.flaggedDamaged),
+            language.store2Boot.flaggedChatAltMemoryLine(language.store2Boot.flaggedChatPosition(1), language.store2Boot.flaggedMissing),
+        ])
+
+        const [withChunk] = flaggedLists([chat('c1', '~0', 'altMemory', 'damaged'), chat('c1', '~0', 'chunk', 'missing')])
+        expect(withChunk.items).toEqual([language.store2Boot.flaggedChatLine(language.store2Boot.flaggedChatPosition(1), language.store2Boot.flaggedBoth, 2)])
     })
 
     test('a chat whose only flags are alternatives says its conversation is intact; any other flag on the chat uses the plain line (new-rule guard)', () => {

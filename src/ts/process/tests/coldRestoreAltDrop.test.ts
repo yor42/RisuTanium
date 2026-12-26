@@ -37,6 +37,7 @@ vi.mock(import('src/ts/alert'), () => ({
 
 import { restoreColdCharacter } from '../coldCharacterRestore'
 import { alertError, alertNormal } from 'src/ts/alert'
+import { language } from 'src/lang'
 import { DBState } from 'src/ts/stores.svelte'
 import { registerResidency, resetResidencyForTest } from 'src/ts/storage/store2/residencyActive'
 import type { Residency, ResidencyRead } from 'src/ts/storage/store2/residency'
@@ -62,7 +63,7 @@ function full(): Slot {
     } as unknown as Slot
 }
 
-function leaf(chatId: string, key: string, part: 'alt' | 'chunk' = 'alt'): FlaggedLeaf {
+function leaf(chatId: string, key: string, part: 'alt' | 'altMemory' | 'chunk' = 'alt'): FlaggedLeaf {
     return { kind: 'chat', chaId: 'cha-a', chatId, part, key, why: 'damaged' }
 }
 
@@ -101,6 +102,31 @@ describe('a restore that dropped damaged alternatives units', () => {
         expect(text.split('"First chat"')).toHaveLength(2)
         expect(alertError).not.toHaveBeenCalled()
         expect(warn).toHaveBeenCalledTimes(4)
+    })
+
+    test('memory that was left out has its own text, naming its chats', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        register([leaf('chat-one', 'store2/k1', 'altMemory'), leaf('chat-one', 'store2/k2', 'altMemory')])
+        const archived = stub()
+        DBState.db = { characters: [archived] } as unknown as Database
+
+        await restoreColdCharacter(archived)
+
+        expect(alertNormal).toHaveBeenCalledTimes(1)
+        expect(vi.mocked(alertNormal).mock.calls[0][0]).toBe(language.errors.coldStorageAltMemoryDropped('Ann', '"First chat"'))
+    })
+
+    test('both kinds of loss are told in one notice', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        register([leaf('chat-one', 'store2/k1'), leaf('chat-two', 'store2/k2', 'altMemory')])
+        const archived = stub()
+        DBState.db = { characters: [archived] } as unknown as Database
+
+        await restoreColdCharacter(archived)
+
+        expect(alertNormal).toHaveBeenCalledTimes(1)
+        expect(vi.mocked(alertNormal).mock.calls[0][0]).toBe(
+            `${language.errors.coldStorageAltRepliesDropped('Ann', '"First chat"')}\n\n${language.errors.coldStorageAltMemoryDropped('Ann', '"chat-two"')}`)
     })
 
     test('a restore that dropped nothing shows no notice', async () => {

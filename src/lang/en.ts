@@ -939,6 +939,8 @@ export const languageEnglish = {
             `The archived character ${characterName} could not be loaded right now. Nothing was changed. Try again.`,
         coldStorageAltRepliesDropped: (characterName: string, chatNames: string) =>
             `The alternative replies of these chats of ${characterName} could not be read and were left out: ${chatNames}. The conversations themselves were loaded intact.`,
+        coldStorageAltMemoryDropped: (characterName: string, chatNames: string) =>
+            `The memory saved with the alternative replies of these chats of ${characterName} could not be read and was left out: ${chatNames}. If you show one of these replies, the chat keeps its current memory.`,
         chatAltUnreadable: "Can't regenerate a reply or branch this chat because its alternative replies couldn't be loaded.",
         coldStorageNamedRestoreUnavailable: (characterName: string) =>
             `The archived character ${characterName} can't be opened on this page: this browser offers no storage for archived characters here. Nothing was changed.`,
@@ -5591,7 +5593,7 @@ export const languageEnglish = {
     rtbExportUnsavedExcluded: (savedAt: string) =>
         `Your latest changes could not be saved first, so they are not in this backup. It holds what was saved at ${savedAt}.`,
     rtbExportUnitsLeftOut: (count: number) =>
-        count === 1 ? '1 saved item (a task preset or alternative reply) is damaged and could not be read, so it is not in the backup.' : `${count} saved items (task presets or alternative replies) are damaged and could not be read, so they are not in the backup.`,
+        count === 1 ? '1 saved item (a task preset, an alternative reply or the memory saved with alternative replies) is damaged and could not be read, so it is not in the backup.' : `${count} saved items (task presets, alternative replies or the memory saved with alternative replies) are damaged and could not be read, so they are not in the backup.`,
     rtbExportConversationsLeftOut: (count: number) =>
         count === 1 ? '1 saved Utility or Hybrid conversation is damaged and could not be read, so it is not in the backup.' : `${count} saved Utility and Hybrid conversations are damaged and could not be read, so they are not in the backup.`,
     rtbExportConversationsConfirm: (count: number, names: string[]) =>
@@ -8475,6 +8477,7 @@ export const languageEnglish = {
         flaggedChatId: (id: string) => `chat (id ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts} parts)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: its alternative replies are ${state}; the conversation itself is intact`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: the memory saved with its alternative replies is ${state}; the conversation itself is intact`,
         flaggedTaskPresetsHeading: "Task presets",
         flaggedTaskPresetLine: (position: number, state: string) => `task preset ${position}: ${state}; it is left out of the opened profile`,
         flaggedWorkspaceHeading: (name: string) => `Workspace "${name}"`,
