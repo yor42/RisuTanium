@@ -81,6 +81,7 @@ import { newUtilityConversation, openUtilityConversation, stopUtility, utilitySe
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { DBState } from 'src/ts/stores.svelte'
 import UtilityScreen from '../UtilityScreen.svelte'
+import { landCall, landedRunItem } from './fixtures/pausedLanding'
 
 const mounted: Array<{ instance: object, target: HTMLElement }> = []
 
@@ -154,6 +155,21 @@ afterEach(async () => {
         target.remove()
     }
     resetPageStorageModeForTests()
+})
+
+describe('the reply of a run that stopped to ask', () => {
+    test('shows the file and what became of the change, and no empty text block', async () => {
+        const db = DBState.db as unknown as { utilitySchedules: unknown[] }
+        db.utilitySchedules = [landedRunItem('saved-a')]
+        await landCall({ conversationId: 'saved-a', attempt: 6, path: 'note.txt', outcome: 'ran' })
+        const root = await open()
+        await resume('saved-a')
+
+        expect(root.textContent).toContain('note.txt')
+        expect(root.textContent).toContain(language.scheduledRuns.pauseStepRan)
+        // 'hi', 'hello' and the scheduled message; the landed reply has no text block.
+        expect(Array.from(root.querySelectorAll('[data-testid="utility-turn-text"]')).map((block) => block.textContent)).toEqual(['hi', 'hello', 'ping'])
+    })
 })
 
 describe('the Schedule entry', () => {

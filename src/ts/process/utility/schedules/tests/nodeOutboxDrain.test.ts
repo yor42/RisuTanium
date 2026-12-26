@@ -40,6 +40,7 @@ const SLOT = '2026-12-22T08:00'
 const SLOT_AT = 1_766_390_400_000
 const keyOf = (attempt: number): string => schedRecordKey('r1', SLOT, SLOT_AT, attempt)
 const COPY = language.scheduledRuns.replyDroppedRestore
+const PAUSE_COPY = language.scheduledRuns.pauseDroppedRestore
 
 let fixture: NodeServerFixture | null = null
 
@@ -252,11 +253,22 @@ describe('D1 the waiting calls a restore dropped', () => {
         await drainDroppedOutbox(deps)
 
         expect(order).toEqual(['post', 'remove', 'post', 'remove'])
-        expect(r.posts.map((post) => post.text)).toEqual([COPY, COPY])
+        expect(r.posts.map((post) => post.text)).toEqual([PAUSE_COPY, PAUSE_COPY])
         expect(r.posts.map((post) => post.sub).sort()).toEqual(['Morning', undefined])
         expect(await r.pauses()).toEqual([{ key: pauseKey(3), class: 'live' }])
         await drainDroppedOutbox(deps)
         expect(r.posts).toHaveLength(2)
+    }, 60_000)
+
+    test('a dropped question is told in words of its own and a dropped reply in the reply words', async () => {
+        const r = await rig()
+        await r.append(keyOf(1), 0)
+        await r.pause(pauseKey(1), 0)
+        await r.restoreClear(1)
+
+        await drainDroppedOutbox(r.deps())
+
+        expect(r.posts.map((post) => post.text)).toEqual([COPY, PAUSE_COPY])
     }, 60_000)
 
     test('a notice that cannot be shown deletes nothing; the next drain shows it and deletes', async () => {

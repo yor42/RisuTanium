@@ -11,7 +11,7 @@ import type { RunFailureReason } from '../runCommands'
 import type { PrepareRefusal } from '../scheduledRequestRest'
 import {
     capLabel, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, formatRunWhen, groupTitle, lastLine, nextLine,
-    nodeRunnerLines, nodeZoneLine, noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
+    nodeRunnerLines, nodeZoneLine, noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, pausedStepText, pauseStateText, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
     runnerStatusText, toolReasonText, weekdayLabel,
 } from '../runCopy'
 
@@ -154,6 +154,12 @@ describe('formatters', () => {
         expect(new Set(states).size).toBe(5)
     })
 
+    test('a run that stopped to ask does not read as failed on the last line', () => {
+        const at = new Date(2027, 2, 3, 7, 31).getTime()
+        expect(lastLine({ state: 'failed', reason: 'paused', at })).toBe(language.scheduledRuns.lastPaused(formatRunWhen(at)))
+        expect(lastLine({ state: 'failed', reason: 'timeout', at })).toBe(language.scheduledRuns.lastFailed(formatRunWhen(at)))
+    })
+
     test('T4-25 an instant formats in the given zone; no zone keeps the device format; next and last lines pass the zone', () => {
         const at = Date.UTC(2026, 5, 1, 12, 0)
         const options = { dateStyle: 'medium', timeStyle: 'short' } as const
@@ -251,5 +257,68 @@ describe('T4-10 the Node runner lines', () => {
         expect(unsupported).toContain('Not/AZone')
         expect(unsupported).toContain('Asia/Seoul')
         expect(text.nodeKeyRefNote).toContain('${NAME}')
+    })
+})
+
+describe('the sentence of the step a paused run left', () => {
+    const text = language.scheduledRuns
+
+    test.each<[string, string | undefined, string]>([
+        ['ran', undefined, text.pauseStepRan],
+        ['denied', 'user', text.pauseStepDenied],
+        ['denied', undefined, text.pauseStepDenied],
+        ['denied', 'expired', text.pauseStepLate],
+        ['refused', 'mismatch', text.pauseStepMismatch],
+        ['refused', 'revoked', text.pauseStepRevoked],
+        ['refused', 'unavailable', text.pauseStepUnavailable],
+        ['refused', 'schedule', text.pauseStepSchedule],
+        ['refused', 'workspace-off', text.pauseStepFolder],
+        ['refused', 'folder-missing', text.pauseStepFolder],
+        ['refused', 'tools-off', text.pauseStepBecause(text.toolBlockedReason['tools-off'])],
+        ['refused', 'files-off', text.pauseStepBecause(text.toolBlockedReason['files-off'])],
+        ['refused', 'class', text.pauseStepBecause(text.toolBlockedReason.class)],
+        ['refused', 'log-unwritable', text.pauseStepBecause(text.toolBlockedReason['log-unwritable'])],
+        ['refused', 'workspace-full', text.pauseStepBecause(text.toolBlockedReason['workspace-full'])],
+        ['refused', 'refused', text.pauseStepBecause(text.toolBlockedReason.refused)],
+        ['refused', undefined, text.pauseStepUnavailable],
+        ['refused', 'a-newer-reason', text.pauseStepUnavailable],
+        ['refused', 'toString', text.pauseStepUnavailable],
+        ['stopped', undefined, text.pauseStepStopped],
+        ['error', undefined, text.pauseStepUnclear],
+        ['error', 'interrupted', text.pauseStepUnclear],
+        ['a-newer-outcome', undefined, text.pauseStepUnclear],
+        ['a-newer-outcome', 'user', text.pauseStepUnclear],
+    ])('%s with the reason %s', (outcome, reason, expected) => {
+        expect(pausedStepText(outcome, reason)).toBe(expected)
+    })
+
+    test('a change that may have run or that this build does not know says to check the file, never "not changed"', () => {
+        for (const unclear of [pausedStepText('error', undefined), pausedStepText('a-newer-outcome', undefined)]) {
+            expect(unclear).toContain('Check the file')
+            expect(unclear).not.toContain('Not changed')
+        }
+    })
+
+    test('the refusal of the schedule check names every thing that check looks at', () => {
+        expect(pausedStepText('refused', 'schedule')).toBe('Not changed. The schedule was paused, edited or deleted, or its assistant, preset, model or conversation changed.')
+    })
+
+    test('the line of a passed time limit does not speak of an answer', () => {
+        expect(pausedStepText('denied', 'expired')).not.toContain('answer')
+    })
+})
+
+describe('where a waiting question stands', () => {
+    const text = language.scheduledRuns
+    const expires = new Date(2027, 2, 4, 9, 0).getTime()
+
+    test('a denial, a resume under way, a passed time limit and an answer are told in that order', () => {
+        expect(pauseStateText({ state: 'answered', answer: { d: 'deny' }, expired: true, expires })).toBe(text.pauseDenied)
+        expect(pauseStateText({ state: 'resuming', answer: { d: 'once' }, expired: true, expires })).toBe(text.pauseAllowed)
+        expect(pauseStateText({ state: 'answered', answer: { d: 'once' }, expired: true, expires })).toBe(text.pauseExpired)
+        expect(pauseStateText({ state: 'waiting', expired: true, expires })).toBe(text.pauseExpired)
+        expect(pauseStateText({ state: 'answered', answer: { d: 'once' }, expired: false, expires })).toBe(text.pauseAllowed)
+        expect(pauseStateText({ state: 'waiting', expired: false, expires })).toBe(text.pauseWaitingUntil(formatRunWhen(expires)))
+        expect(pauseStateText({ state: 'waiting', expired: false, expires }, 'Pacific/Kiritimati')).toBe(text.pauseWaitingUntil(formatRunWhen(expires, 'Pacific/Kiritimati')))
     })
 })

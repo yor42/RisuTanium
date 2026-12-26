@@ -15,7 +15,7 @@ import { readSchedules } from './scheduleList'
  * the usual case after a restore.
  *
  * A restore drops the waiting calls of paused runs too. On a server that holds them, the pass then lists them and treats each
- * `dropped` one the same way: notice, then delete. An entry of any other class is left alone. A list or delete that fails is
+ * `dropped` one the same way: notice (in words of its own, since no reply was due), then delete. An entry of any other class is left alone. A list or delete that fails is
  * tried again by the next drain, and costs the outbox records nothing.
  */
 
@@ -79,13 +79,13 @@ function idOf(item: JsonRecord): string | null {
     return isRecord(blob) && typeof blob.id === 'string' ? blob.id : null
 }
 
-/** Shows the dropped notice with the schedule's name when the page holds it. False when it could not be shown. */
-function notify(deps: DroppedDrainDeps, id: string | null): boolean {
+/** Shows the dropped notice `text` with the schedule's name when the page holds it. False when it could not be shown. */
+function notify(deps: DroppedDrainDeps, id: string | null, text: string): boolean {
     const name = id === null ? null : deps.nameOf(id)
     try {
-        deps.post(name === null ? { kind: 'info', text: language.scheduledRuns.replyDroppedRestore } : { kind: 'info', text: language.scheduledRuns.replyDroppedRestore, sub: name })
+        deps.post(name === null ? { kind: 'info', text } : { kind: 'info', text, sub: name })
     } catch (error) {
-        console.error('Schedules: A dropped-reply notice could not be shown:', error)
+        console.error('Schedules: A dropped-record notice could not be shown:', error)
         return false
     }
     return true
@@ -117,7 +117,7 @@ async function pass(deps: DroppedDrainDeps): Promise<void> {
             // the run's own failed outcome.
             if (!shownKeys.has(key) && !isReport(raw)) {
                 // A notice that could not be shown is not consumed: the record stays for the next pass.
-                if (!notify(deps, idOf(raw))) {
+                if (!notify(deps, idOf(raw), language.scheduledRuns.replyDroppedRestore)) {
                     continue
                 }
                 shownKeys.add(key)
@@ -162,7 +162,7 @@ async function pausePass(deps: DroppedDrainDeps): Promise<void> {
         const key = raw.key
         if (!shownPauses.has(key)) {
             // An entry whose notice could not be shown is not deleted.
-            if (!notify(deps, pauseIdOf(raw))) {
+            if (!notify(deps, pauseIdOf(raw), language.scheduledRuns.pauseDroppedRestore)) {
                 continue
             }
             shownPauses.add(key)

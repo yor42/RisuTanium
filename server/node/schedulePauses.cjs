@@ -486,11 +486,17 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
             if (view.mode === 'absent' || restoreGen !== view.g) {
                 return staleRefusal();
             }
-            if (outbox.has(key)) {
+            const recorded = outbox.classOf(key);
+            if (recorded === 'deliver') {
                 if (releaseLanded(key) === 'sync-failed') {
                     return flushRefusal();
                 }
                 return { status: 200, body: { exists: true } };
+            }
+            // A record that a restore dropped, or that cannot be read, is not a
+            // landed one: no call may wait under its key.
+            if (recorded !== null) {
+                return conflict();
             }
             const read = load(key);
             if (read.kind !== 'absent') {

@@ -123,12 +123,12 @@ export function nextLine(at: number, zone?: string): string {
     return language.scheduledRuns.nextAt(formatRunWhen(at, zone))
 }
 
-/** The last line of a row: the state and the time of the ledger entry, nothing more. */
-export function lastLine(entry: Pick<ScheduleRunEntry, 'state' | 'at'>, zone?: string): string {
+/** The last line of a row: the state and the time of the ledger entry. A run that stopped to ask is not said to have failed. */
+export function lastLine(entry: Pick<ScheduleRunEntry, 'state' | 'at' | 'reason'>, zone?: string): string {
     const when = formatRunWhen(entry.at, zone)
     switch (entry.state) {
         case 'done': return language.scheduledRuns.lastDone(when)
-        case 'failed': return language.scheduledRuns.lastFailed(when)
+        case 'failed': return entry.reason === 'paused' ? language.scheduledRuns.lastPaused(when) : language.scheduledRuns.lastFailed(when)
         case 'skipped': return language.scheduledRuns.lastSkipped(when)
         case 'missed': return language.scheduledRuns.lastMissed(when)
         case 'claimed': return language.scheduledRuns.lastRunning(when)
@@ -241,6 +241,55 @@ export function runnerStatusText(status: ScheduleRunnerStatus): string | null {
 export function toolReasonText(reason: string): string {
     const words: Readonly<Record<string, string>> = language.scheduledRuns.toolBlockedReason
     return Object.hasOwn(words, reason) ? words[reason] : language.scheduledRuns.toolBlockedReason.refused
+}
+
+/** What the words of one waiting question depend on. */
+export type PauseStateFacts = { state: string, answer?: { d: string } | null, expired: boolean, expires: number }
+
+/**
+ * Where a waiting question stands, in one line. A denial is final; a resume under way may still be making the change, past
+ * the time limit too, so it is asked before expiry; an answer given in time that has not started by then does not count.
+ */
+export function pauseStateText(question: PauseStateFacts, zone?: string): string {
+    if (question.answer?.d === 'deny') {
+        return language.scheduledRuns.pauseDenied
+    }
+    if (question.state === 'resuming') {
+        return language.scheduledRuns.pauseAllowed
+    }
+    if (question.expired) {
+        return language.scheduledRuns.pauseExpired
+    }
+    if (question.answer?.d === 'once') {
+        return language.scheduledRuns.pauseAllowed
+    }
+    return language.scheduledRuns.pauseWaitingUntil(formatRunWhen(question.expires, zone))
+}
+
+/**
+ * What became of the file change a scheduled run stopped to ask about, as one sentence. A call that was sent and has no clear
+ * result, and any outcome this build does not know, never reads as not changed.
+ */
+export function pausedStepText(outcome: string, reason: string | undefined): string {
+    const text = language.scheduledRuns
+    switch (outcome) {
+        case 'ran': return text.pauseStepRan
+        case 'denied': return reason === 'expired' ? text.pauseStepLate : text.pauseStepDenied
+        case 'stopped': return text.pauseStepStopped
+        case 'refused': break
+        default: return text.pauseStepUnclear
+    }
+    switch (reason) {
+        case 'mismatch': return text.pauseStepMismatch
+        case 'revoked': return text.pauseStepRevoked
+        case 'unavailable':
+        case undefined: return text.pauseStepUnavailable
+        case 'schedule': return text.pauseStepSchedule
+        case 'workspace-off':
+        case 'folder-missing': return text.pauseStepFolder
+    }
+    const words: Readonly<Record<string, string>> = text.toolBlockedReason
+    return Object.hasOwn(words, reason) ? text.pauseStepBecause(words[reason]) : text.pauseStepUnavailable
 }
 
 /** One reason line of Settings on a Node page. `key` names the line (the section's test id suffix); `warn` is a problem, `info` a fact. */
