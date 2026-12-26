@@ -68,3 +68,12 @@ Kind: product ruling
 - Effect: narrows the resume of a recorded choice (DESIGN 5.1.1) for a canceled upload only.
 - Rejected: continuing without asking.
 - Note (derived, not a ruling): Gate 1 round 1 (E1) read that the exception probably does not occur in the usual case. The record keeps the mark of the restore, so the next Sync asks again. That is the safer behavior; the plan's test settles which one happens.
+
+### MC-16939 — #2587: Cancel at unsaved changes asks again, and removed parts by kind and number, 2026-12-27
+
+Kind: product ruling
+
+1. A person chose another PC's data, the app then found changes it couldn't save, and the person pressed Cancel. Ruling: "Ask again": "Cancel drops the unfinished sync, so the next Sync asks you again from the start. This matches what you chose for a canceled \"Keep this PC's data\". Small change in the sync engine; what was already downloaded may be downloaded again."
+   - Rejected: continuing without a question, with a warning in the dialog.
+2. The result of a pull that removed units the other PC couldn't read. Ruling: "Kind and number": "For example: \"2 task presets, alternative replies or saved conversations couldn't be read on Laptop. They are missing here now.\" No extra engine work." Settles what "names them" in MC-15730 means for the text.
+   - Rejected: real names in this PR; the number now and names in a follow-up issue.
