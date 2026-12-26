@@ -8494,6 +8494,7 @@ export const languageVietnamese = {
         peerNoSaveReplaced: "Sau khi dữ liệu đã lưu của bạn bị thay đổi từ bên ngoài tab này, phiên bản của tab này không thể được lưu đè lên đó.",
         peerNoSaveTreeReplaced: "Sau khi dữ liệu đã lưu của bạn được khôi phục, nhập hoặc cài đặt từ một bản sao lưu ở tab khác hoặc trên thiết bị khác, phiên bản của tab này không thể được lưu đè lên đó.",
         peerWaitingSend: "Một tab khác đã thay đổi nội dung tab này hiển thị. Nội dung sẽ xuất hiện khi phản hồi đang được gửi hoàn tất.",
+        peerWaitingQuestion: "Tab này sẽ không lưu gì cho đến khi phản hồi đang chạy hoàn tất. Sau đó bạn sẽ được hỏi giữ phiên bản nào, vì một tab khác đã thay đổi cùng dữ liệu đó.",
         peerFfRevert: "Tab này sắp hoàn tác một thay đổi mà tab khác hoặc thiết bị khác đã lưu.",
         peerNoSaveBlocked: "“Lưu bản của tôi” không khả dụng: các mục này chưa được tải hoặc không thể lưu trong tab này: {names}",
         peerNoSaveBlockedCount: "“Lưu bản của tôi” không khả dụng: các mục chưa được tải hoặc không thể lưu trong tab này ({count}).",

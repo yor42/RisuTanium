@@ -8495,6 +8495,7 @@ export const languageChinese = {
         "peerNoSaveReplaced": "已保存的数据在此标签页之外被更改后，无法再用此标签页的版本覆盖保存。",
         "peerNoSaveTreeReplaced": "在另一个标签页或另一台设备上从备份恢复、导入或安装已保存的数据后，无法再用此标签页的版本覆盖保存。",
         "peerWaitingSend": "另一个标签页更改了此标签页显示的内容。正在发送的回复完成后，更改会显示出来。",
+        "peerWaitingQuestion": "正在进行的回复完成之前，此标签页不会保存任何内容。由于另一个标签页更改了相同的数据，之后会询问您要保留哪个版本。",
         "peerFfRevert": "此标签页即将撤销另一个标签页或设备保存的更改。",
         "peerNoSaveBlocked": "“保存我的”不可用：以下项目在此标签页中未加载或无法保存：{names}",
         "peerNoSaveBlockedCount": "“保存我的”不可用：在此标签页中未加载或无法保存的项目（{count}）。",

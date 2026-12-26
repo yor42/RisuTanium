@@ -8495,6 +8495,7 @@ export const languageKorean = {
         peerNoSaveReplaced: "저장된 데이터가 이 탭 밖에서 변경된 뒤에는 이 탭의 버전을 그 위에 덮어써 저장할 수 없습니다.",
         peerNoSaveTreeReplaced: "다른 탭이나 다른 기기에서 저장된 데이터를 백업으로 복원, 가져오기 또는 설치한 뒤에는 이 탭의 버전을 그 위에 덮어써 저장할 수 없습니다.",
         peerWaitingSend: "다른 탭이 이 탭에 표시되는 내용을 변경했습니다. 전송 중인 답변이 끝나면 표시됩니다.",
+        peerWaitingQuestion: "진행 중인 답변이 끝날 때까지 이 탭은 아무것도 저장하지 않습니다. 다른 탭이 같은 데이터를 변경했으므로, 그 후에 어떤 버전을 유지할지 묻습니다.",
         peerFfRevert: "이 탭은 다른 탭이나 기기가 저장한 변경 사항을 되돌리려 하고 있습니다.",
         peerNoSaveBlocked: "“내 것 저장”을 사용할 수 없습니다: 다음 항목은 이 탭에 로드되지 않았거나 저장할 수 없습니다: {names}",
         peerNoSaveBlockedCount: "“내 것 저장”을 사용할 수 없습니다: 이 탭에 로드되지 않았거나 저장할 수 없는 항목 ({count}).",

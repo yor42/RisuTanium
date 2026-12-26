@@ -41,6 +41,7 @@ vi.mock(import('../../ts/stores.svelte'), () => {
         DBState: state,
         savingStoppedReason: writable(''),
         peerWaitingStatus: writable(false),
+        alertStore: writable({ type: 'none', msg: '' }),
         frozenSaveKeysStore: writable<FrozenSaveKeyInfo[]>([]),
     } as unknown as typeof import('../../ts/stores.svelte')
 })
@@ -61,7 +62,7 @@ vi.mock(
 
 //#endregion
 
-import { DBState, savingStoppedReason as savingStoppedReasonStore, peerWaitingStatus as peerWaitingStatusStore, frozenSaveKeysStore as frozenSaveKeysStoreMock } from '../../ts/stores.svelte'
+import { alertStore, DBState, savingStoppedReason as savingStoppedReasonStore, peerWaitingStatus as peerWaitingStatusStore, frozenSaveKeysStore as frozenSaveKeysStoreMock } from '../../ts/stores.svelte'
 import { saving } from 'src/ts/globalApi.svelte'
 import { language } from '../../lang'
 import SavePopupIcon from './SavePopupIcon.svelte'
@@ -114,6 +115,27 @@ describe('SavePopupIcon -- the waiting line of a fast-forward that waits for a r
         peerWaitingStatusStore.set(false)
         flushSync()
         expect(target.querySelector('[role="status"]')).toBeNull()
+        await teardown(target, app)
+    })
+
+    test('SP1 a waiting question has its own words in the same note, above the covers of the page, and above a dialog while one is open', async () => {
+        peerWaitingStatusStore.set('question')
+        const { target, app } = mountIcon()
+        flushSync()
+        const note = target.querySelector<HTMLElement>('[data-part="save-status-note"]')!
+        expect(note.textContent?.trim()).toBe(language.store2Boot.peerWaitingQuestion)
+        const levelOf = (el: HTMLElement) => el.className.split(/\s+/).filter((name) => name.startsWith('z-'))
+        expect(levelOf(note)).toEqual(['z-[calc(var(--pattern-z-layer)-1)]'])
+        expect(note.classList.contains('pointer-events-none')).toBe(true)
+        // A dialog over the page dims what is below it, so the note then shares the dialog's level and wins by DOM order.
+        for (const [type, level] of [['toolApproval', 'z-[var(--pattern-z-layer)]'], ['toast', 'z-[calc(var(--pattern-z-layer)-1)]'], ['ask', 'z-[var(--pattern-z-layer)]'], ['none', 'z-[calc(var(--pattern-z-layer)-1)]']] as const) {
+            alertStore.set({ type, msg: '' })
+            flushSync()
+            expect(levelOf(note), type).toEqual([level])
+        }
+        peerWaitingStatusStore.set(true)
+        flushSync()
+        expect(target.querySelector('[data-part="save-status-note"]')?.textContent?.trim()).toBe(language.store2Boot.peerWaitingSend)
         await teardown(target, app)
     })
 

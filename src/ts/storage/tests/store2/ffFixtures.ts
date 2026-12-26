@@ -303,6 +303,10 @@ export interface LoopWorld extends LoopHandle {
     /** Whether the loop's waiting line is on now, and every value it set, in order. */
     peerWaiting: boolean
     peerWaitingLog: boolean[]
+    /** Every value of the waiting line as the loop set it, in order. */
+    waitingLines: Array<boolean | 'question'>
+    /** The page's visibility, read live by the loop. */
+    hidden: boolean
     /** Whether the loop holds its write lock right now. */
     locked: boolean
 }
@@ -332,6 +336,8 @@ export function runLoopWorld(context: Store2SaveContext, db: Database, options: 
         stoppedLog: [],
         peerWaiting: false,
         peerWaitingLog: [],
+        waitingLines: [],
+        hidden: false,
         locked: false,
         mark(chaId) {
             tracker.character.push(chaId)
@@ -389,9 +395,11 @@ export function runLoopWorld(context: Store2SaveContext, db: Database, options: 
             world.state.stopped = reason
             world.stoppedLog.push(reason)
         },
-        setPeerWaiting(waiting) {
-            world.peerWaiting = waiting
-            world.peerWaitingLog.push(waiting)
+        pageHidden: () => world.hidden,
+        setPeerWaiting(waiting: boolean | 'question') {
+            world.peerWaiting = waiting === true
+            world.peerWaitingLog.push(waiting === true)
+            world.waitingLines.push(waiting)
         },
         notifyTooLarge() { },
         reportFailure(error, attempts) {
