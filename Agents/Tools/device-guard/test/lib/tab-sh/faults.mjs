@@ -120,6 +120,12 @@ const WORLD = {
   hang: (w, c, kind) => { w.hang = kind },
   'still-loading': (w) => { w.stillLoading = true },
   'not-home': (w) => { w.page.home = false },
+  // The model names its files by a count that starts again with each step, the real guard by chance: an earlier step's marker goes first.
+  'marker-gone': (w, c) => rmSync(join(c.sd, '0000000000000001-mk.txt'), { force: true }),
+  'chat-open': (w) => { w.chat = true; w.page.chat = true },
+  'new-chat': (w) => { w.chat = true; w.newChat = true; Object.assign(w.page, { chat: true, newChat: true }) },
+  'sidebar-closed': (w) => { w.sidebarClosed = true; w.page.sidebarOpen = false },
+  welcome: (w) => { w.welcome = true; w.page.welcome = true },
   debt: (w, c) => priv(c, 'debt', 'tab0 earlier\n'),
   'debt-is-folder': (w, c) => mkdirSync(join(c.priv, 'debt'), { recursive: true }),
   lock: (w, c) => { mkdirSync(join(process.env.TEMP, 'risu-b715'), { recursive: true }); writeFileSync(join(process.env.TEMP, 'risu-b715', 'device-tabs9.lock'), 'held') },

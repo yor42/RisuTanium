@@ -1213,12 +1213,21 @@ export function pageAgent(req) {
     return 'other'
   }
   const sheets = all('[data-part="pattern-warn-primary"]').filter((el) => open(el) && el.closest('[data-part="pattern-task-root"]') === null && el.closest('[data-alert-root]') === null)
+  const shownHere = (el) => {
+    for (let e = el; e !== null; e = e.parentElement) if (window.getComputedStyle(e).display === 'none') return false
+    return true
+  }
+  const homeParts = () => all('[data-part="home-greeting"], [data-part="home-mode-switch"], [data-part="home-empty-hero"]')
   const look = () => ({
     wide: window.innerWidth > window.innerHeight,
-    // Home stays in the page, hidden, while Settings covers it: it then does not count as shown.
-    home: all('[data-part="home-greeting"], [data-part="home-mode-switch"], [data-part="home-empty-hero"]').length > 0 && all('[data-part="settings-shell"]').length === 0,
+    // The app is up and Settings is closed: the main surface, which boot and first setup do not draw, or a piece of Home. An open
+    // chat and a hidden Home count, so a step that only needs the app up is not stopped by them.
+    home: (all('[data-chat-surface]').length > 0 || homeParts().length > 0) && all('[data-part="settings-shell"]').length === 0,
+    // Home is on screen. The manager grid draws the empty Home's hero too, but outside the chat surface.
+    homeShown: homeParts().some((el) => el.closest('[data-chat-surface]') !== null && shownHere(el)),
+    // The data page is open: on a narrow screen its menu entry is then gone.
+    rows: ['data.backup', 'data.restoreFile'].every((id) => all(`[data-setting-row="${id}"]`).length > 0),
     shell: all('[data-part="settings-shell"]').length > 0,
-    sidebar: all('[data-part="sidebar-settings"]').length > 0,
     mark: window.__tfMark === 1,
     dialogs: [...dialogs.map(kindOf), ...cards.map(cardKind)],
     leave: sheets.length > 0,
@@ -1228,7 +1237,11 @@ export function pageAgent(req) {
   const targets = {
     settings: () => all('[data-part="sidebar-settings"]'),
     menu: () => all('[data-part="home-menu-button"]'),
+    'rail-menu': () => all('[data-rail-root] > button[aria-expanded]'),
+    'rail-settings': () => all('button[data-part="rail-settings"], [data-part="rail-settings"] button'),
     'drawer-settings': () => all('[data-part="home-drawer-settings"]'),
+    // The control that opens a closed sidebar. The classic arrow is drawn twice, so only what is rendered counts.
+    'open-sidebar': () => all('[data-panel-handle], [data-part="chat-header-back"]').filter((el) => el.getBoundingClientRect().width > 0),
     'data-page': () => all('[data-part="settings-index-entry"][data-page="data"]'),
     'restore-row': () => all('[data-setting-row="data.restoreFile"] [data-part="settings-data-action"]'),
     'backup-row': () => all('[data-setting-row="data.backup"] [data-part="settings-data-action"]'),
@@ -1259,7 +1272,7 @@ export function pageAgent(req) {
   if (req.op === 'look') return look()
   if (req.op === 'press') return press(req.target)
   if (req.op === 'mark') { window.__tfMark = 1; return true }
-  if (req.op === 'has-text') return look().home && document.body.innerText.includes(req.text)
+  if (req.op === 'has-text') return look().homeShown && document.body.innerText.includes(req.text)
   if (req.op === 'pick-start') {
     window.__tfPick = { done: false }
     invoke('folder_pick').then(
@@ -1633,7 +1646,7 @@ say procs $np`)
   }
   const look = async () => {
     const v = await evaluate({ op: 'look' })
-    const flags = ['wide', 'home', 'shell', 'sidebar', 'mark', 'leave']
+    const flags = ['wide', 'home', 'homeShown', 'rows', 'shell', 'mark', 'leave']
     if (!(v !== null && typeof v === 'object' && flags.every((k) => typeof v[k] === 'boolean') && Array.isArray(v.dialogs) && v.dialogs.every((d) => typeof d === 'string'))) throw new End(6, 'element')
     return v
   }
@@ -1698,13 +1711,29 @@ say procs $np`)
     await clearDialogs()
     let v = await look()
     if (!v.shell) {
-      if (v.sidebar) await pressOr('settings')
-      else { await pressOr('menu'); await sleep(500); await pressOr('drawer-settings') }
+      // The sidebar's entry: the new chat screen's sidebar has its own, the classic rail has it on itself or in its menu.
+      const fromSidebar = async () => {
+        if (await press('settings') || await press('rail-settings')) return true
+        if (!(await press('rail-menu'))) return false
+        await sleep(500)
+        await pressOr('rail-settings')
+        return true
+      }
+      // Home's menu on the phone layout, else the sidebar. A chat can have it closed, and on the phone layout starts so. Only
+      // then may the opener be pressed: the new chat header's back closes a sidebar that is open.
+      if (await press('menu')) { await sleep(500); await pressOr('drawer-settings') }
+      else if (!(await fromSidebar())) {
+        await pressOr('open-sidebar')
+        await sleep(500)
+        await waitFor(6, 'element', fromSidebar, Math.min(deadline, clock() + 10000))
+      }
       await waitFor(6, 'element', async () => (await look()).shell, Math.min(deadline, clock() + 10000))
     }
     await sleep(500)
-    await pressOr('data-page')
-    await sleep(500)
+    if (!(await look()).rows) {
+      await pressOr('data-page')
+      await sleep(500)
+    }
     await clearDialogs()
   }
 
@@ -1951,7 +1980,7 @@ esac`).got.get('base')
     async check() {
       await connect()
       const v = await look()
-      if (!v.home) throw new End(6, 'not-home')
+      if (!v.homeShown) throw new End(6, 'not-home')
       const there = await evaluate({ op: 'has-text', text: args.mark })
       if (typeof there !== 'boolean') throw new End(6, 'element')
       return there ? 'present' : 'absent'

@@ -90,7 +90,10 @@ On a playground serial (the two Note 9s) plain `adb` calls are judged by a denyl
 - **Files:** the guard deletes only a file that it recorded and that is unchanged (one recorded before it was written, under a random name, goes by its name). Any other entry makes `start`, `put`, `import`, `save`, `grant` and `workspace` stop with 94 and a count, never a name.
 - **Closing the test app:** `start` and `end` close it. If `import`, `save` or `grant` fails while a file or folder screen is open, or may be open, the guard closes the test app even with another app in front, because only that ends the open request (MC-16449). It never closes another app. In `grant` this includes an error answer, a closed screen with no answer yet, and an answer whose last front reading is unreadable. The stop needs the lease still to be live. A failed line without `after=` does not show that the app was closed.
 - **`grant` leaves a note** (`debt`) on the device before it changes the access. After a failure only `start` settles it: new app process, all folder accesses dropped, count 0.
-- **An `import` that says `done` is not proved.** It counts only after `check` says `present`. After `save`, run `start` before `check`, because Settings covers Home.
+- **An `import` that says `done` is not proved.** It counts only after `check` says `present`. After `save`, run `start` before `check`, because Settings covers Home. Another `save` or an `import` needs no `start` in between.
+- **Set up once by hand** in the test app, after each fresh install: the welcome steps, and "New Settings screen (preview)" switched on (Settings, Accessibility; off by default). Without it `save` and `import` end 6 `element` and `start` does not help. `save` and `import` also need the test folder to be the last place Android's file screens showed; `grant` sees to that.
+- **`done` from `start` or `import` means that the app is up, not that Home is shown.** The app can reopen its last chat, also after an `import`, and `check` then says 6 `not-home`. A person then goes to Home.
+- **Every `import` drops the app's folder access.** Run `grant` before the next `workspace`.
 
 **Exit codes.** The line has `exit=` and, for most ends, `word=` from a closed list. `after=picker` comes first, whatever the code: see "File screen left open".
 
@@ -99,8 +102,8 @@ On a playground serial (the two Note 9s) plain `adb` calls are judged by a denyl
 | 0 | `done`, `undone` (`start` settled a note), `present`, `absent` | go on |
 | 1 | the guard itself failed | as for 4 |
 | 2 | wrong use of the command | correct the call |
-| 4 | a proof about tablet, folder, file or build failed | `exports-present`: `rm`, then again. `file` in `get`: the run folder may already hold that name; move it. Others: `end`, release, report |
-| 5, 6 | no connection to the page; or the page or file screen is not as expected | `start` once, then as for 4 |
+| 4 | a proof about tablet, folder, file or build failed | `exports-present`: `rm`, then again. `file` in `save`: an export of that day and format is still in the folder; `rm` it, then again. `file` in `get`: the run folder may already hold that name; move it. Others: `end`, release, report |
+| 5, 6 | no connection to the page; or the page or file screen is not as expected | `start` once, then as for 4. `picker` in `save --format rtb`: an app build without the MC-16811 fix opens the save screen in Downloads; install a newer one |
 | 85 | something is left that needs a further act | `owed` from another step: `start`, then `end`. `owed` from `start`: ask the maintainer to clear the test app's storage. `app-running`, `install-open`, `leftover`: tell the maintainer. Release without `--clean` in each case that needs the maintainer |
 | 87 | not this session's turn | `debt`: `start`. `reset-owed`: `start`, then `lease-reset-done` ([live-checks](../../../docs/workflow/live-checks.md#tab-s9-test-folder-checks)). `time-left`: renew the lease. `lock`: see below. Others: stop |
 | 88 | a needed value cannot be read | `folder-key`: `grant`, then again. Others: stop and report |

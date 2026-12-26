@@ -383,6 +383,9 @@ describe('the page and the app', () => {
     settings: '<button data-part="sidebar-settings" data-hit></button>',
     menu: '<button data-part="home-menu-button" data-hit></button>',
     'drawer-settings': '<button data-part="home-drawer-settings" data-hit></button>',
+    'rail-menu': '<div data-rail-root><button aria-expanded="false" data-hit></button><div data-rail-menu-wrap></div></div>',
+    'rail-settings': '<div data-part="rail-settings"><button data-hit></button></div>',
+    'open-sidebar': '<button data-panel-handle data-hit></button>',
     'data-page': '<button data-part="settings-index-entry" data-page="data" data-hit></button>',
     'restore-row': '<div data-setting-row="data.restoreFile"><button data-part="settings-data-action" data-hit></button></div>',
     'backup-row': '<div data-setting-row="data.backup"><button data-part="settings-data-action" data-hit></button></div>',
@@ -437,10 +440,52 @@ describe('the page and the app', () => {
     }
   }, LONG)
 
-  test('G3-F2: Home does not count while Settings covers it', async () => {
+  test('G3-F2: Home is shown only when nothing covers or hides it, and counts as loaded while hidden', async () => {
     const home = '<header data-part="home-greeting"></header>'
-    expect((await page(home)).agent({ op: 'look' }).home).toBe(true)
-    expect((await page(`<div style="display: none">${home}</div><div data-part="settings-shell"></div>`)).agent({ op: 'look' }).home).toBe(false)
+    const surface = (inner, style = 'contents') => `<div data-chat-surface style="display: ${style}">${inner}</div>`
+    const settings = '<div data-part="settings-shell"></div>'
+    const said = async (html) => {
+      const v = (await page(html)).agent({ op: 'look' })
+      return [v.home, v.homeShown]
+    }
+    for (const [what, html, expected] of [
+      ['Home on screen', surface(home), [true, true]],
+      ['one piece of Home hidden, another shown', surface(`<div style="display: none" data-part="home-mode-switch"></div>${home}`), [true, true]],
+      ['Studio or the manager over Home', surface(home, 'none'), [true, false]],
+      ['Home hidden by a wrapper', surface(`<div style="display: none">${home}</div>`), [true, false]],
+      ['an open chat, no Home in the page', surface('<div></div>'), [true, false]],
+      ['Settings over an open chat', surface('<div></div>', 'none') + settings, [false, false]],
+      ['boot, welcome or first setup: no main surface', '<main><button></button></main>', [false, false]],
+      ['Settings over Home', surface(home, 'none') + settings, [false, false]],
+      ["the manager grid drawing the empty Home's hero", '<section data-part="home-empty-hero"></section>', [true, false]],
+    ]) expect(await said(html), what).toEqual(expected)
+  })
+
+  test('the rail: its hamburger above or below the menu, and its Settings entry in the menu or on the rail', async () => {
+    const wrap = '<div data-rail-menu-wrap></div>'
+    const hamburger = '<button aria-expanded="false" data-hit></button>'
+    const rail = (inner) => `<div data-rail-root>${inner}</div>`
+    for (const [what, target, html] of [
+      ['hamburger above', 'rail-menu', rail(`${hamburger}${wrap}<div><button></button></div>`)],
+      ['hamburger below', 'rail-menu', rail(`${wrap}${hamburger}`)],
+      ['entry on the rail', 'rail-settings', rail('<button></button><button data-part="rail-settings" data-hit></button>')],
+      ["the new chat header's back", 'open-sidebar', '<button data-part="chat-header-back" data-hit></button>'],
+      ['the classic arrow beside its copy that is not rendered', 'open-sidebar', '<button data-panel-handle data-none></button><button data-panel-handle data-hit></button>'],
+    ]) {
+      const p = await page(html)
+      const el = p.document.querySelector('[data-hit]')
+      const none = p.document.querySelector('[data-none]')
+      if (none !== null) p.rects.set(none, { left: 0, top: 0, width: 0, height: 0 })
+      p.cover(el)
+      expect([p.agent({ op: 'press', target }), p.clicked[0] === el], what).toEqual(['pressed', true])
+    }
+  })
+
+  test('the data page counts as open only with both its rows', async () => {
+    const row = (id) => `<div data-setting-row="${id}"></div>`
+    for (const [html, expected] of [['', false], [row('data.backup'), false], [row('data.restoreFile'), false], [row('data.backup') + row('data.restoreFile'), true]]) {
+      expect((await page(html)).agent({ op: 'look' }).rows, html).toBe(expected)
+    }
   })
 
   test('C2: the one process and the one page of the test app', async () => {
@@ -497,7 +542,8 @@ describe('the page and the app', () => {
       ['an error dialog after a save', 'save', { faults: [['set', { afterSave: ['error'] }]] }, 6, 'app-error', noOk],
       ['an error dialog at start', 'start', { faults: [load(['error'])] }, 6, 'app-error', noOk],
       ['a wait dialog at start', 'start', { faults: [load(['wait'])] }, 6, 'time', (r) => (r.presses.length === 0 ? null : 'pressed')],
-      ['a chat instead of Home', 'start', { faults: [['set', { noHome: true }]] }, 6, 'not-home'],
+      ['a chat instead of Home', 'start', { faults: ['chat-open'] }, 0, 'done'],
+      ['the welcome steps instead of Home', 'start', { faults: ['welcome'] }, 6, 'not-home'],
     ])
   }, LONG)
 })
@@ -1164,6 +1210,60 @@ describe('a screen that has just opened gets up to three looks', () => {
       ['import', 'import', { late }, 93, 'front', one],
       ['save', 'save', { late }, 93, 'front', one],
       ['grant', 'grant', { late }, 85, 'owed', one],
+    ])
+  }, LONG)
+})
+
+describe('an open chat', () => {
+  test('stops check, and neither start nor import', async () => {
+    const chat = ['chat-open']
+    await cases([
+      ['check', 'check', { faults: chat }, 6, 'not-home'],
+      ['start', 'start', { faults: chat }, 0, 'done'],
+      ['import', 'import', { faults: chat }, 0, 'done'],
+    ])
+  }, LONG)
+})
+
+describe('the way to Settings', () => {
+  test('save and import reach the data page from Home and from either chat screen', async () => {
+    // The presses before the data page's menu entry.
+    const route = (...expected) => (r) => {
+      const got = r.presses.map((p) => p.target)
+      const way = got.slice(0, got.indexOf('data-page'))
+      return way.join() === expected.join() ? null : `way ${way.join()}`
+    }
+    const menu = ['menu', 'settings', 'rail-settings', 'rail-menu', 'rail-settings']
+    const direct = ['menu', 'settings', 'rail-settings']
+    const closed = ['menu', 'settings', 'rail-settings', 'rail-menu', 'open-sidebar', 'settings', 'rail-settings', 'rail-menu', 'rail-settings']
+    const closedNew = ['menu', 'settings', 'rail-settings', 'rail-menu', 'open-sidebar', 'settings']
+    const layouts = [
+      ['Home', {}, menu],
+      ['a classic chat', { faults: ['chat-open'] }, menu],
+      ['Home, the hamburger at the bottom', { faults: [['set', { hamburgerBottom: true }]] }, menu],
+      ['Home, the entry on the rail', { faults: [['set', { menuSideBar: true }]] }, direct],
+      ['a classic chat, the entry on the rail', { faults: ['chat-open', ['set', { menuSideBar: true }]] }, direct],
+      ['a chat on the new chat screen', { faults: ['new-chat'] }, ['menu', 'settings']],
+      ['a classic chat with the sidebar closed', { faults: ['chat-open', 'sidebar-closed'] }, closed],
+      ['a new chat screen with the sidebar closed', { faults: ['new-chat', 'sidebar-closed'] }, closedNew],
+      ['a classic chat on the phone layout', { serial: NOTE9, faults: ['chat-open'] }, closed],
+      ['a new chat screen on the phone layout', { serial: NOTE9, faults: ['new-chat'] }, closedNew],
+    ]
+    await cases(['save', 'import'].flatMap((step) => layouts.map(([what, spec, way]) => [`${step}: ${what}`, step, spec, 0, 'done', route(...way)])))
+  }, LONG)
+})
+
+describe('a step after a step that leaves the data page open', () => {
+  test('does not press the menu entry that is no longer there', async () => {
+    const again = (r) => {
+      const got = parse(r.next[0])
+      if (got.code !== 0) return `then: ${r.next[0].line}`
+      return pressed(r.next[0], 'data-page') === 0 ? null : 'pressed the menu entry again'
+    }
+    const gone = ['marker-gone']
+    await cases([
+      ['save, then save', 'save', { then: [{ step: 'save', format: 'rtb', faults: gone }] }, 0, 'done', again],
+      ['save, then import', 'save', { then: [{ step: 'import', faults: gone }] }, 0, 'done', again],
     ])
   }, LONG)
 })

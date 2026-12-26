@@ -228,10 +228,11 @@ const point = (step, at, nth = 1, stop = false, more = {}) => ({ step, at, nth, 
 const EFFECTS = [
   point('start', 'stop'), point('start', 'open'), point('start', 'page', 1, false, { faults: ['debt'] }),
   point('install', 'install'),
-  // The page's presses in order: Settings, the Data page, the row, then the two Yes; in `save` the row, the format, Start and Continue.
-  ...[1, 2, 3, 4, 5].map((n) => point('import', 'page', n)),
+  // The page's presses in order: the way to Settings (five presses from Home in this world, through the classic rail's menu), the Data
+  // page, the row, then the two Yes; in `save` the row, the format, Start and Continue.
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => point('import', 'page', n)),
   point('import', 'dump', 1, true, { reader: true }), point('import', 'tap', 1, true, { reader: true }),
-  ...[1, 2, 3, 4, 5, 6].map((n) => point('save', 'page', n)),
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => point('save', 'page', n)),
   point('save', 'dump', 1, true, { reader: true }), point('save', 'tap', 1, true, { reader: true }),
   point('grant', 'page', 1, false, { place: 'drop' }), point('grant', 'page', 2, false, { place: 'folder-screen' }),
   point('grant', 'dump', 1, true, { place: 'folder-screen', reader: true }), point('grant', 'tap', 1, true, { place: 'folder-screen', reader: true }),
@@ -313,14 +314,14 @@ const app = ['front', 'app'], other = ['front', 'other']
 const RTB = { format: 'rtb' }
 // [row, what it says, step, spec, code, word, closed by the guard]
 const ACCEPTANCE = [
-  ['1', 'import: the second Yes refused by the ready check', 'import', { late: [at(other, 'page', 5)] }, 93, 'front', false],
+  ['1', 'import: the second Yes refused by the ready check', 'import', { late: [at(other, 'page', 9)] }, 93, 'front', false],
   ['2', 'the second Yes sent, picker not up yet, front app', 'import', { faults: ['no-picker'] }, 6, 'time', true],
   ['3', 'picker read, now another app', 'import', { late: [at(other, 'dump')] }, 93, 'front', true],
   ['4', 'picker read, now unreadable', 'import', { late: [at(['front', 'none'], 'dump')] }, 93, 'unread', true],
   ['5', 'picker in front, a proof fails', 'import', { faults: ['bad-dump'] }, 6, 'picker', true],
   ['6', 'import: picker read, closed with Back, front app', 'import', { late: [at(app, 'dump')] }, 93, 'front', false],
   ['6 save', 'save: picker read, closed with Back, front app', 'save', { late: [at(app, 'dump')] }, 93, 'front', false],
-  ['7', 'save: Start refused by the ready check', 'save', { late: [at(other, 'page', 5)] }, 93, 'front', false],
+  ['7', 'save: Start refused by the ready check', 'save', { late: [at(other, 'page', 9)] }, 93, 'front', false],
   ['8', 'Start sent, app still collecting, front app', 'save', { faults: ['no-picker'], format: 'rtb' }, 6, 'time', true],
   ['9', 'error dialog, picker never read, front app', 'save', { faults: [press({ target: 'start', dialogs: ['error'] })] }, 6, 'app-error', true],
   ['10', 'its own question, another app', 'save', { ...RTB, faults: [press({ target: 'start', dialogs: ['question'], front: 'other' })] }, 6, 'question', false],
@@ -335,7 +336,7 @@ const ACCEPTANCE = [
   ['17', 'an answer with a folder, another app', 'grant', { faults: [['on-pick', { kind: 'folder', front: 'other' }]] }, 85, 'owed', false],
   ['18', 'cancelled, another app', 'grant', { faults: [['on-pick', { kind: 'cancelled', front: 'other' }]] }, 85, 'owed', false],
   ['19', 'error answer, another app', 'grant', { faults: [['on-pick', { kind: 'error', front: 'other' }]] }, 85, 'owed', true],
-  ['20', 'save: a question with front app, then the picker comes up', 'save', { late: [at(['front', 'picker'], 'page', 6)] }, 93, 'front', true],
+  ['20', 'save: a question with front app, then the picker comes up', 'save', { late: [at(['front', 'picker'], 'page', 10)] }, 93, 'front', true],
   ['21', 'Continue sent, front app', 'save', { faults: ['no-picker'] }, 6, 'time', true],
   ['22 Yes', '"nothing pressed" to the second Yes', 'import', { faults: [press({ target: 'yes', nth: 2, reply: 'nothing' })] }, 6, 'element', true],
   ['22 Start', '"nothing pressed" to Start', 'save', { faults: [press({ target: 'start', reply: 'nothing' })] }, 6, 'element', true],

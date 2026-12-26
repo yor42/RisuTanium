@@ -1,6 +1,6 @@
 # tabfolder (#2928) decisions
 
-Block MC-16440..16449, assigned by lane A. Lane A folds these into Maintainer-Context.
+Blocks MC-16440..16449 and MC-16810..16819, assigned by lane A. Lane A folds these into Maintainer-Context.
 
 ### MC-16440 — Tab S9 checks are isolated by one test folder, the device guard and a separate test app, 2026-12-25
 Kind: product ruling
@@ -55,3 +55,14 @@ Kind: product ruling
 - 1. Update offer. Offered "Yes, decline only (Recommended)" and "No, I answer it myself", the maintainer chose the first. The guard may press "Not now" and then "Remind in 1 week", only in RisuTanium Measure. It can never press "Download and install". Amends MC-16444 ("no way to press update buttons") for these two presses only.
 - 2. Closing the test app. Offered "Yes, both cases (Recommended)", "Only at the start of a check" and "No, never", the maintainer chose the first. Every check starts by closing the test app and opening it again. If a check goes wrong while a file or folder screen is open, the guard closes the test app even when another app is in front, because only that ends an open folder request. This is the one exception to MC-16443 ("showing another app, nothing happens"). No other app is ever closed. Stated in the question: an Android file screen may stay open, and the maintainer then presses Back.
 - The same questions set the first measuring visit (MC-16446) to "Now", with the full list of hand steps given beforehand.
+
+### MC-16810 — The tablet guard stops honest mistakes and is not built out against an attacker, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (chat), #2928. Extends MC-16440 ("the guard stops mistakes"). Related: MC-16770.
+- What the maintainer said: the adversarial reviewer may be assuming that agents actively try to attack the tablet; this deserves a caution not to overdo the guard. Their example: several rounds of adversarial review once made the theme pack validator reject almost every theme. No separate pass on that validator or on the Note 9 guard is wanted.
+- Derived (this session's application, not the maintainer's words): cases that need a deliberate workaround or a same-second race get at most one line in the docs, and a refusal of ordinary use counts as a defect.
+
+### MC-16811 — The Android save screen fix for .rtb and the other own formats is part of #2928, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2928. Offered "Fix it in this PR (Recommended)", "Separate ticket first" and "Do not fix it", the maintainer chose the first.
+- What was decided: on Android the save screen for .rtb and the app's other own formats with the same cause opens in the last used folder, as it does for .bin. File contents do not change. Cause: Android knows no file type for these extensions, so the save screen matched no storage place and fell back to Downloads (Android 10 and 16 source; seen on a Note 9).

@@ -324,6 +324,12 @@ describe('the attributes the guard reads are drawn by the files that own them', 
         ['src/lib/ChatShell/sidebar/ShellSidebar.svelte', 'data-part="sidebar-settings"'],
         ['src/lib/UI/Home/HomeTopBar.svelte', 'data-part="home-menu-button"'],
         ['src/lib/UI/Home/HomeDrawer.svelte', 'data-part="home-drawer-settings"'],
+        ['src/lib/SideBars/Sidebar.svelte', 'data-rail-root'],
+        ['src/lib/SideBars/Sidebar.svelte', 'data-rail-menu-wrap'],
+        ['src/lib/SideBars/Sidebar.svelte', 'data-part="rail-settings"'],
+        ['src/lib/SideBars/Sidebar.svelte', 'aria-expanded={menuMode === 1}'],
+        ['src/lib/UI/GUI/SideBarArrow.svelte', 'data-panel-handle'],
+        ['src/lib/ChatShell/ShellHeader.svelte', 'data-part="chat-header-back"'],
         ['src/lib/SettingsShell/SettingsShellIndex.svelte', 'data-part="settings-index-entry"'],
         ['src/lib/SettingsShell/SettingsShellIndex.svelte', 'data-page={page.id}'],
         ['src/lib/SettingsShell/ShellSettingRow.svelte', 'data-setting-row={id}'],
@@ -336,12 +342,24 @@ describe('the attributes the guard reads are drawn by the files that own them', 
         ['src/lib/SettingsShell/data/BackupChooserSheet.svelte', 'value="bin"'],
         ['src/lib/SettingsShell/data/BackupChooserSheet.svelte', 'data-part="settings-data-chooser-start"'],
         ['src/lib/SettingsShell/SettingsShell.svelte', 'data-part="settings-shell"'],
+        ['src/App.svelte', 'data-chat-surface'],
+        ['src/App.svelte', "style:display={covered ? 'none' : 'contents'}"],
         ['src/ts/process/mcp/folder/folderBackend.ts', "FOLDER_WRITE_ARGS_HEADER = 'x-risu-folder-args'"],
         ['src/ts/process/mcp/folder/folderBackend.ts', "FOLDER_WRITE_BODY_FIELD = 'bodyBase64'"],
         ['Agents/Tools/device-guard/tabfolder.mjs', "headers: { 'x-risu-folder-args':"],
         ['Agents/Tools/device-guard/tabfolder.mjs', 'args: { bodyBase64:'],
     ])('%s draws %s', (file, text) => {
         expect(source(file)).toContain(text)
+    })
+
+    test('only App draws the main surface, past its boot and first-setup branches', () => {
+        expect(svelteFiles('src').filter((file) => !file.endsWith('.testHost.svelte') && /(?<!\[)data-chat-surface[\s>]/.test(source(file)))).toEqual(['src/App.svelte'])
+        const app = source('src/App.svelte')
+        const surface = app.indexOf('<div data-chat-surface')
+        for (const branch of ['{:else if !$loadedStore}', '{:else if !didFirstSetup}']) {
+            expect(app.indexOf(branch), branch).toBeGreaterThan(-1)
+            expect(app.indexOf(branch), branch).toBeLessThan(surface)
+        }
     })
 
     test('only the Home pieces draw the three Home anchors, and chat, welcome and Settings use none of them', () => {

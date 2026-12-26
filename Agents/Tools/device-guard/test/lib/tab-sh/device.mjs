@@ -2,6 +2,7 @@
 // DevTools page, the screen and the app's processes are a small model here. The guard runs in this process with its seams replaced; the lease
 // checks use the real controller on a temporary root. Nothing here holds an expected result.
 import { spawnSync } from 'node:child_process'
+import { JSDOM } from 'jsdom'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -137,7 +138,7 @@ export async function createRig(guardDir) {
       awake: 'INTERACTIVE_STATE_AWAKE', showing: 'false', keyguard: 'false', lockDisabled: 'true', windows3: 1, windows4: 1, reader: '0',
       wide: serial === TABLET, running: true, stopWorks: true, stopFront: 'home',
       pagePackage: APP, pagePages: 1, pid: '4242',
-      page: { dialogs: [], shell: false, mark: false, leave: false, home: true, sidebar: serial === TABLET, texts: [] },
+      page: { dialogs: [], shell: false, mark: false, leave: false, home: true, chat: false, welcome: false, dataPage: false, newChat: false, railMenu: false, drawer: false, sidebarOpen: null, texts: [] },
       screen: null, pick: { done: false }, grants: 0,
       marker: 'none', row: 'none', apkHash: OLD_HASH, installs: true,
       restoreQuestions: 0, saveSheet: true,
@@ -147,7 +148,7 @@ export async function createRig(guardDir) {
       // The app's process, its accesses and its open pick.
       releaseFails: false, countAs: null, countUnreadable: false, canon: KEY, replyKind: 'folder', noReply: false, pickAlive: false,
       // The app's dialogs: at each page load in turn, before and after the restore's picker, and after a save.
-      loads: [], loadCount: 0, noHome: false, reminded: false, questions: 2, afterImport: null, imported: false, afterSave: ['done'],
+      loads: [], loadCount: 0, reminded: false, questions: 2, afterImport: null, imported: false, afterSave: ['done'], chat: false, welcome: false, newChat: false, sidebarClosed: false, menuSideBar: false, hamburgerBottom: false,
       shownKey: '', shownAt: 0, deaf: false,
       // What the folder calls do besides their answer.
       writeLies: false, deleteLies: false, hashLies: false, noKey: false,
@@ -279,12 +280,15 @@ export async function createRig(guardDir) {
     return { ...out, effects }
   }
 
-  const resetPage = (w) => Object.assign(w.page, { dialogs: [], shell: false, mark: false, leave: false, home: true })
+  const resetPage = (w) => Object.assign(w.page, { dialogs: [], shell: false, mark: false, leave: false, home: true, chat: false, welcome: false, dataPage: false, newChat: false, railMenu: false, drawer: false, sidebarOpen: null })
   // A page load: the dialogs of that load, without the offer once a reminder is stored.
   const loadPage = (w) => {
     resetPage(w)
     w.page.dialogs = (w.loads[w.loadCount++] ?? []).filter((d) => !(w.reminded && d === 'offer'))
-    if (w.noHome) w.page.home = false
+    if (w.chat) w.page.chat = true
+    if (w.welcome) w.page.welcome = true
+    if (w.newChat) w.page.newChat = true
+    if (w.sidebarClosed) w.page.sidebarOpen = false
   }
   function applyEffects(c, w, effects, run) {
     for (const line of effects) {
@@ -357,7 +361,16 @@ export async function createRig(guardDir) {
     }
     const toPicker = (screen) => { if (!w.noPicker) { w.front = 'picker'; w.screen = screen; w.pickAlive = true } }
     const answer = () => { p.dialogs = p.dialogs.slice(1) }
-    if (target === 'settings' || target === 'drawer-settings') p.shell = true
+    if (NAVIGATION.includes(target)) {
+      const { reply, act } = navigate(w, target)
+      if (act === 'settings') Object.assign(p, { shell: true, railMenu: false, drawer: false })
+      if (act === 'rail-menu') p.railMenu = !p.railMenu
+      if (act === 'drawer') p.drawer = true
+      if (act === 'open-sidebar') p.sidebarOpen = true
+      return reply
+    }
+    // On a narrow screen an open data page has no menu entry to press.
+    if (target === 'data-page') { if (p.dataPage) return 'nothing'; p.dataPage = true }
     if (target === 'restore-row') { p.dialogs = ['question']; w.restoreQuestions = w.questions }
     if (target === 'yes') {
       answer()
@@ -403,10 +416,64 @@ export async function createRig(guardDir) {
     return { ok: false }
   }
 
-  // Home stays in the app's page while Settings covers it, hidden. Whether it then counts is for the guard's own page function to say.
-  const homeSaid = (p) => {
-    const there = (selector) => ((selector.includes('home-') && p.home) || (selector.includes('settings-shell') && p.shell) ? [{ closest: () => null }] : [])
-    return new Function('window', 'document', `return (${tf.pageAgent})`)({ innerWidth: 1, innerHeight: 1 }, { querySelectorAll: there })({ op: 'look' }).home
+  // Home stays in the app's page, hidden, while Settings covers it. An open chat takes Home out of the page, and the welcome steps
+  // have neither Home nor the main surface. A wide layout has the classic rail, its Settings entry in the rail's menu or, with
+  // `menuSideBar`, on the rail; a chat on the new chat screen has the docked sidebar instead. The phone layout has Home's menu.
+  // Settings unmounts both sidebars. In a chat the sidebar can be closed, and on the phone layout it starts closed: then only the
+  // control that opens it is there (the classic arrow, drawn twice with one of the two not rendered, or the new chat header's
+  // back). What the page then says, and which navigation element it presses, is for the guard's own page
+  // function, over a page of just these parts.
+  const rows = ['data.backup', 'data.restoreFile'].map((id) => `<div data-setting-row="${id}"></div>`).join('')
+  const button = (attributes, act) => `<button ${attributes} data-act="${act}"></button>`
+  const html = (w, p) => {
+    const wide = w.serial === TABLET
+    const chat = p.chat && !p.welcome
+    const settings = p.shell ? `<div data-part="settings-shell">${p.dataPage ? rows : ''}</div>` : ''
+    let side = ''
+    const open = p.sidebarOpen ?? wide
+    const there = !p.shell && !p.welcome && (chat ? open : wide)
+    if (!p.shell && chat && !open) side = p.newChat ? button('data-part="chat-header-back"', 'open-sidebar') : button('data-panel-handle data-zero', 'open-sidebar') + button('data-panel-handle', 'open-sidebar')
+    else if (there && chat && p.newChat) side = button('data-part="sidebar-settings"', 'settings')
+    else if (there) {
+      const entry = `<div data-part="rail-settings" style="display: contents">${button('', 'settings')}</div>`
+      const hamburger = button('aria-expanded="false"', 'rail-menu')
+      const wrap = `<div data-rail-menu-wrap>${p.railMenu ? entry : ''}</div>`
+      const rail = w.menuSideBar ? button('data-part="rail-settings"', 'settings') : w.hamburgerBottom ? `${wrap}${hamburger}` : `${hamburger}${wrap}<div></div>`
+      side = `<div data-rail-root>${rail}</div>`
+    }
+    const menu = !p.shell && !p.welcome && !wide && p.home && !chat
+      ? button('data-part="home-menu-button"', 'drawer') + (p.drawer ? button('data-part="home-drawer-settings"', 'settings') : '') : ''
+    const home = p.home && !chat ? `<header data-part="home-greeting"></header>${menu}` : ''
+    const main = p.welcome ? '' : `<div data-chat-surface style="display: ${p.shell ? 'none' : 'contents'}">${home}</div>`
+    return `<body>${settings}${side}${main}</body>`
+  }
+  const seen = new Map()
+  const pageSaid = (w, p) => {
+    const key = html(w, p)
+    if (!seen.has(key)) {
+      const { window } = new JSDOM(key)
+      const said = new Function('window', 'document', `return (${tf.pageAgent})`)(window, window.document)({ op: 'look' })
+      seen.set(key, { home: said.home, homeShown: said.homeShown, rows: said.rows })
+      window.close()
+    }
+    return seen.get(key)
+  }
+  // The guard's own press over the model page; every button gets a place of its own. Gives what the pressed element does.
+  const NAVIGATION = ['settings', 'menu', 'drawer-settings', 'rail-menu', 'rail-settings', 'open-sidebar']
+  const navigate = (w, target) => {
+    const { window } = new JSDOM(html(w, w.page))
+    const buttons = Array.from(window.document.querySelectorAll('button'))
+    window.Element.prototype.getBoundingClientRect = function () {
+      const top = buttons.indexOf(this) * 10
+      const size = this.hasAttribute('data-zero') ? 0 : 8
+      return { left: 0, top, width: size, height: size, right: size, bottom: top + size }
+    }
+    window.document.elementFromPoint = (x, y) => buttons[Math.floor(y / 10)] ?? null
+    let act = null
+    window.document.addEventListener('click', (e) => { act = e.target.getAttribute('data-act') })
+    const reply = new Function('window', 'document', `return (${tf.pageAgent})`)(window, window.document)({ op: 'press', target })
+    window.close()
+    return { reply, act }
   }
 
   function evaluate(c, w, req, run) {
@@ -417,12 +484,12 @@ export async function createRig(guardDir) {
     // A 'gap' entry is one reading with no dialog before the next one opens.
     if (req.op === 'look' && p.dialogs[0] === 'gap') {
       p.dialogs = p.dialogs.slice(1)
-      return { wide: w.wide, home: homeSaid(p), shell: p.shell, sidebar: p.sidebar, mark: p.mark, dialogs: [], leave: p.leave }
+      return { wide: w.wide, ...pageSaid(w, p), shell: p.shell, mark: p.mark, dialogs: [], leave: p.leave }
     }
-    if (req.op === 'look') return { wide: w.wide, home: homeSaid(p), shell: p.shell, sidebar: p.sidebar, mark: p.mark, dialogs: [...p.dialogs], leave: p.leave }
+    if (req.op === 'look') return { wide: w.wide, ...pageSaid(w, p), shell: p.shell, mark: p.mark, dialogs: [...p.dialogs], leave: p.leave }
     if (req.op === 'press') { const reply = press(w, req.target, run); watch(w, run.now()); return reply }
     if (req.op === 'mark') { p.mark = true; return true }
-    if (req.op === 'has-text') return homeSaid(p) && !p.shell && p.texts.includes(req.text)
+    if (req.op === 'has-text') return pageSaid(w, p).homeShown && p.texts.includes(req.text)
     if (req.op === 'pick-start') {
       w.pick = { done: false }
       // A folder that is already held is refused.
