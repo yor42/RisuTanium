@@ -36,7 +36,7 @@ describe('assistantImagePickText', () => {
         expect(assistantImagePickText('bad-key')).toBe(t.saveFailed)
         expect(assistantImagePickText('bad-name')).toBe(t.saveFailed)
         expect(assistantImagePickText('save-failed')).toBe(t.saveFailed)
-        expect(assistantImagePickText('state-limit')).toBe('An assistant can have up to 16 status images. Remove one to add another.')
+        expect(assistantImagePickText('state-limit')).toBe('An assistant can have up to 16 status and emotion images. Remove one to add another.')
         expect(assistantImagePickText('source-too-large')).toBe('This file is too large. Use an image under 15 MB.')
         expect(assistantImagePickText('unsupported')).toBe(t.unsupported)
         expect(assistantImagePickText('too-many-pixels')).toBe(t.tooManyPixels)

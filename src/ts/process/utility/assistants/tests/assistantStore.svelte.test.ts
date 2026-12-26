@@ -17,7 +17,7 @@ import { BUILTIN_IRIS_ID, BUILTIN_IRIS_PRESET_ID } from '../builtinIris'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS, sideChatAssistant } from '../assistantModel'
 import {
     clearDefaultAssistant, clearSideChatAssistant, createAssistant, duplicateAssistant, removeAssistantRecord, renameAssistant, seedBuiltinIris,
-    setAssistantMemory, setAssistantPersona, setAssistantPreset, setAssistantReadsAppData, setDefaultAssistant, setSideChatAssistant,
+    setAssistantEmotionMethod, setAssistantMemory, setAssistantPersona, setAssistantPreset, setAssistantReadsAppData, setDefaultAssistant, setSideChatAssistant,
 } from '../assistantStore'
 import { addReadGrant, readGrantsOf } from '../../../mcp/appdata/appDataReadGrants'
 import { createMemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
@@ -412,5 +412,62 @@ describe('the reads epoch', () => {
         expect(setAssistantReadsAppData('gone', false)).toEqual({ ok: false, reason: 'absent' })
         expect(DBState.db.utilityAssistants).toBe(list)
         expect(Object.hasOwn(list[0], 'readsEpoch')).toBe(false)
+    })
+})
+
+describe('T5 (new API): the emotion method setter and its copy', () => {
+    const STORED = { v: 1, id: 'a-1', presetId: 'p-1', name: 'Helper', memory: true, future: { deep: [1] } }
+
+    test('set, change and off keep every other key, and off removes the key', () => {
+        page({ utilityAssistants: [{ ...STORED }] })
+        expect(setAssistantEmotionMethod('a-1', 'device')).toEqual({ ok: true, id: 'a-1' })
+        expect(listOf()[0]).toEqual({ ...STORED, emotionMethod: 'device' })
+        expect(setAssistantEmotionMethod('a-1', 'decision').ok).toBe(true)
+        expect(listOf()[0]).toEqual({ ...STORED, emotionMethod: 'decision' })
+        expect(setAssistantEmotionMethod('a-1', 'off').ok).toBe(true)
+        expect(listOf()[0]).toEqual(STORED)
+        expect(Object.hasOwn(listOf()[0], 'emotionMethod')).toBe(false)
+    })
+
+    test('off on an absent key writes nothing, and a known method replaces an unknown stored value', () => {
+        const list = [{ ...STORED }]
+        page({ utilityAssistants: list })
+        expect(setAssistantEmotionMethod('a-1', 'off').ok).toBe(true)
+        expect(DBState.db.utilityAssistants).toBe(list)
+        page({ utilityAssistants: [{ ...STORED, emotionMethod: 'later' }] })
+        expect(setAssistantEmotionMethod('a-1', 'model').ok).toBe(true)
+        expect(listOf()[0].emotionMethod).toBe('model')
+    })
+
+    test('a container, an absent or unreadable record and a delete in progress are refused and change nothing', () => {
+        const container = { v: 9 }
+        page({ utilityAssistants: container })
+        expect(setAssistantEmotionMethod('a-1', 'device')).toEqual({ ok: false, reason: 'container' })
+        expect(DBState.db.utilityAssistants).toBe(container)
+        const list = [{ v: 2, id: 'future', presetId: 'p-1' }, { ...STORED }]
+        page({ utilityAssistants: list })
+        expect(setAssistantEmotionMethod('future', 'device')).toEqual({ ok: false, reason: 'unreadable' })
+        expect(setAssistantEmotionMethod('gone', 'device')).toEqual({ ok: false, reason: 'absent' })
+        markAssistantDeleting('a-1')
+        expect(setAssistantEmotionMethod('a-1', 'device')).toEqual({ ok: false, reason: 'deleting' })
+        clearAssistantDeleting('a-1')
+        expect(DBState.db.utilityAssistants).toBe(list)
+    })
+
+    test('duplicate copies a known method and drops an unknown one', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', emotionMethod: 'decision' }, { v: 1, id: 'a-2', presetId: 'p-1', emotionMethod: 'later' }] })
+        const known = idOf(duplicateAssistant('a-1'))
+        expect(listOf()[2]).toEqual({ v: 1, id: known, presetId: 'p-1', emotionMethod: 'decision' })
+        const unknown = idOf(duplicateAssistant('a-2'))
+        expect(listOf()[3]).toEqual({ v: 1, id: unknown, presetId: 'p-1' })
+    })
+})
+
+describe('T6 guard: other edits keep a method this build does not know', () => {
+    test('rename and the reads switch keep emotionMethod later', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', emotionMethod: 'later' }] })
+        expect(renameAssistant('a-1', 'New').ok).toBe(true)
+        expect(setAssistantReadsAppData('a-1', true).ok).toBe(true)
+        expect(listOf()[0].emotionMethod).toBe('later')
     })
 })

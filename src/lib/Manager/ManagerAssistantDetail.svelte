@@ -3,12 +3,13 @@
     import { alertConfirm, alertNormal } from 'src/ts/alert'
     import { deleteFromManager } from 'src/ts/manager/assistantActions'
     import type { AssistantNav } from 'src/ts/manager/assistantNav.svelte'
+    import { assistantImagePickText } from 'src/ts/manager/assistantImageText'
     import { clearImage, defaultImagePickDeps, imageSlotKey, runImagePick, type ImageSlot, type ImagePickOutcome } from 'src/ts/manager/assistantImagePick'
     import { assistantRefusalText } from 'src/ts/manager/assistantRefusalText'
     import { managerStartState, startFromManager, type ManagerStartMode } from 'src/ts/manager/managerStart'
     import { assistantLabel } from 'src/ts/process/utility/assistants/assistantLifecycle'
     import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
-    import { clearDefaultAssistant, renameAssistant, setAssistantPreset, setAssistantPersona, setAssistantReadsAppData, setDefaultAssistant, type AssistantWrite } from 'src/ts/process/utility/assistants/assistantStore'
+    import { clearDefaultAssistant, precheckAssistantStateImage, renameAssistant, setAssistantEmotionMethod, setAssistantPreset, setAssistantPersona, setAssistantReadsAppData, setDefaultAssistant, type AssistantWrite } from 'src/ts/process/utility/assistants/assistantStore'
     import { isBuiltinIris } from 'src/ts/process/utility/assistants/builtinIris'
     import { shownModes } from 'src/ts/storage/homeModes'
     import { DBState } from 'src/ts/stores.svelte'
@@ -140,11 +141,19 @@
         imageNotice = outcome.kind === 'refused' && outcome.text !== null ? { slot: imageSlotKey(slot), text: outcome.text } : null
     }
 
-    async function pickImage(slot: ImageSlot): Promise<void> {
-        if (imagesDisabled) return
+    async function pickImage(slot: ImageSlot): Promise<ImagePickOutcome> {
+        if (imagesDisabled) return { kind: 'cancelled' }
         imageNotice = null
         const outcome = await runImagePick(slot, id, { ...defaultImagePickDeps, picking: (on) => { picking = on ? imageSlotKey(slot) : null } })
         settleImage(slot, outcome)
+        return outcome
+    }
+
+    // A full list is said before the chooser opens.
+    async function addEmotion(name: string): Promise<ImagePickOutcome> {
+        const refusal = precheckAssistantStateImage(id, name)
+        if (refusal !== null) return { kind: 'refused', text: assistantImagePickText(refusal) }
+        return pickImage({ kind: 'state', name })
     }
 
     function removeImage(slot: ImageSlot): void {
@@ -223,7 +232,7 @@
             {/if}
         </div>
 
-        <ManagerAssistantStatusImages {view} disabled={imagesDisabled} {picking} notice={imageNotice} onpick={(name) => pickImage({ kind: 'state', name })} onremove={(name) => removeImage({ kind: 'state', name })} />
+        <ManagerAssistantStatusImages {view} disabled={imagesDisabled} {picking} notice={imageNotice} onpick={(name) => pickImage({ kind: 'state', name })} onremove={(name) => removeImage({ kind: 'state', name })} onmethod={(method) => report(setAssistantEmotionMethod(id, method))} onadd={addEmotion} />
 
         <ManagerAssistantVoice {nav} {id} />
 
