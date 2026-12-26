@@ -16,6 +16,9 @@
 //! - `gc`: the evidence about unused files and the ages, with the walk of the trees below it,
 //!   and the sweep.
 //! - `retention`: which roots the sweep lets go.
+//! - `clean`: the confirmed clean-up: the list of damaged and unused files, and what the user
+//!   chose from it.
+//! - `removed`: the local list of what this PC deleted or moved in the folder.
 //! - `view`: the fresh view of the folder, the index cache, locations, `read_objects`
 //!   and `need`.
 //! - `push`: the state machine of a push and the commands that put objects into packs.
@@ -33,6 +36,7 @@ use std::fmt;
 use crate::folder_fs::Code;
 
 pub(crate) mod base;
+pub(crate) mod clean;
 pub(crate) mod envelope;
 pub(crate) mod gc;
 pub(crate) mod ids;
@@ -43,6 +47,7 @@ pub(crate) mod policy;
 pub(crate) mod pull;
 pub(crate) mod push;
 pub(crate) mod record;
+mod removed;
 mod retention;
 pub(crate) mod session;
 pub(crate) mod sink;
@@ -57,6 +62,8 @@ mod test_mem_sink;
 mod test_util;
 #[cfg(test)]
 mod tests_base;
+#[cfg(test)]
+mod tests_clean;
 #[cfg(test)]
 mod tests_envelope;
 #[cfg(test)]

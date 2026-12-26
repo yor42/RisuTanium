@@ -32,32 +32,32 @@ use crate::sync_folder::tests_session::{folder, id, Rig};
 use crate::sync_folder::test_util::full_root_body;
 use crate::sync_folder::view::run_view;
 
-pub(super) const NOW: u64 = 1_700_000_000_000;
-pub(super) const DAY: u64 = 24 * 60 * 60 * 1000;
-pub(super) const HOUR: u64 = 60 * 60 * 1000;
+pub(in crate::sync_folder) const NOW: u64 = 1_700_000_000_000;
+pub(in crate::sync_folder) const DAY: u64 = 24 * 60 * 60 * 1000;
+pub(in crate::sync_folder) const HOUR: u64 = 60 * 60 * 1000;
 
 /// A unit frame around `body`.
-pub(super) fn frame(body: &str) -> Vec<u8> {
+pub(in crate::sync_folder) fn frame(body: &str) -> Vec<u8> {
     let mut out = b"RSAL\x01\x00\x00\x00".to_vec();
     out.extend_from_slice(&[0u8; 8]);
     out.extend_from_slice(body.as_bytes());
     out
 }
 
-pub(super) struct World {
-    pub(super) rig: Rig,
+pub(in crate::sync_folder) struct World {
+    pub(in crate::sync_folder) rig: Rig,
     kid: [u8; 32],
     kenc: [u8; 32],
     bucket: Id32,
-    pub(super) tree: Id32,
+    pub(in crate::sync_folder) tree: Id32,
     /// Another PC's tree, which names the leaf of pack `p`.
-    pub(super) tree_p: Id32,
+    pub(in crate::sync_folder) tree_p: Id32,
     leaf_p: Id32,
 }
 
 impl World {
     /// The head `h` and its packs, the unused leaves of `p` and `e`, the tree of `s`.
-    pub(super) fn new() -> World {
+    pub(in crate::sync_folder) fn new() -> World {
         UNLINK_HOOK.with(|hook| *hook.borrow_mut() = None);
         VIEW_HOOK.with(|hook| *hook.borrow_mut() = None);
         let rig = Rig::new();
@@ -86,7 +86,7 @@ impl World {
     }
 
     /// A new pack `c` that holds one object, written by the real writer.
-    pub(super) fn add_pack(&self, c: char, kind: u8, plain: &[u8]) -> Id32 {
+    pub(in crate::sync_folder) fn add_pack(&self, c: char, kind: u8, plain: &[u8]) -> Id32 {
         self.rig.sessions.revoke_on_reload();
         let token = self.rig.open().expect("open").token;
         let lease = self.rig.sessions.lease(token).unwrap();
@@ -99,7 +99,7 @@ impl World {
     }
 
     /// A complete root body; `supersedes` and `lineage` are given as root letters.
-    pub(super) fn body(&self, c: char, lineage: &[char], supersedes: &[char], manifest: Id32) -> Value {
+    pub(in crate::sync_folder) fn body(&self, c: char, lineage: &[char], supersedes: &[char], manifest: Id32) -> Value {
         let texts = |ids: &[char]| ids.iter().map(|c| id(*c).as_str().to_owned()).collect::<Vec<_>>();
         let (lineage, supersedes) = (texts(lineage), texts(supersedes));
         fn refs(ids: &[String]) -> Box<[&str]> {
@@ -118,46 +118,46 @@ impl World {
         body
     }
 
-    pub(super) fn sealed(&self, c: char, body: &Value) -> Vec<u8> {
+    pub(in crate::sync_folder) fn sealed(&self, c: char, body: &Value) -> Vec<u8> {
         let k = ObjKeys { id: &self.kid, enc: &self.kenc };
         seal_self(&k, KIND_ROOT, &serde_json::to_vec(body).unwrap(), 64, 5, root_id32(k.id, &id(c)))
     }
 
-    pub(super) fn put_root(&self, c: char, body: &Value) {
+    pub(in crate::sync_folder) fn put_root(&self, c: char, body: &Value) {
         let bytes = self.sealed(c, body);
         fs::create_dir_all(self.rig.folder_dir.join("snapshots")).unwrap();
         fs::write(self.path(&ObjName::Root(id(c))), bytes).unwrap();
     }
 
-    pub(super) fn root(&self, c: char, lineage: &[char], supersedes: &[char], manifest: Id32) {
+    pub(in crate::sync_folder) fn root(&self, c: char, lineage: &[char], supersedes: &[char], manifest: Id32) {
         self.put_root(c, &self.body(c, lineage, supersedes, manifest));
     }
 
-    pub(super) fn path(&self, name: &ObjName) -> PathBuf {
+    pub(in crate::sync_folder) fn path(&self, name: &ObjName) -> PathBuf {
         name.components().iter().fold(self.rig.folder_dir.clone(), |path, part| path.join(part))
     }
 
-    pub(super) fn pack_there(&self, c: char) -> (bool, bool) {
+    pub(in crate::sync_folder) fn pack_there(&self, c: char) -> (bool, bool) {
         (self.path(&ObjName::Pack(id(c))).exists(), self.path(&ObjName::PackIndex(id(c))).exists())
     }
 
-    pub(super) fn sizes(&self, c: char) -> [u64; 2] {
+    pub(in crate::sync_folder) fn sizes(&self, c: char) -> [u64; 2] {
         [ObjName::Pack(id(c)), ObjName::PackIndex(id(c))].map(|name| fs::metadata(self.path(&name)).unwrap().len())
     }
 
-    pub(super) fn record(&self) -> BaseFile {
+    pub(in crate::sync_folder) fn record(&self) -> BaseFile {
         match self.rig.base_store().read(&RealOps) {
             BaseState::Ok(file) => file,
             other => panic!("{other:?}"),
         }
     }
 
-    pub(super) fn ages(&self) -> Map<String, Value> {
+    pub(in crate::sync_folder) fn ages(&self) -> Map<String, Value> {
         self.record().gc
     }
 
     /// Writes the record with the head as its base, keeping the ages it has.
-    pub(super) fn plant_record(&self, edit: impl FnOnce(&mut BaseFile)) {
+    pub(in crate::sync_folder) fn plant_record(&self, edit: impl FnOnce(&mut BaseFile)) {
         let mut file = match self.rig.base_store().read(&RealOps) {
             BaseState::Ok(file) => file,
             _ => BaseFile::fresh(&folder()),
@@ -176,7 +176,7 @@ impl World {
     }
 
     /// Ages whose finding was made a day before `now`, for the packs named.
-    pub(super) fn ripen(&self, now: u64, packs: &[char]) {
+    pub(in crate::sync_folder) fn ripen(&self, now: u64, packs: &[char]) {
         let entries: Vec<(String, Value)> = packs
             .iter()
             .map(|c| {
@@ -191,7 +191,7 @@ impl World {
     }
 
     /// A new session with its view taken at `now`.
-    pub(super) fn viewed(&self, now: u64) -> Lease<'_> {
+    pub(in crate::sync_folder) fn viewed(&self, now: u64) -> Lease<'_> {
         self.rig.sessions.revoke_on_reload();
         let token = self.rig.open().expect("open").token;
         let mut lease = self.rig.sessions.lease(token).unwrap();
@@ -201,7 +201,7 @@ impl World {
 
     /// A Sync up to its verified push: the first look, then the flag the advance sets, for the
     /// root the record names as its base.
-    pub(super) fn looked(&self, now: u64) -> Lease<'_> {
+    pub(in crate::sync_folder) fn looked(&self, now: u64) -> Lease<'_> {
         let mut lease = self.viewed(now);
         run_recover_at(&mut lease, &RealOps, now).expect("recover");
         let head = self.record().base.expect("a base").snap_id;
@@ -209,14 +209,14 @@ impl World {
         lease
     }
 
-    pub(super) fn close(&self, lease: Lease<'_>) {
+    pub(in crate::sync_folder) fn close(&self, lease: Lease<'_>) {
         let token = lease.session().token();
         drop(lease);
         self.rig.sessions.close(&RealOps, token).expect("close");
     }
 
     /// A whole publishing Sync at `now`.
-    pub(super) fn sync(&self, now: u64) -> SweepReply {
+    pub(in crate::sync_folder) fn sync(&self, now: u64) -> SweepReply {
         let mut lease = self.looked(now);
         let reply = run_sweep(&mut lease, &RealOps, now).expect("sweep");
         self.close(lease);
@@ -224,16 +224,16 @@ impl World {
     }
 }
 
-pub(super) fn key(c: char) -> String {
+pub(in crate::sync_folder) fn key(c: char) -> String {
     format!("pack:{}", id(c).as_str())
 }
 
-pub(super) fn sweep(lease: &mut Lease<'_>, now: u64) -> SweepReply {
+pub(in crate::sync_folder) fn sweep(lease: &mut Lease<'_>, now: u64) -> SweepReply {
     run_sweep(lease, &RealOps, now).expect("sweep")
 }
 
 /// Records every unlink and refuses those of `refused`.
-pub(super) fn watch(refused: Vec<ObjName>) -> Rc<RefCell<Vec<ObjName>>> {
+pub(in crate::sync_folder) fn watch(refused: Vec<ObjName>) -> Rc<RefCell<Vec<ObjName>>> {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let log = Rc::clone(&seen);
     UNLINK_HOOK.with(|hook| {
@@ -907,7 +907,7 @@ fn s6_used_the_look_of_recover_comes_before_its_cleanups() {
 }
 
 /// Two ripe unused packs, `p` and `e`, and an old root `a` that retention would delete.
-pub(super) fn two_due() -> World {
+pub(in crate::sync_folder) fn two_due() -> World {
     let world = World::new();
     world.root('a', &[], &[], world.tree);
     world.root('h', &[], &['a'], world.tree);
@@ -916,7 +916,7 @@ pub(super) fn two_due() -> World {
 }
 
 /// Takes the pack out of the folder, so the next look takes its age.
-pub(super) fn remove_pack(world: &World, c: char) {
+pub(in crate::sync_folder) fn remove_pack(world: &World, c: char) {
     fs::remove_file(world.path(&ObjName::Pack(id(c)))).unwrap();
     fs::remove_file(world.path(&ObjName::PackIndex(id(c)))).unwrap();
 }

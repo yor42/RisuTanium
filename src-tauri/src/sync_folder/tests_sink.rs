@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use super::sink::{
     classify, is_component, put_file, Capability, Deleted, EntryKind, Id26, Listing, ObjName, OwnDir, RawEntry,
-    Shard2, SinkCode, SinkError, SyncSink, Tag8, READ_RANGE_CAP,
+    SetAside, Shard2, SinkCode, SinkError, SyncSink, Tag8, READ_RANGE_CAP, SET_ASIDE_DIR,
 };
 use super::sink_desktop::{DesktopSink, OsMeta, RealSinkOs, SinkOs};
 use super::test_util::{is_code_text, Scratch};
@@ -915,4 +915,123 @@ fn s3_cxtidy_a_refused_target_name_leaves_no_temp() {
     assert_eq!(err.code(), SinkCode::Io);
     assert!(tmp_files(&root).is_empty(), "no temp was created or left behind");
     assert!(!root.join("tmp").exists(), "not even the directory: nothing was staged");
+}
+
+// ---------------------------------------------------------------- S6-ASIDE, S6-ASIDE-S5
+
+/// A file placed where `name` belongs.
+fn place(root: &Path, name: &ObjName, bytes: &[u8]) -> PathBuf {
+    let path = name.components().iter().fold(root.to_path_buf(), |path, part| path.join(part));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, bytes).unwrap();
+    path
+}
+
+fn aside_of(root: &Path, name: &str) -> PathBuf {
+    root.join(SET_ASIDE_DIR).join(name)
+}
+
+#[test]
+fn s6_aside_a_move_keeps_the_bytes_and_never_replaces_a_file() {
+    let rows: [(&str, Option<fn() -> io::Error>, Option<fn() -> io::Error>); 3] =
+        [("no replace", None, None), ("link", Some(unsupported), None), ("plain", Some(unsupported), Some(link_refused))];
+    for (row, noreplace, link) in rows {
+        let scratch = Scratch::new();
+        let root = make_root(&scratch);
+        let os = TestOs::new(&root);
+        *os.0.noreplace_always.lock().unwrap() = noreplace;
+        *os.0.link_always.lock().unwrap() = link;
+        let sink = os.sink(&root);
+        let name = ObjName::Root(id(ID_A));
+        let file = name.file_name();
+
+        let path = place(&root, &name, b"first");
+        assert_eq!(sink.set_aside(&name, 5), Ok(SetAside::Moved), "{row}");
+        assert!(!path.exists(), "{row}");
+        assert_eq!(fs::read(aside_of(&root, &file)).unwrap(), b"first", "{row}");
+
+        let path = place(&root, &name, b"second");
+        assert_eq!(sink.set_aside(&name, 6), Ok(SetAside::Moved), "{row}");
+        assert!(!path.exists(), "{row}");
+        assert_eq!(fs::read(aside_of(&root, &file)).unwrap(), b"first", "{row}");
+        assert_eq!(fs::read(aside_of(&root, &format!("{file}.2"))).unwrap(), b"second", "{row}");
+    }
+}
+
+#[test]
+fn s6_aside_an_index_moves_and_nothing_else_than_a_root_or_an_index_does() {
+    let scratch = Scratch::new();
+    let root = make_root(&scratch);
+    let sink = DesktopSink::open(&root, tag()).unwrap();
+    let index = ObjName::PackIndex(id(ID_B));
+    place(&root, &index, b"index");
+    assert_eq!(sink.set_aside(&index, 5), Ok(SetAside::Moved));
+    assert_eq!(fs::read(aside_of(&root, &index.file_name())).unwrap(), b"index");
+
+    let pack = ObjName::Pack(id(ID_B));
+    let path = place(&root, &pack, b"pack");
+    assert_eq!(sink.set_aside(&pack, 4).unwrap_err().code(), SinkCode::Io);
+    assert!(path.exists());
+}
+
+#[test]
+fn s6_aside_another_size_an_absent_file_a_blocked_folder_and_nine_taken_names_move_nothing() {
+    let scratch = Scratch::new();
+    let root = make_root(&scratch);
+    let sink = DesktopSink::open(&root, tag()).unwrap();
+    let name = ObjName::Root(id(ID_A));
+    assert_eq!(sink.set_aside(&name, 5), Ok(SetAside::Absent));
+
+    let path = place(&root, &name, b"first");
+    assert_eq!(sink.set_aside(&name, 4), Ok(SetAside::SizeChanged));
+    assert!(path.exists() && !root.join(SET_ASIDE_DIR).exists());
+
+    fs::write(root.join(SET_ASIDE_DIR), b"a file").unwrap();
+    assert_eq!(sink.set_aside(&name, 5).unwrap_err().code(), SinkCode::BlockedDir);
+    assert_eq!(fs::read(&path).unwrap(), b"first");
+
+    fs::remove_file(root.join(SET_ASIDE_DIR)).unwrap();
+    fs::create_dir(root.join(SET_ASIDE_DIR)).unwrap();
+    let file = name.file_name();
+    fs::write(aside_of(&root, &file), b"taken").unwrap();
+    for n in 2..=9 {
+        fs::write(aside_of(&root, &format!("{file}.{n}")), b"taken").unwrap();
+    }
+    assert_eq!(sink.set_aside(&name, 5).unwrap_err().code(), SinkCode::Exists);
+    assert_eq!(fs::read(&path).unwrap(), b"first");
+    assert_eq!(fs::read(aside_of(&root, &file)).unwrap(), b"taken");
+}
+
+#[test]
+fn s6_aside_a_move_whose_old_name_stays_is_no_move() {
+    let scratch = Scratch::new();
+    let root = make_root(&scratch);
+    let os = TestOs::new(&root);
+    *os.0.noreplace_always.lock().unwrap() = Some(unsupported);
+    let sink = os.sink(&root);
+    let name = ObjName::Root(id(ID_A));
+    let path = place(&root, &name, b"first");
+    os.0.remove_faults.lock().unwrap().push_back(io::Error::new(io::ErrorKind::Other, "held"));
+    assert_eq!(sink.set_aside(&name, 5).unwrap_err().code(), SinkCode::Io);
+    assert_eq!(fs::read(&path).unwrap(), b"first");
+    assert_eq!(fs::read(aside_of(&root, &name.file_name())).unwrap(), b"first");
+    // The next try takes the next name.
+    assert_eq!(sink.set_aside(&name, 5), Ok(SetAside::Moved));
+    assert!(!path.exists());
+}
+
+#[test]
+fn s6_aside_s5_the_folder_is_no_part_of_a_listing_and_a_file_moved_back_is() {
+    let scratch = Scratch::new();
+    let root = make_root(&scratch);
+    let sink = DesktopSink::open(&root, tag()).unwrap();
+    let name = ObjName::Root(id(ID_A));
+    let path = place(&root, &name, b"first");
+    assert_eq!(sink.set_aside(&name, 5), Ok(SetAside::Moved));
+    let listing = sink.list().unwrap();
+    assert!(listing.valid.is_empty() && listing.strays.is_empty());
+    assert!(listing.blocked.is_empty() && listing.marker_copies.is_empty());
+
+    fs::rename(aside_of(&root, &name.file_name()), &path).unwrap();
+    assert_eq!(sink.list().unwrap().valid, vec![(name, 5)]);
 }

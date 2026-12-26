@@ -28,19 +28,19 @@ fn day(n: u64) -> u64 {
 }
 
 /// An oid no pack holds.
-fn absent_oid() -> Id32 {
+pub(in crate::sync_folder) fn absent_oid() -> Id32 {
     oid_of(&[7u8; 32], 2, b"not here")
 }
 
 /// Writes a file the pack writer does not make.
-fn put(path: PathBuf, bytes: &[u8]) {
+pub(in crate::sync_folder) fn put(path: PathBuf, bytes: &[u8]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, bytes).unwrap();
 }
 
 /// The ways a pack can be only partly there.
 #[derive(Clone, Copy, Debug)]
-enum Half {
+pub(in crate::sync_folder) enum Half {
     LoneRtp,
     LoneRti,
     Mismatch,
@@ -50,7 +50,7 @@ enum Half {
 const HALVES: [Half; 4] = [Half::LoneRtp, Half::LoneRti, Half::Mismatch, Half::ShortIndex];
 
 /// A new unused pack `c` in the shape `half`; the paths of the files it has.
-fn make_half(world: &World, c: char, half: Half) -> Vec<PathBuf> {
+pub(in crate::sync_folder) fn make_half(world: &World, c: char, half: Half) -> Vec<PathBuf> {
     world.add_pack(c, 1, b"a pack that never arrives whole");
     let (rtp, rti) = (world.path(&ObjName::Pack(id(c))), world.path(&ObjName::PackIndex(id(c))));
     match half {
@@ -70,7 +70,7 @@ fn make_half(world: &World, c: char, half: Half) -> Vec<PathBuf> {
 }
 
 /// A pack `c` whose index fails authentication at its right size.
-fn damaged_index(world: &World, c: char) {
+pub(in crate::sync_folder) fn damaged_index(world: &World, c: char) {
     world.add_pack(c, 1, b"a pack with a damaged index");
     let path = world.path(&ObjName::PackIndex(id(c)));
     let mut bytes = fs::read(&path).unwrap();
@@ -87,7 +87,7 @@ fn temp_of_another_pc(world: &World) -> PathBuf {
 
 /// A root `o` after the head whose bucket row names an asset no pack holds. Everything it names
 /// otherwise is there, so only that asset is missing.
-fn missing_asset(world: &World) {
+pub(in crate::sync_folder) fn missing_asset(world: &World) {
     let rows = format!(r#"[["assets/missing.png","{}",5]]"#, absent_oid().to_text());
     let bucket = world.add_pack('q', 6, rows.as_bytes());
     let mut body = world.body('o', &['h'], &[], world.tree);
@@ -97,7 +97,7 @@ fn missing_asset(world: &World) {
 
 /// Folder (i): the unused packs `p`, `e` and `s`, a lone `.rtp`, another PC's temp and a stray,
 /// all found ripe on day 7 by two Syncs. Answers the paths of the last three.
-fn folder_one() -> (World, [PathBuf; 3]) {
+pub(in crate::sync_folder) fn folder_one() -> (World, [PathBuf; 3]) {
     let world = World::new();
     let half = world.path(&ObjName::Pack(id('r')));
     put(half.clone(), b"half");
@@ -111,7 +111,7 @@ fn folder_one() -> (World, [PathBuf; 3]) {
 }
 
 /// Folder (ii): a damaged root and a damaged index, both ripe on day 7.
-fn folder_two() -> World {
+pub(in crate::sync_folder) fn folder_two() -> World {
     let world = World::new();
     damaged_index(&world, 'r');
     put(world.path(&ObjName::Root(id('o'))), b"not a root");

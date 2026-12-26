@@ -12,13 +12,15 @@ use std::ffi::OsString;
 use std::sync::Mutex;
 
 use super::sink::{
-    Capability, Deleted, EntryKind, Id26, Listing, ObjName, OwnDir, Published, SinkCode, SinkError, StrayRef, SyncSink,
-    Tag8, READ_RANGE_CAP,
+    Capability, Deleted, EntryKind, Id26, Listing, ObjName, OwnDir, Published, SetAside, SinkCode, SinkError, StrayRef,
+    SyncSink, Tag8, READ_RANGE_CAP,
 };
 
 #[derive(Default)]
 struct State {
     files: BTreeMap<ObjName, Vec<u8>>,
+    /// The set-aside folder, which no listing names.
+    aside: BTreeMap<String, Vec<u8>>,
     /// Entries of own directories that match no pattern, and top-level marker copies.
     strays: Vec<(StrayRef, Vec<u8>)>,
     blocked: Vec<OwnDir>,
@@ -301,6 +303,27 @@ impl SyncSink for MemSink {
                 Ok(Deleted::Deleted)
             }
         }
+    }
+
+    fn set_aside(&self, name: &ObjName, size: u64) -> Result<SetAside, SinkError> {
+        if !matches!(name, ObjName::Root(_) | ObjName::PackIndex(_)) {
+            return Err(code(SinkCode::Io));
+        }
+        let mut st = self.state.lock().unwrap();
+        st.log.push("set_aside".to_owned());
+        match st.files.get(name) {
+            None => return Ok(SetAside::Absent),
+            Some(bytes) if bytes.len() as u64 != size => return Ok(SetAside::SizeChanged),
+            Some(_) => {}
+        }
+        let file = name.file_name();
+        let taken = (1..=9)
+            .map(|n| if n == 1 { file.clone() } else { format!("{file}.{n}") })
+            .find(|taken| !st.aside.contains_key(taken))
+            .ok_or(code(SinkCode::Exists))?;
+        let bytes = st.files.remove(name).expect("the file to move");
+        st.aside.insert(taken, bytes);
+        Ok(SetAside::Moved)
     }
 
     fn sync_dir(&self, _dir: &OwnDir) -> Result<(), SinkError> {

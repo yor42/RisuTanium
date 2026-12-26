@@ -15,7 +15,7 @@ use super::WalkEnd;
 use crate::sync_folder::envelope::{Entry, KIND_ROOT, ObjKeys};
 use crate::sync_folder::ids::{oid_of, root_id32, Id32};
 use crate::sync_folder::pack::PackWriter;
-use crate::sync_folder::sink::{Capability, Deleted, Id26, Listing, ObjName, OwnDir, Published, SinkCode, SinkError, StrayRef, SyncSink};
+use crate::sync_folder::sink::{Capability, Deleted, Id26, Listing, ObjName, OwnDir, Published, SetAside, SinkCode, SinkError, StrayRef, SyncSink};
 use crate::sync_folder::test_mem_sink::{MemSink, MemSynced, MemTemp};
 use crate::sync_folder::tests_envelope::{seal_self, Keys};
 use crate::sync_folder::tests_session::id;
@@ -323,6 +323,9 @@ impl SyncSink for FailingReads<'_> {
     }
     fn delete_stray_if_size(&self, stray: &StrayRef, size: u64) -> Result<Deleted, SinkError> {
         self.inner.delete_stray_if_size(stray, size)
+    }
+    fn set_aside(&self, name: &ObjName, size: u64) -> Result<SetAside, SinkError> {
+        self.inner.set_aside(name, size)
     }
     fn sync_dir(&self, dir: &OwnDir) -> Result<(), SinkError> {
         self.inner.sync_dir(dir)

@@ -18,7 +18,7 @@
 //! sweep lets go of roots first, then of the files that were due at the first look of this Sync
 //! and are still unused in a view taken after it. Every unlink goes through `unlink`. After a
 //! record write of the session failed, nothing is unlinked: the loss of an age may be missing on
-//! disk.
+//! disk. The clean-up (`clean`) looks, gates and unlinks through the same functions.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
@@ -33,6 +33,7 @@ use super::base::{BaseFile, BaseState, BaseStore};
 use super::envelope::ObjKeys;
 use super::ids::Id32;
 use super::push::{parse_root_body, RootBody};
+use super::removed::{Removed, BY_SWEEP};
 use super::retention::{self, Retention, RootFact};
 use super::session::{flush_record, Lease, SessionCode, SessionState};
 use super::sink::{Deleted, EntryKind, Id26, ObjName, OwnDir, SinkError, StrayRef, SyncSink, Tag8};
@@ -46,9 +47,9 @@ mod tests_age_seq;
 #[cfg(test)]
 mod tests_mark;
 #[cfg(test)]
-mod tests_sweep;
+pub(super) mod tests_sweep;
 #[cfg(test)]
-mod tests_sweep_age;
+pub(super) mod tests_sweep_age;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// How long a file has to be seen unused before a Sync finds it so.
@@ -291,8 +292,6 @@ pub(super) fn give(ages: &mut Ages, facts: &Facts, answer: Answer, now: u64) -> 
 
 /// Whether one entry, for a file of these sizes, may be offered to the clean-up. The clean-up also
 /// asks `may_count` for a `Count` answer without a gap.
-// The clean-up is the first non-test caller.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn is_due(entry: &AgeEntry, sizes: Sizes, now: u64) -> bool {
     entry.sizes == sizes && entry.first_seen <= now && entry.ripe_at.is_some_and(|at| at <= now && now - at >= SETTLE_MS)
 }
@@ -324,12 +323,12 @@ fn pack_key(pack: &Id26) -> String {
     format!("pack:{}", pack.as_str())
 }
 
-fn index_key(pack: &Id26) -> String {
+pub(super) fn index_key(pack: &Id26) -> String {
     format!("rti:{}", pack.as_str())
 }
 
 /// A stray is named by a hash, so no file name of the user's reaches the record.
-fn stray_key(stray: &StrayRef) -> String {
+pub(super) fn stray_key(stray: &StrayRef) -> String {
     let mut name = stray.dir.components().join("/").into_bytes();
     name.push(b'/');
     name.extend_from_slice(stray.name.as_encoded_bytes());
@@ -339,7 +338,7 @@ fn stray_key(stray: &StrayRef) -> String {
 
 /// Whether a present root asks for delete rules above the ones this build knows, or for something
 /// this build cannot read as a number. A root without the member asks for the first rules.
-fn higher_rules(plain: &[u8]) -> bool {
+pub(super) fn higher_rules(plain: &[u8]) -> bool {
     let Ok(body) = serde_json::from_slice::<Value>(plain) else {
         return false;
     };
@@ -404,7 +403,7 @@ fn candidates(view: &ViewData, pins: &BTreeSet<Id26>, tag: &Tag8) -> BTreeMap<St
 
 /// Whether the folder shows this PC's last sync: its root is present and readable, or a readable
 /// root names it as an ancestor or as superseded.
-fn head_named(view: &ViewData, base: &str) -> bool {
+pub(super) fn head_named(view: &ViewData, base: &str) -> bool {
     view.roots.iter().filter(|root| !view.rejected.contains(&root.snap)).any(|root| {
         let RootState::Ok(plain) = &root.state else {
             return false;
@@ -450,18 +449,43 @@ impl<O: FileOps> AgeRecord<'_, O> {
 }
 
 /// What a look that walked the folder answers.
-struct Look {
+pub(super) struct Look {
     mark: Mark,
-    answer: Answer,
-    facts: Facts,
+    pub(super) answer: Answer,
+    pub(super) facts: Facts,
     /// The ages after the take.
-    ages: Ages,
+    pub(super) ages: Ages,
     pins: BTreeSet<Id26>,
     /// Whether the write of a loss failed.
-    failed: bool,
+    pub(super) failed: bool,
 }
 
-enum Looked {
+impl Look {
+    /// Whether the walk met something a later build wrote.
+    pub(super) fn newer(&self) -> bool {
+        self.mark.newer
+    }
+
+    /// Whether something a present sync names is missing.
+    pub(super) fn missing(&self) -> bool {
+        self.mark.gaps.values().any(|count| *count > 0)
+    }
+
+    /// The present syncs that miss something, each with its device and time.
+    pub(super) fn gaps(&self, view: &ViewData) -> Vec<Gap> {
+        self.mark
+            .gaps
+            .iter()
+            .filter(|(_, count)| **count > 0)
+            .map(|(snap, count)| {
+                let NamedSync { snap_id, device, created_at } = named(view, snap);
+                Gap { snap_id, device, created_at, count: *count }
+            })
+            .collect()
+    }
+}
+
+pub(super) enum Looked {
     /// Something a later build wrote: nothing is taken and nothing may be written.
     Newer,
     /// A copy of the marker: the same.
@@ -596,6 +620,37 @@ fn unlink<S: SyncSink>(sink: &S, name: &ObjName, size: u64) -> Result<Deleted, S
     sink.delete_if_size(name, size)
 }
 
+/// The unlink of a stray, which has no object name.
+pub(super) fn unlink_stray<S: SyncSink>(sink: &S, stray: &StrayRef, size: u64) -> Result<Deleted, SinkError> {
+    sink.delete_stray_if_size(stray, size)
+}
+
+/// What became of the files of one key.
+pub(super) struct Unlinked {
+    pub(super) deleted: bool,
+    pub(super) failed: bool,
+}
+
+/// Unlinks the files of one key in their order and stops at the first that cannot go, so an
+/// `.rtp` stays when its `.rti` does. `gone` hears each file that left.
+pub(super) fn unlink_files<S: SyncSink>(sink: &S, files: &[(ObjName, u64)], mut gone: impl FnMut(&ObjName, u64)) -> Unlinked {
+    let mut out = Unlinked { deleted: false, failed: false };
+    for (name, size) in files {
+        match unlink(sink, name, *size) {
+            Ok(Deleted::Deleted) => {
+                out.deleted = true;
+                gone(name, *size);
+            }
+            Ok(Deleted::Absent) => {}
+            Ok(Deleted::SizeChanged) | Err(_) => {
+                out.failed = true;
+                break;
+            }
+        }
+    }
+    out
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct Tally {
     pub(crate) deleted: u64,
@@ -648,6 +703,8 @@ pub(crate) struct SweepReply {
     pub(crate) waiting: Waiting,
     pub(crate) by: Option<NamedSync>,
     pub(crate) gaps: Vec<Gap>,
+    /// Whether the local list took a line for every delete, or none was needed.
+    pub(crate) logged: bool,
 }
 
 impl SweepReply {
@@ -655,13 +712,14 @@ impl SweepReply {
         SweepReply {
             stop: Some(stop),
             retention: RetentionReply { stop: Some(stop), ..RetentionReply::default() },
+            logged: true,
             ..SweepReply::default()
         }
     }
 }
 
 /// A view of the folder as it is now, every index read from disk.
-fn fresh_view(lease: &mut Lease<'_>) -> Result<ViewData, SessionCode> {
+pub(super) fn fresh_view(lease: &mut Lease<'_>) -> Result<ViewData, SessionCode> {
     let flag = lease.revoked_flag();
     let revoked = move || flag.load(Ordering::SeqCst);
     let built = {
@@ -685,23 +743,33 @@ fn fresh_view(lease: &mut Lease<'_>) -> Result<ViewData, SessionCode> {
     built
 }
 
-/// A later look of a session: it takes and gives nothing.
-fn look_again<O: FileOps>(lease: &mut Lease<'_>, ops: &O, view: &ViewData, now: u64) -> Result<Looked, SessionCode> {
+/// A look over the parts of a session. It gives nothing, and the places the walk finds failing
+/// go into `bad`.
+fn look_with<O: FileOps>(
+    lease: &mut Lease<'_>,
+    ops: &O,
+    view: &ViewData,
+    bad: &mut BadSet,
+    now: u64,
+) -> Result<Looked, SessionCode> {
     let flag = lease.revoked_flag();
     let revoked = move || flag.load(Ordering::SeqCst);
-    let session = lease.session_mut();
-    let before = session.run_view().bad().clone();
-    let mut bad = before.clone();
-    let looked = {
-        let parts = session.gc_parts();
-        let (Some(id), Some(enc)) = (parts.keys.id(), parts.keys.enc()) else {
-            return Err(SessionCode::SessionGone);
-        };
-        let keys = ObjKeys { id, enc };
-        let mut record = AgeRecord { store: parts.store, ops, base: parts.base, dirty: parts.dirty, stopped: parts.stopped };
-        look_and_take(parts.sink, &keys, view, &mut bad, &mut record, parts.due, parts.tag, parts.pushed, now, &revoked)
+    let parts = lease.session_mut().gc_parts();
+    let (Some(id), Some(enc)) = (parts.keys.id(), parts.keys.enc()) else {
+        return Err(SessionCode::SessionGone);
     };
+    let keys = ObjKeys { id, enc };
+    let mut record = AgeRecord { store: parts.store, ops, base: parts.base, dirty: parts.dirty, stopped: parts.stopped };
+    Ok(look_and_take(parts.sink, &keys, view, bad, &mut record, parts.due, parts.tag, parts.pushed, now, &revoked))
+}
+
+/// A later look of a session: it takes and gives nothing.
+fn look_again<O: FileOps>(lease: &mut Lease<'_>, ops: &O, view: &ViewData, now: u64) -> Result<Looked, SessionCode> {
+    let before = lease.session().run_view().bad().clone();
+    let mut bad = before.clone();
+    let looked = look_with(lease, ops, view, &mut bad, now)?;
     if matches!(looked, Looked::Walked(_)) && bad != before {
+        let session = lease.session_mut();
         session.run_view_mut().replace_bad(bad);
         session.persist_view_state(ops);
     }
@@ -709,8 +777,16 @@ fn look_again<O: FileOps>(lease: &mut Lease<'_>, ops: &O, view: &ViewData, now: 
     Ok(looked)
 }
 
+/// The look of the clean-up: ages may go, and nothing else of the record changes.
+pub(super) fn look_only<O: FileOps>(lease: &mut Lease<'_>, ops: &O, view: &ViewData, now: u64) -> Result<Looked, SessionCode> {
+    let mut bad = lease.session().run_view().bad().clone();
+    let looked = look_with(lease, ops, view, &mut bad, now)?;
+    lease.checkpoint()?;
+    Ok(looked)
+}
+
 /// The roots the record's pending and its choice name.
-fn recorded_roots(file: &BaseFile) -> BTreeSet<String> {
+pub(super) fn recorded_roots(file: &BaseFile) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     if let Some(pending) = &file.pending {
         out.extend(pending.snap_id.clone());
@@ -758,7 +834,7 @@ fn retention_facts(view: &ViewData, look: &Look, head: &Id26, recorded: BTreeSet
 }
 
 /// Why no file may go, the first that holds, judged from this look alone.
-fn gate(view: &ViewData, look: &Look) -> Option<&'static str> {
+pub(super) fn gate(view: &ViewData, look: &Look) -> Option<&'static str> {
     if look.mark.newer {
         return Some("newer");
     }
@@ -805,9 +881,22 @@ fn named(view: &ViewData, snap: &Id26) -> NamedSync {
     NamedSync { snap_id: snap.as_str().to_owned(), device, created_at }
 }
 
+/// The sync behind a `clock` or `delete-rules` stop.
+pub(super) fn named_by(view: &ViewData, stop: Option<&'static str>) -> Option<NamedSync> {
+    match stop {
+        Some("clock") => view.newest().map(|newest| named(view, &newest.snap)),
+        Some("delete-rules") => view
+            .roots
+            .iter()
+            .find(|root| matches!(&root.state, RootState::Ok(plain) if higher_rules(plain)))
+            .map(|root| named(view, &root.snap)),
+        _ => None,
+    }
+}
+
 /// The files a due key names, the index first, each with the size it must still have. Only packs,
 /// half files and other PCs' temps go here.
-fn files_of(key: &str, sizes: Sizes) -> Vec<(ObjName, u64)> {
+pub(super) fn files_of(key: &str, sizes: Sizes) -> Vec<(ObjName, u64)> {
     let files = if let Some(id) = key.strip_prefix("pack:").and_then(Id26::parse) {
         vec![(ObjName::PackIndex(id.clone()), sizes[1]), (ObjName::Pack(id), sizes[0])]
     } else if let Some((owner, id)) = key.strip_prefix("tmp:").and_then(|rest| rest.split_once('-')) {
@@ -824,7 +913,12 @@ fn files_of(key: &str, sizes: Sizes) -> Vec<(ObjName, u64)> {
 /// Deletes what was due at the first look and is, in this look, still the same unused file. While
 /// something a present sync names is missing only whole packs go. A file that cannot go keeps the
 /// ones after it: an `.rtp` stays when its `.rti` does.
-fn delete_due(lease: &mut Lease<'_>, look: &Look, reply: &mut SweepReply) -> Result<BTreeSet<String>, SessionCode> {
+fn delete_due<O: FileOps>(
+    lease: &mut Lease<'_>,
+    look: &Look,
+    reply: &mut SweepReply,
+    removed: &mut Removed<'_, O>,
+) -> Result<BTreeSet<String>, SessionCode> {
     let due: Vec<String> = lease.session_mut().gc_parts().due.iter().cloned().collect();
     let gaps = look.mark.gaps.values().any(|count| *count > 0);
     let mut gone = BTreeSet::new();
@@ -841,21 +935,17 @@ fn delete_due(lease: &mut Lease<'_>, look: &Look, reply: &mut SweepReply) -> Res
             continue;
         }
         lease.checkpoint()?;
-        let sink = lease.session().sink();
-        let (mut deleted, mut failed) = (false, false);
-        for (name, size) in &files {
-            match unlink(sink, name, *size) {
-                Ok(Deleted::Deleted) => {
-                    deleted = true;
-                    reply.freed_bytes += *size;
-                }
-                Ok(Deleted::Absent) => {}
-                Ok(Deleted::SizeChanged) | Err(_) => {
-                    failed = true;
-                    break;
-                }
-            }
-        }
+        let kind = if key.starts_with("tmp:") {
+            "temp"
+        } else if candidate.whole {
+            "pack"
+        } else {
+            "half"
+        };
+        let done = unlink_files(lease.session().sink(), &files, |name, size| {
+            reply.freed_bytes += size;
+            removed.note("delete", kind, Some(&name.file_name()), size);
+        });
         let tally = if key.starts_with("tmp:") {
             &mut reply.temps
         } else if candidate.whole {
@@ -863,9 +953,9 @@ fn delete_due(lease: &mut Lease<'_>, look: &Look, reply: &mut SweepReply) -> Res
         } else {
             &mut reply.halves
         };
-        if failed {
+        if done.failed {
             tally.failed += 1;
-        } else if deleted {
+        } else if done.deleted {
             tally.deleted += 1;
             gone.insert(key);
         }
@@ -908,7 +998,11 @@ pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) ->
         Looked::Newer => return Ok(stop_all(lease, "newer", SweepReply::stopped("newer"))),
         Looked::SetUpTwice => return Ok(stop_all(lease, "set-up-twice", SweepReply::stopped("set-up-twice"))),
     };
-    let mut reply = SweepReply::default();
+    let mut reply = SweepReply { logged: true, ..SweepReply::default() };
+    let mut removed = {
+        let session = lease.session();
+        Removed::new(ops, session.store().dir(), session.folder_id().as_str(), BY_SWEEP, now)
+    };
 
     let planned = if lease.session().store().write_failed() {
         Err("io")
@@ -920,10 +1014,13 @@ pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) ->
         Ok(snaps) => {
             for root in view.roots.iter().filter(|root| snaps.contains(root.snap.as_str())) {
                 lease.checkpoint()?;
-                match unlink(lease.session().sink(), &ObjName::Root(root.snap.clone()), root.size) {
+                let name = ObjName::Root(root.snap.clone());
+                match unlink(lease.session().sink(), &name, root.size) {
                     Ok(Deleted::Deleted) => {
                         reply.retention.deleted += 1;
                         reply.freed_bytes += root.size;
+                        removed.note("delete", "root", Some(&name.file_name()), root.size);
+                        reply.logged = removed.logged();
                     }
                     Ok(Deleted::Absent) => {}
                     Ok(Deleted::SizeChanged) | Err(_) => reply.retention.failed += 1,
@@ -953,7 +1050,8 @@ pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) ->
     reply.stop = if lease.session().store().write_failed() { Some("io") } else { gate(&view, &look) };
     let mut gone = BTreeSet::new();
     if objects && reply.stop.is_none() {
-        gone = delete_due(lease, &look, &mut reply)?;
+        gone = delete_due(lease, &look, &mut reply, &mut removed)?;
+        reply.logged = removed.logged();
     }
 
     for (key, candidate) in &look.facts.candidates {
@@ -962,25 +1060,8 @@ pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) ->
             reply.waiting.bytes += candidate.sizes.iter().flatten().sum::<u64>();
         }
     }
-    reply.by = match reply.stop {
-        Some("clock") => view.newest().map(|newest| named(&view, &newest.snap)),
-        Some("delete-rules") => view
-            .roots
-            .iter()
-            .find(|root| matches!(&root.state, RootState::Ok(plain) if higher_rules(plain)))
-            .map(|root| named(&view, &root.snap)),
-        _ => None,
-    };
-    reply.gaps = look
-        .mark
-        .gaps
-        .iter()
-        .filter(|(_, count)| **count > 0)
-        .map(|(snap, count)| {
-            let NamedSync { snap_id, device, created_at } = named(&view, snap);
-            Gap { snap_id, device, created_at, count: *count }
-        })
-        .collect();
+    reply.by = named_by(&view, reply.stop);
+    reply.gaps = look.gaps(&view);
     reply.dead_bytes = *lease.session_mut().gc_parts().dead_bytes;
     Ok(reply)
 }

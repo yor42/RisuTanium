@@ -354,7 +354,12 @@ fn state_of(err: EnvErr) -> RootState {
 }
 
 /// Reads and opens one root. A file that vanished mid-read is `None`.
-fn open_root<S: SyncSink>(sink: &S, keys: &ObjKeys, snap: &Id26, size: u64) -> Result<Option<RootState>, SinkError> {
+pub(super) fn open_root<S: SyncSink>(
+    sink: &S,
+    keys: &ObjKeys,
+    snap: &Id26,
+    size: u64,
+) -> Result<Option<RootState>, SinkError> {
     let name = ObjName::Root(snap.clone());
     let read = |len: u64| match read_all(sink, &name, len) {
         Ok(bytes) => Ok(Ok(bytes)),
