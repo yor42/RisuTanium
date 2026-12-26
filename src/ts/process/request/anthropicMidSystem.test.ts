@@ -129,6 +129,8 @@ beforeEach(() => {
 interface SendOptions {
     model?: string
     db?: Record<string, unknown>
+    /** Ask for a stream, as a chat does. */
+    useStreaming?: boolean
 }
 
 /** The parsed preview of a request for `formated`, sent through the real request entry. */
@@ -136,7 +138,7 @@ async function sendPreview(formated: OpenAIChat[], options: SendOptions = {}): P
     for (const key of Object.keys(h.db)) { delete h.db[key] }
     Object.assign(h.db, baseDb(), options.db ?? {})
     const response = await requestChatDataMain({
-        formated, staticModel: options.model ?? 'claude-opus-5', previewBody: true, useStreaming: false, bias: {}, noMultiGen: true,
+        formated, staticModel: options.model ?? 'claude-opus-5', previewBody: true, useStreaming: options.useStreaming ?? false, bias: {}, noMultiGen: true,
     }, 'model')
     expect(response.type).toBe('success')
     return (JSON.parse(String(response.result)) as { body: Body }).body
@@ -384,7 +386,7 @@ describe('a group that is not placed keeps the body it had', () => {
         for (const formated of [() => [s('L'), u('U1'), s('S')], () => [s('L'), u('U1'), s('S'), a('A1')]]) {
             const { on, off } = await pair(formated, (flagged) => {
                 const options = catalog('claude-opus-5')(flagged)
-                return { ...options, db: { ...options.db, claudeBatching: true } }
+                return { ...options, useStreaming: true, db: { ...options.db, claudeBatching: true } }
             })
             expect(on).toEqual(off)
             expect(systems(on)).toEqual([])
@@ -460,7 +462,7 @@ describe('a group that is not placed keeps the body it had', () => {
         expect(body.messages).toEqual([text('user', 'U1\n\nSystem: S'), text('assistant', 'A1')])
     })
 
-    test('a request whose gate was on is never sent as a batch, even when batching is on by send time', async () => {
+    test('the value decided for the attempt wins over the batching setting at send time', async () => {
         const info = getModelInfo('claude-opus-5')
         expect(info.flags).toContain(MID)
         Object.assign(h.db, { connections: [], claudeBatching: true })

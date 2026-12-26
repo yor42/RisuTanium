@@ -166,6 +166,7 @@ async function streamOf(extra: Record<string, unknown> = {}): Promise<ReadableSt
         maxTokens: 100,
         mode: 'model',
         useStreaming: false,
+        claudeBatched: true,
         bias: {},
         tools: TOOLS,
         modelInfo: {

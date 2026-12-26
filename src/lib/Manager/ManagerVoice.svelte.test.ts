@@ -9,7 +9,7 @@
  *
  * REAL: the manager screens, the voice store writers over a memory byte store (the fixtures are written by the real writers),
  * the voice view model, the adapter registry, the manual reader, the real transport selection and the browser transport.
- * MOCKED: `stores.svelte` (a `$state` `DBState`), the byte store module, `fetch`, the speech globals and the node-server flag.
+ * MOCKED: `stores.svelte` (a `$state` `DBState`), the byte store module, `fetch`, the speech globals, the node-server flag and the app flag.
  */
 import { flushSync, mount, unmount } from 'svelte'
 import { writable } from 'svelte/store'
@@ -21,6 +21,7 @@ import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/file
 const rig = vi.hoisted(() => ({
     store: null as unknown,
     node: false,
+    app: false,
     refuseProfile: null as ((id: string) => boolean) | null,
     channel: false,
     openSpeechSettings: vi.fn(async () => true),
@@ -47,7 +48,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
 })
 vi.mock('src/ts/platform', async (importOriginal) => {
     const original = await importOriginal<typeof import('src/ts/platform')>()
-    return { ...original, get isNodeServer() { return rig.node } }
+    return { ...original, get isNodeServer() { return rig.node }, get isTauri() { return rig.app } }
 })
 vi.mock('src/ts/android/ttsBridge', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/android/ttsBridge')>()),
@@ -216,6 +217,7 @@ beforeEach(async () => {
     store = createMemoryByteStore()
     rig.store = store
     rig.node = false
+    rig.app = false
     rig.refuseProfile = null
     rig.channel = false
     rig.openSpeechSettings.mockClear()
@@ -1486,5 +1488,67 @@ describe('a voice for this browser in the Voice section (T27)', () => {
         expect(refused).toHaveBeenCalled()
         expect(byId(root, 'manager-voice-browser-unsaved')!.textContent).toBe(t.statusSessionOnly)
         expect(idle(root)).toBe('true')
+    })
+})
+
+describe('a server voice without a voice name in the app', () => {
+    const PUBLIC = 'https://tts.example.com'
+    const OTHER = 'https://other.example.com'
+    const settings = { baseUrl: `${PUBLIC}/v1`, model: 'tts-1', format: 'mp3', allowPrivate: false }
+    const lines = (root: HTMLElement): string[] => Array.from(byId(root, 'manager-voice-confirm')?.querySelectorAll('p') ?? [], (line) => line.textContent ?? '')
+    beforeEach(() => { rig.app = true })
+
+    test('the connection form asks before a device connection becomes a speech server and before its address changes; naming the voice asks nothing', async () => {
+        await upsertConnection('d', { adapter: 'device-speech', label: 'Dev' })
+        await upsertProfile('N', { connectionId: 'd', label: 'Nameless' })
+        const root = await openDetail(makeAssistant('Xena'))
+        await openDialog(root)
+        const editConn = () => click(byId(row(root, 'manager-voices-connection', 'connection-id', 'd'), 'manager-voices-connection-edit'))
+        await editConn()
+        await setValue(byId(root, 'manager-voices-conn-kind'), 'server')
+        await setValue(byId(root, 'manager-voices-conn-url'), `${PUBLIC}/v1`)
+        const base = voiceWrites()
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(lines(root)).toEqual([t.confirmNetwork(PUBLIC)])
+        await click(byId(root, 'manager-voice-confirm-cancel'))
+        expect(voiceWrites()).toBe(base)
+        await click(byId(root, 'manager-voices-conn-save'))
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        await editConn()
+        await setValue(byId(root, 'manager-voices-conn-url'), `${OTHER}/v1`)
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(lines(root)).toEqual([t.confirmNetwork(OTHER)])
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 2))
+        await click(byId(row(root, 'manager-voices-profile', 'profile-id', 'N'), 'manager-voices-profile-edit'))
+        await setValue(byId(root, 'manager-voices-prof-voice'), 'alloy')
+        await click(byId(root, 'manager-voices-prof-save'))
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 3))
+    })
+    test("an assistant's pick asks before it is stored", async () => {
+        await upsertConnection('s', { adapter: 'openai-speech', label: 'S', settings })
+        await upsertProfile('bare', { connectionId: 's', label: 'Bare' })
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id)
+        const base = voiceWrites()
+        await setValue(byId(root, 'manager-voice-select'), 'profile:bare')
+        expect(lines(root)).toEqual([t.confirmNetwork(PUBLIC)])
+        expect(voiceWrites()).toBe(base)
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        expect(fileJson().bindings[id]).toMatchObject({ selection: 'profile', profileId: 'bare' })
+    })
+    test('the device default asks before it is stored', async () => {
+        await upsertConnection('s', { adapter: 'openai-speech', label: 'S', settings })
+        await upsertProfile('bare', { connectionId: 's', label: 'Bare' })
+        const root = await openDialog(await openDetail(makeAssistant('Xena')))
+        const base = voiceWrites()
+        await setValue(byId(root, 'manager-voices-default'), 'bare')
+        expect(lines(root)).toEqual([t.confirmNetwork(PUBLIC)])
+        expect(voiceWrites()).toBe(base)
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(fileJson().defaultProfileId).toBe('bare'))
     })
 })

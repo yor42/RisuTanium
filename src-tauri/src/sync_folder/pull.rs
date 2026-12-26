@@ -25,7 +25,7 @@
 //! Every error is a static code from `SessionCode`; no reply carries a path or a file system
 //! message. The run lock and the session lease are the caller's, as for every sync command.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -972,18 +972,21 @@ fn list_tree(base: &Path) -> io::Result<TreeWorld> {
     Ok(world)
 }
 
-/// Makes the steps of one entry; `false` at the first that fails. A directory is synced once per call and a failed one
-/// stays failed for every entry under it.
-fn run_steps<O: FileOps>(ops: &O, base: &Path, steps: &[SyncStep], done: &mut HashMap<String, bool>) -> bool {
+/// Makes the steps of one entry; `false` at the first that fails. A file step reads the result of the call's file flush
+/// (`files`; a file with none counts as failed). A directory is synced once per call and a failed one stays failed for
+/// every entry under it.
+fn run_steps<O: FileOps>(ops: &O, base: &Path, steps: &[SyncStep], files: &HashMap<String, bool>, done: &mut HashMap<String, bool>) -> bool {
     steps.iter().all(|step| match step {
-        SyncStep::File(key) => ops.sync_file(&key_path(base, key)).is_ok(),
+        SyncStep::File(key) => files.get(key).copied().unwrap_or(false),
         SyncStep::Dir(key) => *done.entry(key.clone()).or_insert_with(|| ops.sync_dir(&key_path(base, key)).is_ok()),
     })
 }
 
 /// N24: one status per entry in request order. A file key is `absent` when nothing is at it (nothing is synced), `failed`
-/// when what is there is not a regular file; the tree is `failed` when it cannot be listed. The rest are flushed as
-/// `flush_plan` orders; an entry whose flush fails is `failed`, never `flushed`.
+/// when what is there is not a regular file; the tree is `failed` when it cannot be listed. The files of the rest are
+/// flushed first, each once, by one `sync_files` call; then each entry's folders, as `flush_plan` orders. An entry whose
+/// flush fails is `failed`, never `flushed`. Where `sync_files` shares a drive flush between files, no key is answered as
+/// flushed before a successful drive flush that began after every file of the call was handed to the drive.
 fn pull_flush<O: FileOps>(ops: &O, base: &Path, entries: &[(FlushKey, Option<PathBuf>)]) -> Vec<u8> {
     let mut replies = vec![FLUSH_FAILED; entries.len()];
     let mut planned: Vec<FlushKey> = Vec::new();
@@ -1007,9 +1010,21 @@ fn pull_flush<O: FileOps>(ops: &O, base: &Path, entries: &[(FlushKey, Option<Pat
         }
     }
     let world = world.flatten().unwrap_or_default();
+    let plans = flush_plan(&planned, &world);
+    let mut seen = HashSet::new();
+    let keys: Vec<&String> = plans
+        .iter()
+        .flatten()
+        .filter_map(|step| match step {
+            SyncStep::File(key) if seen.insert(key) => Some(key),
+            _ => None,
+        })
+        .collect();
+    let paths: Vec<PathBuf> = keys.iter().map(|key| key_path(base, key)).collect();
+    let files: HashMap<String, bool> = keys.into_iter().cloned().zip(ops.sync_files(&paths).iter().map(|result| result.is_ok())).collect();
     let mut done: HashMap<String, bool> = HashMap::new();
-    for (steps, i) in flush_plan(&planned, &world).iter().zip(at) {
-        if run_steps(ops, base, steps, &mut done) {
+    for (steps, i) in plans.iter().zip(at) {
+        if run_steps(ops, base, steps, &files, &mut done) {
             replies[i] = FLUSH_FLUSHED;
         }
     }

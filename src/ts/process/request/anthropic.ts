@@ -14,9 +14,9 @@ import type { MultiModal } from "../index.svelte"
 import { extractJSON } from "../templates/jsonSchema"
 import { decodeToolCall } from "../mcp/mcp"
 import type { RequestDataArgumentExtended, requestDataResponse } from './request'
-import { abortedResult, beginToolRound, gateResult, runAborted } from './toolLoop'
+import { abortedResult, beginToolRound, gateResult, runAborted, toolBlockGate } from './toolLoop'
 import { applyAdditionalParameters, applyParameters, requestAdditionalParameters } from './shared'
-import { limitedField, sendArgKey, sendKeyLine, sendPinnedOr } from './secretKey'
+import { limitedField, sendArgKey, sendKeyLine, sendPinnedOr, type KeyFieldId } from './secretKey'
 import { inPageKey, isSecretRef } from 'src/ts/secretRef'
 import { parseAnthropicUsage } from '../../usage/usageParse'
 import { claudeTurnVerdict, createAnthropicStreamReader, type ClaudeContentBlock, type ClaudeTurn } from './anthropicStreamRead'
@@ -697,7 +697,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
         }
     }
 
-    if(db.claudeBatching && !ollamaCloudAnthropic && arg.claudeMidSystem !== true){
+    if(arg.claudeBatched === true && !ollamaCloudAnthropic){
         if(body.stream !== undefined){
             delete body.stream
         }
@@ -740,7 +740,7 @@ interface ClaudeBatch {
     release: () => void
 }
 
-/** The text of a batch result's content blocks. */
+/** The text of the content blocks of a whole message or a batch result. */
 function claudeContentText(contents: ClaudeContentBlock[]): string {
     let resText = ''
     let thinking = false
@@ -1199,115 +1199,135 @@ async function requestClaudeHTTP(replacerURL:string, headers:{[key:string]:strin
 
     }
 
-    const res = await globalFetch(replacerURL, {
-        body: body,
-        headers: headers,
-        method: "POST",
-        chatId: arg.chatId,
-        interceptor: 'anthropic_http',
-        deliverWhileFrozen: true,
-        abortSignal: arg.abortSignal
-    })
+    return requestClaudeUnstreamed(replacerURL, headers, body, arg)
+}
 
-    if(runAborted(arg)){
-        return abortedResult()
-    }
-    if(res.ok){
-        reportMessageUsage(arg, res.data?.usage)
-    }
-    if(!res.ok){
-        const stringlified = JSON.stringify(res.data)
-        return {
-            type: 'fail',
-            result: stringlified,
-            failByServerError: stringlified?.toLocaleLowerCase()?.includes('overload'),
-            keyLimited: limitedField(arg, res.status)
-        }
-    }
-    if(res.data.error){
-        const stringlified = JSON.stringify(res.data.error)
-        return {
-            type: 'fail',
-            result: stringlified,
-            failByServerError: stringlified?.toLocaleLowerCase()?.includes('overload')
-        }
-    }
-    const contents = res?.data?.content
-    if(!contents || contents.length === 0){
-        return {
-            type: 'fail',
-            result: JSON.stringify(res.data)
-        }
-    }
-    let resText = ''
-    let thinking = false
+/** A reply a chat shows keeps the text written before each tool; any other caller gets only the marks and the last answer. */
+function keepsRoundText(arg:RequestDataArgumentExtended):boolean {
+    return arg.mainSend === true || arg.shownReply === true || arg.keepToolText === true
+}
 
-    const hasToolUse = (contents as any[]).some((v) => v.type === 'tool_use')
+interface ClaudeRefusal {
+    result: string
+    failByServerError?: boolean
+    keyLimited?: KeyFieldId
+}
 
-    if(hasToolUse){
+/**
+ * The tool loop of a reply that arrives whole. A refused follow-up is sent again, `requestRetrys` times per round, and
+ * one that stays refused fails with `keptText`. A tool runs once: a repeated follow-up sends the same body.
+ */
+async function requestClaudeUnstreamed(replacerURL:string, headers:{[key:string]:string}, body:ClaudeRequestBody, arg:RequestDataArgumentExtended):Promise<requestDataResponse> {
+    const db = getDatabase()
+    // The text and remembered calls of the finished tool rounds.
+    let kept = ''
+    let toolRan = false
+    let retries = 0
+    // A spent budget keeps the text of the rounds that ran; a Stop keeps none.
+    const ended = (gate: 'aborted' | 'cap'):requestDataResponse => {
+        const result = gateResult(gate)
+        return gate === 'cap' && toolRan && result.type === 'fail' ? { ...result, keptText: kept } : result
+    }
 
-        const round = beginToolRound(arg)
-        if(round !== 'go'){
-            return gateResult(round)
-        }
-
-        const messages:Claude3ExtendedChat[] = body.messages
-        const answered = await answerToolTurn(arg, messages, contents as ClaudeContentBlock[], {
-            remember: (mark) => {
-                arg.additionalOutput = (arg.additionalOutput ?? '') + mark
-            },
+    for(;;){
+        const res = await globalFetch(replacerURL, {
+            body: body,
+            headers: headers,
+            method: "POST",
+            chatId: arg.chatId,
+            interceptor: 'anthropic_http',
+            deliverWhileFrozen: true,
+            abortSignal: arg.abortSignal
         })
-        if(answered !== 'go'){
-            return gateResult(answered)
+
+        if(runAborted(arg)){
+            return abortedResult()
         }
-
-        body.messages = messages
-        body.stream = false
-
-        return requestClaudeHTTP(replacerURL, headers, body, arg)
-    }
-    for(const content of contents){
-        if(content.type === 'text'){
-            if(thinking){
-                resText += "</Thoughts>\n\n"
-                thinking = false
+        if(res.ok){
+            reportMessageUsage(arg, res.data?.usage)
+        }
+        const contents = res.ok ? res.data?.content : undefined
+        let refusal:ClaudeRefusal | null = null
+        if(!res.ok){
+            const stringlified = JSON.stringify(res.data)
+            refusal = {
+                result: stringlified,
+                failByServerError: stringlified?.toLocaleLowerCase()?.includes('overload'),
+                keyLimited: limitedField(arg, res.status)
             }
-            resText += content.text
         }
-        if(content.type === 'thinking'){
-            if(!thinking){
-                resText += "<Thoughts>\n"
-                thinking = true
+        else if(res.data.error){
+            const stringlified = JSON.stringify(res.data.error)
+            refusal = {
+                result: stringlified,
+                failByServerError: stringlified?.toLocaleLowerCase()?.includes('overload')
             }
-            resText += content.thinking ?? ''
         }
-        if(content.type === 'redacted_thinking'){
-            if(!thinking){
-                resText += "<Thoughts>\n"
-                thinking = true
+        // After a tool ran, an answer with no content blocks is a blank reply, as it is for a streamed one.
+        else if(!contents || (contents.length === 0 && !toolRan)){
+            refusal = { result: JSON.stringify(res.data) }
+        }
+
+        if(refusal !== null){
+            if(!toolRan){
+                return { type: 'fail', ...refusal }
             }
-            resText += '\n{{redacted_thinking}}\n'
+            if(retries >= (db.requestRetrys ?? 0)){
+                return { type: 'fail', ...refusal, keptText: kept }
+            }
+            retries++
+            await (arg.abortSignal ? unlessCancelled(sleep(1000), arg.abortSignal) : sleep(1000))
+            const gate = toolBlockGate(arg)
+            if(gate !== 'go'){
+                return ended(gate)
+            }
+            continue
         }
-        if(content.type === 'tool_use'){
 
+        if((contents as ClaudeContentBlock[]).some((v) => v.type === 'tool_use')){
+            const round = beginToolRound(arg)
+            if(round !== 'go'){
+                return ended(round)
+            }
+            toolRan = true
+
+            // Joined as the streamed loop joins its rounds: the round's text, a blank line, then its marks.
+            const roundText = claudeContentText(contents)
+            kept += roundText
+            if(roundText !== '' && !roundText.endsWith('\n\n')){
+                kept += '\n\n'
+            }
+
+            const messages = body.messages as Claude3ExtendedChat[]
+            const answered = await answerToolTurn(arg, messages, contents as ClaudeContentBlock[], {
+                remember: (mark) => {
+                    kept += mark
+                    arg.additionalOutput = (arg.additionalOutput ?? '') + mark
+                },
+            })
+            if(answered !== 'go'){
+                return ended(answered)
+            }
+
+            body.messages = messages
+            body.stream = false
+            retries = 0
+            continue
         }
-    }
 
-    if(thinking){
-        resText += "</Thoughts>\n\n"
-    }
-
-    arg.additionalOutput ??= ""
-    if(arg.extractJson && db.jsonSchemaEnabled){
+        const resText = claudeContentText(contents)
+        arg.additionalOutput ??= ""
+        if(arg.extractJson && db.jsonSchemaEnabled){
+            return {
+                type: 'success',
+                result: arg.additionalOutput + extractJSON(resText, arg.extractJson, {subject: arg.subject}),
+                finishReason: finishReasonOf(res.data.stop_reason)
+            }
+        }
         return {
             type: 'success',
-            result: arg.additionalOutput + extractJSON(resText, arg.extractJson, {subject: arg.subject}),
+            result: (keepsRoundText(arg) ? kept : arg.additionalOutput) + resText,
             finishReason: finishReasonOf(res.data.stop_reason)
         }
-    }
-    return {
-        type: 'success',
-        result: arg.additionalOutput + resText,
-        finishReason: finishReasonOf(res.data.stop_reason)
     }
 }

@@ -16,5 +16,5 @@ No Sync ended with `io` or `vanished`. In a local folder no root can arrive duri
 
 ## Not measured
 
-- **DIAG-4** (time of the walk in `recover` for 450,000 asset entries, 3 roots): owed. It needs a new timing test and a heavy Rust build, and the PC was below the memory limit for one. The largest folder here held 124 objects. S7 measures it before `syncRun` is connected to the app; the way out if it is too slow is in the plan's risks ("Cost").
+- **DIAG-4** (time of the walk in `recover` for 450,000 asset entries, 3 roots): not measured in S6. Measured on 2026-12-26 for #2884: 2.9 to 4.9 s, see obligation 6 of `STAGE_HANDOFF-S6.md` and `Agents/stages/2884/SIZING.md`.
 - **D13** (a sync app may send a move as delete plus upload): needs a real client; S7, obligation 2 of the handoff.
