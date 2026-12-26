@@ -54,13 +54,89 @@ On a playground serial (the two Note 9s) plain `adb` calls are judged by a denyl
 - Emulator and Tab: `emulator-5580` keeps the r11 allowlist and the Tab and every unknown serial stay restricted; the allowlist rules in the first section and `test/playground.test.ps1` apply to them as before. The playground-only allowlist code in `adbg.mjs` is no longer reached for plain Note 9 calls and stays until a later cleanup.
 - Test note: the existing lock and typing-chain tests used the playground serials as their test serial; in this version they use `emulator-5580`, because those rules no longer apply to the playground serials.
 
+## `tabfolder measure` (#2928)
+
+`node adbg.mjs tabfolder measure <begin|prepare|read|stop-app|finish> --serial <exact> --log <file> --lease <request> --token <token> [--screen <word>] [--expect-sha256 <64 hex>]` reads fixed screen states of the measuring app `io.github.yor42.risutanium.measure` and its folder `/sdcard/RisuSafSelftest`. No file name, notification text or other screen text reaches the PC. The code is `tabfolder.mjs`, loaded only by this verb.
+
+- Serials: a frozen table holds the Tab S9 (`SM-X916N`) and the two Note 9s (`SM-N960N`). Nothing else chooses or changes a row, the app or the folder. Aliases and other serials exit 95, `emulator-5580` 97. Scope files do not apply, and `--scope-file` or a `--` section exits 2.
+- Hold: on the tablet the live lease of pool `tabs9` is needed, and `begin` also creates `<temp>/risu-b715/device-tabs9.lock`, which stops the `tabfolder` steps while a measuring run is open. On a Note 9 the request's live `note9` lease for that serial is needed, and the Wi-Fi window record is judged first as on every other call there. The tablet lock is good for 60 minutes, and `finish` also ends an older one; a Note 9 hold follows its lease, with no 60-minute limit of its own.
+- Steps: `begin` takes the hold and calls no device. `prepare` needs `--expect-sha256` (the installed `base.apk`), checks the model, the build, the device tools and the redactor, proves the folder, counts its entries and writes one marker file with a random name. `read --screen <word>` needs a `prepare` of the same hold: `dark`, `locked`, `home`, `shade`, `app`, `popup` and `split` give words and numbers only, the window counts on each of them; `import-as-is`, `save-as-is`, `tree`, `allow`, `import-again`, `save-again`, `import-after-pick` and `save-after-pick` also save `m0-<screen>.xml`, a redacted dump, as a new file in the run folder. `stop-app` force-stops the measuring app, and only from one of two fronts: the measuring app itself or a known picker. At least one of the two focus readings names that front and the other names nothing else readable; anything else in front, or an unreadable focus, exits 93 and nothing is stopped. After the stop it waits 2 s, reads the focus again and prints `front_before` (`app` or `picker`), `focus1_after`, `focus2_after` and `stop`: `still` when an after word equals `front_before`, `closed` when at least one is readable and none equals it, `unknown` when neither is readable; all three exit 0. It takes no dump and can run once from each front in one hold. `finish` removes the recorded marker if unchanged and its own scratch folder, and releases the lock.
+- The dump is taken only with a picker in front and no screen reader on. It is redacted on the device: every text value becomes one class letter, and an unexpected package or structure withholds the whole dump. The host checks every line again before it writes the file.
+- No step sends a key, a touch, an intent or a setting, or takes a picture.
+- Exit codes: 0 done; 2 usage; 4 a check or adb failed; 85 a file could not be removed or `finish` could not reach the device (tell the maintainer); 87 hold, lease, `prepare` or an owed undo; 88 the Wi-Fi record (Note 9), or a lease controller that cannot be loaded (any row); 90 device output not understood; 93 wrong thing in front or a screen reader on; 95 and 97 serial refused.
+- On the two Note 9s the guard also passes exactly `uninstall io.github.yor42.risutanium.measure` (no flag). `pm clear` and `pm uninstall` of it stay refused (89).
+- Tests: `test/tabfolder-m0.test.mjs` (vitest; a real `sh` with stand-ins for the device tools, no device).
+
+## `tabfolder` steps (#2928)
+
+`node adbg.mjs tabfolder <step> --serial <exact> --log <file> --lease <request> --token <token> [options]` runs import, export and workspace checks of the test app `io.github.yor42.risutanium.measure` inside `/sdcard/RisuSafSelftest`, hands-free, on the Tab S9 and the two Note 9s. When and by whom: [live-checks](../../../docs/workflow/live-checks.md#tab-s9-test-folder-checks).
+
+**What it is for.** It stops honest mistakes: the wrong app, file, device, folder or moment. It is not a lock by Android and not a defense against someone who works around it: anything with USB debugging access can reach shared storage (MC-16440).
+
+| Step | Options | What it does |
+|---|---|---|
+| `start` | none | Closes and reopens the test app, answers its start dialogs (the update offer with "Not now", then "Remind in 1 week"; MC-16449), proves the folder, removes the guard's own leftovers, creates the empty folders `a` and `b` |
+| `install` | `--src <apk> --expect-sha256 <hash>` | Updates the installed test app after proving hash, package, label, signer and version. Run `start` next |
+| `put` | `--src <file in the run folder> --as <slug.bin\|rtb\|txt>` | Copies one test file (64 MiB at most) in under a new name with a random prefix, and prints that name |
+| `import` | `--name <name>` | Restores a `.bin` or `.rtb` that `put` or `save` made, through Android's file screen |
+| `save` | `--format bin\|rtb` | Exports through Android's save screen as `local-<day>.<ext>` |
+| `grant` | none | Gives the test app its access to the folder: "Use this folder", then "Allow" (MC-16445) |
+| `get`, `rm` | `--name <name>` | Copies one of the guard's own files to the run folder, or removes it |
+| `workspace` | none | Creates, reads, changes and deletes files through the app's own file commands, each checked from outside |
+| `check` | `--mark "TF <8 hex>"` | Says whether that text is on Home: `present` or `absent` |
+| `end` | none | Removes the guard's own files and closes the test app |
+
+- **Before any step:** a live lease for that device (`tabs9` or `note9`) with enough time left, no measuring run, the screen on and unlocked, one window, and the home screen or the test app in front. The guard never wakes or unlocks the device and changes no setting. `import`, `save`, `grant`, `workspace` and `check` start from the test app. `import`, `save` and `grant` also need landscape on the tablet and no screen reader. The same reading runs again in the device command of each app stop, open, install and tap, except the stop that follows a failed `import`, `save` or `grant`.
+- **Files:** the guard deletes only a file that it recorded and that is unchanged (one recorded before it was written, under a random name, goes by its name). Any other entry makes `start`, `put`, `import`, `save`, `grant` and `workspace` stop with 94 and a count, never a name.
+- **Closing the test app:** `start` and `end` close it. If `import`, `save` or `grant` fails while a file or folder screen is open, or may be open, the guard closes the test app even with another app in front, because only that ends the open request (MC-16449). It never closes another app. In `grant` this includes an error answer, a closed screen with no answer yet, and an answer whose last front reading is unreadable. The stop needs the lease still to be live. A failed line without `after=` does not show that the app was closed.
+- **`grant` leaves a note** (`debt`) on the device before it changes the access. After a failure only `start` settles it: new app process, all folder accesses dropped, count 0.
+- **An `import` that says `done` is not proved.** It counts only after `check` says `present`. After `save`, run `start` before `check`, because Settings covers Home. Another `save` or an `import` needs no `start` in between.
+- **Set up once by hand** in the test app, after each fresh install: the welcome steps, and "New Settings screen (preview)" switched on (Settings, Accessibility; off by default). Without it `save` and `import` end 6 `element` and `start` does not help. The switch can be off again later (seen on the tablet), so after such a stop have it looked at first. `save` and `import` also need the test folder to be the last place Android's file screens showed; `grant` sees to that.
+- **`done` from `start` or `import` means that the app is up, not that Home is shown.** The app can reopen its last chat, also after an `import`, and `check` then says 6 `not-home`. A person then goes to Home.
+- **Every `import` drops the app's folder access.** Run `grant` before the next `workspace`.
+
+**Exit codes.** The line has `exit=` and, for most ends, `word=` from a closed list. `after=picker` comes first, whatever the code: see "File screen left open".
+
+| Code | Meaning | What to do next |
+|---|---|---|
+| 0 | `done`, `undone` (`start` settled a note), `present`, `absent` | go on |
+| 1 | the guard itself failed | as for 4 |
+| 2 | wrong use of the command | correct the call |
+| 4 | a proof about tablet, folder, file or build failed | `exports-present`: `rm`, then again. `file` in `save`: an export of that day and format is still in the folder; `rm` it, then again. `file` in `get`: the run folder may already hold that name; move it. Others: `end`, release, report |
+| 5, 6 | no connection to the page; or the page or file screen is not as expected | `start` once, then as for 4. `picker` in `save --format rtb`: an app build without the MC-16811 fix opens the save screen in Downloads; install a newer one |
+| 85 | something is left that needs a further act | `owed` from another step: `start`, then `end`. `owed` from `start`: ask the maintainer to clear the test app's storage. `app-running`, `install-open`, `leftover`: tell the maintainer. Release without `--clean` in each case that needs the maintainer |
+| 87 | not this session's turn | `debt`: `start`. `reset-owed`: `start`, then `lease-reset-done` ([live-checks](../../../docs/workflow/live-checks.md#tab-s9-test-folder-checks)). `time-left`: renew the lease. `lock`: see below. Others: stop |
+| 88 | a needed value cannot be read | `folder-key`: `grant`, then again. Others: stop and report |
+| 90, 96 | device output not understood; or the port or page is not the test app | `end`, release, tell the maintainer |
+| 93 | not ready. Later in a step the app may already be closed and files left; `start` clears them | one retry after 30 minutes, then stop (MC-16443); if the step needs the app in front, `start` first. `orientation`: ask for landscape. `lock-set`: no retry, tell the maintainer |
+| 94 | a file or folder in the test folder is not the guard's | `end`, release, tell the maintainer |
+| 95, 97 | serial refused | stop |
+
+**File screen left open.** After an aborted `import`, `save` or `grant` the app is closed, but Android's screen can stay in front. The guard has no Back press. Tell the maintainer at once: "A check stopped while Android's file screen was open. Please press Back on the tablet until that screen is gone. Do not press Save, Use this folder or Allow. Tell me when it is done." Then run `start`. Do the same when `start` answers 93 `front` right after such a step. With no answer: one `start` after 30 minutes, then release without `--clean`.
+
+**Known limits.**
+
+- Not tested by these steps: the app's own approval question and the assistant's file tools (MC-16448), Undo, the workspace screens and the "Choose folder" button.
+- What a file screen shows is read at most 10 s before the press. If a person changes the folder in that time, the press lands there.
+- `save` checks that its name is free in the same device command as the press. A file of exactly that name that another program writes in the instant after it would be taken for the export.
+- A `save` that fails at any point after the press can leave its export in the folder. Every later `start` then says 94 until the maintainer deletes that file.
+- One step at a time in a session. The lease separates sessions, nothing separates two steps of one.
+- The tablet has no lock screen, so the locked state was never seen there. The steps stop when one is set (93 `lock-set`), until it has been measured. Only landscape was measured for the file screens.
+- The serial string decides. The tablet under an address or host name is not recognized.
+- The guard trusts the PC: `PATH`, `ANDROID_HOME`, `JAVA_HOME`, `TEMP` and the current folder choose the tools it runs. Android itself still refuses an install that is not the test app (`pm install --pkg`).
+- If a measuring run died, `<temp>/risu-b715/device-tabs9.lock` stays and every step says 87 `lock`. Whoever holds the live `tabs9` lease may delete that file.
+- After an Android update some readings may no longer be understood. The steps then refuse, and a new measuring visit is asked.
+
+Tests: `test/tabfolder.test.mjs` (every step against every fault, from the step table, with mutants) and `test/tabfolder-steps.test.mjs`; the app side is `src/lib/Others/AlertComp.tabfolder.svelte.test.ts`. They use stand-ins for the device tools, no device.
+
 ## Restricted serials
 
 Only three serials get the full allowlist described above, as listed in `FULL_ACCESS_SERIALS` in `adbg.mjs`: `29f3cde9193f7ece` (Note 9 phone 1), `2ac80128013f7ece` (Note 9 phone 2) and `emulator-5580`. Any other `--serial` (a personal device, such as the maintainer's Tab S9 Ultra) runs in restricted mode, fail-closed, whatever the brief says.
 
 - Allowed: `reverse` (with an own port) and `forward` of an own port to `localabstract:webview_devtools_remote_*`, and their `--remove`; `exec-out screencap -p --out <png>` (capture only, of our own app, under the picker gates below; viewing and cropping stay governed by the brief); `shell pidof <own package>`, `shell pm path <own package>`, `shell sha256sum` of the own package's installed `base.apk`, `shell getprop` of a few read-only model/boot keys; the read-only subcommands `locate-css`, `locate-shot` and `offset`. `--own-package` and `--own-ports` still apply.
+- On the tablet (a serial that contains `R54WA00L3WH` in any letter case, or begins with `model:`, `product:`, `device:` or `usb:`) the scope class `own-app` is also needed for `forward` to a page socket, `screencap`, and `pidof`, `pm path`, `sha256sum`, `apk-readback` and `am start` that name `io.github.yor42.risutanium`, else 95. It opens no other class.
 - Refused with exit 95, naming the restricted serial: `tap`, `pick`, `proc-tasks`, `net-status`, `input` (text, keyevent, swipe), `am`, `pm clear`/install, `svc`, `settings`, `logcat`, `install`, `push`, `pull`, `rm`, `get-state`, `start-server`, and anything else not listed above.
-- `--scope-file <path>` is the only way to widen: a JSON file `{"serial": "...", "approvedBy": "maintainer", "date": "YYYY-MM-DD", "allow": ["tap", "input-text", "keyevent", "am-start", "install"]}` written from a maintainer approval. Only the listed classes open, only for that exact serial (a file naming another serial widens nothing; an unreadable or malformed file exits 2). `tap` opens the `tap` subcommand, `input-text` opens `input text`, `keyevent` opens `input keyevent`, `am-start` opens only `am start [-W] -n <own package>/<activity>` (no action, data or extras), `install` opens `install`. The normal allowlist and the typing chain still apply to what opens. Every call that reads the file logs its path and sha256 in `adb-commands.log`; the independent check compares them with the approval.
+- `--scope-file <path>` is the only way to widen: a JSON file `{"serial": "...", "approvedBy": "maintainer", "date": "YYYY-MM-DD", "allow": ["tap", "input-text", "keyevent", "am-start", "install", "own-app"]}` written from a maintainer approval. Only the listed classes open, only for that exact serial (a file naming another serial widens nothing; an unreadable or malformed file exits 2). `tap` opens the `tap` subcommand, `input-text` opens `input text`, `keyevent` opens `input keyevent`, `am-start` opens only `am start [-W] -n <own package>/<activity>` (no action, data or extras), `install` opens `install`. The normal allowlist and the typing chain still apply to what opens. Every call that reads the file logs its path and sha256 in `adb-commands.log`; the independent check compares them with the approval.
 - Writing a scope file (lane A rule, 2026-11-11): only after lane A relays a maintainer approval that names the serial and the classes; quote that MC ID inside the file (an extra `"mc"` field is fine); keep each file in the run folder, never in this guard folder.
 - `reverse` on a restricted serial needs both ports to be own ports (the host end decides which PC service the device reaches).
 - Picker gates (r19 Stage B, 2026-11-18; maintainer 2026-11-18 direct, MC IDs pending): on every restricted serial (the Tab and every alias of it, `adb-...` wireless and `model:`/`usb:` qualifier serials included) the guard sends one fixed command of its own that lists the pids of `com.android.documentsui` and `com.google.android.documentsui` and of `io.github.yor42.risutanium` with their `oom_score_adj`. A picker counts as visible when any picker pid has an adj below 300 or one that could not be read; our app counts as in front only at adj exactly 0, and that never overrides a visible picker. The log gets an `intent: picker-probe` line and an `exit=<n>: picker-probe picker=<none|visible|unknown> adj=<numbers> own=<front|not-front|unknown>` line; no raw output is logged.

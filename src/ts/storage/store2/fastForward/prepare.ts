@@ -71,8 +71,8 @@ export interface ConversationFastForwardHost {
      */
     unwinding(id: string): boolean
     /**
-     * A reply is running or being prepared on this page, in any conversation; a stopped one does not count. A question
-     * about a workspace waits for it, as the asking page is parked and the reply would stop at its next tool step.
+     * A reply is running or being prepared on this page, in any conversation; a stopped one does not count. Every
+     * question waits for it, as the asking page is parked and the reply would stop at its next tool step.
      */
     replying(): boolean
     /** This page deleted the id and a later send must not re-create it: a peer copy of it replaces the deletion. */
@@ -168,14 +168,14 @@ export interface Step {
 
 /**
  * What the whole fast-forward waits for: the records a send is writing that the peer changed, the saved conversations busy
- * here that it changed, and, for a workspace question, any reply running here. It waits until none of them is left.
+ * here that it changed, and, while a question is to be asked, any reply running here. It waits until none of them is left.
  */
 export interface WaitOn {
     chars: string[]
     chats: Array<[string, string]>
     /** The ids of saved Utility conversations the peer changed and a reply is running or being prepared in. */
     conversations: string[]
-    /** A workspace row is to be asked while a reply runs or is prepared on this page. */
+    /** A question is to be asked while a reply runs or is prepared on this page. */
     replies?: true
 }
 
@@ -1166,13 +1166,12 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     }
 
     // Utility workspaces: merged per workspace and per file (see `workspaceMerge`). What this page did not change is taken
-    // at once, also while a reply here uses one; what both changed differently is asked, and while any reply runs here the
-    // whole run waits instead of asking.
+    // at once, also while a reply here uses one; what both changed differently is asked, and waits for a running reply
+    // like every other question.
     const oracle: Array<() => boolean> = []
     let adopted: PreviousEncoding | undefined
     let disarm: ReadonlyMap<string, string> | undefined
     const workspaceNeeds: EntityUnit[] = []
-    let workspaceAsked = false
     if (!sameKeyLists(baseObjects.manifest.fixed.workspaces, nextObjects.manifest.fixed.workspaces)) {
         const encodeOptions = (against: PreviousEncoding) => ({ env: input.env, lists: input.lists, seq: 0, createdAt: 0, previous: against })
         const seam = host.workspaces
@@ -1191,7 +1190,6 @@ export function prepareFastForward(input: PrepareInput): Prepared {
             workspaceNeeds.push(...merged.units)
         } else if (merged.kind === 'conflict') {
             conflicts.push(...merged.conflicts)
-            workspaceAsked = true
         } else {
             steps.push(merged.step)
             oracle.push(merged.oracle)
@@ -1343,10 +1341,6 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     const fresh = input.fresh ?? freshEntry
     const writing = host.writingTargets()
     const waits: WaitOn = { chars: [], chats: [], conversations: conversationWaits }
-    // Read in the same synchronous stretch as the decision it gates.
-    if (workspaceAsked && host.conversations?.replying() === true) {
-        waits.replies = true
-    }
     const sendingSet = (chaId: string): boolean => writing.chars.has(chaId) || input.replyOwners.has(chaId)
     const membershipSteps: Step[] = []
     const removedSlots = new Set<Slot>()
@@ -1719,6 +1713,10 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     }
     if (needUnits.length > 0) {
         return { kind: 'need', units: [...new Map(needUnits.map(unit => [keyOfRef(unit.ref), unit])).values()], reason: 'entity-late' }
+    }
+    // Every question waits for a reply here. Read in the same synchronous stretch as the decision it gates.
+    if (conflicts.length > 0 && host.conversations?.replying() === true) {
+        waits.replies = true
     }
     const waitsOrNull = waits.chars.length > 0 || waits.chats.length > 0 || waits.conversations.length > 0 || waits.replies === true ? waits : null
     if (conflicts.length > 0) {

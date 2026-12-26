@@ -92,6 +92,7 @@ import { hasLocalDrafts } from "./localDrafts";
 import { beginChokePoint, busyKinds } from "./process/memory/busyActions";
 import { installNetHold } from "./storage/measureExportHold";
 import { isAndroidTransport, shouldBypassFrozenPagePaths } from "./storage/tauriByteTransport";
+import { saveDialogExtensions } from "./saveDialogTypes";
 import { decidePlainFetch } from "./network/androidHttp";
 import { wholeUseUrlWithheld, forgetStoredAssetSizes, rememberWholeReadUrl, type AssetUse, type WholeReadBudget } from "./storage/assetUrlGate";
 import { parseJsonBody } from "./network/frozenBody";
@@ -1022,8 +1023,8 @@ export function isSaveClean(): boolean {
  */
 let savingStoppedDetail = ''
 
-/** Whether the waiting line is on; the store is touched only when the value changes, so the loop's clearing on every pass costs nothing. */
-let peerWaitingShown = false
+/** What the waiting line shows; the store is touched only when the value changes, so the loop's clearing on every pass costs nothing. */
+let peerWaitingShown: boolean | 'question' = false
 
 export function getSavingStoppedDetail(): string {
     return savingStoppedDetail
@@ -2660,7 +2661,7 @@ export class LocalWriter {
                 ...(suggestedFileName ? { defaultPath: suggestedFileName } : {}),
                 filters: [{
                     name: name,
-                    extensions: ext
+                    extensions: saveDialogExtensions(ext)
                 }]
             });
             if (!filePath) {

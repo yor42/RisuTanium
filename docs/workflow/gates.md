@@ -273,7 +273,7 @@ Rows marked MC-2744 restate it. Rows marked "derived" are this document's readin
 | PR diff differs from what was reviewed | ticket session | Re-review first | derived (MC-2015 merges only a matching diff) |
 | Red CI the session cannot clear | maintainer | Yes | MC-2744, MC-2015 |
 | Product, scope, persisted-format or security choice | maintainer | Yes | MC-2744 |
-| Personal devices: the Fold 7 is never touched; a Tab S9 run is asked. Note 9 runs with synthetic data need no ask (MC-1666) | maintainer | Yes | MC-2744 as amended by MC-2776 |
+| Personal devices: the Fold 7 is never touched; a Tab S9 run is asked, except the [test-folder checks](live-checks.md#tab-s9-test-folder-checks) (MC-16441). Note 9 runs with synthetic data need no ask (MC-1666) | maintainer | Yes | MC-2744 as amended by MC-2776 and MC-16441 |
 | Destructive cleanup | maintainer | Yes | MC-2744; a clean, merged ticket worktree is removed by lane A under MC-4189 (or by its own running session under MC-1918) |
 | Protected paths (`docs/branding/**`, ToS, Privacy, `Legal.svelte`, `.claude/settings.json`, `.github/workflows/ci.yml`, `src/styles.css`, signing material) | maintainer | Yes | MC-2744; derived: `settings.json`, `ci.yml` and `styles.css` come from lane A's ask list (#2920) |
 | Close an issue through the merged PR's own closing keyword | ticket session | No | MC-2775 |
