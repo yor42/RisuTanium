@@ -5,7 +5,7 @@
 - PR #3009: code, tests and seven locales.
 - Gate 2: round 1 [REJECT] (a guard test, red CI), round 2 [APPROVE]; reports `gate/g2-r1.md`, `gate/g2-r2.md`.
 - Note 9 run with the real local model: N1 to N5 passed on the APK of 062ac6d34 (`gate/note9-n1-n5.md`). The phone was reset and its lease released.
-- After round 2: the on-device method embeds emotion names in lower case. Reason and numbers: `measure/`. Its delta review is `gate/g2-r3.md`.
+- After round 2: the on-device method embeds emotion names in lower case. Reason and numbers: `measure/`. Its delta review: round 3 [EDITORIAL] on d72a0de0c, `gate/g2-r3.md`; its one point is a known limit in the PR body.
 
 ## Decisions in the code
 - `emotionMethod` is an optional key on the assistant record. Absent or unknown reads as off, and an unknown value is kept.
