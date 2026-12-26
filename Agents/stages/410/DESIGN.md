@@ -58,7 +58,7 @@ Goals: fast incremental syncs of a very large library (the maintainer's measured
 |---|---|---|
 | 12970 only this PC's own backups pruned | REPLACED by item 6 | Retention keeps the newest 3 of the head's lineage plus every tip, whoever wrote them (section 6) |
 | 12971 left-out data blocks prune | DOES NOT CARRY OVER (item 19) | Each Sync's result card names the left-out items of the root it ends on (0.5). Retention and GC run regardless. Mutable items that changed mid-push are carried from the parent, not left out (0.3) |
-| 12972 user-confirmed delete of leftovers | ADAPTS | "Clean up the sync folder" lists strays, damaged roots (not "still arriving"), damaged indexes (not still arriving) and orphan pack/index halves older than T; deletes after a confirm; never lists dot-files or unknown top-level folders |
+| 12972 user-confirmed delete of leftovers | ADAPTS | "Clean up the sync folder" lists strays, damaged roots (not "still arriving"), damaged indexes (not still arriving) and half files that section 6 calls due; after a confirm it moves damaged files aside and deletes the rest; never lists dot-files or unknown top-level folders |
 | 12973 low-space warn and continue | CARRIES OVER | The estimate is the bytes of the packs this run will write, or for a pull the additive bytes plus the stage |
 | 12974 overlap with a workspace warns at pick | CARRIES OVER | Same Rust check |
 | 12975 sampled content check before prune | ADAPTS | Full decrypt of the new root, this run's index and tree objects, and every new envelope when the run wrote at most 256 MiB; above that about 64 sampled leaf/side/asset envelopes. Exact-size check of every pack the new root's closure uses (push step 9) |
@@ -113,9 +113,9 @@ Every recovery or classification decision names the durable marker it reads. A d
 | M10 | `pending.landed` | 5.3 step 5, durable at once after the commit returns | the commit landed | 5.3 step 9: the landed branch never reads the manifest | per replacing item: local oid against `preOid` (recorded) and `targetOid`. Equal to the target means the write would be a no-op, so writing it is idempotent; this is not used as history | until step 7 |
 | M11 | `pending.sideStarted` | before each side write | the one side that may be half-written | recovery exempts it from the per-item check and re-applies it | none | overwritten per side; cleared at step 7 |
 | M12 | stage dir `sync-stage/<folderId>/<snapId>/` | 5.3 step 3 | sealed envelopes of replacing items | replacing writes after the commit | envelope oid check | deleted at step 7, or at the next run when no pending pull names it |
-| M13 | `bad` | every failing read or verify | damaged locations | dedupe exclusion (4.6), read order (2.1), carry eligibility (0.3) | none | dropped when every pack it names has left the listing |
-| M14 | `seen` `{firstSeen, sightings}` (covers roots and `.rti` files) | each run's view | how long a damaged root or index has been seen | the "still arriving" label; cleanup offer | sightings and local time (display and offer only) | dropped when the file is ok or gone |
-| M15 | `gc` candidates `{packId, sizes, firstSeen, sightings, lastRunSeq}`, `runSeq` | section 6 | dead-pack ageing | the sweep | sizes, sightings, T | dropped when the pack is swept or live again |
+| M13 | `bad` | every failing read or verify | damaged locations | dedupe exclusion (4.6), read order (2.1), carry eligibility (0.3) | none | dropped when every pack it names has left the listing. Past 2,048 damaged places in total, every pack with one is held as wholly bad. |
+| M14 | `seen` `{firstSeen, sightings}` (covers roots and `.rti` files) | each run's view | how long a damaged root or index has been seen | the "still arriving" label only | sightings and local time (display only) | dropped when the file is ok or gone; a `firstSeen` in the future starts anew |
+| M15 | `gc`: one entry `{firstSeen, ripeAt?, sizes}` per pack, temp, stray, damaged root (`rts:`) or damaged index (`rti:`), and `lastCount` | given by the recovery step at the start of a run; taken by every walk of the folder (that step, the sweep, the clean-up, Check) | age of an unused, half or damaged file; time of the last Sync that counted | the sweep and the clean-up | sizes, T, 24 hours, 8 days | an entry goes when any walk shows its file in use or no candidate any more; those of whole packs also while the present syncs are not fully known; all, with `lastCount`, while a sync with newer delete rules is present, or when the record would exceed its cap. `runSeq` is unused. |
 | M16 | content oids (dedupe in R, the equal class in a pull, own-tip closure) | per run | content identity | dedupe, skip-equal, repair | content against content | n/a (a digest of content, not history) |
 | M17 | `pending.replacing[i].failed` (count of recovery runs whose write of this item failed) | written when a recovery write of the item fails | repeats of the same replacing-write stop | the G-s offer (mixed-state Keep mine / Cancel after the second failed recovery of the same item) | none | cleared at 5.3 step 7 with the rest of `pending` |
 | M18 | `mark` and `pending.mark` (S5): the store2 `replaced` stamp of the commit key | the top level at the landing of a pull and, copied from `pending.mark`, at the adoption of a push; `pending.mark` at `push_begin` | the last time this PC's whole data was replaced, as this record knew it | the item 11 question; whether a recorded choice may still resume (5.1.1); whether a restore was made over an unfinished pull (5.3 step 9) | the store's current stamp | replaced at the next landing or adoption. A record without it: M3's restore signal |
@@ -132,9 +132,9 @@ No fail-closed condition may be both permanent and without an in-app clear. Cond
 | G-a | Newer anywhere (I12) | every write and delete | marker `v`, slot, envelope, root `rts`/`max`, or a leaf frame above this build | until this PC updates | install a newer build (the card names it); Forget the folder |
 | G-b | Marker mismatch / set up twice | every run | the folderId differs from the record, or two markers | yes | Forget the folder and pick another, or set it up again (card names it) |
 | G-c | Wrong password | the run | slot does not open | no | type it again |
-| G-d | Damaged or still-arriving root | **retention and GC** (not pull or push) | a root that fails authentication | yes for damaged | still arriving clears itself when the root arrives; after T and 2 sightings it is offered in the confirmed cleanup (user) |
-| G-e | Damaged or still-arriving `.rti` | **GC** | an index that fails authentication | yes | the same still-arriving rule as G-d (M14), then the confirmed cleanup |
-| G-f | Incomplete closure of a **kept** root | **GC only** (I4b), not retention | a kept root's tree object missing or damaged | yes if the writer is gone | the writer's next Sync (4.13); Check and repair on the writer; retention moves it out of the keep set (lineage beyond 3, or superseded by a verified root); any PC's item 18 Keep mine or item 9 Mine over that tip supersedes it, and retention then deletes it (6) |
+| G-d | Damaged or still-arriving root | **retention and GC** (not pull or push) | a root that fails authentication | yes for damaged | still arriving clears itself; once an earlier Sync found it damaged for 7 days, the confirmed clean-up moves the file to `risutanium-set-aside/` (MC-16621, MC-16624). A root that opens and whose body does not check is damaged too. |
+| G-e | Damaged or still-arriving `.rti` | **GC** | an index that fails authentication | only while something is missing | stops GC for 7 days. After that only while a present root names something that has no complete location (MC-16626). Listed for the clean-up as G-d. An index that stays short is a half file. |
+| G-f | Incomplete closure of a **present** root | **GC only** (I4b), not retention | a tree object of a present root cannot be read, or an object is absent that could be one (section 6) | yes if the writer is gone | the writer's next Sync (4.13); Check and repair on the writer; retention moves it out of the keep set (lineage beyond 3, or superseded by a verified root); any PC's item 18 Keep mine or item 9 Mine over that tip supersedes it, and retention then deletes it (6) |
 | G-g | This run's verify failed | deletes in this run | `pending.verifyFailed` | no, except G-t | the next push supersedes it (4.12) |
 | G-h | `omitted` in the new root | **nothing** (item 19) | - | - | the card names the items (0.5) |
 | G-i | Pull stop: missing or damaged object (5.2.3) | the pull | an oid with no complete location not in `bad`, or every location fails | yes if the writer is gone | wait (still syncing); Sync on the writer; Check and repair on the writer; **item 18 "Keep this PC's data and publish it"** at the stop (any PC) |
@@ -143,12 +143,15 @@ No fail-closed condition may be both permanent and without an in-app clear. Cond
 | G-l | Recorded choice invalid (5.1.1) | the resume | a tip outside the choice appeared | no | the case is classified again and asks once |
 | G-m | Mixed-state or neutral ask (5.3 step 9) | Sync until answered | a landed pull with a changed replacing item, or `committing` with a manifest equal to neither | no | the ask's options. Cancel keeps `pending`, so the ask repeats (E-4) |
 | G-n | Items 11/15/16 asks | publish | restore signal, missing table, rollback | no | Publish / Cancel |
-| G-o | Slot cap 8 | unlock tries | more than 8 slot files | yes | the cleanup lists the oldest extras |
+| G-o | Removed: old password files are pruned automatically (MC-14745, MC-14747). | - | - | - | - |
 | G-p | Low space | nothing (warns) | free space below the estimate | - | Continue / Cancel |
-| G-q | A lone `.rti` with an oid in R | the sweep of that pair only | live but broken | yes if the writer is gone | named for repair; Check and repair on the writer; it falls out of R when retention drops its roots (G-f path) |
+| G-q | Any object a present root names is missing | deletes of half files, temps and strays | - | as G-f | the result names the gap; ways out as G-f (MC-16620). |
 | G-r | Pick refused | the pick | folder inside app data | no | pick elsewhere |
 | G-s | **A replacing write fails permanently after landing (C3)** | Sync (recovery) | the same replacing item's write fails in every recovery run (examples: a local side store that cannot open; `restoreSection` refusing a body) | yes, on a damaged local store | outside sync: the card names the store. After a second failed recovery of the same item the card offers the mixed-state ask's "Keep this PC's data as it is and publish it" / Cancel (the reviewer's wording, adopted). No data is lost meanwhile |
-| G-t | The index (`.rti`) of a pack that this PC's own unfinished push published is damaged (S5) | the verify of every later push that takes the pack over; with a recorded Keep mine or Publish the run ends there, before any pull or question. Not the push of S | real damage to that file | yes, until S6 (#2908) | S6's confirmed clean-up removes the damaged index (G-e); the lone pack then offers nothing to verify and the next Sync publishes. Without a recorded choice, a pull that lands ends it too. Otherwise, before S6: Forget the folder. No data is lost |
+| G-t | The index (`.rti`) of a pack that this PC's own unfinished push published is damaged (S5) | the verify of every later push that takes the pack over; with a recorded Keep mine or Publish the run ends there, before any pull or question. Not the push of S | real damage to that file | no | the next Sync leaves the pack out and uploads its data again (MC-16622). |
+| G-u | Newer delete rules | retention, GC, clean-up; not Sync | a present root with a higher `max.deleteRules`; every age is dropped | until this PC updates | install a newer build (MC-16627). |
+| G-v | This PC's clock is before the newest sync | GC and clean-up | - | no | set the clock; if the other PC's was wrong: wait until that time has passed, two or three more pushes, or Keep mine over that tip. The result names that sync's device and time. |
+| G-w | No counting Sync for more than 8 days | the sweep and the clean-up, for that one Sync | - | no | one Sync, then a day later a Sync or the clean-up (MC-16625). |
 
 ### 0.3 R3-1: no hole for an item with a published value
 
@@ -219,7 +222,7 @@ Premises REOPENED and CONFIRMED in Gate 1 (citations in Premises): `unitDigest` 
 - **Every kind is hash-checked while sealing** (push step 7).
 - **State digest**: `state = HMAC(K_id, "state" || manifestOid || assetBucketOids || inlayBucketOids || sorted(syncedSideId, sideOid))`. L means `localState != base.state` (value per 0.4). Synced sides are read and hashed every run (cost measured by DIAG-2). Pending saves are flushed first (MC-327 item 4). A page that cannot save syncs its saved state with a notice (MC-1096 Q7).
 - **Logical identity** (display and the divergence list only): chat `cid`, character `chaId`, module `id`, conversation `id`.
-- **Base record** (per device and folderId; Rust-owned; 2.5): `{v:1, folderId, base:{snapId, state, manifestOid, lineage[<=256]} or null, table: localUnitKey -> {oid, bytes, crc}, tableCheck, pending, bad, seen, gc, runSeq}`. A table hit whose Ref length and CRC match is trusted (store2 unit keys are write-once); a miss is hashed. A missing or damaged table means "hash everything".
+- **Base record** (per device and folderId; Rust-owned; 2.5): `{v:1, folderId, base:{snapId, state, manifestOid, lineage[<=256]} or null, table: localUnitKey -> {oid, bytes, crc}, tableCheck, pending, bad, seen, gc, runSeq}` (`runSeq` is unused). A table hit whose Ref length and CRC match is trusted (store2 unit keys are write-once); a miss is hashed. A missing or damaged table means "hash everything".
 - **Restore signal**: an intact table with **no** unit key of the current non-empty tree in it (`restoreBuild.ts:17` re-mints every key; `reuse.ts:44-56` keeps unchanged keys). A missing or damaged table means "maybe replaced": with L, item 15's question is asked before any publish.
 - **Deletions** propagate structurally, without tombstones.
 
@@ -246,7 +249,7 @@ Premises REOPENED and CONFIRMED in Gate 1 (citations in Premises): `unitDigest` 
 - **Write order per pack**: `.rtp` temp, `sync_all`, publish; `.rti` temp, `sync_all`, publish; `sync_dir`.
 - **Writer policy** (not format; a pack of one is always legal): classes *tree*, *leaf*, *side*, *asset* (assets and inlays); targets 16 MiB tree/leaf, 64 MiB side/asset; hard cap 2 GiB (FAT32); an object above target gets its own pack; classes never mixed; a push closes all open packs at its end. Order: leaf, side and asset packs, then tree packs, then the root.
 - **File counts** (ESTIMATE): first push about 620 asset packs plus a few unit packs, about 1,300 files. A one-message push writes about 5 files.
-- **Device-local index cache**: verbatim `.rti` bytes under `<app_local_data>/sync-cache/<folderId>/<packId>.rti`, re-authenticated on load. A cached index is dropped or ignored when **either** its `.rti` or its `.rtp` has left the listing, so GC's `.rti`-first delete stops this PC's dedupe at once.
+- **Device-local index cache**: The indexes read so far are kept in memory for the life of the process, while both sizes match; an entry is dropped as soon as either file leaves the listing or changes size. A delete, a clean-up and a check read every index they rely on from disk; the first view of a session reads those of this PC's pending packs from disk.
 - **Ranged pull reads**: group needed oids by pack, sort by offset, coalesce ranges with gaps up to 1 MiB into reads of at most 16 MiB (`read_range`). Each envelope is decrypted and oid-checked.
 - **Sync-client conflict copies of packs** are strays. Two PCs uploading one oid at once produce two locations; the duplicate is dead space.
 
@@ -254,20 +257,21 @@ Premises REOPENED and CONFIRMED in Gate 1 (citations in Premises): `unitDigest` 
 
 Sealed single-envelope file (kind `root`, `id32 = HMAC(K_id, "rts" || snapId)`):
 
-`{rts:1, snapId, folderId, parent or null, lineage[<=256, newest first, lineage[0]=parent], supersedes[<=256, cumulative], device:{label, platform, tag}, writer, createdAt (display only), committedAt, state, manifest:{oid, req}, max:{frameFmt, codec, unitTypes[], sideV:{id:v}}, assets:[256 bucket oids], inlays:[64 bucket oids], side:{id: oid}, omitted:{counts:[{kind, reason, count}], list: oid or null}, counts:{objects, bytes}}`
+`{rts:1, snapId, folderId, parent or null, lineage[<=256, newest first, lineage[0]=parent], supersedes[<=256, cumulative], device:{label, platform, tag}, writer, createdAt (display only), committedAt, state, manifest:{oid, req}, max:{frameFmt, codec, unitTypes[], sideV:{id:v}, deleteRules}, assets:[256 bucket oids], inlays:[64 bucket oids], side:{id: oid}, omitted:{counts:[{kind, reason, count}], list: oid or null}, counts:{objects, bytes}}`
 
 - `device.tag` is the per-install 8-character deviceTag, sealed.
 - `max` is the highest frame `fmt` and codec, the unit types present and the side row versions; readers check it before any fetch.
+- `deleteRules` is the number of the delete rules the writer knows (now 1; missing reads as 1). A higher or unreadable one stops the deletes and moves of an older build and nothing else (MC-16627). A superseding root keeps the number of the root it carries, at least its own.
 - Every synced side id has an entry in `side` unless it is in `omitted` (0.3).
 - Lineage and supersedes at 256 entries each stay under about 16 KiB.
 
 ### 2.3 Head selection
 
-Every run lists `snapshots/` and opens every root. One Argon2id per run unlocks FK. Each root is **ok**, **newer** (`rts`, envelope `v` or `max` above this build) or **damaged** (authentication fails, truncated, or inner snapId/folderId disagree with the name or marker).
+Every run lists `snapshots/` and opens every root. One Argon2id per run unlocks FK. Each root is **ok**, **newer** (`rts`, envelope `v` or `max` above this build) or **damaged** (authentication fails, truncated, or inner snapId/folderId disagree with the name or marker). `max` is judged before the rest of the shape.
 
 - **Rule (a)**: `Named = union over ok roots of (lineage U supersedes)`, as sets of **ids** (absent roots included). **Tips = ok roots not in `Named`.**
 - **Rule (b)**, as rebuilt (0.6): a new root's `supersedes` is its parent's `supersedes` (inherited) plus, for every losing tip t it decides against, `{t} U (t.lineage \ L') U (t.supersedes \ L')`. Lineage holds ids, so no presence test is made: a loser ancestor that is absent now and arrives later, after its tip was pruned, is already named. Inheritance stays because a superseder is itself pruned from the head's lineage after 3 pushes. No retention special case is needed: superseded roots may be deleted in any order, and a late arrival is classified as named, then deleted by the next retention.
-- **Damaged roots** are excluded from tips and **stop retention and GC** (fail-closed), but not pull or push. A damaged root first seen in this run, seen in fewer than 2 runs, or first seen less than T ago is labelled **"still arriving"** (`seen` in the base record holds `{firstSeen, sightings}`): shown as "a sync from another PC is still arriving" and not offered for cleanup. Otherwise it is named by name and time ("this file cannot be read") and offered for the confirmed cleanup. Damaged `.rti` files follow the same `seen` rule (G-e). Distinct from **newer**, which stops every write and delete (I12).
+- **Damaged roots** are excluded from tips and **stop retention and GC** (fail-closed), but not pull or push. A damaged root first seen in this run, seen in fewer than 2 runs, or first seen less than T ago is labelled **"still arriving"** (`seen` in the base record holds `{firstSeen, sightings}`): shown as "a sync from another PC is still arriving". Otherwise it is named by name and time. The label follows `seen`; the offer in the confirmed clean-up, which moves it aside, follows the ages of section 6 (MC-16621). Damaged `.rti` files follow the same `seen` rule (G-e). Distinct from **newer**, which stops every write and delete (I12).
 - Ordering never uses clocks (the `seen` label is display only).
 
 ### 2.4 Fit to the ruled sync tools (item 13)
@@ -286,7 +290,8 @@ All behaviour here is from general knowledge, UNCERTAIN. The S7 plan names one o
 Rust-owned under `<app_local_data>`, page-denied in `capabilities/desktop.json`:
 - `.sync-folder.json`: `{v:1, root:{kind:"path", canon, label, at} or null, deviceTag, folders:{folderId:{}}}`. An unknown kind, `v>1` or an unparsable file is not honoured and never rewritten except by pick or forget.
 - `sync-base-<folderId>.json`: written with `held_file::write_durable`.
-- `sync-cache/<folderId>/`: the index cache.
+- `sync-cache/<folderId>/`: denied to the page; nothing is written there (the index cache is in memory only, 2.1).
+- `sync-base-<folderId>-removed.log` (and `.1`): what this PC deleted or moved in the folder, at most 2 MiB (MC-16628).
 - `sync-stage/<folderId>/<snapId>/`: the sealed envelopes of a pull's replacing items, copied verbatim; deleted when the pull's pending clears, or at the next run when no pending pull names it. Plaintext never lands here.
 - Replies carry labels, counts, sizes and flags, never `canon` (MC-8005).
 - One process-wide Rust mutex serialises every read-modify-write of these records. Pick and forget are refused while a run holds the session.
@@ -294,7 +299,7 @@ Rust-owned under `<app_local_data>`, page-denied in `capabilities/desktop.json`:
 ## 3. Encryption
 
 - **Keys.** FK is 32 random bytes. `K_id`, `K_enc`, `K_commit` from HKDF-SHA256(FK, salt=folderId) with distinct labels (`keys.ts:4-9` style).
-- **Slots.** Argon2id KEK (writer `DEFAULT_SEAL_PARAMS`, reader `DEFAULT_CAPS`, `policy.ts:11-40`), AES-256-GCM wrap of FK with the header as AAD, plus `K_commit` compared in constant time (`keys.ts:37-47`). At most **8** slot files tried, newest first by the plain `created`; over-cap parameters refused before any KDF; more than 8 is a "damaged folder" notice and the cleanup lists the oldest extras.
+- **Slots.** Argon2id KEK (writer `DEFAULT_SEAL_PARAMS`, reader `DEFAULT_CAPS`, `policy.ts:11-40`), AES-256-GCM wrap of FK with the header as AAD, plus `K_commit` compared in constant time (`keys.ts:37-47`). At most **8** slot files tried, newest first by the plain `created`; over-cap parameters refused before any KDF; more than 8 is a "damaged folder" notice.
 - **Envelope `RTSO`.** Header `{magic, v1, kind, chunkSize, plainLen, salt16, id32}`. `K_obj = HKDF(K_enc, salt, "obj" || header)`. AES-256-GCM chunks of 1 MiB, nonce = 11-byte index plus last flag (`rtb_native.rs:10,187-191`).
 - **id32**: objects the oid; root `HMAC(K_id, "rts" || snapId)`; index `HMAC(K_id, "rti" || packId)`. A file renamed to another valid name fails the id check.
 - **Integrity.** After decrypt the oid is recomputed and compared with the header id and the index entry.
@@ -321,11 +326,12 @@ Ordering; every step is idempotent.
 8. **Write the root.** Write `pending.tableDelta` **and `pending.baseState`** (0.4) in one durable write. Then the root goes to a temp, `sync_all`, publish to `snapshots/<snapId>.rts`, `sync_dir`. **A root-only publish (S of 5.1.2, any recovery publish entering here) writes `tableDelta` only and keeps the `pending.baseState` recorded earlier (C2).** It does no flush and no build.
 9. **Verify.** Re-open the root from disk; fully decrypt every index and tree object of this run; decrypt **every** new envelope of this run when the run wrote at most 256 MiB of envelopes, above that a spread of about 64 new leaf/side/asset envelopes (chunk-sampled for large assets); re-list and check that every oid in the new root's closure has a complete location of exact size not in `bad`, reused oids included. A failing envelope's location goes into `bad`. On failure set `pending.verifyFailed`, do not advance base; the card says so; retention and GC do not run.
 10. **Advance base.** Base = this root with `state = pending.baseState`, the table from `tableDelta`, `pending` cleared, in one durable write.
-11. **Retention and GC** (section 6) when verify passed. **`omitted` is not a precondition** (item 19).
+11. **Retention, then GC** (section 6), once, at the end of a finished run whose push was verified. Not in the run that landed a pull, which reloads.
 12. **Crash recovery** at the start of every run, before classification. One rule per pending kind:
-    - `push`, root present: **re-verify** as in step 9. Passes: **adopt as base with `state = pending.baseState`, whatever the current local state**; later edits are an ordinary fast-forward push. Fails: never adopted; the next push publishes with `parent = old base` and `supersedes += {it}` (and, when a `choice` is recorded, a fresh snapId under that choice).
+    - `push`, root present: **re-verify** as in step 9. Passes: **adopt as base with `state = pending.baseState`, whatever the current local state**; later edits are an ordinary fast-forward push. Fails: never adopted; the next push publishes with `parent = old base` and `supersedes += {it}` (and, when a `choice` is recorded, a fresh snapId under that choice). A begin leaves out each pending pack whose index reads damaged in the run's view.
     - `push`, root absent: keep `pending.packs` for dedupe. If a `choice` is recorded and still valid (5.1.1), the push resumes under it with no dialog; otherwise the rest is dropped and the case is classified.
     - `pull`: 5.3 step 9.
+    - The ages of unused, half and damaged files, others' temps and strays are taken and given here, before the own cleanups.
     - Own temps (`tmp/<deviceTag>-*`) are deleted at once; a `sync-stage/<folderId>/<snapId>/` that no pending pull names is deleted.
 13. **Own-tip closure check.** Every run, pull-only runs included, checks the closure of this PC's base root in the fresh view: every oid needs a complete location not in `bad`, and every tree object authenticated. Missing or damaged oids that the local state still holds (local tree by table or hash) are re-uploaded into new packs, and the run reports "repaired N files from this PC's last sync". If the local state no longer holds them, the card says so ("N files of this PC's last sync are gone here; the next sync replaces it"), and the next push publishes a new root. Damage to leaf/asset/side envelopes that no read on this PC has met is found only by Check and repair (6.1).
 
@@ -382,7 +388,7 @@ T is the set of tips; L means the local state changed since base.
 | 7 | One durable write: base = t with **`state = pending.baseStateAfter`** (not `t.state`) and t's lineage, table gets the new keys, `pending:{kind:'push', snapId:S, packs:[], choice, baseState: baseStateAfter}`; stage deleted | - | Push pending, S absent: choice valid: publish S now, no dialog; invalid (a tip outside X U {t} appeared, or t gone): drop, classify (asks once more; known limitation) |
 | 8 | Publish S by **entering at push step 8** (root only), in the same page or a later one. It does no flush and no build: the landed hold keeps `dbWriteLock` closed for the life of the page (`rtbRestoreHold.ts:23-24,93-100`), so push step 1's flush would wait on it. Step 8 writes `tableDelta` only and keeps the step 7 `baseState` (C2) | Sink error: base stays t, pending stays; card says | As step 7 |
 | 9 | Verify S (push step 9; its closure is t's, already complete) | Fails: S never adopted; base stays t; `choice.snapId` = fresh S2 with `supersedes += {S}`; card says | S present: re-verify, adopt (push step 12) |
-| 10 | Base = S, keeping the step 7 `state`; pending cleared; retention and GC (section 6) | - | Done |
+| 10 | Base = S, keeping the step 7 `state`; pending cleared; retention and GC follow in the next run that publishes and lands no pull (a resumed S included) | - | Done |
 | 11 | Finish/reload as restore (`rtbRestoreFinish.ts`, without its side step) | - | - |
 
 The folder never shows the losers superseded before this PC holds t's state, and a crash between the landed pull and the publish leaves one tip after the next run with no second dialog. Mine and the other recorded choices follow the push order of section 4 with the same `choice` resume rule.
@@ -397,7 +403,7 @@ The folder never shows the losers superseded before this PC holds t's state, and
    - **missing** object: "The latest sync from <device> (<time>) is not complete in this folder yet. If <device> is still syncing, wait. Otherwise run Sync on <device>; it re-uploads the missing files it still has."
    - **damaged** object (every location failed): "Part of the latest sync from <device> (<time>) is damaged in this folder. On <device>, open Sync folder and choose Check and repair." The failing locations go into `bad`.
    - Both stop before the commit; only additive keys may have been written.
-   - **Item 18.** Both messages stand and add **"Keep this PC's data and publish it"** next to **Cancel (the default)**. The ruling covers the case with no L. With L, this is item 9's Mine, already offered in the C3/C5/C6 dialog, and the same button is offered at the stop. The missing-object copy keeps "If <device> is still syncing, wait" above the buttons. Keep mine is a recorded Mine choice (5.1.1): `parent = base` (null on a join), `supersedes` by rule (b') over every current tip, the broken one included, written in one durable write that also drops any not-landed pending pull (nothing was replaced, I17) or any recorded choice it replaces. Cancel writes nothing and leaves `pending` as it was. After this PC's verified publish, retention deletes the broken tip (section 6 per-root rule) and GC proceeds over the kept roots. **S7 copy** states the accepted consequence: a PC that already holds the broken sync's data and has no local change takes this PC's data at its next Sync (C5, "<device> chose its data over this PC's last sync", a pull with no L).
+   - **Item 18.** Both messages stand and add **"Keep this PC's data and publish it"** next to **Cancel (the default)**. The ruling covers the case with no L. With L, this is item 9's Mine, already offered in the C3/C5/C6 dialog, and the same button is offered at the stop. The missing-object copy keeps "If <device> is still syncing, wait" above the buttons. Keep mine is a recorded Mine choice (5.1.1): `parent = base` (null on a join), `supersedes` by rule (b') over every current tip, the broken one included, written in one durable write that also drops any not-landed pending pull (nothing was replaced, I17) or any recorded choice it replaces. Cancel writes nothing and leaves `pending` as it was. After this PC's verified publish, retention deletes the broken tip (section 6 per-root rule) and GC proceeds over the present roots, after the waiting of section 6. **S7 copy** states the accepted consequence: a PC that already holds the broken sync's data and has no local change takes this PC's data at its next Sync (C5, "<device> chose its data over this PC's last sync", a pull with no L).
 
 ### 5.3 Install: one rule for every local write outside store2
 
@@ -452,31 +458,30 @@ The folder never shows the losers superseded before this PC holds t's state, and
 
 ## 6. Retention, GC and cleanup (items 6, 10, 19)
 
-- **Retention (root deletes; I4a), judged per root.**
-  - **When it runs:** after a verified push in this run (a root-only push such as S counts), with no newer root (I12) and no damaged or still-arriving root (G-d). **No whole-view completeness and no `omitted` precondition.**
-  - **Keep set:** the head (this run's root) and its 2 newest lineage ancestors; every tip; every root this run did not classify as ok.
-  - **Delete set:** every ok root not in the keep set that is (a) in the head's lineage beyond the newest 3, or (b) named in the `supersedes` of a present root that is itself **not superseded** (in no present root's `supersedes`) and is **verified**. Verified means: push step 9 passed for this PC's own root; for another device's root, its closure is complete in this run's view (every oid has a complete location not in `bad`, every tree object authenticated).
-  - **The keep set wins over every delete reason.**
-  - Each delete is an unlink of an exact-pattern name after a size check. Deleting a root file removes no object, and tips and `Named` are computed from ids, so order does not matter.
-- **GC (object deletes; I4b).** R and the completeness check run over the roots that remain **after** this run's retention, i.e. the kept roots. Roots in the delete set are excluded from R even if an unlink failed or has not reached other PCs yet. GC also requires no damaged or still-arriving root or `.rti` (G-d, G-e), and every tree object of every kept root present and authenticated (G-f).
-- **GC unit = pack.** A complete pair is a candidate when none of its index oids is in R and it is not in this PC's `pending.packs`. Candidates are kept as `{packId, rtpSize, rtiSize, firstSeen (local ms), sightings, lastRunSeq}`.
-- **Sweep conditions** (all): `now - firstSeen >= T` (7 days); at least 2 sightings in separate runs; still a candidate in this run's complete view; sizes unchanged. Clock guard: a `firstSeen` in the future is reset to now with 1 sighting. A forward clock jump shortens the grace (known limitation); the own-tip closure repair (push step 13) is the backstop.
-- **Delete order**: `.rti` first, then `.rtp`.
-- **Partial pairs**: lone `.rti`, lone `.rtp` or size-mismatched pair deleted only by the same T and 2-sighting rule, when no oid of a lone index is in R (else it is live but broken and named for repair, G-q) and the pair is not in this PC's pending list. A damaged `.rti` stops GC and is offered for cleanup once it is no longer still arriving.
-- **`bad` entries** are dropped when every pack they name has left the listing.
-- **Temps**: own deleted at once; others by T and 2 sightings.
-- **Dead-space reporting** per live pack and in total; repack is a follow-up.
-- **Multi-PC safety argument.** A push relies only on objects in R with an undamaged location, or its own packs, and its closure is verified. Another PC sweeps such a pack only after every root reaching it is pruned, two sightings span T, and this PC's root has not arrived. An offline PC repairs at its next run (push step 13); other PCs' pulls name it meanwhile (5.2.3).
-- **Never:** GC under a newer, damaged or still-arriving root or index, or an incomplete kept-root view; any delete in a run whose verify failed; deletes under an unknown marker `v`; automatic deletion of strays. **`omitted` blocks nothing.**
-- **Cleanup** (MC-12972 adapted): strays, damaged roots (not still arriving), damaged indexes (not still arriving), slot files beyond 8, partial pairs older than T; name and size each; delete after a confirm; dot-files and unknown top-level folders never listed.
+- **Order.** At the end of a finished run whose own push was verified and advanced (an adopted push and S count): retention, then GC. A failure is reported and never fails the Sync.
+- **Retention.** Stops on a newer, damaged or vanished root, a second marker, newer delete rules, a blocked folder, a failed read or record write, or when this run's root is not there. It needs no complete view; `omitted` blocks nothing. Keeps this run's root, its 2 newest present ancestors, every tip, and every root this PC's pending work names. Deletes an ok root outside that set that is (a) in this root's lineage, or (b) superseded by a present root that is itself not superseded and is complete: this run's root, or another device's whose every object has a good location. The keep set wins. Deleting a root removes no object, and tips come from ids alone, so the order does not matter.
+- **R** is taken by Rust over every root that is present after retention. A root that could not be deleted still counts.
+- **R is known** when every present root and every tree object below it was read, and no object is absent except bucket items (assets, inlays) and `side` entries. Those places alone prove that an object holds no references. Any other absent object may be a tree object, and R would then lack what it names.
+- **Gate for every delete of objects** (automatic and in the clean-up): nothing newer, no second marker, no newer delete rules, the clock not before the newest sync, nothing damaged, blocked, vanished or arriving, this PC's last sync in the folder (its root is there and ok, or a present ok root names it), R known. A damaged index counts for 7 days, and afterwards only while something is missing (MC-16626).
+- **Whole packs** need no more than that. **Half files, others' temps and strays** also need that nothing a present root names is missing; else they stay and the result names the gap (MC-16620). `omitted` blocks nothing.
+- **Candidates.** A complete pack with no object in R; a half file (index or pack alone, sizes that disagree, a short index); another device's temp. Never a pack that this PC's pending push or pull names, or that holds a held store's whole copy. A stray is never deleted by itself, only through the clean-up.
+- **Taking and giving ages.** Every walk of the folder takes: an entry goes when the view shows its file in use, pinned, changed, whole again or gone, and for whole packs also when R is not known, whatever the clock or the state of the folder says, and also when the walk ended early. While a sync with newer delete rules is present every age goes. A loss is written at once, before anything is unlinked. Only a run gives ages, once, at its start, also when it later fails; it gives nothing while a read error or a vanished file left the view unfinished, while the clock is before the newest sync, or while this PC's last sync is not in the folder. After a record write that failed, nothing more is deleted or moved in that session.
+- **Age (MC-16625).** A file goes only if an earlier counting run, at least 24 hours before, had already found it unused for 7 days, with unchanged sizes, and no walk since showed otherwise. After more than 8 days without a counting run the finding must be made again: the first such run deletes no pack, half file, temp or stray, and until it ran the clean-up offers nothing. A time in the future starts anew.
+- **Delete order:** `.rti`, then `.rtp`; no `.rtp` goes while its `.rti` cannot. Every delete names one exact file and checks its size first.
+- **More than one PC.** A push relies only on objects in R with an undamaged location, or on its own packs, and proves its closure. A PC that was away repairs its own sync at its next run; until then other PCs' pulls name it (5.2.3).
+- **Not protected.** Another PC's unfinished push, base, pending pull, recorded choice and held store are not visible here; the waiting time is their only cover (item 10).
+- **Clean-up** (list with name and size, confirm, apply): damaged roots and indexes are moved to `risutanium-set-aside/` (MC-16621, MC-16624; undo 7 days); unused packs, half files, others' temps and strays are deleted under the gate and the age above, with every present root counted (MC-16623). Password files, copies of the marker, a copy of a root that is not here, dot-files and unknown folders are never offered, nor is a damaged root or index that this PC's base or pending work names. Nothing that changed since the list is touched. A pending question or choice stays as it is; ages may go.
+- **List of deletes:** 2.5.
+- **Dead space** is reported as a total; repack is a follow-up.
 
 ### 6.1 Check and repair
 
 - A user-started action in the Sync folder card details, with a duration warning (it reads the whole folder, about 39 GB on the maintainer's library).
-- It unlocks, takes a fresh view and fully decrypts every envelope in the closure of every ok root, trying every location (2.1). Failing locations go into `bad`.
+- It unlocks, takes a fresh view and fully decrypts every envelope in the closure of every present ok root, at every location; a location that reads well again leaves `bad`; missing objects count as well as damaged ones (2.1). It also reads every place already in `bad`, in use or not. Failing locations go into `bad`.
 - For each damaged oid this PC holds locally (by table or hash of the current local state), it uploads the object into a new pack (`.rtp`, `.rti`, `sync_dir`) and re-checks the new location. No root changes: roots name oids, and readers find the new location.
 - It reports "Repaired N damaged files. M damaged files belong to <device>'s sync (<time>) and are not on this PC: run Check and repair on <device>." It never reports an oid as repaired unless the new location decrypted.
 - It runs no retention or GC.
+- Progress by bytes; Cancel between steps starts no repair. Allowed while something is pending. Stops on anything newer, a second marker and a page with a landed pull.
 
 ## 7. First sync, join, re-pick, export, restore while bound
 
@@ -488,7 +493,7 @@ The folder never shows the losers superseded before this PC holds t's state, and
 
 ## 9. Stages
 
-Sizes are rough lines including tests. All stages are Tier 2 (size tiers, MC-2746). The sum of the rows below is about **11,350-14,750** lines (plan-v6 stated 11,450-14,900; the rows are used here). S3-S6 are reachable only through a test seam until S7. PC sandbox rows run at S4b, S6 and S7 through a dev-only entry the S4a plan names; synthetic profiles only. Each stage boundary writes `Agents/stages/410/STAGE_HANDOFF.md` (MC-3621); the next stage starts only after the maintainer is asked (MC-3622). Each stage gets its own detailed plan and Gate 1; stage-local rules found by Gate 1 of this design are recorded as obligations on that stage's plan.
+Sizes are rough lines including tests. All stages are Tier 2 (size tiers, MC-2746). The sum of the rows below is about **11,350-14,750** lines (plan-v6 stated 11,450-14,900; the rows are used here; S6 grew to about 8,500 afterwards and is not in that sum). S3-S6 are reachable only through a test seam until S7. PC sandbox rows run at S4b, S6 and S7 through a dev-only entry the S4a plan names; synthetic profiles only. Each stage boundary writes `Agents/stages/410/STAGE_HANDOFF.md` (MC-3621); the next stage starts only after the maintainer is asked (MC-3622). Each stage gets its own detailed plan and Gate 1; stage-local rules found by Gate 1 of this design are recorded as obligations on that stage's plan.
 
 | Stage | Content | Size | Review | Depends |
 |---|---|---|---|---|
@@ -499,7 +504,7 @@ Sizes are rough lines including tests. All stages are Tier 2 (size tiers, MC-274
 | S4a Pull fetch and additive phase | case-independent fetch with ranges and every-location reads, too-new checks, pre-checks, classification (additive / equal / replacing), pending pull, asset noting and absence re-check, additive inlays, stage write, damaged/missing messages | ~1,100-1,400 | opus-reviewer (persisted write, security) | S3 |
 | S4b Pull commit and replacing phase | hold after the additive phase, re-checks against the decision-time read, step 4b (`committing`, `baseStateAfter` with the C6 rule), definite-refusal clear (incl. the wrapped form, A-4), carry commit, `landed`, replacing writes from the stage with the inlay `preOid` re-check, E-2 append, sync side plan with `sideStarted`, base, the three-phase predicate with the neutral and mixed-state asks, the landed-page rule of 5.1.2, G-s | ~1,350-1,650 | opus-reviewer (commit order, persisted write) | S4a |
 | S5 Cases and choices | C1-C6, rule (a) and rule (b') by lineage ids, recorded choices and their validity, Mine, Theirs (C3/C5) and Theirs on C6 (5.1.2), rollback ask (item 16), unconnected pull with the supersede heading, join, damaged and still-arriving roots, restore and maybe-replaced asks (items 11, 15), twice-initialized detection, diff list, item 18 Keep mine at the stop and replacing a recorded choice, the mixed/neutral ask actions | ~1,500-1,950 | opus-reviewer (data-loss choices) | S4b |
-| S6 Retention, GC, cleanup, Check and repair | per-root retention planner (pure) with the keep set, pack GC over the kept roots with T, 2 sightings and the clock guard, partial-pair rules, `bad` pruning, `seen` for roots and `.rti`, fail-closed kept-root view, dead-space report, confirmed cleanup, Check and repair, low space | ~1,400-1,800 | opus-reviewer (delete lifecycle) | S5 |
+| S6 Retention, GC, cleanup, Check and repair | per-root retention planner (pure) with the keep set, pack GC over the present roots with the age rule and the gate of section 6, half-file rules, `bad` pruning, fail-closed view, dead-space report, confirmed cleanup, Check and repair, low space | ~8,500, two PRs | opus-reviewer (delete lifecycle) | S5 |
 | S7 UI, copy, locales | Settings > Data "Sync folder" row (disabled with reason off desktop, MC-12977), Sync button, cards (including the left-out names of 0.5), password prompts, choice dialogs (incl. mixed-state, supersede headings, the item 18 consequence copy, and naming the non-character parts of L, advisory A-3), Check and repair, "keep offline" hint; `ui-copy`; 7 locales plus localeParity (MC-058) | ~850-1,250 | fresh Sonnet Gate 2; opus-reviewer for data-loss copy | S6 |
 
 **Android SAF reuse (UNCERTAIN).** A Rust `SyncSink` would reach SAF through the Tauri mobile-plugin bridge; SAF has no portable fsync and its rename may be missing; publish capability `none` is safe because names are random, a crashed `.rtp` without its `.rti` or with a mismatched size is never a complete pair, and `pending.packs` re-verifies the writer's own partial files. Android adds the MC-3074/3076 confirm and MC-350 forward migration of both records. A spike before the Android ticket measures SAF call cost and range reads.
@@ -518,8 +523,8 @@ Sizes are rough lines including tests. All stages are Tier 2 (size tiers, MC-274
 - I1 The page never receives or persists an absolute folder path (MC-8005).
 - I2 No file in the folder is modified in place. Every published name is random or exclusive-created; publish is no-replace where available.
 - I3 A pack's `.rti` is published after its `.rtp` was written and synced. The root is published after every pack it relies on. Base advances only after verify, including the exact-size closure check.
-- **I4a (root delete):** a root file is deleted only by the per-root retention rule of section 6, in a run whose own verify passed, with no newer, damaged or still-arriving root present. The keep set always wins.
-- **I4b (object delete):** a pack, temp or partial pair is deleted only when none of its oids is in R over the kept roots, the kept roots' tree closure is complete and authenticated, no damaged or still-arriving root or index is present, and it was seen in 2 runs at least T apart with unchanged sizes. Exceptions: own temps, the own stage, and the confirmed cleanup.
+- **I4a (root delete):** a root file is deleted only by the per-root retention rule of section 6, in a run whose own verify passed, with no newer, damaged or still-arriving root present and no other stop of section 6, and it is not named by this PC's pending work. The keep set always wins.
+- **I4b (object delete):** a pack, half file, temp or stray is deleted only through the gate of section 6, after an earlier counting run, at least 24 hours before and with no gap of more than 8 days between counting runs since, found it unused for 7 days, with unchanged sizes. Exceptions: own temps and the own stage. A damaged root or index is moved, never deleted.
 - I5 A wrong password is detected before any write to the folder or the store.
 - I6 Every object read is authenticated and id-checked, every location of an oid is tried before it is declared damaged, and every fetched leaf passes `decodeFrame`. A missing, damaged or too-new object stops the pull before the commit.
 - I7 A pull is one store2 commit (carry from the current manifest, `force`) under the restore hold, taken after the additive phase. No save commits between the decision-time read and the commit without stopping the pull, and none commits after it lands.
@@ -527,7 +532,7 @@ Sizes are rough lines including tests. All stages are Tier 2 (size tiers, MC-274
 - I9 `.rtb`, sealed `.rtb` and `.bin` bytes and readers are unchanged.
 - I10 Device-local data never enters a snapshot.
 - I11 Newer data is judged by lineage only. A rollback never pulls.
-- I12 A build meeting a higher version anywhere (marker, slot, envelope, root `rts`, root `max`, leaf frame) writes and deletes nothing.
+- I12 A build meeting a higher version anywhere (marker, slot, envelope, root `rts`, root `max`, leaf frame) writes and deletes nothing, judged by each command from its own view. A build that raises `rts` or `max` keeps its roots as S6-I13 of the S6 plan says: A build that raises `rts` or a member of `max` other than `deleteRules` deletes a root that carries the raised value only after another root that carries it has been in the folder for `ABSENCE_MS`. Reason: an S6 build may write nothing while it sees such a root, so it cannot take its ages away. With this duty, either the successor is there too, or this PC's last counting Sync is more than 8 days old, or its sync app has been behind for more than 8 days.
 - **I13 (restated):** as in 0.4.
 - I14 At most one tip after any arrival or delete order, any prune and any choice, unless a real new divergence exists.
 - I15 A push never dedupes against an oid outside R and its own pending packs, nor against an oid whose only locations are in `bad`.
@@ -551,7 +556,7 @@ Sizes are rough lines including tests. All stages are Tier 2 (size tiers, MC-274
 - A6 Both change from the same base and push: two tips. Either PC's next run asks. "Mine" leaves one tip. "Theirs" on two tips publishes a superseding root and leaves one tip. After 4 more pushes and retention, the loser does not come back.
 - A7 Wrong password: refused, the folder listing is byte-identical, no store commit.
 - A8 A root arrives before its packs: the pull stops and names the device; it succeeds after the packs arrive.
-- A9 Retention after a fourth push keeps 3 lineage roots plus tips. Dead packs are recorded, not deleted, until T and 2 sightings.
+- A9 Retention after a fourth push keeps 3 lineage roots plus tips. Dead packs are recorded, not deleted, until section 6 calls them due.
 - A10 A stray conflict copy of a pack, an index or a root is ignored and deleted only through the confirmed cleanup. `.debris` or `.stfolder` is never listed.
 - A11 Password change: the new slot opens, the old one is gone, pack bytes unchanged.
 - A12 `.rtb` restore while bound: approvals cleared (unchanged). The next Sync names the restore and asks before publishing.
@@ -567,11 +572,11 @@ Sizes are rough lines including tests. All stages are Tier 2 (size tiers, MC-274
 - A22 Theirs on two tips, killed after the pull lands and before the superseding root is published: the next run publishes it with no dialog, and the folder has one tip.
 - A23 B has inlay X and literal asset Y that A's tip changes. B's pull is killed before the commit: X and Y are B's own, and Mine from B publishes no mix. Killed after the commit and before the replacing writes: with no edits the next run finishes silently; after a plugin-storage edit on B that side is not overwritten and the mixed-state ask names it.
 - A24 A size-preserving corrupt envelope in A's latest sync: B's pull stops and points at Check and repair on A. A's Check and repair re-uploads it; B's next pull succeeds from the new location.
-- A25 A damaged root that appeared this run is shown as "still arriving" and not offered for cleanup.
+- A25 A damaged root that appeared this run is shown as "still arriving" and not offered for clean-up before section 6 calls it due.
 - A26 (R3-1) A's first push omits a side changed mid-push (no parent entry). B pulls, and its side is untouched. B then runs Sync with no edit: nothing is pushed. A's next Sync pushes the side with no dialog. A third PC with no edits then pulls, and its section is not cleared.
-- A27 (R3-2, item 18) PC-X's root arrives without its tree pack, and X is retired. B (no L) gets the missing stop with Keep mine / Cancel. Cancel writes nothing. Keep mine leaves one tip. Retention then deletes X's root, and after T and 2 sightings GC sweeps X's exclusive packs.
+- A27 (R3-2, item 18) PC-X's root arrives without its tree pack, and X is retired. B (no L) gets the missing stop with Keep mine / Cancel. Cancel writes nothing. Keep mine leaves one tip. Retention then deletes X's root, and GC sweeps X's exclusive packs once section 6 calls them due.
 - A28 (R3-3, corrected by C4) A join is closed during the additive phase, and the user chats. The next Sync shows the **join dialog** (Replace / Publish / Cancel) with "interrupted before it changed anything", never "data was replaced". A fast-forward pull closed the same way, followed by edits, shows C3 (Theirs / Mine / Cancel) with the same note. A pull that crashes after landing, followed by a unit edit, finishes silently, and the edit goes up as a fast-forward.
-- A29 (G2-new) A PC whose only push source keeps one permanently unreadable asset runs Sync 5 times with edits. Retention keeps the newest 3, and GC sweeps the dead packs after T.
+- A29 (G2-new) A PC whose only push source keeps one permanently unreadable asset runs Sync 5 times with edits. Retention keeps the newest 3, and GC sweeps the dead packs once section 6 calls them due.
 
 ## Required tests
 
@@ -670,21 +675,21 @@ Class: every row is **guard (new)** unless marked, because no shipped code exist
 | S5-DAMAGED | (a) a damaged root excluded from tips, named, offered for cleanup, stops GC, distinct from newer; (b) first seen this run: "still arriving", not offered | cut root |
 | S5-REPAIR | publish after an incomplete folder re-uploads the missing objects | fake sink |
 | S5-MAYBE | (item 15) missing table with L: ask before publish; Cancel writes nothing | deleted table |
-| S5-KEEPMINE (item 18) | broken tip t (missing tree pack; also a damaged envelope), no L: the stop offers Keep mine + Cancel (default), and the missing copy keeps the "wait" line. Cancel: folder listing byte-identical, `pending` unchanged. Keep mine: one tip, `supersedes` contains t and `t.lineage \ L'`. After retention, t is deleted and GC runs under T + 2 sightings. Under a recorded Theirs whose t is broken, Keep mine replaces the choice in one write. **Fixture detail (C5):** t has at least one exclusive present ancestor t1; assert one tip **after** retention has deleted t (under M88, t1 then becomes a tip) | real writer, fake sink drop/flip |
+| S5-KEEPMINE (item 18) | broken tip t (missing tree pack; also a damaged envelope), no L: the stop offers Keep mine + Cancel (default), and the missing copy keeps the "wait" line. Cancel: folder listing byte-identical, `pending` unchanged. Keep mine: one tip, `supersedes` contains t and `t.lineage \ L'`. After retention, t is deleted and GC runs under the ages of section 6. Under a recorded Theirs whose t is broken, Keep mine replaces the choice in one write. **Fixture detail (C5):** t has at least one exclusive present ancestor t1; assert one tip **after** retention has deleted t (under M88, t1 then becomes a tip) | real writer, fake sink drop/flip |
 | S5-MIXEDC6 (E-4) | mixed-state ask under a recorded C6 Theirs: Keep mine supersedes X plus t (one tip after). Cancel keeps `pending`, and the next Sync repeats the same ask | fault-injecting stores |
 
 ### S6 (retention, GC, cleanup, repair)
 | id | scenario | fixture |
 |---|---|---|
 | S6-RET (replaced) | keeps 3 lineage roots + tips. No retention with a newer, damaged or still-arriving root. **Retention runs with `omitted` present and with an incomplete view. A superseded root whose tree pack is missing is deleted once its superseder is verified.** A superseded root is not deleted while another device's superseder has an incomplete closure. The keep set wins: b3 (parent b2) supersedes M, and M.supersedes names b2 and b1: b2 and b1 are kept | pure planner |
-| S6-GCKEPT (R3-2) | GC's R excludes roots in this run's delete set. An aged pack reachable only from a deleted superseded root starts ageing and is swept after T + 2 sightings. A kept root with a missing tree object stops GC but not retention. **Fixture detail (C5):** the delete-set root stays listed at GC time (inject an unlink failure, or build R from the listing taken before retention); otherwise M83 is equivalent | fake views, injectable clock |
-| S6-GC | candidate deleted only after T and 2 sightings, still dead, same sizes; `.rti` before `.rtp`; strays never | injectable clock |
+| S6-PRESENT | the unlink of a superseded root fails (injected): its packs keep no age; the next Sync deletes it, then they age | failing `remove_file` seam |
+| S6-GC | candidate deleted only when section 6 calls it due, still dead, same sizes; `.rti` before `.rtp`; strays never by the sweep | injectable clock |
 | S6-INFLIGHT | (a) B's in-flight pack survives A's sweep within T; (b) B dedupes an oid reachable from Z, A prunes Z, B's root not yet visible: no sweep before T; (c) caught by B's own-tip check | two fake views |
-| S6-INCOMPLETE | root present, its shard's pack missing, an aged candidate pack holding a leaf under it: kept; damaged `.rti`: GC stops | fake views |
-| S6-CLOCK | future `firstSeen` reset; one sighting never sweeps | injectable clock |
-| S6-PAIRS | lone index, lone pack, size mismatch: deferred; a lone index with an oid in R kept and named | fake views |
+| S6-INCOMPLETE | root present, its shard's pack missing, an aged candidate pack holding a leaf under it: kept; `.rti` damaged for less than 7 days: GC stops | fake views |
+| S6-CLOCK | a time in the future starts anew; one finding never sweeps | injectable clock |
+| S6-PAIRS | lone index, lone pack, size mismatch: deferred; a due half file stays, and the gap is named, while an object a present root names is missing | fake views |
 | S6-DEAD | dead bytes per pack and in total | pure |
-| S6-CLEAN (amended) | cleanup lists only own-dir strays, damaged files (not still arriving) and old partials; deletes only after a confirm; a damaged `.rti` first seen this run is not offered, and is offered after T and 2 sightings | fake sink + confirm fake |
+| S6-CLEAN (amended) | cleanup lists only own-dir strays, damaged files (not still arriving) and old partials; deletes only after a confirm, and a damaged file is moved aside, not deleted; a damaged `.rti` is offered only when section 6 calls it due | fake sink + confirm fake |
 | S6-CHECK | Check and repair finds a size-preserving damaged envelope, re-uploads an oid this PC holds, the new location decrypts, another PC's pull then succeeds; an oid this PC does not hold is reported by device, never as repaired; no retention or GC runs | two profiles, real writer, flipped byte |
 
 ### S7 and cross-stage
@@ -697,7 +702,7 @@ Class: every row is **guard (new)** unless marked, because no shipped code exist
 | DIAG-3 | Check and repair wall time over a synthetic 39 GB folder; verify time at the 256 MiB threshold | diagnostic |
 | G-s (obligation) | a replacing write that fails every recovery: the card names the store; the second failed recovery of the same item (G1 row M17) offers the mixed-state Keep mine / Cancel; if that Keep mine needs a build it runs in a restart page (landed-page rule, 5.1.2). The S4b plan assigns the row and its mutant | S4b plan |
 
-**PC sandbox rows** (synthetic data only; two Tauri profiles on one PC sharing a local folder; a real-client row needs the maintainer's approval of the account): D1 init, kill mid-push, resume; D2 join/replace while saving; D3 append, push, pull; D4 divergence plus Theirs on two tips, killed between the pull and the publish, then one Sync: one tip, no dialog; **D4b** as D4, killed right after S's root file appears; D5 wrong password; D6 retention and GC with a test knob shortening T; D7 path text search; D8 side-only change; D9 out-of-order arrival; D10 rollback, to one older sync and then to two; D11 pull while typing; D12 a USB exFAT stick; D13 the optional real client; D14 a flipped byte in a pack, then Check and repair; **D15** item 18 Keep mine over a root whose pack was deleted by hand, then retention (the choice half belongs to S5, retention to S6); **D16** pull killed after its commit, `.rtb` restore, Sync: the ask names the restore, run both answers; **D17** pull killed while a side store is written, with that store made unwritable: Keep mine, then Sync on the second profile, then write to that store from its plugin and Sync: the store question, run both answers; **D18** bound PC, nothing pending: restore an older `.bin` of the same library, Sync: the restore is named, run Publish and Cancel, and the same with an in-app restore point.
+**PC sandbox rows** (synthetic data only; two Tauri profiles on one PC sharing a local folder; a real-client row needs the maintainer's approval of the account): D1 init, kill mid-push, resume; D2 join/replace while saving; D3 append, push, pull; D4 divergence plus Theirs on two tips, killed between the pull and the publish, then one Sync: one tip, no dialog; **D4b** as D4, killed right after S's root file appears; D5 wrong password; **D6** five pushes; Sync; record times back 7 days; Sync (no pack goes); all times back 1 day more; a change, then Sync (only a publishing Sync sweeps): roots and packs as AC1; then clean-up of a planted stray and a truncated root, and the removed-list read. Once more with the absence: after the Sync that finds the packs unused for 7 days, all times back 14 days; a change, then Sync: no pack goes and the clean-up list is empty; all times back 1 day; a change, then Sync: they go. D7 path text search; D8 side-only change; D9 out-of-order arrival; D10 rollback, to one older sync and then to two; D11 pull while typing; D12 a USB exFAT stick; D13 the optional real client; D14 a flipped byte in a pack, then Check and repair; **D15** Keep mine over a root whose pack was deleted by hand: the root goes, its other packs stay; both halves. D6 and D15 note `io`, `vanished` and roots that arrived during a session, per Sync. **D16** pull killed after its commit, `.rtb` restore, Sync: the ask names the restore, run both answers; **D17** pull killed while a side store is written, with that store made unwritable: Keep mine, then Sync on the second profile, then write to that store from its plugin and Sync: the store question, run both answers; **D18** bound PC, nothing pending: restore an older `.bin` of the same library, Sync: the restore is named, run Publish and Cancel, and the same with an in-app restore point.
 
 **Owed from S5 (#2585), not run:** D4, D4b, D10, D15 (the choice half), D16, D17, D18.
 
@@ -724,7 +729,7 @@ Each row breaks one rule; the named test must fail. DESIGNED, NOT DEMONSTRATED.
 | M13 | a missing object is skipped and the commit proceeds | S4-MISS |
 | M14 | tips ignore `supersedes` | S5-TIPS |
 | M15 | retention prunes a tip | S6-RET |
-| M16 | GC sweeps at first sight | S6-GC, S6-INFLIGHT |
+| M16 | GC deletes before an earlier Sync's finding | S6-GC, S6-INFLIGHT |
 | M17 | GC runs with a newer root present | S6-RET |
 | M18 | a wrong-password path writes the marker or a temp | S2-WRONG |
 | M19 | tip test uses `parent` only | S5-TIPS(a) |
@@ -751,9 +756,9 @@ Each row breaks one rule; the named test must fail. DESIGNED, NOT DEMONSTRATED.
 | M40 | lineage cap 32 | S5-LIN256 |
 | M41 | pair accepted without the exact size check | S2-PAIR, S3-SIZE |
 | M42 | the missing-object message omits the device | S4-MISS |
-| M43 | future `firstSeen` honoured, or a single sighting sweeps | S6-CLOCK |
+| M43 | a time in the future keeps its age, or a single finding sweeps | S6-CLOCK |
 | M44 | `.rtp` deleted before `.rti` | S6-GC |
-| M45 | a lone `.rti` with an oid in R is swept | S6-PAIRS |
+| M45 | a half file goes while a named object is missing | S6-PAIRS |
 | M46 | all slots tried | S2-SLOTCAP |
 | M47 | a literal-named asset is skipped by size | S4-LITERAL |
 | M48 | the restore signal fires from table misses alone | S3-RESTORESIG |
@@ -791,7 +796,7 @@ Each row breaks one rule; the named test must fail. DESIGNED, NOT DEMONSTRATED.
 | M80 | (G2-new, item 19) retention or GC gated on `omitted` | S6-RET, S3-OMITLOOP |
 | M81 | (0.4) permanent omissions not added back into `pending.baseState` | S3-OMITLOOP, S3-CRASH(d) |
 | M82 | (R3-2) retention gated on whole-view completeness | S6-RET, S5-KEEPMINE |
-| M83 | (R3-2) GC's R computed over all present roots, the delete set included | S6-GCKEPT (needs the C5 fixture detail) |
+| G-M4 | roots of the delete set do not count although still present | S6-PRESENT |
 | M84 | (R3-3, the v5 predicate) phase decided by manifest equality without `committing` | S4-INTERRUPT(b) |
 | M85 | (R3-3) the landed branch consults the manifest | S4-INTERRUPT(d) |
 | M86 | (R3-3) `committing` written after the commit call | S4-INTERRUPT(f) |
@@ -805,7 +810,7 @@ Each row breaks one rule; the named test must fail. DESIGNED, NOT DEMONSTRATED.
 | M94 | the root-only publish of S enters at push step 1 (flush) | S5-THEIRS2 |
 | M95 | a replacing inlay is written without re-checking `preOid` under `withInlayLock`, or an additive asset key is written without the absence re-check | S4-INLAYRECHECK, S4-SPLIT |
 | M96 | a hash-named asset of a differing size is written before the commit | S4-SPLIT |
-| M97 | a damaged `.rti` seen once is offered for cleanup | S6-CLEAN |
+| M97 | a damaged `.rti` that is not due is offered for clean-up | S6-CLEAN |
 | M98 | **(new, C1)** a carried unreadable side is not added back into `pending.baseState` at the sentinel | S3-OMITLOOP (side-probe-throws row) |
 | M99 | **(new, C2)** the root-only publish at push step 8 recomputes `pending.baseState` | S5-THEIRS2 (the C2 crash row) |
 
@@ -819,7 +824,7 @@ E7 (the `retained` rotation per pull) and the clock-jump limitation have no muta
 | X2 | Two PCs push from the same base | durability | Two tips, the choice, supersedes by lineage ids (I14, I18) |
 | X3 | Crash mid-push | commit order | `pending.packs` resume; root last; adopt after re-verify; recorded choice resumed (I16, I19) |
 | X4 | Crash during a pull | commit order | Additive before, replacing after the commit from the stage; markers decide the phase (I17, I21) |
-| X5 | GC deletes a pack another PC relies on | GC lifecycle | Dedupe only in R; T plus 2 sightings; own-tip closure repair; pulls name the writer |
+| X5 | GC deletes a pack another PC relies on | GC lifecycle | Dedupe only in R; the age rule of section 6; own-tip closure repair; pulls name the writer |
 | X6 | Sync-client conflict copies; client metadata dirs | format | Exact names; strays only via the confirmed cleanup |
 | X7 | Wrong password or a tampered folder | security | Slot GCM plus commitment; header-bound keys; oid and name-bound ids |
 | X8 | Plain hash leakage | security | HMAC oids; pack-level sizes only |
@@ -837,7 +842,7 @@ E7 (the `retained` rotation per pull) and the clock-jump limitation have no muta
 | X20 | Large, often-changing side sections | capacity | One object per section in v1 (DIAG-2); chunking is a follow-up |
 | X21 | A local save during or after a pull | commit order | Re-check stops before the commit; the kept hold after it (I7) |
 | X22 | Folder rolled back by a client version restore | persisted read | C4, never pull, item 16 ask (I11) |
-| X23 | Damaged root or damaged index | persisted read | Excluded from tips; still-arriving label (roots and indexes share it); cleanup; GC stops |
+| X23 | Damaged root or damaged index | persisted read | Excluded from tips; still-arriving label (roots and indexes share it); clean-up moves it aside; GC stops (index: 7 days, then only with a gap) |
 | X24 | Source changed between hashing and sealing | persisted write | Hash every kind while sealing: re-seal once, then carry the parent entry or omit (0.3) |
 | X25 | Partial pack under SMB/USB or a cloud client | persisted read | Complete-pair rule with exact sizes |
 | X26 | Size-correct damaged envelope (lying flush, client corruption) | persisted read | Every-location reads; `bad`; full verify of small runs; Check and repair; honest messages (I20) |
@@ -881,8 +886,8 @@ E7 (the `retained` rotation per pull) and the clock-jump limitation have no muta
 | Rollback never pulls | C4 | item 16 | this PC's newer data; silent revert | publish automatically (rejected) |
 | Missing table asks before publish | C2 | item 15 | the other PCs' data | push without asking (rejected) |
 | Refuse a folder inside app data | pick | design | live store | warn only; kept because the protected asset is the store |
-| GC grace 7 days plus 2 sightings | deletes | item 10 + design | other PCs' data | no GC |
-| **GC** stops on an incomplete **kept-root** view or a damaged/still-arriving root or index; **retention** stops only on a newer, damaged or still-arriving root | deletes | design | other PCs' data; deleting live data | sweep anyway; disk not reclaimed until the clear in table G2; the card names why and the clear |
+| GC grace: 7 days, 24 hours and another Sync (section 6) | deletes | item 10 + design | other PCs' data | no GC |
+| **GC** stops on an incomplete or damaged view (section 6); **retention** stops only on a newer, damaged or still-arriving root | deletes | design | other PCs' data; deleting live data | sweep anyway; disk not reclaimed until the clear in table G2; the card names why and the clear |
 | Left-out data never blocks cleanup | sync folder | item 19 | folder size; stuck retention | block cleanup (rejected) |
 | A save during a pull's additive phase stops the pull | pull | design | this PC's new edits | hold for the whole install (blocks saves for hours); informs, least restrictive found |
 | At most 8 password slots tried | unlock | design | unlock time; KDF-bomb folders | try all |
@@ -926,7 +931,7 @@ v6 amendments to that fit: item 19 makes MC-12971 lapse for the folder; item 18 
 - Gate scoping suggestion from the advisor: Gate 1 of S0 covered cross-stage contracts and invariants, including tables G1 and G2; stage-local rules are obligations on each stage's own Gate 1 (they are collected under "Obligations carried to stages" below).
 - The S7 session may ask the maintainer for row D13 (a real client account, synthetic data).
 
-**Obligations carried to stages:** S3: C1 sentinel rule, optional single-buffer sealing of in-memory bodies. S4a/S4b: decision-time oids for `omittedList` refs (advisory A-1), wrapped refusal forms (A-4), landed-page rule (5.1.2), G-s row and mutant, C6 case in S4-EQ. S5: C5 fixture details, C2 crash row. S6: C5 fixture detail for M83. S7: left-out card wording (0.5), item 18 consequence copy, advisory A-3 copy.
+**Obligations carried to stages:** S3: C1 sentinel rule, optional single-buffer sealing of in-memory bodies. S4a/S4b: decision-time oids for `omittedList` refs (advisory A-1), wrapped refusal forms (A-4), landed-page rule (5.1.2), G-s row and mutant, C6 case in S4-EQ. S5: C5 fixture details, C2 crash row. S6: S6-PRESENT and G-M4. S7: left-out card wording (0.5), item 18 consequence copy, advisory A-3 copy.
 
 **Proposed follow-ups (not filed):** export `.rtb` from any snapshot (MC-688 item 3); Android SAF sink after #1920 with a SAF cost spike and MC-350 migration; merge; repack (also reclaims repaired damaged copies); folder re-key; chunked side sections; envelope padding; macOS publish test target.
 
@@ -993,7 +998,7 @@ Supporting scratch (not gate records): plan-v1.md (C2185E09), advisor.md (6E7176
 |---|---|---|
 | 12970 | Folder backup retention deletes only this PC's own verified backups ("Only this PC's own") | **Replaced** by MC-12979 item 6 (newest 3 of the shared history plus unmerged tips, whoever wrote them) |
 | 12971 | A backup that left data out does not prune older backups ("Keep older ones") | **Does not carry over** (MC-12979 item 19: name left-out items, keep cleaning). Still applies to the paused full-file design |
-| 12972 | Leftover backups get a user-confirmed delete action ("Offer a delete button") | **Adapts**: "Clean up the sync folder" lists strays, damaged roots and indexes (not still arriving) and partial pairs older than T |
+| 12972 | Leftover backups get a user-confirmed delete action ("Offer a delete button") | **Adapts**: "Clean up the sync folder" lists strays, damaged roots and indexes, which are moved aside, and half files that section 6 calls due |
 | 12973 | Low free space warns and lets the user continue | **Carries over** (estimate: bytes this run writes) |
 | 12974 | A folder overlapping a workspace is allowed with a warning at pick | **Carries over** |
 | 12975 | Verify before prune includes a sampled content check | **Adapts**: full decrypt of small runs, about 64 sampled envelopes above 256 MiB, exact-size closure check |

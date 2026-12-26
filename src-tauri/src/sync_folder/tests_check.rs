@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::check::{run_begin as check_begin, run_step, run_step_within, CheckState, CheckStepReply};
 use super::envelope::{ObjKeys, SALT_LEN};
-use super::gc::tests_sweep::{key, World, DAY, NOW};
+use super::gc::tests_sweep::{frame, key, World, DAY, NOW};
 use super::gc::VIEW_HOOK;
 use super::ids::{oid_of, Id32};
 use super::pack::PackWriter;
@@ -452,6 +452,20 @@ fn s6_check_stops_a_higher_max_and_a_marker_copy_stop_the_begin_and_nothing_more
         world.close(lease);
         assert_eq!(fs::read(world.rig.base_path()).unwrap(), before, "{row}");
     }
+}
+
+#[test]
+fn s6_check_stops_at_a_tree_of_a_later_build() {
+    let world = World::new();
+    let mut later = frame("{}");
+    later[6] = 1;
+    let tree = world.add_pack('q', 2, &later);
+    world.root('o', &['h'], &[], tree);
+    let mut lease = session(&world);
+    let reply = check_begin(&mut lease, &RealOps, NOW).expect("a begin");
+    assert_eq!((reply.stop, reply.objects), (Some("newer"), 0));
+    assert!(lease.session().writes_stopped());
+    assert_eq!(run_step(&mut lease, &RealOps).map(|_| ()), Err(SessionCode::Order));
 }
 
 #[test]
